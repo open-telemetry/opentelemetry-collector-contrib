@@ -13,8 +13,8 @@ require (
 	go.opentelemetry.io/collector/confmap v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/consumer v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/receiver v1.73.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/otel/metric v1.48.0 // indirect
-	go.opentelemetry.io/otel/trace v1.48.0 // indirect
+	go.opentelemetry.io/otel/metric v1.48.0
+	go.opentelemetry.io/otel/trace v1.48.0
 	go.uber.org/goleak v1.3.0
 	golang.org/x/sys v0.51.0
 )
@@ -27,6 +27,8 @@ require (
 	go.opentelemetry.io/collector/pdata v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/receiver/receivertest v0.167.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/receiver/xreceiver v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/otel v1.48.0
+	go.opentelemetry.io/otel/sdk/metric v1.48.0
 	go.uber.org/zap v1.28.0
 )
 
@@ -69,10 +71,8 @@ require (
 	go.opentelemetry.io/collector/pipeline v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/pipeline/xpipeline v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/receiver/receiverhelper v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.48.0 // indirect
-	go.opentelemetry.io/otel/sdk/metric v1.48.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
