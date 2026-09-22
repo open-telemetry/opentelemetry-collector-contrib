@@ -22,6 +22,7 @@ require (
 	go.opentelemetry.io/collector/config/configtls v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/confmap v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/consumer v1.73.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/consumer/consumererror v0.167.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/consumer/consumertest v0.167.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/exporter/exportertest v0.167.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/pdata v1.73.1-0.20261218190251-85ffb9cdea48
@@ -73,7 +74,6 @@ require (
 	go.opentelemetry.io/collector/config/configopaque v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/config/configretry v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/config/configstorage v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
-	go.opentelemetry.io/collector/consumer/consumererror v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/consumer/consumererror/xconsumererror v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/consumer/xconsumer v0.167.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/exporter v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
