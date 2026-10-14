@@ -131,7 +131,7 @@ func TestStart_idtoken(t *testing.T) {
 	err := ca.Start(t.Context(), nil)
 	assert.NoError(t, err)
 
-	token, err := ca.Token()
+	token, err := ca.Token(t.Context())
 	assert.NoError(t, err)
 	assert.Equal(t, "dummy token", token.AccessToken)
 }
@@ -330,7 +330,7 @@ func TestStart_UniverseDomain_ServiceAccount(t *testing.T) {
 		assert.Equal(t, "example-org:my-project", ca.config.Project)
 		assert.Equal(t, "example.com", ca.config.UniverseDomain)
 
-		tok, err := ca.Token()
+		tok, err := ca.Token(t.Context())
 		require.NoError(t, err)
 		assert.NotEmpty(t, tok.AccessToken)
 		assert.Equal(t, 2, strings.Count(tok.AccessToken, "."), "non-default universe SA must produce a self-signed JWT")
@@ -553,7 +553,7 @@ func TestStart_UniverseDomain_ComputeMetadataIDToken(t *testing.T) {
 		require.NoError(t, ext.Start(t.Context(), nil))
 
 		ca := ext.(*clientAuthenticator)
-		tok, err := ca.Token()
+		tok, err := ca.Token(t.Context())
 		require.NoError(t, err)
 		assert.True(t, identityCalled)
 		assert.Equal(t, "https://telemetry.example.com", gotAudience)
