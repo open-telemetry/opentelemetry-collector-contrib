@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/collector/pdata/ptrace"
 )
 
 // generateLogsWithResources creates a plog.Logs with n distinct ResourceLogs,
@@ -83,6 +84,59 @@ func BenchmarkPartitionMetricsByResourceAttributes(b *testing.B) {
 			b.ResetTimer()
 			for range b.N {
 				for key, data := range messenger.partitionData(md) {
+					_ = key
+					_ = data
+				}
+			}
+		})
+	}
+}
+
+// generateTracesWithSpanAttribute creates a ptrace.Traces with n spans in a single
+// ResourceSpans/ScopeSpans. getValue returns the attribute value for span index i.
+func generateTracesWithSpanAttribute(n int, attrKey string, getValue func(int) string) ptrace.Traces {
+	td := ptrace.NewTraces()
+	ils := td.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty()
+	for i := range n {
+		ils.Spans().AppendEmpty().Attributes().PutStr(attrKey, getValue(i))
+	}
+	return td
+}
+
+func BenchmarkPartitionTracesBySpanAttributes(b *testing.B) {
+	const attrKey = "pod.ip"
+
+	for _, numSpans := range []int{10, 100, 1000} {
+		b.Run(fmt.Sprintf("uniform/spans=%d", numSpans), func(b *testing.B) {
+			td := generateTracesWithSpanAttribute(numSpans, attrKey, func(int) string {
+				return "10.234.52.185"
+			})
+			messenger := &kafkaTracesMessenger{
+				config: Config{PartitionTracesBySpanAttributes: []string{attrKey}},
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				for key, data := range messenger.partitionData(td) {
+					_ = key
+					_ = data
+				}
+			}
+		})
+	}
+
+	for _, numPods := range []int{10, 50, 100} {
+		b.Run(fmt.Sprintf("multi/pods=%d", numPods), func(b *testing.B) {
+			td := generateTracesWithSpanAttribute(numPods, attrKey, func(i int) string {
+				return fmt.Sprintf("10.0.%d.%d", i/256, i%256)
+			})
+			messenger := &kafkaTracesMessenger{
+				config: Config{PartitionTracesBySpanAttributes: []string{attrKey}},
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				for key, data := range messenger.partitionData(td) {
 					_ = key
 					_ = data
 				}

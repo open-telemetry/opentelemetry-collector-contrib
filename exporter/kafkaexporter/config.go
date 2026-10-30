@@ -35,7 +35,7 @@ var errLogsPartitionExclusive = errors.New(
 )
 
 var (
-	errTracesMessageKeyExclusive        = errors.New("traces::message_key_from_metadata_key cannot be combined with partition_traces_by_id")
+	errTracesPartitionKeyExclusive      = errors.New("partition_traces_by_id, partition_traces_by_span_attributes, and traces::message_key_from_metadata_key are mutually exclusive")
 	errMetricsMessageKeyExclusive       = errors.New("metrics::message_key_from_metadata_key cannot be combined with partition_metrics_by_resource_attributes")
 	errLogsMessageKeyExclusive          = errors.New("logs::message_key_from_metadata_key cannot be combined with partition_logs_by_resource_attributes or partition_logs_by_trace_id")
 	errMessageKeyMetadataKeyNotIncluded = errors.New("message_key_from_metadata_key must be present in sending_queue::batch::partition::metadata_keys if batching is enabled")
@@ -182,6 +182,18 @@ type Config struct {
 	// use the trace ID for the message key.
 	PartitionTracesByID bool `mapstructure:"partition_traces_by_id"`
 
+	// PartitionTracesBySpanAttributes holds span attribute names whose values are combined
+	// and used as the Kafka record key for trace messages. When more than one attribute name
+	// is configured, the values are joined with a separator. Spans that do not have any of
+	// the configured attributes are sent with a nil record key. If all spans of a batch
+	// resolve to the same key, the batch is exported without splitting.
+	//
+	// Mutually exclusive with PartitionTracesByID and Traces.MessageKeyFromMetadataKey.
+	//
+	// NOTE: this does not have any effect for Jaeger encodings. Jaeger encodings always use
+	// the trace ID for the message key.
+	PartitionTracesBySpanAttributes []string `mapstructure:"partition_traces_by_span_attributes"`
+
 	// PartitionMetricsByResourceAttributes controls the partitioning of metrics messages by
 	// resource. If this is true, then the message key will be set to a hash of the resource's
 	// identifying attributes.
@@ -214,8 +226,11 @@ func (c *Config) Validate() error {
 	if c.PartitionLogsByResourceAttributes && c.PartitionLogsByTraceID {
 		return errLogsPartitionExclusive
 	}
-	if c.Traces.MessageKeyFromMetadataKey != "" && c.PartitionTracesByID {
-		return errTracesMessageKeyExclusive
+	if c.PartitionTracesByID && len(c.PartitionTracesBySpanAttributes) > 0 {
+		return errTracesPartitionKeyExclusive
+	}
+	if c.Traces.MessageKeyFromMetadataKey != "" && (c.PartitionTracesByID || len(c.PartitionTracesBySpanAttributes) > 0) {
+		return errTracesPartitionKeyExclusive
 	}
 	if c.Metrics.MessageKeyFromMetadataKey != "" && c.PartitionMetricsByResourceAttributes {
 		return errMetricsMessageKeyExclusive

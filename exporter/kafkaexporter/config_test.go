@@ -392,7 +392,12 @@ func TestLoadConfigFailed(t *testing.T) {
 		},
 		{
 			id:            component.NewIDWithName(metadata.Type, "traces_message_key_exclusive"),
-			errorContains: errTracesMessageKeyExclusive.Error(),
+			errorContains: errTracesPartitionKeyExclusive.Error(),
+			configFile:    "config-partitioning-failed.yaml",
+		},
+		{
+			id:            component.NewIDWithName(metadata.Type, "traces_partition_span_attributes_exclusive"),
+			errorContains: errTracesPartitionKeyExclusive.Error(),
 			configFile:    "config-partitioning-failed.yaml",
 		},
 		{

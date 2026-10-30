@@ -113,6 +113,11 @@ properties:
       to the trace ID. NOTE: this does not have any effect for Jaeger encodings. Jaeger
       encodings always use use the trace ID for the message key.'
     type: boolean
+  partition_traces_by_span_attributes:
+    description: 'PartitionTracesBySpanAttributes holds span attribute names whose values are combined and used as the Kafka record key for trace messages. When more than one attribute name is configured, the values are joined with a separator. Spans that do not have any of the configured attributes are sent with a nil record key. Mutually exclusive with partition_traces_by_id and Traces.MessageKeyFromMetadataKey. NOTE: this does not have any effect for Jaeger encodings.'
+    type: array
+    items:
+      type: string
   producer:
     $ref: /pkg/kafka/configkafka.producer_config
   profiles:

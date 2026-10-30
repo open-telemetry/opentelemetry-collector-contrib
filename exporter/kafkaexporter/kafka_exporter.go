@@ -269,6 +269,7 @@ func newTracesExporter(config Config, set exporter.Settings) *kafkaExporter[ptra
 	switch config.Traces.Encoding {
 	case "jaeger_proto", "jaeger_json":
 		config.PartitionTracesByID = false
+		config.PartitionTracesBySpanAttributes = nil
 	}
 	return newKafkaExporter(config, set, pipeline.SignalTraces, func(host component.Host) (messenger[ptrace.Traces], error) {
 		marshaler, err := getTracesMarshaler(config.Traces.Encoding, host)
@@ -309,6 +310,14 @@ func (e *kafkaTracesMessenger) partitionData(td ptrace.Traces) iter.Seq2[[]byte,
 					td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).TraceID(),
 				))
 				if !yield(key, td) {
+					return
+				}
+			}
+			return
+		}
+		if len(e.config.PartitionTracesBySpanAttributes) > 0 {
+			for key, split := range partitionTracesBySpanAttributes(td, e.config.PartitionTracesBySpanAttributes) {
+				if !yield(key, split) {
 					return
 				}
 			}
