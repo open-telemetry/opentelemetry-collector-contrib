@@ -42,6 +42,7 @@ require (
 	github.com/nats-io/nkeys v0.4.17 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
+	go.opentelemetry.io/collector/component/componentstatus v0.166.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/config/configopaque v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/config/configtls v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/consumer/consumererror v0.166.1-0.20261202074122-3e0413406cee // indirect
