@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/consumer/consumertest"
@@ -336,16 +338,21 @@ func TestReceiver_Reconnects(t *testing.T) {
 	r := newTestReceiver(newTestConfig(url))
 	sink := new(consumertest.LogsSink)
 	r.nextLogs = sink
-	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+	host := &statusHost{}
+	require.NoError(t, r.Start(t.Context(), host))
 	defer func() { require.NoError(t, r.Shutdown(t.Context())) }()
 
 	srv.Shutdown()
-	require.Eventually(t, func() bool { return !r.conn.IsConnected() }, 5*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool {
+		return host.lastStatus() == componentstatus.StatusRecoverableError
+	}, 5*time.Second, 10*time.Millisecond)
 
 	opts.Port = port
 	srv = natstest.RunServer(&opts)
 	t.Cleanup(srv.Shutdown)
-	require.Eventually(t, r.conn.IsConnected, 10*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool {
+		return host.lastStatus() == componentstatus.StatusOK
+	}, 10*time.Second, 10*time.Millisecond)
 
 	nc := connect(t, url)
 	publish(t, nc, "otel_logs", marshalLogs(t, testdata.GenerateLogs(1)))
@@ -572,4 +579,24 @@ func (b *blockingLogs) ConsumeLogs(ctx context.Context, _ plog.Logs) error {
 	close(b.started)
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+// statusHost is a component.Host that records the last reported status.
+type statusHost struct {
+	mu   sync.Mutex
+	last componentstatus.Status
+}
+
+func (*statusHost) GetExtensions() map[component.ID]component.Component { return nil }
+
+func (h *statusHost) Report(e *componentstatus.Event) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.last = e.Status()
+}
+
+func (h *statusHost) lastStatus() componentstatus.Status {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.last
 }

@@ -37,7 +37,7 @@ type natsReceiver struct {
 	nextMetrics consumer.Metrics
 	nextTraces  consumer.Traces
 
-	conn *nats.Conn
+	conn *natsclient.Conn
 	subs []*nats.Subscription
 	// handlers counts subscriptions whose message handler may still run; each
 	// is released once its subscription is drained or closed.
@@ -95,7 +95,7 @@ func (r *natsReceiver) Start(ctx context.Context, host component.Host) error {
 	// Prefix the kind so the server's connection list tells the receiver apart
 	// from a NATS exporter with the same component ID.
 	name := "receiver/" + r.settings.ID.String()
-	conn, err := natsclient.Connect(ctx, &r.config.ClientConfig, name, r.settings.Logger)
+	conn, err := natsclient.Connect(ctx, &r.config.ClientConfig, name, host, r.settings.Logger)
 	if err != nil {
 		return fmt.Errorf("failed to connect: %w", err)
 	}

@@ -36,8 +36,13 @@ With default settings, the two components use the same subjects and encoding.
   consumer warning. On shutdown, the receiver stops its subscriptions and hands
   the messages already queued to the pipeline before closing the connection.
 
-  After a lost connection, the receiver resubscribes once it reconnects;
-  messages published while it is disconnected are not received.
+  After a lost connection, the receiver reconnects indefinitely and
+  resubscribes; messages published while it is disconnected are not received.
+  The connection state is reported as
+  [component status](https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-status.md):
+  a recoverable error while reconnecting, and a permanent error if the client
+  gives up (for example, when the server rejects the credentials twice in a
+  row).
 - **JetStream** (`jetstream` set): the receiver consumes from a stream and:
   - **acks** a message once the pipeline accepts it,
   - **naks** it (triggering redelivery) when the pipeline returns an error,
