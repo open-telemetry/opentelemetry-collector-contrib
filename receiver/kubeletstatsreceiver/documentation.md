@@ -632,6 +632,14 @@ The time since the container started
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | s | Sum | Int | Cumulative | true | Development |
 
+### k8s.container.cpu.limit.utilization
+
+The ratio of container CPU usage to its current CPU limit.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Double | Development |
+
 ### k8s.container.cpu.node.utilization
 
 Container cpu utilization as a ratio of the node's capacity
@@ -639,6 +647,14 @@ Container cpu utilization as a ratio of the node's capacity
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Deprecated |
+
+### k8s.container.cpu.request.utilization
+
+The ratio of container CPU usage to its current CPU request.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Double | Development |
 
 ### k8s.container.cpu_limit_utilization
 
@@ -648,6 +664,14 @@ Container cpu utilization as a ratio of the container's limits
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Development |
 
+#### Migration
+
+- Target Metric: `k8s.container.cpu.limit.utilization`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.container.cpu_request_utilization
 
 Container cpu utilization as a ratio of the container's requests
@@ -655,6 +679,14 @@ Container cpu utilization as a ratio of the container's requests
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Development |
+
+#### Migration
+
+- Target Metric: `k8s.container.cpu.request.utilization`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
 
 ### k8s.container.ephemeral_storage.usage
 
@@ -670,6 +702,16 @@ Ephemeral storage used by the container.
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | fs.type | The type of filesystem component. | Str: ``rootfs``, ``logs`` | Recommended | - |
 
+### k8s.container.memory.limit.utilization
+
+The ratio of container memory working set to its current memory limit.
+
+Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate is enabled.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Double | Development |
+
 ### k8s.container.memory.node.utilization
 
 Container memory utilization as a ratio of the node's capacity
@@ -678,21 +720,55 @@ Container memory utilization as a ratio of the node's capacity
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Deprecated |
 
-### k8s.container.memory_limit_utilization
+### k8s.container.memory.request.utilization
 
-Container memory utilization as a ratio of the container's limits
+The ratio of container memory working set to its current memory request.
+
+Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate is enabled.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Development |
+
+### k8s.container.memory_limit_utilization
+
+Container memory utilization as a ratio of the container's limits
+
+Uses the memory usage as the numerator. Not emitted when the `receiver.kubelet_stats.DontEmitV0K8sConventions` feature gate is enabled. See `k8s.container.memory.limit.utilization` for the semantic conventions compliant metric.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Double | Development |
+
+#### Migration
+
+- Target Metric: `k8s.container.memory.limit.utilization`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
+The target metric is calculated independently from this metric and is recorded separately.
 
 ### k8s.container.memory_request_utilization
 
 Container memory utilization as a ratio of the container's requests
 
+Uses the memory usage as the numerator. Not emitted when the `receiver.kubelet_stats.DontEmitV0K8sConventions` feature gate is enabled. See `k8s.container.memory.request.utilization` for the semantic conventions compliant metric.
+
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Development |
+
+#### Migration
+
+- Target Metric: `k8s.container.memory.request.utilization`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
+The target metric is calculated independently from this metric and is recorded separately.
 
 ### k8s.node.filesystem.available@v1
 
@@ -836,6 +912,14 @@ The time since the node started
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | s | Sum | Int | Cumulative | true | Development |
 
+### k8s.pod.cpu.limit.utilization
+
+The ratio of Pod CPU usage to its current CPU limit.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Double | Development |
+
 ### k8s.pod.cpu.node.utilization
 
 Pod cpu utilization as a ratio of the node's capacity
@@ -843,6 +927,14 @@ Pod cpu utilization as a ratio of the node's capacity
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Deprecated |
+
+### k8s.pod.cpu.request.utilization
+
+The ratio of Pod CPU usage to its current CPU request.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Double | Development |
 
 ### k8s.pod.cpu_limit_utilization
 
@@ -852,6 +944,14 @@ Pod cpu utilization as a ratio of the pod's total container limits. If any conta
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Development |
 
+#### Migration
+
+- Target Metric: `k8s.pod.cpu.limit.utilization`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.pod.cpu_request_utilization
 
 Pod cpu utilization as a ratio of the pod's total container requests. If any container is missing a request the metric is not emitted.
@@ -859,6 +959,14 @@ Pod cpu utilization as a ratio of the pod's total container requests. If any con
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Development |
+
+#### Migration
+
+- Target Metric: `k8s.pod.cpu.request.utilization`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
 
 ### k8s.pod.filesystem.available@v1
 
@@ -908,6 +1016,16 @@ Pod memory available.
 
 Emitted Name: `k8s.pod.memory.available`
 
+### k8s.pod.memory.limit.utilization
+
+The ratio of Pod memory working set to its current memory limit.
+
+Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate is enabled.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Double | Development |
+
 ### k8s.pod.memory.node.utilization
 
 Pod memory utilization as a ratio of the node's capacity
@@ -915,6 +1033,16 @@ Pod memory utilization as a ratio of the node's capacity
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Deprecated |
+
+### k8s.pod.memory.request.utilization
+
+The ratio of Pod memory working set to its current memory request.
+
+Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate is enabled.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Double | Development |
 
 ### k8s.pod.memory.rss@v1
 
@@ -950,17 +1078,41 @@ Emitted Name: `k8s.pod.memory.working_set`
 
 Pod memory utilization as a ratio of the pod's total container limits. If any container is missing a limit the metric is not emitted.
 
+Uses the memory usage as the numerator. Not emitted when the `receiver.kubelet_stats.DontEmitV0K8sConventions` feature gate is enabled. See `k8s.pod.memory.limit.utilization` for the semantic conventions compliant metric.
+
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Development |
+
+#### Migration
+
+- Target Metric: `k8s.pod.memory.limit.utilization`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
+The target metric is calculated independently from this metric and is recorded separately.
 
 ### k8s.pod.memory_request_utilization
 
 Pod memory utilization as a ratio of the pod's total container requests. If any container is missing a request the metric is not emitted.
 
+Uses the memory usage as the numerator. Not emitted when the `receiver.kubelet_stats.DontEmitV0K8sConventions` feature gate is enabled. See `k8s.pod.memory.request.utilization` for the semantic conventions compliant metric.
+
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Development |
+
+#### Migration
+
+- Target Metric: `k8s.pod.memory.request.utilization`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
+The target metric is calculated independently from this metric and is recorded separately.
 
 ### k8s.pod.uptime
 
