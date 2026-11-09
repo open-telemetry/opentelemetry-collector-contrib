@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"time"
 
 	"github.com/go-viper/mapstructure/v2"
 	"go.opentelemetry.io/collector/component"
@@ -136,6 +137,9 @@ func (*lookupProcessorFactory) createDefaultConfig() component.Config {
 	return &Config{
 		Source: SourceConfig{
 			Type: "noop",
+		},
+		BackgroundStart: BackgroundStartConfig{
+			RetryInterval: 30 * time.Second,
 		},
 	}
 }
@@ -331,5 +335,9 @@ func (f *lookupProcessorFactory) createSource(
 		BuildInfo:         set.BuildInfo,
 	}
 
-	return factory.CreateSource(ctx, createSettings, sourceCfg)
+	source, err := factory.CreateSource(ctx, createSettings, sourceCfg)
+	if err != nil || !cfg.BackgroundStart.Enabled {
+		return source, err
+	}
+	return newBackgroundSource(source, cfg.BackgroundStart.RetryInterval, set.Logger), nil
 }
