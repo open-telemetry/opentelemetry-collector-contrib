@@ -35,7 +35,7 @@ processors:
 
 | Field | Description | Default |
 | ----- | ----------- | ------- |
-| `source.type` | The source type identifier (`noop`, `yaml`, `dns`) | `noop` |
+| `source.type` | The source type identifier (`noop`, `yaml`, `json`, `csv`, `dns`) | `noop` |
 | `lookups` | List of lookup rules (required, at least one) | - |
 
 ### Lookup Configuration
@@ -151,6 +151,7 @@ Lookups are evaluated per record. When writing to resource attributes, later rec
 
 - [noop](source/noop/README.md) - No-operation source for testing
 - [yaml](source/yaml/README.md) - Key-value mappings from YAML files (optional periodic reload)
+- [json](source/json/README.md) - Key-value mappings from JSON files, keeping JSON value types (optional periodic reload)
 - [csv](source/csv/README.md) - Key-value mappings from CSV files, with or without a header (optional periodic reload)
 - [dns](source/dns/README.md) - DNS lookups with caching
 
