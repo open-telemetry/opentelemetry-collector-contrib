@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/go-viper/mapstructure/v2"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/processor"
 	"go.opentelemetry.io/collector/processor/processorhelper"
@@ -303,21 +303,12 @@ func (f *lookupProcessorFactory) createSource(
 
 	// Decode the raw source config captured by mapstructure's ",remain" tag
 	// into the source's typed config struct. See SourceConfig for why this
-	// is deferred to factory time rather than config unmarshal time.
+	// is deferred to factory time rather than config unmarshal time. confmap
+	// is used so collector config types (configopaque.MapList,
+	// configoptional.Optional, ...) decode through their own Unmarshal.
 	sourceCfg := factory.CreateDefaultConfig()
 	if len(cfg.Source.Config) > 0 {
-		decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
-			TagName:          "mapstructure",
-			Result:           sourceCfg,
-			WeaklyTypedInput: true,
-			DecodeHook: mapstructure.ComposeDecodeHookFunc(
-				mapstructure.StringToTimeDurationHookFunc(),
-			),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to create decoder for source %q: %w", sourceType, err)
-		}
-		if err := decoder.Decode(cfg.Source.Config); err != nil {
+		if err := confmap.NewFromStringMap(cfg.Source.Config).Unmarshal(sourceCfg); err != nil {
 			return nil, fmt.Errorf("failed to decode config for source %q: %w", sourceType, err)
 		}
 	}
