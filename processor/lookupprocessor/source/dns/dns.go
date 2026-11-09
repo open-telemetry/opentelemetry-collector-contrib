@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/collector/component"
+
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/lookupsource"
 )
 
@@ -97,7 +99,7 @@ func createDefaultConfig() lookupsource.SourceConfig {
 
 func createSource(
 	_ context.Context,
-	_ lookupsource.CreateSettings,
+	settings lookupsource.CreateSettings,
 	cfg lookupsource.SourceConfig,
 ) (lookupsource.Source, error) {
 	dnsCfg := cfg.(*Config)
@@ -131,16 +133,18 @@ func createSource(
 
 	// Create the lookup function, optionally wrapped with cache
 	lookupFn := s.lookup
+	cache := lookupsource.NewCache(dnsCfg.Cache)
 	if dnsCfg.Cache.Enabled {
-		cache := lookupsource.NewCache(dnsCfg.Cache)
 		lookupFn = lookupsource.WrapWithCache(cache, lookupFn)
 	}
 
 	return lookupsource.NewSource(
 		lookupFn,
 		func() string { return sourceType },
-		nil, // no start needed
-		nil, // no shutdown needed
+		func(ctx context.Context, host component.Host) error {
+			return cache.Start(ctx, host, settings.ID, settings.Signal)
+		},
+		cache.Shutdown,
 	), nil
 }
 

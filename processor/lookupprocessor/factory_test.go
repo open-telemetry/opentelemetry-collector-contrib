@@ -489,7 +489,7 @@ func TestFactory_CreateSource_ErrorPaths(t *testing.T) {
 			},
 		}
 
-		_, err := f.createSource(ctx, set, cfg)
+		_, err := f.createSource(ctx, set, cfg, "logs")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to decode config for source \"yaml\"")
 	})
@@ -514,7 +514,7 @@ func TestFactory_CreateSource_ErrorPaths(t *testing.T) {
 			},
 		}
 
-		_, err := customFactory.createSource(ctx, set, cfg)
+		_, err := customFactory.createSource(ctx, set, cfg, "logs")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "invalid config for source \"csv\"")
 	})
@@ -526,7 +526,7 @@ func TestFactory_CreateSource_ErrorPaths(t *testing.T) {
 			},
 		}
 
-		source, err := f.createSource(ctx, set, cfg)
+		source, err := f.createSource(ctx, set, cfg, "logs")
 		require.NoError(t, err)
 		assert.Equal(t, "noop", source.Type())
 		require.NoError(t, source.Shutdown(ctx))

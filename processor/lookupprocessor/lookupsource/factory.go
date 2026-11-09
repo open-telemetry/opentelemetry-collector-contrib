@@ -16,6 +16,11 @@ type SourceConfig interface {
 type CreateSettings struct {
 	TelemetrySettings component.TelemetrySettings
 	BuildInfo         component.BuildInfo
+	// ID is the lookup processor's component ID.
+	ID component.ID
+	// Signal is the pipeline signal ("logs", "metrics" or "traces") the
+	// processor instance serves. With ID it namespaces storage clients.
+	Signal string
 }
 
 type CreateSourceFunc func(ctx context.Context, settings CreateSettings, cfg SourceConfig) (Source, error)
