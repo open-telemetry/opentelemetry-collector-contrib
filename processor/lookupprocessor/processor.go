@@ -6,6 +6,7 @@ package lookupprocessor // import "github.com/open-telemetry/opentelemetry-colle
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -51,12 +52,14 @@ func (p *lookupProcessor[T]) evalAndProcess(ctx context.Context, tCtx T, recordA
 			p.logger.Debug("failed to evaluate key expression", zap.Error(err))
 			continue
 		}
-		processLookupResult(ctx, p.source, p.logger, rawKey, lookup.context, lookup.attributes, recordAttrs, resourceAttrs)
+		processLookupResult(ctx, p.source, p.logger, rawKey, lookup.context, lookup.attributes, lookup.excludeFields, recordAttrs, resourceAttrs)
 	}
 }
 
 // processLookupResult performs the source lookup and writes results to record or resource attributes.
 // If the key is nil or empty, or if the lookup fails, the function returns without writing.
+// With no attribute mappings, every field of a map result except those in excludeFields is written
+// to the lookup context under its own name.
 func processLookupResult(
 	ctx context.Context,
 	source lookupsource.Source,
@@ -64,6 +67,7 @@ func processLookupResult(
 	key any,
 	lookupCtx ContextID,
 	attributes []AttributeMapping,
+	excludeFields []string,
 	recordAttrs pcommon.Map,
 	resourceAttrs pcommon.Map,
 ) {
@@ -79,6 +83,27 @@ func processLookupResult(
 	result, found, err := source.Lookup(ctx, keyStr)
 	if err != nil {
 		logger.Debug("lookup failed", zap.String("key", keyStr), zap.Error(err))
+		return
+	}
+
+	if len(attributes) == 0 {
+		if !found {
+			return
+		}
+		fields, ok := result.(map[string]any)
+		if !ok {
+			logger.Debug("lookup result is not a map, so there are no fields to add", zap.String("key", keyStr))
+			return
+		}
+		attrs := recordAttrs
+		if lookupCtx == ContextResource {
+			attrs = resourceAttrs
+		}
+		for name, value := range fields {
+			if !slices.Contains(excludeFields, name) {
+				putValue(attrs, name, value)
+			}
+		}
 		return
 	}
 
@@ -98,9 +123,14 @@ func processLookupResult(
 			continue
 		}
 
-		if err := attrs.PutEmpty(attr.Destination).FromRaw(value); err != nil {
-			attrs.PutStr(attr.Destination, fmt.Sprintf("%v", value))
-		}
+		putValue(attrs, attr.Destination, value)
+	}
+}
+
+// putValue writes value to attrs under key, stringifying types pcommon cannot represent.
+func putValue(attrs pcommon.Map, key string, value any) {
+	if err := attrs.PutEmpty(key).FromRaw(value); err != nil {
+		attrs.PutStr(key, fmt.Sprintf("%v", value))
 	}
 }
 
