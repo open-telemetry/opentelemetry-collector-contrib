@@ -83,3 +83,10 @@ Single-lookup performance across different map sizes (12th Gen Intel Core i7-127
 | 10,000 entries | 80 | 0 |
 
 Lookup time does not grow with map size (Go map access is O(1)), with zero allocations.
+
+Load (parse) time for a 100,000-entry host-to-datacenter table, run with `go test -bench=BenchmarkJSONSourceLoad -benchmem ./internal/source/json/` (same hardware; the machine was under other load, so these numbers are indicative):
+
+| Table | ms/op | MB/op | allocs/op |
+|-------|-------|-------|-----------|
+| 1:1 scalar values | ~90 | 36 | 400,552 |
+| 1:N objects (`{"datacenter": ...}`) | ~150 | 71 | 700,554 |

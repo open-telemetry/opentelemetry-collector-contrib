@@ -53,6 +53,36 @@ func BenchmarkJSONSourceLookupParallel(b *testing.B) {
 	})
 }
 
+// BenchmarkJSONSourceLoad measures parsing a 100k-entry table shaped like a
+// typical host-to-datacenter lookup file, as a 1:1 scalar table and as a 1:N
+// table of objects.
+func BenchmarkJSONSourceLoad(b *testing.B) {
+	datacenters := []string{"dc-use1", "dc-usw1", "dc-euw1", "dc-euc1", "dc-apse1"}
+	tables := map[string]string{
+		"scalar": "%q: %q",
+		"object": `%q: {"datacenter": %q}`,
+	}
+
+	for name, entryFormat := range tables {
+		b.Run(name, func(b *testing.B) {
+			entries := make([]string, 100_000)
+			for i := range entries {
+				host := fmt.Sprintf("filler-%07d.internal.example.com", i)
+				entries[i] = fmt.Sprintf(entryFormat, host, datacenters[i%len(datacenters)])
+			}
+			data := []byte("{" + strings.Join(entries, ",\n") + "}")
+
+			b.ReportAllocs()
+			b.ResetTimer()
+
+			for b.Loop() {
+				_, err := parse(data)
+				require.NoError(b, err)
+			}
+		})
+	}
+}
+
 func createBenchmarkSource(b *testing.B, numEntries int) lookupsource.Source {
 	b.Helper()
 
