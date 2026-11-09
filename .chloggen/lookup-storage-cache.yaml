@@ -10,7 +10,7 @@ component: processor/lookup
 note: Add an optional `storage` setting to the lookup source cache so cached results can be persisted through a storage extension across collector restarts.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [0]
+issues: [52888]
 
 # (Optional) One or more lines of additional information to render under the main note.
 # These lines will be padded with 2 spaces and then inserted directly after the note.
