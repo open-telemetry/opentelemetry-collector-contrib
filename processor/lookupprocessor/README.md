@@ -215,7 +215,10 @@ func createSource(ctx context.Context, settings lookupsource.CreateSettings, cfg
 
 ## Custom Sources
 
-Custom lookup sources can be added using `WithSources`:
+Custom lookup sources can be registered with two factory options:
+
+- `WithAdditionalSources` adds custom sources alongside the built-in sources (`noop`, `yaml`, `csv`, `dns`).
+- `WithSources` registers custom sources and removes the built-in sources, so only the explicitly registered sources are available.
 
 ```go
 import (
@@ -223,10 +226,22 @@ import (
     "github.com/example/httplookup"
 )
 
+// Built-in sources plus the HTTP source.
+factories.Processors[lookupprocessor.Type] = lookupprocessor.NewFactoryWithOptions(
+    lookupprocessor.WithAdditionalSources(httplookup.NewFactory()),
+)
+
+// Only the HTTP source.
 factories.Processors[lookupprocessor.Type] = lookupprocessor.NewFactoryWithOptions(
     lookupprocessor.WithSources(httplookup.NewFactory()),
 )
 ```
+
+Both options can be called more than once and combined:
+
+- If `WithSources` is used anywhere in the options, the built-in sources are removed. Sources registered with either option are kept, regardless of order.
+- A custom source whose type matches a built-in source (for example `dns`) replaces the built-in.
+- When the same type is registered more than once, the last registration wins.
 
 ### Source contract
 
