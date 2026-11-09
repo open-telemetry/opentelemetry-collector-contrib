@@ -148,7 +148,7 @@ func (f *lookupProcessorFactory) createLogsProcessor(
 ) (processor.Logs, error) {
 	processorCfg := cfg.(*Config)
 
-	source, err := f.createSource(ctx, set, processorCfg)
+	source, err := f.createSource(ctx, set, processorCfg, "logs")
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func (f *lookupProcessorFactory) createTracesProcessor(
 ) (processor.Traces, error) {
 	processorCfg := cfg.(*Config)
 
-	source, err := f.createSource(ctx, set, processorCfg)
+	source, err := f.createSource(ctx, set, processorCfg, "traces")
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +230,7 @@ func (f *lookupProcessorFactory) createMetricsProcessor(
 ) (processor.Metrics, error) {
 	processorCfg := cfg.(*Config)
 
-	source, err := f.createSource(ctx, set, processorCfg)
+	source, err := f.createSource(ctx, set, processorCfg, "metrics")
 	if err != nil {
 		return nil, err
 	}
@@ -290,6 +290,7 @@ func (f *lookupProcessorFactory) createSource(
 	ctx context.Context,
 	set processor.Settings,
 	cfg *Config,
+	signal string,
 ) (lookupsource.Source, error) {
 	sourceType := cfg.Source.Type
 	if sourceType == "" {
@@ -312,6 +313,7 @@ func (f *lookupProcessorFactory) createSource(
 			WeaklyTypedInput: true,
 			DecodeHook: mapstructure.ComposeDecodeHookFunc(
 				mapstructure.StringToTimeDurationHookFunc(),
+				mapstructure.TextUnmarshallerHookFunc(),
 			),
 		})
 		if err != nil {
@@ -329,6 +331,8 @@ func (f *lookupProcessorFactory) createSource(
 	createSettings := lookupsource.CreateSettings{
 		TelemetrySettings: set.TelemetrySettings,
 		BuildInfo:         set.BuildInfo,
+		ID:                set.ID,
+		Signal:            signal,
 	}
 
 	return factory.CreateSource(ctx, createSettings, sourceCfg)
