@@ -18,6 +18,23 @@ $defs:
         description: Source is the field name in the lookup result for map results.
           Leave empty for 1:1 scalar lookups. Optional.
         type: string
+  background_start_config:
+    description: BackgroundStartConfig controls starting the source in the background.
+      When enabled, the processor starts without waiting for the source's Start (for
+      file sources, the first load). If the source fails to start, the processor keeps
+      running and retries every RetryInterval until it succeeds or the processor shuts
+      down. Until the source has started, every lookup is treated as not found.
+    type: object
+    properties:
+      enabled:
+        description: 'Enabled turns on background start. Default: false, so a source
+          that fails to start fails the collector startup.'
+        type: boolean
+      retry_interval:
+        description: 'RetryInterval is how long to wait between attempts to start
+          the source. Default: 30s.'
+        type: string
+        format: duration
   context_id:
     description: ContextID specifies where to apply the lookup.
     type: string
@@ -64,6 +81,10 @@ $defs:
         type: string
 type: object
 properties:
+  background_start:
+    description: BackgroundStart lets the processor start before its source has started.
+      See BackgroundStartConfig.
+    $ref: background_start_config
   lookups:
     description: Lookups defines the lookup rules. Each rule specifies a key expression
       to extract the lookup value, and one or more attribute mappings for where to
