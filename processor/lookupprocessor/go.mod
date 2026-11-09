@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl v1.6.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.1-0.20261210221126-e13c5f55ef80
@@ -11,6 +12,7 @@ require (
 	go.opentelemetry.io/collector/confmap v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/consumer v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/consumer/consumertest v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/extension/xextension v0.167.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/pdata v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/processor v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/processor/processorhelper v0.167.1-0.20261210221126-e13c5f55ef80
@@ -21,6 +23,7 @@ require (
 )
 
 require (
+	go.opentelemetry.io/collector/extension v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
@@ -94,3 +97,5 @@ replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/conte
 replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/common => ../../internal/common
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/xottl => ../../pkg/ottl/xottl
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage => ../../extension/storage
