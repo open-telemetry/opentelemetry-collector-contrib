@@ -77,6 +77,7 @@ type lookupProcessorFactory struct {
 	sources                  map[string]lookupsource.SourceFactory
 	customSources            map[string]lookupsource.SourceFactory
 	defaultSourcesOverridden bool
+	sharedSources            *sharedSources
 }
 
 func (f *lookupProcessorFactory) registerSources(factories []lookupsource.SourceFactory) {
@@ -113,6 +114,7 @@ func NewFactory() processor.Factory {
 func NewFactoryWithOptions(options ...FactoryOption) processor.Factory {
 	f := &lookupProcessorFactory{
 		customSources: make(map[string]lookupsource.SourceFactory),
+		sharedSources: newSharedSources(),
 	}
 	for _, opt := range options {
 		opt(f)
@@ -148,11 +150,6 @@ func (f *lookupProcessorFactory) createLogsProcessor(
 ) (processor.Logs, error) {
 	processorCfg := cfg.(*Config)
 
-	source, err := f.createSource(ctx, set, processorCfg)
-	if err != nil {
-		return nil, err
-	}
-
 	parser, err := ottllog.NewParser(
 		xottlfuncs.WithExperimentalConverters(xprofilefuncs.WithProfileConverters(ottlfuncs.StandardConverters[*ottllog.TransformContext]())),
 		set.TelemetrySettings,
@@ -163,6 +160,13 @@ func (f *lookupProcessorFactory) createLogsProcessor(
 	}
 
 	lookups, err := parseLookups(parser, processorCfg.Lookups)
+	if err != nil {
+		return nil, err
+	}
+
+	// Acquire the source after everything that can fail, so a processor
+	// that fails to build does not hold the shared source.
+	source, err := f.acquireSource(ctx, set, processorCfg)
 	if err != nil {
 		return nil, err
 	}
@@ -189,11 +193,6 @@ func (f *lookupProcessorFactory) createTracesProcessor(
 ) (processor.Traces, error) {
 	processorCfg := cfg.(*Config)
 
-	source, err := f.createSource(ctx, set, processorCfg)
-	if err != nil {
-		return nil, err
-	}
-
 	parser, err := ottlspan.NewParser(
 		xottlfuncs.WithExperimentalConverters(xprofilefuncs.WithProfileConverters(ottlfuncs.StandardConverters[*ottlspan.TransformContext]())),
 		set.TelemetrySettings,
@@ -204,6 +203,13 @@ func (f *lookupProcessorFactory) createTracesProcessor(
 	}
 
 	lookups, err := parseLookups(parser, processorCfg.Lookups)
+	if err != nil {
+		return nil, err
+	}
+
+	// Acquire the source after everything that can fail, so a processor
+	// that fails to build does not hold the shared source.
+	source, err := f.acquireSource(ctx, set, processorCfg)
 	if err != nil {
 		return nil, err
 	}
@@ -230,11 +236,6 @@ func (f *lookupProcessorFactory) createMetricsProcessor(
 ) (processor.Metrics, error) {
 	processorCfg := cfg.(*Config)
 
-	source, err := f.createSource(ctx, set, processorCfg)
-	if err != nil {
-		return nil, err
-	}
-
 	parser, err := ottldatapoint.NewParser(
 		xottlfuncs.WithExperimentalConverters(xprofilefuncs.WithProfileConverters(ottlfuncs.StandardConverters[*ottldatapoint.TransformContext]())),
 		set.TelemetrySettings,
@@ -245,6 +246,13 @@ func (f *lookupProcessorFactory) createMetricsProcessor(
 	}
 
 	lookups, err := parseLookups(parser, processorCfg.Lookups)
+	if err != nil {
+		return nil, err
+	}
+
+	// Acquire the source after everything that can fail, so a processor
+	// that fails to build does not hold the shared source.
+	source, err := f.acquireSource(ctx, set, processorCfg)
 	if err != nil {
 		return nil, err
 	}
@@ -284,6 +292,18 @@ func parseLookups[T any](parser ottl.Parser[T], configs []LookupConfig) ([]parse
 		}
 	}
 	return lookups, nil
+}
+
+// acquireSource returns the source shared by every processor built for this
+// component instance, creating it for the first one.
+func (f *lookupProcessorFactory) acquireSource(
+	ctx context.Context,
+	set processor.Settings,
+	cfg *Config,
+) (lookupsource.Source, error) {
+	return f.sharedSources.acquire(sharedSourceKey{id: set.ID, cfg: cfg}, func() (lookupsource.Source, error) {
+		return f.createSource(ctx, set, cfg)
+	})
 }
 
 func (f *lookupProcessorFactory) createSource(
