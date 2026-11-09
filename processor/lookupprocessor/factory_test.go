@@ -252,11 +252,29 @@ func TestConfigValidation(t *testing.T) {
 			wantErr: "key is required",
 		},
 		{
-			name: "missing attributes",
+			name: "no attributes adds all fields",
 			cfg: &Config{
 				Lookups: []LookupConfig{{Key: `log.attributes["test"]`}},
 			},
-			wantErr: "at least one attribute mapping",
+			wantErr: "",
+		},
+		{
+			name: "add all fields with exclude_fields",
+			cfg: &Config{
+				Lookups: []LookupConfig{{Key: `log.attributes["test"]`, ExcludeFields: []string{"id"}}},
+			},
+			wantErr: "",
+		},
+		{
+			name: "exclude_fields with attributes",
+			cfg: &Config{
+				Lookups: []LookupConfig{{
+					Key:           `log.attributes["test"]`,
+					ExcludeFields: []string{"id"},
+					Attributes:    []AttributeMapping{{Destination: "test"}},
+				}},
+			},
+			wantErr: "exclude_fields applies only when attributes is empty",
 		},
 		{
 			name: "missing destination",
