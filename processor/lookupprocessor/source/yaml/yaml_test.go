@@ -280,3 +280,55 @@ func TestYAMLSourceReloadKeepsLastGoodOnError(t *testing.T) {
 		return lookupErr != nil || !ok || v != "closed_store"
 	}, 200*time.Millisecond, 20*time.Millisecond)
 }
+
+func TestParse(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    map[string]any
+		wantErr string
+	}{
+		{
+			name:    "empty",
+			content: "",
+			want:    nil,
+		},
+		{
+			name:    "null document",
+			content: "~\n",
+			want:    nil,
+		},
+		{
+			name:    "scalars and nested maps",
+			content: "a: 1\nb: x\n123: y\nc:\n  d: true\n",
+			want:    map[string]any{"a": 1, "b": "x", "123": "y", "c": map[string]any{"d": true}},
+		},
+		{
+			name:    "anchors and merge keys",
+			content: "base: &b {x: 1}\nother: *b\n<<: {m: 2}\n",
+			want:    map[string]any{"base": map[string]any{"x": 1}, "other": map[string]any{"x": 1}, "m": 2},
+		},
+		{
+			name:    "duplicate key",
+			content: "a: 1\nb: 2\na: 3\n",
+			wantErr: `mapping key "a" already defined at line 1`,
+		},
+		{
+			name:    "not a map",
+			content: "- a\n- b\n",
+			wantErr: "cannot unmarshal !!seq into map[string]interface {}",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parse([]byte(tt.content))
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
