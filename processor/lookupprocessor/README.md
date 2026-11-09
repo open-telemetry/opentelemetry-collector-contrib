@@ -167,6 +167,7 @@ Sources that support external lookups (like DNS) can use the built-in LRU cachin
 | `cache.size` | Maximum number of entries (LRU eviction, must be `> 0` when enabled) | varies by source |
 | `cache.ttl` | Time-to-live for successful lookups | `0` (no expiration) |
 | `cache.negative_ttl` | TTL for "not found" results | `0` (disabled) |
+| `cache.storage` | ID of a storage extension (e.g. `file_storage`) that persists cache entries across restarts, namespaced per processor and signal. Expired entries are removed when read. `cache.size` does not apply to it | - (in memory) |
 
 ### Cache Performance
 
