@@ -1,0 +1,468 @@
+resourceLogs:
+  - resource:
+      attributes:
+        - key: service.instance.id
+          value:
+            stringValue: localhost:5432
+        - key: server.address
+          value:
+            stringValue: localhost
+        - key: server.port
+          value:
+            intValue: "5432"
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: db.system.name
+                value:
+                  stringValue: postgresql
+              - key: db.namespace
+                value:
+                  stringValue: app
+              - key: postgresql.database.name
+                value:
+                  stringValue: app
+              - key: postgresql.database.id
+                value:
+                  stringValue: "16384"
+              - key: postgresql.database.owner.name
+                value:
+                  stringValue: app_owner
+              - key: postgresql.database.encoding
+                value:
+                  stringValue: UTF8
+              - key: postgresql.database.table_count
+                value:
+                  intValue: "9"
+              - key: postgresql.database.reported_table_count
+                value:
+                  intValue: "2"
+              - key: postgresql.schema_collection.interval
+                value:
+                  intValue: "600"
+              - key: postgresql.schema_collection.status
+                value:
+                  stringValue: ok
+            body: {}
+            eventName: db.server.database_definition
+            timeUnixNano: "1797499268548000000"
+          - attributes:
+              - key: db.system.name
+                value:
+                  stringValue: postgresql
+              - key: db.namespace
+                value:
+                  stringValue: billing
+              - key: postgresql.database.name
+                value:
+                  stringValue: billing
+              - key: postgresql.database.id
+                value:
+                  stringValue: "16386"
+              - key: postgresql.database.owner.name
+                value:
+                  stringValue: billing_owner
+              - key: postgresql.database.encoding
+                value:
+                  stringValue: UTF8
+              - key: postgresql.database.table_count
+                value:
+                  intValue: "1"
+              - key: postgresql.database.reported_table_count
+                value:
+                  intValue: "1"
+              - key: postgresql.schema_collection.interval
+                value:
+                  intValue: "600"
+              - key: postgresql.schema_collection.status
+                value:
+                  stringValue: ok
+            body: {}
+            eventName: db.server.database_definition
+            timeUnixNano: "1797499268549000000"
+          - attributes:
+              - key: db.system.name
+                value:
+                  stringValue: postgresql
+              - key: db.namespace
+                value:
+                  stringValue: empty
+              - key: postgresql.database.name
+                value:
+                  stringValue: empty
+              - key: postgresql.database.id
+                value:
+                  stringValue: "16388"
+              - key: postgresql.database.owner.name
+                value:
+                  stringValue: app_owner
+              - key: postgresql.database.encoding
+                value:
+                  stringValue: UTF8
+              - key: postgresql.database.table_count
+                value:
+                  intValue: "0"
+              - key: postgresql.database.reported_table_count
+                value:
+                  intValue: "0"
+              - key: postgresql.schema_collection.interval
+                value:
+                  intValue: "600"
+              - key: postgresql.schema_collection.status
+                value:
+                  stringValue: ok
+            body: {}
+            eventName: db.server.database_definition
+            timeUnixNano: "1797499268550000000"
+          - attributes:
+              - key: db.system.name
+                value:
+                  stringValue: postgresql
+              - key: db.namespace
+                value:
+                  stringValue: broken
+              - key: postgresql.database.name
+                value:
+                  stringValue: broken
+              - key: postgresql.database.id
+                value:
+                  stringValue: "16390"
+              - key: postgresql.database.owner.name
+                value:
+                  stringValue: app_owner
+              - key: postgresql.database.encoding
+                value:
+                  stringValue: UTF8
+              - key: postgresql.database.table_count
+                value:
+                  intValue: "0"
+              - key: postgresql.database.reported_table_count
+                value:
+                  intValue: "0"
+              - key: postgresql.schema_collection.interval
+                value:
+                  intValue: "600"
+              - key: postgresql.schema_collection.status
+                value:
+                  stringValue: failed
+            body: {}
+            eventName: db.server.database_definition
+            timeUnixNano: "1797499268551000000"
+          - attributes:
+              - key: db.system.name
+                value:
+                  stringValue: postgresql
+              - key: db.namespace
+                value:
+                  stringValue: app|public
+              - key: db.collection.name
+                value:
+                  stringValue: accounts
+              - key: postgresql.database.name
+                value:
+                  stringValue: app
+              - key: postgresql.database.id
+                value:
+                  stringValue: "16384"
+              - key: postgresql.database.owner.name
+                value:
+                  stringValue: app_owner
+              - key: postgresql.database.encoding
+                value:
+                  stringValue: UTF8
+              - key: postgresql.schema.name
+                value:
+                  stringValue: public
+              - key: postgresql.schema.id
+                value:
+                  stringValue: "2200"
+              - key: postgresql.schema.owner.name
+                value:
+                  stringValue: app_owner
+              - key: postgresql.table.id
+                value:
+                  stringValue: "16385"
+              - key: postgresql.table.owner.name
+                value:
+                  stringValue: app_owner
+              - key: postgresql.table.kind
+                value:
+                  stringValue: ordinary
+              - key: postgresql.table.partition_key
+                value:
+                  stringValue: ""
+              - key: postgresql.table.partition_count
+                value:
+                  intValue: "0"
+              - key: postgresql.table.columns
+                value:
+                  arrayValue:
+                    values:
+                      - kvlistValue:
+                          values:
+                            - key: name
+                              value:
+                                stringValue: id
+                            - key: data_type
+                              value:
+                                stringValue: integer
+                            - key: nullable
+                              value:
+                                boolValue: false
+                            - key: default
+                              value:
+                                stringValue: nextval(?::regclass)
+                      - kvlistValue:
+                          values:
+                            - key: name
+                              value:
+                                stringValue: email
+                            - key: data_type
+                              value:
+                                stringValue: text
+                            - key: nullable
+                              value:
+                                boolValue: true
+                            - key: default
+                              value: {}
+              - key: postgresql.table.indexes
+                value:
+                  arrayValue:
+                    values:
+                      - kvlistValue:
+                          values:
+                            - key: is_checkxmin
+                              value:
+                                boolValue: false
+                            - key: is_live
+                              value:
+                                boolValue: true
+                            - key: is_unique
+                              value:
+                                boolValue: true
+                            - key: is_exclusion
+                              value:
+                                boolValue: false
+                            - key: is_clustered
+                              value:
+                                boolValue: false
+                            - key: is_ready
+                              value:
+                                boolValue: true
+                            - key: is_replident
+                              value:
+                                boolValue: false
+                            - key: is_partial
+                              value:
+                                boolValue: false
+                            - key: name
+                              value:
+                                stringValue: accounts_pkey
+                            - key: definition
+                              value:
+                                stringValue: CREATE UNIQUE INDEX accounts_pkey ON
+                                  public.accounts USING btree (id)
+                            - key: is_immediate
+                              value:
+                                boolValue: true
+                            - key: is_valid
+                              value:
+                                boolValue: true
+              - key: postgresql.table.foreign_keys
+                value:
+                  arrayValue: {}
+              - key: postgresql.database.table_count
+                value:
+                  intValue: "9"
+              - key: postgresql.database.reported_table_count
+                value:
+                  intValue: "2"
+              - key: postgresql.table.column_count
+                value:
+                  intValue: "4"
+              - key: postgresql.schema_collection.interval
+                value:
+                  intValue: "600"
+            body: {}
+            eventName: db.server.table_definition
+            timeUnixNano: "1797499268548000000"
+          - attributes:
+              - key: db.system.name
+                value:
+                  stringValue: postgresql
+              - key: db.namespace
+                value:
+                  stringValue: app|sales
+              - key: db.collection.name
+                value:
+                  stringValue: orders
+              - key: postgresql.database.name
+                value:
+                  stringValue: app
+              - key: postgresql.database.id
+                value:
+                  stringValue: "16384"
+              - key: postgresql.database.owner.name
+                value:
+                  stringValue: app_owner
+              - key: postgresql.database.encoding
+                value:
+                  stringValue: UTF8
+              - key: postgresql.schema.name
+                value:
+                  stringValue: sales
+              - key: postgresql.schema.id
+                value:
+                  stringValue: "16400"
+              - key: postgresql.schema.owner.name
+                value:
+                  stringValue: sales_owner
+              - key: postgresql.table.id
+                value:
+                  stringValue: "16401"
+              - key: postgresql.table.owner.name
+                value:
+                  stringValue: sales_owner
+              - key: postgresql.table.kind
+                value:
+                  stringValue: partitioned
+              - key: postgresql.table.partition_key
+                value:
+                  stringValue: RANGE (created_at)
+              - key: postgresql.table.partition_count
+                value:
+                  intValue: "12"
+              - key: postgresql.table.columns
+                value:
+                  arrayValue:
+                    values:
+                      - kvlistValue:
+                          values:
+                            - key: data_type
+                              value:
+                                stringValue: integer
+                            - key: nullable
+                              value:
+                                boolValue: false
+                            - key: default
+                              value: {}
+                            - key: name
+                              value:
+                                stringValue: account_id
+              - key: postgresql.table.indexes
+                value:
+                  arrayValue: {}
+              - key: postgresql.table.foreign_keys
+                value:
+                  arrayValue:
+                    values:
+                      - kvlistValue:
+                          values:
+                            - key: name
+                              value:
+                                stringValue: orders_account_id_fkey
+                            - key: definition
+                              value:
+                                stringValue: FOREIGN KEY (account_id) REFERENCES public.accounts(id)
+              - key: postgresql.database.table_count
+                value:
+                  intValue: "9"
+              - key: postgresql.database.reported_table_count
+                value:
+                  intValue: "2"
+              - key: postgresql.table.column_count
+                value:
+                  intValue: "1"
+              - key: postgresql.schema_collection.interval
+                value:
+                  intValue: "600"
+            body: {}
+            eventName: db.server.table_definition
+            timeUnixNano: "1797499268548000000"
+          - attributes:
+              - key: db.system.name
+                value:
+                  stringValue: postgresql
+              - key: db.namespace
+                value:
+                  stringValue: billing|public
+              - key: db.collection.name
+                value:
+                  stringValue: invoices
+              - key: postgresql.database.name
+                value:
+                  stringValue: billing
+              - key: postgresql.database.id
+                value:
+                  stringValue: "16386"
+              - key: postgresql.database.owner.name
+                value:
+                  stringValue: billing_owner
+              - key: postgresql.database.encoding
+                value:
+                  stringValue: UTF8
+              - key: postgresql.schema.name
+                value:
+                  stringValue: public
+              - key: postgresql.schema.id
+                value:
+                  stringValue: "2200"
+              - key: postgresql.schema.owner.name
+                value:
+                  stringValue: billing_owner
+              - key: postgresql.table.id
+                value:
+                  stringValue: "16387"
+              - key: postgresql.table.owner.name
+                value:
+                  stringValue: billing_owner
+              - key: postgresql.table.kind
+                value:
+                  stringValue: ordinary
+              - key: postgresql.table.partition_key
+                value:
+                  stringValue: ""
+              - key: postgresql.table.partition_count
+                value:
+                  intValue: "0"
+              - key: postgresql.table.columns
+                value:
+                  arrayValue:
+                    values:
+                      - kvlistValue:
+                          values:
+                            - key: data_type
+                              value:
+                                stringValue: bigint
+                            - key: nullable
+                              value:
+                                boolValue: false
+                            - key: default
+                              value: {}
+                            - key: name
+                              value:
+                                stringValue: id
+              - key: postgresql.table.indexes
+                value:
+                  arrayValue: {}
+              - key: postgresql.table.foreign_keys
+                value:
+                  arrayValue: {}
+              - key: postgresql.database.table_count
+                value:
+                  intValue: "1"
+              - key: postgresql.database.reported_table_count
+                value:
+                  intValue: "1"
+              - key: postgresql.table.column_count
+                value:
+                  intValue: "1"
+              - key: postgresql.schema_collection.interval
+                value:
+                  intValue: "600"
+            body: {}
+            eventName: db.server.table_definition
+            timeUnixNano: "1797499268549000000"
+        scope:
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/postgresqlreceiver
+          version: latest

@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -80,6 +81,8 @@ type client interface {
 	getTopQuery(ctx context.Context, limit int64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, error)
 	explainQuery(ctx context.Context, query, queryID, explainFunction string, logger *zap.Logger) (string, error)
 	probeExplainFunction(ctx context.Context, quotedFunctionName string) error
+	getDatabaseDefinitions(ctx context.Context, databases, excludedDatabases []string) ([]databaseDefinition, error)
+	getTableDefinitions(ctx context.Context, maxTables, maxColumns int64) (tableDefinitions, error)
 }
 
 type postgreSQLClient struct {
@@ -1810,4 +1813,156 @@ func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, exclude
 	}
 
 	return finalAttributes, errors.Join(errs...)
+}
+
+// databaseDefinition is a database as described by pg_database.
+type databaseDefinition struct {
+	id       string
+	name     string
+	owner    string
+	encoding string
+}
+
+// tableDefinition is a table as described by the catalog of the database it belongs to.
+type tableDefinition struct {
+	schemaID       string
+	schemaName     string
+	schemaOwner    string
+	id             string
+	name           string
+	owner          string
+	kind           metadata.AttributePostgresqlTableKind
+	partitionKey   string
+	partitionCount int64
+	columnCount    int64
+	// columns, indexes and foreignKeys hold one map per object, decoded from the JSON the catalog
+	// query aggregates, with their definitions obfuscated.
+	columns     []any
+	indexes     []any
+	foreignKeys []any
+}
+
+// tableDefinitions are the tables read from one database. tableCount is the number of tables in
+// the database before max_tables is applied.
+type tableDefinitions struct {
+	tables     []tableDefinition
+	tableCount int64
+}
+
+// Templates and connection-only databases are skipped: their tables can't be read.
+const databaseDefinitionQuery = `/* otel-collector-ignore */ SELECT
+  db.oid::TEXT,
+  db.datname,
+  pg_encoding_to_char(db.encoding),
+  COALESCE(r.rolname, '')
+FROM pg_database db
+  LEFT JOIN pg_roles r ON r.oid = db.datdba
+WHERE NOT db.datistemplate
+  AND db.datallowconn`
+
+// getDatabaseDefinitions implements client. An empty databases list means every database.
+func (c *postgreSQLClient) getDatabaseDefinitions(ctx context.Context, databases, excludedDatabases []string) ([]databaseDefinition, error) {
+	query := databaseDefinitionQuery
+	if len(databases) > 0 {
+		query += "\n  AND db.datname IN (" + quoteDatabaseList(databases) + ")"
+	}
+	if len(excludedDatabases) > 0 {
+		query += "\n  AND db.datname NOT IN (" + quoteDatabaseList(excludedDatabases) + ")"
+	}
+	query += "\nORDER BY db.datname;"
+
+	rows, err := c.client.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query database definitions: %w", err)
+	}
+	defer rows.Close()
+
+	var definitions []databaseDefinition
+	for rows.Next() {
+		var d databaseDefinition
+		if err := rows.Scan(&d.id, &d.name, &d.encoding, &d.owner); err != nil {
+			return nil, fmt.Errorf("failed to scan database definition: %w", err)
+		}
+		definitions = append(definitions, d)
+	}
+	return definitions, rows.Err()
+}
+
+//go:embed templates/tableDefinitionTemplate.tmpl
+var tableDefinitionTemplate string
+
+var tableDefinitionTmpl = template.Must(template.New("tableDefinition").Option("missingkey=error").Parse(tableDefinitionTemplate))
+
+// getTableDefinitions implements client. It reads the tables of the database the client is
+// connected to, since the catalog of a database is only visible from inside it.
+func (c *postgreSQLClient) getTableDefinitions(ctx context.Context, maxTables, maxColumns int64) (tableDefinitions, error) {
+	buf := bytes.Buffer{}
+	if err := tableDefinitionTmpl.Execute(&buf, map[string]any{
+		"maxTables":  maxTables,
+		"maxColumns": maxColumns,
+	}); err != nil {
+		return tableDefinitions{}, fmt.Errorf("failed executing template: %w", err)
+	}
+
+	rows, err := c.client.QueryContext(ctx, buf.String())
+	if err != nil {
+		return tableDefinitions{}, fmt.Errorf("failed to query table definitions: %w", err)
+	}
+	defer rows.Close()
+
+	var result tableDefinitions
+	for rows.Next() {
+		var t tableDefinition
+		var relkind string
+		var columns, indexes, foreignKeys []byte
+		if err = rows.Scan(
+			&t.schemaID, &t.schemaName, &t.schemaOwner,
+			&t.id, &t.name, &t.owner, &relkind,
+			&result.tableCount, &t.partitionKey, &t.partitionCount, &t.columnCount,
+			&columns, &indexes, &foreignKeys,
+		); err != nil {
+			return tableDefinitions{}, fmt.Errorf("failed to scan table definition: %w", err)
+		}
+		var ok bool
+		if t.kind, ok = tableKinds[relkind]; !ok {
+			return tableDefinitions{}, fmt.Errorf("unexpected relkind %q of table %s.%s", relkind, t.schemaName, t.name)
+		}
+		t.partitionKey = obfuscateDefinition(t.partitionKey)
+		if t.columns, err = decodeDefinitions(columns, "default"); err != nil {
+			return tableDefinitions{}, fmt.Errorf("failed to decode columns of table %s.%s: %w", t.schemaName, t.name, err)
+		}
+		if t.indexes, err = decodeDefinitions(indexes, "definition"); err != nil {
+			return tableDefinitions{}, fmt.Errorf("failed to decode indexes of table %s.%s: %w", t.schemaName, t.name, err)
+		}
+		if t.foreignKeys, err = decodeDefinitions(foreignKeys, "definition"); err != nil {
+			return tableDefinitions{}, fmt.Errorf("failed to decode foreign keys of table %s.%s: %w", t.schemaName, t.name, err)
+		}
+		result.tables = append(result.tables, t)
+	}
+	return result, rows.Err()
+}
+
+// tableKinds maps the pg_class relkind codes the table definition query selects to postgresql.table.kind.
+var tableKinds = map[string]metadata.AttributePostgresqlTableKind{
+	"r": metadata.AttributePostgresqlTableKindOrdinary,
+	"p": metadata.AttributePostgresqlTableKindPartitioned,
+	"f": metadata.AttributePostgresqlTableKindForeign,
+}
+
+// decodeDefinitions decodes a JSON array of objects aggregated by the catalog query and
+// obfuscates the SQL held in each object's definitionKey (a column default, an index or
+// constraint definition). JSON null becomes an empty value.
+func decodeDefinitions(data []byte, definitionKey string) ([]any, error) {
+	var objects []map[string]any
+	if err := json.Unmarshal(data, &objects); err != nil {
+		return nil, err
+	}
+	list := make([]any, len(objects))
+	for i, object := range objects {
+		if definition, ok := object[definitionKey].(string); ok {
+			object[definitionKey] = obfuscateDefinition(definition)
+		}
+		list[i] = object
+	}
+	return list, nil
 }

@@ -82,7 +82,10 @@ type postgreSQLScraper struct {
 	serviceInstanceID      string
 	serverEndpoint         serverEndpoint
 	lastExecutionTimestamp time.Time
-	dbVersion              string
+	// lastSchemaCollectionStart is the timestamp of the latest database collection, which the
+	// next one must come after.
+	lastSchemaCollectionStart time.Time
+	dbVersion                 string
 	// backendGrouping follows the attributes enabled on postgresql.backends.
 	backendGrouping backendGrouping
 }
@@ -244,14 +247,11 @@ type dbRetrieval struct {
 // scrape scrapes the metric stats, transforms them and attributes them into a metric slices.
 func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 	databases := p.config.Databases
-	listClient, err := p.clientFactory.getClient(ctx, p.config.ConnectDatabase)
+	listClient, err := p.connectClusterClient(ctx)
 	if err != nil {
-		p.logger.Error("Failed to initialize connection to configured connect_database", zap.String("connect_database", p.config.ConnectDatabase), zap.Error(err))
 		return pmetric.NewMetrics(), err
 	}
 	defer listClient.Close()
-
-	p.ensureDBVersion(ctx, listClient)
 
 	if len(databases) == 0 {
 		dbList, dbErr := listClient.listDatabases(ctx)
@@ -316,13 +316,10 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 }
 
 func (p *postgreSQLScraper) scrapeQuerySamples(ctx context.Context, maxRowsPerQuery int64) (plog.Logs, error) {
-	dbClient, err := p.clientFactory.getClient(ctx, p.config.ConnectDatabase)
+	dbClient, err := p.connectClusterClient(ctx)
 	if err != nil {
-		p.logger.Error("Failed to initialize connection to configured connect_database", zap.String("connect_database", p.config.ConnectDatabase), zap.Error(err))
 		return plog.NewLogs(), err
 	}
-
-	p.ensureDBVersion(ctx, dbClient)
 
 	var errs errsMux
 
@@ -382,7 +379,7 @@ func (p *postgreSQLScraper) isCollectionDue(collectionTime time.Time, interval t
 		return true
 	}
 
-	p.logger.Debug("Skipping the collection of top queries because collection interval has not yet elapsed." +
+	p.logger.Debug("Skipping the collection because collection interval has not yet elapsed." +
 		"last collection time: " + p.lastExecutionTimestamp.String() + ", current collection time: " + collectionTime.String() +
 		", collection interval: " + interval.String())
 	return false
@@ -466,16 +463,13 @@ func (p *postgreSQLScraper) collectQuerySamples(ctx context.Context, dbClient cl
 func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory postgreSQLClientFactory, limit, topNQuery, maxExplainEachInterval int64, mux *errsMux, logger *zap.Logger, collectionTime time.Time) {
 	timestamp := pcommon.NewTimestampFromTime(collectionTime)
 
-	defaultDbClient, err := clientFactory.getClient(ctx, p.config.ConnectDatabase)
+	defaultDbClient, err := p.connectClusterClient(ctx)
 	if err != nil {
-		logger.Error("failed to create db client for configured connect_database", zap.String("connect_database", p.config.ConnectDatabase), zap.Error(err))
 		mux.addPartial(err)
 		return
 	}
 
 	defer defaultDbClient.Close()
-
-	p.ensureDBVersion(ctx, defaultDbClient)
 
 	rows, err := defaultDbClient.getTopQuery(ctx, limit, p.excludedDatabases, p.config.ExcludeUsers, logger)
 	if err != nil {
@@ -658,6 +652,121 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 	}
 }
 
+// scrapeTableDefinitions reports the schema collection's events once per
+// schema_collection.collection_interval; scrapes in between report nothing.
+func (p *postgreSQLScraper) scrapeTableDefinitions(ctx context.Context) (plog.Logs, error) {
+	var errs errsMux
+	collectionTime := time.Now()
+
+	if p.isCollectionDue(collectionTime, p.config.SchemaCollection.CollectionInterval) {
+		p.collectTableDefinitions(ctx, &errs)
+		p.lastExecutionTimestamp = collectionTime
+	}
+
+	rb := p.setupLogsResourceBuilder(p.lb.NewResourceBuilder())
+	return p.lb.Emit(metadata.WithLogsResource(rb.Emit())), errs.combine()
+}
+
+// collectTableDefinitions reports each database as its own collection: its events share the
+// time the database was read, distinct for each database, and each carries the database's counts.
+func (p *postgreSQLScraper) collectTableDefinitions(ctx context.Context, errs *errsMux) {
+	connectClient, err := p.connectClusterClient(ctx)
+	if err != nil {
+		errs.add(err)
+		return
+	}
+	defer connectClient.Close()
+
+	databases, err := connectClient.getDatabaseDefinitions(ctx, p.config.Databases, p.excludedDatabases)
+	if err != nil {
+		p.logger.Error("Failed to list databases for schema collection", zap.Error(err))
+		errs.add(err)
+		return
+	}
+
+	interval := int64(p.config.SchemaCollection.CollectionInterval.Seconds())
+	for _, database := range databases {
+		timestamp := pcommon.NewTimestampFromTime(p.nextSchemaCollectionStart(time.Now()))
+		definitions, err := p.getTableDefinitions(ctx, database.name)
+		if err != nil {
+			// One unreadable database doesn't stop the others from being reported. It is still
+			// reported as failed, so it can't be mistaken for a removed or empty database.
+			p.logger.Error("Failed to collect table definitions", zap.String("database", database.name), zap.Error(err))
+			errs.addPartial(fmt.Errorf("database %q: %w", database.name, err))
+			p.recordDatabaseDefinition(timestamp, database, tableDefinitions{}, interval, metadata.AttributePostgresqlSchemaCollectionStatusFailed)
+			continue
+		}
+		reported := int64(len(definitions.tables))
+		for i := range definitions.tables {
+			table := &definitions.tables[i]
+			p.lb.RecordDbServerTableDefinitionEvent(
+				context.Background(),
+				timestamp,
+				metadata.AttributeDbSystemNamePostgresql,
+				formatNamespace(database.name, table.schemaName),
+				table.name,
+				database.name,
+				database.id,
+				database.owner,
+				database.encoding,
+				definitions.tableCount,
+				reported,
+				table.id,
+				table.owner,
+				table.kind,
+				table.partitionKey,
+				table.partitionCount,
+				table.columns,
+				table.indexes,
+				table.foreignKeys,
+				table.columnCount,
+				table.schemaName,
+				table.schemaID,
+				table.schemaOwner,
+				interval,
+			)
+		}
+		p.recordDatabaseDefinition(timestamp, database, definitions, interval, metadata.AttributePostgresqlSchemaCollectionStatusOk)
+	}
+}
+
+func (p *postgreSQLScraper) recordDatabaseDefinition(timestamp pcommon.Timestamp, database databaseDefinition, definitions tableDefinitions, interval int64, status metadata.AttributePostgresqlSchemaCollectionStatus) {
+	p.lb.RecordDbServerDatabaseDefinitionEvent(
+		context.Background(),
+		timestamp,
+		metadata.AttributeDbSystemNamePostgresql,
+		database.name,
+		database.name,
+		database.id,
+		database.owner,
+		database.encoding,
+		definitions.tableCount,
+		int64(len(definitions.tables)),
+		interval,
+		status,
+	)
+}
+
+// nextSchemaCollectionStart returns the timestamp of a database's collection: now, to the
+// millisecond, but always after the previous one, so that two databases never share a timestamp.
+func (p *postgreSQLScraper) nextSchemaCollectionStart(now time.Time) time.Time {
+	start := now.UTC().Truncate(time.Millisecond)
+	if !start.After(p.lastSchemaCollectionStart) {
+		start = p.lastSchemaCollectionStart.Add(time.Millisecond)
+	}
+	p.lastSchemaCollectionStart = start
+	return start
+}
+
+func (p *postgreSQLScraper) getTableDefinitions(ctx context.Context, database string) (tableDefinitions, error) {
+	dbClient, err := p.clientFactory.getClient(ctx, database)
+	if err != nil {
+		return tableDefinitions{}, err
+	}
+	defer dbClient.Close()
+	return dbClient.getTableDefinitions(ctx, p.config.SchemaCollection.MaxTables, p.config.SchemaCollection.MaxColumns)
+}
+
 // start resolves the credential provider (if a db_auth block is configured)
 // from the host extension map — only available now, at Start — and injects
 // it into the client factory. It also detects the server version once at
@@ -702,6 +811,19 @@ func (p *postgreSQLScraper) metricsVersionEnabled() bool {
 
 func (p *postgreSQLScraper) logsVersionEnabled() bool {
 	return p.config.LogsBuilderConfig.ResourceAttributes.DbSystemVersion.Enabled
+}
+
+// connectClusterClient connects to connect_database, the target of cluster-wide queries, and
+// detects the server version on first use. A failure is logged here; the caller decides how to
+// report it, and closes the client.
+func (p *postgreSQLScraper) connectClusterClient(ctx context.Context) (client, error) {
+	c, err := p.clientFactory.getClient(ctx, p.config.ConnectDatabase)
+	if err != nil {
+		p.logger.Error("Failed to initialize connection to configured connect_database", zap.String("connect_database", p.config.ConnectDatabase), zap.Error(err))
+		return nil, err
+	}
+	p.ensureDBVersion(ctx, c)
+	return c, nil
 }
 
 func (p *postgreSQLScraper) ensureDBVersion(ctx context.Context, c client) {

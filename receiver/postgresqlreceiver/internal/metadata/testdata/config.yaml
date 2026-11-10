@@ -126,9 +126,13 @@ all_set:
       enabled: true
       attributes: ["operation","replication_client"]
   events:
+    db.server.database_definition:
+      enabled: true
     db.server.query_plan:
       enabled: true
     db.server.query_sample:
+      enabled: true
+    db.server.table_definition:
       enabled: true
     db.server.top_query:
       enabled: true
@@ -280,9 +284,13 @@ reaggregate_set:
       enabled: true
       attributes: []
   events:
+    db.server.database_definition:
+      enabled: true
     db.server.query_plan:
       enabled: true
     db.server.query_sample:
+      enabled: true
+    db.server.table_definition:
       enabled: true
     db.server.top_query:
       enabled: true
@@ -434,9 +442,13 @@ none_set:
       enabled: false
       attributes: ["operation","replication_client"]
   events:
+    db.server.database_definition:
+      enabled: false
     db.server.query_plan:
       enabled: false
     db.server.query_sample:
+      enabled: false
+    db.server.table_definition:
       enabled: false
     db.server.top_query:
       enabled: false
