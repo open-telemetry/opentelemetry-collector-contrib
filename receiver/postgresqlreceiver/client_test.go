@@ -4,6 +4,7 @@
 package postgresqlreceiver
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
@@ -11,6 +12,8 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/postgresqlreceiver/internal/metadata"
 )
 
 func TestQuoteDatabaseList(t *testing.T) {
@@ -1154,4 +1157,87 @@ func TestGetIndexStatsRowsErr(t *testing.T) {
 	require.ErrorIs(t, err, iterErr)
 	assert.Len(t, stats, 1)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+var tableDefinitionColumns = []string{
+	"schema_oid", "schema_name", "schema_owner",
+	"table_oid", "table_name", "table_owner", "relkind", "table_count",
+	"partition_key", "partition_count", "column_count",
+	"columns", "indexes", "foreign_keys",
+}
+
+func TestGetTableDefinitionsInvalidJSON(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	mock.ExpectQuery(`FROM pg_class c`).
+		WillReturnRows(sqlmock.NewRows(tableDefinitionColumns).
+			AddRow("2200", "public", "o", "16385", "accounts", "o", "r", int64(1), "", int64(0), int64(1), []byte(`{`), []byte(`[]`), []byte(`[]`)))
+
+	c := &postgreSQLClient{client: db}
+	_, err = c.getTableDefinitions(t.Context(), 10, 10)
+	require.ErrorContains(t, err, "failed to decode columns of table public.accounts")
+}
+
+func TestTableDefinitionTemplateRequiresLimits(t *testing.T) {
+	err := tableDefinitionTmpl.Execute(&bytes.Buffer{}, map[string]any{"maxTables": int64(1)})
+	assert.Error(t, err)
+}
+
+func TestGetTableDefinitionsDecodesAndObfuscates(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	// json_build_object output, spacing included, as PostgreSQL returns it.
+	mock.ExpectQuery(`FROM pg_class c`).
+		WillReturnRows(sqlmock.NewRows(tableDefinitionColumns).
+			AddRow("2200", "public", "o", "16385", "orders", "o", "p", int64(42), "LIST (region)", int64(2), int64(5),
+				[]byte(`[{"name" : "status", "data_type" : "text", "nullable" : false, "default" : "'pending'::text"}, {"name" : "note", "data_type" : "text", "nullable" : true, "default" : null}]`),
+				[]byte(`[{"name" : "orders_live_idx", "definition" : "CREATE INDEX orders_live_idx ON public.orders USING btree (id) WHERE (deleted_at IS NULL)", "is_unique" : false}, {"name" : "orders_active_idx", "definition" : "CREATE INDEX orders_active_idx ON public.orders USING btree (id) WHERE (status = 'active'::text)", "is_unique" : false}, {"name" : "orders_customer_idx", "definition" : "CREATE INDEX orders_customer_idx ON public.orders USING btree (((payload ->> 'customer_id'::text)))", "is_unique" : false}]`),
+				[]byte(`[{"name" : "orders_account_id_fkey", "definition" : "FOREIGN KEY (account_id) REFERENCES accounts(id)"}]`)))
+
+	c := &postgreSQLClient{client: db}
+	definitions, err := c.getTableDefinitions(t.Context(), 10, 2)
+	require.NoError(t, err)
+	assert.Equal(t, int64(42), definitions.tableCount)
+	require.Len(t, definitions.tables, 1)
+	table := definitions.tables[0]
+	assert.Equal(t, metadata.AttributePostgresqlTableKindPartitioned, table.kind)
+	assert.Equal(t, "LIST (region)", table.partitionKey)
+	assert.Equal(t, int64(5), table.columnCount)
+
+	// String and number literals are obfuscated; NULL, JSON paths and the formatting are kept.
+	assert.Equal(t, []any{
+		map[string]any{"name": "status", "data_type": "text", "nullable": false, "default": "?::text"},
+		map[string]any{"name": "note", "data_type": "text", "nullable": true, "default": nil},
+	}, table.columns)
+	definitionsOf := func(list []any) []string {
+		var out []string
+		for _, item := range list {
+			out = append(out, item.(map[string]any)["definition"].(string))
+		}
+		return out
+	}
+	assert.Equal(t, []string{
+		"CREATE INDEX orders_live_idx ON public.orders USING btree (id) WHERE (deleted_at IS NULL)",
+		"CREATE INDEX orders_active_idx ON public.orders USING btree (id) WHERE (status = ?::text)",
+		"CREATE INDEX orders_customer_idx ON public.orders USING btree (((payload ->> 'customer_id'::text)))",
+	}, definitionsOf(table.indexes))
+	assert.Equal(t, []string{"FOREIGN KEY (account_id) REFERENCES accounts(id)"}, definitionsOf(table.foreignKeys))
+}
+
+func TestGetTableDefinitionsEmptyDatabase(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	mock.ExpectQuery(`FROM pg_class c`).WillReturnRows(sqlmock.NewRows(tableDefinitionColumns))
+
+	c := &postgreSQLClient{client: db}
+	definitions, err := c.getTableDefinitions(t.Context(), 10, 10)
+	require.NoError(t, err)
+	assert.Empty(t, definitions.tables)
+	assert.Equal(t, int64(0), definitions.tableCount)
 }

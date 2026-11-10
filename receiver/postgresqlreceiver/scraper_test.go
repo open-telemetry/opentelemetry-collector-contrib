@@ -2711,6 +2711,16 @@ func (*mockClient) getTopQuery(context.Context, int64, []string, []string, *zap.
 	panic("unimplemented")
 }
 
+// getDatabaseDefinitions implements client.
+func (*mockClient) getDatabaseDefinitions(context.Context, []string, []string) ([]databaseDefinition, error) {
+	panic("unimplemented")
+}
+
+// getTableDefinitions implements client.
+func (*mockClient) getTableDefinitions(context.Context, int64, int64) (tableDefinitions, error) {
+	panic("unimplemented")
+}
+
 // close implements postgreSQLClientFactory.
 func (mockSimpleClientFactory) close() error {
 	return nil
@@ -3949,4 +3959,209 @@ func TestServerEndpointUnresolvedOmitsAttributes(t *testing.T) {
 
 	_, ok = res.Attributes().Get("server.port")
 	assert.False(t, ok)
+}
+
+var databaseDefinitionColumns = []string{"oid", "datname", "encoding", "rolname"}
+
+func newTableDefinitionScraper(t *testing.T, cfg *Config) (*postgreSQLScraper, sqlmock.Sqlmock, *recordingClientFactory) {
+	t.Helper()
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Close() })
+
+	factory := &recordingClientFactory{mockSimpleClientFactory: mockSimpleClientFactory{db: db}}
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+	return scraper, mock, factory
+}
+
+func tableDefinitionConfig() *Config {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Databases = []string{}
+	cfg.LogsBuilderConfig.Events.DbServerTableDefinition.Enabled = true
+	return cfg
+}
+
+func TestScrapeTableDefinitions(t *testing.T) {
+	cfg := tableDefinitionConfig()
+	cfg.LogsBuilderConfig.Events.DbServerDatabaseDefinition.Enabled = true
+	cfg.ExcludeDatabases = []string{"rdsadmin"}
+	cfg.SchemaCollection.MaxTables = 7
+	cfg.SchemaCollection.MaxColumns = 3
+	scraper, mock, factory := newTableDefinitionScraper(t, cfg)
+
+	mock.ExpectQuery(`AND db\.datname NOT IN \('rdsadmin'\)\s+ORDER BY db\.datname;`).
+		WillReturnRows(sqlmock.NewRows(databaseDefinitionColumns).
+			AddRow("16384", "app", "UTF8", "app_owner").
+			AddRow("16386", "billing", "UTF8", "billing_owner").
+			AddRow("16388", "empty", "UTF8", "app_owner").
+			AddRow("16390", "broken", "UTF8", "app_owner"))
+	// app has 9 tables, cut to 2 here; accounts has 4 columns, cut to 2.
+	mock.ExpectQuery(`LIMIT 3\s+\) a.*LIMIT 7;`).
+		WillReturnRows(sqlmock.NewRows(tableDefinitionColumns).
+			AddRow("2200", "public", "app_owner", "16385", "accounts", "app_owner", "r", int64(9),
+				"", int64(0), int64(4),
+				[]byte(`[{"name":"id","data_type":"integer","nullable":false,"default":"nextval('accounts_id_seq'::regclass)"},{"name":"email","data_type":"text","nullable":true,"default":null}]`),
+				[]byte(`[{"name":"accounts_pkey","definition":"CREATE UNIQUE INDEX accounts_pkey ON public.accounts USING btree (id)","is_unique":true,"is_exclusion":false,"is_immediate":true,"is_clustered":false,"is_valid":true,"is_checkxmin":false,"is_ready":true,"is_live":true,"is_replident":false,"is_partial":false}]`),
+				[]byte(`[]`)).
+			AddRow("16400", "sales", "sales_owner", "16401", "orders", "sales_owner", "p", int64(9),
+				"RANGE (created_at)", int64(12), int64(1),
+				[]byte(`[{"name":"account_id","data_type":"integer","nullable":false,"default":null}]`),
+				[]byte(`[]`),
+				[]byte(`[{"name":"orders_account_id_fkey","definition":"FOREIGN KEY (account_id) REFERENCES public.accounts(id)"}]`)))
+	mock.ExpectQuery(`LIMIT 7;`).
+		WillReturnRows(sqlmock.NewRows(tableDefinitionColumns).
+			AddRow("2200", "public", "billing_owner", "16387", "invoices", "billing_owner", "r", int64(1),
+				"", int64(0), int64(1), []byte(`[{"name":"id","data_type":"bigint","nullable":false,"default":null}]`), []byte(`[]`), []byte(`[]`)))
+	mock.ExpectQuery(`LIMIT 7;`).WillReturnRows(sqlmock.NewRows(tableDefinitionColumns))
+	mock.ExpectQuery(`LIMIT 7;`).WillReturnError(errors.New("permission denied for database broken"))
+
+	actualLogs, err := scraper.scrapeTableDefinitions(t.Context())
+	// The broken database is a partial failure; the others are still reported.
+	require.Error(t, err)
+	assert.True(t, scrapererror.IsPartialScrapeError(err))
+	require.ErrorContains(t, err, `database "broken"`)
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	// Each database's catalog is read through a connection to that database.
+	assert.Equal(t, []string{defaultPostgreSQLDatabase, "app", "billing", "empty", "broken"}, factory.requestedDatabases)
+
+	// 3 table events, and a database event for every listed database, empty and failed included.
+	type database struct {
+		tableEvents        int
+		tableCount         int64
+		reportedTableCount int64
+		status             string
+	}
+	databases := map[string]*database{}
+	timestamps := map[string]map[pcommon.Timestamp]bool{}
+	tableEventCounts := map[string][][2]int64{}
+	for _, rl := range actualLogs.ResourceLogs().All() {
+		for _, sl := range rl.ScopeLogs().All() {
+			for _, lr := range sl.LogRecords().All() {
+				name, _ := lr.Attributes().Get("postgresql.database.name")
+				d, ok := databases[name.Str()]
+				if !ok {
+					d = &database{}
+					databases[name.Str()] = d
+					timestamps[name.Str()] = map[pcommon.Timestamp]bool{}
+				}
+				timestamps[name.Str()][lr.Timestamp()] = true
+				interval, _ := lr.Attributes().Get("postgresql.schema_collection.interval")
+				assert.Equal(t, int64(600), interval.Int())
+				tableCount, _ := lr.Attributes().Get("postgresql.database.table_count")
+				reported, _ := lr.Attributes().Get("postgresql.database.reported_table_count")
+				switch lr.EventName() {
+				case "db.server.table_definition":
+					d.tableEvents++
+					tableEventCounts[name.Str()] = append(tableEventCounts[name.Str()], [2]int64{tableCount.Int(), reported.Int()})
+				case "db.server.database_definition":
+					status, _ := lr.Attributes().Get("postgresql.schema_collection.status")
+					d.status = status.Str()
+					d.tableCount, d.reportedTableCount = tableCount.Int(), reported.Int()
+				}
+			}
+		}
+	}
+	// Table events carry the same counts as their database event.
+	for name, counts := range tableEventCounts {
+		for _, c := range counts {
+			assert.Equal(t, [2]int64{databases[name].tableCount, databases[name].reportedTableCount}, c, name)
+		}
+	}
+	require.Len(t, databases, 4)
+	assert.Equal(t, database{tableEvents: 2, tableCount: 9, reportedTableCount: 2, status: "ok"}, *databases["app"])
+	assert.Equal(t, database{tableEvents: 1, tableCount: 1, reportedTableCount: 1, status: "ok"}, *databases["billing"])
+	assert.Equal(t, database{tableEvents: 0, tableCount: 0, reportedTableCount: 0, status: "ok"}, *databases["empty"])
+	assert.Equal(t, database{tableEvents: 0, tableCount: 0, reportedTableCount: 0, status: "failed"}, *databases["broken"])
+
+	// Each database is its own collection: one timestamp for all its events, distinct across databases.
+	seen := map[pcommon.Timestamp]bool{}
+	for name, ts := range timestamps {
+		require.Len(t, ts, 1, name)
+		for ts := range ts {
+			assert.False(t, seen[ts], "%s shares a timestamp with another database", name)
+			seen[ts] = true
+		}
+	}
+
+	expectedFile := filepath.Join("testdata", "scraper", "table-definition", "expected.yaml")
+	// golden.WriteLogs(t, expectedFile, actualLogs)
+	expectedLogs, err := golden.ReadLogs(expectedFile)
+	require.NoError(t, err)
+	assert.NoError(t, plogtest.CompareLogs(expectedLogs, actualLogs,
+		plogtest.IgnoreResourceAttributeValue("service.instance.id"),
+		plogtest.IgnoreResourceAttributeValue("server.address"),
+		plogtest.IgnoreTimestamp()))
+}
+
+func TestNextSchemaCollectionStart(t *testing.T) {
+	scraper, _, _ := newTableDefinitionScraper(t, tableDefinitionConfig())
+	base := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+
+	// Truncated to the millisecond and reported in UTC.
+	first := scraper.nextSchemaCollectionStart(base.Add(500 * time.Microsecond).In(time.FixedZone("CET", 3600)))
+	assert.Equal(t, base, first)
+
+	// Two databases read within the same millisecond still get distinct timestamps.
+	second := scraper.nextSchemaCollectionStart(base.Add(900 * time.Microsecond))
+	assert.Equal(t, base.Add(time.Millisecond), second)
+
+	// A clock that steps back can't make a later collection look older.
+	third := scraper.nextSchemaCollectionStart(base.Add(-time.Second))
+	assert.Equal(t, base.Add(2*time.Millisecond), third)
+
+	// Otherwise it is just the current time.
+	fourth := scraper.nextSchemaCollectionStart(base.Add(10 * time.Minute))
+	assert.Equal(t, base.Add(10*time.Minute), fourth)
+}
+
+func TestScrapeTableDefinitionsHonorsCollectionInterval(t *testing.T) {
+	cfg := tableDefinitionConfig()
+	cfg.SchemaCollection.CollectionInterval = time.Hour
+	scraper, mock, _ := newTableDefinitionScraper(t, cfg)
+
+	mock.ExpectQuery(`FROM pg_database`).
+		WillReturnRows(sqlmock.NewRows(databaseDefinitionColumns).AddRow("16384", "app", "UTF8", "app_owner"))
+	mock.ExpectQuery(`FROM pg_class c`).
+		WillReturnRows(sqlmock.NewRows(tableDefinitionColumns).
+			AddRow("2200", "public", "app_owner", "16385", "accounts", "app_owner", "r", int64(1), "", int64(0), int64(0), []byte(`[]`), []byte(`[]`), []byte(`[]`)))
+
+	logs, err := scraper.scrapeTableDefinitions(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, logs.LogRecordCount())
+
+	// The next scrape is within the interval: no queries, no records.
+	logs, err = scraper.scrapeTableDefinitions(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 0, logs.LogRecordCount())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestScrapeTableDefinitionsHonorsDatabasesAndConnectDatabase(t *testing.T) {
+	cfg := tableDefinitionConfig()
+	cfg.Databases = []string{"app"}
+	cfg.ConnectDatabase = "monitoring"
+	scraper, mock, factory := newTableDefinitionScraper(t, cfg)
+
+	mock.ExpectQuery(`AND db\.datname IN \('app'\)\s+ORDER BY`).
+		WillReturnRows(sqlmock.NewRows(databaseDefinitionColumns))
+
+	logs, err := scraper.scrapeTableDefinitions(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 0, logs.LogRecordCount())
+	require.NoError(t, mock.ExpectationsWereMet())
+	assert.Equal(t, []string{"monitoring"}, factory.requestedDatabases)
+}
+
+func TestScrapeTableDefinitionsDatabaseListFailure(t *testing.T) {
+	scraper, mock, _ := newTableDefinitionScraper(t, tableDefinitionConfig())
+
+	mock.ExpectQuery(`FROM pg_database`).WillReturnError(errors.New("connection reset"))
+
+	logs, err := scraper.scrapeTableDefinitions(t.Context())
+	require.ErrorContains(t, err, "connection reset")
+	assert.False(t, scrapererror.IsPartialScrapeError(err))
+	assert.Equal(t, 0, logs.LogRecordCount())
+	require.NoError(t, mock.ExpectationsWereMet())
 }
