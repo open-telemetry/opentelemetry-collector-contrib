@@ -61,6 +61,55 @@ func TestPDBFilterAllows(t *testing.T) {
 			allowed:  []string{"PDB1", "pdb1"},
 			rejected: []string{"PDB2"},
 		},
+		{
+			name:     "a name without wildcards matches exactly",
+			include:  []string{"PDB$SEED"},
+			allowed:  []string{"PDB$SEED", "pdb$seed"},
+			rejected: []string{"PDB$SEED2", "PDBXSEED", "CDB$ROOT"},
+		},
+		{
+			name:     "trailing star matches a prefix",
+			include:  []string{"sales*"},
+			allowed:  []string{"SALES", "SALES_EU", "sales2"},
+			rejected: []string{"PRESALES", "SALE"},
+		},
+		{
+			name:     "leading star matches a suffix",
+			include:  []string{"*SALES"},
+			allowed:  []string{"SALES", "EU_SALES"},
+			rejected: []string{"SALES_EU"},
+		},
+		{
+			name:     "star on both sides matches a substring",
+			include:  []string{"*SALES*"},
+			allowed:  []string{"SALES", "EU_SALES_2", "PRESALES"},
+			rejected: []string{"SALE", "S_ALES"},
+		},
+		{
+			name:     "question mark matches exactly one character",
+			include:  []string{"PDB?"},
+			allowed:  []string{"PDB1", "PDBX", "PDB$"},
+			rejected: []string{"PDB", "PDB12"},
+		},
+		{
+			name:     "underscore and percent are literal",
+			include:  []string{"SALES_EU", "100%"},
+			allowed:  []string{"SALES_EU", "100%"},
+			rejected: []string{"SALESXEU", "100", "1000"},
+		},
+		{
+			name:     "backslash and quote are literal",
+			include:  []string{`A\B*`, "IT'S"},
+			allowed:  []string{`A\B`, `A\BC`, "IT'S"},
+			rejected: []string{"AB", `A\\B`, "ITS"},
+		},
+		{
+			name:     "exclude wins over include with patterns",
+			include:  []string{"SALES*"},
+			exclude:  []string{"*_TEST", "SALES?"},
+			allowed:  []string{"SALES", "SALES_EU"},
+			rejected: []string{"SALES_TEST", "SALES1", "HR"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -76,43 +125,70 @@ func TestPDBFilterAllows(t *testing.T) {
 }
 
 func TestPDBFilterApply(t *testing.T) {
-	const query = "SELECT C.NAME FROM V$SESSION S LEFT JOIN V$CONTAINERS C ON C.CON_ID = S.CON_ID WHERE S.TYPE = 'USER'{pdb_filter}\nFETCH FIRST :1 ROWS ONLY"
+	const prefix = "SELECT C.NAME FROM V$SESSION S LEFT JOIN V$CONTAINERS C ON C.CON_ID = S.CON_ID WHERE S.TYPE = 'USER'"
+	const query = prefix + "{pdb_filter}\nFETCH FIRST :1 ROWS ONLY"
 	tests := []struct {
-		name     string
-		filter   pdbFilter
-		expected string
+		name      string
+		filter    pdbFilter
+		condition string
 	}{
 		{
-			name:     "no filter removes the placeholder",
-			expected: "SELECT C.NAME FROM V$SESSION S LEFT JOIN V$CONTAINERS C ON C.CON_ID = S.CON_ID WHERE S.TYPE = 'USER'\nFETCH FIRST :1 ROWS ONLY",
+			name: "no filter removes the placeholder",
+		},
+		// Names without wildcards give the IN conditions of the exact-name filter.
+		{
+			name:      "exact names only: include",
+			filter:    newPDBFilter(&Config{PDBs: []string{"pdb1", "PDB2"}}),
+			condition: " AND UPPER(C.NAME) IN ('PDB1', 'PDB2')",
 		},
 		{
-			name:     "include only",
-			filter:   newPDBFilter(&Config{PDBs: []string{"pdb1", "PDB2"}}),
-			expected: "SELECT C.NAME FROM V$SESSION S LEFT JOIN V$CONTAINERS C ON C.CON_ID = S.CON_ID WHERE S.TYPE = 'USER' AND UPPER(C.NAME) IN ('PDB1', 'PDB2')\nFETCH FIRST :1 ROWS ONLY",
+			name:      "exact names only: exclude keeps rows outside any container",
+			filter:    newPDBFilter(&Config{ExcludePDBs: []string{"PDB$SEED"}}),
+			condition: " AND (C.NAME IS NULL OR UPPER(C.NAME) NOT IN ('PDB$SEED'))",
 		},
 		{
-			name:     "exclude keeps rows outside any container",
-			filter:   newPDBFilter(&Config{ExcludePDBs: []string{"PDB$SEED"}}),
-			expected: "SELECT C.NAME FROM V$SESSION S LEFT JOIN V$CONTAINERS C ON C.CON_ID = S.CON_ID WHERE S.TYPE = 'USER' AND (C.NAME IS NULL OR UPPER(C.NAME) NOT IN ('PDB$SEED'))\nFETCH FIRST :1 ROWS ONLY",
+			name:      "exact names only: include and exclude, with a quote in a name",
+			filter:    newPDBFilter(&Config{PDBs: []string{"PDB1"}, ExcludePDBs: []string{"it's"}}),
+			condition: " AND UPPER(C.NAME) IN ('PDB1') AND (C.NAME IS NULL OR UPPER(C.NAME) NOT IN ('IT''S'))",
 		},
 		{
-			name:   "include and exclude, with a quote in a name",
-			filter: newPDBFilter(&Config{PDBs: []string{"PDB1"}, ExcludePDBs: []string{"it's"}}),
-			expected: "SELECT C.NAME FROM V$SESSION S LEFT JOIN V$CONTAINERS C ON C.CON_ID = S.CON_ID WHERE S.TYPE = 'USER'" +
-				" AND UPPER(C.NAME) IN ('PDB1') AND (C.NAME IS NULL OR UPPER(C.NAME) NOT IN ('IT''S'))\nFETCH FIRST :1 ROWS ONLY",
+			name:   "patterns only: wildcards become LIKE wildcards and LIKE wildcards are escaped",
+			filter: newPDBFilter(&Config{PDBs: []string{"sales*", "PDB?"}, ExcludePDBs: []string{`a_b%c\d*`}}),
+			condition: ` AND (UPPER(C.NAME) LIKE 'SALES%' ESCAPE '\' OR UPPER(C.NAME) LIKE 'PDB_' ESCAPE '\')` +
+				` AND (C.NAME IS NULL OR NOT (UPPER(C.NAME) LIKE 'A\_B\%C\\D%' ESCAPE '\'))`,
+		},
+		{
+			name:      "patterns only: a quote in a pattern",
+			filter:    newPDBFilter(&Config{PDBs: []string{"it's*"}}),
+			condition: ` AND (UPPER(C.NAME) LIKE 'IT''S%' ESCAPE '\')`,
+		},
+		{
+			name:   "exact names and patterns",
+			filter: newPDBFilter(&Config{PDBs: []string{"sales*", "hr", "it"}, ExcludePDBs: []string{"*_test", "pdb$seed"}}),
+			condition: ` AND (UPPER(C.NAME) IN ('HR', 'IT') OR UPPER(C.NAME) LIKE 'SALES%' ESCAPE '\')` +
+				` AND (C.NAME IS NULL OR (UPPER(C.NAME) NOT IN ('PDB$SEED') AND NOT (UPPER(C.NAME) LIKE '%\_TEST' ESCAPE '\')))`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.expected, tt.filter.apply(query))
+			assert.Equal(t, prefix+tt.condition+"\nFETCH FIRST :1 ROWS ONLY", tt.filter.apply(query))
 		})
 	}
 }
 
-// TestPDBFilterLongNameLists checks that more than maxInListSize names are
-// split into several IN lists, which Oracle accepts, and that a list of at
-// most maxInListSize names stays one IN list.
+// TestPDBFilterTrailingSpaces checks that names ending in a space match as
+// Oracle compares VARCHAR2 values: = and IN compare them exactly.
+func TestPDBFilterTrailingSpaces(t *testing.T) {
+	filter := newPDBFilter(&Config{PDBs: []string{"pdb1 ", "pdb2"}})
+	assert.True(t, filter.allows("PDB1 "))
+	assert.True(t, filter.allows("pdb2"))
+	assert.False(t, filter.allows("PDB1"))
+	assert.False(t, filter.allows("PDB2 "))
+}
+
+// TestPDBFilterLongNameLists checks that more than maxInListSize names without
+// wildcards are split into several IN lists, which Oracle accepts, and that a
+// list of at most maxInListSize names stays one IN list.
 func TestPDBFilterLongNameLists(t *testing.T) {
 	names := make([]string, 2600)
 	for i := range names {
@@ -121,6 +197,8 @@ func TestPDBFilterLongNameLists(t *testing.T) {
 	in := func(op string, names []string) string {
 		return "UPPER(C.NAME) " + op + " ('" + strings.Join(names, "', '") + "')"
 	}
+	const salesLike = `UPPER(C.NAME) LIKE 'SALES%' ESCAPE '\'`
+	const testLike = `UPPER(C.NAME) LIKE '%\_TEST' ESCAPE '\'`
 	tests := []struct {
 		name      string
 		include   []string
@@ -168,14 +246,30 @@ func TestPDBFilterLongNameLists(t *testing.T) {
 			allowed: []string{names[2500], "OTHER"},
 		},
 		{
+			name:      "include: 1001 names and a pattern",
+			include:   append([]string{"sales*"}, names[:1001]...),
+			condition: " AND (" + in("IN", names[:1000]) + " OR " + in("IN", names[1000:1001]) + " OR " + salesLike + ")",
+			allowed:   []string{"SALES_EU"},
+			rejected:  []string{names[1001], "OTHER"},
+		},
+		{
+			name:    "exclude: 2500 names and a pattern",
+			exclude: append(slices.Clone(names[:2500]), "*_test"),
+			condition: " AND (C.NAME IS NULL OR (" + in("NOT IN", names[:1000]) + " AND " + in("NOT IN", names[1000:2000]) +
+				" AND " + in("NOT IN", names[2000:2500]) + " AND NOT (" + testLike + ")))",
+			allowed:  []string{names[2500], "OTHER"},
+			rejected: []string{"SALES_TEST"},
+		},
+		{
 			name:    "include and exclude with more than 1000 names each: exclude wins",
-			include: names[:2500],
-			exclude: names[1500:2600],
+			include: append(slices.Clone(names[:2500]), "SALES*"),
+			exclude: append(slices.Clone(names[1500:2600]), "*_TEST"),
 			condition: " AND (" + in("IN", names[:1000]) + " OR " + in("IN", names[1000:2000]) +
-				" OR " + in("IN", names[2000:2500]) + ")" +
-				" AND (C.NAME IS NULL OR (" + in("NOT IN", names[1500:2500]) + " AND " + in("NOT IN", names[2500:2600]) + "))",
-			allowed:  names[:1500],
-			rejected: append(slices.Clone(names[1500:]), "OTHER"),
+				" OR " + in("IN", names[2000:2500]) + " OR " + salesLike + ")" +
+				" AND (C.NAME IS NULL OR (" + in("NOT IN", names[1500:2500]) + " AND " + in("NOT IN", names[2500:2600]) +
+				" AND NOT (" + testLike + ")))",
+			allowed:  append(slices.Clone(names[:1500]), "SALES_EU"),
+			rejected: append(slices.Clone(names[1500:]), "SALES_TEST", "OTHER"),
 		},
 	}
 	inList := regexp.MustCompile(`UPPER\(C\.NAME\) (NOT IN|IN) \(([^)]*)\)`)
@@ -186,23 +280,25 @@ func TestPDBFilterLongNameLists(t *testing.T) {
 			assert.Equal(t, tt.condition, condition)
 
 			// The IN lists hold at most maxInListSize names and, together, exactly
-			// the names the Go matcher looks up.
+			// the names without wildcards that the Go matcher looks up.
 			listed := map[string][]string{}
 			for _, m := range inList.FindAllStringSubmatch(condition, -1) {
 				list := strings.Split(strings.Trim(m[2], "'"), "', '")
 				assert.LessOrEqual(t, len(list), maxInListSize)
 				listed[m[1]] = append(listed[m[1]], list...)
 			}
-			assert.ElementsMatch(t, filter.include, listed["IN"])
-			assert.ElementsMatch(t, filter.exclude, listed["NOT IN"])
+			assert.ElementsMatch(t, filter.include.literals, listed["IN"])
+			assert.ElementsMatch(t, filter.exclude.literals, listed["NOT IN"])
 
 			for _, pdb := range tt.include {
-				if !slices.Contains(tt.exclude, pdb) {
+				if !strings.ContainsAny(pdb, "*?") && !slices.Contains(tt.exclude, pdb) {
 					assert.True(t, filter.allows(pdb), "container %q should be allowed", pdb)
 				}
 			}
 			for _, pdb := range tt.exclude {
-				assert.False(t, filter.allows(pdb), "container %q should be rejected", pdb)
+				if !strings.ContainsAny(pdb, "*?") {
+					assert.False(t, filter.allows(pdb), "container %q should be rejected", pdb)
+				}
 			}
 			for _, pdb := range tt.allowed {
 				assert.True(t, filter.allows(pdb), "container %q should be allowed", pdb)
@@ -214,11 +310,96 @@ func TestPDBFilterLongNameLists(t *testing.T) {
 	}
 }
 
+// TestPDBPatternLikeMatchesRegexp checks that the LIKE pattern filtering the
+// event queries and the regexp filtering the metric rows give every container
+// name the same verdict.
+func TestPDBPatternLikeMatchesRegexp(t *testing.T) {
+	patterns := []string{
+		"PDB1", "PDB$SEED", "CDB$ROOT", "SALES*", "*SALES", "*SALES*", "PDB?", "?DB*", "*",
+		"SALES_EU", "100%", `A\B`, `A\*`, "IT'S", "*_*", "%", "_", `\`, `\%`, "**", "??",
+	}
+	names := []string{
+		"PDB1", "PDB12", "PDB", "PDB$SEED", "PDBXSEED", "CDB$ROOT", "SALES", "SALES_EU", "SALESXEU",
+		"EU_SALES", "PRESALES2", "100%", "100", "1000", `A\B`, `A\BC`, "AB", "IT'S", "ITS",
+		"%", "_", "X", `\`, `\%`, "XY",
+	}
+	for _, pattern := range patterns {
+		p := newPDBPattern(pattern)
+		for _, name := range names {
+			assert.Equal(t, likeMatches(t, p.like, name), p.re.MatchString(name),
+				"pattern %q (LIKE %q) and name %q", pattern, p.like, name)
+		}
+	}
+}
+
+// likeMatches evaluates name LIKE pattern ESCAPE '\' as Oracle does.
+func likeMatches(t *testing.T, pattern, name string) bool {
+	type token struct {
+		r         rune
+		any, many bool
+	}
+	var tokens []token
+	runes := []rune(pattern)
+	for i := 0; i < len(runes); i++ {
+		switch runes[i] {
+		case '%':
+			tokens = append(tokens, token{many: true})
+		case '_':
+			tokens = append(tokens, token{any: true})
+		case '\\':
+			// Oracle rejects an escape character before any other character.
+			i++
+			require.Less(t, i, len(runes), "LIKE pattern %q ends with the escape character", pattern)
+			require.Contains(t, `%_\`, string(runes[i]), "LIKE pattern %q escapes an ordinary character", pattern)
+			tokens = append(tokens, token{r: runes[i]})
+		default:
+			tokens = append(tokens, token{r: runes[i]})
+		}
+	}
+	var match func(tokens []token, name []rune) bool
+	match = func(tokens []token, name []rune) bool {
+		if len(tokens) == 0 {
+			return len(name) == 0
+		}
+		switch tok := tokens[0]; {
+		case tok.many:
+			for i := 0; i <= len(name); i++ {
+				if match(tokens[1:], name[i:]) {
+					return true
+				}
+			}
+			return false
+		case len(name) == 0:
+			return false
+		case tok.any || tok.r == name[0]:
+			return match(tokens[1:], name[1:])
+		default:
+			return false
+		}
+	}
+	return match(tokens, []rune(name))
+}
+
 // TestPDBFilteredEventQueries checks that every event query puts the filter at
 // the end of its WHERE clause, before FETCH FIRST limits the rows.
 func TestPDBFilteredEventQueries(t *testing.T) {
-	filter := newPDBFilter(&Config{ExcludePDBs: []string{"PDB2"}})
-	const condition = " AND (C.NAME IS NULL OR UPPER(C.NAME) NOT IN ('PDB2'))"
+	filters := map[string]struct {
+		filter    pdbFilter
+		condition string
+	}{
+		"exact": {
+			newPDBFilter(&Config{ExcludePDBs: []string{"PDB2"}}),
+			` AND (C.NAME IS NULL OR UPPER(C.NAME) NOT IN ('PDB2'))`,
+		},
+		"pattern": {
+			newPDBFilter(&Config{ExcludePDBs: []string{"PDB2*"}}),
+			` AND (C.NAME IS NULL OR NOT (UPPER(C.NAME) LIKE 'PDB2%' ESCAPE '\'))`,
+		},
+		"mixed": {
+			newPDBFilter(&Config{ExcludePDBs: []string{"PDB2", "PDB3*"}}),
+			` AND (C.NAME IS NULL OR (UPPER(C.NAME) NOT IN ('PDB2') AND NOT (UPPER(C.NAME) LIKE 'PDB3%' ESCAPE '\')))`,
+		},
+	}
 	queries := map[string]string{
 		"top query":           oracleQueryMetricsSQL,
 		"top query (CDB)":     oracleQueryMetricsCDBSQL,
@@ -228,18 +409,20 @@ func TestPDBFilteredEventQueries(t *testing.T) {
 		"query sample (CDB)":  samplesCDBQuery,
 		"session wait event":  sessionEventQuery,
 	}
-	for name, query := range queries {
-		t.Run(name, func(t *testing.T) {
-			require.Equal(t, 1, strings.Count(query, pdbFilterPlaceholder))
-			rendered := filter.apply(query)
-			assert.NotContains(t, rendered, pdbFilterPlaceholder)
-			conditionAt := strings.Index(rendered, condition)
-			require.Positive(t, conditionAt)
-			assert.Less(t, conditionAt, strings.Index(rendered, "FETCH FIRST"))
-			if groupBy := strings.Index(rendered, "\nGROUP BY"); groupBy >= 0 {
-				assert.Less(t, conditionAt, groupBy, "the filter must apply to rows before they are grouped")
-			}
-		})
+	for filterName, f := range filters {
+		for name, query := range queries {
+			t.Run(filterName+"/"+name, func(t *testing.T) {
+				require.Equal(t, 1, strings.Count(query, pdbFilterPlaceholder))
+				rendered := f.filter.apply(query)
+				assert.NotContains(t, rendered, pdbFilterPlaceholder)
+				conditionAt := strings.Index(rendered, f.condition)
+				require.Positive(t, conditionAt)
+				assert.Less(t, conditionAt, strings.Index(rendered, "FETCH FIRST"))
+				if groupBy := strings.Index(rendered, "\nGROUP BY"); groupBy >= 0 {
+					assert.Less(t, conditionAt, groupBy, "the filter must apply to rows before they are grouped")
+				}
+			})
+		}
 	}
 }
 
@@ -251,7 +434,7 @@ func TestPDBFilterBuildsFilteredEventQueries(t *testing.T) {
 			pdbFilter:             newPDBFilter(&Config{PDBs: []string{"PDB1"}}),
 		}
 		for _, query := range []string{s.buildTopQuerySQL(), s.buildProcedureMetricsSQL(), s.buildQuerySampleSQL()} {
-			assert.Contains(t, query, "AND UPPER(C.NAME) IN ('PDB1')")
+			assert.Contains(t, query, ` AND UPPER(C.NAME) IN ('PDB1')`)
 		}
 	}
 }
@@ -307,6 +490,8 @@ func reportedPDBs(md pmetric.Metrics) map[string][]string {
 					for l := 0; l < m.Sum().DataPoints().Len(); l++ {
 						add(m.Name(), m.Sum().DataPoints().At(l).Attributes())
 					}
+				case pmetric.MetricTypeEmpty, pmetric.MetricTypeHistogram, pmetric.MetricTypeExponentialHistogram, pmetric.MetricTypeSummary:
+					// The receiver records only gauges and sums.
 				}
 			}
 		}
@@ -336,6 +521,17 @@ func TestPDBFilterCDBRootMetrics(t *testing.T) {
 		{
 			name:    "include",
 			include: []string{"pdb1"},
+			expected: map[string][]string{
+				"oracledb.executions":               {"PDB1"},
+				"oracledb.sessions.usage":           {"", "PDB1"},
+				"oracledb.tablespace_size.usage":    {"PDB1"},
+				"oracledb.buffer_cache.utilization": {"PDB1"},
+			},
+		},
+		{
+			name:    "patterns",
+			include: []string{"pdb*"},
+			exclude: []string{"*2"},
 			expected: map[string][]string{
 				"oracledb.executions":               {"PDB1"},
 				"oracledb.sessions.usage":           {"", "PDB1"},
@@ -407,4 +603,38 @@ func TestPDBFilterKeepsDirectPDBMetrics(t *testing.T) {
 
 	s.isCDBRoot = true
 	assert.True(t, s.excludesPDBRow(metricRow{"PDB_NAME": "pdb1"}))
+}
+
+// benchmarkFilterEntries returns count entries, half of them names without
+// wildcards and half patterns, split between the include and exclude lists.
+func benchmarkFilterEntries(count int) (include, exclude []string) {
+	for i := range count / 2 {
+		if i%2 == 0 {
+			include = append(include, fmt.Sprintf("app_%d", i))
+			exclude = append(exclude, fmt.Sprintf("app_%d_test", i))
+		} else {
+			include = append(include, fmt.Sprintf("app_%d_*", i))
+			exclude = append(exclude, fmt.Sprintf("*_%d_tmp?", i))
+		}
+	}
+	return include, exclude
+}
+
+// BenchmarkPDBFilterAllows measures the matching of the per-PDB metric rows,
+// which are filtered in Go.
+func BenchmarkPDBFilterAllows(b *testing.B) {
+	names := make([]string, 50)
+	for i := range names {
+		names[i] = fmt.Sprintf("APP_%d_PROD", i)
+	}
+	for _, count := range []int{0, 10, 500} {
+		b.Run(fmt.Sprintf("entries=%d", count), func(b *testing.B) {
+			include, exclude := benchmarkFilterEntries(count)
+			filter := newPDBFilter(&Config{PDBs: include, ExcludePDBs: exclude})
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				filter.allows(names[i%len(names)])
+			}
+		})
+	}
 }
