@@ -9,6 +9,7 @@ import (
 	"net"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confignet"
@@ -58,9 +59,13 @@ type Config struct {
 	ControllerConfig scraperhelper.ControllerConfig `mapstructure:",squash"`
 	Username         string                         `mapstructure:"username"`
 	Password         configopaque.String            `mapstructure:"password"`
-	Databases        []string                       `mapstructure:"databases"`
-	ExcludeDatabases []string                       `mapstructure:"exclude_databases"`
-	ExcludeUsers     []string                       `mapstructure:"exclude_users"`
+	// Databases scopes metric collection; empty means all non-template databases.
+	// Entries may use the wildcards `*` (any run of characters) and `?` (one character).
+	Databases []string `mapstructure:"databases"`
+	// ExcludeDatabases lists databases left out of metrics, query samples and top queries.
+	// Entries may use the wildcards `*` (any run of characters) and `?` (one character).
+	ExcludeDatabases []string `mapstructure:"exclude_databases"`
+	ExcludeUsers     []string `mapstructure:"exclude_users"`
 	// ConnectDatabase is the connection target for cluster-wide queries.
 	// Defaults to "postgres" (see createDefaultConfig). Independent of
 	// Databases (the reporting scope).
@@ -98,6 +103,18 @@ func (cfg *Config) Validate() error {
 	// instead of this receiver's documented default.
 	if strings.TrimSpace(cfg.ConnectDatabase) == "" {
 		err = multierr.Append(err, errors.New(ErrEmptyConnectDatabase))
+	}
+
+	// Database names become wildcard patterns, which must be valid UTF-8.
+	for _, name := range cfg.Databases {
+		if !utf8.ValidString(name) {
+			err = multierr.Append(err, fmt.Errorf("invalid config: %q in 'databases' is not valid UTF-8", name))
+		}
+	}
+	for _, name := range cfg.ExcludeDatabases {
+		if !utf8.ValidString(name) {
+			err = multierr.Append(err, fmt.Errorf("invalid config: %q in 'exclude_databases' is not valid UTF-8", name))
+		}
 	}
 
 	// Credential source precedence (R12): a static password and a db_auth block
