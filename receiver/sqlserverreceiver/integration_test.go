@@ -660,6 +660,17 @@ func TestDatabaseFilter(t *testing.T) {
 				assert.NotContains(tt, databases, "mydb")
 			},
 		},
+		{
+			// Both patterns match otherdb, which exclude_databases drops.
+			name: "patterns",
+			configure: func(cfg *Config) {
+				cfg.Databases = []string{"MY*", "o?her*"}
+				cfg.ExcludeDatabases = []string{"*rdb"}
+			},
+			check: func(tt *assert.CollectT, databases []string) {
+				assert.Equal(tt, []string{"mydb"}, databases)
+			},
+		},
 	}
 
 	signals := []struct {
@@ -765,6 +776,80 @@ func TestDatabaseFilter(t *testing.T) {
 				}, time.Minute, time.Second)
 				t.Logf("reported databases: %v", databases)
 			})
+		}
+	}
+}
+
+// TestDatabaseFilterMatchesServer runs the filter conditions the receiver sends
+// against SQL Server for pairs of pattern and name, and for pairs of pattern and
+// database ID, and checks that the server and the metric-row filter agree on each.
+func TestDatabaseFilterMatchesServer(t *testing.T) {
+	ci, err := setupContainer()
+	require.NoError(t, err)
+	require.NoError(t, ci.Start(t.Context()))
+	defer testcontainers.CleanupContainer(t, ci)
+
+	p, err := ci.MappedPort(t.Context(), "1433")
+	require.NoError(t, err)
+	db, err := sql.Open("sqlserver", fmt.Sprintf("Server=localhost,%s;User Id=otelcollectoruser;Password=otel-password123;", p.Port()))
+	require.NoError(t, err)
+	defer db.Close()
+
+	// Entries without wildcards are compared with IN, entries with wildcards with
+	// LIKE. Both forms are checked, including names with LIKE metacharacters and
+	// names that end in a space.
+	patterns := []string{
+		"sales", "Sales*", "*sales", "*sales*", "sales_??", "?", "*",
+		"a_b", "a_*", "100%", "100%*", "[ab]db", "[ab]*", `a\b`, `a\*`, "a]b", "a^b", "a-b", "*_*", "x?y", "café", "café*",
+		"sales ", "sales *", "sales?",
+	}
+	names := []string{
+		"", "sales", "SALES", "presales", "sales_eu", "salesxeu", "s", "sales ", "sales  ", "sales x",
+		"a_b", "axb", "100%", "1000", "100%x", "[ab]db", "adb", "bdb", `a\b`, `a\\b`, "ab", "a]b", "a^b", "a-b",
+		"x_y", "xy", "café", "CAFÉ", "cafe", "café ",
+	}
+	for _, pattern := range patterns {
+		for _, filter := range []databaseFilter{
+			newDatabaseFilter(&Config{Databases: []string{pattern}}),
+			newDatabaseFilter(&Config{ExcludeDatabases: []string{pattern}}),
+			// Exact names and patterns together, to check the combined condition.
+			newDatabaseFilter(&Config{Databases: []string{pattern, "zz-literal", "zz*"}}),
+			newDatabaseFilter(&Config{Databases: []string{"*"}, ExcludeDatabases: []string{pattern, "zz-literal", "zz*"}}),
+		} {
+			query := filter.apply("SELECT CASE WHEN 1 = 1{database_filter AND @name} THEN 1 ELSE 0 END")
+			for _, name := range names {
+				var matched int
+				args := append(filter.args(), sql.Named("name", name))
+				require.NoError(t, db.QueryRowContext(t.Context(), query, args...).Scan(&matched), query)
+				assert.Equal(t, filter.allows(name), matched == 1, "pattern %q, database %q, query %s", pattern, name, query)
+			}
+			// The condition on database IDs, for the databases of the server, a NULL ID and
+			// an ID that names no database.
+			idQuery := filter.apply("SELECT v.id, ISNULL(DB_NAME(v.id), N'') FROM (SELECT database_id FROM sys.databases UNION ALL SELECT NULL UNION ALL SELECT 32000) AS v(id) " +
+				"WHERE 1 = 1{database_id_filter AND v.id}")
+			allIDs, err := db.QueryContext(t.Context(), filter.apply("SELECT v.id, ISNULL(DB_NAME(v.id), N'') FROM (SELECT database_id FROM sys.databases UNION ALL SELECT NULL UNION ALL SELECT 32000) AS v(id)"))
+			require.NoError(t, err)
+			expected := map[string]bool{}
+			for allIDs.Next() {
+				var id sql.NullInt64
+				var name string
+				require.NoError(t, allIDs.Scan(&id, &name))
+				expected[fmt.Sprint(id)] = filter.allows(name)
+			}
+			require.NoError(t, allIDs.Close())
+			matchedIDs, err := db.QueryContext(t.Context(), idQuery, filter.args()...)
+			require.NoError(t, err, idQuery)
+			for matchedIDs.Next() {
+				var id sql.NullInt64
+				var name string
+				require.NoError(t, matchedIDs.Scan(&id, &name))
+				assert.True(t, expected[fmt.Sprint(id)], "pattern %q, database %q kept by %s", pattern, name, idQuery)
+				delete(expected, fmt.Sprint(id))
+			}
+			require.NoError(t, matchedIDs.Close())
+			for id, allowed := range expected {
+				assert.False(t, allowed, "pattern %q, database ID %s dropped by %s", pattern, id, idQuery)
+			}
 		}
 	}
 }
