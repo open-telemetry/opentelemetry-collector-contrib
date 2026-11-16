@@ -35,6 +35,19 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
+			desc: "database names that are not valid UTF-8",
+			defaultConfigModifier: func(cfg *Config) {
+				cfg.Username = "otel"
+				cfg.Password = "otel"
+				cfg.Databases = []string{"\xff*"}
+				cfg.ExcludeDatabases = []string{"ok", "bad\xfe"}
+			},
+			expected: []error{
+				errors.New(`invalid config: "\xff*" in 'databases' is not valid UTF-8`),
+				errors.New(`invalid config: "bad\xfe" in 'exclude_databases' is not valid UTF-8`),
+			},
+		},
+		{
 			desc: "missing password",
 			defaultConfigModifier: func(cfg *Config) {
 				cfg.Username = "otel"
