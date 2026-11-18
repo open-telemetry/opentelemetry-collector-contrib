@@ -6,6 +6,7 @@ package batch // import "github.com/open-telemetry/opentelemetry-collector-contr
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"iter"
 	"slices"
 
@@ -98,7 +99,7 @@ func (b *Batch) AddRecord(raw []byte, key string) error {
 	}
 
 	if l := len(data); l == 0 || l > b.maxRecordSize {
-		return ErrRecordLength
+		return fmt.Errorf("%w: encoded_size=%d bytes, max_record_size=%d bytes", ErrRecordLength, l, b.maxRecordSize)
 	}
 
 	b.records = append(b.records, types.PutRecordsRequestEntry{
