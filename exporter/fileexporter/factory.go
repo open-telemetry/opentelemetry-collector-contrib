@@ -5,6 +5,7 @@ package fileexporter // import "github.com/open-telemetry/opentelemetry-collecto
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"time"
@@ -177,13 +178,14 @@ func newFileWriter(path string, shouldAppend bool, rotation *Rotation, flushInte
 	var wc io.WriteCloser
 
 	if rotation == nil {
-		fileFlags := os.O_RDWR | os.O_CREATE
-		if shouldAppend {
-			fileFlags |= os.O_APPEND
-		} else {
-			fileFlags |= os.O_TRUNC
+		if !shouldAppend {
+			if err := truncateRegularFile(path); err != nil {
+				return nil, err
+			}
 		}
-		f, err := os.OpenFile(path, fileFlags, defaultFilePermissions)
+		// Always append so a writer that still holds the file open never
+		// overwrites data written by another writer.
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_APPEND, defaultFilePermissions)
 		if err != nil {
 			return nil, err
 		}
@@ -221,6 +223,25 @@ func newFileWriter(path string, shouldAppend bool, rotation *Rotation, flushInte
 		exporter:      export,
 		flushInterval: flushInterval,
 	}, nil
+}
+
+// truncateRegularFile empties path if it is an existing regular file.
+// It is done separately from opening the file because on Windows,
+// O_TRUNC|O_APPEND opens the file with write access that does not force
+// writes to the end. Other files, such as /dev/stdout or a FIFO, are left
+// alone, as O_TRUNC would ignore them.
+func truncateRegularFile(path string) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	return os.Truncate(path, 0)
 }
 
 // This is the map of already created File exporters for particular configurations.
