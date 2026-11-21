@@ -242,7 +242,7 @@ func TestPipelineAggregateStatusDuringPartialReloadWithError(t *testing.T) {
 	assertErrorEventsMatch(t, componentstatus.StatusRecoverableError, assert.AnError, st)
 }
 
-func TestPipelineAggregateStatusWithStoppedExporter(t *testing.T) {
+func TestPipelineAggregateStatusWithAllExportersStopped(t *testing.T) {
 	agg := status.NewAggregator(status.PriorityPermanent)
 	traces := testhelpers.NewPipelineMetadata(pipeline.SignalTraces)
 
@@ -251,7 +251,25 @@ func TestPipelineAggregateStatusWithStoppedExporter(t *testing.T) {
 
 	st, ok := agg.AggregateStatus(status.Scope(traces.PipelineID.String()), status.Concise)
 	require.True(t, ok)
-	assertEventsMatch(t, componentstatus.StatusStopping, st)
+	assert.Equal(t, componentstatus.StatusPermanentError, st.Status())
+	assert.Error(t, st.Err())
+}
+
+func TestPipelineAggregateStatusWithRunningExporter(t *testing.T) {
+	agg := status.NewAggregator(status.PriorityPermanent)
+	traces := testhelpers.NewPipelineMetadata(pipeline.SignalTraces)
+	secondaryExporterID := componentstatus.NewInstanceID(
+		component.NewIDWithName(component.MustNewType("otlp"), "secondary"),
+		component.KindExporter,
+	).WithPipelines(traces.PipelineID)
+
+	testhelpers.SeedAggregator(agg, traces.InstanceIDs(), componentstatus.StatusOK)
+	agg.RecordStatus(secondaryExporterID, componentstatus.NewEvent(componentstatus.StatusOK))
+	agg.RecordStatus(traces.ExporterID, componentstatus.NewEvent(componentstatus.StatusStopped))
+
+	st, ok := agg.AggregateStatus(status.Scope(traces.PipelineID.String()), status.Concise)
+	require.True(t, ok)
+	assertEventsMatch(t, componentstatus.StatusOK, st)
 }
 
 func TestPipelineAggregateStatusVerbose(t *testing.T) {
