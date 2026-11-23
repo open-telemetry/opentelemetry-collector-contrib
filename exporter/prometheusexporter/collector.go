@@ -863,10 +863,10 @@ Reporting
 func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	c.logger.Debug("collect called")
 
-	inMetrics, resourceAttrs, scopeNames, scopeVersions, scopeSchemaURLs, scopeAttributes := c.accumulator.Collect()
+	inMetrics, resourceAttrs, scopeNames, scopeVersions, scopeSchemaURLs, scopeAttributes, targetInfos := c.accumulator.Collect()
 
 	var droppedSeries int64
-	targetMetrics, targetDropped, err := c.createTargetInfoMetrics(resourceAttrs)
+	targetMetrics, targetDropped, err := c.createTargetInfoMetrics(targetInfos)
 	droppedSeries += int64(targetDropped)
 	if err != nil {
 		if ce := c.logger.Check(zap.DebugLevel, "failed to convert metric"); ce != nil {
