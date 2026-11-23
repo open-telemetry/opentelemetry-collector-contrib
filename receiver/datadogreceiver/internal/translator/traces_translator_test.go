@@ -1318,3 +1318,149 @@ func TestSetSpanEvents(t *testing.T) {
 		assert.Equal(t, "b", arr.Slice().At(1).Str())
 	})
 }
+
+func TestSetMetaStruct(t *testing.T) {
+	// The value of every meta_struct entry is itself a msgpack document, as dd-trace tracers encode it.
+	encode := func(t *testing.T, v any) []byte {
+		b, err := vmsgp.Marshal(v)
+		require.NoError(t, err)
+		return b
+	}
+	// An IAST report as dd-trace-py 4.x sends it with DD_IAST_ENABLED=true.
+	iastReport := map[string]any{
+		"vulnerabilities": []any{
+			map[string]any{
+				"type": "SQL_INJECTION",
+				"evidence": map[string]any{"valueParts": []any{
+					map[string]any{"value": "select * from t where n = '"},
+					map[string]any{"redacted": true, "source": 0, "pattern": "abc"},
+					map[string]any{"value": "'"},
+				}},
+				"location": map[string]any{"spanId": uint64(42), "path": "app.py", "line": 6, "method": "sqli", "stackId": "1"},
+				"hash":     651293933,
+			},
+			map[string]any{
+				"type":     "WEAK_HASH",
+				"evidence": map[string]any{"value": "md5"},
+				"location": map[string]any{"path": "crypto.py", "line": 12},
+				"hash":     1234,
+			},
+		},
+		"sources": []any{
+			map[string]any{"origin": "http.request.parameter", "name": "n", "redacted": true, "pattern": "abc"},
+		},
+	}
+
+	tests := []struct {
+		name       string
+		metaStruct map[string][]byte
+		check      func(t *testing.T, span ptrace.Span)
+	}{
+		{
+			name:       "iast vulnerabilities become span events",
+			metaStruct: map[string][]byte{"iast": encode(t, iastReport)},
+			check: func(t *testing.T, span ptrace.Span) {
+				require.Equal(t, 2, span.Events().Len())
+
+				sqli := span.Events().At(0)
+				assert.Equal(t, "iast.vulnerability", sqli.Name())
+				assert.Equal(t, span.StartTimestamp(), sqli.Timestamp())
+				assert.Equal(t, map[string]any{
+					"iast.type":          "SQL_INJECTION",
+					"iast.hash":          int64(651293933),
+					"iast.evidence":      "select * from t where n = '[redacted]'",
+					"iast.sources":       []any{"http.request.parameter:n"},
+					"iast.span_id":       "42",
+					"iast.stack_id":      "1",
+					"code.file.path":     "app.py",
+					"code.line.number":   int64(6),
+					"code.function.name": "sqli",
+				}, sqli.Attributes().AsRaw())
+
+				weak := span.Events().At(1)
+				assert.Equal(t, "iast.vulnerability", weak.Name())
+				assert.Equal(t, map[string]any{
+					"iast.type":        "WEAK_HASH",
+					"iast.hash":        int64(1234),
+					"iast.evidence":    "md5",
+					"code.file.path":   "crypto.py",
+					"code.line.number": int64(12),
+				}, weak.Attributes().AsRaw())
+
+				_, leaked := span.Attributes().Get("dd.meta_struct.iast")
+				assert.False(t, leaked, "translated iast report must not also surface as an attribute")
+			},
+		},
+		{
+			name:       "other keys are kept as a JSON attribute",
+			metaStruct: map[string][]byte{"_dd.stack": encode(t, map[string]any{"vulnerability": []any{map[string]any{"id": "1", "frames": []any{map[string]any{"file": "app.py", "line": 6}}}}})},
+			check: func(t *testing.T, span ptrace.Span) {
+				assert.Equal(t, 0, span.Events().Len())
+				v, ok := span.Attributes().Get("dd.meta_struct._dd.stack")
+				require.True(t, ok)
+				assert.JSONEq(t, `{"vulnerability":[{"id":"1","frames":[{"file":"app.py","line":6}]}]}`, v.Str())
+			},
+		},
+		{
+			name:       "iast of an unknown shape falls back to a JSON attribute",
+			metaStruct: map[string][]byte{"iast": encode(t, "not a report")},
+			check: func(t *testing.T, span ptrace.Span) {
+				assert.Equal(t, 0, span.Events().Len())
+				v, ok := span.Attributes().Get("dd.meta_struct.iast")
+				require.True(t, ok)
+				assert.Equal(t, `"not a report"`, v.Str())
+			},
+		},
+		{
+			name:       "iast without vulnerabilities falls back to a JSON attribute",
+			metaStruct: map[string][]byte{"iast": encode(t, map[string]any{"unexpected": "shape"})},
+			check: func(t *testing.T, span ptrace.Span) {
+				assert.Equal(t, 0, span.Events().Len())
+				v, ok := span.Attributes().Get("dd.meta_struct.iast")
+				require.True(t, ok)
+				assert.JSONEq(t, `{"unexpected":"shape"}`, v.Str())
+			},
+		},
+		{
+			name: "evidence referencing a missing source is skipped",
+			metaStruct: map[string][]byte{"iast": encode(t, map[string]any{
+				"vulnerabilities": []any{map[string]any{
+					"type":     "SSRF",
+					"evidence": map[string]any{"valueParts": []any{map[string]any{"source": 0}, map[string]any{"source": 1}, map[string]any{"source": 5}, map[string]any{"source": -1}}},
+					"location": map[string]any{"path": "net.py", "line": 3, "method": ""},
+					"hash":     7,
+				}},
+				"sources": []any{map[string]any{"origin": "http.request.body", "name": "url"}},
+			})},
+			check: func(t *testing.T, span ptrace.Span) {
+				require.Equal(t, 1, span.Events().Len())
+				attrs := span.Events().At(0).Attributes()
+				sources, ok := attrs.Get("iast.sources")
+				require.True(t, ok)
+				require.Equal(t, 1, sources.Slice().Len())
+				assert.Equal(t, "http.request.body:url", sources.Slice().At(0).Str())
+				// Empty evidence and an empty location field are not rendered as attributes.
+				_, ok = attrs.Get("iast.evidence")
+				assert.False(t, ok)
+				_, ok = attrs.Get("code.function.name")
+				assert.False(t, ok)
+			},
+		},
+		{
+			name:       "undecodable values are dropped",
+			metaStruct: map[string][]byte{"iast": {0xc1}, "other": {}},
+			check: func(t *testing.T, span ptrace.Span) {
+				assert.Equal(t, 0, span.Events().Len())
+				_, ok := span.Attributes().Get("dd.meta_struct.iast")
+				assert.False(t, ok)
+				_, ok = span.Attributes().Get("dd.meta_struct.other")
+				assert.False(t, ok)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.check(t, translateSingleSpan(t, &pb.Span{TraceID: 1, SpanID: 1, Start: 1000, Duration: 10, MetaStruct: tt.metaStruct}))
+		})
+	}
+}

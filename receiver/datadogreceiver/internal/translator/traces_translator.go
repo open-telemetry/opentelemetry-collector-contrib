@@ -21,6 +21,7 @@ import (
 	"github.com/DataDog/datadog-agent/pkg/proto/pbgo/trace/idx"
 	ddsampler "github.com/DataDog/datadog-agent/pkg/trace/sampler"
 	lru "github.com/hashicorp/golang-lru/v2"
+	"github.com/tinylib/msgp/msgp"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
@@ -362,6 +363,7 @@ func ToTraces(logger *zap.Logger, payload *pb.TracerPayload, req *http.Request, 
 			newSpan.SetSpanID(uInt64ToSpanID(span.SpanID))
 			newSpan.SetStartTimestamp(pcommon.Timestamp(span.Start))
 			newSpan.SetEndTimestamp(pcommon.Timestamp(span.Start + span.Duration))
+			setMetaStruct(span.MetaStruct, newSpan, logger)
 			newSpan.SetParentSpanID(uInt64ToSpanID(span.ParentID))
 			newSpan.SetName(span.Name)
 			newSpan.Status().SetCode(ptrace.StatusCodeOk)
@@ -624,6 +626,151 @@ func metaSpanEvents(raw string, dest ptrace.SpanEventSlice) error {
 	}
 
 	return nil
+}
+
+const (
+	// metaStructAttributePrefix prefixes the span attribute holding a meta_struct entry, as JSON, that has
+	// no dedicated translation.
+	metaStructAttributePrefix = "dd.meta_struct."
+	// iastVulnerabilityEventName is the name of the span event emitted per IAST vulnerability.
+	iastVulnerabilityEventName = "iast.vulnerability"
+	// iastRedacted replaces an evidence part the tracer redacted, so its value is never exposed.
+	iastRedacted = "[redacted]"
+)
+
+// setMetaStruct translates the meta_struct of a Datadog span, whose values are each a msgpack document
+// (for example the "iast" report of Datadog IAST or the "_dd.stack" stack traces). The vulnerabilities of an
+// "iast" report become one span event each; any other entry is kept as a JSON span attribute. Entries that
+// cannot be decoded are dropped.
+func setMetaStruct(metaStruct map[string][]byte, newSpan ptrace.Span, logger *zap.Logger) {
+	for key, raw := range metaStruct {
+		value, _, err := msgp.ReadIntfBytes(raw)
+		if err != nil {
+			logger.Debug("error decoding meta_struct entry", zap.String("key", key), zap.Error(err))
+			continue
+		}
+		if key == "iast" && putIASTEvents(value, newSpan) {
+			continue
+		}
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			logger.Debug("error encoding meta_struct entry", zap.String("key", key), zap.Error(err))
+			continue
+		}
+		newSpan.Attributes().PutStr(metaStructAttributePrefix+key, string(encoded))
+	}
+}
+
+// putIASTEvents adds one span event per vulnerability of a Datadog IAST report, timestamped at the start of
+// the span. It reports whether the value was an IAST report.
+func putIASTEvents(value any, newSpan ptrace.Span) bool {
+	report, ok := value.(map[string]any)
+	if !ok {
+		return false
+	}
+	vulnerabilities, ok := report["vulnerabilities"].([]any)
+	if !ok {
+		return false
+	}
+	sources, _ := report["sources"].([]any)
+	for _, v := range vulnerabilities {
+		vulnerability, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		event := newSpan.Events().AppendEmpty()
+		event.SetName(iastVulnerabilityEventName)
+		event.SetTimestamp(newSpan.StartTimestamp())
+		putIASTVulnerability(event.Attributes(), vulnerability, sources)
+	}
+	return true
+}
+
+func putIASTVulnerability(attrs pcommon.Map, vulnerability map[string]any, sources []any) {
+	putStrIfSet(attrs, "iast.type", vulnerability["type"])
+	if hash, ok := msgpackInt(vulnerability["hash"]); ok {
+		attrs.PutInt("iast.hash", hash)
+	}
+	evidence, _ := vulnerability["evidence"].(map[string]any)
+	rendered, referenced := renderIASTEvidence(evidence)
+	if rendered != "" {
+		attrs.PutStr("iast.evidence", rendered)
+	}
+	putIASTSources(attrs, referenced, sources)
+	location, _ := vulnerability["location"].(map[string]any)
+	putStrIfSet(attrs, string(conventions.CodeFilePathKey), location["path"])
+	if line, ok := msgpackInt(location["line"]); ok {
+		attrs.PutInt(string(conventions.CodeLineNumberKey), line)
+	}
+	putStrIfSet(attrs, string(conventions.CodeFunctionNameKey), location["method"])
+	if spanID, ok := msgpackInt(location["spanId"]); ok {
+		attrs.PutStr("iast.span_id", strconv.FormatUint(uint64(spanID), 10))
+	}
+	putStrIfSet(attrs, "iast.stack_id", location["stackId"])
+}
+
+// renderIASTEvidence joins the parts of an IAST evidence, replacing redacted parts, and returns the indexes
+// of the report sources the parts reference.
+func renderIASTEvidence(evidence map[string]any) (string, []int64) {
+	parts, ok := evidence["valueParts"].([]any)
+	if !ok {
+		value, _ := evidence["value"].(string)
+		return value, nil
+	}
+	var rendered strings.Builder
+	var referenced []int64
+	for _, p := range parts {
+		part, _ := p.(map[string]any)
+		if source, ok := msgpackInt(part["source"]); ok {
+			referenced = append(referenced, source)
+		}
+		if redacted, _ := part["redacted"].(bool); redacted {
+			rendered.WriteString(iastRedacted)
+			continue
+		}
+		value, _ := part["value"].(string)
+		rendered.WriteString(value)
+	}
+	return rendered.String(), referenced
+}
+
+// putIASTSources sets the origin and name of each referenced report source, never its value. A reference
+// to a source the report does not carry is skipped.
+func putIASTSources(attrs pcommon.Map, referenced []int64, sources []any) {
+	names := make([]string, 0, len(referenced))
+	for _, i := range referenced {
+		if i < 0 || i >= int64(len(sources)) {
+			continue
+		}
+		source, _ := sources[i].(map[string]any)
+		origin, _ := source["origin"].(string)
+		name, _ := source["name"].(string)
+		names = append(names, origin+":"+name)
+	}
+	if len(names) == 0 {
+		return
+	}
+	slice := attrs.PutEmptySlice("iast.sources")
+	for _, name := range names {
+		slice.AppendEmpty().SetStr(name)
+	}
+}
+
+func putStrIfSet(attrs pcommon.Map, key string, value any) {
+	if s, ok := value.(string); ok && s != "" {
+		attrs.PutStr(key, s)
+	}
+}
+
+// msgpackInt returns a decoded msgpack integer, which is an int64 or a uint64 depending on how it was encoded.
+func msgpackInt(value any) (int64, bool) {
+	switch v := value.(type) {
+	case int64:
+		return v, true
+	case uint64:
+		return int64(v), true
+	}
+	return 0, false
 }
 
 func putAttributeAnyValue(attrs pcommon.Map, key string, v *pb.AttributeAnyValue) {

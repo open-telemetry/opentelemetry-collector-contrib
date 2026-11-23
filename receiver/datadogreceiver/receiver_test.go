@@ -245,7 +245,7 @@ func TestDatadogInfoEndpoint(t *testing.T) {
 		"/"
 	],
 	"client_drop_p0s": false,
-	"span_meta_structs": false,
+	"span_meta_structs": true,
 	"long_running_spans": false,
 	"config": null
 }`,
@@ -265,7 +265,7 @@ func TestDatadogInfoEndpoint(t *testing.T) {
 		"/api/v0.2/traces"
 	],
 	"client_drop_p0s": false,
-	"span_meta_structs": false,
+	"span_meta_structs": true,
 	"long_running_spans": false,
 	"config": null
 }`,
@@ -287,7 +287,7 @@ func TestDatadogInfoEndpoint(t *testing.T) {
 		"/v1.0/traces"
 	],
 	"client_drop_p0s": false,
-	"span_meta_structs": false,
+	"span_meta_structs": true,
 	"long_running_spans": false,
 	"span_events": true,
 	"config": null
@@ -315,7 +315,7 @@ func TestDatadogInfoEndpoint(t *testing.T) {
 		"/api/v0.2/stats"
 	],
 	"client_drop_p0s": false,
-	"span_meta_structs": false,
+	"span_meta_structs": true,
 	"long_running_spans": false,
 	"config": null
 }`,
@@ -347,7 +347,7 @@ func TestDatadogInfoEndpoint(t *testing.T) {
 		"/api/v0.2/stats"
 	],
 	"client_drop_p0s": false,
-	"span_meta_structs": false,
+	"span_meta_structs": true,
 	"long_running_spans": false,
 	"config": null
 }`,
