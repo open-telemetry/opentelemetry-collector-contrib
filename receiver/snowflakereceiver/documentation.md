@@ -38,7 +38,7 @@ Total query count for database over the last 24 hour window.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {query} | Gauge | Int | Development |
 
 #### Attributes
 
@@ -58,7 +58,7 @@ Blocked query count for warehouse over the last 24 hour window.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| {query} | Gauge | Double | Development |
 
 #### Attributes
 
@@ -132,7 +132,7 @@ Executed query count for warehouse over the last 24 hour window.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| {query} | Gauge | Double | Development |
 
 #### Attributes
 
@@ -166,7 +166,7 @@ Overloaded query count for warehouse over the last 24 hour window.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| {query} | Gauge | Double | Development |
 
 #### Attributes
 
@@ -180,7 +180,7 @@ Number of compute resources queued for provisioning over the last 24 hour window
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| {query} | Gauge | Double | Development |
 
 #### Attributes
 
@@ -384,7 +384,7 @@ Total login attempts for account over the last 24 hour window.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {attempt} | Gauge | Int | Development |
 
 #### Attributes
 
@@ -474,7 +474,7 @@ Number of partitions scanned during query so far over the last 24 hour window.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| {partition} | Gauge | Double | Development |
 
 #### Attributes
 
@@ -594,7 +594,7 @@ Distinct session id's associated with snowflake username over the last 24 hour w
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {session} | Gauge | Int | Development |
 
 #### Attributes
 
