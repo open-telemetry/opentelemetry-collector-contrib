@@ -25,7 +25,7 @@ func AssertEqualProcessorGroupbytraceConfNumTraces(t *testing.T, tt *componentte
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_groupbytrace_conf_num_traces",
 		Description: "Maximum number of traces to hold in the internal storage [Development]",
-		Unit:        "1",
+		Unit:        "{trace}",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},
@@ -70,7 +70,7 @@ func AssertEqualProcessorGroupbytraceNumEventsInQueue(t *testing.T, tt *componen
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_groupbytrace_num_events_in_queue",
 		Description: "Number of events currently in the queue [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},
@@ -84,7 +84,7 @@ func AssertEqualProcessorGroupbytraceNumTracesInMemory(t *testing.T, tt *compone
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_groupbytrace_num_traces_in_memory",
 		Description: "Number of traces currently in the in-memory storage [Development]",
-		Unit:        "1",
+		Unit:        "{trace}",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},
@@ -98,7 +98,7 @@ func AssertEqualProcessorGroupbytraceSpansReleased(t *testing.T, tt *componentte
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_groupbytrace_spans_released",
 		Description: "Spans released to the next consumer [Development]",
-		Unit:        "1",
+		Unit:        "{span}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -114,7 +114,7 @@ func AssertEqualProcessorGroupbytraceTracesEvicted(t *testing.T, tt *componentte
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_groupbytrace_traces_evicted",
 		Description: "Traces evicted from the internal buffer [Development]",
-		Unit:        "1",
+		Unit:        "{trace}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -130,7 +130,7 @@ func AssertEqualProcessorGroupbytraceTracesReleased(t *testing.T, tt *componentt
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_groupbytrace_traces_released",
 		Description: "Traces released to the next consumer [Development]",
-		Unit:        "1",
+		Unit:        "{trace}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,

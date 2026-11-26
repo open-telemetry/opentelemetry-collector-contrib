@@ -67,7 +67,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.ProcessorGroupbytraceConfNumTraces, err = builder.meter.Int64Gauge(
 		"otelcol_processor_groupbytrace_conf_num_traces",
 		metric.WithDescription("Maximum number of traces to hold in the internal storage [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{trace}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ProcessorGroupbytraceEventLatency, err = builder.meter.Int64Histogram(
@@ -86,31 +86,31 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.ProcessorGroupbytraceNumEventsInQueue, err = builder.meter.Int64Gauge(
 		"otelcol_processor_groupbytrace_num_events_in_queue",
 		metric.WithDescription("Number of events currently in the queue [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{event}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ProcessorGroupbytraceNumTracesInMemory, err = builder.meter.Int64Gauge(
 		"otelcol_processor_groupbytrace_num_traces_in_memory",
 		metric.WithDescription("Number of traces currently in the in-memory storage [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{trace}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ProcessorGroupbytraceSpansReleased, err = builder.meter.Int64Counter(
 		"otelcol_processor_groupbytrace_spans_released",
 		metric.WithDescription("Spans released to the next consumer [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{span}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ProcessorGroupbytraceTracesEvicted, err = builder.meter.Int64Counter(
 		"otelcol_processor_groupbytrace_traces_evicted",
 		metric.WithDescription("Traces evicted from the internal buffer [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{trace}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ProcessorGroupbytraceTracesReleased, err = builder.meter.Int64Counter(
 		"otelcol_processor_groupbytrace_traces_released",
 		metric.WithDescription("Traces released to the next consumer [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{trace}"),
 	)
 	errs = errors.Join(errs, err)
 	return &builder, errs

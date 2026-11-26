@@ -12,7 +12,7 @@ Maximum number of traces to hold in the internal storage
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {trace} | Gauge | Int | Development |
 
 ### otelcol_processor_groupbytrace_event_latency
 
@@ -36,7 +36,7 @@ Number of events currently in the queue
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {event} | Gauge | Int | Development |
 
 ### otelcol_processor_groupbytrace_num_traces_in_memory
 
@@ -44,7 +44,7 @@ Number of traces currently in the in-memory storage
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {trace} | Gauge | Int | Development |
 
 ### otelcol_processor_groupbytrace_spans_released
 
@@ -52,7 +52,7 @@ Spans released to the next consumer
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {span} | Sum | Int | true | Development |
 
 ### otelcol_processor_groupbytrace_traces_evicted
 
@@ -60,7 +60,7 @@ Traces evicted from the internal buffer
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {trace} | Sum | Int | true | Development |
 
 ### otelcol_processor_groupbytrace_traces_released
 
@@ -68,4 +68,4 @@ Traces released to the next consumer
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {trace} | Sum | Int | true | Development |
