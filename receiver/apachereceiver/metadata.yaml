@@ -144,7 +144,7 @@ metrics:
     description: The number of connections in different asynchronous states reported by Apache's server-status.
     # Modeled as a status metric per
     # https://opentelemetry.io/docs/specs/semconv/how-to-write-conventions/status-metrics/
-    unit: "1"
+    unit: "{connection}"
     sum:
       value_type: int
       input_type: string
@@ -346,7 +346,7 @@ metrics:
       This metric decodes the scoreboard and presents a count of workers in each state.
     # Modeled as a status metric per
     # https://opentelemetry.io/docs/specs/semconv/how-to-write-conventions/status-metrics/
-    unit: "1"
+    unit: "{worker}"
     sum:
       value_type: int
       monotonic: false
