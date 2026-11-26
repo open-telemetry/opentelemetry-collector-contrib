@@ -234,7 +234,7 @@ metrics:
     enabled: false
     stability: development
     description: "CPU shares set for the container."
-    unit: "1"
+    unit: "{share}"
     gauge:
       value_type: int
   container.cpu.throttling_data.periods:
@@ -318,7 +318,7 @@ metrics:
     enabled: true
     stability: development
     description: "Percent of CPU used by the container."
-    unit: "1"
+    unit: "%"
     gauge:
       value_type: double
   container.memory.active_anon:
@@ -440,7 +440,7 @@ metrics:
     enabled: true
     stability: development
     description: "Percentage of memory used. Not supported on Windows."
-    unit: "1"
+    unit: "%"
     gauge:
       value_type: double
   container.memory.pgfault:
