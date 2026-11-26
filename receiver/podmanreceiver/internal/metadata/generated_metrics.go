@@ -200,7 +200,7 @@ type metricContainerCPUPercent struct {
 func (m *metricContainerCPUPercent) init() {
 	m.data.SetName("container.cpu.percent")
 	m.data.SetDescription("Percent of CPU used by the container.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 }
 
@@ -447,7 +447,7 @@ type metricContainerMemoryPercent struct {
 func (m *metricContainerMemoryPercent) init() {
 	m.data.SetName("container.memory.percent")
 	m.data.SetDescription("Percentage of memory used.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 }
 
