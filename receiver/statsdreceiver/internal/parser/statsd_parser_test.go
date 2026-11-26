@@ -328,7 +328,7 @@ func Test_ParseMessageToMetric(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := parseMessageToMetric(tt.input, false, false)
+			got, err := parseMessageToMetric(tt.input, false, false, nil)
 
 			if tt.err != nil {
 				assert.Equal(t, tt.err, err)
@@ -556,7 +556,7 @@ func Test_ParseMessageToMetricWithMetricType(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := parseMessageToMetric(tt.input, true, false)
+			got, err := parseMessageToMetric(tt.input, true, false, nil)
 
 			if tt.err != nil {
 				assert.Equal(t, tt.err, err)
@@ -621,7 +621,7 @@ func Test_ParseMessageToMetricWithSimpleTags(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := parseMessageToMetric(tt.input, false, true)
+			got, err := parseMessageToMetric(tt.input, false, true, nil)
 
 			if tt.err != nil {
 				assert.Equal(t, tt.err, err)
@@ -2372,7 +2372,7 @@ func Test_ParseMessageToMetricMultiValue(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := parseMessageToMetric(tt.input, false, false)
+			got, err := parseMessageToMetric(tt.input, false, false, nil)
 			if tt.err != nil {
 				assert.Equal(t, tt.err, err)
 				return
