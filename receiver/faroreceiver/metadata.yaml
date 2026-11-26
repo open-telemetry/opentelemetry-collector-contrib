@@ -20,7 +20,7 @@ telemetry:
       enabled: true
       description: Number of Faro events ingested.
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic: true
@@ -28,7 +28,7 @@ telemetry:
       enabled: true
       description: Number of Faro exceptions ingested.
       stability: development
-      unit: "1"
+      unit: "{exception}"
       sum:
         value_type: int
         monotonic: true
@@ -36,7 +36,7 @@ telemetry:
       enabled: true
       description: Number of Faro logs ingested.
       stability: development
-      unit: "1"
+      unit: "{log}"
       sum:
         value_type: int
         monotonic: true
@@ -44,7 +44,7 @@ telemetry:
       enabled: true
       description: Number of Faro measurements ingested.
       stability: development
-      unit: "1"
+      unit: "{measurement}"
       sum:
         value_type: int
         monotonic: true
