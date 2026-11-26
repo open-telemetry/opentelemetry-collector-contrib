@@ -62,19 +62,19 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.ProcessorProbabilisticSamplerCountLogsSampled, err = builder.meter.Int64Counter(
 		"otelcol_processor_probabilistic_sampler_count_logs_sampled",
 		metric.WithDescription("Count of logs that were sampled or not [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{log}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ProcessorProbabilisticSamplerCountSpansProcessed, err = builder.meter.Int64Counter(
 		"otelcol_processor_probabilistic_sampler_count_spans_processed",
 		metric.WithDescription("Count of spans that were sampled or not [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{span}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ProcessorProbabilisticSamplerCountTracesSampled, err = builder.meter.Int64Counter(
 		"otelcol_processor_probabilistic_sampler_count_traces_sampled",
 		metric.WithDescription("[DEPRECATED] Count of spans that were sampled or not [Deprecated]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{span}"),
 	)
 	errs = errors.Join(errs, err)
 	return &builder, errs
