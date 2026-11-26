@@ -12,7 +12,7 @@ Number of statsd metrics received.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {metric} | Sum | Int | true | Development |
 
 ## Feature Gates
 
