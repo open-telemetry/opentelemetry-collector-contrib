@@ -1179,7 +1179,7 @@ type metricElasticsearchBreakerTripped struct {
 func (m *metricElasticsearchBreakerTripped) init() {
 	m.data.SetName("elasticsearch.breaker.tripped")
 	m.data.SetDescription("Total number of times the circuit breaker has been triggered and prevented an out of memory error.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{trip}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -1666,7 +1666,7 @@ type metricElasticsearchClusterPublishedStatesDifferences struct {
 func (m *metricElasticsearchClusterPublishedStatesDifferences) init() {
 	m.data.SetName("elasticsearch.cluster.published_states.differences")
 	m.data.SetDescription("Number of differences between published cluster states.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{difference}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -1757,7 +1757,7 @@ type metricElasticsearchClusterPublishedStatesFull struct {
 func (m *metricElasticsearchClusterPublishedStatesFull) init() {
 	m.data.SetName("elasticsearch.cluster.published_states.full")
 	m.data.SetDescription("Number of published cluster states.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{state}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -1904,7 +1904,7 @@ type metricElasticsearchClusterStateQueue struct {
 func (m *metricElasticsearchClusterStateQueue) init() {
 	m.data.SetName("elasticsearch.cluster.state_queue")
 	m.data.SetDescription("Number of cluster states in queue.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{state}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -1997,7 +1997,7 @@ type metricElasticsearchClusterStateUpdateCount struct {
 func (m *metricElasticsearchClusterStateUpdateCount) init() {
 	m.data.SetName("elasticsearch.cluster.state_update.count")
 	m.data.SetDescription("The number of cluster state update attempts that changed the cluster state since the node started.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{attempt}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -2378,7 +2378,7 @@ type metricElasticsearchIndexCacheSize struct {
 func (m *metricElasticsearchIndexCacheSize) init() {
 	m.data.SetName("elasticsearch.index.cache.size")
 	m.data.SetDescription("The number of elements of the query cache for an index.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{entry}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -3645,7 +3645,7 @@ type metricElasticsearchIndexingPressureMemoryTotalPrimaryRejections struct {
 func (m *metricElasticsearchIndexingPressureMemoryTotalPrimaryRejections) init() {
 	m.data.SetName("elasticsearch.indexing_pressure.memory.total.primary_rejections")
 	m.data.SetDescription("Cumulative number of indexing requests rejected in the primary stage.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{request}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -3697,7 +3697,7 @@ type metricElasticsearchIndexingPressureMemoryTotalReplicaRejections struct {
 func (m *metricElasticsearchIndexingPressureMemoryTotalReplicaRejections) init() {
 	m.data.SetName("elasticsearch.indexing_pressure.memory.total.replica_rejections")
 	m.data.SetDescription("Number of indexing requests rejected in the replica stage.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{request}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -5673,7 +5673,7 @@ type metricElasticsearchNodeScriptCacheEvictions struct {
 func (m *metricElasticsearchNodeScriptCacheEvictions) init() {
 	m.data.SetName("elasticsearch.node.script.cache_evictions")
 	m.data.SetDescription("Total number of times the script cache has evicted old data.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{eviction}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -5725,7 +5725,7 @@ type metricElasticsearchNodeScriptCompilationLimitTriggered struct {
 func (m *metricElasticsearchNodeScriptCompilationLimitTriggered) init() {
 	m.data.SetName("elasticsearch.node.script.compilation_limit_triggered")
 	m.data.SetDescription("Total number of times the script compilation circuit breaker has limited inline script compilations.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{event}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -6964,7 +6964,7 @@ type metricJvmClassesLoaded struct {
 func (m *metricJvmClassesLoaded) init() {
 	m.data.SetName("jvm.classes.loaded")
 	m.data.SetDescription("The number of loaded classes")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{class}")
 	m.data.SetEmptyGauge()
 }
 
@@ -7016,7 +7016,7 @@ type metricJvmGcCollectionsCount struct {
 func (m *metricJvmGcCollectionsCount) init() {
 	m.data.SetName("jvm.gc.collections.count")
 	m.data.SetDescription("The total number of garbage collections that have occurred")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{collection}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -7682,7 +7682,7 @@ type metricJvmThreadsCount struct {
 func (m *metricJvmThreadsCount) init() {
 	m.data.SetName("jvm.threads.count")
 	m.data.SetDescription("The current number of threads")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{thread}")
 	m.data.SetEmptyGauge()
 }
 
