@@ -51,7 +51,7 @@ telemetry:
       extended_documentation: Only produced when franz-go is enabled.
       optional: true
       stability: development
-      unit: "1"
+      unit: "{connection}"
       sum:
         value_type: int
         monotonic: true
@@ -62,7 +62,7 @@ telemetry:
       extended_documentation: Only produced when franz-go is enabled.
       optional: true
       stability: development
-      unit: "1"
+      unit: "{connection}"
       sum:
         value_type: int
         monotonic: true
@@ -136,7 +136,7 @@ telemetry:
       stability: deprecated
       description: The number of received messages.
       extended_documentation: Deprecated in favor of kafka_receiver_records.
-      unit: "1"
+      unit: "{message}"
       sum:
         value_type: int
         monotonic: true
@@ -148,7 +148,7 @@ telemetry:
       description: Current offset lag
       extended_documentation: Reported only for currently assigned partitions after processing at least one record. Reporting stops when a partition is lost, revoked, or terminally paused, and resumes after a reassigned partition processes a record. Temporary backpressure and rewind pauses continue reporting the last observed lag. With eager group_rebalance_strategies (e.g. range), every rebalance revokes all partitions, so each series pauses until that partition's next record; the default cooperative-sticky strategy only affects moved partitions.
       stability: development
-      unit: "1"
+      unit: "{record}"
       gauge:
         value_type: int
         async: true
@@ -157,7 +157,7 @@ telemetry:
       enabled: true
       description: Number of finished partitions
       stability: development
-      unit: "1"
+      unit: "{partition}"
       sum:
         value_type: int
         monotonic: true
@@ -176,7 +176,7 @@ telemetry:
       description: The number of active record-processing calls, including decoding, Consume, and retry backoff.
       extended_documentation: Only produced with independent partition processing. Excludes queued records, completed calls awaiting marking, and calls from stopped assignments. The count returns to zero when an assignment stops.
       stability: development
-      unit: "1"
+      unit: "{record}"
       sum:
         value_type: int
         monotonic: false
@@ -185,7 +185,7 @@ telemetry:
       enabled: true
       description: Number of started partitions
       stability: development
-      unit: "1"
+      unit: "{partition}"
       sum:
         value_type: int
         monotonic: true
@@ -213,7 +213,7 @@ telemetry:
       enabled: true
       description: The number of received records.
       stability: development
-      unit: "1"
+      unit: "{record}"
       sum:
         value_type: int
         monotonic: true
@@ -237,7 +237,7 @@ telemetry:
       enabled: true
       description: Number of log records failed to be unmarshaled
       stability: development
-      unit: "1"
+      unit: "{log}"
       sum:
         value_type: int
         monotonic: true
@@ -246,7 +246,7 @@ telemetry:
       enabled: true
       description: Number of metric points failed to be unmarshaled
       stability: development
-      unit: "1"
+      unit: "{datapoint}"
       sum:
         value_type: int
         monotonic: true
@@ -255,7 +255,7 @@ telemetry:
       enabled: true
       description: Number of profiles failed to be unmarshaled
       stability: development
-      unit: "1"
+      unit: "{profile}"
       sum:
         value_type: int
         monotonic: true
@@ -264,7 +264,7 @@ telemetry:
       enabled: true
       description: Number of spans failed to be unmarshaled
       stability: development
-      unit: "1"
+      unit: "{span}"
       sum:
         value_type: int
         monotonic: true

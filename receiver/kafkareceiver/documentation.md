@@ -14,7 +14,7 @@ Only produced when franz-go is enabled.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {connection} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -30,7 +30,7 @@ Only produced when franz-go is enabled.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {connection} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -151,7 +151,7 @@ Deprecated in favor of kafka_receiver_records.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Deprecated |
+| {message} | Sum | Int | true | Deprecated |
 
 #### Attributes
 
@@ -170,7 +170,7 @@ Reported only for currently assigned partitions after processing at least one re
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {record} | Gauge | Int | Development |
 
 #### Attributes
 
@@ -185,7 +185,7 @@ Number of finished partitions
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {partition} | Sum | Int | true | Development |
 
 ### otelcol_kafka_receiver_partition_data_wait
 
@@ -212,7 +212,7 @@ Only produced with independent partition processing. Excludes queued records, co
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | false | Development |
+| {record} | Sum | Int | false | Development |
 
 #### Attributes
 
@@ -227,7 +227,7 @@ Number of started partitions
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {partition} | Sum | Int | true | Development |
 
 ### otelcol_kafka_receiver_read_latency
 
@@ -272,7 +272,7 @@ The number of received records.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -309,7 +309,7 @@ Number of log records failed to be unmarshaled
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {log} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -324,7 +324,7 @@ Number of metric points failed to be unmarshaled
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {datapoint} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -339,7 +339,7 @@ Number of profiles failed to be unmarshaled
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {profile} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -354,7 +354,7 @@ Number of spans failed to be unmarshaled
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {span} | Sum | Int | true | Development |
 
 #### Attributes
 
