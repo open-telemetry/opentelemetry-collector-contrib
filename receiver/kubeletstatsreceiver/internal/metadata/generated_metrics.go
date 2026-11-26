@@ -748,7 +748,7 @@ type metricContainerMemoryMajorPageFaults struct {
 func (m *metricContainerMemoryMajorPageFaults) init() {
 	m.data.SetName("container.memory.major_page_faults")
 	m.data.SetDescription("Container memory major_page_faults")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{fault}")
 	m.data.SetEmptyGauge()
 }
 
@@ -798,7 +798,7 @@ type metricContainerMemoryPageFaults struct {
 func (m *metricContainerMemoryPageFaults) init() {
 	m.data.SetName("container.memory.page_faults")
 	m.data.SetDescription("Container memory page_faults")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{fault}")
 	m.data.SetEmptyGauge()
 }
 
@@ -2005,7 +2005,7 @@ type metricK8sNodeMemoryMajorPageFaults struct {
 func (m *metricK8sNodeMemoryMajorPageFaults) init() {
 	m.data.SetName("k8s.node.memory.major_page_faults")
 	m.data.SetDescription("Node memory major_page_faults")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{fault}")
 	m.data.SetEmptyGauge()
 }
 
@@ -2055,7 +2055,7 @@ type metricK8sNodeMemoryPageFaults struct {
 func (m *metricK8sNodeMemoryPageFaults) init() {
 	m.data.SetName("k8s.node.memory.page_faults")
 	m.data.SetDescription("Node memory page_faults")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{fault}")
 	m.data.SetEmptyGauge()
 }
 
@@ -2257,7 +2257,7 @@ type metricK8sNodeNetworkErrors struct {
 func (m *metricK8sNodeNetworkErrors) init() {
 	m.data.SetName("k8s.node.network.errors")
 	m.data.SetDescription("Node network errors")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{error}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -3257,7 +3257,7 @@ type metricK8sPodMemoryMajorPageFaults struct {
 func (m *metricK8sPodMemoryMajorPageFaults) init() {
 	m.data.SetName("k8s.pod.memory.major_page_faults")
 	m.data.SetDescription("Pod memory major_page_faults")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{fault}")
 	m.data.SetEmptyGauge()
 }
 
@@ -3357,7 +3357,7 @@ type metricK8sPodMemoryPageFaults struct {
 func (m *metricK8sPodMemoryPageFaults) init() {
 	m.data.SetName("k8s.pod.memory.page_faults")
 	m.data.SetDescription("Pod memory page_faults")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{fault}")
 	m.data.SetEmptyGauge()
 }
 
@@ -3659,7 +3659,7 @@ type metricK8sPodNetworkErrors struct {
 func (m *metricK8sPodNetworkErrors) init() {
 	m.data.SetName("k8s.pod.network.errors")
 	m.data.SetDescription("Pod network errors")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{error}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -4053,7 +4053,7 @@ type metricK8sVolumeInodes struct {
 func (m *metricK8sVolumeInodes) init() {
 	m.data.SetName("k8s.volume.inodes")
 	m.data.SetDescription("The total inodes in the filesystem.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{inode}")
 	m.data.SetEmptyGauge()
 }
 
@@ -4103,7 +4103,7 @@ type metricK8sVolumeInodesFree struct {
 func (m *metricK8sVolumeInodesFree) init() {
 	m.data.SetName("k8s.volume.inodes.free")
 	m.data.SetDescription("The free inodes in the filesystem.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{inode}")
 	m.data.SetEmptyGauge()
 }
 
@@ -4153,7 +4153,7 @@ type metricK8sVolumeInodesUsed struct {
 func (m *metricK8sVolumeInodesUsed) init() {
 	m.data.SetName("k8s.volume.inodes.used")
 	m.data.SetDescription("The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{inode}")
 	m.data.SetEmptyGauge()
 }
 

@@ -64,7 +64,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.node.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Node memory page_faults
             gauge:
               dataPoints:
@@ -72,7 +72,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.node.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Node memory rss
             gauge:
               dataPoints:
@@ -123,7 +123,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Node network IO
             name: k8s.node.network.io
             sum:
@@ -225,7 +225,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory page_faults
             gauge:
               dataPoints:
@@ -233,7 +233,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory rss
             gauge:
               dataPoints:
@@ -284,7 +284,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -386,7 +386,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory page_faults
             gauge:
               dataPoints:
@@ -394,7 +394,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory rss
             gauge:
               dataPoints:
@@ -445,7 +445,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -547,7 +547,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory page_faults
             gauge:
               dataPoints:
@@ -555,7 +555,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory rss
             gauge:
               dataPoints:
@@ -606,7 +606,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -708,7 +708,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory page_faults
             gauge:
               dataPoints:
@@ -716,7 +716,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory rss
             gauge:
               dataPoints:
@@ -767,7 +767,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -869,7 +869,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory page_faults
             gauge:
               dataPoints:
@@ -877,7 +877,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory rss
             gauge:
               dataPoints:
@@ -928,7 +928,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -1030,7 +1030,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory page_faults
             gauge:
               dataPoints:
@@ -1038,7 +1038,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory rss
             gauge:
               dataPoints:
@@ -1089,7 +1089,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -1191,7 +1191,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory page_faults
             gauge:
               dataPoints:
@@ -1199,7 +1199,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory rss
             gauge:
               dataPoints:
@@ -1250,7 +1250,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -1352,7 +1352,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory page_faults
             gauge:
               dataPoints:
@@ -1360,7 +1360,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory rss
             gauge:
               dataPoints:
@@ -1411,7 +1411,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -1513,7 +1513,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory page_faults
             gauge:
               dataPoints:
@@ -1521,7 +1521,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Pod memory rss
             gauge:
               dataPoints:
@@ -1572,7 +1572,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{error}"
           - description: Pod network IO
             name: k8s.pod.network.io
             sum:
@@ -1677,7 +1677,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -1685,7 +1685,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory rss
             gauge:
               dataPoints:
@@ -1807,7 +1807,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -1815,7 +1815,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory rss
             gauge:
               dataPoints:
@@ -1937,7 +1937,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -1945,7 +1945,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory rss
             gauge:
               dataPoints:
@@ -2067,7 +2067,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -2075,7 +2075,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory rss
             gauge:
               dataPoints:
@@ -2197,7 +2197,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -2205,7 +2205,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory rss
             gauge:
               dataPoints:
@@ -2327,7 +2327,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -2335,7 +2335,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory rss
             gauge:
               dataPoints:
@@ -2457,7 +2457,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -2465,7 +2465,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory rss
             gauge:
               dataPoints:
@@ -2587,7 +2587,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -2595,7 +2595,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory rss
             gauge:
               dataPoints:
@@ -2717,7 +2717,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -2725,7 +2725,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory rss
             gauge:
               dataPoints:
@@ -2813,7 +2813,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -2821,7 +2821,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -2829,7 +2829,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest
@@ -2873,7 +2873,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -2881,7 +2881,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -2889,7 +2889,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest
@@ -2933,7 +2933,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -2941,7 +2941,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -2949,7 +2949,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest
@@ -2993,7 +2993,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -3001,7 +3001,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -3009,7 +3009,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest
@@ -3053,7 +3053,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -3061,7 +3061,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -3069,7 +3069,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest
@@ -3113,7 +3113,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -3121,7 +3121,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -3129,7 +3129,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest
@@ -3173,7 +3173,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -3181,7 +3181,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -3189,7 +3189,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest
@@ -3233,7 +3233,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -3241,7 +3241,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -3249,7 +3249,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest

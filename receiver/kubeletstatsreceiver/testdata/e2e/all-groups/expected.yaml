@@ -69,7 +69,7 @@ resources/include:
               unit: "By"
             - name: k8s.pod.memory.major_page_faults
               type: gauge
-              unit: "1"
+              unit: "{fault}"
             - name: k8s.pod.memory.node.utilization
               type: gauge
               unit: "1"
@@ -78,7 +78,7 @@ resources/include:
                   double_value/lte: 1
             - name: k8s.pod.memory.page_faults
               type: gauge
-              unit: "1"
+              unit: "{fault}"
             - name: k8s.pod.memory.rss
               type: gauge
               unit: "By"
@@ -103,7 +103,7 @@ resources/include:
             # not depend on the pod interface names of the CNI in use.
             - name: k8s.pod.network.errors
               type: sum
-              unit: "1"
+              unit: "{error}"
               temporality: cumulative
               monotonic: true
               datapoints/include:
@@ -154,10 +154,10 @@ resources/include:
               unit: "By"
             - name: container.memory.major_page_faults
               type: gauge
-              unit: "1"
+              unit: "{fault}"
             - name: container.memory.page_faults
               type: gauge
-              unit: "1"
+              unit: "{fault}"
             - name: container.memory.rss
               type: gauge
               unit: "By"
@@ -219,10 +219,10 @@ resources/include:
               unit: "By"
             - name: k8s.volume.inodes
               type: gauge
-              unit: "1"
+              unit: "{inode}"
             - name: k8s.volume.inodes.free
               type: gauge
-              unit: "1"
+              unit: "{inode}"
             - name: k8s.volume.inodes.used
               type: gauge
-              unit: "1"
+              unit: "{inode}"

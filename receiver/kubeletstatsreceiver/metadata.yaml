@@ -145,7 +145,7 @@ metrics:
   container.memory.major_page_faults:
     enabled: true
     description: "Container memory major_page_faults"
-    unit: "1"
+    unit: "{fault}"
     stability: development
     gauge:
       value_type: int
@@ -153,7 +153,7 @@ metrics:
   container.memory.page_faults:
     enabled: true
     description: "Container memory page_faults"
-    unit: "1"
+    unit: "{fault}"
     stability: development
     gauge:
       value_type: int
@@ -374,7 +374,7 @@ metrics:
   k8s.node.memory.major_page_faults:
     enabled: true
     description: "Node memory major_page_faults"
-    unit: "1"
+    unit: "{fault}"
     stability: development
     gauge:
       value_type: int
@@ -382,7 +382,7 @@ metrics:
   k8s.node.memory.page_faults:
     enabled: true
     description: "Node memory page_faults"
-    unit: "1"
+    unit: "{fault}"
     stability: development
     gauge:
       value_type: int
@@ -414,7 +414,7 @@ metrics:
   k8s.node.network.errors:
     enabled: true
     description: "Node network errors"
-    unit: "1"
+    unit: "{error}"
     stability: development
     sum:
       value_type: int
@@ -583,7 +583,7 @@ metrics:
   k8s.pod.memory.major_page_faults:
     enabled: true
     description: "Pod memory major_page_faults"
-    unit: "1"
+    unit: "{fault}"
     stability: development
     gauge:
       value_type: int
@@ -601,7 +601,7 @@ metrics:
   k8s.pod.memory.page_faults:
     enabled: true
     description: "Pod memory page_faults"
-    unit: "1"
+    unit: "{fault}"
     stability: development
     gauge:
       value_type: int
@@ -649,7 +649,7 @@ metrics:
   k8s.pod.network.errors:
     enabled: true
     description: "Pod network errors"
-    unit: "1"
+    unit: "{error}"
     stability: development
     sum:
       value_type: int
@@ -705,7 +705,7 @@ metrics:
   k8s.volume.inodes:
     enabled: true
     description: "The total inodes in the filesystem."
-    unit: "1"
+    unit: "{inode}"
     stability: development
     gauge:
       value_type: int
@@ -713,7 +713,7 @@ metrics:
   k8s.volume.inodes.free:
     enabled: true
     description: "The free inodes in the filesystem."
-    unit: "1"
+    unit: "{inode}"
     stability: development
     gauge:
       value_type: int
@@ -721,7 +721,7 @@ metrics:
   k8s.volume.inodes.used:
     enabled: true
     description: "The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems."
-    unit: "1"
+    unit: "{inode}"
     stability: development
     gauge:
       value_type: int

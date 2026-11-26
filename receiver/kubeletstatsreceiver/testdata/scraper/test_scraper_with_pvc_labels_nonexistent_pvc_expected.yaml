@@ -42,7 +42,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -50,7 +50,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -58,7 +58,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest
@@ -105,7 +105,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -113,7 +113,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -121,7 +121,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest
@@ -168,7 +168,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -176,7 +176,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -184,7 +184,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest
@@ -231,7 +231,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -239,7 +239,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -247,7 +247,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest
@@ -294,7 +294,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes
-            unit: "1"
+            unit: "{inode}"
           - description: The free inodes in the filesystem.
             gauge:
               dataPoints:
@@ -302,7 +302,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.free
-            unit: "1"
+            unit: "{inode}"
           - description: The inodes used by the filesystem. This may not equal inodes - free because filesystem may share inodes with other filesystems.
             gauge:
               dataPoints:
@@ -310,7 +310,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.volume.inodes.used
-            unit: "1"
+            unit: "{inode}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version: latest

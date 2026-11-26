@@ -33,10 +33,10 @@ resources/include:
               unit: By
             - name: k8s.node.memory.major_page_faults
               type: gauge
-              unit: "1"
+              unit: "{fault}"
             - name: k8s.node.memory.page_faults
               type: gauge
-              unit: "1"
+              unit: "{fault}"
             - name: k8s.node.memory.rss
               type: gauge
               unit: By
@@ -51,7 +51,7 @@ resources/include:
             # on the interface names of the node it runs on.
             - name: k8s.node.network.errors
               type: sum
-              unit: "1"
+              unit: "{error}"
               temporality: cumulative
               monotonic: true
               datapoints/include:

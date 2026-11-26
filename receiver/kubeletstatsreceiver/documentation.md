@@ -74,7 +74,7 @@ Container memory major_page_faults
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {fault} | Gauge | Int | Development |
 
 ### container.memory.page_faults
 
@@ -82,7 +82,7 @@ Container memory page_faults
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {fault} | Gauge | Int | Development |
 
 ### container.memory.rss
 
@@ -186,7 +186,7 @@ Node memory major_page_faults
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {fault} | Gauge | Int | Development |
 
 ### k8s.node.memory.page_faults
 
@@ -194,7 +194,7 @@ Node memory page_faults
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {fault} | Gauge | Int | Development |
 
 ### k8s.node.memory.rss
 
@@ -226,7 +226,7 @@ Node network errors
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {error} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -304,7 +304,7 @@ Pod memory major_page_faults
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {fault} | Gauge | Int | Development |
 
 ### k8s.pod.memory.page_faults
 
@@ -312,7 +312,7 @@ Pod memory page_faults
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {fault} | Gauge | Int | Development |
 
 ### k8s.pod.memory.rss
 
@@ -344,7 +344,7 @@ Pod network errors
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {error} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -390,7 +390,7 @@ The total inodes in the filesystem.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {inode} | Gauge | Int | Development |
 
 ### k8s.volume.inodes.free
 
@@ -398,7 +398,7 @@ The free inodes in the filesystem.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {inode} | Gauge | Int | Development |
 
 ### k8s.volume.inodes.used
 
@@ -406,7 +406,7 @@ The inodes used by the filesystem. This may not equal inodes - free because file
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {inode} | Gauge | Int | Development |
 
 ## Optional Metrics
 

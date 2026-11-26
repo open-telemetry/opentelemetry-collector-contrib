@@ -74,7 +74,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -82,7 +82,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory RSS.
             name: container.memory.rss
             sum:
@@ -188,7 +188,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -196,7 +196,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory RSS.
             name: container.memory.rss
             sum:
@@ -302,7 +302,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -310,7 +310,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory RSS.
             name: container.memory.rss
             sum:
@@ -416,7 +416,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -424,7 +424,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory RSS.
             name: container.memory.rss
             sum:
@@ -530,7 +530,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -538,7 +538,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory RSS.
             name: container.memory.rss
             sum:
@@ -644,7 +644,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -652,7 +652,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory RSS.
             name: container.memory.rss
             sum:
@@ -758,7 +758,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -766,7 +766,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory RSS.
             name: container.memory.rss
             sum:
@@ -872,7 +872,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -880,7 +880,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory RSS.
             name: container.memory.rss
             sum:
@@ -986,7 +986,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.major_page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory page_faults
             gauge:
               dataPoints:
@@ -994,7 +994,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.page_faults
-            unit: "1"
+            unit: "{fault}"
           - description: Container memory RSS.
             name: container.memory.rss
             sum:
