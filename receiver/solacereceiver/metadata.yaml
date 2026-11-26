@@ -24,7 +24,7 @@ telemetry:
   metrics:
     solacereceiver_dropped_egress_spans:
       enabled: true
-      unit: "1"
+      unit: "{span}"
       description: Number of dropped egress spans
       stability: development
       sum:
@@ -32,7 +32,7 @@ telemetry:
         monotonic: true
     solacereceiver_dropped_span_messages:
       enabled: true
-      unit: "1"
+      unit: "{message}"
       description: Number of dropped span messages
       stability: development
       sum:
@@ -40,7 +40,7 @@ telemetry:
         monotonic: true
     solacereceiver_failed_reconnections:
       enabled: true
-      unit: "1"
+      unit: "{reconnection}"
       description: Number of failed broker reconnections
       stability: development
       sum:
@@ -48,7 +48,7 @@ telemetry:
         monotonic: true
     solacereceiver_fatal_unmarshalling_errors:
       enabled: true
-      unit: "1"
+      unit: "{error}"
       description: Number of fatal message unmarshalling errors
       stability: development
       sum:
@@ -63,7 +63,7 @@ telemetry:
         value_type: int
     solacereceiver_received_span_messages:
       enabled: true
-      unit: "1"
+      unit: "{message}"
       description: Number of received span messages
       stability: development
       sum:
@@ -71,7 +71,7 @@ telemetry:
         monotonic: true
     solacereceiver_receiver_flow_control_recent_retries:
       enabled: true
-      unit: "1"
+      unit: "{retry}"
       description: Most recent/current retry count when flow controlled
       stability: development
       gauge:
@@ -85,7 +85,7 @@ telemetry:
         value_type: int
     solacereceiver_receiver_flow_control_total:
       enabled: true
-      unit: "1"
+      unit: "{event}"
       description: Number of times the receiver instance became flow controlled
       stability: development
       sum:
@@ -93,7 +93,7 @@ telemetry:
         monotonic: true
     solacereceiver_receiver_flow_control_with_single_successful_retry:
       enabled: true
-      unit: "1"
+      unit: "{event}"
       description: Number of times the receiver instance became flow controlled and resolved situations after the first retry
       stability: development
       sum:
@@ -108,7 +108,7 @@ telemetry:
         value_type: int
     solacereceiver_recoverable_unmarshalling_errors:
       enabled: true
-      unit: "1"
+      unit: "{error}"
       description: Number of recoverable message unmarshalling errors
       stability: development
       sum:
@@ -116,7 +116,7 @@ telemetry:
         monotonic: true
     solacereceiver_reported_spans:
       enabled: true
-      unit: "1"
+      unit: "{span}"
       description: Number of reported spans
       stability: development
       sum:
