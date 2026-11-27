@@ -1,0 +1,11 @@
+change_type: bug_fix
+
+component: processor/k8sattributes
+
+note: "With `wait_for_metadata` enabled, wait for the namespace informer (and the other informers pod enrichment depends on) to sync within `wait_for_metadata_timeout`, instead of only the pod informer."
+
+issues: [53621]
+
+subtext:
+
+change_logs: [user]

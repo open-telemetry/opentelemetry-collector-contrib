@@ -5305,6 +5305,38 @@ func TestWaitForMetadata(t *testing.T) {
 	}
 }
 
+func TestWaitForMetadataWaitsForNamespaceInformer(t *testing.T) {
+	neverSyncedNamespaceInformer := func(client clientmeta.Interface) cache.SharedInformer {
+		return &neverSyncedFakeClient{NewFakeNamespaceInformer(client)}
+	}
+	for _, tc := range []struct {
+		name     string
+		provider InformerProviderNamespace
+		wantErr  string
+	}{
+		{name: "namespace informer synced", provider: NewFakeNamespaceInformer},
+		{name: "namespace informer never synced", provider: neverSyncedNamespaceInformer, wantErr: "failed to wait for caches to sync"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := New(componenttest.NewNopTelemetrySettings(), k8sconfig.APIConfig{}, ExtractionRules{}, Filters{}, []Association{}, Excludes{}, newFakeAPIClientset,
+				InformersFactoryList{newInformer: NewFakeInformer, newNamespaceInformer: tc.provider, newReplicaSetInformer: NewFakeReplicaSetInformer},
+				true, 200*time.Millisecond, 0, 120*time.Second, KubeletConfig{})
+			require.NoError(t, err)
+			defer c.Stop()
+
+			start := time.Now()
+			err = c.Start()
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.EqualError(t, err, tc.wantErr)
+			// Must fail at wait_for_metadata_timeout, not after the 5s dependency wait.
+			assert.Less(t, time.Since(start), 3*time.Second)
+		})
+	}
+}
+
 func Test_parseServiceVersionFromImage(t *testing.T) {
 	tests := []struct {
 		name  string
