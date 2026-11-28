@@ -30,6 +30,8 @@ const (
 	K8sServiceType EndpointType = "k8s.service"
 	// K8sIngressType is a ingress endpoint.
 	K8sIngressType EndpointType = "k8s.ingress"
+	// K8sEndpointSliceType is a Kubernetes EndpointSlice backend endpoint.
+	K8sEndpointSliceType EndpointType = "k8s.endpointslice"
 	// K8sNodeType is a Kubernetes Node endpoint.
 	K8sNodeType EndpointType = "k8s.node"
 	// HostPortType is a hostport endpoint.
@@ -42,6 +44,7 @@ var (
 	_ EndpointDetails = (*Pod)(nil)
 	_ EndpointDetails = (*Port)(nil)
 	_ EndpointDetails = (*K8sService)(nil)
+	_ EndpointDetails = (*K8sEndpointSlice)(nil)
 	_ EndpointDetails = (*K8sNode)(nil)
 	_ EndpointDetails = (*HostPort)(nil)
 	_ EndpointDetails = (*Container)(nil)
@@ -171,6 +174,86 @@ func (s *K8sIngress) Env() EndpointEnv {
 
 func (*K8sIngress) Type() EndpointType {
 	return K8sIngressType
+}
+
+// K8sEndpointSlice is a discovered backend endpoint from a Kubernetes EndpointSlice.
+type K8sEndpointSlice struct {
+	// Name of the EndpointSlice.
+	Name string
+	// UID is the unique ID in the cluster for the EndpointSlice.
+	UID string
+	// Namespace of the EndpointSlice.
+	Namespace string
+	// Address is the backend endpoint address (IPv4, IPv6, or FQDN).
+	Address string
+	// AddressType is the type of address (IPv4, IPv6, or FQDN).
+	AddressType string
+	// Service is the Kubernetes Service associated with this EndpointSlice.
+	Service K8sService
+	// PodName is the name of the backing Pod when TargetRef references a Pod.
+	PodName string
+	// PodUID is the unique ID of the backing Pod when TargetRef references a Pod.
+	PodUID string
+	// PodNamespace is the namespace of the backing Pod when TargetRef references a Pod.
+	PodNamespace string
+	// NodeName is the name of the node hosting this endpoint, if known.
+	NodeName string
+	// Zone is the topology zone of this endpoint, if known.
+	Zone string
+	// TargetRefKind is the kind of the object referenced by TargetRef, if present.
+	TargetRefKind string
+	// TargetRefName is the name of the object referenced by TargetRef, if present.
+	TargetRefName string
+	// PortName is the name of the endpoint port.
+	PortName string
+	// Port is the numeric port of the endpoint.
+	Port uint16
+	// Protocol is the IP protocol for the port (e.g. TCP, UDP, SCTP).
+	Protocol string
+	// Ready indicates whether the endpoint is ready to receive traffic.
+	Ready *bool
+	// Serving indicates whether the endpoint is serving traffic.
+	Serving *bool
+	// Terminating indicates whether the endpoint is terminating.
+	Terminating *bool
+}
+
+// Env returns the rule evaluation environment for this EndpointSlice backend.
+// Volatile EndpointSlice metadata (Name, UID) is intentionally excluded so that
+// slice repacks do not trigger unnecessary endpoint change restarts.
+func (e *K8sEndpointSlice) Env() EndpointEnv {
+	return map[string]any{
+		"namespace":    e.Namespace,
+		"address":      e.Address,
+		"address_type": e.AddressType,
+		"service":      e.Service.Env(),
+		"pod": EndpointEnv{
+			"name":      e.PodName,
+			"uid":       e.PodUID,
+			"namespace": e.PodNamespace,
+		},
+		"node_name":       e.NodeName,
+		"zone":            e.Zone,
+		"target_ref_kind": e.TargetRefKind,
+		"target_ref_name": e.TargetRefName,
+		"port_name":       e.PortName,
+		"port":            e.Port,
+		"protocol":        e.Protocol,
+		"ready":           optionalBoolEnv(e.Ready),
+		"serving":         optionalBoolEnv(e.Serving),
+		"terminating":     optionalBoolEnv(e.Terminating),
+	}
+}
+
+func (*K8sEndpointSlice) Type() EndpointType {
+	return K8sEndpointSliceType
+}
+
+func optionalBoolEnv(b *bool) any {
+	if b == nil {
+		return nil
+	}
+	return *b
 }
 
 // Pod is a discovered k8s pod.
