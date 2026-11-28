@@ -164,6 +164,14 @@ None
 |--------------------|-------------------|
 | k8s.namespace.name | \`namespace\`     |
 
+`type == "k8s.endpointslice"`
+
+| Resource Attribute | Default       |
+|--------------------|---------------|
+| k8s.namespace.name | \`namespace\` |
+| k8s.pod.name       | \`pod.name\`  |
+| k8s.pod.uid        | \`pod.uid\`   |
+
 See `redis/2` in [examples](#examples).
 
 
@@ -283,6 +291,38 @@ targeting it will have different variables available.
 | scheme         | Scheme represents whether the ingress path is accessible via HTTPS or HTTP.           | String                        |
 | host           | Host is the FQDN that map to backends                                                 | String                        |
 | path           | Path that map requests to backends                                                    | String                        |
+
+### Kubernetes EndpointSlice
+
+| Variable             | Description                                                                                       | Data Type                     |
+|----------------------|---------------------------------------------------------------------------------------------------|-------------------------------|
+| type                 | `"k8s.endpointslice"`                                                                             | String                        |
+| id                   | ID of source endpoint                                                                             | String                        |
+| endpoint             | Backend target address and port (`host:port`, with IPv6 bracketed)                                | String                        |
+| host                 | Backend host or IP address derived from `endpoint`                                                | String                        |
+| namespace            | The namespace of the EndpointSlice                                                                | String                        |
+| address              | Backend endpoint address                                                                          | String                        |
+| address_type         | The address type of the EndpointSlice (`IPv4`, `IPv6`, or `FQDN`)                                 | String                        |
+| port                 | Numeric backend port                                                                              | Integer                       |
+| port_name            | The name of the backend port                                                                      | String                        |
+| protocol             | The IP protocol for the port (`TCP`, `UDP`, or `SCTP`)                                            | String                        |
+| node_name            | The name of the node hosting this endpoint, or empty string if unknown                            | String                        |
+| zone                 | The topology zone of this endpoint, or empty string if unknown                                    | String                        |
+| target_ref_kind      | The kind of the object referenced by `targetRef`, or empty string if absent                       | String                        |
+| target_ref_name      | The name of the object referenced by `targetRef`, or empty string if absent                       | String                        |
+| ready                | Whether the endpoint is ready, or `nil` if unknown                                                | Boolean (nullable)            |
+| serving              | Whether the endpoint is serving, or `nil` if unknown                                              | Boolean (nullable)            |
+| terminating          | Whether the endpoint is terminating, or `nil` if unknown                                          | Boolean (nullable)            |
+| pod.name             | The name of the backing pod, or empty string if not backed by a pod                               | String                        |
+| pod.uid              | The unique ID of the backing pod, or empty string if not backed by a pod                          | String                        |
+| pod.namespace        | The namespace of the backing pod, or empty string if not backed by a pod                          | String                        |
+| service.name         | The name of the associated Kubernetes service                                                     | String                        |
+| service.namespace    | The namespace of the associated Kubernetes service                                                | String                        |
+| service.uid          | The unique ID of the associated Kubernetes service                                                | String                        |
+| service.labels       | The map of labels set on the associated service                                                   | Map with String key and value |
+| service.annotations  | The map of annotations set on the associated service                                              | Map with String key and value |
+| service.cluster_ip   | The cluster IP assigned to the associated service                                                 | String                        |
+| service.service_type | The type of the associated Kubernetes service: ClusterIP, NodePort, LoadBalancer, ExternalName    | String                        |
 
 ### Kubernetes Node
 

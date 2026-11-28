@@ -45,6 +45,69 @@ var serviceEndpoint = observer.Endpoint{
 	Details: &service,
 }
 
+var endpointSliceEndpoint = observer.Endpoint{
+	ID:     "k8s_observer/default/service-1/10.0.0.1:8080/TCP",
+	Target: "10.0.0.1:8080",
+	Details: &observer.K8sEndpointSlice{
+		Name:        "service-1-abcde",
+		UID:         "slice-uid-1",
+		Namespace:   "default",
+		Address:     "10.0.0.1",
+		AddressType: "IPv4",
+		Service: observer.K8sService{
+			UID:       "uid-1",
+			Namespace: "default",
+			Name:      "service-1",
+			Labels: map[string]string{
+				"app":    "redis2",
+				"region": "west-1",
+			},
+			Annotations: map[string]string{
+				"prometheus.io/scrape": "true",
+				"prometheus.io/port":   "8080",
+			},
+			ClusterIP:   "10.96.0.1",
+			ServiceType: "ClusterIP",
+		},
+		PodName:       "pod-1",
+		PodUID:        "uid-1",
+		PodNamespace:  "default",
+		NodeName:      "node-1",
+		Zone:          "us-east-1a",
+		TargetRefKind: "Pod",
+		TargetRefName: "pod-1",
+		PortName:      "metrics",
+		Port:          8080,
+		Protocol:      "TCP",
+		Ready:         new(true),
+		Serving:       new(true),
+		Terminating:   new(false),
+	},
+}
+
+var endpointSliceEndpointNilConditions = observer.Endpoint{
+	ID:     "k8s_observer/default/service-1/[fd00::1]:9090/TCP",
+	Target: "[fd00::1]:9090",
+	Details: &observer.K8sEndpointSlice{
+		Name:        "service-1-v6",
+		UID:         "slice-uid-2",
+		Namespace:   "default",
+		Address:     "fd00::1",
+		AddressType: "IPv6",
+		Service: observer.K8sService{
+			UID:       "uid-1",
+			Namespace: "default",
+			Name:      "service-1",
+			Annotations: map[string]string{
+				"prometheus.io/scrape": "true",
+			},
+		},
+		PortName: "metrics",
+		Port:     9090,
+		Protocol: "TCP",
+	},
+}
+
 var portEndpoint = observer.Endpoint{
 	ID:     "port-1",
 	Target: "localhost:1234",
