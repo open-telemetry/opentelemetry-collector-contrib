@@ -350,12 +350,14 @@ Attribute renames:
 
 In-place changes:
 
+These apply to every span that carries the keys, regardless of which instrumentation produced it.
+
 - String values of `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens` and `gen_ai.request.max_tokens` are parsed as int, and `gen_ai.request.temperature`, `top_p`, `top_k`, `frequency_penalty` and `presence_penalty` as double. `gen_ai.request.stream` is parsed as bool. Unparsable values are left unchanged.
 - `gen_ai.response.finish_reasons` and `gen_ai.request.stop_sequences` arrive as a string such as `["stop", "tool_use"]`, with each element quoted but not escaped, and are split into a `string[]` with the elements unchanged. An element that itself contains `", "` is split in two. A value not in this shape is wrapped into a single-element `string[]`.
 - `gen_ai.system` is copied to `gen_ai.provider.name`, except for `spring_ai`, which Spring AI sets on its own chat client, advisor and tool spans. `bedrock_converse`, `vertex_ai` and `google_genai` become `aws.bedrock`, `gcp.vertex_ai` and `gcp.gen_ai`. With `remove_originals`, `gen_ai.system` is removed once copied.
-- For `gen_ai.system` `anthropic`, the cache read and cache creation tokens are added to `gen_ai.usage.input_tokens`. Spring AI reports Anthropic's count, which excludes them, while the semantic conventions include them. This only happens while `input_tokens` is still a string, so a span is not counted twice.
+- For `gen_ai.system` `anthropic` and `bedrock_converse`, the cache read and cache creation tokens are added to `gen_ai.usage.input_tokens`. Spring AI reports the provider's count, which excludes them, while the semantic conventions include them. This only happens while `input_tokens` is still a string, so a span is not counted twice.
 
-Spring AI's `framework` operation name on chat client and advisor spans has no OTel counterpart and passes through unchanged.
+These Spring AI values have no OTel counterpart and pass through unchanged: the `framework` operation name on chat client and advisor spans, the `image`, `text_to_speech` and `transcription` operation names, and `gen_ai.usage.total_tokens`, which stays a string.
 
 See [`internal/springai`](./internal/springai) for the implementation. Source reference: [Spring AI tool observations](https://github.com/spring-projects/spring-ai/tree/cba03cdd219d9ee45d30c691349bfc733f6d1110/spring-ai-model/src/main/java/org/springframework/ai/tool/observation).
 

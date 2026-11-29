@@ -22,10 +22,6 @@ const (
 	// chat client, advisor and tool spans. It names the framework, not a provider.
 	frameworkSystem = "spring_ai"
 
-	// cacheExclusiveSystem reports input_tokens without the cached tokens:
-	// https://github.com/spring-projects/spring-ai/blob/cba03cdd219d9ee45d30c691349bfc733f6d1110/models/spring-ai-anthropic/src/main/java/org/springframework/ai/anthropic/AnthropicChatModel.java#L1413-L1419
-	cacheExclusiveSystem = "anthropic"
-
 	// genAIRequestStream is a boolean in the GenAI registry, newer than the
 	// semconv version this processor pins.
 	genAIRequestStream = "gen_ai.request.stream"
@@ -62,6 +58,14 @@ var providerNames = map[string]string{
 	"google_genai":     conventions.GenAIProviderNameGCPGenAI.Value.AsString(),
 }
 
+// cacheExclusiveSystems report input_tokens without the cached tokens:
+// https://github.com/spring-projects/spring-ai/blob/cba03cdd219d9ee45d30c691349bfc733f6d1110/models/spring-ai-anthropic/src/main/java/org/springframework/ai/anthropic/AnthropicChatModel.java#L1413-L1419
+// https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html#prompt-caching-converse
+var cacheExclusiveSystems = map[string]bool{
+	"anthropic":        true,
+	"bedrock_converse": true,
+}
+
 var operationNames = map[string]string{
 	"embedding": otelsemconv.GenAIOperationNameEmbeddings,
 }
@@ -74,7 +78,7 @@ type Aggregator struct{}
 func (Aggregator) AggregateAttributes(attrs pcommon.Map, removeOriginals, overwrite bool) bool {
 	// Only a count still typed as the bridge's string is folded, so a span
 	// normalized twice is not charged the cache tokens twice.
-	foldCache := isStr(attrs, otelsemconv.GenAIUsageInputTokens) && strAttr(attrs, genAISystem) == cacheExclusiveSystem
+	foldCache := isStr(attrs, otelsemconv.GenAIUsageInputTokens) && cacheExclusiveSystems[strAttr(attrs, genAISystem)]
 
 	wrote := false
 	for _, key := range scalarKeys {
