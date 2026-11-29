@@ -40,7 +40,17 @@ type recordCarrier struct {
 	}
 }
 
-var _ samplingCarrier = &recordCarrier{}
+// generatedRecordCarrier is the carrier of a record that received
+// generated randomness.  It is a separate type so that the common
+// recordCarrier does not grow.
+type generatedRecordCarrier struct {
+	recordCarrier
+}
+
+var (
+	_ samplingCarrier = &recordCarrier{}
+	_ samplingCarrier = &generatedRecordCarrier{}
+)
 
 func (rc *recordCarrier) get(key string) string {
 	val, ok := rc.record.Attributes().Get(key)
@@ -48,6 +58,15 @@ func (rc *recordCarrier) get(key string) string {
 		return ""
 	}
 	return val.Str()
+}
+
+// hasSamplingAttributes reports whether the record has either
+// sampling attribute in any form, including values that could not be
+// parsed or have an unexpected type.
+func hasSamplingAttributes(l plog.LogRecord) bool {
+	_, hasTh := l.Attributes().Get("sampling.threshold")
+	_, hasRnd := l.Attributes().Get("sampling.randomness")
+	return hasTh || hasRnd
 }
 
 func newLogRecordCarrier(l plog.LogRecord) (samplingCarrier, error) {
@@ -112,6 +131,20 @@ func (*recordCarrier) reserialize() error {
 	return nil
 }
 
+// withGeneratedRandomness returns a carrier for a record that had no
+// randomness, using rnd.  The sampling.randomness attribute is written
+// by reserialize, which is only called for sampled records.
+func withGeneratedRandomness(rc samplingCarrier, rnd randomnessNamer) samplingCarrier {
+	gc := &generatedRecordCarrier{recordCarrier: *rc.(*recordCarrier)}
+	gc.parsed.randomness = rnd.randomness()
+	return gc
+}
+
+func (gc *generatedRecordCarrier) reserialize() error {
+	gc.setExplicitRandomness(newSamplingRandomnessMethod(gc.parsed.randomness))
+	return nil
+}
+
 func (*neverSampler) randomnessFromLogRecord(logRec plog.LogRecord) (randomnessNamer, samplingCarrier, error) {
 	// We return a fake randomness value, since it will not be used.
 	// This avoids a consistency check error for missing randomness.
@@ -160,6 +193,15 @@ func (th *hashingSampler) randomnessFromLogRecord(logRec plog.LogRecord) (random
 		// When no sampling information is already present and we have
 		// calculated new randomness, add it to the record.
 		lrc.setExplicitRandomness(rnd)
+	} else if logRec.TraceID().IsEmpty() && !hasSamplingAttributes(logRec) {
+		// No TraceID, no usable from_attribute and no sampling
+		// attributes: generate randomness.  If the record is
+		// sampled, it is written to sampling.randomness so that
+		// downstream samplers reuse it.  With attribute_source:
+		// record, a record that has a TraceID but lacks the
+		// attribute still reports missing randomness.
+		rnd = th.logsRandomSource.generate()
+		lrc = withGeneratedRandomness(lrc, rnd)
 	}
 
 	return rnd, lrc, err
@@ -167,7 +209,7 @@ func (th *hashingSampler) randomnessFromLogRecord(logRec plog.LogRecord) (random
 
 // randomnessFromLogRecord (hashingSampler) uses OTEP 235 semantic
 // conventions basing its decision only on the TraceID.
-func (*consistentTracestateCommon) randomnessFromLogRecord(logRec plog.LogRecord) (randomnessNamer, samplingCarrier, error) {
+func (ctc *consistentTracestateCommon) randomnessFromLogRecord(logRec plog.LogRecord) (randomnessNamer, samplingCarrier, error) {
 	lrc, err := newLogRecordCarrier(logRec)
 	rnd := newMissingRandomnessMethod()
 
@@ -178,14 +220,26 @@ func (*consistentTracestateCommon) randomnessFromLogRecord(logRec plog.LogRecord
 		rnd = rv
 	} else if tid := logRec.TraceID(); !tid.IsEmpty() {
 		rnd = newTraceIDW3CSpecMethod(sampling.TraceIDToRandomness(tid))
+	} else if !hasSamplingAttributes(logRec) {
+		// No TraceID and no sampling attributes: generate
+		// randomness.  A record that has a threshold but no
+		// randomness still reports missing randomness.  If the
+		// record is sampled, the randomness is written to
+		// sampling.randomness so that downstream samplers reuse it.
+		rnd = ctc.logsRandomSource.generate()
+		lrc = withGeneratedRandomness(lrc, rnd)
 	}
 
 	return rnd, lrc, err
 }
 
+// logsProcessorOption modifies a logsProcessor after construction.
+// It is used by tests to substitute a deterministic random source.
+type logsProcessorOption func(*logsProcessor)
+
 // newLogsProcessor returns a processor.LogsProcessor that will perform head sampling according to the given
 // configuration.
-func newLogsProcessor(ctx context.Context, set processor.Settings, nextConsumer consumer.Logs, cfg *Config) (processor.Logs, error) {
+func newLogsProcessor(ctx context.Context, set processor.Settings, nextConsumer consumer.Logs, cfg *Config, opts ...logsProcessorOption) (processor.Logs, error) {
 	telemetryBuilder, err := metadata.NewTelemetryBuilder(set.TelemetrySettings)
 	if err != nil {
 		return nil, err
@@ -197,6 +251,9 @@ func newLogsProcessor(ctx context.Context, set processor.Settings, nextConsumer 
 		failClosed:       cfg.FailClosed,
 		logger:           set.Logger,
 		telemetryBuilder: telemetryBuilder,
+	}
+	for _, opt := range opts {
+		opt(lsp)
 	}
 
 	return processorhelper.NewLogs(
