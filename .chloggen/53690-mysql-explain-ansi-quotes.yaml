@@ -10,7 +10,7 @@ component: receiver/mysql
 note: "Retry `EXPLAIN` once with `ANSI_QUOTES` when a query sample with double quotes fails with a syntax error, so query plans are collected for clients that use `ANSI_QUOTES`."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [TODO-PR-NUMBER]
+issues: [53690]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
