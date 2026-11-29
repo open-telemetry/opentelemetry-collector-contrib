@@ -6,18 +6,21 @@ package mysqlreceiver
 import (
 	"database/sql"
 	"database/sql/driver"
+	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	// registers the mysql driver for TestFetchDBVersionTimeout
-	_ "github.com/go-sql-driver/mysql"
+	// also registers the mysql driver for TestFetchDBVersionTimeout
+	"github.com/go-sql-driver/mysql"
 	version "github.com/hashicorp/go-version"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestIsQueryExplainable(t *testing.T) {
@@ -191,6 +194,93 @@ func TestExplainQueryConnFailure(t *testing.T) {
 
 	result := c.explainQuery("SELECT * FROM t", "SELECT * FROM t", "myschema", "digest1", logger)
 	assert.Empty(t, result)
+}
+
+// TestExplainQueryANSIQuotes verifies that explainQuery retries a statement written for
+// ANSI_QUOTES (identifiers in double quotes, as the Medoo PHP library writes them) with
+// ANSI_QUOTES added to the session's sql_mode, and restores the sql_mode afterwards.
+func TestExplainQueryANSIQuotes(t *testing.T) {
+	const (
+		statement     = `SELECT "setting_id", "value" FROM "settings" WHERE "meta_key" = 'currency'`
+		explain       = "EXPLAIN FORMAT=json " + statement
+		selectSQLMode = "/* otel-collector-ignore */ SELECT @@SESSION.sql_mode"
+		addANSIQuotes = "/* otel-collector-ignore */ SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',ANSI_QUOTES')"
+		restore       = "/* otel-collector-ignore */ SET SESSION sql_mode = ?"
+		sqlMode       = "STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION"
+		plan          = `{"query_block": {"select_id": 1}}`
+	)
+	syntaxErr := &mysql.MySQLError{Number: 1064, Message: "You have an error in your SQL syntax"}
+	newClient := func(t *testing.T) (*mySQLClient, sqlmock.Sqlmock) {
+		db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		mock.ExpectExec("/* otel-collector-ignore */ USE `app`;").WillReturnResult(sqlmock.NewResult(0, 0))
+		return &mySQLClient{client: db}, mock
+	}
+
+	t.Run("retries a syntax error with ANSI_QUOTES and restores sql_mode", func(t *testing.T) {
+		c, mock := newClient(t)
+		mock.ExpectQuery(explain).WillReturnError(syntaxErr)
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", "digest1", zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("restores sql_mode when the retry fails too", func(t *testing.T) {
+		c, mock := newClient(t)
+		mock.ExpectQuery(explain).WillReturnError(syntaxErr)
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(explain).WillReturnError(syntaxErr)
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", "digest1", zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("discards the connection when sql_mode can't be restored", func(t *testing.T) {
+		c, mock := newClient(t)
+		mock.ExpectQuery(explain).WillReturnError(syntaxErr)
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnError(errors.New("connection lost"))
+		// The connection is closed, not returned to the pool with ANSI_QUOTES on.
+		mock.ExpectClose()
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", "digest1", zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Without a retry, the warning carries the first EXPLAIN's error; a retry would log
+	// sqlmock's error for the unexpected SELECT @@SESSION.sql_mode instead.
+	explainLoggingError := func(c *mySQLClient, statement string) string {
+		core, logs := observer.New(zap.WarnLevel)
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", "digest1", zap.New(core)))
+		require.Equal(t, 1, logs.Len())
+		return fmt.Sprint(logs.All()[0].ContextMap()["error"])
+	}
+
+	t.Run("doesn't retry a syntax error without double quotes", func(t *testing.T) {
+		c, mock := newClient(t)
+		mock.ExpectQuery("EXPLAIN FORMAT=json SELECT 1 FROM t WHERE").WillReturnError(syntaxErr)
+
+		assert.Equal(t, syntaxErr.Error(), explainLoggingError(c, "SELECT 1 FROM t WHERE"))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("doesn't retry other errors", func(t *testing.T) {
+		c, mock := newClient(t)
+		deniedErr := &mysql.MySQLError{Number: 1142, Message: "SELECT command denied"}
+		mock.ExpectQuery(explain).WillReturnError(deniedErr)
+
+		assert.Equal(t, deniedErr.Error(), explainLoggingError(c, statement))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }
 
 // mustParseVersion is a test helper that parses a semver string and fails the test if parsing fails.

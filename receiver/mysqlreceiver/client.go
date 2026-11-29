@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -17,8 +18,8 @@ import (
 	"text/template"
 	"time"
 
-	// registers the mysql driver
-	_ "github.com/go-sql-driver/mysql"
+	// also registers the mysql driver
+	"github.com/go-sql-driver/mysql"
 	"github.com/hashicorp/go-version"
 	"go.opentelemetry.io/collector/component"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
@@ -1332,14 +1333,52 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 	}
 
 	var plan string
-	if err = conn.QueryRowContext(ctx, "EXPLAIN FORMAT=json "+strings.TrimSpace(sampleStatement)).Scan(&plan); err != nil {
-		logger.Warn("unable to execute explain statement", zap.String("digest", digest), zap.Error(err))
-		return ""
+	statement := strings.TrimSpace(sampleStatement)
+	if err = conn.QueryRowContext(ctx, "EXPLAIN FORMAT=json "+statement).Scan(&plan); err != nil {
+		// The sample is the client's own text, but EXPLAIN parses it with this
+		// connection's sql_mode. A client running with ANSI_QUOTES (the Medoo PHP
+		// library sets it on its connections) puts identifiers in double quotes,
+		// which are strings here: a syntax error. Retry once with ANSI_QUOTES.
+		if isSyntaxError(err) && strings.Contains(statement, `"`) {
+			plan, err = explainWithANSIQuotes(ctx, conn, statement)
+		}
+		if err != nil {
+			logger.Warn("unable to execute explain statement", zap.String("digest", digest), zap.Error(err))
+			return ""
+		}
 	}
 	if plan == "" {
 		logger.Warn("explain query returned empty plan", zap.String("digest", digest))
 	}
 	return plan
+}
+
+// isSyntaxError reports whether err is MySQL's ER_PARSE_ERROR (1064).
+func isSyntaxError(err error) bool {
+	var mysqlErr *mysql.MySQLError
+	return errors.As(err, &mysqlErr) && mysqlErr.Number == 1064
+}
+
+// explainWithANSIQuotes runs EXPLAIN with ANSI_QUOTES added to the session's sql_mode,
+// then restores it. conn goes back to the pool afterwards, so if the restore fails,
+// conn is discarded instead of being reused with ANSI_QUOTES on.
+func explainWithANSIQuotes(ctx context.Context, conn *sql.Conn, statement string) (string, error) {
+	var sqlMode string
+	if err := conn.QueryRowContext(ctx, "/* otel-collector-ignore */ SELECT @@SESSION.sql_mode").Scan(&sqlMode); err != nil {
+		return "", err
+	}
+	if _, err := conn.ExecContext(ctx, "/* otel-collector-ignore */ SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',ANSI_QUOTES')"); err != nil {
+		return "", err
+	}
+	defer func() {
+		if _, err := conn.ExecContext(ctx, "/* otel-collector-ignore */ SET SESSION sql_mode = ?", sqlMode); err != nil {
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+	}()
+
+	var plan string
+	err := conn.QueryRowContext(ctx, "EXPLAIN FORMAT=json "+statement).Scan(&plan)
+	return plan, err
 }
 
 // This function filters out queries that are unsupported by 'EXPLAIN'
