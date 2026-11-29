@@ -24,8 +24,8 @@ func NewSettings(tt *componenttest.Telemetry) processor.Settings {
 func AssertEqualProcessorGroupbytraceConfNumTraces(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_groupbytrace_conf_num_traces",
-		Description: "Maximum number of traces to hold in the internal storage [Development]",
-		Unit:        "{trace}",
+		Description: "Configured limit for buffered groups (trace IDs in trace mode and trace ID and service pairs in service mode) [Development]",
+		Unit:        "{group}",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},
@@ -83,8 +83,8 @@ func AssertEqualProcessorGroupbytraceNumEventsInQueue(t *testing.T, tt *componen
 func AssertEqualProcessorGroupbytraceNumTracesInMemory(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_groupbytrace_num_traces_in_memory",
-		Description: "Number of traces currently in the in-memory storage [Development]",
-		Unit:        "{trace}",
+		Description: "Number of groups currently buffered (trace IDs in trace mode and trace ID and service pairs in service mode) [Development]",
+		Unit:        "{group}",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},
@@ -113,8 +113,8 @@ func AssertEqualProcessorGroupbytraceSpansReleased(t *testing.T, tt *componentte
 func AssertEqualProcessorGroupbytraceTracesEvicted(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_groupbytrace_traces_evicted",
-		Description: "Traces evicted from the internal buffer [Development]",
-		Unit:        "{trace}",
+		Description: "Number of buffered groups evicted (trace IDs in trace mode and trace ID and service pairs in service mode) [Development]",
+		Unit:        "{group}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -129,8 +129,8 @@ func AssertEqualProcessorGroupbytraceTracesEvicted(t *testing.T, tt *componentte
 func AssertEqualProcessorGroupbytraceTracesReleased(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_groupbytrace_traces_released",
-		Description: "Traces released to the next consumer [Development]",
-		Unit:        "{trace}",
+		Description: "Number of releases to the next consumer (one per trace in trace mode and one per emitted service call in service mode) [Development]",
+		Unit:        "{release}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
