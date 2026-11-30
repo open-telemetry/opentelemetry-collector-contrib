@@ -39,11 +39,13 @@ func TestSetupTelemetry(t *testing.T) {
 	tb.KafkaReceiverPartitionClose.Add(context.Background(), 1)
 	tb.KafkaReceiverPartitionDataWait.Add(context.Background(), 1)
 	tb.KafkaReceiverPartitionInFlightRecords.Add(context.Background(), 1)
+	tb.KafkaReceiverPartitionPaused.Add(context.Background(), 1)
 	tb.KafkaReceiverPartitionStart.Add(context.Background(), 1)
 	tb.KafkaReceiverReadLatency.Record(context.Background(), 1)
 	tb.KafkaReceiverRecordProcessingDuration.Record(context.Background(), 1)
 	tb.KafkaReceiverRecords.Add(context.Background(), 1)
 	tb.KafkaReceiverRecordsDelay.Record(context.Background(), 1)
+	tb.KafkaReceiverRecordsDropped.Add(context.Background(), 1)
 	tb.KafkaReceiverUnmarshalFailedLogRecords.Add(context.Background(), 1)
 	tb.KafkaReceiverUnmarshalFailedMetricPoints.Add(context.Background(), 1)
 	tb.KafkaReceiverUnmarshalFailedProfiles.Add(context.Background(), 1)
@@ -87,6 +89,9 @@ func TestSetupTelemetry(t *testing.T) {
 	AssertEqualKafkaReceiverPartitionInFlightRecords(t, testTel,
 		[]metricdata.DataPoint[int64]{{Value: 1}},
 		metricdatatest.IgnoreTimestamp())
+	AssertEqualKafkaReceiverPartitionPaused(t, testTel,
+		[]metricdata.DataPoint[int64]{{Value: 1}},
+		metricdatatest.IgnoreTimestamp())
 	AssertEqualKafkaReceiverPartitionStart(t, testTel,
 		[]metricdata.DataPoint[int64]{{Value: 1}},
 		metricdatatest.IgnoreTimestamp())
@@ -101,6 +106,9 @@ func TestSetupTelemetry(t *testing.T) {
 		metricdatatest.IgnoreTimestamp())
 	AssertEqualKafkaReceiverRecordsDelay(t, testTel,
 		[]metricdata.HistogramDataPoint[float64]{{}}, metricdatatest.IgnoreValue(),
+		metricdatatest.IgnoreTimestamp())
+	AssertEqualKafkaReceiverRecordsDropped(t, testTel,
+		[]metricdata.DataPoint[int64]{{Value: 1}},
 		metricdatatest.IgnoreTimestamp())
 	AssertEqualKafkaReceiverUnmarshalFailedLogRecords(t, testTel,
 		[]metricdata.DataPoint[int64]{{Value: 1}},

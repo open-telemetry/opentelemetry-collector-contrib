@@ -674,6 +674,13 @@ func (c *franzConsumer) lost(ctx context.Context, _ *kgo.Client,
 			pc.cancelContext(errors.New(
 				"stopping processing: partition reassigned or lost",
 			))
+			// A terminal pause ends with the assignment. The next owner
+			// starts unpaused, see assigned.
+			if pc.paused.CompareAndSwap(true, false) {
+				c.telemetryBuilder.KafkaReceiverPartitionPaused.Add(
+					context.Background(), -1, metric.WithAttributeSet(pc.attrs),
+				)
+			}
 			// Discard the queue at cancel time. Fatal loss can return while
 			// the worker is still inside consumeMessage, and the wait helper
 			// keeps pc reachable until that call ends. The in-flight batch
@@ -825,6 +832,10 @@ func (c *franzConsumer) handleMessage(pc *pc, record *kgo.Record) (err error) {
 			// Only return an error if messages are marked after successful processing.
 			return err
 		}
+		// The offset moves past this record. It is not retried.
+		c.telemetryBuilder.KafkaReceiverRecordsDropped.Add(
+			context.Background(), 1, metric.WithAttributeSet(pc.attrs),
+		)
 		pc.logger.Error("failed to consume message, skipping due to message_marking config",
 			zap.Error(err),
 			zap.Int64("offset", record.Offset),

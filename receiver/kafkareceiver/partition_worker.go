@@ -12,6 +12,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 )
 
@@ -48,6 +49,9 @@ type pc struct {
 	window *inflightWindow
 	// pauseReasons stores a bitmask of partitionPauseReason values.
 	pauseReasons atomic.Uint32
+	// paused is set while this assignment is terminally paused after an
+	// unmarked processing error. lost() clears it and the paused gauge.
+	paused atomic.Bool
 
 	// offsetLag holds the last reported offset lag
 	offsetLag atomic.Int64
@@ -310,6 +314,11 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 				pc.offsetLagReportable.Store(false)
 				pc.currentOffsetReportable.Store(false)
 				terminallyPaused = true
+				if pc.paused.CompareAndSwap(false, true) {
+					c.telemetryBuilder.KafkaReceiverPartitionPaused.Add(
+						context.Background(), 1, metric.WithAttributeSet(pc.attrs),
+					)
+				}
 			}
 			c.mu.RUnlock()
 			if !canPause {

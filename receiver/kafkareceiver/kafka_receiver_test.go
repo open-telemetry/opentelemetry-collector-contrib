@@ -382,6 +382,14 @@ func TestReceiver_InternalTelemetry(t *testing.T) {
 				attribute.Int64("partition", 0),
 			),
 		}}, metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreExemplars())
+		// Default message marking commits past the record that failed to unmarshal.
+		metadatatest.AssertEqualKafkaReceiverRecordsDropped(t, tel, []metricdata.DataPoint[int64]{{
+			Value: 1,
+			Attributes: attribute.NewSet(
+				attribute.String("topic", "otlp_spans"),
+				attribute.Int64("partition", 0),
+			),
+		}}, metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreExemplars())
 
 		// After receiving messages, the internal metrics should be updated.
 		metadatatest.AssertEqualKafkaReceiverPartitionStart(t, tel, []metricdata.DataPoint[int64]{{
@@ -606,6 +614,19 @@ func TestReceiver_MessageMarking(t *testing.T) {
 					observedErrorLogs := observedLogs.FilterLevelExact(zapcore.ErrorLevel)
 					logEntries := observedErrorLogs.FilterMessage("failed to unmarshal message")
 					require.NotEmpty(t, logEntries)
+					// The pause log is written after handleMessage returns the record unmarked.
+					require.Eventually(t, func() bool {
+						return observedLogs.FilterMessage("pausing partition due to permanent processing error, partition will remain paused until rebalance").Len() > 0
+					}, time.Second, 100*time.Millisecond)
+					_, getDroppedErr := tel.GetMetric("otelcol_kafka_receiver_records_dropped")
+					require.Error(t, getDroppedErr)
+					metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, []metricdata.DataPoint[int64]{{
+						Value: 1,
+						Attributes: attribute.NewSet(
+							attribute.String("topic", "otlp_spans"),
+							attribute.Int64("partition", 0),
+						),
+					}}, metricdatatest.IgnoreTimestamp())
 				} else {
 					assert.Eventually(t, func() bool {
 						return calls.Load() == 1
@@ -624,6 +645,13 @@ func TestReceiver_MessageMarking(t *testing.T) {
 						"failed to consume message, skipping due to message_marking config",
 						logEntries[1].Message,
 					)
+					metadatatest.AssertEqualKafkaReceiverRecordsDropped(t, tel, []metricdata.DataPoint[int64]{{
+						Value: 1,
+						Attributes: attribute.NewSet(
+							attribute.String("topic", "otlp_spans"),
+							attribute.Int64("partition", 0),
+						),
+					}}, metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreExemplars())
 				}
 			})
 		})

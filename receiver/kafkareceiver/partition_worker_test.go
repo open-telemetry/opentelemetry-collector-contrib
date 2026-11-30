@@ -625,7 +625,7 @@ func TestProcessPartitionBatchSkipConsume(t *testing.T) {
 	})
 
 	t.Run("pause does not remember", func(t *testing.T) {
-		consumer, _, partitionConsumer, _ := newMaxInFlightConsumer(t, inFlight)
+		consumer, _, partitionConsumer, telemetry := newMaxInFlightConsumer(t, inFlight)
 		consumer.config.ErrorBackOff.Enabled = false
 		entered := make(chan struct{}, 8)
 		releases := make([]chan struct{}, 5)
@@ -676,6 +676,7 @@ func TestProcessPartitionBatchSkipConsume(t *testing.T) {
 		require.Nil(t, result.rewindRecord)
 		require.Equal(t, int64(1), calls[3].Load())
 		require.Nil(t, partitionConsumer.skipConsume, "pause path must not remember finished offsets")
+		metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, telemetry, []metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
 	})
 
 	t.Run("later fail drops prefix skip", func(t *testing.T) {
