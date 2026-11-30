@@ -103,6 +103,18 @@ func (v dbVersion) supportsQuerySampleText() bool {
 	return v.product == dbProductMySQL && !v.version.LessThan(minMySQLQuerySampleTextVersion)
 }
 
+// supportsStatementDigest reports whether the server has the STATEMENT_DIGEST()
+// function, introduced in MySQL 8.0.4. Absent on MySQL <8.0.4 and all MariaDB
+// versions.
+var minMySQLStatementDigestVersion = version.Must(version.NewVersion("8.0.4"))
+
+func (v dbVersion) supportsStatementDigest() bool {
+	if !v.isValid() {
+		return false
+	}
+	return v.product == dbProductMySQL && !v.version.LessThan(minMySQLStatementDigestVersion)
+}
+
 // supportsReplicaStatus reports whether the server uses SHOW REPLICA STATUS
 // (MySQL 8.0.22+). Older MySQL versions and all MariaDB versions use the
 // deprecated SHOW SLAVE STATUS syntax.
@@ -1332,20 +1344,32 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 		}
 	}
 
+	// The sample is the client's own text, but EXPLAIN parses it with this
+	// connection's sql_mode. A client running with ANSI_QUOTES (the Medoo PHP
+	// library sets it on its connections) puts identifiers in double quotes,
+	// which are strings here, so the same text can be a syntax error or a
+	// different query.
 	var plan string
 	statement := strings.TrimSpace(sampleStatement)
-	if err = conn.QueryRowContext(ctx, "EXPLAIN FORMAT=json "+statement).Scan(&plan); err != nil {
-		// The sample is the client's own text, but EXPLAIN parses it with this
-		// connection's sql_mode. A client running with ANSI_QUOTES (the Medoo PHP
-		// library sets it on its connections) puts identifiers in double quotes,
-		// which are strings here: a syntax error. Retry once with ANSI_QUOTES.
-		if isSyntaxError(err) && strings.Contains(statement, `"`) {
-			plan, err = explainWithANSIQuotes(ctx, conn, statement)
+	switch {
+	case !strings.Contains(statement, `"`):
+		plan, err = explain(ctx, conn, statement)
+	case digest != "" && c.dbVersion.supportsStatementDigest():
+		plan, err = explainWithMatchingDigest(ctx, conn, statement, digest)
+	default:
+		// Without STATEMENT_DIGEST, retry a syntax error once with ANSI_QUOTES.
+		plan, err = explain(ctx, conn, statement)
+		if isMySQLError(err, erParseError) {
+			plan, err = withANSIQuotes(ctx, conn, func() (string, error) { return explain(ctx, conn, statement) })
 		}
-		if err != nil {
-			logger.Warn("unable to execute explain statement", zap.String("digest", digest), zap.Error(err))
-			return ""
-		}
+	}
+	if errors.Is(err, errDigestMismatch) {
+		logger.Debug("statement doesn't match its digest with or without ANSI_QUOTES, skipping explain", zap.String("digest", digest))
+		return ""
+	}
+	if err != nil {
+		logger.Warn("unable to execute explain statement", zap.String("digest", digest), zap.Error(err))
+		return ""
 	}
 	if plan == "" {
 		logger.Warn("explain query returned empty plan", zap.String("digest", digest))
@@ -1353,16 +1377,59 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 	return plan
 }
 
-// isSyntaxError reports whether err is MySQL's ER_PARSE_ERROR (1064).
-func isSyntaxError(err error) bool {
+const (
+	erParseError                      = 1064 // ER_PARSE_ERROR
+	erParseErrorInDigestFn            = 3676 // ER_PARSE_ERROR_IN_DIGEST_FN
+	erUndisclosedParseErrorInDigestFn = 3677 // ER_UNDISCLOSED_PARSE_ERROR_IN_DIGEST_FN
+)
+
+// errDigestMismatch means the statement doesn't produce its recorded digest with
+// the session's sql_mode or with ANSI_QUOTES added, so EXPLAIN would describe a
+// different query from the one the client ran.
+var errDigestMismatch = errors.New("statement doesn't match its digest")
+
+// isMySQLError reports whether err is the MySQL server error with the given number.
+func isMySQLError(err error, number uint16) bool {
 	var mysqlErr *mysql.MySQLError
-	return errors.As(err, &mysqlErr) && mysqlErr.Number == 1064
+	return errors.As(err, &mysqlErr) && mysqlErr.Number == number
 }
 
-// explainWithANSIQuotes runs EXPLAIN with ANSI_QUOTES added to the session's sql_mode,
-// then restores it. conn goes back to the pool afterwards, so if the restore fails,
+func explain(ctx context.Context, conn *sql.Conn, statement string) (string, error) {
+	var plan string
+	err := conn.QueryRowContext(ctx, "EXPLAIN FORMAT=json "+statement).Scan(&plan)
+	return plan, err
+}
+
+// explainWithMatchingDigest explains statement with the sql_mode in which it
+// produces its recorded digest, i.e. is parsed as it was for the client: the
+// session's own sql_mode, or with ANSI_QUOTES added. If neither matches, it
+// returns errDigestMismatch.
+func explainWithMatchingDigest(ctx context.Context, conn *sql.Conn, statement, digest string) (string, error) {
+	explainIfMatching := func() (string, error) {
+		var got string
+		err := conn.QueryRowContext(ctx, "/* otel-collector-ignore */ SELECT STATEMENT_DIGEST(?)", statement).Scan(&got)
+		switch {
+		case isMySQLError(err, erParseErrorInDigestFn), isMySQLError(err, erUndisclosedParseErrorInDigestFn):
+			return "", errDigestMismatch
+		case err != nil:
+			return "", err
+		case !strings.EqualFold(got, digest):
+			return "", errDigestMismatch
+		}
+		return explain(ctx, conn, statement)
+	}
+
+	plan, err := explainIfMatching()
+	if errors.Is(err, errDigestMismatch) {
+		return withANSIQuotes(ctx, conn, explainIfMatching)
+	}
+	return plan, err
+}
+
+// withANSIQuotes runs fn with ANSI_QUOTES added to the session's sql_mode, then
+// restores it. conn goes back to the pool afterwards, so if the restore fails,
 // conn is discarded instead of being reused with ANSI_QUOTES on.
-func explainWithANSIQuotes(ctx context.Context, conn *sql.Conn, statement string) (string, error) {
+func withANSIQuotes(ctx context.Context, conn *sql.Conn, fn func() (string, error)) (string, error) {
 	var sqlMode string
 	if err := conn.QueryRowContext(ctx, "/* otel-collector-ignore */ SELECT @@SESSION.sql_mode").Scan(&sqlMode); err != nil {
 		return "", err
@@ -1376,9 +1443,7 @@ func explainWithANSIQuotes(ctx context.Context, conn *sql.Conn, statement string
 		}
 	}()
 
-	var plan string
-	err := conn.QueryRowContext(ctx, "EXPLAIN FORMAT=json "+statement).Scan(&plan)
-	return plan, err
+	return fn()
 }
 
 // This function filters out queries that are unsupported by 'EXPLAIN'
