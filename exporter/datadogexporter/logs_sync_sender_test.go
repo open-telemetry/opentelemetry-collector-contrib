@@ -325,6 +325,45 @@ func TestLogsExporterHelperSettings(t *testing.T) {
 		assert.Equal(t, int64(1000), batch.MaxSize)
 	})
 
+	t.Run("sync sender sizes the batches when batching is only the default", func(t *testing.T) {
+		cfg := newConfig(t, map[string]any{})
+		// The queue settings may enable batching by default. The user did not ask for it, so it must not
+		// replace the batches that are sized for the logs intake.
+		defaultQueue := *cfg.QueueSettings.Get()
+		defaultQueue.Batch = configoptional.Some(exporterhelper.NewDefaultBatchConfig())
+		cfg.QueueSettings = configoptional.Some(defaultQueue)
+
+		_, queue := logsExporterHelperSettings(cfg, syncSettings)
+
+		require.True(t, queue.HasValue())
+		require.True(t, queue.Get().Batch.HasValue())
+		batch := queue.Get().Batch.Get()
+		assert.Equal(t, int64(1000), batch.MinSize)
+		assert.Equal(t, int64(1000), batch.MaxSize)
+	})
+
+	t.Run("sync sender keeps an explicit batch", func(t *testing.T) {
+		cfg := newConfig(t, map[string]any{"batch": map[string]any{"min_size": 50, "max_size": 60}})
+
+		_, queue := logsExporterHelperSettings(cfg, syncSettings)
+
+		require.True(t, queue.HasValue())
+		require.True(t, queue.Get().Batch.HasValue())
+		batch := queue.Get().Batch.Get()
+		assert.Equal(t, int64(50), batch.MinSize)
+		assert.Equal(t, int64(60), batch.MaxSize)
+	})
+
+	t.Run("sync sender keeps an explicit batch that has the default settings", func(t *testing.T) {
+		cfg := newConfig(t, map[string]any{"batch": map[string]any{}})
+
+		_, queue := logsExporterHelperSettings(cfg, syncSettings)
+
+		require.True(t, queue.HasValue())
+		require.True(t, queue.Get().Batch.HasValue())
+		assert.Equal(t, exporterhelper.NewDefaultBatchConfig(), *queue.Get().Batch.Get())
+	})
+
 	t.Run("sync sender keeps an explicit num_consumers", func(t *testing.T) {
 		cfg := newConfig(t, map[string]any{"num_consumers": 3})
 

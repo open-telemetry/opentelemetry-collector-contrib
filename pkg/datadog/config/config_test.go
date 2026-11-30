@@ -496,7 +496,7 @@ func TestUnmarshalRecordsExplicitQueueNumConsumers(t *testing.T) {
 			// An explicit value equal to the exporterhelper default can't be told apart from the
 			// default once the configuration is unmarshaled.
 			name: "explicit num_consumers equal to the default",
-			conf: map[string]any{"sending_queue": map[string]any{"num_consumers": exporterhelper.NewDefaultQueueConfig().NumConsumers}},
+			conf: map[string]any{"sending_queue": map[string]any{"num_consumers": CreateDefaultConfig().(*Config).QueueSettings.Get().NumConsumers}},
 			want: true,
 		},
 	}
@@ -507,6 +507,46 @@ func TestUnmarshalRecordsExplicitQueueNumConsumers(t *testing.T) {
 			require.NoError(t, cfg.Unmarshal(confmap.NewFromStringMap(tt.conf)))
 
 			assert.Equal(t, tt.want, cfg.IsQueueNumConsumersSet())
+		})
+	}
+}
+
+func TestUnmarshalRecordsExplicitQueueBatch(t *testing.T) {
+	tests := []struct {
+		name string
+		conf map[string]any
+		want bool
+	}{
+		{
+			name: "no sending_queue",
+			conf: map[string]any{},
+			want: false,
+		},
+		{
+			name: "sending_queue without batch",
+			conf: map[string]any{"sending_queue": map[string]any{"queue_size": 100}},
+			want: false,
+		},
+		{
+			name: "batch with settings",
+			conf: map[string]any{"sending_queue": map[string]any{"batch": map[string]any{"min_size": 100}}},
+			want: true,
+		},
+		{
+			// An empty batch can't be told apart from the default batching once the configuration is
+			// unmarshaled.
+			name: "empty batch",
+			conf: map[string]any{"sending_queue": map[string]any{"batch": map[string]any{}}},
+			want: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := CreateDefaultConfig().(*Config)
+
+			require.NoError(t, cfg.Unmarshal(confmap.NewFromStringMap(tt.conf)))
+
+			assert.Equal(t, tt.want, cfg.IsQueueBatchSet())
 		})
 	}
 }
