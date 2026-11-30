@@ -48,10 +48,9 @@ type ReadLeaser interface {
 	// LeaseReader calls leaser synchronously with an exclusively leased reader.
 	// The callback must call Reset first. If Reset returns an error, the callback
 	// must return it without reading from or closing the reader. After a
-	// successful Reset, the callback must close the reader on every exit path,
-	// including errors and panics. LeaseReader returns the callback's error
-	// unchanged and returns the reader to the pool even if the callback returns
-	// an error or panics.
+	// successful Reset, the callback must close the reader before returning.
+	// LeaseReader returns the callback's error unchanged and returns the reader
+	// to the pool when the callback returns.
 	LeaseReader(leaser func(r ResettableReader) error) error
 }
 
