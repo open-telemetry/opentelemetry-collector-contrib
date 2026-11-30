@@ -294,6 +294,23 @@ Recorded only when `wait_on_miss_timeout` is set, with no pod or key in any attr
 - `otelcol.k8s.wait.passthroughs`: misses passed through without waiting, by `lookup_kind` and `passthrough_reason`
   (`waiter_cap`, `negative_cache`, `breaker_open` or `deadline_exhausted`). `waiter_cap` means the cap is too low or there is a burst of unmatchable records.
 
+## Pod IP reuse and misattribution
+
+When pods are matched by IP (the connection IP, or a `k8s.pod.ip` or `host.name` resource attribute), the cache maps an IP to the pod that last held it.
+Kubernetes can give a new pod the IP of a pod that has just gone, and the cache learns the new pod's IP only from a later watch update.
+Races follow:
+
+- A record from the new pod that arrives before the new pod's IP reaches the cache is attributed to the old pod, whose entry still holds the IP.
+- A record from the old pod that is processed after the new pod's IP reaches the cache, such as a delayed or backlogged record, is attributed to the new pod, because the new entry has replaced the old one.
+- With `wait_on_miss_timeout` set there is a third. A late record from a pod whose entry has already left the cache waits, and if a new pod is given that IP within the timeout, the record is attributed
+  to the new pod. Without waiting it would have passed through unenriched. This window is bounded by the timeout.
+
+Both of the first two end when the new pod's IP is cached. A longer `pod_delete_grace_period` keeps the old entry for longer, so the first can also happen for an IP that is reused a longer time
+after the deletion. It does not lengthen either race once the new pod's IP is cached, and it does not shorten the second: the entry is replaced whatever the grace period.
+
+Matching by pod UID is not subject to this, because pod UIDs are not reused. Pod names can be reused by recreated pods, for example in a StatefulSet.
+If the correct attribution of every record matters, enrich at the source instead, for example by injecting the pod's metadata with the downward API.
+
 ## Informer Cache Resync Period
 
 Reprocessing the informer cache periodically (resyncing) enqueues all cached K8s objects back into event handlers. In large clusters (e.g., 100K pods), this causes significant CPU spikes, memory churn, and garbage collection overhead.
@@ -305,7 +322,7 @@ Because resource state modifications are already pushed immediately via Kubernet
 
 After receiving a pod deletion event, the processor can keep the pod's metadata in its lookup cache for a short period before eviction. This grace window ensures that delayed spans, metrics, or logs that belong to the deleted pod can still be correctly enriched.
 
-- `pod_delete_grace_period` (`default: 120s`): The grace period to wait before deleting a pod's metadata from the lookup cache after a deletion event.
+- `pod_delete_grace_period` (`default: 120s`): The grace period to wait before deleting a pod's metadata from the lookup cache after a deletion event. Late records from a pod that has already been deleted and aged out of the cache are not enriched, and waiting (`wait_on_miss_timeout`) cannot help them because the pod will not reappear. See also [Pod IP reuse and misattribution](#pod-ip-reuse-and-misattribution).
 
 ## Kubelet Pod Metadata Source
 

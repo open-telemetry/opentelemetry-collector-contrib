@@ -130,6 +130,46 @@ func TestNamespaceChangeNotifiesOnlyThatNamespace(t *testing.T) {
 	assert.True(t, closed(ch), "updates signal too")
 }
 
+// Current behavior, recorded so a change is deliberate. The cache keeps a deleted
+// pod's entries for the delete grace period, so while a new pod that has been given
+// the same IP has not yet had its IP cached, a lookup by that IP returns the old pod.
+func TestIPReuseReturnsDeletedPodUntilNewPodIPIsCached(t *testing.T) {
+	c, _ := newTestClient(t)
+	byIP := newPodIdentifier("connection", "", "1.2.3.4")
+	t0 := meta_v1.NewTime(time.Now().Add(-time.Hour))
+	t1 := meta_v1.NewTime(time.Now())
+
+	old := &api_v1.Pod{}
+	old.Name = "old"
+	old.UID = types.UID("uid-old")
+	old.Status.PodIP = "1.2.3.4"
+	old.Status.StartTime = &t0
+	c.handlePodAdd(old)
+	c.handlePodDelete(old) // kept for the delete grace period
+
+	got, ok := c.PeekPod(byIP)
+	require.True(t, ok)
+	assert.Equal(t, "old", got.Name, "the deleted pod is still found by its IP during the grace period")
+
+	// a new pod is created and given the same IP, but its IP has not reached the cache yet
+	fresh := &api_v1.Pod{}
+	fresh.Name = "new"
+	fresh.UID = types.UID("uid-new")
+	fresh.Status.StartTime = &t1
+	c.handlePodAdd(fresh)
+	got, ok = c.PeekPod(byIP)
+	require.True(t, ok)
+	assert.Equal(t, "old", got.Name, "a record from the new pod is attributed to the old pod")
+
+	// once the new pod's IP is cached it takes the key over
+	withIP := fresh.DeepCopy()
+	withIP.Status.PodIP = "1.2.3.4"
+	c.handlePodUpdate(fresh, withIP)
+	got, ok = c.PeekPod(byIP)
+	require.True(t, ok)
+	assert.Equal(t, "new", got.Name, "and from now on a delayed record from the old pod is attributed to the new pod")
+}
+
 func TestIsIgnoredPod(t *testing.T) {
 	c, _ := newTestClient(t)
 	byUID := func(uid string) PodIdentifier { return newPodIdentifier("resource_attribute", "k8s.pod.uid", uid) }
