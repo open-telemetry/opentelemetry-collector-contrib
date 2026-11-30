@@ -67,6 +67,7 @@ func testFactory(t *testing.T, opts ...testFactoryOpt) (*Factory, *emittest.Sink
 		EmitFunc:             sink.Callback,
 		Attributes:           cfg.attributes,
 		Compression:          cfg.compression,
+		BoundaryConsumesData: cfg.splitCfg.LineStartPattern == "",
 	}, sink
 }
 

@@ -5,6 +5,7 @@ package reader
 
 import (
 	"compress/gzip"
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -298,6 +299,7 @@ func TestTokenizationMultilineOversizedWithTruncate(t *testing.T) {
 // when the rest of the entry is written after the poll that truncated it.
 func TestTokenizationTruncateAcrossPolls(t *testing.T) {
 	lineStart := withSplitConfig(split.Config{LineStartPattern: "^START"})
+	lineEnd := withSplitConfig(split.Config{LineEndPattern: "END\n"})
 	testCases := []struct {
 		name string
 		opts []testFactoryOpt
@@ -350,6 +352,60 @@ func TestTokenizationTruncateAcrossPolls(t *testing.T) {
 			writes:   []string{"START ccc\n", "START dd\nSTART e\n"},
 			expected: [][]string{{"START ccc"}, {"START dd"}},
 		},
+		{
+			// A newline inside a multiline entry does not end it.
+			name:     "LineStartRemainderWithNewlines",
+			opts:     []testFactoryOpt{lineStart},
+			writes:   []string{"START " + strings.Repeat("a", 20) + "\n", "bbb\nccc\n", "START bb\nSTART cc\n"},
+			expected: [][]string{{"START aaaa"}, nil, {"START bb"}},
+		},
+		{
+			// The next entry is held until the flush period expires, which restarts when the skip ends.
+			name:     "LineStartRemainderAfterFlushPeriod",
+			opts:     []testFactoryOpt{lineStart, withFlushPeriod(100 * time.Millisecond)},
+			writes:   []string{"START " + strings.Repeat("a", 20) + "\n", "", "bbb\n", "START bb\n", ""},
+			expected: [][]string{{"START aaaa"}, nil, nil, nil, {"START bb"}},
+			wait:     200 * time.Millisecond,
+		},
+		{
+			// An entry within max_log_size is still emitted once the flush period expires.
+			name:     "LineStartPartialEntryFlushed",
+			opts:     []testFactoryOpt{lineStart, withFlushPeriod(100 * time.Millisecond)},
+			writes:   []string{"START ab\n", ""},
+			expected: [][]string{nil, {"START ab"}},
+			wait:     200 * time.Millisecond,
+		},
+		{
+			name:     "LineEndRemainderWithNewlines",
+			opts:     []testFactoryOpt{lineEnd},
+			writes:   []string{strings.Repeat("a", 15) + "\n", "bbb\n", "cEND\nokEND\n"},
+			expected: [][]string{{"aaaaaaaaaa"}, nil, {"okEND"}},
+		},
+		{
+			name:     "LineEndPatternSplitAcrossPolls",
+			opts:     []testFactoryOpt{lineEnd},
+			writes:   []string{strings.Repeat("a", 15) + "E", "ND\nokEND\n"},
+			expected: [][]string{{"aaaaaaaaaa"}, {"okEND"}},
+		},
+		{
+			name:     "LineEndRemainderAfterFlushPeriod",
+			opts:     []testFactoryOpt{lineEnd, withFlushPeriod(100 * time.Millisecond)},
+			writes:   []string{strings.Repeat("a", 15) + "\n", "", "bbbEND\nokEND\n"},
+			expected: [][]string{{"aaaaaaaaaa"}, nil, {"okEND"}},
+			wait:     200 * time.Millisecond,
+		},
+		{
+			// The line has no newline yet, so it continues even though the poll ends at max_log_size.
+			name:     "PollEndsAtMaxLogSize",
+			writes:   []string{strings.Repeat("a", 10), "bbbbb\nnext\n"},
+			expected: [][]string{{"aaaaaaaaaa"}, {"next"}},
+		},
+		{
+			name:     "LineEndPollEndsAtMaxLogSize",
+			opts:     []testFactoryOpt{lineEnd},
+			writes:   []string{strings.Repeat("a", 10), "bbbEND\nokEND\n"},
+			expected: [][]string{{"aaaaaaaaaa"}, {"okEND"}},
+		},
 	}
 
 	for _, tc := range testCases {
@@ -378,6 +434,28 @@ func TestTokenizationTruncateAcrossPolls(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTokenizationTruncateEmitCanceled tests that the skip state is not advanced without the offset.
+func TestTokenizationTruncateEmitCanceled(t *testing.T) {
+	f, _ := testFactory(t, withMaxLogSize(10), withTruncateOnMaxLogSize())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.EmitFunc = func(context.Context, [][]byte, map[string]any, int64, []int64) error {
+		cancel()
+		return nil
+	}
+
+	temp := filetest.OpenTemp(t, t.TempDir())
+	filetest.WriteString(t, temp, strings.Repeat("a", 15))
+	fp, err := f.NewFingerprint(temp)
+	require.NoError(t, err)
+	r, err := f.NewReader(temp, fp)
+	require.NoError(t, err)
+
+	r.ReadToEnd(ctx)
+	require.Zero(t, r.Offset)
+	require.False(t, r.TruncateSkipping)
 }
 
 // TestTokenizationTruncateGzip tests that the remainder of a truncated entry at the end of

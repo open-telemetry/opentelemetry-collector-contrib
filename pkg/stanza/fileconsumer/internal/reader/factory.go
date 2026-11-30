@@ -54,6 +54,9 @@ type Factory struct {
 	Compression             string
 	AcquireFSLock           bool
 	FileCacheAdvise         bool
+	// BoundaryConsumesData reports that SplitFunc only ends an entry on data that follows it,
+	// such as a newline. It is false if a new entry may start right after a truncated one.
+	BoundaryConsumesData bool
 }
 
 func (f *Factory) NewFingerprint(file *os.File) (*fingerprint.Fingerprint, error) {
@@ -126,6 +129,9 @@ func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, 
 			// new lines.
 			if m.FileType == "" && newFileType == gzipExtension {
 				r.decompressedBytesToSkip = m.Offset
+			} else {
+				// The file is read again from the start. Otherwise reading resumes at the same position.
+				m.TruncateSkipping = false
 			}
 			// Zero the persisted offset so that if ReadToEnd is skipped (e.g. due to
 			// context cancellation) and Close() is called immediately, the saved
@@ -166,6 +172,9 @@ func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, 
 	var lengthLimitedFunc bufio.SplitFunc
 	if f.TruncateOnMaxLogSize {
 		lengthLimitedFunc = trim.ToLengthWithTruncate(skipFlushWhileSkipping(flushFunc, tokenLenFunc, m), f.MaxLogSize, &m.TruncateSkipping)
+		if f.BoundaryConsumesData && m.FileType != gzipExtension {
+			lengthLimitedFunc = keepSkippingWithoutData(lengthLimitedFunc, &m.TruncateSkipping)
+		}
 	} else {
 		lengthLimitedFunc = trim.ToLength(flushFunc, f.MaxLogSize)
 	}
@@ -204,6 +213,19 @@ func skipFlushWhileSkipping(flushFunc, splitFunc bufio.SplitFunc, m *Metadata) b
 		m.FlushState.LastDataChange = stanzatime.Now()
 		m.FlushState.LastDataLength = 0
 		return splitFunc(data, atEOF)
+	}
+}
+
+// keepSkippingWithoutData stops ToLengthWithTruncate from ending the skip when no data is left,
+// because without a boundary the truncated entry continues in the data written next.
+func keepSkippingWithoutData(splitFunc bufio.SplitFunc, skipping *bool) bufio.SplitFunc {
+	return func(data []byte, atEOF bool) (int, []byte, error) {
+		wasSkipping := *skipping
+		advance, token, err := splitFunc(data, atEOF)
+		if wasSkipping && len(data) == 0 {
+			*skipping = true
+		}
+		return advance, token, err
 	}
 }
 

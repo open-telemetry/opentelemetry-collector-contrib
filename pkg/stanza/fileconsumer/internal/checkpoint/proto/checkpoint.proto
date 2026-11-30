@@ -40,6 +40,9 @@ message Metadata {
 
   // File type (e.g., ".gz")
   string file_type = 8;
+
+  // Whether the data at offset is the remainder of a truncated entry, which is dropped
+  bool truncate_skipping = 9;
 }
 
 // Fingerprint identifies a file by its first N bytes

@@ -183,6 +183,8 @@ func (c Config) Build(set component.TelemetrySettings, emit emit.Callback, opts 
 		Compression:             c.Compression,
 		AcquireFSLock:           c.AcquireFSLock,
 		FileCacheAdvise:         c.FileCacheAdvise,
+		// A custom split func is unknown, and a line start pattern ends an entry where the next one starts.
+		BoundaryConsumesData: o.splitFunc == nil && c.SplitConfig.LineStartPattern == "",
 	}
 
 	telemetryBuilder, err := metadata.NewTelemetryBuilder(set)

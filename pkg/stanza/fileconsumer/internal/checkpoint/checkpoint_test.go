@@ -189,10 +189,11 @@ func TestProtobufEncodingDifferentLogSizes(t *testing.T) {
 					},
 				},
 				{
-					FileAttributes:  make(map[string]any),
-					Fingerprint:     fingerprint.New([]byte("barrrr")),
-					Offset:          6,
-					HeaderFinalized: true,
+					FileAttributes:   make(map[string]any),
+					Fingerprint:      fingerprint.New([]byte("barrrr")),
+					Offset:           6,
+					HeaderFinalized:  true,
+					TruncateSkipping: true,
 				},
 				{
 					Fingerprint: fingerprint.New([]byte("ab")),
