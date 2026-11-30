@@ -404,7 +404,11 @@ jobs:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.ci-scope.outputs.matrix) }}
-    runs-on: ubuntu-26.04
+    # Keep on 24.04: the docker-cache post step fails on the 26.04 image (Docker 29) with
+    # "No such image" when saving digest-pinned images.
+    # NOTE: test this again once the 26.04 image supports a newer
+    # version of Docker > 29.9.0
+    runs-on: ubuntu-24.04
     env:
       MATRIX_GROUP: ${{ matrix.group }}
     steps:
