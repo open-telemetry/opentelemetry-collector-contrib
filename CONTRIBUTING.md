@@ -131,11 +131,14 @@ This will automatically close the issue once your PR has been merged.
 If you use an AI tool to help author a pull request, issue, or comment, you (the human) are
 personally responsible for reviewing, understanding, and being able to answer questions about
 your code, PR description, issues, and comments before submitting. Maintainers and approvers have
-blanket discretion to close pull requests or issues whose descriptions or comments are unhelpful,
-inaccurate, overly verbose, or show that the author does not understand the submission. The PR
-template includes an authorship attestation checkbox that you must check yourself before marking a
-PR ready for review. See [AGENTS.md](./AGENTS.md) for the full set of rules and writing guidelines
-that apply to AI-assisted contributions.
+blanket discretion to hide comments or close pull requests and issues whose descriptions or
+comments are unhelpful, inaccurate, overly verbose, or show that the author does not understand
+the submission. Repeated violations of these guidelines are handled under the
+[Code of Conduct](https://github.com/open-telemetry/community/blob/main/code-of-conduct.md) and
+may result in a temporary or permanent ban. The PR template includes an authorship attestation
+checkbox that you must check yourself before marking a PR ready for review. See
+[AGENTS.md](./AGENTS.md) for the full set of rules and writing guidelines that apply to
+AI-assisted contributions.
 
 ## Issue Triaging
 
