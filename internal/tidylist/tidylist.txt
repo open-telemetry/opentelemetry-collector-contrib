@@ -16,6 +16,7 @@ extension/dbauth
 config/configdbauth
 config/xconfigunit
 confmap/provider/aesprovider
+confmap/provider/dirprovider
 confmap/provider/googlesecretmanagerprovider
 confmap/provider/s3provider
 confmap/provider/secretsmanagerprovider
