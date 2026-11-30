@@ -774,6 +774,7 @@ func TestProcessPartitionBatchSkippedBehindHole(t *testing.T) {
 		metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, telemetry, []metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
 	})
 }
+
 func TestCancelledBackoffCountsPremarkedDrop(t *testing.T) {
 	const topic = "test"
 	cases := []struct {
