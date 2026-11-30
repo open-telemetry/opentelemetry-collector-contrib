@@ -321,7 +321,11 @@ func TestConsumeCompressedTracesJSON(t *testing.T) {
 	tracesSink := new(consumertest.TracesSink)
 	receiver.(tracesDataConsumer).setNextTracesConsumer(tracesSink)
 
-	require.NoError(t, receiver.(tracesDataConsumer).consumeTraces(t.Context(), gzipBytes(t, tracesJSON)))
+	payload := gzipBytes(t, tracesJSON)
+	require.Error(t, receiver.(tracesDataConsumer).consumeTraces(t.Context(), payload[:len(payload)-1]))
+	require.Empty(t, tracesSink.AllTraces())
+
+	require.NoError(t, receiver.(tracesDataConsumer).consumeTraces(t.Context(), payload))
 	require.Len(t, tracesSink.AllTraces(), 1)
 	assert.Equal(t, 2, tracesSink.AllTraces()[0].SpanCount())
 }
