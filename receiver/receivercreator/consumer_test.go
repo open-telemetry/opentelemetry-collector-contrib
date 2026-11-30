@@ -134,7 +134,7 @@ func TestNewEnhancingConsumer(t *testing.T) {
 				attrs: map[string]string{
 					"k8s.namespace.name": "default",
 					"k8s.pod.name":       "pod-1",
-					"k8s.pod.uid":        "uid-1",
+					"k8s.pod.uid":        "pod-uid-1",
 				},
 			},
 		},

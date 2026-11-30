@@ -46,7 +46,7 @@ var serviceEndpoint = observer.Endpoint{
 }
 
 var endpointSliceEndpoint = observer.Endpoint{
-	ID:     "k8s_observer/default/service-1/10.0.0.1:8080/TCP",
+	ID:     "k8s_observer/default/service-1/10.0.0.1:8080/TCP/metrics",
 	Target: "10.0.0.1:8080",
 	Details: &observer.K8sEndpointSlice{
 		Name:        "service-1-abcde",
@@ -70,7 +70,7 @@ var endpointSliceEndpoint = observer.Endpoint{
 			ServiceType: "ClusterIP",
 		},
 		PodName:       "pod-1",
-		PodUID:        "uid-1",
+		PodUID:        "pod-uid-1",
 		PodNamespace:  "default",
 		NodeName:      "node-1",
 		Zone:          "us-east-1a",
@@ -85,8 +85,48 @@ var endpointSliceEndpoint = observer.Endpoint{
 	},
 }
 
+var endpointSliceEndpointUDP = observer.Endpoint{
+	ID:     "k8s_observer/default/service-1/10.0.0.1:8080/UDP/metrics-udp",
+	Target: "10.0.0.1:8080",
+	Details: &observer.K8sEndpointSlice{
+		Name:        "service-1-abcde",
+		UID:         "slice-uid-1",
+		Namespace:   "default",
+		Address:     "10.0.0.1",
+		AddressType: "IPv4",
+		Service: observer.K8sService{
+			UID:       "uid-1",
+			Namespace: "default",
+			Name:      "service-1",
+			Labels: map[string]string{
+				"app":    "redis2",
+				"region": "west-1",
+			},
+			Annotations: map[string]string{
+				"prometheus.io/scrape": "true",
+				"prometheus.io/port":   "8080",
+			},
+			ClusterIP:   "10.96.0.1",
+			ServiceType: "ClusterIP",
+		},
+		PodName:       "pod-1",
+		PodUID:        "pod-uid-1",
+		PodNamespace:  "default",
+		NodeName:      "node-1",
+		Zone:          "us-east-1a",
+		TargetRefKind: "Pod",
+		TargetRefName: "pod-1",
+		PortName:      "metrics-udp",
+		Port:          8080,
+		Protocol:      "UDP",
+		Ready:         new(true),
+		Serving:       new(true),
+		Terminating:   new(false),
+	},
+}
+
 var endpointSliceEndpointNilConditions = observer.Endpoint{
-	ID:     "k8s_observer/default/service-1/[fd00::1]:9090/TCP",
+	ID:     "k8s_observer/default/service-1/[fd00::1]:9090/TCP/metrics",
 	Target: "[fd00::1]:9090",
 	Details: &observer.K8sEndpointSlice{
 		Name:        "service-1-v6",

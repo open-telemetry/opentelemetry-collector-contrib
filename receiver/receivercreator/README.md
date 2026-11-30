@@ -310,9 +310,9 @@ targeting it will have different variables available.
 | zone                 | The topology zone of this endpoint, or empty string if unknown                                    | String                        |
 | target_ref_kind      | The kind of the object referenced by `targetRef`, or empty string if absent                       | String                        |
 | target_ref_name      | The name of the object referenced by `targetRef`, or empty string if absent                       | String                        |
-| ready                | Whether the endpoint is ready, or `nil` if unknown                                                | Boolean (nullable)            |
-| serving              | Whether the endpoint is serving, or `nil` if unknown                                              | Boolean (nullable)            |
-| terminating          | Whether the endpoint is terminating, or `nil` if unknown                                          | Boolean (nullable)            |
+| ready                | Whether the endpoint is ready, or `nil` if unknown (use in rules, not `resource_attributes`)      | Boolean (nullable)            |
+| serving              | Whether the endpoint is serving, or `nil` if unknown (use in rules, not `resource_attributes`)    | Boolean (nullable)            |
+| terminating          | Whether the endpoint is terminating, or `nil` if unknown (use in rules, not `resource_attributes`)| Boolean (nullable)            |
 | pod.name             | The name of the backing pod, or empty string if not backed by a pod                               | String                        |
 | pod.uid              | The unique ID of the backing pod, or empty string if not backed by a pod                          | String                        |
 | pod.namespace        | The namespace of the backing pod, or empty string if not backed by a pod                          | String                        |
@@ -350,6 +350,7 @@ extensions:
     observe_nodes: true
     observe_services: true
     observe_ingresses: true
+    observe_endpointslices: true
   host_observer:
 
 receivers:
@@ -441,6 +442,12 @@ receivers:
           - endpoint: '`scheme`://`endpoint`:`port``"prometheus.io/path" in annotations ? annotations["prometheus.io/path"] : "/health"`'
             method: GET
           collection_interval: 10s
+      prometheus_simple/endpointslice:
+        # Scrape each ready backend of annotated Services via EndpointSlice discovery.
+        rule: type == "k8s.endpointslice" && protocol == "TCP" && service.annotations["prometheus.io/scrape"] == "true" && string(port) == ("prometheus.io/port" in service.annotations ? service.annotations["prometheus.io/port"] : "9090")
+        config:
+          metrics_path: '`"prometheus.io/path" in service.annotations ? service.annotations["prometheus.io/path"] : "/metrics"`'
+          collection_interval: 15s
  receiver_creator/5:
    watch_observers: [host_observer]
    receivers:

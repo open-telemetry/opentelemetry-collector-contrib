@@ -24,6 +24,9 @@ spec:
             - name: metrics
               containerPort: 8888
               protocol: TCP
+            - name: health
+              containerPort: 13133
+              protocol: TCP
           livenessProbe:
             httpGet:
               path: /

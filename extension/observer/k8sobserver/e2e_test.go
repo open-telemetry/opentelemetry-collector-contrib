@@ -7,6 +7,7 @@ package k8sobserver
 
 import (
 	"context"
+	"maps"
 	"testing"
 	"time"
 
@@ -136,17 +137,23 @@ func TestE2EEndpointSlice(t *testing.T) {
 	)
 	require.NoError(t, err, "failed to scale workload deployment down to 1 replica")
 
+	var survivingPodUID string
 	podGVR := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
 	require.Eventuallyf(t, func() bool {
 		pods, listErr := k8sClient.DynamicClient.Resource(podGVR).Namespace("default").List(
 			t.Context(),
 			metav1.ListOptions{LabelSelector: "app=endpointslice-workload"},
 		)
-		return listErr == nil && len(pods.Items) == 1
+		if listErr != nil || len(pods.Items) != 1 {
+			return false
+		}
+		survivingPodUID = string(pods.Items[0].GetUID())
+		return survivingPodUID != ""
 	}, 2*time.Minute, 1*time.Second,
 		"Timeout: expected workload deployment to scale down to 1 pod")
 
-	// Wait for the observer to drop the removed endpoint, then verify only 1 backend pod UID is scraped over a full scrape interval.
+	// Wait for the observer to drop the removed endpoint, then verify only the surviving backend pod UID is scraped over a full scrape interval.
+	expectedUIDs := map[string]struct{}{survivingPodUID: {}}
 	require.Eventuallyf(t, func() bool {
 		metricsConsumer.Reset()
 		select {
@@ -154,9 +161,9 @@ func TestE2EEndpointSlice(t *testing.T) {
 			return false
 		case <-time.After(7 * time.Second):
 		}
-		return len(distinctEndpointSlicePodUIDs(metricsConsumer, "endpointslice-workload")) == 1
+		return maps.Equal(expectedUIDs, distinctEndpointSlicePodUIDs(metricsConsumer, "endpointslice-workload"))
 	}, 1*time.Minute, 1*time.Second,
-		"Timeout: expected exactly 1 distinct workload pod UID after scaling down")
+		"Timeout: expected only surviving workload pod UID %s after scaling down", survivingPodUID)
 }
 
 func distinctEndpointSlicePodUIDs(sink *consumertest.MetricsSink, serviceName string) map[string]struct{} {
@@ -165,7 +172,7 @@ func distinctEndpointSlicePodUIDs(sink *consumertest.MetricsSink, serviceName st
 		for i := 0; i < md.ResourceMetrics().Len(); i++ {
 			rm := md.ResourceMetrics().At(i)
 			attrs := rm.Resource().Attributes()
-			if svc, ok := attrs.Get("service.name"); !ok || svc.AsString() != serviceName {
+			if svc, ok := attrs.Get("k8s.service.name"); !ok || svc.AsString() != serviceName {
 				continue
 			}
 			if podUID, ok := attrs.Get("k8s.pod.uid"); ok && podUID.AsString() != "" {

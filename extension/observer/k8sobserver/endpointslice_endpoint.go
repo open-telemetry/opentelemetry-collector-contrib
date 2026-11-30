@@ -25,6 +25,11 @@ type endpointSliceCandidate struct {
 	sliceName string
 }
 
+type serviceEndpointSliceCandidates struct {
+	svc      *v1.Service
+	byFamily map[discoveryv1.AddressType]map[observer.EndpointID]endpointSliceCandidate
+}
+
 // listEndpointSliceEndpoints ranges over all EndpointSlice stores and joins each slice
 // with its backing Service at list time.
 // shortcut: rebuilds slice endpoints every tick; memoize per slice ResourceVersion+Service ResourceVersion if profiling shows cost on very large clusters.
@@ -48,8 +53,8 @@ func listEndpointSliceEndpoints(
 		return nil
 	}
 
-	// Sort deterministically by namespace then slice name so fallback primary-family
-	// selection and deduplication are independent of store iteration order.
+	// Sort deterministically by namespace then slice name so deduplication
+	// is independent of store iteration order.
 	slices.SortFunc(allSlices, func(a, b *discoveryv1.EndpointSlice) int {
 		if c := cmp.Compare(a.Namespace, b.Namespace); c != 0 {
 			return c
@@ -57,11 +62,10 @@ func listEndpointSliceEndpoints(
 		return cmp.Compare(a.Name, b.Name)
 	})
 
-	seenFamily := make(map[string]discoveryv1.AddressType)
-	deduped := make(map[observer.EndpointID]endpointSliceCandidate)
+	perService := make(map[string]*serviceEndpointSliceCandidates)
 
 	for _, slice := range allSlices {
-		if slice.AddressType == discoveryv1.AddressTypeFQDN {
+		if slice.AddressType != discoveryv1.AddressTypeIPv4 && slice.AddressType != discoveryv1.AddressTypeIPv6 {
 			continue
 		}
 
@@ -78,64 +82,62 @@ func listEndpointSliceEndpoints(
 			continue
 		}
 
-		primaryFamily, hasPrimary := servicePrimaryAddressType(svc)
-		if !hasPrimary {
-			if prev, ok := seenFamily[svcKey]; ok {
-				primaryFamily = prev
-			} else if slice.AddressType == discoveryv1.AddressTypeIPv4 || slice.AddressType == discoveryv1.AddressTypeIPv6 {
-				primaryFamily = slice.AddressType
-				seenFamily[svcKey] = primaryFamily
-			}
-		}
-		if primaryFamily != "" && slice.AddressType != primaryFamily {
+		if !sliceMatchesServiceOwner(slice, svc) {
 			continue
 		}
 
-		for _, cand := range convertEndpointSliceToCandidates(idNamespace, node, slice, svc) {
-			if existing, exists := deduped[cand.endpoint.ID]; !exists || isBetterCandidate(cand, existing) {
-				deduped[cand.endpoint.ID] = cand
+		if svc.Spec.ClusterIP != v1.ClusterIPNone {
+			if primaryFamily, hasPrimary := servicePrimaryAddressType(svc); hasPrimary && slice.AddressType != primaryFamily {
+				continue
+			}
+		}
+
+		cands := convertEndpointSliceToCandidates(idNamespace, node, slice, svc)
+		if len(cands) == 0 {
+			continue
+		}
+
+		entry, ok := perService[svcKey]
+		if !ok {
+			entry = &serviceEndpointSliceCandidates{
+				svc:      svc,
+				byFamily: make(map[discoveryv1.AddressType]map[observer.EndpointID]endpointSliceCandidate),
+			}
+			perService[svcKey] = entry
+		}
+		familyDeduped, ok := entry.byFamily[slice.AddressType]
+		if !ok {
+			familyDeduped = make(map[observer.EndpointID]endpointSliceCandidate)
+			entry.byFamily[slice.AddressType] = familyDeduped
+		}
+		for _, cand := range cands {
+			if existing, exists := familyDeduped[cand.endpoint.ID]; !exists || isBetterCandidate(cand, existing) {
+				familyDeduped[cand.endpoint.ID] = cand
 			}
 		}
 	}
 
-	if len(deduped) == 0 {
+	var endpoints []observer.Endpoint
+	for _, entry := range perService {
+		for _, family := range serviceAddressFamilyOrder(entry.svc) {
+			familyDeduped := entry.byFamily[family]
+			if len(familyDeduped) == 0 {
+				continue
+			}
+			for _, cand := range familyDeduped {
+				endpoints = append(endpoints, cand.endpoint)
+			}
+			break
+		}
+	}
+
+	if len(endpoints) == 0 {
 		return nil
 	}
 
-	endpoints := make([]observer.Endpoint, 0, len(deduped))
-	for _, cand := range deduped {
-		endpoints = append(endpoints, cand.endpoint)
-	}
 	slices.SortFunc(endpoints, func(a, b observer.Endpoint) int {
 		return cmp.Compare(a.ID, b.ID)
 	})
-	return endpoints
-}
-
-// convertEndpointSliceToEndpoints converts a single EndpointSlice joined with its Service
-// into observer endpoints, applying FQDN, dual-stack primary-family, readiness/terminating,
-// port, and node filters.
-func convertEndpointSliceToEndpoints(
-	idNamespace, node string,
-	slice *discoveryv1.EndpointSlice,
-	svc *v1.Service,
-) []observer.Endpoint {
-	if slice == nil || svc == nil || slice.AddressType == discoveryv1.AddressTypeFQDN {
-		return nil
-	}
-	if primaryFamily, ok := servicePrimaryAddressType(svc); ok && slice.AddressType != primaryFamily {
-		return nil
-	}
-
-	cands := convertEndpointSliceToCandidates(idNamespace, node, slice, svc)
-	if len(cands) == 0 {
-		return nil
-	}
-
-	endpoints := make([]observer.Endpoint, 0, len(cands))
-	for _, cand := range cands {
-		endpoints = append(endpoints, cand.endpoint)
-	}
 	return endpoints
 }
 
@@ -193,6 +195,9 @@ func convertEndpointSliceToCandidates(
 			if addr == "" {
 				continue
 			}
+			if parsed, err := netip.ParseAddr(addr); err == nil {
+				addr = parsed.String()
+			}
 			for j := range slice.Ports {
 				p := &slice.Ports[j]
 				if p.Port == nil || *p.Port <= 0 || *p.Port > 65535 {
@@ -209,7 +214,7 @@ func convertEndpointSliceToCandidates(
 				}
 
 				target := net.JoinHostPort(addr, strconv.Itoa(int(portNum)))
-				endpointID := observer.EndpointID(fmt.Sprintf("%s/%s/%s/%s/%s", idNamespace, slice.Namespace, svc.Name, target, protocol))
+				endpointID := observer.EndpointID(fmt.Sprintf("%s/%s/%s/%s/%s/%s", idNamespace, slice.Namespace, svc.Name, target, protocol, portName))
 
 				details := &observer.K8sEndpointSlice{
 					Name:          slice.Name,
@@ -268,6 +273,42 @@ func isBetterCandidate(cand, existing endpointSliceCandidate) bool {
 		return cand.ready
 	}
 	return cand.sliceName < existing.sliceName
+}
+
+// sliceMatchesServiceOwner guards against attaching a replacement Service's metadata
+// to a stale EndpointSlice during same-name Service recreation. When a slice declares
+// a core Service ownerReference, require its UID to match the joined Service's UID.
+// Ownerless (manually managed) slices continue to join by service-name label.
+func sliceMatchesServiceOwner(slice *discoveryv1.EndpointSlice, svc *v1.Service) bool {
+	hasServiceOwner := false
+	for _, ref := range slice.OwnerReferences {
+		if ref.Kind == "Service" && (ref.APIVersion == "" || ref.APIVersion == "v1") {
+			hasServiceOwner = true
+			if ref.UID != "" && ref.UID == svc.UID {
+				return true
+			}
+		}
+	}
+	return !hasServiceOwner
+}
+
+// serviceAddressFamilyOrder returns the ordered IP address families eligible for a Service.
+// Ordinary Services with a known primary family emit only that primary family.
+// Headless Services prefer their primary family (if known) and fall back to the other IP
+// family only when no primary-family endpoints are eligible after filtering.
+// Services without family metadata use a fixed IPv4-then-IPv6 order.
+func serviceAddressFamilyOrder(svc *v1.Service) []discoveryv1.AddressType {
+	primaryFamily, hasPrimary := servicePrimaryAddressType(svc)
+	if !hasPrimary {
+		return []discoveryv1.AddressType{discoveryv1.AddressTypeIPv4, discoveryv1.AddressTypeIPv6}
+	}
+	if svc.Spec.ClusterIP != v1.ClusterIPNone {
+		return []discoveryv1.AddressType{primaryFamily}
+	}
+	if primaryFamily == discoveryv1.AddressTypeIPv6 {
+		return []discoveryv1.AddressType{discoveryv1.AddressTypeIPv6, discoveryv1.AddressTypeIPv4}
+	}
+	return []discoveryv1.AddressType{discoveryv1.AddressTypeIPv4, discoveryv1.AddressTypeIPv6}
 }
 
 // servicePrimaryAddressType determines the primary IP family of a Service from

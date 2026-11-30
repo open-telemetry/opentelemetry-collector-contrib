@@ -14,3 +14,7 @@ spec:
       port: 8888
       targetPort: 8888
       protocol: TCP
+    - name: health
+      port: 13133
+      targetPort: 13133
+      protocol: TCP

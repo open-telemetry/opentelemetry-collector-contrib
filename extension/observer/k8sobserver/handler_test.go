@@ -383,7 +383,7 @@ func TestEndpointSliceListJoinLifecycle(t *testing.T) {
 	require.NoError(t, serviceStore.Add(svc))
 	endpoints := th.ListEndpoints()
 	require.Len(t, endpoints, 1)
-	assert.Equal(t, observer.EndpointID("test-1/default/service-1/10.0.0.1:8080/TCP"), endpoints[0].ID)
+	assert.Equal(t, observer.EndpointID("test-1/default/service-1/10.0.0.1:8080/TCP/http"), endpoints[0].ID)
 	assert.Equal(t, "10.0.0.1:8080", endpoints[0].Target)
 
 	// Annotate Service after Slice is already cached: next ListEndpoints reflects the annotation.
@@ -498,18 +498,18 @@ func TestEndpointSliceListJoinDedupeAndFilters(t *testing.T) {
 
 		sliceNS1 := newEndpointSlice("app-1", "app")
 		sliceNS1.Namespace = "ns1"
-		sliceNS1.Endpoints[0].Addresses = []string{"10.1.0.1"}
+		sliceNS1.Endpoints[0].Addresses = []string{"10.0.0.1"}
 		require.NoError(t, sliceStoreNS1.Add(sliceNS1))
 
 		sliceNS2 := newEndpointSlice("app-2", "app")
 		sliceNS2.Namespace = "ns2"
-		sliceNS2.Endpoints[0].Addresses = []string{"10.2.0.1"}
+		sliceNS2.Endpoints[0].Addresses = []string{"10.0.0.1"}
 		require.NoError(t, sliceStoreNS2.Add(sliceNS2))
 
 		// Slice in ns3 has no Service in ns3 even though "app" exists in ns1 and ns2.
 		sliceNS3 := newEndpointSlice("app-3", "app")
 		sliceNS3.Namespace = "ns3"
-		sliceNS3.Endpoints[0].Addresses = []string{"10.3.0.1"}
+		sliceNS3.Endpoints[0].Addresses = []string{"10.0.0.1"}
 		require.NoError(t, sliceStoreNS2.Add(sliceNS3))
 
 		endpoints := th.ListEndpoints()
@@ -518,17 +518,41 @@ func TestEndpointSliceListJoinDedupeAndFilters(t *testing.T) {
 		for _, ep := range endpoints {
 			byID[ep.ID] = ep
 		}
-		require.Contains(t, byID, observer.EndpointID("test-1/ns1/app/10.1.0.1:8080/TCP"))
-		require.Contains(t, byID, observer.EndpointID("test-1/ns2/app/10.2.0.1:8080/TCP"))
-		assert.Equal(t, map[string]string{"ns": "ns1"}, byID["test-1/ns1/app/10.1.0.1:8080/TCP"].Details.(*observer.K8sEndpointSlice).Service.Annotations)
-		assert.Equal(t, map[string]string{"ns": "ns2"}, byID["test-1/ns2/app/10.2.0.1:8080/TCP"].Details.(*observer.K8sEndpointSlice).Service.Annotations)
+		require.Contains(t, byID, observer.EndpointID("test-1/ns1/app/10.0.0.1:8080/TCP/http"))
+		require.Contains(t, byID, observer.EndpointID("test-1/ns2/app/10.0.0.1:8080/TCP/http"))
+		assert.Equal(t, map[string]string{"ns": "ns1"}, byID["test-1/ns1/app/10.0.0.1:8080/TCP/http"].Details.(*observer.K8sEndpointSlice).Service.Annotations)
+		assert.Equal(t, map[string]string{"ns": "ns2"}, byID["test-1/ns2/app/10.0.0.1:8080/TCP/http"].Details.(*observer.K8sEndpointSlice).Service.Annotations)
 	})
 }
 
 func TestEndpointSliceHandlerCallbacksIgnored(t *testing.T) {
-	th := newTestHandler()
-	th.OnAdd(endpointSlice1, true)
-	th.OnUpdate(endpointSlice1, endpointSlice1V2)
-	th.OnDelete(endpointSlice1V2)
-	assert.Empty(t, th.ListEndpoints())
+	t.Run("empty handler stays empty after each callback", func(t *testing.T) {
+		th := newTestHandler()
+		th.OnAdd(endpointSlice1, true)
+		assert.Empty(t, th.ListEndpoints())
+		th.OnUpdate(endpointSlice1, endpointSlice1V2)
+		assert.Empty(t, th.ListEndpoints())
+		th.OnDelete(endpointSlice1V2)
+		assert.Empty(t, th.ListEndpoints())
+	})
+
+	t.Run("callbacks do not alter list-time endpointslice results", func(t *testing.T) {
+		th := newTestHandler()
+		sliceStore := cache.NewStore(cache.MetaNamespaceKeyFunc)
+		serviceStore := cache.NewStore(cache.MetaNamespaceKeyFunc)
+		th.addEndpointSliceStore(sliceStore)
+		th.addServiceStore(serviceStore)
+
+		require.NoError(t, serviceStore.Add(serviceWithClusterIP))
+		require.NoError(t, sliceStore.Add(endpointSlice1))
+		expected := th.ListEndpoints()
+		require.Len(t, expected, 1)
+
+		th.OnAdd(endpointSlice1V2, true)
+		assert.Equal(t, expected, th.ListEndpoints())
+		th.OnUpdate(endpointSlice1, endpointSlice1V2)
+		assert.Equal(t, expected, th.ListEndpoints())
+		th.OnDelete(endpointSlice1)
+		assert.Equal(t, expected, th.ListEndpoints())
+	})
 }
