@@ -324,11 +324,11 @@ This metric is reported with an assumption that the exporter and the receiver cl
 
 Number of records skipped because message marking advanced the offset past a record the pipeline did not accept.
 
-Counted once per Kafka record when processing fails and message_marking commits past it. This is enabled when message_marking.after is false, and also when after is true and on_error or on_permanent_error marks that failure. Records left unmarked for rewind, pause, or rebalance are not counted.
+Counted once per Kafka record when processing fails and message_marking commits past it. This is enabled when message_marking.after is false, and also when after is true and on_error or on_permanent_error marks that failure. Records left unmarked for rewind, pause, or rebalance are not counted. With max_in_flight.records above 1 a skipped record is counted when the contiguous mark passes it, so one held behind an earlier unmarked failure at a pause or revoke is left to the next owner uncounted.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 

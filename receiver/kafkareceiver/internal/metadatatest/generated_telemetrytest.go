@@ -319,7 +319,7 @@ func AssertEqualKafkaReceiverRecordsDropped(t *testing.T, tt *componenttest.Tele
 	want := metricdata.Metrics{
 		Name:        "otelcol_kafka_receiver_records_dropped",
 		Description: "Number of records skipped because message marking advanced the offset past a record the pipeline did not accept. [Development]",
-		Unit:        "1",
+		Unit:        "{record}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,

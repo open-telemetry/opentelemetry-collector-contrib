@@ -787,8 +787,29 @@ func (c *franzConsumer) shouldMarkOnError(pc *pc, err error) bool {
 	return c.config.MessageMarking.OnError
 }
 
-// handleMessage is called on a per-partition basis.
-func (c *franzConsumer) handleMessage(pc *pc, record *kgo.Record) (err error) {
+// handleMessage processes one record on the sequential path. A record that
+// message marking skips counts as dropped here, because the After mark passes
+// it in the same batch.
+func (c *franzConsumer) handleMessage(pc *pc, record *kgo.Record) error {
+	skipped, err := c.processRecord(pc, record)
+	if skipped {
+		c.countDropped(pc, 1)
+	}
+	return err
+}
+
+// countDropped adds n records that message marking committed past without
+// the pipeline accepting them.
+func (c *franzConsumer) countDropped(pc *pc, n int64) {
+	c.telemetryBuilder.KafkaReceiverRecordsDropped.Add(
+		context.Background(), n, metric.WithAttributeSet(pc.attrs),
+	)
+}
+
+// processRecord runs the pipeline for one record with retries. It returns
+// skipped when the record was rejected and message marking marks it anyway.
+// The caller counts a skipped record as dropped once the mark passes it.
+func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool, err error) {
 	pc.telemetry.startCall()
 	defer func() {
 		pc.telemetry.finishCall(err)
@@ -798,7 +819,7 @@ func (c *franzConsumer) handleMessage(pc *pc, record *kgo.Record) (err error) {
 	for {
 		err := c.consumeMessage(pc.ctx, record, pc.attrs, pc.telemetry)
 		if err == nil {
-			return nil // Successfully processed.
+			return false, nil // Successfully processed.
 		}
 		// In the future, with Consumer Share Groups, messages not processed
 		// within a configurable timeout, are re-delivered to the consumer in
@@ -818,7 +839,7 @@ func (c *franzConsumer) handleMessage(pc *pc, record *kgo.Record) (err error) {
 				)
 				select {
 				case <-pc.ctx.Done():
-					return context.Cause(pc.ctx)
+					return false, context.Cause(pc.ctx)
 				case <-time.After(backOffDelay):
 					continue
 				}
@@ -830,17 +851,13 @@ func (c *franzConsumer) handleMessage(pc *pc, record *kgo.Record) (err error) {
 
 		if c.config.MessageMarking.After && !c.shouldMarkOnError(pc, err) {
 			// Only return an error if messages are marked after successful processing.
-			return err
+			return false, err
 		}
-		// The offset moves past this record. It is not retried.
-		c.telemetryBuilder.KafkaReceiverRecordsDropped.Add(
-			context.Background(), 1, metric.WithAttributeSet(pc.attrs),
-		)
 		pc.logger.Error("failed to consume message, skipping due to message_marking config",
 			zap.Error(err),
 			zap.Int64("offset", record.Offset),
 		)
-		return nil
+		return true, nil
 	}
 }
 

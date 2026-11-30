@@ -246,9 +246,9 @@ telemetry:
     kafka_receiver_records_dropped:
       enabled: true
       description: Number of records skipped because message marking advanced the offset past a record the pipeline did not accept.
-      extended_documentation: Counted once per Kafka record when processing fails and message_marking commits past it. This is enabled when message_marking.after is false, and also when after is true and on_error or on_permanent_error marks that failure. Records left unmarked for rewind, pause, or rebalance are not counted.
+      extended_documentation: Counted once per Kafka record when processing fails and message_marking commits past it. This is enabled when message_marking.after is false, and also when after is true and on_error or on_permanent_error marks that failure. Records left unmarked for rewind, pause, or rebalance are not counted. With max_in_flight.records above 1 a skipped record is counted when the contiguous mark passes it, so one held behind an earlier unmarked failure at a pause or revoke is left to the next owner uncounted.
       stability: development
-      unit: "1"
+      unit: "{record}"
       sum:
         value_type: int
         monotonic: true

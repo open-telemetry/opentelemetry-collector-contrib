@@ -243,7 +243,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.KafkaReceiverRecordsDropped, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_records_dropped",
 		metric.WithDescription("Number of records skipped because message marking advanced the offset past a record the pipeline did not accept. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverUnmarshalFailedLogRecords, err = builder.meter.Int64Counter(
