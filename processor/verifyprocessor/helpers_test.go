@@ -27,10 +27,6 @@ import (
 	"go.uber.org/zap"
 )
 
-func ptrID(id component.ID) *component.ID {
-	return &id
-}
-
 func TestConfigValidate(t *testing.T) {
 	t.Run("defaults filled", func(t *testing.T) {
 		cfg := &Config{KeySource: KeySourceConfig{Type: keySourceEnv, Env: &EnvKeyConfig{HMACKey: "k"}}}
@@ -109,7 +105,7 @@ func TestConfigValidate(t *testing.T) {
 		cfg := createDefaultConfig().(*Config)
 		cfg.KeySource = KeySourceConfig{Type: keySourceEnv, Env: &EnvKeyConfig{HMACKey: "k"}}
 		cfg.DeadLetter.Enabled = true
-		cfg.DeadLetter.StorageID = ptrID(component.MustNewID("file"))
+		cfg.DeadLetter.StorageID = new(component.MustNewID("file"))
 		cfg.DeadLetter.FailureModes = []string{failureModeStrict, failureModeDrop}
 		require.NoError(t, cfg.Validate())
 		assert.Equal(t, defaultDeadLetterKeyPrefix, cfg.DeadLetter.KeyPrefix)
@@ -121,7 +117,7 @@ func TestConfigValidate(t *testing.T) {
 			KeySource: KeySourceConfig{Type: keySourceEnv, Env: &EnvKeyConfig{HMACKey: "k"}},
 			DeadLetter: DeadLetterConfig{
 				Enabled:   true,
-				StorageID: ptrID(component.MustNewID("file")),
+				StorageID: new(component.MustNewID("file")),
 			},
 		}
 		assert.ErrorIs(t, cfg.Validate(), errInvalidDeadLetterSize)
@@ -132,7 +128,7 @@ func TestConfigValidate(t *testing.T) {
 			KeySource: KeySourceConfig{Type: keySourceEnv, Env: &EnvKeyConfig{HMACKey: "k"}},
 			DeadLetter: DeadLetterConfig{
 				Enabled:           true,
-				StorageID:         ptrID(component.MustNewID("file")),
+				StorageID:         new(component.MustNewID("file")),
 				MaxEntrySizeBytes: -1,
 			},
 		}
@@ -144,7 +140,7 @@ func TestConfigValidate(t *testing.T) {
 			KeySource: KeySourceConfig{Type: keySourceEnv, Env: &EnvKeyConfig{HMACKey: "k"}},
 			DeadLetter: DeadLetterConfig{
 				Enabled:           true,
-				StorageID:         ptrID(component.MustNewID("file")),
+				StorageID:         new(component.MustNewID("file")),
 				MaxEntrySizeBytes: minEntrySizeBytes - 1,
 			},
 		}
@@ -156,7 +152,7 @@ func TestConfigValidate(t *testing.T) {
 			KeySource: KeySourceConfig{Type: keySourceEnv, Env: &EnvKeyConfig{HMACKey: "k"}},
 			DeadLetter: DeadLetterConfig{
 				Enabled:           true,
-				StorageID:         ptrID(component.MustNewID("file")),
+				StorageID:         new(component.MustNewID("file")),
 				MaxEntrySizeBytes: defaultMaxEntrySizeBytes,
 				Reasons:           []string{"nope"},
 			},
@@ -190,7 +186,7 @@ func TestConfigValidate(t *testing.T) {
 			KeySource: KeySourceConfig{Type: keySourceEnv, Env: &EnvKeyConfig{HMACKey: "k"}},
 			DeadLetter: DeadLetterConfig{
 				Enabled:           true,
-				StorageID:         ptrID(component.MustNewID("file")),
+				StorageID:         new(component.MustNewID("file")),
 				MaxEntrySizeBytes: defaultMaxEntrySizeBytes,
 				FailureModes:      []string{"pass"},
 			},
@@ -245,7 +241,7 @@ func TestFactoryAndProviderErrors(t *testing.T) {
 	cfg = factory.CreateDefaultConfig().(*Config)
 	cfg.KeySource = KeySourceConfig{Type: keySourceFile, File: &FileKeyConfig{HMACKey: "testdata/dev_hmac_key.txt"}}
 	cfg.DeadLetter.Enabled = true
-	cfg.DeadLetter.StorageID = ptrID(component.MustNewID("file"))
+	cfg.DeadLetter.StorageID = new(component.MustNewID("file"))
 	proc, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
 	require.NoError(t, err)
 	require.Error(t, proc.Start(t.Context(), nil))

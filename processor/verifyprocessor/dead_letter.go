@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -86,22 +87,13 @@ func (dl DeadLetterConfig) failOnStorageError() bool {
 }
 
 func (dl DeadLetterConfig) matchesFailure(mode, reason string) bool {
-	if len(dl.FailureModes) > 0 && !containsString(dl.FailureModes, mode) {
+	if len(dl.FailureModes) > 0 && !slices.Contains(dl.FailureModes, mode) {
 		return false
 	}
-	if len(dl.Reasons) > 0 && !containsString(dl.Reasons, reason) {
+	if len(dl.Reasons) > 0 && !slices.Contains(dl.Reasons, reason) {
 		return false
 	}
 	return true
-}
-
-func containsString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
 }
 
 func (p *verifyProcessor) writeDeadLetter(

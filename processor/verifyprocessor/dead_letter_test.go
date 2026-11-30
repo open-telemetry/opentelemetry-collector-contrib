@@ -541,7 +541,7 @@ func deadLetterFileConfig(storageID component.ID) *Config {
 	cfg.VerificationProfile = "default"
 	cfg.KeySource = KeySourceConfig{Type: keySourceFile, File: &FileKeyConfig{HMACKey: "testdata/dev_hmac_key.txt"}}
 	cfg.DeadLetter.Enabled = true
-	cfg.DeadLetter.StorageID = ptrID(storageID)
+	cfg.DeadLetter.StorageID = new(storageID)
 	return cfg
 }
 
@@ -601,7 +601,7 @@ func TestDeadLetterStartShutdown(t *testing.T) {
 	cfg.VerificationProfile = "default"
 	cfg.KeySource = KeySourceConfig{Type: keySourceFile, File: &FileKeyConfig{HMACKey: "testdata/dev_hmac_key.txt"}}
 	cfg.DeadLetter.Enabled = true
-	cfg.DeadLetter.StorageID = ptrID(storagetest.NewStorageID("dlq"))
+	cfg.DeadLetter.StorageID = new(storagetest.NewStorageID("dlq"))
 	cfg.DeadLetter.KeyPrefix = "audit/"
 	require.NoError(t, cfg.Validate())
 
@@ -612,12 +612,12 @@ func TestDeadLetterStartShutdown(t *testing.T) {
 	require.Error(t, proc.Start(t.Context(), storagetest.NewStorageHost()))
 
 	nonStorage := storagetest.NewStorageHost().WithNonStorageExtension("other")
-	cfg.DeadLetter.StorageID = ptrID(storagetest.NewNonStorageID("other"))
+	cfg.DeadLetter.StorageID = new(storagetest.NewNonStorageID("other"))
 	proc, err = factory.CreateLogs(t.Context(), processortest.NewNopSettings(typ), cfg, sink)
 	require.NoError(t, err)
 	require.Error(t, proc.Start(t.Context(), nonStorage))
 
-	cfg.DeadLetter.StorageID = ptrID(storagetest.NewStorageID("dlq"))
+	cfg.DeadLetter.StorageID = new(storagetest.NewStorageID("dlq"))
 	proc, err = factory.CreateLogs(t.Context(), processortest.NewNopSettings(typ), cfg, sink)
 	require.NoError(t, err)
 	host := storagetest.NewStorageHost().WithInMemoryStorageExtension("dlq")
