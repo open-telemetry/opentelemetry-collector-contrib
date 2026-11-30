@@ -88,7 +88,9 @@ func TestFileWatcher_PicksUpFileAfterItAppears(t *testing.T) {
 
 	// Simulate the file appearing later
 	time.Sleep(200 * time.Millisecond)
-	require.NoError(t, os.WriteFile(f, []byte("secret"), 0o600))
+	tmp := filepath.Join(dir, "secret.tmp")
+	require.NoError(t, os.WriteFile(tmp, []byte("secret"), 0o600))
+	require.NoError(t, os.Rename(tmp, f))
 
 	select {
 	case err := <-errCh:
@@ -151,7 +153,9 @@ func TestFileWatcher_RetryUnlimitedPicksUpFileAfterManyIntervals(t *testing.T) {
 
 	// Delay well beyond several retry intervals before the file appears.
 	time.Sleep(300 * time.Millisecond)
-	require.NoError(t, os.WriteFile(f, []byte("secret"), 0o600))
+	tmp := filepath.Join(dir, "secret.tmp")
+	require.NoError(t, os.WriteFile(tmp, []byte("secret"), 0o600))
+	require.NoError(t, os.Rename(tmp, f))
 
 	select {
 	case err := <-errCh:
