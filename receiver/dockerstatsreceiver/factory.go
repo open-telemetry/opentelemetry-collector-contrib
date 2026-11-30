@@ -84,7 +84,6 @@ func applyContainerConventionsGates(logger *zap.Logger, metrics *metadata.Metric
 
 	replacements := []metricReplacement{
 		{&metrics.ContainerCPUUsageTotal.Enabled, &metrics.ContainerCPUTime.Enabled},
-		{&metrics.ContainerCPUUsageSystem.Enabled, &metrics.ContainerCPUTime.Enabled},
 		{&metrics.ContainerCPUUsageKernelmode.Enabled, &metrics.ContainerCPUTime.Enabled},
 		{&metrics.ContainerCPUUsageUsermode.Enabled, &metrics.ContainerCPUTime.Enabled},
 		{&metrics.ContainerCPUUtilization.Enabled, &metrics.ContainerCPUUsage.Enabled},
@@ -95,6 +94,11 @@ func applyContainerConventionsGates(logger *zap.Logger, metrics *metadata.Metric
 		&metrics.ContainerMemoryUsage.Enabled,
 		&metrics.ContainerMemoryAvailable.Enabled,
 		&metrics.ContainerDiskIo.Enabled,
+	}
+	// removals are legacy metrics with no semantic convention replacement.
+	// container.cpu.usage.system reports the host's CPU time, not the container's.
+	removals := []*bool{
+		&metrics.ContainerCPUUsageSystem.Enabled,
 	}
 
 	if !emitV1 {
@@ -121,6 +125,9 @@ func applyContainerConventionsGates(logger *zap.Logger, metrics *metadata.Metric
 	if dontEmitV0 {
 		for _, r := range replacements {
 			*r.legacy = false
+		}
+		for _, enabled := range removals {
+			*enabled = false
 		}
 	}
 	return nil

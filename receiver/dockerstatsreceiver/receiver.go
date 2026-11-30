@@ -388,11 +388,9 @@ func (r *metricsReceiver) recordNetworkMetrics(now pcommon.Timestamp, networks *
 func (r *metricsReceiver) recordCPUMetrics(now pcommon.Timestamp, v *ctypes.StatsResponse) {
 	cpuStats := v.CPUStats
 	r.mb.RecordContainerCPUUsageSystemDataPoint(now, int64(cpuStats.SystemUsage))
-	r.mb.RecordContainerCPUTimeDataPoint(now, float64(cpuStats.SystemUsage)/1_000_000_000, metadata.WithCPUModeMetricAttribute("system"))
 	r.mb.RecordContainerCPUUsageTotalDataPoint(now, int64(cpuStats.CPUUsage.TotalUsage))
-	r.mb.RecordContainerCPUTimeDataPoint(now, float64(cpuStats.CPUUsage.TotalUsage)/1_000_000_000)
 	r.mb.RecordContainerCPUUsageKernelmodeDataPoint(now, int64(cpuStats.CPUUsage.UsageInKernelmode))
-	r.mb.RecordContainerCPUTimeDataPoint(now, float64(cpuStats.CPUUsage.UsageInKernelmode)/1_000_000_000, metadata.WithCPUModeMetricAttribute("kernel"))
+	r.mb.RecordContainerCPUTimeDataPoint(now, float64(cpuStats.CPUUsage.UsageInKernelmode)/1_000_000_000, metadata.WithCPUModeMetricAttribute("system"))
 	r.mb.RecordContainerCPUUsageUsermodeDataPoint(now, int64(cpuStats.CPUUsage.UsageInUsermode))
 	r.mb.RecordContainerCPUTimeDataPoint(now, float64(cpuStats.CPUUsage.UsageInUsermode)/1_000_000_000, metadata.WithCPUModeMetricAttribute("user"))
 	r.mb.RecordContainerCPUThrottlingDataThrottledPeriodsDataPoint(now, int64(cpuStats.ThrottlingData.ThrottledPeriods))

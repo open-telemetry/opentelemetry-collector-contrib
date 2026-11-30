@@ -74,8 +74,6 @@ func TestMetricsBuilder(t *testing.T) {
 			migrationGatesPinned := true
 			migrationGatesPinned = setFeatureGateForTest(t, ReceiverDockerStatsDontEmitV0ContainerConventionsFeatureGate, false) && migrationGatesPinned
 			migrationGatesPinned = setFeatureGateForTest(t, ReceiverDockerStatsEmitV1ContainerConventionsFeatureGate, tt.name == "all_set") && migrationGatesPinned
-			migrationGatesPinned = setFeatureGateForTest(t, ReceiverDockerStatsDontEmitV0ContainerConventionsFeatureGate, false) && migrationGatesPinned
-			migrationGatesPinned = setFeatureGateForTest(t, ReceiverDockerStatsEmitV1ContainerConventionsFeatureGate, tt.name == "all_set") && migrationGatesPinned
 			mb := NewMetricsBuilder(loadMetricsBuilderConfig(t, tt.name), settings, WithStartTime(start))
 			aggMap := make(map[string]string) // contains the aggregation strategies for each metric name
 			aggMap["container.blockio.io_merged_recursive"] = mb.metricContainerBlockioIoMergedRecursive.config.AggregationStrategy

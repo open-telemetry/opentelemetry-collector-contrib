@@ -51,7 +51,8 @@ func setGateForTest(t *testing.T, gate *featuregate.Gate, enabled bool) {
 
 func TestCreateReceiverContainerConventionsGates(t *testing.T) {
 	// The same user config is used for every case: container.cpu.usage.system is
-	// opted into, container.cpu.utilization is opted out of, and the new
+	// opted into (it has no replacement, so only DontEmitV0 affects it),
+	// container.cpu.utilization is opted out of, and the new
 	// container.memory.available metric is enabled directly.
 	newConfig := func() *Config {
 		cfg := NewFactory().CreateDefaultConfig().(*Config)

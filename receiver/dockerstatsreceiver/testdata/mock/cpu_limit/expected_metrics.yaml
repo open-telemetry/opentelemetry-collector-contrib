@@ -225,17 +225,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 2
               dataPoints:
-                - asDouble: 0.010935
-                  startTimeUnixNano: "1000000"
-                  timeUnixNano: "2000000"
                 - asDouble: 0.005467
-                  attributes:
-                    - key: cpu.mode
-                      value:
-                        stringValue: kernel
-                  startTimeUnixNano: "1000000"
-                  timeUnixNano: "2000000"
-                - asDouble: 183556.38
                   attributes:
                     - key: cpu.mode
                       value:

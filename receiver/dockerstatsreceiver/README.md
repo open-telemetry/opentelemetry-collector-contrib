@@ -169,9 +169,8 @@ metric that distinguishes the data points with attributes.
 
 | Legacy metric (disabled by `DontEmitV0ContainerConventions`) | Replaced by (enabled by `EmitV1ContainerConventions`) |
 | --- | --- |
-| `container.cpu.usage.total` | `container.cpu.time` (no `cpu.mode` attribute) |
-| `container.cpu.usage.system` | `container.cpu.time` with `cpu.mode=system` |
-| `container.cpu.usage.kernelmode` | `container.cpu.time` with `cpu.mode=kernel` |
+| `container.cpu.usage.total` | `container.cpu.time` (sum of its `cpu.mode` data points) |
+| `container.cpu.usage.kernelmode` | `container.cpu.time` with `cpu.mode=system` |
 | `container.cpu.usage.usermode` | `container.cpu.time` with `cpu.mode=user` |
 | `container.cpu.utilization` | `container.cpu.usage` |
 | `container.memory.usage.total` | `container.memory.working_set` (configured as `container.memory.working_set@v1`) |
@@ -179,11 +178,15 @@ metric that distinguishes the data points with attributes.
 | `container.network.io.usage.rx_bytes` | `container.network.io` with `network.io.direction=receive` |
 | `container.network.io.usage.tx_bytes` | `container.network.io` with `network.io.direction=transmit` |
 
-`container.cpu.time` is turned on if any of the four legacy CPU time metrics is enabled, and it then
-emits all four sets of data points: the total without a `cpu.mode` attribute, plus `cpu.mode=system`,
-`cpu.mode=kernel` and `cpu.mode=user`. This includes `cpu.mode=system`, even though
-`container.cpu.usage.system` is disabled by default. Filter on `cpu.mode` when aggregating, because
-summing every data point counts the CPU time more than once.
+`container.cpu.time` is turned on if `container.cpu.usage.total`, `container.cpu.usage.kernelmode` or
+`container.cpu.usage.usermode` is enabled. It always emits both `cpu.mode=user` and `cpu.mode=system`
+data points, taken from the container's cgroup, and summing them gives the container's total CPU time.
+On cgroups v1 the kernel reports the two modes in 10ms ticks, so the sum can be slightly lower than
+`container.cpu.usage.total`.
+
+`container.cpu.usage.system` is disabled by `DontEmitV0ContainerConventions` without a replacement.
+Despite its name, it reports the host's total CPU time, so there is no container semantic convention
+metric for it. It is still emitted when only `EmitV1ContainerConventions` is enabled.
 
 `container.memory.total_pgfault` is disabled by default, so `container.memory.paging.faults` only
 appears if you had explicitly enabled it.
