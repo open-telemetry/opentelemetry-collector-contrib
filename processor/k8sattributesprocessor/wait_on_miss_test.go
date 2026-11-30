@@ -104,6 +104,7 @@ func newWaitTestProcessorWithTelemetry(t *testing.T, timeout time.Duration, set 
 	telemetry, err := metadata.NewTelemetryBuilder(set)
 	require.NoError(t, err)
 	kp.telemetry = telemetry
+	kp.waitOnMiss.telemetry = telemetry
 	return kp, nc
 }
 

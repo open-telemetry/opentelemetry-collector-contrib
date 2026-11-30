@@ -9,7 +9,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/k8sattributesprocessor/internal/kube"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/k8sattributesprocessor/internal/metadata"
 )
 
 const (
@@ -41,6 +45,8 @@ type waitOnMiss struct {
 	breakerCooldown    time.Duration
 	breakerMaxCooldown time.Duration
 
+	telemetry *metadata.TelemetryBuilder // nil records nothing
+
 	waiters atomic.Int64
 
 	mu       sync.Mutex
@@ -68,6 +74,35 @@ func (w *waitOnMiss) batchDeadline() time.Time {
 		return time.Time{}
 	}
 	return time.Now().Add(w.timeout)
+}
+
+func (k missKey) kind() string {
+	if k.ns != "" {
+		return "namespace"
+	}
+	return "pod"
+}
+
+// recordPassthrough counts a miss that was passed through without waiting.
+func (w *waitOnMiss) recordPassthrough(ctx context.Context, key missKey, reason string) {
+	if w.telemetry == nil {
+		return
+	}
+	w.telemetry.K8sWaitPassthroughs.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("lookup_kind", key.kind()),
+		attribute.String("passthrough_reason", reason),
+	))
+}
+
+// recordWait times a wait.
+func (w *waitOnMiss) recordWait(ctx context.Context, key missKey, outcome string, start time.Time) {
+	if w.telemetry == nil {
+		return
+	}
+	// ctx may be cancelled (outcome canceled); recording must not depend on it
+	ctx = context.WithoutCancel(ctx)
+	kind := attribute.String("lookup_kind", key.kind())
+	w.telemetry.K8sWaitDuration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(kind, attribute.String("wait_outcome", outcome)))
 }
 
 func (w *waitOnMiss) recentlyTimedOut(key missKey) bool {
@@ -206,22 +241,27 @@ func (w *waitOnMiss) wait(ctx context.Context, deadline time.Time, key missKey, 
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
 		// An earlier miss in this batch used up the deadline. This is not evidence about this key.
+		w.recordPassthrough(ctx, key, "deadline_exhausted")
 		return
 	}
 	// A wait that starts with less than half the timeout left is cut short by the batch, so
 	// its outcome must not feed the negative cache or the breaker.
 	countable := remaining >= w.timeout/2
 	if w.recentlyTimedOut(key) {
+		w.recordPassthrough(ctx, key, "negative_cache")
 		return
 	}
 	if !w.acquire() {
+		w.recordPassthrough(ctx, key, "waiter_cap")
 		return
 	}
 	defer w.release()
 	allowed, probe := w.breakerAllow()
 	if !allowed {
+		w.recordPassthrough(ctx, key, "breaker_open")
 		return
 	}
+	start := time.Now()
 	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 	for {
@@ -230,6 +270,7 @@ func (w *waitOnMiss) wait(ctx context.Context, deadline time.Time, key missKey, 
 		case <-timer.C:
 			if lookup(true) {
 				w.breakerOnFound()
+				w.recordWait(ctx, key, "found", start)
 				return
 			}
 			if countable {
@@ -238,14 +279,17 @@ func (w *waitOnMiss) wait(ctx context.Context, deadline time.Time, key missKey, 
 			} else {
 				w.breakerOnCancel(probe) // frees the probe slot without counting
 			}
+			w.recordWait(ctx, key, "timeout", start)
 			return
 		case <-ctx.Done():
 			w.breakerOnCancel(probe)
+			w.recordWait(ctx, key, "canceled", start)
 			return
 		}
 		ch = changed()
 		if lookup(true) {
 			w.breakerOnFound()
+			w.recordWait(ctx, key, "found", start)
 			return
 		}
 	}

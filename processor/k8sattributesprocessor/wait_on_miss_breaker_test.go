@@ -11,8 +11,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/k8sattributesprocessor/internal/kube"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/k8sattributesprocessor/internal/metadatatest"
 )
 
 // After a run of waits that all time out, waiting stops for a cooldown. A probe wait ends the
@@ -123,5 +127,18 @@ func TestWaitOnMissBreaker(t *testing.T) {
 		for i := range 8 {
 			assert.True(t, waits(timed(t, kp, fmt.Sprintf("gone-%d", i))), "wait %d", i)
 		}
+	})
+
+	t.Run("passthroughs are counted with their own reason", func(t *testing.T) {
+		kp, _, tel := newMetricsTestProcessor(t, timeout)
+		kp.waitOnMiss.breakerThreshold = 2
+		kp.waitOnMiss.breakerCooldown = time.Minute
+		kp.waitOnMiss.breakerMaxCooldown = time.Minute
+		for i := range 5 {
+			timed(t, kp, fmt.Sprintf("gone-%d", i))
+		}
+		metadatatest.AssertEqualK8sWaitPassthroughs(t, tel, []metricdata.DataPoint[int64]{
+			sumPoint(3, attribute.String("lookup_kind", "pod"), attribute.String("passthrough_reason", "breaker_open")),
+		}, metricdatatest.IgnoreTimestamp())
 	})
 }

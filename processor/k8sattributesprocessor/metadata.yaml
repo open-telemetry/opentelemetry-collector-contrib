@@ -277,6 +277,12 @@ tests:
   config:
 
 attributes:
+  lookup_kind:
+    description: What a cache lookup was for.
+    type: string
+    enum:
+      - pod
+      - namespace
   otelcol.signal:
     description: The signal type the telemetry metric is associated with
     type: string
@@ -285,6 +291,14 @@ attributes:
       - traces
       - logs
       - profiles
+  passthrough_reason:
+    description: Why a lookup that missed the cache was passed through without waiting.
+    type: string
+    enum:
+      - waiter_cap
+      - negative_cache
+      - breaker_open
+      - deadline_exhausted
   pod_identifier:
     description: The source(s) used to identify the pod, formatted as 'from/name' (e.g., 'connection', 'resource_attribute/k8s.pod.ip'). Does not contain actual identifier values to avoid high cardinality.
     type: string
@@ -294,6 +308,13 @@ attributes:
     enum:
       - success
       - error
+  wait_outcome:
+    description: How a wait for a cache miss ended.
+    type: string
+    enum:
+      - found
+      - timeout
+      - canceled
 
 telemetry:
   metrics:
@@ -304,6 +325,26 @@ telemetry:
       stability: development
       unit: "{resources}"
       attributes: [status, pod_identifier, otelcol.signal]
+      sum:
+        value_type: int
+        monotonic: true
+    k8s.wait.duration:
+      prefix: otelcol.
+      enabled: true
+      description: Time spent waiting for a pod or namespace cache miss. Only recorded when wait_on_miss_timeout is set.
+      stability: development
+      unit: s
+      attributes: [lookup_kind, wait_outcome]
+      histogram:
+        value_type: double
+        bucket_boundaries: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10]
+    k8s.wait.passthroughs:
+      prefix: otelcol.
+      enabled: true
+      description: Number of cache misses passed through without waiting, because the waiter cap was reached, the key recently timed out, the circuit breaker was open, or the batch deadline had already been used up. Only recorded when wait_on_miss_timeout is set.
+      stability: development
+      unit: "{lookup}"
+      attributes: [lookup_kind, passthrough_reason]
       sum:
         value_type: int
         monotonic: true

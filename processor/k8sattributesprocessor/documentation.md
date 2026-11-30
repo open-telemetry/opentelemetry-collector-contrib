@@ -58,6 +58,36 @@ Number of pod associations' evaluations
 | pod_identifier | The source(s) used to identify the pod, formatted as 'from/name' (e.g., 'connection', 'resource_attribute/k8s.pod.ip'). Does not contain actual identifier values to avoid high cardinality. | Any Str | - |
 | otelcol.signal | The signal type the telemetry metric is associated with | Str: ``metrics``, ``traces``, ``logs``, ``profiles`` | - |
 
+### otelcol.k8s.wait.duration
+
+Time spent waiting for a pod or namespace cache miss. Only recorded when wait_on_miss_timeout is set.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| s | Histogram | Double | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| lookup_kind | What a cache lookup was for. | Str: ``pod``, ``namespace`` | - |
+| wait_outcome | How a wait for a cache miss ended. | Str: ``found``, ``timeout``, ``canceled`` | - |
+
+### otelcol.k8s.wait.passthroughs
+
+Number of cache misses passed through without waiting, because the waiter cap was reached, the key recently timed out, the circuit breaker was open, or the batch deadline had already been used up. Only recorded when wait_on_miss_timeout is set.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {lookup} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| lookup_kind | What a cache lookup was for. | Str: ``pod``, ``namespace`` | - |
+| passthrough_reason | Why a lookup that missed the cache was passed through without waiting. | Str: ``waiter_cap``, ``negative_cache``, ``breaker_open``, ``deadline_exhausted`` | - |
+
 ### otelcol.k8s.watcher.cronjob.added
 
 Number of cronjob add events received

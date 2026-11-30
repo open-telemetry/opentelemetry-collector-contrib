@@ -75,6 +75,7 @@ func newRealEnv(t *testing.T, assoc []kube.Association, rules kube.ExtractionRul
 		podAssociations: assoc,
 		waitOnMiss:      newWaitOnMiss(timeout),
 	}
+	kp.waitOnMiss.telemetry = telemetry
 	sentinel := kube.PodIdentifier{kube.PodIdentifierAttributeFromResourceAttribute("k8s.pod.uid", "u-sentinel")}
 	require.Eventually(t, func() bool { _, ok := kc.GetPod(sentinel); return ok }, 5*time.Second, 10*time.Millisecond, "informer did not sync")
 	return &realEnv{kp: kp, cs: cs}

@@ -26,6 +26,8 @@ type TelemetryBuilder struct {
 	mu                           sync.Mutex
 	registrations                []metric.Registration
 	K8sPodAssociation            metric.Int64Counter
+	K8sWaitDuration              metric.Float64Histogram
+	K8sWaitPassthroughs          metric.Int64Counter
 	K8sWatcherCronjobAdded       metric.Int64Counter
 	K8sWatcherCronjobDeleted     metric.Int64Counter
 	K8sWatcherCronjobUpdated     metric.Int64Counter
@@ -118,6 +120,19 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		"otelcol.k8s.pod.association",
 		metric.WithDescription("Number of pod associations' evaluations [Development]"),
 		metric.WithUnit("{resources}"),
+	)
+	errs = errors.Join(errs, err)
+	builder.K8sWaitDuration, err = builder.meter.Float64Histogram(
+		"otelcol.k8s.wait.duration",
+		metric.WithDescription("Time spent waiting for a pod or namespace cache miss. Only recorded when wait_on_miss_timeout is set. [Development]"),
+		metric.WithUnit("s"),
+		metric.WithExplicitBucketBoundaries([]float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}...),
+	)
+	errs = errors.Join(errs, err)
+	builder.K8sWaitPassthroughs, err = builder.meter.Int64Counter(
+		"otelcol.k8s.wait.passthroughs",
+		metric.WithDescription("Number of cache misses passed through without waiting, because the waiter cap was reached, the key recently timed out, the circuit breaker was open, or the batch deadline had already been used up. Only recorded when wait_on_miss_timeout is set. [Development]"),
+		metric.WithUnit("{lookup}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.K8sWatcherCronjobAdded, err = builder.meter.Int64Counter(

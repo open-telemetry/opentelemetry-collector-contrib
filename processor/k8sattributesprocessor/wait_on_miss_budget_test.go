@@ -11,17 +11,20 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/k8sattributesprocessor/internal/kube"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/k8sattributesprocessor/internal/metadatatest"
 )
 
 // The deadline is per batch. Once the first miss in a batch has used it up, later misses in the
-// same batch have no time left: they must pass through, and must not be
+// same batch have no time left: they must pass through, and must not be recorded as timeouts,
 // remembered in the negative cache or counted towards the breaker.
 func TestWaitOnMissLookupsWithNoTimeLeftAreNotTimeouts(t *testing.T) {
 	const timeout = 150 * time.Millisecond
-	kp, nc := newWaitTestProcessor(t, timeout)
-	nc.add(func() { nc.Namespaces["ns1"] = &kube.Namespace{Name: "ns1"} })
+	kp, nc, tel := newMetricsTestProcessor(t, timeout)
 	kp.waitOnMiss.negativeTTL = time.Minute
 	kp.waitOnMiss.breakerThreshold = 3
 	kp.waitOnMiss.breakerCooldown = time.Minute
@@ -45,6 +48,9 @@ func TestWaitOnMissLookupsWithNoTimeLeftAreNotTimeouts(t *testing.T) {
 	kp.waitOnMiss.bmu.Unlock()
 	assert.Equal(t, 1, consecutive, "only the lookup that really waited counts towards the breaker")
 	assert.False(t, open)
+	metadatatest.AssertEqualK8sWaitPassthroughs(t, tel, []metricdata.DataPoint[int64]{
+		sumPoint(3, attribute.String("lookup_kind", "pod"), attribute.String("passthrough_reason", "deadline_exhausted")),
+	}, metricdatatest.IgnoreTimestamp())
 
 	// and a pod that appears shortly afterwards is still waited for and enriched
 	podID := kube.PodIdentifier{{Source: kube.AssociationSource{From: "resource_attribute", Name: "k8s.pod.name"}, Value: "late"}}

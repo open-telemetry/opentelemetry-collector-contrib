@@ -285,6 +285,15 @@ so returning early would let a sender treat the batch as delivered, advance its 
   A pull receiver, such as a Prometheus scrape, has its next scrape delayed.
 - Held batches stay in memory and count towards a `memory_limiter`. A `batch` processor before this one has already accepted the data, and a held batch can stall its export.
 
+### Metrics
+
+Recorded only when `wait_on_miss_timeout` is set, with no pod or key in any attribute:
+
+- `otelcol.k8s.wait.duration`: time spent waiting, by `lookup_kind` (`pod` or `namespace`) and `wait_outcome` (`found`, `timeout` or `canceled`).
+  A high share of `timeout` means waiting is not helping. `canceled` means the sender gave up first.
+- `otelcol.k8s.wait.passthroughs`: misses passed through without waiting, by `lookup_kind` and `passthrough_reason`
+  (`waiter_cap`, `negative_cache`, `breaker_open` or `deadline_exhausted`). `waiter_cap` means the cap is too low or there is a burst of unmatchable records.
+
 ## Informer Cache Resync Period
 
 Reprocessing the informer cache periodically (resyncing) enqueues all cached K8s objects back into event handlers. In large clusters (e.g., 100K pods), this causes significant CPU spikes, memory churn, and garbage collection overhead.

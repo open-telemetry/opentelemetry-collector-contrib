@@ -20,6 +20,8 @@ func TestSetupTelemetry(t *testing.T) {
 	require.NoError(t, err)
 	defer tb.Shutdown()
 	tb.K8sPodAssociation.Add(context.Background(), 1)
+	tb.K8sWaitDuration.Record(context.Background(), 1)
+	tb.K8sWaitPassthroughs.Add(context.Background(), 1)
 	tb.K8sWatcherCronjobAdded.Add(context.Background(), 1)
 	tb.K8sWatcherCronjobDeleted.Add(context.Background(), 1)
 	tb.K8sWatcherCronjobUpdated.Add(context.Background(), 1)
@@ -78,6 +80,12 @@ func TestSetupTelemetry(t *testing.T) {
 	tb.OtelsvcK8sStatefulsetDeleted.Add(context.Background(), 1)
 	tb.OtelsvcK8sStatefulsetUpdated.Add(context.Background(), 1)
 	AssertEqualK8sPodAssociation(t, testTel,
+		[]metricdata.DataPoint[int64]{{Value: 1}},
+		metricdatatest.IgnoreTimestamp())
+	AssertEqualK8sWaitDuration(t, testTel,
+		[]metricdata.HistogramDataPoint[float64]{{}}, metricdatatest.IgnoreValue(),
+		metricdatatest.IgnoreTimestamp())
+	AssertEqualK8sWaitPassthroughs(t, testTel,
 		[]metricdata.DataPoint[int64]{{Value: 1}},
 		metricdatatest.IgnoreTimestamp())
 	AssertEqualK8sWatcherCronjobAdded(t, testTel,

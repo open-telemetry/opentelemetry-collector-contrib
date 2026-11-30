@@ -419,6 +419,7 @@ func withWaitForMetadata(wait bool) option {
 func withWaitOnMiss(timeout, negativeTTL time.Duration, maxWaiters int) option {
 	return func(p *kubernetesprocessor) error {
 		p.waitOnMiss = newWaitOnMiss(timeout)
+		p.waitOnMiss.telemetry = p.telemetry
 		p.waitOnMiss.negativeTTL = negativeTTL
 		p.waitOnMiss.maxWaiters = maxWaiters
 		p.waitOnMiss.breakerThreshold = defaultBreakerThreshold
