@@ -28,31 +28,7 @@ type ResettableReader interface {
 	Reset(r io.Reader) error
 }
 
-type gzipCompressReader struct {
-	gzip.Reader
-	ready bool
-}
-
-var _ ResettableReader = (*gzipCompressReader)(nil)
-
-func (r *gzipCompressReader) Reset(src io.Reader) error {
-	if err := r.Reader.Reset(src); err != nil {
-		// A failed reset can retain the source and leave the decompressor uninitialized.
-		r.Reader = gzip.Reader{}
-		r.ready = false
-		return err
-	}
-	r.ready = true
-	return nil
-}
-
-func (r *gzipCompressReader) Close() error {
-	if !r.ready {
-		return nil
-	}
-	r.ready = false
-	return r.Reader.Close()
-}
+var _ ResettableReader = (*gzip.Reader)(nil)
 
 // Reader decompresses input data into a destination.
 type Reader interface {
@@ -109,8 +85,8 @@ func newCompressReaderPool[RR ResettableReader](supplier func() RR) *compressRea
 }
 
 func newGZIPCompressReaderPool(_ configcompression.CompressionParams) Reader {
-	return newCompressReaderPool(func() *gzipCompressReader {
-		return new(gzipCompressReader)
+	return newCompressReaderPool(func() *gzip.Reader {
+		return new(gzip.Reader)
 	})
 }
 
@@ -179,14 +155,13 @@ func newZSTDCompressReaderPool(_ configcompression.CompressionParams) Reader {
 		return newReadAdapter(
 			r,
 			withReadAdapterClose(func(zr *zstd.Decoder) error {
-				if err := zr.Reset(bytes.NewBuffer(nil)); err != nil {
-					return err
-				}
+				// Reset stops the decoder from reading the source before we detach it.
+				err := zr.Reset(bytes.NewBuffer(nil))
 				if input != nil {
 					input.Reader = bytes.NewReader(nil)
 					input = nil
 				}
-				return nil
+				return err
 			}),
 			withReadAdapterReset(func(zr *zstd.Decoder, src io.Reader) error {
 				next := &zstdInput{Reader: src}
