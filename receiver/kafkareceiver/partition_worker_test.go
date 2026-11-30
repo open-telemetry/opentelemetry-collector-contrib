@@ -774,6 +774,77 @@ func TestProcessPartitionBatchSkippedBehindHole(t *testing.T) {
 		metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, telemetry, []metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
 	})
 }
+func TestCancelledBackoffCountsPremarkedDrop(t *testing.T) {
+	const topic = "test"
+	cases := []struct {
+		name        string
+		marking     MessageMarking
+		wantDropped int64
+		wantMarked  int64
+	}{
+		{
+			name:        "sequential premarked record",
+			wantDropped: 1,
+			wantMarked:  1,
+		},
+		{
+			name:       "sequential after record stays unmarked",
+			marking:    MessageMarking{After: true, OnError: true},
+			wantMarked: -1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			consumer, kafkaClient, partitionConsumer, telemetry := newIndependentConsumer(t, topic, 1, tc.marking, false)
+			// The first delay must be shorter than max elapsed, or backoff
+			// stops immediately and never reaches the cancellation wait.
+			consumer.config.ErrorBackOff = configretry.BackOffConfig{
+				Enabled:             true,
+				InitialInterval:     time.Second,
+				RandomizationFactor: 0,
+				Multiplier:          1,
+				MaxInterval:         time.Second,
+				MaxElapsedTime:      time.Minute,
+			}
+			entered := make(chan struct{})
+			consumer.consumeMessage = func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error {
+				close(entered)
+				return errors.New("refused")
+			}
+
+			done := make(chan partitionBatchResult, 1)
+			go func() { done <- consumer.processPartitionBatch(partitionConsumer, offsetBatch(1)) }()
+			select {
+			case <-entered:
+			case <-time.After(10 * time.Second):
+				t.Fatal("record did not reach Consume")
+			}
+			partitionConsumer.cancelContext(errors.New("stopping processing"))
+
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("batch did not return after cancellation")
+			}
+
+			marked := kafkaClient.MarkedOffsets()[topic]
+			if tc.wantMarked < 0 {
+				require.Empty(t, marked)
+			} else {
+				require.Len(t, marked, 1)
+				require.Equal(t, tc.wantMarked, marked[0].Offset)
+			}
+			if tc.wantDropped == 0 {
+				requireNoDropped(t, telemetry)
+				return
+			}
+			metadatatest.AssertEqualKafkaReceiverRecordsDropped(t, telemetry, []metricdata.DataPoint[int64]{{
+				Value: tc.wantDropped,
+			}}, metricdatatest.IgnoreTimestamp())
+		})
+	}
+}
 
 // requireNoDropped fails if the records dropped metric has any data point.
 func requireNoDropped(t *testing.T, telemetry *componenttest.Telemetry) {

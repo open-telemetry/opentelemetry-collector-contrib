@@ -809,6 +809,8 @@ func (c *franzConsumer) countDropped(pc *pc, n int64) {
 // processRecord runs the pipeline for one record with retries. It returns
 // skipped when the record was rejected and message marking marks it anyway.
 // The caller counts a skipped record as dropped once the mark passes it.
+// A cancelled retry of an already-marked record is skipped and still returns
+// the cancellation, so revocation can commit the mark and the drop is counted.
 func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool, err error) {
 	pc.telemetry.startCall()
 	defer func() {
@@ -839,7 +841,11 @@ func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool,
 				)
 				select {
 				case <-pc.ctx.Done():
-					return false, context.Cause(pc.ctx)
+					cause := context.Cause(pc.ctx)
+					if !c.config.MessageMarking.After {
+						return true, cause
+					}
+					return false, cause
 				case <-time.After(backOffDelay):
 					continue
 				}
