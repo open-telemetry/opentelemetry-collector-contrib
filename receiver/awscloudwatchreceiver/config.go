@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -141,6 +142,7 @@ var (
 	errTagsAndPatternConfigured         = errors.New("cannot specify both tags and pattern")
 	errTooManyTagFilters                = errors.New("too many autodiscover tag keys, a maximum of 5 is allowed")
 	errEmptyTagKey                      = errors.New("autodiscover tag key must not be empty")
+	errEmptyTagValue                    = errors.New("autodiscover tag values must not be empty strings")
 	errInvalidMetricsPeriod             = errors.New("metrics period must be at least 1 second")
 	errInvalidMetricsDelay              = errors.New("metrics delay must be at least 1 second")
 	errInvalidLogsDelay                 = errors.New("logs delay must be at least 1 second")
@@ -315,9 +317,12 @@ func validateAutodiscover(cfg AutodiscoverConfig) error {
 		if len(cfg.Tags) > maxAutodiscoverTagKeys {
 			return errTooManyTagFilters
 		}
-		for k := range cfg.Tags {
+		for k, values := range cfg.Tags {
 			if k == "" {
 				return errEmptyTagKey
+			}
+			if slices.Contains(values, "") {
+				return errEmptyTagValue
 			}
 		}
 	}

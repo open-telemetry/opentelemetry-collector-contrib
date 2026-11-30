@@ -157,6 +157,11 @@ func TestValidate(t *testing.T) {
 			expectedErr: errEmptyTagKey,
 		},
 		{
+			name:        "Empty Tag Value",
+			config:      tagsConfig(&AutodiscoverConfig{Limit: defaultLogGroupLimit, Tags: map[string][]string{"env": {"prod", ""}}}),
+			expectedErr: errEmptyTagValue,
+		},
+		{
 			name: "Invalid IMDS Endpoint",
 			config: Config{
 				Region:       "us-east-1",

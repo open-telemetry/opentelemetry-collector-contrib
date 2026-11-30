@@ -64,7 +64,7 @@ The receiver makes requests to the `sts.GetCallerIdentity` API endpoint, which i
     - Log groups must match all keys (AND across keys); within a key, a group matches if its tag has any of the listed values (OR across values).
     - An empty list (or a null value, e.g. `team:`) means the key must be present with any value.
     - Values support the `*` wildcard and `!` negation (evaluated by AWS), e.g. `env: ["prod-*"]` or `env: ["!dev"]`.
-    - At most 5 keys are allowed, and keys must not be empty.
+    - At most 5 keys are allowed. Keys and values must not be empty strings.
     - Mutually exclusive with `prefix` and `pattern`. Can be combined with `limit`, `account_identifiers`, `include_linked_accounts` and `streams`.
     - Tag-based discovery uses the [ListLogGroups](https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_ListLogGroups.html) API and requires the `logs:ListLogGroups` IAM permission. Without `tags`, autodiscovery uses `DescribeLogGroups` (`logs:DescribeLogGroups`).
   - `streams`: (optional) If `streams` is omitted, then all streams will be attempted to retrieve events from.
