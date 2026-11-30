@@ -8,7 +8,7 @@ import (
 
 var ExporterPrometheusremotewriteDisableResourceToTelemetryConversionFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"exporter.prometheusremotewrite.DisableResourceToTelemetryConversion",
-	featuregate.StageAlpha,
+	featuregate.StageBeta,
 	featuregate.WithRegisterDescription("When enabled, the deprecated resource_to_telemetry_conversion section and legacy conversion fields are disabled, and resource_constant_labels must be used instead"),
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48862"),
 	featuregate.WithRegisterFromVersion("v0.160.0"),
