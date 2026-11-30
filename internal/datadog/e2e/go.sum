@@ -1049,8 +1049,8 @@ go.opentelemetry.io/collector/processor v1.72.1-0.20261126161120-4c6c46bf6bc6 h1
 go.opentelemetry.io/collector/processor v1.72.1-0.20261126161120-4c6c46bf6bc6/go.mod h1:D3cd27VQJJHmaAh2xjP6vdQsYPdQM+GNJOOPU0MhJjw=
 go.opentelemetry.io/collector/processor/batchprocessor v0.166.1-0.20261126161120-4c6c46bf6bc6 h1:t71VVXvh7duXqoBFQjRrEz6cvoG8fgujX9+MScoFCF8=
 go.opentelemetry.io/collector/processor/batchprocessor v0.166.1-0.20261126161120-4c6c46bf6bc6/go.mod h1:oC1xPEBpl6r/KOdZOTWj/AiN9cDpKR26iadkNmSfNJ4=
-go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.166.1-0.20261126161120-4c6c46bf6bc6 h1:NEj3mrHVrFMnLZlHdQ7HMwXGcShLhddMBjeGZsEDJn8=
-go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.166.1-0.20261126161120-4c6c46bf6bc6/go.mod h1:pa3dekWRCyr7PsTIMyECLaD0JuTfCSIGxH1fQ76YMt4=
+go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.165.1-0.20261112225459-4888f0b280f9 h1:qbdui0+Np40ORGxOqdAGr8fQXcn+ZvVIeq9TzaqiE6Y=
+go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.165.1-0.20261112225459-4888f0b280f9/go.mod h1:21vvHWA/qqr8gQUUaDf3xKTxyBYPm1XIp/id29Mx8zA=
 go.opentelemetry.io/collector/processor/processorhelper v0.166.1-0.20261126161120-4c6c46bf6bc6 h1:oalmYmkNsYCNL+dHSOC4bY/Q6N+w+juuWD5MvDO0FyA=
 go.opentelemetry.io/collector/processor/processorhelper v0.166.1-0.20261126161120-4c6c46bf6bc6/go.mod h1:2KNgdsv/UjrkCpy3jcKXiYQqDRp6a7tOPYTOJMHY+pA=
 go.opentelemetry.io/collector/processor/processorhelper/xprocessorhelper v0.166.1-0.20261126161120-4c6c46bf6bc6 h1:xxli11g0/sWFfcDILNFsozy8d93LAbdT/AivenOYTSQ=
@@ -1351,8 +1351,8 @@ golang.org/x/tools v0.1.12/go.mod h1:hNGJHUnrk76NpqgfD5Aqm5Crs+Hm0VOH/i9J2+nxYbc
 golang.org/x/tools v0.6.0/go.mod h1:Xwgl3UAJ/d3gWutnCtw505GrjyAbvKui8lOU390QaIU=
 golang.org/x/tools v0.13.0/go.mod h1:HvlwmtVNQAhOuCjW7xxvovg8wbNq7LwfXh/k7wXUl58=
 golang.org/x/tools v0.21.1-0.20240508182429-e35e4ccd0d2d/go.mod h1:aiJjzUbINMkxbQROHiO6hDPo2LHcIPhhQsa9DLh0yGk=
-golang.org/x/tools v0.53.0 h1:T3bIVp3zjHG9/aEiFk6BXxFh5/Vcbk7JA5hRq1cG8IU=
-golang.org/x/tools v0.53.0/go.mod h1:vg+Vrb7y5mTTtxZLTdbTK8G745wcaLcsCtgCWgQONCI=
+golang.org/x/tools v0.52.0 h1:ryxg4U63oaUYk7uOLTF37n43f4qgtGvqV4Ioit1BaEs=
+golang.org/x/tools v0.52.0/go.mod h1:ItcP5UNaVGG+Yc4eIYmaFLNJ4soEopkx5Y2d4lcEurs=
 golang.org/x/tools/godoc v0.1.0-deprecated h1:o+aZ1BOj6Hsx/GBdJO/s815sqftjSnrZZwyYTHODvtk=
 golang.org/x/tools/godoc v0.1.0-deprecated/go.mod h1:qM63CriJ961IHWmnWa9CjZnBndniPt4a3CK0PVB9bIg=
 golang.org/x/xerrors v0.0.0-20190717185122-a985d3407aa7/go.mod h1:I/5z698sn9Ka8TeJc9MKroUUfqBBauWjQqLJ2OPfmY0=
