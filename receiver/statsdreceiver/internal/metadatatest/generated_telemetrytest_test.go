@@ -20,7 +20,11 @@ func TestSetupTelemetry(t *testing.T) {
 	require.NoError(t, err)
 	defer tb.Shutdown()
 	tb.ReceiverReceivedStatsdMetrics.Add(context.Background(), 1)
+	tb.ReceiverStatsdRateLimitedMetrics.Add(context.Background(), 1)
 	AssertEqualReceiverReceivedStatsdMetrics(t, testTel,
+		[]metricdata.DataPoint[int64]{{Value: 1}},
+		metricdatatest.IgnoreTimestamp())
+	AssertEqualReceiverStatsdRateLimitedMetrics(t, testTel,
 		[]metricdata.DataPoint[int64]{{Value: 1}},
 		metricdatatest.IgnoreTimestamp())
 

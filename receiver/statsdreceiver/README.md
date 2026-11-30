@@ -48,6 +48,14 @@ The Following settings are optional:
 
 - `is_monotonic_counter` (default value is false, or true if the `receiver.statsd.monotonicCounterDefault` feature gate is enabled): Set all counter-type metrics the statsd receiver received as monotonic.
 
+- `rate_limit`: Optional per-client rate limiting for incoming StatsD lines (disabled by default):
+  - `max_lines_per_second` (default = `0`): Maximum StatsD lines per second allowed per client. `0` disables rate limiting.
+  - `burst` (default = `0`): Maximum burst of StatsD lines per client. Defaults to `max_lines_per_second` when `0`.
+  - `key_tag` (default = `""`): Optional DogStatsD tag key (for example, `k8s.pod.ip`) used to identify the client when traffic is forwarded via a local proxy or `unixgram` socket. When empty, the remote network address IP is used (`udp`/`tcp`); on `unixgram` without `key_tag`, all clients share one bucket keyed by the socket path.
+  - `enforce` (default = `false`): When `true`, lines exceeding the limit are dropped before parsing and aggregation. When `false`, lines are still processed and exceedances are counted and logged (log-only mode).
+  - `max_clients` (default = `4096`): Maximum number of tracked per-client buckets. Clients beyond the cap share a bounded overflow bucket.
+  - `client_ttl` (default = `5m`): Duration after which idle client buckets are evicted.
+
 - `timer_histogram_mapping:`(default value is below): Specify what OTLP type to convert received timing/histogram data to.
 
 

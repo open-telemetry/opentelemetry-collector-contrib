@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/lightstep/go-expohisto/structure"
@@ -35,6 +36,25 @@ type Config struct {
 	// SocketBufferSize sets SO_RCVBUF on the listening socket (bytes).
 	// Only used when transport is 'unixgram'. 0 = OS default.
 	SocketBufferSize int `mapstructure:"socket_buffer_size"`
+	// RateLimit configures optional per-client rate limiting on incoming StatsD lines.
+	RateLimit RateLimitConfig `mapstructure:"rate_limit"`
+}
+
+// RateLimitConfig configures per-client rate limiting for the StatsD receiver.
+type RateLimitConfig struct {
+	// MaxLinesPerSecond caps accepted StatsD lines per second per client. 0 disables rate limiting.
+	MaxLinesPerSecond int `mapstructure:"max_lines_per_second"`
+	// Burst is the maximum burst of StatsD lines per client. Defaults to MaxLinesPerSecond when 0.
+	Burst int `mapstructure:"burst"`
+	// KeyTag optionally extracts the client key from a DogStatsD tag (for example, "k8s.pod.ip")
+	// when traffic is forwarded through a local proxy or unixgram socket. When empty, the remote IP is used.
+	KeyTag string `mapstructure:"key_tag"`
+	// Enforce drops lines exceeding the limit when true. When false, lines are still processed and only counted/logged.
+	Enforce bool `mapstructure:"enforce"`
+	// MaxClients bounds the number of tracked per-client buckets (default 4096).
+	MaxClients int `mapstructure:"max_clients"`
+	// ClientTTL evicts idle client buckets after this duration (default 5m).
+	ClientTTL time.Duration `mapstructure:"client_ttl"`
 }
 
 func (c *Config) Validate() error {
@@ -42,6 +62,22 @@ func (c *Config) Validate() error {
 
 	if c.AggregationInterval <= 0 {
 		errs = multierr.Append(errs, errors.New("aggregation_interval must be a positive duration"))
+	}
+
+	if c.RateLimit.MaxLinesPerSecond < 0 {
+		errs = multierr.Append(errs, errors.New("rate_limit.max_lines_per_second must be non-negative"))
+	}
+	if c.RateLimit.Burst < 0 {
+		errs = multierr.Append(errs, errors.New("rate_limit.burst must be non-negative"))
+	}
+	if c.RateLimit.MaxClients < 0 {
+		errs = multierr.Append(errs, errors.New("rate_limit.max_clients must be non-negative"))
+	}
+	if c.RateLimit.ClientTTL < 0 {
+		errs = multierr.Append(errs, errors.New("rate_limit.client_ttl must be non-negative"))
+	}
+	if strings.ContainsAny(c.RateLimit.KeyTag, ":,|#") {
+		errs = multierr.Append(errs, errors.New("rate_limit.key_tag must not contain ':', ',', '|', or '#'"))
 	}
 
 	switch c.CounterType {

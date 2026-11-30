@@ -50,6 +50,27 @@ func TestLoadConfig(t *testing.T) {
 			},
 		},
 		{
+			id: component.NewIDWithName(metadata.Type, "rate_limit"),
+			expected: &Config{
+				NetAddr: confignet.AddrConfig{
+					Endpoint:  "localhost:8125",
+					Transport: confignet.TransportTypeUDP,
+				},
+				AggregationInterval:   60 * time.Second,
+				CounterType:           protocol.CounterTypeInt,
+				TimerHistogramMapping: defaultTimerHistogramMapping,
+				SocketPermissions:     0o622,
+				RateLimit: RateLimitConfig{
+					MaxLinesPerSecond: 5000,
+					Burst:             10000,
+					KeyTag:            "k8s.pod.ip",
+					Enforce:           true,
+					MaxClients:        2048,
+					ClientTTL:         3 * time.Minute,
+				},
+			},
+		},
+		{
 			id: component.NewIDWithName(metadata.Type, "receiver_settings"),
 			expected: &Config{
 				NetAddr: confignet.AddrConfig{

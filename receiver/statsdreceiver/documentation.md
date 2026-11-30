@@ -14,6 +14,14 @@ Number of statsd metrics received.
 | ---- | ----------- | ---------- | --------- | --------- |
 | 1 | Sum | Int | true | Development |
 
+### otelcol_receiver_statsd_rate_limited_metrics
+
+Number of statsd metrics exceeding the per-client rate limit.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| 1 | Sum | Int | true | Development |
+
 ## Feature Gates
 
 This component has the following feature gates:

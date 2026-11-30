@@ -22,10 +22,11 @@ func Tracer(settings component.TelemetrySettings) trace.Tracer {
 // TelemetryBuilder provides an interface for components to report telemetry
 // as defined in metadata and user config.
 type TelemetryBuilder struct {
-	meter                         metric.Meter
-	mu                            sync.Mutex
-	registrations                 []metric.Registration
-	ReceiverReceivedStatsdMetrics metric.Int64Counter
+	meter                            metric.Meter
+	mu                               sync.Mutex
+	registrations                    []metric.Registration
+	ReceiverReceivedStatsdMetrics    metric.Int64Counter
+	ReceiverStatsdRateLimitedMetrics metric.Int64Counter
 }
 
 // TelemetryBuilderOption applies changes to default builder.
@@ -60,6 +61,12 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.ReceiverReceivedStatsdMetrics, err = builder.meter.Int64Counter(
 		"otelcol_receiver_received_statsd_metrics",
 		metric.WithDescription("Number of statsd metrics received. [Development]"),
+		metric.WithUnit("1"),
+	)
+	errs = errors.Join(errs, err)
+	builder.ReceiverStatsdRateLimitedMetrics, err = builder.meter.Int64Counter(
+		"otelcol_receiver_statsd_rate_limited_metrics",
+		metric.WithDescription("Number of statsd metrics exceeding the per-client rate limit. [Development]"),
 		metric.WithUnit("1"),
 	)
 	errs = errors.Join(errs, err)
