@@ -5176,3 +5176,182 @@ service:
 		require.Equal(t, expectedMergedConfigMulti, gotConfig)
 	})
 }
+
+func TestSupervisorRestoreLastWorkingLocalConfig(t *testing.T) {
+	brokenRemoteConfig := &protobufs.AgentRemoteConfig{
+		Config: &protobufs.AgentConfigMap{
+			ConfigMap: map[string]*protobufs.AgentConfigObject{
+				"": {
+					Body: []byte("receivers:\n  nop/broken: {}\n"),
+				},
+			},
+		},
+		ConfigHash: []byte("failed-hash"),
+	}
+
+	newSupervisorUnderTest := func(t *testing.T, storageDir string, localConfigPath string, rollback bool) *Supervisor {
+		s := &Supervisor{
+			telemetrySettings: newNopTelemetrySettings(),
+			config: config.Supervisor{
+				Agent: config.Agent{
+					AutomaticConfigRollback: rollback,
+					ConfigFiles:             []string{localConfigPath},
+				},
+				Capabilities: config.Capabilities{
+					AcceptsRemoteConfig: true,
+				},
+				Storage: config.Storage{
+					Directory: storageDir,
+				},
+			},
+			cfgState:                       &atomic.Value{},
+			agentConfigOwnTelemetrySection: &atomic.Value{},
+			hasNewConfig:                   make(chan struct{}, 1),
+			pidProvider:                    staticPIDProvider(1234),
+			persistentState: &persistentState{
+				InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb"),
+			},
+		}
+		agentDescription := &atomic.Value{}
+		agentDescription.Store(&protobufs.AgentDescription{
+			IdentifyingAttributes: []*protobufs.KeyValue{
+				{
+					Key: "service.name",
+					Value: &protobufs.AnyValue{
+						Value: &protobufs.AnyValue_StringValue{
+							StringValue: "otelcol",
+						},
+					},
+				},
+			},
+		})
+		s.agentDescription = agentDescription
+		require.NoError(t, s.createTemplates())
+		return s
+	}
+
+	t.Run("falls back to the local config when no last working remote config exists", func(t *testing.T) {
+		localConfigPath := filepath.Join(t.TempDir(), "local_config.yaml")
+		require.NoError(t, os.WriteFile(localConfigPath, []byte("receivers:\n  nop/local: {}\n"), 0o600))
+
+		s := newSupervisorUnderTest(t, t.TempDir(), localConfigPath, true)
+		s.remoteConfig.Store(brokenRemoteConfig)
+
+		require.True(t, s.restoreLastWorkingRemoteConfig())
+		require.True(t, s.usingLastWorkingLocalConfig.Load())
+
+		agentConfigBytes, err := os.ReadFile(s.agentConfigFilePath())
+		require.NoError(t, err)
+		require.Contains(t, string(agentConfigBytes), "nop/local")
+		require.NotContains(t, string(agentConfigBytes), "nop/broken")
+
+		// The failed remote config is kept active so its FAILED status
+		// can still be reported against it.
+		require.True(t, proto.Equal(brokenRemoteConfig, s.remoteConfig.Load()))
+	})
+
+	t.Run("does not fall back when rollback is disabled", func(t *testing.T) {
+		localConfigPath := filepath.Join(t.TempDir(), "local_config.yaml")
+		require.NoError(t, os.WriteFile(localConfigPath, []byte("receivers:\n  nop/local: {}\n"), 0o600))
+
+		s := newSupervisorUnderTest(t, t.TempDir(), localConfigPath, false)
+		s.remoteConfig.Store(brokenRemoteConfig)
+
+		require.False(t, s.restoreLastWorkingRemoteConfig())
+		require.False(t, s.usingLastWorkingLocalConfig.Load())
+		_, err := os.Stat(s.agentConfigFilePath())
+		require.True(t, os.IsNotExist(err))
+	})
+
+	t.Run("does not fall back when no remote config is active", func(t *testing.T) {
+		localConfigPath := filepath.Join(t.TempDir(), "local_config.yaml")
+		require.NoError(t, os.WriteFile(localConfigPath, []byte("receivers:\n  nop/local: {}\n"), 0o600))
+
+		s := newSupervisorUnderTest(t, t.TempDir(), localConfigPath, true)
+
+		require.False(t, s.restoreLastWorkingRemoteConfig())
+		require.False(t, s.usingLastWorkingLocalConfig.Load())
+		_, err := os.Stat(s.agentConfigFilePath())
+		require.True(t, os.IsNotExist(err))
+	})
+
+	t.Run("does not restore the local config again after it is already active", func(t *testing.T) {
+		localConfigPath := filepath.Join(t.TempDir(), "local_config.yaml")
+		require.NoError(t, os.WriteFile(localConfigPath, []byte("receivers:\n  nop/local: {}\n"), 0o600))
+
+		s := newSupervisorUnderTest(t, t.TempDir(), localConfigPath, true)
+		s.remoteConfig.Store(brokenRemoteConfig)
+
+		require.True(t, s.restoreLastWorkingRemoteConfig())
+		require.False(t, s.restoreLastWorkingRemoteConfig())
+	})
+}
+
+func TestSupervisor_reportActiveConfigStatusKeepsFailedStatusOnLocalFallback(t *testing.T) {
+	failedRemoteConfig := &protobufs.AgentRemoteConfig{
+		Config: &protobufs.AgentConfigMap{
+			ConfigMap: map[string]*protobufs.AgentConfigObject{
+				"": {
+					Body: []byte("receivers:\n  nop/broken: {}\n"),
+				},
+			},
+		},
+		ConfigHash: []byte("failed-hash"),
+	}
+
+	persistentState, err := loadOrCreatePersistentState(
+		filepath.Join(t.TempDir(), persistentStateFileName),
+		"018fee23-4a51-7303-a441-73faed7d9deb",
+		zap.NewNop(),
+	)
+	require.NoError(t, err)
+	require.NoError(t, persistentState.SetLastRemoteConfigStatus(&protobufs.RemoteConfigStatus{
+		LastRemoteConfigHash: failedRemoteConfig.ConfigHash,
+		Status:               protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED,
+		ErrorMessage:         "boom",
+	}))
+
+	var reportedStatus *protobufs.RemoteConfigStatus
+	s := Supervisor{
+		telemetrySettings: newNopTelemetrySettings(),
+		config: config.Supervisor{
+			Agent: config.Agent{
+				AutomaticConfigRollback: true,
+			},
+			Capabilities: config.Capabilities{
+				AcceptsRemoteConfig: true,
+			},
+			Storage: config.Storage{
+				Directory: filepath.Dir(persistentState.configPath),
+			},
+		},
+		persistentState: persistentState,
+		opampClient: &mockOpAMPClient{
+			setRemoteConfigStatusFunc: func(rcs *protobufs.RemoteConfigStatus) error {
+				reportedStatus = rcs
+				return nil
+			},
+		},
+	}
+	s.remoteConfig.Store(failedRemoteConfig)
+	s.usingLastWorkingLocalConfig.Store(true)
+
+	// While running on the restored local config, a later APPLIED status
+	// must not be reported against the failed remote config, and the
+	// persisted FAILED status must be kept.
+	s.reportActiveConfigStatus(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED, "")
+	require.Nil(t, reportedStatus)
+
+	lastRemoteConfigStatus := s.persistentState.GetLastRemoteConfigStatus()
+	require.NotNil(t, lastRemoteConfigStatus)
+	require.Equal(t, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, lastRemoteConfigStatus.Status)
+	require.Equal(t, failedRemoteConfig.ConfigHash, lastRemoteConfigStatus.LastRemoteConfigHash)
+	require.Equal(t, "boom", lastRemoteConfigStatus.ErrorMessage)
+
+	// A new failure while running on the local config is still reported.
+	s.reportActiveConfigStatus(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, "local config failed too")
+	require.NotNil(t, reportedStatus)
+	require.Equal(t, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, reportedStatus.Status)
+	require.Equal(t, failedRemoteConfig.ConfigHash, reportedStatus.LastRemoteConfigHash)
+	require.Equal(t, "local config failed too", reportedStatus.ErrorMessage)
+}

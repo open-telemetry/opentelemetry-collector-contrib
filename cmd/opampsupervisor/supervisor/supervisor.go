@@ -165,6 +165,11 @@ type Supervisor struct {
 	// If true, we are starting from a last known-good remote configuration.
 	// This is used to help control behavior that must be different in this scenario.
 	usingLastWorkingRemoteConfig atomic.Bool
+	// If true, we are running on the local configuration after a remote config
+	// failed to start the Collector and no last working remote config was
+	// available to restore. This is used to help control behavior that must be
+	// different in this scenario.
+	usingLastWorkingLocalConfig atomic.Bool
 
 	// A channel to indicate there is a new config to apply.
 	hasNewConfig chan struct{}
@@ -1660,12 +1665,21 @@ func (s *Supervisor) remoteConfigForStartup(lastReceivedRemoteConfig *protobufs.
 
 // restoreLastWorkingRemoteConfig attempts to restore the last working remote
 // config if is available. In case the restoration works, it signals to the
-// Supervisor that there's new configuration.
+// Supervisor that there's new configuration. When no last working remote
+// config is available and the failure came from applying a remote config, the
+// last working local config is restored instead.
 func (s *Supervisor) restoreLastWorkingRemoteConfig() bool {
 	restored, err := s.composeWithLastWorkingRemoteConfig()
 	if err != nil {
 		s.telemetrySettings.Logger.Error("Could not restore last working remote config", zap.Error(err))
 		return false
+	}
+	if !restored {
+		restored, err = s.composeWithLastWorkingLocalConfig()
+		if err != nil {
+			s.telemetrySettings.Logger.Error("Could not restore last working local config", zap.Error(err))
+			return false
+		}
 	}
 	if restored {
 		select {
@@ -1707,6 +1721,43 @@ func (s *Supervisor) composeWithLastWorkingRemoteConfig() (bool, error) {
 
 	s.remoteConfig.Store(clonedConfig)
 	s.usingLastWorkingRemoteConfig.Store(true)
+
+	return true, nil
+}
+
+// composeWithLastWorkingLocalConfig composes the Collector configuration from
+// the local config files when automatic rollback is enabled and no last
+// working remote config is available to restore. This is the case when the
+// first remote config fails to start the Collector: there is no previously
+// working remote config to roll back to, so the last working local config is
+// restored instead. The remote config that failed to apply stays marked as
+// FAILED.
+func (s *Supervisor) composeWithLastWorkingLocalConfig() (bool, error) {
+	if !s.config.Agent.AutomaticConfigRollback {
+		return false, nil
+	}
+
+	// If the local config is already the active config, restoring it again
+	// would restart the agent in a tight loop, bypassing the restart backoff.
+	if s.usingLastWorkingLocalConfig.Load() {
+		return false, nil
+	}
+
+	// The failure did not come from applying a remote config, so there is
+	// nothing to roll back from.
+	if s.remoteConfig.Load() == nil {
+		return false, nil
+	}
+
+	if _, err := s.composeMergedConfig(nil); err != nil {
+		return false, fmt.Errorf("compose local config: %w", err)
+	}
+
+	if err := s.writeAgentConfig(); err != nil {
+		return false, fmt.Errorf("write local config: %w", err)
+	}
+
+	s.usingLastWorkingLocalConfig.Store(true)
 
 	return true, nil
 }
@@ -2537,6 +2588,12 @@ func (s *Supervisor) reportActiveConfigStatus(status protobufs.RemoteConfigStatu
 		s.reportLastWorkingRemoteConfigStatus(status, errorMessage)
 		return true
 	}
+	// While running on the restored local config, the remote config that
+	// failed to apply stays FAILED; later successes must not be reported
+	// against it.
+	if status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED && s.usingLastWorkingLocalConfig.Load() {
+		return false
+	}
 	s.saveAndReportConfigStatus(status, errorMessage)
 	return false
 }
@@ -2677,6 +2734,7 @@ func (s *Supervisor) processRemoteConfigMessage(ctx context.Context, msg *protob
 	}
 
 	s.usingLastWorkingRemoteConfig.Store(false)
+	s.usingLastWorkingLocalConfig.Store(false)
 
 	if err := s.saveLastReceivedConfig(msg); err != nil {
 		span.SetStatus(codes.Error, fmt.Sprintf("Could not save last received remote config: %s", err.Error()))
