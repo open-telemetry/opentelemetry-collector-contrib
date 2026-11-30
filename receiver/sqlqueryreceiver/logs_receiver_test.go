@@ -5,20 +5,26 @@ package sqlqueryreceiver // import "github.com/open-telemetry/opentelemetry-coll
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/extension/xextension/storage"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/storagetest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/sqlquery"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlqueryreceiver/internal/metadata"
 )
@@ -386,4 +392,180 @@ func TestLogsReceiver_Timeout(t *testing.T) {
 			return false
 		}
 	}, time.Second, 5*time.Millisecond, "expected a recoverable error status caused by the query timeout")
+}
+
+// See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52520
+func TestLogsQueryReceiver_StoreTrackingValue(t *testing.T) {
+	tests := []struct {
+		name          string
+		rows          []sqlquery.StringMap
+		expectedValue string
+		expectedErr   string
+	}{
+		{name: "exact match", rows: []sqlquery.StringMap{{"body": "a", "id": "101"}}, expectedValue: "101"},
+		{name: "empty string value", rows: []sqlquery.StringMap{{"body": "a", "id": ""}}, expectedValue: ""},
+		{
+			name:          "column missing",
+			rows:          []sqlquery.StringMap{{"body": "a", "other": "101"}},
+			expectedValue: "100",
+			expectedErr:   "storeTrackingValue: tracking_column 'id' not found in result set or its value is NULL",
+		},
+		{
+			name:          "column returned in different case",
+			rows:          []sqlquery.StringMap{{"body": "a", "Id": "101"}},
+			expectedValue: "100",
+			expectedErr:   `storeTrackingValue: tracking_column 'id' not found in result set or its value is NULL, column names are case-sensitive and the result set contains ["Id"]`,
+		},
+		{
+			// NULL values are left out of the row.
+			name:          "NULL value in last row",
+			rows:          []sqlquery.StringMap{{"body": "a", "id": "101"}, {"body": "b"}},
+			expectedValue: "101",
+			expectedErr:   "storeTrackingValue: tracking_column 'id' not found in result set or its value is NULL",
+		},
+		{
+			name:          "NULL value with a column in different case",
+			rows:          []sqlquery.StringMap{{"body": "a", "ID": "999"}},
+			expectedValue: "100",
+			expectedErr:   `the result set contains ["ID"]`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			storageClient := storagetest.NewInMemoryClient(component.KindReceiver, component.NewID(metadata.Type), "")
+			queryReceiver := newTrackingTestQueryReceiver(&sqlquery.FakeDBClient{StringMaps: [][]sqlquery.StringMap{tt.rows}}, "100", storageClient)
+			require.NoError(t, queryReceiver.start(t.Context()))
+			require.NoError(t, storageClient.Set(t.Context(), queryReceiver.trackingValueStorageKey, []byte("100")))
+
+			logs, err := queryReceiver.collect(t.Context())
+			if tt.expectedErr != "" {
+				assert.ErrorContains(t, err, tt.expectedErr)
+			} else {
+				assert.NoError(t, err)
+			}
+			assert.Equal(t, len(tt.rows), logs.LogRecordCount())
+			assert.Equal(t, tt.expectedValue, queryReceiver.trackingValue)
+			stored, err := storageClient.Get(t.Context(), queryReceiver.trackingValueStorageKey)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedValue, string(stored))
+		})
+	}
+}
+
+func TestLogsQueryReceiver_TrackingAcrossPollsAndRestart(t *testing.T) {
+	// 100 historical rows, of which only the last 3 come after the start value.
+	client := &trackingTestDBClient{column: "id", rowCount: 100}
+	storageDir := t.TempDir()
+	storageClient := storagetest.NewFileBackedClient(component.KindReceiver, component.NewID(metadata.Type), "", storageDir)
+	queryReceiver := newTrackingTestQueryReceiver(client, "97", storageClient)
+	require.NoError(t, queryReceiver.start(t.Context()))
+
+	var bodies []string
+	collect := func(expectedCount int, expectedStored string) {
+		logs, err := queryReceiver.collect(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, expectedCount, logs.LogRecordCount())
+		records := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+		for i := range records.Len() {
+			bodies = append(bodies, records.At(i).Body().Str())
+		}
+		stored, err := storageClient.Get(t.Context(), queryReceiver.trackingValueStorageKey)
+		require.NoError(t, err)
+		require.Equal(t, expectedStored, string(stored))
+	}
+
+	collect(3, "100")
+	collect(0, "100")
+	client.rowCount += 2
+	collect(2, "102")
+
+	// Restart: the tracking value is read from storage instead of tracking_start_value.
+	require.NoError(t, queryReceiver.shutdown(t.Context()))
+	require.NoError(t, storageClient.Close(t.Context()))
+	storageClient = storagetest.NewFileBackedClient(component.KindReceiver, component.NewID(metadata.Type), "", storageDir)
+	queryReceiver = newTrackingTestQueryReceiver(client, "97", storageClient)
+	require.NoError(t, queryReceiver.start(t.Context()))
+	collect(0, "102")
+	client.rowCount++
+	collect(1, "103")
+
+	assert.Equal(t, [][]any{{"97"}, {"100"}, {"100"}, {"102"}, {"102"}}, client.args)
+	assert.Equal(t, []string{"body 98", "body 99", "body 100", "body 101", "body 102", "body 103"}, bodies)
+}
+
+func TestLogsQueryReceiver_TrackingColumnInDifferentCase(t *testing.T) {
+	client := &trackingTestDBClient{column: "Id", rowCount: 100}
+	storageClient := storagetest.NewInMemoryClient(component.KindReceiver, component.NewID(metadata.Type), "")
+	queryReceiver := newTrackingTestQueryReceiver(client, "97", storageClient)
+	require.NoError(t, queryReceiver.start(t.Context()))
+
+	for range 3 {
+		logs, err := queryReceiver.collect(t.Context())
+		assert.ErrorContains(t, err, "tracking_column 'id' not found in result set or its value is NULL")
+		assert.Equal(t, 3, logs.LogRecordCount())
+	}
+	// The query keeps using the start value instead of an empty value that would select all historical rows.
+	assert.Equal(t, [][]any{{"97"}, {"97"}, {"97"}}, client.args)
+	stored, err := storageClient.Get(t.Context(), queryReceiver.trackingValueStorageKey)
+	require.NoError(t, err)
+	assert.Nil(t, stored)
+}
+
+func TestLogsQueryReceiver_TrackingDisabled(t *testing.T) {
+	client := &trackingTestDBClient{column: "id", rowCount: 3}
+	storageClient := storagetest.NewInMemoryClient(component.KindReceiver, component.NewID(metadata.Type), "")
+	queryReceiver := newTrackingTestQueryReceiver(client, "", storageClient)
+	queryReceiver.query.TrackingColumn = ""
+	require.NoError(t, queryReceiver.start(t.Context()))
+
+	for range 2 {
+		logs, err := queryReceiver.collect(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, 3, logs.LogRecordCount())
+	}
+	assert.Equal(t, [][]any{nil, nil}, client.args)
+	stored, err := storageClient.Get(t.Context(), queryReceiver.trackingValueStorageKey)
+	require.NoError(t, err)
+	assert.Nil(t, stored)
+}
+
+func newTrackingTestQueryReceiver(client sqlquery.DbClient, trackingStartValue string, storageClient storage.Client) *logsQueryReceiver {
+	return newLogsQueryReceiver(
+		"test-query",
+		sqlquery.Query{
+			SQL:                "select * from logs where id > @p1 order by id",
+			TrackingColumn:     "id",
+			TrackingStartValue: trackingStartValue,
+			Logs:               []sqlquery.LogsCfg{{BodyColumn: "body"}},
+		},
+		func() (*sql.DB, error) { return nil, nil },
+		func(sqlquery.Db, string, *zap.Logger, sqlquery.TelemetryConfig) sqlquery.DbClient { return client },
+		zap.NewNop(),
+		sqlquery.TelemetryConfig{},
+		storageClient,
+	)
+}
+
+// trackingTestDBClient records the query arguments and returns the rows with an id greater than
+// the argument. Like SQL Server comparing an integer column, it treats an empty argument as 0.
+type trackingTestDBClient struct {
+	column   string
+	rowCount int
+	args     [][]any
+}
+
+func (c *trackingTestDBClient) QueryRows(_ context.Context, args ...any) ([]sqlquery.StringMap, error) {
+	c.args = append(c.args, args)
+	after := 0
+	if len(args) > 0 && args[0] != "" {
+		var err error
+		if after, err = strconv.Atoi(fmt.Sprint(args[0])); err != nil {
+			return nil, err
+		}
+	}
+	var rows []sqlquery.StringMap
+	for id := after + 1; id <= c.rowCount; id++ {
+		rows = append(rows, sqlquery.StringMap{c.column: strconv.Itoa(id), "body": fmt.Sprintf("body %d", id)})
+	}
+	return rows, nil
 }
