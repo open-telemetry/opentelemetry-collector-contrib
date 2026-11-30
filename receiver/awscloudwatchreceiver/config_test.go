@@ -130,6 +130,33 @@ func TestValidate(t *testing.T) {
 			expectedErr: errPrefixAndPatternConfigured,
 		},
 		{
+			name:        "Valid Tags With Account Identifiers",
+			config:      tagsConfig(&AutodiscoverConfig{Limit: defaultLogGroupLimit, AccountIdentifiers: []string{"123456789012"}, Tags: map[string][]string{"env": {"prod"}}}),
+			expectedErr: nil,
+		},
+		{
+			name:        "Tags And Prefix",
+			config:      tagsConfig(&AutodiscoverConfig{Limit: defaultLogGroupLimit, Prefix: "/aws", Tags: map[string][]string{"env": {"prod"}}}),
+			expectedErr: errTagsAndPrefixConfigured,
+		},
+		{
+			name:        "Tags And Pattern",
+			config:      tagsConfig(&AutodiscoverConfig{Limit: defaultLogGroupLimit, Pattern: "eks", Tags: map[string][]string{"env": {"prod"}}}),
+			expectedErr: errTagsAndPatternConfigured,
+		},
+		{
+			name: "Too Many Tag Keys",
+			config: tagsConfig(&AutodiscoverConfig{Limit: defaultLogGroupLimit, Tags: map[string][]string{
+				"a": nil, "b": nil, "c": nil, "d": nil, "e": nil, "f": nil,
+			}}),
+			expectedErr: errTooManyTagFilters,
+		},
+		{
+			name:        "Empty Tag Key",
+			config:      tagsConfig(&AutodiscoverConfig{Limit: defaultLogGroupLimit, Tags: map[string][]string{"": {"x"}}}),
+			expectedErr: errEmptyTagKey,
+		},
+		{
 			name: "Invalid IMDS Endpoint",
 			config: Config{
 				Region:       "us-east-1",
@@ -636,4 +663,43 @@ func TestValidateMetricsConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+func tagsConfig(auto *AutodiscoverConfig) Config {
+	return Config{
+		Region: "us-east-1",
+		Logs: LogsConfig{
+			MaxEventsPerRequest: defaultEventLimit,
+			PollInterval:        defaultPollInterval,
+			Groups:              GroupConfig{AutodiscoverConfig: auto},
+		},
+	}
+}
+
+func TestLoadConfigAutodiscoverTags(t *testing.T) {
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
+	require.NoError(t, err)
+
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig()
+	sub, err := cm.Sub(component.NewIDWithName(metadata.Type, "autodiscover-tags").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+	require.NoError(t, cfg.(*Config).Validate())
+
+	auto := cfg.(*Config).Logs.Groups.AutodiscoverConfig
+	require.NotNil(t, auto)
+	require.Equal(t, []string{"123456789012"}, auto.AccountIdentifiers)
+	require.Len(t, auto.Tags, 3)
+	require.Equal(t, []string{"prod", "staging"}, auto.Tags["env"])
+	require.Empty(t, auto.Tags["team"])
+	require.Contains(t, auto.Tags, "team")
+	require.Empty(t, auto.Tags["owner"])
+	require.Contains(t, auto.Tags, "owner")
+
+	sub, err = cm.Sub(component.NewIDWithName(metadata.Type, "autodiscover-tags-and-prefix").String())
+	require.NoError(t, err)
+	bad := factory.CreateDefaultConfig()
+	require.NoError(t, sub.Unmarshal(bad))
+	require.ErrorIs(t, bad.(*Config).Validate(), errTagsAndPrefixConfigured)
 }
