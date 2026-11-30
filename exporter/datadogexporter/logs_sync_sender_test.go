@@ -357,7 +357,7 @@ func TestNewLogsAgentExporter_SyncSettings(t *testing.T) {
 			},
 		}
 	}
-	sourceProvider := &testutil.MockSourceProvider{Src: source.Source{Kind: source.HostnameKind, Identifier: "test-host", SourceIdentifier: source.SourceIdentifier{Primary: "test-host"}}}
+	sourceProvider := &testutil.MockSourceProvider{Src: source.Source{Kind: source.HostnameKind, Identifier: "test-host", SourceIdentifier: source.SourceIdentifier{Primary: "test-host"}}} //nolint:staticcheck // SA1019: dual-write during Source.Identifier migration (datadog-agent#51116)
 	params := exportertest.NewNopSettings(metadata.Type)
 
 	t.Run("sync sender", func(t *testing.T) {
