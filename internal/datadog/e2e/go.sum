@@ -1049,8 +1049,8 @@ go.opentelemetry.io/collector/processor v1.72.1-0.20261126161120-4c6c46bf6bc6 h1
 go.opentelemetry.io/collector/processor v1.72.1-0.20261126161120-4c6c46bf6bc6/go.mod h1:D3cd27VQJJHmaAh2xjP6vdQsYPdQM+GNJOOPU0MhJjw=
 go.opentelemetry.io/collector/processor/batchprocessor v0.166.1-0.20261126161120-4c6c46bf6bc6 h1:t71VVXvh7duXqoBFQjRrEz6cvoG8fgujX9+MScoFCF8=
 go.opentelemetry.io/collector/processor/batchprocessor v0.166.1-0.20261126161120-4c6c46bf6bc6/go.mod h1:oC1xPEBpl6r/KOdZOTWj/AiN9cDpKR26iadkNmSfNJ4=
-go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.165.1-0.20261112225459-4888f0b280f9 h1:qbdui0+Np40ORGxOqdAGr8fQXcn+ZvVIeq9TzaqiE6Y=
-go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.165.1-0.20261112225459-4888f0b280f9/go.mod h1:21vvHWA/qqr8gQUUaDf3xKTxyBYPm1XIp/id29Mx8zA=
+go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.166.1-0.20261126161120-4c6c46bf6bc6 h1:NEj3mrHVrFMnLZlHdQ7HMwXGcShLhddMBjeGZsEDJn8=
+go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.166.1-0.20261126161120-4c6c46bf6bc6/go.mod h1:pa3dekWRCyr7PsTIMyECLaD0JuTfCSIGxH1fQ76YMt4=
 go.opentelemetry.io/collector/processor/processorhelper v0.166.1-0.20261126161120-4c6c46bf6bc6 h1:oalmYmkNsYCNL+dHSOC4bY/Q6N+w+juuWD5MvDO0FyA=
 go.opentelemetry.io/collector/processor/processorhelper v0.166.1-0.20261126161120-4c6c46bf6bc6/go.mod h1:2KNgdsv/UjrkCpy3jcKXiYQqDRp6a7tOPYTOJMHY+pA=
 go.opentelemetry.io/collector/processor/processorhelper/xprocessorhelper v0.166.1-0.20261126161120-4c6c46bf6bc6 h1:xxli11g0/sWFfcDILNFsozy8d93LAbdT/AivenOYTSQ=

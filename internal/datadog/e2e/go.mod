@@ -20,7 +20,7 @@ require (
 	go.opentelemetry.io/collector/otelcol/otelcoltest v0.166.1-0.20261126161120-4c6c46bf6bc6
 	go.opentelemetry.io/collector/processor v1.72.1-0.20261126161120-4c6c46bf6bc6
 	go.opentelemetry.io/collector/processor/batchprocessor v0.166.1-0.20261126161120-4c6c46bf6bc6
-	go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.165.1-0.20261112225459-4888f0b280f9
+	go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.166.1-0.20261126161120-4c6c46bf6bc6
 	go.opentelemetry.io/collector/receiver v1.72.1-0.20261126161120-4c6c46bf6bc6
 	go.opentelemetry.io/collector/receiver/otlpreceiver v0.166.1-0.20261126161120-4c6c46bf6bc6
 	go.opentelemetry.io/collector/service v0.166.1-0.20261126161120-4c6c46bf6bc6
