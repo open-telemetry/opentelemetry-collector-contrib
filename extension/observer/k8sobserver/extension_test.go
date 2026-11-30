@@ -219,6 +219,7 @@ func TestExtensionInitNamespacedListWatchers(t *testing.T) {
 	config.ObservePods = true
 	config.ObserveIngresses = true
 	config.ObserveServices = true
+	config.ObserveEndpointSlices = true
 
 	mockServiceHost(t, config)
 
@@ -235,6 +236,39 @@ func TestExtensionInitNamespacedListWatchers(t *testing.T) {
 	require.Len(t, obs.podListerWatchers, 2)
 	require.Len(t, obs.ingressListerWatchers, 2)
 	require.Len(t, obs.serviceListerWatchers, 2)
+	require.Len(t, obs.endpointSliceListerWatchers, 2)
+}
+
+func TestExtensionEndpointSliceWatchersConfig(t *testing.T) {
+	t.Run("disabled flag creates no endpointslice or service watchers", func(t *testing.T) {
+		factory := NewFactory()
+		config := factory.CreateDefaultConfig().(*Config)
+		config.ObservePods = true
+		config.ObserveServices = false
+		config.ObserveEndpointSlices = false
+		mockServiceHost(t, config)
+
+		ext, err := newObserver(config, extensiontest.NewNopSettings(factory.Type()))
+		require.NoError(t, err)
+		obs := ext.(*k8sObserver)
+		assert.Nil(t, obs.endpointSliceListerWatchers)
+		assert.Nil(t, obs.serviceListerWatchers)
+	})
+
+	t.Run("enabled endpointslice without observe_services still starts service watcher", func(t *testing.T) {
+		factory := NewFactory()
+		config := factory.CreateDefaultConfig().(*Config)
+		config.ObservePods = false
+		config.ObserveServices = false
+		config.ObserveEndpointSlices = true
+		mockServiceHost(t, config)
+
+		ext, err := newObserver(config, extensiontest.NewNopSettings(factory.Type()))
+		require.NoError(t, err)
+		obs := ext.(*k8sObserver)
+		require.Len(t, obs.endpointSliceListerWatchers, 1)
+		require.Len(t, obs.serviceListerWatchers, 1)
+	})
 }
 
 func TestExtensionObserveNodes(t *testing.T) {
@@ -417,6 +451,105 @@ func TestExtensionObserveIngresses(t *testing.T) {
 			Path:      "/",
 		},
 	}, sink.removed[0])
+
+	require.NoError(t, ext.Shutdown(t.Context()))
+}
+
+func TestExtensionObserveEndpointSlices(t *testing.T) {
+	factory := NewFactory()
+	config := factory.CreateDefaultConfig().(*Config)
+	config.ObservePods = false
+	config.ObserveServices = false
+	config.ObserveEndpointSlices = true
+	mockServiceHost(t, config)
+
+	set := extensiontest.NewNopSettings(factory.Type())
+	set.ID = component.NewID(metadata.Type)
+	ext, err := newObserver(config, set)
+	require.NoError(t, err)
+	require.NotNil(t, ext)
+
+	obs := ext.(*k8sObserver)
+	sliceListerWatcher := framework.NewFakeControllerSource()
+	serviceListerWatcher := framework.NewFakeControllerSource()
+	obs.endpointSliceListerWatchers = []cache.ListerWatcher{sliceListerWatcher}
+	obs.serviceListerWatchers = []cache.ListerWatcher{serviceListerWatcher}
+
+	sliceListerWatcher.Add(endpointSlice1)
+	serviceListerWatcher.Add(serviceWithClusterIP)
+
+	require.NoError(t, ext.Start(t.Context(), componenttest.NewNopHost()))
+
+	sink := &endpointSink{}
+	obs.ListAndWatch(sink)
+
+	requireSink(t, sink, func() bool {
+		return len(sink.added) == 1
+	})
+
+	// Ensure observe_services=false does not emit k8s.service endpoints.
+	sink.Lock()
+	require.Len(t, sink.added, 1)
+	addedEndpoint := sink.added[0]
+	sink.Unlock()
+
+	assert.Equal(t, observer.Endpoint{
+		ID:     "k8s_observer/default/service-1/10.0.0.1:8080/TCP",
+		Target: "10.0.0.1:8080",
+		Details: &observer.K8sEndpointSlice{
+			Name:        "service-1-abc",
+			UID:         "service-1-abc-UID",
+			Namespace:   "default",
+			Address:     "10.0.0.1",
+			AddressType: "IPv4",
+			Service: observer.K8sService{
+				Name:        "service-1",
+				Namespace:   "default",
+				UID:         "service-1-UID",
+				Labels:      map[string]string{"env": "prod"},
+				ClusterIP:   "1.2.3.4",
+				ServiceType: "ClusterIP",
+			},
+			PodName:       "pod-1",
+			PodUID:        "pod-1-UID",
+			PodNamespace:  "default",
+			NodeName:      "node-1",
+			Zone:          "us-east-1a",
+			TargetRefKind: "Pod",
+			TargetRefName: "pod-1",
+			PortName:      "http",
+			Port:          8080,
+			Protocol:      "TCP",
+			Ready:         new(true),
+			Serving:       new(true),
+			Terminating:   new(false),
+		},
+	}, addedEndpoint)
+
+	// Annotating the Service after the EndpointSlice has already appeared must trigger OnChange.
+	annotatedService := serviceWithClusterIP.DeepCopy()
+	annotatedService.Annotations = map[string]string{"prometheus.io/scrape": "true"}
+	serviceListerWatcher.Modify(annotatedService)
+
+	requireSink(t, sink, func() bool {
+		return len(sink.changed) == 1
+	})
+
+	sink.Lock()
+	changedEndpoint := sink.changed[0]
+	sink.Unlock()
+	assert.Equal(t, map[string]string{"prometheus.io/scrape": "true"}, changedEndpoint.Details.(*observer.K8sEndpointSlice).Service.Annotations)
+
+	sliceListerWatcher.Delete(endpointSlice1)
+
+	requireSink(t, sink, func() bool {
+		return len(sink.removed) == 1
+	})
+
+	sink.Lock()
+	removedEndpoint := sink.removed[0]
+	sink.Unlock()
+	assert.Equal(t, observer.EndpointID("k8s_observer/default/service-1/10.0.0.1:8080/TCP"), removedEndpoint.ID)
 
 	require.NoError(t, ext.Shutdown(t.Context()))
 }

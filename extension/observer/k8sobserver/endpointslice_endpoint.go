@@ -1,0 +1,333 @@
+// Copyright The OpenTelemetry Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package k8sobserver // import "github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer/k8sobserver"
+
+import (
+	"cmp"
+	"fmt"
+	"net"
+	"net/netip"
+	"slices"
+	"strconv"
+
+	"go.uber.org/zap"
+	v1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
+	"k8s.io/client-go/tools/cache"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
+)
+
+type endpointSliceCandidate struct {
+	endpoint  observer.Endpoint
+	ready     bool
+	sliceName string
+}
+
+// listEndpointSliceEndpoints ranges over all EndpointSlice stores and joins each slice
+// with its backing Service at list time.
+// shortcut: rebuilds slice endpoints every tick; memoize per slice ResourceVersion+Service ResourceVersion if profiling shows cost on very large clusters.
+func listEndpointSliceEndpoints(
+	idNamespace, node string,
+	sliceStores, serviceStores []cache.Store,
+	logger *zap.Logger,
+) []observer.Endpoint {
+	var allSlices []*discoveryv1.EndpointSlice
+	for _, store := range sliceStores {
+		for _, obj := range store.List() {
+			slice, ok := obj.(*discoveryv1.EndpointSlice)
+			if !ok || slice == nil {
+				continue
+			}
+			allSlices = append(allSlices, slice)
+		}
+	}
+
+	if len(allSlices) == 0 {
+		return nil
+	}
+
+	// Sort deterministically by namespace then slice name so fallback primary-family
+	// selection and deduplication are independent of store iteration order.
+	slices.SortFunc(allSlices, func(a, b *discoveryv1.EndpointSlice) int {
+		if c := cmp.Compare(a.Namespace, b.Namespace); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Name, b.Name)
+	})
+
+	seenFamily := make(map[string]discoveryv1.AddressType)
+	deduped := make(map[observer.EndpointID]endpointSliceCandidate)
+
+	for _, slice := range allSlices {
+		if slice.AddressType == discoveryv1.AddressTypeFQDN {
+			continue
+		}
+
+		serviceName := slice.Labels[discoveryv1.LabelServiceName]
+		if serviceName == "" {
+			continue
+		}
+
+		svcKey := serviceStoreKey(slice.Namespace, serviceName)
+		svc := lookupService(serviceStores, svcKey, logger)
+		if svc == nil {
+			// Skip until the Service is present in the cache to avoid startup flaps
+			// and guarantee Service metadata is populated.
+			continue
+		}
+
+		primaryFamily, hasPrimary := servicePrimaryAddressType(svc)
+		if !hasPrimary {
+			if prev, ok := seenFamily[svcKey]; ok {
+				primaryFamily = prev
+			} else if slice.AddressType == discoveryv1.AddressTypeIPv4 || slice.AddressType == discoveryv1.AddressTypeIPv6 {
+				primaryFamily = slice.AddressType
+				seenFamily[svcKey] = primaryFamily
+			}
+		}
+		if primaryFamily != "" && slice.AddressType != primaryFamily {
+			continue
+		}
+
+		for _, cand := range convertEndpointSliceToCandidates(idNamespace, node, slice, svc) {
+			if existing, exists := deduped[cand.endpoint.ID]; !exists || isBetterCandidate(cand, existing) {
+				deduped[cand.endpoint.ID] = cand
+			}
+		}
+	}
+
+	if len(deduped) == 0 {
+		return nil
+	}
+
+	endpoints := make([]observer.Endpoint, 0, len(deduped))
+	for _, cand := range deduped {
+		endpoints = append(endpoints, cand.endpoint)
+	}
+	slices.SortFunc(endpoints, func(a, b observer.Endpoint) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+	return endpoints
+}
+
+// convertEndpointSliceToEndpoints converts a single EndpointSlice joined with its Service
+// into observer endpoints, applying FQDN, dual-stack primary-family, readiness/terminating,
+// port, and node filters.
+func convertEndpointSliceToEndpoints(
+	idNamespace, node string,
+	slice *discoveryv1.EndpointSlice,
+	svc *v1.Service,
+) []observer.Endpoint {
+	if slice == nil || svc == nil || slice.AddressType == discoveryv1.AddressTypeFQDN {
+		return nil
+	}
+	if primaryFamily, ok := servicePrimaryAddressType(svc); ok && slice.AddressType != primaryFamily {
+		return nil
+	}
+
+	cands := convertEndpointSliceToCandidates(idNamespace, node, slice, svc)
+	if len(cands) == 0 {
+		return nil
+	}
+
+	endpoints := make([]observer.Endpoint, 0, len(cands))
+	for _, cand := range cands {
+		endpoints = append(endpoints, cand.endpoint)
+	}
+	return endpoints
+}
+
+func convertEndpointSliceToCandidates(
+	idNamespace, node string,
+	slice *discoveryv1.EndpointSlice,
+	svc *v1.Service,
+) []endpointSliceCandidate {
+	if len(slice.Ports) == 0 || len(slice.Endpoints) == 0 {
+		return nil
+	}
+
+	svcDetails := observer.K8sService{
+		UID:         string(svc.UID),
+		Annotations: svc.Annotations,
+		Labels:      svc.Labels,
+		Name:        svc.Name,
+		Namespace:   svc.Namespace,
+		ClusterIP:   svc.Spec.ClusterIP,
+		ServiceType: string(svc.Spec.Type),
+	}
+
+	var candidates []endpointSliceCandidate
+	for i := range slice.Endpoints {
+		ep := &slice.Endpoints[i]
+		if !isEndpointEligible(ep) {
+			continue
+		}
+		if node != "" && (ep.NodeName == nil || *ep.NodeName != node) {
+			continue
+		}
+
+		var nodeName, zone string
+		if ep.NodeName != nil {
+			nodeName = *ep.NodeName
+		}
+		if ep.Zone != nil {
+			zone = *ep.Zone
+		}
+
+		var targetRefKind, targetRefName, podName, podUID, podNamespace string
+		if ep.TargetRef != nil {
+			targetRefKind = ep.TargetRef.Kind
+			targetRefName = ep.TargetRef.Name
+			if ep.TargetRef.Kind == "Pod" {
+				podName = ep.TargetRef.Name
+				podUID = string(ep.TargetRef.UID)
+				podNamespace = ep.TargetRef.Namespace
+			}
+		}
+
+		isExplicitlyReady := ep.Conditions.Ready != nil && *ep.Conditions.Ready
+
+		for _, addr := range ep.Addresses {
+			if addr == "" {
+				continue
+			}
+			for j := range slice.Ports {
+				p := &slice.Ports[j]
+				if p.Port == nil || *p.Port <= 0 || *p.Port > 65535 {
+					continue
+				}
+				portNum := uint16(*p.Port)
+				portName := ""
+				if p.Name != nil {
+					portName = *p.Name
+				}
+				protocol := string(v1.ProtocolTCP)
+				if p.Protocol != nil && *p.Protocol != "" {
+					protocol = string(*p.Protocol)
+				}
+
+				target := net.JoinHostPort(addr, strconv.Itoa(int(portNum)))
+				endpointID := observer.EndpointID(fmt.Sprintf("%s/%s/%s/%s/%s", idNamespace, slice.Namespace, svc.Name, target, protocol))
+
+				details := &observer.K8sEndpointSlice{
+					Name:          slice.Name,
+					UID:           string(slice.UID),
+					Namespace:     slice.Namespace,
+					Address:       addr,
+					AddressType:   string(slice.AddressType),
+					Service:       svcDetails,
+					PodName:       podName,
+					PodUID:        podUID,
+					PodNamespace:  podNamespace,
+					NodeName:      nodeName,
+					Zone:          zone,
+					TargetRefKind: targetRefKind,
+					TargetRefName: targetRefName,
+					PortName:      portName,
+					Port:          portNum,
+					Protocol:      protocol,
+					Ready:         cloneBoolPtr(ep.Conditions.Ready),
+					Serving:       cloneBoolPtr(ep.Conditions.Serving),
+					Terminating:   cloneBoolPtr(ep.Conditions.Terminating),
+				}
+
+				candidates = append(candidates, endpointSliceCandidate{
+					endpoint: observer.Endpoint{
+						ID:      endpointID,
+						Target:  target,
+						Details: details,
+					},
+					ready:     isExplicitlyReady,
+					sliceName: slice.Name,
+				})
+			}
+		}
+	}
+
+	return candidates
+}
+
+// isEndpointEligible returns true when ready != false and terminating != true.
+// A nil Ready condition is treated as eligible per the Kubernetes EndpointSlice API.
+func isEndpointEligible(ep *discoveryv1.Endpoint) bool {
+	if ep.Conditions.Ready != nil && !*ep.Conditions.Ready {
+		return false
+	}
+	if ep.Conditions.Terminating != nil && *ep.Conditions.Terminating {
+		return false
+	}
+	return true
+}
+
+// isBetterCandidate deterministically chooses between duplicate endpoints with the same ID:
+// prefer explicitly ready endpoints, then lexicographically smaller slice name.
+func isBetterCandidate(cand, existing endpointSliceCandidate) bool {
+	if cand.ready != existing.ready {
+		return cand.ready
+	}
+	return cand.sliceName < existing.sliceName
+}
+
+// servicePrimaryAddressType determines the primary IP family of a Service from
+// spec.ipFamilies[0] or, if unset, from spec.clusterIP. Returns ("", false) when
+// neither is specified (e.g. a headless Service without ipFamilies).
+func servicePrimaryAddressType(svc *v1.Service) (discoveryv1.AddressType, bool) {
+	if svc == nil {
+		return "", false
+	}
+	if len(svc.Spec.IPFamilies) > 0 {
+		switch svc.Spec.IPFamilies[0] {
+		case v1.IPv4Protocol:
+			return discoveryv1.AddressTypeIPv4, true
+		case v1.IPv6Protocol:
+			return discoveryv1.AddressTypeIPv6, true
+		}
+	}
+	if svc.Spec.ClusterIP != "" && svc.Spec.ClusterIP != v1.ClusterIPNone {
+		if addr, err := netip.ParseAddr(svc.Spec.ClusterIP); err == nil {
+			if addr.Is4() {
+				return discoveryv1.AddressTypeIPv4, true
+			}
+			if addr.Is6() {
+				return discoveryv1.AddressTypeIPv6, true
+			}
+		}
+	}
+	return "", false
+}
+
+func serviceStoreKey(namespace, name string) string {
+	if namespace == "" {
+		return name
+	}
+	return namespace + "/" + name
+}
+
+func lookupService(serviceStores []cache.Store, key string, logger *zap.Logger) *v1.Service {
+	for _, store := range serviceStores {
+		obj, exists, err := store.GetByKey(key)
+		if err != nil {
+			if logger != nil {
+				logger.Debug("failed retrieving service for endpointslice join", zap.String("key", key), zap.Error(err))
+			}
+			continue
+		}
+		if !exists {
+			continue
+		}
+		if svc, ok := obj.(*v1.Service); ok {
+			return svc
+		}
+	}
+	return nil
+}
+
+func cloneBoolPtr(b *bool) *bool {
+	if b == nil {
+		return nil
+	}
+	v := *b
+	return &v
+}
