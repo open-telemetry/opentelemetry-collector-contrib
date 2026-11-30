@@ -5,8 +5,10 @@ package xcompression
 
 import (
 	"bytes"
+	"io"
 	"testing"
 
+	"github.com/klauspost/compress/gzip"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/config/configcompression"
@@ -59,6 +61,29 @@ func TestDecompressReader(t *testing.T) {
 			assert.Equal(t, expect, fromReader.Bytes())
 		})
 	}
+}
+
+func TestDecompressBytesClearsPooledInput(t *testing.T) {
+	t.Parallel()
+
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	_, err := writer.Write(bytes.Repeat([]byte("payload"), 32*1024))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	pool := newCompressReaderPool(func() *gzip.Reader { return new(gzip.Reader) })
+	// Capture the reader supplied to this call. A later Get may allocate a different reader.
+	var input *bytes.Reader
+	pool.buffers.New = func() any {
+		input = new(bytes.Reader)
+		return input
+	}
+
+	_, err = pool.DecompressBytes(io.Discard, compressed.Bytes())
+	require.NoError(t, err)
+	require.NotNil(t, input)
+	require.Zero(t, input.Size(), "the pooled reader still references the compressed payload")
 }
 
 func TestLeaseReaders(t *testing.T) {
