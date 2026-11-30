@@ -80,12 +80,8 @@ func splitSQLURL(rawURL string) (string, string, error) {
 }
 
 func splitHostPort(dbURL string) (string, int, bool) {
-	i := strings.Index(dbURL, "://")
-	if i < 0 {
-		return "", 0, false
-	}
-	authority := dbURL[i+3:]
-	if authority == "" {
+	_, authority, found := strings.Cut(dbURL, "://")
+	if !found || authority == "" {
 		return "", 0, false
 	}
 	host, portStr, err := net.SplitHostPort(authority)
