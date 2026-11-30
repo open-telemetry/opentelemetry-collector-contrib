@@ -1158,7 +1158,7 @@ func (m *mySQLScraper) recordReplicaOpenTempTables(now pcommon.Timestamp, global
 }
 
 func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
-	queries, skipped, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.TopQueryCollection.LookbackTime, m.detectedVersion.supportsQuerySampleText())
+	queries, skipped, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.effectiveLookbackTime(), m.detectedVersion.supportsQuerySampleText())
 	if err != nil {
 		if len(queries) == 0 {
 			m.logger.Error("Failed to fetch top queries", zap.Error(err))
