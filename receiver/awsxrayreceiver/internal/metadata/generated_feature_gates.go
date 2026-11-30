@@ -6,12 +6,28 @@ import (
 	"go.opentelemetry.io/collector/featuregate"
 )
 
+var ReceiverAwsxrayDontEmitV0DBConventionsFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"receiver.awsxray.DontEmitV0DBConventions",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("When enabled, semconv legacy database attributes are disabled."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45084"),
+	featuregate.WithRegisterFromVersion("v0.167.0"),
+)
+
 var ReceiverAwsxrayDontEmitV0HTTPConventionsFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"receiver.awsxray.DontEmitV0HttpConventions",
 	featuregate.StageBeta,
 	featuregate.WithRegisterDescription("When enabled, semconv legacy HTTP attributes are disabled."),
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45085"),
 	featuregate.WithRegisterFromVersion("v0.158.0"),
+)
+
+var ReceiverAwsxrayEmitV1DBConventionsFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"receiver.awsxray.EmitV1DBConventions",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("When enabled, semconv stable database attributes are enabled."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45084"),
+	featuregate.WithRegisterFromVersion("v0.167.0"),
 )
 
 var ReceiverAwsxrayEmitV1HTTPConventionsFeatureGate = featuregate.GlobalRegistry().MustRegister(

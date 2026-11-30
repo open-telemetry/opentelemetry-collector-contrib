@@ -8,7 +8,9 @@ This component has the following feature gates:
 
 | Feature Gate | Stage | Description | From Version | To Version | Reference |
 | ------------ | ----- | ----------- | ------------ | ---------- | --------- |
+| `receiver.awsxray.DontEmitV0DBConventions` | alpha | When enabled, semconv legacy database attributes are disabled. | v0.167.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45084) |
 | `receiver.awsxray.DontEmitV0HttpConventions` | beta | When enabled, semconv legacy HTTP attributes are disabled. | v0.158.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45085) |
+| `receiver.awsxray.EmitV1DBConventions` | alpha | When enabled, semconv stable database attributes are enabled. | v0.167.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45084) |
 | `receiver.awsxray.EmitV1HttpConventions` | beta | When enabled, semconv stable HTTP attributes are enabled. | v0.158.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45085) |
 
 For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.
