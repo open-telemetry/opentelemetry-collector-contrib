@@ -30,6 +30,11 @@ const childReadyLine = "ignoring shutdown signals"
 
 const gracefulExitLine = "exiting after shutdown signal"
 
+// grandchildPIDLine prefixes the line the "spawn-agent-and-block" child prints to
+// announce the PID of the agent it started. The parent test needs that PID to open
+// a handle to the grandchild before killing its parent.
+const grandchildPIDLine = "grandchild pid: "
+
 // logAppendContinueFileEnv names the env var that tells the "log-append-after-truncate"
 // child where to look for the marker file signaling it to write its second line. Passed
 // as an env var, like passthroughTestModeEnv, because the child is a re-exec of this same
@@ -69,6 +74,30 @@ func TestMain(m *testing.M) {
 		_, _ = fmt.Fprintln(os.Stderr, "ready")
 		time.Sleep(time.Minute)
 		os.Exit(0)
+	case "spawn-agent-and-block":
+		// Stand in for a Supervisor: start an agent through Commander, announce its
+		// PID, then block forever so the parent test can kill this process without
+		// giving it any chance to run Stop. The agent started here ignores shutdown
+		// signals, so only the job object can take it down.
+		cmdr, err := NewCommander(
+			zap.NewNop(),
+			filepath.Join(os.TempDir(), fmt.Sprintf("job-agent-%d.log", os.Getpid())),
+			config.Agent{
+				Executable: os.Args[0],
+				Env: map[string]string{
+					passthroughTestModeEnv: "ignore-signals-forever",
+				},
+			},
+		)
+		if err != nil {
+			os.Exit(1)
+		}
+		if err = cmdr.Start(context.Background()); err != nil {
+			os.Exit(1)
+		}
+		_, _ = fmt.Fprintf(os.Stdout, "%s%d\n", grandchildPIDLine, cmdr.Pid())
+		select {}
+
 	case "log-append-after-truncate":
 		// Writes a line, waits for the parent to truncate the log file out from
 		// under it and signal via a marker file, then writes a second line. This
