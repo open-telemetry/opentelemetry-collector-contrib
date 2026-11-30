@@ -5,8 +5,11 @@ package logs // import "github.com/open-telemetry/opentelemetry-collector-contri
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"time"
 
 	lmsdklogs "github.com/logicmonitor/lm-data-sdk-go/api/logs"
@@ -52,6 +55,9 @@ func (s *Sender) SendLogs(ctx context.Context, payload []model.LogInput) error {
 			}
 			return ingestResponse.Error
 		}
+		if isTransportFailure(err) {
+			return err
+		}
 		return consumererror.NewPermanent(err)
 	}
 	return nil
@@ -69,4 +75,9 @@ func isPermanentClientFailure(code int) bool {
 	default:
 		return true
 	}
+}
+
+func isTransportFailure(err error) bool {
+	var urlErr *url.Error
+	return errors.As(err, &urlErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
