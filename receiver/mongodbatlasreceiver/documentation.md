@@ -519,13 +519,13 @@ Aggregate of MongoDB Metrics GLOBAL_LOCK_CURRENT_QUEUE_WRITERS, GLOBAL_LOCK_CURR
 
 ### mongodbatlas.process.index.btree_miss_ratio
 
-Index miss ratio (%)
+Fraction of index lookups that missed
 
 MongoDB Metric INDEX_COUNTERS_BTREE_MISS_RATIO
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 ### mongodbatlas.process.index.counters
 

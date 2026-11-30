@@ -2113,8 +2113,8 @@ func TestMetricsBuilder(t *testing.T) {
 					validatedMetrics["mongodbatlas.process.index.btree_miss_ratio"] = true
 					assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
 					assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
-					assert.Equal(t, "Index miss ratio (%)", mi.Description())
-					assert.Equal(t, "%", mi.Unit())
+					assert.Equal(t, "Fraction of index lookups that missed", mi.Description())
+					assert.Equal(t, "1", mi.Unit())
 					dp := mi.Gauge().DataPoints().At(0)
 					assert.Equal(t, start, dp.StartTimestamp())
 					assert.Equal(t, ts, dp.Timestamp())

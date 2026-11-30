@@ -602,9 +602,9 @@ metrics:
   mongodbatlas.process.index.btree_miss_ratio:
     enabled: true
     stability: development
-    description: Index miss ratio (%)
+    description: Fraction of index lookups that missed
     extended_documentation: MongoDB Metric INDEX_COUNTERS_BTREE_MISS_RATIO
-    unit: "%"
+    unit: "1"
     gauge:
       value_type: double
   mongodbatlas.process.index.counters:

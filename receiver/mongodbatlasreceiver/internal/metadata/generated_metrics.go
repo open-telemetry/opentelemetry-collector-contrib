@@ -4192,8 +4192,8 @@ type metricMongodbatlasProcessIndexBtreeMissRatio struct {
 // init fills mongodbatlas.process.index.btree_miss_ratio metric with initial data.
 func (m *metricMongodbatlasProcessIndexBtreeMissRatio) init() {
 	m.data.SetName("mongodbatlas.process.index.btree_miss_ratio")
-	m.data.SetDescription("Index miss ratio (%)")
-	m.data.SetUnit("%")
+	m.data.SetDescription("Fraction of index lookups that missed")
+	m.data.SetUnit("1")
 	m.data.SetEmptyGauge()
 }
 
