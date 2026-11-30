@@ -50,6 +50,8 @@ func createDefaultConfig() component.Config {
 			Metadata: enabledAttributes(),
 		},
 		WaitForMetadataTimeout: 10 * time.Second,
+		WaitOnMissNegativeTTL:  10 * time.Second,
+		WaitOnMissMaxWaiters:   100,
 		WatchSyncPeriod:        5 * time.Minute,
 		PodDeleteGracePeriod:   120 * time.Second,
 		Kubelet: KubeletConfig{
@@ -290,6 +292,7 @@ func createProcessorOpts(cfg component.Config) []option {
 		withExtractPodAssociations(oCfg.Association...),
 		withExcludes(oCfg.Exclude),
 		withWaitForMetadataTimeout(oCfg.WaitForMetadataTimeout),
+		withWaitOnMiss(oCfg.WaitOnMissTimeout, oCfg.WaitOnMissNegativeTTL, oCfg.WaitOnMissMaxWaiters),
 		withWatchSyncPeriod(oCfg.WatchSyncPeriod),
 		withPodDeleteGracePeriod(oCfg.PodDeleteGracePeriod),
 		withKubeletConfig(oCfg.Kubelet))

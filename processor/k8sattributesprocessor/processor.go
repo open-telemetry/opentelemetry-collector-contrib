@@ -45,6 +45,7 @@ type kubernetesprocessor struct {
 	podAssociations        []kube.Association
 	podIgnore              kube.Excludes
 	waitForMetadata        bool
+	waitOnMiss             *waitOnMiss
 	waitForMetadataTimeout time.Duration
 	watchSyncPeriod        time.Duration
 	podDeleteGracePeriod   time.Duration
@@ -154,9 +155,10 @@ func (kp *kubernetesprocessor) Shutdown(context.Context) error {
 
 // processTraces process traces and add k8s metadata using resource IP or incoming IP as pod origin.
 func (kp *kubernetesprocessor) processTraces(ctx context.Context, td ptrace.Traces) (ptrace.Traces, error) {
+	deadline := kp.waitOnMiss.batchDeadline()
 	rss := td.ResourceSpans()
 	for i := 0; i < rss.Len(); i++ {
-		kp.processResource(ctx, rss.At(i).Resource(), "traces")
+		kp.processResource(ctx, deadline, rss.At(i).Resource(), "traces")
 	}
 
 	return td, nil
@@ -164,9 +166,10 @@ func (kp *kubernetesprocessor) processTraces(ctx context.Context, td ptrace.Trac
 
 // processMetrics process metrics and add k8s metadata using resource IP, hostname or incoming IP as pod origin.
 func (kp *kubernetesprocessor) processMetrics(ctx context.Context, md pmetric.Metrics) (pmetric.Metrics, error) {
+	deadline := kp.waitOnMiss.batchDeadline()
 	rm := md.ResourceMetrics()
 	for i := 0; i < rm.Len(); i++ {
-		kp.processResource(ctx, rm.At(i).Resource(), "metrics")
+		kp.processResource(ctx, deadline, rm.At(i).Resource(), "metrics")
 	}
 
 	return md, nil
@@ -174,9 +177,10 @@ func (kp *kubernetesprocessor) processMetrics(ctx context.Context, md pmetric.Me
 
 // processLogs process logs and add k8s metadata using resource IP, hostname or incoming IP as pod origin.
 func (kp *kubernetesprocessor) processLogs(ctx context.Context, ld plog.Logs) (plog.Logs, error) {
+	deadline := kp.waitOnMiss.batchDeadline()
 	rl := ld.ResourceLogs()
 	for i := 0; i < rl.Len(); i++ {
-		kp.processResource(ctx, rl.At(i).Resource(), "logs")
+		kp.processResource(ctx, deadline, rl.At(i).Resource(), "logs")
 	}
 
 	return ld, nil
@@ -184,9 +188,10 @@ func (kp *kubernetesprocessor) processLogs(ctx context.Context, ld plog.Logs) (p
 
 // processProfiles process profiles and add k8s metadata using resource IP, hostname or incoming IP as pod origin.
 func (kp *kubernetesprocessor) processProfiles(ctx context.Context, pd pprofile.Profiles) (pprofile.Profiles, error) {
+	deadline := kp.waitOnMiss.batchDeadline()
 	rp := pd.ResourceProfiles()
 	for i := 0; i < rp.Len(); i++ {
-		kp.processResource(ctx, rp.At(i).Resource(), "profiles")
+		kp.processResource(ctx, deadline, rp.At(i).Resource(), "profiles")
 	}
 
 	return pd, nil
@@ -194,7 +199,7 @@ func (kp *kubernetesprocessor) processProfiles(ctx context.Context, pd pprofile.
 
 // processResource adds Pod metadata tags to resource based on pod association configuration.
 // signal is the OTLP signal type ("traces", "metrics", "logs", "profiles") used for telemetry.
-func (kp *kubernetesprocessor) processResource(ctx context.Context, resource pcommon.Resource, signal string) {
+func (kp *kubernetesprocessor) processResource(ctx context.Context, deadline time.Time, resource pcommon.Resource, signal string) {
 	podIdentifierValue := extractPodID(ctx, resource.Attributes(), kp.podAssociations)
 	kp.logger.Debug("evaluating pod identifier", zap.Any("value", podIdentifierValue))
 
@@ -213,7 +218,7 @@ func (kp *kubernetesprocessor) processResource(ctx context.Context, resource pco
 	var pod *kube.Pod
 	var podFound bool
 	if podIdentifierValue.IsNotEmpty() {
-		if pod, podFound = kp.kc.GetPod(podIdentifierValue); podFound {
+		if pod, podFound = kp.waitOnMiss.getPod(ctx, kp.kc, deadline, podIdentifierValue); podFound {
 			kp.logger.Debug("getting the pod", zap.Any("pod", pod))
 			for key, val := range pod.Attributes {
 				setResourceAttribute(resource.Attributes(), key, val)
@@ -242,6 +247,7 @@ func (kp *kubernetesprocessor) processResource(ctx context.Context, resource pco
 
 	namespace := getNamespace(pod, resource.Attributes())
 	if namespace != "" {
+		kp.waitOnMiss.waitForNamespace(ctx, kp.kc, deadline, namespace)
 		attrsToAdd := kp.getAttributesForPodsNamespace(namespace)
 		for key, val := range attrsToAdd {
 			setResourceAttribute(resource.Attributes(), key, val)

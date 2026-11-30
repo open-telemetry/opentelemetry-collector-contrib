@@ -1,0 +1,6 @@
+change_type: enhancement
+component: processor/k8s_attributes
+note: Add optional `wait_on_miss_timeout` to wait for the informer caches when a pod or namespace lookup misses, with a negative cache and a waiter cap.
+issues: [53701]
+subtext:
+change_logs: [user]

@@ -228,6 +228,55 @@ wait_for_metadata: true
 wait_for_metadata_timeout: 10s
 ```
 
+## Waiting on a cache miss
+
+`wait_for_metadata` only covers start-up. After that, a record that arrives before its pod, its pod IP or its namespace
+has reached the informer cache is passed on without the pod or namespace attributes, and is not enriched again later.
+
+Set `wait_on_miss_timeout` to a non-zero duration to make a batch wait for the caches when a pod or namespace lookup misses.
+The wait ends as soon as a pod or namespace add or update makes the lookup succeed, or at the deadline. The default of `0` disables waiting.
+This reduces enrichment gaps. It cannot remove them: only enriching at the source, for example by injecting the pod's metadata with the downward API
+and an SDK resource, can guarantee it, and that has its own trust and spoofing problems, because the sender then controls the values.
+
+```yaml
+wait_on_miss_timeout: 1s
+wait_on_miss_negative_ttl: 10s
+wait_on_miss_max_waiters: 100
+```
+
+### What is waited for
+
+- The processor waits only for the key the record is matched on. A pod that exists but has no IP yet is found immediately by
+  a key that does not need the IP (pod UID, or pod name and namespace), so records about a pod's early life, such as Kubernetes
+  Events, are enriched without waiting for an IP. When matching by IP (the connection IP, `k8s.pod.ip` or `host.name`),
+  the lookup waits for the update that adds the IP. Attributes that come from the pod's IP, such as `k8s.pod.ip`, are not
+  added to a record enriched before the IP was assigned.
+- A namespace is waited for only when namespace labels or annotations are extracted, because otherwise the namespace cache is not populated.
+- A pod that is cached but ignored (it matches `exclude`) is not waited for.
+- A pod on the host network shares its node's IP, so records matched by the connection IP cannot be matched to it. They are treated as any other miss and wait for the timeout.
+
+### Limits on waiting
+
+- The deadline applies once per batch, not per record, so a batch that cannot be enriched is delayed by at most the timeout.
+  Lookups after the deadline has been used up pass through.
+- A key whose wait timed out is passed through without waiting for `wait_on_miss_negative_ttl` (default `10s`; `0` disables this).
+- At most `wait_on_miss_max_waiters` lookups (default `100`; `0` means no cap) wait at once. Others pass through immediately.
+  A waiting lookup gives its place back as soon as it ends.
+
+The waiter cap and the negative cache are per processor instance, and a processor with the same ID in several pipelines is one instance.
+
+### Waiting holds the caller
+
+A wait blocks the goroutine that is delivering the batch. This is deliberate: the Collector has no separation of data that has been accepted from data that is durable,
+so returning early would let a sender treat the batch as delivered, advance its bookmarks or drop queued data. The consequences to plan for:
+
+- The sender sees a slower response. If its timeout is shorter than the wait, it gives up and retries. The processor stops waiting when the sender cancels but still passes
+  the batch on without the enrichment, and the retry delivers the same records again. Keep `wait_on_miss_timeout` well below the sender's timeout.
+- A sender with a bounded queue can fill it while its requests are held, and then drop data.
+- A receiver that works through a backlog on one goroutine, such as `filelog`, is delayed by the wait and makes progress at that rate while it lasts.
+  A pull receiver, such as a Prometheus scrape, has its next scrape delayed.
+- Held batches stay in memory and count towards a `memory_limiter`. A `batch` processor before this one has already accepted the data, and a held batch can stall its export.
+
 ## Informer Cache Resync Period
 
 Reprocessing the informer cache periodically (resyncing) enqueues all cached K8s objects back into event handlers. In large clusters (e.g., 100K pods), this causes significant CPU spikes, memory churn, and garbage collection overhead.
@@ -951,6 +1000,9 @@ k8s_attributes:
 | `passthrough` | bool | `false` | Only add pod IP without extracting metadata (no K8s API calls) |
 | `wait_for_metadata` | bool | `false` | Block collector startup until metadata is synced |
 | `wait_for_metadata_timeout` | duration | `10s` | Max wait time for metadata sync on startup |
+| `wait_on_miss_timeout` | duration | `0` | Max time a batch waits for the caches on a pod or namespace miss (`0` = off) |
+| `wait_on_miss_negative_ttl` | duration | `10s` | How long a key that timed out skips the wait |
+| `wait_on_miss_max_waiters` | int | `100` | Max lookups waiting at once (`0` = no cap) |
 | `watch_sync_period` | duration | `5m` | Resync period for K8s informers (`0s` disables resync completely) |
 | `pod_delete_grace_period` | duration | `120s` | Grace period to wait before deleting pod metadata from the cache on deletion |
 | `kubelet` | KubeletConfig | disabled | Experimental direct kubelet HTTPS `/pods` polling for pod metadata |

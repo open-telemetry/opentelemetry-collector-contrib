@@ -6667,3 +6667,75 @@ func TestPodUpdateForgetsReplacedUID(t *testing.T) {
 	_, ok = c.GetPod(newPodIdentifier("connection", "k8s.pod.ip", "10.0.0.2"))
 	assert.True(t, ok)
 }
+
+// A pod that has been created but has no IP yet must be findable by keys that
+// do not need the IP, must not be findable by IP, and each watch event must
+// signal waiters.
+func TestPodWithoutIPLookupAndChangeSignal(t *testing.T) {
+	c, _ := newTestClient(t)
+	const uid = "11111111-2222-3333-4444-555555555555"
+	byUID := newPodIdentifier("resource_attribute", "k8s.pod.uid", uid)
+	byIP := newPodIdentifier("connection", "", "1.2.3.4")
+
+	changed := c.PodChanged(byUID)
+	pod := &api_v1.Pod{}
+	pod.Name = "podD"
+	pod.UID = uid
+	c.handlePodAdd(pod)
+	select {
+	case <-changed:
+	default:
+		t.Fatal("pod add did not signal waiters")
+	}
+	_, found := c.GetPod(byUID)
+	assert.True(t, found, "pod without an IP is found by a key that does not need the IP")
+	_, found = c.GetPod(byIP)
+	assert.False(t, found, "pod without an IP is not found by IP")
+
+	changed = c.PodChanged(byIP)
+	updated := pod.DeepCopy()
+	updated.Status.PodIP = "1.2.3.4"
+	c.handlePodUpdate(pod, updated)
+	select {
+	case <-changed:
+	default:
+		t.Fatal("pod update that adds the IP did not signal waiters")
+	}
+	_, found = c.GetPod(byIP)
+	assert.True(t, found, "pod is found by IP once the IP arrives")
+}
+
+// GetPod counts a lookup miss each time it misses. PeekPod is the same lookup
+// without the metric, for callers that retry the same lookup.
+func TestGetPodCountsMissesAndPeekPodDoesNot(t *testing.T) {
+	// the lookup-miss counter is a deprecated old-format metric, off by default
+	defer testutil.SetFeatureGateForTest(t, metadata.ProcessorK8sattributesTelemetryDisableOldFormatMetricsFeatureGate, false)()
+	tel := componenttest.NewTelemetry()
+	t.Cleanup(func() { require.NoError(t, tel.Shutdown(context.Background())) }) //nolint:usetesting
+	c := newTestClientWithTelemetry(t, metadatatest.NewSettings(tel).TelemetrySettings)
+	missing := newPodIdentifier("connection", "", "9.9.9.9")
+
+	for range 3 {
+		_, found := c.GetPod(missing)
+		assert.False(t, found)
+	}
+	for range 5 {
+		_, found := c.PeekPod(missing)
+		assert.False(t, found)
+	}
+	metadatatest.AssertEqualOtelsvcK8sIPLookupMiss(t, tel, []metricdata.DataPoint[int64]{{Value: 3}}, metricdatatest.IgnoreTimestamp())
+
+	pod := &api_v1.Pod{}
+	pod.Name = "p"
+	pod.UID = "uid-1"
+	pod.Status.PodIP = "1.2.3.4"
+	c.handlePodAdd(pod)
+	hit := newPodIdentifier("connection", "", "1.2.3.4")
+	got, found := c.PeekPod(hit)
+	require.True(t, found)
+	assert.Equal(t, "p", got.Name)
+	_, found = c.GetPod(hit)
+	assert.True(t, found)
+	// hits never count as misses
+	metadatatest.AssertEqualOtelsvcK8sIPLookupMiss(t, tel, []metricdata.DataPoint[int64]{{Value: 3}}, metricdatatest.IgnoreTimestamp())
+}

@@ -415,6 +415,16 @@ func withWaitForMetadata(wait bool) option {
 	}
 }
 
+// withWaitOnMiss configures the bounded wait on a pod or namespace cache miss.
+func withWaitOnMiss(timeout, negativeTTL time.Duration, maxWaiters int) option {
+	return func(p *kubernetesprocessor) error {
+		p.waitOnMiss = newWaitOnMiss(timeout)
+		p.waitOnMiss.negativeTTL = negativeTTL
+		p.waitOnMiss.maxWaiters = maxWaiters
+		return nil
+	}
+}
+
 // withWaitForMetadataTimeout allows specifying the timeout for waiting for pod metadata to be synced.
 func withWaitForMetadataTimeout(timeout time.Duration) option {
 	return func(p *kubernetesprocessor) error {

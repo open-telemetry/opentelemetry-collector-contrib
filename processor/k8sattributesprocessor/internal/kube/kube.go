@@ -104,6 +104,34 @@ type Client interface {
 	Stop()
 }
 
+// ChangeNotifier is implemented by clients that can signal cache changes per key.
+// The returned channel is closed when an add or update may have made a lookup of the
+// key succeed. It may also be closed by an unrelated key, so callers repeat the lookup.
+type ChangeNotifier interface {
+	PodChanged(PodIdentifier) <-chan struct{}
+	NamespaceChanged(string) <-chan struct{}
+}
+
+// NamespaceWatcher is implemented by clients that know whether their namespace cache is
+// populated. When it is not (namespace labels and annotations are not extracted), a lookup
+// of a namespace can never succeed and must not be waited for.
+type NamespaceWatcher interface {
+	WatchesNamespaces() bool
+}
+
+// IgnoredPodChecker is implemented by clients that can tell a pod that is cached but ignored
+// (it matches `exclude`) from one that is not cached. An ignored pod is never returned, so
+// waiting for it is pointless.
+type IgnoredPodChecker interface {
+	IsIgnoredPod(PodIdentifier) bool
+}
+
+// PodPeeker is implemented by clients that can look up a pod without counting
+// a lookup miss, for repeating a lookup that was already counted.
+type PodPeeker interface {
+	PeekPod(PodIdentifier) (*Pod, bool)
+}
+
 // ClientProvider defines a func type that returns a new Client.
 type ClientProvider func(component.TelemetrySettings, k8sconfig.APIConfig, ExtractionRules, Filters, []Association, Excludes, APIClientsetProvider, InformersFactoryList, bool, time.Duration, time.Duration, time.Duration, KubeletConfig) (Client, error)
 

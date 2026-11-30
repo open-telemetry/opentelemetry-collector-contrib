@@ -48,6 +48,20 @@ type Config struct {
 	// WaitForMetadata is a flag that determines if the processor should wait k8s metadata to be synced when starting.
 	WaitForMetadata bool `mapstructure:"wait_for_metadata"`
 
+	// WaitOnMissTimeout bounds how long a batch waits for the informer caches
+	// when a pod or namespace lookup misses. Zero (the default) disables waiting.
+	// The deadline applies once per batch, not per record.
+	WaitOnMissTimeout time.Duration `mapstructure:"wait_on_miss_timeout"`
+
+	// WaitOnMissNegativeTTL is how long a key whose wait timed out is passed
+	// through without waiting again. Zero disables the negative cache. Keep it
+	// short: pod IPs are reused.
+	WaitOnMissNegativeTTL time.Duration `mapstructure:"wait_on_miss_negative_ttl"`
+
+	// WaitOnMissMaxWaiters caps how many lookups wait at once. Beyond the cap,
+	// records pass through without waiting. Zero means no cap.
+	WaitOnMissMaxWaiters int `mapstructure:"wait_on_miss_max_waiters"`
+
 	// WaitForMetadataTimeout is the maximum time the processor will wait for the k8s metadata to be synced.
 	WaitForMetadataTimeout time.Duration `mapstructure:"wait_for_metadata_timeout"`
 

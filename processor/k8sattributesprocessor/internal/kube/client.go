@@ -38,6 +38,7 @@ import (
 // WatchClient is the main interface provided by this package to a kubernetes cluster.
 type WatchClient struct {
 	m                      sync.RWMutex
+	changes                changeSet
 	deleteMut              sync.Mutex
 	logger                 *zap.Logger
 	kc                     kubernetes.Interface
@@ -1126,21 +1127,56 @@ func (c *WatchClient) compactPodMap() {
 	c.Pods = newMap
 }
 
+// PodChanged returns a channel that is closed after a pod add or update stores
+// an entry that may satisfy a lookup of id. It can also be closed by an event
+// for a different key, so the caller must repeat its lookup when woken. Fetch it
+// before the lookup it guards, so a change between lookup and wait is not lost.
+func (c *WatchClient) PodChanged(id PodIdentifier) <-chan struct{} {
+	return c.changes.wait(c.changes.podBucket(id))
+}
+
+// NamespaceChanged is PodChanged for a namespace add or update.
+func (c *WatchClient) NamespaceChanged(name string) <-chan struct{} {
+	return c.changes.wait(c.changes.namespaceBucket(name))
+}
+
 // GetPod takes an IP address or Pod UID and returns the pod the identifier is associated with.
+// A miss is counted as a lookup miss.
 func (c *WatchClient) GetPod(identifier PodIdentifier) (*Pod, bool) {
+	pod, ok := c.PeekPod(identifier)
+	if !ok && !metadata.ProcessorK8sattributesTelemetryDisableOldFormatMetricsFeatureGate.IsEnabled() {
+		c.telemetryBuilder.OtelsvcK8sIPLookupMiss.Add(context.Background(), 1)
+	}
+	return pod, ok
+}
+
+// PeekPod is GetPod without the lookup-miss metric, for callers that repeat a
+// lookup they have already counted.
+func (c *WatchClient) PeekPod(identifier PodIdentifier) (*Pod, bool) {
 	c.m.RLock()
 	pod, ok := c.Pods[identifier]
 	c.m.RUnlock()
-	if ok {
-		if pod.Ignore {
-			return nil, false
-		}
-		return pod, ok
+	if ok && pod.Ignore {
+		return nil, false
 	}
-	if !metadata.ProcessorK8sattributesTelemetryDisableOldFormatMetricsFeatureGate.IsEnabled() {
-		c.telemetryBuilder.OtelsvcK8sIPLookupMiss.Add(context.Background(), 1)
+	if !ok {
+		return nil, false
 	}
-	return nil, false
+	return pod, true
+}
+
+// IsIgnoredPod reports whether the identifier is cached for a pod that is ignored.
+func (c *WatchClient) IsIgnoredPod(identifier PodIdentifier) bool {
+	c.m.RLock()
+	defer c.m.RUnlock()
+	pod, ok := c.Pods[identifier]
+	return ok && pod.Ignore
+}
+
+// WatchesNamespaces reports whether the namespace cache is populated: only when namespace
+// labels or annotations are extracted is a full namespace informer running.
+func (c *WatchClient) WatchesNamespaces() bool {
+	return c.extractNamespaceLabelsAnnotations()
 }
 
 // GetNamespace takes a namespace and returns the namespace object the namespace is associated with.
@@ -1999,6 +2035,7 @@ func (c *WatchClient) addOrUpdatePod(pod *api_v1.Pod) {
 	newIdentifiers := c.getIdentifiersFromAssoc(newPod)
 	var staleRequests []deleteRequest
 
+	stored := make([]PodIdentifier, 0, len(newIdentifiers))
 	c.m.Lock()
 	var oldPod *Pod
 	if newPod.PodUID != "" {
@@ -2018,6 +2055,7 @@ func (c *WatchClient) addOrUpdatePod(pod *api_v1.Pod) {
 			}
 		}
 		c.Pods[id] = newPod
+		stored = append(stored, id)
 	}
 	if oldPod != nil && c.Pods[podUIDIdentifier(newPod.PodUID)] == newPod {
 		// Clean up identifiers that were present in oldPod but are no longer in newPod.
@@ -2028,6 +2066,9 @@ func (c *WatchClient) addOrUpdatePod(pod *api_v1.Pod) {
 	c.m.Unlock()
 
 	c.appendDeleteRequests(staleRequests)
+	for i := range stored {
+		c.changes.notify(c.changes.podBucket(stored[i]))
+	}
 }
 
 func (c *WatchClient) forgetPod(pod *api_v1.Pod) {
@@ -2186,6 +2227,9 @@ func (c *WatchClient) addOrUpdateNamespace(namespace *meta_v1.PartialObjectMetad
 		c.Namespaces[namespace.Name] = newNamespace
 	}
 	c.m.Unlock()
+	if namespace.Name != "" {
+		c.changes.notify(c.changes.namespaceBucket(namespace.Name))
+	}
 }
 
 func (c *WatchClient) extractNamespaceLabelsAnnotations() bool {
