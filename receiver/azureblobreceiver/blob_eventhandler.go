@@ -5,6 +5,7 @@ package azureblobreceiver // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"context"
+	"errors"
 	"io"
 	"sync"
 	"time"
@@ -94,6 +95,14 @@ func (p *blobEventHandler) processBlob(ctx context.Context, containerName, blobN
 
 	if err := consume(ctx, blobData); err != nil {
 		p.logger.Error("failed to consume blob data", zap.String("container", containerName), zap.String("blob", blobName), zap.Error(err))
+		var decodeErr *blobDecodeError
+		if ctx.Err() == nil && errors.As(err, &decodeErr) {
+			if markErr := p.blobClient.markDecodeFailed(ctx, containerName, blobName, blobData); markErr != nil {
+				p.logger.Error("failed to mark blob decode failure; blob will be retried", zap.String("container", containerName), zap.String("blob", blobName), zap.Error(markErr))
+			} else {
+				p.logger.Warn("marked blob decode failure; polling will skip it until the metadata marker is cleared", zap.String("container", containerName), zap.String("blob", blobName))
+			}
+		}
 		return
 	}
 

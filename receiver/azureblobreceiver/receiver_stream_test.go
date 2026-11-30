@@ -120,29 +120,34 @@ func TestStreamBlobCompletion(t *testing.T) {
 
 	for _, mode := range testModes {
 		for _, tt := range []struct {
-			name        string
-			reader      func() io.Reader
-			consumeErr  error
-			cancelAfter bool
-			wantErr     error
-			wantBatches int
+			name         string
+			reader       func() io.Reader
+			consumeErr   error
+			cancelAfter  bool
+			wantErr      error
+			wantBatches  int
+			decodeFailed bool
 		}{
 			{name: "success", reader: func() io.Reader { return bytes.NewReader(compressed) }, wantBatches: 3},
-			{name: "checksum", reader: func() io.Reader { return bytes.NewReader(corrupt) }, wantErr: gzip.ErrChecksum, wantBatches: 2},
-			{name: "truncated", reader: func() io.Reader { return bytes.NewReader(compressed[:len(compressed)-8]) }, wantErr: io.ErrUnexpectedEOF, wantBatches: 2},
+			{name: "checksum", reader: func() io.Reader { return bytes.NewReader(corrupt) }, wantErr: gzip.ErrChecksum, wantBatches: 2, decodeFailed: true},
+			{name: "truncated", reader: func() io.Reader { return bytes.NewReader(compressed[:len(compressed)-8]) }, wantErr: io.ErrUnexpectedEOF, wantBatches: 2, decodeFailed: true},
 			{name: "read failure", reader: func() io.Reader {
 				return io.MultiReader(bytes.NewReader(compressed[:len(compressed)-8]), failingReader{err: readErr})
 			}, wantErr: readErr, wantBatches: 2},
 			{name: "consumer failure", reader: func() io.Reader { return bytes.NewReader(compressed) }, consumeErr: consumeErr, wantErr: consumeErr, wantBatches: 2},
 			{name: "cancellation", reader: func() io.Reader { return bytes.NewReader(compressed) }, cancelAfter: true, wantErr: context.Canceled, wantBatches: 1},
-			{name: "bad gzip header", reader: func() io.Reader { return strings.NewReader("invalid gzip payload") }, wantErr: gzip.ErrHeader},
+			{name: "bad gzip header", reader: func() io.Reader { return strings.NewReader("invalid gzip payload") }, wantErr: gzip.ErrHeader, decodeFailed: true},
 		} {
 			t.Run(mode+"/"+tt.name, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				input := &trackedReadCloser{Reader: tt.reader()}
 				client := &mockBlobClient{}
-				client.On("readBlob", mock.Anything, logsContainerName, "logs-1").Return(input, nil).Once()
+				download := &blobDownload{ReadCloser: input}
+				client.On("readBlob", mock.Anything, logsContainerName, "logs-1").Return(download, nil).Once()
+				if mode == "polling" && tt.decodeFailed {
+					client.On("markDecodeFailed", mock.Anything, logsContainerName, "logs-1", download).Return(nil).Once()
+				}
 				batches := 0
 				next, err := consumer.NewLogs(func(_ context.Context, _ plog.Logs) error {
 					batches++

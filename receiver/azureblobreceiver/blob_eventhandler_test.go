@@ -56,7 +56,9 @@ func TestBlobEventHandler_ProcessContainers(t *testing.T) {
 	blobClient := &mockBlobClient{}
 	blobClient.On("listBlobs", mock.Anything, logsContainerName).Return([]string{"log1.json", "log2.json"}, nil)
 	blobClient.On("listBlobs", mock.Anything, tracesContainerName).Return([]string{"trace1.json"}, nil)
-	blobClient.On("readBlob", mock.Anything, mock.Anything, mock.Anything).Return(func(context.Context, string, string) io.ReadCloser { return io.NopCloser(strings.NewReader("{}")) }, nil)
+	blobClient.On("readBlob", mock.Anything, mock.Anything, mock.Anything).Return(func(context.Context, string, string) *blobDownload {
+		return &blobDownload{ReadCloser: io.NopCloser(strings.NewReader("{}"))}
+	}, nil)
 	blobClient.On("deleteBlob", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 	handler := getBlobEventHandler(t, blobClient)

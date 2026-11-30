@@ -91,15 +91,16 @@ func (b *blobReceiver) consumeLogs(ctx context.Context, data io.Reader) error {
 		return err
 	}
 
-	reader, err := b.decompress(data)
+	source := &downloadReader{Reader: data}
+	reader, err := b.decompress(source)
 	if err != nil {
-		return fmt.Errorf("failed to decompress logs: %w", err)
+		return fmt.Errorf("failed to decompress logs: %w", source.decodingError(ctx, err))
 	}
 	defer reader.Close()
 
 	decoder, err := b.logsDecoder.NewLogsDecoder(reader)
 	if err != nil {
-		return fmt.Errorf("failed to create logs decoder: %w", err)
+		return fmt.Errorf("failed to create logs decoder: %w", source.decodingError(ctx, err))
 	}
 
 	for {
@@ -108,14 +109,17 @@ func (b *blobReceiver) consumeLogs(ctx context.Context, data io.Reader) error {
 		}
 		logs, err := decoder.DecodeLogs()
 		if errors.Is(err, io.EOF) {
+			if source.err != nil {
+				return fmt.Errorf("failed to read logs: %w", source.err)
+			}
 			// A decoder can finish before reading the gzip trailer.
 			if _, readErr := io.Copy(io.Discard, reader); readErr != nil {
-				return fmt.Errorf("failed to finish reading logs: %w", readErr)
+				return fmt.Errorf("failed to finish reading logs: %w", source.decodingError(ctx, readErr))
 			}
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("failed to decode logs: %w", err)
+			return fmt.Errorf("failed to decode logs: %w", source.decodingError(ctx, err))
 		}
 		count := logs.LogRecordCount()
 		if count == 0 {
@@ -136,22 +140,23 @@ func (b *blobReceiver) consumeTraces(ctx context.Context, data io.Reader) error 
 		return nil
 	}
 
-	reader, err := b.decompress(data)
+	source := &downloadReader{Reader: data}
+	reader, err := b.decompress(source)
 	if err != nil {
-		return fmt.Errorf("failed to decompress traces: %w", err)
+		return fmt.Errorf("failed to decompress traces: %w", source.decodingError(ctx, err))
 	}
 	defer reader.Close()
 
 	payload, err := io.ReadAll(reader)
 	if err != nil {
-		return fmt.Errorf("failed to read traces: %w", err)
+		return fmt.Errorf("failed to read traces: %w", source.decodingError(ctx, err))
 	}
 
 	tracesContext := b.obsrecv.StartTracesOp(ctx)
 
 	traces, err := b.tracesUnmarshaler.UnmarshalTraces(payload)
 	if err != nil {
-		return fmt.Errorf("failed to unmarshal traces: %w", err)
+		return fmt.Errorf("failed to unmarshal traces: %w", source.decodingError(ctx, err))
 	}
 
 	err = b.nextTracesConsumer.ConsumeTraces(tracesContext, traces)

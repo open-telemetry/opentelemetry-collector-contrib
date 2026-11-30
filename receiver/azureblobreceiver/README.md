@@ -151,3 +151,17 @@ again; the receiver does not resume at a batch offset. Retaining a blob does not
 another Event Hub notification. Downstream acceptance may mean enqueueing data in an exporter,
 so exporter queue and retry settings determine when that data reaches its destination.
 
+In polling mode, a blob that fails decoding or gzip validation is retained and marked with
+`otel_decode_failed=true` in its Azure Blob metadata. Subsequent polls skip marked blobs, including
+after Collector restarts, so a corrupt blob does not repeatedly resend its earlier batches.
+Download errors, cancellation, and downstream consumer errors remain retryable and do not set this
+marker. Event Hub mode does not set or consult the marker.
+
+Polling requires permission to write blob metadata. Existing metadata is preserved, and the marker
+is written only if the blob's ETag still matches the downloaded version. If writing the marker fails,
+the receiver logs the failure and leaves the blob eligible for retry.
+
+To reprocess a marked blob, fix its contents or the receiver's decoding configuration, then remove
+the `otel_decode_failed` metadata entry (or set it to `false`). If replacing the blob preserves its
+metadata, clear the marker as well. Reprocessing starts at the beginning and can resend batches
+accepted before the original failure.

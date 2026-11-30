@@ -16,14 +16,14 @@ type mockBlobClient struct {
 }
 
 // ReadBlob provides a mock function with given fields: ctx, containerName, blobName
-func (_m *mockBlobClient) readBlob(ctx context.Context, containerName, blobName string) (io.ReadCloser, error) {
+func (_m *mockBlobClient) readBlob(ctx context.Context, containerName, blobName string) (*blobDownload, error) {
 	ret := _m.Called(ctx, containerName, blobName)
 
-	var r0 io.ReadCloser
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) io.ReadCloser); ok {
+	var r0 *blobDownload
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) *blobDownload); ok {
 		r0 = rf(ctx, containerName, blobName)
 	} else if ret.Get(0) != nil {
-		r0 = ret.Get(0).(io.ReadCloser)
+		r0 = ret.Get(0).(*blobDownload)
 	}
 
 	var r1 error
@@ -34,6 +34,10 @@ func (_m *mockBlobClient) readBlob(ctx context.Context, containerName, blobName 
 	}
 
 	return r0, r1
+}
+
+func (_m *mockBlobClient) markDecodeFailed(ctx context.Context, containerName, blobName string, download *blobDownload) error {
+	return _m.Called(ctx, containerName, blobName, download).Error(0)
 }
 
 func (_m *mockBlobClient) listBlobs(ctx context.Context, containerName string) ([]string, error) {
@@ -72,7 +76,9 @@ func (_m *mockBlobClient) deleteBlob(ctx context.Context, containerName, blobNam
 
 func newMockBlobClient() *mockBlobClient {
 	blobClient := &mockBlobClient{}
-	blobClient.On("readBlob", mock.Anything, mock.Anything, mock.Anything).Return(func(context.Context, string, string) io.ReadCloser { return io.NopCloser(&bytes.Buffer{}) }, nil)
+	blobClient.On("readBlob", mock.Anything, mock.Anything, mock.Anything).Return(func(context.Context, string, string) *blobDownload {
+		return &blobDownload{ReadCloser: io.NopCloser(&bytes.Buffer{})}
+	}, nil)
 	blobClient.On("listBlobs", mock.Anything, mock.Anything).Return([]string{}, nil)
 	blobClient.On("deleteBlob", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	return blobClient
