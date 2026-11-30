@@ -529,7 +529,7 @@ func newFileStorage(t *testing.T) (component.ID, component.Host, string) {
 	require.NoError(t, err)
 	require.NoError(t, ext.Start(t.Context(), componenttest.NewNopHost()))
 	t.Cleanup(func() {
-		require.NoError(t, ext.Shutdown(context.Background()))
+		require.NoError(t, ext.Shutdown(context.WithoutCancel(t.Context())))
 	})
 	id := component.MustNewID("file_storage")
 	return id, storagetest.NewStorageHost().WithExtension(id, ext), dir
@@ -559,7 +559,7 @@ func startDeadLetterProc(t *testing.T, id, storageID component.ID, host componen
 	require.NoError(t, err)
 	require.NoError(t, proc.Start(t.Context(), host))
 	t.Cleanup(func() {
-		require.NoError(t, proc.Shutdown(context.Background()))
+		require.NoError(t, proc.Shutdown(context.WithoutCancel(t.Context())))
 	})
 	return proc.(*verifyProcessor)
 }
