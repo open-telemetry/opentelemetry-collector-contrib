@@ -2,6 +2,16 @@
 
 # splunk_hec
 
+## Feature Gates
+
+This component has the following feature gates:
+
+| Feature Gate | Stage | Description | From Version | To Version | Reference |
+| ------------ | ----- | ----------- | ------------ | ---------- | --------- |
+| `exporter.splunkhec.useRequestType` | alpha | When enabled, the Splunk HEC exporter converts telemetry to HEC events at request creation time. Persistent sending queues are not supported. | v0.167.0 | N/A | N/A |
+
+For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.
+
 ## Sending Queue
 
 **Support:** This component uses the default QueueBatch configuration.

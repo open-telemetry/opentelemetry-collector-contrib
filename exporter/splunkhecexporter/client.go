@@ -62,6 +62,7 @@ type client struct {
 	buildInfo         component.BuildInfo
 	heartbeater       *heartbeater
 	bufferPool        bufferPool
+	maxContentLength  uint
 	exporterName      string
 	meter             metric.Meter
 	telemetryBuilder  *metadata.TelemetryBuilder
@@ -74,6 +75,7 @@ func newClient(set exporter.Settings, cfg *Config, maxContentLength uint) *clien
 		telemetrySettings: set.TelemetrySettings,
 		buildInfo:         set.BuildInfo,
 		bufferPool:        newBufferPool(maxContentLength, !cfg.DisableCompression),
+		maxContentLength:  maxContentLength,
 		exporterName:      set.ID.String(),
 		meter:             metadata.Meter(set.TelemetrySettings),
 	}
