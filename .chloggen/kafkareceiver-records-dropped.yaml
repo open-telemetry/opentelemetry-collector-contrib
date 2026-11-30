@@ -7,10 +7,10 @@ change_type: telemetry
 component: receiver/kafka
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Add `kafka_receiver_records_dropped` and `kafka_receiver_partition_paused` metrics for records skipped by message marking and partitions paused after an unmarked processing error.
+note: Add metrics for dropped records due to message marking and paused partitions following unmarked processing errors.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: []
+issues: [53709]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
