@@ -55,7 +55,23 @@ type eventsReceiver struct {
 }
 
 type eventRecord struct {
-	NextStartTime *time.Time `mapstructure:"next_start_time"`
+	// NextStartTime is the checkpoint of earlier versions, which was shared by all projects and organizations. It is
+	// only read, as the start time of the projects and organizations that have no checkpoint of their own yet.
+	NextStartTime         *time.Time           `mapstructure:"next_start_time"`
+	ProjectNextStartTimes map[string]time.Time `mapstructure:"project_next_start_times"`
+	OrgNextStartTimes     map[string]time.Time `mapstructure:"org_next_start_times"`
+}
+
+// nextStartTime returns the start time of the next poll for the project or organization with the given checkpoints
+// and ID, or ok false if there is no checkpoint for it.
+func (r *eventRecord) nextStartTime(checkpoints map[string]time.Time, id string) (time.Time, bool) {
+	if t, ok := checkpoints[id]; ok {
+		return t, true
+	}
+	if r.NextStartTime != nil {
+		return *r.NextStartTime, true
+	}
+	return time.Time{}, false
 }
 
 func newEventsReceiver(settings rcvr.Settings, c *Config, consumer consumer.Logs) (*eventsReceiver, error) {
@@ -130,21 +146,36 @@ func (er *eventsReceiver) startPolling(ctx context.Context) error {
 	return nil
 }
 
+// pollEvents polls the events of every project and organization. Each one has its own checkpoint, which only moves
+// forward when its events were fetched and delivered, so a failed poll is retried from the same start time without
+// holding back the others. Events that the consumer rejected permanently are not requested again.
 func (er *eventsReceiver) pollEvents(ctx context.Context) error {
-	st := pcommon.NewTimestampFromTime(time.Now().Add(-er.pollInterval)).AsTime()
-	if er.record.NextStartTime != nil {
-		st = *er.record.NextStartTime
-	}
+	defaultStart := pcommon.NewTimestampFromTime(time.Now().Add(-er.pollInterval)).AsTime()
 	et := time.Now()
+	if er.record.ProjectNextStartTimes == nil {
+		er.record.ProjectNextStartTimes = map[string]time.Time{}
+	}
+	if er.record.OrgNextStartTimes == nil {
+		er.record.OrgNextStartTimes = map[string]time.Time{}
+	}
 
 	var errs []error
 	for _, pc := range er.cfg.Events.Get().Projects {
 		project, err := er.client.GetProject(ctx, pc.Name)
 		if err != nil {
 			er.logger.Error("error retrieving project information for "+pc.Name+":", zap.Error(err))
-			return err
+			errs = append(errs, err)
+			continue
 		}
-		if err := er.pollProject(ctx, project, pc, st, et); err != nil {
+		st, ok := er.record.nextStartTime(er.record.ProjectNextStartTimes, project.ID)
+		if !ok {
+			st = defaultStart
+		}
+		err = er.pollProject(ctx, project, pc, st, et)
+		if err == nil || consumererror.IsPermanent(err) {
+			er.record.ProjectNextStartTimes[project.ID] = et
+		}
+		if err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -153,21 +184,22 @@ func (er *eventsReceiver) pollEvents(ctx context.Context) error {
 		org, err := er.client.GetOrganization(ctx, pc.ID)
 		if err != nil {
 			er.logger.Error("error retrieving org information for "+pc.ID+":", zap.Error(err))
-			return err
+			errs = append(errs, err)
+			continue
 		}
-		if err := er.pollOrg(ctx, org, pc, st, et); err != nil {
+		st, ok := er.record.nextStartTime(er.record.OrgNextStartTimes, org.ID)
+		if !ok {
+			st = defaultStart
+		}
+		err = er.pollOrg(ctx, org, pc, st, et)
+		if err == nil || consumererror.IsPermanent(err) {
+			er.record.OrgNextStartTimes[org.ID] = et
+		}
+		if err != nil {
 			errs = append(errs, err)
 		}
 	}
 
-	// Keep the start time when events could not be fetched or delivered, so the next poll requests them again.
-	// Events that the consumer rejected permanently are not requested again.
-	for _, err := range errs {
-		if !consumererror.IsPermanent(err) {
-			return errors.Join(errs...)
-		}
-	}
-	er.record.NextStartTime = &et
 	return errors.Join(append(errs, er.checkpoint(ctx))...)
 }
 

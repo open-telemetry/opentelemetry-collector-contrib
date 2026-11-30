@@ -7,7 +7,7 @@ change_type: bug_fix
 component: receiver/mongodb_atlas
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Keep the events checkpoint when events cannot be fetched or delivered, so they are requested again on the next poll.
+note: Track the events checkpoint per project and organization, and keep it when events cannot be fetched or delivered, so they are requested again on the next poll.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [52527]
