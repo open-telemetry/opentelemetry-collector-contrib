@@ -305,11 +305,11 @@ This metric is reported with an assumption that the exporter and the receiver cl
 
 ### otelcol_kafka_receiver_unmarshal_failed_log_records
 
-Number of log records failed to be unmarshaled
+Number of Kafka records that failed to decode as logs
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| {log} | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -320,11 +320,11 @@ Number of log records failed to be unmarshaled
 
 ### otelcol_kafka_receiver_unmarshal_failed_metric_points
 
-Number of metric points failed to be unmarshaled
+Number of Kafka records that failed to decode as metrics
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| {datapoint} | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -335,11 +335,11 @@ Number of metric points failed to be unmarshaled
 
 ### otelcol_kafka_receiver_unmarshal_failed_profiles
 
-Number of profiles failed to be unmarshaled
+Number of Kafka records that failed to decode as profiles
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| {profile} | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -350,11 +350,11 @@ Number of profiles failed to be unmarshaled
 
 ### otelcol_kafka_receiver_unmarshal_failed_spans
 
-Number of spans failed to be unmarshaled
+Number of Kafka records that failed to decode as traces
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| {span} | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 

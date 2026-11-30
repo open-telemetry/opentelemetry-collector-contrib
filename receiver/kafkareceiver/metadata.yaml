@@ -235,36 +235,36 @@ telemetry:
       attributes: [topic, partition]
     kafka_receiver_unmarshal_failed_log_records:
       enabled: true
-      description: Number of log records failed to be unmarshaled
+      description: Number of Kafka records that failed to decode as logs
       stability: development
-      unit: "{log}"
+      unit: "{record}"
       sum:
         value_type: int
         monotonic: true
       attributes: [topic, partition]
     kafka_receiver_unmarshal_failed_metric_points:
       enabled: true
-      description: Number of metric points failed to be unmarshaled
+      description: Number of Kafka records that failed to decode as metrics
       stability: development
-      unit: "{datapoint}"
+      unit: "{record}"
       sum:
         value_type: int
         monotonic: true
       attributes: [topic, partition]
     kafka_receiver_unmarshal_failed_profiles:
       enabled: true
-      description: Number of profiles failed to be unmarshaled
+      description: Number of Kafka records that failed to decode as profiles
       stability: development
-      unit: "{profile}"
+      unit: "{record}"
       sum:
         value_type: int
         monotonic: true
       attributes: [topic, partition]
     kafka_receiver_unmarshal_failed_spans:
       enabled: true
-      description: Number of spans failed to be unmarshaled
+      description: Number of Kafka records that failed to decode as traces
       stability: development
-      unit: "{span}"
+      unit: "{record}"
       sum:
         value_type: int
         monotonic: true

@@ -302,8 +302,8 @@ func AssertEqualKafkaReceiverRecordsDelay(t *testing.T, tt *componenttest.Teleme
 func AssertEqualKafkaReceiverUnmarshalFailedLogRecords(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol_kafka_receiver_unmarshal_failed_log_records",
-		Description: "Number of log records failed to be unmarshaled [Development]",
-		Unit:        "{log}",
+		Description: "Number of Kafka records that failed to decode as logs [Development]",
+		Unit:        "{record}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -318,8 +318,8 @@ func AssertEqualKafkaReceiverUnmarshalFailedLogRecords(t *testing.T, tt *compone
 func AssertEqualKafkaReceiverUnmarshalFailedMetricPoints(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol_kafka_receiver_unmarshal_failed_metric_points",
-		Description: "Number of metric points failed to be unmarshaled [Development]",
-		Unit:        "{datapoint}",
+		Description: "Number of Kafka records that failed to decode as metrics [Development]",
+		Unit:        "{record}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -334,8 +334,8 @@ func AssertEqualKafkaReceiverUnmarshalFailedMetricPoints(t *testing.T, tt *compo
 func AssertEqualKafkaReceiverUnmarshalFailedProfiles(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol_kafka_receiver_unmarshal_failed_profiles",
-		Description: "Number of profiles failed to be unmarshaled [Development]",
-		Unit:        "{profile}",
+		Description: "Number of Kafka records that failed to decode as profiles [Development]",
+		Unit:        "{record}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -350,8 +350,8 @@ func AssertEqualKafkaReceiverUnmarshalFailedProfiles(t *testing.T, tt *component
 func AssertEqualKafkaReceiverUnmarshalFailedSpans(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol_kafka_receiver_unmarshal_failed_spans",
-		Description: "Number of spans failed to be unmarshaled [Development]",
-		Unit:        "{span}",
+		Description: "Number of Kafka records that failed to decode as traces [Development]",
+		Unit:        "{record}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,

@@ -234,26 +234,26 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverUnmarshalFailedLogRecords, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_unmarshal_failed_log_records",
-		metric.WithDescription("Number of log records failed to be unmarshaled [Development]"),
-		metric.WithUnit("{log}"),
+		metric.WithDescription("Number of Kafka records that failed to decode as logs [Development]"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverUnmarshalFailedMetricPoints, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_unmarshal_failed_metric_points",
-		metric.WithDescription("Number of metric points failed to be unmarshaled [Development]"),
-		metric.WithUnit("{datapoint}"),
+		metric.WithDescription("Number of Kafka records that failed to decode as metrics [Development]"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverUnmarshalFailedProfiles, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_unmarshal_failed_profiles",
-		metric.WithDescription("Number of profiles failed to be unmarshaled [Development]"),
-		metric.WithUnit("{profile}"),
+		metric.WithDescription("Number of Kafka records that failed to decode as profiles [Development]"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverUnmarshalFailedSpans, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_unmarshal_failed_spans",
-		metric.WithDescription("Number of spans failed to be unmarshaled [Development]"),
-		metric.WithUnit("{span}"),
+		metric.WithDescription("Number of Kafka records that failed to decode as traces [Development]"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	return &builder, errs
