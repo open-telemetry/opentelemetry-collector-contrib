@@ -15,7 +15,7 @@ encoder. Each time a message fails to decoded the counter is increased.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {error} | Sum | Int | true | Development |
 
 ### otelcol_receiver.googlecloudpubsub.stream_restarts
 
@@ -27,4 +27,4 @@ counts the number of the resets that occurred during the lifetime of the contain
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {restart} | Sum | Int | true | Development |
