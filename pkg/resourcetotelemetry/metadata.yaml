@@ -1,5 +1,8 @@
+type: resourcetotelemetry
+
 status:
-  disable_codecov_badge: true
   class: pkg
+  stability:
+    alpha: [metrics]
   codeowners:
-    active: [mx-psi]
+    active: [mx-psi, dashpole, ArthurSens]
