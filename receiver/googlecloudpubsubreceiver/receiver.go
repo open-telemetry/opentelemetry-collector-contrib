@@ -78,14 +78,9 @@ const (
 	gZip                            = iota
 )
 
-var (
-	// errUnknownEncoding is returned for a message whose attributes match no
-	// known encoding, so no unmarshaler can be selected for it.
-	errUnknownEncoding = errors.New("unknown encoding")
-	// errNoConsumer is returned for a message whose signal has no consumer
-	// attached to this receiver, so it can never be delivered.
-	errNoConsumer = errors.New("no consumer attached for the signal of the message")
-)
+// errUnknownEncoding is returned for a message whose attributes match no
+// known encoding, so no unmarshaler can be selected for it.
+var errUnknownEncoding = errors.New("unknown encoding")
 
 // consumerCount returns the number of attached consumers, useful for detecting errors in pipelines
 func (receiver *pubsubReceiver) consumerCount() int {
@@ -410,10 +405,9 @@ func convertEncoding(encodingConfig string) (encoding buildInEncoding) {
 }
 
 // handleMultiplexedMessage routes a message to the consumer of its detected
-// signal. A message that cannot be delivered - an encoding no unmarshaler
-// handles, or a signal without a consumer attached - follows the same
-// on_decode_error policy as a message that fails to decode, so it neither
-// redelivers forever nor vanishes unaccounted.
+// signal. A message with an encoding no unmarshaler handles follows the
+// on_decode_error policy. A message for a signal without a consumer attached
+// is acknowledged and dropped.
 func (receiver *pubsubReceiver) handleMultiplexedMessage(ctx context.Context, message *pubsubpb.ReceivedMessage) error {
 	encoding, compression := receiver.detectEncoding(message.Message.Attributes)
 
@@ -422,20 +416,18 @@ func (receiver *pubsubReceiver) handleMultiplexedMessage(ctx context.Context, me
 		if receiver.tracesConsumer != nil {
 			return receiver.handleTrace(ctx, message, compression)
 		}
-		return receiver.handleDecodeError(ctx, "traces", message, errNoConsumer)
 	case otlpProtoMetric:
 		if receiver.metricsConsumer != nil {
 			return receiver.handleMetric(ctx, message, compression)
 		}
-		return receiver.handleDecodeError(ctx, "metrics", message, errNoConsumer)
 	case otlpProtoLog:
 		if receiver.logsConsumer != nil {
 			return receiver.handleLog(ctx, message, compression)
 		}
-		return receiver.handleDecodeError(ctx, "logs", message, errNoConsumer)
 	default:
 		return receiver.handleDecodeError(ctx, "unknown", message, errUnknownEncoding)
 	}
+	return nil
 }
 
 func (receiver *pubsubReceiver) createMultiplexingReceiverHandler(ctx context.Context) error {

@@ -18,9 +18,10 @@ issues: [50637]
 subtext: |
   `on_decode_error` sets what happens to a message the configured encoding cannot decode: `ignore` (new
   default: acknowledge, drop and count it), `propagate` (previous default: leave it to redeliver) or `nack`.
-  `on_pipeline_error` does the same for messages the pipeline rejects: `ack` (default, previous behavior) or
-  `nack`. `flow_control.trigger_ack_batch_size` flushes acknowledgements once that many are pending, not only
-  on the timer.
+  `on_pipeline_error` does the same for messages the pipeline rejects with a permanent error: `ack` (default)
+  or `nack`. Messages rejected with a transient error are no longer acknowledged and are redelivered.
+  `flow_control.trigger_ack_batch_size` flushes acknowledgements once that many are pending, not only on the
+  timer.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

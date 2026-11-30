@@ -658,17 +658,16 @@ func TestPipelineErrorPolicies(t *testing.T) {
 	}
 }
 
-// TestUndeliverableMessagePolicies verifies that a message the multiplexing
-// handler cannot deliver - an unknown encoding, or a signal without a consumer -
-// follows the on_decode_error policy instead of silently redelivering forever
-// (propagate) or vanishing unaccounted (the previous bare ack).
+// TestUndeliverableMessagePolicies verifies that a message with an unknown
+// encoding follows the on_decode_error policy, while a message for a signal
+// without a consumer is acknowledged and dropped whatever the policy.
 func TestUndeliverableMessagePolicies(t *testing.T) {
 	tests := []struct {
 		name          string
 		attributes    map[string]string
 		onDecodeError string
 		wantErr       error
-		wantSignal    string
+		wantSignal    string // empty: no decode warning expected
 	}{
 		{
 			name:       "unknown encoding is ignored by default",
@@ -684,23 +683,19 @@ func TestUndeliverableMessagePolicies(t *testing.T) {
 			wantSignal:    "unknown",
 		},
 		{
-			name: "signal without consumer is ignored by default",
+			name: "signal without consumer is acknowledged",
 			attributes: map[string]string{
 				"ce-type":      "org.opentelemetry.otlp.traces.v1",
 				"content-type": "application/protobuf",
 			},
-			wantErr:    nil,
-			wantSignal: "traces",
 		},
 		{
-			name: "signal without consumer nacks under nack policy",
+			name: "signal without consumer is acknowledged under nack policy",
 			attributes: map[string]string{
 				"ce-type":      "org.opentelemetry.otlp.traces.v1",
 				"content-type": "application/protobuf",
 			},
 			onDecodeError: "nack",
-			wantErr:       internal.ErrNack,
-			wantSignal:    "traces",
 		},
 	}
 	for _, tt := range tests {
@@ -735,6 +730,11 @@ func TestUndeliverableMessagePolicies(t *testing.T) {
 			}
 
 			warnLogs := logs.FilterLevelExact(zapcore.WarnLevel)
+			if tt.wantSignal == "" {
+				assert.Zero(t, warnLogs.Len(), "expected no decode warning")
+				assert.Zero(t, recv.decodeFailures.Load())
+				return
+			}
 			require.Equal(t, 1, warnLogs.Len(), "expected one warn log for the undeliverable message")
 			assert.Equal(t, tt.wantSignal, warnLogs.All()[0].ContextMap()["signal"])
 		})

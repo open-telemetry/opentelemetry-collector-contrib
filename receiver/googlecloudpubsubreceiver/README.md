@@ -34,7 +34,7 @@ The following configuration options are supported:
 * `on_decode_error` (Optional): What to do with a message that the configured encoding fails to decode. See
   [Error handling](#error-handling) for more details. One of:
   * `ignore` (default): acknowledge and drop the message, counting it in the encoding error metric.
-  * `propagate`: do not acknowledge the message; it is redelivered after the ack deadline expires. This was the previous default and makes an undecodable message redeliver forever, even with a dead-letter policy (see [Error handling](#error-handling)) — prefer `ignore` or `nack`.
+  * `propagate`: do not acknowledge the message; it is redelivered after the ack deadline expires. This was the previous default; without a dead-letter policy it makes an undecodable message redeliver forever — prefer `ignore` or `nack`.
   * `nack`: negatively acknowledge the message, so the subscription retry policy or dead-letter policy applies.
 * `on_pipeline_error` (Optional): What to do with a message that the downstream pipeline rejects with a permanent
   error. Transient rejections (a full sending queue, memory limiter refusal) are never acknowledged nor negatively
@@ -122,16 +122,18 @@ happens on failure:
   with `propagate` the message is not acknowledged and is redelivered after the ack deadline expires; `nack`
   negatively acknowledges it so it is redelivered immediately. Monitor the
   `receiver.googlecloudpubsub.encoding_error` metric to detect decode failures.
-* `on_pipeline_error` applies when the downstream pipeline returns an error for a decoded message. The default
-  `ack` acknowledges and drops the message, `nack` negatively acknowledges it.
+* `on_pipeline_error` applies when the downstream pipeline rejects a decoded message with a permanent error. The
+  default `ack` acknowledges and drops the message, `nack` negatively acknowledges it. A message rejected with a
+  transient error is not acknowledged and is redelivered after the ack deadline expires.
 
-A `nack` (a modify-ack-deadline of 0) counts as a delivery attempt toward the `maxDeliveryAttempts` of a
-subscription [dead-letter policy](https://cloud.google.com/pubsub/docs/handling-failures), so a message that keeps
-failing is dead-lettered after that many attempts. An ack deadline expiry on the receiver's streaming pull does
-not advance the delivery attempt counter, so with `propagate` a dead-letter policy does not end the redelivery
-loop; use `nack` to dead-letter undecodable messages. **Only use `nack` with a subscription retry policy
-(exponential backoff) and/or a dead-letter topic configured**: on a subscription with the default immediate-retry
-policy and no dead-letter topic, a message that keeps failing is redelivered in a hot loop.
+Pub/Sub counts both a `nack` (a modify-ack-deadline of 0) and an ack deadline expiry as a delivery attempt
+toward the `maxDeliveryAttempts` of a subscription [dead-letter policy](https://cloud.google.com/pubsub/docs/reference/rpc/google.pubsub.v1#deadletterpolicy), on a best-effort basis, so a
+message that keeps failing is eventually dead-lettered. A `nack` makes the next delivery immediate, while
+`propagate` waits for the ack deadline before every redelivery, so `nack` dead-letters an undecodable message
+sooner. Without a dead-letter policy, a message that keeps failing is redelivered forever. **Only use `nack`
+with a subscription retry policy (exponential backoff) and/or a dead-letter topic configured**: on a
+subscription with the default immediate-retry policy and no dead-letter topic, a message that keeps failing is
+redelivered in a hot loop.
 
 ### Flow control
 
