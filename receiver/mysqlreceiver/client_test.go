@@ -775,7 +775,10 @@ func TestQuerySampleTemplateBlockingBranches(t *testing.T) {
 }
 
 func TestGetServerBootTime(t *testing.T) {
-	const query = "/* otel-collector-ignore */ SELECT UNIX_TIMESTAMP(NOW(6)) - VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Uptime'"
+	const query = "/* otel-collector-ignore */ SELECT UNIX_TIMESTAMP(NOW(6)) - stmt.TIMER_START / 1e12 " +
+		"FROM performance_schema.events_statements_current AS stmt " +
+		"JOIN performance_schema.threads AS thd ON thd.THREAD_ID = stmt.THREAD_ID " +
+		"WHERE thd.PROCESSLIST_ID = CONNECTION_ID()"
 
 	// A fixed epoch second with a fractional part, so the conversion from the
 	// decimal MySQL returns is exercised rather than assumed.
@@ -787,7 +790,7 @@ func TestGetServerBootTime(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"boot_epoch_seconds"}).AddRow(value))
 	}
 
-	t.Run("resolves the boot time from NOW() minus Uptime", func(t *testing.T) {
+	t.Run("resolves the boot time from NOW() minus the statement timer", func(t *testing.T) {
 		db, mock, err := sqlmock.New()
 		require.NoError(t, err)
 		defer db.Close()
@@ -806,8 +809,8 @@ func TestGetServerBootTime(t *testing.T) {
 		require.NoError(t, err)
 		defer db.Close()
 		expectReading(mock, firstReading)
-		// Uptime has one-second granularity, so a reading a second away from
-		// the first is the same running server, not a restart.
+		// A reading a second away from the first is still the same running
+		// server, not a restart.
 		expectReading(mock, firstReading+1)
 
 		c := &mySQLClient{client: db}
@@ -818,7 +821,7 @@ func TestGetServerBootTime(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 
-		assert.Equal(t, firstBootTime, got, "the cached anchor must survive Uptime's one-second jitter")
+		assert.Equal(t, firstBootTime, got, "the cached anchor must survive sub-tolerance jitter")
 	})
 
 	t.Run("a restart moves the anchor", func(t *testing.T) {

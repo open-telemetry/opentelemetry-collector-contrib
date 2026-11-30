@@ -219,9 +219,9 @@ type mySQLClient struct {
 }
 
 // serverBootTimeDriftTolerance is how far a new boot time reading may sit from
-// the cached one before replacing it. Uptime has one-second granularity, so
-// readings jitter by up to a second without a restart; more than this is a
-// restart, which invalidates the old anchor.
+// the cached one before replacing it. Readings of a running server agree to
+// microseconds, so anything near this is a restart, which invalidates the old
+// anchor.
 const serverBootTimeDriftTolerance = 2 * time.Second
 
 type ioWaitsStats struct {
@@ -1226,9 +1226,20 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 // serverBootTimeDriftTolerance so derived timestamps stay stable across scrapes.
 func (c *mySQLClient) getServerBootTime() (time.Time, error) {
 	var bootEpochSeconds float64
-	// Evaluated server-side, so collector clock skew doesn't matter, and
-	// UNIX_TIMESTAMP keeps it time-zone neutral.
-	query := "/* otel-collector-ignore */ SELECT UNIX_TIMESTAMP(NOW(6)) - VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Uptime'"
+	// Anchored against this statement's own TIMER_START rather than the Uptime
+	// status variable, which is whole seconds: flooring it puts the anchor up to
+	// a second after the real origin, and adding a sample's picosecond timer to
+	// a late anchor dates a wait in the future. MySQL evaluates NOW(6) as of
+	// statement start, which is the instant TIMER_START records in the timer's
+	// own domain, so subtracting the two cancels exactly. Evaluated server-side,
+	// so collector clock skew doesn't matter, and UNIX_TIMESTAMP keeps it
+	// time-zone neutral. The events_statements_current consumer this reads is
+	// the same one query samples come from, so it is enabled whenever a sample
+	// carries the timer this anchors.
+	query := "/* otel-collector-ignore */ SELECT UNIX_TIMESTAMP(NOW(6)) - stmt.TIMER_START / 1e12 " +
+		"FROM performance_schema.events_statements_current AS stmt " +
+		"JOIN performance_schema.threads AS thd ON thd.THREAD_ID = stmt.THREAD_ID " +
+		"WHERE thd.PROCESSLIST_ID = CONNECTION_ID()"
 	if err := c.client.QueryRow(query).Scan(&bootEpochSeconds); err != nil {
 		return c.serverBootTime, err
 	}
