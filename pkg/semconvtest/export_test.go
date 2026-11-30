@@ -7,10 +7,10 @@ package semconvtest
 
 import "fmt"
 
-// ValidateWeaverVersion exposes validateWeaverVersion to the external test
-// package. The shared Makefile's integration-test discovery only works with
-// a single *integration_test.go file per module root, so the version test
-// lives in semconvtest_integration_test.go instead of an internal test file.
+// These variables expose unexported functions to the external test package.
+// The shared Makefile's integration-test discovery only works with a single
+// *integration_test.go file per module root, so their tests live in
+// semconvtest_integration_test.go instead of internal test files.
 var (
 	ValidateWeaverVersion = validateWeaverVersion
 	RegistryForSchemaURL  = registryForSchemaURL
