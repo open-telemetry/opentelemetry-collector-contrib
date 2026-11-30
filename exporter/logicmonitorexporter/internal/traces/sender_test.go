@@ -6,6 +6,7 @@ package traces
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -88,4 +89,31 @@ func TestSendTraces(t *testing.T) {
 		assert.Error(t, err)
 		assert.False(t, consumererror.IsPermanent(err))
 	})
+	t.Run("should return retryable error when the connection is closed without a response", func(t *testing.T) {
+		ts := newConnectionClosingServer(t)
+		defer ts.Close()
+
+		ctx, cancel := context.WithCancel(t.Context())
+
+		sender, err := NewSender(ctx, ts.URL, ts.Client(), authParams, zap.NewNop())
+		assert.NoError(t, err)
+
+		err = sender.SendTraces(ctx, testdata.GenerateTraces(1))
+		cancel()
+		assert.ErrorIs(t, err, io.EOF)
+		assert.False(t, consumererror.IsPermanent(err))
+	})
+}
+
+func newConnectionClosingServer(t *testing.T) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !assert.True(t, ok) {
+			return
+		}
+		conn, _, err := hj.Hijack()
+		if assert.NoError(t, err) {
+			assert.NoError(t, conn.Close())
+		}
+	}))
 }
