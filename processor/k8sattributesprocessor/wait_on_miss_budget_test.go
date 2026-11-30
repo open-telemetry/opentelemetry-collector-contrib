@@ -17,12 +17,15 @@ import (
 
 // The deadline is per batch. Once the first miss in a batch has used it up, later misses in the
 // same batch have no time left: they must pass through, and must not be
-// remembered in the negative cache.
+// remembered in the negative cache or counted towards the breaker.
 func TestWaitOnMissLookupsWithNoTimeLeftAreNotTimeouts(t *testing.T) {
 	const timeout = 150 * time.Millisecond
 	kp, nc := newWaitTestProcessor(t, timeout)
 	nc.add(func() { nc.Namespaces["ns1"] = &kube.Namespace{Name: "ns1"} })
 	kp.waitOnMiss.negativeTTL = time.Minute
+	kp.waitOnMiss.breakerThreshold = 3
+	kp.waitOnMiss.breakerCooldown = time.Minute
+	kp.waitOnMiss.breakerMaxCooldown = time.Minute
 
 	ld := plog.NewLogs()
 	for i := range 4 {
@@ -37,6 +40,11 @@ func TestWaitOnMissLookupsWithNoTimeLeftAreNotTimeouts(t *testing.T) {
 	assert.Less(t, time.Since(start), timeout+100*time.Millisecond)
 
 	assert.Equal(t, 1, kp.waitOnMiss.negativeLen(), "only the lookup that really waited is remembered")
+	kp.waitOnMiss.bmu.Lock()
+	consecutive, open := kp.waitOnMiss.consecutive, !kp.waitOnMiss.openUntil.IsZero()
+	kp.waitOnMiss.bmu.Unlock()
+	assert.Equal(t, 1, consecutive, "only the lookup that really waited counts towards the breaker")
+	assert.False(t, open)
 
 	// and a pod that appears shortly afterwards is still waited for and enriched
 	podID := kube.PodIdentifier{{Source: kube.AssociationSource{From: "resource_attribute", Name: "k8s.pod.name"}, Value: "late"}}

@@ -87,6 +87,25 @@ func TestWaitOnMissBacklogForDeletedObjects(t *testing.T) {
 		assert.LessOrEqual(t, waited, maxWaits(pods))
 		assert.Greater(t, batches, 100*waited)
 	})
+
+	// A backlog for many distinct pods that no longer exist, worked through by one synchronous
+	// caller. The negative cache is per key, and one pass over the keys (pods x timeout) takes
+	// longer than the TTL, so it cannot help here. Waiting must still stop being paid on every
+	// batch: only a few waits, then the caller runs at full speed.
+	t.Run("many distinct deleted pods: the caller is not made to wait on every batch", func(t *testing.T) {
+		const pods = 5 // 5 x timeout > TTL
+		kp, nc := newWaitTestProcessor(t, timeout)
+		kp.waitOnMiss.negativeTTL = ttl
+		kp.waitOnMiss.breakerThreshold = 3
+		kp.waitOnMiss.breakerCooldown = ttl
+		kp.waitOnMiss.breakerMaxCooldown = 2 * time.Second
+		nc.add(func() { nc.Namespaces["ns1"] = &kube.Namespace{Name: "ns1"} })
+		batches, waited, waiting := drain(t, kp, func(i int) plog.Logs { return missLog(fmt.Sprintf("gone-%d", i%pods)) })
+		t.Logf("batches=%d waited=%d waiting=%s of %s", batches, waited, waiting.Round(time.Millisecond), runFor)
+		assert.LessOrEqual(t, waited, 6, "only a few waits are paid")
+		assert.Less(t, waiting, runFor/2, "the caller does not spend most of its time waiting")
+		assert.Greater(t, batches, 100*waited, "almost every batch passes through without waiting")
+	})
 }
 
 // Current behavior, recorded so a change is deliberate. A key that timed out is

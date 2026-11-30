@@ -14,6 +14,13 @@ import (
 
 const (
 	defaultNegativeCacheMax = 10000
+
+	// Circuit breaker defaults. After breakerThreshold consecutive waits that time out, waiting stops
+	// for a cooldown; a probe wait then tests whether waiting helps again, doubling the cooldown
+	// (up to the maximum) each time the probe also times out.
+	defaultBreakerThreshold   = 3
+	defaultBreakerCooldown    = 10 * time.Second
+	defaultBreakerMaxCooldown = 5 * time.Minute
 )
 
 // missKey identifies a lookup that timed out: a pod identifier or a namespace name.
@@ -29,10 +36,21 @@ type waitOnMiss struct {
 	negativeMax int
 	maxWaiters  int // 0 means no cap
 
+	// breaker: see the defaults above. breakerThreshold 0 disables it.
+	breakerThreshold   int
+	breakerCooldown    time.Duration
+	breakerMaxCooldown time.Duration
+
 	waiters atomic.Int64
 
 	mu       sync.Mutex
 	negative map[missKey]time.Time // key -> expiry
+
+	bmu         sync.Mutex
+	consecutive int       // waits that timed out in a row
+	openUntil   time.Time // zero while closed
+	cooldown    time.Duration
+	probing     bool
 }
 
 func newWaitOnMiss(timeout time.Duration) *waitOnMiss {
@@ -98,6 +116,67 @@ func (w *waitOnMiss) negativeLen() int {
 	return len(w.negative)
 }
 
+// breakerAllow reports whether a wait may start. While the breaker is open it says no. When
+// the cooldown has passed it lets exactly one wait through as a probe (probe is true).
+func (w *waitOnMiss) breakerAllow() (allowed, probe bool) {
+	if w.breakerThreshold <= 0 {
+		return true, false
+	}
+	w.bmu.Lock()
+	defer w.bmu.Unlock()
+	if w.openUntil.IsZero() {
+		return true, false
+	}
+	if time.Now().Before(w.openUntil) || w.probing {
+		return false, false
+	}
+	w.probing = true
+	return true, true
+}
+
+// breakerOnTimeout records a wait that reached its deadline.
+func (w *waitOnMiss) breakerOnTimeout(probe bool) {
+	if w.breakerThreshold <= 0 {
+		return
+	}
+	w.bmu.Lock()
+	defer w.bmu.Unlock()
+	if probe {
+		w.probing = false
+		w.cooldown = min(2*w.cooldown, w.breakerMaxCooldown)
+		w.openUntil = time.Now().Add(w.cooldown)
+		return
+	}
+	w.consecutive++
+	if w.consecutive >= w.breakerThreshold && w.openUntil.IsZero() {
+		w.cooldown = w.breakerCooldown
+		w.openUntil = time.Now().Add(w.cooldown)
+	}
+}
+
+// breakerOnFound records a wait that ended because the entry appeared: waiting works, so close.
+func (w *waitOnMiss) breakerOnFound() {
+	if w.breakerThreshold <= 0 {
+		return
+	}
+	w.bmu.Lock()
+	defer w.bmu.Unlock()
+	w.consecutive = 0
+	w.openUntil = time.Time{}
+	w.cooldown = 0
+	w.probing = false
+}
+
+// breakerOnCancel records a wait that the caller abandoned. That says nothing about whether
+// waiting helps, but a probe must not keep the probe slot.
+func (w *waitOnMiss) breakerOnCancel(probe bool) {
+	if probe && w.breakerThreshold > 0 {
+		w.bmu.Lock()
+		w.probing = false
+		w.bmu.Unlock()
+	}
+}
+
 func (w *waitOnMiss) acquire() bool {
 	if w.maxWaiters > 0 && w.waiters.Add(1) > int64(w.maxWaiters) {
 		w.waiters.Add(-1)
@@ -130,7 +209,7 @@ func (w *waitOnMiss) wait(ctx context.Context, deadline time.Time, key missKey, 
 		return
 	}
 	// A wait that starts with less than half the timeout left is cut short by the batch, so
-	// its outcome must not feed the negative cache.
+	// its outcome must not feed the negative cache or the breaker.
 	countable := remaining >= w.timeout/2
 	if w.recentlyTimedOut(key) {
 		return
@@ -139,6 +218,10 @@ func (w *waitOnMiss) wait(ctx context.Context, deadline time.Time, key missKey, 
 		return
 	}
 	defer w.release()
+	allowed, probe := w.breakerAllow()
+	if !allowed {
+		return
+	}
 	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 	for {
@@ -146,17 +229,23 @@ func (w *waitOnMiss) wait(ctx context.Context, deadline time.Time, key missKey, 
 		case <-ch:
 		case <-timer.C:
 			if lookup(true) {
+				w.breakerOnFound()
 				return
 			}
 			if countable {
 				w.recordTimeout(key)
+				w.breakerOnTimeout(probe)
+			} else {
+				w.breakerOnCancel(probe) // frees the probe slot without counting
 			}
 			return
 		case <-ctx.Done():
+			w.breakerOnCancel(probe)
 			return
 		}
 		ch = changed()
 		if lookup(true) {
+			w.breakerOnFound()
 			return
 		}
 	}

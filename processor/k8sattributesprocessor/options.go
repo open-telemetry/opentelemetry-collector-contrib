@@ -421,6 +421,9 @@ func withWaitOnMiss(timeout, negativeTTL time.Duration, maxWaiters int) option {
 		p.waitOnMiss = newWaitOnMiss(timeout)
 		p.waitOnMiss.negativeTTL = negativeTTL
 		p.waitOnMiss.maxWaiters = maxWaiters
+		p.waitOnMiss.breakerThreshold = defaultBreakerThreshold
+		p.waitOnMiss.breakerCooldown = defaultBreakerCooldown
+		p.waitOnMiss.breakerMaxCooldown = defaultBreakerMaxCooldown
 		return nil
 	}
 }

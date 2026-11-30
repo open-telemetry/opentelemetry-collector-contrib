@@ -262,8 +262,16 @@ wait_on_miss_max_waiters: 100
 - A key whose wait timed out is passed through without waiting for `wait_on_miss_negative_ttl` (default `10s`; `0` disables this).
 - At most `wait_on_miss_max_waiters` lookups (default `100`; `0` means no cap) wait at once. Others pass through immediately.
   A waiting lookup gives its place back as soon as it ends.
+- After three consecutive waits that time out, whatever their keys, waiting stops for a cooldown and all misses pass through immediately.
+  This keeps a caller that works through a backlog of records for many pods or namespaces that no longer exist (for example `filelog` after a restart)
+  from waiting the full timeout on every batch. When the cooldown ends, one wait is allowed as a probe. If it also times out the cooldown doubles, up to five minutes,
+  and if the entry appears the breaker closes. The first cooldown is 10 seconds. These values are fixed.
 
-The waiter cap and the negative cache are per processor instance, and a processor with the same ID in several pipelines is one instance.
+While the breaker is open, a record that is only lagging, not unmatchable, is passed through unenriched like any other miss. The processor cannot tell the two apart.
+The waiter cap, the negative cache and the breaker are per processor instance, and a processor with the same ID in several pipelines is one instance.
+If one pipeline is likely to lag and another is likely to carry unmatchable records (a backlog of old log files, for example), use a separate
+`k8s_attributes` processor instance for each (for example `k8s_attributes/backlog`), with `wait_on_miss_timeout` set only where it helps, so that one
+cannot open the breaker or fill the cap for the other.
 
 ### Waiting holds the caller
 
