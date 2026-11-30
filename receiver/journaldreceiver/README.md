@@ -266,12 +266,6 @@ The `start_at` configuration parameter has significant performance implications:
 - **Unfiltered**: Reads all systemd units
 - **Filtered**: Reads only specified units
 
-## Known Limitations
-
-- The receiver runs only on Linux and needs a `journalctl` binary it can execute (see [Prerequisites](#prerequisites)).
-- Without a `storage` extension the cursor is kept in memory only. After a restart the receiver starts again from `start_at`, so with the default `end` entries written while the collector was down are not read.
-- With a `storage` extension the cursor is saved after each entry is passed on. If the collector stops between those two steps, the entry is read again after the restart, so delivery is at-least-once and duplicates are possible.
-
 ## Setup and Deployment
 
 ### Journal Location in Container Environments
