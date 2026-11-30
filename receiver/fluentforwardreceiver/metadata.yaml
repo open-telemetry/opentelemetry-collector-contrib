@@ -25,7 +25,7 @@ telemetry:
       enabled: true
       description: Number of connections closed to the fluentforward receiver
       stability: development
-      unit: "1"
+      unit: "{connection}"
       sum:
         value_type: int
         monotonic:
@@ -33,7 +33,7 @@ telemetry:
       enabled: true
       description: Number of Fluent events parsed successfully
       stability: development
-      unit: "1"
+      unit: "{event}"
       sum:
         value_type: int
         monotonic:
@@ -41,7 +41,7 @@ telemetry:
       enabled: true
       description: Number of connections opened to the fluentforward receiver
       stability: development
-      unit: "1"
+      unit: "{connection}"
       sum:
         value_type: int
         monotonic:
@@ -49,7 +49,7 @@ telemetry:
       enabled: true
       description: Number of times Fluent messages failed to be decoded
       stability: development
-      unit: "1"
+      unit: "{failure}"
       sum:
         value_type: int
         monotonic:
@@ -57,7 +57,7 @@ telemetry:
       enabled: true
       description: Number of log records generated from Fluent forward input
       stability: development
-      unit: "1"
+      unit: "{record}"
       sum:
         value_type: int
         monotonic:
