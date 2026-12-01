@@ -4375,18 +4375,18 @@ func Test_mapGetter_Get_nestedSlices(t *testing.T) {
 	srcValue := pcommon.NewValueMap()
 	srcValue.Map().PutInt("n", 1)
 
-	getter, err := newMapGetter(map[string]Getter[any]{
-		"k": newLiteral[any, any]([]any{
+	getter, err := newMapGetter([]mapEntry[any]{
+		{key: newLiteral[any, any]("k"), value: newLiteral[any, any]([]any{
 			srcMap,
 			srcSlice,
 			srcValue,
 			[]any{map[string]any{"in": "ner"}},
 			[]any{[]string{"a", "b"}},
 			"str",
-		}),
-		"typed": newLiteral[any, any]([]string{"x", "y"}),
-		"slice": newLiteral[any, any](srcSlice),
-		"dyn":   &exprGetter[any]{expr: Expr[any]{exprFunc: func(context.Context, any) (any, error) { return "x", nil }}},
+		})},
+		{key: newLiteral[any, any]("typed"), value: newLiteral[any, any]([]string{"x", "y"})},
+		{key: newLiteral[any, any]("slice"), value: newLiteral[any, any](srcSlice)},
+		{key: newLiteral[any, any]("dyn"), value: &exprGetter[any]{expr: Expr[any]{exprFunc: func(context.Context, any) (any, error) { return "x", nil }}}},
 	})
 	require.NoError(t, err)
 
