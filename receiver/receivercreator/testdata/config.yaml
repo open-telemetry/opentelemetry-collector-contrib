@@ -31,5 +31,7 @@ receiver_creator/1:
       k8s.service.key: k8s.service.value
     k8s.ingress:
       k8s.ingress.key: k8s.ingress.value
+    k8s.endpointslice:
+      k8s.endpointslice.key: k8s.endpointslice.value
     k8s.node:
       k8s.node.key: k8s.node.value
