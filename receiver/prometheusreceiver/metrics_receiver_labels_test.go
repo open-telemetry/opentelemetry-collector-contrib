@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
 )
 
@@ -1131,8 +1132,8 @@ func TestEmitServerPortAsInt(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			setFeatureGate(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true)
-			setFeatureGate(t, metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, tt.useTargetURL)
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, tt.useTargetURL))
 
 			yamlCfg := fmt.Sprintf(`
 scrape_configs:

@@ -30,6 +30,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheus"
 	mdata "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
 )
@@ -2450,8 +2451,8 @@ func TestTransactionInitWithEmitServerPortAsIntFeatureGate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			setFeatureGate(t, mdata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true)
-			setFeatureGate(t, mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, tt.useTargetURL)
+			t.Cleanup(testutil.SetFeatureGateForTest(t, mdata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
+			t.Cleanup(testutil.SetFeatureGateForTest(t, mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, tt.useTargetURL))
 
 			relabeledTarget := scrape.NewTarget(
 				labels.FromMap(map[string]string{

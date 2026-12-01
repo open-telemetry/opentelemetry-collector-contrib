@@ -9,9 +9,9 @@ import (
 
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
 )
 
@@ -303,7 +303,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			require.Equal(t, tt.want.Attributes().AsRaw(), got.Attributes().AsRaw())
 		})
 		t.Run(tt.name+"/emit_port_as_int", func(t *testing.T) {
-			setFeatureGate(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true)
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
 
 			got := CreateResource(tt.job, tt.instance, "", "", tt.sdLabels)
 			want := tt.want.Attributes().AsRaw()
@@ -326,11 +326,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 
 func TestCreateResourceWithTargetURL(t *testing.T) {
 	require.False(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate.IsEnabled(), "alpha feature gate must be disabled by default")
-	err := featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), true)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), false))
-	})
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, true))
 
 	tests := []struct {
 		name          string
@@ -572,7 +568,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 			require.Equal(t, tt.want, got.Attributes().AsRaw())
 		})
 		t.Run(tt.name+"/emit_port_as_int", func(t *testing.T) {
-			setFeatureGate(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true)
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
 
 			got := CreateResource(tt.job, tt.instance, tt.targetAddress, tt.targetScheme, tt.sdLabels)
 			want := maps.Clone(tt.want)
@@ -591,15 +587,6 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 			}
 		})
 	}
-}
-
-func setFeatureGate(t *testing.T, gate *featuregate.Gate, enabled bool) {
-	t.Helper()
-	prev := gate.IsEnabled()
-	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), enabled))
-	t.Cleanup(func() {
-		require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), prev))
-	})
 }
 
 func TestParseServerPort(t *testing.T) {
