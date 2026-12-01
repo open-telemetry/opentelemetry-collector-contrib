@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -27,7 +26,6 @@ import (
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
-	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
@@ -228,9 +226,28 @@ func TestLogsExporter_SyncSender_RetriesTransientErrors(t *testing.T) {
 	assert.Zero(t, otelCounterSum(t, tt, sendFailedLogRecordsMetric))
 }
 
-// The asynchronous logs pipeline batched the records of all requests. With a sync sender, the sending
-// queue takes that role.
+// The asynchronous logs pipeline batched the records of all requests. With a sync sender, the batches
+// of the sending queue take that role.
 func TestLogsExporter_SyncSender_BatchesQueuedRecords(t *testing.T) {
+	setSyncSenderGate(t, true)
+	intake := newFakeLogsIntake(t, alwaysStatus(http.StatusOK))
+	exp, _ := buildLogsExporter(t, intake.URL, configretry.BackOffConfig{}, func(cfg *datadogconfig.Config) {
+		queueWithBatching := exporterhelper.NewDefaultQueueConfig()
+		queueWithBatching.Batch = configoptional.Some(exporterhelper.NewDefaultBatchConfig())
+		cfg.QueueSettings = configoptional.Some(queueWithBatching)
+	})
+
+	for range 5 {
+		require.NoError(t, exp.ConsumeLogs(t.Context(), testLogs(2)))
+	}
+
+	require.Eventually(t, func() bool { return intake.delivered.Load() == 10 }, 5*time.Second, 10*time.Millisecond,
+		"the queued records never reached the intake")
+	assert.Less(t, intake.payloads.Load(), int64(5), "the records of the queued requests must share payloads")
+}
+
+// A sending queue that has no batch is used as it is configured: the sync sender does not batch for it.
+func TestLogsExporter_SyncSender_KeepsAQueueWithoutBatching(t *testing.T) {
 	setSyncSenderGate(t, true)
 	intake := newFakeLogsIntake(t, alwaysStatus(http.StatusOK))
 	exp, _ := buildLogsExporter(t, intake.URL, configretry.BackOffConfig{}, func(cfg *datadogconfig.Config) {
@@ -243,114 +260,10 @@ func TestLogsExporter_SyncSender_BatchesQueuedRecords(t *testing.T) {
 
 	require.Eventually(t, func() bool { return intake.delivered.Load() == 10 }, 5*time.Second, 10*time.Millisecond,
 		"the queued records never reached the intake")
-	assert.Less(t, intake.payloads.Load(), int64(5), "the records of the queued requests must share payloads")
+	assert.Equal(t, int64(5), intake.payloads.Load(), "each queued request must be sent on its own")
 }
 
-// fakeIntConfig fakes the logs agent configuration that sizes the settings of a sync sender.
-type fakeIntConfig map[string]int
-
-func (c fakeIntConfig) GetInt(key string) int { return c[key] }
-
-func TestLogsSenderConcurrency(t *testing.T) {
-	tests := []struct {
-		name string
-		cfg  fakeIntConfig
-		want int
-	}{
-		{
-			name: "defaults of the logs pipelines",
-			cfg:  fakeIntConfig{"logs_config.pipelines": 4},
-			want: 40,
-		},
-		{
-			name: "configured concurrent sends",
-			cfg:  fakeIntConfig{"logs_config.pipelines": 2, "logs_config.batch_max_concurrent_send": 5},
-			want: 10,
-		},
-		{
-			name: "no pipelines configured",
-			cfg:  fakeIntConfig{},
-			want: 10,
-		},
-		{
-			name: "invalid concurrent sends",
-			cfg:  fakeIntConfig{"logs_config.pipelines": 3, "logs_config.batch_max_concurrent_send": -1},
-			want: 30,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, logsSenderConcurrency(tt.cfg))
-		})
-	}
-}
-
-func TestLogsBatchSize(t *testing.T) {
-	assert.Equal(t, 500, logsBatchSize(fakeIntConfig{"logs_config.batch_max_size": 500}))
-	assert.Equal(t, 1000, logsBatchSize(fakeIntConfig{}), "an unset size falls back to the default of the logs pipelines")
-	assert.Equal(t, 1000, logsBatchSize(fakeIntConfig{"logs_config.batch_max_size": -5}))
-}
-
-func TestLogsExporterHelperSettings(t *testing.T) {
-	syncSettings := &logsSyncSettings{concurrency: 40, batchSize: 1000}
-	newConfig := func(t *testing.T, sendingQueue map[string]any) *datadogconfig.Config {
-		t.Helper()
-		cfg := datadogconfig.CreateDefaultConfig().(*datadogconfig.Config)
-		cfg.ClientConfig.Timeout = 7 * time.Second
-		require.NoError(t, cfg.Unmarshal(confmap.NewFromStringMap(map[string]any{"sending_queue": sendingQueue})))
-		return cfg
-	}
-
-	t.Run("asynchronous pipeline keeps the configured settings", func(t *testing.T) {
-		cfg := newConfig(t, map[string]any{})
-
-		timeout, queue := logsExporterHelperSettings(cfg, nil)
-
-		assert.Zero(t, timeout.Timeout, "the HTTP client of the logs agent applies its own timeout")
-		assert.Equal(t, cfg.QueueSettings, queue)
-	})
-
-	t.Run("sync sender is bounded by the client timeout and sizes the queue", func(t *testing.T) {
-		cfg := newConfig(t, map[string]any{})
-		// Only a queue without a batch gets the batches sized for the logs intake. The default queue
-		// may have a batch, so remove it.
-		queueWithoutBatch := *cfg.QueueSettings.Get()
-		queueWithoutBatch.Batch = configoptional.None[exporterhelper.BatchConfig]()
-		cfg.QueueSettings = configoptional.Some(queueWithoutBatch)
-
-		timeout, queue := logsExporterHelperSettings(cfg, syncSettings)
-
-		assert.Equal(t, 7*time.Second, timeout.Timeout)
-		require.True(t, queue.HasValue())
-		assert.Equal(t, 40, queue.Get().NumConsumers)
-		require.True(t, queue.Get().Batch.HasValue())
-		batch := queue.Get().Batch.Get()
-		assert.Equal(t, exporterhelper.RequestSizerTypeItems, batch.Sizer)
-		assert.Equal(t, int64(1000), batch.MinSize)
-		assert.Equal(t, int64(1000), batch.MaxSize)
-	})
-
-	t.Run("sync sender keeps an explicit num_consumers", func(t *testing.T) {
-		cfg := newConfig(t, map[string]any{"num_consumers": 3})
-
-		_, queue := logsExporterHelperSettings(cfg, syncSettings)
-
-		require.True(t, queue.HasValue())
-		assert.Equal(t, 3, queue.Get().NumConsumers)
-		assert.True(t, queue.Get().Batch.HasValue())
-	})
-
-	t.Run("sync sender leaves a disabled queue disabled", func(t *testing.T) {
-		cfg := newConfig(t, map[string]any{})
-		cfg.QueueSettings = configoptional.None[exporterhelper.QueueBatchConfig]()
-
-		_, queue := logsExporterHelperSettings(cfg, syncSettings)
-
-		assert.False(t, queue.HasValue())
-	})
-}
-
-func TestNewLogsAgentExporter_SyncSettings(t *testing.T) {
+func TestNewLogsAgentExporter_SyncSender(t *testing.T) {
 	intake := newFakeLogsIntake(t, alwaysStatus(http.StatusOK))
 	newConfig := func() *datadogconfig.Config {
 		return &datadogconfig.Config{
@@ -368,27 +281,22 @@ func TestNewLogsAgentExporter_SyncSettings(t *testing.T) {
 	t.Run("sync sender", func(t *testing.T) {
 		setSyncSenderGate(t, true)
 
-		agent, exp, syncSettings, err := newLogsAgentExporter(t.Context(), params, newConfig(), sourceProvider, nil)
+		agent, exp, err := newLogsAgentExporter(t.Context(), params, newConfig(), sourceProvider, nil)
 
 		require.NoError(t, err)
 		assert.Nil(t, agent, "the asynchronous logs agent is not started")
 		assert.NotNil(t, exp)
-		require.NotNil(t, syncSettings)
-		// The settings come from the configuration of the logs agent that the exporter builds.
-		assert.Equal(t, min(4, runtime.GOMAXPROCS(0))*10, syncSettings.concurrency)
-		assert.Equal(t, 1000, syncSettings.batchSize)
 	})
 
 	t.Run("asynchronous logs agent", func(t *testing.T) {
 		setSyncSenderGate(t, false)
 
-		agent, exp, syncSettings, err := newLogsAgentExporter(t.Context(), params, newConfig(), sourceProvider, nil)
+		agent, exp, err := newLogsAgentExporter(t.Context(), params, newConfig(), sourceProvider, nil)
 
 		require.NoError(t, err)
 		require.NotNil(t, agent)
 		t.Cleanup(func() { _ = agent.Stop(t.Context()) })
 		assert.NotNil(t, exp)
-		assert.Nil(t, syncSettings)
 	})
 }
 

@@ -110,7 +110,6 @@ To send logs from the exporter itself instead, enable the alpha feature gate `da
 With the feature gate enabled:
 - Errors from the logs intake are returned to the Collector and counted in `otelcol_exporter_send_failed_log_records`. Errors that retrying cannot fix, such as a 403 response, drop the logs. For the other errors, the log records that failed are retried according to `retry_on_failure`.
 - Each request is limited by the `timeout` option.
-- Unless you configure it, `sending_queue` sets its consumers like the background pipeline did.
 
 ### My Collector K8s pod is getting rebooted on startup when I don't manually set a hostname under `exporters::datadog::hostname`
 
