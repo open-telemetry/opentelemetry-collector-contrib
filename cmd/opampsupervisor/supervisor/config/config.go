@@ -28,7 +28,6 @@ import (
 	"go.opentelemetry.io/collector/config/configtelemetry"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/service/telemetry/otelconftelemetry"
 	config "go.opentelemetry.io/contrib/otelconf/v0.3.0"
 	xotelconf "go.opentelemetry.io/contrib/otelconf/x"
 	"go.uber.org/zap/zapcore"
@@ -101,12 +100,6 @@ type Capabilities struct {
 	ReportsAvailableComponents     bool `mapstructure:"reports_available_components"`
 	ReportsHeartbeat               bool `mapstructure:"reports_heartbeat"`
 	AcceptsPackages                bool `mapstructure:"accepts_packages"`
-
-	// Deprecated: ReportsRemoteConfig has no effect. AcceptsRemoteConfig enables both the
-	// AcceptsRemoteConfig and ReportsRemoteConfig OpAMP capabilities. This field will be
-	// removed in a future release.
-	// See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49763
-	ReportsRemoteConfig bool `mapstructure:"reports_remote_config"`
 }
 
 func (c Capabilities) SupportedCapabilities() protobufs.AgentCapabilities {
@@ -223,12 +216,14 @@ type Agent struct {
 	Description                 AgentDescription  `mapstructure:"description"`
 	ConfigApplyTimeout          time.Duration     `mapstructure:"config_apply_timeout"`
 	BootstrapTimeout            time.Duration     `mapstructure:"bootstrap_timeout"`
+	StopGracePeriod             time.Duration     `mapstructure:"stop_grace_period"`
 	OpAMPServerPort             int               `mapstructure:"opamp_server_port"`
 	PassthroughLogs             bool              `mapstructure:"passthrough_logs"`
 	CollectorCrashLogSnippetKiB int               `mapstructure:"collector_crash_log_snippet_kib"`
 	AutomaticConfigRollback     bool              `mapstructure:"automatic_config_rollback"`
 	UseHUPConfigReload          bool              `mapstructure:"use_hup_config_reload"`
 	ValidateConfig              bool              `mapstructure:"validate_config"`
+	ReportRawConfig             bool              `mapstructure:"report_raw_config"`
 	ConfigFiles                 []string          `mapstructure:"config_files"`
 	Arguments                   []string          `mapstructure:"args"`
 	Env                         map[string]string `mapstructure:"env"`
@@ -279,6 +274,10 @@ func (a Agent) Validate() error {
 		return errors.New("agent::config_apply_timeout must be valid duration")
 	}
 
+	if a.StopGracePeriod <= 0 {
+		return errors.New("agent::stop_grace_period must be positive")
+	}
+
 	for _, file := range a.ConfigFiles {
 		if !strings.HasPrefix(file, "$") {
 			continue
@@ -290,6 +289,12 @@ func (a Agent) Validate() error {
 
 	if runtime.GOOS == "windows" && a.UseHUPConfigReload {
 		return errors.New("agent::use_hup_config_reload is not supported on Windows")
+	}
+
+	// TODO: remove once the supervisor downloads and verifies packages.
+	// See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47272
+	if a.Package.Verifier.Type != VerifierTypeNone {
+		return errors.New("agent::package::verifier is not yet supported")
 	}
 
 	if err := a.validateFallbackConfigs(); err != nil {
@@ -359,9 +364,10 @@ var SpecialConfigFiles = []SpecialConfigFile{
 }
 
 type AgentDescription struct {
-	IdentifyingAttributes     map[string]string `mapstructure:"identifying_attributes"`
-	NonIdentifyingAttributes  map[string]string `mapstructure:"non_identifying_attributes"`
-	IncludeResourceAttributes bool              `mapstructure:"include_resource_attributes"`
+	IdentifyingAttributes       map[string]string `mapstructure:"identifying_attributes"`
+	NonIdentifyingAttributes    map[string]string `mapstructure:"non_identifying_attributes"`
+	IncludeResourceAttributes   bool              `mapstructure:"include_resource_attributes"`
+	IncludeSupervisorInstanceID bool              `mapstructure:"include_supervisor_instance_id"`
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
@@ -369,18 +375,48 @@ type AgentDescription struct {
 type Telemetry struct {
 	// TODO: Add more telemetry options
 	// Issue here: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/35582
-	Logs    Logs                           `mapstructure:"logs"`
-	Metrics Metrics                        `mapstructure:"metrics"`
-	Traces  otelconftelemetry.TracesConfig `mapstructure:"traces"`
+	Logs    Logs    `mapstructure:"logs"`
+	Metrics Metrics `mapstructure:"metrics"`
+	Traces  Traces  `mapstructure:"traces"`
 
 	Resource ResourceConfig `mapstructure:"resource"`
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
 
+// ResourceConfig is the supervisor's own telemetry resource configuration, with
+// backward-compatible support for legacy inline attributes.
 type ResourceConfig struct {
-	otelconftelemetry.ResourceConfig `mapstructure:",squash"`
-	DetectionDevelopment             configoptional.Optional[xotelconf.ExperimentalResourceDetection] `mapstructure:"detection/development,omitempty"`
+	config.Resource `mapstructure:",squash"`
+
+	DetectionDevelopment configoptional.Optional[xotelconf.ExperimentalResourceDetection] `mapstructure:"detection/development,omitempty"`
+	LegacyAttributes     map[string]any                                                   `mapstructure:",remain"`
+}
+
+var _ confmap.Validator = (*ResourceConfig)(nil)
+
+func (cfg *ResourceConfig) Validate() error {
+	// resource::attributes_list isn't currently supported by otelconf, so the supervisor's
+	// default values are put under resource::attributes. Since attributes_list would have a
+	// lower priority than attributes, we explicitly disallow it for now.
+	if cfg.AttributesList != nil {
+		return errors.New("resource::attributes_list is not currently supported, please use resource::attributes")
+	}
+
+	// mapstructure only supports map[string]any for ",remain" fields, but we need it to be equivalent to map[string]*string
+	for key, val := range cfg.LegacyAttributes {
+		switch val.(type) {
+		case nil, string:
+		default:
+			return fmt.Errorf("legacy resource attribute %q must be string or null", key)
+		}
+	}
+
+	if len(cfg.Attributes) > 0 && len(cfg.LegacyAttributes) > 0 {
+		return errors.New("resource::attributes cannot be used together with legacy inline resource attributes")
+	}
+
+	return nil
 }
 
 type HealthCheck struct {
@@ -419,6 +455,21 @@ type Logs struct {
 	// Processors allow configuration of log record processors to emit logs to
 	// any number of supported backends.
 	Processors []config.LogRecordProcessor `mapstructure:"processors,omitempty"`
+}
+
+type Traces struct {
+	// Level configures whether spans are emitted or not, the possible values are:
+	//  - "none" indicates that no tracing data should be collected;
+	//  - "basic" is the recommended and covers the basics of the service telemetry.
+	Level configtelemetry.Level `mapstructure:"level"`
+	// Propagators is a list of TextMapPropagators from the supported propagators list.
+	Propagators []string `mapstructure:"propagators"`
+
+	// Processors allow configuration of span processors to emit spans to
+	// any number of supported backends.
+	Processors []config.SpanProcessor `mapstructure:"processors,omitempty"`
+	// prevent unkeyed literal initialization
+	_ struct{}
 }
 
 type Metrics struct {
@@ -462,7 +513,6 @@ func DefaultSupervisor() Supervisor {
 			ReportsOwnLogs:                 false,
 			ReportsOwnTraces:               false,
 			ReportsHealth:                  true,
-			ReportsRemoteConfig:            false,
 			ReportsAvailableComponents:     false,
 			ReportsHeartbeat:               true,
 			AcceptsPackages:                false,
@@ -474,6 +524,7 @@ func DefaultSupervisor() Supervisor {
 			OrphanDetectionInterval:     5 * time.Second,
 			ConfigApplyTimeout:          5 * time.Second,
 			BootstrapTimeout:            3 * time.Second,
+			StopGracePeriod:             10 * time.Second,
 			PassthroughLogs:             false,
 			CollectorCrashLogSnippetKiB: 0,
 			ValidateConfig:              false,

@@ -96,6 +96,18 @@ all-groups:
 	@echo -e "\ncgo: $(CGO_MODS)"
 	@echo -e "\ngenerated: $(GENERATED_MODS)"
 
+# The test-group names CI shards on, derived from all-groups so the list lives
+# in exactly one place. Two semantic exclusions: category aggregates (a name X
+# is an aggregate when a sharded X-0 exists) and the property-based selections
+# that are not test groups.
+.PHONY: ci-groups
+ci-groups:
+	@$(MAKE) -s all-groups | sed -n 's/^\([a-z0-9-][a-z0-9-]*\):.*/\1/p' | \
+		awk 'BEGIN { split("integration cgo generated", x, " "); for (i in x) ex[x[i]] = 1 } \
+		     { n[NR] = $$0; seen[$$0] = 1 } \
+		     END { for (i = 1; i <= NR; i++) { g = n[i]; \
+		             if (g in ex) continue; if ((g "-0") in seen) continue; print g } }'
+
 .PHONY: all
 all: all-common goporto multimod-verify gotest otelcontribcol
 
@@ -166,7 +178,8 @@ tidylist:
 gotidy:
 	@for mod in $$(cat internal/tidylist/tidylist.txt); do \
 		echo "Tidying $$mod"; \
-		(cd $$mod && rm -rf go.sum && $(GOCMD) mod tidy -compat=$(GO_COMPAT_VERSION) && $(GOCMD) get toolchain@none) || exit $?; \
+		$(call retry,(cd $$mod && rm -rf go.sum && $(GOCMD) mod tidy -compat=$(GO_COMPAT_VERSION))); \
+		(cd $$mod && $(GOCMD) get toolchain@none) || exit 1; \
 	done
 
 .PHONY: bump-go-version
@@ -292,14 +305,12 @@ $(ALL_MODS):
 	@echo "Running target '$(TARGET)' in module '$@' as part of group '$(GROUP)'"
 	$(MAKE) --no-print-directory -C $@ $(TARGET)
 
-# datadogexporter and its integrationtest are the two heaviest modules to
-# type-check. Under `make -jN` they can run concurrently and the combined
-# memory peak OOM-kills the CI runner, so serialize them relative to each
-# other (each may still run alongside a lighter module). A plain prerequisite
-# is used so it works on the runner's GNU Make 4.3 (`.WAIT`/`.NOTPARALLEL`
-# prereqs need 4.4+).
-exporter/datadogexporter/integrationtest: exporter/datadogexporter
-pkg/datadog: exporter/datadogexporter/integrationtest
+# The datadog modules are the heaviest to type-check. Under `make -jN` they
+# can run concurrently and the combined memory peak OOM-kills the CI runner,
+# so serialize them relative to each other (each may still run alongside a
+# lighter module). A plain prerequisite is used so it works on the runner's
+# GNU Make 4.3 (`.WAIT`/`.NOTPARALLEL` prereqs need 4.4+).
+pkg/datadog: exporter/datadogexporter
 extension/datadogextension: pkg/datadog
 connector/datadogconnector: extension/datadogextension
 exporter/datadogexporter: internal/datadog
@@ -314,7 +325,7 @@ exporter/datadogexporter: internal/datadog
 # reading" or "no such file" errors from gofumpt/gci). Serialize each parent
 # relative to its children; unrelated modules still run in parallel.
 cmd/telemetrygen/internal/e2etest: cmd/telemetrygen
-exporter/elasticsearchexporter/integrationtest: exporter/elasticsearchexporter
+exporter/prometheusremotewriteexporter/compliance: exporter/prometheusremotewriteexporter
 extension/dbauth/awsiamdbauthextension: extension/dbauth
 extension/encoding/avrologencodingextension extension/encoding/awscloudwatchmetricstreamsencodingextension extension/encoding/awslogsencodingextension extension/encoding/azureencodingextension extension/encoding/googlecloudlogentryencodingextension extension/encoding/jaegerencodingextension extension/encoding/jsonlogencodingextension extension/encoding/otlpencodingextension extension/encoding/skywalkingencodingextension extension/encoding/textencodingextension extension/encoding/zipkinencodingextension: extension/encoding
 extension/observer/cfgardenobserver extension/observer/dockerobserver extension/observer/ecsobserver extension/observer/hostobserver extension/observer/k8sobserver: extension/observer
@@ -322,7 +333,8 @@ extension/storage/dbstorage extension/storage/filestorage extension/storage/redi
 extension/tailstorage/pebbletailstorageextension/integrationtest: extension/tailstorage/pebbletailstorageextension
 internal/aws/xray/testdata/sampleapp internal/aws/xray/testdata/sampleserver: internal/aws/xray
 internal/datadog/e2e: internal/datadog
-pkg/ottl/contexts/xprofile pkg/ottl/xottl: pkg/ottl
+pkg/ottl/contexts/xprofile pkg/ottl/contexts/xspanlink pkg/ottl/xottl: pkg/ottl
+receiver/prometheusremotewritereceiver/compliance: receiver/prometheusremotewritereceiver
 testbed/mockdatasenders/mockdatadogagentexporter: testbed
 
 # Trigger each module's delegation target
@@ -492,10 +504,14 @@ chlog-preview:
 chlog-update:
 	$(CHLOGGEN) update --config $(CHLOGGEN_CONFIG) --version $(VERSION)
 
+# OCB keeps an existing go.sum, so seeding it with the repo's verified sums leaves only collector-only modules for sum.golang.org to verify.
+seed-collector-go-sum = git ls-files -z '*go.sum' | xargs -0 cat | sort -u > cmd/$(1)/go.sum
+
 .PHONY: genotelcontribcol
 genotelcontribcol:
 	./internal/buildscripts/ocb-add-replaces.sh otelcontribcol
-	$(BUILDER) --skip-compilation --config cmd/otelcontribcol/builder-config-replaced.yaml
+	$(call seed-collector-go-sum,otelcontribcol)
+	@$(call retry,$(BUILDER) --skip-compilation --config cmd/otelcontribcol/builder-config-replaced.yaml)
 
 # Build the Collector executable.
 .PHONY: otelcontribcol
@@ -512,7 +528,8 @@ otelcontribcollite: genotelcontribcol
 .PHONY: genoteltestbedcol
 genoteltestbedcol:
 	./internal/buildscripts/ocb-add-replaces.sh oteltestbedcol
-	$(BUILDER) --skip-compilation --config cmd/oteltestbedcol/builder-config-replaced.yaml
+	$(call seed-collector-go-sum,oteltestbedcol)
+	@$(call retry,$(BUILDER) --skip-compilation --config cmd/oteltestbedcol/builder-config-replaced.yaml)
 
 # Build the Collector executable, with only components used in testbed.
 .PHONY: oteltestbedcol
@@ -586,14 +603,19 @@ define updatehelper
 endef
 
 
+# Extra flags for the `multimod sync` calls in update-otel. The update-otel workflow sets this to
+# --compute-versions-locally, which derives pseudo-versions from the local core checkout instead of
+# waiting on proxy.golang.org. Only valid when OTEL_VERSION/OTEL_STABLE_VERSION are commit hashes.
+MULTIMOD_SYNC_FLAGS ?=
+
 .PHONY: update-otel
 update-otel:
 	# Make sure cmd/otelcontribcol/go.mod and cmd/oteltestbedcol/go.mod are present
 	$(MAKE) genotelcontribcol
 	$(MAKE) genoteltestbedcol
-	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m stable --commit-hash "$(OTEL_STABLE_VERSION)"
+	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m stable --commit-hash "$(OTEL_STABLE_VERSION)" $(MULTIMOD_SYNC_FLAGS)
 	git add . && git commit -s -m "[chore] multimod update stable modules" ; \
-	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m beta --commit-hash "$(OTEL_VERSION)"
+	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m beta --commit-hash "$(OTEL_VERSION)" $(MULTIMOD_SYNC_FLAGS)
 	git add . && git commit -s -m "[chore] multimod update beta modules" ; \
 	$(MAKE) gotidy
 	$(call updatehelper,$(CORE_VERSIONS),./cmd/otelcontribcol/go.mod,./cmd/otelcontribcol/builder-config.yaml)
@@ -709,8 +731,7 @@ $(1)
 endef
 
 # List of directories where certificates are stored for unit tests.
-CERT_DIRS := receiver/signalfxreceiver/testdata \
-             receiver/splunkhecreceiver/testdata \
+CERT_DIRS := receiver/splunkhecreceiver/testdata \
              receiver/mongodbatlasreceiver/testdata/alerts/cert \
              receiver/mongodbreceiver/testdata/certs \
              receiver/cloudflarereceiver/testdata/cert
@@ -719,6 +740,27 @@ CERT_DIRS := receiver/signalfxreceiver/testdata \
 .PHONY: certs
 certs:
 	$(foreach dir, $(CERT_DIRS), $(call exec-command, @internal/buildscripts/gen-certs.sh -o $(dir)))
+
+# Extract the relative path of every module listed between "stable-base:" and "contrib-base:" in versions.yaml
+STABLE_MODULES := $(shell sed -n -e '/stable-base:/,/contrib-base:/ s/.*- github.com\/open-telemetry\/opentelemetry-collector-contrib/./p' versions.yaml)
+
+.PHONY: for-all-stable-target
+for-all-stable-target: $(STABLE_MODULES)
+
+# Construct new API state snapshots
+.PHONY: apidiff-build
+apidiff-build:
+	@$(MAKE) --silent for-all-stable-target TARGET="apidiff-build-mod"
+
+# Compare API state snapshots and log differences
+.PHONY: apidiff-compare
+apidiff-compare:
+	@$(MAKE) --silent for-all-stable-target TARGET="apidiff-compare-mod"
+
+# Compare API state snapshots and fail if there are differences
+.PHONY: apidiff-check
+apidiff-check:
+	@$(MAKE) --silent for-all-stable-target TARGET="apidiff-check-mod"
 
 .PHONY: multimod-verify
 multimod-verify:
@@ -768,7 +810,7 @@ SCHEMA_DIRS := $(shell find $(CURDIR) -path "*testdata*" -prune -o -path "*inter
 
 .PHONY: generate-schemas
 generate-schemas:
-	@$(foreach dir,$(SCHEMA_DIRS), go run $(SCHEMAGEN_PKG) $(abspath $(dir)) -o $(abspath $(dir));)
+	@$(foreach dir,$(SCHEMA_DIRS), $(SCHEMAGEN) $(abspath $(dir)) -o $(abspath $(dir));)
 
 .PHONY: checks
 checks:
