@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/collector/extension"
 	"go.uber.org/zap"
 	v1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/client-go/tools/cache"
@@ -29,15 +30,16 @@ var (
 
 type k8sObserver struct {
 	*endpointswatcher.EndpointsWatcher
-	telemetry             component.TelemetrySettings
-	podListerWatchers     []cache.ListerWatcher
-	serviceListerWatchers []cache.ListerWatcher
-	ingressListerWatchers []cache.ListerWatcher
-	nodeListerWatcher     cache.ListerWatcher
-	handler               *handler
-	once                  *sync.Once
-	stop                  chan struct{}
-	config                *Config
+	telemetry                   component.TelemetrySettings
+	podListerWatchers           []cache.ListerWatcher
+	serviceListerWatchers       []cache.ListerWatcher
+	ingressListerWatchers       []cache.ListerWatcher
+	endpointSliceListerWatchers []cache.ListerWatcher
+	nodeListerWatcher           cache.ListerWatcher
+	handler                     *handler
+	once                        *sync.Once
+	stop                        chan struct{}
+	config                      *Config
 }
 
 // Start will populate the cache.SharedInformers for pods and nodes as configured and run them as goroutines.
@@ -64,9 +66,12 @@ func (k *k8sObserver) Start(_ context.Context, _ component.Host) error {
 			for _, serviceListerWatcher := range k.serviceListerWatchers {
 				k.telemetry.Logger.Debug("creating and starting service informer")
 				serviceInformer := cache.NewSharedInformer(serviceListerWatcher, &v1.Service{}, 0)
-				if _, err := serviceInformer.AddEventHandler(k.handler); err != nil {
-					k.telemetry.Logger.Error("error adding event handler to service informer", zap.Error(err))
+				if k.config.ObserveServices || !k.config.ObserveEndpointSlices {
+					if _, err := serviceInformer.AddEventHandler(k.handler); err != nil {
+						k.telemetry.Logger.Error("error adding event handler to service informer", zap.Error(err))
+					}
 				}
+				k.handler.addServiceStore(serviceInformer.GetStore())
 				go serviceInformer.Run(k.stop)
 			}
 		}
@@ -86,6 +91,14 @@ func (k *k8sObserver) Start(_ context.Context, _ component.Host) error {
 				if _, err := ingressInformer.AddEventHandler(k.handler); err != nil {
 					k.telemetry.Logger.Error("error adding event handler to ingress informer", zap.Error(err))
 				}
+			}
+		}
+		if k.endpointSliceListerWatchers != nil {
+			for _, endpointSliceListerWatcher := range k.endpointSliceListerWatchers {
+				k.telemetry.Logger.Debug("creating and starting endpointslice informer")
+				endpointSliceInformer := cache.NewSharedInformer(endpointSliceListerWatcher, &discoveryv1.EndpointSlice{}, 0)
+				k.handler.addEndpointSliceStore(endpointSliceInformer.GetStore())
+				go endpointSliceInformer.Run(k.stop)
 			}
 		}
 	})
@@ -128,9 +141,13 @@ func newObserver(config *Config, set extension.Settings) (extension.Extension, e
 	}
 
 	var serviceListerWatchers []cache.ListerWatcher
-	if config.ObserveServices {
+	if config.ObserveServices || config.ObserveEndpointSlices {
 		serviceSelector := fields.Everything()
-		set.Logger.Debug("observing services")
+		if config.ObserveServices {
+			set.Logger.Debug("observing services")
+		} else {
+			set.Logger.Info("watching services to enrich EndpointSlice endpoints (requires get/list/watch RBAC on services)")
+		}
 
 		if len(config.Namespaces) == 0 {
 			serviceListerWatchers = []cache.ListerWatcher{cache.NewListWatchFromClient(restClient, "services", v1.NamespaceAll, serviceSelector)}
@@ -168,18 +185,35 @@ func newObserver(config *Config, set extension.Settings) (extension.Extension, e
 			}
 		}
 	}
-	h := &handler{idNamespace: set.ID.String(), endpoints: &sync.Map{}, logger: set.Logger}
+
+	var endpointSliceListerWatchers []cache.ListerWatcher
+	if config.ObserveEndpointSlices {
+		endpointSliceSelector := fields.Everything()
+		set.Logger.Debug("observing endpointslices")
+
+		if len(config.Namespaces) == 0 {
+			endpointSliceListerWatchers = []cache.ListerWatcher{cache.NewListWatchFromClient(client.DiscoveryV1().RESTClient(), "endpointslices", v1.NamespaceAll, endpointSliceSelector)}
+		} else {
+			endpointSliceListerWatchers = make([]cache.ListerWatcher, len(config.Namespaces))
+			for i, namespace := range config.Namespaces {
+				endpointSliceListerWatchers[i] = cache.NewListWatchFromClient(client.DiscoveryV1().RESTClient(), "endpointslices", namespace, endpointSliceSelector)
+			}
+		}
+	}
+
+	h := &handler{idNamespace: set.ID.String(), node: config.Node, endpoints: &sync.Map{}, logger: set.Logger}
 	obs := &k8sObserver{
-		EndpointsWatcher:      endpointswatcher.New(h, time.Second, set.Logger),
-		telemetry:             set.TelemetrySettings,
-		podListerWatchers:     podListerWatchers,
-		serviceListerWatchers: serviceListerWatchers,
-		nodeListerWatcher:     nodeListerWatcher,
-		ingressListerWatchers: ingressListerWatchers,
-		stop:                  make(chan struct{}),
-		config:                config,
-		handler:               h,
-		once:                  &sync.Once{},
+		EndpointsWatcher:            endpointswatcher.New(h, time.Second, set.Logger),
+		telemetry:                   set.TelemetrySettings,
+		podListerWatchers:           podListerWatchers,
+		serviceListerWatchers:       serviceListerWatchers,
+		nodeListerWatcher:           nodeListerWatcher,
+		ingressListerWatchers:       ingressListerWatchers,
+		endpointSliceListerWatchers: endpointSliceListerWatchers,
+		stop:                        make(chan struct{}),
+		config:                      config,
+		handler:                     h,
+		once:                        &sync.Once{},
 	}
 
 	return obs, nil
