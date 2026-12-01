@@ -738,15 +738,27 @@ func (tsp *tailSamplingSpanProcessor) samplingPolicyOnTick() bool {
 	}
 
 	// Resolve every trace due a decision this tick, taking its spans from
-	// storage once. In span-ingest mode, tick is a terminal cleanup path
-	// instead: finalize any still-pending trace as implicit not sampled
-	// without policy evaluation, so no candidate is collected for it.
+	// storage once. In span-ingest mode without drop policies, tick is a
+	// terminal cleanup path: finalize still-pending traces as implicit not
+	// sampled without policy evaluation (ingest is where Sampled/Dropped
+	// must happen). When drop policies are configured, ingest defers Sampled
+	// while a drop might still match later spans (#53807), so tick must run
+	// the normal policy evaluation on the accumulated batches.
 	candidates := make([]tickCandidate, 0, batchLen)
 	type pendingTake struct {
 		id    pcommon.TraceID
 		trace *TraceData
 	}
 	pending := make([]pendingTake, 0, batchLen)
+	spanIngestHasDrop := false
+	if tsp.cfg.SamplingStrategy == samplingStrategySpanIngest {
+		for _, p := range tsp.policies {
+			if p.isDrop {
+				spanIngestHasDrop = true
+				break
+			}
+		}
+	}
 	for id := range batch {
 		trace, ok := tsp.idToTrace[id]
 		if !ok {
@@ -760,7 +772,7 @@ func (tsp *tailSamplingSpanProcessor) samplingPolicyOnTick() bool {
 			continue
 		}
 
-		if tsp.cfg.SamplingStrategy == samplingStrategySpanIngest {
+		if tsp.cfg.SamplingStrategy == samplingStrategySpanIngest && !spanIngestHasDrop {
 			trace.decisionTime = time.Now()
 			trace.FinalDecision = samplingpolicy.NotSampled
 			globalTracesSampledByDecision[samplingpolicy.NotSampled]++

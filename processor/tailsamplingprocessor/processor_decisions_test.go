@@ -1300,6 +1300,67 @@ func TestSpanIngestTickCleansUpPendingWithoutPolicyEvaluation(t *testing.T) {
 	}, time.Second, 10*time.Millisecond)
 }
 
+// TestSpanIngestDropPolicyStillSamplesNonMatchingTraces covers #53807: with
+// sampling_strategy span-ingest, a drop policy that does not match the batch
+// defers Sampled at ingest so a later span could still be dropped. DecisionWait
+// must then evaluate policies (not implicit NotSampled) so always_sample can keep
+// the trace.
+func TestSpanIngestDropPolicyStillSamplesNonMatchingTraces(t *testing.T) {
+	nextConsumer := new(consumertest.TracesSink)
+	controller := newTestTSPController()
+
+	cfg := Config{
+		DecisionWait:     defaultTestDecisionWait,
+		NumTraces:        defaultNumTraces,
+		SamplingStrategy: samplingStrategySpanIngest,
+		DecisionCache: DecisionCacheConfig{
+			SampledCacheSize: 64,
+		},
+		PolicyCfgs: []PolicyCfg{
+			{
+				sharedPolicyCfg: sharedPolicyCfg{Name: "drop-health", Type: Drop},
+				DropCfg: DropCfg{
+					SubPolicyCfg: []AndSubPolicyCfg{{
+						sharedPolicyCfg: sharedPolicyCfg{
+							Name:               "is-health",
+							Type:               StringAttribute,
+							StringAttributeCfg: StringAttributeCfg{Key: "env", Values: []string{"health"}},
+						},
+					}},
+				},
+			},
+			{
+				sharedPolicyCfg: sharedPolicyCfg{Name: "keep-rest", Type: AlwaysSample},
+			},
+		},
+		Options: []Option{withTestController(controller)},
+	}
+
+	p, err := newTracesProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), nextConsumer, cfg)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	defer func(p processor.Traces) {
+		require.NoError(t, p.Shutdown(t.Context()))
+	}(p)
+
+	td := ptrace.NewTraces()
+	sp := td.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	sp.SetTraceID(pcommon.TraceID{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1})
+	sp.SetSpanID(pcommon.SpanID{1, 0, 0, 0, 0, 0, 0, 1})
+	sp.SetName("checkout")
+	sp.Attributes().PutStr("env", "prod")
+
+	require.NoError(t, p.ConsumeTraces(t.Context(), td))
+	// Ingest must stay pending: drop did not match, but Sampled is deferred.
+	require.Equal(t, 0, nextConsumer.SpanCount())
+
+	controller.waitForTick()
+	controller.waitForTick()
+	require.Eventually(t, func() bool {
+		return nextConsumer.SpanCount() == 1
+	}, time.Second, 10*time.Millisecond)
+}
+
 func TestSpanIngestEvaluatesOnlyIncomingBatch(t *testing.T) {
 	nextConsumer := new(consumertest.TracesSink)
 	controller := newTestTSPController()
