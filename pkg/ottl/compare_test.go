@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 )
 
@@ -544,6 +546,41 @@ func TestCompareMixedCollections(t *testing.T) {
 				if c.Less(a, b) || c.LessEqual(a, b) || c.Greater(a, b) || c.GreaterEqual(a, b) {
 					t.Errorf("ordering should be unsupported for %T and %T", a, b)
 				}
+			}
+		})
+	}
+}
+
+func TestCompareNestedTypedCollections(t *testing.T) {
+	// attributes["nested"] = [["a", "b"]]
+	nestedSlice := pcommon.NewValueSlice()
+	require.NoError(t, nestedSlice.Slice().AppendEmpty().SetEmptySlice().FromRaw([]any{"a", "b"}))
+	// attributes["nested"] = {"k": ["a", "b"]}
+	nestedMap := pcommon.NewValueMap()
+	require.NoError(t, nestedMap.Map().PutEmptySlice("k").FromRaw([]any{"a", "b"}))
+
+	split := []string{"a", "b"} // Split("a|b", "|")
+
+	for _, tt := range []struct {
+		name         string
+		typed, other any
+	}{
+		// [Split("a|b", "|")] == [["a", "b"]]
+		{"list literal and list literal", []any{split}, []any{[]any{"a", "b"}}},
+		// [Split("a|b", "|")] == attributes["nested"]
+		{"list literal and pdata slice", []any{split}, nestedSlice.Slice()},
+		{"list literal and pdata value", []any{split}, nestedSlice},
+		// {"k": Split("a|b", "|")} == {"k": ["a", "b"]}
+		{"map literal and map literal", map[string]any{"k": split}, map[string]any{"k": []any{"a", "b"}}},
+		// {"k": Split("a|b", "|")} == attributes["nested"]
+		{"map literal and pdata map", map[string]any{"k": split}, nestedMap.Map()},
+		{"map literal and pdata value", map[string]any{"k": split}, nestedMap},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := NewValueComparator()
+			for _, pair := range [][2]any{{tt.typed, tt.other}, {tt.other, tt.typed}} {
+				assert.True(t, c.Equal(pair[0], pair[1]), "Equal(%T, %T)", pair[0], pair[1])
+				assert.False(t, c.NotEqual(pair[0], pair[1]), "NotEqual(%T, %T)", pair[0], pair[1])
 			}
 		})
 	}

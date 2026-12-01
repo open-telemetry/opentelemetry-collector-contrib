@@ -373,8 +373,9 @@ func (p *ottlValueComparator) compare(a, b any, op compareOp) bool {
 	if a == nil && b == nil {
 		return op == eq || op == lte || op == gte
 	}
-	// Normalize mixed collection representations before dispatching on the left side.
-	if (op == eq || op == ne) && reflect.TypeOf(a) != reflect.TypeOf(b) {
+	// Normalize collection representations before dispatching on the left side.
+	// This also normalizes typed collections nested in an OTTL literal.
+	if op == eq || op == ne {
 		kind := comparisonCollectionKind(a)
 		if (kind == reflect.Slice || kind == reflect.Map) && kind == comparisonCollectionKind(b) {
 			a = normalizeComparisonCollection(a)
@@ -452,12 +453,41 @@ func comparisonCollectionKind(value any) reflect.Kind {
 	}
 }
 
-// normalizeComparisonCollection converts a typed slice or string-keyed map
-// to its OTTL literal representation, preserving nil and the element types.
+// normalizeComparisonCollection converts a collection to its OTTL literal
+// representation, preserving nil and recursively normalizing nested collections.
 func normalizeComparisonCollection(value any) any {
-	switch value.(type) {
-	case []any, map[string]any:
+	switch value := value.(type) {
+	case []byte:
 		return value
+	case pcommon.Slice:
+		return normalizeComparisonCollection(value.AsRaw())
+	case pcommon.Map:
+		return normalizeComparisonCollection(value.AsRaw())
+	case pcommon.Value:
+		switch value.Type() {
+		case pcommon.ValueTypeSlice:
+			return normalizeComparisonCollection(value.Slice())
+		case pcommon.ValueTypeMap:
+			return normalizeComparisonCollection(value.Map())
+		}
+	case []any:
+		if value == nil {
+			return []any(nil)
+		}
+		items := make([]any, len(value))
+		for i := range value {
+			items[i] = normalizeComparisonCollection(value[i])
+		}
+		return items
+	case map[string]any:
+		if value == nil {
+			return map[string]any(nil)
+		}
+		items := make(map[string]any, len(value))
+		for key, item := range value {
+			items[key] = normalizeComparisonCollection(item)
+		}
+		return items
 	}
 	v := reflect.ValueOf(value)
 	switch v.Kind() {
@@ -467,7 +497,7 @@ func normalizeComparisonCollection(value any) any {
 		}
 		items := make([]any, v.Len())
 		for i := range items {
-			items[i] = v.Index(i).Interface()
+			items[i] = normalizeComparisonCollection(v.Index(i).Interface())
 		}
 		return items
 	case reflect.Map:
@@ -480,7 +510,7 @@ func normalizeComparisonCollection(value any) any {
 		items := make(map[string]any, v.Len())
 		iter := v.MapRange()
 		for iter.Next() {
-			items[iter.Key().String()] = iter.Value().Interface()
+			items[iter.Key().String()] = normalizeComparisonCollection(iter.Value().Interface())
 		}
 		return items
 	default:
