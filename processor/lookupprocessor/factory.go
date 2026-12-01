@@ -27,6 +27,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/dns"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/json"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/noop"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/vcenter"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/yaml"
 )
 
@@ -88,11 +89,12 @@ func (f *lookupProcessorFactory) registerSources(factories []lookupsource.Source
 
 func defaultSources() map[string]lookupsource.SourceFactory {
 	return map[string]lookupsource.SourceFactory{
-		"noop": noop.NewFactory(),
-		"yaml": yaml.NewFactory(),
-		"json": json.NewFactory(),
-		"csv":  csv.NewFactory(),
-		"dns":  dns.NewFactory(),
+		"noop":    noop.NewFactory(),
+		"yaml":    yaml.NewFactory(),
+		"json":    json.NewFactory(),
+		"csv":     csv.NewFactory(),
+		"dns":     dns.NewFactory(),
+		"vcenter": vcenter.NewFactory(),
 	}
 }
 
