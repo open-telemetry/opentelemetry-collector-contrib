@@ -38,7 +38,7 @@ resourceMetrics:
                         stringValue: telemetry
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{process}"
           - description: Number of buffers allocated.
             name: postgresql.bgwriter.buffers.allocated
             sum:
@@ -135,7 +135,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{event}"
           - description: Number of times disk blocks were found already in the buffer cache.
             name: postgresql.blks_hit
             sum:
@@ -822,7 +822,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{block}"
           - description: The number of commits.
             name: postgresql.commits
             sum:
@@ -850,7 +850,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{commit}"
           - description: Configured maximum number of client connections allowed
             gauge:
               dataPoints:
@@ -1606,7 +1606,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The amount of data delayed in replication.
             gauge:
               dataPoints:
@@ -1646,7 +1646,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{rollback}"
           - description: The number of rows in the database.
             name: postgresql.rows
             sum:
@@ -1808,7 +1808,7 @@ resourceMetrics:
                         stringValue: live
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{row}"
           - description: The number of sequential scans.
             name: postgresql.sequential_scans
             sum:
