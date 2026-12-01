@@ -1,5 +1,5 @@
 change_type: bug_fix
-component: pkg/stanza
+component: pkg/fileconsumer
 note: Close discarded file handles when newly discovered files have duplicate fingerprints.
 issues: [53135]
 subtext:
