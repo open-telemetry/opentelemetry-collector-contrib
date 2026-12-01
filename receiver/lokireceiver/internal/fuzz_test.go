@@ -23,6 +23,6 @@ func FuzzParseRequest(f *testing.F) {
 		case 2:
 			req.Header.Add("Content-Encoding", "deflat")
 		}
-		_, _ = ParseRequest(req)
+		_, _ = ParseRequest(req, DefaultMaxRequestBodySize)
 	})
 }
