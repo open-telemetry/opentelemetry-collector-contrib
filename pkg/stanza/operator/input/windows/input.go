@@ -165,12 +165,13 @@ func (i *Input) Start(persister operator.Persister) error {
 		if err := subscription.Open(i.startAt, 0, i.channel, i.query, i.path, i.bookmark); err != nil {
 			if isNonTransientError(err) {
 				errorString := "failed to open local subscription"
+				if closeErr := i.bookmark.Close(); closeErr != nil {
+					i.Logger().Error("Failed to close bookmark", zap.Error(closeErr))
+				}
 				if !i.ignoreChannelErrors {
-					_ = i.bookmark.Close()
 					return fmt.Errorf("%s, error: %w", errorString, err)
 				}
 				i.Logger().Warn(errorString, zap.Error(err))
-				_ = i.bookmark.Close()
 				return nil
 			}
 			i.Logger().Warn("Transient error opening local subscription, continuing", zap.Error(err))

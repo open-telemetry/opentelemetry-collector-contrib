@@ -171,6 +171,51 @@ func TestInputStart_BookmarkOpenErrorLogsStopRemoteSessionError(t *testing.T) {
 	assert.Contains(t, logs.All()[0].ContextMap()["error"], "close session error")
 }
 
+// TestInputStart_LocalSubscriptionErrorLogsBookmarkCloseError ensures errors closing the bookmark
+// during local subscription failure cleanup are logged regardless of ignore_channel_errors.
+func TestInputStart_LocalSubscriptionErrorLogsBookmarkCloseError(t *testing.T) {
+	for _, ignoreChannelErrors := range []bool{false, true} {
+		name := "fail_on_error"
+		if ignoreChannelErrors {
+			name = "ignore_channel_errors"
+		}
+		t.Run(name, func(t *testing.T) {
+			persister := testutil.NewMockPersister("")
+			require.NoError(t, persister.Set(t.Context(), "test-channel", []byte("<BookmarkList/>")))
+
+			t.Cleanup(mockWithDeferredRestore(&evtCreateBookmark, func(_ *uint16) (uintptr, error) {
+				return 1, nil
+			}))
+			t.Cleanup(mockWithDeferredRestore(&evtSubscribe, func(_ uintptr, _ windows.Handle, _, _ *uint16, _, _, _ uintptr, _ uint32) (uintptr, error) {
+				return 0, windows.ERROR_EVT_CHANNEL_NOT_FOUND
+			}))
+			t.Cleanup(mockWithDeferredRestore(&evtClose, func(_ uintptr) error {
+				return errors.New("close bookmark error")
+			}))
+
+			core, logs := observer.New(zap.ErrorLevel)
+			input := newInput(component.TelemetrySettings{
+				Logger: zap.New(core),
+			})
+			input.channel = "test-channel"
+			input.startAt = "beginning"
+			input.ignoreChannelErrors = ignoreChannelErrors
+			input.pollInterval = 1 * time.Second
+
+			err := input.Start(persister)
+			if ignoreChannelErrors {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, "failed to open local subscription")
+			}
+
+			require.Equal(t, 1, logs.Len())
+			assert.Equal(t, "Failed to close bookmark", logs.All()[0].Message)
+			assert.Contains(t, logs.All()[0].ContextMap()["error"], "close bookmark error")
+		})
+	}
+}
+
 // TestInputStart_RemoteAccessDeniedError ensures the input correctly handles remote access denied errors asynchronously.
 func TestInputStart_RemoteAccessDeniedError(t *testing.T) {
 	persister := testutil.NewMockPersister("")
