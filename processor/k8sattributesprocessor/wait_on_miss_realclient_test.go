@@ -51,7 +51,7 @@ func newRealEnv(t *testing.T, assoc []kube.Association, rules kube.ExtractionRul
 		pod := &api_v1.Pod{
 			ObjectMeta: meta_v1.ObjectMeta{Name: p.name, Namespace: p.ns, UID: types.UID(p.uid), Labels: map[string]string{"app": p.name}},
 			Spec:       api_v1.PodSpec{HostNetwork: p.hostNetwork},
-			Status:     api_v1.PodStatus{PodIP: p.ip},
+			Status:     api_v1.PodStatus{PodIP: p.ip, HostIP: p.hostIP},
 		}
 		_, err := cs.CoreV1().Pods(p.ns).Create(t.Context(), pod, meta_v1.CreateOptions{})
 		require.NoError(t, err)
@@ -83,6 +83,7 @@ func newRealEnv(t *testing.T, assoc []kube.Association, rules kube.ExtractionRul
 
 type testPod struct {
 	name, ns, uid, ip string
+	hostIP            string // the node's IP
 	hostNetwork       bool
 }
 
@@ -149,12 +150,26 @@ func TestWaitOnMissHostNetworkPods(t *testing.T) {
 		timeout = 500 * time.Millisecond
 		nodeIP  = "192.168.1.10"
 	)
-	hn := testPod{name: "kube-proxy-x", ns: "kube-system", uid: "u-hn", ip: nodeIP, hostNetwork: true}
-	normal := testPod{name: "app-x", ns: "ns1", uid: "u-app", ip: "10.0.0.7"}
+	hn := testPod{name: "kube-proxy-x", ns: "kube-system", uid: "u-hn", ip: nodeIP, hostIP: nodeIP, hostNetwork: true}
+	normal := testPod{name: "app-x", ns: "ns1", uid: "u-app", ip: "10.0.0.7", hostIP: "192.168.1.11"}
 
-	t.Run("connection IP of a hostNetwork pod misses and waits the full timeout (current behavior)", func(t *testing.T) {
+	t.Run("connection IP of a hostNetwork pod is a node IP: no match and no wait", func(t *testing.T) {
 		env := newRealEnv(t, assocBy(connSrc), podLabelRules, timeout, hn)
 		d, enriched := env.process(t, nil, nodeIP)
+		assert.False(t, enriched, "a node IP identifies no single pod")
+		assert.Less(t, d, timeout/3)
+	})
+
+	t.Run("a host process on a node that has a cached pod is not waited for either", func(t *testing.T) {
+		env := newRealEnv(t, assocBy(connSrc), podLabelRules, timeout, normal)
+		d, enriched := env.process(t, nil, normal.hostIP)
+		assert.False(t, enriched)
+		assert.Less(t, d, timeout/3)
+	})
+
+	t.Run("an IP no cached pod belongs to is still waited for", func(t *testing.T) {
+		env := newRealEnv(t, assocBy(connSrc), podLabelRules, timeout, hn)
+		d, enriched := env.process(t, nil, "192.168.1.99")
 		assert.False(t, enriched)
 		assert.GreaterOrEqual(t, d, timeout*9/10)
 	})

@@ -75,7 +75,7 @@ Time spent waiting for a pod or namespace cache miss. Only recorded when wait_on
 
 ### otelcol.k8s.wait.passthroughs
 
-Number of cache misses passed through without waiting, because the waiter cap was reached, the key recently timed out, the circuit breaker was open, or the batch deadline had already been used up. Only recorded when wait_on_miss_timeout is set.
+Number of cache misses passed through without waiting, because the waiter cap was reached, the key recently timed out, the circuit breaker was open, the batch deadline had already been used up, or the key is an IP that belongs to a node and so can never match a pod. Only recorded when wait_on_miss_timeout is set.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
@@ -86,7 +86,7 @@ Number of cache misses passed through without waiting, because the waiter cap wa
 | Name | Description | Values | Semantic Convention |
 | ---- | ----------- | ------ | ------------------- |
 | lookup_kind | What a cache lookup was for. | Str: ``pod``, ``namespace`` | - |
-| passthrough_reason | Why a lookup that missed the cache was passed through without waiting. | Str: ``waiter_cap``, ``negative_cache``, ``breaker_open``, ``deadline_exhausted`` | - |
+| passthrough_reason | Why a lookup that missed the cache was passed through without waiting. | Str: ``waiter_cap``, ``negative_cache``, ``breaker_open``, ``deadline_exhausted``, ``unindexable`` | - |
 
 ### otelcol.k8s.watcher.cronjob.added
 

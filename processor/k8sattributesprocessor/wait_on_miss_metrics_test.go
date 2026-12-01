@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
@@ -121,6 +122,23 @@ func TestWaitOnMissMetrics(t *testing.T) {
 		_, err := kp.processLogs(ctx, podLog())
 		require.NoError(t, err)
 		assert.Equal(t, map[[2]string]uint64{{"pod", "canceled"}: 1}, waitHistogramCounts(t, tel))
+	})
+
+	t.Run("a miss for a node IP is counted as an unindexable passthrough", func(t *testing.T) {
+		kp, nc, tel := newMetricsTestProcessor(t, time.Second)
+		kp.podAssociations = []kube.Association{{Sources: []kube.AssociationSource{{From: "resource_attribute", Name: "k8s.pod.ip"}}}}
+		nc.nodeIPs = map[string]bool{"192.168.1.10": true}
+		ld := plog.NewLogs()
+		rl := ld.ResourceLogs().AppendEmpty()
+		rl.Resource().Attributes().PutStr("k8s.pod.ip", "192.168.1.10")
+		rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+		_, err := kp.processLogs(t.Context(), ld)
+		require.NoError(t, err)
+		metadatatest.AssertEqualK8sWaitPassthroughs(t, tel, []metricdata.DataPoint[int64]{
+			sumPoint(1, kindPod, attribute.String("passthrough_reason", "unindexable")),
+		}, metricdatatest.IgnoreTimestamp())
+		_, err = tel.GetMetric("otelcol.k8s.wait.duration")
+		require.Error(t, err, "nothing waited")
 	})
 
 	t.Run("nothing is recorded when waiting is off", func(t *testing.T) {

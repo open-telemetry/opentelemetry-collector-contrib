@@ -253,7 +253,10 @@ wait_on_miss_max_waiters: 100
   added to a record enriched before the IP was assigned.
 - A namespace is waited for only when namespace labels or annotations are extracted, because otherwise the namespace cache is not populated.
 - A pod that is cached but ignored (it matches `exclude`) is not waited for.
-- A pod on the host network shares its node's IP, so records matched by the connection IP cannot be matched to it. They are treated as any other miss and wait for the timeout.
+- An IP that belongs to a node is not waited for. A pod on the host network shares its node's IP, so it is not indexed under the connection IP (nor under the default IP keys),
+  and a lookup by that IP can never match a pod. The processor knows the IPs of the nodes that have a cached pod, and passes a miss for one of them through
+  without waiting, whether it comes from the connection, the `k8s.pod.ip` attribute or the `host.name` attribute. The first lookup for a node IP the cache has not seen yet waits once.
+  To attribute a pod on the host network, match it by pod UID, or by pod name and namespace.
 
 ### Limits on waiting
 
@@ -292,7 +295,7 @@ Recorded only when `wait_on_miss_timeout` is set, with no pod or key in any attr
 - `otelcol.k8s.wait.duration`: time spent waiting, by `lookup_kind` (`pod` or `namespace`) and `wait_outcome` (`found`, `timeout` or `canceled`).
   A high share of `timeout` means waiting is not helping. `canceled` means the sender gave up first.
 - `otelcol.k8s.wait.passthroughs`: misses passed through without waiting, by `lookup_kind` and `passthrough_reason`
-  (`waiter_cap`, `negative_cache`, `breaker_open` or `deadline_exhausted`). `waiter_cap` means the cap is too low or there is a burst of unmatchable records.
+  (`waiter_cap`, `negative_cache`, `breaker_open`, `deadline_exhausted` or `unindexable`). `waiter_cap` means the cap is too low or there is a burst of unmatchable records.
 
 ## Pod IP reuse and misattribution
 

@@ -126,6 +126,13 @@ type IgnoredPodChecker interface {
 	IsIgnoredPod(PodIdentifier) bool
 }
 
+// NodeIPChecker is implemented by clients that know the IPs of the nodes that have a cached pod.
+// An IP that belongs to a node (shared by every hostNetwork pod on it, and by processes on the
+// node itself) identifies no single pod, so a lookup for it can never succeed.
+type NodeIPChecker interface {
+	IsNodeIP(ip string) bool
+}
+
 // PodPeeker is implemented by clients that can look up a pod without counting
 // a lookup miss, for repeating a lookup that was already counted.
 type PodPeeker interface {
@@ -166,6 +173,7 @@ type Pod struct {
 	JobUID         string
 	CronJobUID     string
 	HostNetwork    bool
+	HostIPs        []string // the IPs of the node the pod runs on
 
 	// Containers specifies all containers in this pod.
 	Containers PodContainers

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,8 +38,12 @@ import (
 
 // WatchClient is the main interface provided by this package to a kubernetes cluster.
 type WatchClient struct {
-	m                      sync.RWMutex
-	changes                changeSet
+	m       sync.RWMutex
+	changes changeSet
+
+	nodeIPMu               sync.Mutex
+	nodeIPRefs             map[string]int      // node IP -> number of cached pods on that node
+	podHostIPs             map[string][]string // pod UID -> the node IPs it was counted under
 	deleteMut              sync.Mutex
 	logger                 *zap.Logger
 	kc                     kubernetes.Interface
@@ -1165,6 +1170,65 @@ func (c *WatchClient) PeekPod(identifier PodIdentifier) (*Pod, bool) {
 	return pod, true
 }
 
+// podHostIPs returns the distinct IPs of the node the pod runs on.
+func podHostIPs(pod *api_v1.Pod) []string {
+	var ips []string
+	add := func(ip string) {
+		if ip != "" && !slices.Contains(ips, ip) {
+			ips = append(ips, ip)
+		}
+	}
+	add(pod.Status.HostIP)
+	for i := range pod.Status.HostIPs {
+		add(pod.Status.HostIPs[i].IP)
+	}
+	return ips
+}
+
+// trackHostIPs counts the pod under the IPs of its node, replacing any earlier count for it.
+func (c *WatchClient) trackHostIPs(uid string, ips []string) {
+	if uid == "" {
+		return
+	}
+	c.nodeIPMu.Lock()
+	defer c.nodeIPMu.Unlock()
+	c.untrackHostIPsLocked(uid)
+	if len(ips) == 0 {
+		return
+	}
+	if c.nodeIPRefs == nil {
+		c.nodeIPRefs = map[string]int{}
+		c.podHostIPs = map[string][]string{}
+	}
+	for _, ip := range ips {
+		c.nodeIPRefs[ip]++
+	}
+	c.podHostIPs[uid] = ips
+}
+
+func (c *WatchClient) untrackHostIPs(uid string) {
+	c.nodeIPMu.Lock()
+	defer c.nodeIPMu.Unlock()
+	c.untrackHostIPsLocked(uid)
+}
+
+func (c *WatchClient) untrackHostIPsLocked(uid string) {
+	for _, ip := range c.podHostIPs[uid] {
+		c.nodeIPRefs[ip]--
+		if c.nodeIPRefs[ip] <= 0 {
+			delete(c.nodeIPRefs, ip)
+		}
+	}
+	delete(c.podHostIPs, uid)
+}
+
+// IsNodeIP reports whether ip belongs to a node that has a cached pod.
+func (c *WatchClient) IsNodeIP(ip string) bool {
+	c.nodeIPMu.Lock()
+	defer c.nodeIPMu.Unlock()
+	return c.nodeIPRefs[ip] > 0
+}
+
 // IsIgnoredPod reports whether the identifier is cached for a pod that is ignored.
 func (c *WatchClient) IsIgnoredPod(identifier PodIdentifier) bool {
 	c.m.RLock()
@@ -1493,6 +1557,8 @@ func removeUnnecessaryPodData(pod *api_v1.Pod, rules ExtractionRules) *api_v1.Po
 		},
 		Status: api_v1.PodStatus{
 			PodIP:     pod.Status.PodIP,
+			HostIP:    pod.Status.HostIP,
+			HostIPs:   pod.Status.HostIPs,
 			StartTime: pod.Status.StartTime,
 		},
 		Spec: api_v1.PodSpec{
@@ -1860,6 +1926,7 @@ func (c *WatchClient) podFromAPI(pod *api_v1.Pod) *Pod {
 		JobUID:         "",
 		Address:        pod.Status.PodIP,
 		HostNetwork:    pod.Spec.HostNetwork,
+		HostIPs:        podHostIPs(pod),
 		PodUID:         string(pod.UID),
 		StartTime:      pod.Status.StartTime,
 	}
@@ -2032,6 +2099,7 @@ func (c *WatchClient) getIdentifiersFromAssoc(pod *Pod) []PodIdentifier {
 
 func (c *WatchClient) addOrUpdatePod(pod *api_v1.Pod) {
 	newPod := c.podFromAPI(pod)
+	c.trackHostIPs(newPod.PodUID, newPod.HostIPs)
 	newIdentifiers := c.getIdentifiersFromAssoc(newPod)
 	var staleRequests []deleteRequest
 
@@ -2072,6 +2140,7 @@ func (c *WatchClient) addOrUpdatePod(pod *api_v1.Pod) {
 }
 
 func (c *WatchClient) forgetPod(pod *api_v1.Pod) {
+	c.untrackHostIPs(string(pod.UID))
 	// Look up the cached pod using its UID. Unlike dynamic status attributes (such as IP addresses)
 	// which may be cleared or missing in the final DELETE event payload, the Pod UID is immutable
 	// and guaranteed to be present. Using the cached pod ensures we generate and clean up all keys

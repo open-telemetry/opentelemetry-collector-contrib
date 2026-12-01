@@ -30,6 +30,7 @@ type notifyingClient struct {
 	nsCalls      int // GetNamespace calls
 	changedCalls int // PodChanged and NamespaceChanged calls
 	peekCalls    int
+	nodeIPs      map[string]bool
 }
 
 func (n *notifyingClient) PodChanged(kube.PodIdentifier) <-chan struct{} { return n.changed() }
@@ -54,6 +55,12 @@ func (n *notifyingClient) GetPod(id kube.PodIdentifier) (*kube.Pod, bool) {
 		n.getCalls++
 	}
 	return p, ok
+}
+
+func (n *notifyingClient) IsNodeIP(ip string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.nodeIPs[ip]
 }
 
 func (n *notifyingClient) PeekPod(id kube.PodIdentifier) (*kube.Pod, bool) {

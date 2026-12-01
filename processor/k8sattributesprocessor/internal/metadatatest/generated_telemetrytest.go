@@ -55,7 +55,7 @@ func AssertEqualK8sWaitDuration(t *testing.T, tt *componenttest.Telemetry, dps [
 func AssertEqualK8sWaitPassthroughs(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.wait.passthroughs",
-		Description: "Number of cache misses passed through without waiting, because the waiter cap was reached, the key recently timed out, the circuit breaker was open, or the batch deadline had already been used up. Only recorded when wait_on_miss_timeout is set. [Development]",
+		Description: "Number of cache misses passed through without waiting, because the waiter cap was reached, the key recently timed out, the circuit breaker was open, the batch deadline had already been used up, or the key is an IP that belongs to a node and so can never match a pod. Only recorded when wait_on_miss_timeout is set. [Development]",
 		Unit:        "{lookup}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,

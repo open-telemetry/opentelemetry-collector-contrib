@@ -131,7 +131,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	errs = errors.Join(errs, err)
 	builder.K8sWaitPassthroughs, err = builder.meter.Int64Counter(
 		"otelcol.k8s.wait.passthroughs",
-		metric.WithDescription("Number of cache misses passed through without waiting, because the waiter cap was reached, the key recently timed out, the circuit breaker was open, or the batch deadline had already been used up. Only recorded when wait_on_miss_timeout is set. [Development]"),
+		metric.WithDescription("Number of cache misses passed through without waiting, because the waiter cap was reached, the key recently timed out, the circuit breaker was open, the batch deadline had already been used up, or the key is an IP that belongs to a node and so can never match a pod. Only recorded when wait_on_miss_timeout is set. [Development]"),
 		metric.WithUnit("{lookup}"),
 	)
 	errs = errors.Join(errs, err)

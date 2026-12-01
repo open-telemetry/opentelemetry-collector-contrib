@@ -11,6 +11,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/k8sattributesprocessor/internal/kube"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/k8sattributesprocessor/internal/metadata"
@@ -229,13 +230,19 @@ func (w *waitOnMiss) release() { w.waiters.Add(-1) }
 // passes or ctx is done. A key that recently timed out, or any lookup over the
 // waiter cap, gets no wait. changed is nil when the client cannot signal. It
 // stops when lookup reports the entry resolved.
-func (w *waitOnMiss) wait(ctx context.Context, deadline time.Time, key missKey, changed func() <-chan struct{}, lookup func(retry bool) bool) {
+func (w *waitOnMiss) wait(ctx context.Context, deadline time.Time, key missKey, changed func() <-chan struct{}, unmatchable func() bool, lookup func(retry bool) bool) {
 	if w == nil || deadline.IsZero() || changed == nil {
 		lookup(false)
 		return
 	}
 	ch := changed() // fetch before lookup so no change is missed
 	if lookup(false) {
+		return
+	}
+	if unmatchable != nil && unmatchable() {
+		// The key can never be matched (an IP shared by the pods of a node), so waiting is pointless
+		// and says nothing about whether waiting helps.
+		w.recordPassthrough(ctx, key, "unindexable")
 		return
 	}
 	remaining := time.Until(deadline)
@@ -305,7 +312,11 @@ func (w *waitOnMiss) getPod(ctx context.Context, c kube.Client, deadline time.Ti
 	}
 	peeker, canPeek := c.(kube.PodPeeker)
 	ignored, _ := c.(kube.IgnoredPodChecker)
-	w.wait(ctx, deadline, missKey{pod: id}, changed, func(retry bool) bool {
+	var unmatchable func() bool
+	if nodes, ok := c.(kube.NodeIPChecker); ok {
+		unmatchable = func() bool { return isNodeIPKey(nodes, id) }
+	}
+	w.wait(ctx, deadline, missKey{pod: id}, changed, unmatchable, func(retry bool) bool {
 		// only the first lookup counts as a lookup miss; retries must not inflate the metric
 		if retry && canPeek {
 			pod, found = peeker.PeekPod(id)
@@ -329,8 +340,25 @@ func (w *waitOnMiss) waitForNamespace(ctx context.Context, c kube.Client, deadli
 	if n, ok := c.(kube.ChangeNotifier); ok {
 		changed = func() <-chan struct{} { return n.NamespaceChanged(namespace) }
 	}
-	w.wait(ctx, deadline, missKey{ns: namespace}, changed, func(bool) bool {
+	w.wait(ctx, deadline, missKey{ns: namespace}, changed, nil, func(bool) bool {
 		_, found := c.GetNamespace(namespace)
 		return found
 	})
+}
+
+// isNodeIPKey reports whether the identifier looks the pod up by an IP that belongs to a node: the
+// connection IP, or the k8s.pod.ip or host.name resource attributes. Other keys are never checked.
+func isNodeIPKey(nodes kube.NodeIPChecker, id kube.PodIdentifier) bool {
+	for i := range id {
+		src := id[i].Source
+		if src.From == "" {
+			break
+		}
+		ipKey := src.From == kube.ConnectionSource ||
+			(src.From == kube.ResourceSource && (src.Name == string(conventions.K8SPodIPKey) || src.Name == string(conventions.HostNameKey)))
+		if ipKey && nodes.IsNodeIP(id[i].Value) {
+			return true
+		}
+	}
+	return false
 }
