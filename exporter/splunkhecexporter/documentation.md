@@ -16,7 +16,7 @@ sending_queue:
     storage: null              # default
     num_consumers: 10          # default
     batch:
-        enabled: true          # FEATURE(pkg.exporterhelper.queueBatchEnabled)
+        enabled: false         # true if enabling the pkg.exporterhelper.queueBatchEnabled feature gate
         flush_timeout: 200ms   # default
         sizer: items           # default
         min_size: 8192         # default
@@ -28,6 +28,22 @@ sending_queue:
 ## Internal Telemetry
 
 The following telemetry is emitted by this component.
+
+### otelcol_exporter_dropped_unsupported_profile_records
+
+Number of eBPF profile records dropped during conversion because their measurement type is unsupported or ambiguous.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {record} | Sum | Int | true | Development |
+
+### otelcol_exporter_splunkhec_approaching_capacity
+
+Number of accepted requests for which Splunk HEC reported its queue or ack channel is approaching capacity (response codes 24 and 25).
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {request} | Sum | Int | true | Development |
 
 ### otelcol_exporter_splunkhec_heartbeats_failed
 
