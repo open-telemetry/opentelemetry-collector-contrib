@@ -27,7 +27,7 @@ require (
 	go.opentelemetry.io/collector/receiver/receivertest v0.166.1-0.20261201174533-4e78b49de7a0
 	go.opentelemetry.io/collector/scraper v0.166.1-0.20261201174533-4e78b49de7a0
 	go.opentelemetry.io/collector/scraper/scraperhelper v0.166.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/strmatch v0.166.1-0.20261201174533-4e78b49de7a0
+	go.opentelemetry.io/collector/strmatch v0.0.0-20261201174533-4e78b49de7a0
 	go.opentelemetry.io/otel v1.47.0
 	go.uber.org/goleak v1.3.0
 	go.uber.org/multierr v1.11.0
@@ -55,7 +55,7 @@ require (
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
-	github.com/gobwas/glob v0.2.3 // indirect
+	github.com/gobwas/glob v1.1.0 // indirect
 	github.com/google/go-tpm v0.9.9-0.20260124013517-8f8f42cba0de // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hashicorp/go-version v1.9.0 // indirect
