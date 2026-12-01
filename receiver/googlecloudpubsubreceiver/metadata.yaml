@@ -18,7 +18,7 @@ telemetry:
       enabled: true
       stability: development
       description: Number of times a message couldn't be decoded by the configured encoder
-      unit: "1"
+      unit: "{error}"
       sum:
         value_type: int
         monotonic: true
@@ -29,7 +29,7 @@ telemetry:
       enabled: true
       stability: development
       description: Number of times the stream (re)starts due to a Pub/Sub servers connection close
-      unit: "1"
+      unit: "{restart}"
       sum:
         value_type: int
         monotonic: true
