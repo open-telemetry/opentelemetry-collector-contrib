@@ -2196,12 +2196,12 @@ var standardTests = []metricsTransformTest{
 			metricBuilder(pmetric.MetricTypeGauge, "metric1", "label1", "label2").
 				addIntDatapoint(1, 2, 3, "label1-value1", "label2-value1").
 				addIntDatapoint(1, 2, 3, "label1-value1", "label2-value1").
-				addIntDatapoint(1, 2, 1, "label1-value1", "label2-value2").addDescription("foobar").build(),
+				addIntDatapoint(1, 2, 1, "label1-value1", "label2-value2").addDescription("foobaz").build(),
 		},
 		out: []pmetric.Metric{
 			metricBuilder(pmetric.MetricTypeGauge, "metric1", "label1", "label2").
 				addIntDatapoint(1, 2, 6, "label1-value1", "label2-value1").
-				addIntDatapoint(1, 2, 1, "label1-value1", "label2-value2").addDescription("foobar").build(),
+				addIntDatapoint(1, 2, 1, "label1-value1", "label2-value2").addDescription("foobaz").build(),
 		},
 	},
 	{
