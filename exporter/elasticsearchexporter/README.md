@@ -7,7 +7,7 @@
 | Distributions | [contrib] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aexporter%2Felasticsearch%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aexporter%2Felasticsearch) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aexporter%2Felasticsearch%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aexporter%2Felasticsearch) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=exporter_elasticsearch)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=exporter_elasticsearch&displayType=list) |
-| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@JaredTan95](https://www.github.com/JaredTan95), [@blakerouse](https://www.github.com/blakerouse), [@carsonip](https://www.github.com/carsonip), [@lahsivjar](https://www.github.com/lahsivjar) |
+| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@JaredTan95](https://www.github.com/JaredTan95), [@blakerouse](https://www.github.com/blakerouse), [@carsonip](https://www.github.com/carsonip), [@lahsivjar](https://www.github.com/lahsivjar), [@osullivandonal](https://www.github.com/osullivandonal) |
 
 [development]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#development
 [beta]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#beta
@@ -257,6 +257,32 @@ Span events are stored in separate documents. They will be routed with `data_str
 
 Attribute `elasticsearch.index` will be removed from the final document if exists.
 
+**Example indexed document:**
+
+```json
+{
+  "@timestamp": "1730039445123.456789",
+  "attributes": {
+    "attr.foo": "attr.foo.value"
+  },
+  "data_stream": {
+    "dataset": "attr.dataset.otel",
+    "namespace": "resource.attribute.namespace",
+    "type": "logs"
+  },
+  "observed_timestamp": "1730039445123.456789",
+  "resource": {
+    "attributes": {
+      "resource.attr.foo": "resource.attr.foo.value"
+    }
+  },
+  "scope": {},
+  "body": {
+    "text": "foo"
+  }
+}
+```
+
 | Signal    | Supported          |
 | --------- | ------------------ |
 | Logs      | :white_check_mark: |
@@ -272,6 +298,29 @@ Attribute `elasticsearch.index` will be removed from the final document if exist
 In `ecs` mapping mode, the Elasticsearch Exporter maps fields from
 [OpenTelemetry Semantic Conventions][SemConv] (version 1.22.0) to [Elastic Common Schema][ECS] where possible.
 This mode may be used for compatibility with existing dashboards that work with ECS.
+
+**Example indexed document:**
+
+```json
+{
+  "@timestamp": "2024-10-27T14:30:45.123456789Z",
+  "application": "myapp",
+  "attrKey1": "abc",
+  "attrKey2": "def",
+  "data_stream": {
+    "dataset": "generic",
+    "namespace": "default",
+    "type": "logs"
+  },
+  "error": {
+    "stacktrace": "no no no no"
+  },
+  "message": "hello world",
+  "service": {
+    "name": "myservice"
+  }
+}
+```
 
 | Signal    | `ecs`              |
 | --------- | ------------------ |
@@ -297,6 +346,16 @@ of a log record as the exact content of the Elasticsearch document without any t
 This mapping mode is intended for use cases where the client wishes to have complete control over
 the Elasticsearch document structure.
 
+**Example indexed document:**
+
+```json
+{
+  "@timestamp": "2024-03-12T20:00:41.123456789Z",
+  "id": 1,
+  "key": "value"
+}
+```
+
 | Signal    | `bodymap`          |
 | --------- | ------------------ |
 | Logs      | :white_check_mark: |
@@ -308,6 +367,22 @@ the Elasticsearch document structure.
 
 In the `none` mapping mode the Elasticsearch Exporter produces documents with the original
 field names of from the OTLP data structures.
+
+**Example indexed document:**
+
+```json
+{
+  "@timestamp": "2024-10-27T14:30:45.123456789Z",
+  "Scope.name": "",
+  "Scope.version": "",
+  "Scope.keyInt": 42,
+  "Scope.keyStr": "val str",
+  "SeverityNumber": 0,
+  "TraceFlags": 0,
+  "Attributes.o.sub_i": 19,
+  "Attributes.s": "baz"
+}
+```
 
 | Signal    | `none`             |
 | --------- | ------------------ |
@@ -324,6 +399,22 @@ The `raw` mapping mode is identical to `none`, except for two differences:
    while in `raw` mode they are not.
  - In `none` mode span events are mapped with an `Events.` prefix,
    while in `raw` mode they are not.
+
+**Example indexed document:**
+
+```json
+{
+  "@timestamp": "2024-10-27T14:30:45.123456789Z",
+  "Scope.name": "",
+  "Scope.version": "",
+  "Scope.keyInt": 42,
+  "Scope.keyStr": "val str",
+  "SeverityNumber": 0,
+  "TraceFlags": 0,
+  "o.sub_i": 19,
+  "s": "baz"
+}
+```
 
 | Signal    | `raw `             |
 | --------- | ------------------ |
@@ -504,6 +595,26 @@ set to `delta` or `cumulative`. This matches the ES OTLP endpoint. This field is
 
 `temporality` is a time series dimension: cumulative and delta series with the same name and attributes are stored as **separate**
 time series. This allows aggregations to apply the correct semantics (sum for delta, and subtraction for cumulative).
+
+### Exemplars
+
+In OTel mapping mode, metric [exemplars](https://opentelemetry.io/docs/specs/otel/metrics/data-model/#exemplars) are sent to Elasticsearch when connected to Elasticsearch 9.6.0 or later.
+Each exemplar is written as its own document to a dedicated `exemplars-<dataset>-<namespace>` data stream (separate from
+the `metrics-*` stream), matching the Elasticsearch OTLP endpoint. The exemplar document carries the parent series
+dimensions (`resource.*`, `scope.*`, `attributes.*`, `unit`,`metric_name`, `temporality`) plus the exemplar's `value`,
+`trace_id`, `span_id`, and `filtered_attributes`.
+
+Exemplars are attached to gauge, sum, histogram, exponential histogram datapoints, summary has no exemplars.
+
+This feature is behind the feature gate `exporter.elasticsearch.Exemplars` (alpha, disabled by default). To enable:
+
+```sh 
+--feature-gates=exporter.elasticsearch.Exemplars
+```
+
+Support is detected automatically via [version detection](#elasticsearch-version-detection):
+when the feature gate is disabled, or the version detection is disabled (`version_detection.enabled: false`), or the
+connected Elasticsearch is older than 9.6.0, exemplars are dropped. Exemplars are only sent in OTel mapping mode.
 
 ### Metrics dynamic templates
 
@@ -844,3 +955,41 @@ warnings above. To resolve this, you can either:
 - Apply a `cumulativetodelta` processor.
 
 For more details, see [Metrics data ingestion](https://www.elastic.co/docs/reference/opentelemetry/compatibility/limitations#metrics-data-ingestion).
+
+### "histogram <metric-name> bounds are not sorted or are not unique, ignoring"
+
+Symptom: `elasticsearchexporter` logs a warning under `validation errors` similar to:
+
+```
+warn    elasticsearchexporter/exporter.go:387  validation errors
+{
+  "otelcol.component.id": "elasticsearch/otel",
+  "otelcol.component.kind": "exporter",
+  "otelcol.signal": "metrics",
+  "error": "histogram \"<metric-name>\" bounds are not sorted or are not unique, ignoring"
+}
+```
+
+Explicit-bounds histograms must have strictly increasing (sorted and unique)
+`explicitBounds`. Data points that violate this are dropped, matching the
+behavior of the Elasticsearch OTLP endpoint. Check the source that produced the
+metric.
+
+### "invalid number data point <metric-name>, wrong ValueType Empty"
+
+Symptom: `elasticsearchexporter` logs a warning under `validation errors` similar to:
+
+```
+warn    elasticsearchexporter/exporter.go:...  validation errors
+{
+ "otelcol.component.id": "elasticsearch",
+ "otelcol.component.kind": "exporter",
+ "otelcol.signal": "metrics",
+ "error": "invalid number data point \"<metric-name>\", wrong ValueType Empty"
+}
+```
+
+Number (gauge/sum) data points without a value are dropped during validation,
+matching the behavior of the Elasticsearch OTLP endpoint. Dropped data points
+are counted by the `otelcol.elasticsearch.datapoints.dropped` internal metric
+(with `error.type=number_value_missing`). Check the source that produced the metric.

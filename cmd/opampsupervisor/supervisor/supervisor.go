@@ -36,7 +36,6 @@ import (
 	"go.opentelemetry.io/collector/config/configtelemetry"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/service/telemetry/otelconftelemetry"
 	"go.opentelemetry.io/contrib/bridges/otelzap"
 	telemetryconfig "go.opentelemetry.io/contrib/otelconf/v0.3.0"
 	"go.opentelemetry.io/otel/attribute"
@@ -46,7 +45,7 @@ import (
 	"go.uber.org/multierr"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	gyaml "go.yaml.in/yaml/v3"
+	gyaml "go.yaml.in/yaml/v4"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/internal/metadata"
@@ -87,6 +86,8 @@ const (
 )
 
 const maxBufferedCustomMessages = 10
+
+const configApplyInterruptedMessage = "Remote configuration application was interrupted by a Supervisor restart"
 
 type configState struct {
 	// Supervisor-assembled config to be given to the Collector.
@@ -386,6 +387,16 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	s.persistentState, err = loadOrCreatePersistentState(s.persistentStateFilePath(), s.config.Agent.InstanceID, s.telemetrySettings.Logger)
 	if err != nil {
 		return err
+	}
+	// Complete the interrupted request before callbacks can replace it with a new config.
+	// The persisted failure is sent on connect and participates in normal startup rollback.
+	lastRemoteConfigStatus := s.persistentState.GetLastRemoteConfigStatus()
+	if s.config.Capabilities.AcceptsRemoteConfig && lastRemoteConfigStatus.GetStatus() == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING {
+		lastRemoteConfigStatus.Status = protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED
+		lastRemoteConfigStatus.ErrorMessage = configApplyInterruptedMessage
+		if saveErr := s.persistentState.SetLastRemoteConfigStatus(lastRemoteConfigStatus); saveErr != nil {
+			s.telemetrySettings.Logger.Error("Could not save last remote config status", zap.Error(saveErr))
+		}
 	}
 
 	if s.config.Capabilities.AcceptsPackages {
@@ -1405,6 +1416,7 @@ func (s *Supervisor) composeOpAMPExtensionConfig() []byte {
 		"PID":                        s.pidProvider.PID(),
 		"PPIDPollInterval":           orphanPollInterval,
 		"ReportsAvailableComponents": s.config.Capabilities.ReportsAvailableComponents,
+		"ReportRawConfig":            s.config.Agent.ReportRawConfig,
 		"IncludeResourceAttributes":  s.config.Agent.Description.IncludeResourceAttributes,
 	}
 	err := s.opampextensionTemplate.Execute(
@@ -1493,7 +1505,7 @@ func normalizeTelemetryResourceConfig(conf *confmap.Conf) error {
 		return nil
 	}
 
-	var resourceCfg otelconftelemetry.ResourceConfig
+	var resourceCfg config.ResourceConfig
 	if err := confmap.NewFromStringMap(resourceMap).Unmarshal(&resourceCfg); err != nil {
 		return err
 	}

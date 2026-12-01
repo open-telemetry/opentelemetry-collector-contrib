@@ -9,9 +9,11 @@ import (
 	"crypto/fips140"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1159,6 +1161,17 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 		return
 	}
 
+	// Drop rows without digest_text before diffing and ranking. MySQL aggregates statements that
+	// overflow performance_schema_digests_size into a single row with NULL schema, digest and
+	// digest_text; that row cannot be obfuscated or attributed to a query and would otherwise
+	// occupy a top_query_count slot.
+	fetched := len(queries)
+	queries = slices.DeleteFunc(queries, func(q topQuery) bool { return q.digestText == "" })
+	if droppedQueries := fetched - len(queries); droppedQueries > 0 {
+		m.logger.Debug("dropped top queries due to missing digest_text",
+			zap.Int("count", droppedQueries))
+	}
+
 	sumTimerWaitInPicoSecondsDiff := make([]int64, len(queries))
 	for i, q := range queries {
 		if cached, diff := m.cacheAndDiff(q.schemaName, q.digest, "sum_timer_wait", q.sumTimerWaitInPicoSeconds); cached && diff > 0 {
@@ -1250,7 +1263,7 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 }
 
 func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
-	samples, err := m.sqlclient.getQuerySamples(m.config.QuerySampleCollection.MaxRowsPerQuery, m.detectedVersion.supportsProcesslist())
+	samples, err := m.sqlclient.getQuerySamples(m.config.QuerySampleCollection.MaxRowsPerQuery, m.detectedVersion.supportsProcesslist(), m.detectedVersion.supportsDataLockWaits())
 	if err != nil {
 		m.logger.Error("Failed to fetch query samples", zap.Error(err))
 		errs.AddPartial(1, err)
@@ -1311,6 +1324,8 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 			queryPlanHash = queryPlanCacheID
 		}
 
+		blockerDetailsJSON, blockerCount := m.deriveBlockingCount(sample.blockerDetails)
+
 		m.lb.RecordDbServerQuerySampleEvent(
 			recordCtx,
 			now,
@@ -1337,6 +1352,8 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 			networkPeerAddress,
 			networkPeerPort,
 			sample.clientName,
+			blockerCount,
+			blockerDetailsJSON,
 		)
 
 		// The plan describes the statement rather than this execution of it, so it carries neither the
@@ -1403,6 +1420,42 @@ func createCacheKey(dbName, digestTextHash string) string {
 func getDigestTextHash(digestText string) string {
 	sum := sha256.Sum256([]byte(digestText))
 	return hex.EncodeToString(sum[:])
+}
+
+// blockerJSONEntry is one element of the raw blockers JSON produced by
+// querySample.tmpl. SessionID is nil when that blocker's PROCESSLIST_ID
+// couldn't be resolved (a LEFT JOIN miss, e.g. the blocker disconnected
+// between reads).
+type blockerJSONEntry struct {
+	ThreadID  int64  `json:"thread_id"`
+	SessionID *int64 `json:"session_id"`
+}
+
+// deriveBlockingCount parses the raw blockers JSON and returns the
+// normalized JSON to emit as mysql.blocking.blocker.details and the blocker
+// count for mysql.blocking.blocker.count. An empty input means blocking
+// isn't measurable on this engine/version (MariaDB, MySQL <8.0.11) and is
+// passed through as-is rather than normalized to "[]", so "not measured"
+// stays distinguishable from "measured and not blocked". Malformed JSON is
+// treated as "not blocked" rather than propagated.
+func (m *mySQLScraper) deriveBlockingCount(blockersJSON string) (normalizedBlockersJSON string, blockerCount int64) {
+	if blockersJSON == "" {
+		return "", 0
+	}
+	var blockers []blockerJSONEntry
+	if err := json.Unmarshal([]byte(blockersJSON), &blockers); err != nil {
+		m.logger.Warn("Failed to parse mysql.blocking.blocker.details; treating as not blocked", zap.Error(err))
+		return "[]", 0
+	}
+	if len(blockers) == 0 {
+		return "[]", 0
+	}
+	normalized, err := json.Marshal(blockers)
+	if err != nil {
+		m.logger.Warn("Failed to re-marshal mysql.blocking.blocker.details; treating as not blocked", zap.Error(err))
+		return "[]", 0
+	}
+	return string(normalized), int64(len(blockers))
 }
 
 // contextWithTraceparent extracts a W3C TraceContext traceparent from the given
