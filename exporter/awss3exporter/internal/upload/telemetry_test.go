@@ -32,6 +32,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/awss3exporter/internal/metadatatest"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
 
 func newTestTelemetry(t *testing.T) (*Telemetry, *componenttest.Telemetry) {
@@ -215,10 +216,16 @@ func TestS3ManagerUploadTelemetry(t *testing.T) {
 			}
 
 			tel, tt := newTestTelemetry(t)
+			opts := []ManagerOpt{WithTelemetry(tel)}
+			if tc.compression.IsCompressed() {
+				w, err := xcompression.NewWriterFactory().NewWriter(tc.compression, configcompression.CompressionParams{Level: configcompression.DefaultCompressionLevel})
+				require.NoError(t, err)
+				opts = append(opts, WithCompressionWriter(w))
+			}
 			sm := NewS3Manager(zap.NewNop(), "my-bucket",
 				&PartitionKeyBuilder{PartitionFormat: "year=%Y", FilePrefix: "signal-data-", Metadata: "logs", FileFormat: "json", Compression: tc.compression},
 				s3.New(s3.Options{BaseEndpoint: aws.String(endpoint), Region: "local", UsePathStyle: true, Retryer: aws.NopRetryer{}}),
-				"STANDARD", WithTelemetry(tel))
+				"STANDARD", opts...)
 
 			ctx := t.Context()
 			if tc.wantErrType == "timeout" {
