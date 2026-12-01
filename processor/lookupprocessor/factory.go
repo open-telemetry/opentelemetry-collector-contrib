@@ -24,6 +24,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/csv"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/dns"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/noop"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/vcenter"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/yaml"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/lookupsource"
 )
@@ -62,10 +63,11 @@ type lookupProcessorFactory struct {
 
 func defaultSources() map[string]lookupsource.SourceFactory {
 	return map[string]lookupsource.SourceFactory{
-		"noop": noop.NewFactory(),
-		"yaml": yaml.NewFactory(),
-		"csv":  csv.NewFactory(),
-		"dns":  dns.NewFactory(),
+		"noop":    noop.NewFactory(),
+		"yaml":    yaml.NewFactory(),
+		"csv":     csv.NewFactory(),
+		"dns":     dns.NewFactory(),
+		"vcenter": vcenter.NewFactory(),
 	}
 }
 
