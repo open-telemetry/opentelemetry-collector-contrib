@@ -200,9 +200,11 @@ func (operator *Input) runJournalctl(ctx context.Context, jctl *journalctl) erro
 			if err = operator.Write(ctx, entry); err != nil {
 				operator.Logger().Error("failed to write entry", zap.Error(err))
 			}
-			// Write does not report a failed export, so a canceled context is
-			// the only sign that the entry may not have been delivered. Do not
-			// move the cursor past it, so it is read again after a restart.
+			// Write reports a failed export only when the
+			// stanza.synchronousLogEmitter feature gate is enabled, and the
+			// cursor still moves past it. A canceled context means the entry
+			// may not have been delivered. Do not move the cursor past it, so
+			// it is read again after a restart.
 			if ctx.Err() != nil {
 				return
 			}

@@ -67,8 +67,14 @@ func (r *receiver) Start(ctx context.Context, host component.Host) error {
 
 // consumeEntries is the callback of the batching emitter. The batching emitter
 // flushes from its own goroutine, so there is no caller to return the error to.
+// Nothing reads the entries after a flush, so they go back to the pool even
+// when the next consumer fails.
 func (r *receiver) consumeEntries(ctx context.Context, entries []*entry.Entry) {
-	_ = r.consumeEntriesWithError(ctx, entries)
+	if err := r.consumeEntriesWithError(ctx, entries); err != nil {
+		for _, e := range entries {
+			entry.Put(e)
+		}
+	}
 }
 
 // consumeEntriesWithError converts the entries, sends them to the next
