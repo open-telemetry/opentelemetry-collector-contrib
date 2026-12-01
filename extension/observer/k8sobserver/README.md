@@ -81,8 +81,8 @@ All fields are optional.
 |------------------------|-----------|------------------| ---- |
 | auth_type              | string    | `serviceAccount` | How to authenticate to the K8s API server.  This can be one of `none` (for no auth), `serviceAccount` (to use the standard service account token provided to the agent pod), or `kubeConfig` to use credentials from `~/.kube/config`. |
 | node                   | string    | <no value>       | The node name to limit the discovery of pod, port, node, and endpointslice endpoints. Providing no value (the default) results in discovering endpoints for all available nodes. For endpointslice endpoints, filtering is performed client-side against each endpoint's `nodeName` (endpoints without a `nodeName` are skipped when `node` is set); API watch volume is not reduced. |
-| observe_pods           | bool      | `true`           | Whether to report observer pod and port endpoints. If `true` and `node` is specified it will only discover pod and port endpoints whose `spec.nodeName` matches the provided node name. If `true` and `node` isn't specified, it will discover all available pod and port endpoints. Please note that Collector connectivity to pods from other nodes is dependent on your cluster configuration and isn't guaranteed. | 
-| observe_nodes          | bool      | `false`          | Whether to report observer k8s.node endpoints. If `true` and `node` is specified it will only discover node endpoints whose `metadata.name` matches the provided node name. If `true` and `node` isn't specified, it will discover all available node endpoints. Please note that Collector connectivity to nodes is dependent on your cluster configuration and isn't guaranteed.| 
+| observe_pods           | bool      | `true`           | Whether to report observer pod and port endpoints. If `true` and `node` is specified it will only discover pod and port endpoints whose `spec.nodeName` matches the provided node name. If `true` and `node` isn't specified, it will discover all available pod and port endpoints. Please note that Collector connectivity to pods from other nodes is dependent on your cluster configuration and isn't guaranteed. |
+| observe_nodes          | bool      | `false`          | Whether to report observer k8s.node endpoints. If `true` and `node` is specified it will only discover node endpoints whose `metadata.name` matches the provided node name. If `true` and `node` isn't specified, it will discover all available node endpoints. Please note that Collector connectivity to nodes is dependent on your cluster configuration and isn't guaranteed.|
 | observe_services       | bool      | `false`          | Whether to report observer k8s.service endpoints.|
 | observe_ingresses      | bool      | `false`          | Whether to report observer k8s.ingress endpoints.|
 | observe_endpointslices | bool      | `false`          | Whether to report observer `k8s.endpointslice` endpoints (one per eligible backend address and port, joined with its backing Kubernetes Service). Requires RBAC `get`, `list`, and `watch` permissions on both `discovery.k8s.io/endpointslices` and core `services` (even when `observe_services` is `false`). Skips FQDN slices, portless slices, slices whose backing Service is missing or whose Service ownerReference UID does not match the joined Service, non-primary IP family slices on dual-stack Services (headless Services fall back to another eligible IP family only when no primary-family endpoints are eligible; if any primary-family endpoint is eligible, secondary-only backends remain excluded), and endpoints with `ready == false` or `terminating == true` (`publishNotReadyAddresses` may report `ready: true` for unready Pods). If `node` is set, only endpoints whose `nodeName` matches `node` are emitted (filtered client-side). |
@@ -195,7 +195,7 @@ data:
         observe_services: true
         observe_ingresses: true
         observe_endpointslices: true
-    
+
     receivers:
       receiver_creator:
         watch_observers: [k8s_observer]
@@ -216,7 +216,7 @@ data:
                 - container
                 - pod
                 - node
-    
+
     exporters:
       otlp_grpc:
         endpoint: <OTLP_ENDPOINT>
