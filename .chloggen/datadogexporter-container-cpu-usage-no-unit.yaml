@@ -10,7 +10,7 @@ component: exporter/datadog
 note: Stop setting a unit on `container.cpu.usage` to avoid unit conflicts with Datadog Agent container checks.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [TODO]
+issues: [53811]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
