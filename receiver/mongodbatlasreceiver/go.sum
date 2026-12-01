@@ -76,8 +76,8 @@ github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd/go.mod h1:6dJ
 github.com/modern-go/reflect2 v1.0.2/go.mod h1:yWuevngMOJpCy52FWWMvUC8ws7m/LJsjYzDa0/r8luk=
 github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee h1:W5t00kpgFdJifH4BDsTlE89Zl93FEloxaWZfGcifgq8=
 github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee/go.mod h1:yWuevngMOJpCy52FWWMvUC8ws7m/LJsjYzDa0/r8luk=
-github.com/mongodb-forks/digest v1.2.0 h1:v/4Kvjpg3Lqc/1/6bkUvZo79CDLyOn+EHk5LbQ978cM=
-github.com/mongodb-forks/digest v1.2.0/go.mod h1:2DybgaymXifU4fyhwS/aBr83nBAvFUpbnb9THQ0VIvU=
+github.com/mongodb-forks/digest v1.2.1 h1:0luzO2o6pYTRKssS6nXQNW3IJhy9zEUWhgJjc7ii3ek=
+github.com/mongodb-forks/digest v1.2.1/go.mod h1:2DybgaymXifU4fyhwS/aBr83nBAvFUpbnb9THQ0VIvU=
 github.com/pierrec/lz4/v4 v4.1.34 h1:5cPY8+z/ffHDpF6Pvv5FffjtZOJJQEiG75267Ol3QtU=
 github.com/pierrec/lz4/v4 v4.1.34/go.mod h1:R7aiqKav9M7+k1JW19D7y7rcavDvw9Te/YTdFJyNXBs=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
