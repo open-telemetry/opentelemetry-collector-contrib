@@ -10,8 +10,9 @@ $defs:
     properties:
       enabled:
         description: 'Enabled indicates whether to convert resource attributes to
-          telemetry attributes. Default is `false`. Deprecated: Use Included and Excluded
-          instead. To convert all resource attributes, set Included to ["*"].'
+          telemetry attributes. Default is `false`. Deprecated: [v0.160.0] Use Included
+          and Excluded instead. To convert all resource attributes, set Included to
+          ["*"].'
         type: boolean
       exclude_service_attributes:
         description: 'ExcludeServiceAttributes indicates whether to exclude `service.name`,
@@ -19,7 +20,7 @@ $defs:
           converted to metric attributes. Default is `false`. When set to `true`,
           these attributes will not be added to metric labels since they are already
           mapped to Prometheus `job` and `instance` labels respectively. Deprecated:
-          Use Excluded instead. To exclude service attributes, add "service.name",
+          [v0.160.0] Use Excluded instead. To exclude service attributes, add "service.name",
           "service.instance.id", and "service.namespace" to Excluded.'
         type: boolean
       excluded:
