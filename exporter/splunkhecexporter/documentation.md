@@ -16,7 +16,7 @@ sending_queue:
     storage: null              # default
     num_consumers: 10          # default
     batch:
-        enabled: true          # FEATURE(pkg.exporterhelper.queueBatchEnabled)
+        enabled: false         # true if enabling the pkg.exporterhelper.queueBatchEnabled feature gate
         flush_timeout: 200ms   # default
         sizer: items           # default
         min_size: 8192         # default
@@ -36,6 +36,14 @@ Number of eBPF profile records dropped during conversion because their measureme
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
 | {record} | Sum | Int | true | Development |
+
+### otelcol_exporter_splunkhec_approaching_capacity
+
+Number of accepted requests for which Splunk HEC reported its queue or ack channel is approaching capacity (response codes 24 and 25).
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {request} | Sum | Int | true | Development |
 
 ### otelcol_exporter_splunkhec_heartbeats_failed
 
