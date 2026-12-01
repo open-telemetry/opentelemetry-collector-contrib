@@ -264,6 +264,7 @@ func addMessageAttributes(m producer.ProducerMessage, r *plog.LogRecord) error {
 	// IP header
 	r.Attributes().PutInt("flow.ip_tos", int64(pm.IpTos))
 	r.Attributes().PutInt("flow.ip_ttl", int64(pm.IpTtl))
+	r.Attributes().PutInt("flow.ip_protocol", int64(pm.Proto))
 	r.Attributes().PutInt("flow.ip_flags", int64(pm.IpFlags))
 	r.Attributes().PutInt("flow.fragment_id", int64(pm.FragmentId))
 	r.Attributes().PutInt("flow.fragment_offset", int64(pm.FragmentOffset))
