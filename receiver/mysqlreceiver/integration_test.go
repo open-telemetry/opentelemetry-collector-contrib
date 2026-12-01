@@ -534,6 +534,32 @@ func TestVersionCompatibility(t *testing.T) {
 			wantDataLockWaits: true,
 		},
 		{
+			// Last version before the data_lock_waits blocker query can run: it
+			// needs outer references in derived tables (MySQL 8.0.14+), so with
+			// the gate at 8.0.11 the whole query sample statement failed here.
+			// No official ARM64 image; skipped on ARM hosts like MySQL 5.7.
+			name:              "MySQL 8.0.13",
+			image:             "mysql:8.0.13",
+			wantProduct:       dbProductMySQL,
+			wantSampleTextCol: true,
+			wantReplicaStatus: false,
+			wantRedoLogStats:  true,
+			wantBackupAdmin:   true,
+			wantDataLockWaits: false,
+		},
+		{
+			// First version on which the data_lock_waits blocker query runs.
+			// No official ARM64 image; skipped on ARM hosts like MySQL 5.7.
+			name:              "MySQL 8.0.14",
+			image:             "mysql:8.0.14",
+			wantProduct:       dbProductMySQL,
+			wantSampleTextCol: true,
+			wantReplicaStatus: false,
+			wantRedoLogStats:  true,
+			wantBackupAdmin:   true,
+			wantDataLockWaits: true,
+		},
+		{
 			// mysql:5.7 has no official ARM64 image; this case is skipped on
 			// ARM hosts (e.g. Apple Silicon). MySQL 5.7 does not support query_sample_text.
 			name:              "MySQL 5.7",
