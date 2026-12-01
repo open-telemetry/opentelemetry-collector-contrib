@@ -40,6 +40,10 @@ const (
 	defaultServiceName                  = "unknown_service:mysql"
 	innodbRedoLogCurrentLSNStatusKey    = "Innodb_redo_log_current_lsn"
 	innodbRedoLogCheckpointLSNStatusKey = "Innodb_redo_log_checkpoint_lsn"
+	// sessionStatusIdleBlocker is the mysql.session.status value querySample.tmpl
+	// reports for a session that is idle itself but holds a row lock another
+	// session waits on.
+	sessionStatusIdleBlocker = "idle_blocker"
 )
 
 // otelUUIDv5Namespace is the UUID v5 namespace for deriving service.instance.id,
@@ -1296,7 +1300,18 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 
 	for i := range samples {
 		sample := &samples[i]
-		if sample.digestText == "" {
+		// An idle blocker is kept even with no statement text. Its last command
+		// can be one that performance_schema records with a NULL SQL_TEXT --
+		// COM_STMT_CLOSE, COM_INIT_DB, COM_PING, COM_RESET_CONNECTION -- and
+		// COM_STMT_CLOSE in particular ends every prepared statement, so it is
+		// the normal case for application drivers rather than an edge case.
+		// These rows are sampled solely so waiters' blocker ids resolve to a
+		// session, and session id, user and client identify the blocker even
+		// when its text is unavailable; dropping them puts back the
+		// "(unknown session)" the blocker branch in querySample.tmpl exists to
+		// remove. Every other text-less row is still dropped, as it carries no
+		// activity worth reporting.
+		if sample.digestText == "" && sample.sessionStatus != sessionStatusIdleBlocker {
 			droppedSamples++
 			continue
 		}
@@ -1306,9 +1321,15 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 		networkPeerAddress := clientAddress
 		networkPeerPort := clientPort
 
-		obfuscatedQuery, obfErr := m.obfuscator.obfuscateSQLString(sample.digestText)
-		if obfErr != nil {
-			m.logger.Error("Failed to obfuscate query", zap.Error(obfErr))
+		// Skipped for a text-less idle blocker: there is nothing to obfuscate,
+		// and the obfuscator reports empty input as an error.
+		var obfuscatedQuery string
+		if sample.digestText != "" {
+			var obfErr error
+			obfuscatedQuery, obfErr = m.obfuscator.obfuscateSQLString(sample.digestText)
+			if obfErr != nil {
+				m.logger.Error("Failed to obfuscate query", zap.Error(obfErr))
+			}
 		}
 
 		// Use context.Background() as the default (not the scraper ctx) so that log
@@ -1497,7 +1518,7 @@ type blockerJSONEntry struct {
 // deriveBlockingCount parses the raw blockers JSON and returns the
 // normalized JSON to emit as mysql.blocking.blocker.details and the blocker
 // count for mysql.blocking.blocker.count. An empty input means blocking
-// isn't measurable on this engine/version (MariaDB, MySQL <8.0.11) and is
+// isn't measurable on this engine/version (MariaDB, MySQL <8.0.14) and is
 // passed through as-is rather than normalized to "[]", so "not measured"
 // stays distinguishable from "measured and not blocked". Malformed JSON is
 // treated as "not blocked" rather than propagated.

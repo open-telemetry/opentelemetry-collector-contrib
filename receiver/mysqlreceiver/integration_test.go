@@ -658,7 +658,7 @@ func TestVersionCompatibility(t *testing.T) {
 			samples, err := c.getQuerySamples(10, dv.supportsProcesslist(), dv.supportsDataLockWaits())
 			require.NoError(t, err, "getQuerySamples should not fail (wrong template would cause 'unknown table' error)")
 
-			// On MySQL <8.0.11 and MariaDB, blockerDetails must always be the
+			// On MySQL <8.0.14 and MariaDB, blockerDetails must always be the
 			// empty-string not-measured sentinel -- there is no privilege-safe
 			// way to populate it on these versions (see supportsDataLockWaits's
 			// doc comment), and it must stay distinguishable from "[]" (measured

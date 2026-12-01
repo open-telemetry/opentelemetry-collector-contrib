@@ -258,6 +258,30 @@ func TestDBVersionCapabilities(t *testing.T) {
 			wantSupportsRedoLogStats:    true,
 			wantRequiresBackupAdmin:     true,
 			wantRedoLogStatsSource:      innodbRedoLogStatsSourceLogStatus,
+			// data_lock_waits exists, but the blocker query needs outer
+			// references in derived tables, which MySQL only supports from 8.0.14.
+			wantSupportsDataLockWaits: false,
+		},
+		{
+			name:                        "MySQL 8.0.13 (below data_lock_waits blocker query minimum)",
+			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.13")},
+			wantSupportsQuerySampleText: true,
+			wantSupportsReplicaStatus:   false,
+			wantSupportsProcesslist:     false,
+			wantSupportsRedoLogStats:    true,
+			wantRequiresBackupAdmin:     true,
+			wantRedoLogStatsSource:      innodbRedoLogStatsSourceLogStatus,
+			wantSupportsDataLockWaits:   false,
+		},
+		{
+			name:                        "MySQL 8.0.14 (minimum for data_lock_waits blocker query)",
+			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.14")},
+			wantSupportsQuerySampleText: true,
+			wantSupportsReplicaStatus:   false,
+			wantSupportsProcesslist:     false,
+			wantSupportsRedoLogStats:    true,
+			wantRequiresBackupAdmin:     true,
+			wantRedoLogStatsSource:      innodbRedoLogStatsSourceLogStatus,
 			wantSupportsDataLockWaits:   true,
 		},
 		{
@@ -747,17 +771,60 @@ func TestQuerySampleTemplateBlockingBranches(t *testing.T) {
 		assert.NotContains(t, rendered, "requested.LOCK_DATA")
 	})
 
-	t.Run("both sides of a block sort ahead of ordinary activity", func(t *testing.T) {
+	t.Run("a pending lock request reports waiting, not running", func(t *testing.T) {
+		rendered := render(t, true)
+
+		// events_waits_current's consumer is off by default on every supported
+		// MySQL version, so a row-lock waiter has no wait row and would fall
+		// through to the 'running' arm -- its statement is still current and
+		// has text. The pending data_locks request is the signal that survives
+		// the default configuration, and it must be checked before that arm.
+		lockWaitArm := strings.Index(rendered, "WHEN requested_lock.thread_id IS NOT NULL THEN 'waiting'")
+		require.NotEqual(t, -1, lockWaitArm, "a pending lock request must classify the session as waiting")
+		runningArm := strings.Index(rendered, "THEN 'running'")
+		require.NotEqual(t, -1, runningArm)
+		assert.Less(t, lockWaitArm, runningArm, "the lock-wait arm must precede the running arm, or it never matches")
+
+		// A mid-chain session both holds and wants a lock. It is executing, so
+		// it must be reported by what it is doing now rather than as an idle
+		// blocker, which means the idle arm stays ahead of the lock-wait arm.
+		idleArm := strings.Index(rendered, "THEN 'idle_blocker'")
+		require.NotEqual(t, -1, idleArm)
+		assert.Less(t, idleArm, lockWaitArm)
+	})
+
+	t.Run("protocol-command events report SQL_TEXT rather than the command digest", func(t *testing.T) {
+		rendered := render(t, true)
+
+		// A COM_STMT_CLOSE digests as "DEALLOCATE UPDATE ..." on MySQL 9.x,
+		// which is the wrong statement and hashes to a signature matching no
+		// other sample of the same query.
+		assert.Contains(t, rendered, "IF(statement.EVENT_NAME LIKE 'statement/com/%', statement.SQL_TEXT, statement.DIGEST_TEXT)")
+	})
+
+	t.Run("blockers sort ahead of waiters, and both ahead of ordinary activity", func(t *testing.T) {
 		rendered := render(t, true)
 
 		// Without this, LIMIT can keep a victim and drop its blocker, leaving
 		// consumers with a blocker id they cannot resolve.
-		orderBy := strings.Index(rendered, "\nORDER BY (")
+		orderBy := strings.Index(rendered, "\nORDER BY")
 		require.NotEqual(t, -1, orderBy, "the blocking-aware ordering must be present")
 		limit := strings.Index(rendered, "\nLIMIT ")
 		require.NotEqual(t, -1, limit)
 		assert.Less(t, orderBy, limit, "the ordering must precede LIMIT to decide which rows survive it")
-		assert.Contains(t, rendered, ") DESC")
+
+		// Blockers and waiters must rank in separate tiers, blockers first. In
+		// a single combined tier one blocker competes with its arbitrarily many
+		// waiters, and the optimizer is free to drop the blocker -- the exact
+		// failure this ordering exists to prevent.
+		ordering := rendered[orderBy:limit]
+		blockerTier := strings.Index(ordering, "SELECT ordering_wait.BLOCKING_THREAD_ID")
+		require.NotEqual(t, -1, blockerTier, "blockers must be ranked")
+		waiterTier := strings.Index(ordering, "requested_lock.thread_id IS NOT NULL")
+		require.NotEqual(t, -1, waiterTier, "waiters must be ranked")
+		assert.Less(t, blockerTier, waiterTier, "blockers must sort ahead of waiters, not share a tier with them")
+		assert.Equal(t, 2, strings.Count(ordering, "DESC"), "the two tiers must be separate sort keys")
+		assert.NotContains(t, ordering, "OR thread.thread_id IN (", "a single OR'd tier lets waiters crowd out blockers")
 	})
 
 	t.Run("engines without data_lock_waits reference none of those tables", func(t *testing.T) {

@@ -1381,6 +1381,58 @@ func TestScrapeQuerySamplesLockWaitDetail(t *testing.T) {
 	})
 }
 
+// TestScrapeQuerySamplesIdleBlockerWithoutText covers the idle blocker whose
+// last command performance_schema records with a NULL SQL_TEXT, which is the
+// normal ending for a prepared statement (COM_STMT_CLOSE) and for USE <db>
+// (COM_INIT_DB). The sample has to survive the missing-text filter, or waiters
+// are left naming a blocker that resolves to no session.
+func TestScrapeQuerySamplesIdleBlockerWithoutText(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+
+	// The fixture holds three rows: an idle blocker with no text, an ordinary
+	// session with no text, and a waiter that names the blocker.
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+	require.NoError(t, err)
+	scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_idle_blocker_no_text"}
+
+	result, err := scraper.scrapeQuerySampleFunc(t.Context())
+	require.NoError(t, err)
+
+	records := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+	byStatus := map[string]pcommon.Map{}
+	for i := 0; i < records.Len(); i++ {
+		attrs := records.At(i).Attributes()
+		status, ok := attrs.Get("mysql.session.status")
+		require.True(t, ok, "mysql.session.status must be present")
+		byStatus[status.Str()] = attrs
+	}
+
+	// The text-less idle blocker is kept, the text-less ordinary session is not.
+	assert.Equal(t, 2, records.Len(), "the idle blocker and the waiter are reported, the text-less ordinary session is dropped")
+	require.Contains(t, byStatus, "idle_blocker", "a text-less idle blocker must still be reported")
+	require.Contains(t, byStatus, "waiting")
+	assert.NotContains(t, byStatus, "other", "a text-less session that is not an idle blocker carries no activity worth reporting")
+
+	// It is reported with empty text rather than with some other session's
+	// statement, and still carries the identity that makes it resolvable.
+	blocker := byStatus["idle_blocker"]
+	queryText, ok := blocker.Get("db.query.text")
+	require.True(t, ok, "db.query.text must be present")
+	assert.Empty(t, queryText.Str(), "no text is available for this blocker, and none must be invented")
+
+	sessionID, ok := blocker.Get("mysql.session.id")
+	require.True(t, ok, "the blocker's session id must be present, as that is what waiters reference")
+	assert.Equal(t, int64(99), sessionID.Int())
+
+	user, ok := blocker.Get("user.name")
+	require.True(t, ok)
+	assert.Equal(t, "myuser", user.Str())
+}
+
 func TestDeriveBlockingStartTime(t *testing.T) {
 	bootTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	// Two days of uptime, so a statement timer anywhere inside that window
