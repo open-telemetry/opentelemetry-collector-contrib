@@ -1,0 +1,5 @@
+change_type: breaking
+component: exporter/googlecloudpubsub
+note: Change the type of `Config.Compression` from `string` to `configcompression.Type`.
+issues: [53568]
+change_logs: [api]

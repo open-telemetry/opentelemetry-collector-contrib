@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 
@@ -76,7 +77,23 @@ func TestEnsureExporter(t *testing.T) {
 	eCfg := cfg.(*Config)
 	eCfg.Endpoint = "http://testing.invalid"
 
-	exporter1 := ensureExporter(exportertest.NewNopSettings(metadata.Type), eCfg)
-	exporter2 := ensureExporter(exportertest.NewNopSettings(metadata.Type), eCfg)
+	exporter1, err := ensureExporter(exportertest.NewNopSettings(metadata.Type), eCfg)
+	require.NoError(t, err)
+	exporter2, err := ensureExporter(exportertest.NewNopSettings(metadata.Type), eCfg)
+	require.NoError(t, err)
 	assert.Equal(t, exporter1, exporter2)
+}
+
+func TestCreateExporterUnsupportedCompression(t *testing.T) {
+	factory := NewFactory()
+	set := exportertest.NewNopSettings(metadata.Type)
+	cfg := factory.CreateDefaultConfig().(*Config)
+	cfg.Compression = "unsupported"
+
+	_, err := factory.CreateTraces(t.Context(), set, cfg)
+	require.ErrorContains(t, err, "failed to create compression writer")
+	_, err = factory.CreateMetrics(t.Context(), set, cfg)
+	require.ErrorContains(t, err, "failed to create compression writer")
+	_, err = factory.CreateLogs(t.Context(), set, cfg)
+	require.ErrorContains(t, err, "failed to create compression writer")
 }
