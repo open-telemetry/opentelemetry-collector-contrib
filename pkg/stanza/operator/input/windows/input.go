@@ -182,9 +182,15 @@ func (i *Input) Start(persister operator.Persister) error {
 	if i.eventDrivenScraping {
 		cancelEvent, err := windows.CreateEvent(nil, 1, 0, nil) // manual-reset, initially non-signaled
 		if err != nil {
-			_ = i.subscription.Close()
-			_ = i.bookmark.Close()
-			_ = i.stopRemoteSession()
+			if closeErr := i.subscription.Close(); closeErr != nil {
+				i.Logger().Error("Failed to close subscription", zap.Error(closeErr))
+			}
+			if closeErr := i.bookmark.Close(); closeErr != nil {
+				i.Logger().Error("Failed to close bookmark", zap.Error(closeErr))
+			}
+			if stopErr := i.stopRemoteSession(); stopErr != nil {
+				i.Logger().Error("Failed to close remote session", zap.Error(stopErr))
+			}
 			return fmt.Errorf("failed to create cancel event: %w", err)
 		}
 		i.cancelEvent = cancelEvent
