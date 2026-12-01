@@ -243,7 +243,7 @@ require (
 	github.com/sashamelentyev/interfacebloat v1.1.0 // indirect
 	github.com/sashamelentyev/usestdlibvars v1.29.0 // indirect
 	github.com/securego/gosec/v2 v2.28.0 // indirect
-	github.com/sergi/go-diff v1.4.0 // indirect
+	github.com/sergi/go-diff v1.4.5 // indirect
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/sivchari/containedctx v1.0.3 // indirect
 	github.com/skeema/knownhosts v1.3.3 // indirect
@@ -286,7 +286,7 @@ require (
 	go.opentelemetry.io/build-tools/crosslink v0.31.0 // indirect
 	go.opentelemetry.io/build-tools/githubgen v0.31.0 // indirect
 	go.opentelemetry.io/build-tools/issuegenerator v0.31.0 // indirect
-	go.opentelemetry.io/build-tools/multimod v0.31.0 // indirect
+	go.opentelemetry.io/build-tools/multimod v0.31.1-0.20261201053113-14667b1b8cac // indirect
 	go.opentelemetry.io/collector/client v1.72.1-0.20261126161120-4c6c46bf6bc6 // indirect
 	go.opentelemetry.io/collector/cmd/builder v0.166.1-0.20261126161120-4c6c46bf6bc6 // indirect
 	go.opentelemetry.io/collector/cmd/mdatagen v0.166.1-0.20261126161120-4c6c46bf6bc6 // indirect
