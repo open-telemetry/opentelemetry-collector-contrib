@@ -128,7 +128,7 @@ func TestPrometheusExporter_WithTLS(t *testing.T) {
 		ServerConfig:     serverConfig,
 		SendTimestamps:   true,
 		MetricExpiration: 120 * time.Minute,
-		ResourceConstantLabels: resourcetotelemetry.Settings{
+		ResourceConstantLabels: resourcetotelemetry.Config{
 			Included: []string{"*"},
 		},
 	}
@@ -423,7 +423,7 @@ func TestPrometheusExporter_endToEndWithResource(t *testing.T) {
 		ServerConfig:     serverConfig,
 		SendTimestamps:   true,
 		MetricExpiration: 120 * time.Minute,
-		ResourceConstantLabels: resourcetotelemetry.Settings{
+		ResourceConstantLabels: resourcetotelemetry.Config{
 			Included: []string{"*"},
 		},
 	}
@@ -851,7 +851,7 @@ func TestPrometheusExporterResourceConstantLabels(t *testing.T) {
 		ServerConfig:           serverConfig,
 		SendTimestamps:         true,
 		MetricExpiration:       120 * time.Minute,
-		ResourceConstantLabels: resourcetotelemetry.Settings{Included: []string{"k8s.pod.*", "selected.attr"}},
+		ResourceConstantLabels: resourcetotelemetry.Config{Included: []string{"k8s.pod.*", "selected.attr"}},
 	}
 
 	factory := NewFactory()
@@ -908,7 +908,7 @@ func TestPrometheusExporterDisableResourceToTelemetryConversion(t *testing.T) {
 				SendTimestamps:   true,
 				MetricExpiration: 120 * time.Minute,
 				//nolint:staticcheck // test deprecated field
-				ResourceToTelemetrySettings: resourcetotelemetry.Settings{
+				ResourceToTelemetrySettings: resourcetotelemetry.Config{
 					Enabled: true,
 				},
 			}
