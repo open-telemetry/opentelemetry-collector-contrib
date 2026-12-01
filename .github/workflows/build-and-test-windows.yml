@@ -61,6 +61,8 @@ jobs:
       - uses: $/.github/actions/setup-go-tools
         with:
           go-version: oldstable
+          # x64 runners are short on disk.
+          build-cache: ${{ matrix.os == 'windows-11-vs2026-arm' }}
       - name: Generate otelcontribcol files
         run: make genotelcontribcol
       - name: Build Collector

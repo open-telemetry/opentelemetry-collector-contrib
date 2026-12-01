@@ -10,6 +10,10 @@ inputs:
     description: Whether to run `make -j2 gomoddownload` when Go cache is cold.
     required: false
     default: "true"
+  build-cache:
+    description: Whether to restore and save the Go build cache.
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -60,6 +64,7 @@ runs:
           gomodcache-
 
     - name: Restore Go build cache (per OS/arch)
+      if: inputs.build-cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: gocache
       with:
