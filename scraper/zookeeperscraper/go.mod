@@ -16,7 +16,7 @@ require (
 	go.opentelemetry.io/collector/pdata/xpdata v0.166.1-0.20261126161120-4c6c46bf6bc6
 	go.opentelemetry.io/collector/scraper v0.166.1-0.20261126161120-4c6c46bf6bc6
 	go.opentelemetry.io/collector/scraper/scrapertest v0.166.1-0.20261126161120-4c6c46bf6bc6
-	go.opentelemetry.io/collector/strmatch v0.0.0-20261126142948-f0f78f7b395a
+	go.opentelemetry.io/collector/strmatch v0.0.0-20261126161120-4c6c46bf6bc6
 	go.uber.org/goleak v1.3.0
 	go.uber.org/zap v1.28.0
 )
@@ -50,6 +50,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
+	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 )
 

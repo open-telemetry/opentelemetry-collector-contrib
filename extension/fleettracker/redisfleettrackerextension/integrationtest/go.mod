@@ -3,7 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/extension/fleet
 go 1.26.0
 
 require (
-	github.com/alicebob/miniredis/v2 v2.40.0
+	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/fleettracker/redisfleettrackerextension v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/processor/adaptivetailsamplingprocessor v0.166.0
 	github.com/stretchr/testify v1.12.1
