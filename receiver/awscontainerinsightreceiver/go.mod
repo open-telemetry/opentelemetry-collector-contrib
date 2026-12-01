@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/aws/aws-sdk-go-v2 v1.48.2
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.11
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.350.2
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.351.0
 	github.com/google/cadvisor v0.61.1
 	github.com/google/cadvisor/lib v0.61.1
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/awsutil v0.166.0
