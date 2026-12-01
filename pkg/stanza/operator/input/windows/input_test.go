@@ -137,6 +137,40 @@ func TestInputStart_RemoteSessionErrorIgnoredWhenIgnoreChannelErrorsEnabled(t *t
 	assert.Contains(t, logs.All()[0].ContextMap()["error"], "remote session error")
 }
 
+// TestInputStart_BookmarkOpenErrorLogsStopRemoteSessionError ensures errors closing the remote
+// session during bookmark-open cleanup are logged.
+func TestInputStart_BookmarkOpenErrorLogsStopRemoteSessionError(t *testing.T) {
+	persister := testutil.NewMockPersister("")
+	require.NoError(t, persister.Set(t.Context(), "test-channel", []byte("<BookmarkList/>")))
+
+	t.Cleanup(mockWithDeferredRestore(&evtOpenSession, func(_ uint32, _ *EvtRPCLogin, _, _ uint32) (windows.Handle, error) {
+		return 1, nil
+	}))
+	t.Cleanup(mockWithDeferredRestore(&evtCreateBookmark, func(_ *uint16) (uintptr, error) {
+		return 0, errors.New("bookmark error")
+	}))
+	t.Cleanup(mockWithDeferredRestore(&evtClose, func(_ uintptr) error {
+		return errors.New("close session error")
+	}))
+
+	core, logs := observer.New(zap.ErrorLevel)
+	input := newInput(component.TelemetrySettings{
+		Logger: zap.New(core),
+	})
+	input.channel = "test-channel"
+	input.startAt = "beginning"
+	input.pollInterval = 1 * time.Second
+	input.remote = RemoteConfig{
+		Server: "remote-server",
+	}
+
+	err := input.Start(persister)
+	require.ErrorContains(t, err, "failed to open bookmark")
+	require.Equal(t, 1, logs.Len())
+	assert.Equal(t, "Failed to close remote session", logs.All()[0].Message)
+	assert.Contains(t, logs.All()[0].ContextMap()["error"], "close session error")
+}
+
 // TestInputStart_RemoteAccessDeniedError ensures the input correctly handles remote access denied errors asynchronously.
 func TestInputStart_RemoteAccessDeniedError(t *testing.T) {
 	persister := testutil.NewMockPersister("")

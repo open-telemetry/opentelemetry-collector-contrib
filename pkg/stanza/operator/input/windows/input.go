@@ -145,7 +145,9 @@ func (i *Input) Start(persister operator.Persister) error {
 
 	if offsetXML != "" {
 		if err := i.bookmark.Open(offsetXML); err != nil {
-			_ = i.stopRemoteSession()
+			if stopErr := i.stopRemoteSession(); stopErr != nil {
+				i.Logger().Error("Failed to close remote session", zap.Error(stopErr))
+			}
 			return fmt.Errorf("failed to open bookmark: %w", err)
 		}
 	}
