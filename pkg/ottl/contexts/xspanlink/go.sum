@@ -78,6 +78,8 @@ go.opentelemetry.io/collector/internal/testutil v0.166.0 h1:mLGz8ZitS2fx52+Sk60+
 go.opentelemetry.io/collector/internal/testutil v0.166.0/go.mod h1:VkCqiUejvrsdqGEOGJkVPnjde+R8se+aVXcbR6teGWM=
 go.opentelemetry.io/collector/pdata v1.72.1-0.20261126161120-4c6c46bf6bc6 h1:b2+bk6Je2yRHPNdLzf8WMO0fHNIqPRBgi2PpttJdg70=
 go.opentelemetry.io/collector/pdata v1.72.1-0.20261126161120-4c6c46bf6bc6/go.mod h1:c2hWgmQKKz8h5yIeK1sMIKvqsqQ5BmAeFTpjIS64Qa4=
+go.opentelemetry.io/collector/pdata/xpdata v0.166.1-0.20261126161120-4c6c46bf6bc6 h1:7Qcb4M+zXez6OuGxFj2xZmZDtW4YnuCSVJmIZJnHWvA=
+go.opentelemetry.io/collector/pdata/xpdata v0.166.1-0.20261126161120-4c6c46bf6bc6/go.mod h1:1IW9wsdUG0HwVlNijyBTC9rikMKnYK3bow5oNe2gSiM=
 go.opentelemetry.io/otel v1.47.0 h1:j7ALJ/zgkS7Z6aeJW09p8VC9804bC+PpeTfCD4XPnOM=
 go.opentelemetry.io/otel v1.47.0/go.mod h1:8wS9O2qfXrYrzp6hIF/HOYJJf/wIhFPhR2xLuP+iXQU=
 go.opentelemetry.io/otel/log v1.47.0 h1:cOTS1CcLbSQeZKanGJ+0JpF/+t4PELi3O3bbl2lqCcI=
