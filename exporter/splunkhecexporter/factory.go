@@ -145,7 +145,6 @@ func createTracesExporter(
 			set,
 			newTracesRequestConverter(c),
 			newHECRequestPusher(c),
-			exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
 			exporterhelper.WithRetry(cfg.BackOffConfig),
 			xexporterhelper.WithQueueBatch(hecQueueSettings(cfg.QueueSettings), xexporterhelper.QueueBatchSettings{}),
 			exporterhelper.WithStart(c.start),
@@ -197,9 +196,8 @@ func createMetricsExporter(
 			set,
 			newMetricsRequestConverter(c),
 			newHECRequestPusher(c),
-			exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
 			exporterhelper.WithRetry(cfg.BackOffConfig),
-			xexporterhelper.WithQueueBatch(hecQueueSettings(cfg.QueueSettings), xexporterhelper.QueueBatchSettings{}),
+			xexporterhelper.WithQueueBatch(hecQueueSettings(cfg.QueueSettings), xexporterhelper.NewMetricsQueueBatchSettings()),
 			exporterhelper.WithStart(c.start),
 			exporterhelper.WithShutdown(c.stop),
 		)
@@ -248,9 +246,8 @@ func createLogsExporter(
 			set,
 			newLogsRequestConverter(c),
 			newHECRequestPusher(c),
-			exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
 			exporterhelper.WithRetry(cfg.BackOffConfig),
-			xexporterhelper.WithQueueBatch(hecQueueSettings(cfg.QueueSettings), xexporterhelper.QueueBatchSettings{}),
+			xexporterhelper.WithQueueBatch(hecQueueSettings(cfg.QueueSettings), xexporterhelper.NewLogsQueueBatchSettings()),
 			exporterhelper.WithStart(c.start),
 			exporterhelper.WithShutdown(c.stop),
 		)
@@ -306,7 +303,7 @@ func createProfilesExporter(
 			newHECRequestPusher(c),
 			exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
 			exporterhelper.WithRetry(cfg.BackOffConfig),
-			xexporterhelper.WithQueueBatch(hecQueueSettings(cfg.QueueSettings), xexporterhelper.QueueBatchSettings{}),
+			xexporterhelper.WithQueueBatch(hecQueueSettings(cfg.QueueSettings), xexporterhelper.NewTracesQueueBatchSettings()),
 			exporterhelper.WithStart(c.start),
 			exporterhelper.WithShutdown(c.stop),
 		)
