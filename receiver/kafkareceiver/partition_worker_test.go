@@ -850,13 +850,8 @@ func TestCancelledBackoffCountsPremarkedDrop(t *testing.T) {
 // requireNoDropped fails if the records dropped metric has any data point.
 func requireNoDropped(t *testing.T, telemetry *componenttest.Telemetry) {
 	t.Helper()
-	var rm metricdata.ResourceMetrics
-	require.NoError(t, telemetry.Reader.Collect(t.Context(), &rm))
-	for _, sm := range rm.ScopeMetrics {
-		for _, m := range sm.Metrics {
-			require.NotEqual(t, "otelcol_kafka_receiver_records_dropped", m.Name, "a record behind the hole was counted as dropped")
-		}
-	}
+	_, err := telemetry.GetMetric("otelcol_kafka_receiver_records_dropped")
+	require.Error(t, err)
 }
 
 func TestProcessPartitionBatchCancelledSkipsExtraConsume(t *testing.T) {

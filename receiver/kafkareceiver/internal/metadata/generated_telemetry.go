@@ -7,10 +7,11 @@ import (
 	"errors"
 	"sync"
 
-	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/embedded"
 	"go.opentelemetry.io/otel/trace"
+
+	"go.opentelemetry.io/collector/component"
 )
 
 func Meter(settings component.TelemetrySettings) metric.Meter {
@@ -40,7 +41,7 @@ type TelemetryBuilder struct {
 	KafkaReceiverPartitionClose              metric.Int64Counter
 	KafkaReceiverPartitionDataWait           metric.Float64Counter
 	KafkaReceiverPartitionInFlightRecords    metric.Int64UpDownCounter
-	KafkaReceiverPartitionPaused             metric.Int64UpDownCounter
+	KafkaReceiverPartitionPaused             metric.Int64ObservableGauge
 	KafkaReceiverPartitionStart              metric.Int64Counter
 	KafkaReceiverReadLatency                 metric.Float64Histogram
 	KafkaReceiverRecordProcessingDuration    metric.Float64Histogram
@@ -85,6 +86,21 @@ func (builder *TelemetryBuilder) RegisterKafkaReceiverOffsetLagCallback(cb metri
 		cb(ctx, &observerInt64{inst: builder.KafkaReceiverOffsetLag, obs: o})
 		return nil
 	}, builder.KafkaReceiverOffsetLag)
+	if err != nil {
+		return err
+	}
+	builder.mu.Lock()
+	defer builder.mu.Unlock()
+	builder.registrations = append(builder.registrations, reg)
+	return nil
+}
+
+// RegisterKafkaReceiverPartitionPausedCallback sets callback for observable KafkaReceiverPartitionPaused metric.
+func (builder *TelemetryBuilder) RegisterKafkaReceiverPartitionPausedCallback(cb metric.Int64Callback) error {
+	reg, err := builder.meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		cb(ctx, &observerInt64{inst: builder.KafkaReceiverPartitionPaused, obs: o})
+		return nil
+	}, builder.KafkaReceiverPartitionPaused)
 	if err != nil {
 		return err
 	}
@@ -201,9 +217,9 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		metric.WithUnit("1"),
 	)
 	errs = errors.Join(errs, err)
-	builder.KafkaReceiverPartitionPaused, err = builder.meter.Int64UpDownCounter(
+	builder.KafkaReceiverPartitionPaused, err = builder.meter.Int64ObservableGauge(
 		"otelcol_kafka_receiver_partition_paused",
-		metric.WithDescription("Whether the partition is paused due to a processing error that left messages unmarked. Returns 1 while paused, otherwise 0. [Development]"),
+		metric.WithDescription("Whether the partition is paused due to a processing error that left messages unmarked. 1 while paused, 0 otherwise. [Development]"),
 		metric.WithUnit("1"),
 	)
 	errs = errors.Join(errs, err)

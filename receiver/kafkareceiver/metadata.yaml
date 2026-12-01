@@ -183,13 +183,13 @@ telemetry:
       attributes: [topic, partition]
     kafka_receiver_partition_paused:
       enabled: true
-      description: Whether the partition is paused due to a processing error that left messages unmarked. Returns 1 while paused, otherwise 0.
-      extended_documentation: Set when message_marking.after is true, the failure is not marked, and no rewind applies because error_backoff is disabled or the error is permanent. Cleared when the partition is revoked or lost. A reassignment starts unpaused. Pauses for rewind or backpressure are not reported.
+      description: Whether the partition is paused due to a processing error that left messages unmarked. 1 while paused, 0 otherwise.
+      extended_documentation: Reported for every currently assigned partition. Set when message_marking.after is true, the failure is not marked, and no rewind applies because error_backoff is disabled or the error is permanent. The series ends when the partition is revoked or lost, and a reassignment starts at 0. Pauses for rewind or backpressure are not reported.
       stability: development
       unit: "1"
-      sum:
+      gauge:
         value_type: int
-        monotonic: false
+        async: true
       attributes: [topic, partition]
     kafka_receiver_partition_start:
       enabled: true

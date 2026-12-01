@@ -223,13 +223,13 @@ Only produced with independent partition processing. Excludes queued records, co
 
 ### otelcol_kafka_receiver_partition_paused
 
-Whether the partition is paused due to a processing error that left messages unmarked. Returns 1 while paused, otherwise 0.
+Whether the partition is paused due to a processing error that left messages unmarked. 1 while paused, 0 otherwise.
 
-Set when message_marking.after is true, the failure is not marked, and no rewind applies because error_backoff is disabled or the error is permanent. Cleared when the partition is revoked or lost. A reassignment starts unpaused. Pauses for rewind or backpressure are not reported.
+Reported for every currently assigned partition. Set when message_marking.after is true, the failure is not marked, and no rewind applies because error_backoff is disabled or the error is permanent. The series ends when the partition is revoked or lost, and a reassignment starts at 0. Pauses for rewind or backpressure are not reported.
 
-| Unit | Metric Type | Value Type | Monotonic | Stability |
-| ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | false | Development |
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Int | Development |
 
 #### Attributes
 

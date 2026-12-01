@@ -1741,9 +1741,13 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 	shouldError.Store(false)
 	partitions := map[string][]int32{topic: {0}}
 	c.lost(t.Context(), nil, partitions, false)
-	// Revocation ends the pause. The gauge must not wait for the reassignment.
-	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, pausedPoint(0), metricdatatest.IgnoreTimestamp())
+	// Revocation ends the pause and the series with it: the gauge reports only
+	// assigned partitions.
+	_, err = tel.GetMetric("otelcol_kafka_receiver_partition_paused")
+	require.Error(t, err)
 	c.assigned(t.Context(), c.client, partitions)
+	// The reassignment starts unpaused.
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, pausedPoint(0), metricdatatest.IgnoreTimestamp())
 
 	// Produce new records after the resume. The client's internal fetch offset
 	// has already advanced past the error record (offset 0), so we need fresh
@@ -1839,9 +1843,14 @@ func TestResumePartitionsAfterBackoff(t *testing.T) {
 	}, 5*time.Second, 50*time.Millisecond,
 		"expected the failed record to be retried after SetOffsets rewind, but it was not")
 
-	// A rewind is not a pause.
-	_, err = tel.GetMetric("otelcol_kafka_receiver_partition_paused")
-	require.Error(t, err)
+	// A rewind is not a pause. The assigned partition still reports 0.
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, []metricdata.DataPoint[int64]{{
+		Value: 0,
+		Attributes: attribute.NewSet(
+			attribute.String("topic", topic),
+			attribute.Int64("partition", 0),
+		),
+	}}, metricdatatest.IgnoreTimestamp())
 }
 
 // TestNoResumePartitionsAfterPermanentError verifies that when a permanent

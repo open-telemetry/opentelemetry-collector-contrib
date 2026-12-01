@@ -130,7 +130,30 @@ func newFranzKafkaConsumer(
 		telemetryBuilder.Shutdown()
 		return nil, err
 	}
+	if err := telemetryBuilder.RegisterKafkaReceiverPartitionPausedCallback(consumer.observePartitionPaused); err != nil {
+		telemetryBuilder.Shutdown()
+		return nil, err
+	}
 	return consumer, nil
+}
+
+// observePartitionPaused reports 1 for each assigned partition that is
+// terminally paused after an unmarked processing error, and 0 for the rest.
+// A paused partition stays in the snapshot until it is revoked or lost, even
+// though its worker has already stopped.
+func (c *franzConsumer) observePartitionPaused(_ context.Context, observer metric.Int64Observer) error {
+	assignmentsSnapshot := c.assignmentsSnapshot.Load()
+	if assignmentsSnapshot == nil {
+		return nil
+	}
+	for _, pc := range *assignmentsSnapshot {
+		var paused int64
+		if pc.paused.Load() {
+			paused = 1
+		}
+		observer.Observe(paused, metric.WithAttributeSet(pc.attrs))
+	}
+	return nil
 }
 
 // observeOffsetLag report offset lag for all current partition assignments.
@@ -676,11 +699,7 @@ func (c *franzConsumer) lost(ctx context.Context, _ *kgo.Client,
 			))
 			// A terminal pause ends with the assignment. The next owner
 			// starts unpaused, see assigned.
-			if pc.paused.CompareAndSwap(true, false) {
-				c.telemetryBuilder.KafkaReceiverPartitionPaused.Add(
-					context.Background(), -1, metric.WithAttributeSet(pc.attrs),
-				)
-			}
+			pc.paused.Store(false)
 			// Discard the queue at cancel time. Fatal loss can return while
 			// the worker is still inside consumeMessage, and the wait helper
 			// keeps pc reachable until that call ends. The in-flight batch

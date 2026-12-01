@@ -225,12 +225,10 @@ func AssertEqualKafkaReceiverPartitionInFlightRecords(t *testing.T, tt *componen
 func AssertEqualKafkaReceiverPartitionPaused(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol_kafka_receiver_partition_paused",
-		Description: "Whether the partition is paused due to a processing error that left messages unmarked. Returns 1 while paused, otherwise 0. [Development]",
+		Description: "Whether the partition is paused due to a processing error that left messages unmarked. 1 while paused, 0 otherwise. [Development]",
 		Unit:        "1",
-		Data: metricdata.Sum[int64]{
-			Temporality: metricdata.CumulativeTemporality,
-			IsMonotonic: false,
-			DataPoints:  dps,
+		Data: metricdata.Gauge[int64]{
+			DataPoints: dps,
 		},
 	}
 	got, err := tt.GetMetric("otelcol_kafka_receiver_partition_paused")
