@@ -723,6 +723,81 @@ func TestOnChange(t *testing.T) {
 	assert.Same(t, newRcvr, handler.receiversByEndpointID.Get("port-1")[0])
 }
 
+func TestOnAddForMetricsEndpointSlice(t *testing.T) {
+	ruleStr := `type == "k8s.endpointslice" && service.annotations["scrape"] == "true" && string(port) == ("scrape_port" in service.annotations ? service.annotations["scrape_port"] : "9090")`
+	esRule, err := newRule(ruleStr)
+	require.NoError(t, err)
+
+	for _, tt := range []struct {
+		name             string
+		endpoint         observer.Endpoint
+		discoveryEnabled bool
+		expectedEndpoint string
+		expectedAttrs    map[string]string
+	}{
+		{
+			name:             "ipv4 with discovery enabled falls through hints to rules",
+			endpoint:         endpointSliceEndpoint,
+			discoveryEnabled: true,
+			expectedEndpoint: "10.0.0.1:8080",
+			expectedAttrs: map[string]string{
+				"k8s.namespace.name": "default",
+				"k8s.pod.name":       "pod-1",
+				"k8s.pod.uid":        "pod-uid-1",
+			},
+		},
+		{
+			name:             "ipv6 without pod omits pod attributes",
+			endpoint:         endpointSliceEndpointNoPod,
+			discoveryEnabled: false,
+			expectedEndpoint: "[fd00::1]:9090",
+			expectedAttrs: map[string]string{
+				"k8s.namespace.name": "default",
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.Discovery.Enabled = tt.discoveryEnabled
+			rcvrCfg := receiverConfig{
+				id:         component.MustNewIDWithName("with_endpoint", "es"),
+				config:     userConfigMap{"int_field": 12345678},
+				endpointID: tt.endpoint.ID,
+			}
+			cfg.receiverTemplates = map[string]receiverTemplate{
+				rcvrCfg.id.String(): {
+					receiverConfig:     rcvrCfg,
+					rule:               esRule,
+					Rule:               ruleStr,
+					ResourceAttributes: map[string]any{},
+					signals:            receiverSignals{metrics: true, logs: true, traces: true, profiles: true},
+				},
+			}
+
+			handler, mr := newObserverHandler(t, cfg, nil, consumertest.NewNop(), nil, nil)
+			handler.OnAdd([]observer.Endpoint{tt.endpoint})
+
+			assert.Equal(t, 1, handler.receiversByEndpointID.Size())
+			require.NoError(t, mr.lastError)
+			require.NotNil(t, mr.startedComponent)
+
+			wr, ok := mr.startedComponent.(*wrappedReceiver)
+			require.True(t, ok)
+
+			nopRcvr, ok := wr.metrics.(*nopWithEndpointReceiver)
+			require.True(t, ok)
+			require.Equal(t, &nopWithEndpointConfig{
+				IntField: 12345678,
+				Endpoint: tt.expectedEndpoint,
+			}, nopRcvr.cfg)
+
+			ec, ok := nopRcvr.Metrics.(*enhancingConsumer)
+			require.True(t, ok)
+			assert.Equal(t, tt.expectedAttrs, ec.attrs)
+		})
+	}
+}
+
 type mockRunner struct {
 	receiverRunner
 	startedComponent  component.Component
