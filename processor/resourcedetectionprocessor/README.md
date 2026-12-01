@@ -707,7 +707,11 @@ In this example, the env variable `K8S_NODE_NAME` will hold the actual node name
 ### AWS Lambda
 
 Uses the AWS Lambda [runtime environment variables](https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars.html#configuration-envvars-runtime)
-to retrieve related resource attributes.
+to retrieve related resource attributes, via
+[go.opentelemetry.io/contrib/detectors/aws/lambda](https://pkg.go.dev/go.opentelemetry.io/contrib/detectors/aws/lambda).
+
+`faas.max_memory` is reported as a string in MiB. Enable the `processor.resourcedetection.lambda.faasMaxMemoryBytes`
+feature gate to report it as an int in bytes, as defined by the semantic conventions.
 
 The list of the populated resource attributes can be found at [Lambda Detector Resource Attributes](./internal/aws/lambda/documentation.md).
 
@@ -886,7 +890,7 @@ The `consul` detector accepts the following settings. Unset fields fall back to 
 | address | string | No | `127.0.0.1:8500` | Address of the Consul agent. |
 | datacenter | string | No | agent's datacenter | Datacenter to query. |
 | token | string | No | | Per-request ACL token that overrides the agent's default token. Only required when the [Consul ACL system](https://developer.hashicorp.com/consul/docs/security/acl) is enabled. |
-| token_file | string | No | | File containing the ACL token. Read once at startup. Only required when the Consul ACL system is enabled. |
+| token_file | string | No | | File containing the ACL token. Read on every detection. Only required when the Consul ACL system is enabled. |
 | namespace | string | No | | Namespace sent with each request. |
 | meta | map | No | | Allowlist of [node metadata](https://developer.hashicorp.com/consul/docs/agent/config/config-files#node_meta) keys to emit as resource attributes. Keys not listed here are dropped. |
 
@@ -993,7 +997,9 @@ roleRef:
 
 ### K8S API Metadata
 
-Queries the K8S API server to retrieve node and cluster resource attributes. The `k8snode` detector name is deprecated — use `k8s_api` instead.
+Queries the K8S API server to retrieve node and cluster resource attributes, via
+[go.opentelemetry.io/contrib/detectors/k8sapi](https://pkg.go.dev/go.opentelemetry.io/contrib/detectors/k8sapi).
+The `k8snode` detector name is deprecated — use `k8s_api` instead.
 
 The list of the populated resource attributes can be found at [k8s_api Detector Resource Attributes](./internal/k8sapi/documentation.md).
 
