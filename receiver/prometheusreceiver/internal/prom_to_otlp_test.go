@@ -4,6 +4,7 @@
 package internal
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/prometheus/prometheus/model/labels"
@@ -75,10 +76,11 @@ func makeResourceWithJobInstanceScheme(def *jobInstanceDefinition, hasHost bool)
 
 func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 	tests := []struct {
-		name, job string
-		instance  string
-		sdLabels  labels.Labels
-		want      pcommon.Resource
+		name, job   string
+		instance    string
+		sdLabels    labels.Labels
+		want        pcommon.Resource
+		wantPortInt int64
 	}{
 		{
 			name: "all attributes proper",
@@ -86,6 +88,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
 				"job", "hostname:8888", "hostname", "http", "8888",
 			}, true),
+			wantPortInt: 8888,
 		},
 		{
 			name: "missing port",
@@ -95,11 +98,26 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			}, true),
 		},
 		{
+			name: "non-numeric port",
+			job:  "job", instance: "my-service:prod", sdLabels: labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
+			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
+				"job", "my-service:prod", "my-service", "http", "prod",
+			}, true),
+		},
+		{
+			name: "out-of-range port",
+			job:  "job", instance: "hostname:70000", sdLabels: labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
+			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
+				"job", "hostname:70000", "hostname", "http", "70000",
+			}, true),
+		},
+		{
 			name: "blank scheme",
 			job:  "job", instance: "myinstance:443", sdLabels: labels.New(labels.Label{Name: "__scheme__", Value: ""}),
 			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
 				"job", "myinstance:443", "myinstance", "", "443",
 			}, true),
+			wantPortInt: 443,
 		},
 		{
 			name: "blank instance, blank scheme",
@@ -121,6 +139,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
 				"job", "0.0.0.0:8888", "", "http", "8888",
 			}, false),
+			wantPortInt: 8888,
 		},
 		{
 			name: "localhost",
@@ -128,6 +147,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
 				"job", "localhost:8888", "", "http", "8888",
 			}, false),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes daemonset pod",
@@ -151,6 +171,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 				ds:        "my-pod",
 				ns:        "kube-system",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes replicaset pod",
@@ -174,6 +195,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 				rs:        "my-pod",
 				ns:        "kube-system",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes statefulset pod",
@@ -197,6 +219,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 				ss:        "my-pod",
 				ns:        "kube-system",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes job pod",
@@ -220,6 +243,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 				job:       "my-pod",
 				ns:        "kube-system",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes cronjob pod",
@@ -243,6 +267,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 				cronjob:   "my-pod",
 				ns:        "kube-system",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes node (e.g. kubelet)",
@@ -255,6 +280,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			}, &k8sResourceDefinition{
 				node: "k8s-node-123",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes service endpoint",
@@ -267,6 +293,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			}, &k8sResourceDefinition{
 				node: "k8s-node-123",
 			}),
+			wantPortInt: 8888,
 		},
 	}
 
@@ -275,10 +302,30 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			got := CreateResource(tt.job, tt.instance, "", "", tt.sdLabels)
 			require.Equal(t, tt.want.Attributes().AsRaw(), got.Attributes().AsRaw())
 		})
+		t.Run(tt.name+"/emit_port_as_int", func(t *testing.T) {
+			setFeatureGate(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true)
+
+			got := CreateResource(tt.job, tt.instance, "", "", tt.sdLabels)
+			want := tt.want.Attributes().AsRaw()
+			if tt.wantPortInt > 0 {
+				want["server.port"] = tt.wantPortInt
+			} else {
+				delete(want, "server.port")
+			}
+			require.Equal(t, want, got.Attributes().AsRaw())
+
+			portVal, ok := got.Attributes().Get("server.port")
+			require.Equal(t, tt.wantPortInt > 0, ok)
+			if tt.wantPortInt > 0 {
+				require.Equal(t, pcommon.ValueTypeInt, portVal.Type())
+				require.Equal(t, tt.wantPortInt, portVal.Int())
+			}
+		})
 	}
 }
 
 func TestCreateResourceWithTargetURL(t *testing.T) {
+	require.False(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate.IsEnabled(), "alpha feature gate must be disabled by default")
 	err := featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), true)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -293,6 +340,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 		targetScheme  string
 		sdLabels      labels.Labels
 		want          map[string]any
+		wantPortInt   int64
 	}{
 		{
 			name:          "Host with port",
@@ -308,6 +356,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "8080",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 8080,
 		},
 		{
 			name:          "Relabeled non-host:port instance",
@@ -323,6 +372,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "8080",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 8080,
 		},
 		{
 			name:          "Relabeled targetScheme overrides sdLabels __scheme__",
@@ -338,6 +388,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "8443",
 				"url.scheme":          "https",
 			},
+			wantPortInt: 8443,
 		},
 		{
 			name:          "Dropped targetScheme does not fall back to sdLabels",
@@ -352,6 +403,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.address":      "example.com",
 				"server.port":         "8080",
 			},
+			wantPortInt: 8080,
 		},
 		{
 			name:          "IPv6 with port",
@@ -367,6 +419,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "9090",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 9090,
 		},
 		{
 			name:          "Portless hostname",
@@ -422,6 +475,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "9090",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 9090,
 		},
 		{
 			name:          "Loopback IPv4 with port 127.0.0.1:9090",
@@ -436,6 +490,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "9090",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 9090,
 		},
 		{
 			name:          "Unspecified IPv6 with port [::]:9090",
@@ -450,6 +505,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "9090",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 9090,
 		},
 		{
 			name:          "Unix socket / empty targetAddress omits server.address and server.port",
@@ -464,12 +520,75 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"url.scheme":          "http",
 			},
 		},
+		{
+			name:          "Port 0",
+			job:           "job",
+			instance:      "example.com:0",
+			targetAddress: "example.com:0",
+			targetScheme:  "http",
+			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
+			want: map[string]any{
+				"service.name":        "job",
+				"service.instance.id": "example.com:0",
+				"server.address":      "example.com",
+				"server.port":         "0",
+				"url.scheme":          "http",
+			},
+		},
+		{
+			name:          "Non-numeric port",
+			job:           "job",
+			instance:      "example.com:http",
+			targetAddress: "example.com:http",
+			targetScheme:  "http",
+			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
+			want: map[string]any{
+				"service.name":        "job",
+				"service.instance.id": "example.com:http",
+				"server.address":      "example.com",
+				"server.port":         "http",
+				"url.scheme":          "http",
+			},
+		},
+		{
+			name:          "Trailing colon empty port",
+			job:           "job",
+			instance:      "example.com:",
+			targetAddress: "example.com:",
+			targetScheme:  "http",
+			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
+			want: map[string]any{
+				"service.name":        "job",
+				"service.instance.id": "example.com:",
+				"server.address":      "example.com",
+				"url.scheme":          "http",
+			},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := CreateResource(tt.job, tt.instance, tt.targetAddress, tt.targetScheme, tt.sdLabels)
 			require.Equal(t, tt.want, got.Attributes().AsRaw())
+		})
+		t.Run(tt.name+"/emit_port_as_int", func(t *testing.T) {
+			setFeatureGate(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true)
+
+			got := CreateResource(tt.job, tt.instance, tt.targetAddress, tt.targetScheme, tt.sdLabels)
+			want := maps.Clone(tt.want)
+			if tt.wantPortInt > 0 {
+				want["server.port"] = tt.wantPortInt
+			} else {
+				delete(want, "server.port")
+			}
+			require.Equal(t, want, got.Attributes().AsRaw())
+
+			portVal, ok := got.Attributes().Get("server.port")
+			require.Equal(t, tt.wantPortInt > 0, ok)
+			if tt.wantPortInt > 0 {
+				require.Equal(t, pcommon.ValueTypeInt, portVal.Type())
+				require.Equal(t, tt.wantPortInt, portVal.Int())
+			}
 		})
 	}
 }
@@ -483,327 +602,27 @@ func setFeatureGate(t *testing.T, gate *featuregate.Gate, enabled bool) {
 	})
 }
 
-func TestCreateResourceEmitServerPortAsInt(t *testing.T) {
-	require.False(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate.IsEnabled(), "alpha feature gate must be disabled by default")
-
+func TestParseServerPort(t *testing.T) {
 	tests := []struct {
-		name           string
-		useTargetURL   bool
-		job            string
-		instance       string
-		targetAddress  string
-		targetScheme   string
-		sdLabels       labels.Labels
-		want           map[string]any
-		wantPortExists bool
-		wantPort       int64
+		port   string
+		want   int64
+		wantOK bool
 	}{
-		{
-			name:           "TargetURL: standard numeric port",
-			useTargetURL:   true,
-			job:            "job",
-			instance:       "logical-instance-1",
-			targetAddress:  "example.com:8080",
-			targetScheme:   "http",
-			sdLabels:       labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			wantPortExists: true,
-			wantPort:       8080,
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "logical-instance-1",
-				"server.address":      "example.com",
-				"server.port":         int64(8080),
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:           "TargetURL: minimum valid port 1",
-			useTargetURL:   true,
-			job:            "job",
-			instance:       "example.com:1",
-			targetAddress:  "example.com:1",
-			targetScheme:   "http",
-			sdLabels:       labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			wantPortExists: true,
-			wantPort:       1,
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "example.com:1",
-				"server.address":      "example.com",
-				"server.port":         int64(1),
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:           "TargetURL: maximum valid port 65535",
-			useTargetURL:   true,
-			job:            "job",
-			instance:       "example.com:65535",
-			targetAddress:  "example.com:65535",
-			targetScheme:   "https",
-			sdLabels:       labels.New(labels.Label{Name: "__scheme__", Value: "https"}),
-			wantPortExists: true,
-			wantPort:       65535,
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "example.com:65535",
-				"server.address":      "example.com",
-				"server.port":         int64(65535),
-				"url.scheme":          "https",
-			},
-		},
-		{
-			name:           "TargetURL: leading zero numeric port",
-			useTargetURL:   true,
-			job:            "job",
-			instance:       "example.com:08080",
-			targetAddress:  "example.com:08080",
-			targetScheme:   "http",
-			sdLabels:       labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			wantPortExists: true,
-			wantPort:       8080,
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "example.com:08080",
-				"server.address":      "example.com",
-				"server.port":         int64(8080),
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:           "TargetURL: IPv6 with port",
-			useTargetURL:   true,
-			job:            "job",
-			instance:       "[2001:db8::1]:9090",
-			targetAddress:  "[2001:db8::1]:9090",
-			targetScheme:   "http",
-			sdLabels:       labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			wantPortExists: true,
-			wantPort:       9090,
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "[2001:db8::1]:9090",
-				"server.address":      "2001:db8::1",
-				"server.port":         int64(9090),
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:           "TargetURL: loopback with port omits server.address and emits int port",
-			useTargetURL:   true,
-			job:            "job",
-			instance:       "127.0.0.1:9090",
-			targetAddress:  "127.0.0.1:9090",
-			targetScheme:   "http",
-			sdLabels:       labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			wantPortExists: true,
-			wantPort:       9090,
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "127.0.0.1:9090",
-				"server.port":         int64(9090),
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:          "TargetURL: port 0 omitted",
-			useTargetURL:  true,
-			job:           "job",
-			instance:      "example.com:0",
-			targetAddress: "example.com:0",
-			targetScheme:  "http",
-			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "example.com:0",
-				"server.address":      "example.com",
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:          "TargetURL: port above 65535 omitted",
-			useTargetURL:  true,
-			job:           "job",
-			instance:      "example.com:65536",
-			targetAddress: "example.com:65536",
-			targetScheme:  "http",
-			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "example.com:65536",
-				"server.address":      "example.com",
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:          "TargetURL: negative port omitted",
-			useTargetURL:  true,
-			job:           "job",
-			instance:      "example.com:-80",
-			targetAddress: "example.com:-80",
-			targetScheme:  "http",
-			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "example.com:-80",
-				"server.address":      "example.com",
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:          "TargetURL: plus-signed port omitted",
-			useTargetURL:  true,
-			job:           "job",
-			instance:      "example.com:+8080",
-			targetAddress: "example.com:+8080",
-			targetScheme:  "http",
-			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "example.com:+8080",
-				"server.address":      "example.com",
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:          "TargetURL: non-numeric port omitted",
-			useTargetURL:  true,
-			job:           "job",
-			instance:      "example.com:http",
-			targetAddress: "example.com:http",
-			targetScheme:  "http",
-			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "example.com:http",
-				"server.address":      "example.com",
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:          "TargetURL: trailing colon empty port omitted",
-			useTargetURL:  true,
-			job:           "job",
-			instance:      "example.com:",
-			targetAddress: "example.com:",
-			targetScheme:  "http",
-			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "example.com:",
-				"server.address":      "example.com",
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:          "TargetURL: missing port omitted",
-			useTargetURL:  true,
-			job:           "job",
-			instance:      "example.com",
-			targetAddress: "example.com",
-			targetScheme:  "http",
-			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "example.com",
-				"server.address":      "example.com",
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:           "Legacy instance: standard numeric port",
-			useTargetURL:   false,
-			job:            "job",
-			instance:       "hostname:8888",
-			targetAddress:  "ignored.example.com:9999",
-			targetScheme:   "https",
-			sdLabels:       labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			wantPortExists: true,
-			wantPort:       8888,
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "hostname:8888",
-				"server.address":      "hostname",
-				"server.port":         int64(8888),
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:          "Legacy instance: missing port omitted",
-			useTargetURL:  false,
-			job:           "job",
-			instance:      "myinstance",
-			targetAddress: "example.com:8080",
-			targetScheme:  "http",
-			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "https"}),
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "myinstance",
-				"server.address":      "myinstance",
-				"url.scheme":          "https",
-			},
-		},
-		{
-			name:          "Legacy instance: non-numeric port omitted",
-			useTargetURL:  false,
-			job:           "job",
-			instance:      "my-service:prod",
-			targetAddress: "",
-			targetScheme:  "",
-			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "my-service:prod",
-				"server.address":      "my-service",
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:          "Legacy instance: out-of-range port omitted",
-			useTargetURL:  false,
-			job:           "job",
-			instance:      "hostname:70000",
-			targetAddress: "",
-			targetScheme:  "",
-			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "hostname:70000",
-				"server.address":      "hostname",
-				"url.scheme":          "http",
-			},
-		},
-		{
-			name:          "Legacy instance: port 0 omitted",
-			useTargetURL:  false,
-			job:           "job",
-			instance:      "hostname:0",
-			targetAddress: "",
-			targetScheme:  "",
-			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
-			want: map[string]any{
-				"service.name":        "job",
-				"service.instance.id": "hostname:0",
-				"server.address":      "hostname",
-				"url.scheme":          "http",
-			},
-		},
+		{port: "1", want: 1, wantOK: true},
+		{port: "8080", want: 8080, wantOK: true},
+		{port: "65535", want: 65535, wantOK: true},
+		{port: "08080", want: 8080, wantOK: true},
+		{port: "0", wantOK: false},
+		{port: "65536", wantOK: false},
+		{port: "-80", wantOK: false},
+		{port: "+8080", wantOK: false},
+		{port: "http", wantOK: false},
+		{port: "", wantOK: false},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			setFeatureGate(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true)
-			setFeatureGate(t, metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, tt.useTargetURL)
-
-			got := CreateResource(tt.job, tt.instance, tt.targetAddress, tt.targetScheme, tt.sdLabels)
-			require.Equal(t, tt.want, got.Attributes().AsRaw())
-
-			portVal, ok := got.Attributes().Get("server.port")
-			require.Equal(t, tt.wantPortExists, ok)
-			if tt.wantPortExists {
-				require.Equal(t, pcommon.ValueTypeInt, portVal.Type())
-				require.Equal(t, tt.wantPort, portVal.Int())
-			}
-		})
+		got, ok := parseServerPort(tt.port)
+		require.Equal(t, tt.wantOK, ok, "port=%q", tt.port)
+		require.Equal(t, tt.want, got, "port=%q", tt.port)
 	}
 }
