@@ -98,12 +98,15 @@ func resolveFiles(pattern string) ([]string, error) {
 			return nil, fmt.Errorf("unable to read directory %q: %w", pattern, err)
 		}
 		for _, e := range entries {
-			if !e.Type().IsRegular() {
+			if !isYAML(e.Name()) {
 				continue
 			}
-			if isYAML(e.Name()) {
-				files = append(files, filepath.Join(pattern, e.Name()))
+			p := filepath.Join(pattern, e.Name())
+			info, err := os.Stat(p) // os.Stat follows symlinks
+			if err != nil || !info.Mode().IsRegular() {
+				continue
 			}
+			files = append(files, p)
 		}
 		return files, nil
 	}
@@ -153,7 +156,17 @@ func recursiveGlob(pattern string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if !d.Type().IsRegular() {
+		if d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil || info.Mode()&fs.ModeSymlink != 0 {
+			// Entry is a symlink: re-stat via os.Stat to follow it.
+			si, serr := os.Stat(path)
+			if serr != nil || !si.Mode().IsRegular() {
+				return nil
+			}
+		} else if !info.Mode().IsRegular() {
 			return nil
 		}
 		// Skip files directly in root — "**" requires at least one subdirectory.

@@ -153,6 +153,28 @@ func TestMergeOrderLexicographical(t *testing.T) {
 	assert.NoError(t, dp.Shutdown(t.Context()))
 }
 
+// Symlinks to YAML files must be loaded. Kubernetes ConfigMap volumes expose
+// each mounted key as a symlink, so silently skipping them drops all config.
+func TestSymlinkBareDirectory(t *testing.T) {
+	dp := createProvider()
+	ret, err := dp.Retrieve(t.Context(), dirSchemePrefix+"testdata/symlinks", nil)
+	require.NoError(t, err)
+	retMap, err := ret.AsConf()
+	require.NoError(t, err)
+	assert.True(t, retMap.IsSet("receivers::otlp"), "symlinked YAML in bare directory must be loaded")
+	assert.NoError(t, dp.Shutdown(t.Context()))
+}
+
+func TestSymlinkRecursiveGlob(t *testing.T) {
+	dp := createProvider()
+	ret, err := dp.Retrieve(t.Context(), dirSchemePrefix+filepath.Join("testdata", "symlinks", "**", "*.yaml"), nil)
+	require.NoError(t, err)
+	retMap, err := ret.AsConf()
+	require.NoError(t, err)
+	assert.True(t, retMap.IsSet("receivers::otlp"), "symlinked YAML in recursive glob must be loaded")
+	assert.NoError(t, dp.Shutdown(t.Context()))
+}
+
 func TestMergeAppendFeatureGate(t *testing.T) {
 	// The gate is defined in confmap/internal/metadata and is not exported.
 	// The string ID is the only stable reference available from outside the confmap module.
