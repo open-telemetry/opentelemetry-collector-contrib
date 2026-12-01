@@ -118,21 +118,12 @@ type Config struct {
 
 	// queueNumConsumersSet records whether sending_queue::num_consumers is set in the configuration.
 	queueNumConsumersSet bool
-
-	// queueBatchSet records whether sending_queue::batch is set in the configuration.
-	queueBatchSet bool
 }
 
 // IsQueueNumConsumersSet reports whether sending_queue::num_consumers is set in the configuration,
 // rather than taken from the exporterhelper defaults.
 func (c *Config) IsQueueNumConsumersSet() bool {
 	return c.queueNumConsumersSet
-}
-
-// IsQueueBatchSet reports whether sending_queue::batch is set in the configuration, rather than
-// taken from the defaults.
-func (c *Config) IsQueueBatchSet() bool {
-	return c.queueBatchSet
 }
 
 // LogWarnings logs warning messages that were generated on unmarshaling.
@@ -320,9 +311,8 @@ func (c *Config) Unmarshal(configMap *confmap.Conf) error {
 	c.API.Key = configopaque.String(strings.TrimSpace(string(c.API.Key)))
 	c.Hostname = strings.TrimSpace(c.Hostname)
 
-	// The defaults can't be told apart from explicit values once unmarshaled.
+	// The exporterhelper default can't be told apart from an explicit value once unmarshaled.
 	c.queueNumConsumersSet = configMap.IsSet("sending_queue::num_consumers")
-	c.queueBatchSet = configMap.IsSet("sending_queue::batch")
 
 	// If an endpoint is not explicitly set, override it based on the site.
 	if !configMap.IsSet("metrics::endpoint") {

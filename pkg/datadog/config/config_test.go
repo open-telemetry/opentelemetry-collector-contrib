@@ -511,46 +511,6 @@ func TestUnmarshalRecordsExplicitQueueNumConsumers(t *testing.T) {
 	}
 }
 
-func TestUnmarshalRecordsExplicitQueueBatch(t *testing.T) {
-	tests := []struct {
-		name string
-		conf map[string]any
-		want bool
-	}{
-		{
-			name: "no sending_queue",
-			conf: map[string]any{},
-			want: false,
-		},
-		{
-			name: "sending_queue without batch",
-			conf: map[string]any{"sending_queue": map[string]any{"queue_size": 100}},
-			want: false,
-		},
-		{
-			name: "batch with settings",
-			conf: map[string]any{"sending_queue": map[string]any{"batch": map[string]any{"min_size": 100}}},
-			want: true,
-		},
-		{
-			// An empty batch can't be told apart from the default batching once the configuration is
-			// unmarshaled.
-			name: "empty batch",
-			conf: map[string]any{"sending_queue": map[string]any{"batch": map[string]any{}}},
-			want: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := CreateDefaultConfig().(*Config)
-
-			require.NoError(t, cfg.Unmarshal(confmap.NewFromStringMap(tt.conf)))
-
-			assert.Equal(t, tt.want, cfg.IsQueueBatchSet())
-		})
-	}
-}
-
 // Test that the factory creates the default configuration
 func TestCreateDefaultConfig(t *testing.T) {
 	cfg := CreateDefaultConfig()

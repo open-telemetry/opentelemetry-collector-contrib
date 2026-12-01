@@ -77,22 +77,14 @@ func logsBatchSize(cfg intConfig) int {
 //
 // A sync sender sends logs in ConsumeLogs: exporterhelper bounds each call by the client timeout,
 // and the consumers and batches of the sending queue stand in for the concurrency and the batching
-// of the asynchronous logs pipelines. A batch that is only the default of the exporter is replaced by
-// batches sized for the logs intake, while a configured batch is kept.
+// of the asynchronous logs pipelines.
 func logsExporterHelperSettings(cfg *datadogconfig.Config, syncSettings *logsSyncSettings) (exporterhelper.TimeoutConfig, configoptional.Optional[exporterhelper.QueueBatchConfig]) {
 	if syncSettings == nil {
 		// explicitly disable since we rely on http.Client timeout logic.
 		return exporterhelper.TimeoutConfig{Timeout: 0}, cfg.QueueSettings
 	}
-	queue := cfg.QueueSettings
-	if queue.HasValue() && !cfg.IsQueueBatchSet() {
-		// SyncSenderQueueConfig sizes the batches only when the queue has none.
-		unbatched := *queue.Get()
-		unbatched.Batch = configoptional.None[exporterhelper.BatchConfig]()
-		queue = configoptional.Some(unbatched)
-	}
 	return exporterhelper.TimeoutConfig{Timeout: cfg.ClientConfig.Timeout},
-		logsagentexporter.SyncSenderQueueConfig(queue, syncSettings.concurrency, syncSettings.batchSize, cfg.IsQueueNumConsumersSet())
+		logsagentexporter.SyncSenderQueueConfig(cfg.QueueSettings, syncSettings.concurrency, syncSettings.batchSize, cfg.IsQueueNumConsumersSet())
 }
 
 // newLogsAgentExporter creates new instances of the logs agent and the logs agent exporter.
