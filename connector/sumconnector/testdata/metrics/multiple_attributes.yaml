@@ -14,7 +14,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "21"
+                - asDouble: "10.5"
                   attributes:
                     - key: datapoint.required
                       value:
@@ -23,7 +23,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678391923821783000"
-                - asDouble: "24"
+                - asDouble: "12"
                   attributes:
                     - key: datapoint.required
                       value:
@@ -48,7 +48,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "25.2"
+                - asDouble: "12.6"
                   attributes:
                     - key: datapoint.required
                       value:
@@ -57,7 +57,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678391923821792000"
-                - asDouble: "24"
+                - asDouble: "12"
                   attributes:
                     - key: datapoint.required
                       value:
@@ -79,7 +79,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "25.2"
+                - asDouble: "12.6"
                   attributes:
                     - key: datapoint.required
                       value:
@@ -88,7 +88,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678391923821800000"
-                - asDouble: "24"
+                - asDouble: "12"
                   attributes:
                     - key: datapoint.required
                       value:
@@ -106,7 +106,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "25.2"
+                - asDouble: "12.6"
                   attributes:
                     - key: datapoint.required
                       value:
@@ -115,7 +115,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678391923821807000"
-                - asDouble: "24"
+                - asDouble: "12"
                   attributes:
                     - key: datapoint.required
                       value:
