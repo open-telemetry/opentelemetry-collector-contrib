@@ -28,10 +28,9 @@ import (
 )
 
 const (
-	testKubeConfig                   = "/tmp/kube-config-otelcol-e2e-testing"
-	namespacedCollectorObjectsDir    = "./testdata/e2e/namespaced/collector/"
-	endpointSliceCollectorObjectsDir = "./testdata/e2e/endpointslice/collector/"
-	endpointSliceWorkloadObjectsDir  = "./testdata/e2e/endpointslice/workload/"
+	testKubeConfig                  = "/tmp/kube-config-otelcol-e2e-testing"
+	namespacedCollectorObjectsDir   = "./testdata/e2e/namespaced/collector/"
+	endpointSliceWorkloadObjectsDir = "./testdata/e2e/endpointslice/workload/"
 )
 
 // getOrInsertDefault is a helper function to get or insert a default value for a configoptional.Optional type.
@@ -115,7 +114,7 @@ func TestE2EEndpointSlice(t *testing.T) {
 		assert.NoError(t, k8stest.DeleteObjects(k8sClient, workloadObjs))
 	}()
 
-	collectorObjs := k8stest.CreateCollectorObjects(t, k8sClient, testID, endpointSliceCollectorObjectsDir, map[string]string{}, "")
+	collectorObjs := k8stest.CreateCollectorObjects(t, k8sClient, testID, namespacedCollectorObjectsDir, map[string]string{}, "")
 	defer func() {
 		assert.NoError(t, k8stest.DeleteObjects(k8sClient, collectorObjs))
 	}()
