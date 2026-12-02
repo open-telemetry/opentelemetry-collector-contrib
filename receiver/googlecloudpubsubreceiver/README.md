@@ -45,7 +45,7 @@ The following configuration options are supported:
 * `ignore_encoding_error` (Deprecated): Use `on_decode_error` instead. `true` behaves as `on_decode_error: ignore`,
   which is the default; `false` behaves as `on_decode_error: propagate`, the behavior from before `on_decode_error`
   existed. Either value logs a deprecation warning at startup, and setting it together with `on_decode_error` is a
-  configuration error. Deprecated in v0.166.0 and removed no earlier than v0.179.0, six months later.
+  configuration error. It is removed no earlier than six months after the release that deprecates it.
 * `flow_control` (Optional): Allows to fine tune the flow control settings for the subscription stream. See
   [Flow control](#flow-control) for more details.
 

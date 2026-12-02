@@ -53,8 +53,8 @@ type Config struct {
 	// on_decode_error fails validation. A pointer so that an explicit value in the
 	// configuration can be told apart from the option being absent.
 	//
-	// Deprecated: use on_decode_error set to "ignore" instead. Deprecated in v0.166.0;
-	// removed no earlier than v0.179.0, six months later, following the collector's
+	// Deprecated: use on_decode_error set to "ignore" instead. It is removed no earlier
+	// than six months after the release that deprecates it, following the collector's
 	// component stability policy. See the Error handling section of the README for
 	// the migration.
 	IgnoreEncodingError *bool `mapstructure:"ignore_encoding_error"`
