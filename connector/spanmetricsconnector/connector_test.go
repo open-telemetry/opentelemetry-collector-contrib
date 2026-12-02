@@ -827,7 +827,8 @@ func TestBuildKeyWithDimensions(t *testing.T) {
 		{
 			name: "two globs match signle attribute, single value added",
 			optionalDims: dimensionList{
-				globDimensions: []glob.Pattern{*glob.MustCompile("db.*"),
+				globDimensions: []glob.Pattern{
+					*glob.MustCompile("db.*"),
 					*glob.MustCompile("*.name"),
 				},
 			},
