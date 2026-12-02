@@ -26,7 +26,7 @@ Total CPU usage (sum of all cores per second) averaged over the sample window
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| {cpu} | Gauge | Double | Development |
+| {cpu} | Gauge | Double | Beta |
 
 ### container.filesystem.available
 
@@ -146,7 +146,7 @@ Total CPU usage (sum of all cores per second) averaged over the sample window
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| {cpu} | Gauge | Double | Development |
+| {cpu} | Gauge | Double | Beta |
 
 ### k8s.node.filesystem.available
 
@@ -264,7 +264,7 @@ Total CPU usage (sum of all cores per second) averaged over the sample window
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| {cpu} | Gauge | Double | Development |
+| {cpu} | Gauge | Double | Beta |
 
 ### k8s.pod.filesystem.available
 
