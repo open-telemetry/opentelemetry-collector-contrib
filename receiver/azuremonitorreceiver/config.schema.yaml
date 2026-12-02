@@ -4,7 +4,8 @@ $defs:
     type: object
     properties:
       authenticator:
-        description: AuthenticatorID specifies the name of the azure extension to authenticate the requests to azure monitor.
+        description: AuthenticatorID specifies the name of the azure extension to
+          authenticate the requests to azure monitor.
         type: string
         x-customType: go.opentelemetry.io/collector/component.ID
   dimensions_config:
@@ -24,7 +25,8 @@ $defs:
       value:
         x-pointer: true
         type: string
-description: Config defines the configuration for the various elements of the receiver agent.
+description: Config defines the configuration for the various elements of the receiver
+  agent.
 type: object
 properties:
   append_tags_as_attributes:
@@ -32,7 +34,9 @@ properties:
     items:
       type: string
   auth:
-    description: Authentication accepts the component azureauthextension, and uses it to get an access token to make requests. Using this, `credentials` and any related fields become useless.
+    description: Authentication accepts the component azureauthextension, and uses
+      it to get an access token to make requests. Using this, `credentials` and any
+      related fields become useless.
     x-pointer: true
     $ref: auth_config
   cache_resources:
