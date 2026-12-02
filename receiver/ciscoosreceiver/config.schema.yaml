@@ -1,6 +1,7 @@
 $defs:
   device_config:
-    description: DeviceConfig represents configuration for a single Cisco device in the devices list.
+    description: DeviceConfig represents configuration for a single Cisco device in
+      the devices list.
     type: object
     properties:
       auth:
