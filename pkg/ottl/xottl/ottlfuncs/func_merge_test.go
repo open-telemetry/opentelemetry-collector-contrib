@@ -122,6 +122,12 @@ func Test_merge(t *testing.T) {
 			want:     map[string]any{"a": map[string]any{"x": "1"}},
 		},
 		{
+			name:     "resolver replacing merged map with scalar",
+			maps:     []map[string]any{{"a": map[string]any{"x": "1"}}, {"a": "b"}},
+			resolver: resolverLambda(func(_ string, _, next any) (any, error) { return next, nil }),
+			want:     map[string]any{"a": "b"},
+		},
+		{
 			name: "nested maps merged shallowly",
 			maps: []map[string]any{
 				{"a": map[string]any{"x": "1", "y": "2"}},

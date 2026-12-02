@@ -86,6 +86,9 @@ func merge[K any](maps *xottl.SliceGetter[K, ottl.PMapGetter[K]], resolver *ottl
 // getMergeInputs resolves every element of maps.
 func getMergeInputs[K any](ctx context.Context, tCtx K, maps *xottl.SliceGetter[K, ottl.PMapGetter[K]]) ([]pcommon.Map, error) {
 	var inputs []pcommon.Map
+	if n, ok := maps.Len(); ok {
+		inputs = make([]pcommon.Map, 0, n)
+	}
 	var getErr error
 	_, err := maps.Range(ctx, tCtx, func(getter ottl.PMapGetter[K]) bool {
 		m, err := getter.Get(ctx, tCtx)
@@ -130,8 +133,16 @@ func mergeInto[K any](tCtx K, builder *xpdata.MapBuilder, index map[string]pcomm
 		if err != nil {
 			return fmt.Errorf("error while evaluating conflict resolver on key %q: %w", k, err)
 		}
-		// The lambda may return a view of existing (e.g. `(_, merged, _) => merged` with a map or slice
-		// value). Copying directly into existing clears it before the copy, and when the
+		// Scalar results cannot reference existing, so they are written to it directly.
+		switch resolved.(type) {
+		case nil, string, int64, float64, bool:
+			if err = ottlcommon.CopyValueTo(resolved, existing); err != nil {
+				return fmt.Errorf("error while converting conflict resolver result on key %q: %w", k, err)
+			}
+			continue
+		}
+		// Any other result may be or contain a view of existing (e.g. `(_, merged, _) => merged` with a
+		// map or slice value). Copying directly into existing clears it before the copy, and when the
 		// pdata.useProtoPooling feature gate is enabled the view then reads emptied pooled memory,
 		// so the result is copied into a fresh value before replacing existing.
 		fresh := pcommon.NewValueEmpty()
