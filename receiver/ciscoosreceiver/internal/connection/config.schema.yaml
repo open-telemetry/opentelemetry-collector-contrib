@@ -10,7 +10,8 @@ $defs:
       username:
         type: string
   device_config:
-    description: DeviceConfig represents configuration for a single Cisco device using semantic conventions
+    description: DeviceConfig represents configuration for a single Cisco device using
+      semantic conventions
     type: object
     properties:
       auth:

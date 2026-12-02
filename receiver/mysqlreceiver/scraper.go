@@ -1434,7 +1434,7 @@ type blockerJSONEntry struct {
 // deriveBlockingCount parses the raw blockers JSON and returns the
 // normalized JSON to emit as mysql.blocking.blocker.details and the blocker
 // count for mysql.blocking.blocker.count. An empty input means blocking
-// isn't measurable on this engine/version (MariaDB, MySQL <8.0.11) and is
+// isn't measurable on this engine/version (MariaDB, MySQL <8.0.14) and is
 // passed through as-is rather than normalized to "[]", so "not measured"
 // stays distinguishable from "measured and not blocked". Malformed JSON is
 // treated as "not blocked" rather than propagated.

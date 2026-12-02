@@ -17,11 +17,14 @@ $defs:
         type: string
         x-customType: go.opentelemetry.io/collector/component.ID
   s_3_downloader_config:
-    description: S3DownloaderConfig contains aws s3 downloader related config to controls things like bucket, prefix, batching, connections, retries, etc.
+    description: S3DownloaderConfig contains aws s3 downloader related config to controls
+      things like bucket, prefix, batching, connections, retries, etc.
     type: object
     properties:
       decompression:
-        description: 'Decompression sets the algorithm used to decompress objects whose key does not end with a recognized compression suffix (`.gz` or `.zst`). Valid values are: `gzip`, `zstd`, `none` or no value set.'
+        description: 'Decompression sets the algorithm used to decompress objects
+          whose key does not end with a recognized compression suffix (`.gz` or `.zst`).
+          Valid values are: `gzip`, `zstd`, `none` or no value set.'
         $ref: go.opentelemetry.io/collector/config/configcompression.type
       endpoint:
         type: string
@@ -32,7 +35,9 @@ $defs:
       file_prefix_include_telemetry_type:
         type: boolean
       max_unmarshal_size:
-        description: MaxUnmarshalSize limits the decompressed bytes buffered by non-streaming decoders. Zero uses the default of 256 MiB. Streaming decoders are not subject to this limit.
+        description: MaxUnmarshalSize limits the decompressed bytes buffered by non-streaming
+          decoders. Zero uses the default of 256 MiB. Streaming decoders are not subject
+          to this limit.
         type: integer
         x-customType: int64
       region:
@@ -52,14 +57,17 @@ $defs:
       tag_object_after_ingestion:
         type: boolean
   sqs_config:
-    description: SQSConfig holds SQS queue configuration for receiving object change notifications.
+    description: SQSConfig holds SQS queue configuration for receiving object change
+      notifications.
     type: object
     properties:
       endpoint:
-        description: Endpoint is the optional custom endpoint for SQS (useful for testing).
+        description: Endpoint is the optional custom endpoint for SQS (useful for
+          testing).
         type: string
       max_number_of_messages:
-        description: 'MaxNumberOfMessages specifies the maximum number of messages to receive in a single poll. Valid values: 1-10. Default is 10.'
+        description: 'MaxNumberOfMessages specifies the maximum number of messages
+          to receive in a single poll. Valid values: 1-10. Default is 10.'
         x-pointer: true
         type: integer
         x-customType: int64
@@ -70,12 +78,15 @@ $defs:
         description: Region specifies the AWS region of the SQS queue.
         type: string
       visibility_timeout_seconds:
-        description: 'VisibilityTimeoutSeconds sets and renews message visibility while messages are waiting or processing. Valid values: 1-43200. When unset, the queue''s visibility timeout is used without renewal.'
+        description: 'VisibilityTimeoutSeconds sets and renews message visibility
+          while messages are waiting or processing. Valid values: 1-43200. When unset,
+          the queue''s visibility timeout is used without renewal.'
         x-pointer: true
         type: integer
         x-customType: int64
       wait_time_seconds:
-        description: WaitTimeSeconds specifies the duration (in seconds) for long polling SQS messages. Maximum is 20 seconds. Default is 20 seconds.
+        description: WaitTimeSeconds specifies the duration (in seconds) for long
+          polling SQS messages. Maximum is 20 seconds. Default is 20 seconds.
         x-pointer: true
         type: integer
         x-customType: int64
@@ -93,7 +104,8 @@ properties:
   s3downloader:
     $ref: s_3_downloader_config
   sqs:
-    description: SQS configures receiving S3 object change notifications via an SQS queue.
+    description: SQS configures receiving S3 object change notifications via an SQS
+      queue.
     x-pointer: true
     $ref: sqs_config
   starttime:

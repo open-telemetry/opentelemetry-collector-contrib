@@ -380,4 +380,4 @@ signal_to_metrics.service.instance.id: <service_instance_id_of_the_otel_collecto
 
 The component implements the following custom OTTL functions:
 
-1. `AdjustedCount`: a converter capable of calculating [adjusted count for a span](https://github.com/open-telemetry/oteps/blob/main/text/trace/0235-sampling-threshold-in-trace-state.md).
+1. `AdjustedCount`: a converter capable of calculating [adjusted count for a span](https://github.com/open-telemetry/opentelemetry-specification/blob/main/oteps/trace/0235-sampling-threshold-in-trace-state.md).
