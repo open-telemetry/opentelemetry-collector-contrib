@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 
-	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
 	"go.uber.org/zap"
 
@@ -106,27 +105,24 @@ func (h *rdsIdentityHolder) get() (rdsIdentity, bool) {
 	return h.id, h.ok
 }
 
-// newRDSAwareConnector parses the DSN and, when the connection uses TLS (which
-// includes the default login-only encryption), hooks the handshake so the
-// server certificate can be inspected. Verification behavior is unchanged.
-func newRDSAwareConnector(dsn string, holder *rdsIdentityHolder) (*mssql.Connector, error) {
-	cfg, err := msdsn.Parse(dsn)
-	if err != nil {
-		return nil, err
+// hookRDSIdentity makes the TLS handshake of connections built from cfg report
+// the server certificate to holder. It does nothing when holder is nil or the
+// connection does not use TLS (encrypt=disable); the default login-only
+// encryption does use TLS. Verification behavior is unchanged.
+func hookRDSIdentity(cfg *msdsn.Config, holder *rdsIdentityHolder) {
+	if holder == nil || cfg.TLSConfig == nil {
+		return
 	}
-	if cfg.TLSConfig != nil {
-		prev := cfg.TLSConfig.VerifyConnection
-		cfg.TLSConfig.VerifyConnection = func(cs tls.ConnectionState) error {
-			if prev != nil {
-				if err := prev(cs); err != nil {
-					return err
-				}
+	prev := cfg.TLSConfig.VerifyConnection
+	cfg.TLSConfig.VerifyConnection = func(cs tls.ConnectionState) error {
+		if prev != nil {
+			if err := prev(cs); err != nil {
+				return err
 			}
-			holder.observe(cs.PeerCertificates)
-			return nil
 		}
+		holder.observe(cs.PeerCertificates)
+		return nil
 	}
-	return mssql.NewConnectorConfig(cfg), nil
 }
 
 // isRDSIdentityEnabled reports whether any RDS identity resource attribute is enabled.

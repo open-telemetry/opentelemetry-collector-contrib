@@ -30,7 +30,7 @@ services:
       - otel-clickhouse
 
   clickhouse:
-    image: clickhouse/clickhouse-server:26.9.4@sha256:317c280a2334651a54b3e07201c2de4c09588b8e66e64f719cee26d0f434ca81
+    image: clickhouse/clickhouse-server:26.11.5@sha256:32c69c954eaaf66b5a37522f9883b918131f126209caa913af97b81f705d2da9
     ports:
       - "9000:9000"
       - "8123:8123"

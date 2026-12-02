@@ -4,10 +4,13 @@
 package sqlserverreceiver
 
 import (
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"testing"
 
+	"github.com/microsoft/go-mssqldb/msdsn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -128,11 +131,49 @@ func TestRDSIdentityPrecedence(t *testing.T) {
 	assert.False(t, ok)
 }
 
-func TestNewRDSAwareConnector(t *testing.T) {
-	_, err := newRDSAwareConnector("server=db.example.com;user id=u;password=p;port=1433", &rdsIdentityHolder{})
-	require.NoError(t, err)
-	_, err = newRDSAwareConnector("server=db.example.com;encrypt=disable", &rdsIdentityHolder{})
-	require.NoError(t, err)
-	_, err = newRDSAwareConnector("server=db.example.com;encrypt=bogus", &rdsIdentityHolder{})
-	require.Error(t, err)
+func TestHookRDSIdentity(t *testing.T) {
+	endpoint := "rdmp4085-probe-mssql.cwkewkrhrxtj.us-east-2.rds.amazonaws.com"
+	state := tls.ConnectionState{PeerCertificates: []*x509.Certificate{{
+		Issuer:  rdsIssuer(),
+		Subject: pkix.Name{CommonName: endpoint},
+	}}}
+
+	t.Run("default encryption reports the certificate", func(t *testing.T) {
+		cfg, err := msdsn.Parse("server=192.168.200.12;user id=u;password=p;port=1433")
+		require.NoError(t, err)
+		require.NotNil(t, cfg.TLSConfig)
+		holder := &rdsIdentityHolder{}
+		hookRDSIdentity(&cfg, holder)
+		require.NotNil(t, cfg.TLSConfig.VerifyConnection)
+		require.NoError(t, cfg.TLSConfig.VerifyConnection(state))
+		id, ok := holder.get()
+		require.True(t, ok)
+		assert.Equal(t, "rdmp4085-probe-mssql", id.identifier)
+	})
+
+	t.Run("existing verification still runs", func(t *testing.T) {
+		cfg, err := msdsn.Parse("server=db;user id=u;password=p;encrypt=true")
+		require.NoError(t, err)
+		errVerify := errors.New("rejected")
+		cfg.TLSConfig.VerifyConnection = func(tls.ConnectionState) error { return errVerify }
+		holder := &rdsIdentityHolder{}
+		hookRDSIdentity(&cfg, holder)
+		require.ErrorIs(t, cfg.TLSConfig.VerifyConnection(state), errVerify)
+		_, ok := holder.get()
+		assert.False(t, ok)
+	})
+
+	t.Run("no TLS", func(t *testing.T) {
+		cfg, err := msdsn.Parse("server=db;user id=u;password=p;encrypt=disable")
+		require.NoError(t, err)
+		hookRDSIdentity(&cfg, &rdsIdentityHolder{})
+		assert.Nil(t, cfg.TLSConfig)
+	})
+
+	t.Run("nil holder leaves the config unchanged", func(t *testing.T) {
+		cfg, err := msdsn.Parse("server=db;user id=u;password=p")
+		require.NoError(t, err)
+		hookRDSIdentity(&cfg, nil)
+		assert.Nil(t, cfg.TLSConfig.VerifyConnection)
+	})
 }

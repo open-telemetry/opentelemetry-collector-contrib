@@ -13,14 +13,6 @@ status:
   codeowners:
     active: [TylerHelmuth, evan-bradley, edmocosta, bogdandrutu]
     emeritus: [boostchicken]
-feature_gates:
-  - id: processor.filter.defaultErrorModeIgnore
-    description: >-
-      Changes the default error_mode of the filter processor from propagate to ignore
-    stage: stable
-    from_version: "v0.150.0"
-    to_version: "v0.159.0"
-    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47232
 
 tests:
   config:
@@ -30,7 +22,7 @@ telemetry:
     processor_filter_datapoints.filtered:
       enabled: true
       description: Number of metric data points dropped by the filter processor
-      unit: "1"
+      unit: "{datapoint}"
       sum:
         value_type: int
         monotonic: true
@@ -38,7 +30,7 @@ telemetry:
     processor_filter_logs.filtered:
       enabled: true
       description: Number of logs dropped by the filter processor
-      unit: "1"
+      unit: "{log}"
       sum:
         value_type: int
         monotonic: true
@@ -46,7 +38,7 @@ telemetry:
     processor_filter_profiles.filtered:
       enabled: true
       description: Number of profiles dropped by the filter processor
-      unit: "1"
+      unit: "{profile}"
       sum:
         value_type: int
         monotonic: true
@@ -54,7 +46,7 @@ telemetry:
     processor_filter_spans.filtered:
       enabled: true
       description: Number of spans dropped by the filter processor
-      unit: "1"
+      unit: "{span}"
       sum:
         value_type: int
         monotonic: true

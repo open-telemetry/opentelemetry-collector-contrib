@@ -24,7 +24,6 @@ import (
 	collectortraces "go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
-	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/grpc"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/telemetrygen/internal/config"
@@ -244,7 +243,7 @@ func TestTelemetrygenIntegration(t *testing.T) {
 		}()
 
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck
 			t.Log("Command completed - checking if this is expected")
 		case <-time.After(3 * time.Second):
 			if err := cmd.Process.Kill(); err != nil {
@@ -300,7 +299,7 @@ func TestHTTPExporterOptions_Timeout(t *testing.T) {
 			require.NoError(t, err)
 			client := otlptracehttp.NewClient(opts...)
 
-			err = client.UploadTraces(t.Context(), []*tracepb.ResourceSpans{{}})
+			err = client.UploadTraces(t.Context(), nil)
 			if tc.expectError {
 				require.Error(t, err)
 			} else {
@@ -361,7 +360,7 @@ func TestGRPCExporterOptions_Timeout(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = client.Stop(t.Context()) }()
 
-			err = client.UploadTraces(t.Context(), []*tracepb.ResourceSpans{{}})
+			err = client.UploadTraces(t.Context(), nil)
 			if tc.expectError {
 				require.Error(t, err)
 			} else {
