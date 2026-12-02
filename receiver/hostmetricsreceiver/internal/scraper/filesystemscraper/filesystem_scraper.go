@@ -102,6 +102,13 @@ func (s *filesystemsScraper) scrape(ctx context.Context) (pmetric.Metrics, error
 			// is merged and "empty" partitions can be returned on Windows
 			continue
 		}
+		if partition.Fstype == "autofs" {
+			// An autofs entry is an automount placeholder, not a filesystem.
+			// Reading its usage can trigger the mount, and the mount point
+			// is then reported twice.
+			// See: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53432
+			continue
+		}
 		key := mountKey{
 			mountpoint: partition.Mountpoint,
 			device:     partition.Device,
