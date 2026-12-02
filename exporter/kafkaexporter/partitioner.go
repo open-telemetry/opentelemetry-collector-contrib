@@ -67,7 +67,7 @@ type partitionAwarePartitioner struct {
 func newPartitionAwarePartitioner(partitioner kgo.Partitioner, topicCacheSize int) *partitionAwarePartitioner {
 	partitionCounts, err := lru.New[string, int](topicCacheSize)
 	if err != nil {
-		// ponytail: Config.Validate guarantees a positive capacity.
+		// Config.Validate guarantees a positive capacity.
 		panic(err)
 	}
 	return &partitionAwarePartitioner{
