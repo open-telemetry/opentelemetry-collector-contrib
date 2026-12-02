@@ -19,8 +19,8 @@ require (
 	go.opentelemetry.io/collector/component v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/extension v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261202074122-3e0413406cee // indirect
-	go.opentelemetry.io/collector/internal/componentalias v0.166.1-0.20261201174533-4e78b49de7a0 // indirect
-	go.opentelemetry.io/collector/pdata/pprofile v0.166.1-0.20261201174533-4e78b49de7a0 // indirect
+	go.opentelemetry.io/collector/internal/componentalias v0.166.1-0.20261202074122-3e0413406cee // indirect
+	go.opentelemetry.io/collector/pdata/pprofile v0.166.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
