@@ -9,7 +9,6 @@ $defs:
       topic_cache_size:
         description: TopicCacheSize bounds the number of observed topic partition counts retained.
         type: integer
-        minimum: 1
   record_partitioner_config:
     description: RecordPartitionerConfig configures the strategy used to assign Kafka records to partitions. At most one field should be set.
     type: object
