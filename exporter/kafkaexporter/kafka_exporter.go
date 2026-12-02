@@ -289,7 +289,7 @@ func (e *kafkaTracesMessenger) marshalData(td ptrace.Traces, yield func(key, val
 }
 
 func (e *kafkaTracesMessenger) getTopic(ctx context.Context, td ptrace.Traces) string {
-	return getTopic[ptrace.ResourceSpans](ctx, e.config.Traces, e.config.TopicFromAttribute, td.ResourceSpans())
+	return getTopic[ptrace.ResourceSpans](ctx, e.config.Traces, e.config.TopicFromAttribute, td.ResourceSpans().All())
 }
 
 func (e *kafkaTracesMessenger) getMessageKey(ctx context.Context) []byte {
@@ -352,7 +352,7 @@ func (e *kafkaLogsMessenger) marshalData(ld plog.Logs, yield func(key, value []b
 }
 
 func (e *kafkaLogsMessenger) getTopic(ctx context.Context, ld plog.Logs) string {
-	return getTopic[plog.ResourceLogs](ctx, e.config.Logs, e.config.TopicFromAttribute, ld.ResourceLogs())
+	return getTopic[plog.ResourceLogs](ctx, e.config.Logs, e.config.TopicFromAttribute, ld.ResourceLogs().All())
 }
 
 func (e *kafkaLogsMessenger) getMessageKey(ctx context.Context) []byte {
@@ -422,7 +422,7 @@ func (e *kafkaMetricsMessenger) marshalData(md pmetric.Metrics, yield func(key, 
 }
 
 func (e *kafkaMetricsMessenger) getTopic(ctx context.Context, md pmetric.Metrics) string {
-	return getTopic[pmetric.ResourceMetrics](ctx, e.config.Metrics, e.config.TopicFromAttribute, md.ResourceMetrics())
+	return getTopic[pmetric.ResourceMetrics](ctx, e.config.Metrics, e.config.TopicFromAttribute, md.ResourceMetrics().All())
 }
 
 func (e *kafkaMetricsMessenger) getMessageKey(ctx context.Context) []byte {
@@ -488,7 +488,7 @@ func (e *kafkaProfilesMessenger) marshalData(ld pprofile.Profiles, yield func(ke
 }
 
 func (e *kafkaProfilesMessenger) getTopic(ctx context.Context, ld pprofile.Profiles) string {
-	return getTopic[pprofile.ResourceProfiles](ctx, e.config.Profiles, e.config.TopicFromAttribute, ld.ResourceProfiles())
+	return getTopic[pprofile.ResourceProfiles](ctx, e.config.Profiles, e.config.TopicFromAttribute, ld.ResourceProfiles().All())
 }
 
 func (e *kafkaProfilesMessenger) getMessageKey(ctx context.Context) []byte {
@@ -515,10 +515,6 @@ func (e *kafkaProfilesMessenger) partitionData(pd pprofile.Profiles) iter.Seq2[[
 	}
 }
 
-type resourceSlice[T any] interface {
-	All() iter.Seq2[int, T]
-}
-
 type resource interface {
 	Resource() pcommon.Resource
 }
@@ -535,13 +531,13 @@ func getMessageKey(ctx context.Context, signalCfg SignalConfig) []byte {
 func getTopic[T resource](ctx context.Context,
 	signalCfg SignalConfig,
 	topicFromAttribute string,
-	resources resourceSlice[T],
+	resources iter.Seq2[int, T],
 ) string {
 	return resolveTopic(ctx, signalCfg, func() string {
 		if topicFromAttribute == "" {
 			return ""
 		}
-		for _, resource := range resources.All() {
+		for _, resource := range resources {
 			if value, ok := resource.Resource().Attributes().Get(topicFromAttribute); ok && value.Str() != "" {
 				return value.Str()
 			}
