@@ -196,7 +196,12 @@ func setProtoPoolingForTest(t *testing.T, enabled bool) {
 
 func Test_merge_resolver_receives_key(t *testing.T) {
 	m1 := newTestMap(t, map[string]any{"a": int64(1), "b": int64(1), "c": int64(1)})
-	m2 := newTestMap(t, map[string]any{"b": int64(2), "a": int64(2), "d": int64(2)})
+	// m2 is built with Put calls so that its iteration order, and therefore the order of
+	// resolver calls, is deterministic.
+	m2 := pcommon.NewMap()
+	m2.PutInt("b", 2)
+	m2.PutInt("a", 2)
+	m2.PutInt("d", 2)
 	var seenKeys []string
 	resolver := resolverLambda(func(key string, merged, next any) (any, error) {
 		seenKeys = append(seenKeys, key)
@@ -206,7 +211,7 @@ func Test_merge_resolver_receives_key(t *testing.T) {
 	require.NoError(t, err)
 	got, err := exprFunc(t.Context(), nil)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"a", "b"}, seenKeys)
+	assert.Equal(t, []string{"b", "a"}, seenKeys)
 	assert.Equal(t, map[string]any{"a": int64(3), "b": int64(3), "c": int64(1), "d": int64(2)}, got.(pcommon.Map).AsRaw())
 }
 
@@ -303,7 +308,7 @@ func Test_merge_errors(t *testing.T) {
 		exprFunc, err := merge(xottl.NewTestingSliceGetter[any](true, getters), &resolver)
 		require.NoError(t, err)
 		_, err = exprFunc(t.Context(), nil)
-		require.Error(t, err)
+		assert.ErrorContains(t, err, "error getting map at index 1")
 	})
 
 	t.Run("nil element", func(t *testing.T) {
@@ -312,7 +317,7 @@ func Test_merge_errors(t *testing.T) {
 		exprFunc, err := merge(xottl.NewTestingSliceGetter[any](true, getters), &resolver)
 		require.NoError(t, err)
 		_, err = exprFunc(t.Context(), nil)
-		require.Error(t, err)
+		assert.ErrorContains(t, err, "error getting map at index 1")
 	})
 
 	t.Run("getter error", func(t *testing.T) {
@@ -323,6 +328,7 @@ func Test_merge_errors(t *testing.T) {
 		exprFunc, err := merge(xottl.NewTestingSliceGetter[any](true, getters), &resolver)
 		require.NoError(t, err)
 		_, err = exprFunc(t.Context(), nil)
+		assert.ErrorContains(t, err, "error getting map at index 0")
 		assert.ErrorContains(t, err, "boom")
 	})
 
@@ -407,4 +413,33 @@ func Test_MergeFactory(t *testing.T) {
 		_, err := createMergeFunction[any](ottl.FunctionContext{}, "invalid args")
 		assert.ErrorContains(t, err, "MergeFactory args must be of type *mergeArguments[K]")
 	})
+}
+
+func BenchmarkMerge(b *testing.B) {
+	// Each case merges two maps of the given size whose keys overlap by half.
+	for _, size := range []int{4, 32, 256, 1024} {
+		m1 := pcommon.NewMap()
+		m2 := pcommon.NewMap()
+		for i := range size {
+			m1.PutInt(fmt.Sprintf("key%d", i), int64(i))
+			m2.PutInt(fmt.Sprintf("key%d", i+size/2), int64(i))
+		}
+		for _, withResolver := range []bool{false, true} {
+			resolver := ottl.Optional[*xottl.LambdaExpression[any]]{}
+			if withResolver {
+				resolver = resolverLambda(sumInts)
+			}
+			b.Run(fmt.Sprintf("size=%d/resolver=%t", size, withResolver), func(b *testing.B) {
+				exprFunc, err := merge(xottl.NewTestingSliceGetter[any](true, mapGetters(m1, m2)), &resolver)
+				require.NoError(b, err)
+				ctx := b.Context()
+				b.ReportAllocs()
+				for b.Loop() {
+					if _, err := exprFunc(ctx, nil); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+	}
 }

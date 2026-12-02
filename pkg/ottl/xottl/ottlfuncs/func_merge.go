@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/xpdata"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/internal/ottlcommon"
@@ -56,34 +57,64 @@ func merge[K any](maps *xottl.SliceGetter[K, ottl.PMapGetter[K]], resolver *ottl
 			defer lb.Close()
 		}
 
-		result := pcommon.NewMap()
-		var mergeErr error
-		_, err := maps.Range(ctx, tCtx, func(getter ottl.PMapGetter[K]) bool {
-			m, getErr := getter.Get(ctx, tCtx)
-			if getErr != nil {
-				mergeErr = getErr
-				return false
-			}
-			mergeErr = mergeInto(tCtx, result, m, lb)
-			return mergeErr == nil
-		})
+		inputs, err := getMergeInputs(ctx, tCtx, maps)
 		if err != nil {
 			return nil, err
 		}
-		if mergeErr != nil {
-			return nil, mergeErr
+
+		total := 0
+		for _, m := range inputs {
+			total += m.Len()
 		}
+		// Reserving capacity for every input key up front guarantees that the builder never
+		// reallocates, so the values held in index stay valid for the whole merge.
+		var builder xpdata.MapBuilder
+		builder.EnsureCapacity(total)
+		index := make(map[string]pcommon.Value, total)
+		for _, m := range inputs {
+			if err := mergeInto(tCtx, &builder, index, m, lb); err != nil {
+				return nil, err
+			}
+		}
+
+		result := pcommon.NewMap()
+		builder.UnsafeIntoMap(result)
 		return result, nil
 	}, nil
 }
 
-// mergeInto copies all entries of next into result. Conflicting keys are either overwritten or,
-// when lb is not nil, resolved by evaluating the lambda with (key, merged, next).
-func mergeInto[K any](tCtx K, result, next pcommon.Map, lb *xottl.LambdaActivation[K]) error {
+// getMergeInputs resolves every element of maps.
+func getMergeInputs[K any](ctx context.Context, tCtx K, maps *xottl.SliceGetter[K, ottl.PMapGetter[K]]) ([]pcommon.Map, error) {
+	var inputs []pcommon.Map
+	var getErr error
+	_, err := maps.Range(ctx, tCtx, func(getter ottl.PMapGetter[K]) bool {
+		m, err := getter.Get(ctx, tCtx)
+		if err != nil {
+			getErr = fmt.Errorf("error getting map at index %d: %w", len(inputs), err)
+			return false
+		}
+		inputs = append(inputs, m)
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	if getErr != nil {
+		return nil, getErr
+	}
+	return inputs, nil
+}
+
+// mergeInto appends all entries of next to builder, using index to find keys that are already
+// present. Conflicting keys are either overwritten or, when lb is not nil, resolved by evaluating
+// the lambda with (key, merged, next).
+func mergeInto[K any](tCtx K, builder *xpdata.MapBuilder, index map[string]pcommon.Value, next pcommon.Map, lb *xottl.LambdaActivation[K]) error {
 	for k, v := range next.All() {
-		existing, found := result.Get(k)
+		existing, found := index[k]
 		if !found {
-			v.CopyTo(result.PutEmpty(k))
+			newValue := builder.AppendEmpty(k)
+			v.CopyTo(newValue)
+			index[k] = newValue
 			continue
 		}
 		if lb == nil {

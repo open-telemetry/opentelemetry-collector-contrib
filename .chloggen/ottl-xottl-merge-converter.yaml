@@ -10,7 +10,6 @@ component: pkg/ottl/xottl
 note: Add the experimental `Merge` converter to merge a list of maps into a new map, with optional lambda-based conflict resolution.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-# TODO: fill in the tracking issue or PR number
 issues: [52277]
 
 # (Optional) One or more lines of additional information to render under the primary note.
