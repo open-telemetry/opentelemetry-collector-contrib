@@ -60,7 +60,7 @@ const (
 
 type dimensionList struct {
 	nameDimensions []utilattri.Dimension
-	globDimensions []glob.Glob
+	globDimensions []glob.Pattern
 }
 
 func (d dimensionList) empty() bool {
@@ -131,7 +131,7 @@ func newDimensions(cfgDims []Dimension) (dimensionList, error) {
 			if err != nil {
 				return dims, err
 			}
-			dims.globDimensions = append(dims.globDimensions, g)
+			dims.globDimensions = append(dims.globDimensions, *g)
 			continue
 		}
 		dim := utilattri.Dimension{Name: cfgDims[i].Name}
