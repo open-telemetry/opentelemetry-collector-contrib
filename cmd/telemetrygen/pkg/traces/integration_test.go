@@ -243,7 +243,7 @@ func TestTelemetrygenIntegration(t *testing.T) {
 		}()
 
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck
 			t.Log("Command completed - checking if this is expected")
 		case <-time.After(3 * time.Second):
 			if err := cmd.Process.Kill(); err != nil {
