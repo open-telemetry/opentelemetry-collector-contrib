@@ -8,6 +8,7 @@ package podmanreceiver
 import (
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -62,7 +63,15 @@ func TestNewPodmanConnectionSSHAgentClosed(t *testing.T) {
 	// Serve an in-memory ssh-agent and check that the connection to it is
 	// closed even when the SSH connection fails. A leaked agent connection
 	// is reported by goleak in TestMain.
-	socketPath := filepath.Join(t.TempDir(), "agent.sock")
+	// Intentionally avoid t.TempDir here because unix socket paths must stay
+	// short on some platforms.
+	tmpDir, err := os.MkdirTemp("", "") //nolint:usetesting
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		assert.NoError(t, os.RemoveAll(tmpDir))
+	})
+
+	socketPath := filepath.Join(tmpDir, "agent.sock")
 	l, err := net.Listen("unix", socketPath)
 	require.NoError(t, err)
 	defer l.Close()
