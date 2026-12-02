@@ -165,9 +165,9 @@ type logRef struct {
 	record   int
 }
 
-type unplannedLogRef struct {
+type unplannedLogBucket struct {
 	topic string
-	ref   logRef
+	refs  []logRef
 }
 
 func (e *kafkaLogsMessenger) partitionAwareRecords(
@@ -183,7 +183,7 @@ func (e *kafkaLogsMessenger) partitionAwareRecords(
 
 	buckets := make(map[partitionBucketKey]partitionBucket[logRef])
 	plans := make(map[string]*topicPartitionPlan)
-	var unplanned []unplannedLogRef
+	var unplanned []unplannedLogBucket
 	for resourceIndex, resourceLogs := range ld.ResourceLogs().All() {
 		topic := getTopicForResource(ctx, e.config.Logs, e.config.TopicFromAttribute, resourceLogs.Resource())
 		plan, ok := getTopicPlan(plans, partitioner, topic)
@@ -196,17 +196,15 @@ func (e *kafkaLogsMessenger) partitionAwareRecords(
 			resourceKey = hash[:]
 		}
 		for scopeIndex, scopeLogs := range resourceLogs.ScopeLogs().All() {
+			var unplannedRefs []logRef
 			for recordIndex, record := range scopeLogs.LogRecords().All() {
 				key := resourceKey
 				if e.config.PartitionLogsByTraceID {
 					if record.TraceID().IsEmpty() {
-						unplanned = append(unplanned, unplannedLogRef{
-							topic: topic,
-							ref: logRef{
-								resource: resourceIndex,
-								scope:    scopeIndex,
-								record:   recordIndex,
-							},
+						unplannedRefs = append(unplannedRefs, logRef{
+							resource: resourceIndex,
+							scope:    scopeIndex,
+							record:   recordIndex,
 						})
 						continue
 					}
@@ -218,6 +216,9 @@ func (e *kafkaLogsMessenger) partitionAwareRecords(
 					scope:    scopeIndex,
 					record:   recordIndex,
 				})
+			}
+			if len(unplannedRefs) > 0 {
+				unplanned = append(unplanned, unplannedLogBucket{topic: topic, refs: unplannedRefs})
 			}
 		}
 	}
@@ -231,17 +232,15 @@ func (e *kafkaLogsMessenger) partitionAwareRecords(
 	if err != nil {
 		return true, err
 	}
-	for _, unplannedRef := range unplanned {
-		data := buildLogs(ld, []logRef{unplannedRef.ref})
-		err := e.marshalData(data, func(key, value []byte) {
+	for _, bucket := range unplanned {
+		if err := e.marshalData(buildLogs(ld, bucket.refs), func(key, value []byte) {
 			yield(kgo.Record{
-				Topic: unplannedRef.topic,
+				Topic: bucket.topic,
 				Key:   key,
 				Value: value,
 			})
-		})
-		if err != nil {
-			return true, fmt.Errorf("error exporting to topic %q: %w", unplannedRef.topic, err)
+		}); err != nil {
+			return true, fmt.Errorf("error exporting to topic %q: %w", bucket.topic, err)
 		}
 	}
 	return true, nil

@@ -222,6 +222,7 @@ func TestPartitionAwareBatchingKeepsNilKeysUnplanned(t *testing.T) {
 	logs := plog.NewLogs()
 	logRecords := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
 	logRecords.AppendEmpty()
+	logRecords.AppendEmpty()
 	logRecords.AppendEmpty().SetTraceID(pcommon.TraceID{1})
 
 	records, batched, err := collectPartitionAwareRecords(
@@ -231,18 +232,19 @@ func TestPartitionAwareBatchingKeepsNilKeysUnplanned(t *testing.T) {
 	require.True(t, batched)
 	require.Len(t, records, 2)
 
-	var planned, unplanned int
+	var planned int
 	for i := range records {
 		if _, ok := kafkaclient.PlannedPartition(records[i].Context); ok {
 			planned++
 			require.NotNil(t, records[i].Key)
 		} else {
-			unplanned++
 			require.Nil(t, records[i].Key)
+			output, unmarshalErr := (&plog.ProtoUnmarshaler{}).UnmarshalLogs(records[i].Value)
+			require.NoError(t, unmarshalErr)
+			require.Equal(t, 2, output.LogRecordCount())
 		}
 	}
 	require.Equal(t, 1, planned)
-	require.Equal(t, 1, unplanned)
 }
 
 func TestPartitionAwareBatchingResourceKeys(t *testing.T) {
