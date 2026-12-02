@@ -276,8 +276,8 @@ func (p *verifyProcessor) ConsumeLogs(ctx context.Context, ld plog.Logs) error {
 	}
 
 	deadLetterErrs.log(p.settings.Logger)
-	if deadLetterErrs.tooLarge != nil && p.config.DeadLetter.failOnStorageError() {
-		return consumererror.NewPermanent(fmt.Errorf("dead letter write: %w", deadLetterErrs.tooLarge))
+	if deadLetterErrs.firstLarge != nil && p.config.DeadLetter.failOnStorageError() {
+		return consumererror.NewPermanent(fmt.Errorf("dead letter write: %d entries too large, first: %w", deadLetterErrs.tooLarge, deadLetterErrs.firstLarge))
 	}
 
 	if stamp {

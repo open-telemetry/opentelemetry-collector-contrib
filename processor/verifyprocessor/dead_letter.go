@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/extension/xextension/storage"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pipeline"
@@ -128,7 +129,8 @@ type deadLetterWriteErrors struct {
 	count       int
 	first       error
 	firstReason string
-	tooLarge    error
+	tooLarge    int
+	firstLarge  error
 }
 
 func (d *deadLetterWriteErrors) add(reason string, err error) {
@@ -138,7 +140,10 @@ func (d *deadLetterWriteErrors) add(reason string, err error) {
 		d.firstReason = reason
 	}
 	if errors.Is(err, errDeadLetterTooLarge) {
-		d.tooLarge = errors.Join(d.tooLarge, err)
+		d.tooLarge++
+		if d.firstLarge == nil {
+			d.firstLarge = err
+		}
 	}
 }
 
@@ -193,16 +198,19 @@ func buildDeadLetterPayload(
 	}
 	includeRecord := dl.includeRecord()
 	includeResource := dl.includeResource()
-	if includeRecord || includeResource {
+	recordTooLarge := includeRecord && (&plog.ProtoMarshaler{}).LogRecordSize(lr) > maxBytes
+	if recordTooLarge {
+		entry.Truncated = true
+	} else if includeRecord || includeResource {
 		logsJSON, err := snapshotLogs(rl, sl, lr, includeResource, includeRecord)
 		if err != nil {
-			return nil, fmt.Errorf("marshal dead letter logs: %w", err)
+			return nil, consumererror.NewPermanent(fmt.Errorf("marshal dead letter logs: %w", err))
 		}
 		entry.Logs = logsJSON
 	}
 	payload, err := json.Marshal(entry)
 	if err != nil {
-		return nil, fmt.Errorf("marshal dead letter entry: %w", err)
+		return nil, consumererror.NewPermanent(fmt.Errorf("marshal dead letter entry: %w", err))
 	}
 	if len(payload) <= maxBytes {
 		return payload, nil
@@ -214,7 +222,7 @@ func buildDeadLetterPayload(
 	entry.Truncated = true
 	payload, err = json.Marshal(entry)
 	if err != nil {
-		return nil, fmt.Errorf("marshal dead letter entry: %w", err)
+		return nil, consumererror.NewPermanent(fmt.Errorf("marshal dead letter entry: %w", err))
 	}
 	if len(payload) > maxBytes {
 		return nil, deadLetterEntryTooLarge(len(payload), maxBytes)
