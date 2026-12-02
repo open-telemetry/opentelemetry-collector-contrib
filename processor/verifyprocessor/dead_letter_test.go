@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -644,28 +645,30 @@ func TestDeadLetterStartShutdown(t *testing.T) {
 	require.NoError(t, proc.Shutdown(t.Context()))
 }
 
-func TestDeadLetterPayloadSkipsSnapshotForOversizedRecord(t *testing.T) {
-	ld := failedLogs("rec-1", strings.Repeat("x", 4<<20))
-	rl := ld.ResourceLogs().At(0)
-	sl := rl.ScopeLogs().At(0)
-	lr := sl.LogRecords().At(0)
-	dl := DeadLetterConfig{MaxEntrySizeBytes: minEntrySizeBytes}
-	fail := &verifyFailure{reason: reasonMissingIntegrityValue}
+func TestDeadLetterOversizedRecordMemoryBound(t *testing.T) {
+	const bodySize = 16 << 20
+	store := newMemStorage()
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{MaxEntrySizeBytes: minEntrySizeBytes}, store)
+	sink := &consumertest.LogsSink{}
+	p.nextConsumer = sink
+	ld := failedLogs("rec-1", strings.Repeat("x", bodySize))
 
-	var payload []byte
-	var err error
-	allocated := testing.AllocsPerRun(1, func() {
-		payload, err = buildDeadLetterPayload(dl, failureModeMark, "", rl, sl, lr, 0, 0, 0, "", "rec-1", fail, time.Now())
-	})
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err := p.ConsumeLogs(t.Context(), ld)
+	runtime.ReadMemStats(&after)
 	require.NoError(t, err)
-	assert.Less(t, allocated, float64(200))
-	assert.LessOrEqual(t, len(payload), minEntrySizeBytes)
 
-	var entry deadLetterEntry
-	require.NoError(t, json.Unmarshal(payload, &entry))
-	assert.True(t, entry.Truncated)
-	assert.Empty(t, entry.Logs)
-	assert.Equal(t, "rec-1", entry.LogID)
+	grown := after.TotalAlloc - before.TotalAlloc
+	t.Logf("body=%d MiB total_alloc_delta=%d KiB", bodySize>>20, grown>>10)
+	assert.Less(t, grown, uint64(2<<20), "ConsumeLogs must not allocate near the body size when dead-lettering")
+	assert.Equal(t, 1, sink.LogRecordCount())
+	entries := decodeEntries(t, store)
+	require.Len(t, entries, 1)
+	assert.True(t, entries[0].Truncated)
+	assert.Empty(t, entries[0].Logs)
+	assert.Equal(t, "rec-1", entries[0].LogID)
 }
 
 func TestDeadLetterWriteErrorsKeepsFirstTooLarge(t *testing.T) {
