@@ -238,10 +238,10 @@ func TestBuildSummaryMetricUnsampled(t *testing.T) {
 	}
 	quantile := []float64{0, 10, 50, 90, 95, 100}
 	value := []float64{1, 1, 3, 6, 6, 6}
-	for int, v := range quantile {
+	for idx, v := range quantile {
 		eachQuantile := dp.QuantileValues().AppendEmpty()
 		eachQuantile.SetQuantile(v / 100)
-		eachQuantileValue := value[int]
+		eachQuantileValue := value[idx]
 		eachQuantile.SetValue(eachQuantileValue)
 	}
 
