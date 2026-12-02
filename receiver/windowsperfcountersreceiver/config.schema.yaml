@@ -35,7 +35,8 @@ $defs:
     type: object
     properties:
       aggregation_name:
-        description: AggregationName identifies the instance that aggregates the values of all other instances. It defaults to "_Total".
+        description: AggregationName identifies the instance that aggregates the values
+          of all other instances. It defaults to "_Total".
         type: string
       counters:
         type: array

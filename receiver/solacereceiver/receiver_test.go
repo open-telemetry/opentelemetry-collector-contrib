@@ -535,7 +535,7 @@ func TestReceiverFlowControlDelayedRetry(t *testing.T) {
 			select {
 			case <-time.After(delay / 2):
 				// success
-			case <-receiveMessageComplete:
+			case <-receiveMessageComplete: //nolint:errcheck
 				require.Fail(t, "Did not expect receiveMessage to return before delay interval")
 			}
 			// Check that we are currently flow controlled
@@ -719,7 +719,7 @@ func TestReceiverFlowControlDelayedRetryMultipleRetries(t *testing.T) {
 	select {
 	case <-time.After(retryInterval * time.Duration(retryCount) / 2):
 		// success
-	case <-receiveMessageComplete:
+	case <-receiveMessageComplete: //nolint:errcheck
 		require.Fail(t, "Did not expect receiveMessage to return before delay interval")
 	}
 	// since we set the next consumer to a noop, this should succeed

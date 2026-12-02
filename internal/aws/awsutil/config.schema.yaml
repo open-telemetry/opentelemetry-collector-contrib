@@ -13,7 +13,8 @@ $defs:
         description: Local mode to skip EC2 instance metadata check.
         type: boolean
       max_retries:
-        description: Maximum number of retries before abandoning an attempt to post data.
+        description: Maximum number of retries before abandoning an attempt to post
+          data.
         type: integer
       no_verify_ssl:
         description: Enable or disable TLS certificate verification.
