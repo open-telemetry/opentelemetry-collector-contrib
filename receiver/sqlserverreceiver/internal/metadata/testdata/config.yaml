@@ -244,6 +244,16 @@ all_set:
     db.server.top_query:
       enabled: true
   resource_attributes:
+    aws.rds.db_instance.identifier:
+      enabled: true
+    aws.rds.endpoint:
+      enabled: true
+    cloud.platform:
+      enabled: true
+    cloud.provider:
+      enabled: true
+    cloud.region:
+      enabled: true
     db.system.version:
       enabled: true
     host.name:
@@ -509,6 +519,16 @@ reaggregate_set:
     db.server.top_query:
       enabled: true
   resource_attributes:
+    aws.rds.db_instance.identifier:
+      enabled: true
+    aws.rds.endpoint:
+      enabled: true
+    cloud.platform:
+      enabled: true
+    cloud.provider:
+      enabled: true
+    cloud.region:
+      enabled: true
     db.system.version:
       enabled: true
     host.name:
@@ -774,6 +794,16 @@ none_set:
     db.server.top_query:
       enabled: false
   resource_attributes:
+    aws.rds.db_instance.identifier:
+      enabled: false
+    aws.rds.endpoint:
+      enabled: false
+    cloud.platform:
+      enabled: false
+    cloud.provider:
+      enabled: false
+    cloud.region:
+      enabled: false
     db.system.version:
       enabled: false
     host.name:
@@ -796,6 +826,21 @@ none_set:
       enabled: false
 override_set:
   resource_attributes:
+    aws.rds.db_instance.identifier:
+      enabled: true
+      override_value: "override-aws.rds.db_instance.identifier"
+    aws.rds.endpoint:
+      enabled: true
+      override_value: "override-aws.rds.endpoint"
+    cloud.platform:
+      enabled: true
+      override_value: "override-cloud.platform"
+    cloud.provider:
+      enabled: true
+      override_value: "override-cloud.provider"
+    cloud.region:
+      enabled: true
+      override_value: "override-cloud.region"
     db.system.version:
       enabled: true
       override_value: "override-db.system.version"
@@ -828,6 +873,36 @@ override_set:
       override_value: "override-sqlserver.instance.name"
 filter_set_include:
   resource_attributes:
+    aws.rds.db_instance.identifier:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
+      events_include:
+        - regexp: ".*"
+    aws.rds.endpoint:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
+      events_include:
+        - regexp: ".*"
+    cloud.platform:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
+      events_include:
+        - regexp: ".*"
+    cloud.provider:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
+      events_include:
+        - regexp: ".*"
+    cloud.region:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
+      events_include:
+        - regexp: ".*"
     db.system.version:
       enabled: true
       metrics_include:
@@ -890,6 +965,36 @@ filter_set_include:
         - regexp: ".*"
 filter_set_exclude:
   resource_attributes:
+    aws.rds.db_instance.identifier:
+      enabled: true
+      metrics_exclude:
+        - strict: "aws.rds.db_instance.identifier-val"
+      events_exclude:
+        - strict: "aws.rds.db_instance.identifier-val"
+    aws.rds.endpoint:
+      enabled: true
+      metrics_exclude:
+        - strict: "aws.rds.endpoint-val"
+      events_exclude:
+        - strict: "aws.rds.endpoint-val"
+    cloud.platform:
+      enabled: true
+      metrics_exclude:
+        - strict: "cloud.platform-val"
+      events_exclude:
+        - strict: "cloud.platform-val"
+    cloud.provider:
+      enabled: true
+      metrics_exclude:
+        - strict: "cloud.provider-val"
+      events_exclude:
+        - strict: "cloud.provider-val"
+    cloud.region:
+      enabled: true
+      metrics_exclude:
+        - strict: "cloud.region-val"
+      events_exclude:
+        - strict: "cloud.region-val"
     db.system.version:
       enabled: true
       metrics_exclude:

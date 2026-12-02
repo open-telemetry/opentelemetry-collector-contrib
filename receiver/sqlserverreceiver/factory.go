@@ -12,7 +12,7 @@ import (
 	"time"
 
 	lru "github.com/hashicorp/golang-lru/v2"
-	_ "github.com/microsoft/go-mssqldb"                     // register Db driver
+	mssql "github.com/microsoft/go-mssqldb"                 // also registers the Db driver
 	_ "github.com/microsoft/go-mssqldb/integratedauth/krb5" // register Db driver
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/receiver"
@@ -182,6 +182,9 @@ type dbProvider struct {
 	dsn         string
 	pool        ConnectionPool
 	numScrapers int
+	// rds holds the Amazon RDS identity seen in the server's TLS certificate.
+	// It is nil when no RDS identity resource attribute is enabled.
+	rds *rdsIdentityHolder
 
 	mu                 sync.Mutex
 	db                 *sql.DB
@@ -216,7 +219,15 @@ func (p *dbProvider) getDB() (*sql.DB, error) {
 	}
 	if !p.opened {
 		p.opened = true
-		p.db, p.openErr = sql.Open("sqlserver", p.dsn)
+		if p.rds != nil {
+			var connector *mssql.Connector
+			connector, p.openErr = newRDSAwareConnector(p.dsn, p.rds)
+			if p.openErr == nil {
+				p.db = sql.OpenDB(connector)
+			}
+		} else {
+			p.db, p.openErr = sql.Open("sqlserver", p.dsn)
+		}
 		if p.openErr == nil {
 			setConnectionPoolSettings(p.db, p.pool, p.numScrapers)
 		}
@@ -336,6 +347,9 @@ func setupSQLServerScrapers(params receiver.Settings, cfg *Config) ([]*sqlServer
 	// All scrapers of this receiver share a single connection pool so that the
 	// number of pools does not grow with the number of enabled queries.
 	provider := newDBProvider(cfg, len(queries))
+	if isRDSIdentityEnabled(&cfg.MetricsBuilderConfig.ResourceAttributes) {
+		provider.rds = &rdsIdentityHolder{logger: params.Logger}
+	}
 
 	var scrapers []*sqlServerScraperHelper
 	for i, query := range queries {
@@ -355,6 +369,7 @@ func setupSQLServerScrapers(params receiver.Settings, cfg *Config) ([]*sqlServer
 		if isDbSystemVersionEnabled(&cfg.MetricsBuilderConfig.ResourceAttributes) {
 			sqlServerScraper.versionFunc = provider.detectVersion
 		}
+		sqlServerScraper.rdsFromCertificate = provider.rds
 
 		scrapers = append(scrapers, sqlServerScraper)
 	}
@@ -382,6 +397,9 @@ func setupSQLServerLogsScrapers(params receiver.Settings, cfg *Config) ([]*sqlSe
 	// All scrapers of this receiver share a single connection pool so that the
 	// number of pools does not grow with the number of enabled queries.
 	provider := newDBProvider(cfg, len(queries))
+	if isRDSIdentityEnabled(&cfg.LogsBuilderConfig.ResourceAttributes) {
+		provider.rds = &rdsIdentityHolder{logger: params.Logger}
+	}
 
 	var scrapers []*sqlServerScraperHelper
 	for i, query := range queries {
@@ -415,6 +433,7 @@ func setupSQLServerLogsScrapers(params receiver.Settings, cfg *Config) ([]*sqlSe
 		if isDbSystemVersionEnabled(&cfg.LogsBuilderConfig.ResourceAttributes) {
 			sqlServerScraper.versionFunc = provider.detectVersion
 		}
+		sqlServerScraper.rdsFromCertificate = provider.rds
 
 		scrapers = append(scrapers, sqlServerScraper)
 	}

@@ -78,8 +78,14 @@ type sqlServerScraperHelper struct {
 	serviceInstanceID         string
 	serverAddress             string
 	serverPort                int64
-	dbVersion                 string
-	versionFunc               func(context.Context, *zap.Logger) (string, bool)
+	// rdsFromCertificate is shared with the connection pool and holds the RDS
+	// identity seen in the server TLS certificate. rdsFromAddress is the
+	// fallback parsed from server.address.
+	rdsFromCertificate *rdsIdentityHolder
+	rdsFromAddress     rdsIdentity
+	rdsFromAddressOK   bool
+	dbVersion          string
+	versionFunc        func(context.Context, *zap.Logger) (string, bool)
 }
 
 var (
@@ -113,7 +119,7 @@ func newSQLServerScraper(id component.ID,
 		}
 	}
 
-	return &sqlServerScraperHelper{
+	s := &sqlServerScraperHelper{
 		id:                        id,
 		config:                    cfg,
 		sqlQuery:                  query,
@@ -132,6 +138,17 @@ func newSQLServerScraper(id component.ID,
 		serverAddress:             serverAddress,
 		serverPort:                int64(serverPort),
 	}
+	s.rdsFromAddress, s.rdsFromAddressOK = parseRDSInstanceEndpoint(serverAddress, rdsIdentitySourceServerAddress)
+	return s
+}
+
+// rdsIdentity returns the RDS identity of the monitored instance: the server
+// TLS certificate first, then server.address.
+func (s *sqlServerScraperHelper) rdsIdentity() (rdsIdentity, bool) {
+	if id, ok := s.rdsFromCertificate.get(); ok {
+		return id, true
+	}
+	return s.rdsFromAddress, s.rdsFromAddressOK
 }
 
 func (s *sqlServerScraperHelper) ID() component.ID {
@@ -463,6 +480,9 @@ func (s *sqlServerScraperHelper) setupResourceBuilder(rb *metadata.ResourceBuild
 	rb.SetServerPort(s.serverPort)
 	if s.dbVersion != "" {
 		rb.SetDbSystemVersion(s.dbVersion)
+	}
+	if id, ok := s.rdsIdentity(); ok {
+		setRDSIdentity(rb, id)
 	}
 
 	return rb

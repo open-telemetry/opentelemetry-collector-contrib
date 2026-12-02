@@ -21,6 +21,41 @@ func NewResourceBuilder(rac ResourceAttributesConfig) *ResourceBuilder {
 	}
 }
 
+// SetAwsRdsDbInstanceIdentifier sets provided value as "aws.rds.db_instance.identifier" attribute.
+func (rb *ResourceBuilder) SetAwsRdsDbInstanceIdentifier(val string) {
+	if rb.config.AwsRdsDbInstanceIdentifier.Enabled {
+		rb.res.Attributes().PutStr("aws.rds.db_instance.identifier", val)
+	}
+}
+
+// SetAwsRdsEndpoint sets provided value as "aws.rds.endpoint" attribute.
+func (rb *ResourceBuilder) SetAwsRdsEndpoint(val string) {
+	if rb.config.AwsRdsEndpoint.Enabled {
+		rb.res.Attributes().PutStr("aws.rds.endpoint", val)
+	}
+}
+
+// SetCloudPlatform sets provided value as "cloud.platform" attribute.
+func (rb *ResourceBuilder) SetCloudPlatform(val string) {
+	if rb.config.CloudPlatform.Enabled {
+		rb.res.Attributes().PutStr("cloud.platform", val)
+	}
+}
+
+// SetCloudProvider sets provided value as "cloud.provider" attribute.
+func (rb *ResourceBuilder) SetCloudProvider(val string) {
+	if rb.config.CloudProvider.Enabled {
+		rb.res.Attributes().PutStr("cloud.provider", val)
+	}
+}
+
+// SetCloudRegion sets provided value as "cloud.region" attribute.
+func (rb *ResourceBuilder) SetCloudRegion(val string) {
+	if rb.config.CloudRegion.Enabled {
+		rb.res.Attributes().PutStr("cloud.region", val)
+	}
+}
+
 // SetDbSystemVersion sets provided value as "db.system.version" attribute.
 func (rb *ResourceBuilder) SetDbSystemVersion(val string) {
 	if rb.config.DbSystemVersion.Enabled {
