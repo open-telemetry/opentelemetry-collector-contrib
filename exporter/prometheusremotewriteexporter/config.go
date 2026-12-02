@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/textproto"
-	"slices"
+	"strings"
 
 	remoteapi "github.com/prometheus/client_golang/exp/api/remote"
 	"go.opentelemetry.io/collector/component"
@@ -41,7 +41,6 @@ type Config struct {
 	ClientConfig confighttp.ClientConfig `mapstructure:",squash"`
 
 	// HTTP defines the HTTP client configuration in a nested block.
-	// This field takes precedence over the squashed ClientConfig when set.
 	HTTP confighttp.ClientConfig `mapstructure:"http"`
 
 	// maximum size in bytes of time series batch sent to remote storage
@@ -153,6 +152,7 @@ var reservedRemoteWriteHeaders = map[string]struct{}{
 
 var _ component.Config = (*Config)(nil)
 
+// The top-level timeout belongs to the exporter, so it is excluded from this list.
 var topLevelHTTPClientKeys = []string{
 	"endpoint",
 	"proxy_url",
@@ -173,21 +173,32 @@ var topLevelHTTPClientKeys = []string{
 	"cookies",
 	"middlewares",
 	"force_attempt_http2",
+	"dialer_middleware",
+	"keepalive",
 }
 
-func hasTopLevelHTTPClientSettings(conf *confmap.Conf) bool {
-	return slices.ContainsFunc(topLevelHTTPClientKeys, func(key string) bool {
-		return conf.IsSet(key)
-	})
-}
-
-// Unmarshal unmarshals the configuration and handles HTTP config precedence.
+// Unmarshal unmarshals the configuration and handles legacy HTTP settings.
 func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
+	gate := metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate
+	rejectTopLevelHTTP := gate.IsEnabled()
+	if rejectTopLevelHTTP {
+		var flatKeys []string
+		for _, key := range topLevelHTTPClientKeys {
+			if conf.IsSet(key) {
+				flatKeys = append(flatKeys, key)
+			}
+		}
+		if len(flatKeys) > 0 {
+			return fmt.Errorf("top-level HTTP client settings are not allowed when feature gate %s is enabled. Move %s under the 'http' block",
+				gate.ID(), strings.Join(flatKeys, ", "))
+		}
+	}
+
 	if err := conf.Unmarshal(cfg); err != nil {
 		return err
 	}
 
-	if !conf.IsSet("http") && !metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate.IsEnabled() {
+	if !rejectTopLevelHTTP && !conf.IsSet("http") {
 		cfg.HTTP = cfg.ClientConfig
 		// we explicitly set an empty struct for TestLoadConfig to work. ClientConfig is not referenced outside tests
 		cfg.ClientConfig = confighttp.ClientConfig{}
@@ -203,14 +214,6 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 		cfg.HTTP.Timeout = cfg.TimeoutSettings.Timeout
 	case httpTimeoutSet && !timeoutSet && cfg.HTTP.Timeout > 0:
 		cfg.TimeoutSettings.Timeout = cfg.HTTP.Timeout
-	}
-
-	if metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate.IsEnabled() {
-		// When the remove-top-level gate is enabled, reject deprecated flat HTTP client keys.
-		if hasTopLevelHTTPClientSettings(conf) {
-			return fmt.Errorf("top-level HTTP client settings are not allowed when feature gate %s is enabled; move them under the 'http' block",
-				metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate.ID())
-		}
 	}
 
 	return nil

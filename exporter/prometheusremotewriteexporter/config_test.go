@@ -32,6 +32,7 @@ func TestLoadConfig(t *testing.T) {
 	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
 	require.NoError(t, err)
 
+	legacyHTTPConfig := getDefaultHTTPClientConfig()
 	clientConfigWithoutHeaders := confighttp.NewDefaultClientConfig()
 	clientConfigWithoutHeaders.Endpoint = "localhost:8888"
 	clientConfigWithoutHeaders.TLS = configtls.ClientConfig{
@@ -56,12 +57,8 @@ func TestLoadConfig(t *testing.T) {
 		enableSendingRW2 bool
 	}{
 		{
-			id: component.NewIDWithName(metadata.Type, ""),
-			expected: func() *Config {
-				cfg := createDefaultConfig().(*Config)
-				cfg.ClientConfig = confighttp.ClientConfig{}
-				return cfg
-			}(),
+			id:       component.NewIDWithName(metadata.Type, ""),
+			expected: createDefaultConfig(),
 		},
 		{
 			id: component.NewIDWithName(metadata.Type, "2"),
@@ -85,7 +82,7 @@ func TestLoadConfig(t *testing.T) {
 				AddMetricSuffixes: false,
 				Namespace:         "test-space",
 				ExternalLabels:    map[string]string{"key1": "value1", "key2": "value2"},
-				ClientConfig:      confighttp.ClientConfig{},
+				ClientConfig:      legacyHTTPConfig,
 				HTTP:              clientConfigWithHeaders,
 				//nolint:staticcheck // test deprecated field
 				ResourceToTelemetrySettings: resourcetotelemetry.Settings{Enabled: true},
@@ -117,7 +114,7 @@ func TestLoadConfig(t *testing.T) {
 				ExternalLabels:      map[string]string{},
 				AddMetricSuffixes:   true,
 				TranslationStrategy: "NoTranslation",
-				ClientConfig:        confighttp.ClientConfig{},
+				ClientConfig:        legacyHTTPConfig,
 				HTTP: func() confighttp.ClientConfig {
 					cc := confighttp.NewDefaultClientConfig()
 					cc.Endpoint = "localhost:8888"
@@ -195,7 +192,7 @@ func TestLoadConfig(t *testing.T) {
 				IncludeMetadataKeys: []string{"target-id", "x-org-id"},
 				ExternalLabels:      map[string]string{},
 				AddMetricSuffixes:   true,
-				ClientConfig:        confighttp.ClientConfig{},
+				ClientConfig:        legacyHTTPConfig,
 				HTTP: func() confighttp.ClientConfig {
 					cc := confighttp.NewDefaultClientConfig()
 					cc.Endpoint = "localhost:8888"
@@ -213,7 +210,6 @@ func TestLoadConfig(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "resource_constant_labels"),
 			expected: func() component.Config {
 				cfg := createDefaultConfig().(*Config)
-				cfg.ClientConfig = confighttp.ClientConfig{}
 				cfg.HTTP.Endpoint = "localhost:8888"
 				cfg.ResourceConstantLabels = resourcetotelemetry.Settings{
 					Included: []string{"service*"},
@@ -443,6 +439,61 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 			if tc.checkDefaults {
 				require.Equal(t, getDefaultHTTPClientConfig().WriteBufferSize, cfg.HTTP.WriteBufferSize)
 			}
+		})
+	}
+}
+
+func TestTopLevelHTTPSettingsRejectedByDefault(t *testing.T) {
+	t.Parallel()
+
+	const endpoint = "https://example.com/api/v1/write"
+	headers := map[string]any{"Authorization": "Bearer example"}
+	tests := []struct {
+		name     string
+		conf     map[string]any
+		wantKeys string
+	}{
+		{
+			name: "top-level endpoint with nested headers",
+			conf: map[string]any{
+				"endpoint": endpoint,
+				"http":     map[string]any{"headers": headers},
+			},
+			wantKeys: "endpoint",
+		},
+		{
+			name: "top-level headers with nested endpoint",
+			conf: map[string]any{
+				"headers": headers,
+				"http":    map[string]any{"endpoint": endpoint},
+			},
+			wantKeys: "headers",
+		},
+		{
+			name: "top-level settings only",
+			conf: map[string]any{
+				"endpoint": endpoint,
+				"headers":  headers,
+			},
+			wantKeys: "endpoint, headers",
+		},
+		{
+			name: "top-level keepalive and dialer middleware",
+			conf: map[string]any{
+				"http":              map[string]any{"endpoint": endpoint},
+				"dialer_middleware": map[string]any{"id": "example"},
+				"keepalive":         map[string]any{"idle_conn_timeout": "30s"},
+			},
+			wantKeys: "dialer_middleware, keepalive",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := NewFactory().CreateDefaultConfig()
+			err := confmap.NewFromStringMap(tt.conf).Unmarshal(cfg)
+			require.ErrorContains(t, err, "top-level HTTP client settings are not allowed")
+			require.ErrorContains(t, err, "Move "+tt.wantKeys+" under the 'http' block")
 		})
 	}
 }

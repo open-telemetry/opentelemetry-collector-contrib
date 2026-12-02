@@ -239,7 +239,8 @@ receivers:
 
 exporters:
   prometheus_remote_write:
-    endpoint: http://localhost:9090/api/v1/write
+    http:
+      endpoint: http://localhost:9090/api/v1/write
     target_info:
       enabled: true
 

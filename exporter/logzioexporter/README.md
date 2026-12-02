@@ -111,9 +111,10 @@ Example:
 ```yaml
 exporters:
   prometheus_remote_write:
-    endpoint: "https://listener.logz.io:8053"
-    headers:
-      Authorization: "Bearer LOGZIOprometheusTOKEN"
+    http:
+      endpoint: "https://listener.logz.io:8053"
+      headers:
+        Authorization: "Bearer LOGZIOprometheusTOKEN"
 ```
 
 Putting these both together it would look like this in a full configuration:
@@ -139,9 +140,10 @@ exporters:
     region: "us"
 
   prometheus_remote_write:
-    endpoint: "https://listener.logz.io:8053"
-    headers:
-      Authorization: "Bearer LOGZIOprometheusTOKEN"
+    http:
+      endpoint: "https://listener.logz.io:8053"
+      headers:
+        Authorization: "Bearer LOGZIOprometheusTOKEN"
     
 service:
   pipelines:

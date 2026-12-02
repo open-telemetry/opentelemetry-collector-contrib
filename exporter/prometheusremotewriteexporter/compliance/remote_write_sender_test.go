@@ -39,7 +39,8 @@ receivers:
 
 exporters:
   prometheusremotewrite:
-    endpoint: "{{.RemoteWriteEndpointURL}}"
+    http:
+      endpoint: "{{.RemoteWriteEndpointURL}}"
     protobuf_message: "{{.RemoteWriteMessage}}"
     send_metadata: true
     translation_strategy: UnderscoreEscapingWithoutSuffixes

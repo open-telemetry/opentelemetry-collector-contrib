@@ -34,7 +34,7 @@ feature_gates:
     from_version: v0.125.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/35888
   - id: exporter.prometheusremotewritexporter.removeTopLevelHTTPSettings
-    stage: alpha
+    stage: beta
     description: "When enabled, it rejects top-level HTTP client settings (e.g. endpoint, tls, proxy_url); configure them under the http block instead."
     from_version: v0.158.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/46209

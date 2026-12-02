@@ -115,9 +115,10 @@ receivers:
 
 exporters:
   prometheus_remote_write:
-    endpoint: %q
-    tls:
-      insecure: true
+    http:
+      endpoint: %q
+      tls:
+        insecure: true
 
 service:
   pipelines:
