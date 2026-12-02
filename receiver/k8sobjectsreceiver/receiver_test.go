@@ -953,16 +953,23 @@ func TestCacheSyncFailureErrorModes(t *testing.T) {
 			consumer := newMockLogConsumer()
 			r, err := newReceiver(settings, rCfg, consumer)
 			require.NoError(t, err)
+			r.(*k8sobjectsreceiver).startRetryBackoff = wait.Backoff{Duration: 10 * time.Millisecond, Factor: 1, Steps: math.MaxInt32}
 			t.Cleanup(func() { _ = r.Shutdown(t.Context()) })
+
+			podStarts := func() int {
+				return logs.FilterMessage("starting informer and waiting for cache sync").
+					FilterField(zap.String("gvr", schema.GroupVersionResource{Version: "v1", Resource: "pods"}.String())).Len()
+			}
 
 			err = r.Start(t.Context(), componenttest.NewNopHost())
 			assert.Equal(t, tt.expectLog, logs.FilterMessage("failed to start observer, retrying").Len() > 0)
 			if tt.expectError {
 				require.ErrorContains(t, err, syncErrMsg)
-				assert.Empty(t, r.(*k8sobjectsreceiver).stopperChanList, "propagate must not schedule a background retry")
+				assert.Never(t, func() bool { return podStarts() > 1 }, 200*time.Millisecond, 10*time.Millisecond, "propagate must not retry")
 				return
 			}
 			require.NoError(t, err)
+			assert.Eventually(t, func() bool { return podStarts() > 1 }, 5*time.Second, 10*time.Millisecond, "observer start must be retried")
 
 			_, err = mockClient.client.Resource(schema.GroupVersionResource{Version: "v1", Resource: "events"}).
 				Namespace("default").
