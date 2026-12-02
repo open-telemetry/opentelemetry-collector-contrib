@@ -14,6 +14,7 @@ import (
 	"go.mongodb.org/atlas/mongodbatlas"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/extension/xextension/storage"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -54,7 +55,23 @@ type eventsReceiver struct {
 }
 
 type eventRecord struct {
-	NextStartTime *time.Time `mapstructure:"next_start_time"`
+	// NextStartTime is the checkpoint of earlier versions, which was shared by all projects and organizations. It is
+	// only read, as the start time of the projects and organizations that have no checkpoint of their own yet.
+	NextStartTime         *time.Time           `mapstructure:"next_start_time"`
+	ProjectNextStartTimes map[string]time.Time `mapstructure:"project_next_start_times"`
+	OrgNextStartTimes     map[string]time.Time `mapstructure:"org_next_start_times"`
+}
+
+// nextStartTime returns the start time of the next poll for the project or organization with the given checkpoints
+// and ID, or ok false if there is no checkpoint for it.
+func (r *eventRecord) nextStartTime(checkpoints map[string]time.Time, id string) (time.Time, bool) {
+	if t, ok := checkpoints[id]; ok {
+		return t, true
+	}
+	if r.NextStartTime != nil {
+		return *r.NextStartTime, true
+	}
+	return time.Time{}, false
 }
 
 func newEventsReceiver(settings rcvr.Settings, c *Config, consumer consumer.Logs) (*eventsReceiver, error) {
@@ -129,36 +146,64 @@ func (er *eventsReceiver) startPolling(ctx context.Context) error {
 	return nil
 }
 
+// pollEvents polls the events of every project and organization. Each one has its own checkpoint, which only moves
+// forward when its events were fetched and delivered, so a failed poll is retried from the same start time without
+// holding back the others. Events that the consumer rejected permanently are not requested again.
 func (er *eventsReceiver) pollEvents(ctx context.Context) error {
-	st := pcommon.NewTimestampFromTime(time.Now().Add(-er.pollInterval)).AsTime()
-	if er.record.NextStartTime != nil {
-		st = *er.record.NextStartTime
-	}
+	defaultStart := pcommon.NewTimestampFromTime(time.Now().Add(-er.pollInterval)).AsTime()
 	et := time.Now()
+	if er.record.ProjectNextStartTimes == nil {
+		er.record.ProjectNextStartTimes = map[string]time.Time{}
+	}
+	if er.record.OrgNextStartTimes == nil {
+		er.record.OrgNextStartTimes = map[string]time.Time{}
+	}
 
+	var errs []error
 	for _, pc := range er.cfg.Events.Get().Projects {
 		project, err := er.client.GetProject(ctx, pc.Name)
 		if err != nil {
 			er.logger.Error("error retrieving project information for "+pc.Name+":", zap.Error(err))
-			return err
+			errs = append(errs, err)
+			continue
 		}
-		er.pollProject(ctx, project, pc, st, et)
+		st, ok := er.record.nextStartTime(er.record.ProjectNextStartTimes, project.ID)
+		if !ok {
+			st = defaultStart
+		}
+		err = er.pollProject(ctx, project, pc, st, et)
+		if err == nil || consumererror.IsPermanent(err) {
+			er.record.ProjectNextStartTimes[project.ID] = et
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
 	}
 
 	for _, pc := range er.cfg.Events.Get().Organizations {
 		org, err := er.client.GetOrganization(ctx, pc.ID)
 		if err != nil {
 			er.logger.Error("error retrieving org information for "+pc.ID+":", zap.Error(err))
-			return err
+			errs = append(errs, err)
+			continue
 		}
-		er.pollOrg(ctx, org, pc, st, et)
+		st, ok := er.record.nextStartTime(er.record.OrgNextStartTimes, org.ID)
+		if !ok {
+			st = defaultStart
+		}
+		err = er.pollOrg(ctx, org, pc, st, et)
+		if err == nil || consumererror.IsPermanent(err) {
+			er.record.OrgNextStartTimes[org.ID] = et
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
 	}
 
-	er.record.NextStartTime = &et
-	return er.checkpoint(ctx)
+	return errors.Join(append(errs, er.checkpoint(ctx))...)
 }
 
-func (er *eventsReceiver) pollProject(ctx context.Context, project *mongodbatlas.Project, p *ProjectConfig, startTime, now time.Time) {
+func (er *eventsReceiver) pollProject(ctx context.Context, project *mongodbatlas.Project, p *ProjectConfig, startTime, now time.Time) error {
 	for pageN := 1; pageN <= er.maxPages; pageN++ {
 		opts := &internal.GetEventsOptions{
 			PageNum:    pageN,
@@ -170,7 +215,7 @@ func (er *eventsReceiver) pollProject(ctx context.Context, project *mongodbatlas
 		projectEvents, hasNext, err := er.client.GetProjectEvents(ctx, project.ID, opts)
 		if err != nil {
 			er.logger.Error("unable to get events for project", zap.Error(err), zap.String("project", p.Name))
-			break
+			return err
 		}
 
 		now := pcommon.NewTimestampFromTime(now)
@@ -179,7 +224,7 @@ func (er *eventsReceiver) pollProject(ctx context.Context, project *mongodbatlas
 		if logs.LogRecordCount() > 0 {
 			if err = er.consumer.ConsumeLogs(ctx, logs); err != nil {
 				er.logger.Error("error consuming project events", zap.Error(err))
-				break
+				return err
 			}
 		}
 
@@ -187,9 +232,10 @@ func (er *eventsReceiver) pollProject(ctx context.Context, project *mongodbatlas
 			break
 		}
 	}
+	return nil
 }
 
-func (er *eventsReceiver) pollOrg(ctx context.Context, org *mongodbatlas.Organization, p *OrgConfig, startTime, now time.Time) {
+func (er *eventsReceiver) pollOrg(ctx context.Context, org *mongodbatlas.Organization, p *OrgConfig, startTime, now time.Time) error {
 	for pageN := 1; pageN <= er.maxPages; pageN++ {
 		opts := &internal.GetEventsOptions{
 			PageNum:    pageN,
@@ -201,7 +247,7 @@ func (er *eventsReceiver) pollOrg(ctx context.Context, org *mongodbatlas.Organiz
 		organizationEvents, hasNext, err := er.client.GetOrganizationEvents(ctx, org.ID, opts)
 		if err != nil {
 			er.logger.Error("unable to get events for organization", zap.Error(err), zap.String("organization", p.ID))
-			break
+			return err
 		}
 
 		now := pcommon.NewTimestampFromTime(now)
@@ -210,7 +256,7 @@ func (er *eventsReceiver) pollOrg(ctx context.Context, org *mongodbatlas.Organiz
 		if logs.LogRecordCount() > 0 {
 			if err = er.consumer.ConsumeLogs(ctx, logs); err != nil {
 				er.logger.Error("error consuming organization events", zap.Error(err))
-				break
+				return err
 			}
 		}
 
@@ -218,6 +264,7 @@ func (er *eventsReceiver) pollOrg(ctx context.Context, org *mongodbatlas.Organiz
 			break
 		}
 	}
+	return nil
 }
 
 func (er *eventsReceiver) transformProjectEvents(now pcommon.Timestamp, events []*mongodbatlas.Event, p *mongodbatlas.Project) plog.Logs {
