@@ -10,16 +10,18 @@ them available by merging `ExperimentalConverters` into their function set, for 
 
 Available Converters:
 
-- [All](#all)
-- [Any](#any)
-- [Filter](#filter)
-- [Find](#find)
-- [MapEach](#mapeach)
-- [MapKeys](#mapkeys)
-- [Merge](#merge)
-- [Reduce](#reduce)
-- [ToValidUTF8](#tovalidutf8)
-- [When](#when)
+- [Experimental OTTL Functions](#experimental-ottl-functions)
+  - [Converters](#converters)
+    - [All](#all)
+    - [Any](#any)
+    - [Filter](#filter)
+    - [Find](#find)
+    - [MapEach](#mapeach)
+    - [MapKeys](#mapkeys)
+    - [Merge](#merge)
+    - [Reduce](#reduce)
+    - [ToValidUTF8](#tovalidutf8)
+    - [When](#when)
 
 ### All
 
@@ -244,7 +246,7 @@ The `Merge` converter merges a list of maps into a new `pcommon.Map`. None of th
 
 `Merge` is the map analogue of [`Concat`](../../ottlfuncs/README.md#concat), and is intended for use when merging maps is a composition step inside a larger expression (for example within a lambda or as an argument to another function), as opposed to being a step itself. To merge one map into another in place as its own statement, use the [`merge_maps`](../../ottlfuncs/README.md#merge_maps) editor.
 
-`maps` is a list of maps, or a path expression or another getter that resolves to a list of maps. Each element must be a map, otherwise it returns an error. An empty list produces an empty map.
+`maps` is a list of maps, or a path expression or another getter that resolves to a list of maps. Each element must be a map, otherwise it returns an error. An empty list or value of `nil` produces an empty map.
 
 The maps are merged from left to right, and the keys of the result are in the order in which they were first inserted. The merge is shallow: nested maps are ordinary values and are not merged recursively.
 

@@ -298,6 +298,26 @@ func Test_merge_dynamic_slice(t *testing.T) {
 	}
 }
 
+func Test_merge_nil_slice(t *testing.T) {
+	for _, literal := range []bool{true, false} {
+		for _, withResolver := range []bool{false, true} {
+			t.Run(fmt.Sprintf("literal=%t/resolver=%t", literal, withResolver), func(t *testing.T) {
+				resolver := ottl.Optional[*xottl.LambdaExpression[any]]{}
+				if withResolver {
+					resolver = resolverLambda(sumInts)
+				}
+				exprFunc, err := merge(xottl.NewTestingSliceGetter[any](literal, []ottl.PMapGetter[any](nil)), &resolver)
+				require.NoError(t, err)
+				got, err := exprFunc(t.Context(), nil)
+				require.NoError(t, err)
+				gotMap, ok := got.(pcommon.Map)
+				require.True(t, ok)
+				assert.Equal(t, 0, gotMap.Len())
+			})
+		}
+	}
+}
+
 func Test_merge_errors(t *testing.T) {
 	good := newTestMap(t, map[string]any{"a": int64(1)})
 	conflicting := newTestMap(t, map[string]any{"a": int64(2)})

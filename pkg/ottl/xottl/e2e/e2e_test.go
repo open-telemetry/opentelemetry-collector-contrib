@@ -303,6 +303,12 @@ func Test_e2e_converters(t *testing.T) {
 			},
 		},
 		{
+			statement: `set(attributes["merged"], Merge(attributes["missing"]))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Attributes().PutEmptyMap("merged")
+			},
+		},
+		{
 			statement: `set(attributes["test"], When(() => attributes["int_value"] > 0, "positive", "negative"))`,
 			want: func(tCtx *ottllog.TransformContext) {
 				tCtx.GetLogRecord().Attributes().PutStr("test", "negative")
