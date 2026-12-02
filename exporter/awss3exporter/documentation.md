@@ -48,9 +48,9 @@ Includes the retries, and their backoff, done by the AWS SDK within one upload. 
 
 ### otelcol.awss3.uploaded.size
 
-Size of the objects uploaded to S3, after compression.
+Cumulative size in bytes of the objects uploaded to S3, after compression.
 
-Only successful uploads are counted. Only emitted when `telemetry::enabled` is set in the exporter configuration.
+Adds the size of each object after a successful upload, so the value only grows. Only emitted when `telemetry::enabled` is set in the exporter configuration.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |

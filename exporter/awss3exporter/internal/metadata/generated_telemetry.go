@@ -67,7 +67,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	errs = errors.Join(errs, err)
 	builder.Awss3UploadedSize, err = builder.meter.Int64Counter(
 		"otelcol.awss3.uploaded.size",
-		metric.WithDescription("Size of the objects uploaded to S3, after compression. [Development]"),
+		metric.WithDescription("Cumulative size in bytes of the objects uploaded to S3, after compression. [Development]"),
 		metric.WithUnit("By"),
 	)
 	errs = errors.Join(errs, err)

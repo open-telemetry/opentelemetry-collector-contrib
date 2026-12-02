@@ -39,7 +39,7 @@ func AssertEqualAwss3UploadDuration(t *testing.T, tt *componenttest.Telemetry, d
 func AssertEqualAwss3UploadedSize(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol.awss3.uploaded.size",
-		Description: "Size of the objects uploaded to S3, after compression. [Development]",
+		Description: "Cumulative size in bytes of the objects uploaded to S3, after compression. [Development]",
 		Unit:        "By",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,

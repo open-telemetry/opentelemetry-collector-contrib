@@ -36,8 +36,8 @@ telemetry:
       prefix: otelcol.
       stability: development
       enabled: true
-      description: Size of the objects uploaded to S3, after compression.
-      extended_documentation: Only successful uploads are counted. Only emitted when `telemetry::enabled` is set in the exporter configuration.
+      description: Cumulative size in bytes of the objects uploaded to S3, after compression.
+      extended_documentation: Adds the size of each object after a successful upload, so the value only grows. Only emitted when `telemetry::enabled` is set in the exporter configuration.
       unit: By
       sum:
         value_type: int

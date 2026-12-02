@@ -99,7 +99,8 @@ $defs:
     type: object
     properties:
       enabled:
-        description: Enabled emits the upload metrics of the exporter, otelcol.awss3.upload.duration and otelcol.awss3.uploaded.size. Disabled by default.
+        description: Enabled emits the upload metrics of the exporter, otelcol.awss3.upload.duration
+          and otelcol.awss3.uploaded.size. Disabled by default.
         type: boolean
 description: Config contains the main configuration options for the s3 exporter
 type: object
