@@ -157,6 +157,16 @@ func TestValidate(t *testing.T) {
 			expectedErr: errEmptyTagKey,
 		},
 		{
+			name:        "Too Many Tag Values",
+			config:      tagsConfig(&AutodiscoverConfig{Limit: defaultLogGroupLimit, Tags: map[string][]string{"env": {"a", "b", "c", "d", "e", "f"}}}),
+			expectedErr: errTooManyTagValues,
+		},
+		{
+			name:        "Max Tag Values",
+			config:      tagsConfig(&AutodiscoverConfig{Limit: defaultLogGroupLimit, Tags: map[string][]string{"env": {"a", "b", "c", "d", "e"}}}),
+			expectedErr: nil,
+		},
+		{
 			name:        "Empty Tag Value",
 			config:      tagsConfig(&AutodiscoverConfig{Limit: defaultLogGroupLimit, Tags: map[string][]string{"env": {"prod", ""}}}),
 			expectedErr: errEmptyTagValue,

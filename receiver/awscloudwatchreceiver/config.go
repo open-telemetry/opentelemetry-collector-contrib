@@ -125,6 +125,9 @@ type AutodiscoverConfig struct {
 // maxAutodiscoverTagKeys is the maximum number of tag filters accepted by ListLogGroups.
 const maxAutodiscoverTagKeys = 5
 
+// maxAutodiscoverTagValues is the maximum number of values per tag key accepted by ListLogGroups.
+const maxAutodiscoverTagValues = 5
+
 // StreamConfig represents the configuration for the log stream filtering
 type StreamConfig struct {
 	Prefixes []*string `mapstructure:"prefixes"`
@@ -142,6 +145,7 @@ var (
 	errTagsAndPatternConfigured         = errors.New("cannot specify both tags and pattern")
 	errTooManyTagFilters                = errors.New("too many autodiscover tag keys, a maximum of 5 is allowed")
 	errEmptyTagKey                      = errors.New("autodiscover tag key must not be empty")
+	errTooManyTagValues                 = errors.New("too many autodiscover tag values for a key, a maximum of 5 is allowed")
 	errEmptyTagValue                    = errors.New("autodiscover tag values must not be empty strings")
 	errInvalidMetricsPeriod             = errors.New("metrics period must be at least 1 second")
 	errInvalidMetricsDelay              = errors.New("metrics delay must be at least 1 second")
@@ -320,6 +324,9 @@ func validateAutodiscover(cfg AutodiscoverConfig) error {
 		for k, values := range cfg.Tags {
 			if k == "" {
 				return errEmptyTagKey
+			}
+			if len(values) > maxAutodiscoverTagValues {
+				return errTooManyTagValues
 			}
 			if slices.Contains(values, "") {
 				return errEmptyTagValue
