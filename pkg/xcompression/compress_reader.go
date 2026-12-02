@@ -187,7 +187,10 @@ func (crp *compressReaderPool[RR]) Decompress(dst io.Writer, compressed io.Reade
 // uncompressed bytes written.
 func (crp *compressReaderPool[RR]) DecompressBytes(dst io.Writer, b []byte) (int64, error) {
 	buf := crp.buffers.Get().(*bytes.Reader)
-	defer crp.buffers.Put(buf)
+	defer func() {
+		buf.Reset(nil)
+		crp.buffers.Put(buf)
+	}()
 
 	buf.Reset(b)
 	return crp.Decompress(dst, buf)
