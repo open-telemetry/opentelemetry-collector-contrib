@@ -32,7 +32,6 @@ func newRequestConverter[T any](exp *kafkaExporter[T]) xexporterhelper.RequestCo
 			records = append(records, &record)
 		})
 		if err != nil {
-			exp.logger.Error("kafka marshal failed (request path)", zap.Error(err))
 			return nil, err
 		}
 		return kafkarequest.New(records), nil

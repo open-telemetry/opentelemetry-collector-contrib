@@ -36,9 +36,13 @@ func getTopicPlan(
 	if plan, ok := plans[topic]; ok {
 		return plan, true
 	}
-	plan, ok := partitioner.newTopicPlan(topic)
+	partitionCount, ok := partitioner.partitionCounts.Get(topic)
 	if !ok {
 		return nil, false
+	}
+	plan := &topicPartitionPlan{
+		partitioner:    partitioner.partitioner.ForTopic(topic),
+		partitionCount: partitionCount,
 	}
 	plans[topic] = plan
 	return plan, true

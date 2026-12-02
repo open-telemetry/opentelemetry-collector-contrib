@@ -84,17 +84,6 @@ func (p *partitionAwarePartitioner) ForTopic(topic string) kgo.TopicPartitioner 
 	}
 }
 
-func (p *partitionAwarePartitioner) newTopicPlan(topic string) (*topicPartitionPlan, bool) {
-	value, ok := p.partitionCounts.Get(topic)
-	if !ok {
-		return nil, false
-	}
-	return &topicPartitionPlan{
-		partitioner:    p.partitioner.ForTopic(topic),
-		partitionCount: value,
-	}, true
-}
-
 type topicPartitionPlan struct {
 	partitioner    kgo.TopicPartitioner
 	partitionCount int
