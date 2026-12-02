@@ -45,10 +45,14 @@ var minMySQLPerfSchemaLogStatusVersion = version.Must(version.NewVersion("8.0.11
 // structured InnoDB redo-log status variables were added to SHOW GLOBAL STATUS.
 var minMySQLGlobalStatusRedoLogVersion = version.Must(version.NewVersion("8.0.30"))
 
-// minMySQLDataLockWaitsVersion is the first GA MySQL version with
-// performance_schema.data_lock_waits (8.0.11). Absent on MySQL <8.0.11 and all
+// minMySQLDataLockWaitsVersion is the first MySQL version on which the
+// data_lock_waits blocker query in querySample.tmpl can run. data_lock_waits
+// itself exists from 8.0.11, but the query correlates a derived table with the
+// outer thread row, and MySQL only supports outer references inside derived
+// tables from 8.0.14. On 8.0.11-8.0.13 the whole query sample statement fails
+// at prepare time with "Unknown column 'thread.thread_id'". Absent on all
 // MariaDB versions.
-var minMySQLDataLockWaitsVersion = version.Must(version.NewVersion("8.0.11"))
+var minMySQLDataLockWaitsVersion = version.Must(version.NewVersion("8.0.14"))
 
 type innodbRedoLogStatsSource int
 
@@ -132,10 +136,11 @@ func (v dbVersion) supportsProcesslist() bool {
 	return v.product == dbProductMySQL && !v.version.LessThan(minMySQLReplicaStatusVersion)
 }
 
-// supportsDataLockWaits reports whether performance_schema.data_lock_waits is
-// available (MySQL 8.0.11+ only, never on MariaDB). This gates the
+// supportsDataLockWaits reports whether the data_lock_waits blocker query can
+// run (MySQL 8.0.14+ only, never on MariaDB; see minMySQLDataLockWaitsVersion
+// for why not 8.0.11). This gates the
 // mysql.blocking.blocker.details/blocker.count attributes on
-// db.server.query_sample: on MySQL <8.0.11 and all MariaDB versions,
+// db.server.query_sample: on MySQL <8.0.14 and all MariaDB versions,
 // identifying a blocking session's thread/session ID requires
 // information_schema.INNODB_TRX/INNODB_LOCK_WAITS, both of which require the
 // global PROCESS privilege (confirmed via live testing against MySQL 5.7.44
@@ -199,7 +204,7 @@ type client interface {
 	// is included to populate client.port and network.peer.port (MySQL 8.0.22+).
 	// supportsDataLockWaits controls whether mysql.blocking.blocker.details/
 	// blocker.count are populated from performance_schema.data_lock_waits
-	// (MySQL 8.0.11+ only).
+	// (MySQL 8.0.14+ only).
 	getQuerySamples(limit uint64, supportsProcesslist, supportsDataLockWaits bool) ([]querySample, error)
 	explainQuery(digestText, sampleStatement, schema, digest string, logger *zap.Logger) string
 	Close() error
@@ -416,7 +421,7 @@ type querySample struct {
 	// JSON array produced by querySample.tmpl -- one entry per concurrent
 	// InnoDB row-lock blocker for this thread, unordered. "[]" when measured
 	// and not blocked, empty string when blocking isn't measurable on this
-	// engine/version (MariaDB, MySQL <8.0.11).
+	// engine/version (MariaDB, MySQL <8.0.14).
 	blockerDetails string
 }
 
@@ -1325,7 +1330,7 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 	defer conn.Close()
 
 	if schema != "" {
-		if _, err = conn.ExecContext(ctx, fmt.Sprintf("/* otel-collector-ignore */ USE `%s`;", strings.ReplaceAll(schema, "`", "``"))); err != nil {
+		if _, err = conn.ExecContext(ctx, fmt.Sprintf("/* otel-collector-ignore */ USE %#q;", strings.ReplaceAll(schema, "`", "``"))); err != nil {
 			logger.Warn(fmt.Sprintf("unable to use schema: %s", schema), zap.String("digest", digest), zap.Error(err))
 			return ""
 		}

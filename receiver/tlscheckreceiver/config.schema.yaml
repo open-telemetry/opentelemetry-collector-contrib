@@ -1,6 +1,7 @@
 $defs:
   certificate_target:
-    description: CertificateTarget represents a target for certificate checking, which can be either a network endpoint or a local file
+    description: CertificateTarget represents a target for certificate checking, which
+      can be either a network endpoint or a local file
     type: object
     properties:
       file_format:
@@ -16,7 +17,8 @@ $defs:
   file_format:
     description: FileFormat represents the format of a local certificate file.
     type: string
-description: Config defines the configuration for the various elements of the receiver agent.
+description: Config defines the configuration for the various elements of the receiver
+  agent.
 type: object
 properties:
   targets:

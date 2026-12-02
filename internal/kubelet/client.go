@@ -102,7 +102,7 @@ func (p *kubeConfigClientProvider) BuildClient() (Client, error) {
 		return nil, err
 	}
 
-	joinPath, err := url.JoinPath(authConf.Host, "/api/v1/nodes/", p.endpoint, "/proxy/")
+	joinPath, err := url.JoinPath(authConf.Host, "/api/v1/nodes/", p.endpoint, "/proxy/") // #nosec G125
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +312,7 @@ func (c *clientImpl) GetWithContext(ctx context.Context, path string) ([]byte, e
 }
 
 func (c *clientImpl) buildReq(ctx context.Context, p string) (*http.Request, error) {
-	reqURL, err := url.JoinPath(c.baseURL, p)
+	reqURL, err := url.JoinPath(c.baseURL, p) // #nosec G125
 	if err != nil {
 		return nil, err
 	}

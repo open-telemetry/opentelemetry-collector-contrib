@@ -1,6 +1,7 @@
 $defs:
   autodiscover_config:
-    description: AutodiscoverConfig is the configuration for the autodiscovery functionality of log groups
+    description: AutodiscoverConfig is the configuration for the autodiscovery functionality
+      of log groups
     type: object
     properties:
       account_identifiers:
@@ -34,7 +35,11 @@ $defs:
     type: object
     properties:
       delay:
-        description: Delay shifts the end of each poll window back from now to account for CloudWatch Logs ingestion latency. Events can become visible to FilterLogEvents some time after their timestamp; without a delay, such events fall before the next poll's start time and are never read. Defaults to 0 (the window ends at now).
+        description: Delay shifts the end of each poll window back from now to account
+          for CloudWatch Logs ingestion latency. Events can become visible to FilterLogEvents
+          some time after their timestamp; without a delay, such events fall before
+          the next poll's start time and are never read. Defaults to 0 (the window
+          ends at now).
         type: string
         format: duration
       groups:
@@ -50,7 +55,13 @@ $defs:
       start_from:
         type: string
   metric_query:
-    description: 'MetricQuery defines a single CloudWatch metric to scrape via GetMetricData. When Stats is empty all four statistics (Sum, SampleCount, Minimum, Maximum) are fetched and combined into an OpenTelemetry Summary metric aligned with the CloudWatch Metric Streams OpenTelemetry 1.0.0 format. When Stats is set, each named statistic is fetched and emitted as a separate Gauge data point on the same metric, with a "stat" attribute identifying the statistic. CloudWatch statistic names: Sum, Average, Minimum, Maximum, SampleCount, p99, p95, etc.'
+    description: 'MetricQuery defines a single CloudWatch metric to scrape via GetMetricData.
+      When Stats is empty all four statistics (Sum, SampleCount, Minimum, Maximum)
+      are fetched and combined into an OpenTelemetry Summary metric aligned with the
+      CloudWatch Metric Streams OpenTelemetry 1.0.0 format. When Stats is set, each
+      named statistic is fetched and emitted as a separate Gauge data point on the
+      same metric, with a "stat" attribute identifying the statistic. CloudWatch statistic
+      names: Sum, Average, Minimum, Maximum, SampleCount, p99, p95, etc.'
     type: object
     properties:
       dimensions:
@@ -66,18 +77,24 @@ $defs:
         items:
           type: string
   metrics_config:
-    description: MetricsConfig is the configuration for the metrics (GetMetricData) portion of this receiver. Either Metrics (explicit list) or Discovery (ListMetrics-based) may be set, not both. Collection interval and scraper behavior are controlled via the embedded ControllerConfig.
+    description: MetricsConfig is the configuration for the metrics (GetMetricData)
+      portion of this receiver. Either Metrics (explicit list) or Discovery (ListMetrics-based)
+      may be set, not both. Collection interval and scraper behavior are controlled
+      via the embedded ControllerConfig.
     type: object
     properties:
       delay:
-        description: Delay shifts the query window back from now to account for CloudWatch metric publication latency. CloudWatch metrics are typically available within 3–10 minutes of being recorded. Defaults to 10m.
+        description: Delay shifts the query window back from now to account for CloudWatch
+          metric publication latency. CloudWatch metrics are typically available within
+          3–10 minutes of being recorded. Defaults to 10m.
         type: string
         format: duration
       discovery:
         x-pointer: true
         $ref: metrics_discovery_config
       period:
-        description: Period is the CloudWatch statistics aggregation window. Defaults to 5m.
+        description: Period is the CloudWatch statistics aggregation window. Defaults
+          to 5m.
         type: string
         format: duration
       queries:
@@ -87,7 +104,9 @@ $defs:
     allOf:
       - $ref: go.opentelemetry.io/collector/scraper/scraperhelper.controller_config
   metrics_discovery_config:
-    description: MetricsDiscoveryConfig configures automatic discovery of metrics via ListMetrics. Discovered metrics are then scraped with GetMetricData. Mutually exclusive with metrics (explicit list).
+    description: MetricsDiscoveryConfig configures automatic discovery of metrics
+      via ListMetrics. Discovered metrics are then scraped with GetMetricData. Mutually
+      exclusive with metrics (explicit list).
     type: object
     properties:
       filters:
@@ -96,12 +115,14 @@ $defs:
       limit:
         type: integer
       stats:
-        description: Stats selects which CloudWatch statistics to fetch for all discovered metrics. Same semantics as MetricQuery.Stats.
+        description: Stats selects which CloudWatch statistics to fetch for all discovered
+          metrics. Same semantics as MetricQuery.Stats.
         type: array
         items:
           type: string
   metrics_discovery_filters:
-    description: MetricsDiscoveryFilters optionally narrows which metrics are discovered. When absent, all metrics in all namespaces are discovered.
+    description: MetricsDiscoveryFilters optionally narrows which metrics are discovered.
+      When absent, all metrics in all namespaces are discovered.
     type: object
     properties:
       metric_name:
@@ -128,7 +149,9 @@ properties:
   imds_endpoint:
     type: string
   k8s_leader_elector:
-    description: K8sLeaderElector references the k8sleaderelector extension. When set, the receiver only collects while it holds the lease, so several collector replicas can run the same configuration without duplicating CloudWatch API calls.
+    description: K8sLeaderElector references the k8sleaderelector extension. When
+      set, the receiver only collects while it holds the lease, so several collector
+      replicas can run the same configuration without duplicating CloudWatch API calls.
     x-pointer: true
     type: string
     x-customType: go.opentelemetry.io/collector/component.ID
