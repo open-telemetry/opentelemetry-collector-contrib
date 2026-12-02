@@ -5,7 +5,6 @@ package k8sobjectsreceiver
 
 import (
 	"errors"
-	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,7 +27,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/util/wait"
 	apiWatch "k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/dynamic/fake"
 	k8s_testing "k8s.io/client-go/testing"
@@ -919,6 +917,7 @@ func TestCacheSyncFailureErrorModes(t *testing.T) {
 	enableInformerObserver(t)
 
 	const syncErrMsg = "timed out waiting for informer cache to sync"
+	const waitMsg = "informer cache not synced, still waiting"
 	tests := []struct {
 		errorMode   ErrorMode
 		expectError bool
@@ -953,7 +952,6 @@ func TestCacheSyncFailureErrorModes(t *testing.T) {
 			consumer := newMockLogConsumer()
 			r, err := newReceiver(settings, rCfg, consumer)
 			require.NoError(t, err)
-			r.(*k8sobjectsreceiver).startRetryBackoff = wait.Backoff{Duration: 10 * time.Millisecond, Factor: 1, Steps: math.MaxInt32}
 			t.Cleanup(func() { _ = r.Shutdown(t.Context()) })
 
 			podStarts := func() int {
@@ -962,14 +960,18 @@ func TestCacheSyncFailureErrorModes(t *testing.T) {
 			}
 
 			err = r.Start(t.Context(), componenttest.NewNopHost())
-			assert.Equal(t, tt.expectLog, logs.FilterMessage("failed to start observer, retrying").Len() > 0)
 			if tt.expectError {
 				require.ErrorContains(t, err, syncErrMsg)
 				assert.Never(t, func() bool { return podStarts() > 1 }, 200*time.Millisecond, 10*time.Millisecond, "propagate must not retry")
 				return
 			}
 			require.NoError(t, err)
-			assert.Eventually(t, func() bool { return podStarts() > 1 }, 5*time.Second, 10*time.Millisecond, "observer start must be retried")
+			assert.Zero(t, logs.FilterMessage(waitMsg).Len(), "Start must not wait for the failing object's cache sync")
+			// An event created before the events handler syncs would land in the initial list and be suppressed.
+			require.Eventually(t, func() bool {
+				return logs.FilterMessage("informer cache synced, observer ready").
+					FilterField(zap.String("gvr", schema.GroupVersionResource{Version: "v1", Resource: "events"}.String())).Len() > 0
+			}, 5*time.Second, 10*time.Millisecond)
 
 			_, err = mockClient.client.Resource(schema.GroupVersionResource{Version: "v1", Resource: "events"}).
 				Namespace("default").
@@ -980,6 +982,13 @@ func TestCacheSyncFailureErrorModes(t *testing.T) {
 				}}, metav1.CreateOptions{})
 			require.NoError(t, err)
 			assert.Eventually(t, func() bool { return consumer.Count() == 1 }, 5*time.Second, 10*time.Millisecond)
+
+			if tt.expectLog {
+				assert.Eventually(t, func() bool { return logs.FilterMessage(waitMsg).Len() > 1 }, 5*time.Second, 10*time.Millisecond)
+			} else {
+				assert.Never(t, func() bool { return logs.FilterMessage(waitMsg).Len() > 0 }, 1500*time.Millisecond, 50*time.Millisecond)
+			}
+			assert.Equal(t, 1, podStarts(), "the failing observer must keep waiting instead of restarting")
 		})
 	}
 }
@@ -1041,7 +1050,6 @@ func TestCacheSyncFailureRecovers(t *testing.T) {
 				consumer := newMockLogConsumer()
 				r, err := newReceiver(settings, rCfg, consumer)
 				require.NoError(t, err)
-				r.(*k8sobjectsreceiver).startRetryBackoff = wait.Backoff{Duration: 10 * time.Millisecond, Factor: 1, Steps: math.MaxInt32}
 				t.Cleanup(func() { _ = r.Shutdown(t.Context()) })
 
 				require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
@@ -1050,7 +1058,7 @@ func TestCacheSyncFailureRecovers(t *testing.T) {
 
 				apiDown.Store(false)
 				if tt.watchNewPod {
-					// A pod created before the retried handler syncs would land in the initial list and be suppressed.
+					// A pod created before the handler syncs would land in the initial list and be suppressed.
 					require.Eventually(t, func() bool {
 						return logs.FilterMessage("informer cache synced, observer ready").Len() > 0
 					}, 15*time.Second, 10*time.Millisecond)
@@ -1085,11 +1093,10 @@ func TestCacheSyncRetryStopsOnShutdown(t *testing.T) {
 	settings.Logger = zap.New(core)
 	r, err := newReceiver(settings, rCfg, consumertest.NewNop())
 	require.NoError(t, err)
-	r.(*k8sobjectsreceiver).startRetryBackoff = wait.Backoff{Duration: 10 * time.Millisecond, Factor: 1, Steps: math.MaxInt32}
 
 	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
 	require.Eventually(t, func() bool {
-		return logs.FilterMessage("failed to start observer, retrying").Len() > 1
+		return logs.FilterMessage("informer cache not synced, still waiting").Len() > 1
 	}, 5*time.Second, 10*time.Millisecond)
 
 	// Shutdown waits on the receiver WaitGroup, so returning proves the retry goroutine exited.
@@ -1132,7 +1139,7 @@ func TestCacheSyncShutdownNotLoggedAsRetry(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 
 	require.NoError(t, r.Shutdown(t.Context()))
-	assert.Zero(t, logs.FilterMessage("failed to start observer, retrying").Len())
+	assert.Zero(t, logs.FilterMessage("informer cache not synced, still waiting").Len())
 }
 
 func TestSharedInformerFactoryDedupesListAndWatch(t *testing.T) {
