@@ -34,7 +34,7 @@ func createParseJSONFunction[K any](_ ottl.FunctionContext, oArgs ottl.Arguments
 		return nil, errors.New("ParseJSONFactory args must be of type *parseJSONArguments[K]")
 	}
 
-	parseInts := !args.ParseInts.IsEmpty() && args.ParseInts.Get()
+	parseInts := args.ParseInts.GetOr(false)
 	return parseJSON(args.Target, parseInts), nil
 }
 
