@@ -213,7 +213,7 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 }
 
 func (e *kafkaExporter[T]) convertData(ctx context.Context, data T, yield func(kgo.Record)) error {
-	if e.cfg.PartitionAwareBatching.Enabled && e.partitioner != nil {
+	if e.partitioner != nil {
 		batched, err := e.messenger.partitionAwareRecords(
 			ctx,
 			data,
@@ -221,6 +221,7 @@ func (e *kafkaExporter[T]) convertData(ctx context.Context, data T, yield func(k
 			yield,
 		)
 		if err != nil {
+			e.logger.Error("kafka records marshal data failed", zap.Error(err))
 			return consumererror.NewPermanent(err)
 		}
 		if batched {
