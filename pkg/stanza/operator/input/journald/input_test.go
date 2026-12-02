@@ -792,7 +792,7 @@ func TestInputJournaldStopDuringWrite(t *testing.T) {
 	}()
 
 	select {
-	case <-stopped:
+	case <-stopped: //nolint:errcheck
 		t.Fatal("Stop returned while an entry was still being written")
 	case <-time.After(100 * time.Millisecond):
 	}
