@@ -81,3 +81,73 @@ func TestNumberExemplars(t *testing.T) {
 		})
 	}
 }
+
+func TestNumberValidate(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		n               Number
+		err             bool
+		expectedErrType string
+	}{
+		{
+			name: "Double type returns no error",
+			n: func() Number {
+				m := pmetric.NewMetric()
+				m.SetName("test")
+
+				dp := pmetric.NewNumberDataPoint()
+				dp.SetDoubleValue(10)
+
+				return NewNumber(m, dp)
+			}(),
+		},
+		{
+			name: "Int type returns no error",
+			n: func() Number {
+				m := pmetric.NewMetric()
+				m.SetName("test")
+
+				dp := pmetric.NewNumberDataPoint()
+				dp.SetIntValue(10)
+
+				return NewNumber(m, dp)
+			}(),
+		},
+		{
+			name: "Empty number returns `empty number` and err",
+			n: func() Number {
+				m := pmetric.NewMetric()
+				m.SetName("test")
+
+				dp := pmetric.NewNumberDataPoint()
+
+				return NewNumber(m, dp)
+			}(),
+			expectedErrType: "number_value_missing",
+		},
+		{
+			name: "No error is returned",
+			n: func() Number {
+				m := pmetric.NewMetric()
+				m.SetName("test")
+
+				dp := pmetric.NewNumberDataPoint()
+				dp.SetDoubleValue(10)
+
+				return NewNumber(m, dp)
+			}(),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sum := tc.n
+			err := sum.Validate()
+
+			if tc.expectedErrType != "" {
+				assert.Equal(t, tc.expectedErrType, ErrorType(err))
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}

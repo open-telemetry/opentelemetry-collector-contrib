@@ -20,6 +20,8 @@ import (
 )
 
 // ResettableReader is an io.ReadCloser that can be reset to read from a new source.
+// A reader must be successfully reset before it is read or closed. If Reset
+// returns an error, the reader must not be read or closed.
 type ResettableReader interface {
 	io.ReadCloser
 
@@ -44,10 +46,11 @@ type Reader interface {
 // races and corrupt data when another operation reuses the reader.
 type ReadLeaser interface {
 	// LeaseReader calls leaser synchronously with an exclusively leased reader.
-	// The callback is responsible for resetting the reader and closing it on
-	// every exit path, including errors and panics. LeaseReader returns the
-	// callback's error unchanged and returns the reader to the pool even if the
-	// callback returns an error or panics.
+	// The callback must call Reset first. If Reset returns an error, the callback
+	// must return it without reading from or closing the reader. After a
+	// successful Reset, the callback must close the reader before returning.
+	// LeaseReader returns the callback's error unchanged and returns the reader
+	// to the pool when the callback returns.
 	LeaseReader(leaser func(r ResettableReader) error) error
 }
 
