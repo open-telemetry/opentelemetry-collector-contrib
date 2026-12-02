@@ -450,11 +450,11 @@ otherwise the Collector fails to start because no version of the migrated metric
 
 This follows the migration pattern described by the respective Collector [RFC](https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/rfcs/semconv-feature-gates.md#proposed-mechanism).
 
-The metric names are unchanged. The breaking changes between the 2 schemas are the following:
-- `container.memory.available`: Gauge -> non-monotonic cumulative Sum (UpDownCounter)
-- `container.memory.rss`: Gauge -> non-monotonic cumulative Sum (UpDownCounter)
-- `container.memory.usage`: Gauge -> non-monotonic cumulative Sum (UpDownCounter)
-- `container.memory.working_set`: Gauge -> non-monotonic cumulative Sum (UpDownCounter)
+The following metrics change from Gauge to non-monotonic cumulative Sum (UpDownCounter).
+
+- `container.memory.{available,rss,usage,working_set}`
+- `k8s.pod.memory.{available,rss,usage,working_set}`
+- `k8s.node.memory.{available,rss,usage,working_set}`
 
 The list of migrated metrics will grow as more metrics reach release candidate status in the semantic conventions.
 
