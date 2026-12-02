@@ -985,13 +985,11 @@ func TestDeadLetterConcurrentWritesUseUniqueKeys(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for w := range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for b := range batches {
 				assert.NoError(t, p.ConsumeLogs(t.Context(), failedLogs(fmt.Sprintf("w%d-b%d", w, b), "body")))
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
