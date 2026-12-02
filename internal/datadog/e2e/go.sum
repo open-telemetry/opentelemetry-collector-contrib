@@ -1115,6 +1115,8 @@ go.opentelemetry.io/contrib/detectors/consul v0.0.0-20261106092722-ca27f49bc143 
 go.opentelemetry.io/contrib/detectors/consul v0.0.0-20261106092722-ca27f49bc143/go.mod h1:TPNxZt/tvJGDthD8Mtn2jpcnQ9gATF+ulk5m+iP6gJ0=
 go.opentelemetry.io/contrib/detectors/digitalocean v0.0.0-20261125100424-e9f7990aef3b h1:oPQ4PVmvznPng4FGsFJDrsdqgnYQKH1ef1FLt4YAGhY=
 go.opentelemetry.io/contrib/detectors/digitalocean v0.0.0-20261125100424-e9f7990aef3b/go.mod h1:afkEtnH4yFIA3O0z0FCPuqWkHLP5kyMcbgLFA3E/3hc=
+go.opentelemetry.io/contrib/detectors/docker v0.19.1-0.20261106092722-ca27f49bc143 h1:Y07VLCSJqCWCL6AtzQoxXp5mT+sEjgG0p1ecyQrnaoA=
+go.opentelemetry.io/contrib/detectors/docker v0.19.1-0.20261106092722-ca27f49bc143/go.mod h1:RdpPxiVJ/X8HVzjeBBUm58WXDcHnCYg28Udmip5ESfE=
 go.opentelemetry.io/contrib/detectors/dynatrace v0.0.0-20261106092722-ca27f49bc143 h1:ahtqFa3jAbvsjHvNtab05Z4lOB37QM0fsgIZN75+ekk=
 go.opentelemetry.io/contrib/detectors/dynatrace v0.0.0-20261106092722-ca27f49bc143/go.mod h1:zfQzIHjvSKcRXXORQTfN+wV8jKMWgd0yQchkqFhVBSc=
 go.opentelemetry.io/contrib/detectors/gcp v1.47.0 h1:Ct6+aaiSO6Nk5SOb6PYcR7iWp+83YF/pL1OJcGqOmbg=
