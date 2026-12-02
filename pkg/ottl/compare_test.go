@@ -585,3 +585,26 @@ func TestCompareNestedTypedCollections(t *testing.T) {
 		})
 	}
 }
+
+func TestNeedsComparisonNormalization(t *testing.T) {
+	pdataSlice := pcommon.NewValueSlice()
+	pdataSlice.Slice().AppendEmpty().SetStr("a")
+
+	for _, tt := range []struct {
+		name             string
+		a, b             any
+		needsNormalizing bool
+	}{
+		{"same typed slices", []string{"a"}, []string{"a"}, false},
+		{"literal and pdata slice", []any{"a"}, pdataSlice.Slice(), false},
+		{"nested typed list", []any{[]string{"a"}}, []any{[]any{"a"}}, true},
+		{"nested typed map", map[string]any{"k": []string{"a"}}, map[string]any{"k": []any{"a"}}, true},
+		{"typed slice and literal", []string{"a"}, []any{"a"}, true},
+		{"bytes and list", []byte("a"), []any{byte('a')}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.needsNormalizing, needsComparisonNormalization(tt.a, tt.b))
+			assert.Equal(t, tt.needsNormalizing, needsComparisonNormalization(tt.b, tt.a))
+		})
+	}
+}

@@ -373,14 +373,11 @@ func (p *ottlValueComparator) compare(a, b any, op compareOp) bool {
 	if a == nil && b == nil {
 		return op == eq || op == lte || op == gte
 	}
-	// Normalize collection representations before dispatching on the left side.
-	// This also normalizes typed collections nested in an OTTL literal.
-	if op == eq || op == ne {
-		kind := comparisonCollectionKind(a)
-		if (kind == reflect.Slice || kind == reflect.Map) && kind == comparisonCollectionKind(b) {
-			a = normalizeComparisonCollection(a)
-			b = normalizeComparisonCollection(b)
-		}
+	// Normalize only when a typed collection prevents the collection-specific
+	// cases below from comparing equivalent values.
+	if (op == eq || op == ne) && needsComparisonNormalization(a, b) {
+		a = normalizeComparisonCollection(a)
+		b = normalizeComparisonCollection(b)
 	}
 	// Anything else, we switch on the left side first.
 	switch v := a.(type) {
@@ -432,25 +429,63 @@ func (p *ottlValueComparator) compare(a, b any, op compareOp) bool {
 	}
 }
 
-func comparisonCollectionKind(value any) reflect.Kind {
-	switch v := value.(type) {
-	case []byte:
-		return reflect.Invalid
-	case pcommon.Slice:
-		return reflect.Slice
-	case pcommon.Map:
-		return reflect.Map
-	case pcommon.Value:
-		switch v.Type() {
-		case pcommon.ValueTypeSlice:
-			return reflect.Slice
-		case pcommon.ValueTypeMap:
-			return reflect.Map
-		}
-		return reflect.Invalid
-	default:
-		return reflect.ValueOf(value).Kind()
+func needsComparisonNormalization(a, b any) bool {
+	a = rawComparisonCollection(a)
+	b = rawComparisonCollection(b)
+
+	av := reflect.ValueOf(a)
+	bv := reflect.ValueOf(b)
+	if !av.IsValid() || !bv.IsValid() || av.Kind() != bv.Kind() {
+		return false
 	}
+
+	switch av.Kind() {
+	case reflect.Slice:
+		if av.Type() == reflect.TypeFor[[]byte]() || bv.Type() == reflect.TypeFor[[]byte]() {
+			return false
+		}
+		if av.Type() != bv.Type() {
+			return true
+		}
+		for i := 0; i < av.Len(); i++ {
+			if needsComparisonNormalization(av.Index(i).Interface(), bv.Index(i).Interface()) {
+				return true
+			}
+		}
+	case reflect.Map:
+		if av.Type().Key().Kind() != reflect.String || bv.Type().Key().Kind() != reflect.String {
+			return false
+		}
+		if av.Type() != bv.Type() {
+			return true
+		}
+		iter := av.MapRange()
+		for iter.Next() {
+			other := bv.MapIndex(iter.Key())
+			if other.IsValid() && needsComparisonNormalization(iter.Value().Interface(), other.Interface()) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func rawComparisonCollection(value any) any {
+	switch value := value.(type) {
+	case pcommon.Slice:
+		return value.AsRaw()
+	case pcommon.Map:
+		return value.AsRaw()
+	case pcommon.Value:
+		switch value.Type() {
+		case pcommon.ValueTypeSlice:
+			return value.Slice().AsRaw()
+		case pcommon.ValueTypeMap:
+			return value.Map().AsRaw()
+		}
+	}
+	return value
 }
 
 // normalizeComparisonCollection converts a collection to its OTTL literal
