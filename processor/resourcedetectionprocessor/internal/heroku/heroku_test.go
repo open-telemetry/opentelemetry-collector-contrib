@@ -97,6 +97,26 @@ func TestDetectDisabledAttribute(t *testing.T) {
 		res.Attributes().AsRaw())
 }
 
+// Detection keys on the Heroku IDs even when the attributes carrying them are disabled.
+func TestDetectIDAttributesDisabled(t *testing.T) {
+	t.Setenv("HEROKU_DYNO_ID", "foo")
+	t.Setenv("HEROKU_APP_ID", "appid")
+	t.Setenv("HEROKU_APP_NAME", "appname")
+
+	cfg := CreateDefaultConfig()
+	cfg.ResourceAttributes.HerokuAppID.Enabled = false
+	cfg.ResourceAttributes.ServiceInstanceID.Enabled = false
+	detector, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, true)
+	require.NoError(t, err)
+	res, _, err := detector.Detect(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"service.name":   "appname",
+		"cloud.provider": "heroku",
+	},
+		res.Attributes().AsRaw())
+}
+
 func TestDetectFalse(t *testing.T) {
 	detector, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), false)
 	require.NoError(t, err)
