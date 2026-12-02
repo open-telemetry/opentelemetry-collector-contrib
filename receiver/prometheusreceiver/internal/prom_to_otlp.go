@@ -44,6 +44,18 @@ func parseServerPort(port string) (int64, bool) {
 	return int64(portNum), true
 }
 
+func putServerPort(attrs pcommon.Map, port string, omitEmpty bool) {
+	if metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate.IsEnabled() {
+		if portNum, ok := parseServerPort(port); ok {
+			attrs.PutInt(string(conventions.ServerPortKey), portNum)
+		}
+		return
+	}
+	if !omitEmpty || port != "" {
+		attrs.PutStr(string(conventions.ServerPortKey), port)
+	}
+}
+
 // CreateResource creates the resource data added to OTLP payloads.
 func CreateResource(job, instance, targetAddress, targetScheme string, serviceDiscoveryLabels labels.Labels) pcommon.Resource {
 	resource := pcommon.NewResource()
@@ -67,13 +79,7 @@ func CreateResource(job, instance, targetAddress, targetScheme string, serviceDi
 		if host != "" && isDiscernibleHost(host) {
 			attrs.PutStr(string(conventions.ServerAddressKey), host)
 		}
-		if metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate.IsEnabled() {
-			if portNum, ok := parseServerPort(port); ok {
-				attrs.PutInt(string(conventions.ServerPortKey), portNum)
-			}
-		} else if port != "" {
-			attrs.PutStr(string(conventions.ServerPortKey), port)
-		}
+		putServerPort(attrs, port, true)
 		scheme := targetScheme
 		if scheme != "" {
 			attrs.PutStr(string(conventions.URLSchemeKey), scheme)
@@ -86,13 +92,7 @@ func CreateResource(job, instance, targetAddress, targetScheme string, serviceDi
 		if isDiscernibleHost(host) {
 			attrs.PutStr(string(conventions.ServerAddressKey), host)
 		}
-		if metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate.IsEnabled() {
-			if portNum, ok := parseServerPort(port); ok {
-				attrs.PutInt(string(conventions.ServerPortKey), portNum)
-			}
-		} else {
-			attrs.PutStr(string(conventions.ServerPortKey), port)
-		}
+		putServerPort(attrs, port, false)
 		attrs.PutStr(string(conventions.URLSchemeKey), serviceDiscoveryLabels.Get(model.SchemeLabel))
 	}
 
