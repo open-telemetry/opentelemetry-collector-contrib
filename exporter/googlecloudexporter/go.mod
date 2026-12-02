@@ -8,6 +8,7 @@ require (
 	go.opentelemetry.io/collector/component v1.72.1-0.20261201174533-4e78b49de7a0
 	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261201174533-4e78b49de7a0
 	go.opentelemetry.io/collector/config/configoptional v1.72.1-0.20261201174533-4e78b49de7a0
+	go.opentelemetry.io/collector/config/configretry v1.72.1-0.20261201174533-4e78b49de7a0
 	go.opentelemetry.io/collector/confmap v1.72.1-0.20261201174533-4e78b49de7a0
 	go.opentelemetry.io/collector/consumer v1.72.1-0.20261201174533-4e78b49de7a0
 	go.opentelemetry.io/collector/exporter v1.72.1-0.20261201174533-4e78b49de7a0
@@ -59,7 +60,6 @@ require (
 	github.com/tidwall/wal v1.2.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/collector/client v1.72.1-0.20261201174533-4e78b49de7a0 // indirect
-	go.opentelemetry.io/collector/config/configretry v1.72.1-0.20261201174533-4e78b49de7a0 // indirect
 	go.opentelemetry.io/collector/config/configstorage v0.166.1-0.20261201174533-4e78b49de7a0 // indirect
 	go.opentelemetry.io/collector/consumer/consumererror v0.166.1-0.20261201174533-4e78b49de7a0 // indirect
 	go.opentelemetry.io/collector/consumer/consumertest v0.166.1-0.20261201174533-4e78b49de7a0 // indirect
