@@ -14,6 +14,14 @@ var HostmetricsProcessBootTimeCacheFeatureGate = featuregate.GlobalRegistry().Mu
 	featuregate.WithRegisterFromVersion("v0.98.0"),
 )
 
+var ReceiverHostMetricsUseFixedLinuxPagingUnitsFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"receiver.host_metrics.UseFixedLinuxPagingUnits",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("When enabled, on Linux system.paging.faults reports the number of page faults instead of that number multiplied by 4096, and the minor system.paging.operations data points are 4 times smaller."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/0"),
+	featuregate.WithRegisterFromVersion("v0.167.0"),
+)
+
 var ReceiverHostmetricsDontEmitV0SystemConventionsFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"receiver.hostmetrics.DontEmitV0SystemConventions",
 	featuregate.StageAlpha,
