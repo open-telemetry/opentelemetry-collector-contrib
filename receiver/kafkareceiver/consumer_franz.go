@@ -860,11 +860,7 @@ func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool,
 				)
 				select {
 				case <-pc.ctx.Done():
-					cause := context.Cause(pc.ctx)
-					if !c.config.MessageMarking.After {
-						return true, cause
-					}
-					return false, cause
+					return !c.config.MessageMarking.After, context.Cause(pc.ctx)
 				case <-time.After(backOffDelay):
 					continue
 				}
