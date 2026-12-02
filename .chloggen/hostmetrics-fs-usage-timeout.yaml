@@ -4,7 +4,7 @@
 change_type: bug_fix
 
 # The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
-component: receiver/hostmetrics
+component: receiver/host_metrics
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
 note: Stop an unresponsive mount (for example a hard NFS mount) from blocking the filesystem scraper and every other hostmetrics scraper. A usage call that doesn't return within 10s is skipped and reported as a partial scrape error.

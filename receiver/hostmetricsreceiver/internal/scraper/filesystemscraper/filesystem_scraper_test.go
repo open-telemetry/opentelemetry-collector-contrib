@@ -588,7 +588,8 @@ func TestScrape_BlockedUsageDoesNotStallScrape(t *testing.T) {
 		}, nil
 	}
 	scraper.usage = func(_ context.Context, mountpoint string) (*disk.UsageStat, error) {
-		if mountpoint == "/mnt/stuck" {
+		// translateMountpoint uses filepath.Join, so the path has OS separators.
+		if filepath.ToSlash(mountpoint) == "/mnt/stuck" {
 			stuckCalls.Add(1)
 			<-release // ignores ctx, like statfs in D state
 		}
@@ -614,7 +615,7 @@ func TestScrape_BlockedUsageDoesNotStallScrape(t *testing.T) {
 	case r := <-done:
 		require.Error(t, r.err)
 		assert.True(t, scrapererror.IsPartialScrapeError(r.err))
-		assert.Contains(t, r.err.Error(), "/mnt/stuck")
+		assert.Contains(t, r.err.Error(), filepath.FromSlash("/mnt/stuck"))
 
 		// The healthy mount is still reported.
 		m, err := findMetricByName(r.md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics(), "system.filesystem.usage")
@@ -653,7 +654,7 @@ func TestScrape_SilentMountsDoNotStarveHealthyOnes(t *testing.T) {
 		}, nil
 	}
 	scraper.usage = func(_ context.Context, mountpoint string) (*disk.UsageStat, error) {
-		if strings.HasPrefix(mountpoint, "/mnt/stuck") {
+		if strings.HasPrefix(filepath.ToSlash(mountpoint), "/mnt/stuck") {
 			<-release // ignores ctx, like statfs in D state
 		}
 		return &disk.UsageStat{Total: 100, Used: 60, Free: 40}, nil
@@ -669,9 +670,9 @@ func TestScrape_SilentMountsDoNotStarveHealthyOnes(t *testing.T) {
 	elapsed := time.Since(start)
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "/mnt/stuck-a")
-	assert.Contains(t, err.Error(), "/mnt/stuck-b")
-	assert.NotContains(t, err.Error(), "/data")
+	assert.Contains(t, err.Error(), filepath.FromSlash("/mnt/stuck-a"))
+	assert.Contains(t, err.Error(), filepath.FromSlash("/mnt/stuck-b"))
+	assert.NotContains(t, err.Error(), filepath.FromSlash("/data"))
 	assert.Less(t, elapsed, 2*deadline, "silent mounts were waited on one after another")
 
 	m, err := findMetricByName(md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics(), "system.filesystem.usage")
