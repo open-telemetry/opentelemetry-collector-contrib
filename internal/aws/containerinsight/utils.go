@@ -23,7 +23,7 @@ func SumFields(fields []map[string]any) map[string]float64 {
 
 	result := make(map[string]float64)
 	// Use the first element as the base
-	for k, v := range fields[0] {
+	for k, v := range fields[0] { // #nosec G602 -- len==0 is returned above
 		if fv, ok := v.(float64); ok {
 			result[k] = fv
 		}

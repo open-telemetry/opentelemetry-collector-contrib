@@ -1,6 +1,7 @@
 $defs:
   action_value:
-    description: ActionValue is the enum to capture the four types of actions to perform on a header
+    description: ActionValue is the enum to capture the four types of actions to perform
+      on a header
     type: string
   header_config:
     type: object
