@@ -7,7 +7,7 @@ change_type: enhancement
 component: receiver/mysql
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "Collect query plans for clients that use `ANSI_QUOTES`. On MySQL 8.0.4+, `EXPLAIN` runs in the `sql_mode` in which `STATEMENT_DIGEST` of the sample matches its recorded digest, and is skipped if none does; on other versions, a syntax error is retried with `ANSI_QUOTES`."
+note: "Collect query plans for clients that use `ANSI_QUOTES`. On MySQL 8.0.4+, `EXPLAIN` runs in the `sql_mode` in which `STATEMENT_DIGEST` of the sample matches its recorded digest, and is skipped if none does, or if both do and the digest may be cut short; on other versions, a syntax error is retried with `ANSI_QUOTES`."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [53690]

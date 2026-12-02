@@ -301,12 +301,123 @@ func TestExplainQueryANSIQuotes(t *testing.T) {
 		return sqlmock.NewRows([]string{"STATEMENT_DIGEST(?)"}).AddRow(digest)
 	}
 
-	t.Run("explains with the session's sql_mode when its digest matches", func(t *testing.T) {
+	// The ";" probe: a digest with room left changes when a token is appended.
+	const probe = statement + "\n;"
+
+	t.Run("explains with the session's sql_mode when its digest matches and has room left", func(t *testing.T) {
 		c, mock := newMySQL8Client(t)
 		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(otherDigest))
 		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
 
 		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("explains with the session's sql_mode when its digest is full but differs with ANSI_QUOTES", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(otherDigest))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+		// After the restore: the plan is the session's.
+		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("explains with the session's sql_mode when its digest is full and ANSI_QUOTES can't parse the statement", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		parseErr := &mysql.MySQLError{Number: 3676, Message: "Could not parse argument to digest function"}
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnError(parseErr)
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(explain).WillReturnRows(sqlmock.NewRows([]string{"EXPLAIN"}).AddRow(plan))
+
+		assert.Equal(t, plan, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("doesn't explain when its digest is full and the same with ANSI_QUOTES", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		core, logs := observer.New(zap.DebugLevel)
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.New(core)))
+		require.NoError(t, mock.ExpectationsWereMet())
+		require.Equal(t, 1, logs.Len())
+		assert.Equal(t, zap.DebugLevel, logs.All()[0].Level)
+	})
+
+	t.Run("doesn't explain when sql_mode can't be restored after the ANSI_QUOTES digest", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(otherDigest))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnError(errors.New("connection lost"))
+		// Closed, so the EXPLAIN that follows can't run with ANSI_QUOTES still on.
+		mock.ExpectClose()
+
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("doesn't explain when the probe fails for another reason", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		deniedErr := &mysql.MySQLError{Number: 1142, Message: "SELECT command denied"}
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnError(deniedErr)
+
+		core, logs := observer.New(zap.WarnLevel)
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.New(core)))
+		require.NoError(t, mock.ExpectationsWereMet())
+		require.Equal(t, 1, logs.Len())
+		assert.Equal(t, deniedErr.Error(), fmt.Sprint(logs.All()[0].ContextMap()["error"]))
+	})
+
+	// Without the ANSI_QUOTES digest, a full digest doesn't tell the sql_mode.
+	t.Run("doesn't explain when the ANSI_QUOTES digest fails for another reason", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		deniedErr := &mysql.MySQLError{Number: 1142, Message: "SELECT command denied"}
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnError(deniedErr)
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		core, logs := observer.New(zap.WarnLevel)
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.New(core)))
+		require.NoError(t, mock.ExpectationsWereMet())
+		require.Equal(t, 1, logs.Len())
+		assert.Equal(t, deniedErr.Error(), fmt.Sprint(logs.All()[0].ContextMap()["error"]))
+	})
+
+	// A sample that already ends in ";" can't take another one.
+	t.Run("checks ANSI_QUOTES when the probe can't be parsed", func(t *testing.T) {
+		c, mock := newMySQL8Client(t)
+		parseErr := &mysql.MySQLError{Number: 3676, Message: "Could not parse argument to digest function"}
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectQuery(statementDigest).WithArgs(probe).WillReturnError(parseErr)
+		mock.ExpectQuery(selectSQLMode).WillReturnRows(sqlmock.NewRows([]string{"@@SESSION.sql_mode"}).AddRow(sqlMode))
+		mock.ExpectExec(addANSIQuotes).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(statementDigest).WithArgs(statement).WillReturnRows(digestRow(recordedDigest))
+		mock.ExpectExec(restore).WithArgs(sqlMode).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		assert.Empty(t, c.explainQuery("SELECT ...", statement, "app", recordedDigest, zap.NewNop()))
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 

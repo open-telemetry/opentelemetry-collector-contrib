@@ -1367,6 +1367,10 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 		logger.Debug("statement doesn't match its digest with or without ANSI_QUOTES, skipping explain", zap.String("digest", digest))
 		return ""
 	}
+	if errors.Is(err, errDigestAmbiguous) {
+		logger.Debug("statement's digest may be cut and matches with and without ANSI_QUOTES, skipping explain", zap.String("digest", digest))
+		return ""
+	}
 	if err != nil {
 		logger.Warn("unable to execute explain statement", zap.String("digest", digest), zap.Error(err))
 		return ""
@@ -1388,6 +1392,11 @@ const (
 // different query from the one the client ran.
 var errDigestMismatch = errors.New("statement doesn't match its digest")
 
+// errDigestAmbiguous means the statement produces its recorded digest with and
+// without ANSI_QUOTES, and the digest may be cut before the double quotes that
+// the two read differently, so it doesn't tell which one the client used.
+var errDigestAmbiguous = errors.New("statement's digest doesn't tell its sql_mode")
+
 // isMySQLError reports whether err is the MySQL server error with the given number.
 func isMySQLError(err error, number uint16) bool {
 	var mysqlErr *mysql.MySQLError
@@ -1404,38 +1413,78 @@ func explain(ctx context.Context, conn *sql.Conn, statement string) (string, err
 // produces its recorded digest, i.e. is parsed as it was for the client: the
 // session's own sql_mode, or with ANSI_QUOTES added. If neither matches, it
 // returns errDigestMismatch.
+//
+// A digest covers a long statement only up to max_digest_length bytes of
+// tokens, and if every double quote is past that point, both sql_modes produce
+// it. So a match in the session's sql_mode is trusted when the digest has room
+// left: then appending a ";" token changes it, and the whole statement is in
+// it. Otherwise the digest must also differ with ANSI_QUOTES, or this returns
+// errDigestAmbiguous. A digest full to the last byte but not cut looks cut too,
+// which costs the plan of such a statement whose double quotes are all in
+// strings or comments.
 func explainWithMatchingDigest(ctx context.Context, conn *sql.Conn, statement, digest string) (string, error) {
-	explainIfMatching := func() (string, error) {
-		var got string
-		err := conn.QueryRowContext(ctx, "/* otel-collector-ignore */ SELECT STATEMENT_DIGEST(?)", statement).Scan(&got)
-		switch {
-		case isMySQLError(err, erParseErrorInDigestFn), isMySQLError(err, erUndisclosedParseErrorInDigestFn):
-			return "", errDigestMismatch
-		case err != nil:
-			return "", err
-		case !strings.EqualFold(got, digest):
-			return "", errDigestMismatch
-		}
-		return explain(ctx, conn, statement)
+	matches := func() (bool, error) {
+		got, err := statementDigest(ctx, conn, statement)
+		return got != "" && strings.EqualFold(got, digest), err
 	}
 
-	plan, err := explainIfMatching()
-	if errors.Is(err, errDigestMismatch) {
-		return withANSIQuotes(ctx, conn, explainIfMatching)
+	sessionMatch, err := matches()
+	if err != nil {
+		return "", err
 	}
-	return plan, err
+	if !sessionMatch {
+		return withANSIQuotes(ctx, conn, func() (string, error) {
+			ansiMatch, matchErr := matches()
+			switch {
+			case matchErr != nil:
+				return "", matchErr
+			case !ansiMatch:
+				return "", errDigestMismatch
+			}
+			return explain(ctx, conn, statement)
+		})
+	}
+
+	// The newline ends a trailing "--" or "#" comment. A statement that already
+	// ends in ";" can't be parsed with another one, so it may be cut too.
+	probe, err := statementDigest(ctx, conn, statement+"\n;")
+	if err != nil {
+		return "", err
+	}
+	if probe == "" || strings.EqualFold(probe, digest) {
+		ansiMatch, err := withANSIQuotes(ctx, conn, matches)
+		if err != nil {
+			return "", err
+		}
+		if ansiMatch {
+			return "", errDigestAmbiguous
+		}
+	}
+	return explain(ctx, conn, statement)
+}
+
+// statementDigest returns STATEMENT_DIGEST of statement in conn's sql_mode, or
+// "" if the server can't parse it.
+func statementDigest(ctx context.Context, conn *sql.Conn, statement string) (string, error) {
+	var digest string
+	err := conn.QueryRowContext(ctx, "/* otel-collector-ignore */ SELECT STATEMENT_DIGEST(?)", statement).Scan(&digest)
+	if isMySQLError(err, erParseErrorInDigestFn) || isMySQLError(err, erUndisclosedParseErrorInDigestFn) {
+		return "", nil
+	}
+	return digest, err
 }
 
 // withANSIQuotes runs fn with ANSI_QUOTES added to the session's sql_mode, then
 // restores it. conn goes back to the pool afterwards, so if the restore fails,
 // conn is discarded instead of being reused with ANSI_QUOTES on.
-func withANSIQuotes(ctx context.Context, conn *sql.Conn, fn func() (string, error)) (string, error) {
+func withANSIQuotes[T any](ctx context.Context, conn *sql.Conn, fn func() (T, error)) (T, error) {
 	var sqlMode string
+	var zero T
 	if err := conn.QueryRowContext(ctx, "/* otel-collector-ignore */ SELECT @@SESSION.sql_mode").Scan(&sqlMode); err != nil {
-		return "", err
+		return zero, err
 	}
 	if _, err := conn.ExecContext(ctx, "/* otel-collector-ignore */ SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',ANSI_QUOTES')"); err != nil {
-		return "", err
+		return zero, err
 	}
 	defer func() {
 		if _, err := conn.ExecContext(ctx, "/* otel-collector-ignore */ SET SESSION sql_mode = ?", sqlMode); err != nil {
