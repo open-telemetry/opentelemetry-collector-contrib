@@ -365,7 +365,7 @@ func TestClose_UnblocksInFlightExportData(t *testing.T) {
 	}
 
 	select {
-	case <-exportDone:
+	case <-exportDone: //nolint:errcheck
 	case <-closeCtx.Done():
 		t.Fatal("ExportData was not unblocked by Close; collector would hang on shutdown")
 	}

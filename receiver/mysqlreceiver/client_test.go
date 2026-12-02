@@ -255,6 +255,30 @@ func TestDBVersionCapabilities(t *testing.T) {
 			wantSupportsRedoLogStats:    true,
 			wantRequiresBackupAdmin:     true,
 			wantRedoLogStatsSource:      innodbRedoLogStatsSourceLogStatus,
+			// data_lock_waits exists, but the blocker query needs outer
+			// references in derived tables, which MySQL only supports from 8.0.14.
+			wantSupportsDataLockWaits: false,
+		},
+		{
+			name:                        "MySQL 8.0.13 (below data_lock_waits blocker query minimum)",
+			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.13")},
+			wantSupportsQuerySampleText: true,
+			wantSupportsReplicaStatus:   false,
+			wantSupportsProcesslist:     false,
+			wantSupportsRedoLogStats:    true,
+			wantRequiresBackupAdmin:     true,
+			wantRedoLogStatsSource:      innodbRedoLogStatsSourceLogStatus,
+			wantSupportsDataLockWaits:   false,
+		},
+		{
+			name:                        "MySQL 8.0.14 (minimum for data_lock_waits blocker query)",
+			dv:                          dbVersion{product: dbProductMySQL, version: mustParseVersion(t, "8.0.14")},
+			wantSupportsQuerySampleText: true,
+			wantSupportsReplicaStatus:   false,
+			wantSupportsProcesslist:     false,
+			wantSupportsRedoLogStats:    true,
+			wantRequiresBackupAdmin:     true,
+			wantRedoLogStatsSource:      innodbRedoLogStatsSourceLogStatus,
 			wantSupportsDataLockWaits:   true,
 		},
 		{

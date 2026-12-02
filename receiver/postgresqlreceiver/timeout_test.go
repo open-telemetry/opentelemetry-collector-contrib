@@ -80,7 +80,7 @@ func TestScrapeTimeoutUnblocksShutdown(t *testing.T) {
 				time.Sleep(time.Minute)
 				synctest.Wait()
 			}
-			<-stopped
+			<-stopped //nolint:errcheck
 		}()
 		synctest.Wait()
 		require.Empty(t, stopped, "shutdown must wait for the active scrape")

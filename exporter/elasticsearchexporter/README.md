@@ -974,3 +974,22 @@ Explicit-bounds histograms must have strictly increasing (sorted and unique)
 `explicitBounds`. Data points that violate this are dropped, matching the
 behavior of the Elasticsearch OTLP endpoint. Check the source that produced the
 metric.
+
+### "invalid number data point <metric-name>, wrong ValueType Empty"
+
+Symptom: `elasticsearchexporter` logs a warning under `validation errors` similar to:
+
+```
+warn    elasticsearchexporter/exporter.go:...  validation errors
+{
+ "otelcol.component.id": "elasticsearch",
+ "otelcol.component.kind": "exporter",
+ "otelcol.signal": "metrics",
+ "error": "invalid number data point \"<metric-name>\", wrong ValueType Empty"
+}
+```
+
+Number (gauge/sum) data points without a value are dropped during validation,
+matching the behavior of the Elasticsearch OTLP endpoint. Dropped data points
+are counted by the `otelcol.elasticsearch.datapoints.dropped` internal metric
+(with `error.type=number_value_missing`). Check the source that produced the metric.

@@ -40,7 +40,9 @@ properties:
     description: Env represents the respective environment value valid to scrape
     type: string
   fa_array_name:
-    description: ArrayName represents the display name that is appended to the received metrics, as the `host` label if not provided by OpenMetrics output, and to the `fa_array_name` label always
+    description: ArrayName represents the display name that is appended to the received
+      metrics, as the `host` label if not provided by OpenMetrics output, and to the
+      `fa_array_name` label always
     type: string
   hosts:
     description: Hosts represents the list of hosts to query

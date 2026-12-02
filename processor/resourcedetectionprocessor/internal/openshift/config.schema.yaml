@@ -1,4 +1,5 @@
-description: Config can contain user-specified inputs to overwrite default values. Unset fields are resolved by the SDK detector from the pod environment.
+description: Config can contain user-specified inputs to overwrite default values.
+  Unset fields are resolved by the SDK detector from the pod environment.
 type: object
 properties:
   address:
@@ -7,7 +8,8 @@ properties:
   resource_attributes:
     $ref: ./internal/metadata.resource_attributes_config
   tls:
-    description: TLSs contains TLS configurations that are specific to client connection used to communicate with the OpenShift API.
+    description: TLSs contains TLS configurations that are specific to client connection
+      used to communicate with the OpenShift API.
     $ref: go.opentelemetry.io/collector/config/configtls.client_config
   token:
     description: Token is used to identify against the openshift api server
