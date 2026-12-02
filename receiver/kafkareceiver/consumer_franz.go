@@ -139,8 +139,8 @@ func newFranzKafkaConsumer(
 
 // observePartitionPaused reports 1 for each assigned partition that is
 // terminally paused after an unmarked processing error, and 0 for the rest.
-// A paused partition stays in the snapshot until it is revoked or lost, even
-// though its worker has already stopped.
+// storeAssignmentSnapshot keeps a paused partition until it is revoked or
+// lost, even though its worker has already stopped.
 func (c *franzConsumer) observePartitionPaused(_ context.Context, observer metric.Int64Observer) error {
 	assignmentsSnapshot := c.assignmentsSnapshot.Load()
 	if assignmentsSnapshot == nil {
@@ -195,7 +195,10 @@ func (c *franzConsumer) storeAssignmentSnapshot() {
 	for _, partitionAssignment := range c.assignments {
 		// A cancelled context means the partition was lost, revoked, or hit a
 		// terminal error, so it must not be reported.
-		if partitionAssignment.ctx.Err() == nil {
+		// Keep a terminally paused partition even though its worker cancelled
+		// the context. It is still assigned, and partition_paused reports 1
+		// for it until it is revoked.
+		if partitionAssignment.ctx.Err() == nil || partitionAssignment.paused.Load() {
 			assignments = append(assignments, partitionAssignment)
 		}
 	}

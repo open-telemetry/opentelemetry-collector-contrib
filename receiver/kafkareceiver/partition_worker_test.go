@@ -772,6 +772,18 @@ func TestProcessPartitionBatchSkippedBehindHole(t *testing.T) {
 		require.Empty(t, kafkaClient.MarkedOffsets()[topic])
 		requireNoDropped(t, telemetry)
 		metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, telemetry, []metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
+
+		partitionConsumer.cancelContext(errors.New("stopping processing: terminal partition error"))
+		consumer.mu.Lock()
+		consumer.storeAssignmentSnapshot()
+		consumer.mu.Unlock()
+		metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, telemetry, []metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
+
+		// Simulate a lost callback.
+		consumer.lost(t.Context(), nil, map[string][]int32{topic: {0}}, true)
+		require.False(t, partitionConsumer.paused.Load())
+		_, err := telemetry.GetMetric("otelcol_kafka_receiver_partition_paused")
+		require.Error(t, err, "revoked partition must not be reported")
 	})
 }
 
