@@ -78,11 +78,38 @@ func TestDetectTruePartialMissingDynoId(t *testing.T) {
 		res.Attributes().AsRaw())
 }
 
+func TestDetectDisabledAttribute(t *testing.T) {
+	t.Setenv("HEROKU_DYNO_ID", "foo")
+	t.Setenv("HEROKU_APP_ID", "appid")
+	t.Setenv("HEROKU_APP_NAME", "appname")
+
+	cfg := CreateDefaultConfig()
+	cfg.ResourceAttributes.ServiceName.Enabled = false
+	detector, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
+	require.NoError(t, err)
+	res, _, err := detector.Detect(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"heroku.app.id":       "appid",
+		"service.instance.id": "foo",
+		"cloud.provider":      "heroku",
+	},
+		res.Attributes().AsRaw())
+}
+
 func TestDetectFalse(t *testing.T) {
 	detector, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), false)
 	require.NoError(t, err)
 	res, schemaURL, err := detector.Detect(t.Context())
 	require.NoError(t, err)
-	assert.Contains(t, schemaURL, "https://opentelemetry.io/schemas/")
+	assert.Empty(t, schemaURL)
+	assert.True(t, internal.IsEmptyResource(res))
+}
+
+func TestDetectFalseFailOnMissingMetadata(t *testing.T) {
+	detector, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), true)
+	require.NoError(t, err)
+	res, _, err := detector.Detect(t.Context())
+	require.EqualError(t, err, "heroku metadata unavailable: HEROKU_DYNO_ID and HEROKU_APP_ID env vars not set")
 	assert.True(t, internal.IsEmptyResource(res))
 }
