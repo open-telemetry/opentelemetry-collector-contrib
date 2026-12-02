@@ -11,7 +11,8 @@ $defs:
     type: object
     properties:
       resource_mapping_op:
-        description: Operation to be performed for resource mapping. Valid values are `and`, `or`.
+        description: Operation to be performed for resource mapping. Valid values
+          are `and`, `or`.
         $ref: mapping_operation
   mapping_operation:
     type: string
