@@ -198,6 +198,55 @@ func Test_ParseJSON(t *testing.T) {
 				expectedMap.PutInt("zero", 0)
 			},
 		},
+		{
+			name:      "handle numbers in nested arrays and objects when parseInts is enabled",
+			parseInts: true,
+			target: ottl.StandardStringGetter[any]{
+				Getter: func(context.Context, any) (any, error) {
+					return `{"a":[1,2.5,[3],{"b":4}],"c":{"d":[5,{"e":6.5}]}}`, nil
+				},
+			},
+			wantMap: func(expectedMap pcommon.Map) {
+				a := expectedMap.PutEmptySlice("a")
+				a.AppendEmpty().SetInt(1)
+				a.AppendEmpty().SetDouble(2.5)
+				a.AppendEmpty().SetEmptySlice().AppendEmpty().SetInt(3)
+				a.AppendEmpty().SetEmptyMap().PutInt("b", 4)
+				d := expectedMap.PutEmptyMap("c").PutEmptySlice("d")
+				d.AppendEmpty().SetInt(5)
+				d.AppendEmpty().SetEmptyMap().PutDouble("e", 6.5)
+			},
+		},
+		{
+			name:      "handle numbers in top level array when parseInts is enabled",
+			parseInts: true,
+			target: ottl.StandardStringGetter[any]{
+				Getter: func(context.Context, any) (any, error) {
+					return `[1,2.5,[3],{"a":4}]`, nil
+				},
+			},
+			wantSlice: func(expectedSlice pcommon.Slice) {
+				expectedSlice.AppendEmpty().SetInt(1)
+				expectedSlice.AppendEmpty().SetDouble(2.5)
+				expectedSlice.AppendEmpty().SetEmptySlice().AppendEmpty().SetInt(3)
+				expectedSlice.AppendEmpty().SetEmptyMap().PutInt("a", 4)
+			},
+		},
+		{
+			name:      "handle int64 boundaries when parseInts is enabled",
+			parseInts: true,
+			target: ottl.StandardStringGetter[any]{
+				Getter: func(context.Context, any) (any, error) {
+					return `{"max":9223372036854775807,"min":-9223372036854775808,"above_max":9223372036854775808,"below_min":-9223372036854775809}`, nil
+				},
+			},
+			wantMap: func(expectedMap pcommon.Map) {
+				expectedMap.PutInt("max", math.MaxInt64)
+				expectedMap.PutInt("min", math.MinInt64)
+				expectedMap.PutDouble("above_max", 9223372036854775808)
+				expectedMap.PutDouble("below_min", -9223372036854775809)
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
