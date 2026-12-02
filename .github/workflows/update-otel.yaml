@@ -1,6 +1,11 @@
 name: "Update contrib to the latest core source"
 on:
   workflow_dispatch:
+    inputs:
+      compute_versions_locally:
+        description: "Compute core module versions from the local checkout (multimod sync --compute-versions-locally) instead of querying proxy.golang.org"
+        type: boolean
+        default: false
   schedule:
     - cron: "27 8 * * 5" # Run at 08:27 UTC on Fridays.
 
@@ -65,7 +70,10 @@ jobs:
           command: |
             exec > >(tee -a log.out) 2>&1
             cd opentelemetry-collector-contrib
-            make update-otel OTEL_STABLE_VERSION=${{ env.LAST_COMMIT }} OTEL_VERSION=${{ env.LAST_COMMIT }}
+            make update-otel OTEL_STABLE_VERSION=${{ env.LAST_COMMIT }} OTEL_VERSION=${{ env.LAST_COMMIT }} MULTIMOD_SYNC_FLAGS="${MULTIMOD_SYNC_FLAGS}"
+        env:
+          # Scheduled runs have no inputs, so they always compute versions locally.
+          MULTIMOD_SYNC_FLAGS: ${{ (github.event_name != 'workflow_dispatch' || inputs.compute_versions_locally) && '--compute-versions-locally' || '' }}
       - name: Push and create PR
         run: |
           exec > >(tee -a log.out) 2>&1

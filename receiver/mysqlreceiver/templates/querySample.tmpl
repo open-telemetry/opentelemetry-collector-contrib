@@ -139,7 +139,7 @@
         ), '[]'
     )
     {{- else}}
-    -- blocker_details is unavailable on MySQL <8.0.11 and MariaDB: the only way
+    -- blocker_details is unavailable on MySQL <8.0.14 and MariaDB: the only way
     -- to identify a blocking session's thread/session ID on these versions is
     -- information_schema.INNODB_TRX/INNODB_LOCK_WAITS, both of which require the
     -- global PROCESS privilege (confirmed via live testing against MySQL 5.7.44

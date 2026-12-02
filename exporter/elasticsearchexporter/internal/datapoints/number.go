@@ -4,6 +4,7 @@
 package datapoints // import "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/datapoints"
 
 import (
+	"errors"
 	"fmt"
 	"math"
 
@@ -19,12 +20,47 @@ type Number struct {
 	metric pmetric.Metric
 }
 
+type ValueMissingError struct {
+	MetricName string
+	ValueType  pmetric.NumberDataPointValueType
+}
+
+type ValidationError interface {
+	error
+	ErrorType() string
+}
+
 func NewNumber(metric pmetric.Metric, dp pmetric.NumberDataPoint) Number {
 	return Number{
 		NumberDataPoint:   dp,
 		MappingHintGetter: elasticsearch.NewMappingHintGetter(dp.Attributes()),
 		metric:            metric,
 	}
+}
+
+func (e *ValueMissingError) Error() string {
+	return fmt.Sprintf("invalid number data point %q, wrong ValueType %s", e.MetricName, e.ValueType)
+}
+
+func (*ValueMissingError) ErrorType() string {
+	return "number_value_missing"
+}
+
+func ErrorType(err error) string {
+	if te, ok := errors.AsType[ValidationError](err); ok {
+		return te.ErrorType()
+	}
+	return "unknown"
+}
+
+func (dp Number) Validate() error {
+	switch dp.ValueType() {
+	case pmetric.NumberDataPointValueTypeDouble:
+		return nil
+	case pmetric.NumberDataPointValueTypeInt:
+		return nil
+	}
+	return &ValueMissingError{MetricName: dp.metric.Name(), ValueType: dp.ValueType()}
 }
 
 func (dp Number) Value() (pcommon.Value, error) {
