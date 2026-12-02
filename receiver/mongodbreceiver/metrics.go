@@ -1156,7 +1156,7 @@ func dig(document bson.M, path []string) (any, error) {
 	if len(path) == 0 {
 		return nil, errKeyNotFound
 	}
-	curItem, remainingPath := path[0], path[1:]
+	curItem, remainingPath := path[0], path[1:] // #nosec G602 -- len==0 is returned above
 	value := document[curItem]
 	if value == nil {
 		return 0, errKeyNotFound
@@ -1177,7 +1177,7 @@ func digBsonD(value bson.D, remainingPath []string) (any, error) {
 	if len(remainingPath) == 0 {
 		return value, nil
 	}
-	curItem, remainingPath := remainingPath[0], remainingPath[1:]
+	curItem, remainingPath := remainingPath[0], remainingPath[1:] // #nosec G602 -- len==0 is returned above
 	for _, v := range value {
 		if v.Key == curItem {
 			if len(remainingPath) == 0 {

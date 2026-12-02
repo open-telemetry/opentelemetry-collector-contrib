@@ -94,7 +94,7 @@ func isExplainable(op string, cmd bson.D) bool {
 	// which would otherwise trip the all-keys check below. MongoDB dispatches
 	// explain by the first key, so as long as the verb (findAndModify) is
 	// explainable, the nested clauses are safe.
-	if cmd[0].Key == "findAndModify" {
+	if cmd[0].Key == "findAndModify" { // #nosec G602 -- len==0 is returned above
 		return true
 	}
 	for _, e := range cmd {
