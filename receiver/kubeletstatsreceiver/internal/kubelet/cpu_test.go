@@ -29,16 +29,13 @@ func nodeSummary(usageCoreNanoSeconds uint64, sampleTime time.Time) *stats.Summa
 			CPU: &stats.CPUStats{
 				Time:                 v1.Time{Time: sampleTime},
 				UsageCoreNanoSeconds: &usageCoreNanoSeconds,
-				// UsageNanoCores is deliberately left unset: with the feature gate
-				// enabled it must not be consulted at all.
+				// UsageNanoCores is deliberately left unset: it must not be consulted at all.
 			},
 		},
 	}
 }
 
 func TestScrapeBasedCPUUsage(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, true)()
-
 	mbs := &metadata.MetricsBuilders{
 		NodeMetricsBuilder: metadata.NewMetricsBuilder(metadata.NewDefaultMetricsBuilderConfig(), receivertest.NewNopSettings(metadata.Type)),
 	}
@@ -61,36 +58,6 @@ func TestScrapeBasedCPUUsage(t *testing.T) {
 	usageMetrics, found := secondMetrics["k8s.node.cpu.usage"]
 	require.True(t, found)
 	require.InDelta(t, 2.0, usageMetrics[0].Gauge().DataPoints().At(0).DoubleValue(), 1e-9)
-}
-
-func TestScrapeBasedCPUUsage_DisabledGateUsesUsageNanoCores(t *testing.T) {
-	// The gate is beta (on by default); disable it explicitly to test the legacy UsageNanoCores path.
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
-
-	mbs := &metadata.MetricsBuilders{
-		NodeMetricsBuilder: metadata.NewMetricsBuilder(metadata.NewDefaultMetricsBuilderConfig(), receivertest.NewNopSettings(metadata.Type)),
-	}
-	nodeGroup := map[MetricGroup]bool{NodeMetricGroup: true}
-	calc := NewCPUUsageCalculator()
-
-	usageNanoCores := uint64(1_500_000_000) // 1.5 cores
-	usageCoreNanoSeconds := uint64(10_000_000_000)
-	summary := &stats.Summary{
-		Node: stats.NodeStats{
-			NodeName:  "worker-42",
-			StartTime: v1.Time{Time: time.Now().Add(-time.Hour)},
-			CPU: &stats.CPUStats{
-				Time:                 v1.Time{Time: time.Now()},
-				UsageNanoCores:       &usageNanoCores,
-				UsageCoreNanoSeconds: &usageCoreNanoSeconds,
-			},
-		},
-	}
-
-	metrics := indexedFakeMetrics(MetricsData(zap.NewNop(), summary, Metadata{}, nodeGroup, nil, mbs, calc))
-	usageMetrics, found := metrics["k8s.node.cpu.usage"]
-	require.True(t, found)
-	require.InDelta(t, 1.5, usageMetrics[0].Gauge().DataPoints().At(0).DoubleValue(), 1e-9)
 }
 
 func TestRoundedUtilization(t *testing.T) {
@@ -173,4 +140,62 @@ func TestCPUUtilizationRoundingFeatureGate(t *testing.T) {
 			require.Equal(t, 3.0, values[name], name)
 		}
 	})
+}
+
+func TestAddCPUUtilizationMetrics(t *testing.T) {
+	cfg := metadata.NewDefaultMetricsBuilderConfig()
+	cfg.Metrics.K8sPodCPUNodeUtilization.Enabled = true
+	cfg.Metrics.K8sPodCPULimitUtilization.Enabled = true
+	cfg.Metrics.K8sPodCPURequestUtilization.Enabled = true
+
+	tests := []struct {
+		name         string
+		r            resources
+		nodeCPULimit float64
+		want         map[string]float64
+	}{
+		{
+			name: "no limits, requests or node capacity",
+			want: map[string]float64{},
+		},
+		{
+			name:         "node capacity only",
+			nodeCPULimit: 4,
+			want:         map[string]float64{"k8s.pod.cpu.node.utilization": 0.375},
+		},
+		{
+			name: "limit only",
+			r:    resources{cpuLimit: 2},
+			want: map[string]float64{"k8s.pod.cpu_limit_utilization": 0.75},
+		},
+		{
+			name: "request only",
+			r:    resources{cpuRequest: 0.5},
+			want: map[string]float64{"k8s.pod.cpu_request_utilization": 3},
+		},
+		{
+			name:         "limit, request and node capacity",
+			r:            resources{cpuLimit: 2, cpuRequest: 0.5},
+			nodeCPULimit: 4,
+			want: map[string]float64{
+				"k8s.pod.cpu.node.utilization":    0.375,
+				"k8s.pod.cpu_limit_utilization":   0.75,
+				"k8s.pod.cpu_request_utilization": 3,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mb := metadata.NewMetricsBuilder(cfg, receivertest.NewNopSettings(metadata.Type))
+			// Usage of 1.5 cores makes each expected ratio distinct from 1/x, so a wrong divisor is caught.
+			addCPUUtilizationMetrics(mb, metadata.PodCPUMetrics, 1.5, 0, tt.r, tt.nodeCPULimit)
+
+			got := indexedFakeMetrics([]pmetric.Metrics{mb.Emit()})
+			require.Len(t, got, len(tt.want))
+			for name, want := range tt.want {
+				requireContains(t, got, name)
+				require.InDelta(t, want, got[name][0].Gauge().DataPoints().At(0).DoubleValue(), 1e-9)
+			}
+		})
+	}
 }

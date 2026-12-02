@@ -292,7 +292,7 @@ Number of times users manually issue the ROLLBACK statement or an error occurs d
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {rollback} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
