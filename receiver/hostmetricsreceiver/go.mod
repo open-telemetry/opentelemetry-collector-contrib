@@ -15,16 +15,16 @@ require (
 	github.com/shirou/gopsutil/v4 v4.26.10
 	github.com/stretchr/testify v1.12.1
 	github.com/tilinna/clock v1.1.0
-	go.opentelemetry.io/collector/component v1.72.1-0.20261201174533-4e78b49de7a0
+	go.opentelemetry.io/collector/component v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/confmap v1.72.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/consumer v1.72.1-0.20261201174533-4e78b49de7a0
+	go.opentelemetry.io/collector/confmap v1.72.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/consumer v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/consumer/consumertest v0.166.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/pdata v1.72.1-0.20261201174533-4e78b49de7a0
+	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/pdata v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/pdata/xpdata v0.166.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/pipeline v1.72.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/receiver v1.72.1-0.20261201174533-4e78b49de7a0
+	go.opentelemetry.io/collector/pipeline v1.72.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/receiver v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/receiver/receivertest v0.166.1-0.20261201174533-4e78b49de7a0
 	go.opentelemetry.io/collector/receiver/xreceiver v0.166.1-0.20261201174533-4e78b49de7a0
 	go.opentelemetry.io/collector/scraper v0.166.1-0.20261201174533-4e78b49de7a0
