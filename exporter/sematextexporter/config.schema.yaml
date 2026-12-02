@@ -3,19 +3,23 @@ $defs:
     type: object
     properties:
       app_token:
-        description: App token is the token of Sematext Monitoring App to which you want to send the logs.
+        description: App token is the token of Sematext Monitoring App to which you
+          want to send the logs.
         $ref: go.opentelemetry.io/collector/config/configopaque.string
   metrics_config:
     type: object
     properties:
       app_token:
-        description: App token is the token of Sematext Monitoring App to which you want to send the metrics.
+        description: App token is the token of Sematext Monitoring App to which you
+          want to send the metrics.
         $ref: go.opentelemetry.io/collector/config/configopaque.string
       payload_max_bytes:
-        description: PayloadMaxBytes is the maximum number of line protocol bytes to POST in a single request.
+        description: PayloadMaxBytes is the maximum number of line protocol bytes
+          to POST in a single request.
         type: integer
       payload_max_lines:
-        description: PayloadMaxLines is the maximum number of line protocol lines to POST in a single request.
+        description: PayloadMaxLines is the maximum number of line protocol lines
+          to POST in a single request.
         type: integer
 type: object
 properties:
@@ -26,7 +30,8 @@ properties:
     description: MetricsConfig defines the configuration specific to metrics
     $ref: metrics_config
   region:
-    description: 'Region specifies the Sematext region the user is operating in Options: - EU - US'
+    description: 'Region specifies the Sematext region the user is operating in Options:
+      - EU - US'
     type: string
   retry_on_failure:
     $ref: go.opentelemetry.io/collector/config/configretry.back_off_config

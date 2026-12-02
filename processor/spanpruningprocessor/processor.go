@@ -33,7 +33,7 @@ type spanInfo struct {
 
 // attributePattern caches a compiled glob used for attribute key matching.
 type attributePattern struct {
-	glob glob.Glob
+	glob glob.Pattern
 }
 
 // spanPruningProcessor aggregates similar leaf spans (and eligible parents)
@@ -57,7 +57,7 @@ func newSpanPruningProcessor(set processor.Settings, cfg *Config, telemetryBuild
 			return nil, fmt.Errorf("invalid glob pattern %q: %w", pattern, err)
 		}
 		patterns = append(patterns, attributePattern{
-			glob: g,
+			glob: *g,
 		})
 	}
 
