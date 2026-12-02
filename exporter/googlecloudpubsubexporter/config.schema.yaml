@@ -48,7 +48,7 @@ properties:
   compression:
     description: Compression of the payload (only gzip or is supported, no compression
       is the default)
-    type: string
+    $ref: go.opentelemetry.io/collector/config/configcompression.type
   endpoint:
     description: Override of the Pubsub Endpoint, leave empty for the default endpoint
     type: string

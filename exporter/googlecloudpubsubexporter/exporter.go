@@ -5,7 +5,6 @@ package googlecloudpubsubexporter // import "github.com/open-telemetry/opentelem
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"fmt"
 	"maps"
@@ -20,6 +19,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
 
 type pubsubExporter struct {
@@ -28,7 +28,7 @@ type pubsubExporter struct {
 	cancel               context.CancelFunc
 	userAgent            string
 	ceSource             string
-	ceCompression        compression
+	writer               xcompression.Writer
 	config               *Config
 	tracesMarshaler      ptrace.Marshaler
 	tracesAttributes     map[string]string
@@ -51,13 +51,6 @@ const (
 	signalTrace  signal = iota
 	signalMetric        = iota
 	signalLog           = iota
-)
-
-type compression int
-
-const (
-	uncompressed compression = iota
-	gZip                     = iota
 )
 
 type WatermarkBehavior int
@@ -226,7 +219,7 @@ func (ex *pubsubExporter) getMessageAttributes(signal signal, watermark time.Tim
 		attributes["ce-id"] = id.String()
 		attributes["ce-source"] = ex.ceSource
 		attributes["ce-time"] = string(ceTime)
-		if ex.ceCompression == gZip {
+		if ex.writer != nil {
 			attributes["content-encoding"] = "gzip"
 		}
 	}
@@ -425,18 +418,12 @@ func (ex *pubsubExporter) publishMessage(ctx context.Context, data []byte, attri
 }
 
 func (ex *pubsubExporter) compress(payload []byte) ([]byte, error) {
-	if ex.ceCompression == gZip {
-		var buf bytes.Buffer
-		writer := gzip.NewWriter(&buf)
-		_, err := writer.Write(payload)
-		if err != nil {
-			return nil, err
-		}
-		err = writer.Close()
-		if err != nil {
-			return nil, err
-		}
-		return buf.Bytes(), nil
+	if ex.writer == nil {
+		return payload, nil
 	}
-	return payload, nil
+	var buf bytes.Buffer
+	if _, err := ex.writer.CompressBytes(&buf, payload); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
