@@ -114,7 +114,7 @@ require (
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
-	go.opentelemetry.io/collector/consumer/consumererror v0.166.1-0.20261201174533-4e78b49de7a0 // indirect
+	go.opentelemetry.io/collector/consumer/consumererror v0.166.1-0.20261201174533-4e78b49de7a0
 	go.opentelemetry.io/collector/consumer/xconsumer v0.166.1-0.20261201174533-4e78b49de7a0 // indirect
 	go.opentelemetry.io/collector/extension v1.72.1-0.20261201174533-4e78b49de7a0 // indirect
 	go.opentelemetry.io/collector/internal/componentalias v0.166.1-0.20261201174533-4e78b49de7a0 // indirect
