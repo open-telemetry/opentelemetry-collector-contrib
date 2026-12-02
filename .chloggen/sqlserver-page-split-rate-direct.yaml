@@ -1,4 +1,4 @@
-change_type: enhancement
+change_type: breaking
 
 component: receiver/sql_server
 
@@ -6,6 +6,6 @@ note: Emit `sqlserver.page.split.rate` on direct SQL connections.
 
 issues: [52425]
 
-subtext: The metric is enabled by default, so it is now emitted on direct connections.
+subtext: This metric is enabled by default, so direct-connection users will start receiving it.
 
 change_logs: [user]
