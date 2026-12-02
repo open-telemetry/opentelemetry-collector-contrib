@@ -3089,7 +3089,7 @@ type metricSqlserverDatabaseTempdbVersionStoreCleanupRate struct {
 func (m *metricSqlserverDatabaseTempdbVersionStoreCleanupRate) init() {
 	m.data.SetName("sqlserver.database.tempdb.version_store.cleanup.rate")
 	m.data.SetDescription("Rate at which row versions are removed from the snapshot isolation version store in tempdb.")
-	m.data.SetUnit("kBy/s")
+	m.data.SetUnit("By/s")
 	m.data.SetEmptyGauge()
 }
 
@@ -3139,7 +3139,7 @@ type metricSqlserverDatabaseTempdbVersionStoreGenerationRate struct {
 func (m *metricSqlserverDatabaseTempdbVersionStoreGenerationRate) init() {
 	m.data.SetName("sqlserver.database.tempdb.version_store.generation.rate")
 	m.data.SetDescription("Rate at which new row versions are added to the snapshot isolation version store in tempdb.")
-	m.data.SetUnit("kBy/s")
+	m.data.SetUnit("By/s")
 	m.data.SetEmptyGauge()
 }
 
@@ -7516,7 +7516,7 @@ type metricSqlserverTransactionLongestRunningTime struct {
 // init fills sqlserver.transaction.longest_running_time metric with initial data.
 func (m *metricSqlserverTransactionLongestRunningTime) init() {
 	m.data.SetName("sqlserver.transaction.longest_running_time")
-	m.data.SetDescription("Age of the longest currently-open transaction on the server.")
+	m.data.SetDescription("Age of the longest currently-open transaction in the database.")
 	m.data.SetUnit("s")
 	m.data.SetEmptyGauge()
 }

@@ -2617,11 +2617,11 @@ resourceMetrics:
           - description: Rate at which row versions are removed from the snapshot isolation version store in tempdb.
             gauge:
               dataPoints:
-                - asDouble: 128
+                - asDouble: 131072
                   startTimeUnixNano: "2000000"
                   timeUnixNano: "1000000"
             name: sqlserver.database.tempdb.version_store.cleanup.rate
-            unit: kBy/s
+            unit: By/s
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
           version: latest
@@ -2653,11 +2653,11 @@ resourceMetrics:
           - description: Rate at which new row versions are added to the snapshot isolation version store in tempdb.
             gauge:
               dataPoints:
-                - asDouble: 256
+                - asDouble: 262144
                   startTimeUnixNano: "2000000"
                   timeUnixNano: "1000000"
             name: sqlserver.database.tempdb.version_store.generation.rate
-            unit: kBy/s
+            unit: By/s
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
           version: latest

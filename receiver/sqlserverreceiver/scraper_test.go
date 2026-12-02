@@ -2983,6 +2983,41 @@ func TestIsTempDBQueryEnabled(t *testing.T) {
 	assert.True(t, isTempDBQueryEnabled(metrics))
 }
 
+func TestRecordLongestRunningTransactionMetricsExcludedDatabase(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "sa"
+	cfg.Password = "password"
+	cfg.Server = "0.0.0.0"
+	cfg.Port = 1433
+	cfg.ExcludeDatabases = []string{"testdb"}
+	assert.NoError(t, cfg.Validate())
+	cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionLongestRunningTime.Enabled = true
+
+	scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+	assert.NotEmpty(t, scrapers)
+	defer func() { assert.NoError(t, provider.close()) }()
+
+	var longestRunningScraper *sqlServerScraperHelper
+	for _, s := range scrapers {
+		if s.sqlQuery == getSQLServerLongestRunningTransactionQuery() {
+			longestRunningScraper = s
+			break
+		}
+	}
+	require.NotNil(t, longestRunningScraper, "longest running transaction scraper should be present")
+
+	require.NoError(t, longestRunningScraper.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { assert.NoError(t, longestRunningScraper.Shutdown(t.Context())) }()
+
+	longestRunningScraper.client = mockClient{
+		SQL: longestRunningScraper.sqlQuery,
+	}
+
+	actualMetrics, err := longestRunningScraper.ScrapeMetrics(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, 0, actualMetrics.DataPointCount())
+}
+
 func TestIsTempDBContentionQueryEnabled(t *testing.T) {
 	assert.False(t, isTempDBContentionQueryEnabled(nil))
 

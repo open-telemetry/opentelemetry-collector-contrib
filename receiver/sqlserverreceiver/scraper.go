@@ -1912,7 +1912,7 @@ func (s *sqlServerScraperHelper) recordDatabasePerfCounterMetrics(ctx context.Co
 				err = fmt.Errorf("failed to parse valueKey for row %d: %w in %s", i, err, versionCleanupRate)
 				errs = append(errs, err)
 			} else {
-				s.mb.RecordSqlserverDatabaseTempdbVersionStoreCleanupRateDataPoint(now, val.(float64))
+				s.mb.RecordSqlserverDatabaseTempdbVersionStoreCleanupRateDataPoint(now, val.(float64)*1024)
 			}
 		case versionGenerationRate:
 			val, err := retrieveFloat(row, valueKey)
@@ -1920,7 +1920,7 @@ func (s *sqlServerScraperHelper) recordDatabasePerfCounterMetrics(ctx context.Co
 				err = fmt.Errorf("failed to parse valueKey for row %d: %w in %s", i, err, versionGenerationRate)
 				errs = append(errs, err)
 			} else {
-				s.mb.RecordSqlserverDatabaseTempdbVersionStoreGenerationRateDataPoint(now, val.(float64))
+				s.mb.RecordSqlserverDatabaseTempdbVersionStoreGenerationRateDataPoint(now, val.(float64)*1024)
 			}
 		case versionStoreSize:
 			val, err := retrieveFloat(row, valueKey)
@@ -3010,8 +3010,8 @@ func (s *sqlServerScraperHelper) recordTempDBFileMetrics(ctx context.Context) er
 	return errors.Join(errs...)
 }
 
-// recordLongestRunningTransactionMetrics records the age of the longest currently-open
-// transaction. The query returns exactly one row (a single MAX() aggregate with no GROUP BY).
+// recordLongestRunningTransactionMetrics records, per database, the age of the longest
+// currently-open transaction.
 func (s *sqlServerScraperHelper) recordLongestRunningTransactionMetrics(ctx context.Context) error {
 	const longestRunningSeconds = "longest_running_seconds"
 
@@ -3026,7 +3026,11 @@ func (s *sqlServerScraperHelper) recordLongestRunningTransactionMetrics(ctx cont
 	var errs []error
 	now := pcommon.NewTimestampFromTime(time.Now())
 	for i, row := range rows {
+		if !s.databaseFilter.allows(row[databaseNameKey]) {
+			continue
+		}
 		rb := s.setupResourceBuilder(s.mb.NewResourceBuilder(), row)
+		rb.SetSqlserverDatabaseName(row[databaseNameKey])
 
 		val, parseErr := retrieveFloat(row, longestRunningSeconds)
 		if parseErr != nil {

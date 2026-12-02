@@ -510,7 +510,7 @@ This metric is only available when the receiver is configured to directly connec
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| kBy/s | Gauge | Double | Development |
+| By/s | Gauge | Double | Development |
 
 ### sqlserver.database.tempdb.version_store.generation.rate
 
@@ -520,7 +520,7 @@ This metric is only available when the receiver is configured to directly connec
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| kBy/s | Gauge | Double | Development |
+| By/s | Gauge | Double | Development |
 
 ### sqlserver.database.tempdb.version_store.size
 
@@ -1256,7 +1256,7 @@ Time consumed in transaction delays.
 
 ### sqlserver.transaction.longest_running_time
 
-Age of the longest currently-open transaction on the server.
+Age of the longest currently-open transaction in the database.
 
 This metric is only available when the receiver is configured to directly connect to SQL Server.
 

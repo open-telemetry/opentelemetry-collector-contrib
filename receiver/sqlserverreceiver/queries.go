@@ -1493,8 +1493,9 @@ func getSQLServerTempDBFileQuery() string {
 	return sqlServerTempDBFileQuery
 }
 
-// sqlServerLongestRunningTransactionQuery returns the age in seconds of the longest currently-open
-// transaction. Uses sys.dm_tran_active_transactions rather than the "Longest Transaction Running
+// sqlServerLongestRunningTransactionQuery returns, per database, the age in seconds of the longest
+// currently-open transaction, attributed to the database of the session that owns it. Uses
+// sys.dm_tran_active_transactions rather than the "Longest Transaction Running
 // Time" performance counter, which Microsoft documents as only incrementing under read committed
 // snapshot isolation and never logging activity under any other isolation level.
 const sqlServerLongestRunningTransactionQuery = `
@@ -1508,13 +1509,15 @@ END
 SELECT
 	'sqlserver_longest_running_transaction' AS [measurement],
 	REPLACE(@@SERVERNAME,'\',':') AS [sql_instance],
-	ISNULL(MAX(DATEDIFF(SECOND, tat.transaction_begin_time, GETDATE())), 0) AS [longest_running_seconds]
+	DB_NAME(sess.database_id) AS [database_name],
+	MAX(DATEDIFF(SECOND, tat.transaction_begin_time, GETDATE())) AS [longest_running_seconds]
 FROM sys.dm_tran_active_transactions AS tat WITH (NOLOCK)
 INNER JOIN sys.dm_tran_session_transactions AS st WITH (NOLOCK) ON tat.transaction_id = st.transaction_id
 INNER JOIN sys.dm_exec_sessions AS sess WITH (NOLOCK) ON st.session_id = sess.session_id
 WHERE tat.transaction_type IN (1,2,4)
   AND tat.transaction_state NOT IN (0,1,6,8)
   AND sess.is_user_process = 1
+GROUP BY sess.database_id
 `
 
 func getSQLServerLongestRunningTransactionQuery() string {

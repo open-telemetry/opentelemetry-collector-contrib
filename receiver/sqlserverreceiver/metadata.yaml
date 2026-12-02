@@ -853,7 +853,7 @@ metrics:
     enabled: false
     description: Rate at which row versions are removed from the snapshot isolation version store in tempdb.
     stability: development
-    unit: kBy/s
+    unit: By/s
     gauge:
       value_type: double
     attributes: []
@@ -862,7 +862,7 @@ metrics:
     enabled: false
     description: Rate at which new row versions are added to the snapshot isolation version store in tempdb.
     stability: development
-    unit: kBy/s
+    unit: By/s
     gauge:
       value_type: double
     attributes: []
@@ -1456,7 +1456,7 @@ metrics:
     attributes: []
   sqlserver.transaction.longest_running_time:
     enabled: false
-    description: Age of the longest currently-open transaction on the server.
+    description: Age of the longest currently-open transaction in the database.
     stability: development
     unit: s
     gauge:

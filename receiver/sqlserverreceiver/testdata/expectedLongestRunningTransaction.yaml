@@ -19,12 +19,15 @@ resourceMetrics:
         - key: service.namespace
           value:
             stringValue: ""
+        - key: sqlserver.database.name
+          value:
+            stringValue: testdb
         - key: sqlserver.instance.name
           value:
             stringValue: testhost
     scopeMetrics:
       - metrics:
-          - description: Age of the longest currently-open transaction on the server.
+          - description: Age of the longest currently-open transaction in the database.
             gauge:
               dataPoints:
                 - asDouble: 42
