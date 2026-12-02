@@ -516,8 +516,7 @@ func (e *kafkaProfilesMessenger) partitionData(pd pprofile.Profiles) iter.Seq2[[
 }
 
 type resourceSlice[T any] interface {
-	Len() int
-	At(int) T
+	All() iter.Seq2[int, T]
 }
 
 type resource interface {
@@ -538,18 +537,31 @@ func getTopic[T resource](ctx context.Context,
 	topicFromAttribute string,
 	resources resourceSlice[T],
 ) string {
+	return resolveTopic(ctx, signalCfg, func() string {
+		if topicFromAttribute == "" {
+			return ""
+		}
+		for _, resource := range resources.All() {
+			if value, ok := resource.Resource().Attributes().Get(topicFromAttribute); ok && value.Str() != "" {
+				return value.Str()
+			}
+		}
+		return ""
+	})
+}
+
+func resolveTopic(
+	ctx context.Context,
+	signalCfg SignalConfig,
+	attributeTopic func() string,
+) string {
 	if k := signalCfg.TopicFromMetadataKey; k != "" {
 		if topic := client.FromContext(ctx).Metadata.Get(k); len(topic) > 0 {
 			return topic[0]
 		}
 	}
-	if topicFromAttribute != "" {
-		for i := 0; i < resources.Len(); i++ {
-			rv, ok := resources.At(i).Resource().Attributes().Get(topicFromAttribute)
-			if ok && rv.Str() != "" {
-				return rv.Str()
-			}
-		}
+	if topic := attributeTopic(); topic != "" {
+		return topic
 	}
 	if topic, ok := topic.FromContext(ctx); ok {
 		return topic

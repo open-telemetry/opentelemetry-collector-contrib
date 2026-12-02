@@ -8,7 +8,6 @@ import (
 	"fmt"
 
 	"github.com/twmb/franz-go/pkg/kgo"
-	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/kafkaclient"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/traceutil"
-	kafkatopic "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/kafka/topic"
 )
 
 type partitionBucketKey struct {
@@ -322,18 +320,13 @@ func getTopicForResource(
 	topicFromAttribute string,
 	resource pcommon.Resource,
 ) string {
-	if key := signalCfg.TopicFromMetadataKey; key != "" {
-		if values := client.FromContext(ctx).Metadata.Get(key); len(values) > 0 {
-			return values[0]
+	return resolveTopic(ctx, signalCfg, func() string {
+		if topicFromAttribute == "" {
+			return ""
 		}
-	}
-	if topicFromAttribute != "" {
-		if value, ok := resource.Attributes().Get(topicFromAttribute); ok && value.Str() != "" {
+		if value, ok := resource.Attributes().Get(topicFromAttribute); ok {
 			return value.Str()
 		}
-	}
-	if value, ok := kafkatopic.FromContext(ctx); ok {
-		return value
-	}
-	return signalCfg.Topic
+		return ""
+	})
 }
