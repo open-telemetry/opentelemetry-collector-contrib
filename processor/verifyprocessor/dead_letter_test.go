@@ -643,3 +643,410 @@ func TestDeadLetterStartShutdown(t *testing.T) {
 	require.Nil(t, vp.storageClient)
 	require.NoError(t, proc.Shutdown(t.Context()))
 }
+
+func TestDeadLetterPayloadSkipsSnapshotForOversizedRecord(t *testing.T) {
+	ld := failedLogs("rec-1", strings.Repeat("x", 4<<20))
+	rl := ld.ResourceLogs().At(0)
+	sl := rl.ScopeLogs().At(0)
+	lr := sl.LogRecords().At(0)
+	dl := DeadLetterConfig{MaxEntrySizeBytes: minEntrySizeBytes}
+	fail := &verifyFailure{reason: reasonMissingIntegrityValue}
+
+	var payload []byte
+	var err error
+	allocated := testing.AllocsPerRun(1, func() {
+		payload, err = buildDeadLetterPayload(dl, failureModeMark, "", rl, sl, lr, 0, 0, 0, "", "rec-1", fail, time.Now())
+	})
+	require.NoError(t, err)
+	assert.Less(t, allocated, float64(200))
+	assert.LessOrEqual(t, len(payload), minEntrySizeBytes)
+
+	var entry deadLetterEntry
+	require.NoError(t, json.Unmarshal(payload, &entry))
+	assert.True(t, entry.Truncated)
+	assert.Empty(t, entry.Logs)
+	assert.Equal(t, "rec-1", entry.LogID)
+}
+
+func TestDeadLetterWriteErrorsKeepsFirstTooLarge(t *testing.T) {
+	var errs deadLetterWriteErrors
+	other := errors.New("storage down")
+	first := deadLetterEntryTooLarge(2048, minEntrySizeBytes)
+	errs.add(reasonMissingIntegrityValue, other)
+	errs.add(reasonIntegrityMismatch, first)
+	errs.add(reasonMissingAlgorithm, deadLetterEntryTooLarge(4096, minEntrySizeBytes))
+
+	assert.Equal(t, 3, errs.count)
+	assert.Equal(t, 2, errs.tooLarge)
+	assert.Equal(t, other, errs.first)
+	assert.Equal(t, reasonMissingIntegrityValue, errs.firstReason)
+	assert.Equal(t, first, errs.firstLarge)
+}
+
+func TestDeadLetterTooLargeReportsCount(t *testing.T) {
+	longID := strings.Repeat("i", 2048)
+	ld := failedLogs(longID, "one")
+	second := ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().AppendEmpty()
+	second.Body().SetStr("two")
+	second.Attributes().PutStr(attrRecordID, longID)
+
+	failClosed := true
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{
+		MaxEntrySizeBytes:  minEntrySizeBytes,
+		FailOnStorageError: &failClosed,
+	}, newMemStorage())
+
+	err := p.ConsumeLogs(t.Context(), ld)
+	require.ErrorIs(t, err, errDeadLetterTooLarge)
+	assert.True(t, consumererror.IsPermanent(err))
+	assert.Contains(t, err.Error(), "2 entries too large")
+}
+
+func decodeEntries(t *testing.T, store *memStorage) []deadLetterEntry {
+	t.Helper()
+	values := store.values()
+	entries := make([]deadLetterEntry, 0, len(values))
+	for _, v := range values {
+		var entry deadLetterEntry
+		require.NoError(t, json.Unmarshal(v, &entry))
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func firstRecord(ld plog.Logs) (plog.ResourceLogs, plog.ScopeLogs, plog.LogRecord) {
+	rl := ld.ResourceLogs().At(0)
+	sl := rl.ScopeLogs().At(0)
+	return rl, sl, sl.LogRecords().At(0)
+}
+
+func TestDeadLetterIndexesAcrossResourcesAndScopes(t *testing.T) {
+	store := newMemStorage()
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{}, store)
+	ld := failedLogs("a", "a")
+	rl2 := ld.ResourceLogs().AppendEmpty()
+	ld.ResourceLogs().At(0).Resource().CopyTo(rl2.Resource())
+	rl2.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr("x")
+	sl2 := rl2.ScopeLogs().AppendEmpty()
+	sl2.LogRecords().AppendEmpty().Body().SetStr("y")
+	sl2.LogRecords().AppendEmpty().Body().SetStr("z")
+
+	require.NoError(t, p.ConsumeLogs(t.Context(), ld))
+
+	got := make([]string, 0, 4)
+	for _, e := range decodeEntries(t, store) {
+		got = append(got, fmt.Sprintf("%d,%d,%d", e.ResourceIndex, e.ScopeIndex, e.RecordIndex))
+	}
+	assert.ElementsMatch(t, []string{"0,0,0", "1,0,0", "1,1,0", "1,1,1"}, got)
+}
+
+func TestDeadLetterSnapshotOmitsStampsFromCurrentRun(t *testing.T) {
+	store := newMemStorage()
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{}, store)
+	ld := failedLogs("rec-1", "body")
+
+	require.NoError(t, p.ConsumeLogs(t.Context(), ld))
+
+	_, stamped := ld.ResourceLogs().At(0).Resource().Attributes().Get(attrVerificationStatus)
+	require.True(t, stamped)
+	values := store.values()
+	require.Len(t, values, 1)
+	assert.NotContains(t, string(values[0]), attrVerificationPrefix)
+}
+
+func TestDeadLetterFailClosedKeepsBatchIntact(t *testing.T) {
+	store := newMemStorage()
+	store.setErr = errors.New("storage down")
+	failClosed := true
+	p := dlqProc(t, failureModeDrop, DeadLetterConfig{FailOnStorageError: &failClosed}, store)
+	sink := &consumertest.LogsSink{}
+	p.nextConsumer = sink
+	ld := failedLogs("rec-1", "body")
+
+	err := p.ConsumeLogs(t.Context(), ld)
+
+	require.ErrorIs(t, err, store.setErr)
+	assert.False(t, consumererror.IsPermanent(err))
+	assert.Equal(t, 1, ld.LogRecordCount())
+	assert.Equal(t, 0, sink.LogRecordCount())
+}
+
+func TestDeadLetterRetryStoresDuplicateEntries(t *testing.T) {
+	store := newMemStorage()
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{}, store)
+
+	require.NoError(t, p.ConsumeLogs(t.Context(), failedLogs("rec-1", "body")))
+	require.NoError(t, p.ConsumeLogs(t.Context(), failedLogs("rec-1", "body")))
+
+	assert.Len(t, store.keys(), 2)
+}
+
+func TestDeadLetterStrictOversizeFailOpenReturnsVerificationError(t *testing.T) {
+	store := newMemStorage()
+	p := dlqProc(t, failureModeStrict, DeadLetterConfig{MaxEntrySizeBytes: minEntrySizeBytes}, store)
+	ld := failedLogs(strings.Repeat("i", 2048), "body")
+
+	err := p.ConsumeLogs(t.Context(), ld)
+
+	require.Error(t, err)
+	assert.True(t, consumererror.IsPermanent(err))
+	assert.ErrorContains(t, err, "verification failed")
+	assert.NotErrorIs(t, err, errDeadLetterTooLarge)
+	assert.Empty(t, store.values())
+}
+
+func TestDeadLetterResourceKeyMaterialMismatch(t *testing.T) {
+	newBatch := func() plog.Logs {
+		ld := makeLogs("a", nil, algorithmRS256, "", "")
+		ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().AppendEmpty().Body().SetStr("b")
+		return ld
+	}
+
+	t.Run("every record of the resource is stored", func(t *testing.T) {
+		store := newMemStorage()
+		p := dlqProc(t, failureModeMark, DeadLetterConfig{}, store)
+		require.NoError(t, p.ConsumeLogs(t.Context(), newBatch()))
+		entries := decodeEntries(t, store)
+		require.Len(t, entries, 2)
+		for _, e := range entries {
+			assert.Equal(t, reasonKeyMaterialMismatch, e.Reason)
+			assert.Equal(t, algorithmRS256, e.Algorithm)
+			assert.NotEmpty(t, e.Error)
+		}
+	})
+
+	t.Run("matching reason filter", func(t *testing.T) {
+		store := newMemStorage()
+		p := dlqProc(t, failureModeMark, DeadLetterConfig{Reasons: []string{reasonKeyMaterialMismatch}}, store)
+		require.NoError(t, p.ConsumeLogs(t.Context(), newBatch()))
+		assert.Len(t, store.values(), 2)
+	})
+
+	t.Run("other reason filter", func(t *testing.T) {
+		store := newMemStorage()
+		p := dlqProc(t, failureModeMark, DeadLetterConfig{Reasons: []string{reasonIntegrityMismatch}}, store)
+		require.NoError(t, p.ConsumeLogs(t.Context(), newBatch()))
+		assert.Empty(t, store.values())
+	})
+}
+
+func TestDeadLetterNonStringRecordIDIsEmpty(t *testing.T) {
+	store := newMemStorage()
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{}, store)
+	ld := failedLogs("", "body")
+	_, _, lr := firstRecord(ld)
+	lr.Attributes().PutInt(attrRecordID, 7)
+
+	require.NoError(t, p.ConsumeLogs(t.Context(), ld))
+
+	entries := decodeEntries(t, store)
+	require.Len(t, entries, 1)
+	assert.Empty(t, entries[0].LogID)
+	assert.Equal(t, reasonMissingIntegrityValue, entries[0].Reason)
+}
+
+func TestDeadLetterPayloadSizeBoundary(t *testing.T) {
+	rl, sl, lr := firstRecord(failedLogs("rec-1", strings.Repeat("b", 512)))
+	fail := &verifyFailure{reason: reasonMissingIntegrityValue, err: errors.New("boom")}
+	at := time.Unix(1700000000, 0).UTC()
+	build := func(maxBytes int) ([]byte, error) {
+		return buildDeadLetterPayload(DeadLetterConfig{MaxEntrySizeBytes: maxBytes}, failureModeMark, "default", rl, sl, lr, 0, 0, 0, algorithmHMACSHA256, "rec-1", fail, at)
+	}
+
+	full, err := build(defaultMaxEntrySizeBytes)
+	require.NoError(t, err)
+	var fullEntry deadLetterEntry
+	require.NoError(t, json.Unmarshal(full, &fullEntry))
+	require.False(t, fullEntry.Truncated)
+	require.NotEmpty(t, fullEntry.Logs)
+
+	exact, err := build(len(full))
+	require.NoError(t, err)
+	assert.Equal(t, full, exact)
+
+	under, err := build(len(full) - 1)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(under), len(full)-1)
+	var underEntry deadLetterEntry
+	require.NoError(t, json.Unmarshal(under, &underEntry))
+	assert.True(t, underEntry.Truncated)
+	assert.Empty(t, underEntry.Logs)
+
+	_, err = build(len(under) - 1)
+	require.ErrorIs(t, err, errDeadLetterTooLarge)
+}
+
+func TestDeadLetterRecordFitsProtoButNotJSON(t *testing.T) {
+	rl, sl, lr := firstRecord(failedLogs("rec-1", strings.Repeat("x", 2000)))
+	protoSize := (&plog.ProtoMarshaler{}).LogRecordSize(lr)
+	fail := &verifyFailure{reason: reasonMissingIntegrityValue}
+
+	payload, err := buildDeadLetterPayload(DeadLetterConfig{MaxEntrySizeBytes: protoSize + 1}, failureModeMark, "default", rl, sl, lr, 0, 0, 0, "", "rec-1", fail, time.Now())
+
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(payload), protoSize+1)
+	var entry deadLetterEntry
+	require.NoError(t, json.Unmarshal(payload, &entry))
+	assert.True(t, entry.Truncated)
+	assert.Empty(t, entry.Logs)
+}
+
+func TestDeadLetterTruncatedEntryKeepsMetadata(t *testing.T) {
+	rl, sl, lr := firstRecord(failedLogs("rec-1", strings.Repeat("x", 8192)))
+	fail := &verifyFailure{reason: reasonIntegrityMismatch, err: errors.New("signature mismatch")}
+
+	payload, err := buildDeadLetterPayload(DeadLetterConfig{MaxEntrySizeBytes: minEntrySizeBytes}, failureModeDrop, "strict-profile", rl, sl, lr, 2, 3, 4, algorithmHMACSHA256, "rec-1", fail, time.Now())
+
+	require.NoError(t, err)
+	var entry deadLetterEntry
+	require.NoError(t, json.Unmarshal(payload, &entry))
+	assert.True(t, entry.Truncated)
+	assert.Empty(t, entry.Logs)
+	assert.Equal(t, reasonIntegrityMismatch, entry.Reason)
+	assert.Equal(t, "signature mismatch", entry.Error)
+	assert.Equal(t, failureModeDrop, entry.FailureMode)
+	assert.Equal(t, "strict-profile", entry.Profile)
+	assert.Equal(t, "rec-1", entry.LogID)
+	assert.Equal(t, 2, entry.ResourceIndex)
+	assert.Equal(t, 3, entry.ScopeIndex)
+	assert.Equal(t, 4, entry.RecordIndex)
+	assert.Equal(t, algorithmHMACSHA256, entry.Algorithm)
+	assert.NotEmpty(t, entry.RecordedAt)
+}
+
+func TestDeadLetterResourceOnlyIgnoresRecordSize(t *testing.T) {
+	store := newMemStorage()
+	includeRecord := false
+	includeResource := true
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{
+		IncludeRecord:     &includeRecord,
+		IncludeResource:   &includeResource,
+		MaxEntrySizeBytes: minEntrySizeBytes,
+	}, store)
+	ld := failedLogs("rec-1", strings.Repeat("h", 4<<20))
+	ld.ResourceLogs().At(0).Resource().Attributes().PutStr("tenant", "acme")
+
+	require.NoError(t, p.ConsumeLogs(t.Context(), ld))
+
+	entries := decodeEntries(t, store)
+	require.Len(t, entries, 1)
+	assert.False(t, entries[0].Truncated)
+	assert.Contains(t, string(entries[0].Logs), "acme")
+	assert.NotContains(t, string(entries[0].Logs), "hhhh")
+}
+
+func TestDeadLetterFailClosedOversizeRecordTruncatesAndContinues(t *testing.T) {
+	store := newMemStorage()
+	failClosed := true
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{
+		MaxEntrySizeBytes:  minEntrySizeBytes,
+		FailOnStorageError: &failClosed,
+	}, store)
+	sink := &consumertest.LogsSink{}
+	p.nextConsumer = sink
+
+	require.NoError(t, p.ConsumeLogs(t.Context(), failedLogs("rec-1", strings.Repeat("x", 64<<10))))
+
+	assert.Equal(t, 1, sink.LogRecordCount())
+	entries := decodeEntries(t, store)
+	require.Len(t, entries, 1)
+	assert.True(t, entries[0].Truncated)
+	assert.Empty(t, entries[0].Logs)
+}
+
+func TestDeadLetterTooLargeThenStorageErrorReturnsStorageError(t *testing.T) {
+	store := newMemStorage()
+	store.setErr = errors.New("storage down")
+	failClosed := true
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{
+		MaxEntrySizeBytes:  minEntrySizeBytes,
+		FailOnStorageError: &failClosed,
+	}, store)
+	ld := failedLogs(strings.Repeat("i", 2048), "first")
+	second := ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().AppendEmpty()
+	second.Body().SetStr("second")
+	second.Attributes().PutStr(attrRecordID, "small")
+
+	err := p.ConsumeLogs(t.Context(), ld)
+
+	require.ErrorIs(t, err, store.setErr)
+	assert.NotErrorIs(t, err, errDeadLetterTooLarge)
+	assert.False(t, consumererror.IsPermanent(err))
+}
+
+func TestDeadLetterConcurrentWritesUseUniqueKeys(t *testing.T) {
+	store := newMemStorage()
+	p := dlqProc(t, failureModeMark, DeadLetterConfig{}, store)
+	const workers = 8
+	const batches = 25
+
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for b := range batches {
+				assert.NoError(t, p.ConsumeLogs(t.Context(), failedLogs(fmt.Sprintf("w%d-b%d", w, b), "body")))
+			}
+		}()
+	}
+	wg.Wait()
+
+	keys := store.keys()
+	assert.Len(t, keys, workers*batches)
+	unique := map[string]struct{}{}
+	for _, k := range keys {
+		unique[k] = struct{}{}
+	}
+	assert.Len(t, unique, workers*batches)
+}
+
+func TestDeadLetterAfterShutdown(t *testing.T) {
+	t.Run("fail open", func(t *testing.T) {
+		store := newMemStorage()
+		p := dlqProc(t, failureModeMark, DeadLetterConfig{}, store)
+		sink := &consumertest.LogsSink{}
+		p.nextConsumer = sink
+		require.NoError(t, p.Shutdown(t.Context()))
+
+		require.NoError(t, p.ConsumeLogs(t.Context(), failedLogs("rec-1", "body")))
+
+		assert.Equal(t, 1, sink.LogRecordCount())
+		assert.Empty(t, store.values())
+	})
+
+	t.Run("fail closed", func(t *testing.T) {
+		store := newMemStorage()
+		failClosed := true
+		p := dlqProc(t, failureModeMark, DeadLetterConfig{FailOnStorageError: &failClosed}, store)
+		require.NoError(t, p.Shutdown(t.Context()))
+
+		err := p.ConsumeLogs(t.Context(), failedLogs("rec-1", "body"))
+
+		require.ErrorIs(t, err, errDeadLetterClient)
+		assert.False(t, consumererror.IsPermanent(err))
+	})
+}
+
+func TestDeadLetterKeyPrefixVariants(t *testing.T) {
+	for name, prefix := range map[string]string{
+		"empty":         "",
+		"nested":        "a/b/",
+		"parent dots":   "../x/",
+		"spaces":        "my dlq ",
+		"unicode":       "ÐºÐ»ÑŽÑ‡/",
+		"trailing dash": "dlq-",
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newMemStorage()
+			p := dlqProc(t, failureModeMark, DeadLetterConfig{}, store)
+			p.config.DeadLetter.KeyPrefix = prefix
+
+			require.NoError(t, p.ConsumeLogs(t.Context(), failedLogs("rec-1", "body")))
+
+			keys := store.keys()
+			require.Len(t, keys, 1)
+			assert.True(t, strings.HasPrefix(keys[0], prefix+p.dlqInstance+"-"), keys[0])
+		})
+	}
+}
