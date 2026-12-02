@@ -1,13 +1,16 @@
 $defs:
   partition_aware_batching_config:
-    description: PartitionAwareBatchingConfig configures batching by destination Kafka partition.
+    description: PartitionAwareBatchingConfig configures batching by destination Kafka
+      partition.
     type: object
     properties:
       enabled:
-        description: Enabled groups telemetry by destination topic and partition before marshaling.
+        description: Enabled groups telemetry by destination topic and partition before
+          marshaling.
         type: boolean
       topic_cache_size:
-        description: TopicCacheSize bounds the number of observed topic partition counts retained.
+        description: TopicCacheSize bounds the number of observed topic partition
+          counts retained.
         type: integer
   record_partitioner_config:
     description: RecordPartitionerConfig configures the strategy used to assign Kafka
