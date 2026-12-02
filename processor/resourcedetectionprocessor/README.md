@@ -1499,8 +1499,8 @@ The processor emits internal telemetry to observe resource detection. For the co
 ## Detecting `host.id`
 
 The [`host.id` semantic convention](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/resource/host.md)
-defines a priority order for its value: cloud instance ID, VM vendor ID, OS machine ID, then a user-provided value.
-To follow this order, use either the default detection or a manual configuration.
+defines a priority order for its value. To follow this order, use either the default detection or a
+manual configuration.
 
 > **Note**: `k8s_api` requires the `K8S_NODE_NAME` environment variable and the permissions listed in [K8S API Metadata](#k8s-api-metadata).
 
@@ -1520,8 +1520,9 @@ When the `processor.resource_detection.DetectHostIDByDefault` feature gate is en
 configured (`resource_detection:` without any settings), it detects `host.id` following the [`host.id` semantic convention](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/resource/host.md)
 priority order instead of only running the `env` detector:
 
-* It runs the `eks`, `ec2`, `azure`, `gcp`, `k8s_api` and `env` detectors, in this order, skipping
+* It runs the `env`, `eks`, `ec2`, `azure`, `gcp` and `k8s_api` detectors, in this order, skipping
   detectors that are not compiled into the binary. The first detector to set an attribute wins.
+* If `OTEL_RESOURCE_ATTRIBUTES` contains `host.id`, only the `env` detector runs.
 * These detectors (except for `env`) only emit `host.id`, `cloud.provider` and `cloud.platform` attributes.
 * The detected attributes do not override existing ones, as with `override: false`.
 
@@ -1535,7 +1536,7 @@ Unlike default detection, this configuration also emits the other resource attri
 ```yaml
 processors:
   resource_detection:
-    detectors: [eks, ec2, azure, gcp, k8s_api, env]
+    detectors: [env, eks, ec2, azure, gcp, k8s_api]
     override: false  # do not overwrite incoming host.id
     fail_on_missing_metadata: false  # return no attributes instead of failing outside the detector's platform
     eks:

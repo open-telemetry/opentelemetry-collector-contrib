@@ -226,7 +226,7 @@ func (f *factory) getResourceDetectionProcessor(
 
 	warnDeprecatedPerDetectorFlags(params.Logger, oCfg)
 
-	oCfg = resolveDetection(params.Logger, oCfg, f.compiledDetectors,
+	oCfg = resolveDetection(params, oCfg, f.compiledDetectors,
 		metadata.ProcessorResourceDetectionDetectHostIDByDefaultFeatureGate.IsEnabled())
 
 	// The deprecated per-detector fail_on_missing_metadata fields are OR'd with this
@@ -249,12 +249,12 @@ func (f *factory) getResourceDetectionProcessor(
 //
 // It returns cfg as is, unless detectHostIDByDefault is set and the processor is not configured.
 // Then it returns a copy in which the detectors follow the host.id semantic conventions priority order.
-func resolveDetection(logger *zap.Logger, cfg *Config, compiledDetectors []string, detectHostIDByDefault bool) *Config {
+func resolveDetection(params processor.Settings, cfg *Config, compiledDetectors []string, detectHostIDByDefault bool) *Config {
 	if !detectHostIDByDefault {
 		return cfg
 	}
 	if cfg.configuredByUser {
-		logger.Debug("default host.id detection skipped because the processor is configured")
+		params.Logger.Debug("default host.id detection skipped because the processor is configured")
 		return cfg
 	}
 
@@ -276,15 +276,35 @@ func resolveDetection(logger *zap.Logger, cfg *Config, compiledDetectors []strin
 		})
 	}
 
+	add(env.TypeStr, nil)
+	// Skip other detectors if host.id is found by env
+	if slices.Contains(compiledDetectors, env.TypeStr) && envProvidesHostID(params, cfg) {
+		return &resolved
+	}
+
 	add(eks.TypeStr, &resolved.DetectorConfig.EKSConfig.ResourceAttributes)
 	add(ec2.TypeStr, &resolved.DetectorConfig.EC2Config.ResourceAttributes)
 	add(azure.TypeStr, &resolved.DetectorConfig.AzureConfig.ResourceAttributes)
 	add(gcp.TypeStr, &resolved.DetectorConfig.GcpConfig.ResourceAttributes)
 	add(k8sapi.TypeStr, &resolved.DetectorConfig.K8SAPIConfig.ResourceAttributes)
 	// TODO: include the system detector after making it skip the container's machine ID.
-	add(env.TypeStr, nil)
 
 	return &resolved
+}
+
+// envProvidesHostID reports whether the env detector detects host.id.
+func envProvidesHostID(params processor.Settings, cfg *Config) bool {
+	detector, err := env.NewDetector(params, cfg.DetectorConfig.EnvConfig, false)
+	if err != nil {
+		return false
+	}
+	// An error is reported by the env detector when the processor starts, so it is skipped there.
+	res, _, err := detector.Detect(context.Background())
+	if err != nil {
+		return false
+	}
+	_, ok := res.Attributes().Get(string(conventions.HostIDKey))
+	return ok
 }
 
 // warnDeprecatedPerDetectorFlags emits a deprecation warning if any per-detector

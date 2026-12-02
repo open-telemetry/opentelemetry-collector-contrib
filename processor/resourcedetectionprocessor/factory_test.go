@@ -506,7 +506,8 @@ func TestDefaultDetectorRegistry(t *testing.T) {
 }
 
 func TestResolveDetection(t *testing.T) {
-	logger, _ := newObservedLogger()
+	settings := processortest.NewNopSettings(metadata.Type)
+	settings.Logger, _ = newObservedLogger()
 	loadConfig := func(raw map[string]any) *Config {
 		cfg := createDefaultConfig().(*Config)
 		require.NoError(t, confmap.NewFromStringMap(raw).Unmarshal(cfg), "the configuration must unmarshal")
@@ -522,12 +523,14 @@ func TestResolveDetection(t *testing.T) {
 		}
 		return cfg
 	}
+	allCompiled := []string{"azure", "ec2", "eks", "env", "gcp", "k8s_api", "system"}
 
 	tests := []struct {
 		name                  string
 		cfg                   *Config
 		compiled              []string
 		detectHostIDByDefault bool
+		resourceAttributes    string
 		want                  *Config
 	}{
 		{
@@ -540,6 +543,7 @@ func TestResolveDetection(t *testing.T) {
 			name:                  "detectors configured",
 			cfg:                   loadConfig(map[string]any{"detectors": []any{"system", "ec2"}}),
 			detectHostIDByDefault: true,
+			resourceAttributes:    "host.id=my-host",
 			want:                  loadConfig(map[string]any{"detectors": []any{"system", "ec2"}}),
 		},
 		{
@@ -551,21 +555,63 @@ func TestResolveDetection(t *testing.T) {
 		{
 			name:                  "not configured, host.id detected by default",
 			cfg:                   loadConfig(map[string]any{}),
-			compiled:              []string{"azure", "ec2", "eks", "env", "gcp", "k8s_api", "system"},
+			compiled:              allCompiled,
 			detectHostIDByDefault: true,
-			want:                  withDefaultHostID("eks", "ec2", "azure", "gcp", "k8s_api", "env"),
+			want:                  withDefaultHostID("env", "eks", "ec2", "azure", "gcp", "k8s_api"),
 		},
 		{
 			name:                  "not configured, host.id detected by default with detectors not compiled in",
 			cfg:                   loadConfig(map[string]any{}),
 			compiled:              []string{"ec2", "env"},
 			detectHostIDByDefault: true,
-			want:                  withDefaultHostID("ec2", "env"),
+			want:                  withDefaultHostID("env", "ec2"),
+		},
+		{
+			name:                  "not configured, host.id provided by env",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			resourceAttributes:    "host.id=my-host,service.name=svc",
+			want:                  withDefaultHostID("env"),
+		},
+		{
+			name:                  "not configured, empty host.id provided by env",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			resourceAttributes:    "host.id=",
+			want:                  withDefaultHostID("env"),
+		},
+		{
+			name:                  "not configured, other attributes provided by env",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			resourceAttributes:    "service.name=svc",
+			want:                  withDefaultHostID("env", "eks", "ec2", "azure", "gcp", "k8s_api"),
+		},
+		{
+			name:                  "not configured, malformed attributes provided by env",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			resourceAttributes:    "host.id=my-host,invalid",
+			want:                  withDefaultHostID("env", "eks", "ec2", "azure", "gcp", "k8s_api"),
+		},
+		{
+			name:                  "not configured, host.id provided by env with env not compiled in",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              []string{"ec2"},
+			detectHostIDByDefault: true,
+			resourceAttributes:    "host.id=my-host",
+			want:                  withDefaultHostID("ec2"),
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resolved := resolveDetection(logger, tt.cfg, tt.compiled, tt.detectHostIDByDefault)
+			t.Setenv("OTEL_RESOURCE_ATTRIBUTES", tt.resourceAttributes)
+
+			resolved := resolveDetection(settings, tt.cfg, tt.compiled, tt.detectHostIDByDefault)
 
 			assert.Equal(t, tt.want, resolved, "the resolved configuration must match the expected one")
 		})
