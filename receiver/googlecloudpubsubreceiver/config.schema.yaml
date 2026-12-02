@@ -1,14 +1,19 @@
 $defs:
   flow_control_config:
-    description: FlowControlConfig defines the flow control configuration for the receiver. This is used to tune the internal flow control implementation, along with the Pub/Sub flow control settings documented at https://cloud.google.com/pubsub/docs/flow-control and https://cloud.google.com/pubsub/docs/reference/rpc/google.pubsub.v1#streamingpullrequest
+    description: FlowControlConfig defines the flow control configuration for the
+      receiver. This is used to tune the internal flow control implementation, along
+      with the Pub/Sub flow control settings documented at https://cloud.google.com/pubsub/docs/flow-control
+      and https://cloud.google.com/pubsub/docs/reference/rpc/google.pubsub.v1#streamingpullrequest
     type: object
     properties:
       max_outstanding_bytes:
-        description: Pub/Sub flow control settings for the maximum number of outstanding bytes.
+        description: Pub/Sub flow control settings for the maximum number of outstanding
+          bytes.
         type: integer
         x-customType: int64
       max_outstanding_messages:
-        description: Pub/Sub flow control settings for the maximum number of outstanding messages.
+        description: Pub/Sub flow control settings for the maximum number of outstanding
+          messages.
         type: integer
         x-customType: int64
       stream_ack_deadline:
@@ -16,22 +21,28 @@ $defs:
         type: string
         format: duration
       trigger_ack_batch_duration:
-        description: The maximum duration the acknowledgement loop waits before sending the acknowledgements.
+        description: The maximum duration the acknowledgement loop waits before sending
+          the acknowledgements.
         type: string
         format: duration
       trigger_ack_batch_size:
-        description: The number of pending acknowledgements (acks and nacks combined) that triggers an immediate flush, without waiting for trigger_ack_batch_duration. 0 (the default) disables the size trigger.
+        description: The number of pending acknowledgements (acks and nacks combined)
+          that triggers an immediate flush, without waiting for trigger_ack_batch_duration.
+          0 (the default) disables the size trigger.
         type: integer
 type: object
 properties:
   client_id:
-    description: The client id that will be used by Pubsub to make load balancing decisions
+    description: The client id that will be used by Pubsub to make load balancing
+      decisions
     type: string
   compression:
-    description: Lock down the compression of the payload, leave empty for attribute based detection
+    description: Lock down the compression of the payload, leave empty for attribute
+      based detection
     type: string
   encoding:
-    description: Lock down the encoding of the payload, leave empty for attribute based detection
+    description: Lock down the encoding of the payload, leave empty for attribute
+      based detection
     type: string
   endpoint:
     description: Override of the Pubsub Endpoint, leave empty for the default endpoint
@@ -39,17 +50,37 @@ properties:
   flow_control:
     $ref: flow_control_config
   ignore_encoding_error:
-    description: 'Ignore errors when the configured encoder fails to decode a Pub/Sub message. true asks for the behavior of on_decode_error set to "ignore", which is also the default; false asks for "propagate", the behavior from before on_decode_error existed. Either value logs a deprecation warning, and setting it together with on_decode_error fails validation. A pointer so that an explicit value in the configuration can be told apart from the option being absent. Deprecated: use on_decode_error set to "ignore" instead. It is removed no earlier than six months after the release that deprecates it, following the collector''s component stability policy. See the Error handling section of the README for the migration.'
+    description: 'Ignore errors when the configured encoder fails to decode a Pub/Sub
+      message. true asks for the behavior of on_decode_error set to "ignore", which
+      is also the default; false asks for "propagate", the behavior from before on_decode_error
+      existed. Either value logs a deprecation warning, and setting it together with
+      on_decode_error fails validation. A pointer so that an explicit value in the
+      configuration can be told apart from the option being absent. Deprecated: use
+      on_decode_error set to "ignore" instead. It is removed no earlier than six months
+      after the release that deprecates it, following the collector''s component stability
+      policy. See the Error handling section of the README for the migration.'
     x-pointer: true
     type: boolean
   insecure:
     description: Only has effect if Endpoint is not ""
     type: boolean
   on_decode_error:
-    description: on_decode_error sets how a message that the configured encoding fails to decode is handled. "ignore" (the default) acknowledges and drops the message, counting it in the encoding error metric. "propagate" leaves the message unacknowledged, so it is redelivered after the ack deadline expires; this was the previous default and, without a dead letter policy, it makes an undecodable message redeliver forever. "nack" negatively acknowledges the message (a modify ack deadline of 0), so the subscription retry policy or dead letter policy applies.
+    description: on_decode_error sets how a message that the configured encoding fails
+      to decode is handled. "ignore" (the default) acknowledges and drops the message,
+      counting it in the encoding error metric. "propagate" leaves the message unacknowledged,
+      so it is redelivered after the ack deadline expires; this was the previous default
+      and, without a dead letter policy, it makes an undecodable message redeliver
+      forever. "nack" negatively acknowledges the message (a modify ack deadline of
+      0), so the subscription retry policy or dead letter policy applies.
     type: string
   on_pipeline_error:
-    description: on_pipeline_error sets how a message that the downstream pipeline rejects with a permanent error is handled. "ack" (the default) acknowledges and drops the message. "nack" negatively acknowledges the message, so the subscription retry policy or dead letter policy applies. Transient rejections (a full sending queue, memory limiter refusal) are never acknowledged nor negatively acknowledged, so the message is redelivered after the ack deadline expires regardless of this setting.
+    description: on_pipeline_error sets how a message that the downstream pipeline
+      rejects with a permanent error is handled. "ack" (the default) acknowledges
+      and drops the message. "nack" negatively acknowledges the message, so the subscription
+      retry policy or dead letter policy applies. Transient rejections (a full sending
+      queue, memory limiter refusal) are never acknowledged nor negatively acknowledged,
+      so the message is redelivered after the ack deadline expires regardless of this
+      setting.
     type: string
   project:
     description: Google Cloud Project ID where the Pubsub client will connect to
@@ -58,10 +89,12 @@ properties:
     description: The fully qualified resource name of the Pubsub subscription
     type: string
   universe_domain:
-    description: UniverseDomain is the universe domain for the Pubsub service. Defaults to "googleapis.com". Set to support Sovereign Cloud regions. See https://pkg.go.dev/google.golang.org/api/option#WithUniverseDomain
+    description: UniverseDomain is the universe domain for the Pubsub service. Defaults
+      to "googleapis.com". Set to support Sovereign Cloud regions. See https://pkg.go.dev/google.golang.org/api/option#WithUniverseDomain
     type: string
   user_agent:
-    description: User agent that will be used by the Pubsub client to connect to the service
+    description: User agent that will be used by the Pubsub client to connect to the
+      service
     type: string
 allOf:
   - $ref: go.opentelemetry.io/collector/exporter/exporterhelper.timeout_config
