@@ -1096,6 +1096,38 @@ func TestCacheSyncRetryStopsOnShutdown(t *testing.T) {
 	}
 }
 
+func TestCacheSyncShutdownNotLoggedAsRetry(t *testing.T) {
+	enableInformerObserver(t)
+
+	mockClient := newMockDynamicClient()
+	mockClient.client.(*fake.FakeDynamicClient).PrependReactor("list", "pods", func(_ k8s_testing.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("simulated apiserver failure")
+	})
+
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = mockClient.getMockDynamicClient
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.ErrorMode = IgnoreError
+	rCfg.CacheSyncTimeout = time.Minute
+	rCfg.Objects = []*K8sObjectsConfig{
+		{Name: "pods", Mode: k8sinventory.PullMode, Interval: time.Hour, InitialDelay: 10 * time.Millisecond},
+	}
+
+	core, logs := observer.New(zap.InfoLevel)
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	r, err := newReceiver(settings, rCfg, consumertest.NewNop())
+	require.NoError(t, err)
+
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+	require.Eventually(t, func() bool {
+		return logs.FilterMessage("starting informer and waiting for cache sync").Len() > 0
+	}, 5*time.Second, 10*time.Millisecond)
+
+	require.NoError(t, r.Shutdown(t.Context()))
+	assert.Zero(t, logs.FilterMessage("failed to start observer, retrying").Len())
+}
+
 func TestSharedInformerFactoryDedupesListAndWatch(t *testing.T) {
 	enableInformerObserver(t)
 

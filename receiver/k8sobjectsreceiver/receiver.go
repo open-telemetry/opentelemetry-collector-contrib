@@ -464,6 +464,9 @@ func (kr *k8sobjectsreceiver) startObserver(ctx context.Context, obs k8sinventor
 				}
 				return
 			}
+			if ctx.Err() != nil {
+				return
+			}
 			if kr.config.ErrorMode == PropagateError {
 				kr.setting.Logger.Error("failed to start observer",
 					zap.String("object", object.Name), zap.Error(err))
