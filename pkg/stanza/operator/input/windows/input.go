@@ -22,6 +22,40 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/helper"
 )
 
+// Wait between resubscribe attempts: starts at the minimum and doubles after each attempt up to the
+// maximum, until a read succeeds. The backoff is fixed, with no jitter, because each receiver normally
+// targets its own host.
+var (
+	resubscribeMinBackoff = time.Second
+	resubscribeMaxBackoff = 30 * time.Second
+)
+
+const (
+	resubscribeFailedMsg = "Failed to resubscribe to Windows Event Log, will retry"
+	// Two consecutive read errors on a remote subscription are tolerated; the third makes it resubscribe.
+	readErrorsBeforeResubscribe = 3
+	// A failed resubscribe that repeats the previous error is logged at Debug, except every
+	// errorLogEveryFailures-th consecutive failure, so a host that stays down remains visible.
+	errorLogEveryFailures = 20
+)
+
+// reconnectState tracks resubscribe attempts. Only the reader goroutine touches it, and Start before
+// the reader goroutine starts.
+type reconnectState struct {
+	delay      time.Duration // current backoff; reset by a successful read
+	next       time.Time     // earliest time of the next attempt; reset by a successful read
+	readErrors int           // consecutive read errors; reset by a successful read
+	failures   int           // failed attempts in the current outage
+	downSince  time.Time     // start of the current outage
+	lastErr    string        // last error logged at Error level in the current outage
+}
+
+// backoff schedules the next attempt, doubling the delay up to the maximum.
+func (r *reconnectState) backoff(now time.Time) {
+	r.delay = min(max(2*r.delay, resubscribeMinBackoff), resubscribeMaxBackoff)
+	r.next = now.Add(r.delay)
+}
+
 // Input is an operator that creates entries using the windows event log api.
 type Input struct {
 	helper.InputOperator
@@ -57,6 +91,7 @@ type Input struct {
 	remoteSessionHandle   windows.Handle
 	startRemoteSession    func() error
 	processEvent          func(context.Context, Event) error
+	reconnect             reconnectState
 }
 
 // newInput creates a new Input operator.
@@ -98,6 +133,67 @@ func (i *Input) defaultStartRemoteSession() error {
 	return nil
 }
 
+// resubscribe closes the current subscription and reopens it, tearing down and
+// recreating the remote session as well for remote connections. Handles that fail
+// to close are dropped, so Open is always attempted.
+func (i *Input) resubscribe() error {
+	if err := i.subscription.Close(); err != nil {
+		i.Logger().Warn("Failed to close subscription, dropping it", zap.Error(err))
+		i.subscription.handle, i.subscription.signalEvent = 0, 0
+	}
+
+	if i.isRemote() {
+		if err := i.stopRemoteSession(); err != nil {
+			i.Logger().Warn("Failed to stop remote session, dropping it", zap.Error(err))
+			i.remoteSessionHandle = 0
+		}
+		i.subscription = NewRemoteSubscription(i.remote.Server, i.Logger())
+		if err := i.startRemoteSession(); err != nil {
+			return fmt.Errorf("failed to re-establish remote session for %s: %w", i.remote.Server, err)
+		}
+	}
+
+	if err := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark); err != nil {
+		return fmt.Errorf("failed to reopen subscription: %w", err)
+	}
+	return nil
+}
+
+// tryResubscribe resubscribes if the next attempt is due. Every attempt advances the backoff, even a
+// successful one, so a subscription that opens but cannot be read is not torn down on every read;
+// only a successful read resets it.
+func (i *Input) tryResubscribe() {
+	r := &i.reconnect
+	if time.Now().Before(r.next) {
+		return
+	}
+	if r.downSince.IsZero() {
+		r.downSince = time.Now()
+	}
+
+	err := i.resubscribe()
+	r.backoff(time.Now())
+	server := zap.Skip()
+	if i.isRemote() {
+		server = zap.String("server", i.remote.Server)
+	}
+	if err != nil {
+		r.failures++
+		log := i.Logger().Debug
+		if msg := err.Error(); msg != r.lastErr || r.failures%errorLogEveryFailures == 0 {
+			log, r.lastErr = i.Logger().Error, msg
+		}
+		log(resubscribeFailedMsg, server, zap.Error(err), zap.Duration("retry_in", r.delay))
+		return
+	}
+
+	i.Logger().Info("Resubscribed to Windows Event Log", server,
+		zap.String("channel", i.channel),
+		zap.Int("failed_attempts", r.failures),
+		zap.Duration("downtime", time.Since(r.downSince)))
+	r.failures, r.downSince, r.lastErr = 0, time.Time{}, ""
+}
+
 // stopRemoteSession stops the remote session if it is active.
 func (i *Input) stopRemoteSession() error {
 	if i.remoteSessionHandle != 0 {
@@ -123,6 +219,7 @@ func isNonTransientError(err error) bool {
 func (i *Input) Start(persister operator.Persister) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	i.cancel = cancel
+	i.reconnect = reconnectState{}
 
 	i.persister = persister
 
@@ -154,7 +251,10 @@ func (i *Input) Start(persister operator.Persister) error {
 
 	if err := subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark); err != nil {
 		var errorString string
-		if isNonTransientError(err) {
+		// A remote host denies access for a while after it boots, so retry that like a
+		// transient error when channel errors are ignored.
+		remoteAccessDenied := i.isRemote() && i.ignoreChannelErrors && errors.Is(err, windows.ERROR_ACCESS_DENIED)
+		if isNonTransientError(err) && !remoteAccessDenied {
 			if i.isRemote() {
 				errorString = fmt.Sprintf("failed to open subscription for remote server: %s", i.remote.Server)
 			} else {
@@ -171,6 +271,9 @@ func (i *Input) Start(persister operator.Persister) error {
 			} else {
 				i.Logger().Warn("Transient error opening local subscription, continuing", zap.Error(err))
 			}
+			// The reader retries once the initial backoff has passed.
+			i.reconnect.downSince = time.Now()
+			i.reconnect.backoff(i.reconnect.downSince)
 		}
 	}
 
@@ -286,37 +389,33 @@ func (i *Input) readWithRetry(maxReads int) ([]Event, error) {
 
 // readBatch will read events from the subscription
 func (i *Input) readBatch(ctx context.Context) bool {
+	// Without a subscription there is nothing to read: retry it (gated by the backoff) and keep
+	// reading if it is back.
+	if i.subscription.handle == 0 {
+		i.tryResubscribe()
+		return i.subscription.handle != 0
+	}
+
 	maxBatchSize := i.getCurrentBatchSize()
 	if maxBatchSize <= 0 {
 		return false
 	}
 
 	events, err := i.readWithRetry(maxBatchSize)
+	r := &i.reconnect
 	if err != nil {
 		i.Logger().Error("Failed to read events from subscription", zap.Error(err))
-		if i.isRemote() && (errors.Is(err, windows.ERROR_INVALID_HANDLE) || errors.Is(err, errSubscriptionHandleNotOpen)) {
-			i.Logger().Info("Resubscribing, closing remote subscription")
-			closeErr := i.subscription.Close()
-			if closeErr != nil {
-				i.Logger().Error("Failed to close remote subscription", zap.Error(closeErr))
-				return false
-			}
-			if err := i.stopRemoteSession(); err != nil {
-				i.Logger().Error("Failed to close remote session", zap.Error(err))
-			}
-			i.Logger().Info("Resubscribing, creating remote subscription")
-			i.subscription = NewRemoteSubscription(i.remote.Server, i.Logger())
-			if err := i.startRemoteSession(); err != nil {
-				i.Logger().Error("Failed to re-establish remote session", zap.String("server", i.remote.Server), zap.Error(err))
-				return false
-			}
-			if err := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark); err != nil {
-				i.Logger().Error("Failed to re-open subscription for remote server", zap.String("server", i.remote.Server), zap.Error(err))
-				return false
-			}
+		// A lost remote connection does not always surface as ERROR_INVALID_HANDLE, so also
+		// resubscribe after repeated read errors. An attempt skipped while the backoff runs is
+		// triggered again by the next failed read.
+		r.readErrors++
+		if i.isRemote() && (errors.Is(err, windows.ERROR_INVALID_HANDLE) || r.readErrors >= readErrorsBeforeResubscribe) {
+			i.tryResubscribe()
 		}
 		return false
 	}
+	// The subscription works: clear the read errors and the backoff, so the next resubscribe is immediate.
+	r.readErrors, r.delay, r.next = 0, 0, time.Time{}
 
 	for n, event := range events {
 		if err := i.processEvent(ctx, event); err != nil {
@@ -340,10 +439,29 @@ func (i *Input) awaitAndReadEvents(ctx context.Context) {
 
 	timeoutMs := uint32(i.waitTimeout.Milliseconds())
 	for {
+		if i.subscription.handle == 0 {
+			// Not subscribed: wait until the next attempt is due, then let read retry it. Stop cancels
+			// ctx before it signals cancelEvent, so ctx alone is enough to wake up here.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Until(i.reconnect.next)):
+			}
+			i.read(ctx)
+			continue
+		}
+
 		ready, err := i.subscription.Wait(i.cancelEvent, timeoutMs)
 		if err != nil {
 			i.Logger().Error("Failed to wait for subscription signal", zap.Error(err))
-			return
+			// Wait until the next attempt is due, so this is logged once per attempt.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(max(time.Until(i.reconnect.next), resubscribeMinBackoff)):
+			}
+			i.tryResubscribe()
+			continue
 		}
 		if !ready {
 			// cancel event was signaled
