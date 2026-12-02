@@ -20,6 +20,7 @@ func ExperimentalConverters[K any]() []ottl.Factory[K] {
 		NewMapKeysFactory[K](),
 		NewMergeFactory[K](),
 		NewReduceFactory[K](),
+		NewToValidUTF8Factory[K](),
 		NewWhenFactory[K](),
 	}
 }
