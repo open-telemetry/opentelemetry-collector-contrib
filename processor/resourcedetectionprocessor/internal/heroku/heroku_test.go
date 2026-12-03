@@ -99,24 +99,26 @@ func TestDetectDisabledAttribute(t *testing.T) {
 		res.Attributes().AsRaw())
 }
 
-// Detection keys on the Heroku IDs even when the attributes carrying them are disabled.
-func TestDetectIDAttributesDisabled(t *testing.T) {
+func TestDetectAllAttributesDisabledFailOnMissingMetadata(t *testing.T) {
+	// All attributes disabled is not the same as not being on Heroku.
 	t.Setenv("HEROKU_DYNO_ID", "foo")
 	t.Setenv("HEROKU_APP_ID", "appid")
 	t.Setenv("HEROKU_APP_NAME", "appname")
 
 	cfg := CreateDefaultConfig()
+	cfg.ResourceAttributes.CloudProvider.Enabled = false
 	cfg.ResourceAttributes.HerokuAppID.Enabled = false
+	cfg.ResourceAttributes.HerokuDynoID.Enabled = false
+	cfg.ResourceAttributes.HerokuReleaseCommit.Enabled = false
+	cfg.ResourceAttributes.HerokuReleaseCreationTimestamp.Enabled = false
 	cfg.ResourceAttributes.ServiceInstanceID.Enabled = false
+	cfg.ResourceAttributes.ServiceName.Enabled = false
+	cfg.ResourceAttributes.ServiceVersion.Enabled = false
 	detector, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, true)
 	require.NoError(t, err)
 	res, _, err := detector.Detect(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{
-		"service.name":   "appname",
-		"cloud.provider": "heroku",
-	},
-		res.Attributes().AsRaw())
+	assert.Equal(t, 0, res.Attributes().Len())
 }
 
 func TestDetectFalse(t *testing.T) {
