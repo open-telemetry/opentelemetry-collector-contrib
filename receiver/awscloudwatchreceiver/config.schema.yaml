@@ -20,7 +20,12 @@ $defs:
       streams:
         $ref: stream_config
       tags:
-        description: Tags restricts autodiscovery to log groups carrying all of the given tag keys (AND across keys). A log group matches a key when it has any of the listed values (OR across values); an empty value list matches any value of that key. Values support the `*` wildcard and `!` negation. At most 5 keys are allowed. Mutually exclusive with prefix and pattern. When set, discovery uses ListLogGroups (logs:ListLogGroups) instead of DescribeLogGroups.
+        description: Tags restricts autodiscovery to log groups carrying all of the
+          given tag keys (AND across keys). A log group matches a key when it has
+          any of the listed values (OR across values); an empty value list matches
+          any value of that key. Values support the `*` wildcard and `!` negation.
+          At most 5 keys are allowed. Mutually exclusive with prefix and pattern.
+          When set, discovery uses ListLogGroups (logs:ListLogGroups) instead of DescribeLogGroups.
         type: object
         additionalProperties:
           type: array
