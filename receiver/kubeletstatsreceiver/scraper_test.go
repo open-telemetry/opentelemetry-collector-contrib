@@ -935,7 +935,6 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 			defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate, tt.emitV1)()
 			defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate, tt.dontEmitV0)()
 
@@ -958,7 +957,7 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 			metricsConfig.Metrics.K8sPodMemoryRequestUtilizationV1.Enabled = true
 
 			r, err := newKubeletScraper(
-				&fakeRestClient{},
+				&fakeRestClient{advanceCPU: true},
 				receivertest.NewNopSettings(metadata.Type),
 				&scraperOptions{
 					metricGroupsToCollect: map[kubelet.MetricGroup]bool{
@@ -971,6 +970,7 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 			)
 			require.NoError(t, err)
 
+			primeScrape(t, r)
 			md, err := r.ScrapeMetrics(t.Context())
 			require.NoError(t, err)
 
