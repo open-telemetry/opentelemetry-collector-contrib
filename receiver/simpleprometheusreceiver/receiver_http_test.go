@@ -95,12 +95,13 @@ func TestStartLogsUnsupportedHTTPSettings(t *testing.T) {
 				"force_attempt_http2":     false,
 				"middlewares":             []any{map[string]any{"id": "middleware"}},
 				"keepalive":               map[string]any{"idle_conn_timeout": "5s"},
+				"response_body":           map[string]any{"max_size": 1024},
 			},
 			wantKeys: []any{
 				"dialer_middleware", "read_buffer_size", "write_buffer_size", "auth",
 				"compression", "compression_params", "max_conns_per_host",
 				"http2_read_idle_timeout", "http2_ping_timeout", "cookies",
-				"force_attempt_http2", "middlewares", "keepalive",
+				"force_attempt_http2", "middlewares", "keepalive", "response_body",
 			},
 		},
 	}
@@ -157,6 +158,7 @@ func TestHTTPSettingsAreClassified(t *testing.T) {
 		"force_attempt_http2":     "logged",
 		"middlewares":             "logged",
 		"keepalive":               "logged",
+		"response_body":           "logged",
 	}
 
 	keys := configKeys(reflect.TypeFor[confighttp.ClientConfig]())
