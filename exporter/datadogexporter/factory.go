@@ -544,6 +544,8 @@ func (f *factory) createLogsExporter(
 
 	var pusher consumer.ConsumeLogsFunc
 	var logsAgent logsagentpipeline.LogsAgent
+	// explicitly disable since we rely on http.Client timeout logic.
+	timeoutConfig := exporterhelper.TimeoutConfig{Timeout: 0 * time.Second}
 	hostProvider, err := f.SourceProvider(set.TelemetrySettings, cfg.Hostname, cfg.HostnameDetectionTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build hostname provider: %w", err)
@@ -584,14 +586,17 @@ func (f *factory) createLogsExporter(
 		}
 		logsAgent = la
 		pusher = exp.ConsumeLogs
+		if logsAgent == nil {
+			// A sync sender sends the logs in ConsumeLogs, so exporterhelper bounds each call by the client timeout.
+			timeoutConfig.Timeout = cfg.ClientConfig.Timeout
+		}
 	}
 	return exporterhelper.NewLogs(
 		ctx,
 		set,
 		cfg,
 		pusher,
-		// explicitly disable since we rely on http.Client timeout logic.
-		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0 * time.Second}),
+		exporterhelper.WithTimeout(timeoutConfig),
 		exporterhelper.WithRetry(cfg.BackOffConfig),
 		exporterhelper.WithQueue(cfg.QueueSettings),
 		exporterhelper.WithShutdown(func(shutdownCtx context.Context) error {
