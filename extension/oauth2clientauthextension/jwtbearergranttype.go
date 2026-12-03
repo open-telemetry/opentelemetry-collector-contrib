@@ -38,8 +38,7 @@ func newJwtGrantTypeConfig(cfg *Config) (*jwtGrantTypeConfig, error) {
 		return nil, errInvalidSignatureAlg
 	}
 
-	clientID, err := getActualValue(cfg.ClientID, cfg.ClientIDFile)
-	if err != nil {
+	if _, err := getActualValue(cfg.ClientID, cfg.ClientIDFile); err != nil {
 		return nil, multierr.Combine(errNoClientIDProvided, err)
 	}
 
@@ -48,19 +47,15 @@ func newJwtGrantTypeConfig(cfg *Config) (*jwtGrantTypeConfig, error) {
 		return nil, multierr.Combine(errNoClientCertificateProvided, err)
 	}
 
-	iss := cfg.Iss
-	if iss == "" {
-		iss = clientID
-	}
-
 	return &jwtGrantTypeConfig{
 		PrivateKey:       []byte(clientCertificate),
 		PrivateKeyID:     cfg.ClientCertificateKeyID,
 		Scopes:           cfg.Scopes,
 		TokenURL:         cfg.TokenURL,
 		SigningAlgorithm: sig,
-		Iss:              iss,
-		Subject:          clientID,
+		Iss:              cfg.Iss,
+		ClientID:         cfg.ClientID,
+		ClientIDFile:     cfg.ClientIDFile,
 		Audience:         cfg.Audience,
 		PrivateClaims:    cfg.Claims,
 		EndpointParams:   cfg.EndpointParams,
@@ -70,8 +65,7 @@ func newJwtGrantTypeConfig(cfg *Config) (*jwtGrantTypeConfig, error) {
 // Config is the configuration for using JWT to fetch tokens,
 // commonly known as "two-legged OAuth 2.0".
 type jwtGrantTypeConfig struct {
-	// Iss is the OAuth client identifier used when communicating with
-	// the configured OAuth provider.
+	// Iss is the configured issuer; if empty, the client ID is used.
 	Iss string
 
 	// PrivateKey contains the contents of an RSA private key or the
@@ -91,8 +85,11 @@ type jwtGrantTypeConfig struct {
 	// used.
 	PrivateKeyID string
 
-	// Subject is the optional user to impersonate.
-	Subject string
+	// ClientID is the inline OAuth client identifier.
+	ClientID string
+
+	// ClientIDFile is read for each token request and takes precedence over ClientID.
+	ClientIDFile string
 
 	// Scopes optionally specifies a list of requested permission scopes.
 	Scopes []string
@@ -137,6 +134,15 @@ type jwtSource struct {
 }
 
 func (js jwtSource) Token() (*oauth2.Token, error) {
+	clientID, err := getActualValue(js.conf.ClientID, js.conf.ClientIDFile)
+	if err != nil {
+		return nil, multierr.Combine(errNoClientIDProvided, err)
+	}
+	iss := js.conf.Iss
+	if iss == "" {
+		iss = clientID
+	}
+
 	pk, err := jwt.ParseRSAPrivateKeyFromPEM(js.conf.PrivateKey)
 	if err != nil {
 		return nil, err
@@ -153,8 +159,8 @@ func (js jwtSource) Token() (*oauth2.Token, error) {
 	scopes := strings.Join(js.conf.Scopes, " ")
 
 	claims := jwt.MapClaims{
-		"iss": js.conf.Iss,
-		"sub": js.conf.Subject,
+		"iss": iss,
+		"sub": clientID,
 		"jti": uuid.New(),
 		"aud": audience,
 		"iat": jwt.NewNumericDate(time.Now()),
