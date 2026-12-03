@@ -10,6 +10,46 @@ import (
 	"go.opentelemetry.io/collector/strmatch"
 )
 
+// PostgresqlArchiverArchivedMetricConfig provides config for the postgresql.archiver.archived metric.
+type PostgresqlArchiverArchivedMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *PostgresqlArchiverArchivedMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// PostgresqlArchiverFailedMetricConfig provides config for the postgresql.archiver.failed metric.
+type PostgresqlArchiverFailedMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *PostgresqlArchiverFailedMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // PostgresqlBackendsMetricAttributeKey specifies the key of an attribute for the postgresql.backends metric.
 type PostgresqlBackendsMetricAttributeKey string
 
@@ -1959,6 +1999,8 @@ func (ms *PostgresqlWalLagMetricConfig) Validate() error {
 
 // MetricsConfig provides config for postgresql metrics.
 type MetricsConfig struct {
+	PostgresqlArchiverArchived         PostgresqlArchiverArchivedMetricConfig         `mapstructure:"postgresql.archiver.archived"`
+	PostgresqlArchiverFailed           PostgresqlArchiverFailedMetricConfig           `mapstructure:"postgresql.archiver.failed"`
 	PostgresqlBackends                 PostgresqlBackendsMetricConfig                 `mapstructure:"postgresql.backends"`
 	PostgresqlBgwriterBuffersAllocated PostgresqlBgwriterBuffersAllocatedMetricConfig `mapstructure:"postgresql.bgwriter.buffers.allocated"`
 	PostgresqlBgwriterBuffersWrites    PostgresqlBgwriterBuffersWritesMetricConfig    `mapstructure:"postgresql.bgwriter.buffers.writes"`
@@ -2006,6 +2048,12 @@ type MetricsConfig struct {
 
 func DefaultMetricsConfig() MetricsConfig {
 	return MetricsConfig{
+		PostgresqlArchiverArchived: PostgresqlArchiverArchivedMetricConfig{
+			Enabled: false,
+		},
+		PostgresqlArchiverFailed: PostgresqlArchiverFailedMetricConfig{
+			Enabled: false,
+		},
 		PostgresqlBackends: PostgresqlBackendsMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,

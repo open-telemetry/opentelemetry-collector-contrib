@@ -359,6 +359,12 @@ var MapAttributeWalOperationLag = map[string]AttributeWalOperationLag{
 }
 
 var MetricsInfo = metricsInfo{
+	PostgresqlArchiverArchived: metricInfo{
+		Name: "postgresql.archiver.archived",
+	},
+	PostgresqlArchiverFailed: metricInfo{
+		Name: "postgresql.archiver.failed",
+	},
 	PostgresqlBackends: metricInfo{
 		Name:       "postgresql.backends",
 		Attributes: []string{"db.namespace"},
@@ -529,6 +535,8 @@ var MetricsInfo = metricsInfo{
 }
 
 type metricsInfo struct {
+	PostgresqlArchiverArchived         metricInfo
+	PostgresqlArchiverFailed           metricInfo
 	PostgresqlBackends                 metricInfo
 	PostgresqlBgwriterBuffersAllocated metricInfo
 	PostgresqlBgwriterBuffersWrites    metricInfo
@@ -577,6 +585,110 @@ type metricsInfo struct {
 type metricInfo struct {
 	Name       string
 	Attributes []string
+}
+
+type metricPostgresqlArchiverArchived struct {
+	data     pmetric.Metric                         // data buffer for generated metric.
+	config   PostgresqlArchiverArchivedMetricConfig // metric config provided by user.
+	capacity int                                    // max observed number of data points added to the metric.
+}
+
+// init fills postgresql.archiver.archived metric with initial data.
+func (m *metricPostgresqlArchiverArchived) init() {
+	m.data.SetName("postgresql.archiver.archived")
+	m.data.SetDescription("The number of WAL files that have been successfully archived.")
+	m.data.SetUnit("{file}")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricPostgresqlArchiverArchived) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlArchiverArchived) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlArchiverArchived) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlArchiverArchived(cfg PostgresqlArchiverArchivedMetricConfig) metricPostgresqlArchiverArchived {
+	m := metricPostgresqlArchiverArchived{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlArchiverFailed struct {
+	data     pmetric.Metric                       // data buffer for generated metric.
+	config   PostgresqlArchiverFailedMetricConfig // metric config provided by user.
+	capacity int                                  // max observed number of data points added to the metric.
+}
+
+// init fills postgresql.archiver.failed metric with initial data.
+func (m *metricPostgresqlArchiverFailed) init() {
+	m.data.SetName("postgresql.archiver.failed")
+	m.data.SetDescription("The number of failed attempts to archive WAL files.")
+	m.data.SetUnit("{attempt}")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricPostgresqlArchiverFailed) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlArchiverFailed) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlArchiverFailed) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlArchiverFailed(cfg PostgresqlArchiverFailedMetricConfig) metricPostgresqlArchiverFailed {
+	m := metricPostgresqlArchiverFailed{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
 }
 
 type metricPostgresqlBackends struct {
@@ -4438,6 +4550,8 @@ type MetricsBuilder struct {
 	buildInfo                                component.BuildInfo  // contains version information.
 	resourceAttributeIncludeFilter           map[string]strmatch.Matcher
 	resourceAttributeExcludeFilter           map[string]strmatch.Matcher
+	metricPostgresqlArchiverArchived         metricPostgresqlArchiverArchived
+	metricPostgresqlArchiverFailed           metricPostgresqlArchiverFailed
 	metricPostgresqlBackends                 metricPostgresqlBackends
 	metricPostgresqlBgwriterBuffersAllocated metricPostgresqlBgwriterBuffersAllocated
 	metricPostgresqlBgwriterBuffersWrites    metricPostgresqlBgwriterBuffersWrites
@@ -4506,6 +4620,8 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		startTime:                                pcommon.NewTimestampFromTime(time.Now()),
 		metricsBuffer:                            pmetric.NewMetrics(),
 		buildInfo:                                settings.BuildInfo,
+		metricPostgresqlArchiverArchived:         newMetricPostgresqlArchiverArchived(mbc.Metrics.PostgresqlArchiverArchived),
+		metricPostgresqlArchiverFailed:           newMetricPostgresqlArchiverFailed(mbc.Metrics.PostgresqlArchiverFailed),
 		metricPostgresqlBackends:                 newMetricPostgresqlBackends(mbc.Metrics.PostgresqlBackends),
 		metricPostgresqlBgwriterBuffersAllocated: newMetricPostgresqlBgwriterBuffersAllocated(mbc.Metrics.PostgresqlBgwriterBuffersAllocated),
 		metricPostgresqlBgwriterBuffersWrites:    newMetricPostgresqlBgwriterBuffersWrites(mbc.Metrics.PostgresqlBgwriterBuffersWrites),
@@ -4681,6 +4797,8 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	ils.Scope().SetName(ScopeName)
 	ils.Scope().SetVersion(mb.buildInfo.Version)
 	ils.Metrics().EnsureCapacity(mb.metricsCapacity)
+	mb.metricPostgresqlArchiverArchived.emit(ils.Metrics())
+	mb.metricPostgresqlArchiverFailed.emit(ils.Metrics())
 	mb.metricPostgresqlBackends.emit(ils.Metrics())
 	mb.metricPostgresqlBgwriterBuffersAllocated.emit(ils.Metrics())
 	mb.metricPostgresqlBgwriterBuffersWrites.emit(ils.Metrics())
@@ -4753,6 +4871,16 @@ func (mb *MetricsBuilder) Emit(options ...ResourceMetricsOption) pmetric.Metrics
 	metrics := mb.metricsBuffer
 	mb.metricsBuffer = pmetric.NewMetrics()
 	return metrics
+}
+
+// RecordPostgresqlArchiverArchivedDataPoint adds a data point to postgresql.archiver.archived metric.
+func (mb *MetricsBuilder) RecordPostgresqlArchiverArchivedDataPoint(ts pcommon.Timestamp, val int64) {
+	mb.metricPostgresqlArchiverArchived.recordDataPoint(mb.startTime, ts, val)
+}
+
+// RecordPostgresqlArchiverFailedDataPoint adds a data point to postgresql.archiver.failed metric.
+func (mb *MetricsBuilder) RecordPostgresqlArchiverFailedDataPoint(ts pcommon.Timestamp, val int64) {
+	mb.metricPostgresqlArchiverFailed.recordDataPoint(mb.startTime, ts, val)
 }
 
 // RecordPostgresqlBackendsDataPoint adds a data point to postgresql.backends metric.

@@ -287,6 +287,7 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 	p.mb.RecordPostgresqlDatabaseCountDataPoint(now, int64(len(databases)))
 	p.collectBGWriterStats(ctx, now, listClient, &errs)
 	p.collectWalAge(ctx, now, listClient, &errs)
+	p.collectArchiverStats(ctx, now, listClient, &errs)
 	p.collectReplicationStats(ctx, now, listClient, &errs)
 	p.collectMaxConnections(ctx, now, listClient, &errs)
 	p.collectServerScopedLocks(ctx, now, listClient, &errs)
@@ -1292,6 +1293,30 @@ func (p *postgreSQLScraper) collectWalAge(
 		return
 	}
 	p.mb.RecordPostgresqlWalAgeDataPoint(now, walAge)
+}
+
+func (p *postgreSQLScraper) archiverMetricsEnabled() bool {
+	m := p.config.MetricsBuilderConfig.Metrics
+	return m.PostgresqlArchiverArchived.Enabled || m.PostgresqlArchiverFailed.Enabled
+}
+
+func (p *postgreSQLScraper) collectArchiverStats(
+	ctx context.Context,
+	now pcommon.Timestamp,
+	client client,
+	errs *errsMux,
+) {
+	if !p.archiverMetricsEnabled() {
+		return
+	}
+
+	stats, err := client.getArchiverStats(ctx)
+	if err != nil {
+		errs.addPartial(err)
+		return
+	}
+	p.mb.RecordPostgresqlArchiverArchivedDataPoint(now, stats.archivedCount)
+	p.mb.RecordPostgresqlArchiverFailedDataPoint(now, stats.failedCount)
 }
 
 func (p *postgreSQLScraper) retrieveDatabaseStats(
