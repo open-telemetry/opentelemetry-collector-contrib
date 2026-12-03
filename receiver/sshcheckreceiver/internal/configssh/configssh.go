@@ -104,7 +104,7 @@ func (scs *SSHClientSettings) ToClient(component.Host, component.TelemetrySettin
 
 	switch {
 	case scs.IgnoreHostKey:
-		//nolint:gosec // #nosec G106
+		//nolint:gosec // G106: explicitly requested via ignore_host_key
 		hkc = ssh.InsecureIgnoreHostKey()
 	case scs.KnownHosts != "":
 		fn, err := knownhosts.New(scs.KnownHosts)
