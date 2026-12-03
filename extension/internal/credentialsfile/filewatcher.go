@@ -70,7 +70,7 @@ func (w *fileWatcher) Start(ctx context.Context) error {
 		case <-timer.C:
 			_, err := os.Stat(w.path)
 			if err == nil {
-				if err := w.start(ctx); !errors.Is(err, errEmptyFile) {
+				if err = w.start(ctx); !errors.Is(err, errEmptyFile) {
 					return err
 				}
 			}
