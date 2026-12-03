@@ -23,7 +23,6 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/awsemfexporter/internal/metadata"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/awsutil"
 )
 
 func TestCreateDefaultConfig(t *testing.T) {
@@ -32,8 +31,7 @@ func TestCreateDefaultConfig(t *testing.T) {
 	assert.NotNil(t, cfg, "failed to create default config")
 	assert.NoError(t, componenttest.CheckConfigStruct(cfg))
 	assert.NotNil(t, cfg.(*Config).logger)
-	require.NotNil(t, cfg.(*Config).Timeout)
-	assert.Equal(t, 5*time.Second, *cfg.(*Config).Timeout)
+	assert.Equal(t, 5*time.Second, cfg.(*Config).TimeoutSettings.Timeout)
 }
 
 func TestCreateTraces(t *testing.T) {
@@ -78,14 +76,11 @@ func TestMetricsExportTimeout(t *testing.T) {
 		timeout       string
 		delay         time.Duration
 		wantDeadline  bool
-		direct        bool
 		parentTimeout time.Duration
 	}{
 		{name: "longer than default", timeout: "15s", delay: 6 * time.Second},
 		{name: "configured deadline", timeout: "500ms", delay: 2 * time.Second, wantDeadline: true},
-		{name: "direct config omitted timeout", delay: 6 * time.Second, wantDeadline: true, direct: true},
-		{name: "direct config zero timeout", timeout: "0s", delay: 6 * time.Second, direct: true},
-		{name: "YAML zero timeout", timeout: "0s", delay: 6 * time.Second},
+		{name: "zero timeout", timeout: "0s", delay: 6 * time.Second},
 		{name: "zero respects caller deadline", timeout: "0s", delay: 2 * time.Second, wantDeadline: true, parentTimeout: 500 * time.Millisecond},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -113,26 +108,11 @@ func TestMetricsExportTimeout(t *testing.T) {
 
 			factory := NewFactory()
 			cfg := factory.CreateDefaultConfig().(*Config)
-			if tt.direct {
-				cfg = &Config{
-					AWSSessionSettings: awsutil.AWSSessionSettings{
-						Endpoint: server.URL, Region: "us-east-1", RequestTimeoutSeconds: 30,
-					},
-					LogGroupName: "test-group", LogStreamName: "test-stream",
-					DimensionRollupOption: "NoDimensionRollup", OutputDestination: "cloudwatch",
-				}
-				if tt.timeout != "" {
-					timeout, err := time.ParseDuration(tt.timeout)
-					require.NoError(t, err)
-					cfg.Timeout = &timeout
-				}
-			} else {
-				require.NoError(t, confmap.NewFromStringMap(map[string]any{
-					"timeout": tt.timeout, "endpoint": server.URL, "region": "us-east-1",
-					"log_group_name": "test-group", "log_stream_name": "test-stream",
-					"dimension_rollup_option": "NoDimensionRollup", "max_retries": 0,
-				}).Unmarshal(cfg))
-			}
+			require.NoError(t, confmap.NewFromStringMap(map[string]any{
+				"timeout": tt.timeout, "endpoint": server.URL, "region": "us-east-1",
+				"log_group_name": "test-group", "log_stream_name": "test-stream",
+				"dimension_rollup_option": "NoDimensionRollup", "max_retries": 0,
+			}).Unmarshal(cfg))
 			require.NoError(t, confmap.Validate(cfg))
 			exp, err := factory.CreateMetrics(t.Context(), exportertest.NewNopSettings(metadata.Type), cfg)
 			require.NoError(t, err)
