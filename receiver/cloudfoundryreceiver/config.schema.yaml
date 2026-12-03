@@ -1,6 +1,8 @@
 $defs:
   limited_client_config:
-    description: LimitedClientConfig is a subset of ClientConfig, implemented as a separate type due to the library this configuration is used with not taking a preconfigured http.Client as input, but only taking these specific options
+    description: LimitedClientConfig is a subset of ClientConfig, implemented as a
+      separate type due to the library this configuration is used with not taking
+      a preconfigured http.Client as input, but only taking these specific options
     type: object
     properties:
       endpoint:
@@ -8,7 +10,8 @@ $defs:
       tls:
         $ref: limited_tls_client_setting
   limited_tls_client_setting:
-    description: LimitedTLSClientSetting is a subset of TLSClientSetting, see LimitedClientConfig for more details
+    description: LimitedTLSClientSetting is a subset of TLSClientSetting, see LimitedClientConfig
+      for more details
     type: object
     properties:
       insecure_skip_verify:

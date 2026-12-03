@@ -12,16 +12,54 @@ import (
 )
 
 func TestNumberTemporality(t *testing.T) {
-	m := pmetric.NewMetric()
-	m.SetName("test")
+	for _, tc := range []struct {
+		name     string
+		setup    func(pmetric.Metric)
+		expected string
+	}{
+		{
+			name:     "gauge has no temporality",
+			setup:    func(m pmetric.Metric) { m.SetEmptyGauge() },
+			expected: "",
+		},
+		{
+			name:     "metric without type has no temporality",
+			setup:    func(pmetric.Metric) {},
+			expected: "",
+		},
+		{
+			name: "sum with unspecified temporality",
+			setup: func(m pmetric.Metric) {
+				m.SetEmptySum().SetAggregationTemporality(pmetric.AggregationTemporalityUnspecified)
+			},
+			expected: "",
+		},
+		{
+			name: "sum with cumulative temporality",
+			setup: func(m pmetric.Metric) {
+				m.SetEmptySum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+			},
+			expected: "cumulative",
+		},
+		{
+			name: "sum with delta temporality",
+			setup: func(m pmetric.Metric) {
+				m.SetEmptySum().SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+			},
+			expected: "delta",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := pmetric.NewMetric()
+			m.SetName("test")
+			tc.setup(m)
 
-	dp := pmetric.NewNumberDataPoint()
-	dp.SetDoubleValue(30.0)
+			dp := pmetric.NewNumberDataPoint()
+			dp.SetDoubleValue(30.0)
 
-	esSum := NewNumber(m, dp)
-
-	actual := esSum.Temporality()
-	assert.Empty(t, actual, "number doesn't have a temporality")
+			assert.Equal(t, tc.expected, NewNumber(m, dp).Temporality())
+		})
+	}
 }
 
 func TestNumberExemplars(t *testing.T) {
@@ -78,6 +116,76 @@ func TestNumberExemplars(t *testing.T) {
 			esHist := NewNumber(m, tc.dp)
 			actual := esHist.Exemplars()
 			assert.Equal(t, tc.expected, exemplarValues(t, actual))
+		})
+	}
+}
+
+func TestNumberValidate(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		n               Number
+		err             bool
+		expectedErrType string
+	}{
+		{
+			name: "Double type returns no error",
+			n: func() Number {
+				m := pmetric.NewMetric()
+				m.SetName("test")
+
+				dp := pmetric.NewNumberDataPoint()
+				dp.SetDoubleValue(10)
+
+				return NewNumber(m, dp)
+			}(),
+		},
+		{
+			name: "Int type returns no error",
+			n: func() Number {
+				m := pmetric.NewMetric()
+				m.SetName("test")
+
+				dp := pmetric.NewNumberDataPoint()
+				dp.SetIntValue(10)
+
+				return NewNumber(m, dp)
+			}(),
+		},
+		{
+			name: "Empty number returns `empty number` and err",
+			n: func() Number {
+				m := pmetric.NewMetric()
+				m.SetName("test")
+
+				dp := pmetric.NewNumberDataPoint()
+
+				return NewNumber(m, dp)
+			}(),
+			expectedErrType: "number_value_missing",
+		},
+		{
+			name: "No error is returned",
+			n: func() Number {
+				m := pmetric.NewMetric()
+				m.SetName("test")
+
+				dp := pmetric.NewNumberDataPoint()
+				dp.SetDoubleValue(10)
+
+				return NewNumber(m, dp)
+			}(),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sum := tc.n
+			err := sum.Validate()
+
+			if tc.expectedErrType != "" {
+				assert.Equal(t, tc.expectedErrType, ErrorType(err))
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
 		})
 	}
 }
