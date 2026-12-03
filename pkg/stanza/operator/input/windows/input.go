@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componentstatus"
 	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.uber.org/multierr"
 	"go.uber.org/zap"
@@ -57,6 +58,15 @@ type Input struct {
 	remoteSessionHandle   windows.Handle
 	startRemoteSession    func() error
 	processEvent          func(context.Context, Event) error
+	host                  component.Host
+}
+
+var _ operator.HostSetter = (*Input)(nil)
+
+// SetHost stores the component host so the operator can report fatal status
+// events from background goroutines.
+func (i *Input) SetHost(host component.Host) {
+	i.host = host
 }
 
 // newInput creates a new Input operator.
@@ -259,6 +269,7 @@ func (i *Input) openRemoteSubscription() bool {
 			i.Logger().Warn(errorString, zap.Error(err))
 		} else {
 			i.Logger().Error(errorString, zap.Error(err))
+			componentstatus.ReportStatus(i.host, componentstatus.NewFatalErrorEvent(fmt.Errorf("%s, error: %w", errorString, err)))
 		}
 		return false
 	}

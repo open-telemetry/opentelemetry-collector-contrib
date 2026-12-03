@@ -10,6 +10,7 @@ import (
 	"errors"
 	"math"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
@@ -17,6 +18,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/sys/windows"
@@ -30,6 +33,18 @@ func newTestInput() *Input {
 	return newInput(component.TelemetrySettings{
 		Logger: zap.NewNop(),
 	})
+}
+
+type mockStatusHost struct {
+	component.Host
+	mu     sync.Mutex
+	events []*componentstatus.Event
+}
+
+func (h *mockStatusHost) Report(ev *componentstatus.Event) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.events = append(h.events, ev)
 }
 
 // TestInputCreate_Stop ensures the input correctly shuts down even if it was never started.
@@ -71,9 +86,11 @@ func TestInputStart_RemoteSubscriptionError(t *testing.T) {
 	persister := testutil.NewMockPersister("")
 
 	core, logs := observer.New(zap.ErrorLevel)
+	host := &mockStatusHost{Host: componenttest.NewNopHost()}
 	input := newInput(component.TelemetrySettings{
 		Logger: zap.New(core),
 	})
+	input.SetHost(host)
 	input.startRemoteSession = func() error { return nil }
 	input.channel = "test-channel"
 	input.startAt = "beginning"
@@ -88,6 +105,44 @@ func TestInputStart_RemoteSubscriptionError(t *testing.T) {
 	require.Equal(t, 1, logs.Len())
 	assert.Contains(t, logs.All()[0].Message, "failed to open subscription for remote server: remote-server")
 	assert.Contains(t, logs.All()[0].ContextMap()["error"], "The specified channel could not be found")
+	require.Len(t, host.events, 1)
+	assert.Equal(t, componentstatus.StatusFatalError, host.events[0].Status())
+	assert.ErrorContains(t, host.events[0].Err(), "failed to open subscription for remote server: remote-server")
+	assert.ErrorContains(t, host.events[0].Err(), "The specified channel could not be found")
+}
+
+// TestInputStart_RemoteSubscriptionErrorIgnoredWhenIgnoreChannelErrorsEnabled ensures non-transient
+// remote subscription errors log a warning and do not report a fatal error when ignore_channel_errors is true.
+func TestInputStart_RemoteSubscriptionErrorIgnoredWhenIgnoreChannelErrorsEnabled(t *testing.T) {
+	persister := testutil.NewMockPersister("")
+
+	t.Cleanup(mockWithDeferredRestore(&evtSubscribe, func(_ uintptr, _ windows.Handle, _, _ *uint16, _, _, _ uintptr, _ uint32) (uintptr, error) {
+		return 0, windows.ERROR_EVT_CHANNEL_NOT_FOUND
+	}))
+
+	core, logs := observer.New(zap.WarnLevel)
+	host := &mockStatusHost{Host: componenttest.NewNopHost()}
+	input := newInput(component.TelemetrySettings{
+		Logger: zap.New(core),
+	})
+	input.SetHost(host)
+	input.startRemoteSession = func() error { return nil }
+	input.ignoreChannelErrors = true
+	input.channel = "test-channel"
+	input.startAt = "beginning"
+	input.pollInterval = 1 * time.Second
+	input.remote = RemoteConfig{
+		Server: "remote-server",
+	}
+
+	require.NoError(t, input.Start(persister))
+	require.NoError(t, input.Stop())
+
+	require.Equal(t, 1, logs.Len())
+	assert.Equal(t, zap.WarnLevel, logs.All()[0].Level)
+	assert.Contains(t, logs.All()[0].Message, "failed to open subscription for remote server: remote-server")
+	assert.Contains(t, logs.All()[0].ContextMap()["error"], "The specified channel could not be found")
+	assert.Empty(t, host.events)
 }
 
 // TestInputStart_RemoteSessionError ensures the input correctly handles remote session errors.
@@ -228,9 +283,11 @@ func TestInputStart_RemoteAccessDeniedError(t *testing.T) {
 	}
 
 	core, logs := observer.New(zap.ErrorLevel)
+	host := &mockStatusHost{Host: componenttest.NewNopHost()}
 	input := newInput(component.TelemetrySettings{
 		Logger: zap.New(core),
 	})
+	input.SetHost(host)
 	input.startRemoteSession = func() error { return nil }
 	input.channel = "test-channel"
 	input.startAt = "beginning"
@@ -245,6 +302,9 @@ func TestInputStart_RemoteAccessDeniedError(t *testing.T) {
 	require.Equal(t, 1, logs.Len())
 	assert.Contains(t, logs.All()[0].Message, "failed to open subscription for remote server")
 	assert.Contains(t, logs.All()[0].ContextMap()["error"], "Access is denied")
+	require.Len(t, host.events, 1)
+	assert.Equal(t, componentstatus.StatusFatalError, host.events[0].Status())
+	assert.ErrorContains(t, host.events[0].Err(), "Access is denied")
 }
 
 // TestInputStart_BadChannelName ensures the input correctly handles bad channel names asynchronously.
@@ -259,9 +319,11 @@ func TestInputStart_BadChannelName(t *testing.T) {
 	}
 
 	core, logs := observer.New(zap.ErrorLevel)
+	host := &mockStatusHost{Host: componenttest.NewNopHost()}
 	input := newInput(component.TelemetrySettings{
 		Logger: zap.New(core),
 	})
+	input.SetHost(host)
 	input.startRemoteSession = func() error { return nil }
 	input.channel = "bad-channel"
 	input.startAt = "beginning"
@@ -276,6 +338,9 @@ func TestInputStart_BadChannelName(t *testing.T) {
 	require.Equal(t, 1, logs.Len())
 	assert.Contains(t, logs.All()[0].Message, "failed to open subscription for remote server")
 	assert.Contains(t, logs.All()[0].ContextMap()["error"], "The specified channel could not be found")
+	require.Len(t, host.events, 1)
+	assert.Equal(t, componentstatus.StatusFatalError, host.events[0].Status())
+	assert.ErrorContains(t, host.events[0].Err(), "The specified channel could not be found")
 }
 
 // TestInputStart_RemoteDoesNotBlockOnSubscribe ensures Input.Start() returns without waiting for
@@ -298,9 +363,11 @@ func TestInputStart_RemoteDoesNotBlockOnSubscribe(t *testing.T) {
 			}))
 
 			core, logs := observer.New(zap.WarnLevel)
+			host := &mockStatusHost{Host: componenttest.NewNopHost()}
 			input := newInput(component.TelemetrySettings{
 				Logger: zap.New(core),
 			})
+			input.SetHost(host)
 			input.startRemoteSession = func() error { return nil }
 			input.channel = "Application"
 			input.startAt = "beginning"
@@ -321,6 +388,7 @@ func TestInputStart_RemoteDoesNotBlockOnSubscribe(t *testing.T) {
 
 			require.Equal(t, 1, logs.Len())
 			assert.Contains(t, logs.All()[0].Message, "Transient error opening subscription for remote server, continuing")
+			assert.Empty(t, host.events)
 		})
 	}
 }
