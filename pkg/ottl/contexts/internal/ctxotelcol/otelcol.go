@@ -23,7 +23,6 @@ var errResourcePathsDisabled = fmt.Errorf(
 )
 
 func PathExpressionParser[K any](set component.TelemetrySettings) ottl.PathExpressionParser[K] {
-	res := newResourceSnapshot(set)
 	return func(path ottl.Path[K]) (ottl.GetSetter[K], error) {
 		switch path.Name() {
 		case "client":
@@ -34,7 +33,7 @@ func PathExpressionParser[K any](set component.TelemetrySettings) ottl.PathExpre
 			if !metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate.IsEnabled() {
 				return nil, errResourcePathsDisabled
 			}
-			return accessResource[K](path, res)
+			return accessResource[K](path, set)
 		default:
 			return nil, ctxerror.New(path.Name(), path.String(), Name, DocRef)
 		}

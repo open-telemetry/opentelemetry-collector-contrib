@@ -219,13 +219,4 @@ func TestResourceIsolation(t *testing.T) {
 		assert.Equal(t, original["s"], val2.(pcommon.Slice).AsRaw())
 		assert.Equal(t, original, set.Resource.Attributes().AsRaw())
 	})
-
-	t.Run("snapshot is independent of later changes to the source resource", func(t *testing.T) {
-		src := newResourceTestSettings()
-		gs := resourceGetter(t, src, resourcePath("attributes", strKey("str")))
-		src.Resource.Attributes().PutStr("str", "mutated")
-		val, err := gs.Get(t.Context(), testContext{})
-		require.NoError(t, err)
-		assert.Equal(t, "value", val)
-	})
 }

@@ -15,21 +15,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/ctxutil"
 )
 
-// resourceSnapshot is a private deep copy of the collector's telemetry resource.
-// It is taken once when the path parser is created so that OTTL never holds a
-// reference to the resource shared by all components.
-type resourceSnapshot struct {
-	resource  pcommon.Resource
-	schemaURL string
-}
-
-func newResourceSnapshot(set component.TelemetrySettings) resourceSnapshot {
-	res := pcommon.NewResource()
-	set.Resource.CopyTo(res)
-	return resourceSnapshot{resource: res, schemaURL: set.ResourceSchemaURL}
-}
-
-func accessResource[K any](path ottl.Path[K], res resourceSnapshot) (ottl.GetSetter[K], error) {
+func accessResource[K any](path ottl.Path[K], set component.TelemetrySettings) (ottl.GetSetter[K], error) {
 	nextPath := path.Next()
 	if nextPath == nil {
 		return nil, ctxerror.New(path.Name(), path.String(), Name, DocRef)
@@ -37,13 +23,13 @@ func accessResource[K any](path ottl.Path[K], res resourceSnapshot) (ottl.GetSet
 	switch nextPath.Name() {
 	case "attributes":
 		if nextPath.Keys() == nil {
-			return accessResourceAttributes[K](res), nil
+			return accessResourceAttributes[K](set.Resource), nil
 		}
-		return accessResourceAttributesKey(res, nextPath.Keys()), nil
+		return accessResourceAttributesKey(set.Resource, nextPath.Keys()), nil
 	case "schema_url":
 		return ottl.StandardGetSetter[K]{
 			Getter: func(context.Context, K) (any, error) {
-				return res.schemaURL, nil
+				return set.ResourceSchemaURL, nil
 			},
 			Setter: func(context.Context, K, any) error {
 				return fmt.Errorf(readOnlyPathErrMsg, "otelcol.resource.schema_url")
@@ -54,11 +40,11 @@ func accessResource[K any](path ottl.Path[K], res resourceSnapshot) (ottl.GetSet
 	}
 }
 
-func accessResourceAttributes[K any](res resourceSnapshot) ottl.StandardGetSetter[K] {
+func accessResourceAttributes[K any](res pcommon.Resource) ottl.StandardGetSetter[K] {
 	return ottl.StandardGetSetter[K]{
 		Getter: func(context.Context, K) (any, error) {
 			m := pcommon.NewMap()
-			res.resource.Attributes().CopyTo(m)
+			res.Attributes().CopyTo(m)
 			return m, nil
 		},
 		Setter: func(context.Context, K, any) error {
@@ -67,14 +53,14 @@ func accessResourceAttributes[K any](res resourceSnapshot) ottl.StandardGetSette
 	}
 }
 
-func accessResourceAttributesKey[K any](res resourceSnapshot, keys []ottl.Key[K]) ottl.StandardGetSetter[K] {
+func accessResourceAttributesKey[K any](res pcommon.Resource, keys []ottl.Key[K]) ottl.StandardGetSetter[K] {
 	return ottl.StandardGetSetter[K]{
 		Getter: func(ctx context.Context, tCtx K) (any, error) {
-			val, err := ctxutil.GetMapValue(ctx, tCtx, res.resource.Attributes(), keys)
+			val, err := ctxutil.GetMapValue(ctx, tCtx, res.Attributes(), keys)
 			if err != nil {
 				return nil, err
 			}
-			// Copy non-scalar values so callers can never mutate the snapshot.
+			// Copy non-scalar values so callers can never mutate the resource.
 			switch v := val.(type) {
 			case pcommon.Map:
 				m := pcommon.NewMap()
