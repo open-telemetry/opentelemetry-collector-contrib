@@ -8459,6 +8459,36 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		resourceAttributeIncludeFilter:                              make(map[string]strmatch.Matcher),
 		resourceAttributeExcludeFilter:                              make(map[string]strmatch.Matcher),
 	}
+	if mbc.ResourceAttributes.AwsRdsDbInstanceIdentifier.MetricsInclude != nil {
+		mb.resourceAttributeIncludeFilter["aws.rds.db_instance.identifier"] = strmatch.New(mbc.ResourceAttributes.AwsRdsDbInstanceIdentifier.MetricsInclude)
+	}
+	if mbc.ResourceAttributes.AwsRdsDbInstanceIdentifier.MetricsExclude != nil {
+		mb.resourceAttributeExcludeFilter["aws.rds.db_instance.identifier"] = strmatch.New(mbc.ResourceAttributes.AwsRdsDbInstanceIdentifier.MetricsExclude)
+	}
+	if mbc.ResourceAttributes.AwsRdsEndpoint.MetricsInclude != nil {
+		mb.resourceAttributeIncludeFilter["aws.rds.endpoint"] = strmatch.New(mbc.ResourceAttributes.AwsRdsEndpoint.MetricsInclude)
+	}
+	if mbc.ResourceAttributes.AwsRdsEndpoint.MetricsExclude != nil {
+		mb.resourceAttributeExcludeFilter["aws.rds.endpoint"] = strmatch.New(mbc.ResourceAttributes.AwsRdsEndpoint.MetricsExclude)
+	}
+	if mbc.ResourceAttributes.CloudPlatform.MetricsInclude != nil {
+		mb.resourceAttributeIncludeFilter["cloud.platform"] = strmatch.New(mbc.ResourceAttributes.CloudPlatform.MetricsInclude)
+	}
+	if mbc.ResourceAttributes.CloudPlatform.MetricsExclude != nil {
+		mb.resourceAttributeExcludeFilter["cloud.platform"] = strmatch.New(mbc.ResourceAttributes.CloudPlatform.MetricsExclude)
+	}
+	if mbc.ResourceAttributes.CloudProvider.MetricsInclude != nil {
+		mb.resourceAttributeIncludeFilter["cloud.provider"] = strmatch.New(mbc.ResourceAttributes.CloudProvider.MetricsInclude)
+	}
+	if mbc.ResourceAttributes.CloudProvider.MetricsExclude != nil {
+		mb.resourceAttributeExcludeFilter["cloud.provider"] = strmatch.New(mbc.ResourceAttributes.CloudProvider.MetricsExclude)
+	}
+	if mbc.ResourceAttributes.CloudRegion.MetricsInclude != nil {
+		mb.resourceAttributeIncludeFilter["cloud.region"] = strmatch.New(mbc.ResourceAttributes.CloudRegion.MetricsInclude)
+	}
+	if mbc.ResourceAttributes.CloudRegion.MetricsExclude != nil {
+		mb.resourceAttributeExcludeFilter["cloud.region"] = strmatch.New(mbc.ResourceAttributes.CloudRegion.MetricsExclude)
+	}
 	if mbc.ResourceAttributes.DbSystemVersion.MetricsInclude != nil {
 		mb.resourceAttributeIncludeFilter["db.system.version"] = strmatch.New(mbc.ResourceAttributes.DbSystemVersion.MetricsInclude)
 	}

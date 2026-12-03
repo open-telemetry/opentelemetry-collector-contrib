@@ -15,6 +15,11 @@ func TestResourceBuilder(t *testing.T) {
 		t.Run(tt, func(t *testing.T) {
 			cfg := loadResourceAttributesConfig(t, tt)
 			rb := NewResourceBuilder(cfg)
+			rb.SetAwsRdsDbInstanceIdentifier("aws.rds.db_instance.identifier-val")
+			rb.SetAwsRdsEndpoint("aws.rds.endpoint-val")
+			rb.SetCloudPlatform("cloud.platform-val")
+			rb.SetCloudProvider("cloud.provider-val")
+			rb.SetCloudRegion("cloud.region-val")
 			rb.SetDbSystemVersion("db.system.version-val")
 			rb.SetHostName("host.name-val")
 			rb.SetServerAddress("server.address-val")
@@ -34,12 +39,37 @@ func TestResourceBuilder(t *testing.T) {
 			case "default":
 				assert.Equal(t, 5, res.Attributes().Len())
 			case "all_set":
-				assert.Equal(t, 11, res.Attributes().Len())
+				assert.Equal(t, 16, res.Attributes().Len())
 			case "none_set":
 				assert.Equal(t, 0, res.Attributes().Len())
 				return
 			default:
 				assert.Failf(t, "unexpected test case: %s", tt)
+			}
+			awsRdsDbInstanceIdentifierAttrVal, ok := res.Attributes().Get("aws.rds.db_instance.identifier")
+			assert.Equal(t, tt == "all_set", ok)
+			if ok {
+				assert.Equal(t, "aws.rds.db_instance.identifier-val", awsRdsDbInstanceIdentifierAttrVal.Str())
+			}
+			awsRdsEndpointAttrVal, ok := res.Attributes().Get("aws.rds.endpoint")
+			assert.Equal(t, tt == "all_set", ok)
+			if ok {
+				assert.Equal(t, "aws.rds.endpoint-val", awsRdsEndpointAttrVal.Str())
+			}
+			cloudPlatformAttrVal, ok := res.Attributes().Get("cloud.platform")
+			assert.Equal(t, tt == "all_set", ok)
+			if ok {
+				assert.Equal(t, "cloud.platform-val", cloudPlatformAttrVal.Str())
+			}
+			cloudProviderAttrVal, ok := res.Attributes().Get("cloud.provider")
+			assert.Equal(t, tt == "all_set", ok)
+			if ok {
+				assert.Equal(t, "cloud.provider-val", cloudProviderAttrVal.Str())
+			}
+			cloudRegionAttrVal, ok := res.Attributes().Get("cloud.region")
+			assert.Equal(t, tt == "all_set", ok)
+			if ok {
+				assert.Equal(t, "cloud.region-val", cloudRegionAttrVal.Str())
 			}
 			dbSystemVersionAttrVal, ok := res.Attributes().Get("db.system.version")
 			assert.Equal(t, tt == "all_set", ok)
@@ -104,6 +134,11 @@ func TestResourceBuilderOverrideValue(t *testing.T) {
 	cfg := loadResourceAttributesConfig(t, "override_set")
 	require.NoError(t, confmap.Validate(cfg))
 	rb := NewResourceBuilder(cfg)
+	rb.SetAwsRdsDbInstanceIdentifier("aws.rds.db_instance.identifier-val")
+	rb.SetAwsRdsEndpoint("aws.rds.endpoint-val")
+	rb.SetCloudPlatform("cloud.platform-val")
+	rb.SetCloudProvider("cloud.provider-val")
+	rb.SetCloudRegion("cloud.region-val")
 	rb.SetDbSystemVersion("db.system.version-val")
 	rb.SetHostName("host.name-val")
 	rb.SetServerAddress("server.address-val")
@@ -117,6 +152,41 @@ func TestResourceBuilderOverrideValue(t *testing.T) {
 	rb.SetSqlserverInstanceName("sqlserver.instance.name-val")
 
 	res := rb.Emit()
+	{
+		val, ok := res.Attributes().Get("aws.rds.db_instance.identifier")
+		assert.True(t, ok, "aws.rds.db_instance.identifier should be present")
+		if ok {
+			assert.Equal(t, "override-aws.rds.db_instance.identifier", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("aws.rds.endpoint")
+		assert.True(t, ok, "aws.rds.endpoint should be present")
+		if ok {
+			assert.Equal(t, "override-aws.rds.endpoint", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("cloud.platform")
+		assert.True(t, ok, "cloud.platform should be present")
+		if ok {
+			assert.Equal(t, "override-cloud.platform", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("cloud.provider")
+		assert.True(t, ok, "cloud.provider should be present")
+		if ok {
+			assert.Equal(t, "override-cloud.provider", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("cloud.region")
+		assert.True(t, ok, "cloud.region should be present")
+		if ok {
+			assert.Equal(t, "override-cloud.region", val.Str())
+		}
+	}
 	{
 		val, ok := res.Attributes().Get("db.system.version")
 		assert.True(t, ok, "db.system.version should be present")
@@ -204,6 +274,41 @@ func TestResourceBuilderOverrideWithoutSet(t *testing.T) {
 
 	res := rb.Emit()
 	{
+		val, ok := res.Attributes().Get("aws.rds.db_instance.identifier")
+		assert.True(t, ok, "aws.rds.db_instance.identifier should be present even without calling Set")
+		if ok {
+			assert.Equal(t, "override-aws.rds.db_instance.identifier", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("aws.rds.endpoint")
+		assert.True(t, ok, "aws.rds.endpoint should be present even without calling Set")
+		if ok {
+			assert.Equal(t, "override-aws.rds.endpoint", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("cloud.platform")
+		assert.True(t, ok, "cloud.platform should be present even without calling Set")
+		if ok {
+			assert.Equal(t, "override-cloud.platform", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("cloud.provider")
+		assert.True(t, ok, "cloud.provider should be present even without calling Set")
+		if ok {
+			assert.Equal(t, "override-cloud.provider", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("cloud.region")
+		assert.True(t, ok, "cloud.region should be present even without calling Set")
+		if ok {
+			assert.Equal(t, "override-cloud.region", val.Str())
+		}
+	}
+	{
 		val, ok := res.Attributes().Get("db.system.version")
 		assert.True(t, ok, "db.system.version should be present even without calling Set")
 		if ok {
@@ -285,6 +390,11 @@ func TestResourceBuilderOverrideWithoutSet(t *testing.T) {
 // TestResourceBuilderOverrideDisabled disables all attributes, so override should not apply.
 func TestResourceBuilderOverrideDisabled(t *testing.T) {
 	cfg := loadResourceAttributesConfig(t, "override_set")
+	cfg.AwsRdsDbInstanceIdentifier.Enabled = false
+	cfg.AwsRdsEndpoint.Enabled = false
+	cfg.CloudPlatform.Enabled = false
+	cfg.CloudProvider.Enabled = false
+	cfg.CloudRegion.Enabled = false
 	cfg.DbSystemVersion.Enabled = false
 	cfg.HostName.Enabled = false
 	cfg.ServerAddress.Enabled = false
@@ -307,6 +417,11 @@ func TestResourceBuilderOverrideDisabled(t *testing.T) {
 func TestResourceBuilderNoOverride(t *testing.T) {
 	cfg := loadResourceAttributesConfig(t, "all_set")
 	require.NoError(t, confmap.Validate(cfg))
+	assert.Nil(t, cfg.AwsRdsDbInstanceIdentifier.OverrideValue, "OverrideValue should be nil for aws.rds.db_instance.identifier")
+	assert.Nil(t, cfg.AwsRdsEndpoint.OverrideValue, "OverrideValue should be nil for aws.rds.endpoint")
+	assert.Nil(t, cfg.CloudPlatform.OverrideValue, "OverrideValue should be nil for cloud.platform")
+	assert.Nil(t, cfg.CloudProvider.OverrideValue, "OverrideValue should be nil for cloud.provider")
+	assert.Nil(t, cfg.CloudRegion.OverrideValue, "OverrideValue should be nil for cloud.region")
 	assert.Nil(t, cfg.DbSystemVersion.OverrideValue, "OverrideValue should be nil for db.system.version")
 	assert.Nil(t, cfg.HostName.OverrideValue, "OverrideValue should be nil for host.name")
 	assert.Nil(t, cfg.ServerAddress.OverrideValue, "OverrideValue should be nil for server.address")
@@ -319,6 +434,11 @@ func TestResourceBuilderNoOverride(t *testing.T) {
 	assert.Nil(t, cfg.SqlserverDbEdition.OverrideValue, "OverrideValue should be nil for sqlserver.db.edition")
 	assert.Nil(t, cfg.SqlserverInstanceName.OverrideValue, "OverrideValue should be nil for sqlserver.instance.name")
 	rb := NewResourceBuilder(cfg)
+	rb.SetAwsRdsDbInstanceIdentifier("aws.rds.db_instance.identifier-val")
+	rb.SetAwsRdsEndpoint("aws.rds.endpoint-val")
+	rb.SetCloudPlatform("cloud.platform-val")
+	rb.SetCloudProvider("cloud.provider-val")
+	rb.SetCloudRegion("cloud.region-val")
 	rb.SetDbSystemVersion("db.system.version-val")
 	rb.SetHostName("host.name-val")
 	rb.SetServerAddress("server.address-val")
@@ -332,7 +452,32 @@ func TestResourceBuilderNoOverride(t *testing.T) {
 	rb.SetSqlserverInstanceName("sqlserver.instance.name-val")
 
 	res := rb.Emit()
-	assert.Equal(t, 11, res.Attributes().Len())
+	assert.Equal(t, 16, res.Attributes().Len())
+	awsRdsDbInstanceIdentifierAttrVal, ok := res.Attributes().Get("aws.rds.db_instance.identifier")
+	assert.True(t, ok)
+	if ok {
+		assert.Equal(t, "aws.rds.db_instance.identifier-val", awsRdsDbInstanceIdentifierAttrVal.Str())
+	}
+	awsRdsEndpointAttrVal, ok := res.Attributes().Get("aws.rds.endpoint")
+	assert.True(t, ok)
+	if ok {
+		assert.Equal(t, "aws.rds.endpoint-val", awsRdsEndpointAttrVal.Str())
+	}
+	cloudPlatformAttrVal, ok := res.Attributes().Get("cloud.platform")
+	assert.True(t, ok)
+	if ok {
+		assert.Equal(t, "cloud.platform-val", cloudPlatformAttrVal.Str())
+	}
+	cloudProviderAttrVal, ok := res.Attributes().Get("cloud.provider")
+	assert.True(t, ok)
+	if ok {
+		assert.Equal(t, "cloud.provider-val", cloudProviderAttrVal.Str())
+	}
+	cloudRegionAttrVal, ok := res.Attributes().Get("cloud.region")
+	assert.True(t, ok)
+	if ok {
+		assert.Equal(t, "cloud.region-val", cloudRegionAttrVal.Str())
+	}
 	dbSystemVersionAttrVal, ok := res.Attributes().Get("db.system.version")
 	assert.True(t, ok)
 	if ok {

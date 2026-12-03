@@ -309,6 +309,36 @@ func NewLogsBuilder(lbc LogsBuilderConfig, settings receiver.Settings) *LogsBuil
 		resourceAttributeIncludeFilter:   make(map[string]strmatch.Matcher),
 		resourceAttributeExcludeFilter:   make(map[string]strmatch.Matcher),
 	}
+	if lbc.ResourceAttributes.AwsRdsDbInstanceIdentifier.EventsInclude != nil {
+		lb.resourceAttributeIncludeFilter["aws.rds.db_instance.identifier"] = strmatch.New(lbc.ResourceAttributes.AwsRdsDbInstanceIdentifier.EventsInclude)
+	}
+	if lbc.ResourceAttributes.AwsRdsDbInstanceIdentifier.EventsExclude != nil {
+		lb.resourceAttributeExcludeFilter["aws.rds.db_instance.identifier"] = strmatch.New(lbc.ResourceAttributes.AwsRdsDbInstanceIdentifier.EventsExclude)
+	}
+	if lbc.ResourceAttributes.AwsRdsEndpoint.EventsInclude != nil {
+		lb.resourceAttributeIncludeFilter["aws.rds.endpoint"] = strmatch.New(lbc.ResourceAttributes.AwsRdsEndpoint.EventsInclude)
+	}
+	if lbc.ResourceAttributes.AwsRdsEndpoint.EventsExclude != nil {
+		lb.resourceAttributeExcludeFilter["aws.rds.endpoint"] = strmatch.New(lbc.ResourceAttributes.AwsRdsEndpoint.EventsExclude)
+	}
+	if lbc.ResourceAttributes.CloudPlatform.EventsInclude != nil {
+		lb.resourceAttributeIncludeFilter["cloud.platform"] = strmatch.New(lbc.ResourceAttributes.CloudPlatform.EventsInclude)
+	}
+	if lbc.ResourceAttributes.CloudPlatform.EventsExclude != nil {
+		lb.resourceAttributeExcludeFilter["cloud.platform"] = strmatch.New(lbc.ResourceAttributes.CloudPlatform.EventsExclude)
+	}
+	if lbc.ResourceAttributes.CloudProvider.EventsInclude != nil {
+		lb.resourceAttributeIncludeFilter["cloud.provider"] = strmatch.New(lbc.ResourceAttributes.CloudProvider.EventsInclude)
+	}
+	if lbc.ResourceAttributes.CloudProvider.EventsExclude != nil {
+		lb.resourceAttributeExcludeFilter["cloud.provider"] = strmatch.New(lbc.ResourceAttributes.CloudProvider.EventsExclude)
+	}
+	if lbc.ResourceAttributes.CloudRegion.EventsInclude != nil {
+		lb.resourceAttributeIncludeFilter["cloud.region"] = strmatch.New(lbc.ResourceAttributes.CloudRegion.EventsInclude)
+	}
+	if lbc.ResourceAttributes.CloudRegion.EventsExclude != nil {
+		lb.resourceAttributeExcludeFilter["cloud.region"] = strmatch.New(lbc.ResourceAttributes.CloudRegion.EventsExclude)
+	}
 	if lbc.ResourceAttributes.DbSystemVersion.EventsInclude != nil {
 		lb.resourceAttributeIncludeFilter["db.system.version"] = strmatch.New(lbc.ResourceAttributes.DbSystemVersion.EventsInclude)
 	}

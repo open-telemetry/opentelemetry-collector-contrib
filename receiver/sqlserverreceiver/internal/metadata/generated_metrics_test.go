@@ -645,6 +645,11 @@ func TestMetricsBuilder(t *testing.T) {
 			mb.RecordSqlserverWorktableCacheHitRatioDataPoint(ts, 1)
 
 			rb := mb.NewResourceBuilder()
+			rb.SetAwsRdsDbInstanceIdentifier("aws.rds.db_instance.identifier-val")
+			rb.SetAwsRdsEndpoint("aws.rds.endpoint-val")
+			rb.SetCloudPlatform("cloud.platform-val")
+			rb.SetCloudProvider("cloud.provider-val")
+			rb.SetCloudRegion("cloud.region-val")
 			rb.SetDbSystemVersion("db.system.version-val")
 			rb.SetHostName("host.name-val")
 			rb.SetServerAddress("server.address-val")

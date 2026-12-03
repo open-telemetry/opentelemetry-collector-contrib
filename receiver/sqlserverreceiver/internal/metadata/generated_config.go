@@ -3683,6 +3683,181 @@ func DefaultEventsConfig() EventsConfig {
 	}
 }
 
+// AwsRdsDbInstanceIdentifierResourceAttributeConfig provides config for the aws.rds.db_instance.identifier resource attribute.
+type AwsRdsDbInstanceIdentifierResourceAttributeConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+	// OverrideValue allows users to override the value of this resource attribute.
+	OverrideValue *string `mapstructure:"override_value"`
+	// Experimental: MetricsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
+	// Experimental: MetricsExclude defines a list of filters for attribute values.
+	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
+	// MetricsInclude has higher priority than MetricsExclude.
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
+	// Experimental: EventsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only events with matching resource attribute values will be emitted.
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
+	// Experimental: EventsExclude defines a list of filters for attribute values.
+	// If the list is not empty, events with matching resource attribute values will not be emitted.
+	// EventsInclude has higher priority than EventsExclude.
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
+
+	enabledSetByUser bool
+}
+
+func (rac *AwsRdsDbInstanceIdentifierResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+	err := parser.Unmarshal(rac)
+	if err != nil {
+		return err
+	}
+	rac.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// AwsRdsEndpointResourceAttributeConfig provides config for the aws.rds.endpoint resource attribute.
+type AwsRdsEndpointResourceAttributeConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+	// OverrideValue allows users to override the value of this resource attribute.
+	OverrideValue *string `mapstructure:"override_value"`
+	// Experimental: MetricsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
+	// Experimental: MetricsExclude defines a list of filters for attribute values.
+	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
+	// MetricsInclude has higher priority than MetricsExclude.
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
+	// Experimental: EventsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only events with matching resource attribute values will be emitted.
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
+	// Experimental: EventsExclude defines a list of filters for attribute values.
+	// If the list is not empty, events with matching resource attribute values will not be emitted.
+	// EventsInclude has higher priority than EventsExclude.
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
+
+	enabledSetByUser bool
+}
+
+func (rac *AwsRdsEndpointResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+	err := parser.Unmarshal(rac)
+	if err != nil {
+		return err
+	}
+	rac.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// CloudPlatformResourceAttributeConfig provides config for the cloud.platform resource attribute.
+type CloudPlatformResourceAttributeConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+	// OverrideValue allows users to override the value of this resource attribute.
+	OverrideValue *string `mapstructure:"override_value"`
+	// Experimental: MetricsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
+	// Experimental: MetricsExclude defines a list of filters for attribute values.
+	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
+	// MetricsInclude has higher priority than MetricsExclude.
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
+	// Experimental: EventsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only events with matching resource attribute values will be emitted.
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
+	// Experimental: EventsExclude defines a list of filters for attribute values.
+	// If the list is not empty, events with matching resource attribute values will not be emitted.
+	// EventsInclude has higher priority than EventsExclude.
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
+
+	enabledSetByUser bool
+}
+
+func (rac *CloudPlatformResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+	err := parser.Unmarshal(rac)
+	if err != nil {
+		return err
+	}
+	rac.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// CloudProviderResourceAttributeConfig provides config for the cloud.provider resource attribute.
+type CloudProviderResourceAttributeConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+	// OverrideValue allows users to override the value of this resource attribute.
+	OverrideValue *string `mapstructure:"override_value"`
+	// Experimental: MetricsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
+	// Experimental: MetricsExclude defines a list of filters for attribute values.
+	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
+	// MetricsInclude has higher priority than MetricsExclude.
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
+	// Experimental: EventsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only events with matching resource attribute values will be emitted.
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
+	// Experimental: EventsExclude defines a list of filters for attribute values.
+	// If the list is not empty, events with matching resource attribute values will not be emitted.
+	// EventsInclude has higher priority than EventsExclude.
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
+
+	enabledSetByUser bool
+}
+
+func (rac *CloudProviderResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+	err := parser.Unmarshal(rac)
+	if err != nil {
+		return err
+	}
+	rac.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// CloudRegionResourceAttributeConfig provides config for the cloud.region resource attribute.
+type CloudRegionResourceAttributeConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+	// OverrideValue allows users to override the value of this resource attribute.
+	OverrideValue *string `mapstructure:"override_value"`
+	// Experimental: MetricsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
+	// Experimental: MetricsExclude defines a list of filters for attribute values.
+	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
+	// MetricsInclude has higher priority than MetricsExclude.
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
+	// Experimental: EventsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only events with matching resource attribute values will be emitted.
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
+	// Experimental: EventsExclude defines a list of filters for attribute values.
+	// If the list is not empty, events with matching resource attribute values will not be emitted.
+	// EventsInclude has higher priority than EventsExclude.
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
+
+	enabledSetByUser bool
+}
+
+func (rac *CloudRegionResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+	err := parser.Unmarshal(rac)
+	if err != nil {
+		return err
+	}
+	rac.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // DbSystemVersionResourceAttributeConfig provides config for the db.system.version resource attribute.
 type DbSystemVersionResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
@@ -4082,21 +4257,41 @@ func (rac *SqlserverInstanceNameResourceAttributeConfig) Unmarshal(parser *confm
 
 // ResourceAttributesConfig provides config for sql_server resource attributes.
 type ResourceAttributesConfig struct {
-	DbSystemVersion       DbSystemVersionResourceAttributeConfig       `mapstructure:"db.system.version"`
-	HostName              HostNameResourceAttributeConfig              `mapstructure:"host.name"`
-	ServerAddress         ServerAddressResourceAttributeConfig         `mapstructure:"server.address"`
-	ServerPort            ServerPortResourceAttributeConfig            `mapstructure:"server.port"`
-	ServiceInstanceID     ServiceInstanceIDResourceAttributeConfig     `mapstructure:"service.instance.id"`
-	ServiceName           ServiceNameResourceAttributeConfig           `mapstructure:"service.name"`
-	ServiceNamespace      ServiceNamespaceResourceAttributeConfig      `mapstructure:"service.namespace"`
-	SqlserverComputerName SqlserverComputerNameResourceAttributeConfig `mapstructure:"sqlserver.computer.name"`
-	SqlserverDatabaseName SqlserverDatabaseNameResourceAttributeConfig `mapstructure:"sqlserver.database.name"`
-	SqlserverDbEdition    SqlserverDbEditionResourceAttributeConfig    `mapstructure:"sqlserver.db.edition"`
-	SqlserverInstanceName SqlserverInstanceNameResourceAttributeConfig `mapstructure:"sqlserver.instance.name"`
+	AwsRdsDbInstanceIdentifier AwsRdsDbInstanceIdentifierResourceAttributeConfig `mapstructure:"aws.rds.db_instance.identifier"`
+	AwsRdsEndpoint             AwsRdsEndpointResourceAttributeConfig             `mapstructure:"aws.rds.endpoint"`
+	CloudPlatform              CloudPlatformResourceAttributeConfig              `mapstructure:"cloud.platform"`
+	CloudProvider              CloudProviderResourceAttributeConfig              `mapstructure:"cloud.provider"`
+	CloudRegion                CloudRegionResourceAttributeConfig                `mapstructure:"cloud.region"`
+	DbSystemVersion            DbSystemVersionResourceAttributeConfig            `mapstructure:"db.system.version"`
+	HostName                   HostNameResourceAttributeConfig                   `mapstructure:"host.name"`
+	ServerAddress              ServerAddressResourceAttributeConfig              `mapstructure:"server.address"`
+	ServerPort                 ServerPortResourceAttributeConfig                 `mapstructure:"server.port"`
+	ServiceInstanceID          ServiceInstanceIDResourceAttributeConfig          `mapstructure:"service.instance.id"`
+	ServiceName                ServiceNameResourceAttributeConfig                `mapstructure:"service.name"`
+	ServiceNamespace           ServiceNamespaceResourceAttributeConfig           `mapstructure:"service.namespace"`
+	SqlserverComputerName      SqlserverComputerNameResourceAttributeConfig      `mapstructure:"sqlserver.computer.name"`
+	SqlserverDatabaseName      SqlserverDatabaseNameResourceAttributeConfig      `mapstructure:"sqlserver.database.name"`
+	SqlserverDbEdition         SqlserverDbEditionResourceAttributeConfig         `mapstructure:"sqlserver.db.edition"`
+	SqlserverInstanceName      SqlserverInstanceNameResourceAttributeConfig      `mapstructure:"sqlserver.instance.name"`
 }
 
 func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 	return ResourceAttributesConfig{
+		AwsRdsDbInstanceIdentifier: AwsRdsDbInstanceIdentifierResourceAttributeConfig{
+			Enabled: false,
+		},
+		AwsRdsEndpoint: AwsRdsEndpointResourceAttributeConfig{
+			Enabled: false,
+		},
+		CloudPlatform: CloudPlatformResourceAttributeConfig{
+			Enabled: false,
+		},
+		CloudProvider: CloudProviderResourceAttributeConfig{
+			Enabled: false,
+		},
+		CloudRegion: CloudRegionResourceAttributeConfig{
+			Enabled: false,
+		},
 		DbSystemVersion: DbSystemVersionResourceAttributeConfig{
 			Enabled: false,
 		},
@@ -4137,6 +4332,21 @@ func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 // For each enabled resource attribute with a non-nil OverrideValue,
 // the override replaces any existing value in the resource.
 func (rac *ResourceAttributesConfig) applyOverrideValues(res pcommon.Resource) {
+	if rac.AwsRdsDbInstanceIdentifier.Enabled && rac.AwsRdsDbInstanceIdentifier.OverrideValue != nil {
+		res.Attributes().PutStr("aws.rds.db_instance.identifier", *rac.AwsRdsDbInstanceIdentifier.OverrideValue)
+	}
+	if rac.AwsRdsEndpoint.Enabled && rac.AwsRdsEndpoint.OverrideValue != nil {
+		res.Attributes().PutStr("aws.rds.endpoint", *rac.AwsRdsEndpoint.OverrideValue)
+	}
+	if rac.CloudPlatform.Enabled && rac.CloudPlatform.OverrideValue != nil {
+		res.Attributes().PutStr("cloud.platform", *rac.CloudPlatform.OverrideValue)
+	}
+	if rac.CloudProvider.Enabled && rac.CloudProvider.OverrideValue != nil {
+		res.Attributes().PutStr("cloud.provider", *rac.CloudProvider.OverrideValue)
+	}
+	if rac.CloudRegion.Enabled && rac.CloudRegion.OverrideValue != nil {
+		res.Attributes().PutStr("cloud.region", *rac.CloudRegion.OverrideValue)
+	}
 	if rac.DbSystemVersion.Enabled && rac.DbSystemVersion.OverrideValue != nil {
 		res.Attributes().PutStr("db.system.version", *rac.DbSystemVersion.OverrideValue)
 	}

@@ -206,6 +206,9 @@ type dbProvider struct {
 	pool        ConnectionPool
 	numScrapers int
 	dbAuthID    configdbauth.ID
+	// rds holds the Amazon RDS identity seen in the server's TLS certificate.
+	// It is nil when no RDS identity resource attribute is enabled.
+	rds *rdsIdentityHolder
 
 	mu                      sync.Mutex
 	db                      *sql.DB
@@ -292,6 +295,7 @@ func (p *dbProvider) getDB() (*sql.DB, error) {
 				endpoint = fmt.Sprintf("%s:%d", endpoint, dsnConfig.Port)
 			}
 			username := dsnConfig.User
+			hookRDSIdentity(&dsnConfig, p.rds)
 			connector, err := mssql.NewSecurityTokenConnector(dsnConfig,
 				func(ctx context.Context) (string, error) {
 					credential, credentialErr := credentialProvider.GetCredential(ctx, dbauth.Request{
@@ -316,6 +320,11 @@ func (p *dbProvider) getDB() (*sql.DB, error) {
 			// Mode 2: DSN-based fedauth; the azuresql driver handles token
 			// acquisition internally using the fedauth= parameter value.
 			p.db, p.openErr = sql.Open("azuresql", p.dsn)
+		case p.rds != nil && dsnErr == nil:
+			// Mode 3 with Amazon RDS identity enabled: same as mode 3, but the
+			// server TLS certificate is inspected during the handshake.
+			hookRDSIdentity(&dsnConfig, p.rds)
+			p.db = sql.OpenDB(mssql.NewConnectorConfig(dsnConfig))
 		default:
 			// Mode 3: SQL Server auth or Kerberos (existing behavior).
 			p.db, p.openErr = sql.Open("sqlserver", p.dsn)
@@ -447,6 +456,9 @@ func setupSQLServerScrapers(params receiver.Settings, cfg *Config) ([]*sqlServer
 	// All scrapers of this receiver share a single connection pool so that the
 	// number of pools does not grow with the number of enabled queries.
 	provider := newDBProvider(cfg, len(queries))
+	if isRDSIdentityEnabled(&cfg.MetricsBuilderConfig.ResourceAttributes) {
+		provider.rds = &rdsIdentityHolder{logger: params.Logger}
+	}
 
 	var scrapers []*sqlServerScraperHelper
 	for i, query := range queries {
@@ -470,6 +482,7 @@ func setupSQLServerScrapers(params receiver.Settings, cfg *Config) ([]*sqlServer
 		if !cfg.DBAuth.IsEmpty() {
 			sqlServerScraper.startProviderFunc = provider.start
 		}
+		sqlServerScraper.rdsFromCertificate = provider.rds
 
 		scrapers = append(scrapers, sqlServerScraper)
 	}
@@ -505,6 +518,9 @@ func setupSQLServerLogsScrapers(params receiver.Settings, cfg *Config) ([]*sqlSe
 	// All scrapers of this receiver share a single connection pool so that the
 	// number of pools does not grow with the number of enabled queries.
 	provider := newDBProvider(cfg, len(queries))
+	if isRDSIdentityEnabled(&cfg.LogsBuilderConfig.ResourceAttributes) {
+		provider.rds = &rdsIdentityHolder{logger: params.Logger}
+	}
 
 	var scrapers []*sqlServerScraperHelper
 	for i, query := range queries {
@@ -542,6 +558,7 @@ func setupSQLServerLogsScrapers(params receiver.Settings, cfg *Config) ([]*sqlSe
 		if !cfg.DBAuth.IsEmpty() {
 			sqlServerScraper.startProviderFunc = provider.start
 		}
+		sqlServerScraper.rdsFromCertificate = provider.rds
 
 		scrapers = append(scrapers, sqlServerScraper)
 	}

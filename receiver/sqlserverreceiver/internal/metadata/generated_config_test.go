@@ -412,17 +412,22 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					},
 				},
 				ResourceAttributes: ResourceAttributesConfig{
-					DbSystemVersion:       DbSystemVersionResourceAttributeConfig{Enabled: true},
-					HostName:              HostNameResourceAttributeConfig{Enabled: true},
-					ServerAddress:         ServerAddressResourceAttributeConfig{Enabled: true},
-					ServerPort:            ServerPortResourceAttributeConfig{Enabled: true},
-					ServiceInstanceID:     ServiceInstanceIDResourceAttributeConfig{Enabled: true},
-					ServiceName:           ServiceNameResourceAttributeConfig{Enabled: true},
-					ServiceNamespace:      ServiceNamespaceResourceAttributeConfig{Enabled: true},
-					SqlserverComputerName: SqlserverComputerNameResourceAttributeConfig{Enabled: true},
-					SqlserverDatabaseName: SqlserverDatabaseNameResourceAttributeConfig{Enabled: true},
-					SqlserverDbEdition:    SqlserverDbEditionResourceAttributeConfig{Enabled: true},
-					SqlserverInstanceName: SqlserverInstanceNameResourceAttributeConfig{Enabled: true},
+					AwsRdsDbInstanceIdentifier: AwsRdsDbInstanceIdentifierResourceAttributeConfig{Enabled: true},
+					AwsRdsEndpoint:             AwsRdsEndpointResourceAttributeConfig{Enabled: true},
+					CloudPlatform:              CloudPlatformResourceAttributeConfig{Enabled: true},
+					CloudProvider:              CloudProviderResourceAttributeConfig{Enabled: true},
+					CloudRegion:                CloudRegionResourceAttributeConfig{Enabled: true},
+					DbSystemVersion:            DbSystemVersionResourceAttributeConfig{Enabled: true},
+					HostName:                   HostNameResourceAttributeConfig{Enabled: true},
+					ServerAddress:              ServerAddressResourceAttributeConfig{Enabled: true},
+					ServerPort:                 ServerPortResourceAttributeConfig{Enabled: true},
+					ServiceInstanceID:          ServiceInstanceIDResourceAttributeConfig{Enabled: true},
+					ServiceName:                ServiceNameResourceAttributeConfig{Enabled: true},
+					ServiceNamespace:           ServiceNamespaceResourceAttributeConfig{Enabled: true},
+					SqlserverComputerName:      SqlserverComputerNameResourceAttributeConfig{Enabled: true},
+					SqlserverDatabaseName:      SqlserverDatabaseNameResourceAttributeConfig{Enabled: true},
+					SqlserverDbEdition:         SqlserverDbEditionResourceAttributeConfig{Enabled: true},
+					SqlserverInstanceName:      SqlserverInstanceNameResourceAttributeConfig{Enabled: true},
 				},
 			},
 		},
@@ -815,17 +820,22 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					},
 				},
 				ResourceAttributes: ResourceAttributesConfig{
-					DbSystemVersion:       DbSystemVersionResourceAttributeConfig{Enabled: false},
-					HostName:              HostNameResourceAttributeConfig{Enabled: false},
-					ServerAddress:         ServerAddressResourceAttributeConfig{Enabled: false},
-					ServerPort:            ServerPortResourceAttributeConfig{Enabled: false},
-					ServiceInstanceID:     ServiceInstanceIDResourceAttributeConfig{Enabled: false},
-					ServiceName:           ServiceNameResourceAttributeConfig{Enabled: false},
-					ServiceNamespace:      ServiceNamespaceResourceAttributeConfig{Enabled: false},
-					SqlserverComputerName: SqlserverComputerNameResourceAttributeConfig{Enabled: false},
-					SqlserverDatabaseName: SqlserverDatabaseNameResourceAttributeConfig{Enabled: false},
-					SqlserverDbEdition:    SqlserverDbEditionResourceAttributeConfig{Enabled: false},
-					SqlserverInstanceName: SqlserverInstanceNameResourceAttributeConfig{Enabled: false},
+					AwsRdsDbInstanceIdentifier: AwsRdsDbInstanceIdentifierResourceAttributeConfig{Enabled: false},
+					AwsRdsEndpoint:             AwsRdsEndpointResourceAttributeConfig{Enabled: false},
+					CloudPlatform:              CloudPlatformResourceAttributeConfig{Enabled: false},
+					CloudProvider:              CloudProviderResourceAttributeConfig{Enabled: false},
+					CloudRegion:                CloudRegionResourceAttributeConfig{Enabled: false},
+					DbSystemVersion:            DbSystemVersionResourceAttributeConfig{Enabled: false},
+					HostName:                   HostNameResourceAttributeConfig{Enabled: false},
+					ServerAddress:              ServerAddressResourceAttributeConfig{Enabled: false},
+					ServerPort:                 ServerPortResourceAttributeConfig{Enabled: false},
+					ServiceInstanceID:          ServiceInstanceIDResourceAttributeConfig{Enabled: false},
+					ServiceName:                ServiceNameResourceAttributeConfig{Enabled: false},
+					ServiceNamespace:           ServiceNamespaceResourceAttributeConfig{Enabled: false},
+					SqlserverComputerName:      SqlserverComputerNameResourceAttributeConfig{Enabled: false},
+					SqlserverDatabaseName:      SqlserverDatabaseNameResourceAttributeConfig{Enabled: false},
+					SqlserverDbEdition:         SqlserverDbEditionResourceAttributeConfig{Enabled: false},
+					SqlserverInstanceName:      SqlserverInstanceNameResourceAttributeConfig{Enabled: false},
 				},
 			},
 		},
@@ -833,7 +843,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadMetricsBuilderConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(SqlserverAccessScanRateMetricConfig{}, SqlserverAttentionRateMetricConfig{}, SqlserverAvailabilityGroupDatabaseReplicaQueueRateMetricConfig{}, SqlserverAvailabilityGroupDatabaseReplicaQueueSizeMetricConfig{}, SqlserverAvailabilityGroupDatabaseReplicaSecondaryLagMetricConfig{}, SqlserverBatchRequestRateMetricConfig{}, SqlserverBatchSQLCompilationRateMetricConfig{}, SqlserverBatchSQLRecompilationRateMetricConfig{}, SqlserverClrExecutionTimeMetricConfig{}, SqlserverComputerUptimeMetricConfig{}, SqlserverConnectionResetRateMetricConfig{}, SqlserverCPUCountMetricConfig{}, SqlserverCPUUtilizationMetricConfig{}, SqlserverCursorCountMetricConfig{}, SqlserverCursorMemoryUsageMetricConfig{}, SqlserverCursorPlanCountMetricConfig{}, SqlserverCursorRequestRateMetricConfig{}, SqlserverDatabaseBackupOrRestoreRateMetricConfig{}, SqlserverDatabaseCountMetricConfig{}, SqlserverDatabaseExecutionErrorsMetricConfig{}, SqlserverDatabaseFullScanRateMetricConfig{}, SqlserverDatabaseIoMetricConfig{}, SqlserverDatabaseLatencyMetricConfig{}, SqlserverDatabaseOperationsMetricConfig{}, SqlserverDatabaseTempdbSpaceMetricConfig{}, SqlserverDatabaseTempdbVersionStoreSizeMetricConfig{}, SqlserverDeadlockRateMetricConfig{}, SqlserverDiskIoMetricConfig{}, SqlserverDiskOperationsMetricConfig{}, SqlserverErrorRateMetricConfig{}, SqlserverExtentOperationRateMetricConfig{}, SqlserverGhostRecordSkippedRateMetricConfig{}, SqlserverHostMemoryLimitMetricConfig{}, SqlserverHostMemoryUsageMetricConfig{}, SqlserverIndexFragmentationMetricConfig{}, SqlserverIndexPageCountMetricConfig{}, SqlserverIndexPageUtilizationMetricConfig{}, SqlserverIndexRecordCountMetricConfig{}, SqlserverIndexSearchRateMetricConfig{}, SqlserverIndexSizeMetricConfig{}, SqlserverLatchSuperlatchCountMetricConfig{}, SqlserverLatchSuperlatchTransitionRateMetricConfig{}, SqlserverLatchWaitRateMetricConfig{}, SqlserverLatchWaitTimeAvgMetricConfig{}, SqlserverLatchWaitTimeTotalMetricConfig{}, SqlserverLockBlockCountMetricConfig{}, SqlserverLockEscalationRateMetricConfig{}, SqlserverLockMemoryMetricConfig{}, SqlserverLockRequestRateMetricConfig{}, SqlserverLockTimeoutRateMetricConfig{}, SqlserverLockWaitCountMetricConfig{}, SqlserverLockWaitRateMetricConfig{}, SqlserverLockWaitTimeAvgMetricConfig{}, SqlserverLockWaitTimeTotalMetricConfig{}, SqlserverLoginRateMetricConfig{}, SqlserverLogoutRateMetricConfig{}, SqlserverMemoryAreaMetricConfig{}, SqlserverMemoryCacheObjectCountMetricConfig{}, SqlserverMemoryGrantsPendingCountMetricConfig{}, SqlserverMemoryPageCountMetricConfig{}, SqlserverMemoryUsageMetricConfig{}, SqlserverOsWaitDurationMetricConfig{}, SqlserverPageAllocationRateMetricConfig{}, SqlserverPageBufferCacheFreeListStallsRateMetricConfig{}, SqlserverPageBufferCacheHitRatioMetricConfig{}, SqlserverPageCheckpointFlushRateMetricConfig{}, SqlserverPageCompressionRateMetricConfig{}, SqlserverPageLazyWriteRateMetricConfig{}, SqlserverPageLifeExpectancyMetricConfig{}, SqlserverPageLookupRateMetricConfig{}, SqlserverPageOperationRateMetricConfig{}, SqlserverPageReadAheadRateMetricConfig{}, SqlserverPageSplitRateMetricConfig{}, SqlserverParameterizationRateMetricConfig{}, SqlserverPlanExecutionRateMetricConfig{}, SqlserverProcessesBlockedMetricConfig{}, SqlserverRecompilationRatioMetricConfig{}, SqlserverReplicaDataRateMetricConfig{}, SqlserverResourcePoolDiskOperationsMetricConfig{}, SqlserverResourcePoolDiskThrottledReadRateMetricConfig{}, SqlserverResourcePoolDiskThrottledWriteRateMetricConfig{}, SqlserverScanPointRevalidationRateMetricConfig{}, SqlserverStoredProcedureInvocationRateMetricConfig{}, SqlserverTableCountMetricConfig{}, SqlserverTaskCountMetricConfig{}, SqlserverTaskRateMetricConfig{}, SqlserverTempdbAllocationWaitersCountMetricConfig{}, SqlserverTempdbFileSizeMetricConfig{}, SqlserverThreadPoolTaskCountMetricConfig{}, SqlserverTransactionDelayMetricConfig{}, SqlserverTransactionMirrorWriteRateMetricConfig{}, SqlserverTransactionRateMetricConfig{}, SqlserverTransactionWriteRateMetricConfig{}, SqlserverTransactionLogFlushDataRateMetricConfig{}, SqlserverTransactionLogFlushRateMetricConfig{}, SqlserverTransactionLogFlushWaitRateMetricConfig{}, SqlserverTransactionLogGrowthCountMetricConfig{}, SqlserverTransactionLogShrinkCountMetricConfig{}, SqlserverTransactionLogUsageMetricConfig{}, SqlserverUserConnectionCountMetricConfig{}, SqlserverWorkerRequestCountMetricConfig{}, SqlserverWorkerThreadCountMetricConfig{}, SqlserverWorktableCacheHitRatioMetricConfig{}, DbSystemVersionResourceAttributeConfig{}, HostNameResourceAttributeConfig{}, ServerAddressResourceAttributeConfig{}, ServerPortResourceAttributeConfig{}, ServiceInstanceIDResourceAttributeConfig{}, ServiceNameResourceAttributeConfig{}, ServiceNamespaceResourceAttributeConfig{}, SqlserverComputerNameResourceAttributeConfig{}, SqlserverDatabaseNameResourceAttributeConfig{}, SqlserverDbEditionResourceAttributeConfig{}, SqlserverInstanceNameResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(SqlserverAccessScanRateMetricConfig{}, SqlserverAttentionRateMetricConfig{}, SqlserverAvailabilityGroupDatabaseReplicaQueueRateMetricConfig{}, SqlserverAvailabilityGroupDatabaseReplicaQueueSizeMetricConfig{}, SqlserverAvailabilityGroupDatabaseReplicaSecondaryLagMetricConfig{}, SqlserverBatchRequestRateMetricConfig{}, SqlserverBatchSQLCompilationRateMetricConfig{}, SqlserverBatchSQLRecompilationRateMetricConfig{}, SqlserverClrExecutionTimeMetricConfig{}, SqlserverComputerUptimeMetricConfig{}, SqlserverConnectionResetRateMetricConfig{}, SqlserverCPUCountMetricConfig{}, SqlserverCPUUtilizationMetricConfig{}, SqlserverCursorCountMetricConfig{}, SqlserverCursorMemoryUsageMetricConfig{}, SqlserverCursorPlanCountMetricConfig{}, SqlserverCursorRequestRateMetricConfig{}, SqlserverDatabaseBackupOrRestoreRateMetricConfig{}, SqlserverDatabaseCountMetricConfig{}, SqlserverDatabaseExecutionErrorsMetricConfig{}, SqlserverDatabaseFullScanRateMetricConfig{}, SqlserverDatabaseIoMetricConfig{}, SqlserverDatabaseLatencyMetricConfig{}, SqlserverDatabaseOperationsMetricConfig{}, SqlserverDatabaseTempdbSpaceMetricConfig{}, SqlserverDatabaseTempdbVersionStoreSizeMetricConfig{}, SqlserverDeadlockRateMetricConfig{}, SqlserverDiskIoMetricConfig{}, SqlserverDiskOperationsMetricConfig{}, SqlserverErrorRateMetricConfig{}, SqlserverExtentOperationRateMetricConfig{}, SqlserverGhostRecordSkippedRateMetricConfig{}, SqlserverHostMemoryLimitMetricConfig{}, SqlserverHostMemoryUsageMetricConfig{}, SqlserverIndexFragmentationMetricConfig{}, SqlserverIndexPageCountMetricConfig{}, SqlserverIndexPageUtilizationMetricConfig{}, SqlserverIndexRecordCountMetricConfig{}, SqlserverIndexSearchRateMetricConfig{}, SqlserverIndexSizeMetricConfig{}, SqlserverLatchSuperlatchCountMetricConfig{}, SqlserverLatchSuperlatchTransitionRateMetricConfig{}, SqlserverLatchWaitRateMetricConfig{}, SqlserverLatchWaitTimeAvgMetricConfig{}, SqlserverLatchWaitTimeTotalMetricConfig{}, SqlserverLockBlockCountMetricConfig{}, SqlserverLockEscalationRateMetricConfig{}, SqlserverLockMemoryMetricConfig{}, SqlserverLockRequestRateMetricConfig{}, SqlserverLockTimeoutRateMetricConfig{}, SqlserverLockWaitCountMetricConfig{}, SqlserverLockWaitRateMetricConfig{}, SqlserverLockWaitTimeAvgMetricConfig{}, SqlserverLockWaitTimeTotalMetricConfig{}, SqlserverLoginRateMetricConfig{}, SqlserverLogoutRateMetricConfig{}, SqlserverMemoryAreaMetricConfig{}, SqlserverMemoryCacheObjectCountMetricConfig{}, SqlserverMemoryGrantsPendingCountMetricConfig{}, SqlserverMemoryPageCountMetricConfig{}, SqlserverMemoryUsageMetricConfig{}, SqlserverOsWaitDurationMetricConfig{}, SqlserverPageAllocationRateMetricConfig{}, SqlserverPageBufferCacheFreeListStallsRateMetricConfig{}, SqlserverPageBufferCacheHitRatioMetricConfig{}, SqlserverPageCheckpointFlushRateMetricConfig{}, SqlserverPageCompressionRateMetricConfig{}, SqlserverPageLazyWriteRateMetricConfig{}, SqlserverPageLifeExpectancyMetricConfig{}, SqlserverPageLookupRateMetricConfig{}, SqlserverPageOperationRateMetricConfig{}, SqlserverPageReadAheadRateMetricConfig{}, SqlserverPageSplitRateMetricConfig{}, SqlserverParameterizationRateMetricConfig{}, SqlserverPlanExecutionRateMetricConfig{}, SqlserverProcessesBlockedMetricConfig{}, SqlserverRecompilationRatioMetricConfig{}, SqlserverReplicaDataRateMetricConfig{}, SqlserverResourcePoolDiskOperationsMetricConfig{}, SqlserverResourcePoolDiskThrottledReadRateMetricConfig{}, SqlserverResourcePoolDiskThrottledWriteRateMetricConfig{}, SqlserverScanPointRevalidationRateMetricConfig{}, SqlserverStoredProcedureInvocationRateMetricConfig{}, SqlserverTableCountMetricConfig{}, SqlserverTaskCountMetricConfig{}, SqlserverTaskRateMetricConfig{}, SqlserverTempdbAllocationWaitersCountMetricConfig{}, SqlserverTempdbFileSizeMetricConfig{}, SqlserverThreadPoolTaskCountMetricConfig{}, SqlserverTransactionDelayMetricConfig{}, SqlserverTransactionMirrorWriteRateMetricConfig{}, SqlserverTransactionRateMetricConfig{}, SqlserverTransactionWriteRateMetricConfig{}, SqlserverTransactionLogFlushDataRateMetricConfig{}, SqlserverTransactionLogFlushRateMetricConfig{}, SqlserverTransactionLogFlushWaitRateMetricConfig{}, SqlserverTransactionLogGrowthCountMetricConfig{}, SqlserverTransactionLogShrinkCountMetricConfig{}, SqlserverTransactionLogUsageMetricConfig{}, SqlserverUserConnectionCountMetricConfig{}, SqlserverWorkerRequestCountMetricConfig{}, SqlserverWorkerThreadCountMetricConfig{}, SqlserverWorktableCacheHitRatioMetricConfig{}, AwsRdsDbInstanceIdentifierResourceAttributeConfig{}, AwsRdsEndpointResourceAttributeConfig{}, CloudPlatformResourceAttributeConfig{}, CloudProviderResourceAttributeConfig{}, CloudRegionResourceAttributeConfig{}, DbSystemVersionResourceAttributeConfig{}, HostNameResourceAttributeConfig{}, ServerAddressResourceAttributeConfig{}, ServerPortResourceAttributeConfig{}, ServiceInstanceIDResourceAttributeConfig{}, ServiceNameResourceAttributeConfig{}, ServiceNamespaceResourceAttributeConfig{}, SqlserverComputerNameResourceAttributeConfig{}, SqlserverDatabaseNameResourceAttributeConfig{}, SqlserverDbEditionResourceAttributeConfig{}, SqlserverInstanceNameResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}
@@ -1315,40 +1325,50 @@ func TestResourceAttributesConfig(t *testing.T) {
 		{
 			name: "all_set",
 			want: ResourceAttributesConfig{
-				DbSystemVersion:       DbSystemVersionResourceAttributeConfig{Enabled: true},
-				HostName:              HostNameResourceAttributeConfig{Enabled: true},
-				ServerAddress:         ServerAddressResourceAttributeConfig{Enabled: true},
-				ServerPort:            ServerPortResourceAttributeConfig{Enabled: true},
-				ServiceInstanceID:     ServiceInstanceIDResourceAttributeConfig{Enabled: true},
-				ServiceName:           ServiceNameResourceAttributeConfig{Enabled: true},
-				ServiceNamespace:      ServiceNamespaceResourceAttributeConfig{Enabled: true},
-				SqlserverComputerName: SqlserverComputerNameResourceAttributeConfig{Enabled: true},
-				SqlserverDatabaseName: SqlserverDatabaseNameResourceAttributeConfig{Enabled: true},
-				SqlserverDbEdition:    SqlserverDbEditionResourceAttributeConfig{Enabled: true},
-				SqlserverInstanceName: SqlserverInstanceNameResourceAttributeConfig{Enabled: true},
+				AwsRdsDbInstanceIdentifier: AwsRdsDbInstanceIdentifierResourceAttributeConfig{Enabled: true},
+				AwsRdsEndpoint:             AwsRdsEndpointResourceAttributeConfig{Enabled: true},
+				CloudPlatform:              CloudPlatformResourceAttributeConfig{Enabled: true},
+				CloudProvider:              CloudProviderResourceAttributeConfig{Enabled: true},
+				CloudRegion:                CloudRegionResourceAttributeConfig{Enabled: true},
+				DbSystemVersion:            DbSystemVersionResourceAttributeConfig{Enabled: true},
+				HostName:                   HostNameResourceAttributeConfig{Enabled: true},
+				ServerAddress:              ServerAddressResourceAttributeConfig{Enabled: true},
+				ServerPort:                 ServerPortResourceAttributeConfig{Enabled: true},
+				ServiceInstanceID:          ServiceInstanceIDResourceAttributeConfig{Enabled: true},
+				ServiceName:                ServiceNameResourceAttributeConfig{Enabled: true},
+				ServiceNamespace:           ServiceNamespaceResourceAttributeConfig{Enabled: true},
+				SqlserverComputerName:      SqlserverComputerNameResourceAttributeConfig{Enabled: true},
+				SqlserverDatabaseName:      SqlserverDatabaseNameResourceAttributeConfig{Enabled: true},
+				SqlserverDbEdition:         SqlserverDbEditionResourceAttributeConfig{Enabled: true},
+				SqlserverInstanceName:      SqlserverInstanceNameResourceAttributeConfig{Enabled: true},
 			},
 		},
 		{
 			name: "none_set",
 			want: ResourceAttributesConfig{
-				DbSystemVersion:       DbSystemVersionResourceAttributeConfig{Enabled: false},
-				HostName:              HostNameResourceAttributeConfig{Enabled: false},
-				ServerAddress:         ServerAddressResourceAttributeConfig{Enabled: false},
-				ServerPort:            ServerPortResourceAttributeConfig{Enabled: false},
-				ServiceInstanceID:     ServiceInstanceIDResourceAttributeConfig{Enabled: false},
-				ServiceName:           ServiceNameResourceAttributeConfig{Enabled: false},
-				ServiceNamespace:      ServiceNamespaceResourceAttributeConfig{Enabled: false},
-				SqlserverComputerName: SqlserverComputerNameResourceAttributeConfig{Enabled: false},
-				SqlserverDatabaseName: SqlserverDatabaseNameResourceAttributeConfig{Enabled: false},
-				SqlserverDbEdition:    SqlserverDbEditionResourceAttributeConfig{Enabled: false},
-				SqlserverInstanceName: SqlserverInstanceNameResourceAttributeConfig{Enabled: false},
+				AwsRdsDbInstanceIdentifier: AwsRdsDbInstanceIdentifierResourceAttributeConfig{Enabled: false},
+				AwsRdsEndpoint:             AwsRdsEndpointResourceAttributeConfig{Enabled: false},
+				CloudPlatform:              CloudPlatformResourceAttributeConfig{Enabled: false},
+				CloudProvider:              CloudProviderResourceAttributeConfig{Enabled: false},
+				CloudRegion:                CloudRegionResourceAttributeConfig{Enabled: false},
+				DbSystemVersion:            DbSystemVersionResourceAttributeConfig{Enabled: false},
+				HostName:                   HostNameResourceAttributeConfig{Enabled: false},
+				ServerAddress:              ServerAddressResourceAttributeConfig{Enabled: false},
+				ServerPort:                 ServerPortResourceAttributeConfig{Enabled: false},
+				ServiceInstanceID:          ServiceInstanceIDResourceAttributeConfig{Enabled: false},
+				ServiceName:                ServiceNameResourceAttributeConfig{Enabled: false},
+				ServiceNamespace:           ServiceNamespaceResourceAttributeConfig{Enabled: false},
+				SqlserverComputerName:      SqlserverComputerNameResourceAttributeConfig{Enabled: false},
+				SqlserverDatabaseName:      SqlserverDatabaseNameResourceAttributeConfig{Enabled: false},
+				SqlserverDbEdition:         SqlserverDbEditionResourceAttributeConfig{Enabled: false},
+				SqlserverInstanceName:      SqlserverInstanceNameResourceAttributeConfig{Enabled: false},
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadResourceAttributesConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(DbSystemVersionResourceAttributeConfig{}, HostNameResourceAttributeConfig{}, ServerAddressResourceAttributeConfig{}, ServerPortResourceAttributeConfig{}, ServiceInstanceIDResourceAttributeConfig{}, ServiceNameResourceAttributeConfig{}, ServiceNamespaceResourceAttributeConfig{}, SqlserverComputerNameResourceAttributeConfig{}, SqlserverDatabaseNameResourceAttributeConfig{}, SqlserverDbEditionResourceAttributeConfig{}, SqlserverInstanceNameResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(AwsRdsDbInstanceIdentifierResourceAttributeConfig{}, AwsRdsEndpointResourceAttributeConfig{}, CloudPlatformResourceAttributeConfig{}, CloudProviderResourceAttributeConfig{}, CloudRegionResourceAttributeConfig{}, DbSystemVersionResourceAttributeConfig{}, HostNameResourceAttributeConfig{}, ServerAddressResourceAttributeConfig{}, ServerPortResourceAttributeConfig{}, ServiceInstanceIDResourceAttributeConfig{}, ServiceNameResourceAttributeConfig{}, ServiceNamespaceResourceAttributeConfig{}, SqlserverComputerNameResourceAttributeConfig{}, SqlserverDatabaseNameResourceAttributeConfig{}, SqlserverDbEditionResourceAttributeConfig{}, SqlserverInstanceNameResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}
@@ -1356,6 +1376,11 @@ func TestResourceAttributesConfig(t *testing.T) {
 
 func TestResourceAttributesOverrideConfig(t *testing.T) {
 	cfg := loadResourceAttributesConfig(t, "override_set")
+	assert.NotNil(t, cfg.AwsRdsDbInstanceIdentifier.OverrideValue, "override_value should be set for aws.rds.db_instance.identifier")
+	assert.NotNil(t, cfg.AwsRdsEndpoint.OverrideValue, "override_value should be set for aws.rds.endpoint")
+	assert.NotNil(t, cfg.CloudPlatform.OverrideValue, "override_value should be set for cloud.platform")
+	assert.NotNil(t, cfg.CloudProvider.OverrideValue, "override_value should be set for cloud.provider")
+	assert.NotNil(t, cfg.CloudRegion.OverrideValue, "override_value should be set for cloud.region")
 	assert.NotNil(t, cfg.DbSystemVersion.OverrideValue, "override_value should be set for db.system.version")
 	assert.NotNil(t, cfg.HostName.OverrideValue, "override_value should be set for host.name")
 	assert.NotNil(t, cfg.ServerAddress.OverrideValue, "override_value should be set for server.address")

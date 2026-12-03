@@ -21,6 +21,26 @@ status:
     seeking_new: true
 
 resource_attributes:
+  aws.rds.db_instance.identifier:
+    description: The Amazon RDS DB instance identifier (the CloudWatch DBInstanceIdentifier dimension). Taken from the RDS server TLS certificate, or from server.address when it is an RDS instance endpoint.
+    enabled: false
+    type: string
+  aws.rds.endpoint:
+    description: The canonical Amazon RDS instance endpoint, taken from the RDS server TLS certificate, or from server.address when it is an RDS instance endpoint.
+    enabled: false
+    type: string
+  cloud.platform:
+    description: The cloud platform. Set to aws_rds when the monitored instance is identified as Amazon RDS.
+    enabled: false
+    type: string
+  cloud.provider:
+    description: The cloud provider. Set to aws when the monitored instance is identified as Amazon RDS.
+    enabled: false
+    type: string
+  cloud.region:
+    description: The cloud region of the monitored Amazon RDS instance.
+    enabled: false
+    type: string
   db.system.version:
     description: The database version of the instance. Examples include "15.0.4261.1".
     enabled: false

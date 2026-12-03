@@ -1451,6 +1451,11 @@ top query
 
 | Name | Description | Values | Enabled | Semantic Convention | Stability |
 | ---- | ----------- | ------ | ------- | ------------------- | --------- |
+| aws.rds.db_instance.identifier | The Amazon RDS DB instance identifier (the CloudWatch DBInstanceIdentifier dimension). Taken from the RDS server TLS certificate, or from server.address when it is an RDS instance endpoint. | Any Str | false | - | - |
+| aws.rds.endpoint | The canonical Amazon RDS instance endpoint, taken from the RDS server TLS certificate, or from server.address when it is an RDS instance endpoint. | Any Str | false | - | - |
+| cloud.platform | The cloud platform. Set to aws_rds when the monitored instance is identified as Amazon RDS. | Any Str | false | - | - |
+| cloud.provider | The cloud provider. Set to aws when the monitored instance is identified as Amazon RDS. | Any Str | false | - | - |
+| cloud.region | The cloud region of the monitored Amazon RDS instance. | Any Str | false | - | - |
 | db.system.version | The database version of the instance. Examples include "15.0.4261.1". | Any Str | false | - | - |
 | host.name | The host name of SQL Server | Any Str | true | - | - |
 | server.address | The address of the monitored SQL Server instance. A loopback target (for example localhost or 127.0.0.1) is reported as the host name of the machine running the collector, since the instance is co-located with it. | Any Str | true | - | - |
