@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/distribution/reference v0.6.0
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261201174533-4e78b49de7a0
+	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261202074122-3e0413406cee
 	go.uber.org/goleak v1.3.0
 	go.uber.org/zap v1.28.0
 )
