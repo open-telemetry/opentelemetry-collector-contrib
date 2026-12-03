@@ -11,7 +11,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -202,7 +205,7 @@ func TestOAuthJwtGrantTypeSettings(t *testing.T) {
 			assert.Equal(t, test.settings.Scopes, rc.Scopes)
 			assert.Equal(t, test.settings.TokenURL, rc.TokenURL)
 			assert.EqualValues(t, test.settings.ClientCertificateKey, rc.PrivateKey)
-			assert.Equal(t, test.settings.ClientID, rc.Subject)
+			assert.Equal(t, test.settings.ClientID, rc.ClientID)
 			assert.Equal(t, test.settings.SignatureAlgorithm, rc.SigningAlgorithm.Name)
 			assert.Equal(t, test.settings.ClientCertificateKeyID, rc.PrivateKeyID)
 			assert.Equal(t, test.settings.EndpointParams, rc.EndpointParams)
@@ -860,4 +863,69 @@ func TestJwtOAuthClientIDFile(t *testing.T) {
 
 	assert.Equal(t, "testcreds", gotIss)
 	assert.Equal(t, "testcreds", gotSub)
+}
+
+func TestJwtOAuthClientIDFileReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "client-id")
+	require.NoError(t, os.WriteFile(path, []byte("first-id"), 0o600))
+
+	var mu sync.Mutex
+	var gotIss, gotSub string
+	var tokenRequests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		jwtParts := strings.Split(r.FormValue("assertion"), ".")
+		if len(jwtParts) != 3 {
+			http.Error(w, "expected JWT to have 3 parts", http.StatusBadRequest)
+			return
+		}
+		payload, err := base64.RawURLEncoding.DecodeString(jwtParts[1])
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var claims struct {
+			Iss string `json:"iss"`
+			Sub string `json:"sub"`
+		}
+		if err := json.Unmarshal(payload, &claims); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		gotIss, gotSub = claims.Iss, claims.Sub
+		tokenRequests++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"abc","token_type":"Bearer","expires_in":1}`))
+	}))
+	defer server.Close()
+
+	oauth2Authenticator, err := newClientAuthenticator(&Config{
+		ClientIDFile:             path,
+		ClientCertificateKeyFile: "testdata/client.key",
+		GrantType:                grantTypeJWTBearer,
+		TokenURL:                 server.URL,
+	}, zap.NewNop())
+	require.NoError(t, err)
+
+	_, err = oauth2Authenticator.Token(t.Context())
+	require.NoError(t, err)
+	mu.Lock()
+	assert.Equal(t, "first-id", gotIss)
+	assert.Equal(t, "first-id", gotSub)
+	mu.Unlock()
+
+	require.NoError(t, os.WriteFile(path, []byte("second-id"), 0o600))
+	_, err = oauth2Authenticator.Token(t.Context())
+	require.NoError(t, err)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, 2, tokenRequests, "both calls must reach the token endpoint")
+	assert.Equal(t, "second-id", gotIss)
+	assert.Equal(t, "second-id", gotSub)
 }
