@@ -175,6 +175,8 @@ func getPrometheusConfig(cfg *Config, logger *zap.Logger) (*prometheusreceiver.C
 	scrapeConfig.Scheme = scheme
 	scrapeConfig.MetricsPath = cfg.MetricsPath
 	scrapeConfig.Params = cfg.Params
+	scrapeConfig.BodySizeLimit = cfg.BodySizeLimit
+	scrapeConfig.SampleLimit = cfg.SampleLimit
 	// Match the prometheus receiver, which sets this in PromConfig.Validate.
 	scrapeConfig.ScrapeFallbackProtocol = config.PrometheusText0_0_4
 	scrapeConfig.ServiceDiscoveryConfigs = discovery.Configs{
@@ -258,6 +260,10 @@ func unsupportedHTTPSettings(cc confighttp.ClientConfig) []string {
 	}
 	if cc.Cookies.HasValue() {
 		keys = append(keys, "cookies")
+	}
+	// The scrape body size is limited with body_size_limit instead.
+	if cc.ResponseBody.HasValue() {
+		keys = append(keys, "response_body")
 	}
 	if cc.ForceAttemptHTTP2 != defaults.ForceAttemptHTTP2 {
 		keys = append(keys, "force_attempt_http2")

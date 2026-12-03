@@ -46,6 +46,13 @@ redacts the password when it loads the scrape config, so a proxy URL with
 credentials is rejected at configuration validation. See
 [#52081](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52081).
 - `params` (default = `{}`): The query parameters to pass to the metrics endpoint. If specified, params are appended to `metrics_path` to form the URL with which the target is scraped.
+- `body_size_limit` (default = `0`): The maximum uncompressed size of a scrape
+response body, such as `10MiB`. A larger body fails the scrape. `0` means no
+limit. Setting a limit is recommended when scraping targets you do not trust,
+because a compressed response can expand to a much larger body.
+- `sample_limit` (default = `0`): The maximum number of samples accepted per
+scrape. A scrape with more samples fails and none of its samples are ingested.
+`0` means no limit.
 - `use_service_account` (default = `false`): Whether or not to use the
 Kubernetes Pod service account for authentication. The service account token file is
 re-read on each scrape, so rotated tokens are picked up without a restart.
@@ -68,7 +75,9 @@ Certificate, key and CA files are re-read when they change, so
 
 Other HTTP client settings that the configuration accepts, such as `auth` and
 `compression`, are not applied to the scrape. Setting one of them to a
-non-default value logs a debug message at start that names it.
+non-default value logs a debug message at start that names it. Use
+`body_size_limit` instead of `response_body` to limit the size of a scrape
+response.
 
 Example:
 
