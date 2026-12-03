@@ -36,6 +36,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog v0.166.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.72.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/component/componentstatus v0.163.0
 	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/config/configauth v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/config/confighttp v1.72.1-0.20261202074122-3e0413406cee
@@ -50,13 +51,16 @@ require (
 	go.opentelemetry.io/collector/consumer v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/consumer/consumertest v0.166.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/exporter/exporterhelper v0.166.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/extension v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/pdata v1.72.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/otel v1.47.1-0.20261102082644-9c507082cd98
 	go.opentelemetry.io/otel/metric v1.47.1-0.20261102082644-9c507082cd98
 	go.opentelemetry.io/otel/sdk/metric v1.47.1-0.20261102082644-9c507082cd98
 	go.uber.org/goleak v1.3.0
 	go.uber.org/zap v1.28.0
 	golang.org/x/net v0.63.0
+	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
 )
 
@@ -244,7 +248,6 @@ require (
 	go.opentelemetry.io/collector/consumer/consumererror v0.166.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/consumer/xconsumer v0.166.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/exporter v1.72.1-0.20261202074122-3e0413406cee // indirect
-	go.opentelemetry.io/collector/extension v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/extension/extensionauth v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/extension/extensionmiddleware v0.166.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/extension/xextension v0.166.1-0.20261202074122-3e0413406cee // indirect
@@ -257,7 +260,6 @@ require (
 	go.opentelemetry.io/collector/pipeline/xpipeline v0.166.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/processor v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
-	go.opentelemetry.io/otel v1.47.1-0.20261102082644-9c507082cd98 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.47.1-0.20261102082644-9c507082cd98 // indirect
 	go.opentelemetry.io/otel/trace v1.47.1-0.20261102082644-9c507082cd98 // indirect
@@ -277,10 +279,8 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261019180522-ce908d29299b // indirect
-	google.golang.org/grpc v1.85.0 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
-	gopkg.in/yaml.v2 v2.4.0 // indirect
 	k8s.io/api v0.37.3 // indirect
 	k8s.io/apimachinery v0.37.3 // indirect
 	k8s.io/client-go v0.37.3 // indirect
