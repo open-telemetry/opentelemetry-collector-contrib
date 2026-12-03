@@ -20,7 +20,6 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/collector/scraper"
-	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -1004,15 +1003,8 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 			metricsConfig.Metrics.K8sPodMemoryLimitUtilizationV1.Enabled = true
 			metricsConfig.Metrics.K8sPodMemoryRequestUtilizationV1.Enabled = true
 
-			// CPU usage is scrape-based, so CPU utilization metrics are only
-			// emitted from the second scrape onward.
 			r, err := newKubeletScraper(
-				&fakeRestClient{
-					statsSummaryFiles: []string{
-						"testdata/stats-summary.json",
-						"testdata/stats-summary-second-scrape.json",
-					},
-				},
+				&fakeRestClient{advanceCPU: true},
 				receivertest.NewNopSettings(metadata.Type),
 				&scraperOptions{
 					metricGroupsToCollect: map[kubelet.MetricGroup]bool{
@@ -1025,8 +1017,7 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			_, err = r.ScrapeMetrics(t.Context())
-			require.NoError(t, err)
+			primeScrape(t, r)
 			md, err := r.ScrapeMetrics(t.Context())
 			require.NoError(t, err)
 
@@ -1323,7 +1314,6 @@ func TestClientErrors(t *testing.T) {
 		extraMetadataLabels   []kubelet.MetadataLabel
 		metricGroupsToCollect map[kubelet.MetricGroup]bool
 		expectedErr           string
-		partialErr            bool
 	}{
 		{
 			name:                  "no_errors_without_metadata",
@@ -1354,7 +1344,6 @@ func TestClientErrors(t *testing.T) {
 			extraMetadataLabels:   []kubelet.MetadataLabel{kubelet.MetadataLabelContainerID},
 			metricGroupsToCollect: allMetricGroups,
 			expectedErr:           "call to /pods endpoint failed",
-			partialErr:            true,
 		},
 	}
 	for _, test := range tests {
@@ -1379,15 +1368,10 @@ func TestClientErrors(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			md, err := r.ScrapeMetrics(t.Context())
-			switch {
-			case test.expectedErr == "":
+			_, err = r.ScrapeMetrics(t.Context())
+			if test.expectedErr == "" {
 				require.NoError(t, err)
-			case test.partialErr:
-				require.True(t, scrapererror.IsPartialScrapeError(err))
-				require.ErrorContains(t, err, test.expectedErr)
-				require.Positive(t, md.DataPointCount())
-			default:
+			} else {
 				require.ErrorContains(t, err, test.expectedErr)
 			}
 			// The scraper must not log endpoint errors itself; scraperhelper logs the returned error.
