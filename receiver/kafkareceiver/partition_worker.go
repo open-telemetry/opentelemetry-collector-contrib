@@ -40,14 +40,20 @@ type pc struct {
 	mailbox   *partitionMailbox
 	telemetry *partitionTelemetry
 	// skipConsume holds offsets this worker already finished above a rewind
-	// hole. It stays nil until a rewind writes it. Entries drop when the
-	// marked prefix advances past them, and the map dies with pc on rebalance.
-	skipConsume map[int64]struct{}
+	// hole, and whether message marking skipped each one, so the replay still
+	// counts it as dropped when the mark passes it. It stays nil until a
+	// rewind writes it. Entries drop when the marked prefix advances past
+	// them, and the map dies with pc on rebalance.
+	skipConsume map[int64]bool
 	// window tracks the records in flight when max_in_flight.records is above
 	// 1, across fetches. Only the worker goroutine sets it.
 	window *inflightWindow
 	// pauseReasons stores a bitmask of partitionPauseReason values.
 	pauseReasons atomic.Uint32
+	// paused is set while this assignment is terminally paused after an
+	// unmarked processing error. The partition_paused gauge reads it. lost()
+	// clears it.
+	paused atomic.Bool
 
 	// offsetLag holds the last reported offset lag
 	offsetLag atomic.Int64
@@ -310,6 +316,7 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 				pc.offsetLagReportable.Store(false)
 				pc.currentOffsetReportable.Store(false)
 				terminallyPaused = true
+				pc.paused.Store(true)
 			}
 			c.mu.RUnlock()
 			if !canPause {
@@ -401,8 +408,8 @@ func (c *franzConsumer) processRecordsConcurrent(pc *pc, p kgo.FetchTopicPartiti
 		}
 		pc.currentOffset.Store(msg.Offset)
 		size := inflightSize(msg)
-		if _, ok := pc.skipConsume[msg.Offset]; ok {
-			w.complete(w.push(msg, p.HighWatermark, size), nil)
+		if skipped, ok := pc.skipConsume[msg.Offset]; ok {
+			w.complete(w.push(msg, p.HighWatermark, size), nil, skipped)
 			continue
 		}
 		if !w.acquire(size) {
@@ -471,6 +478,10 @@ type inflightEntry struct {
 	// err is set when the record failed and message marking doesn't skip the
 	// failure. The mark can't move past it.
 	err error
+	// skipped is set when the record failed and message marking skips the
+	// failure. It counts as dropped once the mark passes it, not before: an
+	// earlier hole can still hand it to the next owner for a retry.
+	skipped bool
 }
 
 // inflightWindow holds the in-flight calls of one partition across fetches.
@@ -560,11 +571,12 @@ func (w *inflightWindow) hasRoom(size int) bool {
 	return cfg.Bytes == 0 || w.inflightBytes == 0 || w.inflightBytes+size <= cfg.Bytes
 }
 
-// start runs handleMessage for e on its own goroutine. The caller must have
+// start runs processRecord for e on its own goroutine. The caller must have
 // called acquire.
 func (w *inflightWindow) start(e *inflightEntry) {
 	w.wg.Go(func() {
-		w.complete(e, w.c.handleMessage(w.pc, e.rec))
+		skipped, err := w.c.processRecord(w.pc, e.rec)
+		w.complete(e, err, skipped)
 		// Free the slot after complete, so a worker woken in acquire already
 		// sees failed. The bytes stay held until the mark passes the record.
 		w.mu.Lock()
@@ -575,12 +587,13 @@ func (w *inflightWindow) start(e *inflightEntry) {
 }
 
 // complete records that e finished, with err set when message marking doesn't
-// skip the failure. It moves the mark over every finished record at the front,
-// frees their bytes, and reports lag when the mark moves.
-func (w *inflightWindow) complete(e *inflightEntry, err error) {
+// skip the failure and skipped set when it does. It moves the mark over every
+// finished record at the front, frees their bytes, counts the skipped ones
+// among them as dropped, and reports lag when the mark moves.
+func (w *inflightWindow) complete(e *inflightEntry, err error, skipped bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	e.done, e.err = true, err
+	e.done, e.err, e.skipped = true, err, skipped
 	if err != nil && !w.failed {
 		w.failed = true
 		select {
@@ -589,9 +602,13 @@ func (w *inflightWindow) complete(e *inflightEntry, err error) {
 		}
 	}
 	var last *inflightEntry
+	var dropped int64
 	for len(w.entries) > 0 && w.entries[0].done && w.entries[0].err == nil {
 		last = w.entries[0]
 		w.inflightBytes -= last.size
+		if last.skipped {
+			dropped++
+		}
 		// Drop the pointer so a marked record's payload can be collected.
 		w.entries[0] = nil
 		w.entries = w.entries[1:]
@@ -601,22 +618,26 @@ func (w *inflightWindow) complete(e *inflightEntry, err error) {
 	}
 	w.lastMarked = last.rec.Offset
 	w.c.markCommitRecords(w.pc, last.rec.Topic, last.rec.Partition, last.rec)
+	if dropped > 0 {
+		w.c.countDropped(w.pc, dropped)
+	}
 	w.pc.offsetLag.Store((last.hw - 1) - last.rec.Offset)
 	w.pc.offsetLagReportable.Store(true)
 }
 
 // rememberFinished adds the records that finished above the failed one to
-// pc.skipConsume, so the replay doesn't send them to Consume again. The caller
-// holds mu and the window has drained.
+// pc.skipConsume, so the replay doesn't send them to Consume again. A skipped
+// failure keeps that disposition, so the replay counts it as dropped when the
+// mark passes it. The caller holds mu and the window has drained.
 func (w *inflightWindow) rememberFinished() {
 	for _, e := range w.entries[1:] {
 		if !e.done || e.err != nil {
 			continue
 		}
 		if w.pc.skipConsume == nil {
-			w.pc.skipConsume = make(map[int64]struct{})
+			w.pc.skipConsume = make(map[int64]bool)
 		}
-		w.pc.skipConsume[e.rec.Offset] = struct{}{}
+		w.pc.skipConsume[e.rec.Offset] = e.skipped
 	}
 }
 
