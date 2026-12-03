@@ -13,14 +13,16 @@ $defs:
         x-optional: true
         $ref: sasl_x_auth_2_config
   flow_control:
-    description: FlowControl defines the configuration for what to do in backpressure scenarios, e.g. memorylimiter errors
+    description: FlowControl defines the configuration for what to do in backpressure
+      scenarios, e.g. memorylimiter errors
     type: object
     properties:
       delayed_retry:
         x-optional: true
         $ref: flow_control_delayed_retry
   flow_control_delayed_retry:
-    description: FlowControlDelayedRetry represents the strategy of waiting for a defined amount of time (in time.Duration) and attempt redelivery
+    description: FlowControlDelayedRetry represents the strategy of waiting for a
+      defined amount of time (in time.Duration) and attempt redelivery
     type: object
     properties:
       delay:
@@ -55,7 +57,8 @@ properties:
   flow_control:
     $ref: flow_control
   max_unacknowledged:
-    description: The maximum number of unacknowledged messages the Solace broker can transmit, to configure AMQP Link
+    description: The maximum number of unacknowledged messages the Solace broker can
+      transmit, to configure AMQP Link
     type: integer
     x-customType: int32
   queue:

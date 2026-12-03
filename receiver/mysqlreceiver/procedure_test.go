@@ -246,25 +246,31 @@ func TestScrapeProcedureStatements(t *testing.T) {
 			timerWait: wait, cpuTime: wait / 2, rowsExamined: 10, rowsSent: 1, rowsAffected: 2,
 		}
 	}
-	mc := &mockClient{
-		topProcedures: []topProcedure{proc("a", 1), proc("idle", 1)},
-		procedureStatements: []procedureStatement{
-			stmt("idle", "SELECT 1", 40, 1),
-			stmt("a", "UPDATE t SET v = 1", 30, 2_000_000_000_000),
-			stmt("a", "SELECT * FROM t WHERE pw = 'other'", 20, 3_000_000_000_000),
-			stmt("a", "SELECT * FROM t WHERE pw = 'hunter2'", 10, 1_000_000_000_000),
-		},
+	// Rows already in the history before the collector starts.
+	old := []procedureStatement{
+		stmt("idle", "SELECT 1", 40, 1),
+		stmt("a", "SELECT 'before the collector'", 30, 1),
 	}
+	mc := &mockClient{topProcedures: []topProcedure{proc("a", 1), proc("idle", 1)}, procedureStatements: old}
 	s := newTopProcedureScraper(t, mc)
 	s.config.LogsBuilderConfig.Events.DbServerProcedureStatement.Enabled = true
 	s.lb = metadata.NewLogsBuilder(s.config.LogsBuilderConfig, receivertest.NewNopSettings(metadata.Type))
 
-	_, err := s.scrapeTopProcedureFunc(t.Context()) // seeding scrape reports no routine
+	// The seeding scrape reports no routine, but it still moves the watermark past the old rows.
+	logs, err := s.scrapeTopProcedureFunc(t.Context())
 	require.NoError(t, err)
-	require.Zero(t, mc.statementCalls, "no routine was reported, so history is not read")
+	assert.Empty(t, recordsByEvent(logs)["db.server.procedure_statement"])
+	assert.Equal(t, 1, mc.statementCalls)
+	assert.Equal(t, uint64(40), s.procedureStatementEnd)
 
 	mc.topProcedures = []topProcedure{proc("a", 2), proc("idle", 1)}
-	logs, err := s.scrapeTopProcedureFunc(t.Context())
+	mc.procedureStatements = append([]procedureStatement{
+		stmt("a", "UPDATE t SET v = 1", 60, 2_000_000_000_000),
+		stmt("a", "SELECT * FROM t WHERE pw = 'other'", 50, 3_000_000_000_000),
+		stmt("a", "SELECT * FROM t WHERE pw = 'hunter2'", 45, 1_000_000_000_000),
+		stmt("idle", "SELECT 2", 42, 1),
+	}, old...)
+	logs, err = s.scrapeTopProcedureFunc(t.Context())
 	require.NoError(t, err)
 
 	records := recordsByEvent(logs)["db.server.procedure_statement"]
@@ -286,15 +292,13 @@ func TestScrapeProcedureStatements(t *testing.T) {
 	text, _ := grouped["db.query.text"].(string)
 	assert.NotContains(t, text, "hunter2")
 	assert.NotContains(t, text, "other")
+	assert.Equal(t, uint64(60), s.procedureStatementEnd)
 
 	// Rows already emitted are not counted again.
 	mc.topProcedures = []topProcedure{proc("a", 3), proc("idle", 1)}
 	logs, err = s.scrapeTopProcedureFunc(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, recordsByEvent(logs)["db.server.procedure_statement"])
-	assert.Equal(t, uint64(30), s.procedureStatementEnd[routineKey{"shop", "procedure", "a"}])
-	_, tracked := s.procedureStatementEnd[routineKey{"shop", "procedure", "idle"}]
-	assert.False(t, tracked, "a routine that was never reported has no watermark")
 }
 
 // A statement that starts first but finishes last shows up in the history after a later-starting
@@ -330,52 +334,74 @@ func TestScrapeProcedureStatementsLateFinisher(t *testing.T) {
 	assert.Contains(t, got, "SLEEP")
 }
 
-// A routine first reported after its statements ran still emits them, and a server restart (timers
-// start again from 0) resets the watermark instead of hiding every later statement.
-func TestScrapeProcedureStatementsFirstReportAndRestart(t *testing.T) {
+// Statements are emitted only for the interval their routine was reported in, so a routine that was
+// idle, left the sampled list, or was first reported later does not get its earlier rows back.
+func TestScrapeProcedureStatementsIntervalBoundaries(t *testing.T) {
 	proc := func(name string, count int64) topProcedure {
 		return topProcedure{schemaName: "shop", name: name, objectType: "procedure", countStar: count, sumTimerWait: count}
 	}
 	stmt := func(name, text string, end uint64) procedureStatement {
 		return procedureStatement{schemaName: "shop", name: name, objectType: "procedure", sqlText: text, timerEnd: end, timerWait: 1}
 	}
-	mc := &mockClient{
-		topProcedures: []topProcedure{proc("a", 1), proc("b", 1)},
-		procedureStatements: []procedureStatement{
-			stmt("b", "SELECT 'b'", 50),
-			stmt("a", "SELECT 'a'", 100),
-		},
+	mc := &mockClient{topProcedures: []topProcedure{proc("a", 1), proc("b", 1)}}
+	s := newTopProcedureScraper(t, mc)
+	s.config.LogsBuilderConfig.Events.DbServerProcedureStatement.Enabled = true
+	s.lb = metadata.NewLogsBuilder(s.config.LogsBuilderConfig, receivertest.NewNopSettings(metadata.Type))
+	emitted := func() []string {
+		logs, err := s.scrapeTopProcedureFunc(t.Context())
+		require.NoError(t, err)
+		var names []string
+		for _, r := range recordsByEvent(logs)["db.server.procedure_statement"] {
+			names = append(names, r.Attributes().AsRaw()["db.stored_procedure.name"].(string))
+		}
+		return names
 	}
+	emitted() // seeding
+
+	// Only a is reported, so b's row is consumed without being emitted.
+	mc.topProcedures = []topProcedure{proc("a", 2), proc("b", 1)}
+	mc.procedureStatements = []procedureStatement{stmt("a", "SELECT 'a'", 100), stmt("b", "SELECT 'b'", 50)}
+	assert.Equal(t, []string{"a"}, emitted())
+
+	// b is reported later: its earlier row belongs to the previous interval and is not emitted.
+	mc.topProcedures = []topProcedure{proc("a", 2), proc("b", 2)}
+	assert.Empty(t, emitted())
+
+	// a leaves the sampled list and comes back: its old row is not emitted again.
+	mc.topProcedures = []topProcedure{proc("b", 2)}
+	assert.Empty(t, emitted())
+	mc.topProcedures = []topProcedure{proc("a", 3), proc("b", 2)}
+	assert.Empty(t, emitted())
+
+	// New rows after that are still picked up.
+	mc.topProcedures = []topProcedure{proc("a", 4), proc("b", 2)}
+	mc.procedureStatements = append([]procedureStatement{stmt("a", "SELECT 'again'", 120)}, mc.procedureStatements...)
+	assert.Equal(t, []string{"a"}, emitted())
+}
+
+// A server restart starts the timers again from 0, so the newest row falls below the watermark and
+// the watermark is reset instead of hiding every later statement.
+func TestScrapeProcedureStatementsRestart(t *testing.T) {
+	proc := func(count int64) topProcedure {
+		return topProcedure{schemaName: "shop", name: "a", objectType: "procedure", countStar: count, sumTimerWait: count}
+	}
+	stmt := func(text string, end uint64) procedureStatement {
+		return procedureStatement{schemaName: "shop", name: "a", objectType: "procedure", sqlText: text, timerEnd: end, timerWait: 1}
+	}
+	mc := &mockClient{topProcedures: []topProcedure{proc(5)}, procedureStatements: []procedureStatement{stmt("SELECT 1", 100)}}
 	s := newTopProcedureScraper(t, mc)
 	s.config.LogsBuilderConfig.Events.DbServerProcedureStatement.Enabled = true
 	s.lb = metadata.NewLogsBuilder(s.config.LogsBuilderConfig, receivertest.NewNopSettings(metadata.Type))
 	_, err := s.scrapeTopProcedureFunc(t.Context())
 	require.NoError(t, err)
+	require.Equal(t, uint64(100), s.procedureStatementEnd)
 
-	// Only a runs this interval, so b's earlier row must not be consumed or lost.
-	mc.topProcedures = []topProcedure{proc("a", 2), proc("b", 1)}
+	mc.topProcedures = []topProcedure{proc(1)} // counters fall back after the restart
+	mc.procedureStatements = []procedureStatement{stmt("SELECT 'after restart'", 5)}
 	logs, err := s.scrapeTopProcedureFunc(t.Context())
 	require.NoError(t, err)
-	records := recordsByEvent(logs)["db.server.procedure_statement"]
-	require.Len(t, records, 1)
-	assert.Equal(t, "a", records[0].Attributes().AsRaw()["db.stored_procedure.name"])
-
-	// b is reported for the first time, and its older row (end 50 < a's watermark 100) is emitted.
-	mc.topProcedures = []topProcedure{proc("a", 2), proc("b", 2)}
-	logs, err = s.scrapeTopProcedureFunc(t.Context())
-	require.NoError(t, err)
-	records = recordsByEvent(logs)["db.server.procedure_statement"]
-	require.Len(t, records, 1)
-	assert.Equal(t, "b", records[0].Attributes().AsRaw()["db.stored_procedure.name"])
-
-	// Server restart: counters fall back and timers restart, so the newest row is below the watermark.
-	mc.topProcedures = []topProcedure{proc("a", 1), proc("b", 2)}
-	mc.procedureStatements = []procedureStatement{stmt("a", "SELECT 'a after restart'", 5)}
-	logs, err = s.scrapeTopProcedureFunc(t.Context())
-	require.NoError(t, err)
-	records = recordsByEvent(logs)["db.server.procedure_statement"]
-	require.Len(t, records, 1)
-	assert.Equal(t, uint64(5), s.procedureStatementEnd[routineKey{"shop", "procedure", "a"}])
+	require.Len(t, recordsByEvent(logs)["db.server.procedure_statement"], 1)
+	assert.Equal(t, uint64(5), s.procedureStatementEnd)
 }
 
 func TestConfigValidate_ProcedureStatement(t *testing.T) {

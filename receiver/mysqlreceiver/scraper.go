@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,12 +79,12 @@ type mySQLScraper struct {
 
 	// warnedHiddenDefinitions limits the missing SHOW_ROUTINE warning to once per scraper.
 	warnedHiddenDefinitions bool
-	// procedureStatementEnd holds, per routine, the highest timer_end already emitted on
-	// db.server.procedure_statement, so history rows seen in an earlier scrape are not counted twice.
-	// It is kept per routine so a routine that is first reported later still emits the statements
-	// already in the history, and it is keyed on timer_end because a statement appears in the history
+	// procedureStatementEnd is the highest timer_end seen in events_statements_history on any routine,
+	// so history rows from an earlier scrape are not counted twice. It advances over every row each
+	// scrape, reported or not, so a routine's statements are emitted only for the interval in which the
+	// routine itself was reported. It is keyed on timer_end because a statement appears in the history
 	// only when it finishes, which can be after a later-starting statement finished.
-	procedureStatementEnd map[routineKey]uint64
+	procedureStatementEnd uint64
 
 	// Feature gates regarding resource attributes
 	renameCommands bool
@@ -391,8 +392,10 @@ func (m *mySQLScraper) scrapeTopProcedures(now pcommon.Timestamp, errs *scrapere
 	if len(reported) > 0 && m.config.LogsBuilderConfig.Events.DbServerProcedureDefinition.Enabled {
 		m.scrapeProcedureDefinitions(now, reported, errs)
 	}
-	if len(reported) > 0 && m.config.LogsBuilderConfig.Events.DbServerProcedureStatement.Enabled {
-		m.scrapeProcedureStatements(now, reported, procedures, errs)
+	// Runs even when nothing was reported, so the first (seeding) scrape and idle intervals still move
+	// the watermark past rows that belong to intervals the routines were not reported in.
+	if m.config.LogsBuilderConfig.Events.DbServerProcedureStatement.Enabled {
+		m.scrapeProcedureStatements(now, reported, errs)
 	}
 }
 
@@ -408,7 +411,7 @@ const maxProcedureStatementRows = 10000
 // just reported on db.server.top_procedure. Rows come from events_statements_history, which is a
 // sample (last N statements per thread), so counts are not exact. Statements have no digest inside a
 // routine, so they are grouped by obfuscated text. A statement that cannot be obfuscated is dropped.
-func (m *mySQLScraper) scrapeProcedureStatements(now pcommon.Timestamp, reported, sampled []topProcedure, errs *scrapererror.ScrapeErrors) {
+func (m *mySQLScraper) scrapeProcedureStatements(now pcommon.Timestamp, reported []topProcedure, errs *scrapererror.ScrapeErrors) {
 	stmts, err := m.sqlclient.getProcedureStatements(maxProcedureStatementRows)
 	if err != nil {
 		m.logger.Error("Failed to fetch procedure statements", zap.Error(err))
@@ -416,39 +419,19 @@ func (m *mySQLScraper) scrapeProcedureStatements(now pcommon.Timestamp, reported
 		return
 	}
 
-	// Forget routines that are no longer sampled so the watermark map stays bounded. A routine that is
-	// merely idle this interval is still sampled, so it keeps its watermark.
-	if m.procedureStatementEnd == nil {
-		m.procedureStatementEnd = map[routineKey]uint64{}
-	}
-	known := make(map[routineKey]struct{}, len(sampled))
-	for _, p := range sampled {
-		known[routineKey{p.schemaName, p.objectType, p.name}] = struct{}{}
-	}
-	for rk := range m.procedureStatementEnd {
-		if _, ok := known[rk]; !ok {
-			delete(m.procedureStatementEnd, rk)
-		}
-	}
-
 	wanted := make(map[routineKey]struct{}, len(reported))
 	for _, r := range reported {
 		wanted[routineKey{r.schemaName, r.objectType, r.name}] = struct{}{}
 	}
 
-	// The newest row of each reported routine, to detect a server restart: timers restart from 0, so a
-	// newest row older than the watermark means the watermark belongs to the previous server run.
-	newest := map[routineKey]uint64{}
+	// A newest row older than the watermark means the watermark belongs to the previous server run:
+	// timers restart from 0 on a restart.
+	var newest uint64
 	for _, st := range stmts {
-		rk := routineKey{st.schemaName, st.objectType, st.name}
-		if _, ok := wanted[rk]; ok && st.timerEnd > newest[rk] {
-			newest[rk] = st.timerEnd
-		}
+		newest = max(newest, st.timerEnd)
 	}
-	for rk, n := range newest {
-		if n < m.procedureStatementEnd[rk] {
-			m.procedureStatementEnd[rk] = 0
-		}
+	if newest > 0 && newest < m.procedureStatementEnd {
+		m.procedureStatementEnd = 0
 	}
 
 	type groupKey struct {
@@ -463,7 +446,7 @@ func (m *mySQLScraper) scrapeProcedureStatements(now pcommon.Timestamp, reported
 	var order []groupKey
 	for _, st := range stmts {
 		rk := routineKey{st.schemaName, st.objectType, st.name}
-		if _, ok := wanted[rk]; !ok || st.timerEnd <= m.procedureStatementEnd[rk] {
+		if _, ok := wanted[rk]; !ok || st.timerEnd <= m.procedureStatementEnd {
 			continue
 		}
 		text, obfErr := m.obfuscator.obfuscateSQLString(st.sqlText)
@@ -488,13 +471,8 @@ func (m *mySQLScraper) scrapeProcedureStatements(now pcommon.Timestamp, reported
 		g.sent += st.rowsSent
 		g.affected += st.rowsAffected
 	}
-	// Advance the watermarks only after every row is judged against the old value. Only reported
-	// routines advance, so a routine reported for the first time later still emits its earlier rows.
-	for rk, n := range newest {
-		if n > m.procedureStatementEnd[rk] {
-			m.procedureStatementEnd[rk] = n
-		}
-	}
+	// Advance only after every row is judged against the old value.
+	m.procedureStatementEnd = max(m.procedureStatementEnd, newest)
 
 	const picosPerSecond = 1_000_000_000_000.0
 	for _, gk := range order {
@@ -1444,6 +1422,17 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 		return
 	}
 
+	// Drop rows without digest_text before diffing and ranking. MySQL aggregates statements that
+	// overflow performance_schema_digests_size into a single row with NULL schema, digest and
+	// digest_text; that row cannot be obfuscated or attributed to a query and would otherwise
+	// occupy a top_query_count slot.
+	fetched := len(queries)
+	queries = slices.DeleteFunc(queries, func(q topQuery) bool { return q.digestText == "" })
+	if droppedQueries := fetched - len(queries); droppedQueries > 0 {
+		m.logger.Debug("dropped top queries due to missing digest_text",
+			zap.Int("count", droppedQueries))
+	}
+
 	sumTimerWaitInPicoSecondsDiff := make([]int64, len(queries))
 	for i, q := range queries {
 		if cached, diff := m.cacheAndDiff(q.schemaName, q.digest, "sum_timer_wait", q.sumTimerWaitInPicoSeconds); cached && diff > 0 {
@@ -1706,7 +1695,7 @@ type blockerJSONEntry struct {
 // deriveBlockingCount parses the raw blockers JSON and returns the
 // normalized JSON to emit as mysql.blocking.blocker.details and the blocker
 // count for mysql.blocking.blocker.count. An empty input means blocking
-// isn't measurable on this engine/version (MariaDB, MySQL <8.0.11) and is
+// isn't measurable on this engine/version (MariaDB, MySQL <8.0.14) and is
 // passed through as-is rather than normalized to "[]", so "not measured"
 // stays distinguishable from "measured and not blocked". Malformed JSON is
 // treated as "not blocked" rather than propagated.
