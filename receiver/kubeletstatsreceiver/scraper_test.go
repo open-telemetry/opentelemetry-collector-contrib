@@ -923,6 +923,8 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 			},
 		},
 		{
+			// EmitV1K8sConventions alone: the legacy metrics keep being emitted
+			// next to the new ones, since their names differ.
 			name:         "legacy_and_v1",
 			emitV1:       true,
 			expectedFile: "test_scraper_with_percent_semconv_legacy_and_v1_expected.yaml",
@@ -960,6 +962,12 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 				"k8s.pod.memory.limit.utilization",
 				"k8s.pod.memory.request.utilization",
 			},
+		},
+		{
+			// DontEmitV0K8sConventions alone: the legacy metrics are dropped and
+			// the new ones are not emitted yet, so nothing is emitted.
+			name:       "dont_emit_v0_only",
+			dontEmitV0: true,
 		},
 	}
 	for _, tt := range tests {
@@ -1013,6 +1021,10 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 
 			keepUtilizationMetrics(md)
 			require.ElementsMatch(t, tt.expectedNames, metricNames(md))
+			if tt.expectedFile == "" {
+				require.Zero(t, md.MetricCount())
+				return
+			}
 
 			expectedFile := filepath.Join("testdata", "scraper", tt.expectedFile)
 
