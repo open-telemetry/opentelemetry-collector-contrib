@@ -56,6 +56,13 @@ func (rb *ResourceBuilder) SetCloudRegion(val string) {
 	}
 }
 
+// SetCloudResourceID sets provided value as "cloud.resource_id" attribute.
+func (rb *ResourceBuilder) SetCloudResourceID(val string) {
+	if rb.config.CloudResourceID.Enabled {
+		rb.res.Attributes().PutStr("cloud.resource_id", val)
+	}
+}
+
 // SetFaasInstance sets provided value as "faas.instance" attribute.
 func (rb *ResourceBuilder) SetFaasInstance(val string) {
 	if rb.config.FaasInstance.Enabled {
