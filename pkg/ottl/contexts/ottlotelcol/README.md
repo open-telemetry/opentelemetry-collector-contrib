@@ -17,10 +17,24 @@ The following paths are supported.
 | otelcol.client.auth.attributes[""] | the value for a specific auth attribute key                                                                               | string, bool, int64, float64, pcommon.Map, pcommon.Slice, []byte or nil |
 | otelcol.grpc.metadata              | incoming gRPC metadata from the context                                                                                   | pcommon.Map                                                             |
 | otelcol.grpc.metadata[""]          | values slice for a specific incoming gRPC metadata key                                                                    | string or nil                                                           |
+| otelcol.resource.attributes        | a copy of the attributes of the Collector's own telemetry resource (`component.TelemetrySettings.Resource`)               | pcommon.Map                                                             |
+| otelcol.resource.attributes[""]    | the value for a specific Collector resource attribute key                                                                 | string, bool, int64, float64, pcommon.Map, pcommon.Slice, []byte or nil |
+| otelcol.resource.schema_url        | the schema URL for the Collector's telemetry resource (`component.TelemetrySettings.ResourceSchemaURL`)                   | string                                                                  |
 
 
 > [!NOTE]
 This context is read-only; any attempt to set these paths returns an error.
+
+Unlike the `client` and `grpc` paths, the `otelcol.resource.*` values are not read from the request context.
+They come from the `component.TelemetrySettings` passed when the parser is created, are captured at that moment, and are read-only.
+The `otelcol.resource.*` paths require the `pkg.ottl.otelcol.enableResourcePaths` feature gate to be enabled; see the [`pkg/ottl` README](../../README.md#pkgottlotelcolenableresourcepaths). When the gate is disabled, statements using them fail to parse.
+Values returned for `otelcol.resource.attributes` and for map or slice attributes are copies, so functions that modify their argument cannot change the Collector's resource.
+
+Example:
+
+```yaml
+- set(log.attributes["collector.instance.id"], otelcol.resource.attributes["service.instance.id"])
+```
 
 ## Security and best practices
 
@@ -66,6 +80,8 @@ Treat the following (and similar) keys as sensitive. Do not copy their values in
 | `x-api-key`, `api-key`           | API keys                              |
 | `x-auth-token`, `x-access-token` | Access tokens                         |
 | `proxy-authorization`            | Proxy credentials                     |
+
+Collector resource attributes (`otelcol.resource.attributes`) may contain host identifiers such as `host.name` or `host.id`; the same allowlisting advice applies when copying them into telemetry.
 
 This applies to **`otelcol.client.metadata["key"]`** and **`otelcol.grpc.metadata["key"]`**. 
 For **`otelcol.client.auth.attributes`**, treat the **entire** map as sensitive unless you know the auth extension only exposes non-secret attributes. 
