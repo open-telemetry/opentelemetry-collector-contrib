@@ -705,6 +705,11 @@ func TestPrometheusExporter_ContentNegotiation(t *testing.T) {
 			wantContentType: "text/plain; version=0.0.4; charset=utf-8; escaping=underscores",
 		},
 		{
+			name:            "unsupported UTF-8 offer falls back to underscore escaping",
+			accept:          "application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.9,text/plain;version=0.0.4;q=0.8",
+			wantContentType: "text/plain; version=0.0.4; charset=utf-8; escaping=underscores",
+		},
+		{
 			name:            "missing Accept header uses underscore escaping",
 			wantContentType: "text/plain; version=0.0.4; charset=utf-8; escaping=underscores",
 		},
