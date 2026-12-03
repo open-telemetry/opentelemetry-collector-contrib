@@ -261,10 +261,6 @@ func unsupportedHTTPSettings(cc confighttp.ClientConfig) []string {
 	if cc.Cookies.HasValue() {
 		keys = append(keys, "cookies")
 	}
-	// The scrape body size is limited with body_size_limit instead.
-	if cc.ResponseBody.HasValue() {
-		keys = append(keys, "response_body")
-	}
 	if cc.ForceAttemptHTTP2 != defaults.ForceAttemptHTTP2 {
 		keys = append(keys, "force_attempt_http2")
 	}
@@ -276,6 +272,9 @@ func unsupportedHTTPSettings(cc confighttp.ClientConfig) []string {
 	if cc.Keepalive.HasValue() != defaults.Keepalive.HasValue() ||
 		(cc.Keepalive.HasValue() && *cc.Keepalive.Get() != *defaults.Keepalive.Get()) {
 		keys = append(keys, "keepalive")
+	}
+	if cc.ResponseBody.HasValue() {
+		keys = append(keys, "response_body")
 	}
 	return keys
 }
