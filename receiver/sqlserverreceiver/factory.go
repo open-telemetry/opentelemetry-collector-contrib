@@ -207,6 +207,7 @@ type dbProvider struct {
 	numScrapers int
 	dbAuthID    configdbauth.ID
 
+	poolMu                  sync.Mutex
 	mu                      sync.Mutex
 	db                      *sql.DB
 	openErr                 error
@@ -268,25 +269,38 @@ func (p *dbProvider) start(host component.Host) error {
 //     driver, which handles token acquisition internally.
 //   - Default: opens with the "sqlserver" driver (SQL auth or Kerberos).
 func (p *dbProvider) getDB() (*sql.DB, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.poolMu.Lock()
+	defer p.poolMu.Unlock()
 
+	p.mu.Lock()
 	if p.closed {
+		p.mu.Unlock()
 		return nil, errDBProviderClosed
 	}
-	if !p.opened {
-		p.opened = true
-		p.db, p.openErr = p.openDB()
-		if p.openErr == nil && p.db != nil {
-			setConnectionPoolSettings(p.db, p.pool, p.numScrapers)
-		}
+	if p.opened {
+		db, err := p.db, p.openErr
+		p.mu.Unlock()
+		return db, err
 	}
-	return p.db, p.openErr
+	p.mu.Unlock()
+
+	db, err := p.openDB()
+	if err == nil && db != nil {
+		setConnectionPoolSettings(db, p.pool, p.numScrapers)
+	}
+	p.mu.Lock()
+	p.opened, p.db, p.openErr = true, db, err
+	p.mu.Unlock()
+	return db, err
 }
 
 // openDB creates an independently owned pool using the provider's authentication configuration.
-// The caller must hold p.mu.
 func (p *dbProvider) openDB() (db *sql.DB, openErr error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return nil, errDBProviderClosed
+	}
 	dsnConfig, dsnErr := msdsn.Parse(p.dsn)
 	switch {
 	case p.credentialProvider != nil:
@@ -334,16 +348,6 @@ func (p *dbProvider) openDB() (db *sql.DB, openErr error) {
 	return db, openErr
 }
 
-// openProbeDB opens a fresh pool for a single health probe.
-func (p *dbProvider) openProbeDB() (*sql.DB, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.closed {
-		return nil, errDBProviderClosed
-	}
-	return p.openDB()
-}
-
 func hasFedAuth(config msdsn.Config) bool {
 	return config.Parameters["fedauth"] != ""
 }
@@ -355,6 +359,8 @@ func (p *dbProvider) close() error {
 	if p == nil {
 		return nil
 	}
+	p.poolMu.Lock()
+	defer p.poolMu.Unlock()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -613,7 +619,7 @@ func setupConnectionHealthScraper(params receiver.Settings, cfg *Config, provide
 	}
 
 	id := component.NewIDWithName(metadata.Type, "connection-health")
-	health := newConnectionHealthScraper(id, provider.openProbeDB, sqlquery.NewDbClient, params, cfg)
+	health := newConnectionHealthScraper(id, provider.openDB, sqlquery.NewDbClient, params, cfg)
 	health.startProviderFunc = provider.start
 	return health
 }
