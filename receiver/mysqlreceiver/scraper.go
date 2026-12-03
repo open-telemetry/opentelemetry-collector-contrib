@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1160,6 +1161,17 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 		return
 	}
 
+	// Drop rows without digest_text before diffing and ranking. MySQL aggregates statements that
+	// overflow performance_schema_digests_size into a single row with NULL schema, digest and
+	// digest_text; that row cannot be obfuscated or attributed to a query and would otherwise
+	// occupy a top_query_count slot.
+	fetched := len(queries)
+	queries = slices.DeleteFunc(queries, func(q topQuery) bool { return q.digestText == "" })
+	if droppedQueries := fetched - len(queries); droppedQueries > 0 {
+		m.logger.Debug("dropped top queries due to missing digest_text",
+			zap.Int("count", droppedQueries))
+	}
+
 	sumTimerWaitInPicoSecondsDiff := make([]int64, len(queries))
 	for i, q := range queries {
 		if cached, diff := m.cacheAndDiff(q.schemaName, q.digest, "sum_timer_wait", q.sumTimerWaitInPicoSeconds); cached && diff > 0 {
@@ -1423,7 +1435,7 @@ type blockerJSONEntry struct {
 // deriveBlockingCount parses the raw blockers JSON and returns the
 // normalized JSON to emit as mysql.blocking.blocker.details and the blocker
 // count for mysql.blocking.blocker.count. An empty input means blocking
-// isn't measurable on this engine/version (MariaDB, MySQL <8.0.11) and is
+// isn't measurable on this engine/version (MariaDB, MySQL <8.0.14) and is
 // passed through as-is rather than normalized to "[]", so "not measured"
 // stays distinguishable from "measured and not blocked". Malformed JSON is
 // treated as "not blocked" rather than propagated.

@@ -173,10 +173,10 @@ attributes:
     enum: [waits, write_requests, writes, fsyncs]
     requirement_level: recommended
   mysql.blocking.blocker.count:
-    description: The number of concurrent InnoDB row-lock blockers currently holding a lock this session is waiting on. 0 indicates the session is not currently blocked, but also covers engines where blocking isn't measured (MariaDB, MySQL <8.0.11) -- an int can't carry that case separately. Check mysql.blocking.blocker.details to tell the two apart.
+    description: The number of concurrent InnoDB row-lock blockers currently holding a lock this session is waiting on. 0 indicates the session is not currently blocked, but also covers engines where blocking isn't measured (MariaDB, MySQL <8.0.14) -- an int can't carry that case separately. Check mysql.blocking.blocker.details to tell the two apart.
     type: int
   mysql.blocking.blocker.details:
-    description: A JSON array of {thread_id, session_id} tuples, one per concurrent InnoDB row-lock blocker for this session. Unordered. session_id is null when that blocker could not be resolved (e.g. it disconnected between reads). "[]" when measured and not blocked, empty string when blocking isn't measurable on this engine/version (MariaDB, MySQL <8.0.11).
+    description: A JSON array of {thread_id, session_id} tuples, one per concurrent InnoDB row-lock blocker for this session. Unordered. session_id is null when that blocker could not be resolved (e.g. it disconnected between reads). "[]" when measured and not blocked, empty string when blocking isn't measurable on this engine/version (MariaDB, MySQL <8.0.14).
     type: string
   mysql.client.name:
     description: The client driver's self-reported identity at connection time, e.g. "MySQL Connector/J" or "libmysql". Empty if the client reported no connect attributes or the connect-attrs feature is disabled server-side.
@@ -192,7 +192,7 @@ attributes:
     description: The statement digest SHA-256 value as a string of 64 hexadecimal characters, or empty if the statements_digest consumer is no.
     type: string
   mysql.events_statements_current.event_id:
-    description: statement.EVENT_ID from events_statements_current, an internal counter scoped to this thread that increases monotonically and changes only when a new statement begins. Paired with mysql.threads.thread_id, forms a compact, stable per-execution key for deduplicating a statement's rows across scrape cycles. Distinct from mysql.event_id, which follows the current wait event rather than the statement.
+    description: Identifier of the statement currently executing on the thread; changes only when a new statement begins. Together with `mysql.threads.thread_id` it identifies one statement execution across scrapes.
     type: int
   mysql.events_statements_current.timer_wait:
     description: Elapsed time the current statement has been executing, in seconds.
