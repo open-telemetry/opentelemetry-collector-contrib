@@ -3418,3 +3418,56 @@ func Test_e2e_dynamic_map_keys_feature_gate(t *testing.T) {
 		require.NoError(t, err)
 	})
 }
+
+func Test_e2e_otelcol_resource_paths(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
+	settings := componenttest.NewNopTelemetrySettings()
+	res := pcommon.NewResource()
+	res.Attributes().PutStr("service.name", "collector")
+	res.Attributes().PutStr("k", "orig")
+	settings.Resource = res
+	parser, err := ottllog.NewParser(ottlfuncs.StandardFuncs[*ottllog.TransformContext](), settings)
+	require.NoError(t, err)
+
+	t.Run("read", func(t *testing.T) {
+		statement, err := parser.ParseStatement(`set(log.attributes["x"], otelcol.resource.attributes["service.name"])`)
+		require.NoError(t, err)
+		tCtx := constructLogTransformContext()
+		_, _, err = statement.Execute(t.Context(), tCtx)
+		require.NoError(t, err)
+		got, ok := tCtx.GetLogRecord().Attributes().Get("x")
+		require.True(t, ok)
+		assert.Equal(t, "collector", got.Str())
+	})
+
+	for _, statement := range []string{
+		`delete_key(otelcol.resource.attributes, "k")`,
+		`set(otelcol.resource.attributes["k"], "v")`,
+	} {
+		t.Run(statement, func(t *testing.T) {
+			stmt, err := parser.ParseStatement(statement)
+			require.NoError(t, err)
+			tCtx := constructLogTransformContext()
+			_, _, err = stmt.Execute(t.Context(), tCtx)
+			require.Error(t, err)
+
+			expr, err := parser.ParseValueExpression(`otelcol.resource.attributes["k"]`)
+			require.NoError(t, err)
+			got, err := expr.Eval(t.Context(), tCtx)
+			require.NoError(t, err)
+			assert.Equal(t, "orig", got)
+		})
+	}
+}
+
+func Test_e2e_otelcol_resource_paths_feature_gate(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, false))
+	parser, err := ottllog.NewParser(ottlfuncs.StandardFuncs[*ottllog.TransformContext](), componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+
+	_, err = parser.ParseStatement(`set(log.attributes["x"], otelcol.resource.attributes["k"])`)
+	require.ErrorContains(t, err, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate.ID())
+
+	_, err = parser.ParseStatement(`set(log.attributes["x"], otelcol.client.addr)`)
+	require.NoError(t, err)
+}
