@@ -1,0 +1,5 @@
+change_type: enhancement
+component: extension/datadog
+note: Add opt-in Remote Configuration for Datadog SDKs.
+issues: [53247]
+change_logs: [user, api]

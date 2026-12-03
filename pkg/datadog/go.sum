@@ -70,6 +70,8 @@ github.com/DataDog/datadog-agent/pkg/config/model v0.84.0-devel.0.20261030015547
 github.com/DataDog/datadog-agent/pkg/config/model v0.84.0-devel.0.20261030015547-4fcf7d423463/go.mod h1:DF9WrFyhzFqbAfY2tJQPT6Y9TWZjYaMbzxR7MxRU9uU=
 github.com/DataDog/datadog-agent/pkg/config/nodetreemodel v0.84.0-devel.0.20261030015547-4fcf7d423463 h1:2Cax0NJb4uErt/gKq3Vm/CkIlCGg5JhH+0eXPPQCyeI=
 github.com/DataDog/datadog-agent/pkg/config/nodetreemodel v0.84.0-devel.0.20261030015547-4fcf7d423463/go.mod h1:3Mkc3seTvrtwqYBidYVaHQndfVVcGYC+vPb1GOSoZJE=
+github.com/DataDog/datadog-agent/pkg/config/remote v0.84.0-devel.0.20261030015547-4fcf7d423463 h1:ELGMZ1j32q3F3NZgAI+XmV0HDXLjdjVkHG+eSpxofTM=
+github.com/DataDog/datadog-agent/pkg/config/remote v0.84.0-devel.0.20261030015547-4fcf7d423463/go.mod h1:g3hOH2rD+IqztwKcojKDJtulgsVWMb/TnD60NK8UVpU=
 github.com/DataDog/datadog-agent/pkg/config/setup v0.84.0-devel.0.20261030015547-4fcf7d423463 h1:qCxuDYniEiopLps4NnEKF/bHUFp0NwFixR9SiatD3Mc=
 github.com/DataDog/datadog-agent/pkg/config/setup v0.84.0-devel.0.20261030015547-4fcf7d423463/go.mod h1:gwm1n+ObyCB8uhguoC+UPOGczxAmVOoIiXCoaIr+Yf4=
 github.com/DataDog/datadog-agent/pkg/config/setup/constants v0.84.0-devel.0.20261030015547-4fcf7d423463 h1:TEO1nhiO5YiZySjnNTPWvpR3Qwbz8dmhZFe0iMmXmho=
@@ -126,6 +128,8 @@ github.com/DataDog/datadog-agent/pkg/util/backoff v0.85.0 h1:O5haAuUVs29YsaYWcqt
 github.com/DataDog/datadog-agent/pkg/util/backoff v0.85.0/go.mod h1:ajsUjvShqW/DkwU9eJrBPNG3DkcQPGzJgwD9axOrUiI=
 github.com/DataDog/datadog-agent/pkg/util/buf v0.85.0 h1:B8pZchmQPAM6WoihmbpbvuZJtKhgoBrP+ZhQXJld4jk=
 github.com/DataDog/datadog-agent/pkg/util/buf v0.85.0/go.mod h1:hhpNN5pS9mMCLIrZub6axXmmhdcuI8kmqgUZ62dMLts=
+github.com/DataDog/datadog-agent/pkg/util/cache v0.69.4 h1:BeBD8v4dHmcFWQzlDIf4i72jlD5nYaaTN5U6VsmCxxI=
+github.com/DataDog/datadog-agent/pkg/util/cache v0.69.4/go.mod h1:cGAKqqaJ4L/XpClMMqPh6xcdfTMM8it8dD7a2nH+/BA=
 github.com/DataDog/datadog-agent/pkg/util/compression v0.84.0-devel.0.20261030015547-4fcf7d423463 h1:IKm4cAldveXIGqnSZKvTR+oxaP65PCcTwBS21t6dNXA=
 github.com/DataDog/datadog-agent/pkg/util/compression v0.84.0-devel.0.20261030015547-4fcf7d423463/go.mod h1:JNKkXfYw1x/lyJIo+75QYr5R0Pbt8sdc4oxSYTReTr4=
 github.com/DataDog/datadog-agent/pkg/util/defaultpaths v0.84.0-devel.0.20261030015547-4fcf7d423463 h1:LoYydqNSajx6oK0gcrf504Su6sio19D2FHsJzQy86eU=
@@ -162,6 +166,8 @@ github.com/DataDog/datadog-agent/pkg/util/system v0.84.0-devel.0.20261030015547-
 github.com/DataDog/datadog-agent/pkg/util/system v0.84.0-devel.0.20261030015547-4fcf7d423463/go.mod h1:VZnd9kaL0knuAhKdmf9GQV8HbzhOK6/fYjLBkje6Vhs=
 github.com/DataDog/datadog-agent/pkg/util/testutil v0.84.0-devel.0.20261028224924-1c255663adbd h1:thsNQ1VSol3+7VQFdPoGc3YQbzXjFY2+dv1wQNR0am4=
 github.com/DataDog/datadog-agent/pkg/util/testutil v0.84.0-devel.0.20261028224924-1c255663adbd/go.mod h1:6YzrXwFpayX8Lsm6NJfwTjXsbMtciugmAYYFjX7Xtro=
+github.com/DataDog/datadog-agent/pkg/util/uuid v0.69.4 h1:aNTucg3haJvSWnO95Bx0jTSdh8+OA+vTjON8QKrvPgA=
+github.com/DataDog/datadog-agent/pkg/util/uuid v0.69.4/go.mod h1:Tt4wuqUqmJ58U1ncA0sz1yvIYlAD/Uy3reF7mxld1xw=
 github.com/DataDog/datadog-agent/pkg/util/winutil v0.84.0-devel.0.20261030015547-4fcf7d423463 h1:T2pvv1HRIYkAOEBgrZgj1/o35LLB0vCtiz8K/kttDuQ=
 github.com/DataDog/datadog-agent/pkg/util/winutil v0.84.0-devel.0.20261030015547-4fcf7d423463/go.mod h1:zMQKUz54WLn+5g/thK/xatXGrxNKYqGUfmXvh7Ls9/4=
 github.com/DataDog/datadog-agent/pkg/version v0.85.0 h1:U4h48fJHaZkuZiXk7/58NYsH2fbuQL4JjRul9j/pCHI=
@@ -188,6 +194,8 @@ github.com/DataDog/zstd v1.5.8-0.20260421145859-31a7e515a571 h1:zDAogP70WYpLD6Mi
 github.com/DataDog/zstd v1.5.8-0.20260421145859-31a7e515a571/go.mod h1:oyU0k4j1rV2Cxqy/hdGZzmVg3nJtHahZBImIK9ejcDA=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.39.0 h1:fNLv6rCdGDI7jx9xuxXxJtY/hYrv/IZ+b+QycVaTde8=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.39.0/go.mod h1:srkevHl7bfWRaV6em40MYgXWtyw0u7/eDuq/3hHXL34=
+github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
+github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/Microsoft/go-winio v0.5.0/go.mod h1:JPGBdM1cNvN/6ISo+n8V5iA4v8pBzdOpzfwIujj1a84=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
@@ -491,6 +499,8 @@ github.com/yuin/goldmark v1.3.5/go.mod h1:mwnBkeHKe2W/ZEtQ+71ViKU8L12m81fl3OWwC1
 github.com/yusufpapurcu/wmi v1.2.2/go.mod h1:SBZ9tNy3G9/m5Oi98Zks0QjeHVDvuK0qfxQmPyzfmi0=
 github.com/yusufpapurcu/wmi v1.2.4 h1:zFUKzehAFReQwLys1b/iSMl+JQGSCSjtVqQn9bBrPo0=
 github.com/yusufpapurcu/wmi v1.2.4/go.mod h1:SBZ9tNy3G9/m5Oi98Zks0QjeHVDvuK0qfxQmPyzfmi0=
+go.etcd.io/bbolt v1.5.0 h1:S7GAl7Fxv12yohbwFfIbQCGDWbQbtDGPET4P/bD4lxU=
+go.etcd.io/bbolt v1.5.0/go.mod h1:mkltfYE5aUHQxUct9N9V+Kp7aSjFqjgrhcXIS70Lrdk=
 go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ64=
 go.opentelemetry.io/auto/sdk v1.2.1/go.mod h1:KRTj+aOaElaLi+wW1kO/DZRXwkF4C5xPbEe3ZiIhN7Y=
 go.opentelemetry.io/collector/client v1.72.1-0.20261202074122-3e0413406cee h1:5yh4Db95kq/sRBodxpIogzbuwGl+Svd37SY8J9da2ds=
@@ -717,6 +727,8 @@ gopkg.in/evanphx/json-patch.v4 v4.13.0/go.mod h1:p8EYWUEYMpynmqDbY58zCKCFZw8pRWM
 gopkg.in/inf.v0 v0.9.1 h1:73M5CoZyi3ZLMOyDlQh031Cx6N9NDJ2Vvfl76EDAgDc=
 gopkg.in/inf.v0 v0.9.1/go.mod h1:cWUDdTG/fYaXco+Dcufb5Vnc6Gp2YChqWtbxRZE0mXw=
 gopkg.in/yaml.v2 v2.2.2/go.mod h1:hI93XBmqTisBFMUTm0b8Fm+jr3Dg1NNxqwp+5A1VGuI=
+gopkg.in/yaml.v2 v2.4.0 h1:D8xgwECY7CYvx+Y2n4sBz93Jn9JRvxdiyyo8CTfuKaY=
+gopkg.in/yaml.v2 v2.4.0/go.mod h1:RDklbk79AGWmwhnvt/jBztapEOGDOx6ZbXqjP6csGnQ=
 gopkg.in/yaml.v3 v3.0.0-20200313102051-9f266ea9e77c/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
 gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
 gotest.tools v2.2.0+incompatible/go.mod h1:DsYFclhRJ6vuDpmuTbkuFWG+y2sxOXAzmJt81HFBacw=
