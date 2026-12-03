@@ -6,9 +6,11 @@ require (
 	github.com/getsentry/sentry-go v0.50.0
 	github.com/google/go-cmp v0.7.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/sharedcomponent v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression v0.166.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/config/confighttp v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/config/configopaque v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/config/configoptional v1.72.1-0.20261202074122-3e0413406cee
@@ -51,12 +53,12 @@ require (
 	github.com/mitchellh/reflectwalk v1.0.2 // indirect
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
+	github.com/pierrec/lz4 v2.6.1+incompatible // indirect
 	github.com/pierrec/lz4/v4 v4.1.34 // indirect
 	github.com/rs/cors v1.11.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/collector/client v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/config/configauth v1.72.1-0.20261202074122-3e0413406cee // indirect
-	go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/config/configmiddleware v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/config/confignet v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/config/configretry v1.72.1-0.20261202074122-3e0413406cee // indirect
@@ -104,3 +106,5 @@ retract (
 )
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/sharedcomponent => ../../internal/sharedcomponent
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression => ../../pkg/xcompression
