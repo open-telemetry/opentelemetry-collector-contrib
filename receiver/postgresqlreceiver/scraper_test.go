@@ -2503,6 +2503,11 @@ func (m *mockClient) getLatestWalAgeSeconds(ctx context.Context) (int64, error) 
 	return args.Get(0).(int64), args.Error(1)
 }
 
+func (m *mockClient) getReplicationSlotStats(ctx context.Context) ([]replicationSlotStats, error) {
+	args := m.Called(ctx)
+	return args.Get(0).([]replicationSlotStats), args.Error(1)
+}
+
 func (m *mockClient) getReplicationStats(ctx context.Context) ([]replicationStats, error) {
 	args := m.Called(ctx)
 	return args.Get(0).([]replicationStats), args.Error(1)
@@ -2934,6 +2939,12 @@ func TestScraperSkipsServerWideQueriesForDisabledMetrics(t *testing.T) {
 			mockMethod: "getReplicationStats",
 		},
 		{
+			// The replication slot metrics are disabled by default, so nothing needs to be turned off.
+			name:           "getReplicationSlotStats skipped when slot metrics are disabled",
+			disableMetrics: func(*Config) {},
+			mockMethod:     "getReplicationSlotStats",
+		},
+		{
 			name:           "getLatestWalAgeSeconds skipped when postgresql.wal.age disabled",
 			disableMetrics: func(cfg *Config) { cfg.MetricsBuilderConfig.Metrics.PostgresqlWalAge.Enabled = false },
 			mockMethod:     "getLatestWalAgeSeconds",
@@ -3119,6 +3130,9 @@ var queryGuards = []queryGuard{
 	}},
 	{"replicationMetricsEnabled", (*postgreSQLScraper).replicationMetricsEnabled, []string{
 		"PostgresqlReplicationDataDelay", "PostgresqlWalDelay", "PostgresqlWalLag",
+	}},
+	{"replicationSlotMetricsEnabled", (*postgreSQLScraper).replicationSlotMetricsEnabled, []string{
+		"PostgresqlReplicationSlotCatalogXminAge", "PostgresqlReplicationSlotXminAge",
 	}},
 }
 
@@ -3612,4 +3626,174 @@ func TestServerEndpointUnresolvedOmitsAttributes(t *testing.T) {
 
 	_, ok = res.Attributes().Get("server.port")
 	assert.False(t, ok)
+}
+
+func TestCollectReplicationSlots(t *testing.T) {
+	c := new(mockClient)
+	c.On("getReplicationSlotStats", mock.Anything).Return([]replicationSlotStats{
+		{
+			// A physical slot holds no catalog xmin.
+			name:           "standby_1",
+			slotType:       "physical",
+			xminAge:        sql.NullInt64{Int64: 11, Valid: true},
+			catalogXminAge: sql.NullInt64{},
+		},
+		{
+			name:           "cdc_1",
+			slotType:       "logical",
+			catalogXminAge: sql.NullInt64{Int64: 7, Valid: true},
+		},
+	}, nil)
+
+	cfg := createDefaultConfig().(*Config)
+	m := &cfg.MetricsBuilderConfig.Metrics
+	m.PostgresqlReplicationSlotXminAge.Enabled = true
+	m.PostgresqlReplicationSlotCatalogXminAge.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectReplicationSlots(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.NoError(t, errs.combine())
+
+	type point struct {
+		slot   string
+		slotTy string
+		value  int64
+	}
+	got := map[string][]point{}
+	sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	for i := 0; i < sms.Len(); i++ {
+		metric := sms.At(i)
+		for j := 0; j < metric.Gauge().DataPoints().Len(); j++ {
+			dp := metric.Gauge().DataPoints().At(j)
+			slot, _ := dp.Attributes().Get("postgresql.replication_slot.name")
+			slotTy, _ := dp.Attributes().Get("postgresql.replication_slot.type")
+			got[metric.Name()] = append(got[metric.Name()], point{slot.Str(), slotTy.Str(), dp.IntValue()})
+		}
+	}
+
+	assert.Equal(t, map[string][]point{
+		"postgresql.replication_slot.xmin_age":         {{"standby_1", "physical", 11}},
+		"postgresql.replication_slot.catalog_xmin_age": {{"cdc_1", "logical", 7}},
+	}, got)
+}
+
+func TestCollectReplicationSlotsError(t *testing.T) {
+	c := new(mockClient)
+	c.On("getReplicationSlotStats", mock.Anything).Return([]replicationSlotStats(nil), errors.New("some error"))
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlReplicationSlotXminAge.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectReplicationSlots(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.True(t, scrapererror.IsPartialScrapeError(errs.combine()))
+}
+
+func TestGetReplicationSlotStats(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("FROM pg_replication_slots").WillReturnRows(
+		sqlmock.NewRows([]string{"slot_name", "slot_type", "xmin_age", "catalog_xmin_age"}).
+			AddRow("standby_1", "physical", 5, nil).
+			AddRow("cdc_1", "logical", nil, 3),
+	)
+
+	slots, err := c.getReplicationSlotStats(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []replicationSlotStats{
+		{name: "standby_1", slotType: "physical", xminAge: sql.NullInt64{Int64: 5, Valid: true}},
+		{name: "cdc_1", slotType: "logical", catalogXminAge: sql.NullInt64{Int64: 3, Valid: true}},
+	}, slots)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestCollectReplicationSlotsOnlyEnabledMetricsEmitted(t *testing.T) {
+	c := new(mockClient)
+	c.On("getReplicationSlotStats", mock.Anything).Return([]replicationSlotStats{{
+		name:           "cdc_1",
+		slotType:       "logical",
+		xminAge:        sql.NullInt64{Int64: 1, Valid: true},
+		catalogXminAge: sql.NullInt64{Int64: 2, Valid: true},
+	}}, nil)
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlReplicationSlotXminAge.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectReplicationSlots(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.NoError(t, errs.combine())
+
+	sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	require.Equal(t, 1, sms.Len())
+	assert.Equal(t, "postgresql.replication_slot.xmin_age", sms.At(0).Name())
+	assert.Equal(t, int64(1), sms.At(0).Gauge().DataPoints().At(0).IntValue())
+}
+
+func TestCollectReplicationSlotsNoSlots(t *testing.T) {
+	c := new(mockClient)
+	c.On("getReplicationSlotStats", mock.Anything).Return([]replicationSlotStats{}, nil)
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlReplicationSlotXminAge.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectReplicationSlots(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.NoError(t, errs.combine())
+	assert.Zero(t, scraper.mb.Emit().DataPointCount())
+}
+
+func TestGetReplicationSlotStatsQuery(t *testing.T) {
+	db, mockDB, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery(`(?s)age\(xmin\).*age\(catalog_xmin\).*FROM pg_replication_slots`).
+		WillReturnRows(sqlmock.NewRows([]string{"slot_name", "slot_type", "xmin_age", "catalog_xmin_age"}))
+
+	slots, err := c.getReplicationSlotStats(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, slots)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestGetReplicationSlotStatsQueryError(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("FROM pg_replication_slots").WillReturnError(errors.New("permission denied"))
+
+	slots, err := c.getReplicationSlotStats(t.Context())
+	require.ErrorContains(t, err, "unable to query pg_replication_slots")
+	require.Nil(t, slots)
+}
+
+func TestGetReplicationSlotStatsScanErrorKeepsValidRows(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("FROM pg_replication_slots").WillReturnRows(
+		sqlmock.NewRows([]string{"slot_name", "slot_type", "xmin_age", "catalog_xmin_age"}).
+			AddRow("bad", "physical", "not-a-number", nil).
+			AddRow("good", "physical", 1, nil),
+	)
+
+	slots, err := c.getReplicationSlotStats(t.Context())
+	require.Error(t, err)
+	require.Len(t, slots, 1)
+	assert.Equal(t, "good", slots[0].name)
 }
