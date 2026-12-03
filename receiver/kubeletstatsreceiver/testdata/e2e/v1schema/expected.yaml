@@ -3,8 +3,9 @@ signal: metrics
 # container.memory.* keep their names in v1 but change from gauge to a
 # non-monotonic cumulative sum. Per the semconv feature gate RFC, when the name
 # is shared the v1 type wins, so v0 (gauge) must not be emitted.
-# Only the four migrated container memory metrics are asserted; the rest of
-# the container metric set is covered by the all-groups case.
+# Only the four migrated container memory metrics and the pod and container
+# {cpu,memory} {limit,request} utilization metrics are asserted; the rest of
+# the metric set is covered by the all-groups case.
 resources/include:
     - attributes/include:
         k8s.namespace.name: default
@@ -34,3 +35,55 @@ resources/include:
               unit: By
               temporality: cumulative
               monotonic: false
+            - name: k8s.container.cpu.limit.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.container.cpu.request.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.container.memory.limit.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+                  double_value/lte: 1
+            - name: k8s.container.memory.request.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+    # Pod resource. The test pod sets CPU and memory requests and limits, so the
+    # pod utilization metrics are emitted.
+    - attributes:
+        k8s.namespace.name: default
+        k8s.pod.name: kubeletstats-e2e-workload
+        k8s.pod.uid/exists: true
+      scopes/include:
+        - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
+          version/exists: true
+          metrics/include:
+            - name: k8s.pod.cpu.limit.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.pod.cpu.request.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+            - name: k8s.pod.memory.limit.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
+                  double_value/lte: 1
+            - name: k8s.pod.memory.request.utilization
+              type: gauge
+              unit: "1"
+              datapoints:
+                - double_value/gte: 0
