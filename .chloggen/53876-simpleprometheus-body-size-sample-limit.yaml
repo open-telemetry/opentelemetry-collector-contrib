@@ -10,7 +10,7 @@ component: receiver/prometheus_simple
 note: Add `body_size_limit` and `sample_limit` settings, forwarded to the Prometheus scrape config as in the prometheus receiver. The default of 0 keeps the current behaviour of no limit.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: []
+issues: [53876]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
