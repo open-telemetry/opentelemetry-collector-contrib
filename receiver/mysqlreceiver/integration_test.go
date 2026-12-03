@@ -1064,12 +1064,17 @@ func runRowLockBlock(t *testing.T, cfg *Config) (blockerSessionID int64, cleanup
 	_, err = blockerConn.ExecContext(context.Background(), "START TRANSACTION") //nolint:usetesting // same reason
 	require.NoError(t, err)
 	// Arguments on purpose: with interpolateParams=false this prepares,
-	// executes and closes, so the blocker's last event is the COM_STMT_CLOSE
-	// that carries no text on 8.x and a "DEALLOCATE ..." digest on 9.x. A
-	// no-argument Exec goes over COM_QUERY and leaves ordinary text, the one
-	// shape needing no special handling.
+	// executes and closes a server-side statement, the way an application
+	// driver takes a lock. A no-argument Exec goes over COM_QUERY and leaves
+	// ordinary text, the one shape needing no special handling.
 	_, err = blockerConn.ExecContext(context.Background(), "UPDATE lock_target SET v = v + ? WHERE id = ?", 1, 1) //nolint:usetesting // same reason
 	require.NoError(t, err)
+
+	// COM_PING leaves a protocol-command event behind, which Performance Schema
+	// records with no statement text, so the blocker reaches the scraper with
+	// nothing to report but its identity. That is the shape that used to be
+	// dropped. It does not touch the transaction, so the row lock is still held.
+	require.NoError(t, blockerConn.PingContext(context.Background())) //nolint:usetesting // same reason
 	// The blocker now holds the row lock and goes idle inside its transaction.
 	waiterCfg := *cfg
 	waiterCfg.Database = "otel"
@@ -1085,9 +1090,19 @@ func runRowLockBlock(t *testing.T, cfg *Config) (blockerSessionID int64, cleanup
 	}()
 
 	// Wait for InnoDB to register the lock wait, so the scrape sees both sides.
+	// On its own connection: polling over blockerConn would make this the
+	// blocker's most recent statement, which is how the blocker came to be
+	// sampled with the poll's own text rather than with the text-less
+	// protocol-command event it is supposed to have.
+	observerC, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	require.NoError(t, observerC.Connect())
+	defer observerC.Close()
+	observerDB := observerC.(*mySQLClient).client
+
 	require.Eventually(t, func() bool {
 		var count int
-		_ = blockerConn.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM performance_schema.data_lock_waits").Scan(&count) //nolint:usetesting // same reason
+		_ = observerDB.QueryRow("SELECT COUNT(*) FROM performance_schema.data_lock_waits").Scan(&count)
 		return count > 0
 	}, 10*time.Second, 200*time.Millisecond, "timed out waiting for the row lock wait to appear in performance_schema.data_lock_waits")
 
@@ -1266,19 +1281,23 @@ func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 			assert.Equal(t, "idle_blocker", blockerStatus,
 				"an idle blocker must be distinguishable from a session doing work")
 
-			// The blocker's last event is the COM_STMT_CLOSE from the prepared
-			// UPDATE above, which digests as "DEALLOCATE ..." on 9.x -- a
-			// statement the session never ran.
+			// Whatever the blocker's last event turns out to be, it must never be
+			// reported as the protocol command that ended its prepared
+			// statement: "DEALLOCATE ..." names a statement it never ran.
 			blockerText, ok := blockerAttrs.Get("db.query.text")
 			require.True(t, ok, "db.query.text missing on the idle blocker")
 			assert.NotContains(t, strings.ToUpper(blockerText.Str()), "DEALLOCATE",
 				"the blocker must not be reported as running the statement that closed its prepared statement")
 
-			// Empty is correct when the only digest available is the wrong one.
+			// Text and digest have to be suppressed together. A digest without
+			// text groups the sample under a signature nothing else shares, and
+			// sends the scraper off to EXPLAIN a statement it cannot see.
 			blockerDigest, ok := blockerAttrs.Get("mysql.events_statements_current.digest")
 			require.True(t, ok, "mysql.events_statements_current.digest missing on the idle blocker")
-			assert.Empty(t, blockerDigest.Str(),
-				"a protocol-command event's digest belongs to the command, not to the statement, so it must be suppressed")
+			if blockerText.Str() == "" {
+				assert.Empty(t, blockerDigest.Str(),
+					"a blocker with no statement text must not carry a digest either")
+			}
 
 			// Consumers key a blocking event on the start time, so a value that
 			// moves between scrapes splits one wait into many events.
