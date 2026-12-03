@@ -160,7 +160,7 @@ func TestAzureScraperBatchScrape_ResourcesAreGroupedByRegion(t *testing.T) {
 
 	resType := s.resourceTypes["subscriptionId1"][type1]
 	require.NotNil(t, resType)
-	assert.Equal(t, []string{idWestEurope1, idEastUS, idNoLocation, idWestEurope2}, resType.resourceIDs)
+	assert.Equal(t, idWestEurope1, resType.exemplarResourceID, "the exemplar is the first resource of the type")
 	assert.Equal(t, map[string][]string{
 		westEurope: {idWestEurope1, idWestEurope2},
 		eastUS:     {idEastUS},

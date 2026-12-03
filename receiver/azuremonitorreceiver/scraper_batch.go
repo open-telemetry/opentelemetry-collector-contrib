@@ -28,10 +28,12 @@ import (
 )
 
 type azureType struct {
-	name        *string
-	resourceIDs []string
-	// resourceIDsByRegion groups the IDs of resourceIDs by location. A regional batch endpoint must only be asked
-	// about the resources of its own region. Resources without a location are not part of it.
+	name *string
+	// exemplarResourceID is the ID of the first resource of this type. It is only used to fetch the metric
+	// definitions of the type.
+	exemplarResourceID string
+	// resourceIDsByRegion groups the resource IDs of this type by location. A regional batch endpoint must only be
+	// asked about the resources of its own region. Resources without a location are not part of it.
 	resourceIDsByRegion       map[string][]string
 	metricsByCompositeKey     map[metricsCompositeKey]*azureResourceMetrics
 	metricsDefinitionsUpdated time.Time
@@ -341,10 +343,10 @@ func (s *azureBatchScraper) loadResourcesAndTypes(ctx context.Context, subscript
 				if resourceTypes[*resource.Type] == nil {
 					resourceTypes[*resource.Type] = &azureType{
 						name:                resource.Type,
+						exemplarResourceID:  *resource.ID,
 						resourceIDsByRegion: map[string][]string{},
 					}
 				}
-				resourceTypes[*resource.Type].resourceIDs = append(resourceTypes[*resource.Type].resourceIDs, *resource.ID)
 				if resource.Location != nil {
 					resourceTypes[*resource.Type].resourceIDsByRegion[*resource.Location] = append(resourceTypes[*resource.Type].resourceIDsByRegion[*resource.Location], *resource.ID)
 				}
@@ -443,14 +445,14 @@ func (s *azureBatchScraper) loadResourceMetricsDefinitionsByType(ctx context.Con
 		return
 	}
 
-	resourceIDs := s.resourceTypes[subscriptionID][resourceType].resourceIDs
-	if len(resourceIDs) == 0 && resourceIDs[0] != "" {
+	exemplarResourceID := s.resourceTypes[subscriptionID][resourceType].exemplarResourceID
+	if exemplarResourceID == "" {
 		return
 	}
 
 	discoveredNamespaces := map[string]struct{}{}
 
-	s.collectMetricDefinitionsByType(ctx, subscriptionID, resourceType, resourceIDs[0], clientMetricsDefinitions, nil, discoveredNamespaces)
+	s.collectMetricDefinitionsByType(ctx, subscriptionID, resourceType, exemplarResourceID, clientMetricsDefinitions, nil, discoveredNamespaces)
 
 	// The Azure Monitor MetricDefinitions API only returns custom metric namespace
 	// definitions (e.g. "azure.vm.linux.guestmetrics" published by AMA/MetricsExtension)
@@ -461,7 +463,7 @@ func (s *azureBatchScraper) loadResourceMetricsDefinitionsByType(ctx context.Con
 		opts := &armmonitor.MetricDefinitionsClientListOptions{
 			Metricnamespace: new(configNamespace),
 		}
-		s.collectMetricDefinitionsByType(ctx, subscriptionID, resourceType, resourceIDs[0], clientMetricsDefinitions, opts, nil)
+		s.collectMetricDefinitionsByType(ctx, subscriptionID, resourceType, exemplarResourceID, clientMetricsDefinitions, opts, nil)
 	}
 
 	s.resourceTypes[subscriptionID][resourceType].metricsDefinitionsUpdated = time.Now()
