@@ -30,7 +30,9 @@ type TelemetryBuilder struct {
 	LoadbalancerNumBackendUpdates               metric.Int64Counter
 	LoadbalancerNumBackends                     metric.Int64Gauge
 	LoadbalancerNumResolutions                  metric.Int64Counter
+	LoadbalancerPermanentlyRejectedSpans        metric.Int64Counter
 	LoadbalancerRandomnessTracestateUnparseable metric.Int64Counter
+	LoadbalancerRetryFailedSpans                metric.Int64Counter
 }
 
 // TelemetryBuilderOption applies changes to default builder.
@@ -93,10 +95,22 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		metric.WithUnit("{resolutions}"),
 	)
 	errs = errors.Join(errs, err)
+	builder.LoadbalancerPermanentlyRejectedSpans, err = builder.meter.Int64Counter(
+		"otelcol_loadbalancer_permanently_rejected_spans",
+		metric.WithDescription("Number of spans whose gateway send failed with a permanent error. [Development]"),
+		metric.WithUnit("{spans}"),
+	)
+	errs = errors.Join(errs, err)
 	builder.LoadbalancerRandomnessTracestateUnparseable, err = builder.meter.Int64Counter(
 		"otelcol_loadbalancer_randomness_tracestate_unparseable",
 		metric.WithDescription("Number of traces that fell back to trace ID randomness because their tracestate carried an explicit randomness value (rv) that was lost to a parse error. Counted once per trace per batch (the first span resolved for the trace), not per span. Parse errors where a valid rv survives are not counted (routing still uses the rv), and neither are unparseable tracestates that never carried an rv (the trace would have routed by trace ID regardless). [Development]"),
 		metric.WithUnit("{traces}"),
+	)
+	errs = errors.Join(errs, err)
+	builder.LoadbalancerRetryFailedSpans, err = builder.meter.Int64Counter(
+		"otelcol_loadbalancer_retry_failed_spans",
+		metric.WithDescription("Number of spans still pending when top-level retries end with an error. [Development]"),
+		metric.WithUnit("{spans}"),
 	)
 	errs = errors.Join(errs, err)
 	return &builder, errs
