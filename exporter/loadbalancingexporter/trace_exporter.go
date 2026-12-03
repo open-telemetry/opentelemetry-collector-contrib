@@ -310,7 +310,7 @@ func (e *traceExporterImp) consumeTracesPerSpan(ctx context.Context, td ptrace.T
 	}
 	if permanentErrors != nil {
 		// Keep permanent failures in the diagnostic without marking the retryable spans permanent.
-		retryErrors = fmt.Errorf("%w (other gateways rejected data: %v)", retryErrors, permanentErrors)
+		retryErrors = fmt.Errorf("%w (other gateways rejected data: %s)", retryErrors, permanentErrors.Error())
 	}
 
 	// Read from the original spans because child exporters may modify their batches.

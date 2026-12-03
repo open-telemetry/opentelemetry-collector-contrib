@@ -40,15 +40,14 @@ func newTraceRetryExporter(ctx context.Context, params exporter.Settings, cfg *C
 	if cfg.TimeoutSettings.Timeout > 0 {
 		retryOptions = append(retryOptions, exporterhelper.WithTimeout(cfg.TimeoutSettings))
 	}
-	retryer, err := exporterhelper.NewTraces(ctx, retrySettings, cfg, exp.ConsumeTraces, retryOptions...)
-	if err != nil {
-		return nil, err
+	retryer, retryInitErr := exporterhelper.NewTraces(ctx, retrySettings, cfg, exp.ConsumeTraces, retryOptions...)
+	if retryInitErr != nil {
+		return nil, retryInitErr
 	}
 
 	consume := func(ctx context.Context, td ptrace.Traces) error {
 		err := retryer.ConsumeTraces(ctx, td)
-		var residual consumererror.Traces
-		if errors.As(err, &residual) {
+		if residual, ok := errors.AsType[consumererror.Traces](err); ok {
 			exp.telemetry.LoadbalancerRetryFailedSpans.Add(ctx, int64(residual.Data().SpanCount()))
 		}
 		return err
