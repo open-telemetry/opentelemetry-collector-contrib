@@ -793,7 +793,7 @@ func TestBuildKeyWithDimensions(t *testing.T) {
 			name: "name and glob dimensions match attributes at both span and resource",
 			optionalDims: dimensionList{
 				nameDimensions: []pdatautil.Dimension{{Name: "http.method"}},
-				globDimensions: []glob.Glob{glob.MustCompile("db.*")},
+				globDimensions: []glob.Pattern{*glob.MustCompile("db.*")},
 			},
 			spanAttrMap: map[string]any{
 				"http.method": "GET",
@@ -807,7 +807,7 @@ func TestBuildKeyWithDimensions(t *testing.T) {
 		},
 		{
 			name:         "span attribute wins over resource attribute on the same glob-matched key",
-			optionalDims: dimensionList{globDimensions: []glob.Glob{glob.MustCompile("env")}},
+			optionalDims: dimensionList{globDimensions: []glob.Pattern{*glob.MustCompile("env")}},
 			spanAttrMap: map[string]any{
 				"env": "prod",
 			},
@@ -818,7 +818,7 @@ func TestBuildKeyWithDimensions(t *testing.T) {
 		},
 		{
 			name:         "no matching attribute: glob contributes nothing",
-			optionalDims: dimensionList{globDimensions: []glob.Glob{glob.MustCompile("db.*")}},
+			optionalDims: dimensionList{globDimensions: []glob.Pattern{*glob.MustCompile("db.*")}},
 			spanAttrMap: map[string]any{
 				"http.method": "GET",
 			},
@@ -827,9 +827,9 @@ func TestBuildKeyWithDimensions(t *testing.T) {
 		{
 			name: "two globs match signle attribute, single value added",
 			optionalDims: dimensionList{
-				globDimensions: []glob.Glob{
-					glob.MustCompile("db.*"),
-					glob.MustCompile("*.name"),
+				globDimensions: []glob.Pattern{
+					*glob.MustCompile("db.*"),
+					*glob.MustCompile("*.name"),
 				},
 			},
 			spanAttrMap: map[string]any{
@@ -914,7 +914,7 @@ func TestBuildAttributesWithDimensions(t *testing.T) {
 			},
 			dimensions: dimensionList{
 				nameDimensions: []pdatautil.Dimension{{Name: "http.method"}},
-				globDimensions: []glob.Glob{glob.MustCompile("db.*")},
+				globDimensions: []glob.Pattern{*glob.MustCompile("db.*")},
 			},
 			optionalDimensions: dimensionList{},
 			want: map[string]string{
@@ -940,11 +940,11 @@ func TestBuildAttributesWithDimensions(t *testing.T) {
 			},
 			dimensions: dimensionList{
 				nameDimensions: []pdatautil.Dimension{{Name: "http.method"}},
-				globDimensions: []glob.Glob{glob.MustCompile("db.*")},
+				globDimensions: []glob.Pattern{*glob.MustCompile("db.*")},
 			},
 			optionalDimensions: dimensionList{
 				nameDimensions: []pdatautil.Dimension{{Name: "http.status"}},
-				globDimensions: []glob.Glob{glob.MustCompile("env")},
+				globDimensions: []glob.Pattern{*glob.MustCompile("env")},
 			},
 			want: map[string]string{
 				serviceNameKey:       "test_service",
