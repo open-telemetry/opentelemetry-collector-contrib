@@ -448,3 +448,21 @@ func testConfig[ConfigStruct any](t *testing.T, filename string, defaultConfig f
 		})
 	}
 }
+
+func TestPlainTextPasswordIsRedacted(t *testing.T) {
+	cfg := PlainTextConfig{Username: "user", Password: "s3cret"}
+	require.Equal(t, "[REDACTED]", cfg.Password.String())
+	require.Equal(t, "s3cret", string(cfg.Password))
+}
+
+func TestSASLPasswordIsRedacted(t *testing.T) {
+	cfg := SASLConfig{Username: "user", Password: "s3cret", Mechanism: "SCRAM-SHA-256"}
+	require.Equal(t, "[REDACTED]", cfg.Password.String())
+	require.Equal(t, "s3cret", string(cfg.Password))
+}
+
+func TestKerberosPasswordIsRedacted(t *testing.T) {
+	cfg := KerberosConfig{Username: "user", Password: "s3cret"}
+	require.Equal(t, "[REDACTED]", cfg.Password.String())
+	require.Equal(t, "s3cret", string(cfg.Password))
+}
