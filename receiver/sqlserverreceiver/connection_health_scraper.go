@@ -64,7 +64,6 @@ type connectionHealthScraper struct {
 	config             *Config
 	logger             *zap.Logger
 	dbProviderFunc     sqlquery.DbProviderFunc
-	startProviderFunc  func(component.Host) error
 	clientProviderFunc sqlquery.ClientProviderFunc
 	mb                 *metadata.MetricsBuilder
 	serviceInstanceID  string
@@ -100,12 +99,8 @@ func (s *connectionHealthScraper) ID() component.ID {
 	return s.id
 }
 
-// Start initializes the shared credential provider. Each queryable probe opens
-// and closes its own connection to test a fresh authenticated session.
-func (s *connectionHealthScraper) Start(_ context.Context, host component.Host) error {
-	if s.startProviderFunc != nil {
-		return s.startProviderFunc(host)
-	}
+// Start is a no-op: each queryable probe opens and closes its own connection.
+func (*connectionHealthScraper) Start(context.Context, component.Host) error {
 	return nil
 }
 

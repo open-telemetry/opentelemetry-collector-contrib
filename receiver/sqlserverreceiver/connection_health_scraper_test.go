@@ -324,14 +324,14 @@ func TestSetupConnectionHealthScraper(t *testing.T) {
 	t.Run("nil when no direct connection", func(t *testing.T) {
 		cfg := createDefaultConfig().(*Config)
 		cfg.isDirectDBConnectionEnabled = false
-		assert.Nil(t, setupConnectionHealthScraper(params, cfg, newDBProvider(cfg, 1)))
+		assert.Nil(t, setupConnectionHealthScraper(params, cfg))
 	})
 
 	t.Run("nil when status metric disabled", func(t *testing.T) {
 		cfg := createDefaultConfig().(*Config)
 		cfg.isDirectDBConnectionEnabled = true
 		cfg.MetricsBuilderConfig.Metrics.SqlserverCheckStatus.Enabled = false
-		assert.Nil(t, setupConnectionHealthScraper(params, cfg, newDBProvider(cfg, 1)))
+		assert.Nil(t, setupConnectionHealthScraper(params, cfg))
 	})
 
 	t.Run("scraper when enabled and direct", func(t *testing.T) {
@@ -342,7 +342,7 @@ func TestSetupConnectionHealthScraper(t *testing.T) {
 		cfg.Password = "pw"
 		cfg.Port = 1433
 		require.True(t, cfg.MetricsBuilderConfig.Metrics.SqlserverCheckStatus.Enabled, "health metric should be on by default")
-		assert.NotNil(t, setupConnectionHealthScraper(params, cfg, newDBProvider(cfg, 1)))
+		assert.NotNil(t, setupConnectionHealthScraper(params, cfg))
 	})
 }
 
