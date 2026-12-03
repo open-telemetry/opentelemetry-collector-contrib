@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.uber.org/zap"
@@ -53,7 +54,7 @@ func TestProbeReachable(t *testing.T) {
 	_, portStr, err := net.SplitHostPort(ln.Addr().String())
 	require.NoError(t, err)
 
-	reachableCfg := &Config{DataSource: "server=127.0.0.1;port=" + portStr}
+	reachableCfg := &Config{DataSource: configopaque.String("server=127.0.0.1;port=" + portStr)}
 	host, port, _, err := resolveConfiguredHostPort(reachableCfg)
 	require.NoError(t, err)
 	s := newTestHealthScraper(t, reachableCfg, &sqlquery.FakeDBClient{})
@@ -142,7 +143,7 @@ func TestProbeQueryableOpenFailure(t *testing.T) {
 	assert.False(t, s.probeQueryable(t.Context()), "open failure => not queryable")
 }
 
-// statusByCheck extracts the sqlserver.health datapoint values keyed by the
+// statusByCheck extracts the sqlserver.check.status datapoint values keyed by the
 // check attribute from an emitted metrics batch.
 func statusByCheck(t *testing.T, md pmetric.Metrics) map[string]int64 {
 	t.Helper()
@@ -154,13 +155,13 @@ func statusByCheck(t *testing.T, md pmetric.Metrics) map[string]int64 {
 			ms := sms.At(j).Metrics()
 			for k := 0; k < ms.Len(); k++ {
 				m := ms.At(k)
-				if m.Name() != "sqlserver.health" {
+				if m.Name() != "sqlserver.check.status" {
 					continue
 				}
 				dps := m.Gauge().DataPoints()
 				for d := 0; d < dps.Len(); d++ {
 					dp := dps.At(d)
-					check, ok := dp.Attributes().Get("sqlserver.health.check.type")
+					check, ok := dp.Attributes().Get("sqlserver.check.type")
 					require.True(t, ok, "status datapoint missing check attribute")
 					out[check.Str()] = dp.IntValue()
 				}
@@ -178,7 +179,7 @@ func TestScrapeMetricsReachableAndQueryable(t *testing.T) {
 	require.NoError(t, err)
 
 	cfg := &Config{
-		DataSource:           "server=127.0.0.1;port=" + portStr,
+		DataSource:           configopaque.String("server=127.0.0.1;port=" + portStr),
 		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
 	}
 	client := &sqlquery.FakeDBClient{StringMaps: [][]sqlquery.StringMap{{{"": "1"}}}}
@@ -201,7 +202,7 @@ func TestScrapeMetricsUnreachableSkipsQueryable(t *testing.T) {
 	require.NoError(t, ln.Close())
 
 	cfg := &Config{
-		DataSource:           "server=127.0.0.1;port=" + portStr,
+		DataSource:           configopaque.String("server=127.0.0.1;port=" + portStr),
 		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
 	}
 	// The client would succeed if called; ScrapeMetrics must not call it when
@@ -226,7 +227,7 @@ func TestScrapeMetricsReachableNotQueryable(t *testing.T) {
 	require.NoError(t, err)
 
 	cfg := &Config{
-		DataSource:           "server=127.0.0.1;port=" + portStr,
+		DataSource:           configopaque.String("server=127.0.0.1;port=" + portStr),
 		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
 	}
 	// Reachable, but the query fails (e.g. bad credentials).
@@ -329,7 +330,7 @@ func TestSetupConnectionHealthScraper(t *testing.T) {
 	t.Run("nil when status metric disabled", func(t *testing.T) {
 		cfg := createDefaultConfig().(*Config)
 		cfg.isDirectDBConnectionEnabled = true
-		cfg.MetricsBuilderConfig.Metrics.SqlserverHealth.Enabled = false
+		cfg.MetricsBuilderConfig.Metrics.SqlserverCheckStatus.Enabled = false
 		assert.Nil(t, setupConnectionHealthScraper(params, cfg))
 	})
 
@@ -340,7 +341,7 @@ func TestSetupConnectionHealthScraper(t *testing.T) {
 		cfg.Username = "sa"
 		cfg.Password = "pw"
 		cfg.Port = 1433
-		require.True(t, cfg.MetricsBuilderConfig.Metrics.SqlserverHealth.Enabled, "health metric should be on by default")
+		require.True(t, cfg.MetricsBuilderConfig.Metrics.SqlserverCheckStatus.Enabled, "health metric should be on by default")
 		assert.NotNil(t, setupConnectionHealthScraper(params, cfg))
 	})
 }

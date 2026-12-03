@@ -38,7 +38,7 @@ const queryTimeout = 5 * time.Second
 const queryableProbeQuery = "SELECT 1"
 
 // connectionHealthScraper reports the connection health of the SQL Server target
-// as the sqlserver.health metric, keyed by the sqlserver.health.check.type attribute:
+// as the sqlserver.check.status metric, keyed by the sqlserver.check.type attribute:
 //
 //   - reachable: a transport-level (pre-auth) check that the endpoint accepts a
 //     TCP connection, performed by parsing the connection string with the driver's
@@ -146,8 +146,8 @@ func (s *connectionHealthScraper) ScrapeMetrics(ctx context.Context) (pmetric.Me
 		}
 	}
 
-	s.mb.RecordSqlserverHealthDataPoint(now, boolToStatus(reachable), metadata.AttributeSqlserverHealthCheckTypeReachable)
-	s.mb.RecordSqlserverHealthDataPoint(now, boolToStatus(queryable), metadata.AttributeSqlserverHealthCheckTypeQueryable)
+	s.mb.RecordSqlserverCheckStatusDataPoint(now, boolToStatus(reachable), metadata.AttributeSqlserverCheckTypeReachable)
+	s.mb.RecordSqlserverCheckStatusDataPoint(now, boolToStatus(queryable), metadata.AttributeSqlserverCheckTypeQueryable)
 
 	rb := s.mb.NewResourceBuilder()
 	s.setupResourceBuilder(rb)

@@ -20,6 +20,8 @@ all_set:
       enabled: true
     sqlserver.batch.sql_recompilation.rate:
       enabled: true
+    sqlserver.check.status:
+      enabled: true
     sqlserver.clr.execution.time:
       enabled: true
     sqlserver.computer.uptime:
@@ -75,8 +77,6 @@ all_set:
     sqlserver.extent.operation.rate:
       enabled: true
     sqlserver.ghost_record.skipped.rate:
-      enabled: true
-    sqlserver.health:
       enabled: true
     sqlserver.host.memory.limit:
       enabled: true
@@ -301,6 +301,8 @@ reaggregate_set:
       enabled: true
     sqlserver.batch.sql_recompilation.rate:
       enabled: true
+    sqlserver.check.status:
+      enabled: true
     sqlserver.clr.execution.time:
       enabled: true
     sqlserver.computer.uptime:
@@ -356,8 +358,6 @@ reaggregate_set:
     sqlserver.extent.operation.rate:
       enabled: true
     sqlserver.ghost_record.skipped.rate:
-      enabled: true
-    sqlserver.health:
       enabled: true
     sqlserver.host.memory.limit:
       enabled: true
@@ -582,6 +582,8 @@ none_set:
       enabled: false
     sqlserver.batch.sql_recompilation.rate:
       enabled: false
+    sqlserver.check.status:
+      enabled: false
     sqlserver.clr.execution.time:
       enabled: false
     sqlserver.computer.uptime:
@@ -637,8 +639,6 @@ none_set:
     sqlserver.extent.operation.rate:
       enabled: false
     sqlserver.ghost_record.skipped.rate:
-      enabled: false
-    sqlserver.health:
       enabled: false
     sqlserver.host.memory.limit:
       enabled: false

@@ -582,7 +582,7 @@ func setupScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.Contr
 	return opts, provider, nil
 }
 
-// setupConnectionHealthScraper creates the scraper backing the sqlserver.health
+// setupConnectionHealthScraper creates the scraper backing the sqlserver.check.status
 // metric. It requires a direct DB connection (server/port/credentials or a
 // datasource); it returns nil when the receiver runs in performance-counter-only
 // mode or when the health metric is disabled.
@@ -591,7 +591,7 @@ func setupConnectionHealthScraper(params receiver.Settings, cfg *Config) *connec
 		return nil
 	}
 
-	if !cfg.MetricsBuilderConfig.Metrics.SqlserverHealth.Enabled {
+	if !cfg.MetricsBuilderConfig.Metrics.SqlserverCheckStatus.Enabled {
 		return nil
 	}
 

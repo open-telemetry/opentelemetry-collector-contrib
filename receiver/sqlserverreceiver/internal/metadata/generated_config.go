@@ -259,6 +259,26 @@ func (ms *SqlserverBatchSQLRecompilationRateMetricConfig) Unmarshal(parser *conf
 	return nil
 }
 
+// SqlserverCheckStatusMetricConfig provides config for the sqlserver.check.status metric.
+type SqlserverCheckStatusMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *SqlserverCheckStatusMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // SqlserverClrExecutionTimeMetricConfig provides config for the sqlserver.clr.execution.time metric.
 type SqlserverClrExecutionTimeMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -961,26 +981,6 @@ type SqlserverGhostRecordSkippedRateMetricConfig struct {
 }
 
 func (ms *SqlserverGhostRecordSkippedRateMetricConfig) Unmarshal(parser *confmap.Conf) error {
-	if parser == nil {
-		return nil
-	}
-
-	err := parser.Unmarshal(ms)
-	if err != nil {
-		return err
-	}
-
-	ms.enabledSetByUser = parser.IsSet("enabled")
-	return nil
-}
-
-// SqlserverHealthMetricConfig provides config for the sqlserver.health metric.
-type SqlserverHealthMetricConfig struct {
-	Enabled          bool `mapstructure:"enabled"`
-	enabledSetByUser bool
-}
-
-func (ms *SqlserverHealthMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	if parser == nil {
 		return nil
 	}
@@ -3170,6 +3170,7 @@ type MetricsConfig struct {
 	SqlserverBatchRequestRate                             SqlserverBatchRequestRateMetricConfig                             `mapstructure:"sqlserver.batch.request.rate"`
 	SqlserverBatchSQLCompilationRate                      SqlserverBatchSQLCompilationRateMetricConfig                      `mapstructure:"sqlserver.batch.sql_compilation.rate"`
 	SqlserverBatchSQLRecompilationRate                    SqlserverBatchSQLRecompilationRateMetricConfig                    `mapstructure:"sqlserver.batch.sql_recompilation.rate"`
+	SqlserverCheckStatus                                  SqlserverCheckStatusMetricConfig                                  `mapstructure:"sqlserver.check.status"`
 	SqlserverClrExecutionTime                             SqlserverClrExecutionTimeMetricConfig                             `mapstructure:"sqlserver.clr.execution.time"`
 	SqlserverComputerUptime                               SqlserverComputerUptimeMetricConfig                               `mapstructure:"sqlserver.computer.uptime"`
 	SqlserverConnectionResetRate                          SqlserverConnectionResetRateMetricConfig                          `mapstructure:"sqlserver.connection.reset.rate"`
@@ -3194,7 +3195,6 @@ type MetricsConfig struct {
 	SqlserverErrorRate                                    SqlserverErrorRateMetricConfig                                    `mapstructure:"sqlserver.error.rate"`
 	SqlserverExtentOperationRate                          SqlserverExtentOperationRateMetricConfig                          `mapstructure:"sqlserver.extent.operation.rate"`
 	SqlserverGhostRecordSkippedRate                       SqlserverGhostRecordSkippedRateMetricConfig                       `mapstructure:"sqlserver.ghost_record.skipped.rate"`
-	SqlserverHealth                                       SqlserverHealthMetricConfig                                       `mapstructure:"sqlserver.health"`
 	SqlserverHostMemoryLimit                              SqlserverHostMemoryLimitMetricConfig                              `mapstructure:"sqlserver.host.memory.limit"`
 	SqlserverHostMemoryUsage                              SqlserverHostMemoryUsageMetricConfig                              `mapstructure:"sqlserver.host.memory.usage"`
 	SqlserverIndexFragmentation                           SqlserverIndexFragmentationMetricConfig                           `mapstructure:"sqlserver.index.fragmentation"`
@@ -3300,6 +3300,9 @@ func DefaultMetricsConfig() MetricsConfig {
 		SqlserverBatchSQLRecompilationRate: SqlserverBatchSQLRecompilationRateMetricConfig{
 			Enabled: true,
 		},
+		SqlserverCheckStatus: SqlserverCheckStatusMetricConfig{
+			Enabled: true,
+		},
 		SqlserverClrExecutionTime: SqlserverClrExecutionTimeMetricConfig{
 			Enabled: false,
 		},
@@ -3387,9 +3390,6 @@ func DefaultMetricsConfig() MetricsConfig {
 		},
 		SqlserverGhostRecordSkippedRate: SqlserverGhostRecordSkippedRateMetricConfig{
 			Enabled: false,
-		},
-		SqlserverHealth: SqlserverHealthMetricConfig{
-			Enabled: true,
 		},
 		SqlserverHostMemoryLimit: SqlserverHostMemoryLimitMetricConfig{
 			Enabled: false,
