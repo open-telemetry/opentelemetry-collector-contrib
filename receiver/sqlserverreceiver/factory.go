@@ -128,6 +128,10 @@ func setupQueries(cfg *Config) []string {
 		queries = append(queries, getSQLServerTempDBFileQuery())
 	}
 
+	if cfg.MetricsBuilderConfig.Metrics.SqlserverDatabaseFileSize.Enabled {
+		queries = append(queries, getSQLServerDatabaseSizeQuery())
+	}
+
 	return queries
 }
 
@@ -154,7 +158,7 @@ func setupLogQueries(cfg *Config) []string {
 // Assumes config has all information necessary to directly connect to the database
 func getDBConnectionString(config *Config) string {
 	if config.DataSource != "" {
-		return config.DataSource
+		return string(config.DataSource)
 	}
 	if !config.DBAuth.IsEmpty() {
 		// The credential provider supplies secrets at connection time. Keep the
@@ -642,6 +646,7 @@ func isPerfCounterQueryEnabled(metrics *metadata.MetricsConfig) bool {
 		metrics.SqlserverDatabaseExecutionErrors.Enabled ||
 		metrics.SqlserverDatabaseFullScanRate.Enabled ||
 		metrics.SqlserverDatabaseTempdbVersionStoreSize.Enabled ||
+		metrics.SqlserverDatabaseTransactionsActive.Enabled ||
 		metrics.SqlserverDeadlockRate.Enabled ||
 		metrics.SqlserverErrorRate.Enabled ||
 		metrics.SqlserverExtentOperationRate.Enabled ||
@@ -706,7 +711,8 @@ func isWorkerThreadsQueryEnabled(metrics *metadata.MetricsConfig) bool {
 	}
 
 	return metrics.SqlserverWorkerRequestCount.Enabled ||
-		metrics.SqlserverWorkerThreadCount.Enabled
+		metrics.SqlserverWorkerThreadCount.Enabled ||
+		metrics.SqlserverThreadPoolTaskCount.Enabled
 }
 
 func isIndexPhysicalStatsQueryEnabled(metrics *metadata.MetricsConfig) bool {

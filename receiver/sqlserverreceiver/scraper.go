@@ -269,6 +269,8 @@ func (s *sqlServerScraperHelper) ScrapeMetrics(ctx context.Context) (pmetric.Met
 		err = s.recordTempDBContentionMetrics(ctx)
 	case getSQLServerTempDBFileQuery():
 		err = s.recordTempDBFileMetrics(ctx)
+	case getSQLServerDatabaseSizeQuery():
+		err = s.recordDatabaseSizeMetrics(ctx)
 	default:
 		return pmetric.Metrics{}, fmt.Errorf("Attempted to get metrics from unsupported query: %s", s.sqlQuery)
 	}
@@ -502,7 +504,7 @@ func (s *sqlServerScraperHelper) setupResourceBuilder(rb *metadata.ResourceBuild
 	hostName := s.config.Server
 
 	if s.config.DataSource != "" {
-		config, err := parseDataSource(s.config.DataSource)
+		config, err := parseDataSource(string(s.config.DataSource))
 		if err != nil {
 			s.logger.Warn("Failed to parse datasource for host.name attribute, using fallback", zap.Error(err))
 		} else {
@@ -912,6 +914,7 @@ func (s *sqlServerScraperHelper) recordDatabasePerfCounterMetrics(ctx context.Co
 	const instanceKey = "instance"
 	// Constants are the columns for metrics from query
 	const activeTempTables = "Active Temp Tables"
+	const activeTransactions = "Active Transactions"
 	const autoParamAttemptsPerSec = "Auto-Param Attempts/sec"
 	const backupRestoreThroughputPerSec = "Backup/Restore Throughput/sec"
 	const batchRequestRate = "Batch Requests/sec"
@@ -989,7 +992,7 @@ func (s *sqlServerScraperHelper) recordDatabasePerfCounterMetrics(ctx context.Co
 	const totalServerMemory = "Total Server Memory (KB)"
 	const cachePages = "Cache Pages"
 	const totalPages = "Total Pages"
-	const targetPages = "Target Pages"
+	const targetPages = "Target pages"
 	const databasePages = "Database pages"
 	const stolenPages = "Stolen Pages"
 	const reservedPages = "Reserved Pages"
@@ -1114,6 +1117,8 @@ func (s *sqlServerScraperHelper) recordDatabasePerfCounterMetrics(ctx context.Co
 			} else {
 				s.mb.RecordSqlserverTableCountDataPoint(now, val.(int64), metadata.AttributeTableStateActive, metadata.AttributeTableStatusTemporary)
 			}
+		case activeTransactions:
+			errs = append(errs, s.mb.RecordSqlserverDatabaseTransactionsActiveDataPoint(now, row[valueKey]))
 		case autoParamAttemptsPerSec:
 			val, err := retrieveFloat(row, valueKey)
 			if err != nil {
@@ -1464,7 +1469,7 @@ func (s *sqlServerScraperHelper) recordDatabasePerfCounterMetrics(ctx context.Co
 				err = fmt.Errorf("failed to parse valueKey for row %d: %w in %s", i, err, lockWaitCount)
 				errs = append(errs, err)
 			} else {
-				s.mb.RecordSqlserverLockWaitCountDataPoint(now, val.(int64))
+				s.mb.RecordSqlserverLockWaitCountDataPoint(now, val.(int64), row[instanceKey])
 			}
 		case lockWaitTimeAvgMS:
 			val, err := retrieveFloat(row, valueKey)
@@ -1890,7 +1895,7 @@ func (s *sqlServerScraperHelper) recordDatabasePerfCounterMetrics(ctx context.Co
 				err = fmt.Errorf("failed to parse valueKey for row %d: %w in %s", i, err, usedMemory)
 				errs = append(errs, err)
 			} else {
-				s.mb.RecordSqlserverMemoryUsageDataPoint(now, val.(float64))
+				s.mb.RecordSqlserverMemoryUsageDataPoint(now, val.(float64), row[instanceKey])
 			}
 		case userConnCount:
 			val, err := retrieveInt(row, valueKey)
@@ -2374,7 +2379,9 @@ func sortRows(rows []sqlquery.StringMap, values []int64, maximum uint) []sqlquer
 func (s *sqlServerScraperHelper) recordWorkerThreadMetrics(ctx context.Context) error {
 	const activeThreads = "active_threads"
 	const availableThreads = "available_threads"
+	const currentTasks = "current_tasks"
 	const requestsWaitingForThreads = "requests_waiting_for_threads"
+	const tasksWaitingForThreadpool = "tasks_waiting_for_threadpool"
 	const totalThreads = "total_threads"
 	const waitingForCPUThreads = "waiting_for_cpu_threads"
 
@@ -2424,6 +2431,28 @@ func (s *sqlServerScraperHelper) recordWorkerThreadMetrics(ctx context.Context) 
 			errs = append(errs, fmt.Errorf("failed to parse %s for row %d: %w", waitingForCPUThreads, i, err))
 		} else {
 			s.mb.RecordSqlserverWorkerThreadCountDataPoint(now, val.(int64), metadata.AttributeWorkerStateWaitingForCPU)
+		}
+
+		currentTasksVal, currentTasksErr := retrieveInt(row, currentTasks)
+		if currentTasksErr != nil {
+			errs = append(errs, fmt.Errorf("failed to parse %s for row %d: %w", currentTasks, i, currentTasksErr))
+		}
+
+		waitingForThreadpoolVal, waitingForThreadpoolErr := retrieveInt(row, tasksWaitingForThreadpool)
+		if waitingForThreadpoolErr != nil {
+			errs = append(errs, fmt.Errorf("failed to parse %s for row %d: %w", tasksWaitingForThreadpool, i, waitingForThreadpoolErr))
+		}
+
+		if waitingForThreadpoolErr == nil {
+			s.mb.RecordSqlserverThreadPoolTaskCountDataPoint(now, waitingForThreadpoolVal.(int64), metadata.AttributeSqlserverThreadPoolTaskStateWaitingForThreadpool)
+		}
+
+		// current_tasks_count already includes the tasks counted as waiting_for_threadpool,
+		// so subtract them to make the two attribute values partition the total instead of
+		// double-counting every waiting task.
+		if currentTasksErr == nil && waitingForThreadpoolErr == nil {
+			current := max(currentTasksVal.(int64)-waitingForThreadpoolVal.(int64), 0)
+			s.mb.RecordSqlserverThreadPoolTaskCountDataPoint(now, current, metadata.AttributeSqlserverThreadPoolTaskStateCurrent)
 		}
 
 		s.mb.EmitForResource(metadata.WithResource(rb.Emit()))
@@ -2534,6 +2563,7 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 	const transactionIsolationLevel = "transaction_isolation_level"
 	const username = "username"
 	const waitResource = "wait_resource"
+	const waitStartTime = "wait_start_time"
 	const waitTimeMillisecond = "wait_time"
 	const waitType = "wait_type"
 	const writes = "writes"
@@ -2678,6 +2708,7 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 		waitTimeSecondVal := float64(waitTimeMillisecondVal) / 1000.0
 		resourceTypeVal, resourceIDVal := parseWaitResource(waitResourceVal)
 		blockingStartTimeVal := row[blockingStartTime]
+		waitStartTimeVal := row[waitStartTime]
 		clientAppNameVal := row[clientAppName]
 		sessionStartTimeVal := row[sessionStartTime]
 		waitTypeVal := row[waitType]
@@ -2721,7 +2752,7 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 			requestStatusVal, resourceIDVal, resourceTypeVal, rowCountVal,
 			sessionDurationSecondVal, sessionStartTimeVal, sessionIDVal, sessionStatusVal,
 			totalElapsedTimeSecondVal, transactionIDVal, transactionIsolationLevelVal,
-			waitResourceVal, waitTimeSecondVal, waitTypeVal, writesVal, usernameVal,
+			waitResourceVal, waitStartTimeVal, waitTimeSecondVal, waitTypeVal, writesVal, usernameVal,
 			row[storedProcedureID], row[storedProcedureName],
 		)
 
@@ -2956,6 +2987,41 @@ func (s *sqlServerScraperHelper) recordTempDBFileMetrics(ctx context.Context) er
 			continue
 		}
 		errs = append(errs, s.mb.RecordSqlserverTempdbFileSizeDataPoint(now, row[sizeBytes], row[fileType], idVal.(int64)))
+		s.mb.EmitForResource(metadata.WithResource(rb.Emit()))
+	}
+
+	return errors.Join(errs...)
+}
+
+func (s *sqlServerScraperHelper) recordDatabaseSizeMetrics(ctx context.Context) error {
+	const (
+		fileType  = "file_type"
+		sizeBytes = "size_bytes"
+	)
+
+	rows, err := s.client.QueryRows(ctx)
+	if err != nil {
+		if !errors.Is(err, sqlquery.ErrNullValueWarning) {
+			return fmt.Errorf("sqlServerScraperHelper: %w", err)
+		}
+		s.logger.Warn("problems encountered getting metric rows", zap.Error(err))
+	}
+
+	var errs []error
+	now := pcommon.NewTimestampFromTime(time.Now())
+	for i, row := range rows {
+		if !s.databaseFilter.allows(row[databaseNameKey]) {
+			continue
+		}
+		rb := s.setupResourceBuilder(s.mb.NewResourceBuilder(), row)
+		rb.SetSqlserverDatabaseName(row[databaseNameKey])
+
+		val, parseErr := retrieveInt(row, sizeBytes)
+		if parseErr != nil {
+			errs = append(errs, fmt.Errorf("failed to parse %s for row %d: %w", sizeBytes, i, parseErr))
+			continue
+		}
+		s.mb.RecordSqlserverDatabaseFileSizeDataPoint(now, val.(int64), row[fileType])
 		s.mb.EmitForResource(metadata.WithResource(rb.Emit()))
 	}
 
