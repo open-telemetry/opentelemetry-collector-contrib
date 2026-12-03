@@ -209,6 +209,46 @@ func TestZapLogger_FlushWithBufferedLogger(t *testing.T) {
 	})
 }
 
+type countingStringer struct{ calls int }
+
+func (c *countingStringer) String() string {
+	c.calls++
+	return "formatted"
+}
+
+func TestZapLogger_DisabledLevelsSkipFormatting(t *testing.T) {
+	core, recorded := observer.New(zapcore.FatalLevel)
+	zapLogger := &ZapLogger{Logger: zap.New(core)}
+	arg := &countingStringer{}
+
+	zapLogger.Debug(arg)
+	zapLogger.Debugf("%s", arg)
+	zapLogger.Info(arg)
+	zapLogger.Infof("%s", arg)
+	require.NoError(t, zapLogger.Warn(arg))
+	require.NoError(t, zapLogger.Warnf("%s", arg))
+	require.NoError(t, zapLogger.Error(arg))
+	require.NoError(t, zapLogger.Errorf("%s", arg))
+	require.NoError(t, zapLogger.Critical(arg))
+	require.NoError(t, zapLogger.Criticalf("%s", arg))
+
+	assert.Equal(t, 0, arg.calls)
+	assert.Equal(t, 0, recorded.Len())
+}
+
+func TestZapLogger_EnabledLevelFormatsOnce(t *testing.T) {
+	core, recorded := observer.New(zapcore.WarnLevel)
+	zapLogger := &ZapLogger{Logger: zap.New(core)}
+	arg := &countingStringer{}
+
+	zapLogger.Info(arg)
+	require.NoError(t, zapLogger.Warnf("warn %s", arg))
+
+	assert.Equal(t, 1, arg.calls)
+	require.Equal(t, 1, recorded.Len())
+	assert.Equal(t, "warn formatted", recorded.All()[0].Message)
+}
+
 // Helper function to find a field in the context
 func findField(fields []zapcore.Field, key string) *zapcore.Field {
 	for _, field := range fields {
