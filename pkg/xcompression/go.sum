@@ -16,8 +16,8 @@ github.com/rogpeppe/go-internal v1.9.0 h1:73kH8U+JUqXU8lRuOHeVHaa/SZPifC7BkcraZV
 github.com/rogpeppe/go-internal v1.9.0/go.mod h1:WtVeX8xhTBvf0smdhujwtBcq4Qrzq/fJaraNFVN+nFs=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261202074122-3e0413406cee h1:a/esq+Kk2+wXZ7E4VeKVB/1/ffQxqOctCbxvR35Yrrg=
-go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261202074122-3e0413406cee/go.mod h1:SyPEhp8hwY8Yxuxbet2AIFDRYIEKl+tn5/jKnWtV1y0=
+go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261203103250-3502ec9ed331 h1:QqlMmJoDAK5sO93SUU+BvGA7McpFSzuJMlvGbmH8P0A=
+go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261203103250-3502ec9ed331/go.mod h1:SyPEhp8hwY8Yxuxbet2AIFDRYIEKl+tn5/jKnWtV1y0=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
 go.uber.org/goleak v1.3.0/go.mod h1:CoHD4mav9JJNrW/WLlf7HGZPjdw8EucARQHekz1X6bE=
 go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
