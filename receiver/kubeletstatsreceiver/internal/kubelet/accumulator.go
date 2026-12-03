@@ -38,7 +38,10 @@ type metricDataAccumulator struct {
 	metadata Metadata
 	// errs holds one error per container or volume whose metrics were skipped
 	// because its metadata could not be resolved.
-	errs                  []error
+	errs []error
+	// droppedPoints is the number of data points discarded together with
+	// the containers and volumes in errs.
+	droppedPoints         int
 	metricGroupsToCollect map[MetricGroup]bool
 	allNetworkInterfaces  map[MetricGroup]bool
 	time                  time.Time
@@ -117,11 +120,7 @@ func (a *metricDataAccumulator) containerStats(sPod *stats.PodStats, s *stats.Co
 	}
 
 	rb := a.mbs.ContainerMetricsBuilder.NewResourceBuilder()
-	res, err := getContainerResource(rb, sPod, s, a.metadata)
-	if err != nil {
-		a.errs = append(a.errs, fmt.Errorf("failed to fetch metadata for container %q in pod %q, skipping its metrics: %w", s.Name, sPod.PodRef.Name, err))
-		return
-	}
+	res, resErr := getContainerResource(rb, sPod, s, a.metadata)
 
 	currentTime := pcommon.NewTimestampFromTime(a.time)
 	resourceKey := sPod.PodRef.UID + s.Name
@@ -133,10 +132,17 @@ func (a *metricDataAccumulator) containerStats(sPod *stats.PodStats, s *stats.Co
 	addEphemeralStorageMetrics(a.mbs.ContainerMetricsBuilder, metadata.ContainerEphemeralStorageMetrics, s.Rootfs, metadata.AttributeFsTypeRootfs, currentTime)
 	addEphemeralStorageMetrics(a.mbs.ContainerMetricsBuilder, metadata.ContainerEphemeralStorageMetrics, s.Logs, metadata.AttributeFsTypeLogs, currentTime)
 
-	a.m = append(a.m, a.mbs.ContainerMetricsBuilder.Emit(
+	// Metrics are recorded even when the metadata lookup failed, so that the
+	// number of discarded data points can be reported.
+	md := a.mbs.ContainerMetricsBuilder.Emit(
 		metadata.WithStartTimeOverride(pcommon.NewTimestampFromTime(s.StartTime.Time)),
 		metadata.WithResource(res),
-	))
+	)
+	if resErr != nil {
+		a.drop(md, fmt.Errorf("failed to fetch metadata for container %q in pod %q, skipping its metrics: %w", s.Name, sPod.PodRef.Name, resErr))
+		return
+	}
+	a.m = append(a.m, md)
 }
 
 func (a *metricDataAccumulator) volumeStats(sPod *stats.PodStats, s *stats.VolumeStats) {
@@ -145,14 +151,24 @@ func (a *metricDataAccumulator) volumeStats(sPod *stats.PodStats, s *stats.Volum
 	}
 
 	rb := a.mbs.OtherMetricsBuilder.NewResourceBuilder()
-	res, err := getVolumeResourceOptions(rb, sPod, s, a.metadata)
-	if err != nil {
-		a.errs = append(a.errs, fmt.Errorf("failed to fetch metadata for volume %q in pod %q, skipping its metrics: %w", s.Name, sPod.PodRef.Name, err))
-		return
-	}
+	res, resErr := getVolumeResourceOptions(rb, sPod, s, a.metadata)
 
 	currentTime := pcommon.NewTimestampFromTime(a.time)
 	addVolumeMetrics(a.mbs.OtherMetricsBuilder, metadata.K8sVolumeMetrics, s, currentTime)
 
-	a.m = append(a.m, a.mbs.OtherMetricsBuilder.Emit(metadata.WithResource(res)))
+	// Metrics are recorded even when the metadata lookup failed, so that the
+	// number of discarded data points can be reported.
+	md := a.mbs.OtherMetricsBuilder.Emit(metadata.WithResource(res))
+	if resErr != nil {
+		a.drop(md, fmt.Errorf("failed to fetch metadata for volume %q in pod %q, skipping its metrics: %w", s.Name, sPod.PodRef.Name, resErr))
+		return
+	}
+	a.m = append(a.m, md)
+}
+
+// drop discards md and records err together with the number of data points
+// that were discarded.
+func (a *metricDataAccumulator) drop(md pmetric.Metrics, err error) {
+	a.errs = append(a.errs, err)
+	a.droppedPoints += md.DataPointCount()
 }

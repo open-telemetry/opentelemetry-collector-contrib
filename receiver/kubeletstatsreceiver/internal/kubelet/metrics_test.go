@@ -62,7 +62,7 @@ func mustMetricsData(
 	cpuUsageCalculator *CPUUsageCalculator,
 ) []pmetric.Metrics {
 	t.Helper()
-	mds, errs := MetricsData(summary, md, metricGroupsToCollect, allNetworkInterfaces, mbs, cpuUsageCalculator)
+	mds, _, errs := MetricsData(summary, md, metricGroupsToCollect, allNetworkInterfaces, mbs, cpuUsageCalculator)
 	require.Empty(t, errs)
 	return mds
 }
@@ -281,6 +281,6 @@ func fakeMetrics() []pmetric.Metrics {
 		ContainerMetricsBuilder: metadata.NewMetricsBuilder(metadata.NewDefaultMetricsBuilderConfig(), receivertest.NewNopSettings(metadata.Type)),
 		OtherMetricsBuilder:     metadata.NewMetricsBuilder(metadata.NewDefaultMetricsBuilderConfig(), receivertest.NewNopSettings(metadata.Type)),
 	}
-	mds, _ := MetricsData(summary, Metadata{}, mgs, ifaces, mbs, NewCPUUsageCalculator())
+	mds, _, _ := MetricsData(summary, Metadata{}, mgs, ifaces, mbs, NewCPUUsageCalculator())
 	return mds
 }

@@ -126,16 +126,13 @@ func (r *kubeletScraper) scrape(context.Context) (pmetric.Metrics, error) {
 
 	metaD := kubelet.NewMetadata(r.extraMetadataLabels, podsMetadata, nodeInfo, r.detailedPVCLabelsSetter())
 
-	mds, errs := kubelet.MetricsData(summary, metaD, r.metricGroupsToCollect, r.allNetworkInterfaces, r.mbs, r.cpuUsageCalculator)
+	mds, droppedPoints, errs := kubelet.MetricsData(summary, metaD, r.metricGroupsToCollect, r.allNetworkInterfaces, r.mbs, r.cpuUsageCalculator)
 	md := pmetric.NewMetrics()
 	for i := range mds {
 		mds[i].ResourceMetrics().MoveAndAppendTo(md.ResourceMetrics())
 	}
 	if len(errs) > 0 {
-		// The number of skipped data points is unknown because a resource is
-		// skipped before its metrics are recorded, so count one per skipped
-		// container or volume.
-		return md, scrapererror.NewPartialScrapeError(errors.Join(errs...), len(errs))
+		return md, scrapererror.NewPartialScrapeError(errors.Join(errs...), droppedPoints)
 	}
 	return md, nil
 }
