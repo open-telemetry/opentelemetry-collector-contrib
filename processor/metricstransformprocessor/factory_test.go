@@ -124,6 +124,11 @@ func TestCreateProcessors(t *testing.T) {
 			succeed:      false,
 			errorMessage: fmt.Sprintf("operation %v: %q is only valid while %q is %v", 1, keepLabelsFieldName, actionFieldName, aggregateLabels),
 		},
+		{
+			configName:   "config_invalid_keep_labels_missing_aggregation_type.yaml",
+			succeed:      false,
+			errorMessage: fmt.Sprintf("operation %v: missing required field %q while %q is true", 1, aggregationTypeFieldName, keepLabelsFieldName),
+		},
 	}
 
 	for _, tt := range tests {

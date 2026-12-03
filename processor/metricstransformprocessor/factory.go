@@ -140,6 +140,10 @@ func validateConfiguration(config *Config) error {
 			if op.LabelSet != nil && op.KeepLabels {
 				return fmt.Errorf("operation %v: %q and %q cannot be used together, use one or the other", i+1, labelSetFieldName, keepLabelsFieldName)
 			}
+
+			if op.KeepLabels && op.AggregationType == "" {
+				return fmt.Errorf("operation %v: missing required field %q while %q is true", i+1, aggregationTypeFieldName, keepLabelsFieldName)
+			}
 		}
 	}
 	return nil
