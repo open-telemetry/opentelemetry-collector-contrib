@@ -1,6 +1,6 @@
 change_type: bug_fix
 component: extension/observer
-note: Fix panic when `EndpointsWatcher.StopListAndWatch`, or `Shutdown` of `k8s_observer` and `cfgarden_observer`, is called more than once.
+note: Fix panic when `EndpointsWatcher.StopListAndWatch` is called more than once.
 issues: [52134]
 subtext:
 change_logs: [user]

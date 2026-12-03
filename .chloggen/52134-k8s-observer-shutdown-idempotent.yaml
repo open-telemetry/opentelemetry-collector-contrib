@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: extension/k8s_observer
+note: Fix panic when `Shutdown` is called more than once.
+issues: [52134]
+subtext:
+change_logs: [user]
