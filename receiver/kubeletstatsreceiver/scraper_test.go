@@ -996,7 +996,7 @@ func TestScraperWithPVCDetailedLabels(t *testing.T) {
 		expectedVolumes    map[string]expectedVolume
 		volumeClaimsToMiss map[string]bool
 		dataLen            int
-		numSkipped         int
+		numDroppedPoints   int
 	}{
 		{
 			name:         "successful",
@@ -1029,7 +1029,7 @@ func TestScraperWithPVCDetailedLabels(t *testing.T) {
 				"volume_claim_2": true,
 				"volume_claim_3": true,
 			},
-			numSkipped: 3,
+			numDroppedPoints: 15,
 		},
 		{
 			name:         "empty_volume_name_in_pvc",
@@ -1052,7 +1052,7 @@ func TestScraperWithPVCDetailedLabels(t *testing.T) {
 			volumeClaimsToMiss: map[string]bool{
 				"volume_claim_3": true,
 			},
-			numSkipped: 1,
+			numDroppedPoints: 5,
 		},
 		{
 			name:         "non_existent_volume_in_pvc",
@@ -1075,7 +1075,7 @@ func TestScraperWithPVCDetailedLabels(t *testing.T) {
 			volumeClaimsToMiss: map[string]bool{
 				"volume_claim_3": true,
 			},
-			numSkipped: 1,
+			numDroppedPoints: 5,
 		},
 		{
 			name:    "do_not_collect_detailed_labels",
@@ -1103,12 +1103,12 @@ func TestScraperWithPVCDetailedLabels(t *testing.T) {
 			require.NoError(t, err)
 
 			md, err := r.ScrapeMetrics(t.Context())
-			if test.numSkipped == 0 {
+			if test.numDroppedPoints == 0 {
 				require.NoError(t, err)
 			} else {
 				var partialErr scrapererror.PartialScrapeError
 				require.ErrorAs(t, err, &partialErr)
-				require.Equal(t, test.numSkipped, partialErr.Failed)
+				require.Equal(t, test.numDroppedPoints, partialErr.Failed)
 			}
 
 			filename := "test_scraper_with_pvc_labels_" + test.name + "_expected.yaml"

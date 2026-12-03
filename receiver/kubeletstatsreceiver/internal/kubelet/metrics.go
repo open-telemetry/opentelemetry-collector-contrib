@@ -22,7 +22,7 @@ func MetricsData(
 	allNetworkInterfaces map[MetricGroup]bool,
 	mbs *metadata.MetricsBuilders,
 	cpuUsageCalculator *CPUUsageCalculator,
-) ([]pmetric.Metrics, []error) {
+) ([]pmetric.Metrics, int, []error) {
 	cpuUsageCalculator.startScrape()
 	defer cpuUsageCalculator.endScrape()
 
@@ -50,5 +50,5 @@ func MetricsData(
 			acc.volumeStats(pod, volumeStats)
 		}
 	}
-	return acc.m, acc.errs
+	return acc.m, acc.droppedPoints, acc.errs
 }

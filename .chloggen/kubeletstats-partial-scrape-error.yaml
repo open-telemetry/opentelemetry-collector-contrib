@@ -17,7 +17,7 @@ issues: [52264]
 # Use pipe (|) for multiline entries.
 subtext: |
   Previously these resources were dropped with a warning log while the scrape was reported as successful.
-  They are now counted in `otelcol_scraper_errored_metric_points` (one point per skipped container or volume),
+  They are now counted in `otelcol_scraper_errored_metric_points` (every data point of the skipped container or volume),
   and the error is logged once by the scraper controller instead of per resource.
 
 # If your change doesn't affect end users or the exported elements of any package,
