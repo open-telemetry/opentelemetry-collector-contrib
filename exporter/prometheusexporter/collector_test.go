@@ -733,7 +733,14 @@ func TestCollectMetrics(t *testing.T) {
 						pbMetric := io_prometheus_client.Metric{}
 						require.NoError(t, m.Write(&pbMetric))
 
-						labelsKeys := map[string]string{"job": "prod/testapp", "instance": "localhost:9090"}
+						labelsKeys := map[string]string{
+							"job":                 "prod/testapp",
+							"instance":            "localhost:9090",
+							"service_name":        "testapp",
+							"service_namespace":   "prod",
+							"service_instance_id": "localhost:9090",
+						}
+						require.Len(t, pbMetric.Label, len(labelsKeys))
 						for _, l := range pbMetric.Label {
 							require.Equal(t, labelsKeys[*l.Name], *l.Value)
 						}
@@ -1273,6 +1280,7 @@ func TestNormalizeNamespaceSanitizes(t *testing.T) {
 }
 
 func TestTargetInfoIdentifyingResourceAttributes(t *testing.T) {
+	require.True(t, prometheustranslator.KeepIdentifyingResourceAttributesGate.IsEnabled())
 	for _, enabled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
 			defer testutil.SetFeatureGateForTest(t, prometheustranslator.KeepIdentifyingResourceAttributesGate, enabled)()
