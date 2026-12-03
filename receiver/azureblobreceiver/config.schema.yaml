@@ -5,7 +5,8 @@ $defs:
     type: object
     properties:
       container_name:
-        description: Existing container in the receiver's storage account, using the receiver's authentication.
+        description: Existing container in the receiver's storage account, using the
+          receiver's authentication.
         type: string
   cloud_type:
     type: string
@@ -23,7 +24,8 @@ $defs:
         description: Azure Event Hub endpoint triggering on the `Blob Create` event
         $ref: go.opentelemetry.io/collector/config/configopaque.string
       ignore_missing_blobs:
-        description: Skip BlobNotFound errors during coordinated consumption, including replay after deletion.
+        description: Skip BlobNotFound errors during coordinated consumption, including
+          replay after deletion.
         type: boolean
   logs_config:
     type: object
