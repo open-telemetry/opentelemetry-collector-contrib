@@ -40,16 +40,20 @@ import (
 	"go.opentelemetry.io/collector/exporter/xexporter"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/extension/extensionauth"
+	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/datapoints"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/elasticsearch"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/metadatatest"
 )
 
 func TestExporterLogs(t *testing.T) {
@@ -1945,6 +1949,295 @@ func TestExporterMetrics(t *testing.T) {
 		assert.Equal(t, map[string]int{"cumulative": 1, "delta": 1}, got)
 	})
 
+	t.Run("publishes exemplars for exponential histogram when mode is otel and ES >= 9.6.0", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.6.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		require.NoError(t,
+			featuregate.GlobalRegistry().Set("exporter.elasticsearch.Exemplars", true),
+			"error setting exemplar feature flag",
+		)
+
+		t.Cleanup(func() {
+			_ = featuregate.GlobalRegistry().Set(
+				"exporter.elasticsearch.Exemplars", false,
+			)
+		})
+
+		exporter := newTestMetricsExporter(t, server.URL)
+
+		metrics := pmetric.NewMetrics()
+		sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+		m := sm.Metrics().AppendEmpty()
+		m.SetName("metric.foo")
+		eh := m.SetEmptyExponentialHistogram()
+		eh.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := eh.DataPoints().AppendEmpty()
+		dp.SetZeroCount(2)
+		dp.Positive().SetOffset(1)
+		dp.Positive().BucketCounts().FromRaw([]uint64{0, 1, 1, 0})
+		dp.Negative().SetOffset(1)
+		dp.Negative().BucketCounts().FromRaw([]uint64{1, 0, 0, 1})
+
+		e := dp.Exemplars().AppendEmpty()
+		e.SetDoubleValue(10)
+		e.SetTraceID(pcommon.TraceID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10})
+		e.SetSpanID(pcommon.SpanID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08})
+		e.FilteredAttributes().PutInt("thread.id", 42)
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+
+		mustSendMetricsWithCtx(ctx, t, exporter, metrics)
+
+		expected := []itemRequest{
+			{
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.foo":"exponential_histogram"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"dataset":"generic.otel","namespace":"default","type":"metrics"},"resource":{},"scope":{},"metrics":{"metric.foo":{"scale":0,"zero":{"count":2},"negative":{"indices":[1,4],"counts":[1,1]},"positive":{"indices":[2,3],"counts":[1,1]}}},"_metric_names_hash":"b23939f78dc5f649","temporality":"delta"}`),
+			},
+			{
+				Action:   []byte(`{"create":{"_index":"exemplars-generic.otel-default","require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"type":"exemplars","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metric_name":"metric.foo","filtered_attributes":{"thread.id":42},"trace_id":"0102030405060708090a0b0c0d0e0f10","span_id":"0102030405060708","value":10.0,"temporality":"delta"}`),
+			},
+		}
+
+		require.Eventually(t, func() bool { return rec.NumItems() >= 2 }, 15*time.Second, 10*time.Millisecond)
+		assertItemRequests(t, expected, rec.Items(), false)
+	})
+
+	t.Run("publishes exemplars for histogram when mode is otel and ES >= 9.6.0", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.6.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		require.NoError(t,
+			featuregate.GlobalRegistry().Set("exporter.elasticsearch.Exemplars", true),
+			"error setting exemplar feature flag",
+		)
+		t.Cleanup(func() {
+			_ = featuregate.GlobalRegistry().Set(
+				"exporter.elasticsearch.Exemplars", false,
+			)
+		})
+
+		exporter := newTestMetricsExporter(t, server.URL)
+
+		metrics := pmetric.NewMetrics()
+		sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+		m := sm.Metrics().AppendEmpty()
+		m.SetName("metric.foo")
+		h := m.SetEmptyHistogram()
+		h.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := h.DataPoints().AppendEmpty()
+		dp.ExplicitBounds().FromRaw([]float64{1, 2, 3})
+		dp.BucketCounts().FromRaw([]uint64{1, 2, 3, 4})
+
+		e := dp.Exemplars().AppendEmpty()
+		e.SetDoubleValue(10)
+		e.SetTraceID(pcommon.TraceID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10})
+		e.SetSpanID(pcommon.SpanID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08})
+		e.FilteredAttributes().PutInt("thread.id", 42)
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+
+		mustSendMetricsWithCtx(ctx, t, exporter, metrics)
+
+		expected := []itemRequest{
+			{
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.foo":"exponential_histogram"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.foo":{"scale":38,"positive":{"indices":[-274877906945,160793267838,363368827853,435671174782],"counts":[1,2,3,4]}}},"_metric_names_hash":"b23939f78dc5f649","temporality":"delta"}`),
+			},
+			{
+				Action:   []byte(`{"create":{"_index":"exemplars-generic.otel-default","require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"type":"exemplars","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metric_name":"metric.foo","filtered_attributes":{"thread.id":42},"trace_id":"0102030405060708090a0b0c0d0e0f10","span_id":"0102030405060708","value":10.0,"temporality":"delta"}`),
+			},
+		}
+
+		require.Eventually(t, func() bool { return rec.NumItems() >= 2 }, 15*time.Second, 10*time.Millisecond)
+		assertItemRequests(t, expected, rec.Items(), false)
+	})
+
+	t.Run("publishes exemplars for histogram with cumulative temporality when mode is otel and ES >= 9.6.0", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.6.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		require.NoError(t,
+			featuregate.GlobalRegistry().Set("exporter.elasticsearch.Exemplars", true),
+			"error setting exemplar feature flag",
+		)
+		t.Cleanup(func() {
+			_ = featuregate.GlobalRegistry().Set(
+				"exporter.elasticsearch.Exemplars", false,
+			)
+		})
+
+		exporter := newTestMetricsExporter(t, server.URL)
+
+		metrics := pmetric.NewMetrics()
+		sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+		m := sm.Metrics().AppendEmpty()
+		m.SetName("metric.foo")
+		h := m.SetEmptyHistogram()
+		h.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		dp := h.DataPoints().AppendEmpty()
+		dp.ExplicitBounds().FromRaw([]float64{1, 2, 3})
+		dp.BucketCounts().FromRaw([]uint64{1, 2, 3, 4})
+
+		e := dp.Exemplars().AppendEmpty()
+		e.SetDoubleValue(10)
+		e.SetTraceID(pcommon.TraceID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10})
+		e.SetSpanID(pcommon.SpanID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08})
+		e.FilteredAttributes().PutInt("thread.id", 42)
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+
+		mustSendMetricsWithCtx(ctx, t, exporter, metrics)
+
+		expected := []itemRequest{
+			{
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.foo":"exponential_histogram"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.foo":{"scale":38,"positive":{"indices":[-274877906945,160793267838,363368827853,435671174782],"counts":[1,2,3,4]}}},"_metric_names_hash":"b23939f78dc5f649","temporality":"cumulative"}`),
+			},
+			{
+				Action:   []byte(`{"create":{"_index":"exemplars-generic.otel-default","require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":0,"data_stream":{"type":"exemplars","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metric_name":"metric.foo","filtered_attributes":{"thread.id":42},"trace_id":"0102030405060708090a0b0c0d0e0f10","span_id":"0102030405060708","value":10.0,"temporality":"cumulative"}`),
+			},
+		}
+
+		require.Eventually(t, func() bool { return rec.NumItems() >= 2 }, 15*time.Second, 10*time.Millisecond)
+		assertItemRequests(t, expected, rec.Items(), false)
+	})
+
+	t.Run("exemplars for histogram are dropped when mode is otel and ES < 9.6.0", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.5.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		exporter := newTestMetricsExporter(t, server.URL)
+
+		metrics := pmetric.NewMetrics()
+		sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+		m := sm.Metrics().AppendEmpty()
+		m.SetName("metric.foo")
+		h := m.SetEmptyHistogram()
+		h.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := h.DataPoints().AppendEmpty()
+		dp.ExplicitBounds().FromRaw([]float64{1, 2, 3})
+		dp.BucketCounts().FromRaw([]uint64{1, 2, 3, 4})
+
+		e := dp.Exemplars().AppendEmpty()
+		e.SetDoubleValue(10)
+		e.SetTraceID(pcommon.TraceID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10})
+		e.SetSpanID(pcommon.SpanID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08})
+		e.FilteredAttributes().PutInt("thread.id", 42)
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+		mustSendMetricsWithCtx(ctx, t, exporter, metrics)
+
+		rec.WaitItems(1)
+		require.NoError(t, exporter.Shutdown(t.Context()))
+
+		items := rec.items()
+		require.Len(t, items, 1)
+		assert.Contains(t, string(items[0].Action), "metrics-generic.otel-default")
+		assert.NotContains(t, string(items[0].Action), "exemplars-")
+	})
+
+	t.Run("Valueless Number datapoint is dropped for gauge metric", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.4.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		exporter, ct := newTestMetricsExporterWithTelemetry(t, server.URL)
+		metrics := pmetric.NewMetrics()
+		resourceMetric := metrics.ResourceMetrics().AppendEmpty()
+		scopeMetric := resourceMetric.ScopeMetrics().AppendEmpty()
+
+		gaugeMetric := scopeMetric.Metrics().AppendEmpty()
+		gaugeMetric.SetName("valueless gauge")
+		gaugeDp := gaugeMetric.SetEmptyGauge().DataPoints().AppendEmpty()
+		gaugeDp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		gm := scopeMetric.Metrics().AppendEmpty()
+		gm.SetName("gauge")
+		gdp := gm.SetEmptyGauge().DataPoints().AppendEmpty()
+		gdp.SetDoubleValue(10)
+		gdp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+		err := exporter.ConsumeMetrics(ctx, metrics)
+		require.NoError(t, err)
+
+		rec.WaitItems(1)
+		metadatatest.AssertEqualElasticsearchDatapointsDropped(t, ct,
+			[]metricdata.DataPoint[int64]{
+				{
+					Value:      1,
+					Attributes: attribute.NewSet(attribute.String("error.type", "number_value_missing")),
+				},
+			}, metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreExemplars())
+	})
+
+	t.Run("Valueless Number datapoint is dropped for sum metric", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.4.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		exporter, ct := newTestMetricsExporterWithTelemetry(t, server.URL)
+		metrics := pmetric.NewMetrics()
+		resourceMetric := metrics.ResourceMetrics().AppendEmpty()
+		scopeMetric := resourceMetric.ScopeMetrics().AppendEmpty()
+
+		sumMetric := scopeMetric.Metrics().AppendEmpty()
+		sumMetric.SetName("valueless sum")
+		sumDp := sumMetric.SetEmptySum().DataPoints().AppendEmpty()
+		sumDp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		sm := scopeMetric.Metrics().AppendEmpty()
+		sm.SetName("sum")
+		smDp := sm.SetEmptySum().DataPoints().AppendEmpty()
+		smDp.SetDoubleValue(10)
+		smDp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+		err := exporter.ConsumeMetrics(ctx, metrics)
+		require.NoError(t, err)
+
+		rec.WaitItems(1)
+		metadatatest.AssertEqualElasticsearchDatapointsDropped(t, ct,
+			[]metricdata.DataPoint[int64]{
+				{
+					Value:      1,
+					Attributes: attribute.NewSet(attribute.String("error.type", "number_value_missing")),
+				},
+			}, metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreExemplars())
+	})
+
 	t.Run("publish histogram cumulative temporality", func(t *testing.T) {
 		server := newESTestServer(t, func(_ []itemRequest) ([]itemResponse, error) {
 			require.Fail(t, "unexpected request")
@@ -2140,8 +2433,12 @@ func TestExporterMetrics(t *testing.T) {
 				Document: []byte(`{"@timestamp":3600000,"temporality":"delta","data_stream":{"dataset":"generic.otel","namespace":"default","type":"metrics"},"metrics":{"metric.foo":{"counts":[4,5,6,7],"values":[2.0,4.5,5.5,6.0]}},"resource":{},"scope":{},"_metric_names_hash":"b23939f78dc5f649"}`),
 			},
 			{
-				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.sum.monotonic.delta":"gauge_double","metrics.metric.sum.nonmonotonic.cumulative":"gauge_double","metrics.metric.sum.nonmonotonic.delta":"gauge_double","metrics.metric.sum.monotonic.cumulative":"counter_double"},"require_data_stream":true}}`),
-				Document: []byte(`{"@timestamp":3600000,"start_timestamp":7200000,"data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.sum.monotonic.cumulative":1.5,"metric.sum.monotonic.delta":2.5,"metric.sum.nonmonotonic.cumulative":3.5,"metric.sum.nonmonotonic.delta":4.5},"_metric_names_hash":"4c23ec9ba381ab20"}`),
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.sum.nonmonotonic.cumulative":"gauge_double","metrics.metric.sum.monotonic.cumulative":"counter_double"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":3600000,"start_timestamp":7200000,"temporality":"cumulative","data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.sum.monotonic.cumulative":1.5,"metric.sum.nonmonotonic.cumulative":3.5},"_metric_names_hash":"a757cad313d6acd8"}`),
+			},
+			{
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.sum.monotonic.delta":"gauge_double","metrics.metric.sum.nonmonotonic.delta":"gauge_double"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":3600000,"start_timestamp":7200000,"temporality":"delta","data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.sum.monotonic.delta":2.5,"metric.sum.nonmonotonic.delta":4.5},"_metric_names_hash":"3204edb887eb7588"}`),
 			},
 			{
 				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.summary":"summary"},"require_data_stream":true}}`),
@@ -4154,6 +4451,28 @@ func newTestMetricsExporter(t *testing.T, url string, fns ...func(*Config)) expo
 		require.NoError(t, exp.Shutdown(context.Background())) //nolint:usetesting
 	})
 	return exp
+}
+
+func newTestMetricsExporterWithTelemetry(
+	t *testing.T, url string, fns ...func(*Config),
+) (exporter.Metrics, *componenttest.Telemetry) {
+	ct := componenttest.NewTelemetry()
+
+	f := NewFactory()
+	cfg := withDefaultConfig(append([]func(*Config){func(cfg *Config) {
+		cfg.Endpoints = []string{url}
+		cfg.QueueBatchConfig.Get().NumConsumers = 1
+		cfg.QueueBatchConfig.Get().Batch.Get().FlushTimeout = 10 * time.Millisecond
+	}}, fns...)...)
+	require.NoError(t, confmap.Validate(cfg))
+
+	exp, err := f.CreateMetrics(t.Context(), metadatatest.NewSettings(ct), cfg)
+	require.NoError(t, err)
+	require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() {
+		require.NoError(t, exp.Shutdown(context.Background())) //nolint:usetesting
+	})
+	return exp, ct
 }
 
 func newUnstartedTestMetricsExporter(t *testing.T, url string, fns ...func(*Config)) exporter.Metrics {
