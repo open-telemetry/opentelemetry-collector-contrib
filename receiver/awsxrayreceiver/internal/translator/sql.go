@@ -5,14 +5,18 @@ package translator // import "github.com/open-telemetry/opentelemetry-collector-
 
 import (
 	"fmt"
+	"net"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	conventionsv125 "go.opentelemetry.io/otel/semconv/v1.25.0"
 	conventionsv128 "go.opentelemetry.io/otel/semconv/v1.28.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 
 	awsxray "github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/xray"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/awsxrayreceiver/internal/metadata"
 )
 
 func addSQLToSpan(sql *awsxray.SQLData, attrs pcommon.Map) error {
@@ -26,14 +30,33 @@ func addSQLToSpan(sql *awsxray.SQLData, attrs pcommon.Map) error {
 		if err != nil {
 			return err
 		}
-		attrs.PutStr(string(conventionsv125.DBConnectionStringKey), dbURL)
-		attrs.PutStr(string(conventionsv125.DBNameKey), dbName)
+		if !metadata.ReceiverAwsxrayDontEmitV0DBConventionsFeatureGate.IsEnabled() {
+			attrs.PutStr(string(conventionsv125.DBConnectionStringKey), dbURL)
+			attrs.PutStr(string(conventionsv125.DBNameKey), dbName)
+		}
+		if metadata.ReceiverAwsxrayEmitV1DBConventionsFeatureGate.IsEnabled() {
+			// db.connection_string is replaced by server.address/server.port.
+			if host, port, ok := splitHostPort(dbURL); ok {
+				attrs.PutStr(string(conventions.ServerAddressKey), host)
+				if port > 0 {
+					attrs.PutInt(string(conventions.ServerPortKey), int64(port))
+				}
+			}
+			attrs.PutStr(string(conventions.DBNamespaceKey), dbName)
+		}
 	}
 	// not handling sql.ConnectionString for now because the X-Ray exporter
 	// does not support it
-	addString(sql.DatabaseType, string(conventionsv128.DBSystemKey), attrs)
-	addString(sql.SanitizedQuery, string(conventionsv125.DBStatementKey), attrs)
-	addString(sql.User, string(conventionsv125.DBUserKey), attrs)
+	if !metadata.ReceiverAwsxrayDontEmitV0DBConventionsFeatureGate.IsEnabled() {
+		addString(sql.DatabaseType, string(conventionsv128.DBSystemKey), attrs)
+		addString(sql.SanitizedQuery, string(conventionsv125.DBStatementKey), attrs)
+		addString(sql.User, string(conventionsv125.DBUserKey), attrs)
+	}
+	if metadata.ReceiverAwsxrayEmitV1DBConventionsFeatureGate.IsEnabled() {
+		addString(sql.DatabaseType, string(conventions.DBSystemNameKey), attrs)
+		addString(sql.SanitizedQuery, string(conventions.DBQueryTextKey), attrs)
+		addString(sql.User, string(conventions.UserNameKey), attrs)
+	}
 	return nil
 }
 
@@ -54,4 +77,20 @@ func splitSQLURL(rawURL string) (string, string, error) {
 		)
 	}
 	return strings.TrimRight(m[dbURLI], "/"), m[dbNameI], nil
+}
+
+func splitHostPort(dbURL string) (string, int, bool) {
+	_, authority, found := strings.Cut(dbURL, "://")
+	if !found || authority == "" {
+		return "", 0, false
+	}
+	host, portStr, err := net.SplitHostPort(authority)
+	if err != nil {
+		return authority, 0, true
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return host, 0, true
+	}
+	return host, port, true
 }

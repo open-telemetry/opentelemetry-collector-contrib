@@ -89,6 +89,52 @@ func populateHTTPAttrsForTests(m map[string]any, httpInfo *awsxray.HTTPData) {
 	}
 }
 
+func populateSQLAttrsForTests(m map[string]any, sqlInfo *awsxray.SQLData) {
+	if sqlInfo == nil {
+		return
+	}
+	if sqlInfo.URL != nil {
+		dbURL, dbName, err := splitSQLURL(*sqlInfo.URL)
+		if err == nil {
+			if !metadata.ReceiverAwsxrayDontEmitV0DBConventionsFeatureGate.IsEnabled() {
+				m["db.connection_string"] = dbURL
+				m["db.name"] = dbName
+			}
+			if metadata.ReceiverAwsxrayEmitV1DBConventionsFeatureGate.IsEnabled() {
+				if host, port, ok := splitHostPort(dbURL); ok {
+					m["server.address"] = host
+					if port > 0 {
+						m["server.port"] = int64(port)
+					}
+				}
+				m["db.namespace"] = dbName
+			}
+		}
+	}
+	if !metadata.ReceiverAwsxrayDontEmitV0DBConventionsFeatureGate.IsEnabled() {
+		if sqlInfo.DatabaseType != nil {
+			m["db.system"] = *sqlInfo.DatabaseType
+		}
+		if sqlInfo.SanitizedQuery != nil {
+			m["db.statement"] = *sqlInfo.SanitizedQuery
+		}
+		if sqlInfo.User != nil {
+			m["db.user"] = *sqlInfo.User
+		}
+	}
+	if metadata.ReceiverAwsxrayEmitV1DBConventionsFeatureGate.IsEnabled() {
+		if sqlInfo.DatabaseType != nil {
+			m["db.system.name"] = *sqlInfo.DatabaseType
+		}
+		if sqlInfo.SanitizedQuery != nil {
+			m["db.query.text"] = *sqlInfo.SanitizedQuery
+		}
+		if sqlInfo.User != nil {
+			m["user.name"] = *sqlInfo.User
+		}
+	}
+}
+
 func TestTranslation(t *testing.T) {
 	defaultServerSpanAttrs := func(seg *awsxray.Segment) pcommon.Map {
 		m := pcommon.NewMap()
@@ -843,14 +889,9 @@ func TestTranslation(t *testing.T) {
 			},
 			propsPerSpan: func(_ *testing.T, _ string, seg *awsxray.Segment) []perSpanProperties {
 				attrs := pcommon.NewMap()
-				assert.NoError(t, attrs.FromRaw(map[string]any{
-					"db.connection_string": "jdbc:postgresql://aawijb5u25wdoy.cpamxznpdoq8.us-west-2." +
-						"rds.amazonaws.com:5432",
-					"db.name":      "ebdb",
-					"db.system":    *seg.SQL.DatabaseType,
-					"db.statement": *seg.SQL.SanitizedQuery,
-					"db.user":      *seg.SQL.User,
-				}))
+				rawMap := map[string]any{}
+				populateSQLAttrsForTests(rawMap, seg.SQL)
+				assert.NoError(t, attrs.FromRaw(rawMap))
 				res := perSpanProperties{
 					traceID:      *seg.TraceID,
 					spanID:       *seg.ID,
@@ -1040,6 +1081,8 @@ func TestTranslation(t *testing.T) {
 
 	origDontEmitV0 := metadata.ReceiverAwsxrayDontEmitV0HTTPConventionsFeatureGate.IsEnabled()
 	origEmitV1 := metadata.ReceiverAwsxrayEmitV1HTTPConventionsFeatureGate.IsEnabled()
+	origDontEmitV0Db := metadata.ReceiverAwsxrayDontEmitV0DBConventionsFeatureGate.IsEnabled()
+	origEmitV1Db := metadata.ReceiverAwsxrayEmitV1DBConventionsFeatureGate.IsEnabled()
 
 	for _, tc := range tests {
 		for _, emitV0 := range []bool{true, false} {
@@ -1050,6 +1093,8 @@ func TestTranslation(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/emitV0=%t/emitV1=%t", tc.testCase, emitV0, emitV1), func(t *testing.T) {
 					assert.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverAwsxrayDontEmitV0HTTPConventionsFeatureGate.ID(), !emitV0))
 					assert.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverAwsxrayEmitV1HTTPConventionsFeatureGate.ID(), emitV1))
+					assert.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverAwsxrayDontEmitV0DBConventionsFeatureGate.ID(), !emitV0))
+					assert.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverAwsxrayEmitV1DBConventionsFeatureGate.ID(), emitV1))
 
 					content, err := os.ReadFile(tc.samplePath)
 					assert.NoError(t, err, "cannot read raw segment")
@@ -1085,6 +1130,8 @@ func TestTranslation(t *testing.T) {
 					assert.Equal(t, *tc.expectedRecord.SegmentsRejectedCount, *record.SegmentsRejectedCount)
 					assert.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverAwsxrayDontEmitV0HTTPConventionsFeatureGate.ID(), origDontEmitV0))
 					assert.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverAwsxrayEmitV1HTTPConventionsFeatureGate.ID(), origEmitV1))
+					assert.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverAwsxrayDontEmitV0DBConventionsFeatureGate.ID(), origDontEmitV0Db))
+					assert.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverAwsxrayEmitV1DBConventionsFeatureGate.ID(), origEmitV1Db))
 				})
 			}
 		}

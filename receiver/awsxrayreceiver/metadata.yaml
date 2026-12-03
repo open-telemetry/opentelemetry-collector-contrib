@@ -10,12 +10,24 @@ status:
     active: [wangzlei, srprash]
 
 feature_gates:
+  - id: receiver.awsxray.DontEmitV0DBConventions
+    stage: alpha
+    description: >-
+      When enabled, semconv legacy database attributes are disabled.
+    from_version: v0.167.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45084
   - id: receiver.awsxray.DontEmitV0HttpConventions
     stage: beta
     description: >-
       When enabled, semconv legacy HTTP attributes are disabled.
     from_version: v0.158.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45085
+  - id: receiver.awsxray.EmitV1DBConventions
+    stage: alpha
+    description: >-
+      When enabled, semconv stable database attributes are enabled.
+    from_version: v0.167.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45084
   - id: receiver.awsxray.EmitV1HttpConventions
     stage: beta
     description: >-
