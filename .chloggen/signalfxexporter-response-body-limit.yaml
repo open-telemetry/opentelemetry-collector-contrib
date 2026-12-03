@@ -10,7 +10,7 @@ component: exporter/signalfx
 note: Limit the amount of the HTTP response body the exporter reads, by default to 1 MiB.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: []
+issues: [53917]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 subtext: The limit can be changed or tuned with `response_body.max_size`.
