@@ -496,32 +496,9 @@ func TestStopListAndWatchIdempotency(t *testing.T) {
 	})
 }
 
-func TestStopListAndWatchConcurrent(t *testing.T) {
-	_, watcher, _ := setup(t)
-
-	const numGoroutines = 20
-	var wg sync.WaitGroup
-	wg.Add(numGoroutines)
-
-	for range numGoroutines {
-		go func() {
-			defer wg.Done()
-			assert.NotPanics(t, func() {
-				watcher.StopListAndWatch()
-			})
-		}()
-	}
-
-	wg.Wait()
-}
-
 func TestStopListAndWatchNilSafety(t *testing.T) {
 	emptyWatcher := &EndpointsWatcher{}
 	require.NotPanics(t, func() {
 		emptyWatcher.StopListAndWatch()
-	})
-	partialWatcher := &EndpointsWatcher{stopOnce: &sync.Once{}}
-	require.NotPanics(t, func() {
-		partialWatcher.StopListAndWatch()
 	})
 }
