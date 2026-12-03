@@ -113,6 +113,12 @@ func TestMetricsBuilder(t *testing.T) {
 
 			defaultMetricsCount := 0
 			allMetricsCount := 0
+
+			allMetricsCount++
+			mb.RecordPostgresqlArchiverArchivedDataPoint(ts, 1)
+
+			allMetricsCount++
+			mb.RecordPostgresqlArchiverFailedDataPoint(ts, 1)
 			defaultMetricsCount++
 			allMetricsCount++
 			mb.RecordPostgresqlBackendsDataPoint(ts, 1, "db.namespace-val")
@@ -550,6 +556,34 @@ func TestMetricsBuilder(t *testing.T) {
 			validatedMetrics := make(map[string]bool)
 			for _, mi := range allMetricsList {
 				switch mi.Name() {
+				case "postgresql.archiver.archived":
+					assert.False(t, validatedMetrics["postgresql.archiver.archived"], "Found a duplicate in the metrics slice: postgresql.archiver.archived")
+					validatedMetrics["postgresql.archiver.archived"] = true
+					assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+					assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+					assert.Equal(t, "The number of WAL files that have been successfully archived.", mi.Description())
+					assert.Equal(t, "{file}", mi.Unit())
+					assert.True(t, mi.Sum().IsMonotonic())
+					assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+					dp := mi.Sum().DataPoints().At(0)
+					assert.Equal(t, start, dp.StartTimestamp())
+					assert.Equal(t, ts, dp.Timestamp())
+					assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+					assert.Equal(t, int64(1), dp.IntValue())
+				case "postgresql.archiver.failed":
+					assert.False(t, validatedMetrics["postgresql.archiver.failed"], "Found a duplicate in the metrics slice: postgresql.archiver.failed")
+					validatedMetrics["postgresql.archiver.failed"] = true
+					assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+					assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+					assert.Equal(t, "The number of failed attempts to archive WAL files.", mi.Description())
+					assert.Equal(t, "{attempt}", mi.Unit())
+					assert.True(t, mi.Sum().IsMonotonic())
+					assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+					dp := mi.Sum().DataPoints().At(0)
+					assert.Equal(t, start, dp.StartTimestamp())
+					assert.Equal(t, ts, dp.Timestamp())
+					assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+					assert.Equal(t, int64(1), dp.IntValue())
 				case "postgresql.backends":
 					if tt.name != "reaggregate_set" {
 						assert.False(t, validatedMetrics["postgresql.backends"], "Found a duplicate in the metrics slice: postgresql.backends")

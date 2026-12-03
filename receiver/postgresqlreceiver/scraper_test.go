@@ -2480,6 +2480,14 @@ func (m *mockClient) getLatestWalAgeSeconds(ctx context.Context) (int64, error) 
 	return args.Get(0).(int64), args.Error(1)
 }
 
+func (m *mockClient) getArchiverStats(ctx context.Context) (*archiverStats, error) {
+	args := m.Called(ctx)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*archiverStats), args.Error(1)
+}
+
 func (m *mockClient) getReplicationStats(ctx context.Context) ([]replicationStats, error) {
 	args := m.Called(ctx)
 	return args.Get(0).([]replicationStats), args.Error(1)
@@ -2915,6 +2923,11 @@ func TestScraperSkipsServerWideQueriesForDisabledMetrics(t *testing.T) {
 			disableMetrics: func(cfg *Config) { cfg.MetricsBuilderConfig.Metrics.PostgresqlWalAge.Enabled = false },
 			mockMethod:     "getLatestWalAgeSeconds",
 		},
+		{
+			name:           "getArchiverStats skipped when archiver metrics are disabled",
+			disableMetrics: func(_ *Config) {},
+			mockMethod:     "getArchiverStats",
+		},
 	}
 
 	for _, tc := range tests {
@@ -3073,6 +3086,7 @@ var queryGuards = []queryGuard{
 	{"databaseLocksMetricsEnabled", (*postgreSQLScraper).databaseLocksMetricsEnabled, []string{"PostgresqlDatabaseLocks"}},
 	{"maxConnectionsMetricsEnabled", (*postgreSQLScraper).maxConnectionsMetricsEnabled, []string{"PostgresqlConnectionMax"}},
 	{"walAgeMetricsEnabled", (*postgreSQLScraper).walAgeMetricsEnabled, []string{"PostgresqlWalAge"}},
+	{"archiverMetricsEnabled", (*postgreSQLScraper).archiverMetricsEnabled, []string{"PostgresqlArchiverArchived", "PostgresqlArchiverFailed"}},
 	{"databaseStatsMetricsEnabled", (*postgreSQLScraper).databaseStatsMetricsEnabled, []string{
 		"PostgresqlCommits", "PostgresqlRollbacks", "PostgresqlDeadlocks",
 		"PostgresqlTempFiles", "PostgresqlTempIo", "PostgresqlTupUpdated",
@@ -3589,4 +3603,94 @@ func TestServerEndpointUnresolvedOmitsAttributes(t *testing.T) {
 
 	_, ok = res.Attributes().Get("server.port")
 	assert.False(t, ok)
+}
+
+func TestCollectArchiverStats(t *testing.T) {
+	c := new(mockClient)
+	c.On("getArchiverStats", mock.Anything).Return(&archiverStats{archivedCount: 42, failedCount: 3}, nil)
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlArchiverArchived.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlArchiverFailed.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectArchiverStats(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.NoError(t, errs.combine())
+
+	got := map[string]int64{}
+	sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	for i := 0; i < sms.Len(); i++ {
+		m := sms.At(i)
+		require.True(t, m.Sum().IsMonotonic(), m.Name())
+		require.Equal(t, 1, m.Sum().DataPoints().Len(), m.Name())
+		got[m.Name()] = m.Sum().DataPoints().At(0).IntValue()
+	}
+	assert.Equal(t, map[string]int64{
+		"postgresql.archiver.archived": 42,
+		"postgresql.archiver.failed":   3,
+	}, got)
+}
+
+func TestCollectArchiverStatsOnlyEnabledMetricEmitted(t *testing.T) {
+	c := new(mockClient)
+	c.On("getArchiverStats", mock.Anything).Return(&archiverStats{archivedCount: 7, failedCount: 9}, nil)
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlArchiverFailed.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectArchiverStats(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.NoError(t, errs.combine())
+
+	sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	require.Equal(t, 1, sms.Len())
+	assert.Equal(t, "postgresql.archiver.failed", sms.At(0).Name())
+	assert.Equal(t, int64(9), sms.At(0).Sum().DataPoints().At(0).IntValue())
+}
+
+func TestCollectArchiverStatsError(t *testing.T) {
+	c := new(mockClient)
+	c.On("getArchiverStats", mock.Anything).Return(nil, errors.New("some error"))
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlArchiverArchived.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectArchiverStats(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.True(t, scrapererror.IsPartialScrapeError(errs.combine()))
+	assert.Zero(t, scraper.mb.Emit().DataPointCount())
+}
+
+func TestGetArchiverStats(t *testing.T) {
+	db, mockDB, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery(`(?s)SELECT\s+archived_count,\s+failed_count\s+FROM pg_stat_archiver`).
+		WillReturnRows(sqlmock.NewRows([]string{"archived_count", "failed_count"}).AddRow(100, 5))
+
+	stats, err := c.getArchiverStats(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, &archiverStats{archivedCount: 100, failedCount: 5}, stats)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestGetArchiverStatsQueryError(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("FROM pg_stat_archiver").WillReturnError(errors.New("permission denied"))
+
+	stats, err := c.getArchiverStats(t.Context())
+	require.ErrorContains(t, err, "unable to query pg_stat_archiver")
+	require.Nil(t, stats)
 }
