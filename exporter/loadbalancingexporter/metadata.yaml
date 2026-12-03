@@ -76,6 +76,15 @@ telemetry:
       sum:
         value_type: int
         monotonic: true
+    loadbalancer_permanently_rejected_spans:
+      enabled: true
+      stability: development
+      description: Number of spans whose gateway send failed with a permanent error.
+      extended_documentation: Only produced when routing_key is traceID or randomness.
+      unit: "{spans}"
+      sum:
+        value_type: int
+        monotonic: true
     loadbalancer_randomness_tracestate_unparseable:
       enabled: true
       stability: development
@@ -83,6 +92,15 @@ telemetry:
       extended_documentation: Only produced when routing_key is "randomness".
       optional: true
       unit: "{traces}"
+      sum:
+        value_type: int
+        monotonic: true
+    loadbalancer_retry_failed_spans:
+      enabled: true
+      stability: development
+      description: Number of spans still pending when top-level retries end with an error.
+      extended_documentation: Only produced when top-level retries are enabled and routing_key is traceID or randomness. Counts the final failed subset once, including when cancellation or shutdown stops retries.
+      unit: "{spans}"
       sum:
         value_type: int
         monotonic: true

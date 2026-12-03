@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exportertest"
@@ -1400,4 +1401,72 @@ func TestConsumeTracesByID_NoConsumeWGLeakOnResolveError(t *testing.T) {
 	require.Error(t, e.consumeTracesPerSpan(t.Context(), td, spanTraceIDIdentifier))
 	require.True(t, waitGroupReturns(&good.consumeWG, time.Second),
 		"consumeWG leaked on resolve error: Shutdown's Wait() would hang")
+}
+
+func TestConsumeTracesByIDRetriesOnlyFailedDestinations(t *testing.T) {
+	ts, tb := getTelemetryAssets(t)
+	goodEndpoint, failedEndpoint, rejectedEndpoint := "good", "failed", "rejected"
+	ring := newHashRing([]string{goodEndpoint, failedEndpoint, rejectedEndpoint})
+	goodID := traceIDForEndpoint(t, ring, goodEndpoint)
+	failedID := traceIDForEndpoint(t, ring, failedEndpoint)
+	rejectedID := traceIDForEndpoint(t, ring, rejectedEndpoint)
+
+	var accepted []pcommon.TraceID
+	good := newMockTracesExporter(func(_ context.Context, td ptrace.Traces) error {
+		spans := td.ResourceSpans().At(0).ScopeSpans().At(0).Spans()
+		for _, span := range spans.All() {
+			accepted = append(accepted, span.TraceID())
+		}
+		return nil
+	})
+	temporaryErr := errors.New("gateway unavailable")
+	failed := newMockTracesExporter(func(_ context.Context, td ptrace.Traces) error {
+		require.Equal(t, 2, td.SpanCount())
+		td.ResourceSpans().RemoveIf(func(ptrace.ResourceSpans) bool { return true })
+		return temporaryErr
+	})
+	rejected := newMockTracesExporter(func(context.Context, ptrace.Traces) error {
+		return consumererror.NewPermanent(errors.New("gateway rejected data"))
+	})
+
+	lb := &loadBalancer{
+		ring: ring,
+		exporters: map[string]*wrappedExporter{
+			endpointWithPort(goodEndpoint):     newWrappedExporter(good, endpointWithPort(goodEndpoint)),
+			endpointWithPort(failedEndpoint):   newWrappedExporter(failed, endpointWithPort(failedEndpoint)),
+			endpointWithPort(rejectedEndpoint): newWrappedExporter(rejected, endpointWithPort(rejectedEndpoint)),
+		},
+	}
+	e := &traceExporterImp{loadBalancer: lb, routingKey: traceIDRouting, logger: ts.Logger, telemetry: tb}
+
+	input := ptrace.NewTraces()
+	resource := input.ResourceSpans().AppendEmpty()
+	resource.SetSchemaUrl("https://example.com/resource")
+	resource.Resource().Attributes().PutStr("service.name", "test")
+	scope := resource.ScopeSpans().AppendEmpty()
+	scope.SetSchemaUrl("https://example.com/scope")
+	scope.Scope().SetName("test")
+	for _, id := range []pcommon.TraceID{goodID, failedID, rejectedID, failedID} {
+		scope.Spans().AppendEmpty().SetTraceID(id)
+	}
+
+	err := e.ConsumeTraces(t.Context(), input)
+	require.ErrorIs(t, err, temporaryErr)
+	require.False(t, consumererror.IsPermanent(err))
+	var failure consumererror.Traces
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, 4, input.SpanCount())
+	require.Equal(t, 2, failure.Data().SpanCount())
+	retryResource := failure.Data().ResourceSpans().At(0)
+	assert.Equal(t, resource.SchemaUrl(), retryResource.SchemaUrl())
+	assert.Equal(t, resource.Resource().Attributes().AsRaw(), retryResource.Resource().Attributes().AsRaw())
+	retryScope := retryResource.ScopeSpans().At(0)
+	assert.Equal(t, scope.SchemaUrl(), retryScope.SchemaUrl())
+	assert.Equal(t, scope.Scope().Name(), retryScope.Scope().Name())
+	require.Equal(t, []pcommon.TraceID{goodID}, accepted)
+
+	lb.onBackendChanges([]string{goodEndpoint})
+	t.Cleanup(lb.exportersShutdownWG.Wait)
+	require.NoError(t, e.ConsumeTraces(t.Context(), failure.Data()))
+	require.Equal(t, []pcommon.TraceID{goodID, failedID, failedID}, accepted)
 }
