@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -707,6 +708,25 @@ func TestCompression(t *testing.T) {
 
 // decompressData decompresses data based on the compression type and returns the decompressed data
 // along with a closer function that should be deferred (or nil if no special closing needed)
+func TestZstdCompressionUsesDefaultLevel(t *testing.T) {
+	payload := bytes.NewBuffer(nil)
+	for i := range 2000 {
+		fmt.Fprintf(payload, "request %d served by host-%d in %dms\n", i, i%7, i%250)
+	}
+
+	expected := bytes.NewBuffer(nil)
+	encoder, err := zstd.NewWriter(expected)
+	require.NoError(t, err)
+	_, err = encoder.Write(payload.Bytes())
+	require.NoError(t, err)
+	require.NoError(t, encoder.Close())
+
+	exporter := newTestGCSExporter(t, &Config{Bucket: bucketConfig{Compression: configcompression.TypeZstd}})
+	compressed, err := exporter.compressContent(payload.Bytes())
+	require.NoError(t, err)
+	assert.Equal(t, expected.Bytes(), compressed)
+}
+
 func decompressData(t *testing.T, compressedData []byte, compression configcompression.Type) ([]byte, func()) {
 	switch compression {
 	case configcompression.TypeGzip:

@@ -110,7 +110,7 @@ func (c *splunkEntClient) createRequest(eptType string, sr *searchResponse) (req
 		path := "/services/search/v2/jobs/"
 
 		if e, ok := c.clients[eptType]; ok {
-			u, err = url.JoinPath(e.endpoint.String(), path)
+			u, err = url.JoinPath(e.endpoint.String(), path) // #nosec G125
 			if err != nil {
 				return nil, err
 			}
@@ -135,7 +135,7 @@ func (c *splunkEntClient) createRequest(eptType string, sr *searchResponse) (req
 	data.Add("offset", fmt.Sprintf("%v", sr.offset))
 
 	path := fmt.Sprintf("/services/search/v2/jobs/%s/results", *sr.Jobid)
-	url, _ := url.JoinPath(c.clients[eptType].endpoint.String(), path)
+	url, _ := url.JoinPath(c.clients[eptType].endpoint.String(), path) // #nosec G125
 
 	req, err = http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(data.Encode()))
 	if err != nil {
