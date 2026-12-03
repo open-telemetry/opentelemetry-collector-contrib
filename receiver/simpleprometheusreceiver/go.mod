@@ -16,6 +16,7 @@ require (
 	go.opentelemetry.io/collector/confmap v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/consumer v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/consumer/consumertest v0.166.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/pdata v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/receiver v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/receiver/receivertest v0.166.1-0.20261202074122-3e0413406cee
 	go.uber.org/goleak v1.3.0
@@ -223,7 +224,6 @@ require (
 	go.opentelemetry.io/collector/extension/extensionmiddleware v0.166.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/internal/componentalias v0.166.1-0.20261202074122-3e0413406cee // indirect
-	go.opentelemetry.io/collector/pdata v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/pdata/pprofile v0.166.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/pdata/xpdata v0.166.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/pipeline v1.72.1-0.20261202074122-3e0413406cee // indirect
