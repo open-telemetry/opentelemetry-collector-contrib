@@ -43,6 +43,11 @@ const queryableProbeQuery = "SELECT 1"
 //   - reachable: a transport-level (pre-auth) check that the endpoint accepts a
 //     TCP connection, performed by parsing the connection string with the driver's
 //     own parser and dialing the resolved host:port outside the connection pool.
+//     For a named instance with a dynamically-assigned port (host\instance with
+//     no explicit port) the port is only discoverable via the SQL Server Browser,
+//     which the driver does internally on connect; there is no standalone port to
+//     dial, so the reachable check is folded into the queryable probe and reports
+//     the queryable result (see ScrapeMetrics).
 //   - queryable: an end-to-end check that the receiver can authenticate and run a
 //     trivial query (SELECT 1). A fresh connection is opened and closed for every
 //     scrape rather than reusing a pooled one, so the probe tests whether a brand
@@ -110,23 +115,38 @@ func (s *connectionHealthScraper) ScrapeMetrics(ctx context.Context) (pmetric.Me
 	// emit no datapoints this scrape (a gap) rather than a false 0 for an endpoint
 	// we never contacted. Do not log the parse error verbatim: it can echo the
 	// DSN, which may contain credentials.
-	host, port, err := resolveConfiguredHostPort(s.config)
+	host, port, dynamicPortInstance, err := resolveConfiguredHostPort(s.config)
 	if err != nil {
 		s.logger.Warn("Connection health: failed to parse connection string for reachability check; skipping datapoint")
 		return pmetric.NewMetrics(), nil
 	}
 
-	// reachable is a transport-level pre-auth check. queryable requires
-	// reachable, so if reachable is 0 we report queryable 0 without opening a
-	// session. A failed probe is not a scrape error: a database that is down is
-	// data (a 0 datapoint), not an absence of data.
-	reachable := s.probeReachable(ctx, host, port)
-	s.mb.RecordSqlserverHealthDataPoint(now, boolToStatus(reachable), metadata.AttributeSqlserverHealthCheckTypeReachable)
-
-	queryable := false
-	if reachable {
+	var reachable, queryable bool
+	if dynamicPortInstance {
+		// The target is a named instance with a dynamically-assigned port. We
+		// cannot run a standalone pre-auth dial because the port is only
+		// discoverable via the SQL Server Browser, which the driver performs
+		// internally when it opens a connection. Fold the reachable check into
+		// the queryable probe: the queryable probe opens a real connection (the
+		// driver resolves the port and dials it), so a successful query proves
+		// the endpoint was reachable. When it fails we cannot separate a
+		// transport failure from an auth failure, so we report the same value
+		// for both check types rather than dialing the wrong (1433) port and
+		// emitting a false reachable=0.
 		queryable = s.probeQueryable(ctx)
+		reachable = queryable
+	} else {
+		// reachable is a transport-level pre-auth check. queryable requires
+		// reachable, so if reachable is 0 we report queryable 0 without opening a
+		// session. A failed probe is not a scrape error: a database that is down
+		// is data (a 0 datapoint), not an absence of data.
+		reachable = s.probeReachable(ctx, host, port)
+		if reachable {
+			queryable = s.probeQueryable(ctx)
+		}
 	}
+
+	s.mb.RecordSqlserverHealthDataPoint(now, boolToStatus(reachable), metadata.AttributeSqlserverHealthCheckTypeReachable)
 	s.mb.RecordSqlserverHealthDataPoint(now, boolToStatus(queryable), metadata.AttributeSqlserverHealthCheckTypeQueryable)
 
 	rb := s.mb.NewResourceBuilder()

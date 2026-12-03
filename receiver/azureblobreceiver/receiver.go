@@ -4,10 +4,12 @@
 package azureblobreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/azureblobreceiver"
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/ptrace"
@@ -15,6 +17,7 @@ import (
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/azureblobreceiver/internal/metadata"
 )
 
@@ -33,6 +36,8 @@ type blobReceiver struct {
 	logger             *zap.Logger
 	logsEncoding       string
 	tracesEncoding     string
+	compression        string
+	gzipReader         xcompression.Reader
 	logsUnmarshaler    plog.Unmarshaler
 	tracesUnmarshaler  ptrace.Unmarshaler
 	nextLogsConsumer   consumer.Logs
@@ -83,6 +88,11 @@ func (b *blobReceiver) consumeLogs(ctx context.Context, data []byte) error {
 		return nil
 	}
 
+	data, err := b.decompress(data)
+	if err != nil {
+		return fmt.Errorf("failed to decompress logs: %w", err)
+	}
+
 	logsContext := b.obsrecv.StartLogsOp(ctx)
 
 	logs, err := b.logsUnmarshaler.UnmarshalLogs(data)
@@ -102,6 +112,11 @@ func (b *blobReceiver) consumeTraces(ctx context.Context, data []byte) error {
 		return nil
 	}
 
+	data, err := b.decompress(data)
+	if err != nil {
+		return fmt.Errorf("failed to decompress traces: %w", err)
+	}
+
 	tracesContext := b.obsrecv.StartTracesOp(ctx)
 
 	traces, err := b.tracesUnmarshaler.UnmarshalTraces(data)
@@ -116,8 +131,26 @@ func (b *blobReceiver) consumeTraces(ctx context.Context, data []byte) error {
 	return err
 }
 
+// gzipMagic is the two byte header every gzip stream starts with, see RFC 1952.
+var gzipMagic = []byte{0x1f, 0x8b}
+
+// decompress returns the decompressed payload according to the configured
+// compression format. In "auto" mode, payloads without a gzip header are
+// returned unchanged.
+func (b *blobReceiver) decompress(data []byte) ([]byte, error) {
+	if b.compression == CompressionNone || (b.compression == CompressionAuto && !bytes.HasPrefix(data, gzipMagic)) {
+		return data, nil
+	}
+
+	var payload bytes.Buffer
+	if _, err := b.gzipReader.DecompressBytes(&payload, data); err != nil {
+		return nil, err
+	}
+	return payload.Bytes(), nil
+}
+
 // Returns a new instance of the log receiver
-func newReceiver(set receiver.Settings, eventHandler eventHandler, logsEncoding, tracesEncoding string) (component.Component, error) {
+func newReceiver(set receiver.Settings, eventHandler eventHandler, logsEncoding, tracesEncoding, compression string) (component.Component, error) {
 	obsrecv, err := receiverhelper.NewObsReport(receiverhelper.ObsReportSettings{
 		ReceiverID:             set.ID,
 		Transport:              "event",
@@ -127,11 +160,21 @@ func newReceiver(set receiver.Settings, eventHandler eventHandler, logsEncoding,
 		return nil, err
 	}
 
+	var gzipReader xcompression.Reader
+	if compression != CompressionNone {
+		gzipReader, err = xcompression.NewReaderFactory().NewReader(configcompression.TypeGzip, configcompression.CompressionParams{})
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return &blobReceiver{
 		blobEventHandler: eventHandler,
 		logger:           set.Logger,
 		logsEncoding:     logsEncoding,
 		tracesEncoding:   tracesEncoding,
+		compression:      compression,
+		gzipReader:       gzipReader,
 		obsrecv:          obsrecv,
 	}, nil
 }

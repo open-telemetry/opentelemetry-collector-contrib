@@ -54,7 +54,7 @@ func TestProbeReachable(t *testing.T) {
 	require.NoError(t, err)
 
 	reachableCfg := &Config{DataSource: "server=127.0.0.1;port=" + portStr}
-	host, port, err := resolveConfiguredHostPort(reachableCfg)
+	host, port, _, err := resolveConfiguredHostPort(reachableCfg)
 	require.NoError(t, err)
 	s := newTestHealthScraper(t, reachableCfg, &sqlquery.FakeDBClient{})
 	assert.True(t, s.probeReachable(t.Context(), host, port), "listener is up, endpoint should be reachable")
@@ -71,7 +71,7 @@ func TestProbeReachableDefaultPort(t *testing.T) {
 	// to the SQL Server default (1433). We can't guarantee 1433 is closed on the
 	// test host, so we only assert the probe returns without panicking.
 	cfg := &Config{DataSource: "server=127.0.0.1"}
-	host, port, err := resolveConfiguredHostPort(cfg)
+	host, port, _, err := resolveConfiguredHostPort(cfg)
 	require.NoError(t, err)
 	assert.Equal(t, 1433, port, "missing port should default to 1433")
 	s := newTestHealthScraper(t, cfg, &sqlquery.FakeDBClient{})
@@ -239,6 +239,65 @@ func TestScrapeMetricsReachableNotQueryable(t *testing.T) {
 	got := statusByCheck(t, md)
 	assert.Equal(t, int64(1), got["reachable"], "listener up => reachable=1")
 	assert.Equal(t, int64(0), got["queryable"], "query fails => queryable=0")
+}
+
+// TestResolveConfiguredHostPortDynamicPortInstance asserts that a named instance
+// with no explicit port is flagged as dynamic-port (its real port is only
+// discoverable via the SQL Server Browser), while a named instance with an
+// explicit port and an unnamed host are not.
+func TestResolveConfiguredHostPortDynamicPortInstance(t *testing.T) {
+	// Named instance, no port: dynamic port, must be flagged.
+	host, port, dynamic, err := resolveConfiguredHostPort(&Config{DataSource: `sqlserver://myhost/SQLEXPRESS`})
+	require.NoError(t, err)
+	assert.Equal(t, "myhost", host)
+	assert.Equal(t, 1433, port, "unresolvable dynamic port falls back to the 1433 default")
+	assert.True(t, dynamic, "named instance without a port must be flagged as dynamic-port")
+
+	// Named instance with an explicit port: the port is known, so a standalone
+	// dial works and the reachable check is not folded.
+	_, port, dynamic, err = resolveConfiguredHostPort(&Config{DataSource: `server=myhost\SQLEXPRESS;port=1444`})
+	require.NoError(t, err)
+	assert.Equal(t, 1444, port)
+	assert.False(t, dynamic, "named instance with an explicit port is not dynamic-port")
+
+	// No named instance: not flagged.
+	_, _, dynamic, err = resolveConfiguredHostPort(&Config{DataSource: "server=myhost"})
+	require.NoError(t, err)
+	assert.False(t, dynamic, "unnamed host is not a dynamic-port instance")
+}
+
+// TestScrapeMetricsDynamicPortInstanceFoldsReachableIntoQueryable asserts that
+// for a named instance with a dynamic port the reachable check is not a
+// standalone dial but is folded into the queryable probe: both check types
+// report the queryable result.
+func TestScrapeMetricsDynamicPortInstanceFoldsReachableIntoQueryable(t *testing.T) {
+	// A named instance with no explicit port. probeReachable is never run for
+	// this case, so the (unresolvable, dynamic) port is irrelevant to the result.
+	cfg := &Config{
+		DataSource:           `sqlserver://myhost/SQLEXPRESS`,
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+	}
+
+	// queryable succeeds => both reachable and queryable report 1.
+	okClient := &sqlquery.FakeDBClient{StringMaps: [][]sqlquery.StringMap{{{"": "1"}}}}
+	s := newTestHealthScraper(t, cfg, okClient)
+	md, err := s.ScrapeMetrics(t.Context())
+	require.NoError(t, err)
+	got := statusByCheck(t, md)
+	assert.Equal(t, int64(1), got["queryable"], "query succeeds => queryable=1")
+	assert.Equal(t, int64(1), got["reachable"], "reachable folds into queryable => reachable=1")
+	assert.Equal(t, 1, okClient.RequestCounter, "the queryable probe runs exactly once")
+
+	// queryable fails => both reachable and queryable report 0 (we cannot
+	// separate a transport failure from an auth failure for a dynamic-port
+	// instance).
+	errClient := &sqlquery.FakeDBClient{Err: errors.New("login failed")}
+	s = newTestHealthScraper(t, cfg, errClient)
+	md, err = s.ScrapeMetrics(t.Context())
+	require.NoError(t, err)
+	got = statusByCheck(t, md)
+	assert.Equal(t, int64(0), got["queryable"], "query fails => queryable=0")
+	assert.Equal(t, int64(0), got["reachable"], "reachable folds into queryable => reachable=0")
 }
 
 func TestScrapeMetricsUnresolvableConfigEmitsNothing(t *testing.T) {

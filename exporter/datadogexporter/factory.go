@@ -1,7 +1,7 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build !aix
+//go:build !solaris && !freebsd
 
 package datadogexporter // import "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/datadogexporter"
 
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/DataDog/datadog-agent/comp/otelcol/logsagentpipeline"
+	upstreamdatadogconfig "github.com/DataDog/datadog-agent/comp/otelcol/otlp/components/datadogconfig"
 	"github.com/DataDog/datadog-agent/comp/otelcol/otlp/components/exporter/serializerexporter"
 	"github.com/DataDog/datadog-agent/comp/otelcol/otlp/components/metricsclient"
 	"github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/inframetadata"
@@ -160,6 +161,53 @@ func defaultClientConfig() confighttp.ClientConfig {
 	return client
 }
 
+// toUpstreamAPIConfig converts our fork of the Datadog config into the
+// upstream datadog-agent type expected by the serializer exporter.
+func toUpstreamAPIConfig(cfg datadogconfig.APIConfig) upstreamdatadogconfig.APIConfig {
+	return upstreamdatadogconfig.APIConfig{
+		Key:              cfg.Key,
+		Site:             cfg.Site,
+		FailOnInvalidKey: cfg.FailOnInvalidKey,
+	}
+}
+
+// toUpstreamMetricsConfig converts our fork of the Datadog config into the
+// upstream datadog-agent type expected by the serializer exporter.
+func toUpstreamMetricsConfig(cfg datadogconfig.MetricsConfig) upstreamdatadogconfig.MetricsConfig {
+	return upstreamdatadogconfig.MetricsConfig{
+		DeltaTTL:      cfg.DeltaTTL,
+		TCPAddrConfig: cfg.TCPAddrConfig,
+		ExporterConfig: upstreamdatadogconfig.MetricsExporterConfig{
+			ResourceAttributesAsTags:           cfg.ExporterConfig.ResourceAttributesAsTags,
+			InstrumentationScopeMetadataAsTags: cfg.ExporterConfig.InstrumentationScopeMetadataAsTags,
+		},
+		HistConfig: upstreamdatadogconfig.HistogramConfig{
+			Mode: upstreamdatadogconfig.HistogramMode(cfg.HistConfig.Mode),
+			//nolint:staticcheck // SA1019: preserving the deprecated field's value across the config fork boundary
+			SendCountSum:     cfg.HistConfig.SendCountSum,
+			SendAggregations: cfg.HistConfig.SendAggregations,
+		},
+		SumConfig: upstreamdatadogconfig.SumConfig{
+			CumulativeMonotonicMode:        upstreamdatadogconfig.CumulativeMonotonicSumMode(cfg.SumConfig.CumulativeMonotonicMode),
+			InitialCumulativeMonotonicMode: upstreamdatadogconfig.InitialValueMode(cfg.SumConfig.InitialCumulativeMonotonicMode),
+		},
+		SummaryConfig: upstreamdatadogconfig.SummaryConfig{
+			Mode: upstreamdatadogconfig.SummaryMode(cfg.SummaryConfig.Mode),
+		},
+	}
+}
+
+// toUpstreamHostMetadataConfig converts our fork of the Datadog config into
+// the upstream datadog-agent type expected by the serializer exporter.
+func toUpstreamHostMetadataConfig(cfg datadogconfig.HostMetadataConfig) upstreamdatadogconfig.HostMetadataConfig {
+	return upstreamdatadogconfig.HostMetadataConfig{
+		Enabled:        cfg.Enabled,
+		HostnameSource: upstreamdatadogconfig.HostnameSource(cfg.HostnameSource),
+		Tags:           cfg.Tags,
+		ReporterPeriod: cfg.ReporterPeriod,
+	}
+}
+
 // createDefaultConfig creates the default exporter configuration
 func (*factory) createDefaultConfig() component.Config {
 	return datadogconfig.CreateDefaultConfig()
@@ -304,7 +352,7 @@ func (f *factory) createMetricsExporter(
 		sf := serializerexporter.NewFactoryForOSSExporter(metadata.Type, statsIn)
 		ex := &serializerexporter.ExporterConfig{
 			Metrics: serializerexporter.MetricsConfig{
-				Metrics: cfg.Metrics,
+				Metrics: toUpstreamMetricsConfig(cfg.Metrics),
 			},
 			TimeoutConfig: exporterhelper.TimeoutConfig{
 				Timeout: cfg.ClientConfig.Timeout,
@@ -312,13 +360,13 @@ func (f *factory) createMetricsExporter(
 			ClientConfig:     cfg.ClientConfig.TLS,
 			QueueBatchConfig: cfg.QueueSettings,
 			RetryConfig:      cfg.BackOffConfig,
-			API:              cfg.API,
+			API:              toUpstreamAPIConfig(cfg.API),
 			HostProvider: func(ctx context.Context) (string, error) {
 				h, err2 := hostProvider.Source(ctx)
 				if err2 != nil {
 					return "", err2
 				}
-				return h.Identifier, nil
+				return h.SourceIdentifier.Primary, nil
 			},
 			ShutdownFunc: func(context.Context) error {
 				cancel()  // first cancel context
@@ -330,7 +378,7 @@ func (f *factory) createMetricsExporter(
 				}
 				return nil
 			},
-			HostMetadata: cfg.HostMetadata,
+			HostMetadata: toUpstreamHostMetadataConfig(cfg.HostMetadata),
 		}
 		return sf.CreateMetrics(ctx, set, ex)
 	default:
@@ -496,6 +544,8 @@ func (f *factory) createLogsExporter(
 
 	var pusher consumer.ConsumeLogsFunc
 	var logsAgent logsagentpipeline.LogsAgent
+	// explicitly disable since we rely on http.Client timeout logic.
+	timeoutConfig := exporterhelper.TimeoutConfig{Timeout: 0 * time.Second}
 	hostProvider, err := f.SourceProvider(set.TelemetrySettings, cfg.Hostname, cfg.HostnameDetectionTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build hostname provider: %w", err)
@@ -536,14 +586,17 @@ func (f *factory) createLogsExporter(
 		}
 		logsAgent = la
 		pusher = exp.ConsumeLogs
+		if logsAgent == nil {
+			// A sync sender sends the logs in ConsumeLogs, so exporterhelper bounds each call by the client timeout.
+			timeoutConfig.Timeout = cfg.ClientConfig.Timeout
+		}
 	}
 	return exporterhelper.NewLogs(
 		ctx,
 		set,
 		cfg,
 		pusher,
-		// explicitly disable since we rely on http.Client timeout logic.
-		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0 * time.Second}),
+		exporterhelper.WithTimeout(timeoutConfig),
 		exporterhelper.WithRetry(cfg.BackOffConfig),
 		exporterhelper.WithQueue(cfg.QueueSettings),
 		exporterhelper.WithShutdown(func(shutdownCtx context.Context) error {

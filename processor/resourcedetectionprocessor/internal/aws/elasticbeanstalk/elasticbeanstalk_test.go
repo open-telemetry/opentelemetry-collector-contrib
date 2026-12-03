@@ -1,6 +1,8 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
+//go:build (!remove_all_resourcedetection_detectors || enable_detector_aws_elastic_beanstalk) && !omit_detector_aws_elastic_beanstalk
+
 package elasticbeanstalk
 
 import (
@@ -99,7 +101,7 @@ func TestDetect_DefaultGates(t *testing.T) {
 		"service.instance.id":    deploymentID,
 		"service.version":        versionLabel,
 	}, res.Attributes().AsRaw())
-	assert.Equal(t, "https://opentelemetry.io/schemas/1.40.0", schemaURL)
+	assert.Equal(t, "https://opentelemetry.io/schemas/1.43.0", schemaURL)
 }
 
 func TestDetect_EmitV1Only(t *testing.T) {

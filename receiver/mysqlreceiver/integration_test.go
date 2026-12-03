@@ -126,6 +126,8 @@ func TestIntegration(t *testing.T) {
 				),
 				scraperinttest.WithCompareOptions(
 					pmetrictest.IgnoreResourceAttributeValue("mysql.instance.endpoint"),
+					pmetrictest.IgnoreResourceAttributeValue("server.address"),
+					pmetrictest.IgnoreResourceAttributeValue("server.port"),
 					pmetrictest.IgnoreResourceAttributeValue("service.instance.id"),
 					pmetrictest.IgnoreMetricValues(),
 					pmetrictest.IgnoreMetricDataPointsOrder(),
@@ -234,8 +236,8 @@ func runPerfSchemaSetup(t *testing.T, cfg *Config) {
 // end-to-end against real database containers:
 //
 //   - getDBVersion() correctly identifies MySQL vs MariaDB
-//   - scrapeTopQueryFunc uses the 6-column template on MySQL 8+ (query_sample_text present)
-//     and the 5-column fallback on MariaDB (no query_sample_text column)
+//   - scrapeTopQueryFunc uses the primary template on MySQL 8+ (query_sample_text
+//     present) and the fallback template on MariaDB (no query_sample_text column)
 //   - The shared plan cache is populated by scrapeTopQueryFunc so that
 //     scrapeQuerySampleFunc reuses cached plans without a second EXPLAIN call
 //
@@ -502,7 +504,7 @@ func TestIntegrationLogScraper(t *testing.T) {
 // TestVersionCompatibility verifies that getDBVersion() correctly identifies
 // MySQL and MariaDB flavors, and that getTopQueries() and getQuerySamples() select
 // the right query templates:
-//   - getTopQueries: 6-column (query_sample_text) for MySQL 8+, 5-column fallback otherwise
+//   - getTopQueries: primary template (with query_sample_text) for MySQL 8+, fallback otherwise
 //
 // This test manages containers directly with testcontainers.GenericContainer rather
 // than using scraperinttest.NewIntegrationTest. scraperinttest validates metrics
@@ -515,8 +517,11 @@ func TestVersionCompatibility(t *testing.T) {
 		name              string
 		image             string
 		wantProduct       dbProduct
-		wantSampleTextCol bool // true ↔ 6-column top-query template used
+		wantSampleTextCol bool // true ↔ primary top-query template (with query_sample_text) used
 		wantReplicaStatus bool // true ↔ SHOW REPLICA STATUS used instead of SHOW SLAVE STATUS
+		wantRedoLogStats  bool // true ↔ InnoDB redo-log LSN metrics are supported
+		wantBackupAdmin   bool // true ↔ redo-log metrics require BACKUP_ADMIN
+		wantDataLockWaits bool // true ↔ mysql.blocking.blocker.details is populated from performance_schema.data_lock_waits
 	}{
 		{
 			name:              "MySQL 8.0.33",
@@ -524,6 +529,35 @@ func TestVersionCompatibility(t *testing.T) {
 			wantProduct:       dbProductMySQL,
 			wantSampleTextCol: true,
 			wantReplicaStatus: true,
+			wantRedoLogStats:  true,
+			wantBackupAdmin:   false,
+			wantDataLockWaits: true,
+		},
+		{
+			// Last version before the data_lock_waits blocker query can run: it
+			// needs outer references in derived tables (MySQL 8.0.14+), so with
+			// the gate at 8.0.11 the whole query sample statement failed here.
+			// No official ARM64 image; skipped on ARM hosts like MySQL 5.7.
+			name:              "MySQL 8.0.13",
+			image:             "mysql:8.0.13",
+			wantProduct:       dbProductMySQL,
+			wantSampleTextCol: true,
+			wantReplicaStatus: false,
+			wantRedoLogStats:  true,
+			wantBackupAdmin:   true,
+			wantDataLockWaits: false,
+		},
+		{
+			// First version on which the data_lock_waits blocker query runs.
+			// No official ARM64 image; skipped on ARM hosts like MySQL 5.7.
+			name:              "MySQL 8.0.14",
+			image:             "mysql:8.0.14",
+			wantProduct:       dbProductMySQL,
+			wantSampleTextCol: true,
+			wantReplicaStatus: false,
+			wantRedoLogStats:  true,
+			wantBackupAdmin:   true,
+			wantDataLockWaits: true,
 		},
 		{
 			// mysql:5.7 has no official ARM64 image; this case is skipped on
@@ -533,6 +567,9 @@ func TestVersionCompatibility(t *testing.T) {
 			wantProduct:       dbProductMySQL,
 			wantSampleTextCol: false,
 			wantReplicaStatus: false,
+			wantRedoLogStats:  false,
+			wantBackupAdmin:   false,
+			wantDataLockWaits: false,
 		},
 		{
 			name:              "MariaDB 10.11",
@@ -540,6 +577,9 @@ func TestVersionCompatibility(t *testing.T) {
 			wantProduct:       dbProductMariaDB,
 			wantSampleTextCol: false,
 			wantReplicaStatus: false,
+			wantRedoLogStats:  false,
+			wantBackupAdmin:   false,
+			wantDataLockWaits: false,
 		},
 		{
 			name:              "MariaDB 11.4",
@@ -547,6 +587,9 @@ func TestVersionCompatibility(t *testing.T) {
 			wantProduct:       dbProductMariaDB,
 			wantSampleTextCol: false,
 			wantReplicaStatus: false,
+			wantRedoLogStats:  false,
+			wantBackupAdmin:   false,
+			wantDataLockWaits: false,
 		},
 	}
 
@@ -608,16 +651,19 @@ func TestVersionCompatibility(t *testing.T) {
 			assert.Equal(t, tc.wantProduct, dv.product, "product mismatch")
 			assert.Equal(t, tc.wantSampleTextCol, dv.supportsQuerySampleText(), "supportsQuerySampleText mismatch")
 			assert.Equal(t, tc.wantReplicaStatus, dv.supportsReplicaStatus(), "supportsReplicaStatus mismatch")
+			assert.Equal(t, tc.wantRedoLogStats, dv.supportsInnodbRedoLogStats(), "supportsInnodbRedoLogStats mismatch")
+			assert.Equal(t, tc.wantBackupAdmin, dv.requiresBackupAdminForInnodbRedoLogStats(), "requiresBackupAdminForInnodbRedoLogStats mismatch")
+			assert.Equal(t, tc.wantDataLockWaits, dv.supportsDataLockWaits(), "supportsDataLockWaits mismatch")
 
 			// --- getTopQueries: must succeed without error ---
 			// No workload is running, so the result may be empty, but the query
 			// itself must execute without error — which proves the correct template
-			// (5-column vs 6-column) was chosen for this server version.
+			// (primary vs fallback) was chosen for this server version.
 			queries, err := c.getTopQueries(10, 60, dv.supportsQuerySampleText())
 			require.NoError(t, err, "getTopQueries should not fail (wrong template would cause 'unknown column' error)")
 
 			// For MySQL 8+, any top queries returned must have querySampleText
-			// populated (non-empty string is only possible with the 6-column query).
+			// populated (non-empty string is only possible with the primary query).
 			// For MySQL <8 / MariaDB, querySampleText must always be empty string
 			// because the fallback template omits the column.
 			for _, q := range queries {
@@ -632,9 +678,23 @@ func TestVersionCompatibility(t *testing.T) {
 			}
 
 			// --- getQuerySamples: must succeed without error ---
-			// Result may be empty if no active sessions.
-			_, err = c.getQuerySamples(10, dv.supportsProcesslist())
+			// Result may be empty if no active sessions. This also proves
+			// supportsDataLockWaits selected a query that doesn't reference
+			// performance_schema.data_lock_waits on versions that lack it.
+			samples, err := c.getQuerySamples(10, dv.supportsProcesslist(), dv.supportsDataLockWaits())
 			require.NoError(t, err, "getQuerySamples should not fail (wrong template would cause 'unknown table' error)")
+
+			// On MySQL <8.0.14 and MariaDB, blockerDetails must always be the
+			// empty-string not-measured sentinel -- there is no privilege-safe
+			// way to populate it on these versions (see supportsDataLockWaits's
+			// doc comment), and it must stay distinguishable from "[]" (measured
+			// and not blocked).
+			if !tc.wantDataLockWaits {
+				for _, s := range samples {
+					assert.Empty(t, s.blockerDetails,
+						"blockerDetails must be the not-measured sentinel when supportsDataLockWaits is false (session_id: %d)", s.sessionID)
+				}
+			}
 
 			// --- getReplicaStatusStats: must succeed without error ---
 			// Proves the correct SHOW REPLICA STATUS vs SHOW SLAVE STATUS template was
@@ -642,6 +702,22 @@ func TestVersionCompatibility(t *testing.T) {
 			// empty, but the query itself must execute without error.
 			_, err = c.getReplicaStatusStats(dv.supportsReplicaStatus())
 			require.NoError(t, err, "getReplicaStatusStats should not fail (wrong command would cause syntax error)")
+
+			switch dv.innodbRedoLogStatsSource() {
+			case innodbRedoLogStatsSourceGlobalStatus:
+				globalStats, err := c.getGlobalStats()
+				require.NoError(t, err, "getGlobalStats should not fail on supported MySQL versions")
+
+				stats, err := innodbRedoLogStatsFromGlobalStatus(globalStats)
+				require.NoError(t, err, "InnoDB redo-log global status variables should be available on supported MySQL versions")
+				assert.GreaterOrEqual(t, stats.currentLSN, stats.checkpointLSN)
+				assert.Equal(t, stats.currentLSN-stats.checkpointLSN, stats.checkpointAge)
+			case innodbRedoLogStatsSourceLogStatus:
+				stats, err := c.getInnodbRedoLogStatsFromLogStatus()
+				require.NoError(t, err, "getInnodbRedoLogStatsFromLogStatus should not fail on supported MySQL versions")
+				assert.GreaterOrEqual(t, stats.currentLSN, stats.checkpointLSN)
+				assert.Equal(t, stats.currentLSN-stats.checkpointLSN, stats.checkpointAge)
+			}
 		})
 	}
 }
@@ -899,12 +975,15 @@ func TestIntegrationQuerySampleAttributes(t *testing.T) {
 				// Exact-value assertions where the value is known.
 				assertStrAttrEqual(t, attrs, "db.system.name", "mysql", idx)
 				assertStrAttrEqual(t, attrs, "mysql.threads.processlist_command", "Query", idx)
+				// GET_LOCK is a genuine blocked wait, so session.status must be "waiting"
+				// here — asserting the exact value (not just non-empty) is what makes the
+				// wait_event.type/.name reassembly check below meaningful instead of skippable.
+				assertStrAttrEqual(t, attrs, "mysql.session.status", "waiting", idx)
 
 				// Non-empty string attributes — value is version/session-dependent.
 				assertStrAttrNonEmpty(t, attrs, "user.name", idx)
 				assertStrAttrNonEmpty(t, attrs, "mysql.threads.processlist_state", idx)
 				assertStrAttrNonEmpty(t, attrs, "mysql.wait_type", idx)
-				assertStrAttrNonEmpty(t, attrs, "mysql.session.status", idx)
 				// digest is empty for in-flight statements that haven't completed
 				// digesting yet (MySQL 5.7, MariaDB) — presence is sufficient.
 				_, hasDigest := attrs.Get("mysql.events_statements_current.digest")
@@ -929,6 +1008,19 @@ func TestIntegrationQuerySampleAttributes(t *testing.T) {
 				if hasWTW {
 					assert.GreaterOrEqual(t, wtw.Double(), float64(0),
 						"record %d (GET_LOCK): mysql.events_waits_current.timer_wait must be >= 0", idx)
+				}
+
+				// mysql.wait_event.type and mysql.wait_event.name are derived from
+				// mysql.wait_type by splitting it on its first two '/'-separated
+				// segments — reassembling the two must reproduce the raw value exactly.
+				waitType, hasWaitType := attrs.Get("mysql.wait_type")
+				waitEventType, hasWaitEventType := attrs.Get("mysql.wait_event.type")
+				waitEventName, hasWaitEventName := attrs.Get("mysql.wait_event.name")
+				assert.True(t, hasWaitType && hasWaitEventType && hasWaitEventName,
+					"record %d (GET_LOCK): mysql.wait_type/mysql.wait_event.type/mysql.wait_event.name missing on a waiting record", idx)
+				if hasWaitType && hasWaitEventType && hasWaitEventName {
+					assert.Equal(t, waitType.Str(), "wait/"+waitEventType.Str()+"/"+waitEventName.Str(),
+						"record %d (GET_LOCK): mysql.wait_event.type/.name must reassemble to mysql.wait_type", idx)
 				}
 
 				// Network attributes — non-negative integers (port may be 0 for Unix socket clients).

@@ -31,11 +31,27 @@ type itemRequest struct {
 }
 
 func itemRequestsSortFunc(a, b itemRequest) int {
-	comp := bytes.Compare(a.Action, b.Action)
+	comp := strings.Compare(canonicalJSON(a.Action), canonicalJSON(b.Action))
 	if comp == 0 {
-		return bytes.Compare(a.Document, b.Document)
+		return strings.Compare(canonicalJSON(a.Document), canonicalJSON(b.Document))
 	}
 	return comp
+}
+
+// canonicalJSON re-encodes raw with object keys sorted, so that sorting is not affected by the
+// non-deterministic key order of fields serialized from Go maps, such as dynamic_templates.
+func canonicalJSON(raw json.RawMessage) string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return string(raw)
+	}
+	canonical, err := json.Marshal(v)
+	if err != nil {
+		return string(raw)
+	}
+	return string(canonical)
 }
 
 func assertRecordedItems(t *testing.T, expected []itemRequest, recorder *bulkRecorder, assertOrder bool) { //nolint:unparam
@@ -170,7 +186,11 @@ func (r *bulkRecorder) countItems() (count int) {
 }
 
 func newESTestServer(t *testing.T, bulkHandler bulkHandler) *httptest.Server {
-	return newESTestServerBulkHandlerFunc(t, handleErr(func(w http.ResponseWriter, req *http.Request) error {
+	return newESTestServerWithVersion(t, currentESVersion, bulkHandler)
+}
+
+func newESTestServerWithVersion(t *testing.T, version string, bulkHandler bulkHandler) *httptest.Server {
+	return newESTestServerBulkHandlerFunc(t, version, handleErr(func(w http.ResponseWriter, req *http.Request) error {
 		tsStart := time.Now()
 		var items []itemRequest
 
@@ -208,7 +228,7 @@ func newESTestServer(t *testing.T, bulkHandler bulkHandler) *httptest.Server {
 	}))
 }
 
-func newESTestServerBulkHandlerFunc(t *testing.T, handler http.HandlerFunc) *httptest.Server {
+func newESTestServerBulkHandlerFunc(t *testing.T, version string, handler http.HandlerFunc) *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleErr(func(w http.ResponseWriter, _ *http.Request) error {
 		w.Header().Add("X-Elastic-Product", "Elasticsearch")
@@ -216,7 +236,7 @@ func newESTestServerBulkHandlerFunc(t *testing.T, handler http.HandlerFunc) *htt
 		enc := json.NewEncoder(w)
 		return enc.Encode(map[string]any{
 			"version": map[string]any{
-				"number": currentESVersion,
+				"number": version,
 			},
 		})
 	}))

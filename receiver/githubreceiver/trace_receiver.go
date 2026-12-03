@@ -11,8 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/google/go-github/v90/github"
-	"github.com/gorilla/mux"
+	"github.com/google/go-github/v93/github"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/consumer"
@@ -92,8 +91,8 @@ func (gtr *githubTracesReceiver) Start(ctx context.Context, host component.Host)
 		return err
 	}
 
-	// use gorilla mux to set up a router
-	router := mux.NewRouter()
+	// use the standard library mux to set up a router
+	router := http.NewServeMux()
 
 	// setup health route
 	router.HandleFunc(gtr.cfg.WebHook.HealthPath, gtr.handleHealthCheck)
@@ -135,7 +134,7 @@ func (gtr *githubTracesReceiver) handleReq(w http.ResponseWriter, req *http.Requ
 	ctx := gtr.obsrecv.StartTracesOp(req.Context())
 
 	for k, v := range gtr.cfg.WebHook.RequiredHeaders {
-		if req.Header.Get(k) != string(v) {
+		if !v.Equal(req.Header.Get(k)) {
 			gtr.logger.Sugar().Debugf("required header check failed", zap.String("header", k))
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return

@@ -3,7 +3,7 @@
 | Status        |           |
 | ------------- |-----------|
 | Stability     | [beta]: traces, metrics, logs   |
-| Unsupported Platforms | aix |
+| Unsupported Platforms | freebsd, solaris |
 | Distributions | [contrib] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aexporter%2Fdatadog%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aexporter%2Fdatadog) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aexporter%2Fdatadog%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aexporter%2Fdatadog) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=exporter_datadog)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=exporter_datadog&displayType=list) |
@@ -96,6 +96,20 @@ processors:
         statements:
           - set(attributes["datadog.log.source"], "otel")
 ```
+
+### Report logs delivery errors
+
+By default, the exporter hands logs to a pipeline that sends them in the background, so errors from the Datadog logs intake do not reach the Collector: they are not retried according to `retry_on_failure` and are not counted in `otelcol_exporter_send_failed_log_records`.
+
+To send logs from the exporter itself instead, enable the alpha feature gate `datadog.logsagentexporter.UseSyncSender`:
+
+```
+--feature-gates=+datadog.logsagentexporter.UseSyncSender
+```
+
+With the feature gate enabled:
+- Errors from the logs intake are returned to the Collector and counted in `otelcol_exporter_send_failed_log_records`. Errors that retrying cannot fix, such as a 403 response, drop the logs. For the other errors, the log records that failed are retried according to `retry_on_failure`.
+- Each request is limited by the `timeout` option.
 
 ### My Collector K8s pod is getting rebooted on startup when I don't manually set a hostname under `exporters::datadog::hostname`
 

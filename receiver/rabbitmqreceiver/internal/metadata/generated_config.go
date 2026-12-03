@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // RabbitmqConsumerCountMetricConfig provides config for the rabbitmq.consumer.count metric.
@@ -2021,11 +2021,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }
@@ -2044,6 +2044,7 @@ func (rac *ResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
 
 // ResourceAttributesConfig provides config for rabbitmq resource attributes.
 type ResourceAttributesConfig struct {
+	RabbitmqClusterName  ResourceAttributeConfig `mapstructure:"rabbitmq.cluster.name"`
 	RabbitmqExchangeName ResourceAttributeConfig `mapstructure:"rabbitmq.exchange.name"`
 	RabbitmqExchangeType ResourceAttributeConfig `mapstructure:"rabbitmq.exchange.type"`
 	RabbitmqNodeName     ResourceAttributeConfig `mapstructure:"rabbitmq.node.name"`
@@ -2053,6 +2054,9 @@ type ResourceAttributesConfig struct {
 
 func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 	return ResourceAttributesConfig{
+		RabbitmqClusterName: ResourceAttributeConfig{
+			Enabled: false,
+		},
 		RabbitmqExchangeName: ResourceAttributeConfig{
 			Enabled: true,
 		},
@@ -2082,9 +2086,4 @@ func NewDefaultMetricsBuilderConfig() MetricsBuilderConfig {
 		Metrics:            DefaultMetricsConfig(),
 		ResourceAttributes: DefaultResourceAttributesConfig(),
 	}
-}
-
-// Deprecated: Use NewDefaultMetricsBuilderConfig.
-func DefaultMetricsBuilderConfig() MetricsBuilderConfig {
-	return NewDefaultMetricsBuilderConfig()
 }

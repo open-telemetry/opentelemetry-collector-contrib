@@ -5,6 +5,7 @@ package metrics
 
 import (
 	"context"
+	"math/rand/v2"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -312,6 +313,33 @@ func TestSumSingleTelemetryAttr(t *testing.T) {
 	}
 }
 
+func TestSumMapTelemetryAttr(t *testing.T) {
+	// arrange
+	qty := 2
+	cfg := configWithMapAttribute(MetricTypeSum, qty)
+	m := &mockExporter{}
+	expFunc := func() (sdkmetric.Exporter, error) {
+		return m, nil
+	}
+
+	// act
+	logger, _ := zap.NewDevelopment()
+	require.NoError(t, run(cfg, expFunc, logger))
+
+	time.Sleep(1 * time.Second)
+
+	// asserts
+	require.Len(t, m.rms, qty)
+
+	for i := range qty {
+		ms := m.rms[i].ScopeMetrics[0].Metrics[0]
+		attr := ms.Data.(metricdata.Sum[int64]).DataPoints[0].Attributes
+		actualValue, found := attr.Value("kubernetes")
+		require.True(t, found, "map attribute should be present")
+		assert.Equal(t, expectedMapAttributeValue(), actualValue)
+	}
+}
+
 func TestGaugeSingleTelemetryAttr(t *testing.T) {
 	// arrange
 	qty := 2
@@ -505,6 +533,32 @@ func configWithOneAttribute(metric MetricType, qty int) *Config {
 	}
 }
 
+func configWithMapAttribute(metric MetricType, qty int) *Config {
+	return &Config{
+		Config: config.Config{
+			WorkerCount: 1,
+			TelemetryAttributes: config.KeyValue{
+				"kubernetes": map[string]any{
+					"namespace_name": "test-ns",
+					"pod_name":       "test-pod",
+					"labels":         map[string]any{"some_label": "test"},
+				},
+			},
+		},
+		NumMetrics: qty,
+		MetricName: "test",
+		MetricType: metric,
+	}
+}
+
+func expectedMapAttributeValue() attribute.Value {
+	return attribute.MapValue(
+		attribute.String("namespace_name", "test-ns"),
+		attribute.String("pod_name", "test-pod"),
+		attribute.Map("labels", attribute.String("some_label", "test")),
+	)
+}
+
 func configWithMultipleAttributes(metric MetricType, qty int) *Config {
 	kvs := config.KeyValue{
 		telemetryAttrKeyOne:     telemetryAttrValueOne,
@@ -644,6 +698,86 @@ func TestUniqueSumTimeseries(t *testing.T) {
 		actualValue, exist = attr.Value(timeBoxAttributeName)
 		assert.True(t, exist, "it should have the timebox attribute")
 		assert.LessOrEqual(t, actualValue.AsInt64(), int64(4), "it should be between 0 and 4")
+	}
+}
+
+func TestUniqueTimeseriesAttributesAreIterationLocal(t *testing.T) {
+	metricTypes := []MetricType{
+		MetricTypeGauge,
+		MetricTypeSum,
+		MetricTypeHistogram,
+		MetricTypeExponentialHistogram,
+	}
+
+	for _, metricType := range metricTypes {
+		t.Run(string(metricType), func(t *testing.T) {
+			const qty = 4
+
+			// Leave spare capacity after the base attribute so the original
+			// implementation's repeated append mutates observable backing storage.
+			backingAttrs := make([]attribute.KeyValue, qty+1)
+			backingAttrs[0] = attribute.String(telemetryAttrKeyOne, telemetryAttrValueOne)
+			for i := 1; i < len(backingAttrs); i++ {
+				backingAttrs[i] = attribute.Int("sentinel", i)
+			}
+			expectedBackingAttrs := append([]attribute.KeyValue(nil), backingAttrs...)
+			signalAttrs := backingAttrs[:1]
+
+			m := &mockExporter{}
+			running := &atomic.Bool{}
+			running.Store(true)
+			wg := &sync.WaitGroup{}
+			wg.Add(1)
+			w := worker{
+				metricName:     "test_metric",
+				metricType:     metricType,
+				numMetrics:     qty,
+				enforceUnique:  true,
+				running:        running,
+				limitPerSecond: rate.Inf,
+				logger:         zap.NewNop(),
+				wg:             wg,
+				clock:          &realClock{},
+				rand:           rand.New(rand.NewPCG(1, 2)),
+			}
+			tb := &timeBox{
+				enforceUnique: true,
+				mutex:         &sync.Mutex{},
+			}
+
+			w.simulateMetrics(resource.Default(), m, signalAttrs, tb)
+			wg.Wait()
+
+			require.Len(t, m.rms, qty)
+			assert.Equal(t, expectedBackingAttrs, backingAttrs, "signalAttrs backing storage must not be mutated")
+
+			seenTimeboxes := make(map[int64]struct{}, qty)
+			for _, rm := range m.rms {
+				ms := rm.ScopeMetrics[0].Metrics[0]
+				var attrs attribute.Set
+				switch data := ms.Data.(type) {
+				case metricdata.Gauge[int64]:
+					attrs = data.DataPoints[0].Attributes
+				case metricdata.Sum[int64]:
+					attrs = data.DataPoints[0].Attributes
+				case metricdata.Histogram[int64]:
+					attrs = data.DataPoints[0].Attributes
+				case metricdata.ExponentialHistogram[int64]:
+					attrs = data.DataPoints[0].Attributes
+				default:
+					t.Fatalf("unsupported metric data type %T", ms.Data)
+				}
+
+				require.Equal(t, 2, attrs.Len())
+				baseValue, exists := attrs.Value(telemetryAttrKeyOne)
+				require.True(t, exists)
+				assert.Equal(t, telemetryAttrValueOne, baseValue.AsString())
+				timeboxValue, exists := attrs.Value(timeBoxAttributeName)
+				require.True(t, exists)
+				seenTimeboxes[timeboxValue.AsInt64()] = struct{}{}
+			}
+			assert.Len(t, seenTimeboxes, qty, "each data point should have a distinct timebox attribute")
+		})
 	}
 }
 

@@ -7,7 +7,15 @@ status:
     alpha: [logs, metrics, traces]
   distributions: [contrib]
   codeowners:
-    active: [mx-psi, jordivilaseca, MoreraAlejandro]
+    active: [mx-psi, MoreraAlejandro]
+    emeritus: [jordivilaseca]
+
+sending_queue:
+  support: has_overrides
+  overrides:
+    enabled: true
+    batch:
+      enabled: true
 
 tests:
   config:

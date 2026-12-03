@@ -40,51 +40,157 @@ const (
 	// package: v0.22.1 introduced the --output=http flag that returns the
 	// live-check report in the /stop response.
 	minWeaverVersion = "v0.22.1"
+
+	// reportEndpointVersion is the otel/weaver version that changed the
+	// live-check HTTP lifecycle: POST /stop no longer returns the report or
+	// terminates the process. The report must be read separately from
+	// GET /report, and the process must be told to exit via POST /shutdown.
+	// See https://github.com/open-telemetry/weaver/releases/tag/v0.27.0.
+	reportEndpointVersion = "v0.27.0"
+
+	// defaultWeaverVersion is the otel/weaver image version used when a test
+	// does not select one with WithVersion. Renovate watches the line below
+	// and opens an update PR when a new Weaver release appears.
+	//
+	// renovate: datasource=github-releases depName=open-telemetry/weaver
+	defaultWeaverVersion = "v0.28.0"
+
+	// defaultRegistryVersion is the semantic-conventions release that the
+	// live-check validates against when a test does not select a registry
+	// with WithRegistry. The pin keeps registry changes out of unrelated CI
+	// runs: semantic-conventions main can adopt syntax that needs a newer
+	// Weaver than the pinned one on the day that Weaver releases. Renovate
+	// watches the line below and opens an update PR for each new release.
+	//
+	// renovate: datasource=github-releases depName=open-telemetry/semantic-conventions
+	defaultRegistryVersion = "v1.45.0"
+
+	// defaultRegistryTemplate is Weaver's default registry (the
+	// semantic-conventions Git repository, "model" sub-folder), pinned to a
+	// release tag with Weaver's @refspec syntax.
+	defaultRegistryTemplate = "https://github.com/open-telemetry/semantic-conventions.git@%s[model]"
+
+	// schemaURLPrefix is the prefix of OpenTelemetry schema URLs, which
+	// WithSchemaURL maps to semantic-conventions release registries.
+	schemaURLPrefix = "https://opentelemetry.io/schemas/"
+
+	// minRegistryVersion is the oldest semantic-conventions release Weaver
+	// can load: earlier releases use registry syntax (for example the
+	// "constraints" property) that Weaver rejects at startup.
+	minRegistryVersion = "v1.26.0"
 )
 
 // WeaverOption configures the Weaver container used for a live-check test.
 type WeaverOption func(*weaverOptions)
 
 // WithVersion selects the otel/weaver image version to use.
-// Defaults to "latest"; must be v0.22.1+ (the first version with
-// --output=http support). Semver versions older than that fail the
-// test immediately; non-semver tags are passed to Docker as-is.
+// Defaults to defaultWeaverVersion, a pinned version tested with this
+// package; must be v0.22.1+ (the first version with --output=http
+// support). Semver versions older than that fail the test immediately;
+// non-semver tags (e.g. "latest") are passed to Docker as-is.
 func WithVersion(version string) WeaverOption {
 	return func(o *weaverOptions) { o.version = version }
 }
 
 // WithRegistry sets the semantic convention registry passed to Weaver's
-// --registry flag. When unset, Weaver uses its default registry.
+// --registry flag. When unset, the package uses the semantic-conventions
+// release pinned in defaultRegistryVersion. Pass an empty string to restore
+// Weaver's own default: the unreleased registry on semantic-conventions main.
 func WithRegistry(registry string) WeaverOption {
-	return func(o *weaverOptions) { o.registry = registry }
+	return func(o *weaverOptions) {
+		o.registry = registry
+		o.registrySet = true
+	}
+}
+
+// WithSchemaURL selects the semantic-conventions release registry that
+// matches the given OpenTelemetry schema URL, so the live-check validates
+// against the conventions version the component declares. Pass the
+// component's schema URL constant (for example semconv.SchemaURL). Only
+// https://opentelemetry.io/schemas/<version> URLs are supported; for any
+// other registry, use WithRegistry. Combining both options fails the test.
+// Schema versions older than 1.26.0 fail: Weaver does not support those
+// registries.
+func WithSchemaURL(schemaURL string) WeaverOption {
+	return func(o *weaverOptions) {
+		o.schemaURL = schemaURL
+		o.schemaURLSet = true
+	}
 }
 
 type weaverOptions struct {
-	version  string
-	registry string
+	version      string
+	registry     string
+	registrySet  bool
+	schemaURL    string
+	schemaURLSet bool
+}
+
+// normalizeWeaverVersion converts a Docker tag into a "v"-prefixed string
+// for semver comparison. ok is false for tags that aren't valid semver
+// (e.g. "latest"), which Docker resolves on its own.
+func normalizeWeaverVersion(version string) (normalized string, ok bool) {
+	normalized = version
+	if !strings.HasPrefix(normalized, "v") {
+		normalized = "v" + normalized
+	}
+	return normalized, semver.IsValid(normalized)
 }
 
 // validateWeaverVersion rejects semver versions older than minWeaverVersion.
-// Tags that don't parse as semver (e.g. "latest", digests) are passed
-// through so Docker can resolve them.
+// Tags that don't parse as semver (e.g. "latest") are passed through so
+// Docker can resolve them.
 func validateWeaverVersion(version string) error {
 	if version == "" || version == "latest" {
 		return nil
 	}
-	// The semver package only accepts "v"-prefixed versions, but Docker
-	// tags come both ways; normalize a copy for the comparison while
-	// keeping the original for the error message.
-	normalized := version
-	if !strings.HasPrefix(normalized, "v") {
-		normalized = "v" + normalized
-	}
-	if !semver.IsValid(normalized) {
+	normalized, ok := normalizeWeaverVersion(version)
+	if !ok {
 		return nil
 	}
 	if semver.Compare(normalized, minWeaverVersion) < 0 {
 		return fmt.Errorf("weaver version %q is not supported: this package relies on --output=http, which requires %s or newer", version, minWeaverVersion)
 	}
 	return nil
+}
+
+// registryForSchemaURL maps an OpenTelemetry schema URL (for example
+// https://opentelemetry.io/schemas/1.34.0) to the semantic-conventions
+// release registry for that version. Only opentelemetry.io schema URLs
+// have a corresponding release registry; anything else is an error, and
+// the caller should use WithRegistry instead.
+func registryForSchemaURL(schemaURL string) (string, error) {
+	version, ok := strings.CutPrefix(schemaURL, schemaURLPrefix)
+	if !ok {
+		return "", fmt.Errorf("schema URL %q is not an opentelemetry.io schema URL (%s<version>); use WithRegistry to select a custom registry", schemaURL, schemaURLPrefix)
+	}
+	// Schema versions are full MAJOR.MINOR.PATCH. Canonical rejects semver
+	// shorthand (1.34), build metadata, and invalid input; Prerelease
+	// rejects suffixes like -rc.1, which Canonical keeps.
+	v := "v" + version
+	if semver.Canonical(v) != v || semver.Prerelease(v) != "" {
+		return "", fmt.Errorf("schema URL %q does not end in a valid semantic-conventions version (MAJOR.MINOR.PATCH)", schemaURL)
+	}
+	if semver.Compare(v, minRegistryVersion) < 0 {
+		return "", fmt.Errorf("schema URL %q maps to semantic-conventions release %s, which Weaver does not support (minimum %s)", schemaURL, v, minRegistryVersion)
+	}
+	return fmt.Sprintf(defaultRegistryTemplate, v), nil
+}
+
+// weaverUsesReportEndpoint reports whether version uses the GET /report +
+// POST /shutdown live-check lifecycle introduced in reportEndpointVersion,
+// as opposed to the older lifecycle where POST /stop alone returned the
+// report and ended the process. Non-semver tags (e.g. "latest") are assumed
+// to track the newest behavior.
+func weaverUsesReportEndpoint(version string) bool {
+	if version == "" || version == "latest" {
+		return true
+	}
+	normalized, ok := normalizeWeaverVersion(version)
+	if !ok {
+		return true
+	}
+	return semver.Compare(normalized, reportEndpointVersion) >= 0
 }
 
 // TestLogs validates the provided logs against semantic conventions using
@@ -123,18 +229,45 @@ func TestTraces(tb testing.TB, traces ptrace.Traces, opts ...WeaverOption) []Pol
 	})
 }
 
+// resolveWeaverOptions applies the options to the defaults, validates the
+// Weaver version, and resolves a schema URL into its release registry. It
+// returns errors instead of failing a testing.TB so the resolution rules
+// are testable from the external test package.
+func resolveWeaverOptions(opts []WeaverOption) (*weaverOptions, error) {
+	options := &weaverOptions{
+		version:  defaultWeaverVersion,
+		registry: fmt.Sprintf(defaultRegistryTemplate, defaultRegistryVersion),
+	}
+	for _, opt := range opts {
+		opt(options)
+	}
+
+	if err := validateWeaverVersion(options.version); err != nil {
+		return nil, err
+	}
+
+	if options.schemaURLSet {
+		if options.registrySet {
+			return nil, errors.New("WithSchemaURL and WithRegistry cannot be combined: pick one registry source")
+		}
+		registry, err := registryForSchemaURL(options.schemaURL)
+		if err != nil {
+			return nil, err
+		}
+		options.registry = registry
+	}
+
+	return options, nil
+}
+
 // runLiveCheck performs the full live-check lifecycle: start a Weaver
 // container, send telemetry, stop the listener, parse the report, and fail tb
 // for every violation-level finding. The violation findings are returned.
 func runLiveCheck(tb testing.TB, opts []WeaverOption, send func(context.Context, *pdataClients) error) []PolicyFinding {
 	tb.Helper()
 
-	options := &weaverOptions{version: "latest"}
-	for _, opt := range opts {
-		opt(options)
-	}
-
-	if err := validateWeaverVersion(options.version); err != nil {
+	options, err := resolveWeaverOptions(opts)
+	if err != nil {
 		tb.Fatal(err)
 	}
 
@@ -190,9 +323,12 @@ func runLiveCheck(tb testing.TB, opts []WeaverOption, send func(context.Context,
 // weaverSession holds the running Weaver container and the clients used to
 // talk to it.
 type weaverSession struct {
-	container    *testcontainers.DockerContainer
-	clients      *pdataClients
-	stopEndpoint string
+	container         *testcontainers.DockerContainer
+	clients           *pdataClients
+	stopEndpoint      string
+	reportEndpoint    string
+	shutdownEndpoint  string
+	useReportEndpoint bool
 }
 
 // startWeaver starts a Weaver live-check container and constructs the OTLP
@@ -234,48 +370,86 @@ func startWeaver(ctx context.Context, opts *weaverOptions) (*weaverSession, erro
 		return nil, err
 	}
 
+	useReportEndpoint := weaverUsesReportEndpoint(opts.version)
+
 	return &weaverSession{
-		container:    container,
-		clients:      clients,
-		stopEndpoint: fmt.Sprintf("http://%s:%s/stop", host, mappedStopPort.Port()),
+		container:         container,
+		clients:           clients,
+		stopEndpoint:      fmt.Sprintf("http://%s:%s/stop", host, mappedStopPort.Port()),
+		reportEndpoint:    fmt.Sprintf("http://%s:%s/report", host, mappedStopPort.Port()),
+		shutdownEndpoint:  fmt.Sprintf("http://%s:%s/shutdown", host, mappedStopPort.Port()),
+		useReportEndpoint: useReportEndpoint,
 	}, nil
 }
 
-// stop sends a POST request to Weaver's /stop endpoint to stop the listener.
-// With --output=http, Weaver returns the live-check report in the response
-// body.
-func (s *weaverSession) stop(ctx context.Context) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, stopTimeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.stopEndpoint, http.NoBody)
+// doRequest performs an HTTP request with no body against one of Weaver's
+// control endpoints and returns the response body, failing on a non-200
+// status.
+func doRequest(ctx context.Context, method, url string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, http.NoBody)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create stop request: %w", err)
+		return nil, fmt.Errorf("failed to create %s request: %w", method, err)
 	}
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to call stop endpoint: %w", err)
+		return nil, fmt.Errorf("failed to call %s %s: %w", method, url, err)
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("stop endpoint returned status %d", resp.StatusCode)
-	}
-
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read stop response: %w", err)
+		return nil, fmt.Errorf("failed to read %s response: %w", method, err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s %s returned status %d: %s", method, url, resp.StatusCode, body)
 	}
 
 	return body, nil
 }
 
+// stop ends the Weaver live-check run and returns the report body.
+//
+// Before reportEndpointVersion, POST /stop returns the live-check report
+// directly. From reportEndpointVersion on, POST /stop only ends the run; the
+// report must be fetched separately from GET /report.
+func (s *weaverSession) stop(ctx context.Context) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, stopTimeout)
+	defer cancel()
+
+	stopBody, err := doRequest(ctx, http.MethodPost, s.stopEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("failed to call stop endpoint: %w", err)
+	}
+
+	if !s.useReportEndpoint {
+		return stopBody, nil
+	}
+
+	report, err := doRequest(ctx, http.MethodGet, s.reportEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch live-check report: %w", err)
+	}
+	return report, nil
+}
+
 // shutdown closes the OTLP clients and stops the Weaver container.
+//
+// From reportEndpointVersion on, the Weaver process no longer exits once
+// stop has read the report; it waits for an explicit POST /shutdown before
+// doing so, and --inactivity-timeout is ignored in this mode. Without that
+// call, the container.Stop below sends SIGTERM to a process that stays
+// idle, and testcontainers has to force-kill it once shutdownTimeout lapses.
 func (s *weaverSession) shutdown(ctx context.Context) error {
 	var errs []error
 	if s.clients != nil {
 		errs = append(errs, s.clients.close())
+	}
+	if s.useReportEndpoint {
+		if _, err := doRequest(ctx, http.MethodPost, s.shutdownEndpoint); err != nil {
+			errs = append(errs, fmt.Errorf("failed to call shutdown endpoint: %w", err))
+		}
 	}
 	timeout := shutdownTimeout
 	errs = append(errs, s.container.Stop(ctx, &timeout))

@@ -55,7 +55,7 @@ func (e *tracesJSONExporter) start(ctx context.Context, _ component.Host) error 
 	}
 
 	if e.cfg.shouldCreateSchema() {
-		if createDBErr := internal.CreateDatabase(ctx, e.db, e.cfg.database(), e.cfg.clusterString()); createDBErr != nil {
+		if createDBErr := internal.CreateDatabase(ctx, e.db, e.cfg.database(), e.cfg.clusterString(), e.cfg.databaseEngineString()); createDBErr != nil {
 			return createDBErr
 		}
 
@@ -292,7 +292,7 @@ func (e *tracesJSONExporter) renderInsertTracesJSONSQL() {
 func renderCreateTracesJSONTableSQL(cfg *Config) string {
 	ttlExpr := internal.GenerateTTLExpr(cfg.TTL, "toDateTime(Timestamp)")
 	return fmt.Sprintf(sqltemplates.TracesJSONCreateTable,
-		cfg.database(), cfg.TracesTableName, cfg.clusterString(),
+		cfg.database(), cfg.TracesTableName, cfg.tableClusterString(),
 		cfg.tableEngineString(),
 		ttlExpr,
 	)
@@ -302,12 +302,6 @@ func createTraceJSONTables(ctx context.Context, cfg *Config, db driver.Conn) err
 	if err := db.Exec(ctx, renderCreateTracesJSONTableSQL(cfg)); err != nil {
 		return fmt.Errorf("exec create json traces table sql: %w", err)
 	}
-	if err := db.Exec(ctx, renderCreateTraceIDTsTableSQL(cfg)); err != nil {
-		return fmt.Errorf("exec create traceID timestamp table sql: %w", err)
-	}
-	if err := db.Exec(ctx, renderTraceIDTsMaterializedViewSQL(cfg)); err != nil {
-		return fmt.Errorf("exec create traceID timestamp view sql: %w", err)
-	}
 
-	return nil
+	return createTraceIDTsTable(ctx, cfg, db)
 }

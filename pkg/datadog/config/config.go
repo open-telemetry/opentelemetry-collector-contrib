@@ -300,6 +300,7 @@ func (c *Config) Unmarshal(configMap *confmap.Conf) error {
 	}
 
 	c.API.Key = configopaque.String(strings.TrimSpace(string(c.API.Key)))
+	c.Hostname = strings.TrimSpace(c.Hostname)
 
 	// If an endpoint is not explicitly set, override it based on the site.
 	if !configMap.IsSet("metrics::endpoint") {
@@ -338,12 +339,19 @@ func defaultClientConfig() confighttp.ClientConfig {
 	return client
 }
 
+// defaultQueueSettings returns the default queue settings, with batching enabled.
+func defaultQueueSettings() configoptional.Optional[exporterhelper.QueueBatchConfig] {
+	cfg := exporterhelper.NewDefaultQueueConfig()
+	cfg.Batch = configoptional.Some(*cfg.Batch.GetOrInsertDefault())
+	return configoptional.Some(cfg)
+}
+
 // CreateDefaultConfig creates the default exporter configuration
 func CreateDefaultConfig() component.Config {
 	return &Config{
 		ClientConfig:  defaultClientConfig(),
 		BackOffConfig: configretry.NewDefaultBackOffConfig(),
-		QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings: defaultQueueSettings(),
 
 		API: APIConfig{
 			Site: "datadoghq.com",

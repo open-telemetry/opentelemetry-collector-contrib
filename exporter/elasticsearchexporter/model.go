@@ -12,15 +12,17 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	conventionsv126 "go.opentelemetry.io/otel/semconv/v1.26.0"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/datapoints"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/elasticsearch"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/objmodel"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/serializer"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/serializer/ecsserializer"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/serializer/otelserializer"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/traceutil"
 )
@@ -157,6 +159,7 @@ type documentEncoder interface {
 	// encoders that need custom routing return a different index than the one passed in.
 	encodeSpanEvent(encodingContext, ptrace.Span, ptrace.SpanEvent, elasticsearch.Index, *bytes.Buffer) (elasticsearch.Index, error)
 	encodeMetrics(_ encodingContext, _ []datapoints.DataPoint, validationErrors *[]error, _ elasticsearch.Index, _ *bytes.Buffer) (map[string]string, error)
+	encodeExemplar(_ encodingContext, _ pmetric.Metric, _ string, _ pmetric.Exemplar, _ pcommon.Map, _ elasticsearch.Index, _ *bytes.Buffer) error
 	encodeProfile(_ encodingContext, _ pprofile.ProfilesDictionary, _ pprofile.Profile, _ func(*bytes.Buffer, string, string) error) error
 }
 
@@ -197,8 +200,9 @@ func newEncoder(mode MappingMode) (documentEncoder, error) {
 	switch mode {
 	case MappingNone:
 		return legacyModeEncoder{
-			metricsUnsupportedEncoder:  metricsUnsupportedEncoder{mode: mode},
-			profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode},
+			metricsUnsupportedEncoder:   metricsUnsupportedEncoder{mode: mode},
+			exemplarsUnsupportedEncoder: exemplarsUnsupportedEncoder{mode: mode},
+			profilesUnsupportedEncoder:  profilesUnsupportedEncoder{mode: mode},
 			nonOTelSpanEncoder: nonOTelSpanEncoder{
 				attributesPrefix: "Attributes",
 				eventsPrefix:     "Events",
@@ -207,8 +211,9 @@ func newEncoder(mode MappingMode) (documentEncoder, error) {
 		}, nil
 	case MappingRaw:
 		return legacyModeEncoder{
-			metricsUnsupportedEncoder:  metricsUnsupportedEncoder{mode: mode},
-			profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode},
+			metricsUnsupportedEncoder:   metricsUnsupportedEncoder{mode: mode},
+			exemplarsUnsupportedEncoder: exemplarsUnsupportedEncoder{mode: mode},
+			profilesUnsupportedEncoder:  profilesUnsupportedEncoder{mode: mode},
 			nonOTelSpanEncoder: nonOTelSpanEncoder{
 				attributesPrefix: "",
 				eventsPrefix:     "",
@@ -216,13 +221,16 @@ func newEncoder(mode MappingMode) (documentEncoder, error) {
 			attributesPrefix: "",
 		}, nil
 	case MappingECS:
-		return ecsModeEncoder{
-			profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode},
-		}, nil
+		ecsSer, err := ecsserializer.New()
+		if err != nil {
+			return nil, err
+		}
+		return ecsModeEncoder{serializer: ecsSer}, nil
 	case MappingBodyMap:
 		return bodymapModeEncoder{
-			metricsUnsupportedEncoder:  metricsUnsupportedEncoder{mode: mode},
-			profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode},
+			metricsUnsupportedEncoder:   metricsUnsupportedEncoder{mode: mode},
+			exemplarsUnsupportedEncoder: exemplarsUnsupportedEncoder{mode: mode},
+			profilesUnsupportedEncoder:  profilesUnsupportedEncoder{mode: mode},
 		}, nil
 	case MappingOTel:
 		ser, err := otelserializer.New()
@@ -237,17 +245,20 @@ func newEncoder(mode MappingMode) (documentEncoder, error) {
 type legacyModeEncoder struct {
 	nonOTelSpanEncoder
 	metricsUnsupportedEncoder
+	exemplarsUnsupportedEncoder
 	profilesUnsupportedEncoder
 	attributesPrefix string
 }
 
 type ecsModeEncoder struct {
 	ecsDataPointsEncoder
-	profilesUnsupportedEncoder
+	exemplarsUnsupportedEncoder
+	serializer *ecsserializer.Serializer
 }
 
 type bodymapModeEncoder struct {
 	metricsUnsupportedEncoder
+	exemplarsUnsupportedEncoder
 	profilesUnsupportedEncoder
 }
 
@@ -401,6 +412,15 @@ func (e otelModeEncoder) encodeSpanEvent(
 	return idx, nil
 }
 
+func (e otelModeEncoder) encodeProfile(
+	ec encodingContext,
+	dic pprofile.ProfilesDictionary,
+	profile pprofile.Profile,
+	pushData func(*bytes.Buffer, string, string) error,
+) error {
+	return e.serializer.SerializeProfile(dic, ec.resource, ec.scope, profile, pushData)
+}
+
 func (e otelModeEncoder) encodeMetrics(
 	ec encodingContext,
 	dataPoints []datapoints.DataPoint,
@@ -415,13 +435,25 @@ func (e otelModeEncoder) encodeMetrics(
 	)
 }
 
-func (e otelModeEncoder) encodeProfile(
+func (e otelModeEncoder) encodeExemplar(
 	ec encodingContext,
-	dic pprofile.ProfilesDictionary,
-	profile pprofile.Profile,
-	pushData func(*bytes.Buffer, string, string) error,
+	metric pmetric.Metric,
+	temporality string,
+	exemplar pmetric.Exemplar,
+	attr pcommon.Map,
+	idx elasticsearch.Index,
+	buf *bytes.Buffer,
 ) error {
-	return e.serializer.SerializeProfile(dic, ec.resource, ec.scope, profile, pushData)
+	return e.serializer.SerializeExemplar(
+		ec.resource, ec.resourceSchemaURL,
+		ec.scope, ec.scopeSchemaURL,
+		idx,
+		buf,
+		exemplar,
+		metric,
+		temporality,
+		attr,
+	)
 }
 
 func (bodymapModeEncoder) encodeLog(
@@ -450,6 +482,10 @@ type metricsUnsupportedEncoder struct {
 	mode MappingMode
 }
 
+type exemplarsUnsupportedEncoder struct {
+	mode MappingMode
+}
+
 //nolint:unparam // result 0 is expected to always be nil
 func (e metricsUnsupportedEncoder) encodeMetrics(
 	_ encodingContext,
@@ -463,6 +499,18 @@ func (e metricsUnsupportedEncoder) encodeMetrics(
 
 type profilesUnsupportedEncoder struct {
 	mode MappingMode
+}
+
+func (e exemplarsUnsupportedEncoder) encodeExemplar(
+	_ encodingContext,
+	_ pmetric.Metric,
+	_ string,
+	_ pmetric.Exemplar,
+	_ pcommon.Map,
+	_ elasticsearch.Index,
+	_ *bytes.Buffer,
+) error {
+	return fmt.Errorf("mapping mode %q (%d) does not support exemplars", e.mode, int(e.mode))
 }
 
 func (e profilesUnsupportedEncoder) encodeProfile(
@@ -602,6 +650,15 @@ func (ecsModeEncoder) encodeSpanEvent(
 	}
 
 	return idx, document.Serialize(buf, true, spanEventProtectedFields)
+}
+
+func (e ecsModeEncoder) encodeProfile(
+	ec encodingContext,
+	dic pprofile.ProfilesDictionary,
+	profile pprofile.Profile,
+	pushData func(*bytes.Buffer, string, string) error,
+) error {
+	return e.serializer.SerializeProfile(dic, ec.resource, ec.scope, profile, pushData)
 }
 
 func isExceptionSpanEvent(event ptrace.SpanEvent) bool {
