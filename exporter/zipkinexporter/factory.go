@@ -37,6 +37,11 @@ func NewFactory() exporter.Factory {
 
 func createDefaultConfig() component.Config {
 	defaultClientHTTPSettings := confighttp.NewDefaultClientConfig()
+	// Response bodies are only drained or quoted in error messages, so cap how much is read.
+	defaultClientHTTPSettings.ResponseBody = configoptional.Some(confighttp.ResponseBody{
+		MaxSize:        defaultMaxResponseBodySize,
+		MaxSizeHandler: "truncate",
+	})
 	defaultClientHTTPSettings.Timeout = defaultTimeout
 	defaultClientHTTPSettings.WriteBufferSize = 512 * 1024
 	return &Config{
@@ -72,3 +77,6 @@ func createTracesExporter(
 		exporterhelper.WithRetry(zc.BackOffConfig),
 	)
 }
+
+// defaultMaxResponseBodySize is the default limit, in bytes, on how much of a response body is read.
+const defaultMaxResponseBodySize = 1 << 20 // 1 MiB
