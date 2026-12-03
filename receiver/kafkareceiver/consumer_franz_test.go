@@ -1294,6 +1294,87 @@ func queuedRecords(logs *observer.ObservedLogs) []int64 {
 	return counts
 }
 
+// TestHandleMessageRecordsDropped counts a record only when message marking
+// commits past a record the pipeline did not accept.
+func TestHandleMessageRecordsDropped(t *testing.T) {
+	attrs := attribute.NewSet(
+		attribute.String("topic", "test"),
+		attribute.Int64("partition", 0),
+	)
+	permanent := consumererror.NewPermanent(errors.New("refused"))
+	transient := errors.New("refused")
+
+	cases := []struct {
+		name      string
+		marking   MessageMarking
+		err       error
+		cancelled bool
+		dropped   int64
+	}{
+		{name: "default skips a failed record", err: transient, dropped: 1},
+		{name: "mark after keeps a failed record", marking: MessageMarking{After: true}, err: transient},
+		{name: "on_error skips a failed record", marking: MessageMarking{After: true, OnError: true}, err: transient, dropped: 1},
+		{name: "permanent error stays unmarked", marking: MessageMarking{After: true}, err: permanent},
+		{
+			name:    "on_permanent_error skips a permanent failure",
+			marking: MessageMarking{After: true, OnPermanentError: true},
+			err:     permanent,
+			dropped: 1,
+		},
+		{
+			name:      "cancelled partition does not skip",
+			marking:   MessageMarking{After: true, OnError: true, OnPermanentError: true},
+			err:       transient,
+			cancelled: true,
+		},
+		{name: "success is not dropped"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			set, tel, _ := mustNewSettings(t)
+			cfg := createDefaultConfig().(*Config)
+			cfg.MessageMarking = tc.marking
+			cfg.ErrorBackOff.Enabled = false
+			c, err := newFranzKafkaConsumer(cfg, set, nil, nil, nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { c.telemetryBuilder.Shutdown() })
+
+			ctx, cancel := context.WithCancelCause(t.Context())
+			t.Cleanup(func() { cancel(nil) })
+			if tc.cancelled {
+				cancel(errors.New("stopping processing"))
+			}
+			partition := &pc{
+				ctx:       ctx,
+				cancel:    cancel,
+				attrs:     attrs,
+				logger:    zap.NewNop(),
+				telemetry: newPartitionTelemetry(c.telemetryBuilder, attrs),
+			}
+			c.consumeMessage = func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error {
+				return tc.err
+			}
+
+			got := c.handleMessage(partition, &kgo.Record{Topic: "test"})
+			if tc.dropped > 0 || tc.err == nil {
+				require.NoError(t, got)
+			} else {
+				require.ErrorIs(t, got, tc.err)
+			}
+			if tc.dropped == 0 {
+				_, getErr := tel.GetMetric("otelcol_kafka_receiver_records_dropped")
+				require.Error(t, getErr)
+				return
+			}
+			metadatatest.AssertEqualKafkaReceiverRecordsDropped(t, tel, []metricdata.DataPoint[int64]{{
+				Attributes: attrs,
+				Value:      tc.dropped,
+			}}, metricdatatest.IgnoreTimestamp())
+		})
+	}
+}
+
 // TestShouldMarkOnError proves a cancelled partition consumer marks nothing,
 // whatever on_error and on_permanent_error allow. The record stays unmarked and
 // is redelivered, and the next try marks it because the context is live again.
@@ -1603,7 +1684,7 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 	)
 	shouldError.Store(true)
 
-	settings, _, _ := mustNewSettings(t)
+	settings, tel, _ := mustNewSettings(t)
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
 		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			if shouldError.Load() {
@@ -1616,6 +1697,15 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 			consumeCount.Add(1)
 			return nil
 		}, nil
+	}
+	pausedPoint := func(value int64) []metricdata.DataPoint[int64] {
+		return []metricdata.DataPoint[int64]{{
+			Value: value,
+			Attributes: attribute.NewSet(
+				attribute.String("topic", topic),
+				attribute.Int64("partition", 0),
+			),
+		}}
 	}
 
 	c, err := newFranzKafkaConsumer(cfg, settings, []string{topic}, nil, consumeFn)
@@ -1644,13 +1734,20 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 		paused := c.client.PauseFetchPartitions(nil)
 		assert.NotEmpty(ct, paused, "expected partition to be paused")
 	}, 5*time.Second, 10*time.Millisecond)
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, pausedPoint(1), metricdatatest.IgnoreTimestamp())
 
 	// Switch to success mode and simulate a cooperative-sticky rebalance:
 	// the partition is lost (revoked) and then reassigned to the same consumer.
 	shouldError.Store(false)
 	partitions := map[string][]int32{topic: {0}}
 	c.lost(t.Context(), nil, partitions, false)
+	// Revocation ends the pause and the series with it: the gauge reports only
+	// assigned partitions.
+	_, err = tel.GetMetric("otelcol_kafka_receiver_partition_paused")
+	require.Error(t, err)
 	c.assigned(t.Context(), c.client, partitions)
+	// The reassignment starts unpaused.
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, pausedPoint(0), metricdatatest.IgnoreTimestamp())
 
 	// Produce new records after the resume. The client's internal fetch offset
 	// has already advanced past the error record (offset 0), so we need fresh
@@ -1664,6 +1761,7 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 		return consumeCount.Load() == 1
 	}, 5*time.Second, 50*time.Millisecond,
 		"expected partition to resume consuming after rebalance, but it stayed paused")
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, pausedPoint(0), metricdatatest.IgnoreTimestamp())
 }
 
 // TestResumePartitionsAfterBackoff verifies that when a non-permanent error
@@ -1695,7 +1793,7 @@ func TestResumePartitionsAfterBackoff(t *testing.T) {
 	)
 	shouldError.Store(true)
 
-	settings, _, _ := mustNewSettings(t)
+	settings, tel, logs := mustNewSettings(t)
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
 		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			if shouldError.Load() {
@@ -1730,15 +1828,29 @@ func TestResumePartitionsAfterBackoff(t *testing.T) {
 		t.Fatal("timed out waiting for consume error")
 	}
 
-	// Switch to success mode. After inner retries exhaust (MaxElapsedTime),
-	// SetOffsets rewinds the cursor to the failed record. The next
-	// PollRecords call retries it successfully.
+	// Keep failing until inner retries exhaust (MaxElapsedTime) and SetOffsets
+	// rewinds the cursor to the failed record. Flipping earlier would let an
+	// inner retry succeed and never exercise the rewind.
+	require.Eventually(t, func() bool {
+		return logs.FilterMessage("rewinding partition to retry failed record on next poll").Len() > 0
+	}, 5*time.Second, 10*time.Millisecond, "expected a rewind after backoff exhaustion")
+
+	// Switch to success mode. The next PollRecords call retries the record.
 	shouldError.Store(false)
 
 	assert.Eventually(t, func() bool {
 		return consumeCount.Load() == 1
 	}, 5*time.Second, 50*time.Millisecond,
 		"expected the failed record to be retried after SetOffsets rewind, but it was not")
+
+	// A rewind is not a pause. The assigned partition still reports 0.
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, []metricdata.DataPoint[int64]{{
+		Value: 0,
+		Attributes: attribute.NewSet(
+			attribute.String("topic", topic),
+			attribute.Int64("partition", 0),
+		),
+	}}, metricdatatest.IgnoreTimestamp())
 }
 
 // TestNoResumePartitionsAfterPermanentError verifies that when a permanent

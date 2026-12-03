@@ -18,12 +18,12 @@ require (
 	github.com/twmb/murmur3 v1.2.2
 	github.com/ua-parser/uap-go v0.0.0-20251207011819-db9adb27a0b8
 	github.com/zeebo/xxh3 v1.1.0
-	go.opentelemetry.io/collector/client v1.72.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/component v1.72.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/pdata v1.72.1-0.20261201174533-4e78b49de7a0
-	go.opentelemetry.io/collector/pdata/xpdata v0.166.1-0.20261201174533-4e78b49de7a0
+	go.opentelemetry.io/collector/client v1.72.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/component v1.72.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/pdata v1.72.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/pdata/xpdata v0.166.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.uber.org/goleak v1.3.0
