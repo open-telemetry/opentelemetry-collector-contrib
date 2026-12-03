@@ -1,0 +1,8 @@
+change_type: enhancement
+component: receiver/sqlserver
+note: "Add per-query timeout configuration and propagate rows error on query cancellation"
+issues: [53846]
+subtext: |
+  Add query_timeout configuration to metric queries, query samples, top queries, and top procedures
+  to avoid long-running queries hanging indefinitely, and propagate rows.Err() in internal/sqlquery.
+change_logs: [user]

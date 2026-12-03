@@ -16,7 +16,8 @@ import (
 )
 
 type QuerySample struct {
-	MaxRowsPerQuery uint64 `mapstructure:"max_rows_per_query"`
+	MaxRowsPerQuery uint64        `mapstructure:"max_rows_per_query"`
+	QueryTimeout    time.Duration `mapstructure:"query_timeout"`
 
 	// prevent unkeyed literal initialization
 	_ struct{}
@@ -50,6 +51,7 @@ type TopProcedureCollection struct {
 	TopProcedureCount       uint `mapstructure:"top_procedure_count"`
 	// CollectionInterval throttles the query and sets the window the deltas cover.
 	CollectionInterval time.Duration `mapstructure:"collection_interval"`
+	QueryTimeout       time.Duration `mapstructure:"query_timeout"`
 
 	// prevent unkeyed literal initialization
 	_ struct{}
@@ -65,6 +67,7 @@ type TopQueryCollection struct {
 	MaxQuerySampleCount uint          `mapstructure:"max_query_sample_count"`
 	TopQueryCount       uint          `mapstructure:"top_query_count"`
 	CollectionInterval  time.Duration `mapstructure:"collection_interval"`
+	QueryTimeout        time.Duration `mapstructure:"query_timeout"`
 }
 
 // Config defines configuration for a sqlserver receiver.
@@ -82,6 +85,9 @@ type Config struct {
 	QuerySample QuerySample `mapstructure:"query_sample_collection"`
 
 	TopProcedureCollection TopProcedureCollection `mapstructure:"top_procedure_collection"`
+
+	// QueryTimeout specifies the timeout for metric queries (0 means no timeout).
+	QueryTimeout time.Duration `mapstructure:"query_timeout"`
 
 	// ConnectionPool tunes the shared database connection pool used by all
 	// scrapers of this receiver.
@@ -118,6 +124,22 @@ func (cfg *Config) Validate() error {
 	err := cfg.validateInstanceAndComputerName()
 	if err != nil {
 		return err
+	}
+
+	if cfg.QueryTimeout < 0 {
+		return errors.New("`query_timeout` cannot have negative values")
+	}
+
+	if cfg.QuerySample.QueryTimeout < 0 {
+		return errors.New("`query_sample_collection.query_timeout` cannot have negative values")
+	}
+
+	if cfg.TopQueryCollection.QueryTimeout < 0 {
+		return errors.New("`top_query_collection.query_timeout` cannot have negative values")
+	}
+
+	if cfg.TopProcedureCollection.QueryTimeout < 0 {
+		return errors.New("`top_procedure_collection.query_timeout` cannot have negative values")
 	}
 
 	if cfg.TopQueryCollection.LookbackTime < 0 {
