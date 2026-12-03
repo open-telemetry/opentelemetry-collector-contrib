@@ -60,5 +60,8 @@ properties:
     x-pointer: true
     type: string
     x-customType: go.opentelemetry.io/collector/component.ID
+  watch_sync_period:
+    type: string
+    format: duration
 allOf:
   - $ref: /internal/k8sconfig.api_config

@@ -26,6 +26,8 @@ const (
 	defaultPullInterval     time.Duration     = time.Hour
 	defaultMode             k8sinventory.Mode = k8sinventory.PullMode
 	defaultCacheSyncTimeout                   = 10 * time.Second
+	// minWatchSyncPeriod matches client-go's minimum resync period; smaller values are raised to it.
+	minWatchSyncPeriod = time.Second
 )
 
 var modeMap = map[k8sinventory.Mode]bool{
@@ -66,6 +68,9 @@ type Config struct {
 	ErrorMode           ErrorMode           `mapstructure:"error_mode"`
 	IncludeInitialState bool                `mapstructure:"include_initial_state"`
 	CacheSyncTimeout    time.Duration       `mapstructure:"cache_sync_timeout"`
+	// WatchSyncPeriod is the informer resync period. Each period, every cached object of a
+	// watch-mode resource is re-emitted as a MODIFIED event. 0 disables resync.
+	WatchSyncPeriod time.Duration `mapstructure:"watch_sync_period"`
 
 	K8sLeaderElector *component.ID `mapstructure:"k8s_leader_elector"`
 
@@ -94,6 +99,18 @@ func (c *Config) Validate() error {
 			c.CacheSyncTimeout = defaultCacheSyncTimeout
 		} else if c.CacheSyncTimeout < 0 {
 			return errors.New("cache_sync_timeout must be positive")
+		}
+	}
+
+	if c.WatchSyncPeriod < 0 {
+		return errors.New("watch_sync_period must not be negative")
+	}
+	if c.WatchSyncPeriod > 0 {
+		if !metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.IsEnabled() {
+			return fmt.Errorf("watch_sync_period requires the %s feature gate", metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.ID())
+		}
+		if c.WatchSyncPeriod < minWatchSyncPeriod {
+			return fmt.Errorf("watch_sync_period must be at least %s", minWatchSyncPeriod)
 		}
 	}
 
