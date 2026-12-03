@@ -35,7 +35,7 @@ import (
 )
 
 type logsReceiver struct {
-	gzipReader        xcompression.ReadLeaser
+	gzipLeaser        xcompression.ReadLeaser
 	logger            *zap.Logger
 	cfg               *LogsConfig
 	serverConfig      *confighttp.ServerConfig
@@ -59,13 +59,13 @@ func newLogsReceiver(params rcvr.Settings, cfg *Config, consumer consumer.Logs) 
 		return nil, err
 	}
 
-	gzipReader, err := xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
+	gzipLeaser, err := xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
 	if err != nil {
 		return nil, err
 	}
 
 	recv := &logsReceiver{
-		gzipReader:        gzipReader,
+		gzipLeaser:        gzipLeaser,
 		cfg:               &cfg.Logs,
 		consumer:          consumer,
 		logger:            params.Logger,
@@ -177,12 +177,15 @@ func (l *logsReceiver) handleRequest(rw http.ResponseWriter, req *http.Request) 
 
 	var payload []byte
 	if req.Header.Get("Content-Encoding") == "gzip" {
-		err := l.gzipReader.LeaseReader(func(reader xcompression.ResettableReader) error {
+		err := l.gzipLeaser.LeaseReader(func(reader xcompression.ResettableReader) error {
 			if resetErr := reader.Reset(req.Body); resetErr != nil {
 				return resetErr
 			}
 			defer reader.Close()
-			// Bound the decompressed body independently of the compressed size.
+			// Read the decompressed response body. MaxBytesReader above bounds the
+			// compressed bytes only, so the decompressed stream needs its own limit:
+			// a small gzip payload can otherwise expand without bound. Read one byte
+			// past the limit so exceeding it can be distinguished from meeting it.
 			var decompressed io.Reader = reader
 			if l.cfg.MaxRequestBodySize > 0 {
 				decompressed = io.LimitReader(reader, l.cfg.MaxRequestBodySize+1)
