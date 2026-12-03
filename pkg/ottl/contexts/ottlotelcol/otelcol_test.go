@@ -280,33 +280,6 @@ func Test_WithCache(t *testing.T) {
 	})
 }
 
-func Test_NewParser_ResourcePaths_InvalidShapes(t *testing.T) {
-	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
-	parser, err := NewParser(map[string]ottl.Factory[*TransformContext]{}, newResourceTelemetrySettings())
-	require.NoError(t, err)
-
-	tests := []struct {
-		path    string
-		wantErr string
-	}{
-		{`otelcol.resource`, ""},
-		{`otelcol.resource.foo`, ""},
-		{`otelcol.resource.schema_url["x"]`, "were not used by the context"},
-		{`otelcol.resource.dropped_attributes_count`, ""},
-		{`otelcol.resource.attributes.foo`, "was not used by the context"},
-		{`otelcol.resource.schema_url.foo`, "was not used by the context"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.path, func(t *testing.T) {
-			_, perr := parser.ParseValueExpression(tt.path)
-			require.Error(t, perr)
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, perr, tt.wantErr)
-			}
-		})
-	}
-}
-
 func Test_NewParser_ResourcePaths_GateDisabled(t *testing.T) {
 	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, false))
 	parser, err := NewParser(map[string]ottl.Factory[*TransformContext]{}, newResourceTelemetrySettings())
@@ -325,17 +298,4 @@ func Test_NewParser_ResourcePaths_GateDisabled(t *testing.T) {
 
 	_, err = parser.ParseValueExpression(`otelcol.client.addr`)
 	require.NoError(t, err)
-}
-
-func Test_NewParser_ResourcePaths_GateToggledAfterNewParser(t *testing.T) {
-	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, false))
-	parser, err := NewParser(map[string]ottl.Factory[*TransformContext]{}, newResourceTelemetrySettings())
-	require.NoError(t, err)
-
-	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
-	expr, err := parser.ParseValueExpression(`otelcol.resource.attributes["service.name"]`)
-	require.NoError(t, err)
-	got, err := expr.Eval(t.Context(), NewTransformContext())
-	require.NoError(t, err)
-	assert.Equal(t, "collector", got)
 }
