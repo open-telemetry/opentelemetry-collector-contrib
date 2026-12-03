@@ -64,6 +64,7 @@ type connectionHealthScraper struct {
 	config             *Config
 	logger             *zap.Logger
 	dbProviderFunc     sqlquery.DbProviderFunc
+	startProviderFunc  func(component.Host) error
 	clientProviderFunc sqlquery.ClientProviderFunc
 	mb                 *metadata.MetricsBuilder
 	serviceInstanceID  string
@@ -99,11 +100,12 @@ func (s *connectionHealthScraper) ID() component.ID {
 	return s.id
 }
 
-// Start is a no-op: unlike the metric/log scrapers, the health scraper holds no
-// long-lived connection. Each scrape's queryable probe opens and closes its own
-// connection so that it always tests a fresh authenticated session (see
-// probeQueryable).
-func (*connectionHealthScraper) Start(context.Context, component.Host) error {
+// Start initializes the shared credential provider. Each queryable probe opens
+// and closes its own connection to test a fresh authenticated session.
+func (s *connectionHealthScraper) Start(_ context.Context, host component.Host) error {
+	if s.startProviderFunc != nil {
+		return s.startProviderFunc(host)
+	}
 	return nil
 }
 
@@ -216,7 +218,13 @@ func (s *connectionHealthScraper) setupResourceBuilder(rb *metadata.ResourceBuil
 		s.logger.Warn("Failed to resolve host/port for resource attributes, using fallback", zap.Error(err))
 	}
 
-	rb.SetHostName(hostName)
+	configuredHost := s.config.Server
+	if s.config.DataSource != "" {
+		if config, parseErr := parseDataSource(string(s.config.DataSource)); parseErr == nil {
+			configuredHost = config.Host
+		}
+	}
+	rb.SetHostName(configuredHost)
 	rb.SetServiceInstanceID(s.serviceInstanceID)
 	rb.SetServiceName(defaultServiceName)
 	rb.SetServiceNamespace("")

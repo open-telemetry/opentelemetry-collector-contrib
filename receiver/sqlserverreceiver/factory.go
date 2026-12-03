@@ -276,55 +276,72 @@ func (p *dbProvider) getDB() (*sql.DB, error) {
 	}
 	if !p.opened {
 		p.opened = true
-		dsnConfig, dsnErr := msdsn.Parse(p.dsn)
-		switch {
-		case p.credentialProvider != nil:
-			// Mode 1: token injected by the configured database credential provider.
-			// mssql.NewSecurityTokenConnector calls the provider for every new
-			// physical connection, so expiring credentials are refreshed.
-			if dsnErr != nil {
-				p.openErr = fmt.Errorf("failed to parse DSN for credential connector: %w", dsnErr)
-				break
-			}
-			credentialProvider := p.credentialProvider
-			endpoint := dsnConfig.Host
-			if dsnConfig.Port != 0 {
-				endpoint = fmt.Sprintf("%s:%d", endpoint, dsnConfig.Port)
-			}
-			username := dsnConfig.User
-			connector, err := mssql.NewSecurityTokenConnector(dsnConfig,
-				func(ctx context.Context) (string, error) {
-					credential, credentialErr := credentialProvider.GetCredential(ctx, dbauth.Request{
-						Endpoint: endpoint,
-						Username: username,
-					})
-					if credentialErr != nil {
-						return "", credentialErr
-					}
-					if credential == nil {
-						return "", errors.New("credential provider returned a nil credential")
-					}
-					return credential.Secret, nil
-				},
-			)
-			if err != nil {
-				p.openErr = fmt.Errorf("failed to create SQL credential connector: %w", err)
-				break
-			}
-			p.db = sql.OpenDB(connector)
-		case dsnErr == nil && hasFedAuth(dsnConfig):
-			// Mode 2: DSN-based fedauth; the azuresql driver handles token
-			// acquisition internally using the fedauth= parameter value.
-			p.db, p.openErr = sql.Open("azuresql", p.dsn)
-		default:
-			// Mode 3: SQL Server auth or Kerberos (existing behavior).
-			p.db, p.openErr = sql.Open("sqlserver", p.dsn)
-		}
+		p.db, p.openErr = p.openDB()
 		if p.openErr == nil && p.db != nil {
 			setConnectionPoolSettings(p.db, p.pool, p.numScrapers)
 		}
 	}
 	return p.db, p.openErr
+}
+
+// openDB creates an independently owned pool using the provider's authentication configuration.
+// The caller must hold p.mu.
+func (p *dbProvider) openDB() (db *sql.DB, openErr error) {
+	dsnConfig, dsnErr := msdsn.Parse(p.dsn)
+	switch {
+	case p.credentialProvider != nil:
+		// Mode 1: token injected by the configured database credential provider.
+		// mssql.NewSecurityTokenConnector calls the provider for every new
+		// physical connection, so expiring credentials are refreshed.
+		if dsnErr != nil {
+			openErr = fmt.Errorf("failed to parse DSN for credential connector: %w", dsnErr)
+			break
+		}
+		credentialProvider := p.credentialProvider
+		endpoint := dsnConfig.Host
+		if dsnConfig.Port != 0 {
+			endpoint = fmt.Sprintf("%s:%d", endpoint, dsnConfig.Port)
+		}
+		username := dsnConfig.User
+		connector, err := mssql.NewSecurityTokenConnector(dsnConfig,
+			func(ctx context.Context) (string, error) {
+				credential, credentialErr := credentialProvider.GetCredential(ctx, dbauth.Request{
+					Endpoint: endpoint,
+					Username: username,
+				})
+				if credentialErr != nil {
+					return "", credentialErr
+				}
+				if credential == nil {
+					return "", errors.New("credential provider returned a nil credential")
+				}
+				return credential.Secret, nil
+			},
+		)
+		if err != nil {
+			openErr = fmt.Errorf("failed to create SQL credential connector: %w", err)
+			break
+		}
+		db = sql.OpenDB(connector)
+	case dsnErr == nil && hasFedAuth(dsnConfig):
+		// Mode 2: DSN-based fedauth; the azuresql driver handles token
+		// acquisition internally using the fedauth= parameter value.
+		db, openErr = sql.Open("azuresql", p.dsn)
+	default:
+		// Mode 3: SQL Server auth or Kerberos (existing behavior).
+		db, openErr = sql.Open("sqlserver", p.dsn)
+	}
+	return db, openErr
+}
+
+// openProbeDB opens a fresh pool for a single health probe.
+func (p *dbProvider) openProbeDB() (*sql.DB, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return nil, errDBProviderClosed
+	}
+	return p.openDB()
 }
 
 func hasFedAuth(config msdsn.Config) bool {
@@ -573,9 +590,9 @@ func setupScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.Contr
 	// The connection-health scraper implements scraper.Metrics directly and is
 	// intentionally kept off the shared connection pool: its queryable probe
 	// opens and closes its own connection every scrape so that it always tests a
-	// fresh authenticated session (see connection_health_scraper.go). It does not
-	// use the shared provider, so provider lifecycle is unaffected here.
-	if healthScraper := setupConnectionHealthScraper(params, cfg); healthScraper != nil {
+	// fresh authenticated session while sharing the provider's connection and
+	// authentication configuration.
+	if healthScraper := setupConnectionHealthScraper(params, cfg, provider); healthScraper != nil {
 		opts = append(opts, scraperhelper.AddMetricsScraper(metadata.Type, healthScraper))
 	}
 
@@ -586,7 +603,7 @@ func setupScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.Contr
 // metric. It requires a direct DB connection (server/port/credentials or a
 // datasource); it returns nil when the receiver runs in performance-counter-only
 // mode or when the health metric is disabled.
-func setupConnectionHealthScraper(params receiver.Settings, cfg *Config) *connectionHealthScraper {
+func setupConnectionHealthScraper(params receiver.Settings, cfg *Config, provider *dbProvider) *connectionHealthScraper {
 	if !cfg.isDirectDBConnectionEnabled {
 		return nil
 	}
@@ -595,12 +612,10 @@ func setupConnectionHealthScraper(params receiver.Settings, cfg *Config) *connec
 		return nil
 	}
 
-	dbProviderFunc := func() (*sql.DB, error) {
-		return sql.Open("sqlserver", getDBConnectionString(cfg))
-	}
-
 	id := component.NewIDWithName(metadata.Type, "connection-health")
-	return newConnectionHealthScraper(id, dbProviderFunc, sqlquery.NewDbClient, params, cfg)
+	health := newConnectionHealthScraper(id, provider.openProbeDB, sqlquery.NewDbClient, params, cfg)
+	health.startProviderFunc = provider.start
+	return health
 }
 
 // Note: This method will fail silently if there is no work to do. This is an acceptable use case
