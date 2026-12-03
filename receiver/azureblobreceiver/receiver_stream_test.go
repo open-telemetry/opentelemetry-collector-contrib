@@ -5,14 +5,16 @@ package azureblobreceiver // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/klauspost/compress/gzip"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -110,6 +112,58 @@ func TestStreamLogsConsumesBeforeReadingRemainder(t *testing.T) {
 	}
 }
 
+func TestStreamLogsConcurrentBlobs(t *testing.T) {
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	sink := &consumertest.LogsSink{}
+	next, err := consumer.NewLogs(func(ctx context.Context, logs plog.Logs) error {
+		if logs.LogRecordCount() == 1000 {
+			started <- struct{}{}
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return sink.ConsumeLogs(ctx, logs)
+	})
+	require.NoError(t, err)
+	r := newTextReceiver(t, "polling", CompressionGzip, newMockBlobClient(), next)
+	results := make(chan error, 2)
+	for _, body := range []string{"first", "second"} {
+		data := gzipBytes(t, []byte(strings.Repeat(body+"\n", 1001)))
+		workers.Go(func() { results <- r.consumeLogs(ctx, bytes.NewReader(data)) })
+	}
+	for range 2 {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal("both blobs must deliver their first batch before either resumes decoding")
+		}
+	}
+	unblock()
+	for range 2 {
+		require.NoError(t, <-results)
+	}
+	counts := make(map[string]int)
+	for _, batch := range sink.AllLogs() {
+		for _, resource := range batch.ResourceLogs().All() {
+			for _, scope := range resource.ScopeLogs().All() {
+				for _, record := range scope.LogRecords().All() {
+					counts[record.Body().Str()]++
+				}
+			}
+		}
+	}
+	assert.Equal(t, map[string]int{"first": 1001, "second": 1001}, counts)
+}
+
 func TestStreamBlobCompletion(t *testing.T) {
 	plain := []byte(strings.Repeat("{\"RayID\":\"test\"}\n", 2501))
 	compressed := gzipBytes(t, plain)
@@ -192,11 +246,13 @@ func TestStreamBlobCompletion(t *testing.T) {
 func TestDecompressAuto(t *testing.T) {
 	for _, data := range [][]byte{nil, []byte("x"), []byte("plain"), {0x1f}, gzipBytes(t, []byte("compressed"))} {
 		t.Run(fmt.Sprintf("%x", data), func(t *testing.T) {
-			r := &blobReceiver{compression: CompressionAuto}
-			reader, err := r.decompress(bytes.NewReader(data))
+			receiver, err := getBlobReceiverWithCompression(t, CompressionAuto)
 			require.NoError(t, err)
-			defer reader.Close()
-			decoded, err := io.ReadAll(reader)
+			var decoded []byte
+			err = receiver.(*blobReceiver).withDecompressed(t.Context(), &downloadReader{Reader: bytes.NewReader(data)}, func(reader io.Reader) error {
+				decoded, err = io.ReadAll(reader)
+				return err
+			})
 			require.NoError(t, err)
 			if bytes.HasPrefix(data, gzipMagic) {
 				assert.Equal(t, "compressed", string(decoded))
@@ -206,8 +262,12 @@ func TestDecompressAuto(t *testing.T) {
 		})
 	}
 	readErr := errors.New("header read failed")
-	r := &blobReceiver{compression: CompressionAuto}
-	_, err := r.decompress(failingReader{err: readErr})
+	receiver, err := getBlobReceiverWithCompression(t, CompressionAuto)
+	require.NoError(t, err)
+	err = receiver.(*blobReceiver).withDecompressed(t.Context(), &downloadReader{Reader: failingReader{err: readErr}}, func(io.Reader) error {
+		t.Fatal("consumer called after a failed download")
+		return nil
+	})
 	require.ErrorIs(t, err, readErr)
 }
 

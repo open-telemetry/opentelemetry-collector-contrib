@@ -6,13 +6,13 @@ package azureblobreceiver // import "github.com/open-telemetry/opentelemetry-col
 import (
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/ptrace"
@@ -21,6 +21,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xstreamencoding"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/azureblobreceiver/internal/metadata"
 )
@@ -41,6 +42,7 @@ type blobReceiver struct {
 	logsEncoding       string
 	tracesEncoding     string
 	compression        string
+	gzipReader         xcompression.ReadLeaser
 	logsDecoder        encoding.LogsDecoderFactory
 	tracesUnmarshaler  ptrace.Unmarshaler
 	nextLogsConsumer   consumer.Logs
@@ -92,47 +94,43 @@ func (b *blobReceiver) consumeLogs(ctx context.Context, data io.Reader) error {
 	}
 
 	source := &downloadReader{Reader: data}
-	reader, err := b.decompress(source)
-	if err != nil {
-		return fmt.Errorf("failed to decompress logs: %w", source.decodingError(ctx, err))
-	}
-	defer reader.Close()
-
-	decoder, err := b.logsDecoder.NewLogsDecoder(reader)
-	if err != nil {
-		return fmt.Errorf("failed to create logs decoder: %w", source.decodingError(ctx, err))
-	}
-
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		logs, err := decoder.DecodeLogs()
-		if errors.Is(err, io.EOF) {
-			if source.err != nil {
-				return fmt.Errorf("failed to read logs: %w", source.err)
-			}
-			// A decoder can finish before reading the gzip trailer.
-			if _, readErr := io.Copy(io.Discard, reader); readErr != nil {
-				return fmt.Errorf("failed to finish reading logs: %w", source.decodingError(ctx, readErr))
-			}
-			return nil
-		}
+	return b.withDecompressed(ctx, source, func(reader io.Reader) error {
+		decoder, err := b.logsDecoder.NewLogsDecoder(reader)
 		if err != nil {
-			return fmt.Errorf("failed to decode logs: %w", source.decodingError(ctx, err))
-		}
-		count := logs.LogRecordCount()
-		if count == 0 {
-			continue
+			return fmt.Errorf("failed to create logs decoder: %w", source.decodingError(ctx, err))
 		}
 
-		logsContext := b.obsrecv.StartLogsOp(ctx)
-		err = b.nextLogsConsumer.ConsumeLogs(logsContext, logs)
-		b.obsrecv.EndLogsOp(logsContext, metadata.Type.String(), count, err)
-		if err != nil {
-			return err
+		for {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			logs, err := decoder.DecodeLogs()
+			if errors.Is(err, io.EOF) {
+				if source.err != nil {
+					return fmt.Errorf("failed to read logs: %w", source.err)
+				}
+				// A decoder can finish before reading the gzip trailer.
+				if _, readErr := io.Copy(io.Discard, reader); readErr != nil {
+					return fmt.Errorf("failed to finish reading logs: %w", source.decodingError(ctx, readErr))
+				}
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("failed to decode logs: %w", source.decodingError(ctx, err))
+			}
+			count := logs.LogRecordCount()
+			if count == 0 {
+				continue
+			}
+
+			logsContext := b.obsrecv.StartLogsOp(ctx)
+			err = b.nextLogsConsumer.ConsumeLogs(logsContext, logs)
+			b.obsrecv.EndLogsOp(logsContext, metadata.Type.String(), count, err)
+			if err != nil {
+				return err
+			}
 		}
-	}
+	})
 }
 
 func (b *blobReceiver) consumeTraces(ctx context.Context, data io.Reader) error {
@@ -141,53 +139,55 @@ func (b *blobReceiver) consumeTraces(ctx context.Context, data io.Reader) error 
 	}
 
 	source := &downloadReader{Reader: data}
-	reader, err := b.decompress(source)
-	if err != nil {
-		return fmt.Errorf("failed to decompress traces: %w", source.decodingError(ctx, err))
-	}
-	defer reader.Close()
+	return b.withDecompressed(ctx, source, func(reader io.Reader) error {
+		payload, err := io.ReadAll(reader)
+		if err != nil {
+			return fmt.Errorf("failed to read traces: %w", source.decodingError(ctx, err))
+		}
 
-	payload, err := io.ReadAll(reader)
-	if err != nil {
-		return fmt.Errorf("failed to read traces: %w", source.decodingError(ctx, err))
-	}
+		tracesContext := b.obsrecv.StartTracesOp(ctx)
 
-	tracesContext := b.obsrecv.StartTracesOp(ctx)
+		traces, err := b.tracesUnmarshaler.UnmarshalTraces(payload)
+		if err != nil {
+			return fmt.Errorf("failed to unmarshal traces: %w", source.decodingError(ctx, err))
+		}
 
-	traces, err := b.tracesUnmarshaler.UnmarshalTraces(payload)
-	if err != nil {
-		return fmt.Errorf("failed to unmarshal traces: %w", source.decodingError(ctx, err))
-	}
+		err = b.nextTracesConsumer.ConsumeTraces(tracesContext, traces)
 
-	err = b.nextTracesConsumer.ConsumeTraces(tracesContext, traces)
+		b.obsrecv.EndTracesOp(tracesContext, metadata.Type.String(), 1, err)
 
-	b.obsrecv.EndTracesOp(tracesContext, metadata.Type.String(), 1, err)
-
-	return err
+		return err
+	})
 }
 
 // gzipMagic is the two byte header every gzip stream starts with, see RFC 1952.
 var gzipMagic = []byte{0x1f, 0x8b}
 
-// The caller closes the decompressor; the event handler owns the blob reader.
-func (b *blobReceiver) decompress(data io.Reader) (io.ReadCloser, error) {
+func (b *blobReceiver) withDecompressed(ctx context.Context, source *downloadReader, consume func(io.Reader) error) error {
 	if b.compression == CompressionNone {
-		return io.NopCloser(data), nil
+		return consume(source)
 	}
 
+	var data io.Reader = source
 	if b.compression == CompressionAuto {
 		buffered := bufio.NewReader(data)
 		header, err := buffered.Peek(len(gzipMagic))
 		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, err
+			return fmt.Errorf("failed to detect blob compression: %w", source.decodingError(ctx, err))
 		}
 		if !bytes.Equal(header, gzipMagic) {
-			return io.NopCloser(buffered), nil
+			return consume(buffered)
 		}
 		data = buffered
 	}
 
-	return gzip.NewReader(data)
+	return b.gzipReader.LeaseReader(func(reader xcompression.ResettableReader) error {
+		if err := reader.Reset(data); err != nil {
+			return fmt.Errorf("failed to decompress blob: %w", source.decodingError(ctx, err))
+		}
+		defer reader.Close()
+		return consume(reader)
+	})
 }
 
 // Returns a new instance of the log receiver
@@ -201,12 +201,21 @@ func newReceiver(set receiver.Settings, eventHandler eventHandler, logsEncoding,
 		return nil, err
 	}
 
+	var gzipReader xcompression.ReadLeaser
+	if compression != CompressionNone {
+		gzipReader, err = xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return &blobReceiver{
 		blobEventHandler: eventHandler,
 		logger:           set.Logger,
 		logsEncoding:     logsEncoding,
 		tracesEncoding:   tracesEncoding,
 		compression:      compression,
+		gzipReader:       gzipReader,
 		obsrecv:          obsrecv,
 	}, nil
 }
