@@ -73,7 +73,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					},
 					SplunkHealth: SplunkHealthMetricConfig{
 						Enabled:             true,
-						AggregationStrategy: AggregationStrategyAvg,
+						AggregationStrategy: AggregationStrategySum,
 						EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkFeatureHealth, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
 					},
 					SplunkIndexerAvgRate: SplunkIndexerAvgRateMetricConfig{
@@ -335,7 +335,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					},
 					SplunkHealth: SplunkHealthMetricConfig{
 						Enabled:             false,
-						AggregationStrategy: AggregationStrategyAvg,
+						AggregationStrategy: AggregationStrategySum,
 						EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkFeatureHealth, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
 					},
 					SplunkIndexerAvgRate: SplunkIndexerAvgRateMetricConfig{
