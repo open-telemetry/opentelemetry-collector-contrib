@@ -5,7 +5,6 @@ package cloudflarereceiver // import "github.com/open-telemetry/opentelemetry-co
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +18,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configoptional"
@@ -30,10 +30,12 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/errorutil"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/cloudflarereceiver/internal/metadata"
 )
 
 type logsReceiver struct {
+	gzipReader        xcompression.ReadLeaser
 	logger            *zap.Logger
 	cfg               *LogsConfig
 	serverConfig      *confighttp.ServerConfig
@@ -57,7 +59,13 @@ func newLogsReceiver(params rcvr.Settings, cfg *Config, consumer consumer.Logs) 
 		return nil, err
 	}
 
+	gzipReader, err := xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
+	if err != nil {
+		return nil, err
+	}
+
 	recv := &logsReceiver{
+		gzipReader:        gzipReader,
 		cfg:               &cfg.Logs,
 		consumer:          consumer,
 		logger:            params.Logger,
@@ -169,22 +177,20 @@ func (l *logsReceiver) handleRequest(rw http.ResponseWriter, req *http.Request) 
 
 	var payload []byte
 	if req.Header.Get("Content-Encoding") == "gzip" {
-		reader, err := gzip.NewReader(req.Body)
-		if err != nil {
-			rw.WriteHeader(http.StatusUnprocessableEntity)
-			l.logger.Debug("Got payload with gzip, but failed to read", zap.Error(err))
-			return
-		}
-		defer reader.Close()
-		// Read the decompressed response body. MaxBytesReader above bounds the
-		// compressed bytes only, so the decompressed stream needs its own limit:
-		// a small gzip payload can otherwise expand without bound. Read one byte
-		// past the limit so exceeding it can be distinguished from meeting it.
-		var decompressed io.Reader = reader
-		if l.cfg.MaxRequestBodySize > 0 {
-			decompressed = io.LimitReader(reader, l.cfg.MaxRequestBodySize+1)
-		}
-		payload, err = io.ReadAll(decompressed)
+		err := l.gzipReader.LeaseReader(func(reader xcompression.ResettableReader) error {
+			if resetErr := reader.Reset(req.Body); resetErr != nil {
+				return resetErr
+			}
+			defer reader.Close()
+			// Bound the decompressed body independently of the compressed size.
+			var decompressed io.Reader = reader
+			if l.cfg.MaxRequestBodySize > 0 {
+				decompressed = io.LimitReader(reader, l.cfg.MaxRequestBodySize+1)
+			}
+			var readErr error
+			payload, readErr = io.ReadAll(decompressed)
+			return readErr
+		})
 		if err != nil {
 			rw.WriteHeader(http.StatusUnprocessableEntity)
 			l.logger.Debug("Got payload with gzip, but failed to read", zap.Error(err))
