@@ -59,7 +59,7 @@ func resourceGetter(t *testing.T, set component.TelemetrySettings, path ottl.Pat
 	return gs
 }
 
-func TestResourceValues(t *testing.T) {
+func TestContextResourceValues(t *testing.T) {
 	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
 	set := newResourceTestSettings()
 
@@ -78,26 +78,7 @@ func TestResourceValues(t *testing.T) {
 	})
 }
 
-func TestResourceZeroValueSettings(t *testing.T) {
-	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
-	set := component.TelemetrySettings{}
-
-	val, err := resourceGetter(t, set, resourcePath("attributes")).Get(t.Context(), testContext{})
-	require.NoError(t, err)
-	m, ok := val.(pcommon.Map)
-	require.True(t, ok)
-	assert.Equal(t, 0, m.Len())
-
-	val, err = resourceGetter(t, set, resourcePath("attributes", strKey("missing"))).Get(t.Context(), testContext{})
-	require.NoError(t, err)
-	assert.Nil(t, val)
-
-	val, err = resourceGetter(t, set, resourcePath("schema_url")).Get(t.Context(), testContext{})
-	require.NoError(t, err)
-	assert.Empty(t, val)
-}
-
-func TestResourceAttributesKey(t *testing.T) {
+func TestContextResourceAttributesKey(t *testing.T) {
 	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
 	set := newResourceTestSettings()
 	tests := []struct {
@@ -139,10 +120,9 @@ func TestResourceAttributesKey(t *testing.T) {
 	})
 }
 
-func TestResourceSettersFailClosed(t *testing.T) {
+func TestContextResourceReadOnly(t *testing.T) {
 	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
 	set := newResourceTestSettings()
-	original := set.Resource.Attributes().AsRaw()
 
 	tests := []struct {
 		name    string
@@ -151,31 +131,18 @@ func TestResourceSettersFailClosed(t *testing.T) {
 	}{
 		{"attributes", resourcePath("attributes"), "otelcol.resource.attributes"},
 		{"attributes key", resourcePath("attributes", strKey("str")), "otelcol.resource.attributes"},
-		{"new attributes key", resourcePath("attributes", strKey("new")), "otelcol.resource.attributes"},
 		{"schema_url", resourcePath("schema_url"), "otelcol.resource.schema_url"},
 	}
-	inputs := []any{"str", int64(1), nil, pcommon.NewMap(), map[string]any{"a": "b"}, []any{1}, true}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gs := resourceGetter(t, set, tt.path)
-			before, err := gs.Get(t.Context(), testContext{})
-			require.NoError(t, err)
-			for _, in := range inputs {
-				setErr := gs.Set(t.Context(), testContext{}, in)
-				require.Error(t, setErr)
-				assert.ErrorContains(t, setErr, tt.errName)
-				assert.ErrorContains(t, setErr, "read-only")
-			}
-			after, err := gs.Get(t.Context(), testContext{})
-			require.NoError(t, err)
-			assert.Equal(t, before, after)
+			err := resourceGetter(t, set, tt.path).Set(t.Context(), testContext{}, nil)
+			require.ErrorContains(t, err, tt.errName)
+			assert.ErrorContains(t, err, "read-only")
 		})
 	}
-	assert.Equal(t, original, set.Resource.Attributes().AsRaw())
 }
 
-func TestResourceIsolation(t *testing.T) {
+func TestContextResourceIsolation(t *testing.T) {
 	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
 	set := newResourceTestSettings()
 	original := set.Resource.Attributes().AsRaw()

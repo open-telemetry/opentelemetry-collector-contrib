@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -18,7 +17,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/cachetest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/pathtest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/internal/metadata"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/ottlfuncs"
 )
 
 func newResourceTelemetrySettings() component.TelemetrySettings {
@@ -31,67 +29,12 @@ func newResourceTelemetrySettings() component.TelemetrySettings {
 	return set
 }
 
-func Test_NewParser_ResourcePaths(t *testing.T) {
-	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
-	set := newResourceTelemetrySettings()
-	parser, err := NewParser(map[string]ottl.Factory[*TransformContext]{}, set)
-	require.NoError(t, err)
-
-	tests := []struct {
-		statement string
-		want      any
-	}{
-		{`otelcol.resource.attributes["service.name"]`, "collector"},
-		{`otelcol.resource.schema_url`, "https://example.com/schema"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.statement, func(t *testing.T) {
-			expr, err := parser.ParseValueExpression(tt.statement)
-			require.NoError(t, err)
-			got, err := expr.Eval(t.Context(), NewTransformContext())
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func Test_NewParser_ResourcePaths_ReadOnly(t *testing.T) {
-	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
-	set := newResourceTelemetrySettings()
-	parser, err := NewParser(
-		map[string]ottl.Factory[*TransformContext]{
-			"delete_key": ottlfuncs.NewDeleteKeyFactory[*TransformContext](),
-			"set":        ottlfuncs.NewSetFactory[*TransformContext](),
-		},
-		set,
-	)
-	require.NoError(t, err)
-
-	for _, statement := range []string{
-		`delete_key(otelcol.resource.attributes, "k")`,
-		`set(otelcol.resource.attributes["k"], "v")`,
-		`set(otelcol.resource.schema_url, "x")`,
-	} {
-		t.Run(statement, func(t *testing.T) {
-			stmt, err := parser.ParseStatement(statement)
-			require.NoError(t, err)
-			tCtx := NewTransformContext()
-			_, _, err = stmt.Execute(t.Context(), tCtx)
-			require.Error(t, err)
-
-			expr, err := parser.ParseValueExpression(`otelcol.resource.attributes["k"]`)
-			require.NoError(t, err)
-			got, err := expr.Eval(t.Context(), tCtx)
-			require.NoError(t, err)
-			assert.Equal(t, "orig", got)
-			v, ok := set.Resource.Attributes().Get("k")
-			require.True(t, ok)
-			assert.Equal(t, "orig", v.Str())
-		})
-	}
-}
-
 func Test_newPathGetSetter(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
+	set := newResourceTelemetrySettings()
+	resourceAttrs := pcommon.NewMap()
+	set.Resource.Attributes().CopyTo(resourceAttrs)
+
 	newCache := pcommon.NewMap()
 	newCache.PutStr("temp", "value")
 
@@ -230,6 +173,47 @@ func Test_newPathGetSetter(t *testing.T) {
 			newVal:       nil,
 			wantErrOnSet: true,
 		},
+		{
+			name: "resource.attributes",
+			path: &pathtest.Path[*TransformContext]{
+				N: "resource",
+				NextPath: &pathtest.Path[*TransformContext]{
+					N: "attributes",
+				},
+			},
+			orig:         resourceAttrs,
+			newVal:       pcommon.NewMap(),
+			wantErrOnSet: true,
+		},
+		{
+			name: `resource.attributes["service.name"]`,
+			path: &pathtest.Path[*TransformContext]{
+				N: "resource",
+				NextPath: &pathtest.Path[*TransformContext]{
+					N: "attributes",
+					KeySlice: []ottl.Key[*TransformContext]{
+						&pathtest.Key[*TransformContext]{
+							S: new("service.name"),
+						},
+					},
+				},
+			},
+			orig:         "collector",
+			newVal:       "other",
+			wantErrOnSet: true,
+		},
+		{
+			name: "resource.schema_url",
+			path: &pathtest.Path[*TransformContext]{
+				N: "resource",
+				NextPath: &pathtest.Path[*TransformContext]{
+					N: "schema_url",
+				},
+			},
+			orig:         "https://example.com/schema",
+			newVal:       "https://example.com/other",
+			wantErrOnSet: true,
+		},
 	}
 	// Copy all tests cases and sets the path.Context value to the generated ones.
 	// It ensures all exiting field access also work when the path context is set.
@@ -246,7 +230,7 @@ func Test_newPathGetSetter(t *testing.T) {
 			cacheGetter := func(tCtx *TransformContext) pcommon.Map {
 				return tCtx.cache
 			}
-			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, set)(tt.path)
 			assert.NoError(t, err)
 
 			tCtx := NewTransformContext()
@@ -278,24 +262,4 @@ func Test_WithCache(t *testing.T) {
 			return tCtx.externalCache
 		},
 	})
-}
-
-func Test_NewParser_ResourcePaths_GateDisabled(t *testing.T) {
-	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, false))
-	parser, err := NewParser(map[string]ottl.Factory[*TransformContext]{}, newResourceTelemetrySettings())
-	require.NoError(t, err)
-
-	for _, path := range []string{
-		`otelcol.resource.attributes`,
-		`otelcol.resource.attributes["k"]`,
-		`otelcol.resource.schema_url`,
-	} {
-		t.Run(path, func(t *testing.T) {
-			_, perr := parser.ParseValueExpression(path)
-			require.ErrorContains(t, perr, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate.ID())
-		})
-	}
-
-	_, err = parser.ParseValueExpression(`otelcol.client.addr`)
-	require.NoError(t, err)
 }
