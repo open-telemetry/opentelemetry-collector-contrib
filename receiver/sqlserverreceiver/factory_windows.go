@@ -71,17 +71,12 @@ func createLogsReceiver(
 		return nil, errConfigNotSQLServer
 	}
 
-	opts, provider, err := setupLogsScrapers(params, cfg)
+	collections, provider, err := setupLogsScrapers(params, cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	controller, err := scraperhelper.NewLogsController(
-		&cfg.ControllerConfig,
-		params,
-		logsConsumer,
-		opts...,
-	)
+	controller, err := buildLogsReceiver(cfg.ControllerConfig, params, logsConsumer, collections)
 	if err != nil {
 		return nil, errors.Join(err, provider.close())
 	}

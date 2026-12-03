@@ -576,30 +576,53 @@ func setupScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.Contr
 // Note: This method will fail silently if there is no work to do. This is an acceptable use case
 // as this receiver can still get information on Windows from performance counters without a direct
 // connection. Messages will be logged at the INFO level in such cases.
-func setupLogsScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.ControllerOption, *dbProvider, error) {
+func setupLogsScrapers(params receiver.Settings, cfg *Config) ([]logsCollection, *dbProvider, error) {
 	sqlServerScrapers, provider := setupSQLServerLogsScrapers(params, cfg)
 
-	var opts []scraperhelper.ControllerOption
+	var collections []logsCollection
 	for _, sqlScraper := range sqlServerScrapers {
+		name, interval, ok := logsCollectionFor(sqlScraper.sqlQuery, cfg)
+		if !ok {
+			// The provider owns the shared pool; close it so it is not leaked
+			// when receiver construction fails before Shutdown can run.
+			return nil, nil, errors.Join(
+				fmt.Errorf("no log collection is defined for query: %s", sqlScraper.sqlQuery),
+				provider.close())
+		}
+
 		s, err := scraper.NewLogs(sqlScraper.ScrapeLogs,
 			scraper.WithStart(sqlScraper.Start),
 			scraper.WithShutdown(sqlScraper.Shutdown))
 		if err != nil {
-			// The provider owns the shared pool; close it so it is not leaked
-			// when receiver construction fails before Shutdown can run.
 			return nil, nil, errors.Join(err, provider.close())
 		}
 
-		opt := scraperhelper.AddFactoryWithConfig(
-			scraper.NewFactory(metadata.Type, nil,
-				scraper.WithLogs(func(context.Context, scraper.Settings, component.Config) (scraper.Logs, error) {
-					return s, nil
-				}, component.StabilityLevelAlpha)), nil,
-		)
-		opts = append(opts, opt)
+		collections = append(collections, logsCollection{
+			name:     name,
+			interval: interval,
+			scraper:  s,
+		})
 	}
 
-	return opts, provider, nil
+	return collections, provider, nil
+}
+
+// logsCollectionFor maps a log query to the collection that owns its collection
+// interval. db.server.query_plan and db.server.procedure_definition are absent
+// by design: they are derived from the top query and top procedure rows
+// respectively, so they are emitted by the scraper running those queries and
+// have no cadence of their own.
+func logsCollectionFor(query string, cfg *Config) (name string, interval time.Duration, ok bool) {
+	switch query {
+	case getSQLServerQueryTextAndPlanQuery():
+		return "top_query", cfg.TopQueryCollectionInterval(), true
+	case getSQLServerQuerySamplesQuery():
+		return "query_sample", cfg.QuerySampleCollectionInterval(), true
+	case getSQLServerTopProcedureQuery():
+		return "top_procedure", cfg.TopProcedureCollectionInterval(), true
+	default:
+		return "", 0, false
+	}
 }
 
 func isAvailabilityGroupQueryEnabled(metrics *metadata.MetricsConfig) bool {

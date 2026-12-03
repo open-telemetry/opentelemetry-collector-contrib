@@ -3038,8 +3038,11 @@ func TestTopProcedureFirstScrapeSeedsCacheOnly(t *testing.T) {
 		"a seeding scrape should still record its execution time")
 }
 
-// A scrape arriving before the interval elapses is skipped even when it has data to report.
-func TestTopProcedureRespectsCollectionInterval(t *testing.T) {
+// The collection interval is now enforced by the scraper's own controller ticker
+// rather than by returning early from the scrape, so a scrape collects whenever
+// it is called. That the ticker runs at the configured interval is covered by
+// the scheduler tests in logs_scheduler_test.go.
+func TestTopProcedureCollectsOnEveryScrape(t *testing.T) {
 	seed := func(scraper *sqlServerScraperHelper) {
 		seedProcedureCache(scraper, "1234567", map[string]int64{
 			"execution_count":      1000,
@@ -3052,7 +3055,7 @@ func TestTopProcedureRespectsCollectionInterval(t *testing.T) {
 		})
 	}
 
-	t.Run("skipped within the interval", func(t *testing.T) {
+	t.Run("collects even when the previous scrape was recent", func(t *testing.T) {
 		scraper := newTopProcedureScraper(t)
 		scraper.config.TopProcedureCollection.CollectionInterval = time.Minute
 		seed(scraper)
@@ -3060,10 +3063,10 @@ func TestTopProcedureRespectsCollectionInterval(t *testing.T) {
 
 		actualLogs, err := scraper.ScrapeLogs(t.Context())
 		require.NoError(t, err)
-		assert.Equal(t, 0, actualLogs.ResourceLogs().Len(), "scrape within the collection interval should be skipped")
+		assert.Positive(t, actualLogs.ResourceLogs().Len(), "the scrape itself must no longer gate on the interval")
 	})
 
-	t.Run("runs once the interval has elapsed", func(t *testing.T) {
+	t.Run("collects once the interval has elapsed", func(t *testing.T) {
 		scraper := newTopProcedureScraper(t)
 		scraper.config.TopProcedureCollection.CollectionInterval = time.Minute
 		seed(scraper)
