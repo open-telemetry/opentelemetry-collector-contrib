@@ -1,8 +1,7 @@
 change_type: breaking
 component: exporter/signalfx
 note: "Remove five deprecated metrics from the default translation rules."
-# TODO: Replace the deprecation reference with the removal PR number once it exists.
-issues: [52847]
+issues: [53871]
 subtext: |
   `include_metrics` can no longer restore translations for `memory.total`, `process.cpu_time_seconds`,
   `system.disk.operations.total`, `system.network.io.total`, or `system.network.packets.total`.
