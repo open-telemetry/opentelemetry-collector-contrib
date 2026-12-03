@@ -509,8 +509,8 @@ go.opentelemetry.io/collector/client v1.72.1-0.20261202074122-3e0413406cee h1:5y
 go.opentelemetry.io/collector/client v1.72.1-0.20261202074122-3e0413406cee/go.mod h1:FjB0zJMTdzAExlyPQSrV4Us5jnSsizZi9tbl0fV/PrY=
 go.opentelemetry.io/collector/component v1.72.1-0.20261202074122-3e0413406cee h1:Uuy76Xxs1TDk6NpcBVDkvnLQ1WFMwPQ3f87DjAFq8w8=
 go.opentelemetry.io/collector/component v1.72.1-0.20261202074122-3e0413406cee/go.mod h1:YxS2wDBHMzI+I4NiPydER7phHkYk7eyiUt8yI+Ih8PE=
-go.opentelemetry.io/collector/component/componentstatus v0.163.0 h1:DxS+q1BA7uZ7Le6NEAl3gbazIEPV2RX5YVO2dtXnxak=
-go.opentelemetry.io/collector/component/componentstatus v0.163.0/go.mod h1:4WGQJpbXRBCFnSiOAfqPLc0804wEblapy+XtmJAfMUM=
+go.opentelemetry.io/collector/component/componentstatus v0.166.1-0.20261202074122-3e0413406cee h1:sXINF7jfYKAgwjXYrvPx01q3h05fTQyJpUIh1LXYJls=
+go.opentelemetry.io/collector/component/componentstatus v0.166.1-0.20261202074122-3e0413406cee/go.mod h1:NfGsdPxu6G3um+4YMyYuqCdFi0q49ccxx5dwZgHqAWk=
 go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261202074122-3e0413406cee h1:rKhcL4cevuG9I26fNAJ9O659jjscO7VSBMIPuqFvk9A=
 go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261202074122-3e0413406cee/go.mod h1:zwTpGEGVwOfek57zZ3PwaGfZaqW7K8d0i7QvxnuIlVs=
 go.opentelemetry.io/collector/config/configauth v1.72.1-0.20261202074122-3e0413406cee h1:LGPWZauAuyhIF1pu0Lk9+cDZxT+MGAtykxfJoNsjnaE=

@@ -36,7 +36,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog v0.166.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.72.1-0.20261202074122-3e0413406cee
-	go.opentelemetry.io/collector/component/componentstatus v0.163.0
+	go.opentelemetry.io/collector/component/componentstatus v0.166.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/config/configauth v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/config/confighttp v1.72.1-0.20261202074122-3e0413406cee
