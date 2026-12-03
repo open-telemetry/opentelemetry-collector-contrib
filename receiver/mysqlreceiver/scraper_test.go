@@ -1382,10 +1382,9 @@ func TestScrapeQuerySamplesLockWaitDetail(t *testing.T) {
 }
 
 // TestScrapeQuerySamplesIdleBlockerWithoutText covers the idle blocker whose
-// last command performance_schema records with a NULL SQL_TEXT, which is the
-// normal ending for a prepared statement (COM_STMT_CLOSE) and for USE <db>
-// (COM_INIT_DB). The sample has to survive the missing-text filter, or waiters
-// are left naming a blocker that resolves to no session.
+// last command carries no SQL_TEXT -- the normal ending for a prepared
+// statement (COM_STMT_CLOSE) and for USE <db> (COM_INIT_DB). It must survive
+// the missing-text filter, or waiters name a blocker that resolves to nothing.
 func TestScrapeQuerySamplesIdleBlockerWithoutText(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.Username = "otel"
@@ -1411,14 +1410,13 @@ func TestScrapeQuerySamplesIdleBlockerWithoutText(t *testing.T) {
 		byStatus[status.Str()] = attrs
 	}
 
-	// The text-less idle blocker is kept, the text-less ordinary session is not.
+	// Only the idle blocker is exempt from the missing-text filter.
 	assert.Equal(t, 2, records.Len(), "the idle blocker and the waiter are reported, the text-less ordinary session is dropped")
 	require.Contains(t, byStatus, "idle_blocker", "a text-less idle blocker must still be reported")
 	require.Contains(t, byStatus, "waiting")
 	assert.NotContains(t, byStatus, "other", "a text-less session that is not an idle blocker carries no activity worth reporting")
 
-	// It is reported with empty text rather than with some other session's
-	// statement, and still carries the identity that makes it resolvable.
+	// Reported with empty text, but with the identity waiters reference.
 	blocker := byStatus["idle_blocker"]
 	queryText, ok := blocker.Get("db.query.text")
 	require.True(t, ok, "db.query.text must be present")

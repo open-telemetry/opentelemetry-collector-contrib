@@ -1063,7 +1063,12 @@ func runRowLockBlock(t *testing.T, cfg *Config) (blockerSessionID int64, cleanup
 
 	_, err = blockerConn.ExecContext(context.Background(), "START TRANSACTION") //nolint:usetesting // same reason
 	require.NoError(t, err)
-	_, err = blockerConn.ExecContext(context.Background(), "UPDATE lock_target SET v = v + 1 WHERE id = 1") //nolint:usetesting // same reason
+	// Arguments on purpose: with interpolateParams=false this prepares,
+	// executes and closes, so the blocker's last event is the COM_STMT_CLOSE
+	// that carries no text on 8.x and a "DEALLOCATE ..." digest on 9.x. A
+	// no-argument Exec goes over COM_QUERY and leaves ordinary text, the one
+	// shape needing no special handling.
+	_, err = blockerConn.ExecContext(context.Background(), "UPDATE lock_target SET v = v + ? WHERE id = ?", 1, 1) //nolint:usetesting // same reason
 	require.NoError(t, err)
 	// The blocker now holds the row lock and goes idle inside its transaction.
 	waiterCfg := *cfg
@@ -1106,6 +1111,9 @@ func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 	}{
 		{name: "MySQL-8.0.33", image: "mysql:8.0.33"},
 		{name: "MySQL-8.4", image: "mysql:8.4"},
+		// The only version that records text for the event ending a prepared
+		// statement, and digests it as "DEALLOCATE ...".
+		{name: "MySQL-9", image: "mysql:9"},
 	}
 
 	for _, tc := range testCases {
@@ -1196,6 +1204,15 @@ func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 			}
 			require.True(t, waiterFound, "expected a sample reporting at least one blocker")
 
+			// This row has no wait event, since events_waits_current is off by
+			// default, so only its pending data_locks request classifies it.
+			// The GET_LOCK assertion elsewhere does not cover this case: a
+			// user-level lock does register a wait event.
+			waiterStatus, ok := waiter.Get("mysql.session.status")
+			require.True(t, ok, "mysql.session.status missing on the waiter")
+			assert.Equal(t, "waiting", waiterStatus.Str(),
+				"a session blocked on a row lock must report waiting, not running")
+
 			details, ok := waiter.Get("mysql.blocking.blocker.details")
 			require.True(t, ok, "mysql.blocking.blocker.details missing on the waiter")
 			assert.Contains(t, details.Str(), fmt.Sprintf(`"session_id":%d`, blockerSessionID),
@@ -1230,6 +1247,7 @@ func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 				"the waiting statement cannot have started in the future, got %s", startTime)
 
 			// --- the idle blocker ---
+			var blockerAttrs pcommon.Map
 			var blockerStatus string
 			var blockerFound bool
 			for _, attrs := range records {
@@ -1238,6 +1256,7 @@ func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 					continue
 				}
 				blockerFound = true
+				blockerAttrs = attrs
 				if status, hasStatus := attrs.Get("mysql.session.status"); hasStatus {
 					blockerStatus = status.Str()
 				}
@@ -1246,6 +1265,20 @@ func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 				"the idle blocker (session %d) must be sampled, otherwise consumers can only ever show it as an unknown session", blockerSessionID)
 			assert.Equal(t, "idle_blocker", blockerStatus,
 				"an idle blocker must be distinguishable from a session doing work")
+
+			// The blocker's last event is the COM_STMT_CLOSE from the prepared
+			// UPDATE above, which digests as "DEALLOCATE ..." on 9.x -- a
+			// statement the session never ran.
+			blockerText, ok := blockerAttrs.Get("db.query.text")
+			require.True(t, ok, "db.query.text missing on the idle blocker")
+			assert.NotContains(t, strings.ToUpper(blockerText.Str()), "DEALLOCATE",
+				"the blocker must not be reported as running the statement that closed its prepared statement")
+
+			// Empty is correct when the only digest available is the wrong one.
+			blockerDigest, ok := blockerAttrs.Get("mysql.events_statements_current.digest")
+			require.True(t, ok, "mysql.events_statements_current.digest missing on the idle blocker")
+			assert.Empty(t, blockerDigest.Str(),
+				"a protocol-command event's digest belongs to the command, not to the statement, so it must be suppressed")
 
 			// Consumers key a blocking event on the start time, so a value that
 			// moves between scrapes splits one wait into many events.

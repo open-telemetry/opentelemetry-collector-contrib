@@ -17,12 +17,13 @@
     -- exception is a protocol-command event (statement/com/%), where the digest
     -- describes the command rather than the statement -- a COM_STMT_CLOSE on
     -- MySQL 9.x digests as "DEALLOCATE UPDATE `t` SET ?" while SQL_TEXT still
-    -- holds the UPDATE itself. Reporting the digest there would show the wrong
-    -- statement and hash to a signature matching no other sample of the same
-    -- query, so SQL_TEXT wins for those events. The obfuscator takes raw text,
-    -- as it already does for the PROCESSLIST_info fallback below. On versions
-    -- that record these events with a NULL SQL_TEXT the COALESCE falls through
-    -- as before, ending at '' for an idle blocker with no text anywhere.
+    -- holds the UPDATE itself. Reporting the digest there would name the wrong
+    -- statement, so SQL_TEXT wins for those events. The obfuscator takes raw
+    -- text, as it already does for the PROCESSLIST_info fallback below. On
+    -- versions that record these events with a NULL SQL_TEXT the COALESCE falls
+    -- through as before, ending at '' for an idle blocker with no text anywhere.
+    -- The matching digest is suppressed below, so text and digest stay
+    -- consistent rather than describing two different statements.
     COALESCE(
         IF(statement.EVENT_NAME LIKE 'statement/com/%', statement.SQL_TEXT, statement.DIGEST_TEXT),
         statement.sql_text,
@@ -30,7 +31,17 @@
         ''
     ) AS digest_text,
     COALESCE(statement.sql_text, COALESCE(thread.PROCESSLIST_info, '')) AS sql_text,
-    COALESCE(statement.digest, '') AS fingerprint,
+    -- Suppressed for the protocol-command events described above, because the
+    -- digest belongs to the command and not to the statement the text now
+    -- reports: on MySQL 9.x a COM_STMT_CLOSE carries the digest of
+    -- "DEALLOCATE UPDATE ..." , which would group this sample under a signature
+    -- no other sample of the same query shares. Reporting no digest also keeps
+    -- the scraper from trying to EXPLAIN text that still holds '?' placeholders,
+    -- which no server can parse outside a prepared statement. An empty digest
+    -- is already a documented value for this column, since the statements_digest
+    -- consumer can be off. STATEMENT_DIGEST() is not a way out: it cannot parse
+    -- placeholder text either.
+    COALESCE(IF(statement.EVENT_NAME LIKE 'statement/com/%', NULL, statement.digest), '') AS fingerprint,
     COALESCE(wait.event_id, statement.event_id, 0) AS activity_event_id,
     CASE
         {{- if .supportsDataLockWaits}}
@@ -321,14 +332,25 @@ WHERE
 -- Without an ordering, which rows survive LIMIT is the optimizer's choice, and
 -- sampling a victim while dropping its blocker leaves consumers with an
 -- unresolvable blocker id -- the exact failure the blocker branch above exists
--- to remove. Both sides of a block therefore sort ahead of ordinary activity,
--- blockers first: a lock convoy produces one blocker and arbitrarily many
--- waiters, so ranking them in a single tier lets the waiters crowd the blocker
--- out of LIMIT and reintroduces that failure. Ranking blockers strictly first
--- means losing waiters to LIMIT instead, which is recoverable -- each waiter
--- still names its blocker, and the blocker is present. The IN lists are
--- uncorrelated, so they are materialized once rather than per row.
+-- to remove. Both sides of a block therefore sort ahead of ordinary activity.
+--
+-- Root holders come first, and "appears in BLOCKING_THREAD_ID" is not enough to
+-- find them: InnoDB conflicts a pending request against the requests queued
+-- ahead of it as well as against the granted lock, so in a convoy nearly every
+-- waiter also appears as a blocker. Ranking on that alone puts the whole queue
+-- in one tier, where the real holders tie with their own waiters and LIMIT can
+-- drop them. A root holder is the thread others wait on that is not itself
+-- waiting, so requested_lock being absent is what separates it from the queue.
+-- Mid-chain threads -- blocking someone while blocked themselves -- rank next,
+-- then plain waiters. Losing waiters to LIMIT is recoverable, because each
+-- surviving waiter still names its blocker and the blocker is present; losing
+-- the root is not. The IN lists are uncorrelated, so they are materialized once
+-- rather than per row.
 ORDER BY
+    (requested_lock.thread_id IS NULL AND thread.thread_id IN (
+        SELECT root_wait.BLOCKING_THREAD_ID
+        FROM performance_schema.data_lock_waits AS root_wait
+    )) DESC,
     (thread.thread_id IN (
         SELECT ordering_wait.BLOCKING_THREAD_ID
         FROM performance_schema.data_lock_waits AS ordering_wait

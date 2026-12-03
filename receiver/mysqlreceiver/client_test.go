@@ -774,35 +774,32 @@ func TestQuerySampleTemplateBlockingBranches(t *testing.T) {
 	t.Run("a pending lock request reports waiting, not running", func(t *testing.T) {
 		rendered := render(t, true)
 
-		// events_waits_current's consumer is off by default on every supported
-		// MySQL version, so a row-lock waiter has no wait row and would fall
-		// through to the 'running' arm -- its statement is still current and
-		// has text. The pending data_locks request is the signal that survives
-		// the default configuration, and it must be checked before that arm.
+		// events_waits_current is off by default, so a row-lock waiter has no
+		// wait row and would fall through to 'running'.
 		lockWaitArm := strings.Index(rendered, "WHEN requested_lock.thread_id IS NOT NULL THEN 'waiting'")
 		require.NotEqual(t, -1, lockWaitArm, "a pending lock request must classify the session as waiting")
 		runningArm := strings.Index(rendered, "THEN 'running'")
 		require.NotEqual(t, -1, runningArm)
 		assert.Less(t, lockWaitArm, runningArm, "the lock-wait arm must precede the running arm, or it never matches")
 
-		// A mid-chain session both holds and wants a lock. It is executing, so
-		// it must be reported by what it is doing now rather than as an idle
-		// blocker, which means the idle arm stays ahead of the lock-wait arm.
+		// A mid-chain session is executing, so it must not report as idle.
 		idleArm := strings.Index(rendered, "THEN 'idle_blocker'")
 		require.NotEqual(t, -1, idleArm)
 		assert.Less(t, idleArm, lockWaitArm)
 	})
 
-	t.Run("protocol-command events report SQL_TEXT rather than the command digest", func(t *testing.T) {
+	t.Run("protocol-command events report SQL_TEXT and suppress the command digest", func(t *testing.T) {
 		rendered := render(t, true)
 
-		// A COM_STMT_CLOSE digests as "DEALLOCATE UPDATE ..." on MySQL 9.x,
-		// which is the wrong statement and hashes to a signature matching no
-		// other sample of the same query.
+		// A COM_STMT_CLOSE digests as "DEALLOCATE UPDATE ..." on MySQL 9.x.
 		assert.Contains(t, rendered, "IF(statement.EVENT_NAME LIKE 'statement/com/%', statement.SQL_TEXT, statement.DIGEST_TEXT)")
+
+		// Text and digest must be suppressed together, or the sample carries
+		// one statement's text under another's signature.
+		assert.Contains(t, rendered, "COALESCE(IF(statement.EVENT_NAME LIKE 'statement/com/%', NULL, statement.digest), '') AS fingerprint")
 	})
 
-	t.Run("blockers sort ahead of waiters, and both ahead of ordinary activity", func(t *testing.T) {
+	t.Run("root holders sort ahead of mid-chain blockers, then waiters", func(t *testing.T) {
 		rendered := render(t, true)
 
 		// Without this, LIMIT can keep a victim and drop its blocker, leaving
@@ -813,17 +810,22 @@ func TestQuerySampleTemplateBlockingBranches(t *testing.T) {
 		require.NotEqual(t, -1, limit)
 		assert.Less(t, orderBy, limit, "the ordering must precede LIMIT to decide which rows survive it")
 
-		// Blockers and waiters must rank in separate tiers, blockers first. In
-		// a single combined tier one blocker competes with its arbitrarily many
-		// waiters, and the optimizer is free to drop the blocker -- the exact
-		// failure this ordering exists to prevent.
 		ordering := rendered[orderBy:limit]
+
+		// InnoDB conflicts a queued request against the requests ahead of it, so
+		// in a convoy almost every waiter also appears in BLOCKING_THREAD_ID.
+		// Membership alone therefore puts holders in the same tier as their own
+		// queue, where LIMIT can drop them; the root tier excludes waiters.
+		rootTier := strings.Index(ordering, "requested_lock.thread_id IS NULL AND thread.thread_id IN (")
+		require.NotEqual(t, -1, rootTier, "root holders must be ranked ahead of the rest of the convoy")
 		blockerTier := strings.Index(ordering, "SELECT ordering_wait.BLOCKING_THREAD_ID")
-		require.NotEqual(t, -1, blockerTier, "blockers must be ranked")
+		require.NotEqual(t, -1, blockerTier, "mid-chain blockers must be ranked")
 		waiterTier := strings.Index(ordering, "requested_lock.thread_id IS NOT NULL")
 		require.NotEqual(t, -1, waiterTier, "waiters must be ranked")
+
+		assert.Less(t, rootTier, blockerTier, "the root tier must sort first")
 		assert.Less(t, blockerTier, waiterTier, "blockers must sort ahead of waiters, not share a tier with them")
-		assert.Equal(t, 2, strings.Count(ordering, "DESC"), "the two tiers must be separate sort keys")
+		assert.Equal(t, 3, strings.Count(ordering, "DESC"), "the three tiers must be separate sort keys")
 		assert.NotContains(t, ordering, "OR thread.thread_id IN (", "a single OR'd tier lets waiters crowd out blockers")
 	})
 
