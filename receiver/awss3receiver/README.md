@@ -91,6 +91,7 @@ objects to avoid reserving messages that will wait behind another object. Size t
 timeout for processing and pipeline delays, or set `sqs.visibility_timeout_seconds` to renew it.
 Increasing concurrency increases memory use because each worker downloads and decodes its own object.
 Encoding extensions used with multiple workers must support concurrent decoding.
+Use `sqs.client_concurrency: 1` with `text_encoding`, which does not currently support concurrent decoding.
 
 Set `sqs.visibility_timeout_seconds` to renew message visibility during long-running downloads or
 pipeline processing. Renewal also covers messages waiting behind another message in the same poll.
