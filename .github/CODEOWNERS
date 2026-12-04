@@ -27,6 +27,7 @@ cmd/telemetrygen/                                                @open-telemetry
 config/configdbauth/                                             @open-telemetry/collector-contrib-approvers @XSAM
 config/xconfigunit/                                              @open-telemetry/collector-contrib-approvers @MovieStoreGuy
 confmap/provider/aesprovider/                                    @open-telemetry/collector-contrib-approvers @kuiperda
+confmap/provider/dirprovider/                                    @open-telemetry/collector-contrib-approvers
 confmap/provider/googlesecretmanagerprovider/                    @open-telemetry/collector-contrib-approvers @aabmass @dashpole @jsuereth @psx95 @braydonk @ridwanmsharif
 confmap/provider/s3provider/                                     @open-telemetry/collector-contrib-approvers @Aneurysm9
 confmap/provider/secretsmanagerprovider/                         @open-telemetry/collector-contrib-approvers @atoulme
