@@ -372,3 +372,13 @@ func TestGetAttributes(t *testing.T) {
 		})
 	}
 }
+
+func TestKeyValueRedacted(t *testing.T) {
+	headers := KeyValue{"Authorization": "Bearer sk-live-SECRET", "X-Count": 3}
+	redacted := headers.Redacted()
+
+	assert.Equal(t, KeyValue{"Authorization": RedactedValue, "X-Count": RedactedValue}, redacted)
+	// The original must be untouched so requests still carry the real values.
+	assert.Equal(t, "Bearer sk-live-SECRET", headers["Authorization"])
+	assert.Nil(t, KeyValue(nil).Redacted())
+}
