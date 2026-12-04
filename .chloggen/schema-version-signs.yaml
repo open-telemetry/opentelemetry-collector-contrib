@@ -1,5 +1,5 @@
 change_type: bug_fix
 component: processor/schema
 note: Reject signed major, minor, or patch numbers in schema versions.
-issues: [5]
+issues: [53949]
 change_logs: [user]
