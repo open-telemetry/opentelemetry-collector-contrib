@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/consumer/consumertest"
-	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver"
@@ -23,17 +22,9 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
 )
-
-func setFeatureGate(t *testing.T, gate *featuregate.Gate, enabled bool) {
-	t.Helper()
-	prev := gate.IsEnabled()
-	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), enabled))
-	t.Cleanup(func() {
-		require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), prev))
-	})
-}
 
 func TestInitScrapeOptionsEnableOpenMetrics2FeatureGate(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
@@ -47,7 +38,7 @@ func TestInitScrapeOptionsEnableOpenMetrics2FeatureGate(t *testing.T) {
 	})
 
 	t.Run("enabled via feature gate", func(t *testing.T) {
-		setFeatureGate(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, true)
+		t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, true))
 		opts := rcvr.initScrapeOptions(prometheusScrapeTestOptions{})
 		assert.True(t, opts.EnableOpenMetrics2)
 	})
@@ -92,7 +83,7 @@ func TestOpenMetrics2ConfigWarnings(t *testing.T) {
 	}
 
 	t.Run("deduplicates global and inherited per-job warnings while warning on explicit job and fallback", func(t *testing.T) {
-		setFeatureGate(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, false)
+		t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, false))
 
 		cfg := createDefaultConfig().(*Config)
 		cfg.PrometheusConfig.GlobalConfig.ScrapeProtocols = []promconfig.ScrapeProtocol{promconfig.OpenMetricsText2_0_0}
@@ -130,7 +121,7 @@ func TestOpenMetrics2ConfigWarnings(t *testing.T) {
 	})
 
 	t.Run("warns on fallback_scrape_protocol OpenMetricsText2.0.0 even when gate is enabled", func(t *testing.T) {
-		setFeatureGate(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, true)
+		t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, true))
 
 		cfg := createDefaultConfig().(*Config)
 		cfg.PrometheusConfig.GlobalConfig.ScrapeProtocols = []promconfig.ScrapeProtocol{promconfig.OpenMetricsText2_0_0}
@@ -154,7 +145,7 @@ func TestOpenMetrics2ConfigWarnings(t *testing.T) {
 	})
 
 	t.Run("warns for scrape_config_files via programmatic config and confmap", func(t *testing.T) {
-		setFeatureGate(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, false)
+		t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, false))
 
 		scrapeFile := filepath.Join(t.TempDir(), "scrape.yaml")
 		require.NoError(t, os.WriteFile(scrapeFile, []byte(`scrape_configs:
@@ -206,7 +197,7 @@ func TestOpenMetrics2ConfigWarnings(t *testing.T) {
 	})
 
 	t.Run("no warning when gate enabled and fallback is PrometheusText0.0.4", func(t *testing.T) {
-		setFeatureGate(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, true)
+		t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, true))
 
 		cfg := createDefaultConfig().(*Config)
 		cfg.PrometheusConfig.GlobalConfig.ScrapeProtocols = []promconfig.ScrapeProtocol{promconfig.OpenMetricsText2_0_0}
@@ -230,7 +221,7 @@ func TestOpenMetrics2ConfigWarnings(t *testing.T) {
 }
 
 func TestScrapeViaOpenMetrics2(t *testing.T) {
-	setFeatureGate(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, true)
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, true))
 
 	om2Payload := `# TYPE http_requests counter
 # HELP http_requests Total HTTP requests.
@@ -372,7 +363,7 @@ test_summary {count:100,sum:300.0,quantile:[0.5:10.0,0.9:20.0,0.99:30.0]}
 }
 
 func TestScrapeViaOpenMetrics2StartTimestamp(t *testing.T) {
-	setFeatureGate(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, true)
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, true))
 
 	om2Payload := `# TYPE st_counter counter
 st_counter 42.0 st@1700000000.5
@@ -395,7 +386,7 @@ st_counter 42.0 st@1700000000.5
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			setFeatureGate(t, metadata.ReceiverPrometheusreceiverEnableCreatedTimestampZeroIngestionFeatureGate, tc.enableParseST)
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusreceiverEnableCreatedTimestampZeroIngestionFeatureGate, tc.enableParseST))
 
 			expectations := []metricExpectation{
 				{
@@ -440,7 +431,7 @@ st_counter 42.0 st@1700000000.5
 }
 
 func TestScrapeViaOpenMetrics2Disabled(t *testing.T) {
-	setFeatureGate(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, false)
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEnableOpenMetrics2FeatureGate, false))
 
 	t.Run("default fallback rejects composite histogram and drops scalar unit", func(t *testing.T) {
 		var acceptHeader atomic.Value
