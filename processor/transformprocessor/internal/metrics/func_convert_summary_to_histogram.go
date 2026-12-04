@@ -15,8 +15,8 @@ import (
 )
 
 type convertSummaryToHistogramArguments struct {
-	StringAggTemp string
-	Suffix        ottl.Optional[string]
+	AggregationTemporality string
+	Suffix                 ottl.Optional[string]
 }
 
 func newConvertSummaryToHistogramFactory() ottl.Factory[*ottlmetric.TransformContext] {
@@ -29,23 +29,23 @@ func createConvertSummaryToHistogramFunction(_ ottl.FunctionContext, oArgs ottl.
 		return nil, errors.New("convertSummaryToHistogramFactory args must be of type *convertSummaryToHistogramArguments")
 	}
 
-	return convertSummaryToHistogram(args.StringAggTemp, args.Suffix)
+	return convertSummaryToHistogram(args.AggregationTemporality, args.Suffix)
 }
 
-func convertSummaryToHistogram(stringAggTemp string, suffix ottl.Optional[string]) (ottl.ExprFunc[*ottlmetric.TransformContext], error) {
+func convertSummaryToHistogram(aggregationTemporality string, suffix ottl.Optional[string]) (ottl.ExprFunc[*ottlmetric.TransformContext], error) {
 	// An empty suffix would give the new metric the same name as the Summary.
 	metricNameSuffix := "_histogram"
 	if !suffix.IsEmpty() && suffix.Get() != "" {
 		metricNameSuffix = suffix.Get()
 	}
 	var aggTemp pmetric.AggregationTemporality
-	switch stringAggTemp {
+	switch aggregationTemporality {
 	case "delta":
 		aggTemp = pmetric.AggregationTemporalityDelta
 	case "cumulative":
 		aggTemp = pmetric.AggregationTemporalityCumulative
 	default:
-		return nil, fmt.Errorf("unknown aggregation temporality: %s", stringAggTemp)
+		return nil, fmt.Errorf("unknown aggregation temporality: %s", aggregationTemporality)
 	}
 
 	return func(_ context.Context, tCtx *ottlmetric.TransformContext) (any, error) {

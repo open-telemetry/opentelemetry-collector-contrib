@@ -229,6 +229,11 @@ func TestFactoryCreateMetrics_ConvertSummaryToHistogram(t *testing.T) {
 			want:       []string{"rpc_duration_seconds:Summary", "rpc_duration_seconds_hist:Histogram"},
 		},
 		{
+			name:       "named arguments match the documented parameter names",
+			statements: []string{`convert_summary_to_histogram(aggregation_temporality="cumulative", suffix="_hist")`},
+			want:       []string{"rpc_duration_seconds:Summary", "rpc_duration_seconds_hist:Histogram"},
+		},
+		{
 			name:       "without a where clause the added histogram is not converted again",
 			statements: []string{`convert_summary_to_histogram("cumulative")`},
 			want:       []string{"rpc_duration_seconds:Summary", "rpc_duration_seconds_histogram:Histogram"},

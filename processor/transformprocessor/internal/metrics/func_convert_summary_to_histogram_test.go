@@ -31,16 +31,16 @@ func Test_convertSummaryToHistogram(t *testing.T) {
 	}
 
 	tests := []struct {
-		name          string
-		stringAggTemp string
-		suffix        ottl.Optional[string]
-		input         pmetric.Metric
-		want          func(pmetric.MetricSlice)
+		name                   string
+		aggregationTemporality string
+		suffix                 ottl.Optional[string]
+		input                  pmetric.Metric
+		want                   func(pmetric.MetricSlice)
 	}{
 		{
-			name:          "summary to cumulative histogram",
-			stringAggTemp: "cumulative",
-			input:         getTestSummaryMetric(),
+			name:                   "summary to cumulative histogram",
+			aggregationTemporality: "cumulative",
+			input:                  getTestSummaryMetric(),
 			want: func(metrics pmetric.MetricSlice) {
 				getTestSummaryMetric().CopyTo(metrics.AppendEmpty())
 				m := metrics.AppendEmpty()
@@ -55,9 +55,9 @@ func Test_convertSummaryToHistogram(t *testing.T) {
 			},
 		},
 		{
-			name:          "summary to delta histogram",
-			stringAggTemp: "delta",
-			input:         getTestSummaryMetric(),
+			name:                   "summary to delta histogram",
+			aggregationTemporality: "delta",
+			input:                  getTestSummaryMetric(),
 			want: func(metrics pmetric.MetricSlice) {
 				getTestSummaryMetric().CopyTo(metrics.AppendEmpty())
 				m := metrics.AppendEmpty()
@@ -72,10 +72,10 @@ func Test_convertSummaryToHistogram(t *testing.T) {
 			},
 		},
 		{
-			name:          "custom suffix",
-			stringAggTemp: "cumulative",
-			suffix:        ottl.NewTestingOptional("_custom_suf"),
-			input:         getTestSummaryMetric(),
+			name:                   "custom suffix",
+			aggregationTemporality: "cumulative",
+			suffix:                 ottl.NewTestingOptional("_custom_suf"),
+			input:                  getTestSummaryMetric(),
 			want: func(metrics pmetric.MetricSlice) {
 				getTestSummaryMetric().CopyTo(metrics.AppendEmpty())
 				m := metrics.AppendEmpty()
@@ -90,10 +90,10 @@ func Test_convertSummaryToHistogram(t *testing.T) {
 			},
 		},
 		{
-			name:          "empty suffix uses the default",
-			stringAggTemp: "cumulative",
-			suffix:        ottl.NewTestingOptional(""),
-			input:         getTestSummaryMetric(),
+			name:                   "empty suffix uses the default",
+			aggregationTemporality: "cumulative",
+			suffix:                 ottl.NewTestingOptional(""),
+			input:                  getTestSummaryMetric(),
 			want: func(metrics pmetric.MetricSlice) {
 				getTestSummaryMetric().CopyTo(metrics.AppendEmpty())
 				m := metrics.AppendEmpty()
@@ -108,9 +108,9 @@ func Test_convertSummaryToHistogram(t *testing.T) {
 			},
 		},
 		{
-			name:          "multiple data points keep metadata, timestamps and attributes",
-			stringAggTemp: "cumulative",
-			input:         multiDpSummary(),
+			name:                   "multiple data points keep description, unit, timestamps and attributes",
+			aggregationTemporality: "cumulative",
+			input:                  multiDpSummary(),
 			want: func(metrics pmetric.MetricSlice) {
 				multiDpSummary().CopyTo(metrics.AppendEmpty())
 				m := metrics.AppendEmpty()
@@ -134,8 +134,8 @@ func Test_convertSummaryToHistogram(t *testing.T) {
 			},
 		},
 		{
-			name:          "summary with no data points",
-			stringAggTemp: "cumulative",
+			name:                   "summary with no data points",
+			aggregationTemporality: "cumulative",
 			input: func() pmetric.Metric {
 				m := pmetric.NewMetric()
 				m.SetName("summary_metric")
@@ -153,8 +153,8 @@ func Test_convertSummaryToHistogram(t *testing.T) {
 			},
 		},
 		{
-			name:          "no recorded value flag is preserved",
-			stringAggTemp: "cumulative",
+			name:                   "no recorded value flag is preserved",
+			aggregationTemporality: "cumulative",
 			input: func() pmetric.Metric {
 				m := pmetric.NewMetric()
 				m.SetName("summary_metric")
@@ -178,9 +178,9 @@ func Test_convertSummaryToHistogram(t *testing.T) {
 			},
 		},
 		{
-			name:          "non summary is untouched",
-			stringAggTemp: "cumulative",
-			input:         getTestGaugeMetric(),
+			name:                   "non summary is untouched",
+			aggregationTemporality: "cumulative",
+			input:                  getTestGaugeMetric(),
 			want: func(metrics pmetric.MetricSlice) {
 				getTestGaugeMetric().CopyTo(metrics.AppendEmpty())
 			},
@@ -191,7 +191,7 @@ func Test_convertSummaryToHistogram(t *testing.T) {
 			sMetrics := pmetric.NewScopeMetrics()
 			tt.input.CopyTo(sMetrics.Metrics().AppendEmpty())
 
-			evaluate, err := convertSummaryToHistogram(tt.stringAggTemp, tt.suffix)
+			evaluate, err := convertSummaryToHistogram(tt.aggregationTemporality, tt.suffix)
 			require.NoError(t, err)
 
 			tCtx := ottlmetric.NewTransformContext(pmetric.NewResourceMetrics(), sMetrics, sMetrics.Metrics().At(0))

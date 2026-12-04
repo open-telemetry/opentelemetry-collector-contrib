@@ -529,6 +529,8 @@ Examples:
 
 - `convert_summary_to_histogram("delta", "_hist")`
 
+- `convert_summary_to_histogram(aggregation_temporality="cumulative", suffix="_hist")`
+
 ### copy_metric
 
 `copy_metric(Optional[name], Optional[description], Optional[unit])`
