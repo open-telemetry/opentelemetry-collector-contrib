@@ -427,3 +427,20 @@ func TestTLSConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestSenderAddress(t *testing.T) {
+	for _, tc := range []struct{ network, endpoint, want string }{
+		{"tcp", "::1", "[::1]:514"},
+		{"udp", "[2001:db8::1]", "[2001:db8::1]:514"},
+		{"tcp", "fe80::1%eth0", "[fe80::1%eth0]:514"},
+		{"udp", "192.0.2.1", "192.0.2.1:514"},
+		{"tcp", "syslog.example", "syslog.example:514"},
+		{"unix", "/run/log.sock", "/run/log.sock"},
+		{"unixgram", "/run/log.sock", "/run/log.sock"},
+	} {
+		t.Run(tc.network+"/"+tc.endpoint, func(t *testing.T) {
+			cfg := Config{Endpoint: tc.endpoint, Port: 514, Network: tc.network}
+			require.Equal(t, tc.want, cfg.address())
+		})
+	}
+}
