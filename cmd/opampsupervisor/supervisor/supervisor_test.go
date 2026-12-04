@@ -5242,6 +5242,11 @@ service:
 	emptyRemoteConfig := &protobufs.AgentRemoteConfig{
 		Config: &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{}},
 	}
+	blankBodyRemoteConfig := &protobufs.AgentRemoteConfig{
+		Config: &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{
+			"": {Body: []byte("  \n")},
+		}},
+	}
 	remoteConfig := &protobufs.AgentRemoteConfig{
 		Config: &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{
 			"": {Body: []byte(remoteConfigInput)},
@@ -5271,6 +5276,14 @@ service:
 		require.True(t, s.usingStartupFallback.Load())
 	})
 
+	t.Run("fallback is kept with a remote config that has only blank bodies", func(t *testing.T) {
+		s := newTestSupervisor(t, true)
+		_, err := s.composeMergedConfig(blankBodyRemoteConfig)
+		require.NoError(t, err)
+		require.Contains(t, mergedConfig(s), "logs/fallback")
+		require.True(t, s.usingStartupFallback.Load())
+	})
+
 	t.Run("fallback is replaced by a non-empty remote config", func(t *testing.T) {
 		s := newTestSupervisor(t, true)
 		configChanged, err := s.composeMergedConfig(remoteConfig)
@@ -5289,6 +5302,9 @@ service:
 	t.Run("persisted empty remote config does not disable the fallback", func(t *testing.T) {
 		s := newTestSupervisor(t, true)
 		require.NoError(t, s.saveLastReceivedConfig(emptyRemoteConfig))
+		require.False(t, s.hasPersistedRemoteConfig())
+
+		require.NoError(t, s.saveLastReceivedConfig(blankBodyRemoteConfig))
 		require.False(t, s.hasPersistedRemoteConfig())
 
 		require.NoError(t, s.saveLastReceivedConfig(remoteConfig))
