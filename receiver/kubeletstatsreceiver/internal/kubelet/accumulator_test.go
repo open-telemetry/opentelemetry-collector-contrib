@@ -62,8 +62,8 @@ func TestMetadataErrorCases(t *testing.T) {
 					Name:      "container1",
 					StartTime: now,
 					Memory: &stats.MemoryStats{
-						UsageBytes:      uint64Ptr(100),
-						WorkingSetBytes: uint64Ptr(50),
+						UsageBytes:      new(uint64(100)),
+						WorkingSetBytes: new(uint64(50)),
 					},
 				}
 
@@ -90,8 +90,8 @@ func TestMetadataErrorCases(t *testing.T) {
 				volumeStats := &stats.VolumeStats{
 					Name: "volume-1",
 					FsStats: stats.FsStats{
-						AvailableBytes: uint64Ptr(10),
-						CapacityBytes:  uint64Ptr(20),
+						AvailableBytes: new(uint64(10)),
+						CapacityBytes:  new(uint64(20)),
 					},
 				}
 
@@ -136,8 +136,8 @@ func TestMetadataErrorCases(t *testing.T) {
 				volumeStats := &stats.VolumeStats{
 					Name: "volume-1",
 					FsStats: stats.FsStats{
-						AvailableBytes: uint64Ptr(10),
-						CapacityBytes:  uint64Ptr(20),
+						AvailableBytes: new(uint64(10)),
+						CapacityBytes:  new(uint64(20)),
 					},
 				}
 
@@ -188,8 +188,8 @@ func TestMetadataErrorCases(t *testing.T) {
 				volumeStats := &stats.VolumeStats{
 					Name: "volume-0",
 					FsStats: stats.FsStats{
-						AvailableBytes: uint64Ptr(10),
-						CapacityBytes:  uint64Ptr(20),
+						AvailableBytes: new(uint64(10)),
+						CapacityBytes:  new(uint64(20)),
 					},
 				}
 
@@ -256,8 +256,4 @@ func TestNilHandling(t *testing.T) {
 	assert.NotPanics(t, func() {
 		acc.volumeStats(&stats.PodStats{}, &stats.VolumeStats{})
 	})
-}
-
-func uint64Ptr(v uint64) *uint64 {
-	return &v
 }
