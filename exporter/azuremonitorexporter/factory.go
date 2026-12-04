@@ -78,16 +78,21 @@ func (f *factory) createTracesExporter(
 	}
 	ame := getOrCreateAzureMonitorExporter(cfg, set)
 	origComp := ame.Unwrap().(*azureMonitorExporter)
+	shutdown := newSharedShutdown(ame)
 
-	return exporterhelper.NewTraces(
+	exp, err := exporterhelper.NewTraces(
 		ctx,
 		set,
 		cfg,
 		origComp.consumeTraces,
 		exporterhelper.WithQueue(config.QueueSettings),
 		exporterhelper.WithStart(ame.Start),
-		exporterhelper.WithShutdown(ame.Shutdown),
+		exporterhelper.WithShutdown(shutdown),
 	)
+	if err != nil {
+		return nil, errors.Join(err, shutdown(ctx))
+	}
+	return exp, nil
 }
 
 func (f *factory) createLogsExporter(
@@ -102,16 +107,21 @@ func (f *factory) createLogsExporter(
 	}
 	ame := getOrCreateAzureMonitorExporter(cfg, set)
 	origComp := ame.Unwrap().(*azureMonitorExporter)
+	shutdown := newSharedShutdown(ame)
 
-	return exporterhelper.NewLogs(
+	exp, err := exporterhelper.NewLogs(
 		ctx,
 		set,
 		cfg,
 		origComp.consumeLogs,
 		exporterhelper.WithQueue(config.QueueSettings),
 		exporterhelper.WithStart(ame.Start),
-		exporterhelper.WithShutdown(ame.Shutdown),
+		exporterhelper.WithShutdown(shutdown),
 	)
+	if err != nil {
+		return nil, errors.Join(err, shutdown(ctx))
+	}
+	return exp, nil
 }
 
 func (f *factory) createMetricsExporter(
@@ -126,16 +136,21 @@ func (f *factory) createMetricsExporter(
 	}
 	ame := getOrCreateAzureMonitorExporter(cfg, set)
 	origComp := ame.Unwrap().(*azureMonitorExporter)
+	shutdown := newSharedShutdown(ame)
 
-	return exporterhelper.NewMetrics(
+	exp, err := exporterhelper.NewMetrics(
 		ctx,
 		set,
 		cfg,
 		origComp.consumeMetrics,
 		exporterhelper.WithQueue(config.QueueSettings),
 		exporterhelper.WithStart(ame.Start),
-		exporterhelper.WithShutdown(ame.Shutdown),
+		exporterhelper.WithShutdown(shutdown),
 	)
+	if err != nil {
+		return nil, errors.Join(err, shutdown(ctx))
+	}
+	return exp, nil
 }
 
 func getOrCreateAzureMonitorExporter(cfg component.Config, set exporter.Settings) *sharedcomponent.SharedComponent {
@@ -150,6 +165,26 @@ func getOrCreateAzureMonitorExporter(cfg component.Config, set exporter.Settings
 	})
 
 	return ame
+}
+
+// newSharedShutdown registers one more signal exporter as a user of the shared
+// exporter and returns that signal's Shutdown. The shared exporter, and the
+// transport channel it owns, only shuts down once its last user has. The
+// service stops each signal's exporter in turn, and each one flushes its queue
+// and batch into the channel before its Shutdown func runs.
+func newSharedShutdown(ame *sharedcomponent.SharedComponent) component.ShutdownFunc {
+	exp := ame.Unwrap().(*azureMonitorExporter)
+	exp.users.Add(1)
+	var once sync.Once
+	return func(ctx context.Context) error {
+		var err error
+		once.Do(func() {
+			if exp.users.Add(-1) == 0 {
+				err = ame.Shutdown(ctx)
+			}
+		})
+		return err
+	}
 }
 
 func (f *factory) initLogger(logger *zap.Logger) {
