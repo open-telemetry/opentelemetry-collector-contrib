@@ -7,7 +7,7 @@ change_type: bug_fix
 component: receiver/sql_query
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "Keep the previous tracking value and report an error when `tracking_column` is not found in a row, for example because the database returns the column name in a different letter case or its value is NULL, instead of resetting the tracking value and re-reading already processed rows."
+note: "Preserve the previous tracking value and report an error when the tracking column is missing or NULL."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [52520]
@@ -15,7 +15,7 @@ issues: [52520]
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
-subtext:
+subtext: "For example, when the database returns the column name in a different letter case than the configured tracking column."
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
