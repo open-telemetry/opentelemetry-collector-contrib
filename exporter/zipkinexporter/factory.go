@@ -37,7 +37,6 @@ func NewFactory() exporter.Factory {
 
 func createDefaultConfig() component.Config {
 	defaultClientHTTPSettings := confighttp.NewDefaultClientConfig()
-	// Response bodies are only drained or quoted in error messages, so cap how much is read.
 	defaultClientHTTPSettings.ResponseBody = configoptional.Some(confighttp.ResponseBody{
 		MaxSize:        defaultMaxResponseBodySize,
 		MaxSizeHandler: "truncate",
