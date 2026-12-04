@@ -109,3 +109,29 @@ extensions:
 ## Notes
 - The extension is in active development. Functionality and configuration options may change as Datadog OpenTelemetry monitoring features evolve.
 - Please see [official documentation on Datadog's website](https://docs.datadoghq.com/opentelemetry/integrations/datadog_extension/) for more details.
+
+## SDK Remote Configuration (experimental)
+
+Enable the published Agent RC engine to serve existing Datadog SDK RC clients on a dedicated SDK listener. It advertises `/v0.7/config` through `/info` and leaves the Collector telemetry pipelines unchanged.
+
+```yaml
+extensions:
+  datadog:
+    api:
+      key: ${env:DD_API_KEY}
+      site: datadoghq.com
+    sdk_endpoint: 127.0.0.1:8234
+    remote_config:
+      enabled: true
+      cache_directory: /var/lib/otelcol/datadog-remote-config
+service:
+  extensions: [datadog]
+```
+
+`remote_config.enabled` defaults to `false`. When enabled, `cache_directory` must be absolute, writable and unique to the Collector instance. Credential changes require a restart.
+
+Configure the listener through `sdk_http`; `sdk_endpoint` overrides its address. The default is `127.0.0.1:8234` with a 1 MiB request limit. Use reachable networking and workload access controls when serving remote SDKs.
+
+`refresh_interval` defaults to `0`, allowing backend recommendations; explicit overrides must be at least `5s`. `request_timeout` defaults to `5s` and limits SDK-facing requests.
+
+Verified backend TLS is required, so the insecure proxy example above cannot be combined with RC. See the [adapter limitations](../../pkg/datadog/remoteconfig/README.md) for targeting and transport details.
