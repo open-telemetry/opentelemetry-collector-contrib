@@ -19,5 +19,20 @@
   },
   {
     "cpu.wait": null
+  },
+  {
+    "memory.total": null
+  },
+  {
+    "process.cpu_time_seconds": null
+  },
+  {
+    "system.disk.operations.total": null
+  },
+  {
+    "system.network.io.total": null
+  },
+  {
+    "system.network.packets.total": null
   }
 ]
