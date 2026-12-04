@@ -1,5 +1,5 @@
 change_type: bug_fix
 component: exporter/syslog
 note: Accept unbracketed IPv6 addresses in the syslog endpoint setting.
-issues: [7]
+issues: [53951]
 change_logs: [user]
