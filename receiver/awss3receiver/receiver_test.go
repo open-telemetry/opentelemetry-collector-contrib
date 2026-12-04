@@ -293,6 +293,7 @@ func Test_receive_traces(t *testing.T) {
 					consumer: tracesConsumer,
 				},
 			}
+			require.NoError(t, r.initDecompression())
 			var input io.Reader
 			if tt.args.data != nil {
 				input = bytes.NewReader(tt.args.data)
@@ -305,6 +306,18 @@ func Test_receive_traces(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInitDecompression(t *testing.T) {
+	for _, algorithm := range []configcompression.Type{"", "none", configcompression.TypeGzip, configcompression.TypeZstd} {
+		r := &awss3Receiver{decompression: algorithm}
+		require.NoError(t, r.initDecompression(), "decompression %q", algorithm)
+		require.NotNil(t, r.gzipLeaser)
+		require.NotNil(t, r.zstdLeaser)
+	}
+
+	r := &awss3Receiver{decompression: configcompression.TypeZlib}
+	require.EqualError(t, r.initDecompression(), `unsupported decompression type "zlib"`)
 }
 
 func Test_receive_configuredDecompression(t *testing.T) {
@@ -416,6 +429,7 @@ func Test_receive_configuredDecompression(t *testing.T) {
 				},
 				decompression: tt.decompression,
 			}
+			require.NoError(t, r.initDecompression())
 			err = r.receive(t.Context(), tt.key, bytes.NewReader(tt.data))
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -428,7 +442,8 @@ func Test_receive_configuredDecompression(t *testing.T) {
 }
 
 func Test_decompress_unsupported(t *testing.T) {
-	_, err := newDecompressor(configcompression.TypeSnappy, bytes.NewReader([]byte("test")))
+	r := &awss3Receiver{decompression: configcompression.TypeSnappy}
+	err := r.receive(t.Context(), "object", bytes.NewReader(nil))
 	assert.ErrorContains(t, err, `unsupported decompression type "snappy"`)
 }
 
@@ -606,6 +621,7 @@ func Test_receive_metrics(t *testing.T) {
 					consumer: tracesConsumer,
 				},
 			}
+			require.NoError(t, r.initDecompression())
 			var input io.Reader
 			if tt.args.data != nil {
 				input = bytes.NewReader(tt.args.data)
@@ -794,6 +810,7 @@ func Test_receive_logs(t *testing.T) {
 					consumer: tracesConsumer,
 				},
 			}
+			require.NoError(t, r.initDecompression())
 			var input io.Reader
 			if tt.args.data != nil {
 				input = bytes.NewReader(tt.args.data)
