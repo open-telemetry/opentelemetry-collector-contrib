@@ -271,6 +271,9 @@ func unsupportedHTTPSettings(cc confighttp.ClientConfig) []string {
 		(cc.Keepalive.HasValue() && *cc.Keepalive.Get() != *defaults.Keepalive.Get()) {
 		keys = append(keys, "keepalive")
 	}
+	if cc.ResponseBody.HasValue() {
+		keys = append(keys, "response_body")
+	}
 	return keys
 }
 
