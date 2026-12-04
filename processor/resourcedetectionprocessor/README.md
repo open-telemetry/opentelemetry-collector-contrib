@@ -1504,6 +1504,8 @@ manual configuration.
 
 > **Note**: `k8s_api` requires the `K8S_NODE_NAME` environment variable and the permissions listed in [K8S API Metadata](#k8s-api-metadata).
 
+> **Note**: `eks` requires the `K8S_NODE_NAME` environment variable set as described in [Node Name Env Variable](#node-name-env-variable).
+
 > **Note**: Both configurations detect the host the Collector runs on, so do not use them in gateways. In a gateway,
 > telemetry from other hosts that has no `host.id` would get the gateway's own `host.id`.
 
@@ -1540,6 +1542,7 @@ processors:
     override: false  # do not overwrite incoming host.id
     fail_on_missing_metadata: false  # return no attributes instead of failing outside the detector's platform
     eks:
+      node_from_env_var: K8S_NODE_NAME
       resource_attributes:
         host.id:
           enabled: true

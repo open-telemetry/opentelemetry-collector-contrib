@@ -5,6 +5,7 @@ package resourcedetectionprocessor // import "github.com/open-telemetry/opentele
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -253,7 +254,7 @@ func resolveDetection(params processor.Settings, cfg *Config, compiledDetectors 
 	if !detectHostIDByDefault {
 		return cfg
 	}
-	if cfg.configuredByUser {
+	if cfg.configuredByUser || !reflect.DeepEqual(cfg, createDefaultConfig()) {
 		params.Logger.Debug("default host.id detection skipped because the processor is configured")
 		return cfg
 	}
@@ -262,9 +263,9 @@ func resolveDetection(params processor.Settings, cfg *Config, compiledDetectors 
 	resolved.Detectors = nil
 	// Do not overwrite incoming host.id (e.g. gateway Collector setup)
 	resolved.Override = false
-	add := func(detector string, resourceAttributes any) {
+	add := func(detector string, resourceAttributes any) bool {
 		if !slices.Contains(compiledDetectors, detector) {
-			return
+			return false
 		}
 		resolved.Detectors = append(resolved.Detectors, detector)
 		sdkbridge.SetEnabledAttributes(resourceAttributes, func(attribute string) bool {
@@ -274,6 +275,7 @@ func resolveDetection(params processor.Settings, cfg *Config, compiledDetectors 
 			}
 			return false
 		})
+		return true
 	}
 
 	add(env.TypeStr, nil)
@@ -282,7 +284,9 @@ func resolveDetection(params processor.Settings, cfg *Config, compiledDetectors 
 		return &resolved
 	}
 
-	add(eks.TypeStr, &resolved.DetectorConfig.EKSConfig.ResourceAttributes)
+	if add(eks.TypeStr, &resolved.DetectorConfig.EKSConfig.ResourceAttributes) {
+		resolved.DetectorConfig.EKSConfig.NodeFromEnvVar = "K8S_NODE_NAME"
+	}
 	add(ec2.TypeStr, &resolved.DetectorConfig.EC2Config.ResourceAttributes)
 	add(azure.TypeStr, &resolved.DetectorConfig.AzureConfig.ResourceAttributes)
 	add(gcp.TypeStr, &resolved.DetectorConfig.GcpConfig.ResourceAttributes)

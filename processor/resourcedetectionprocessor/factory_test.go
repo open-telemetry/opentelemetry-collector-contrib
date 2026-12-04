@@ -8,6 +8,7 @@ package resourcedetectionprocessor
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -521,6 +522,15 @@ func TestResolveDetection(t *testing.T) {
 		for _, detector := range detectors {
 			onlyHostIDAttributes(&cfg.DetectorConfig, detector)
 		}
+		if slices.Contains(detectors, "eks") {
+			cfg.DetectorConfig.EKSConfig.NodeFromEnvVar = "K8S_NODE_NAME"
+		}
+		return cfg
+	}
+	// modifiedInCode returns the default configuration changed without unmarshaling, as Go callers do.
+	modifiedInCode := func(modify func(*Config)) *Config {
+		cfg := createDefaultConfig().(*Config)
+		modify(cfg)
 		return cfg
 	}
 	allCompiled := []string{"azure", "ec2", "eks", "env", "gcp", "k8s_api", "system"}
@@ -545,6 +555,27 @@ func TestResolveDetection(t *testing.T) {
 			detectHostIDByDefault: true,
 			resourceAttributes:    "host.id=my-host",
 			want:                  loadConfig(map[string]any{"detectors": []any{"system", "ec2"}}),
+		},
+		{
+			name:                  "detectors configured as the default",
+			cfg:                   loadConfig(map[string]any{"detectors": []any{"env"}}),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			want:                  loadConfig(map[string]any{"detectors": []any{"env"}}),
+		},
+		{
+			name:                  "detectors modified in code",
+			cfg:                   modifiedInCode(func(cfg *Config) { cfg.Detectors = []string{"ec2"} }),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			want:                  modifiedInCode(func(cfg *Config) { cfg.Detectors = []string{"ec2"} }),
+		},
+		{
+			name:                  "override modified in code",
+			cfg:                   modifiedInCode(func(cfg *Config) { cfg.Override = false }),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			want:                  modifiedInCode(func(cfg *Config) { cfg.Override = false }),
 		},
 		{
 			name:                  "another setting configured",
