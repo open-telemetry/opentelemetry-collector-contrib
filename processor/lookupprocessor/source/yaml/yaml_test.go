@@ -316,7 +316,7 @@ func TestParse(t *testing.T) {
 		{
 			name:    "not a map",
 			content: "- a\n- b\n",
-			wantErr: "cannot unmarshal !!seq into map[string]interface {}",
+			wantErr: "cannot construct !!seq into map[string]interface {}",
 		},
 	}
 
