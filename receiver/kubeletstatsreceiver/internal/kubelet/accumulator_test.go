@@ -26,6 +26,7 @@ func TestMetadataErrorCases(t *testing.T) {
 		testScenario                    func(acc *metricDataAccumulator)
 		metadata                        Metadata
 		numMDs                          int
+		droppedPoints                   int
 		errMessages                     []string
 		detailedPVCLabelsSetterOverride func(rb *metadata.ResourceBuilder, volCacheID, volumeClaim, namespace string) error
 	}{
@@ -60,11 +61,16 @@ func TestMetadataErrorCases(t *testing.T) {
 				containerStats := &stats.ContainerStats{
 					Name:      "container1",
 					StartTime: now,
+					Memory: &stats.MemoryStats{
+						UsageBytes:      uint64Ptr(100),
+						WorkingSetBytes: uint64Ptr(50),
+					},
 				}
 
 				acc.containerStats(podStats, containerStats)
 			},
-			numMDs: 0,
+			numMDs:        0,
+			droppedPoints: 2,
 			errMessages: []string{
 				`failed to fetch metadata for container "container1" in pod ""`,
 			},
@@ -83,11 +89,16 @@ func TestMetadataErrorCases(t *testing.T) {
 				}
 				volumeStats := &stats.VolumeStats{
 					Name: "volume-1",
+					FsStats: stats.FsStats{
+						AvailableBytes: uint64Ptr(10),
+						CapacityBytes:  uint64Ptr(20),
+					},
 				}
 
 				acc.volumeStats(podStats, volumeStats)
 			},
-			numMDs: 0,
+			numMDs:        0,
+			droppedPoints: 2,
 			errMessages: []string{
 				`failed to fetch metadata for volume "volume-1" in pod ""`,
 			},
@@ -124,11 +135,16 @@ func TestMetadataErrorCases(t *testing.T) {
 				}
 				volumeStats := &stats.VolumeStats{
 					Name: "volume-1",
+					FsStats: stats.FsStats{
+						AvailableBytes: uint64Ptr(10),
+						CapacityBytes:  uint64Ptr(20),
+					},
 				}
 
 				acc.volumeStats(podStats, volumeStats)
 			},
-			numMDs: 0,
+			numMDs:        0,
+			droppedPoints: 2,
 			errMessages: []string{
 				`failed to fetch metadata for volume "volume-1" in pod ""`,
 			},
@@ -171,11 +187,16 @@ func TestMetadataErrorCases(t *testing.T) {
 				}
 				volumeStats := &stats.VolumeStats{
 					Name: "volume-0",
+					FsStats: stats.FsStats{
+						AvailableBytes: uint64Ptr(10),
+						CapacityBytes:  uint64Ptr(20),
+					},
 				}
 
 				acc.volumeStats(podStats, volumeStats)
 			},
-			numMDs: 0,
+			numMDs:        0,
+			droppedPoints: 2,
 			errMessages: []string{
 				`failed to fetch metadata for volume "volume-0" in pod ""`,
 			},
@@ -199,6 +220,7 @@ func TestMetadataErrorCases(t *testing.T) {
 			tt.testScenario(&acc)
 
 			assert.Len(t, acc.m, tt.numMDs)
+			assert.Equal(t, tt.droppedPoints, acc.droppedPoints)
 			require.Len(t, acc.errs, len(tt.errMessages))
 			for i, msg := range tt.errMessages {
 				assert.ErrorContains(t, acc.errs[i], msg)
@@ -234,4 +256,8 @@ func TestNilHandling(t *testing.T) {
 	assert.NotPanics(t, func() {
 		acc.volumeStats(&stats.PodStats{}, &stats.VolumeStats{})
 	})
+}
+
+func uint64Ptr(v uint64) *uint64 {
+	return &v
 }

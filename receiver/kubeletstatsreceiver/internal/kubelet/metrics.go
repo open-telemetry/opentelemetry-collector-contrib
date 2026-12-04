@@ -12,9 +12,11 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver/internal/metadata"
 )
 
-// MetricsData converts the kubelet summary into metrics. The returned errors
-// describe containers and volumes that were skipped because their metadata
-// could not be resolved; the metrics for everything else are still returned.
+// MetricsData converts the kubelet summary into metrics. The returned int is
+// the number of data points dropped for containers and volumes that were
+// skipped because their metadata could not be resolved, and the returned errors
+// describe those skipped resources; the metrics for everything else are still
+// returned.
 func MetricsData(
 	summary *stats.Summary,
 	metadata Metadata,
