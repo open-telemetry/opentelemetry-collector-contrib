@@ -17,6 +17,9 @@ import (
 
 type QuerySample struct {
 	MaxRowsPerQuery uint64 `mapstructure:"max_rows_per_query"`
+	// CollectionInterval is how often query samples are collected. Unset (or
+	// zero) inherits the receiver-level `collection_interval`.
+	CollectionInterval time.Duration `mapstructure:"collection_interval"`
 
 	// prevent unkeyed literal initialization
 	_ struct{}
@@ -48,7 +51,9 @@ type ConnectionPool struct {
 type TopProcedureCollection struct {
 	MaxProcedureSampleCount uint `mapstructure:"max_procedure_sample_count"`
 	TopProcedureCount       uint `mapstructure:"top_procedure_count"`
-	// CollectionInterval throttles the query and sets the window the deltas cover.
+	// CollectionInterval is how often top procedures are collected, and sets the
+	// window the deltas cover. Unset (or zero) inherits the receiver-level
+	// `collection_interval`.
 	CollectionInterval time.Duration `mapstructure:"collection_interval"`
 
 	// prevent unkeyed literal initialization
@@ -64,7 +69,9 @@ type TopQueryCollection struct {
 	LookbackTime        time.Duration `mapstructure:"lookback_time"`
 	MaxQuerySampleCount uint          `mapstructure:"max_query_sample_count"`
 	TopQueryCount       uint          `mapstructure:"top_query_count"`
-	CollectionInterval  time.Duration `mapstructure:"collection_interval"`
+	// CollectionInterval is how often top queries are collected. Unset (or zero)
+	// inherits the receiver-level `collection_interval`.
+	CollectionInterval time.Duration `mapstructure:"collection_interval"`
 }
 
 // Config defines configuration for a sqlserver receiver.
@@ -148,6 +155,10 @@ func (cfg *Config) Validate() error {
 		return errors.New("`top_procedure_collection.collection_interval` must not be less than 0")
 	}
 
+	if cfg.QuerySample.CollectionInterval < 0 {
+		return errors.New("`query_sample_collection.collection_interval` must not be less than 0")
+	}
+
 	// Zero counts would leave the event silently reporting nothing, so they are only
 	// rejected when the event that reads them is actually enabled.
 	if cfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled {
@@ -229,7 +240,38 @@ func directDBConnectionEnabled(config *Config) (bool, error) {
 
 func (cfg *Config) EffectiveLookbackTime() time.Duration {
 	if cfg.TopQueryCollection.LookbackTime == 0 {
-		return 2 * cfg.TopQueryCollection.CollectionInterval
+		return 2 * cfg.TopQueryCollectionInterval()
 	}
 	return cfg.TopQueryCollection.LookbackTime
+}
+
+// resolveCollectionInterval returns the interval a collection runs at: its own
+// setting when one is configured, and the receiver-level `collection_interval`
+// otherwise. A non-positive value means "not configured". That also preserves
+// the previous meaning of zero, which was to collect on every receiver tick —
+// the same cadence the receiver-level interval now gives it.
+func (cfg *Config) resolveCollectionInterval(interval time.Duration) time.Duration {
+	if interval > 0 {
+		return interval
+	}
+	return cfg.ControllerConfig.CollectionInterval
+}
+
+// TopQueryCollectionInterval is the interval db.server.top_query (and the
+// db.server.query_plan events derived from the same query) are collected at.
+func (cfg *Config) TopQueryCollectionInterval() time.Duration {
+	return cfg.resolveCollectionInterval(cfg.TopQueryCollection.CollectionInterval)
+}
+
+// QuerySampleCollectionInterval is the interval db.server.query_sample is
+// collected at.
+func (cfg *Config) QuerySampleCollectionInterval() time.Duration {
+	return cfg.resolveCollectionInterval(cfg.QuerySample.CollectionInterval)
+}
+
+// TopProcedureCollectionInterval is the interval db.server.top_procedure (and
+// the db.server.procedure_definition events derived from the same query) are
+// collected at.
+func (cfg *Config) TopProcedureCollectionInterval() time.Duration {
+	return cfg.resolveCollectionInterval(cfg.TopProcedureCollection.CollectionInterval)
 }
