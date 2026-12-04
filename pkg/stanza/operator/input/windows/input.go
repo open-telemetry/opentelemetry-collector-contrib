@@ -188,13 +188,13 @@ func (i *Input) Start(persister operator.Persister) error {
 		cancelEvent, err := windows.CreateEvent(nil, 1, 0, nil) // manual-reset, initially non-signaled
 		if err != nil {
 			if closeErr := i.subscription.Close(); closeErr != nil {
-				i.Logger().Error("Failed to close subscription", zap.Error(closeErr))
+				i.Logger().Error("Failed to close subscription after failure to create cancel event", zap.Error(closeErr))
 			}
 			if closeErr := i.bookmark.Close(); closeErr != nil {
-				i.Logger().Error("Failed to close bookmark", zap.Error(closeErr))
+				i.Logger().Error("Failed to close bookmark after failure to create cancel event", zap.Error(closeErr))
 			}
 			if stopErr := i.stopRemoteSession(); stopErr != nil {
-				i.Logger().Error("Failed to close remote session", zap.Error(stopErr))
+				i.Logger().Error("Failed to close remote session after failure to create cancel event", zap.Error(stopErr))
 			}
 			return fmt.Errorf("failed to create cancel event: %w", err)
 		}
