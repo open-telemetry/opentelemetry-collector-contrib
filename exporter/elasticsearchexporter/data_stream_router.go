@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 
@@ -64,12 +65,7 @@ func sanitizeDataStreamField(field, disallowed, appendSuffix string) string {
 		return unicode.ToLower(r)
 	}, field)
 
-	if len(field) > maxDataStreamBytes-len(appendSuffix) {
-		field = field[:maxDataStreamBytes-len(appendSuffix)]
-	}
-	field += appendSuffix
-
-	return field
+	return truncateUTF8(field, maxDataStreamBytes-len(appendSuffix)) + appendSuffix
 }
 
 // Sanitize the index name to apply restrictions
@@ -83,9 +79,7 @@ func sanitizeIndexName(index string) string {
 		return unicode.ToLower(r)
 	}, index)
 
-	if len(index) > maxIndexBytes {
-		index = index[:maxIndexBytes]
-	}
+	index = truncateUTF8(index, maxIndexBytes)
 
 	index = strings.TrimLeft(index, "-_+")
 
@@ -94,6 +88,16 @@ func sanitizeIndexName(index string) string {
 	}
 
 	return index
+}
+
+func truncateUTF8(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	for limit > 0 && !utf8.RuneStart(value[limit]) {
+		limit--
+	}
+	return value[:limit]
 }
 
 // documentRouter is an interface for routing records to the appropriate
