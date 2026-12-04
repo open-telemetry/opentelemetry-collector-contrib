@@ -1,0 +1,5 @@
+change_type: enhancement
+component: exporter/sentry
+note: Use the shared `pkg/xcompression` writer for gzip compression, which reuses writers instead of creating one for every request.
+issues: [53568]
+change_logs: [user]
