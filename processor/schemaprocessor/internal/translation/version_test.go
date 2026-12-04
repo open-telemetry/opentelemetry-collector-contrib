@@ -26,6 +26,21 @@ func TestNewVersion(t *testing.T) {
 			ident:    &Version{Major: 1, Minor: 33, Patch: 7},
 		},
 		{
+			scenario: "negative major version",
+			input:    "-1.2.3",
+			err:      strconv.ErrSyntax,
+		},
+		{
+			scenario: "explicitly signed minor version",
+			input:    "1.+2.3",
+			err:      strconv.ErrSyntax,
+		},
+		{
+			scenario: "negative zero patch version",
+			input:    "1.2.-0",
+			err:      strconv.ErrSyntax,
+		},
+		{
 			scenario: "schema version incomplete",
 			input:    "1.0",
 			err:      ErrInvalidVersion,
