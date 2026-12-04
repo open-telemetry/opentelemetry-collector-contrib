@@ -242,6 +242,12 @@ func (s *sqlServerScraperHelper) ensureInstanceInfo(ctx context.Context) {
 func (s *sqlServerScraperHelper) ScrapeMetrics(ctx context.Context) (pmetric.Metrics, error) {
 	s.ensureInstanceInfo(ctx)
 
+	if s.config != nil && s.config.QueryTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.config.QueryTimeout)
+		defer cancel()
+	}
+
 	var err error
 
 	switch s.sqlQuery {
@@ -294,14 +300,29 @@ func (s *sqlServerScraperHelper) ScrapeLogs(ctx context.Context) (plog.Logs, err
 			s.logger.Debug("Skipping the collection of top queries because the current time has not yet exceeded the last execution time plus the specified collection interval")
 			return plog.NewLogs(), nil
 		}
+		if s.config != nil && s.config.TopQueryCollection.QueryTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, s.config.TopQueryCollection.QueryTimeout)
+			defer cancel()
+		}
 		resources, err = s.recordDatabaseQueryTextAndPlan(ctx)
 	case getSQLServerQuerySamplesQuery():
 		isQuerySample = true
+		if s.config != nil && s.config.QuerySample.QueryTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, s.config.QuerySample.QueryTimeout)
+			defer cancel()
+		}
 		resources, err = s.recordDatabaseSampleQuery(ctx)
 	case getSQLServerTopProcedureQuery():
 		if int(math.Ceil(time.Since(s.lastExecutionTimestamp).Seconds())) < int(s.config.TopProcedureCollection.CollectionInterval.Seconds()) {
 			s.logger.Debug("Skipping the collection of top procedures because the current time has not yet exceeded the last execution time plus the specified collection interval")
 			return plog.NewLogs(), nil
+		}
+		if s.config != nil && s.config.TopProcedureCollection.QueryTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, s.config.TopProcedureCollection.QueryTimeout)
+			defer cancel()
 		}
 		resources, err = s.recordDatabaseTopProcedure(ctx)
 	default:

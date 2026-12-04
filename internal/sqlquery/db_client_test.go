@@ -108,17 +108,34 @@ func TestDBSQLClient_Nulls_MultiRow(t *testing.T) {
 	}, rows[1])
 }
 
+func TestDBSQLClient_RowsErr(t *testing.T) {
+	expectedErr := errors.New("context deadline exceeded")
+	cl := DbSQLClient{
+		Db: fakeDB{
+			rowVals: [][]any{{42, "hello"}},
+			err:     expectedErr,
+		},
+		Logger: zap.NewNop(),
+		SQL:    "",
+	}
+	rows, err := cl.QueryRows(t.Context())
+	assert.ErrorIs(t, err, expectedErr)
+	assert.Nil(t, rows)
+}
+
 type fakeDB struct {
 	rowVals [][]any
+	err     error
 }
 
 func (db fakeDB) QueryContext(context.Context, string, ...any) (rows, error) {
-	return &fakeRows{vals: db.rowVals}, nil
+	return &fakeRows{vals: db.rowVals, err: db.err}, nil
 }
 
 type fakeRows struct {
 	vals [][]any
 	row  int
+	err  error
 }
 
 func (r *fakeRows) ColumnTypes() ([]colType, error) {
@@ -144,6 +161,10 @@ func (r *fakeRows) Scan(dest ...any) error {
 
 func (*fakeRows) Close() error {
 	return nil
+}
+
+func (r *fakeRows) Err() error {
+	return r.err
 }
 
 type fakeCol struct {

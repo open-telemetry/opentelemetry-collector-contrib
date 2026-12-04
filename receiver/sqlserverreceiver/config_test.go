@@ -241,6 +241,48 @@ func TestValidate(t *testing.T) {
 			expectedSuccess: false,
 		},
 		{
+			desc: "config with negative QueryTimeout",
+			cfg: &Config{
+				MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+				ControllerConfig:     scraperhelper.NewDefaultControllerConfig(),
+				QueryTimeout:         -1 * time.Second,
+			},
+			expectedSuccess: false,
+		},
+		{
+			desc: "config with negative QuerySample.QueryTimeout",
+			cfg: &Config{
+				MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+				ControllerConfig:     scraperhelper.NewDefaultControllerConfig(),
+				QuerySample: QuerySample{
+					QueryTimeout: -1 * time.Second,
+				},
+			},
+			expectedSuccess: false,
+		},
+		{
+			desc: "config with negative TopQueryCollection.QueryTimeout",
+			cfg: &Config{
+				MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+				ControllerConfig:     scraperhelper.NewDefaultControllerConfig(),
+				TopQueryCollection: TopQueryCollection{
+					QueryTimeout: -1 * time.Second,
+				},
+			},
+			expectedSuccess: false,
+		},
+		{
+			desc: "config with negative TopProcedureCollection.QueryTimeout",
+			cfg: &Config{
+				MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+				ControllerConfig:     scraperhelper.NewDefaultControllerConfig(),
+				TopProcedureCollection: TopProcedureCollection{
+					QueryTimeout: -1 * time.Second,
+				},
+			},
+			expectedSuccess: false,
+		},
+		{
 			desc: "config with negative connection_pool.max_open",
 			cfg: &Config{
 				MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
