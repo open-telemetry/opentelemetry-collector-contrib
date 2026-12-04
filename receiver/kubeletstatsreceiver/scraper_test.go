@@ -868,6 +868,8 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 		name          string
 		emitV1        bool
 		dontEmitV0    bool
+		v1Config      bool
+		podsFail      bool
 		expectedFile  string
 		expectedNames []string
 	}{
@@ -932,6 +934,31 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 			name:       "dont_emit_v0_only",
 			dontEmitV0: true,
 		},
+		{
+			// Only the v1 metrics are configured: they are emitted on their own
+			// and still trigger the /pods requests they need.
+			name:         "v1_config_only",
+			emitV1:       true,
+			v1Config:     true,
+			expectedFile: "test_scraper_with_percent_semconv_v1_only_expected.yaml",
+			expectedNames: []string{
+				"k8s.container.cpu.limit.utilization",
+				"k8s.container.cpu.request.utilization",
+				"k8s.container.memory.limit.utilization",
+				"k8s.container.memory.request.utilization",
+				"k8s.pod.cpu.limit.utilization",
+				"k8s.pod.cpu.request.utilization",
+				"k8s.pod.memory.limit.utilization",
+				"k8s.pod.memory.request.utilization",
+			},
+		},
+		{
+			// Only the v1 metrics are configured, without EmitV1K8sConventions:
+			// they are disabled, so /pods must not be requested (it fails here).
+			name:     "v1_config_without_emit_v1",
+			v1Config: true,
+			podsFail: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -939,25 +966,30 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 			defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate, tt.dontEmitV0)()
 
 			metricsConfig := metadata.NewDefaultMetricsBuilderConfig()
-			metricsConfig.Metrics.K8sContainerCPULimitUtilization.Enabled = true
-			metricsConfig.Metrics.K8sContainerCPURequestUtilization.Enabled = true
-			metricsConfig.Metrics.K8sContainerMemoryLimitUtilization.Enabled = true
-			metricsConfig.Metrics.K8sContainerMemoryRequestUtilization.Enabled = true
-			metricsConfig.Metrics.K8sPodCPULimitUtilization.Enabled = true
-			metricsConfig.Metrics.K8sPodCPURequestUtilization.Enabled = true
-			metricsConfig.Metrics.K8sPodMemoryLimitUtilization.Enabled = true
-			metricsConfig.Metrics.K8sPodMemoryRequestUtilization.Enabled = true
-			metricsConfig.Metrics.K8sContainerCPULimitUtilizationV1.Enabled = true
-			metricsConfig.Metrics.K8sContainerCPURequestUtilizationV1.Enabled = true
-			metricsConfig.Metrics.K8sContainerMemoryLimitUtilizationV1.Enabled = true
-			metricsConfig.Metrics.K8sContainerMemoryRequestUtilizationV1.Enabled = true
-			metricsConfig.Metrics.K8sPodCPULimitUtilizationV1.Enabled = true
-			metricsConfig.Metrics.K8sPodCPURequestUtilizationV1.Enabled = true
-			metricsConfig.Metrics.K8sPodMemoryLimitUtilizationV1.Enabled = true
-			metricsConfig.Metrics.K8sPodMemoryRequestUtilizationV1.Enabled = true
+			if tt.v1Config {
+				metricsConfig.Metrics.K8sContainerCPULimitUtilizationV1.Enabled = true
+				metricsConfig.Metrics.K8sContainerCPURequestUtilizationV1.Enabled = true
+				metricsConfig.Metrics.K8sContainerMemoryLimitUtilizationV1.Enabled = true
+				metricsConfig.Metrics.K8sContainerMemoryRequestUtilizationV1.Enabled = true
+				metricsConfig.Metrics.K8sPodCPULimitUtilizationV1.Enabled = true
+				metricsConfig.Metrics.K8sPodCPURequestUtilizationV1.Enabled = true
+				metricsConfig.Metrics.K8sPodMemoryLimitUtilizationV1.Enabled = true
+				metricsConfig.Metrics.K8sPodMemoryRequestUtilizationV1.Enabled = true
+			} else {
+				// The v1 metrics are enabled from the legacy config when
+				// EmitV1K8sConventions is enabled.
+				metricsConfig.Metrics.K8sContainerCPULimitUtilization.Enabled = true
+				metricsConfig.Metrics.K8sContainerCPURequestUtilization.Enabled = true
+				metricsConfig.Metrics.K8sContainerMemoryLimitUtilization.Enabled = true
+				metricsConfig.Metrics.K8sContainerMemoryRequestUtilization.Enabled = true
+				metricsConfig.Metrics.K8sPodCPULimitUtilization.Enabled = true
+				metricsConfig.Metrics.K8sPodCPURequestUtilization.Enabled = true
+				metricsConfig.Metrics.K8sPodMemoryLimitUtilization.Enabled = true
+				metricsConfig.Metrics.K8sPodMemoryRequestUtilization.Enabled = true
+			}
 
 			r, err := newKubeletScraper(
-				&fakeRestClient{advanceCPU: true},
+				&fakeRestClient{advanceCPU: true, podsFail: tt.podsFail},
 				receivertest.NewNopSettings(metadata.Type),
 				&scraperOptions{
 					metricGroupsToCollect: map[kubelet.MetricGroup]bool{
