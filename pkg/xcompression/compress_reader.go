@@ -142,13 +142,35 @@ func newLZ4CompressReaderPool(_ configcompression.CompressionParams) Reader {
 	})
 }
 
+// zstdInput switches to an empty reader so the pooled decoder releases its previous source.
+// For streams, zstd.Decoder.Reset(nil) leaves frame.rawInput set in klauspost/compress v1.20.5.
+// TODO: Remove this wrapper and use Reset(nil) once https://github.com/klauspost/compress/issues/1380 is fixed.
+type zstdInput struct {
+	io.Reader
+}
+
 func newZSTDCompressReaderPool(_ configcompression.CompressionParams) Reader {
 	return newCompressReaderPool(func() *readAdapter[*zstd.Decoder] {
 		r, _ := zstd.NewReader(bytes.NewBuffer(nil))
+		var input *zstdInput
 		return newReadAdapter(
 			r,
-			withReadAdapterReset(func(zr *zstd.Decoder, r io.Reader) error {
-				return zr.Reset(r)
+			withReadAdapterClose(func(zr *zstd.Decoder) error {
+				// Reset stops the decoder from reading the source before we detach it.
+				err := zr.Reset(bytes.NewBuffer(nil))
+				if input != nil {
+					input.Reader = bytes.NewReader(nil)
+					input = nil
+				}
+				return err
+			}),
+			withReadAdapterReset(func(zr *zstd.Decoder, src io.Reader) error {
+				next := &zstdInput{Reader: src}
+				if err := zr.Reset(next); err != nil {
+					return err
+				}
+				input = next
+				return nil
 			}),
 		)
 	})

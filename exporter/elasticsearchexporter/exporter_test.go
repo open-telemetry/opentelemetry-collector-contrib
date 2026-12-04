@@ -47,10 +47,13 @@ import (
 	"go.opentelemetry.io/collector/pdata/pprofile"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/datapoints"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/elasticsearch"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/metadatatest"
 )
 
 func TestExporterLogs(t *testing.T) {
@@ -2157,6 +2160,84 @@ func TestExporterMetrics(t *testing.T) {
 		assert.NotContains(t, string(items[0].Action), "exemplars-")
 	})
 
+	t.Run("Valueless Number datapoint is dropped for gauge metric", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.4.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		exporter, ct := newTestMetricsExporterWithTelemetry(t, server.URL)
+		metrics := pmetric.NewMetrics()
+		resourceMetric := metrics.ResourceMetrics().AppendEmpty()
+		scopeMetric := resourceMetric.ScopeMetrics().AppendEmpty()
+
+		gaugeMetric := scopeMetric.Metrics().AppendEmpty()
+		gaugeMetric.SetName("valueless gauge")
+		gaugeDp := gaugeMetric.SetEmptyGauge().DataPoints().AppendEmpty()
+		gaugeDp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		gm := scopeMetric.Metrics().AppendEmpty()
+		gm.SetName("gauge")
+		gdp := gm.SetEmptyGauge().DataPoints().AppendEmpty()
+		gdp.SetDoubleValue(10)
+		gdp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+		err := exporter.ConsumeMetrics(ctx, metrics)
+		require.NoError(t, err)
+
+		rec.WaitItems(1)
+		metadatatest.AssertEqualElasticsearchDatapointsDropped(t, ct,
+			[]metricdata.DataPoint[int64]{
+				{
+					Value:      1,
+					Attributes: attribute.NewSet(attribute.String("error.type", "number_value_missing")),
+				},
+			}, metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreExemplars())
+	})
+
+	t.Run("Valueless Number datapoint is dropped for sum metric", func(t *testing.T) {
+		rec := newBulkRecorder()
+		server := newESTestServerWithVersion(t, "9.4.0", func(docs []itemRequest) ([]itemResponse, error) {
+			rec.Record(docs)
+			return itemsAllOK(docs)
+		})
+
+		exporter, ct := newTestMetricsExporterWithTelemetry(t, server.URL)
+		metrics := pmetric.NewMetrics()
+		resourceMetric := metrics.ResourceMetrics().AppendEmpty()
+		scopeMetric := resourceMetric.ScopeMetrics().AppendEmpty()
+
+		sumMetric := scopeMetric.Metrics().AppendEmpty()
+		sumMetric.SetName("valueless sum")
+		sumDp := sumMetric.SetEmptySum().DataPoints().AppendEmpty()
+		sumDp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		sm := scopeMetric.Metrics().AppendEmpty()
+		sm.SetName("sum")
+		smDp := sm.SetEmptySum().DataPoints().AppendEmpty()
+		smDp.SetDoubleValue(10)
+		smDp.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(0, 0)))
+
+		ctx := client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
+		})
+		err := exporter.ConsumeMetrics(ctx, metrics)
+		require.NoError(t, err)
+
+		rec.WaitItems(1)
+		metadatatest.AssertEqualElasticsearchDatapointsDropped(t, ct,
+			[]metricdata.DataPoint[int64]{
+				{
+					Value:      1,
+					Attributes: attribute.NewSet(attribute.String("error.type", "number_value_missing")),
+				},
+			}, metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreExemplars())
+	})
+
 	t.Run("publish histogram cumulative temporality", func(t *testing.T) {
 		server := newESTestServer(t, func(_ []itemRequest) ([]itemResponse, error) {
 			require.Fail(t, "unexpected request")
@@ -2352,8 +2433,12 @@ func TestExporterMetrics(t *testing.T) {
 				Document: []byte(`{"@timestamp":3600000,"temporality":"delta","data_stream":{"dataset":"generic.otel","namespace":"default","type":"metrics"},"metrics":{"metric.foo":{"counts":[4,5,6,7],"values":[2.0,4.5,5.5,6.0]}},"resource":{},"scope":{},"_metric_names_hash":"b23939f78dc5f649"}`),
 			},
 			{
-				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.sum.monotonic.delta":"gauge_double","metrics.metric.sum.nonmonotonic.cumulative":"gauge_double","metrics.metric.sum.nonmonotonic.delta":"gauge_double","metrics.metric.sum.monotonic.cumulative":"counter_double"},"require_data_stream":true}}`),
-				Document: []byte(`{"@timestamp":3600000,"start_timestamp":7200000,"data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.sum.monotonic.cumulative":1.5,"metric.sum.monotonic.delta":2.5,"metric.sum.nonmonotonic.cumulative":3.5,"metric.sum.nonmonotonic.delta":4.5},"_metric_names_hash":"4c23ec9ba381ab20"}`),
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.sum.nonmonotonic.cumulative":"gauge_double","metrics.metric.sum.monotonic.cumulative":"counter_double"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":3600000,"start_timestamp":7200000,"temporality":"cumulative","data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.sum.monotonic.cumulative":1.5,"metric.sum.nonmonotonic.cumulative":3.5},"_metric_names_hash":"a757cad313d6acd8"}`),
+			},
+			{
+				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.sum.monotonic.delta":"gauge_double","metrics.metric.sum.nonmonotonic.delta":"gauge_double"},"require_data_stream":true}}`),
+				Document: []byte(`{"@timestamp":3600000,"start_timestamp":7200000,"temporality":"delta","data_stream":{"type":"metrics","dataset":"generic.otel","namespace":"default"},"resource":{},"scope":{},"metrics":{"metric.sum.monotonic.delta":2.5,"metric.sum.nonmonotonic.delta":4.5},"_metric_names_hash":"3204edb887eb7588"}`),
 			},
 			{
 				Action:   []byte(`{"create":{"_index":"metrics-generic.otel-default","dynamic_templates":{"metrics.metric.summary":"summary"},"require_data_stream":true}}`),
@@ -4366,6 +4451,28 @@ func newTestMetricsExporter(t *testing.T, url string, fns ...func(*Config)) expo
 		require.NoError(t, exp.Shutdown(context.Background())) //nolint:usetesting
 	})
 	return exp
+}
+
+func newTestMetricsExporterWithTelemetry(
+	t *testing.T, url string, fns ...func(*Config),
+) (exporter.Metrics, *componenttest.Telemetry) {
+	ct := componenttest.NewTelemetry()
+
+	f := NewFactory()
+	cfg := withDefaultConfig(append([]func(*Config){func(cfg *Config) {
+		cfg.Endpoints = []string{url}
+		cfg.QueueBatchConfig.Get().NumConsumers = 1
+		cfg.QueueBatchConfig.Get().Batch.Get().FlushTimeout = 10 * time.Millisecond
+	}}, fns...)...)
+	require.NoError(t, confmap.Validate(cfg))
+
+	exp, err := f.CreateMetrics(t.Context(), metadatatest.NewSettings(ct), cfg)
+	require.NoError(t, err)
+	require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() {
+		require.NoError(t, exp.Shutdown(context.Background())) //nolint:usetesting
+	})
+	return exp, ct
 }
 
 func newUnstartedTestMetricsExporter(t *testing.T, url string, fns ...func(*Config)) exporter.Metrics {
