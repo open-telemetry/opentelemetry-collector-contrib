@@ -154,6 +154,7 @@ func (m *Manager) poll(ctx context.Context) {
 		if m.maxBatches != 0 {
 			batchesProcessed++
 			if batchesProcessed >= m.maxBatches {
+				m.finishPoll(ctx)
 				return
 			}
 		}
@@ -161,7 +162,12 @@ func (m *Manager) poll(ctx context.Context) {
 		matches = matches[m.maxBatchFiles:]
 	}
 	m.consume(ctx, matches)
+	m.finishPoll(ctx)
+}
 
+// finishPoll performs the bookkeeping that must happen at the end of every poll
+// cycle, including cycles that stop early because max_batches was reached.
+func (m *Manager) finishPoll(ctx context.Context) {
 	// Any new files that appear should be consumed entirely
 	m.readerFactory.FromBeginning = true
 	if m.persister != nil {

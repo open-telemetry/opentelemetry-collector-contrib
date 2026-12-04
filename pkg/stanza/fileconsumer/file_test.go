@@ -1185,6 +1185,91 @@ func TestMaxBatching(t *testing.T) {
 	require.Len(t, actualTokens, numExpectedTokens)
 }
 
+// TestMaxBatchingStartAtEnd verifies that when max_batches stops every poll early,
+// lines appended to files in the consumed batches are still read with start_at: end.
+func TestMaxBatchingStartAtEnd(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "end"
+	cfg.MaxConcurrentFiles = 4 // 2 files per batch
+	cfg.MaxBatches = 1
+	operator, sink := testManager(t, cfg)
+
+	// Matched paths are sorted, so only a.log and b.log are consumed in each poll.
+	names := []string{"a.log", "b.log", "c.log"}
+	files := make(map[string]*os.File, len(names))
+	for _, name := range names {
+		files[name] = filetest.OpenFile(t, filepath.Join(tempDir, name))
+		filetest.WriteString(t, files[name], "existing "+name+"\n")
+	}
+
+	// start_at: end skips the existing content.
+	operator.poll(t.Context())
+	sink.ExpectNoCalls(t)
+
+	for round := range 2 {
+		for _, name := range names {
+			filetest.WriteString(t, files[name], fmt.Sprintf("round %d %s\n", round, name))
+		}
+		operator.poll(t.Context())
+		sink.ExpectTokens(t,
+			fmt.Appendf(nil, "round %d a.log", round),
+			fmt.Appendf(nil, "round %d b.log", round),
+		)
+		sink.ExpectNoCalls(t)
+	}
+}
+
+// TestMaxBatchingEndOfPoll verifies that a poll stopped early by max_batches still
+// persists offsets and ages known files out of the tracker.
+func TestMaxBatchingEndOfPoll(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	cfg.MaxConcurrentFiles = 4 // 2 files per batch
+	cfg.MaxBatches = 1
+	cfg.PollsToArchive = 1
+	operator, sink := testManager(t, cfg)
+	persister := testutil.NewUnscopedMockPersister()
+	operator.persister = persister
+	operator.instantiateTracker(t.Context(), persister)
+
+	fileA := filetest.OpenFile(t, filepath.Join(tempDir, "a.log"))
+	fileB := filetest.OpenFile(t, filepath.Join(tempDir, "b.log"))
+	fileC := filetest.OpenFile(t, filepath.Join(tempDir, "c.log"))
+	filetest.WriteString(t, fileA, "a.log\n")
+	filetest.WriteString(t, fileB, "b.log\n")
+	filetest.WriteString(t, fileC, "c.log\n")
+
+	operator.poll(t.Context())
+	sink.ExpectTokens(t, []byte("a.log"), []byte("b.log"))
+
+	offsets, err := persister.Get(t.Context(), "knownFiles")
+	require.NoError(t, err)
+	require.NotNil(t, offsets, "offsets should be saved at the end of the poll")
+
+	archiveIndex, err := persister.Get(t.Context(), "knownFilesArchiveIndex")
+	require.NoError(t, err)
+	require.NotNil(t, archiveIndex, "known files should be rotated into the archive at the end of the poll")
+
+	// Remove a.log and add d.log so the batch limit is still reached on every poll.
+	require.NoError(t, fileA.Close())
+	require.NoError(t, os.Remove(fileA.Name()))
+	fileD := filetest.OpenFile(t, filepath.Join(tempDir, "d.log"))
+	filetest.WriteString(t, fileD, "d.log\n")
+
+	// a.log moves through all known file generations and is then archived,
+	// leaving only b.log and c.log tracked.
+	for range 3 {
+		operator.poll(t.Context())
+	}
+	require.Equal(t, 2, operator.tracker.TotalReaders())
+}
+
 // TestReadExistingLogsWithHeader tests that, when starting from beginning, we
 // read all the lines that are already there, and parses the headers
 func TestReadExistingLogsWithHeader(t *testing.T) {
