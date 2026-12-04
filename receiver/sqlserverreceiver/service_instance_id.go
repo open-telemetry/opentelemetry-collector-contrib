@@ -20,6 +20,42 @@ func isLocalhost(host string) bool {
 	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
+// resolveConfiguredHostPort parses the raw dial target from the configuration.
+// A named instance without an explicit port uses SQL Server Browser to resolve
+// its dynamic port, so callers must not dial the default port as a reachability
+// check in that case.
+func resolveConfiguredHostPort(cfg *Config) (host string, port int, dynamicPortInstance bool, err error) {
+	switch {
+	case cfg.DataSource != "":
+		config, parseErr := parseDataSource(string(cfg.DataSource))
+		if parseErr != nil {
+			return "", 0, false, fmt.Errorf("failed to parse datasource: %w", parseErr)
+		}
+		port = int(config.Port)
+		dynamicPortInstance = config.Instance != "" && port == 0
+		if port == 0 {
+			port = defaultSQLServerPort
+		}
+		return config.Host, port, dynamicPortInstance, nil
+	case cfg.Server != "":
+		port = int(cfg.Port)
+		if port == 0 {
+			port = defaultSQLServerPort
+		}
+		return cfg.Server, port, false, nil
+	case cfg.ComputerName != "":
+		return cfg.ComputerName, defaultSQLServerPort, false, nil
+	default:
+		return "", defaultSQLServerPort, false, nil
+	}
+}
+
+// resolveResourceHostPort returns the endpoint identity used in resource
+// attributes, with loopback hosts rewritten to the collector hostname.
+func resolveResourceHostPort(cfg *Config) (host string, port int, err error) {
+	return resolveServerEndpoint(cfg)
+}
+
 // resolveEndpoint parses the configured connection details into the host, named instance and port
 // that locate the monitored SQL Server instance. The named instance is only ever set when
 // connecting via a datasource; the port is returned as configured, so callers that need a concrete
