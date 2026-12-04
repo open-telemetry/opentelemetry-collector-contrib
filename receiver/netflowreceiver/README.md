@@ -112,6 +112,7 @@ The log record will have the following attributes (with examples):
 * **flow.out_if**: Int(10)
 * **flow.ip_tos**: Int(46)
 * **flow.ip_ttl**: Int(64)
+* **flow.ip_protocol**: Int(6)
 * **flow.ip_flags**: Int(2)
 * **flow.fragment_id**: Int(0)
 * **flow.fragment_offset**: Int(0)
@@ -133,6 +134,8 @@ The log record will have the following attributes (with examples):
 * **flow.forwarding_status**: Int(0)
 * **flow.observation_domain_id**: Int(0)
 * **flow.observation_point_id**: Int(0)
+
+`network.transport` holds the IANA keyword of the IP protocol, or `unknown` for a protocol number without one. `flow.ip_protocol` holds the protocol number itself.
 
 The log record timestamps will be:
 

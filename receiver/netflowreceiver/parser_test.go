@@ -118,6 +118,7 @@ func TestConvertToOtel(t *testing.T) {
 	expectedAttributes.PutInt("flow.out_if", 10)
 	expectedAttributes.PutInt("flow.ip_tos", 46)
 	expectedAttributes.PutInt("flow.ip_ttl", 64)
+	expectedAttributes.PutInt("flow.ip_protocol", 6)
 	expectedAttributes.PutInt("flow.ip_flags", 2)
 	expectedAttributes.PutInt("flow.fragment_id", 1000)
 	expectedAttributes.PutInt("flow.fragment_offset", 0)
@@ -141,6 +142,28 @@ func TestConvertToOtel(t *testing.T) {
 	expectedAttributes.PutInt("flow.observation_point_id", 2)
 
 	assert.Equal(t, expectedAttributes, record.Attributes())
+}
+
+func TestConvertToOtelUnnamedProtocol(t *testing.T) {
+	pm := &protoproducer.ProtoProducerMessage{
+		FlowMessage: flowpb.FlowMessage{
+			Proto: 253,
+		},
+	}
+
+	record := plog.NewLogRecord()
+	err := addMessageAttributes(pm, &record)
+	if err != nil {
+		t.Errorf("TestConvertToOtelUnnamedProtocol() error = %v", err)
+		return
+	}
+
+	transport, ok := record.Attributes().Get("network.transport")
+	assert.True(t, ok)
+	assert.Equal(t, "unknown", transport.Str())
+	protocol, ok := record.Attributes().Get("flow.ip_protocol")
+	assert.True(t, ok)
+	assert.Equal(t, int64(253), protocol.Int())
 }
 
 func TestEmptyConvertToOtel(t *testing.T) {
@@ -177,6 +200,7 @@ func TestEmptyConvertToOtel(t *testing.T) {
 	expectedAttributes.PutInt("flow.out_if", 0)
 	expectedAttributes.PutInt("flow.ip_tos", 0)
 	expectedAttributes.PutInt("flow.ip_ttl", 0)
+	expectedAttributes.PutInt("flow.ip_protocol", 0)
 	expectedAttributes.PutInt("flow.ip_flags", 0)
 	expectedAttributes.PutInt("flow.fragment_id", 0)
 	expectedAttributes.PutInt("flow.fragment_offset", 0)
