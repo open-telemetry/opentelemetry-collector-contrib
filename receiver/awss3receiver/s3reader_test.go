@@ -171,12 +171,14 @@ func Test_s3Reader_getObjectPrefixForTime(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			reader := s3TimeBasedReader{
-				logger:                         zap.NewNop(),
-				s3Prefix:                       test.args.s3Prefix,
-				s3PartitionFormat:              test.args.s3PartitionFormat,
-				S3PartitionTimeLocation:        test.args.location,
-				filePrefix:                     test.args.filePrefix,
-				filePrefixIncludeTelemetryType: test.args.includeTelemetryTypeSuffix,
+				logger: zap.NewNop(),
+				partitionCfg: partitionConfig{
+					prefix:                         test.args.s3Prefix,
+					partitionFormat:                test.args.s3PartitionFormat,
+					partitionTimeLocation:          test.args.location,
+					filePrefix:                     test.args.filePrefix,
+					filePrefixIncludeTelemetryType: test.args.includeTelemetryTypeSuffix,
+				},
 			}
 			result := reader.getObjectPrefixForTime(testTime, test.args.telemetryType)
 			require.Equal(t, test.want, result)
@@ -280,15 +282,17 @@ func Test_readTelemetryForTime(t *testing.T) {
 				}, nil
 			},
 		},
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		S3PartitionTimeLocation:        time.UTC,
-		s3Prefix:                       "",
-		filePrefix:                     "",
-		filePrefixIncludeTelemetryType: true,
-		startTime:                      testTime,
-		endTime:                        testTime.Add(time.Minute),
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			prefix:                         "",
+			filePrefix:                     "",
+			filePrefixIncludeTelemetryType: true,
+		},
+		startTime: testTime,
+		endTime:   testTime.Add(time.Minute),
 	}
 
 	dataCallbackKeys := make([]string, 0)
@@ -369,16 +373,18 @@ func Test_readTelemetryForTime_skipTaggedObjects(t *testing.T) {
 				return &s3.GetObjectTaggingOutput{TagSet: tagSet}, nil
 			},
 		},
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		S3PartitionTimeLocation:        time.UTC,
-		s3Prefix:                       "",
-		filePrefix:                     "",
-		filePrefixIncludeTelemetryType: true,
-		startTime:                      testTime,
-		endTime:                        testTime.Add(time.Minute),
-		skipIngestingTaggedObjects:     true,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			prefix:                         "",
+			filePrefix:                     "",
+			filePrefixIncludeTelemetryType: true,
+			skipIngestingTaggedObjects:     true,
+		},
+		startTime: testTime,
+		endTime:   testTime.Add(time.Minute),
 	}
 
 	dataCallbackKeys := make([]string, 0)
@@ -424,15 +430,17 @@ func Test_readTelemetryForTime_GetObjectError(t *testing.T) {
 				return nil, testError
 			},
 		},
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		S3PartitionTimeLocation:        time.UTC,
-		s3Prefix:                       "",
-		filePrefix:                     "",
-		filePrefixIncludeTelemetryType: true,
-		startTime:                      testTime,
-		endTime:                        testTime.Add(time.Minute),
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			prefix:                         "",
+			filePrefix:                     "",
+			filePrefixIncludeTelemetryType: true,
+		},
+		startTime: testTime,
+		endTime:   testTime.Add(time.Minute),
 	}
 
 	err := reader.readTelemetryForTime(t.Context(), testTime, "traces", func(_ context.Context, _ string, _ io.Reader) error {
@@ -463,15 +471,17 @@ func Test_readTelemetryForTime_ListObjectsNoResults(t *testing.T) {
 				}, nil
 			},
 		},
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		S3PartitionTimeLocation:        time.UTC,
-		s3Prefix:                       "",
-		filePrefix:                     "",
-		filePrefixIncludeTelemetryType: true,
-		startTime:                      testTime,
-		endTime:                        testTime.Add(time.Minute),
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			prefix:                         "",
+			filePrefix:                     "",
+			filePrefixIncludeTelemetryType: true,
+		},
+		startTime: testTime,
+		endTime:   testTime.Add(time.Minute),
 	}
 
 	err := reader.readTelemetryForTime(t.Context(), testTime, "traces", func(_ context.Context, _ string, _ io.Reader) error {
@@ -514,15 +524,17 @@ func Test_readTelemetryForTime_NextPageError(t *testing.T) {
 				}, nil
 			},
 		},
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		S3PartitionTimeLocation:        time.UTC,
-		s3Prefix:                       "",
-		filePrefix:                     "",
-		filePrefixIncludeTelemetryType: true,
-		startTime:                      testTime,
-		endTime:                        testTime.Add(time.Minute),
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			prefix:                         "",
+			filePrefix:                     "",
+			filePrefixIncludeTelemetryType: true,
+		},
+		startTime: testTime,
+		endTime:   testTime.Add(time.Minute),
 	}
 
 	err := reader.readTelemetryForTime(t.Context(), testTime, "traces", func(_ context.Context, _ string, _ io.Reader) error {
@@ -576,15 +588,17 @@ func Test_readAll(t *testing.T) {
 				}, nil
 			},
 		},
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "bucket",
-		s3Prefix:                       "",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		S3PartitionTimeLocation:        time.UTC,
-		filePrefix:                     "",
-		filePrefixIncludeTelemetryType: true,
-		startTime:                      testTime,
-		endTime:                        testTime.Add(time.Minute * 2),
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "bucket",
+			prefix:                         "",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefix:                     "",
+			filePrefixIncludeTelemetryType: true,
+		},
+		startTime: testTime,
+		endTime:   testTime.Add(time.Minute * 2),
 	}
 
 	dataCallbackKeys := make([]string, 0)
@@ -630,16 +644,18 @@ func Test_readAll_StatusMessages(t *testing.T) {
 				}, nil
 			},
 		},
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "bucket",
-		s3Prefix:                       "",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		S3PartitionTimeLocation:        time.UTC,
-		filePrefix:                     "",
-		filePrefixIncludeTelemetryType: true,
-		startTime:                      testTime,
-		endTime:                        testTime.Add(time.Minute * 2),
-		notifier:                       &notifier,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "bucket",
+			prefix:                         "",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefix:                     "",
+			filePrefixIncludeTelemetryType: true,
+		},
+		startTime: testTime,
+		endTime:   testTime.Add(time.Minute * 2),
+		notifier:  &notifier,
 	}
 
 	dataCallbackKeys := make([]string, 0)
@@ -706,16 +722,18 @@ func Test_readAll_ContextDone(t *testing.T) {
 				}, nil
 			},
 		},
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "bucket",
-		s3Prefix:                       "",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		S3PartitionTimeLocation:        time.UTC,
-		filePrefix:                     "",
-		filePrefixIncludeTelemetryType: true,
-		startTime:                      testTime,
-		endTime:                        testTime.Add(time.Minute * 2),
-		notifier:                       &notifier,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "bucket",
+			prefix:                         "",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefix:                     "",
+			filePrefixIncludeTelemetryType: true,
+		},
+		startTime: testTime,
+		endTime:   testTime.Add(time.Minute * 2),
+		notifier:  &notifier,
 	}
 
 	dataCallbackKeys := make([]string, 0)
@@ -782,13 +800,15 @@ func Test_readTelemetryForTime_WithTag(t *testing.T) {
 				return &s3.PutObjectTaggingOutput{}, nil
 			},
 		},
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		S3PartitionTimeLocation:        time.UTC,
-		filePrefix:                     "",
-		filePrefixIncludeTelemetryType: true,
-		tagObjectAfterIngestion:        true, // Enable tagging
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefix:                     "",
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true, // Enable tagging
+		},
 	}
 
 	testTime, err := time.Parse(time.RFC3339, "2023-01-02T03:04:05Z")
@@ -839,13 +859,15 @@ func Test_readTelemetryForTime_TagFailure(t *testing.T) {
 				return nil, errors.New("tagging failed")
 			},
 		},
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		S3PartitionTimeLocation:        time.UTC,
-		filePrefix:                     "",
-		filePrefixIncludeTelemetryType: true,
-		tagObjectAfterIngestion:        true, // Enable tagging
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefix:                     "",
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true, // Enable tagging
+		},
 	}
 
 	testTime, err := time.Parse(time.RFC3339, "2023-01-02T03:04:05Z")
@@ -896,14 +918,16 @@ func Test_readTelemetryForTime_GetTagError(t *testing.T) {
 				return nil, errors.New("failed to get object tags")
 			},
 		},
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		S3PartitionTimeLocation:        time.UTC,
-		filePrefix:                     "",
-		filePrefixIncludeTelemetryType: true,
-		tagObjectAfterIngestion:        true,
-		skipIngestingTaggedObjects:     true,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefix:                     "",
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true,
+			skipIngestingTaggedObjects:     true,
+		},
 	}
 
 	testTime, err := time.Parse(time.RFC3339, "2023-01-02T03:04:05Z")
