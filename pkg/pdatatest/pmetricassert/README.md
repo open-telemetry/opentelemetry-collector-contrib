@@ -34,10 +34,10 @@ The following are ignored:
 - the order of resources, scopes, metrics, and datapoints.
 
 `AssertMetrics` first runs `pmetrictest.ValidateMetrics` on the actual metrics
-and fails on a semantic error before comparing anything: two datapoints of one
-metric with the same attributes, more than one `ResourceMetrics`,
-`ScopeMetrics`, or `Metric` entry with the same identity, or an empty
-container.
+and fails on a semantic error before comparing anything. For example, it
+rejects two datapoints of one metric with the same attributes, more than one
+`ResourceMetrics`, `ScopeMetrics`, or `Metric` entry with the same identity,
+and an empty container. See `ValidateMetrics` for the full list of checks.
 
 Use `IncludeValues()` to write supported datapoint values, or
 `IncludeHistogramExplicitBounds()` to write histogram bounds without other
