@@ -1,5 +1,5 @@
 change_type: bug_fix
 component: pkg/stanza
 note: Exclude files with invalid ordering keys before applying the file limit.
-issues: [2]
+issues: [53946]
 change_logs: [user]
