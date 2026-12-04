@@ -8,9 +8,19 @@ status:
     development: [profiles]
   distributions: [contrib]
   codeowners:
-    active: [JaredTan95, blakerouse, carsonip, lahsivjar]
+    active: [JaredTan95, blakerouse, carsonip, lahsivjar, osullivandonal]
+
+feature_gates:
+  - id: exporter.elasticsearch.Exemplars
+    description: When enabled, exemplars are sent to ES
+    stage: alpha
+    from_version: "v0.167.0"
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52803
 
 attributes:
+  db.collection.name:
+    description: The index or data stream documents were written to, as reported in the bulk response `_index`, with backing and failure store indices folded into their data stream name. Only set when `telemetry::include_destination_index` is enabled.
+    type: string
   error.type:
     description: The type of error that occurred when processing the documents.
     type: string
@@ -48,6 +58,16 @@ telemetry:
         value_type: double
         bucket_boundaries: [0, 0.005, 0.010, 0.025, 0.050, 0.075, 0.100, 0.250, 0.500, 0.750, 1, 2.5, 5, 7.5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000]
       attributes: [outcome, http.response.status_code]
+    elasticsearch.datapoints.dropped:
+      prefix: otelcol.
+      stability: alpha
+      enabled: true
+      description: Number of dropped datapoints.
+      unit: "1"
+      sum:
+        value_type: int
+        monotonic: true
+      attributes: [error.type]
     elasticsearch.docs.processed:
       prefix: otelcol.
       stability: alpha
@@ -57,7 +77,7 @@ telemetry:
       sum:
         value_type: int
         monotonic: true
-      attributes: [outcome, http.response.status_code, failure_store, error.type]
+      attributes: [outcome, http.response.status_code, failure_store, error.type, db.collection.name]
     elasticsearch.docs.received:
       prefix: otelcol.
       stability: alpha
@@ -131,7 +151,3 @@ sending_queue:
 tests:
   config:
     endpoints: [http://localhost:9200]
-    mapping:
-      # Set mapping mode to otel, since the default ("none") does
-      # not support all signals.
-      mode: otel

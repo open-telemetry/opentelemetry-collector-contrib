@@ -25,7 +25,7 @@ func AssertEqualFluentClosedConnections(t *testing.T, tt *componenttest.Telemetr
 	want := metricdata.Metrics{
 		Name:        "otelcol_fluent_closed_connections",
 		Description: "Number of connections closed to the fluentforward receiver [Development]",
-		Unit:        "1",
+		Unit:        "{connection}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: false,
@@ -41,7 +41,7 @@ func AssertEqualFluentEventsParsed(t *testing.T, tt *componenttest.Telemetry, dp
 	want := metricdata.Metrics{
 		Name:        "otelcol_fluent_events_parsed",
 		Description: "Number of Fluent events parsed successfully [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: false,
@@ -57,7 +57,7 @@ func AssertEqualFluentOpenedConnections(t *testing.T, tt *componenttest.Telemetr
 	want := metricdata.Metrics{
 		Name:        "otelcol_fluent_opened_connections",
 		Description: "Number of connections opened to the fluentforward receiver [Development]",
-		Unit:        "1",
+		Unit:        "{connection}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: false,
@@ -73,7 +73,7 @@ func AssertEqualFluentParseFailures(t *testing.T, tt *componenttest.Telemetry, d
 	want := metricdata.Metrics{
 		Name:        "otelcol_fluent_parse_failures",
 		Description: "Number of times Fluent messages failed to be decoded [Development]",
-		Unit:        "1",
+		Unit:        "{failure}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: false,
@@ -89,7 +89,7 @@ func AssertEqualFluentRecordsGenerated(t *testing.T, tt *componenttest.Telemetry
 	want := metricdata.Metrics{
 		Name:        "otelcol_fluent_records_generated",
 		Description: "Number of log records generated from Fluent forward input [Development]",
-		Unit:        "1",
+		Unit:        "{record}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: false,
