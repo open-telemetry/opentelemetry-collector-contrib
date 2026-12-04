@@ -4,13 +4,14 @@
 package internal
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
 )
 
@@ -75,10 +76,11 @@ func makeResourceWithJobInstanceScheme(def *jobInstanceDefinition, hasHost bool)
 
 func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 	tests := []struct {
-		name, job string
-		instance  string
-		sdLabels  labels.Labels
-		want      pcommon.Resource
+		name, job   string
+		instance    string
+		sdLabels    labels.Labels
+		want        pcommon.Resource
+		wantPortInt int64
 	}{
 		{
 			name: "all attributes proper",
@@ -86,6 +88,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
 				"job", "hostname:8888", "hostname", "http", "8888",
 			}, true),
+			wantPortInt: 8888,
 		},
 		{
 			name: "missing port",
@@ -95,11 +98,26 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			}, true),
 		},
 		{
+			name: "non-numeric port",
+			job:  "job", instance: "my-service:prod", sdLabels: labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
+			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
+				"job", "my-service:prod", "my-service", "http", "prod",
+			}, true),
+		},
+		{
+			name: "out-of-range port",
+			job:  "job", instance: "hostname:70000", sdLabels: labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
+			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
+				"job", "hostname:70000", "hostname", "http", "70000",
+			}, true),
+		},
+		{
 			name: "blank scheme",
 			job:  "job", instance: "myinstance:443", sdLabels: labels.New(labels.Label{Name: "__scheme__", Value: ""}),
 			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
 				"job", "myinstance:443", "myinstance", "", "443",
 			}, true),
+			wantPortInt: 443,
 		},
 		{
 			name: "blank instance, blank scheme",
@@ -121,6 +139,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
 				"job", "0.0.0.0:8888", "", "http", "8888",
 			}, false),
+			wantPortInt: 8888,
 		},
 		{
 			name: "localhost",
@@ -128,6 +147,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			want: makeResourceWithJobInstanceScheme(&jobInstanceDefinition{
 				"job", "localhost:8888", "", "http", "8888",
 			}, false),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes daemonset pod",
@@ -151,6 +171,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 				ds:        "my-pod",
 				ns:        "kube-system",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes replicaset pod",
@@ -174,6 +195,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 				rs:        "my-pod",
 				ns:        "kube-system",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes statefulset pod",
@@ -197,6 +219,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 				ss:        "my-pod",
 				ns:        "kube-system",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes job pod",
@@ -220,6 +243,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 				job:       "my-pod",
 				ns:        "kube-system",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes cronjob pod",
@@ -243,6 +267,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 				cronjob:   "my-pod",
 				ns:        "kube-system",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes node (e.g. kubelet)",
@@ -255,6 +280,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			}, &k8sResourceDefinition{
 				node: "k8s-node-123",
 			}),
+			wantPortInt: 8888,
 		},
 		{
 			name: "kubernetes service endpoint",
@@ -267,6 +293,7 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			}, &k8sResourceDefinition{
 				node: "k8s-node-123",
 			}),
+			wantPortInt: 8888,
 		},
 	}
 
@@ -275,15 +302,31 @@ func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
 			got := CreateResource(tt.job, tt.instance, "", "", tt.sdLabels)
 			require.Equal(t, tt.want.Attributes().AsRaw(), got.Attributes().AsRaw())
 		})
+		t.Run(tt.name+"/emit_port_as_int", func(t *testing.T) {
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
+
+			got := CreateResource(tt.job, tt.instance, "", "", tt.sdLabels)
+			want := tt.want.Attributes().AsRaw()
+			if tt.wantPortInt > 0 {
+				want["server.port"] = tt.wantPortInt
+			} else {
+				delete(want, "server.port")
+			}
+			require.Equal(t, want, got.Attributes().AsRaw())
+
+			portVal, ok := got.Attributes().Get("server.port")
+			require.Equal(t, tt.wantPortInt > 0, ok)
+			if tt.wantPortInt > 0 {
+				require.Equal(t, pcommon.ValueTypeInt, portVal.Type())
+				require.Equal(t, tt.wantPortInt, portVal.Int())
+			}
+		})
 	}
 }
 
 func TestCreateResourceWithTargetURL(t *testing.T) {
-	err := featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), true)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), false))
-	})
+	require.False(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate.IsEnabled(), "alpha feature gate must be disabled by default")
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, true))
 
 	tests := []struct {
 		name          string
@@ -293,6 +336,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 		targetScheme  string
 		sdLabels      labels.Labels
 		want          map[string]any
+		wantPortInt   int64
 	}{
 		{
 			name:          "Host with port",
@@ -308,6 +352,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "8080",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 8080,
 		},
 		{
 			name:          "Relabeled non-host:port instance",
@@ -323,6 +368,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "8080",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 8080,
 		},
 		{
 			name:          "Relabeled targetScheme overrides sdLabels __scheme__",
@@ -338,6 +384,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "8443",
 				"url.scheme":          "https",
 			},
+			wantPortInt: 8443,
 		},
 		{
 			name:          "Dropped targetScheme does not fall back to sdLabels",
@@ -352,6 +399,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.address":      "example.com",
 				"server.port":         "8080",
 			},
+			wantPortInt: 8080,
 		},
 		{
 			name:          "IPv6 with port",
@@ -367,6 +415,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "9090",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 9090,
 		},
 		{
 			name:          "Portless hostname",
@@ -422,6 +471,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "9090",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 9090,
 		},
 		{
 			name:          "Loopback IPv4 with port 127.0.0.1:9090",
@@ -436,6 +486,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "9090",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 9090,
 		},
 		{
 			name:          "Unspecified IPv6 with port [::]:9090",
@@ -450,6 +501,7 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"server.port":         "9090",
 				"url.scheme":          "http",
 			},
+			wantPortInt: 9090,
 		},
 		{
 			name:          "Unix socket / empty targetAddress omits server.address and server.port",
@@ -464,6 +516,50 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 				"url.scheme":          "http",
 			},
 		},
+		{
+			name:          "Port 0",
+			job:           "job",
+			instance:      "example.com:0",
+			targetAddress: "example.com:0",
+			targetScheme:  "http",
+			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
+			want: map[string]any{
+				"service.name":        "job",
+				"service.instance.id": "example.com:0",
+				"server.address":      "example.com",
+				"server.port":         "0",
+				"url.scheme":          "http",
+			},
+		},
+		{
+			name:          "Non-numeric port",
+			job:           "job",
+			instance:      "example.com:http",
+			targetAddress: "example.com:http",
+			targetScheme:  "http",
+			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
+			want: map[string]any{
+				"service.name":        "job",
+				"service.instance.id": "example.com:http",
+				"server.address":      "example.com",
+				"server.port":         "http",
+				"url.scheme":          "http",
+			},
+		},
+		{
+			name:          "Trailing colon empty port",
+			job:           "job",
+			instance:      "example.com:",
+			targetAddress: "example.com:",
+			targetScheme:  "http",
+			sdLabels:      labels.New(labels.Label{Name: "__scheme__", Value: "http"}),
+			want: map[string]any{
+				"service.name":        "job",
+				"service.instance.id": "example.com:",
+				"server.address":      "example.com",
+				"url.scheme":          "http",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -471,5 +567,49 @@ func TestCreateResourceWithTargetURL(t *testing.T) {
 			got := CreateResource(tt.job, tt.instance, tt.targetAddress, tt.targetScheme, tt.sdLabels)
 			require.Equal(t, tt.want, got.Attributes().AsRaw())
 		})
+		t.Run(tt.name+"/emit_port_as_int", func(t *testing.T) {
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
+
+			got := CreateResource(tt.job, tt.instance, tt.targetAddress, tt.targetScheme, tt.sdLabels)
+			want := maps.Clone(tt.want)
+			if tt.wantPortInt > 0 {
+				want["server.port"] = tt.wantPortInt
+			} else {
+				delete(want, "server.port")
+			}
+			require.Equal(t, want, got.Attributes().AsRaw())
+
+			portVal, ok := got.Attributes().Get("server.port")
+			require.Equal(t, tt.wantPortInt > 0, ok)
+			if tt.wantPortInt > 0 {
+				require.Equal(t, pcommon.ValueTypeInt, portVal.Type())
+				require.Equal(t, tt.wantPortInt, portVal.Int())
+			}
+		})
+	}
+}
+
+func TestParseServerPort(t *testing.T) {
+	tests := []struct {
+		port   string
+		want   int64
+		wantOK bool
+	}{
+		{port: "1", want: 1, wantOK: true},
+		{port: "8080", want: 8080, wantOK: true},
+		{port: "65535", want: 65535, wantOK: true},
+		{port: "08080", want: 8080, wantOK: true},
+		{port: "0", wantOK: false},
+		{port: "65536", wantOK: false},
+		{port: "-80", wantOK: false},
+		{port: "+8080", wantOK: false},
+		{port: "http", wantOK: false},
+		{port: "", wantOK: false},
+	}
+
+	for _, tt := range tests {
+		got, ok := parseServerPort(tt.port)
+		require.Equal(t, tt.wantOK, ok, "port=%q", tt.port)
+		require.Equal(t, tt.want, got, "port=%q", tt.port)
 	}
 }
