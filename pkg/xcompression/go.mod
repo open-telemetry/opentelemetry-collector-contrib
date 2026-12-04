@@ -6,7 +6,7 @@ require (
 	github.com/klauspost/compress v1.20.5
 	github.com/pierrec/lz4 v2.6.1+incompatible
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261203103250-3502ec9ed331
 	go.uber.org/goleak v1.3.0
 )
 
