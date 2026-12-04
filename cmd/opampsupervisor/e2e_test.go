@@ -3818,6 +3818,77 @@ func TestSupervisorFallbackDisablesAfterFirstConnect(t *testing.T) {
 	}, 3*time.Second, 200*time.Millisecond, "Fallback config should not be re-applied after initial connection")
 }
 
+func TestSupervisorKeepsFallbackUntilRemoteConfig(t *testing.T) {
+	storageDir := t.TempDir()
+
+	fallbackPort, err := findRandomPort()
+	require.NoError(t, err)
+
+	fallbackConfigPath, _, _ := createFallbackCollectorConf(t, strconv.Itoa(fallbackPort))
+
+	server := newUnstartedOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{})
+	defer server.shutdown()
+
+	s, cfg := newSupervisor(t, "fallback", map[string]string{
+		"url":                     server.addr,
+		"storage_dir":             storageDir,
+		"startup_fallback_config": escapePathStringForWin(fallbackConfigPath),
+		"keep_startup_fallback_until_remote_config": "true",
+	})
+	require.True(t, cfg.Agent.KeepStartupFallbackUntilRemoteConfig)
+
+	require.NoError(t, s.Start(t.Context()))
+	defer s.Shutdown()
+
+	require.Eventually(t, func() bool {
+		return healthCheckOK(fallbackPort)
+	}, 10*time.Second, 500*time.Millisecond, "Collector did not start with fallback config")
+
+	// Connecting to the server without receiving a remote config must not
+	// replace the fallback config.
+	server.start()
+	waitForSupervisorConnection(server.supervisorConnected, true)
+
+	require.Never(t, func() bool {
+		return !healthCheckOK(fallbackPort)
+	}, 3*time.Second, 200*time.Millisecond, "Fallback config was dropped after connecting without a remote config")
+
+	// An empty remote config must not replace the fallback config either. Some
+	// servers send a single config file with an empty body when nothing is assigned.
+	server.sendToSupervisor(&protobufs.ServerToAgent{
+		RemoteConfig: &protobufs.AgentRemoteConfig{
+			Config: &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{
+				"": {Body: []byte{}},
+			}},
+			ConfigHash: []byte("empty"),
+		},
+	})
+
+	require.Never(t, func() bool {
+		return !healthCheckOK(fallbackPort)
+	}, 3*time.Second, 200*time.Millisecond, "Fallback config was dropped after receiving an empty remote config")
+
+	// A non-empty remote config replaces the fallback config.
+	remoteCfg, remoteHash, remotePort := createHealthCheckCollectorConf(t, false)
+	server.sendToSupervisor(&protobufs.ServerToAgent{
+		RemoteConfig: &protobufs.AgentRemoteConfig{
+			Config: &protobufs.AgentConfigMap{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
+					"": {Body: remoteCfg.Bytes()},
+				},
+			},
+			ConfigHash: remoteHash,
+		},
+	})
+
+	require.Eventually(t, func() bool {
+		return healthCheckOK(remotePort)
+	}, 10*time.Second, 500*time.Millisecond, "Collector did not switch to the remote config")
+	require.Eventually(t, func() bool {
+		return !healthCheckOK(fallbackPort)
+	}, 10*time.Second, 500*time.Millisecond, "Fallback config still active after receiving a remote config")
+}
+
 func TestSupervisorValidatesConfigBeforeApplying(t *testing.T) {
 	modes := getTestModes()
 

@@ -25,6 +25,9 @@ agent:
   {{- end }}
   startup_fallback_configs:
     - '{{.startup_fallback_config}}'
+  {{- if .keep_startup_fallback_until_remote_config }}
+  keep_startup_fallback_until_remote_config: {{ .keep_startup_fallback_until_remote_config }}
+  {{- end }}
   {{- if .use_hup_config_reload }}
   use_hup_config_reload: {{ .use_hup_config_reload }}
   {{- end }}
