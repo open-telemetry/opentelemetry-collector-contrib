@@ -10,11 +10,14 @@ $defs:
       threshold:
         type: integer
   transport_config:
-    description: TransportConfig extends configgrpc.ClientConfig with additional HTTP-specific settings
+    description: TransportConfig extends configgrpc.ClientConfig with additional HTTP-specific
+      settings
     type: object
     properties:
       accept_encoding:
-        description: AcceptEncoding specifies the compression encoding to accept for gRPC responses. Defaults to "gzip" if not set. Only used when protocol is "grpc".
+        description: AcceptEncoding specifies the compression encoding to accept for
+          gRPC responses. Defaults to "gzip" if not set. Only used when protocol is
+          "grpc".
         type: string
       proxy_url:
         description: The following fields are only used when protocol is "http"
@@ -31,7 +34,10 @@ properties:
     description: Default Coralogix application and subsystem name values.
     type: string
   application_name_attributes:
-    description: 'Ordered list of Resource attributes that are used for Coralogix AppName and SubSystem values. The first non-empty Resource attribute is used. Example: AppNameAttributes: ["k8s.namespace.name", "service.namespace"] Example: SubSystemAttributes: ["k8s.deployment.name", "k8s.daemonset.name", "service.name"]'
+    description: 'Ordered list of Resource attributes that are used for Coralogix
+      AppName and SubSystem values. The first non-empty Resource attribute is used.
+      Example: AppNameAttributes: ["k8s.namespace.name", "service.namespace"] Example:
+      SubSystemAttributes: ["k8s.deployment.name", "k8s.daemonset.name", "service.name"]'
     type: array
     items:
       type: string
@@ -51,7 +57,12 @@ properties:
     description: Your Coralogix private key (sensitive) for authentication
     $ref: go.opentelemetry.io/collector/config/configopaque.string
   private_link:
-    description: PrivateLink, when enabled, automatically routes telemetry to the AWS PrivateLink ingress endpoint (ingress.private.<domain>) for the configured domain. AWS PrivateLink provides private connectivity between VPCs, supported AWS services, and on-premises networks without exposing traffic to the public internet. If the domain already contains "private.", no additional prefix is added. For up-to-date PrivateLink endpoints, see https://coralogix.com/docs/integrations/aws/aws-privatelink/aws-privatelink/#privatelink-endpoints
+    description: PrivateLink, when enabled, automatically routes telemetry to the
+      AWS PrivateLink ingress endpoint (ingress.private.<domain>) for the configured
+      domain. AWS PrivateLink provides private connectivity between VPCs, supported
+      AWS services, and on-premises networks without exposing traffic to the public
+      internet. If the domain already contains "private.", no additional prefix is
+      added. For up-to-date PrivateLink endpoints, see https://coralogix.com/docs/integrations/aws/aws-privatelink/aws-privatelink/#privatelink-endpoints
     type: boolean
   profiles:
     description: The Coralogix profiles ingress endpoint (gRPC only)

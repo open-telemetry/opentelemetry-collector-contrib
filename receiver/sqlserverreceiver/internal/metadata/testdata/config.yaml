@@ -46,6 +46,9 @@ all_set:
       attributes: ["database.status"]
     sqlserver.database.execution.errors:
       enabled: true
+    sqlserver.database.file.size:
+      enabled: true
+      attributes: ["file_type"]
     sqlserver.database.full_scan.rate:
       enabled: true
     sqlserver.database.io:
@@ -65,6 +68,8 @@ all_set:
     sqlserver.database.tempdb.version_store.generation.rate:
       enabled: true
     sqlserver.database.tempdb.version_store.size:
+      enabled: true
+    sqlserver.database.transactions.active:
       enabled: true
     sqlserver.deadlock.rate:
       enabled: true
@@ -125,6 +130,7 @@ all_set:
       enabled: true
     sqlserver.lock.wait.count:
       enabled: true
+      attributes: ["sqlserver.workload_group.name"]
     sqlserver.lock.wait.rate:
       enabled: true
     sqlserver.lock.wait_time.avg:
@@ -148,6 +154,7 @@ all_set:
       attributes: ["page.pool"]
     sqlserver.memory.usage:
       enabled: true
+      attributes: ["sqlserver.resource_pool.name"]
     sqlserver.os.wait.duration:
       enabled: true
       attributes: ["wait.category","wait.type"]
@@ -329,6 +336,9 @@ reaggregate_set:
       attributes: []
     sqlserver.database.execution.errors:
       enabled: true
+    sqlserver.database.file.size:
+      enabled: true
+      attributes: []
     sqlserver.database.full_scan.rate:
       enabled: true
     sqlserver.database.io:
@@ -348,6 +358,8 @@ reaggregate_set:
     sqlserver.database.tempdb.version_store.generation.rate:
       enabled: true
     sqlserver.database.tempdb.version_store.size:
+      enabled: true
+    sqlserver.database.transactions.active:
       enabled: true
     sqlserver.deadlock.rate:
       enabled: true
@@ -408,6 +420,7 @@ reaggregate_set:
       enabled: true
     sqlserver.lock.wait.count:
       enabled: true
+      attributes: []
     sqlserver.lock.wait.rate:
       enabled: true
     sqlserver.lock.wait_time.avg:
@@ -431,6 +444,7 @@ reaggregate_set:
       attributes: []
     sqlserver.memory.usage:
       enabled: true
+      attributes: []
     sqlserver.os.wait.duration:
       enabled: true
       attributes: []
@@ -612,6 +626,9 @@ none_set:
       attributes: ["database.status"]
     sqlserver.database.execution.errors:
       enabled: false
+    sqlserver.database.file.size:
+      enabled: false
+      attributes: ["file_type"]
     sqlserver.database.full_scan.rate:
       enabled: false
     sqlserver.database.io:
@@ -631,6 +648,8 @@ none_set:
     sqlserver.database.tempdb.version_store.generation.rate:
       enabled: false
     sqlserver.database.tempdb.version_store.size:
+      enabled: false
+    sqlserver.database.transactions.active:
       enabled: false
     sqlserver.deadlock.rate:
       enabled: false
@@ -691,6 +710,7 @@ none_set:
       enabled: false
     sqlserver.lock.wait.count:
       enabled: false
+      attributes: ["sqlserver.workload_group.name"]
     sqlserver.lock.wait.rate:
       enabled: false
     sqlserver.lock.wait_time.avg:
@@ -714,6 +734,7 @@ none_set:
       attributes: ["page.pool"]
     sqlserver.memory.usage:
       enabled: false
+      attributes: ["sqlserver.resource_pool.name"]
     sqlserver.os.wait.duration:
       enabled: false
       attributes: ["wait.category","wait.type"]
