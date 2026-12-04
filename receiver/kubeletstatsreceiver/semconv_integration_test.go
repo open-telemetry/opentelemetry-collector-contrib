@@ -48,6 +48,14 @@ var semconvV1CompliantMetrics = []string{
 	"container.memory.rss",
 	"container.memory.usage",
 	"container.memory.working_set",
+	"k8s.node.memory.available",
+	"k8s.node.memory.rss",
+	"k8s.node.memory.usage",
+	"k8s.node.memory.working_set",
+	"k8s.pod.memory.available",
+	"k8s.pod.memory.rss",
+	"k8s.pod.memory.usage",
+	"k8s.pod.memory.working_set",
 }
 
 // TestSemconvCompliance checks the container, pod and node metrics, and the

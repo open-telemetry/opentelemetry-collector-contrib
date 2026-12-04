@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -101,11 +100,19 @@ func TestScraper(t *testing.T) {
 }
 
 func TestScraperWithV1K8sConventions(t *testing.T) {
-	v1Metrics := []string{
-		"container.memory.available",
-		"container.memory.rss",
-		"container.memory.usage",
-		"container.memory.working_set",
+	wantMetricCounts := map[string]int{
+		"container.memory.available":   numContainers,
+		"container.memory.rss":         numContainers,
+		"container.memory.usage":       numContainers,
+		"container.memory.working_set": numContainers,
+		"k8s.node.memory.available":    numNodes,
+		"k8s.node.memory.rss":          numNodes,
+		"k8s.node.memory.usage":        numNodes,
+		"k8s.node.memory.working_set":  numNodes,
+		"k8s.pod.memory.available":     numPods,
+		"k8s.pod.memory.rss":           numPods,
+		"k8s.pod.memory.usage":         numPods,
+		"k8s.pod.memory.working_set":   numPods,
 	}
 	tests := []struct {
 		name     string
@@ -123,9 +130,7 @@ func TestScraperWithV1K8sConventions(t *testing.T) {
 				&fakeRestClient{advanceCPU: true},
 				receivertest.NewNopSettings(metadata.Type),
 				&scraperOptions{
-					metricGroupsToCollect: map[kubelet.MetricGroup]bool{
-						kubelet.ContainerMetricGroup: true,
-					},
+					metricGroupsToCollect: allMetricGroups,
 				},
 				metadata.NewDefaultMetricsBuilderConfig(),
 				"worker-42",
@@ -137,30 +142,31 @@ func TestScraperWithV1K8sConventions(t *testing.T) {
 			require.NoError(t, err)
 			// Legacy and v1 metrics share the same name, so only the v1 version is
 			// emitted and the number of data points stays the same.
-			require.Equal(t, numContainers*containerMetrics, md.DataPointCount())
+			require.Equal(t, dataLen, md.DataPointCount())
 
 			found := map[string]int{}
-			rms := md.ResourceMetrics()
-			for i := 0; i < rms.Len(); i++ {
-				sms := rms.At(i).ScopeMetrics()
-				for j := 0; j < sms.Len(); j++ {
-					ms := sms.At(j).Metrics()
-					for k := 0; k < ms.Len(); k++ {
-						m := ms.At(k)
-						if !slices.Contains(v1Metrics, m.Name()) {
+			for _, rm := range md.ResourceMetrics().All() {
+				for _, sm := range rm.ScopeMetrics().All() {
+					for _, m := range sm.Metrics().All() {
+						if _, ok := wantMetricCounts[m.Name()]; !ok {
 							continue
 						}
 						found[m.Name()]++
 						require.Equal(t, pmetric.MetricTypeSum, m.Type(), m.Name())
+						require.Equal(t, "By", m.Unit(), m.Name())
 						require.False(t, m.Sum().IsMonotonic(), m.Name())
 						require.Equal(t, pmetric.AggregationTemporalityCumulative, m.Sum().AggregationTemporality(), m.Name())
+						require.Equal(t, 1, m.Sum().DataPoints().Len(), m.Name())
 					}
 				}
 			}
-			for _, name := range v1Metrics {
-				require.Equal(t, numContainers, found[name], name)
-			}
+			require.Equal(t, wantMetricCounts, found)
 
+			// The golden file covers only container resources.
+			md.ResourceMetrics().RemoveIf(func(rm pmetric.ResourceMetrics) bool {
+				_, ok := rm.Resource().Attributes().Get("k8s.container.name")
+				return !ok
+			})
 			expectedFile := filepath.Join("testdata", "scraper", "test_scraper_with_v1_k8s_conventions_expected.yaml")
 
 			// Uncomment to regenerate '*_expected.yaml' files
