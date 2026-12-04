@@ -144,6 +144,13 @@ func WithStatementSequenceErrorMode(errorMode ottl.ErrorMode) StatementSequenceO
 	}
 }
 
+// WithStatementSequenceOnFailure sets a function called each time a statement of the sequence returns an error.
+func WithStatementSequenceOnFailure(onFailure ottl.OnFailureFunc) StatementSequenceOption {
+	return func(s *ottl.StatementSequence[*TransformContext]) {
+		ottl.WithStatementSequenceOnFailure[*TransformContext](onFailure)(s)
+	}
+}
+
 // NewStatementSequence creates a new statement sequence with the provided statements and options.
 func NewStatementSequence(statements []*ottl.Statement[*TransformContext], telemetrySettings component.TelemetrySettings, options ...StatementSequenceOption) ottl.StatementSequence[*TransformContext] {
 	s := ottl.NewStatementSequence(statements, telemetrySettings)
@@ -160,6 +167,13 @@ type ConditionSequenceOption func(*ottl.ConditionSequence[*TransformContext])
 func WithConditionSequenceErrorMode(errorMode ottl.ErrorMode) ConditionSequenceOption {
 	return func(c *ottl.ConditionSequence[*TransformContext]) {
 		ottl.WithConditionSequenceErrorMode[*TransformContext](errorMode)(c)
+	}
+}
+
+// WithConditionSequenceOnFailure sets a function called each time a condition of the sequence returns an error.
+func WithConditionSequenceOnFailure(onFailure ottl.OnFailureFunc) ConditionSequenceOption {
+	return func(c *ottl.ConditionSequence[*TransformContext]) {
+		ottl.WithConditionSequenceOnFailure[*TransformContext](onFailure)(c)
 	}
 }
 

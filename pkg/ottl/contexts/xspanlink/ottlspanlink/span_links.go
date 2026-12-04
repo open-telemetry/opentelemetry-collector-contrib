@@ -134,6 +134,12 @@ func WithStatementSequenceErrorMode(errorMode ottl.ErrorMode) StatementSequenceO
 	}
 }
 
+func WithStatementSequenceOnFailure(onFailure ottl.OnFailureFunc) StatementSequenceOption {
+	return func(s *ottl.StatementSequence[*TransformContext]) {
+		ottl.WithStatementSequenceOnFailure[*TransformContext](onFailure)(s)
+	}
+}
+
 func NewStatementSequence(statements []*ottl.Statement[*TransformContext], telemetrySettings component.TelemetrySettings, options ...StatementSequenceOption) ottl.StatementSequence[*TransformContext] {
 	s := ottl.NewStatementSequence(statements, telemetrySettings)
 	for _, op := range options {
@@ -147,6 +153,12 @@ type ConditionSequenceOption func(*ottl.ConditionSequence[*TransformContext])
 func WithConditionSequenceErrorMode(errorMode ottl.ErrorMode) ConditionSequenceOption {
 	return func(c *ottl.ConditionSequence[*TransformContext]) {
 		ottl.WithConditionSequenceErrorMode[*TransformContext](errorMode)(c)
+	}
+}
+
+func WithConditionSequenceOnFailure(onFailure ottl.OnFailureFunc) ConditionSequenceOption {
+	return func(c *ottl.ConditionSequence[*TransformContext]) {
+		ottl.WithConditionSequenceOnFailure[*TransformContext](onFailure)(c)
 	}
 }
 
