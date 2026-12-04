@@ -230,6 +230,11 @@ type Agent struct {
 	// StartupFallbackConfigs is an ordered list of fallback configuration files to use
 	// when the OpAMP server is unreachable. Configs are merged in order.
 	StartupFallbackConfigs []string `mapstructure:"startup_fallback_configs"`
+	// KeepStartupFallbackUntilRemoteConfig keeps the startup fallback configuration
+	// active after the first successful OpAMP connection until a remote configuration
+	// with a non-empty config map is received. By default the Supervisor leaves the
+	// fallback as soon as it connects to the OpAMP server.
+	KeepStartupFallbackUntilRemoteConfig bool `mapstructure:"keep_startup_fallback_until_remote_config"`
 	// Package configures how collector executable updates are formatted and verified.
 	Package AgentPackage `mapstructure:"package"`
 }

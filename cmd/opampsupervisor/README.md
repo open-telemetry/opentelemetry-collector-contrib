@@ -219,6 +219,7 @@ agent:
 | Option | Description |
 |--------|-------------|
 | `startup_fallback_configs` | List of paths to startup fallback configuration files to use. If more than one path is specified, they are merged in order. Together, these must form a complete, standalone Collector configuration. |
+| `keep_startup_fallback_until_remote_config` | When `true`, the startup fallback configuration stays active after the first successful connection to the OpAMP server until a remote configuration with a non-empty config map is received. When `false` (default), the Supervisor leaves the fallback configuration as soon as it connects. |
 
 ### Important Notes
 
