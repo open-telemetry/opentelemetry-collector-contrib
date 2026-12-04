@@ -18,6 +18,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configretry"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
@@ -625,7 +626,7 @@ func TestProcessPartitionBatchSkipConsume(t *testing.T) {
 	})
 
 	t.Run("pause does not remember", func(t *testing.T) {
-		consumer, _, partitionConsumer, _ := newMaxInFlightConsumer(t, inFlight)
+		consumer, _, partitionConsumer, telemetry := newMaxInFlightConsumer(t, inFlight)
 		consumer.config.ErrorBackOff.Enabled = false
 		entered := make(chan struct{}, 8)
 		releases := make([]chan struct{}, 5)
@@ -676,11 +677,12 @@ func TestProcessPartitionBatchSkipConsume(t *testing.T) {
 		require.Nil(t, result.rewindRecord)
 		require.Equal(t, int64(1), calls[3].Load())
 		require.Nil(t, partitionConsumer.skipConsume, "pause path must not remember finished offsets")
+		metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, telemetry, []metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
 	})
 
 	t.Run("later fail drops prefix skip", func(t *testing.T) {
 		consumer, kafkaClient, partitionConsumer, _ := newMaxInFlightConsumer(t, inFlight)
-		partitionConsumer.skipConsume = map[int64]struct{}{3: {}}
+		partitionConsumer.skipConsume = map[int64]bool{3: false}
 		calls := make([]atomic.Int64, 5)
 		consumer.consumeMessage = func(_ context.Context, record *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			calls[record.Offset].Add(1)
@@ -700,6 +702,168 @@ func TestProcessPartitionBatchSkipConsume(t *testing.T) {
 		require.Len(t, marked, 1)
 		require.Equal(t, int64(4), marked[0].Offset)
 	})
+}
+
+func TestProcessPartitionBatchSkippedBehindHole(t *testing.T) {
+	const topic = "test"
+	permanent := consumererror.NewPermanent(errors.New("refused"))
+
+	newConsumer := func(t *testing.T) (*franzConsumer, *kgo.Client, *pc, *componenttest.Telemetry, chan error) {
+		consumer, kafkaClient, partitionConsumer, telemetry := newMaxInFlightConsumer(t, 2)
+		consumer.config.MessageMarking.OnPermanentError = true
+		release := make(chan error, 1)
+		consumer.consumeMessage = func(_ context.Context, record *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
+			switch record.Offset {
+			case 0:
+				return <-release
+			case 1:
+				return permanent
+			default:
+				return nil
+			}
+		}
+		return consumer, kafkaClient, partitionConsumer, telemetry, release
+	}
+
+	// first runs the batch, waits until offsets 1 and 2 are done behind the
+	// blocked offset 0, then fails offset 0 and returns the batch result.
+	first := func(t *testing.T, consumer *franzConsumer, partitionConsumer *pc, release chan error) partitionBatchResult {
+		t.Helper()
+		done := make(chan partitionBatchResult, 1)
+		go func() { done <- consumer.processPartitionBatch(partitionConsumer, offsetBatch(3)) }()
+		require.Eventually(t, func() bool {
+			w := partitionConsumer.window
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return len(w.entries) == 3 && w.entries[1].done && w.entries[2].done
+		}, 10*time.Second, time.Millisecond, "offsets 1 and 2 did not finish behind the hole")
+		release <- errors.New("boom")
+		select {
+		case result := <-done:
+			return result
+		case <-time.After(10 * time.Second):
+			t.Fatal("batch did not return")
+			return partitionBatchResult{}
+		}
+	}
+
+	t.Run("rewind counts on replay", func(t *testing.T) {
+		consumer, kafkaClient, partitionConsumer, telemetry, release := newConsumer(t)
+		result := first(t, consumer, partitionConsumer, release)
+		require.NotNil(t, result.rewindRecord)
+		require.Equal(t, int64(0), result.rewindRecord.Offset)
+		require.Equal(t, map[int64]bool{1: true, 2: false}, partitionConsumer.skipConsume)
+		require.Empty(t, kafkaClient.MarkedOffsets()[topic])
+		requireNoDropped(t, telemetry)
+
+		release <- nil
+		result = consumer.processPartitionBatch(partitionConsumer, offsetBatch(3))
+		require.Nil(t, result.rewindRecord)
+		requireMarked(t, kafkaClient, 3)
+		metadatatest.AssertEqualKafkaReceiverRecordsDropped(t, telemetry, []metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
+	})
+
+	t.Run("pause leaves it to the next owner", func(t *testing.T) {
+		consumer, kafkaClient, partitionConsumer, telemetry, release := newConsumer(t)
+		consumer.config.ErrorBackOff.Enabled = false
+		result := first(t, consumer, partitionConsumer, release)
+		require.True(t, result.terminal)
+		require.Nil(t, partitionConsumer.skipConsume)
+		require.Empty(t, kafkaClient.MarkedOffsets()[topic])
+		requireNoDropped(t, telemetry)
+		metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, telemetry, []metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
+
+		partitionConsumer.cancelContext(errors.New("stopping processing: terminal partition error"))
+		consumer.mu.Lock()
+		consumer.storeAssignmentSnapshot()
+		consumer.mu.Unlock()
+		metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, telemetry, []metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
+
+		// Simulate a lost callback.
+		consumer.lost(t.Context(), nil, map[string][]int32{topic: {0}}, true)
+		require.False(t, partitionConsumer.paused.Load())
+		_, err := telemetry.GetMetric("otelcol_kafka_receiver_partition_paused")
+		require.Error(t, err, "revoked partition must not be reported")
+	})
+}
+
+func TestCancelledBackoffCountsPremarkedDrop(t *testing.T) {
+	const topic = "test"
+	cases := []struct {
+		name        string
+		marking     MessageMarking
+		wantDropped int64
+		wantMarked  int64
+	}{
+		{
+			name:        "sequential premarked record",
+			wantDropped: 1,
+			wantMarked:  1,
+		},
+		{
+			name:       "sequential after record stays unmarked",
+			marking:    MessageMarking{After: true, OnError: true},
+			wantMarked: -1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			consumer, kafkaClient, partitionConsumer, telemetry := newIndependentConsumer(t, topic, 1, tc.marking, false)
+			// The first delay must be shorter than max elapsed, or backoff
+			// stops immediately and never reaches the cancellation wait.
+			consumer.config.ErrorBackOff = configretry.BackOffConfig{
+				Enabled:             true,
+				InitialInterval:     time.Second,
+				RandomizationFactor: 0,
+				Multiplier:          1,
+				MaxInterval:         time.Second,
+				MaxElapsedTime:      time.Minute,
+			}
+			entered := make(chan struct{})
+			consumer.consumeMessage = func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error {
+				close(entered)
+				return errors.New("refused")
+			}
+
+			done := make(chan partitionBatchResult, 1)
+			go func() { done <- consumer.processPartitionBatch(partitionConsumer, offsetBatch(1)) }()
+			select {
+			case <-entered:
+			case <-time.After(10 * time.Second):
+				t.Fatal("record did not reach Consume")
+			}
+			partitionConsumer.cancelContext(errors.New("stopping processing"))
+
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("batch did not return after cancellation")
+			}
+
+			marked := kafkaClient.MarkedOffsets()[topic]
+			if tc.wantMarked < 0 {
+				require.Empty(t, marked)
+			} else {
+				require.Len(t, marked, 1)
+				require.Equal(t, tc.wantMarked, marked[0].Offset)
+			}
+			if tc.wantDropped == 0 {
+				requireNoDropped(t, telemetry)
+				return
+			}
+			metadatatest.AssertEqualKafkaReceiverRecordsDropped(t, telemetry, []metricdata.DataPoint[int64]{{
+				Value: tc.wantDropped,
+			}}, metricdatatest.IgnoreTimestamp())
+		})
+	}
+}
+
+// requireNoDropped fails if the records dropped metric has any data point.
+func requireNoDropped(t *testing.T, telemetry *componenttest.Telemetry) {
+	t.Helper()
+	_, err := telemetry.GetMetric("otelcol_kafka_receiver_records_dropped")
+	require.Error(t, err)
 }
 
 func TestProcessPartitionBatchCancelledSkipsExtraConsume(t *testing.T) {
@@ -964,7 +1128,7 @@ func TestPartitionWindowSkipAcrossFetches(t *testing.T) {
 	result := <-done
 	require.NotNil(t, result.rewindRecord)
 	require.Equal(t, int64(0), result.rewindRecord.Offset)
-	require.Equal(t, map[int64]struct{}{1: {}, 2: {}, 3: {}}, partitionConsumer.skipConsume)
+	require.Equal(t, map[int64]bool{1: false, 2: false, 3: false}, partitionConsumer.skipConsume)
 	require.Empty(t, kafkaClient.MarkedOffsets()[topic])
 
 	done = make(chan partitionBatchResult, 1)
