@@ -103,11 +103,24 @@ func (c *configState) equal(other *configState) bool {
 	return other.mergedConfig == c.mergedConfig && other.configMapIsEmpty == c.configMapIsEmpty
 }
 
-// configApply is the config the agent was last given, and how giving it went.
-type configApply struct {
+// appliedConfig is the config most recently applied to the agent, that is written to its
+// config file and then reloaded or restarted, with the result of applying it.
+type appliedConfig struct {
 	config *configState
-	// APPLYING until the result is known, then APPLIED or FAILED.
+	// status is APPLYING until the result is known, then APPLIED, or FAILED when applying
+	// config failed. After a failure, config stays here and the agent keeps running its
+	// previous config, or stays stopped, until config is received and applied again.
 	status protobufs.RemoteConfigStatuses
+}
+
+// isApplying reports whether cfgState is being applied to the agent.
+func (a appliedConfig) isApplying(cfgState *configState) bool {
+	return a.config != nil && a.config.equal(cfgState) && a.status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING
+}
+
+// isRunning reports whether the agent runs cfgState, which was applied successfully.
+func (a appliedConfig) isRunning(cfgState *configState) bool {
+	return a.config != nil && a.config.equal(cfgState) && a.status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED
 }
 
 type agentStartStatus string
@@ -177,14 +190,17 @@ type Supervisor struct {
 
 	// A channel to indicate there is a new config to apply.
 	hasNewConfig chan struct{}
-	// remoteConfigMu orders taking in a config from the server with the result of giving
-	// the agent a config. remoteConfig and cfgState are changed under it, and a result is
-	// recorded and reported under it, so a status is reported for the remote config the
-	// agent was given and never after a newer status. It guards configApply.
+	// remoteConfigMu must be held to:
+	//   - store remoteConfig or cfgState,
+	//   - read or change appliedConfig,
+	//   - report a remote config status.
+	// It keeps a status from being reported for a remote config the agent was not given,
+	// or after the status of a newer remote config. cfgState is an atomic value, so code
+	// that only reads it, for example to write it to the config file, does not need it.
 	remoteConfigMu sync.Mutex
-	// configApply is the config the agent was last given. A remote config that composes
-	// to it is reported as applied only once giving it to the agent has succeeded.
-	configApply configApply
+	// appliedConfig is the config most recently applied to the agent. A remote config that
+	// composes to the same config is reported as applied only once the agent runs it.
+	appliedConfig appliedConfig
 	// configApplyTimeout is the maximum time to wait for the agent to apply a new config.
 	// After this time passes without the agent reporting health as OK, the agent is considered unhealthy.
 	configApplyTimeout time.Duration
@@ -441,17 +457,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	}
 
 	s.configWriteMu.Lock()
-	s.remoteConfigMu.Lock()
 	err = s.loadAndWriteInitialMergedConfig()
-	if err == nil {
-		// The agent is started with the config file. It runs the composed config only if
-		// the file holds it, since failing to write the file is not fatal here.
-		cfgState, ok := s.cfgState.Load().(*configState)
-		if data, readErr := os.ReadFile(s.agentConfigFilePath()); ok && readErr == nil && string(data) == cfgState.mergedConfig {
-			s.configApply = configApply{config: cfgState, status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED}
-		}
-	}
-	s.remoteConfigMu.Unlock()
 	s.configWriteMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("failed loading initial config: %w", err)
@@ -1123,9 +1129,7 @@ func (s *Supervisor) onConnect(ctx context.Context) {
 		return
 	}
 	s.configWriteMu.Lock()
-	s.remoteConfigMu.Lock()
 	err := s.loadAndWriteInitialMergedConfig()
-	s.remoteConfigMu.Unlock()
 	s.configWriteMu.Unlock()
 	if err != nil {
 		s.telemetrySettings.Logger.Error("failed loading initial config", zap.Error(err))
@@ -1588,9 +1592,11 @@ func normalizeTelemetryResourceConfig(conf *confmap.Conf) error {
 // loadAndWriteInitialMergedConfig loads and writes the initial config by
 // merging the last received remote config, last received own metrics config,
 // and any local configs.
-// remoteConfigMu must be held, since the OpAMP client is already started and can
-// receive a remote config meanwhile.
 func (s *Supervisor) loadAndWriteInitialMergedConfig() error {
+	// The OpAMP client is already started, so a remote config can be received meanwhile.
+	s.remoteConfigMu.Lock()
+	defer s.remoteConfigMu.Unlock()
+
 	if !s.initialOpampConnSuccess.Load() && !s.hasAgentConfigState() && s.config.Agent.FallbackEnabled() && !s.hasPersistedRemoteConfig() {
 		err := s.loadAndWriteFallbackConfig()
 		if err != nil {
@@ -1691,8 +1697,8 @@ func (s *Supervisor) remoteConfigForStartup(lastReceivedRemoteConfig *protobufs.
 
 // restoreLastWorkingRemoteConfig attempts to restore the last working remote
 // config if is available. In case the restoration works, it signals to the
-// Supervisor that there's new configuration. remoteConfigMu must be held, so that
-// a remote config received after the failure is not replaced.
+// Supervisor that there's new configuration. Its caller, failConfigApply, holds
+// remoteConfigMu, so that a remote config received after the failure is not replaced.
 func (s *Supervisor) restoreLastWorkingRemoteConfig() bool {
 	restored, err := s.composeWithLastWorkingRemoteConfig()
 	if err != nil {
@@ -2075,17 +2081,14 @@ func (s *Supervisor) startAgent(cfgState *configState) (agentStartStatus, error)
 }
 
 func (s *Supervisor) runAgentProcess() {
+	s.recordStartupConfig()
 	if _, err := os.Stat(s.agentConfigFilePath()); err == nil {
 		// We have an effective config file saved previously. Use it to start the agent.
 		s.telemetrySettings.Logger.Debug("Effective config found, starting agent initial time")
 		_, err := s.startAgent(s.cfgState.Load().(*configState))
 		if err != nil {
 			s.telemetrySettings.Logger.Error("starting agent failed", zap.Error(err))
-			s.remoteConfigMu.Lock()
-			if remoteConfig, ok := s.recordConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED); ok {
-				s.saveAndReportConfigStatus(remoteConfig, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, err.Error())
-			}
-			s.remoteConfigMu.Unlock()
+			s.reportConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, err.Error())
 		}
 	}
 
@@ -2098,10 +2101,7 @@ func (s *Supervisor) runAgentProcess() {
 	for {
 		select {
 		case <-s.hasNewConfig:
-			s.remoteConfigMu.Lock()
-			applying := s.cfgState.Load().(*configState)
-			s.configApply = configApply{config: applying, status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING}
-			s.remoteConfigMu.Unlock()
+			newConfig := s.beginConfigApply()
 			s.lastHealthFromClient.Store(nil)
 			s.telemetrySettings.Logger.Debug("agent has new config", zap.String("previous_health", s.lastHealthFromClient.Load().String()))
 			if !configApplyTimeoutTimer.Stop() {
@@ -2114,9 +2114,9 @@ func (s *Supervisor) runAgentProcess() {
 
 			var applyErr error
 			if s.config.Agent.UseHUPConfigReload {
-				applyErr = s.hupReloadAgent(applying)
+				applyErr = s.hupReloadAgent(newConfig)
 			} else {
-				applyErr = s.stopAgentApplyConfig(applying)
+				applyErr = s.stopAgentApplyConfig(newConfig)
 			}
 			if applyErr != nil {
 				s.telemetrySettings.Logger.Error("Failed to apply new config to agent", zap.Error(applyErr))
@@ -2124,12 +2124,7 @@ func (s *Supervisor) runAgentProcess() {
 				// report the new config as applied when the timer fires. A restart it is
 				// waiting for after a crash still has to happen.
 				configApplyTimeoutTimer.Stop()
-				s.remoteConfigMu.Lock()
-				if remoteConfig, ok := s.recordConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED); ok &&
-					!s.reportActiveConfigStatus(remoteConfig, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, applyErr.Error()) {
-					s.restoreLastWorkingRemoteConfig()
-				}
-				s.remoteConfigMu.Unlock()
+				s.failConfigApply(applyErr.Error())
 				if healthErr := s.SetHealth(&protobufs.ComponentHealth{Healthy: false, LastError: applyErr.Error()}); healthErr != nil {
 					s.telemetrySettings.Logger.Error("Could not report health to OpAMP server", zap.Error(healthErr))
 				}
@@ -2143,14 +2138,10 @@ func (s *Supervisor) runAgentProcess() {
 			// and the HUP one. It takes care of not starting the agent if the config
 			// is empty and also of starting it when the config changes from empty
 			// to non-empty.
-			status, err := s.startAgent(applying)
+			status, err := s.startAgent(newConfig)
 			if err != nil {
 				s.telemetrySettings.Logger.Error("starting agent with new config failed", zap.Error(err))
-				s.remoteConfigMu.Lock()
-				remoteConfig, ok := s.recordConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED)
-				restored := ok && !s.reportActiveConfigStatus(remoteConfig, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, err.Error()) && s.restoreLastWorkingRemoteConfig()
-				s.remoteConfigMu.Unlock()
-				if restored {
+				if s.failConfigApply(err.Error()) {
 					continue
 				}
 				// The agent process never started, so no exit event will trigger a
@@ -2161,11 +2152,7 @@ func (s *Supervisor) runAgentProcess() {
 				// not starting agent because of nop config: clear timer, report applied status, report healthy status
 				s.telemetrySettings.Logger.Debug("No config present, nothing to apply")
 				configApplyTimeoutTimer.Stop()
-				s.remoteConfigMu.Lock()
-				if remoteConfig, ok := s.recordConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED); ok {
-					s.saveAndReportConfigStatus(remoteConfig, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED, "")
-				}
-				s.remoteConfigMu.Unlock()
+				s.reportConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED, "")
 				if err := s.SetHealth(&protobufs.ComponentHealth{Healthy: true, LastError: ""}); err != nil {
 					s.telemetrySettings.Logger.Error("Could not report healthy status to OpAMP server", zap.Error(err))
 				}
@@ -2221,11 +2208,7 @@ func (s *Supervisor) runAgentProcess() {
 				failureMsg := fmt.Sprintf("Agent exited unexpectedly with exit code %d while applying configuration", s.commander.ExitCode())
 				// When the restored last working remote config crashes as well, skip
 				// restoring it again and retry it on the regular restart backoff.
-				s.remoteConfigMu.Lock()
-				remoteConfig, ok := s.recordConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED)
-				restored := ok && !s.reportActiveConfigStatus(remoteConfig, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, s.appendCollectorCrashDetails(failureMsg)) && s.restoreLastWorkingRemoteConfig()
-				s.remoteConfigMu.Unlock()
-				if restored {
+				if s.failConfigApply(s.appendCollectorCrashDetails(failureMsg)) {
 					continue
 				}
 			}
@@ -2244,25 +2227,16 @@ func (s *Supervisor) runAgentProcess() {
 			_, err := s.startAgent(s.cfgState.Load().(*configState))
 			if err != nil {
 				s.telemetrySettings.Logger.Error("restarting agent failed", zap.Error(err))
-				s.remoteConfigMu.Lock()
-				if remoteConfig, ok := s.recordConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED); ok {
-					s.reportActiveConfigStatus(remoteConfig, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, err.Error())
-				}
-				s.remoteConfigMu.Unlock()
+				s.reportConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, err.Error())
 			}
 
 		case <-configApplyTimeoutTimer.C:
 			lastHealth := s.lastHealthFromClient.Load()
-			s.remoteConfigMu.Lock()
 			if lastHealth == nil || !lastHealth.Healthy {
-				if remoteConfig, ok := s.recordConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED); ok &&
-					!s.reportActiveConfigStatus(remoteConfig, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, "Config apply timeout exceeded") {
-					s.restoreLastWorkingRemoteConfig()
-				}
-			} else if remoteConfig, ok := s.recordConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED); ok {
-				s.reportActiveConfigStatus(remoteConfig, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED, "")
+				s.failConfigApply("Config apply timeout exceeded")
+				continue
 			}
-			s.remoteConfigMu.Unlock()
+			s.reportConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED, "")
 
 		case <-s.doneChan:
 			err := s.commander.Stop(s.runCtx)
@@ -2618,19 +2592,74 @@ func (s *Supervisor) reportActiveConfigStatus(remoteConfig *protobufs.AgentRemot
 	return false
 }
 
-// recordConfigApplyResult records status as the result of giving the agent
-// configApply.config, and returns the remote config to report it for. That is the
-// latest remote config received, when the config was composed from it, so the same
-// config received again with a new hash takes over the result. ok is false when the
-// latest remote config composes to a different config, or could not be composed, since
-// it reports its own status. remoteConfigMu must be held.
-func (s *Supervisor) recordConfigApplyResult(status protobufs.RemoteConfigStatuses) (remoteConfig *protobufs.AgentRemoteConfig, ok bool) {
-	s.configApply.status = status
-	current, _ := s.cfgState.Load().(*configState)
-	if current == nil || s.configApply.config == nil || !current.equal(s.configApply.config) || current.remoteConfig != s.remoteConfig.Load() {
-		return nil, false
+// recordStartupConfig records the config the agent is started with as applied, so that
+// receiving the same config again does not restart the agent. That is cfgState only if
+// the config file holds it, since writing the file at startup is allowed to fail, and a
+// remote config can be received after the file is written.
+func (s *Supervisor) recordStartupConfig() {
+	s.remoteConfigMu.Lock()
+	defer s.remoteConfigMu.Unlock()
+
+	cfgState, ok := s.cfgState.Load().(*configState)
+	if !ok {
+		return
 	}
-	return current.remoteConfig, true
+	fileContent, err := os.ReadFile(s.agentConfigFilePath())
+	if err != nil || string(fileContent) != cfgState.mergedConfig {
+		return
+	}
+	s.appliedConfig = appliedConfig{config: cfgState, status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED}
+}
+
+// beginConfigApply records cfgState as the config being applied to the agent, and returns
+// it. The agent is given exactly that config: one composed meanwhile is applied next.
+func (s *Supervisor) beginConfigApply() *configState {
+	s.remoteConfigMu.Lock()
+	defer s.remoteConfigMu.Unlock()
+
+	newConfig := s.cfgState.Load().(*configState)
+	s.appliedConfig = appliedConfig{config: newConfig, status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING}
+	return newConfig
+}
+
+// reportConfigApplyResult records the result of applying appliedConfig and reports it.
+func (s *Supervisor) reportConfigApplyResult(status protobufs.RemoteConfigStatuses, errorMessage string) {
+	s.remoteConfigMu.Lock()
+	defer s.remoteConfigMu.Unlock()
+
+	s.recordAndReportConfigApplyResult(status, errorMessage)
+}
+
+// failConfigApply records that applying appliedConfig failed and reports it. It then
+// restores the last working remote config, unless the failed config is that config. It
+// returns whether the last working remote config was restored.
+func (s *Supervisor) failConfigApply(errorMessage string) (restored bool) {
+	s.remoteConfigMu.Lock()
+	defer s.remoteConfigMu.Unlock()
+
+	reported, reportedLastWorking := s.recordAndReportConfigApplyResult(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, errorMessage)
+	if !reported || reportedLastWorking {
+		return false
+	}
+	return s.restoreLastWorkingRemoteConfig()
+}
+
+// recordAndReportConfigApplyResult records status as the result of applying appliedConfig,
+// and reports it for the remote config received last, when that composes to the applied
+// config. That can be a newer remote config than the applied config was composed from,
+// with the same config and a new hash. Nothing is reported when the remote config received
+// last composes to a different config, which is applied next, or could not be composed,
+// which keeps its FAILED status. reportedLastWorking is reportActiveConfigStatus's result.
+// The caller must hold remoteConfigMu.
+func (s *Supervisor) recordAndReportConfigApplyResult(status protobufs.RemoteConfigStatuses, errorMessage string) (reported, reportedLastWorking bool) {
+	s.appliedConfig.status = status
+
+	composedConfig := s.cfgState.Load().(*configState)
+	receivedConfig := s.remoteConfig.Load()
+	if s.appliedConfig.config == nil || !composedConfig.equal(s.appliedConfig.config) || composedConfig.remoteConfig != receivedConfig {
+		return false, false
+	}
+	return true, s.reportActiveConfigStatus(receivedConfig, status, errorMessage)
 }
 
 // reportLastWorkingRemoteConfigStatus reports the last working remote config status to the server.
@@ -2697,6 +2726,7 @@ func (s *Supervisor) onMessage(ctx context.Context, msg *types.MessageData) {
 	defer span.End()
 	configChanged := false
 
+	// Taking in a config is ordered with reporting the result of applying one.
 	s.remoteConfigMu.Lock()
 	if msg.AgentIdentification != nil {
 		configChanged = s.processAgentIdentificationMessage(msg.AgentIdentification) || configChanged
@@ -2762,7 +2792,7 @@ func (s *Supervisor) onMessage(ctx context.Context, msg *types.MessageData) {
 }
 
 // processRemoteConfigMessage processes an AgentRemoteConfig message, returning true if the agent config has changed.
-// remoteConfigMu must be held.
+// Its caller, onMessage, holds remoteConfigMu.
 func (s *Supervisor) processRemoteConfigMessage(ctx context.Context, msg *protobufs.AgentRemoteConfig) bool {
 	_, span := s.getTracer().Start(ctx, "processRemoteConfigMessage")
 	defer span.End()
@@ -2792,24 +2822,23 @@ func (s *Supervisor) processRemoteConfigMessage(ctx context.Context, msg *protob
 		s.saveAndReportConfigStatus(clonedMsg, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, err.Error())
 		return false
 	}
-	given := s.configApply
-	if !configChanged && (given.config == nil || !given.config.equal(s.cfgState.Load().(*configState)) ||
-		given.status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED) {
-		// The agent was not given this config, or giving it failed, so apply it again
-		// instead of reporting it as applied.
-		configChanged = true
-	}
+	composedConfig := s.cfgState.Load().(*configState)
 	switch {
 	case configChanged:
 		// only report applying if the config has changed and will run agent with new config
 		s.saveAndReportConfigStatus(clonedMsg, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING, "")
-	case given.status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING:
-		// The agent is being given this config, and the result is reported for clonedMsg,
-		// so the agent is not restarted again.
+	case s.appliedConfig.isApplying(composedConfig):
+		// The same config is being applied, and its result is reported for this message, so
+		// the agent is not restarted again.
 		s.saveAndReportConfigStatus(clonedMsg, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING, "")
-	default:
+	case s.appliedConfig.isRunning(composedConfig):
 		// if the config has not changed report applied status, we should still report a status to the server in this case
 		s.saveAndReportConfigStatus(clonedMsg, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED, "")
+	default:
+		// The agent does not run this config, for example because applying it failed, so
+		// apply it again instead of reporting it as applied.
+		configChanged = true
+		s.saveAndReportConfigStatus(clonedMsg, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING, "")
 	}
 
 	span.SetStatus(codes.Ok, "")

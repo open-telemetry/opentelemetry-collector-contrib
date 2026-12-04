@@ -609,8 +609,8 @@ func TestSupervisorKeepsStatusOfRemoteConfigReceivedWhileStopping(t *testing.T) 
 			require.Eventually(t, func() bool {
 				s.remoteConfigMu.Lock()
 				defer s.remoteConfigMu.Unlock()
-				return s.configApply.status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED &&
-					s.configApply.config != nil && string(s.configApply.config.remoteConfig.GetConfigHash()) == lastValidHash
+				return s.appliedConfig.status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED &&
+					s.appliedConfig.config != nil && string(s.appliedConfig.config.remoteConfig.GetConfigHash()) == lastValidHash
 			}, 10*time.Second, 20*time.Millisecond)
 			require.Never(t, reported("HB", protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED), time.Second, 50*time.Millisecond)
 			lastStatus := s.persistentState.GetLastRemoteConfigStatus()
@@ -841,6 +841,93 @@ func TestSupervisorRestartsAgentWhenApplyFailsDuringRestartBackoff(t *testing.T)
 			require.NoError(t, err)
 			require.Contains(t, string(data), "nop/a")
 			require.False(t, received(hasRemoteConfigStatus("HB", protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED))())
+		})
+	}
+}
+
+func TestSupervisorReportsStartupConfigReceivedAgainAsApplied(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Relies on interrupting the agent")
+	}
+
+	endpoint, messages := newConfigStatusTestServer(t)
+	pidFile := filepath.Join(t.TempDir(), "agent.pid")
+	cfg := newTestSupervisorConfig(t)
+	cfg.Capabilities.AcceptsRemoteConfig = true
+	cfg.Server.Endpoint = endpoint
+	cfg.Agent.Executable = os.Args[0]
+	cfg.Agent.Env = map[string]string{
+		supervisorRestartHelperEnv: "opamp-healthy",
+		supervisorPIDFileEnv:       pidFile,
+		// The race detector delays the exit of the agent process by a second by
+		// default, which outlasts the stop grace period when it is restarted.
+		"GORACE": "atexit_sleep_ms=0",
+	}
+	cfg.Agent.BootstrapTimeout = 5 * time.Second
+	received := recordAgentToServer(t, messages)
+
+	// The Supervisor starts with a remote config it received and applied before.
+	startupConfig := &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{
+		"": {Body: []byte("receivers:\n  nop/a: {}\n")},
+	}}
+	data, err := proto.Marshal(&protobufs.AgentRemoteConfig{ConfigHash: []byte("HA"), Config: startupConfig})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(cfg.Storage.Directory, lastRecvRemoteConfigFile), data, 0o600))
+	state, err := createNewPersistentState(filepath.Join(cfg.Storage.Directory, persistentStateFileName), "", zap.NewNop())
+	require.NoError(t, err)
+	require.NoError(t, state.SetLastRemoteConfigStatus(&protobufs.RemoteConfigStatus{
+		LastRemoteConfigHash: []byte("HA"),
+		Status:               protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED,
+	}))
+
+	s, err := NewSupervisor(t.Context(), zap.NewNop(), cfg)
+	require.NoError(t, err)
+	require.NoError(t, s.Start(t.Context()))
+	t.Cleanup(s.Shutdown)
+	// The agent reports healthy after it writes its process ID. The agent run for the
+	// bootstrap info writes one too, but it has exited before the Supervisor connects.
+	require.Eventually(t, received(func(message *protobufs.AgentToServer) bool {
+		return message.GetHealth().GetHealthy()
+	}), 10*time.Second, 20*time.Millisecond)
+	pid := testAgentPID(pidFile)
+
+	// The server sends the same config with a new hash. The agent runs it already, so it
+	// is reported as applied at once, without restarting the agent.
+	s.onMessage(t.Context(), &types.MessageData{RemoteConfig: &protobufs.AgentRemoteConfig{
+		ConfigHash: []byte("HA2"),
+		Config:     startupConfig,
+	}})
+	lastStatus := s.persistentState.GetLastRemoteConfigStatus()
+	require.Equal(t, "HA2", string(lastStatus.GetLastRemoteConfigHash()))
+	require.Equal(t, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED, lastStatus.GetStatus())
+	require.Never(t, func() bool { return testAgentPID(pidFile) != pid }, time.Second, 50*time.Millisecond)
+}
+
+func TestSupervisor_recordStartupConfig(t *testing.T) {
+	startupConfig := &configState{mergedConfig: "receivers:\n  nop: {}\n"}
+	for _, tt := range []struct {
+		name string
+		// fileContent is the content of the agent config file, which is missing when nil.
+		fileContent []byte
+		running     bool
+	}{
+		{name: "config file holds the startup config", fileContent: []byte(startupConfig.mergedConfig), running: true},
+		{name: "config file holds an older config", fileContent: []byte("receivers:\n  nop/old: {}\n")},
+		{name: "no config file"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &Supervisor{
+				config:   config.Supervisor{Storage: config.Storage{Directory: t.TempDir()}},
+				cfgState: &atomic.Value{},
+			}
+			s.cfgState.Store(startupConfig)
+			if tt.fileContent != nil {
+				require.NoError(t, os.WriteFile(s.agentConfigFilePath(), tt.fileContent, 0o600))
+			}
+
+			s.recordStartupConfig()
+
+			require.Equal(t, tt.running, s.appliedConfig.isRunning(startupConfig))
 		})
 	}
 }
@@ -2480,7 +2567,7 @@ service:
 			configMapIsEmpty: false,
 		}
 		s.cfgState.Store(initialConfigState)
-		s.configApply = configApply{config: initialConfigState, status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED}
+		s.appliedConfig = appliedConfig{config: initialConfigState, status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED}
 
 		s.onMessage(t.Context(), &types.MessageData{
 			RemoteConfig: remoteConfig,
@@ -2558,7 +2645,7 @@ service:
 
 		// giveToAgent records the config as given to the agent, with the given result.
 		giveToAgent := func(status protobufs.RemoteConfigStatuses) {
-			s.configApply = configApply{config: s.cfgState.Load().(*configState), status: status}
+			s.appliedConfig = appliedConfig{config: s.cfgState.Load().(*configState), status: status}
 		}
 
 		status, applyRequested := sendConfig("H1")
