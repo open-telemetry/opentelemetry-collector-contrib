@@ -5,6 +5,10 @@ package ottl
 
 import (
 	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -516,6 +520,8 @@ func TestCompareMixedCollections(t *testing.T) {
 	stringMap.Map().PutStr("k", "v")
 	intSlice := pcommon.NewValueSlice()
 	intSlice.Slice().AppendEmpty().SetInt(1)
+	bytesValue := pcommon.NewValueBytes()
+	bytesValue.Bytes().FromRaw([]byte{42})
 
 	for _, tt := range []struct {
 		name         string
@@ -529,6 +535,23 @@ func TestCompareMixedCollections(t *testing.T) {
 		{"slice and pdata value", []int64{1}, intSlice, true},
 		{"slice element type differs", []float64{1}, intSlice, false},
 		{"bytes and list", []byte{1}, []any{byte(1)}, false},
+		{"bools and literal", []bool{false}, []any{false}, true},
+		{"floats and literal", []float64{1}, []any{float64(1)}, true},
+		{"two empty typed slices", []bool{}, []int64{}, true},
+		{"different nonempty typed slices", []int64{1}, []float64{1}, false},
+		{"two nil typed maps", map[string]bool(nil), map[string]float64(nil), true},
+		{"empty and nil typed maps", map[string]bool{}, map[string]float64(nil), false},
+		{"nil slice and empty pdata", []string(nil), pcommon.NewSlice(), false},
+		{"map with bools", map[string]bool{"k": true}, map[string]any{"k": true}, true},
+		{"map with integers", map[string]int64{"k": 1}, map[string]any{"k": int64(1)}, true},
+		{"map with doubles", map[string]float64{"k": 1}, map[string]any{"k": float64(2)}, false},
+		{"different scalar types in maps", map[string]int64{"k": 1}, map[string]float64{"k": 1}, false},
+		{"nested pdata integer", []int64{1}, []any{pcommon.NewValueInt(1)}, true},
+		{"nested pdata bytes", []any{[]byte{42}}, []any{bytesValue}, true},
+		{"missing key holding nil", map[string]any{"a": nil}, map[string]any{"b": nil}, false},
+		{"unsupported slice and literal", []uint32{1}, []any{uint32(1)}, false},
+		{"unsupported map and literal", map[string]int{"k": 1}, map[string]any{"k": 1}, false},
+		{"unsupported same-type slices", []uint32{1}, []uint32{1}, true},
 		{"map and literal", map[string]string{"k": "v"}, map[string]any{"k": "v"}, true},
 		{"map and pdata map", map[string]string{"k": "v"}, stringMap.Map(), true},
 		{"map and pdata value", map[string]string{"k": "v"}, stringMap, true},
@@ -586,25 +609,104 @@ func TestCompareNestedTypedCollections(t *testing.T) {
 	}
 }
 
-func TestNeedsComparisonNormalization(t *testing.T) {
-	pdataSlice := pcommon.NewValueSlice()
-	pdataSlice.Slice().AppendEmpty().SetStr("a")
+func TestCompareUnequalLengthCollections(t *testing.T) {
+	// attributes["tags"] = ["a", "b"]
+	tags := pcommon.NewSlice()
+	require.NoError(t, tags.FromRaw([]any{"a", "b"}))
+	// attributes["other"] = ["a"]
+	other := pcommon.NewSlice()
+	require.NoError(t, other.FromRaw([]any{"a"}))
+	// body = {"k": ["a", "b"]}
+	body := pcommon.NewMap()
+	require.NoError(t, body.PutEmptySlice("k").FromRaw([]any{"a", "b"}))
 
 	for _, tt := range []struct {
-		name             string
-		a, b             any
-		needsNormalizing bool
+		name            string
+		longer, shorter any
 	}{
-		{"same typed slices", []string{"a"}, []string{"a"}, false},
-		{"literal and pdata slice", []any{"a"}, pdataSlice.Slice(), false},
-		{"nested typed list", []any{[]string{"a"}}, []any{[]any{"a"}}, true},
-		{"nested typed map", map[string]any{"k": []string{"a"}}, map[string]any{"k": []any{"a"}}, true},
-		{"typed slice and literal", []string{"a"}, []any{"a"}, true},
-		{"bytes and list", []byte("a"), []any{byte('a')}, false},
+		// attributes["tags"] == ["a"]
+		{"pdata slice and list literal", tags, []any{"a"}},
+		// attributes["tags"] != []
+		{"pdata slice and empty list literal", tags, []any{}},
+		// attributes["tags"] == attributes["other"]
+		{"pdata slice and pdata slice", tags, other},
+		// body == {"k": ["a"]}
+		{"slice nested in map", body, map[string]any{"k": []any{"a"}}},
+		// Split("a|b", "|") == Split("a", "|")
+		{"typed slice and typed slice", []string{"a", "b"}, []string{"a"}},
+		{"two list literals", []any{"a", "b"}, []any{"a"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.needsNormalizing, needsComparisonNormalization(tt.a, tt.b))
-			assert.Equal(t, tt.needsNormalizing, needsComparisonNormalization(tt.b, tt.a))
+			c := NewValueComparator()
+			for _, pair := range [][2]any{{tt.longer, tt.shorter}, {tt.shorter, tt.longer}} {
+				assert.False(t, c.Equal(pair[0], pair[1]), "Equal(%T, %T)", pair[0], pair[1])
+				assert.True(t, c.NotEqual(pair[0], pair[1]), "NotEqual(%T, %T)", pair[0], pair[1])
+			}
+		})
+	}
+}
+
+func TestCompareSharedCollections(t *testing.T) {
+	c := NewValueComparator()
+	numbers := []float64{math.NaN()}
+	assert.True(t, c.Equal(numbers, numbers))
+	assert.False(t, c.Equal(numbers, slices.Clone(numbers)))
+
+	// Overlapping views share a starting address but can have different lengths.
+	leaf, other := []any{"a", "b"}, []any{"a", "c"}
+	assert.False(t, c.Equal([]any{leaf[:1], leaf}, []any{other[:1], other}))
+
+	// Go getters can return cyclic values even though OTTL literals are trees.
+	a, b := map[string]any{}, map[string]any{}
+	a["self"], b["self"] = []any{a}, []any{b}
+	a["item"], b["item"] = []string{"a"}, []any{"a"}
+	assert.True(t, c.Equal(a, b))
+	b["item"] = []any{"b"}
+	assert.True(t, c.NotEqual(b, a))
+}
+
+func BenchmarkCompareCollections(b *testing.B) {
+	const size = 32
+	typed, literal := make([]string, size), make([]any, size)
+	rawMap := make(map[string]any, size)
+	typedMap := make(map[string]string, size)
+	list, m := pcommon.NewSlice(), pcommon.NewMap()
+	for i := range size {
+		s := strconv.Itoa(i)
+		typed[i], literal[i], rawMap[s], typedMap[s] = s, s, s, s
+		list.AppendEmpty().SetStr(s)
+		m.PutStr(s, s)
+	}
+	otherList, otherMap := pcommon.NewSlice(), pcommon.NewMap()
+	list.CopyTo(otherList)
+	m.CopyTo(otherMap)
+	different := slices.Clone(typed)
+	different[len(different)-1] = "different"
+
+	for _, tc := range []struct {
+		name        string
+		left, right any
+		op          compareOp
+	}{
+		{"LiteralList", literal, slices.Clone(literal), eq},
+		{"PdataList", list, otherList, eq},
+		{"LiteralPdataList", literal, list, eq},
+		{"TypedList", typed, slices.Clone(typed), eq},
+		{"TypedLiteralList", typed, literal, eq},
+		{"TypedPdataList", typed, list, eq},
+		{"LiteralMap", rawMap, maps.Clone(rawMap), eq},
+		{"PdataMap", m, otherMap, eq},
+		{"LiteralPdataMap", rawMap, m, eq},
+		{"NestedTyped", []any{typed}, []any{literal}, eq},
+		{"TypedPdataMap", typedMap, m, eq},
+		{"TypedPdataNotEqualLast", different, list, ne},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			c := NewValueComparator()
+			b.ReportAllocs()
+			for b.Loop() {
+				c.compare(tc.left, tc.right, tc.op)
+			}
 		})
 	}
 }
