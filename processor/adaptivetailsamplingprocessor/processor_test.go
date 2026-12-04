@@ -1952,3 +1952,206 @@ func TestProcessor_FingerprintDurationMetric(t *testing.T) {
 		metricdatatest.IgnoreValue(),
 	)
 }
+
+func TestSplitByTrace(t *testing.T) {
+	idA := pcommon.TraceID([16]byte{0xA})
+	idB := pcommon.TraceID([16]byte{0xB})
+
+	// addResource appends a ResourceSpans named svc with one scope per entry
+	// in scopes; each entry lists the traceIDs of that scope's spans.
+	addResource := func(td ptrace.Traces, svc string, scopes ...[]pcommon.TraceID) {
+		rs := td.ResourceSpans().AppendEmpty()
+		rs.Resource().Attributes().PutStr("service.name", svc)
+		for si, ids := range scopes {
+			ss := rs.ScopeSpans().AppendEmpty()
+			ss.Scope().SetName("scope-" + strconv.Itoa(si))
+			for _, id := range ids {
+				ss.Spans().AppendEmpty().SetTraceID(id)
+			}
+		}
+	}
+
+	// bucketShape is what a bucket must hold: its trace, resource, and the
+	// span count of each scope in order.
+	type bucketShape struct {
+		traceID     pcommon.TraceID
+		service     string
+		scopeSpans  []int
+		scopeLabels []string
+	}
+
+	for _, tc := range []struct {
+		name  string
+		build func(td ptrace.Traces)
+		want  []bucketShape
+		// moved lists input resources that must be moved, not copied.
+		moved []int
+	}{
+		{
+			name: "single trace across two scopes is kept whole",
+			build: func(td ptrace.Traces) {
+				addResource(td, "svc", []pcommon.TraceID{idA, idA}, []pcommon.TraceID{idA})
+			},
+			want:  []bucketShape{{traceID: idA, service: "svc", scopeSpans: []int{2, 1}, scopeLabels: []string{"scope-0", "scope-1"}}},
+			moved: []int{0},
+		},
+		{
+			name: "two traces in one resource split in first-seen order",
+			build: func(td ptrace.Traces) {
+				addResource(td, "svc", []pcommon.TraceID{idB, idA}, []pcommon.TraceID{idB})
+			},
+			want: []bucketShape{
+				{traceID: idB, service: "svc", scopeSpans: []int{1, 1}, scopeLabels: []string{"scope-0", "scope-1"}},
+				{traceID: idA, service: "svc", scopeSpans: []int{1}, scopeLabels: []string{"scope-0"}},
+			},
+		},
+		{
+			name: "empty scope is not carried into the bucket",
+			build: func(td ptrace.Traces) {
+				addResource(td, "svc", nil, []pcommon.TraceID{idA})
+			},
+			want: []bucketShape{{traceID: idA, service: "svc", scopeSpans: []int{1}, scopeLabels: []string{"scope-1"}}},
+		},
+		{
+			name: "resource without spans yields no bucket",
+			build: func(td ptrace.Traces) {
+				addResource(td, "svc")
+			},
+		},
+		{
+			name: "whole and split resources keep batch order",
+			build: func(td ptrace.Traces) {
+				addResource(td, "one", []pcommon.TraceID{idA})
+				addResource(td, "two", []pcommon.TraceID{idB, idA})
+			},
+			want: []bucketShape{
+				{traceID: idA, service: "one", scopeSpans: []int{1}, scopeLabels: []string{"scope-0"}},
+				{traceID: idB, service: "two", scopeSpans: []int{1}, scopeLabels: []string{"scope-0"}},
+				{traceID: idA, service: "two", scopeSpans: []int{1}, scopeLabels: []string{"scope-0"}},
+			},
+			moved: []int{0},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			td := ptrace.NewTraces()
+			tc.build(td)
+
+			got := splitByTrace(td)
+
+			for _, i := range tc.moved {
+				assert.Zero(t, td.ResourceSpans().At(i).Resource().Attributes().Len(), "input resource %d must be moved, not copied", i)
+			}
+
+			require.Len(t, got, len(tc.want))
+			for i, want := range tc.want {
+				b := got[i]
+				assert.Equal(t, want.traceID, b.traceID, "bucket %d trace", i)
+				svc, ok := b.rs.Resource().Attributes().Get("service.name")
+				require.True(t, ok, "bucket %d keeps its resource", i)
+				assert.Equal(t, want.service, svc.AsString())
+				require.Equal(t, len(want.scopeSpans), b.rs.ScopeSpans().Len(), "bucket %d scopes", i)
+				for si, n := range want.scopeSpans {
+					ss := b.rs.ScopeSpans().At(si)
+					assert.Equal(t, want.scopeLabels[si], ss.Scope().Name())
+					require.Equal(t, n, ss.Spans().Len(), "bucket %d scope %d spans", i, si)
+					for _, span := range ss.Spans().All() {
+						assert.Equal(t, want.traceID, span.TraceID())
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestProcessor_MixedBatchRoutesEachBucket sends one batch that mixes whole
+// and split resources across all four routes: late sampled, late dropped,
+// already pending and new.
+func TestProcessor_MixedBatchRoutesEachBucket(t *testing.T) {
+	sink := &consumertest.TracesSink{}
+	cfg := &Config{
+		TraceTimeout:  time.Hour,
+		DecisionDelay: time.Hour,
+		NumTraces:     10,
+		DecisionCache: DecisionCacheConfig{SampledCacheSize: 10, NonSampledCacheSize: 10},
+		Rules: []RuleConfig{
+			{Name: "default", Sampler: SamplerConfig{Type: AlwaysSample}},
+		},
+	}
+	p := newTestProcessor(t, cfg, sink)
+
+	sampledID := pcommon.TraceID([16]byte{0x51})
+	droppedID := pcommon.TraceID([16]byte{0xD1})
+	pendingID := pcommon.TraceID([16]byte{0xE1})
+	newID := pcommon.TraceID([16]byte{0xF1})
+
+	p.mu.Lock()
+	p.cache.recordSampled(sampledID, cachedDecision{ruleName: "default", threshold: sampling.AlwaysSampleThreshold})
+	p.cache.recordNotSampled(droppedID)
+	p.mu.Unlock()
+	addResource := func(td ptrace.Traces, svc string, ids ...pcommon.TraceID) {
+		rs := td.ResourceSpans().AppendEmpty()
+		rs.Resource().Attributes().PutStr("service.name", svc)
+		ss := rs.ScopeSpans().AppendEmpty()
+		for i, id := range ids {
+			span := ss.Spans().AppendEmpty()
+			span.SetTraceID(id)
+			span.SetSpanID([8]byte{byte(i + 1)})
+			span.SetParentSpanID([8]byte{9})
+		}
+	}
+	first := ptrace.NewTraces()
+	addResource(first, "first", pendingID)
+	require.NoError(t, p.ConsumeTraces(t.Context(), first))
+
+	td := ptrace.NewTraces()
+	addResource(td, "whole-sampled", sampledID)
+	addResource(td, "mixed", sampledID, droppedID, pendingID, newID)
+	addResource(td, "whole-dropped", droppedID, droppedID)
+	addResource(td, "whole-new", newID)
+	require.NoError(t, p.ConsumeTraces(t.Context(), td))
+
+	// Late sampled spans are forwarded synchronously, stamped, with their own
+	// resource; dropped spans are not.
+	lateServices := map[string]int{}
+	for _, out := range sink.AllTraces() {
+		for _, rs := range out.ResourceSpans().All() {
+			svc, ok := rs.Resource().Attributes().Get("service.name")
+			require.True(t, ok)
+			for _, ss := range rs.ScopeSpans().All() {
+				for _, span := range ss.Spans().All() {
+					assert.Equal(t, sampledID, span.TraceID())
+					rule, ok := span.Attributes().Get(ruleAttributeKey)
+					require.True(t, ok)
+					assert.Equal(t, "default", rule.AsString())
+					lateServices[svc.AsString()]++
+				}
+			}
+		}
+	}
+	assert.Equal(t, map[string]int{"whole-sampled": 1, "mixed": 1}, lateServices)
+
+	pendingServices := func(id pcommon.TraceID) map[string]int {
+		pt, ok := p.traces[id]
+		require.True(t, ok, "trace %v must be pending", id)
+		got := map[string]int{}
+		for _, rs := range pt.spans {
+			svc, ok := rs.Resource().Attributes().Get("service.name")
+			require.True(t, ok)
+			for _, ss := range rs.ScopeSpans().All() {
+				for _, span := range ss.Spans().All() {
+					assert.Equal(t, id, span.TraceID())
+					got[svc.AsString()]++
+				}
+			}
+		}
+		assert.Len(t, got, len(pt.spans), "one bucket per resource")
+		return got
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	assert.Len(t, p.traces, 2, "dropped and sampled traces must not become pending")
+	assert.Equal(t, map[string]int{"first": 1, "mixed": 1}, pendingServices(pendingID))
+	assert.Equal(t, 2, p.traces[pendingID].spanCount)
+	assert.Equal(t, map[string]int{"mixed": 1, "whole-new": 1}, pendingServices(newID))
+	assert.Equal(t, 2, p.traces[newID].spanCount)
+}
