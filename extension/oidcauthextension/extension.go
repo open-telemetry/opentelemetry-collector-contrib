@@ -314,17 +314,16 @@ func (e *oidcExtension) processProviderConfig(ctx context.Context, p ProviderCfg
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 
-	cert, err := getIssuerCACertFromPath(p.IssuerCAPath)
+	certPool, err := getIssuerCAPoolFromPath(p.IssuerCAPath)
 	if err != nil {
 		pc.transport.CloseIdleConnections()
 		return err // the errors from this path have enough context already
 	}
 
-	if cert != nil {
+	if certPool != nil {
 		pc.transport.TLSClientConfig = &tls.Config{
-			RootCAs: x509.NewCertPool(),
+			RootCAs: certPool,
 		}
-		pc.transport.TLSClientConfig.RootCAs.AddCert(cert)
 	}
 
 	pc.client = &http.Client{
@@ -398,7 +397,7 @@ func getGroupsFromClaims(claims map[string]any, groupsClaim string) ([]string, e
 	return []string{}, nil
 }
 
-func getIssuerCACertFromPath(path string) (*x509.Certificate, error) {
+func getIssuerCAPoolFromPath(path string) (*x509.CertPool, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -412,12 +411,31 @@ func getIssuerCACertFromPath(path string) (*x509.Certificate, error) {
 		return nil, fmt.Errorf("could not read the CA file %q: empty file", path)
 	}
 
-	block, _ := pem.Decode(rawCA)
-	if block == nil {
-		return nil, fmt.Errorf("cannot decode the contents of the CA file %q: %w", path, err)
+	// Unlike x509.CertPool.AppendCertsFromPEM, accept any PEM label and
+	// headers, as earlier versions did for the first block of the file.
+	// Blocks that do not hold a certificate are skipped.
+	certPool := x509.NewCertPool()
+	found := false
+	var firstParseErr error
+	for block, rest := pem.Decode(rawCA); block != nil; block, rest = pem.Decode(rest) {
+		cert, parseErr := x509.ParseCertificate(block.Bytes)
+		if parseErr != nil {
+			if firstParseErr == nil {
+				firstParseErr = parseErr
+			}
+			continue
+		}
+		certPool.AddCert(cert)
+		found = true
+	}
+	if !found {
+		if firstParseErr != nil {
+			return nil, fmt.Errorf("cannot decode the contents of the CA file %q: no valid certificate found: %w", path, firstParseErr)
+		}
+		return nil, fmt.Errorf("cannot decode the contents of the CA file %q: no PEM-encoded certificate found", path)
 	}
 
-	return x509.ParseCertificate(block.Bytes)
+	return certPool, nil
 }
 
 func (e *oidcExtension) startFileWatchers(ctx context.Context) error {
