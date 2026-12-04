@@ -40,3 +40,8 @@ prometheus_simple/headers_and_proxy:
   headers:
     X-Scope-OrgID: "tenant-a"
   proxy_url: "http://proxy.local:3128"
+prometheus_simple/limits:
+  collection_interval: 30s
+  endpoint: "localhost:1234"
+  body_size_limit: 10MiB
+  sample_limit: 5000

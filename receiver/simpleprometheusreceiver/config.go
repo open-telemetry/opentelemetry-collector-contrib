@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/alecthomas/units"
 	configutil "github.com/prometheus/common/config"
 	"github.com/prometheus/common/model"
 	promconfig "github.com/prometheus/prometheus/config"
@@ -31,6 +32,12 @@ type Config struct {
 	UseServiceAccount bool `mapstructure:"use_service_account"`
 	// JobName allows users to customize the job name optionally.
 	JobName string `mapstructure:"job_name"`
+	// BodySizeLimit is the maximum uncompressed size of a scrape response body.
+	// A larger body fails the scrape. 0 means no limit.
+	BodySizeLimit units.Base2Bytes `mapstructure:"body_size_limit"`
+	// SampleLimit is the maximum number of samples accepted per scrape. A scrape
+	// with more samples fails. 0 means no limit.
+	SampleLimit uint `mapstructure:"sample_limit"`
 }
 
 // Validate checks the receiver configuration is valid.
@@ -45,6 +52,9 @@ func (cfg *Config) Validate() error {
 	}
 	if cfg.CollectionInterval <= 0 {
 		return fmt.Errorf("collection_interval must be positive, got %s", cfg.CollectionInterval)
+	}
+	if cfg.BodySizeLimit < 0 {
+		return fmt.Errorf("body_size_limit must not be negative, got %s", cfg.BodySizeLimit)
 	}
 	for _, header := range cfg.ClientConfig.Headers {
 		if _, ok := configutil.ReservedHeaders[http.CanonicalHeaderKey(header.Name)]; ok {
