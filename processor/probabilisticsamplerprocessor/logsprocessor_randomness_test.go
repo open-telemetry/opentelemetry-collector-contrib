@@ -245,6 +245,37 @@ func TestLogsUntraceableDefaultSource(t *testing.T) {
 	}
 }
 
+// TestGeneratedRandomnessCarrier verifies that generation uses the ordinary
+// carrier and defers writing the attribute until the record is retained.
+func TestGeneratedRandomnessCarrier(t *testing.T) {
+	for _, mode := range AllModes {
+		t.Run(string(mode), func(t *testing.T) {
+			cfg := &Config{
+				SamplingPercentage: 50,
+				Mode:               mode,
+				AttributeSource:    traceIDAttributeSource,
+				SamplingPrecision:  defaultPrecision,
+			}
+			sampler := makeSampler(cfg, true)
+			withRandomSource(constantSource(maxRandomness))(&logsProcessor{sampler: sampler})
+			record := plog.NewLogRecord()
+			rnd, carrier, err := sampler.randomnessFromLogRecord(record)
+			require.NoError(t, err)
+			require.IsType(t, &recordCarrier{}, carrier)
+			require.Equal(t, "generated_randomness", rnd.policyName())
+			_, present := record.Attributes().Get("sampling.randomness")
+			require.False(t, present)
+			_, explicit := carrier.explicitRandomness()
+			require.False(t, explicit)
+			require.NoError(t, carrier.updateThreshold(sampler.decide(carrier)))
+			require.NoError(t, carrier.reserialize())
+			value, present := record.Attributes().Get("sampling.randomness")
+			require.True(t, present)
+			require.Equal(t, rnd.randomness().RValue(), value.Str())
+		})
+	}
+}
+
 // TestLogsRandomnessSources checks which records receive generated
 // randomness and that existing sources and sampling metadata are
 // handled as before.  Cases marked "inherited" document upstream

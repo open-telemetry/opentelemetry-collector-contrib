@@ -135,7 +135,7 @@ with the first one and no new randomness is generated.  A downstream
 collector in `hash_seed` mode reports an error for records that carry
 `sampling.randomness`, as for any such record.
 
-The `processor_probabilistic_sampler_count_logs_sampled` metric
+The `otelcol_processor_probabilistic_sampler_count_logs_sampled` metric
 reports these records with `policy` set to `generated_randomness`,
 unless [sampling priority](#sampling-priority) applies to the record,
 in which case `policy` is `sampling_priority`.
