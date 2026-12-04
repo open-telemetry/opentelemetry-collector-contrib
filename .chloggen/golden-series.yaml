@@ -1,5 +1,5 @@
 change_type: enhancement
 component: pkg/golden
 note: Reduce the cost of normalizing metric timestamps across many distinct time series.
-issues: [4]
+issues: [53948]
 change_logs: [api]
