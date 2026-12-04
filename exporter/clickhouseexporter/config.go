@@ -229,6 +229,17 @@ func (cfg *Config) buildClickHouseOptions() (*clickhouse.Options, error) {
 		return nil, fmt.Errorf("failed to parse DSN: %w", err)
 	}
 
+	// Size the connection pool to match the number of queue consumers, unless set in the DSN or connection params.
+	if queueCfg := cfg.QueueSettings.Get(); queueCfg != nil && queueCfg.NumConsumers > 0 {
+		if opt.MaxOpenConns <= 0 {
+			opt.MaxOpenConns = queueCfg.NumConsumers
+		}
+		// Idle connections beyond MaxOpenConns can never be used.
+		if opt.MaxIdleConns <= 0 {
+			opt.MaxIdleConns = min(queueCfg.NumConsumers, opt.MaxOpenConns)
+		}
+	}
+
 	// Load TLS config if any TLS-related field is set (not just cert/key).
 	if cfg.TLS.CertFile != "" ||
 		cfg.TLS.KeyFile != "" ||
@@ -295,6 +306,27 @@ func (cfg *Config) tableEngineString() string {
 	return fmt.Sprintf("%s(%s)", engine, params)
 }
 
+// traceIDTsTableEngine generates the ENGINE string for the trace ID timestamp lookup table,
+// preferring an aggregating engine so rows with the same TraceId collapse during merges.
+// The returned bool reports whether the engine is aggregating; non-aggregating engines
+// (e.g. ReplacingMergeTree) must keep Start in the sorting key to avoid losing rows.
+func (cfg *Config) traceIDTsTableEngine() (string, bool) {
+	engine := cfg.TableEngine.Name
+	params := cfg.TableEngine.Params
+
+	switch engine {
+	case "":
+		engine = "AggregatingMergeTree"
+		params = ""
+	case defaultTableEngineName:
+		engine = "AggregatingMergeTree"
+	case "ReplicatedMergeTree":
+		engine = "ReplicatedAggregatingMergeTree"
+	}
+
+	return fmt.Sprintf("%s(%s)", engine, params), strings.HasSuffix(engine, "AggregatingMergeTree")
+}
+
 // databaseEngineString generates the ENGINE clause for creating the database. Returns empty string if not set.
 func (cfg *Config) databaseEngineString() string {
 	if cfg.DatabaseEngine.Name == "" {
@@ -340,7 +372,7 @@ func (cfg *Config) clusterString() string {
 		return ""
 	}
 	escaped := strings.ReplaceAll(cfg.ClusterName, "`", "``")
-	return fmt.Sprintf("ON CLUSTER `%s`", escaped)
+	return fmt.Sprintf("ON CLUSTER `%s`", escaped) //nolint:gocritic //sprintfQuotedString
 }
 
 // tableClusterString generates the ON CLUSTER string for table DDL.

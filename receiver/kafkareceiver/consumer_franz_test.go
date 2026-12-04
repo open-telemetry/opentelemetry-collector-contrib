@@ -33,12 +33,14 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/kafka/kafkatest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/kafka/configkafka"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kafkareceiver/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kafkareceiver/internal/metadatatest"
 )
 
 func TestPartitionProcessing(t *testing.T) {
@@ -52,7 +54,7 @@ func TestPartitionProcessing(t *testing.T) {
 		defer close(blocked)
 		started := make(chan struct{}, 1)
 		healthy := make(chan struct{}, 1)
-		h.start(func(ctx context.Context, record *kgo.Record, _ attribute.Set) error {
+		h.start(func(ctx context.Context, record *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			switch record.Partition {
 			case 0:
 				notify(started)
@@ -71,6 +73,10 @@ func TestPartitionProcessing(t *testing.T) {
 		// Pin partition 0 in consume before partition 1 receives work.
 		h.produce(0, "blocked")
 		waitSignal(t, started, "partition 0 did not start")
+		metadatatest.AssertEqualKafkaReceiverPartitionInFlightRecords(t, h.telemetry, []metricdata.DataPoint[int64]{
+			{Attributes: attribute.NewSet(attribute.String("topic", h.topic), attribute.Int("partition", 0)), Value: 1},
+			{Attributes: attribute.NewSet(attribute.String("topic", h.topic), attribute.Int("partition", 1))},
+		}, metricdatatest.IgnoreTimestamp())
 		h.produce(1, "healthy")
 		waitSignal(t, healthy, "partition 1 was blocked by partition 0")
 	})
@@ -87,7 +93,7 @@ func TestPartitionProcessing(t *testing.T) {
 			mu   sync.Mutex
 			seen = make(map[int64]struct{}, recordCount)
 		)
-		h.start(func(_ context.Context, record *kgo.Record, _ attribute.Set) error {
+		h.start(func(_ context.Context, record *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			mu.Lock()
 			seen[record.Offset] = struct{}{}
 			mu.Unlock()
@@ -141,9 +147,9 @@ func TestPartitionProcessing(t *testing.T) {
 				tp := topicPartition{topic: "test", partition: 0}
 				partitionConsumer := &pc{
 					ctx:     t.Context(),
-					mailbox: newPartitionMailbox(t.Context(), 1),
+					mailbox: newPartitionMailbox(t.Context(), 1, 0),
 				}
-				partitionConsumer.addPauseReason(partitionPauseRewind)
+				partitionConsumer.addPauseReason(partitionPauseRewind | partitionPauseBackpressure)
 				partitionConsumer.mailbox.requestRewind(
 					&kgo.Record{Topic: "test", Partition: 0, Offset: 1},
 					true,
@@ -186,7 +192,7 @@ func TestPartitionProcessing(t *testing.T) {
 		// A cancelled partition does not apply a rewind.
 		client, _ := mustNewFakeCluster(t, kfake.SeedTopics(1, "test"))
 		ctx, cancel := context.WithCancel(t.Context())
-		partitionConsumer := &pc{ctx: ctx, mailbox: newPartitionMailbox(ctx, 1)}
+		partitionConsumer := &pc{ctx: ctx, mailbox: newPartitionMailbox(ctx, 1, 0)}
 		partitionConsumer.mailbox.requestRewind(&kgo.Record{Topic: "test", Partition: 0, Offset: 1}, true, func() {})
 		// Cancel before the poll loop sees the control. SetOffsets must not run.
 		cancel()
@@ -214,7 +220,7 @@ func TestPartitionProcessing(t *testing.T) {
 		started := make(chan struct{}, 1)
 		release := make(chan struct{})
 		var processed atomic.Int64
-		h.start(func(ctx context.Context, _ *kgo.Record, _ attribute.Set) error {
+		h.start(func(ctx context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			notify(started)
 			select {
 			case <-release:
@@ -252,7 +258,7 @@ func TestPartitionProcessing(t *testing.T) {
 		})
 		var first atomic.Pointer[kgo.Record]
 		var processed atomic.Int64
-		h.start(func(_ context.Context, record *kgo.Record, _ attribute.Set) error {
+		h.start(func(_ context.Context, record *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			// Inner backoff retries the same *kgo.Record. A later PollRecords
 			// fetch allocates a new record for the same offset. Franz-go does
 			// not pool these pointers. If it did, waitAtomic would time out.
@@ -271,13 +277,13 @@ func TestPartitionProcessing(t *testing.T) {
 		// records are not processed.
 		h := newPartitionProcessingHarness(t, 1, func(cfg *Config) {
 			cfg.ConsumerConfig.MaxFetchSize = 1
-			cfg.PartitionProcessing.MaxBufferedBatches = 3
+			cfg.PartitionProcessing.MaxPrefetch.Batches = 3
 			cfg.MessageMarking = MessageMarking{After: true, OnPermanentError: false}
 		})
 		started := make(chan struct{}, 1)
 		release := make(chan struct{})
 		var attempts atomic.Int64
-		h.start(func(ctx context.Context, _ *kgo.Record, _ attribute.Set) error {
+		h.start(func(ctx context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			attempts.Add(1)
 			notify(started)
 			select {
@@ -518,9 +524,9 @@ func newPartitionProcessingHarness(t *testing.T, partitions int, configure func(
 	cfg.ConsumerConfig.GroupID = t.Name()
 	// These tests cover independent workers only.
 	cfg.PartitionProcessing = PartitionProcessing{
-		Independent:        true,
-		MaxBufferedBatches: 1,
-		MaxInFlight:        MaxInFlightConfig{Records: 1},
+		Independent: true,
+		MaxPrefetch: MaxPrefetchConfig{Batches: 1},
+		MaxInFlight: MaxInFlightConfig{Records: 1},
 	}
 	if configure != nil {
 		configure(cfg)
@@ -542,7 +548,7 @@ func newPartitionProcessingHarness(t *testing.T, partitions int, configure func(
 	}
 }
 
-func (h *partitionProcessingHarness) start(consume func(context.Context, *kgo.Record, attribute.Set) error) {
+func (h *partitionProcessingHarness) start(consume func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error) {
 	h.t.Helper()
 
 	settings, telemetry, _ := mustNewSettings(h.t)
@@ -651,9 +657,9 @@ func waitSignal(t *testing.T, ch <-chan struct{}, msg string) {
 func newStaleWorkerConsumer(t *testing.T, kafkaClient *kgo.Client, cfg *Config, topic string) *franzConsumer {
 	t.Helper()
 	cfg.PartitionProcessing = PartitionProcessing{
-		Independent:        true,
-		MaxBufferedBatches: 2,
-		MaxInFlight:        MaxInFlightConfig{Records: 1},
+		Independent: true,
+		MaxPrefetch: MaxPrefetchConfig{Batches: 2},
+		MaxInFlight: MaxInFlightConfig{Records: 1},
 	}
 	cfg.ConsumerConfig.SessionTimeout = 20 * time.Millisecond
 	cfg.MessageMarking.After = true
@@ -677,7 +683,7 @@ func runStaleWorkerReplacement(
 	t.Helper()
 	processingStarted := make(chan struct{})
 	releaseProcessing := make(chan struct{})
-	consumer.consumeMessage = func(context.Context, *kgo.Record, attribute.Set) error {
+	consumer.consumeMessage = func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error {
 		close(processingStarted)
 		<-releaseProcessing
 		return consumeErr
@@ -867,7 +873,7 @@ func TestConsumerShutdownConsuming(t *testing.T) {
 		newConsumeFunc := func() (newConsumeMessageFunc, chan<- struct{}) {
 			consuming := make(chan struct{})
 			return func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-				return func(ctx context.Context, _ *kgo.Record, _ attribute.Set) error {
+				return func(ctx context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 					wg.Add(1)
 					defer wg.Done()
 
@@ -931,7 +937,7 @@ func TestConsumerShutdownNotStarted(t *testing.T) {
 	_, cfg := mustNewFakeCluster(t, kfake.SeedTopics(1, "test"))
 	settings, _, _ := mustNewSettings(t)
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-		return func(_ context.Context, _ *kgo.Record, _ attribute.Set) error {
+		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			return nil
 		}, nil
 	}
@@ -973,7 +979,7 @@ func TestRaceLostVsConsume(t *testing.T) {
 
 	// Noop consume function.
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-		return func(context.Context, *kgo.Record, attribute.Set) error {
+		return func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error {
 			return nil
 		}, nil
 	}
@@ -1006,7 +1012,7 @@ func TestLost(t *testing.T) {
 	settings, _, _ := mustNewSettings(t)
 
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-		return func(_ context.Context, _ *kgo.Record, _ attribute.Set) error {
+		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			return nil
 		}, nil
 	}
@@ -1133,6 +1139,9 @@ func TestStaleWorkerDoesNotMutateReplacement(t *testing.T) {
 	t.Run("mark", func(t *testing.T) {
 		kafkaClient, cfg := mustNewMarkedFakeCluster(t, kfake.SeedTopics(1, topic))
 		consumer := newStaleWorkerConsumer(t, kafkaClient, cfg, topic)
+		// Without this, franz-go drops the mark and the test passes even
+		// when the stale worker is allowed to mark.
+		consumePartition(t, kafkaClient, topic)
 		batch := mailboxBatch(10)
 		batch.Topic = topic
 		batch.Records[0].Topic = topic
@@ -1150,9 +1159,9 @@ func TestLostDiscardsQueuedBatches(t *testing.T) {
 	const topic = "test"
 	kafkaClient, cfg := mustNewFakeCluster(t, kfake.SeedTopics(1, topic))
 	cfg.PartitionProcessing = PartitionProcessing{
-		Independent:        true,
-		MaxBufferedBatches: 2,
-		MaxInFlight:        MaxInFlightConfig{Records: 1},
+		Independent: true,
+		MaxPrefetch: MaxPrefetchConfig{Batches: 2},
+		MaxInFlight: MaxInFlightConfig{Records: 1},
 	}
 	cfg.ConsumerConfig.SessionTimeout = 20 * time.Millisecond
 
@@ -1163,7 +1172,7 @@ func TestLostDiscardsQueuedBatches(t *testing.T) {
 
 	processingStarted := make(chan struct{})
 	releaseProcessing := make(chan struct{})
-	consumer.consumeMessage = func(context.Context, *kgo.Record, attribute.Set) error {
+	consumer.consumeMessage = func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error {
 		close(processingStarted)
 		<-releaseProcessing
 		return nil
@@ -1223,7 +1232,7 @@ func TestLostLeavesRestOfBatchToNextOwner(t *testing.T) {
 	consuming := make(chan struct{}, 1)
 	settings, _, logs := mustNewSettings(t)
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-		return func(ctx context.Context, _ *kgo.Record, _ attribute.Set) error {
+		return func(ctx context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			if consumed.Add(1) == 1 {
 				notify(consuming)
 				// Block until the revocation cancels us, like an exporter
@@ -1283,6 +1292,87 @@ func queuedRecords(logs *observer.ObservedLogs) []int64 {
 		}
 	}
 	return counts
+}
+
+// TestHandleMessageRecordsDropped counts a record only when message marking
+// commits past a record the pipeline did not accept.
+func TestHandleMessageRecordsDropped(t *testing.T) {
+	attrs := attribute.NewSet(
+		attribute.String("topic", "test"),
+		attribute.Int64("partition", 0),
+	)
+	permanent := consumererror.NewPermanent(errors.New("refused"))
+	transient := errors.New("refused")
+
+	cases := []struct {
+		name      string
+		marking   MessageMarking
+		err       error
+		cancelled bool
+		dropped   int64
+	}{
+		{name: "default skips a failed record", err: transient, dropped: 1},
+		{name: "mark after keeps a failed record", marking: MessageMarking{After: true}, err: transient},
+		{name: "on_error skips a failed record", marking: MessageMarking{After: true, OnError: true}, err: transient, dropped: 1},
+		{name: "permanent error stays unmarked", marking: MessageMarking{After: true}, err: permanent},
+		{
+			name:    "on_permanent_error skips a permanent failure",
+			marking: MessageMarking{After: true, OnPermanentError: true},
+			err:     permanent,
+			dropped: 1,
+		},
+		{
+			name:      "cancelled partition does not skip",
+			marking:   MessageMarking{After: true, OnError: true, OnPermanentError: true},
+			err:       transient,
+			cancelled: true,
+		},
+		{name: "success is not dropped"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			set, tel, _ := mustNewSettings(t)
+			cfg := createDefaultConfig().(*Config)
+			cfg.MessageMarking = tc.marking
+			cfg.ErrorBackOff.Enabled = false
+			c, err := newFranzKafkaConsumer(cfg, set, nil, nil, nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { c.telemetryBuilder.Shutdown() })
+
+			ctx, cancel := context.WithCancelCause(t.Context())
+			t.Cleanup(func() { cancel(nil) })
+			if tc.cancelled {
+				cancel(errors.New("stopping processing"))
+			}
+			partition := &pc{
+				ctx:       ctx,
+				cancel:    cancel,
+				attrs:     attrs,
+				logger:    zap.NewNop(),
+				telemetry: newPartitionTelemetry(c.telemetryBuilder, attrs),
+			}
+			c.consumeMessage = func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error {
+				return tc.err
+			}
+
+			got := c.handleMessage(partition, &kgo.Record{Topic: "test"})
+			if tc.dropped > 0 || tc.err == nil {
+				require.NoError(t, got)
+			} else {
+				require.ErrorIs(t, got, tc.err)
+			}
+			if tc.dropped == 0 {
+				_, getErr := tel.GetMetric("otelcol_kafka_receiver_records_dropped")
+				require.Error(t, getErr)
+				return
+			}
+			metadatatest.AssertEqualKafkaReceiverRecordsDropped(t, tel, []metricdata.DataPoint[int64]{{
+				Attributes: attrs,
+				Value:      tc.dropped,
+			}}, metricdatatest.IgnoreTimestamp())
+		})
+	}
 }
 
 // TestShouldMarkOnError proves a cancelled partition consumer marks nothing,
@@ -1363,7 +1453,7 @@ func TestOffsetLagMetricSuppressedOnForcedRebalance(t *testing.T) {
 
 			gates := make(chan chan struct{}, 1)
 			started := make(chan struct{}, 1)
-			h.start(func(context.Context, *kgo.Record, attribute.Set) error {
+			h.start(func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error {
 				notify(started)
 				gate := <-gates
 				<-gate
@@ -1439,8 +1529,8 @@ func TestOffsetLagMetricSuppressedDuringPartitionInactivity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			kafkaClient, cfg := mustNewFakeCluster(t, kfake.SeedTopics(2, topic))
 			cfg.PartitionProcessing = PartitionProcessing{
-				Independent:        tc.independent,
-				MaxBufferedBatches: 1,
+				Independent: tc.independent,
+				MaxPrefetch: MaxPrefetchConfig{Batches: 1},
 			}
 			cfg.MessageMarking = MessageMarking{
 				After:            true,
@@ -1450,7 +1540,7 @@ func TestOffsetLagMetricSuppressedDuringPartitionInactivity(t *testing.T) {
 
 			// mock consumer func
 			consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-				return func(_ context.Context, record *kgo.Record, _ attribute.Set) error {
+				return func(_ context.Context, record *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 					if record.Partition == reassignedPartition && record.Offset == 2 {
 						// trigger a terminal partition pause
 						return consumererror.NewPermanent(errors.New("permanent processing error"))
@@ -1594,9 +1684,9 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 	)
 	shouldError.Store(true)
 
-	settings, _, _ := mustNewSettings(t)
+	settings, tel, _ := mustNewSettings(t)
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-		return func(_ context.Context, _ *kgo.Record, _ attribute.Set) error {
+		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			if shouldError.Load() {
 				select {
 				case errored <- struct{}{}:
@@ -1607,6 +1697,15 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 			consumeCount.Add(1)
 			return nil
 		}, nil
+	}
+	pausedPoint := func(value int64) []metricdata.DataPoint[int64] {
+		return []metricdata.DataPoint[int64]{{
+			Value: value,
+			Attributes: attribute.NewSet(
+				attribute.String("topic", topic),
+				attribute.Int64("partition", 0),
+			),
+		}}
 	}
 
 	c, err := newFranzKafkaConsumer(cfg, settings, []string{topic}, nil, consumeFn)
@@ -1635,13 +1734,20 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 		paused := c.client.PauseFetchPartitions(nil)
 		assert.NotEmpty(ct, paused, "expected partition to be paused")
 	}, 5*time.Second, 10*time.Millisecond)
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, pausedPoint(1), metricdatatest.IgnoreTimestamp())
 
 	// Switch to success mode and simulate a cooperative-sticky rebalance:
 	// the partition is lost (revoked) and then reassigned to the same consumer.
 	shouldError.Store(false)
 	partitions := map[string][]int32{topic: {0}}
 	c.lost(t.Context(), nil, partitions, false)
+	// Revocation ends the pause and the series with it: the gauge reports only
+	// assigned partitions.
+	_, err = tel.GetMetric("otelcol_kafka_receiver_partition_paused")
+	require.Error(t, err)
 	c.assigned(t.Context(), c.client, partitions)
+	// The reassignment starts unpaused.
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, pausedPoint(0), metricdatatest.IgnoreTimestamp())
 
 	// Produce new records after the resume. The client's internal fetch offset
 	// has already advanced past the error record (offset 0), so we need fresh
@@ -1655,6 +1761,7 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 		return consumeCount.Load() == 1
 	}, 5*time.Second, 50*time.Millisecond,
 		"expected partition to resume consuming after rebalance, but it stayed paused")
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, pausedPoint(0), metricdatatest.IgnoreTimestamp())
 }
 
 // TestResumePartitionsAfterBackoff verifies that when a non-permanent error
@@ -1686,9 +1793,9 @@ func TestResumePartitionsAfterBackoff(t *testing.T) {
 	)
 	shouldError.Store(true)
 
-	settings, _, _ := mustNewSettings(t)
+	settings, tel, logs := mustNewSettings(t)
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-		return func(_ context.Context, _ *kgo.Record, _ attribute.Set) error {
+		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			if shouldError.Load() {
 				select {
 				case errored <- struct{}{}:
@@ -1721,15 +1828,29 @@ func TestResumePartitionsAfterBackoff(t *testing.T) {
 		t.Fatal("timed out waiting for consume error")
 	}
 
-	// Switch to success mode. After inner retries exhaust (MaxElapsedTime),
-	// SetOffsets rewinds the cursor to the failed record. The next
-	// PollRecords call retries it successfully.
+	// Keep failing until inner retries exhaust (MaxElapsedTime) and SetOffsets
+	// rewinds the cursor to the failed record. Flipping earlier would let an
+	// inner retry succeed and never exercise the rewind.
+	require.Eventually(t, func() bool {
+		return logs.FilterMessage("rewinding partition to retry failed record on next poll").Len() > 0
+	}, 5*time.Second, 10*time.Millisecond, "expected a rewind after backoff exhaustion")
+
+	// Switch to success mode. The next PollRecords call retries the record.
 	shouldError.Store(false)
 
 	assert.Eventually(t, func() bool {
 		return consumeCount.Load() == 1
 	}, 5*time.Second, 50*time.Millisecond,
 		"expected the failed record to be retried after SetOffsets rewind, but it was not")
+
+	// A rewind is not a pause. The assigned partition still reports 0.
+	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, []metricdata.DataPoint[int64]{{
+		Value: 0,
+		Attributes: attribute.NewSet(
+			attribute.String("topic", topic),
+			attribute.Int64("partition", 0),
+		),
+	}}, metricdatatest.IgnoreTimestamp())
 }
 
 // TestNoResumePartitionsAfterPermanentError verifies that when a permanent
@@ -1761,7 +1882,7 @@ func TestNoResumePartitionsAfterPermanentError(t *testing.T) {
 
 	settings, _, _ := mustNewSettings(t)
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-		return func(_ context.Context, _ *kgo.Record, _ attribute.Set) error {
+		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			consumeCount.Add(1)
 			select {
 			case errored <- struct{}{}:
@@ -1820,7 +1941,7 @@ func TestFranzConsumer_UseLeaderEpoch_Smoke(t *testing.T) {
 	var called atomic.Int64
 	settings, _, _ := mustNewSettings(t)
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-		return func(_ context.Context, _ *kgo.Record, _ attribute.Set) error {
+		return func(_ context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			called.Add(1)
 			return nil
 		}, nil
@@ -1902,7 +2023,7 @@ func TestExcludeTopicWithRegex(t *testing.T) {
 
 	settings, _, _ := mustNewSettings(t)
 	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-		return func(_ context.Context, record *kgo.Record, _ attribute.Set) error {
+		return func(_ context.Context, record *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 			mu.Lock()
 			consumedTopics[record.Topic]++
 			mu.Unlock()
@@ -2000,7 +2121,7 @@ func TestFetchErrorDoesNotDropOtherPartitions(t *testing.T) {
 			var processed atomic.Int64
 			settings, _, logs := mustNewSettings(t)
 			consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
-				return func(_ context.Context, r *kgo.Record, _ attribute.Set) error {
+				return func(_ context.Context, r *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
 					if r.Partition == 1 {
 						processed.Add(1)
 					}
