@@ -145,51 +145,33 @@ func TestInputStart_RemoteSubscriptionErrorIgnoredWhenIgnoreChannelErrorsEnabled
 	assert.Empty(t, host.events)
 }
 
-// TestInputStart_RemoteSessionError ensures the input correctly handles remote session errors.
+// TestInputStart_RemoteSessionError ensures remote session errors are returned
+// regardless of ignore_channel_errors.
 func TestInputStart_RemoteSessionError(t *testing.T) {
-	persister := testutil.NewMockPersister("")
+	for _, ignoreChannelErrors := range []bool{false, true} {
+		name := "fail_on_error"
+		if ignoreChannelErrors {
+			name = "ignore_channel_errors"
+		}
+		t.Run(name, func(t *testing.T) {
+			persister := testutil.NewMockPersister("")
 
-	input := newTestInput()
-	input.startRemoteSession = func() error {
-		return errors.New("remote session error")
+			input := newTestInput()
+			input.startRemoteSession = func() error {
+				return errors.New("remote session error")
+			}
+			input.ignoreChannelErrors = ignoreChannelErrors
+			input.channel = "test-channel"
+			input.startAt = "beginning"
+			input.pollInterval = 1 * time.Second
+			input.remote = RemoteConfig{
+				Server: "remote-server",
+			}
+
+			err := input.Start(persister)
+			assert.ErrorContains(t, err, "failed to start remote session for server remote-server: remote session error")
+		})
 	}
-	input.channel = "test-channel"
-	input.startAt = "beginning"
-	input.pollInterval = 1 * time.Second
-	input.remote = RemoteConfig{
-		Server: "remote-server",
-	}
-
-	err := input.Start(persister)
-	assert.ErrorContains(t, err, "failed to start remote session for server remote-server: remote session error")
-}
-
-// TestInputStart_RemoteSessionErrorIgnoredWhenIgnoreChannelErrorsEnabled ensures remote session errors
-// log a warning and do not fail Start() when ignore_channel_errors is true.
-func TestInputStart_RemoteSessionErrorIgnoredWhenIgnoreChannelErrorsEnabled(t *testing.T) {
-	persister := testutil.NewMockPersister("")
-
-	core, logs := observer.New(zap.WarnLevel)
-	input := newInput(component.TelemetrySettings{
-		Logger: zap.New(core),
-	})
-	input.startRemoteSession = func() error {
-		return errors.New("remote session error")
-	}
-	input.ignoreChannelErrors = true
-	input.channel = "test-channel"
-	input.startAt = "beginning"
-	input.pollInterval = 1 * time.Second
-	input.remote = RemoteConfig{
-		Server: "remote-server",
-	}
-
-	require.NoError(t, input.Start(persister))
-	require.NoError(t, input.Stop())
-
-	require.Equal(t, 1, logs.Len())
-	assert.Contains(t, logs.All()[0].Message, "failed to start remote session for server remote-server")
-	assert.Contains(t, logs.All()[0].ContextMap()["error"], "remote session error")
 }
 
 // TestInputStart_BookmarkOpenErrorLogsStopRemoteSessionError ensures errors closing the remote

@@ -138,12 +138,7 @@ func (i *Input) Start(persister operator.Persister) error {
 
 	if i.isRemote() {
 		if err := i.startRemoteSession(); err != nil {
-			errorString := fmt.Sprintf("failed to start remote session for server %s", i.remote.Server)
-			if !i.ignoreChannelErrors {
-				return fmt.Errorf("%s: %w", errorString, err)
-			}
-			i.Logger().Warn(errorString, zap.Error(err))
-			return nil
+			return fmt.Errorf("failed to start remote session for server %s: %w", i.remote.Server, err)
 		}
 	}
 

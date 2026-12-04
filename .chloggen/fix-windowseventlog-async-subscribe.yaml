@@ -7,7 +7,7 @@ change_type: bug_fix
 component: pkg/stanza
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Open remote Windows Event Log subscriptions asynchronously in the background reader goroutine and respect `ignore_channel_errors` when opening a remote session so unreachable remote hosts do not block collector startup.
+note: Open remote Windows Event Log subscriptions asynchronously in the background reader goroutine so unreachable remote hosts do not block collector startup.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [51961]
