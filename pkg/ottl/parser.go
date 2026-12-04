@@ -474,12 +474,21 @@ func newParser[G any]() *participle.Parser[G] {
 	return parser
 }
 
+// SequenceObserver is notified of events happening while a StatementSequence or a ConditionSequence runs.
+// Its methods are called synchronously, so implementations must be fast and safe for concurrent use.
+type SequenceObserver interface {
+	// OnError is called each time a statement or condition returns an error, regardless of the ErrorMode.
+	// The error is the one returned by the statement or condition, before it is wrapped by the sequence.
+	OnError(ctx context.Context, err error)
+}
+
 // StatementSequence represents a list of statements that will be executed sequentially for a TransformContext
 // and will handle errors based on an ErrorMode.
 type StatementSequence[K any] struct {
 	statements        []*Statement[K]
 	errorMode         ErrorMode
 	telemetrySettings component.TelemetrySettings
+	observer          SequenceObserver
 }
 
 // StatementSequenceOption is an option for a StatementSequence
@@ -489,6 +498,13 @@ type StatementSequenceOption[K any] func(*StatementSequence[K])
 func WithStatementSequenceErrorMode[K any](errorMode ErrorMode) StatementSequenceOption[K] {
 	return func(s *StatementSequence[K]) {
 		s.errorMode = errorMode
+	}
+}
+
+// WithStatementSequenceObserver sets the SequenceObserver notified by a StatementSequence.
+func WithStatementSequenceObserver[K any](observer SequenceObserver) StatementSequenceOption[K] {
+	return func(s *StatementSequence[K]) {
+		s.observer = observer
 	}
 }
 
@@ -518,6 +534,9 @@ func (s *StatementSequence[K]) Execute(ctx context.Context, tCtx K) error {
 	for _, statement := range s.statements {
 		_, _, err := statement.Execute(ctx, tCtx)
 		if err != nil {
+			if s.observer != nil {
+				s.observer.OnError(ctx, err)
+			}
 			if s.errorMode == PropagateError {
 				err = fmt.Errorf("failed to execute statement: %v, %w", statement.origText, err)
 				return err
@@ -538,6 +557,7 @@ type ConditionSequence[K any] struct {
 	errorMode         ErrorMode
 	telemetrySettings component.TelemetrySettings
 	logicOp           LogicOperation
+	observer          SequenceObserver
 }
 
 // ConditionSequenceOption is an option for a ConditionSequence
@@ -556,6 +576,13 @@ func WithConditionSequenceErrorMode[K any](errorMode ErrorMode) ConditionSequenc
 func WithLogicOperation[K any](logicOp LogicOperation) ConditionSequenceOption[K] {
 	return func(c *ConditionSequence[K]) {
 		c.logicOp = logicOp
+	}
+}
+
+// WithConditionSequenceObserver sets the SequenceObserver notified by a ConditionSequence.
+func WithConditionSequenceObserver[K any](observer SequenceObserver) ConditionSequenceOption[K] {
+	return func(c *ConditionSequence[K]) {
+		c.observer = observer
 	}
 }
 
@@ -591,6 +618,9 @@ func (c *ConditionSequence[K]) Eval(ctx context.Context, tCtx K) (bool, error) {
 			c.telemetrySettings.Logger.Debug("condition evaluation result", zap.String("condition", condition.origText), zap.Bool("match", match), newTransformContextField(tCtx))
 		}
 		if err != nil {
+			if c.observer != nil {
+				c.observer.OnError(ctx, err)
+			}
 			if c.errorMode == PropagateError {
 				err = fmt.Errorf("failed to eval condition: %v, %w", condition.origText, err)
 				return false, err
