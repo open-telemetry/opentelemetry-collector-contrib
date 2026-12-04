@@ -18,6 +18,7 @@ data:
         auth_type: kubeConfig
         observe_pods: true
         observe_services: true
+        observe_endpointslices: true
         namespaces: 
           - default
     processors:
@@ -34,6 +35,16 @@ data:
               endpoint: '`endpoint`:`"prometheus.io/port" in annotations ? annotations["prometheus.io/port"] : 8888`'
             resource_attributes:
               source: pod
+          prometheus_simple/endpointslice:
+            # Scrape each eligible backend of annotated Services via EndpointSlice discovery.
+            rule: type == "k8s.endpointslice" && protocol == "TCP" && service.annotations["e2etest/scrape"] == "true" && port_name == "metrics"
+            config:
+              collection_interval: 5s
+              metrics_path: "/metrics"
+              endpoint: '`endpoint`'
+            resource_attributes:
+              k8s.service.name: '`service.name`'
+              k8s.pod.uid: '`pod.uid`'
           #prometheus_simple:
           #  # Configure prometheus scraping if standard prometheus annotations are set on the pod.
           #  rule: type == "k8s.service"

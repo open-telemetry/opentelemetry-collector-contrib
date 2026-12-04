@@ -31,6 +31,10 @@ func TestNewEnhancingConsumer(t *testing.T) {
 	require.NoError(t, err)
 	cntrEnv, err := containerEndpoint.Env()
 	require.NoError(t, err)
+	esEnv, err := endpointSliceEndpoint.Env()
+	require.NoError(t, err)
+	esNoPodEnv, err := endpointSliceEndpointNoPod.Env()
+	require.NoError(t, err)
 
 	cfg := createDefaultConfig().(*Config)
 	type args struct {
@@ -110,6 +114,46 @@ func TestNewEnhancingConsumer(t *testing.T) {
 				attrs: map[string]string{
 					"container.name":       "otel-agent",
 					"container.image.name": "otelcol",
+				},
+			},
+		},
+		{
+			name: "k8s.endpointslice endpoint",
+			args: args{
+				resources:   cfg.ResourceAttributes,
+				env:         esEnv,
+				endpoint:    endpointSliceEndpoint,
+				nextLogs:    nil,
+				nextMetrics: &consumertest.MetricsSink{},
+				nextTraces:  nil,
+			},
+			want: &enhancingConsumer{
+				logs:    nil,
+				metrics: &consumertest.MetricsSink{},
+				traces:  nil,
+				attrs: map[string]string{
+					"k8s.namespace.name": "default",
+					"k8s.pod.name":       "pod-1",
+					"k8s.pod.uid":        "pod-uid-1",
+				},
+			},
+		},
+		{
+			name: "k8s.endpointslice endpoint without pod",
+			args: args{
+				resources:   cfg.ResourceAttributes,
+				env:         esNoPodEnv,
+				endpoint:    endpointSliceEndpointNoPod,
+				nextLogs:    nil,
+				nextMetrics: &consumertest.MetricsSink{},
+				nextTraces:  nil,
+			},
+			want: &enhancingConsumer{
+				logs:    nil,
+				metrics: &consumertest.MetricsSink{},
+				traces:  nil,
+				attrs: map[string]string{
+					"k8s.namespace.name": "default",
 				},
 			},
 		},

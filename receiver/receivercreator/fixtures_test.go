@@ -45,6 +45,57 @@ var serviceEndpoint = observer.Endpoint{
 	Details: &service,
 }
 
+var endpointSliceEndpoint = observer.Endpoint{
+	ID:     "k8s_observer/default/service-1/10.0.0.1:8080/TCP/metrics",
+	Target: "10.0.0.1:8080",
+	Details: &observer.K8sEndpointSlice{
+		Namespace: "default",
+		Service: observer.K8sService{
+			UID:       "uid-1",
+			Namespace: "default",
+			Name:      "service-1",
+			Labels: map[string]string{
+				"app":    "redis2",
+				"region": "west-1",
+			},
+			Annotations: map[string]string{
+				"scrape":      "true",
+				"scrape_port": "8080",
+			},
+			ClusterIP:   "10.96.0.1",
+			ServiceType: "ClusterIP",
+		},
+		PodName:      "pod-1",
+		PodUID:       "pod-uid-1",
+		PodNamespace: "default",
+		NodeName:     "node-1",
+		PortName:     "metrics",
+		Port:         8080,
+		Protocol:     "TCP",
+		Ready:        new(true),
+		Terminating:  new(false),
+	},
+}
+
+var endpointSliceEndpointNoPod = observer.Endpoint{
+	ID:     "k8s_observer/default/service-1/[fd00::1]:9090/TCP/metrics",
+	Target: "[fd00::1]:9090",
+	Details: &observer.K8sEndpointSlice{
+		Namespace: "default",
+		Service: observer.K8sService{
+			UID:       "uid-1",
+			Namespace: "default",
+			Name:      "service-1",
+			Annotations: map[string]string{
+				"scrape": "true",
+			},
+		},
+		PortName: "metrics",
+		Port:     9090,
+		Protocol: "TCP",
+	},
+}
+
 var portEndpoint = observer.Endpoint{
 	ID:     "port-1",
 	Target: "localhost:1234",
