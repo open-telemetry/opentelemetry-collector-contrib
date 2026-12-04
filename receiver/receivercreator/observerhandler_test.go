@@ -4,6 +4,7 @@
 package receivercreator
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +17,9 @@ import (
 	"go.opentelemetry.io/collector/otelcol"
 	"go.opentelemetry.io/collector/otelcol/otelcoltest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	zapobserver "go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/receivercreator/internal/metadata"
@@ -122,6 +126,53 @@ func TestOnAddForMetrics(t *testing.T) {
 			require.Equal(t, test.expectedReceiverConfig, actualConfig)
 		})
 	}
+}
+
+func TestConfigKeys(t *testing.T) {
+	assert.Empty(t, configKeys(nil))
+	assert.Equal(t, []string{"a", "b", "password"}, configKeys(map[string]any{
+		"password": "s3cret",
+		"b":        map[string]any{"token": "nested-s3cret"},
+		"a":        1,
+	}))
+}
+
+func TestStartReceiverDoesNotLogConfigValues(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	rcvrCfg := receiverConfig{
+		id:         component.MustNewIDWithName("with_endpoint", "some.name"),
+		config:     userConfigMap{"int_field": 12345678, "password": "s3cret", "nested": map[string]any{"token": "nested-s3cret"}},
+		endpointID: portEndpoint.ID,
+	}
+	cfg.receiverTemplates = map[string]receiverTemplate{
+		rcvrCfg.id.String(): {
+			receiverConfig:     rcvrCfg,
+			rule:               portRule,
+			Rule:               `type == "port"`,
+			ResourceAttributes: map[string]any{},
+			signals:            receiverSignals{metrics: true},
+		},
+	}
+
+	handler, _ := newObserverHandler(t, cfg, nil, consumertest.NewNop(), nil, nil)
+	core, logs := zapobserver.New(zapcore.DebugLevel)
+	handler.params.Logger = zap.New(core)
+
+	handler.OnAdd([]observer.Endpoint{portEndpoint})
+
+	var keyLogs int
+	for _, entry := range logs.All() {
+		out := entry.Message
+		for _, f := range entry.Context {
+			out += " " + f.Key + "=" + fmt.Sprint(f.Interface, f.String)
+		}
+		assert.NotContains(t, out, "s3cret")
+		if _, ok := entry.ContextMap()["config_keys"]; ok {
+			keyLogs++
+			assert.Contains(t, out, "password")
+		}
+	}
+	assert.Equal(t, 2, keyLogs, "expected both the template and resolved config debug logs")
 }
 
 func TestOnAddForMetricsWithHints(t *testing.T) {
