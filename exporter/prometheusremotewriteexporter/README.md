@@ -71,7 +71,7 @@ The following settings can be optionally configured:
 - `wal`: Write-Ahead-Log settings for the exporter.
   - `directory` (default = ``): The directory to store the WAL in.
   - `buffer_size` (default = `300`): Count of elements to be read from the WAL before truncating.
-  - `segment_cache_size` (default = `2`): Number of WAL segment files (up to 20 MB each) kept in memory.
+  - `segment_cache_size` (default = `2`): Number of WAL segment files (up to 20 MB each) kept in memory. The minimum effective value is `1`; `0` uses the default, because the WAL cannot run without a segment cache.
   - `truncate_frequency` (default = `1m`): Frequency for how often the WAL should be truncated. 
   - `lag_record_frequency` (default = `15s`): Frequency for how often the exporter will record the lag of the WAL. 
   - When the remote endpoint rejects the content of a batch read from the WAL (HTTP `400`, `409`, `413` or `422`), the batch is dropped so it does not block the batches behind it, and `otelcol_exporter_prometheusremotewrite_wal_send_failed_batches` is incremented. Any other failure keeps the batch in the WAL to be sent again.

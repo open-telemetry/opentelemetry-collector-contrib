@@ -174,6 +174,10 @@ func TestLoadConfig(t *testing.T) {
 			errorMessage: "max_batch_size_bytes must be greater than 0",
 		},
 		{
+			id:           component.NewIDWithName(metadata.Type, "negative_wal_segment_cache_size"),
+			errorMessage: "wal.segment_cache_size can't be negative",
+		},
+		{
 			id: component.NewIDWithName(metadata.Type, "include_metadata_keys"),
 			expected: &Config{
 				MaxBatchSizeBytes:          3000000,
