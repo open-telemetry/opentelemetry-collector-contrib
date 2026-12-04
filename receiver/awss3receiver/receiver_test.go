@@ -308,6 +308,18 @@ func Test_receive_traces(t *testing.T) {
 	}
 }
 
+func TestInitDecompression(t *testing.T) {
+	for _, algorithm := range []configcompression.Type{"", "none", configcompression.TypeGzip, configcompression.TypeZstd} {
+		r := &awss3Receiver{decompression: algorithm}
+		require.NoError(t, r.initDecompression(), "decompression %q", algorithm)
+		require.NotNil(t, r.gzipLeaser)
+		require.NotNil(t, r.zstdLeaser)
+	}
+
+	r := &awss3Receiver{decompression: configcompression.TypeZlib}
+	require.EqualError(t, r.initDecompression(), `unsupported decompression type "zlib"`)
+}
+
 func Test_receive_configuredDecompression(t *testing.T) {
 	testTrace := generateTraceData()
 

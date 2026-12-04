@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"sync"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
@@ -46,8 +45,8 @@ type awss3Receiver struct {
 	dataProcessor    receiverProcessor
 	extensions       encodingExtensions
 	notifier         statusNotifier
-	gzipLeaser       func() (xcompression.ReadLeaser, error)
-	zstdLeaser       func() (xcompression.ReadLeaser, error)
+	gzipLeaser       xcompression.ReadLeaser
+	zstdLeaser       xcompression.ReadLeaser
 	decompression    configcompression.Type
 	maxUnmarshalSize int64
 }
@@ -101,22 +100,17 @@ func newAWSS3Receiver(ctx context.Context, cfg *Config, telemetryType string, se
 }
 
 func (r *awss3Receiver) initDecompression() error {
-	r.gzipLeaser = sync.OnceValues(func() (xcompression.ReadLeaser, error) {
-		return xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
-	})
-	r.zstdLeaser = sync.OnceValues(func() (xcompression.ReadLeaser, error) {
-		return xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeZstd, configcompression.CompressionParams{})
-	})
-	switch r.decompression {
-	case configcompression.TypeGzip:
-		_, err := r.gzipLeaser()
-		return err
-	case configcompression.TypeZstd:
-		_, err := r.zstdLeaser()
-		return err
-	default:
-		return nil
+	if r.decompression.IsCompressed() && r.decompression != configcompression.TypeGzip && r.decompression != configcompression.TypeZstd {
+		return fmt.Errorf("unsupported decompression type %q", r.decompression)
 	}
+	factory := xcompression.NewReaderFactory()
+	var err error
+	r.gzipLeaser, err = factory.NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
+	if err != nil {
+		return err
+	}
+	r.zstdLeaser, err = factory.NewReadLeaser(configcompression.TypeZstd, configcompression.CompressionParams{})
+	return err
 }
 
 func (r *awss3Receiver) Start(ctx context.Context, host component.Host) error {
@@ -168,21 +162,17 @@ func (r *awss3Receiver) receive(ctx context.Context, key string, data io.Reader)
 		key = strings.TrimSuffix(key, ".zst")
 		algorithm = configcompression.TypeZstd
 	}
-	var getLeaser func() (xcompression.ReadLeaser, error)
+	var leaser xcompression.ReadLeaser
 	switch algorithm {
 	case configcompression.TypeGzip:
-		getLeaser = r.gzipLeaser
+		leaser = r.gzipLeaser
 	case configcompression.TypeZstd:
-		getLeaser = r.zstdLeaser
+		leaser = r.zstdLeaser
 	default:
 		if algorithm.IsCompressed() {
 			return fmt.Errorf("unsupported decompression type %q", algorithm)
 		}
 		return r.processAndDrain(ctx, key, data)
-	}
-	leaser, err := getLeaser()
-	if err != nil {
-		return err
 	}
 	return leaser.LeaseReader(func(reader xcompression.ResettableReader) (err error) {
 		if resetErr := reader.Reset(data); resetErr != nil {
