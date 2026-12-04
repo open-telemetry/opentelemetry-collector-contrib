@@ -181,7 +181,7 @@ pkg/ottl/contexts/xprofile/                                      @open-telemetry
 pkg/ottl/contexts/xspanlink/                                     @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta
 pkg/ottl/xottl/                                                  @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta
 pkg/pdatatest/                                                   @open-telemetry/collector-contrib-approvers @singhvibhanshu @jinja2 @crobert-1
-pkg/resourcetotelemetry/                                         @open-telemetry/collector-contrib-approvers @mx-psi
+pkg/resourcetotelemetry/                                         @open-telemetry/collector-contrib-approvers @mx-psi @dashpole @ArthurSens
 pkg/sampling/                                                    @open-telemetry/collector-contrib-approvers @kentquirk @jmacd
 pkg/semconvtest/                                                 @open-telemetry/collector-contrib-approvers @braydonk @vesari
 pkg/stanza/                                                      @open-telemetry/collector-contrib-approvers @andrzej-stencel @atoulme
