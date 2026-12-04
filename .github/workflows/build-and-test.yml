@@ -408,7 +408,7 @@ jobs:
     # "No such image" when saving digest-pinned images.
     # NOTE: test this again once the 26.04 image supports a newer
     # version of Docker > 29.9.0
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
       MATRIX_GROUP: ${{ matrix.group }}
     steps:
