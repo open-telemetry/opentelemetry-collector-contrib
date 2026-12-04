@@ -177,7 +177,19 @@ aws.ecs.launch_type | aws.ecs.launch_type
 &nbsp; | aws.ecs.container.image.id
 &nbsp; | aws.ecs.container.exit_code
 
-The deprecated `container.image.tag` attribute is still available by disabling both the `receiver.awsecscontainermetrics.EmitV1ContainerConventions` and `receiver.awsecscontainermetrics.DontEmitV0ContainerConventions` feature gates.
+`container.image.tags` is a list of strings (for example `["3.20"]`), not a string like the deprecated `container.image.tag` (`"3.20"`). Backends that flatten lists may store it as a JSON array string, so existing queries need to change both the attribute name and the matched value.
+
+The deprecated `container.image.tag` attribute is still available by disabling both the `receiver.awsecscontainermetrics.EmitV1ContainerConventions` and `receiver.awsecscontainermetrics.DontEmitV0ContainerConventions` feature gates. To keep emitting `container.image.tags` and also restore `container.image.tag`, use the `transform` processor instead:
+
+```yaml
+processors:
+  transform/image_tag:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - set(attributes["container.image.tag"], attributes["container.image.tags"][0]) where attributes["container.image.tags"] != nil and attributes["container.image.tag"] == nil
+```
 
 ## Reference
 1. [Setup OpenTelemetry Collector on Amazon ECS](https://aws-otel.github.io/docs/setup/ecs)

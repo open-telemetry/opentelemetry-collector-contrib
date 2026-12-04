@@ -16,7 +16,7 @@ issues: [45087]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  The receiver now emits `container.image.tags` (a string slice) instead of the deprecated `container.image.tag` by default.
+  The receiver now emits `container.image.tags` (a list of strings instead of a string) instead of the deprecated `container.image.tag` by default.
   To restore the old attribute, disable both feature gates. Disabling only `receiver.awsecscontainermetrics.EmitV1ContainerConventions`
   makes the receiver fail to start.
 
