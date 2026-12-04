@@ -517,6 +517,10 @@ func (o *opampAgent) onMessage(_ context.Context, msg *types.MessageData) {
 		}
 	}
 
+	if msg.Flags != 0 && o.customCapabilityRegistry != nil {
+		o.customCapabilityRegistry.NotifyServerFlags(protobufs.ServerToAgentFlags(msg.Flags))
+	}
+
 	if msg.CustomMessage != nil {
 		o.customCapabilityRegistry.ProcessMessage(msg.CustomMessage)
 	}
