@@ -5,6 +5,7 @@ package sampling // import "github.com/open-telemetry/opentelemetry-collector-co
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -113,8 +114,9 @@ func SetBoolAttrOnScopeSpans(data ptrace.Traces, attrName string, attrValue bool
 // field on every span in td to encode the given effective sampling
 // threshold. Spans whose existing th is already stricter are left
 // unchanged (UpdateTValueWithSampling refuses to lower probability).
-// Spans carrying the zero-count flag (`zc`) are also left unchanged,
-// since `zc` and `th` are mutually exclusive.
+// Spans carrying the zero-count flag (`zc`) never get a th, since `zc`
+// and `th` are mutually exclusive; they are re-serialized so a th that
+// arrived alongside `zc` is dropped.
 // Spans with unparseable tracestate are counted via
 // unparseableTracestate and skipped.
 func WriteEffectiveThreshold(ctx context.Context, td ptrace.Traces, th sampling.Threshold, unparseableTracestate metric.Int64Counter) {
@@ -126,15 +128,16 @@ func WriteEffectiveThreshold(ctx context.Context, td ptrace.Traces, th sampling.
 					unparseableTracestate.Add(ctx, 1)
 					continue
 				}
-				if err := ts.OTelValue().UpdateTValueWithSampling(th); err != nil {
+				if err := ts.OTelValue().UpdateTValueWithSampling(th); err != nil && !errors.Is(err, sampling.ErrZeroCount) {
 					// UpdateTValueWithSampling returns
 					// ErrInconsistentSampling when the existing
 					// threshold is stricter and the spec forbids
-					// lowering it, and ErrZeroCount when the span
-					// carries the zero-count flag, which is mutually
-					// exclusive with th. Leave the span as-is.
+					// lowering it. Leave the span as-is.
 					continue
 				}
+				// On ErrZeroCount no th is set, but the span is still
+				// re-serialized so that a th that arrived alongside
+				// zc, which parsing erased, is dropped.
 				var w strings.Builder
 				// Serialize writes to a strings.Builder, which never
 				// returns an error.

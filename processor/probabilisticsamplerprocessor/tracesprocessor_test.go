@@ -580,6 +580,16 @@ func Test_tracesamplerprocessor_TraceState(t *testing.T) {
 			sf:  func(SamplerMode) (bool, float64, string) { return true, 0, "ot=rv:FD70A3D70A3D71;zc:1" },
 		},
 		{
+			// A th that arrives alongside zc is inconsistent and erased.
+			name: "50 percent sampled with zero count drops conflicting th",
+			cfg: &Config{
+				SamplingPercentage: 50,
+			},
+			ts:  "ot=rv:FD70A3D70A3D71;th:c;zc:1",
+			log: "zero-count flag",
+			sf:  func(SamplerMode) (bool, float64, string) { return true, 0, "ot=rv:FD70A3D70A3D71;zc:1" },
+		},
+		{
 			name: "1 percent sampled",
 			cfg: &Config{
 				SamplingPercentage: 1,

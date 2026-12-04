@@ -353,6 +353,10 @@ func TestOpenTelemetryTraceStateZeroCount(t *testing.T) {
 		{in: "rv:10000000000000;zc:1;a:b", zeroCount: true, out: "rv:10000000000000;zc:1;a:b"},
 		{in: "a:b;zc:1", zeroCount: true, out: "zc:1;a:b"},
 		{in: "th:8", out: "th:8"},
+		// zc and th are mutually exclusive: th is erased when both arrive.
+		{in: "th:8;zc:1", zeroCount: true, out: "zc:1"},
+		{in: "zc:1;th:8", zeroCount: true, out: "zc:1"},
+		{in: "rv:10000000000000;th:c;zc:1;a:b", zeroCount: true, out: "rv:10000000000000;zc:1;a:b"},
 		{in: "zc:", err: true},
 		{in: "zc:0", err: true},
 		{in: "zc:true", err: true},
@@ -367,6 +371,11 @@ func TestOpenTelemetryTraceStateZeroCount(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.zeroCount, otts.ZeroCount())
 			require.True(t, otts.HasAnyValue())
+			if tc.zeroCount {
+				require.Empty(t, otts.TValue())
+				_, hasTh := otts.TValueThreshold()
+				require.False(t, hasTh)
+			}
 
 			var w strings.Builder
 			require.NoError(t, otts.Serialize(&w))

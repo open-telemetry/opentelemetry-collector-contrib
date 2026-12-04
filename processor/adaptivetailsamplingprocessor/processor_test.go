@@ -1239,6 +1239,7 @@ func TestUpdateTraceState_ZeroCount(t *testing.T) {
 		{name: "zero count only", incoming: "ot=zc:1", want: "ot=zc:1"},
 		{name: "zero count with rv", incoming: "ot=rv:abcdef01234567;zc:1", want: "ot=rv:abcdef01234567;zc:1"},
 		{name: "zero count with other vendor", incoming: "ot=zc:1,vendor=abc", want: "ot=zc:1,vendor=abc"},
+		{name: "zero count drops conflicting th", incoming: "ot=th:c;zc:1", want: "ot=zc:1"},
 		{name: "rv only gets th", incoming: "ot=rv:abcdef01234567", want: "ot=rv:abcdef01234567;th:8"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

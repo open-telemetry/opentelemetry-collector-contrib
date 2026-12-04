@@ -109,6 +109,12 @@ func TestGetStochasticAdjustedCount_ZeroCount(t *testing.T) {
 			wantAdjust: true,
 		},
 		{
+			name:       "zero count flag wins over th",
+			tracestate: "ot=th:8;zc:1",
+			wantCount:  0,
+			wantAdjust: true,
+		},
+		{
 			name:       "invalid zero count value is ignored",
 			tracestate: "ot=zc:0",
 			wantCount:  1,

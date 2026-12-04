@@ -78,7 +78,9 @@ var (
 
 // NewOpenTelemetryTraceState returns a parsed representation of the
 // OpenTelemetry tracestate section.  Errors indicate an invalid
-// tracestate was received.
+// tracestate was received.  If both the zero-count flag and a T-value
+// are present, the T-value is erased, so serializing the result does
+// not reproduce the input.
 func NewOpenTelemetryTraceState(input string) (OpenTelemetryTraceState, error) {
 	otts := OpenTelemetryTraceState{}
 
@@ -125,6 +127,13 @@ func NewOpenTelemetryTraceState(input string) (OpenTelemetryTraceState, error) {
 		}
 		return err
 	})
+
+	// The zero-count flag and the T-value are mutually exclusive. When
+	// both arrive, the T-value is inconsistent and is erased, so the
+	// zero-count flag takes precedence.
+	if otts.zeroCount && otts.tvalue != "" {
+		otts.ClearTValue()
+	}
 
 	return otts, err
 }
@@ -209,8 +218,8 @@ func (otts *OpenTelemetryTraceState) ClearTValue() {
 
 // ZeroCount returns true if the zero-count flag (key: "zc") is set,
 // meaning this item has an adjusted count of zero.  The zero-count flag
-// and the T-value are mutually exclusive; the behavior when both are
-// present is unspecified.
+// and the T-value are mutually exclusive; when both are present,
+// NewOpenTelemetryTraceState erases the T-value.
 func (otts *OpenTelemetryTraceState) ZeroCount() bool {
 	return otts.zeroCount
 }

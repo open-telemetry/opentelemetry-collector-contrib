@@ -139,6 +139,12 @@ func TestWriteEffectiveThreshold(t *testing.T) {
 		assert.Equal(t, "ot=rv:abcdef01234567;zc:1", firstSpanTracestate(traces))
 	})
 
+	t.Run("zero count span drops conflicting th", func(t *testing.T) {
+		traces := makeTracesWithTracestates("ot=th:c;zc:1")
+		WriteEffectiveThreshold(ctx, traces, th8, counter)
+		assert.Equal(t, "ot=zc:1", firstSpanTracestate(traces))
+	})
+
 	t.Run("invalid tracestate skipped", func(t *testing.T) {
 		invalid := "ot=not_a_valid_key$"
 		traces := makeTracesWithTracestates(invalid)
