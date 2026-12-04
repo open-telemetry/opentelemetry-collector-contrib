@@ -25,7 +25,9 @@ $defs:
         type: string
         format: duration
       lookback:
-        description: Lookback specifies the duration to look back from current wall-clock time on each polling pass. Defaults to Interval if not specified (or set to 0).
+        description: Lookback specifies the duration to look back from current wall-clock
+          time on each polling pass. Defaults to Interval if not specified (or set
+          to 0).
         type: string
         format: duration
   s_3_downloader_config:
