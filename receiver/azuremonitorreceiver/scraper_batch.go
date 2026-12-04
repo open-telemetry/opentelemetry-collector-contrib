@@ -29,7 +29,7 @@ import (
 
 type azureType struct {
 	name *string
-	// exemplarResourceID is the ID of the first resource of this type. It is only used to fetch the metric
+	// exemplarResourceID is the ID of the first resource of this type. It's only used to fetch the metric
 	// definitions of the type.
 	exemplarResourceID string
 	// resourceIDsByRegion groups the resource IDs of this type by location. A regional batch endpoint must only be
