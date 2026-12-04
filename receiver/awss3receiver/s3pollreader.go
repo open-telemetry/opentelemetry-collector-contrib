@@ -6,30 +6,22 @@ package awss3receiver // import "github.com/open-telemetry/opentelemetry-collect
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"go.uber.org/zap"
 )
 
 type s3PollingReader struct {
-	logger                         *zap.Logger
-	listObjectsClient              ListObjectsAPI
-	singleObjectClient             SingleObjectAPI
-	s3Bucket                       string
-	s3Prefix                       string
-	s3PartitionFormat              string
-	s3PartitionTimeLocation        *time.Location
-	filePrefix                     string
-	filePrefixIncludeTelemetryType bool
-	startTime                      *time.Time
-	pollInterval                   time.Duration
-	lookback                       time.Duration
-	timeStep                       time.Duration
-	nowFunc                        func() time.Time
-	tickerFunc                     func(d time.Duration) (<-chan time.Time, func())
-	tagObjectAfterIngestion        bool
-	skipIngestingTaggedObjects     bool
+	logger             *zap.Logger
+	listObjectsClient  ListObjectsAPI
+	singleObjectClient SingleObjectAPI
+	partitionCfg       partitionConfig
+	startTime          *time.Time
+	pollInterval       time.Duration
+	lookback           time.Duration
+	timeStep           time.Duration
+	nowFunc            func() time.Time
+	tickerFunc         func(d time.Duration) (<-chan time.Time, func())
 }
 
 func newS3PollingReader(ctx context.Context, logger *zap.Logger, cfg *Config) (*s3PollingReader, error) {
@@ -52,14 +44,9 @@ func newS3PollingReader(ctx context.Context, logger *zap.Logger, cfg *Config) (*
 		return nil, err
 	}
 
-	var s3PartitionTimeLocation *time.Location
-	if cfg.S3Downloader.S3PartitionTimezone != "" {
-		s3PartitionTimeLocation, err = time.LoadLocation(cfg.S3Downloader.S3PartitionTimezone)
-		if err != nil {
-			return nil, fmt.Errorf("invalid S3 partition timezone: %w", err)
-		}
-	} else {
-		s3PartitionTimeLocation = time.Local
+	partitionCfg, err := newPartitionConfig(cfg.S3Downloader)
+	if err != nil {
+		return nil, err
 	}
 
 	lookback := cfg.Poll.Lookback
@@ -68,26 +55,19 @@ func newS3PollingReader(ctx context.Context, logger *zap.Logger, cfg *Config) (*
 	}
 
 	return &s3PollingReader{
-		logger:                         logger,
-		listObjectsClient:              listObjectsClient,
-		singleObjectClient:             singleObjectClient,
-		s3Bucket:                       cfg.S3Downloader.S3Bucket,
-		s3Prefix:                       cfg.S3Downloader.S3Prefix,
-		s3PartitionFormat:              cfg.S3Downloader.S3PartitionFormat,
-		s3PartitionTimeLocation:        s3PartitionTimeLocation,
-		filePrefix:                     cfg.S3Downloader.FilePrefix,
-		filePrefixIncludeTelemetryType: cfg.S3Downloader.FilePrefixIncludeTelemetryType,
-		startTime:                      startTime,
-		pollInterval:                   cfg.Poll.Interval,
-		lookback:                       lookback,
-		timeStep:                       timeStep,
-		nowFunc:                        time.Now,
+		logger:             logger,
+		listObjectsClient:  listObjectsClient,
+		singleObjectClient: singleObjectClient,
+		partitionCfg:       partitionCfg,
+		startTime:          startTime,
+		pollInterval:       cfg.Poll.Interval,
+		lookback:           lookback,
+		timeStep:           timeStep,
+		nowFunc:            time.Now,
 		tickerFunc: func(d time.Duration) (<-chan time.Time, func()) {
 			ticker := time.NewTicker(d)
 			return ticker.C, ticker.Stop
 		},
-		tagObjectAfterIngestion:    cfg.S3Downloader.TagObjectAfterIngestion,
-		skipIngestingTaggedObjects: cfg.S3Downloader.SkipIngestingTaggedObjects,
 	}, nil
 }
 
@@ -95,7 +75,7 @@ func (r *s3PollingReader) readAll(ctx context.Context, telemetryType string, dat
 	r.logger.Info("Starting continuous polling for S3 telemetry",
 		zap.Duration("poll_interval", r.pollInterval),
 		zap.Duration("lookback", r.lookback),
-		zap.String("partition_format", r.s3PartitionFormat),
+		zap.String("partition_format", r.partitionCfg.partitionFormat),
 	)
 
 	var (
@@ -104,11 +84,11 @@ func (r *s3PollingReader) readAll(ctx context.Context, telemetryType string, dat
 	)
 
 	if r.startTime != nil {
-		scanProgress = truncateToPartitionBoundary(*r.startTime, r.timeStep, r.s3PartitionTimeLocation)
+		scanProgress = truncateToPartitionBoundary(*r.startTime, r.timeStep, r.partitionCfg.partitionTimeLocation)
 	} else {
 		initialNow := r.nowFunc()
 		initialWindowStart := initialNow.Add(-r.lookback)
-		scanProgress = truncateToPartitionBoundary(initialWindowStart, r.timeStep, r.s3PartitionTimeLocation)
+		scanProgress = truncateToPartitionBoundary(initialWindowStart, r.timeStep, r.partitionCfg.partitionTimeLocation)
 	}
 
 	runBackfillPass := func() error {
@@ -122,7 +102,7 @@ func (r *s3PollingReader) readAll(ctx context.Context, telemetryType string, dat
 			zap.Time("backfill_until", now),
 		)
 		err := r.scanRange(ctx, scanProgress, now, telemetryType, dataCallback, func(completedPartition time.Time) {
-			scanProgress = advancePartitionTime(completedPartition, r.timeStep, r.s3PartitionTimeLocation)
+			scanProgress = advancePartitionTime(completedPartition, r.timeStep, r.partitionCfg.partitionTimeLocation)
 		})
 		if err != nil {
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
@@ -143,7 +123,7 @@ func (r *s3PollingReader) readAll(ctx context.Context, telemetryType string, dat
 
 	runRollingPass := func() error {
 		now := r.nowFunc()
-		rollingStart := truncateToPartitionBoundary(now.Add(-r.lookback), r.timeStep, r.s3PartitionTimeLocation)
+		rollingStart := truncateToPartitionBoundary(now.Add(-r.lookback), r.timeStep, r.partitionCfg.partitionTimeLocation)
 		start := scanProgress
 		if rollingStart.Before(start) {
 			start = rollingStart
@@ -152,7 +132,7 @@ func (r *s3PollingReader) readAll(ctx context.Context, telemetryType string, dat
 		end := now
 		currentPassProgress := start
 		err := r.scanRange(ctx, start, end, telemetryType, dataCallback, func(completedPartition time.Time) {
-			currentPassProgress = advancePartitionTime(completedPartition, r.timeStep, r.s3PartitionTimeLocation)
+			currentPassProgress = advancePartitionTime(completedPartition, r.timeStep, r.partitionCfg.partitionTimeLocation)
 			if currentPassProgress.After(scanProgress) {
 				scanProgress = currentPassProgress
 			}
@@ -211,13 +191,13 @@ func (r *s3PollingReader) scanRange(
 	dataCallback s3ObjectCallback,
 	onPartitionSuccess func(t time.Time),
 ) error {
-	startAligned := truncateToPartitionBoundary(start, r.timeStep, r.s3PartitionTimeLocation)
-	endAligned := truncateToPartitionBoundary(end, r.timeStep, r.s3PartitionTimeLocation)
+	startAligned := truncateToPartitionBoundary(start, r.timeStep, r.partitionCfg.partitionTimeLocation)
+	endAligned := truncateToPartitionBoundary(end, r.timeStep, r.partitionCfg.partitionTimeLocation)
 	if startAligned.After(endAligned) {
 		return nil
 	}
 
-	for currentTime := startAligned; !currentTime.After(endAligned); currentTime = advancePartitionTime(currentTime, r.timeStep, r.s3PartitionTimeLocation) {
+	for currentTime := startAligned; !currentTime.After(endAligned); currentTime = advancePartitionTime(currentTime, r.timeStep, r.partitionCfg.partitionTimeLocation) {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -240,16 +220,7 @@ func (r *s3PollingReader) readTelemetryForTime(ctx context.Context, t time.Time,
 		r.logger,
 		r.listObjectsClient,
 		r.singleObjectClient,
-		partitionConfig{
-			bucket:                         r.s3Bucket,
-			prefix:                         r.s3Prefix,
-			partitionFormat:                r.s3PartitionFormat,
-			partitionTimeLocation:          r.s3PartitionTimeLocation,
-			filePrefix:                     r.filePrefix,
-			filePrefixIncludeTelemetryType: r.filePrefixIncludeTelemetryType,
-			skipIngestingTaggedObjects:     r.skipIngestingTaggedObjects,
-			tagObjectAfterIngestion:        r.tagObjectAfterIngestion,
-		},
+		r.partitionCfg,
 		t,
 		telemetryType,
 		dataCallback,

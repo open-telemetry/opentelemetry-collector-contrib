@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -83,6 +84,10 @@ func Test_newS3PollingReader(t *testing.T) {
 		reader, err := newS3PollingReader(ctx, zap.NewNop(), cfg)
 		require.NoError(t, err)
 		require.NotNil(t, reader)
+		assert.Equal(t, "mybucket", reader.partitionCfg.bucket)
+		assert.Equal(t, s3PartitionFormatDefault, reader.partitionCfg.partitionFormat)
+		assert.True(t, reader.partitionCfg.tagObjectAfterIngestion)
+		assert.True(t, reader.partitionCfg.skipIngestingTaggedObjects)
 		assert.Equal(t, 5*time.Minute, reader.pollInterval)
 		assert.Equal(t, 15*time.Minute, reader.lookback)
 		require.NotNil(t, reader.startTime)
@@ -189,20 +194,22 @@ func Test_s3PollingReader_readAll_InitialPollAndRepeatedPolling(t *testing.T) {
 	key3 := "year=2026/month=11/day=06/hour=12/minute=06/traces_3.json"
 
 	reader := &s3PollingReader{
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "test-bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		s3PartitionTimeLocation:        time.UTC,
-		filePrefixIncludeTelemetryType: true,
-		pollInterval:                   1 * time.Minute,
-		lookback:                       2 * time.Minute,
-		timeStep:                       time.Minute,
-		nowFunc:                        getNow,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "test-bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true,
+			skipIngestingTaggedObjects:     true,
+		},
+		pollInterval: 1 * time.Minute,
+		lookback:     2 * time.Minute,
+		timeStep:     time.Minute,
+		nowFunc:      getNow,
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return tickerChan, func() {}
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(params *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			ingestMu.Lock()
 			prefix := *params.Prefix
@@ -318,21 +325,23 @@ func Test_s3PollingReader_readAll_HistoricalBackfill(t *testing.T) {
 	key2 := "year=2026/month=11/day=06/hour=10/minute=02/traces_2.json"
 
 	reader := &s3PollingReader{
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "test-bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		s3PartitionTimeLocation:        time.UTC,
-		filePrefixIncludeTelemetryType: true,
-		startTime:                      &startTime,
-		pollInterval:                   1 * time.Minute,
-		lookback:                       2 * time.Minute,
-		timeStep:                       time.Minute,
-		nowFunc:                        func() time.Time { return simulatedTime },
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "test-bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true,
+			skipIngestingTaggedObjects:     true,
+		},
+		startTime:    &startTime,
+		pollInterval: 1 * time.Minute,
+		lookback:     2 * time.Minute,
+		timeStep:     time.Minute,
+		nowFunc:      func() time.Time { return simulatedTime },
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return make(chan time.Time), func() {} // does not fire in this test
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(params *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			var contents []types.Object
 			switch *params.Prefix {
@@ -410,21 +419,23 @@ func Test_s3PollingReader_readAll_HistoricalBackfill_TransientErrorRecovery(t *t
 	key2 := "year=2026/month=11/day=06/hour=10/minute=02/traces_2.json"
 
 	reader := &s3PollingReader{
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "test-bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		s3PartitionTimeLocation:        time.UTC,
-		filePrefixIncludeTelemetryType: true,
-		startTime:                      &startTime,
-		pollInterval:                   1 * time.Minute,
-		lookback:                       1 * time.Minute,
-		timeStep:                       time.Minute,
-		nowFunc:                        func() time.Time { return simulatedTime },
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "test-bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true,
+			skipIngestingTaggedObjects:     true,
+		},
+		startTime:    &startTime,
+		pollInterval: 1 * time.Minute,
+		lookback:     1 * time.Minute,
+		timeStep:     time.Minute,
+		nowFunc:      func() time.Time { return simulatedTime },
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return tickerChan, func() {}
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(params *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			ingestMu.Lock()
 			prefix := *params.Prefix
@@ -527,20 +538,22 @@ func Test_s3PollingReader_readAll_SkipTaggedAndLateArrivingObjects(t *testing.T)
 	var lateArrived atomic.Bool
 
 	reader := &s3PollingReader{
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "test-bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		s3PartitionTimeLocation:        time.UTC,
-		filePrefixIncludeTelemetryType: true,
-		pollInterval:                   1 * time.Minute,
-		lookback:                       2 * time.Minute,
-		timeStep:                       time.Minute,
-		nowFunc:                        func() time.Time { return simulatedTime },
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "test-bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true,
+			skipIngestingTaggedObjects:     true,
+		},
+		pollInterval: 1 * time.Minute,
+		lookback:     2 * time.Minute,
+		timeStep:     time.Minute,
+		nowFunc:      func() time.Time { return simulatedTime },
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return tickerChan, func() {}
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(params *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			var contents []types.Object
 			switch *params.Prefix {
@@ -624,54 +637,74 @@ func Test_s3PollingReader_readAll_SkipTaggedAndLateArrivingObjects(t *testing.T)
 }
 
 func Test_s3PollingReader_readAll_NoFuturePartitions(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
 
-	simulatedTime := time.Date(2026, 11, 6, 12, 5, 30, 0, time.UTC)
-	var (
-		mu           sync.Mutex
-		scannedTimes []time.Time
-	)
+		simulatedTime := time.Date(2026, 11, 6, 12, 5, 30, 0, time.UTC)
+		tickerChan := make(chan time.Time, 1)
+		var (
+			mu             sync.Mutex
+			listedPrefixes []string
+		)
 
-	reader := &s3PollingReader{
-		logger:                  zap.NewNop(),
-		s3Bucket:                "test-bucket",
-		s3PartitionFormat:       s3PartitionFormatDefault,
-		s3PartitionTimeLocation: time.UTC,
-		pollInterval:            1 * time.Minute,
-		lookback:                1 * time.Minute,
-		timeStep:                time.Minute,
-		nowFunc:                 func() time.Time { return simulatedTime },
-		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
-			return make(chan time.Time), func() {}
-		},
-		listObjectsClient: mockListObjectsAPI(func(_ *s3.ListObjectsV2Input) ListObjectsV2Pager {
-			return &mockListObjectsV2Pager{
-				Pages: []*s3.ListObjectsV2Output{{Contents: []types.Object{}}},
-			}
-		}),
-		singleObjectClient: &mockSingleObjectAPI{},
-	}
+		reader := &s3PollingReader{
+			logger: zap.NewNop(),
+			partitionCfg: partitionConfig{
+				bucket:                         "test-bucket",
+				partitionFormat:                s3PartitionFormatDefault,
+				partitionTimeLocation:          time.UTC,
+				filePrefixIncludeTelemetryType: true,
+			},
+			pollInterval: 1 * time.Minute,
+			lookback:     1 * time.Minute,
+			timeStep:     time.Minute,
+			nowFunc:      func() time.Time { return simulatedTime },
+			tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
+				return tickerChan, func() {}
+			},
+			listObjectsClient: mockListObjectsAPI(func(params *s3.ListObjectsV2Input) ListObjectsV2Pager {
+				mu.Lock()
+				listedPrefixes = append(listedPrefixes, *params.Prefix)
+				mu.Unlock()
+				return &mockListObjectsV2Pager{
+					Pages: []*s3.ListObjectsV2Output{{Contents: []types.Object{}}},
+				}
+			}),
+			singleObjectClient: &mockSingleObjectAPI{},
+		}
 
-	errChan := make(chan error, 1)
-	go func() {
-		errChan <- reader.scanRange(ctx, simulatedTime.Add(-1*time.Minute), simulatedTime, "traces", func(_ context.Context, _ string, _ io.Reader) error {
-			return nil
-		}, func(t time.Time) {
-			mu.Lock()
-			scannedTimes = append(scannedTimes, t)
-			mu.Unlock()
-		})
-	}()
+		errChan := make(chan error, 1)
+		go func() {
+			errChan <- reader.readAll(ctx, "traces", func(_ context.Context, _ string, _ io.Reader) error {
+				return nil
+			})
+		}()
 
-	time.Sleep(100 * time.Millisecond)
-	cancel()
+		synctest.Wait()
 
-	mu.Lock()
-	for _, st := range scannedTimes {
-		assert.False(t, st.After(simulatedTime), "scanned partition must never be in the future")
-	}
-	mu.Unlock()
+		mu.Lock()
+		assert.Equal(t, []string{
+			"year=2026/month=11/day=06/hour=12/minute=04/traces_",
+			"year=2026/month=11/day=06/hour=12/minute=05/traces_",
+		}, listedPrefixes)
+		mu.Unlock()
+
+		// Trigger another tick while time remains 12:05:30 and confirm no future partition is scanned.
+		tickerChan <- simulatedTime
+		synctest.Wait()
+
+		mu.Lock()
+		for _, prefix := range listedPrefixes {
+			assert.NotContains(t, prefix, "minute=06", "scanned partition must never be in the future")
+		}
+		assert.Len(t, listedPrefixes, 4)
+		mu.Unlock()
+
+		cancel()
+		err := <-errChan
+		require.ErrorIs(t, err, context.Canceled)
+	})
 }
 
 func Test_s3PollingReader_readAll_Pagination(t *testing.T) {
@@ -686,19 +719,21 @@ func Test_s3PollingReader_readAll_Pagination(t *testing.T) {
 	)
 
 	reader := &s3PollingReader{
-		logger:                  zap.NewNop(),
-		s3Bucket:                "test-bucket",
-		s3PartitionFormat:       s3PartitionFormatDefault,
-		s3PartitionTimeLocation: time.UTC,
-		pollInterval:            1 * time.Minute,
-		lookback:                1 * time.Minute,
-		timeStep:                time.Minute,
-		nowFunc:                 func() time.Time { return time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC) },
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                     "test-bucket",
+			partitionFormat:            s3PartitionFormatDefault,
+			partitionTimeLocation:      time.UTC,
+			tagObjectAfterIngestion:    true,
+			skipIngestingTaggedObjects: true,
+		},
+		pollInterval: 1 * time.Minute,
+		lookback:     1 * time.Minute,
+		timeStep:     time.Minute,
+		nowFunc:      func() time.Time { return time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC) },
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return make(chan time.Time), func() {}
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(_ *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			return &mockListObjectsV2Pager{
 				Pages: []*s3.ListObjectsV2Output{
@@ -757,19 +792,21 @@ func Test_s3PollingReader_readAll_TagFailure_DoesNotCrash(t *testing.T) {
 	var mu sync.Mutex
 
 	reader := &s3PollingReader{
-		logger:                  zap.NewNop(),
-		s3Bucket:                "test-bucket",
-		s3PartitionFormat:       s3PartitionFormatDefault,
-		s3PartitionTimeLocation: time.UTC,
-		pollInterval:            1 * time.Minute,
-		lookback:                1 * time.Minute,
-		timeStep:                time.Minute,
-		nowFunc:                 func() time.Time { return time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC) },
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                     "test-bucket",
+			partitionFormat:            s3PartitionFormatDefault,
+			partitionTimeLocation:      time.UTC,
+			tagObjectAfterIngestion:    true,
+			skipIngestingTaggedObjects: true,
+		},
+		pollInterval: 1 * time.Minute,
+		lookback:     1 * time.Minute,
+		timeStep:     time.Minute,
+		nowFunc:      func() time.Time { return time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC) },
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return make(chan time.Time), func() {}
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(_ *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			return &mockListObjectsV2Pager{
 				Pages: []*s3.ListObjectsV2Output{
@@ -814,60 +851,86 @@ func Test_s3PollingReader_readAll_TagFailure_DoesNotCrash(t *testing.T) {
 }
 
 func Test_s3PollingReader_readAll_NoOverlappingPasses(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
 
-	tickerChan := make(chan time.Time, 10)
-	var activePasses atomic.Int32
-	var maxConcurrentPasses atomic.Int32
+		simulatedTime := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+		tickerChan := make(chan time.Time, 10)
+		passStarted := make(chan struct{})
+		releasePass := make(chan struct{})
+		var activePasses atomic.Int32
+		var maxConcurrentPasses atomic.Int32
+		var totalListCalls atomic.Int32
 
-	reader := &s3PollingReader{
-		logger:                  zap.NewNop(),
-		s3Bucket:                "test-bucket",
-		s3PartitionFormat:       s3PartitionFormatDefault,
-		s3PartitionTimeLocation: time.UTC,
-		pollInterval:            1 * time.Minute,
-		lookback:                1 * time.Minute,
-		timeStep:                time.Minute,
-		nowFunc:                 func() time.Time { return time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC) },
-		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
-			return tickerChan, func() {}
-		},
-		listObjectsClient: mockListObjectsAPI(func(_ *s3.ListObjectsV2Input) ListObjectsV2Pager {
-			current := activePasses.Add(1)
-			for {
-				currMax := maxConcurrentPasses.Load()
-				if current <= currMax || maxConcurrentPasses.CompareAndSwap(currMax, current) {
-					break
+		reader := &s3PollingReader{
+			logger: zap.NewNop(),
+			partitionCfg: partitionConfig{
+				bucket:                "test-bucket",
+				partitionFormat:       s3PartitionFormatDefault,
+				partitionTimeLocation: time.UTC,
+			},
+			pollInterval: 1 * time.Minute,
+			lookback:     1 * time.Minute,
+			timeStep:     time.Minute,
+			nowFunc:      func() time.Time { return simulatedTime },
+			tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
+				return tickerChan, func() {}
+			},
+			listObjectsClient: mockListObjectsAPI(func(_ *s3.ListObjectsV2Input) ListObjectsV2Pager {
+				callNum := totalListCalls.Add(1)
+				current := activePasses.Add(1)
+				for {
+					currMax := maxConcurrentPasses.Load()
+					if current <= currMax || maxConcurrentPasses.CompareAndSwap(currMax, current) {
+						break
+					}
 				}
-			}
-			time.Sleep(20 * time.Millisecond)
-			activePasses.Add(-1)
-			return &mockListObjectsV2Pager{
-				Pages: []*s3.ListObjectsV2Output{{Contents: []types.Object{}}},
-			}
-		}),
-		singleObjectClient: &mockSingleObjectAPI{},
-	}
+				if callNum == 1 {
+					close(passStarted)
+					<-releasePass
+				}
+				activePasses.Add(-1)
+				return &mockListObjectsV2Pager{
+					Pages: []*s3.ListObjectsV2Output{{Contents: []types.Object{}}},
+				}
+			}),
+			singleObjectClient: &mockSingleObjectAPI{},
+		}
 
-	errChan := make(chan error, 1)
-	go func() {
-		errChan <- reader.readAll(ctx, "traces", func(_ context.Context, _ string, _ io.Reader) error {
-			return nil
-		})
-	}()
+		errChan := make(chan error, 1)
+		go func() {
+			errChan <- reader.readAll(ctx, "traces", func(_ context.Context, _ string, _ io.Reader) error {
+				return nil
+			})
+		}()
 
-	// Send multiple ticks quickly
-	for range 5 {
-		tickerChan <- time.Now()
-	}
+		// Wait until pass 1 is actively executing inside listObjectsClient.
+		<-passStarted
+		synctest.Wait()
 
-	time.Sleep(150 * time.Millisecond)
-	cancel()
-	err := <-errChan
-	require.ErrorIs(t, err, context.Canceled)
+		// Send multiple simulated ticks while pass 1 is blocked.
+		for range 5 {
+			tickerChan <- simulatedTime
+		}
 
-	assert.Equal(t, int32(1), maxConcurrentPasses.Load(), "Passes must run strictly sequentially without overlapping")
+		// Ensure no additional passes started while pass 1 is blocked.
+		synctest.Wait()
+		assert.Equal(t, int32(1), activePasses.Load())
+		assert.Equal(t, int32(1), maxConcurrentPasses.Load())
+
+		// Unblock pass 1 and wait for all queued ticks to complete sequentially.
+		close(releasePass)
+		synctest.Wait()
+
+		cancel()
+		err := <-errChan
+		require.ErrorIs(t, err, context.Canceled)
+
+		// 1 initial pass + 5 ticked passes, each scanning 2 partitions (11:59 and 12:00).
+		assert.Equal(t, int32(12), totalListCalls.Load())
+		assert.Equal(t, int32(1), maxConcurrentPasses.Load(), "Passes must run strictly sequentially without overlapping")
+	})
 }
 
 func Test_advancePartitionTime(t *testing.T) {
@@ -917,11 +980,13 @@ func Test_scanRange_StartAfterEnd_ReturnsNil(t *testing.T) {
 	var callbackCalled bool
 
 	reader := &s3PollingReader{
-		logger:                  zap.NewNop(),
-		s3Bucket:                "test-bucket",
-		s3PartitionFormat:       s3PartitionFormatDefault,
-		s3PartitionTimeLocation: time.UTC,
-		timeStep:                time.Minute,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                "test-bucket",
+			partitionFormat:       s3PartitionFormatDefault,
+			partitionTimeLocation: time.UTC,
+		},
+		timeStep: time.Minute,
 	}
 
 	start := time.Date(2026, 11, 6, 14, 30, 0, 0, time.UTC)
@@ -947,11 +1012,13 @@ func Test_scanRange_Daily_DST_Transition(t *testing.T) {
 	)
 
 	reader := &s3PollingReader{
-		logger:                  zap.NewNop(),
-		s3Bucket:                "test-bucket",
-		s3PartitionFormat:       "year=%Y/month=%m/day=%d",
-		s3PartitionTimeLocation: locNY,
-		timeStep:                24 * time.Hour,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                "test-bucket",
+			partitionFormat:       "year=%Y/month=%m/day=%d",
+			partitionTimeLocation: locNY,
+		},
+		timeStep: 24 * time.Hour,
 		listObjectsClient: mockListObjectsAPI(func(_ *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			return &mockListObjectsV2Pager{
 				Pages: []*s3.ListObjectsV2Output{{Contents: []types.Object{}}},
@@ -1006,20 +1073,22 @@ func Test_s3PollingReader_readAll_SlowPass_ExceedingIntervalAndLookback(t *testi
 	key08 := "year=2026/month=11/day=06/hour=12/minute=08/traces_08.json"
 
 	reader := &s3PollingReader{
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "test-bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		s3PartitionTimeLocation:        time.UTC,
-		filePrefixIncludeTelemetryType: true,
-		pollInterval:                   1 * time.Minute,
-		lookback:                       1 * time.Minute, // lookback = interval
-		timeStep:                       time.Minute,
-		nowFunc:                        getNow,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "test-bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true,
+			skipIngestingTaggedObjects:     true,
+		},
+		pollInterval: 1 * time.Minute,
+		lookback:     1 * time.Minute, // lookback = interval
+		timeStep:     time.Minute,
+		nowFunc:      getNow,
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return tickerChan, func() {}
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(params *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			var contents []types.Object
 			switch *params.Prefix {
@@ -1138,20 +1207,22 @@ func Test_s3PollingReader_readAll_TransientFailure_MidwayRetry(t *testing.T) {
 	key08 := "year=2026/month=11/day=06/hour=12/minute=08/traces_08.json"
 
 	reader := &s3PollingReader{
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "test-bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		s3PartitionTimeLocation:        time.UTC,
-		filePrefixIncludeTelemetryType: true,
-		pollInterval:                   1 * time.Minute,
-		lookback:                       1 * time.Minute,
-		timeStep:                       time.Minute,
-		nowFunc:                        getNow,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "test-bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true,
+			skipIngestingTaggedObjects:     true,
+		},
+		pollInterval: 1 * time.Minute,
+		lookback:     1 * time.Minute,
+		timeStep:     time.Minute,
+		nowFunc:      getNow,
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return tickerChan, func() {}
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(params *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			prefix := *params.Prefix
 			if prefix == "year=2026/month=11/day=06/hour=12/minute=05/traces_" && failMinute05.Load() {
@@ -1278,20 +1349,22 @@ func Test_s3PollingReader_readAll_ConsecutiveSlowPasses(t *testing.T) {
 	}
 
 	reader := &s3PollingReader{
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "test-bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		s3PartitionTimeLocation:        time.UTC,
-		filePrefixIncludeTelemetryType: true,
-		pollInterval:                   1 * time.Minute,
-		lookback:                       1 * time.Minute,
-		timeStep:                       time.Minute,
-		nowFunc:                        getNow,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "test-bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true,
+			skipIngestingTaggedObjects:     true,
+		},
+		pollInterval: 1 * time.Minute,
+		lookback:     1 * time.Minute,
+		timeStep:     time.Minute,
+		nowFunc:      getNow,
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return tickerChan, func() {}
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(params *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			var contents []types.Object
 			if val, ok := keys[*params.Prefix]; ok {
@@ -1416,21 +1489,23 @@ func Test_s3PollingReader_readAll_HistoricalBackfill_TransitionToRolling(t *test
 	}
 
 	reader := &s3PollingReader{
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "test-bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		s3PartitionTimeLocation:        time.UTC,
-		filePrefixIncludeTelemetryType: true,
-		startTime:                      &startTime,
-		pollInterval:                   1 * time.Minute,
-		lookback:                       1 * time.Minute,
-		timeStep:                       time.Minute,
-		nowFunc:                        getNow,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "test-bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true,
+			skipIngestingTaggedObjects:     true,
+		},
+		startTime:    &startTime,
+		pollInterval: 1 * time.Minute,
+		lookback:     1 * time.Minute,
+		timeStep:     time.Minute,
+		nowFunc:      getNow,
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return tickerChan, func() {}
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(params *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			var contents []types.Object
 			if val, ok := keys[*params.Prefix]; ok {
@@ -1543,20 +1618,22 @@ func Test_s3PollingReader_readAll_Hourly_SlowPass_NoGap(t *testing.T) {
 	key17 := "year=2026/month=11/day=06/hour=17/traces_17.json"
 
 	reader := &s3PollingReader{
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "test-bucket",
-		s3PartitionFormat:              "year=%Y/month=%m/day=%d/hour=%H",
-		s3PartitionTimeLocation:        time.UTC,
-		filePrefixIncludeTelemetryType: true,
-		pollInterval:                   1 * time.Hour,
-		lookback:                       1 * time.Hour,
-		timeStep:                       time.Hour,
-		nowFunc:                        getNow,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "test-bucket",
+			partitionFormat:                "year=%Y/month=%m/day=%d/hour=%H",
+			partitionTimeLocation:          time.UTC,
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true,
+			skipIngestingTaggedObjects:     true,
+		},
+		pollInterval: 1 * time.Hour,
+		lookback:     1 * time.Hour,
+		timeStep:     time.Hour,
+		nowFunc:      getNow,
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return tickerChan, func() {}
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(params *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			prefix := *params.Prefix
 			if prefix == "year=2026/month=11/day=06/hour=14/traces_" && failHour14.Load() {
@@ -1663,15 +1740,17 @@ func Test_s3PollingReader_readAll_CancellationDuringIncompletePass(t *testing.T)
 	var firstCallbackHit bool
 
 	reader := &s3PollingReader{
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "test-bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		s3PartitionTimeLocation:        time.UTC,
-		filePrefixIncludeTelemetryType: true,
-		pollInterval:                   1 * time.Minute,
-		lookback:                       2 * time.Minute,
-		timeStep:                       time.Minute,
-		nowFunc:                        func() time.Time { return simulatedTime },
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "test-bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefixIncludeTelemetryType: true,
+		},
+		pollInterval: 1 * time.Minute,
+		lookback:     2 * time.Minute,
+		timeStep:     time.Minute,
+		nowFunc:      func() time.Time { return simulatedTime },
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return make(chan time.Time), func() {}
 		},
@@ -1749,20 +1828,22 @@ func Test_s3PollingReader_readAll_LookbackGreaterThanInterval_LateArrival(t *tes
 	key06 := "year=2026/month=11/day=06/hour=12/minute=06/traces_06.json"
 
 	reader := &s3PollingReader{
-		logger:                         zap.NewNop(),
-		s3Bucket:                       "test-bucket",
-		s3PartitionFormat:              s3PartitionFormatDefault,
-		s3PartitionTimeLocation:        time.UTC,
-		filePrefixIncludeTelemetryType: true,
-		pollInterval:                   1 * time.Minute,
-		lookback:                       3 * time.Minute, // explicit lookback > interval
-		timeStep:                       time.Minute,
-		nowFunc:                        getNow,
+		logger: zap.NewNop(),
+		partitionCfg: partitionConfig{
+			bucket:                         "test-bucket",
+			partitionFormat:                s3PartitionFormatDefault,
+			partitionTimeLocation:          time.UTC,
+			filePrefixIncludeTelemetryType: true,
+			tagObjectAfterIngestion:        true,
+			skipIngestingTaggedObjects:     true,
+		},
+		pollInterval: 1 * time.Minute,
+		lookback:     3 * time.Minute, // explicit lookback > interval
+		timeStep:     time.Minute,
+		nowFunc:      getNow,
 		tickerFunc: func(_ time.Duration) (<-chan time.Time, func()) {
 			return tickerChan, func() {}
 		},
-		tagObjectAfterIngestion:    true,
-		skipIngestingTaggedObjects: true,
 		listObjectsClient: mockListObjectsAPI(func(params *s3.ListObjectsV2Input) ListObjectsV2Pager {
 			var contents []types.Object
 			switch *params.Prefix {
