@@ -59,6 +59,7 @@ type client interface {
 	getDatabaseStats(ctx context.Context, databases []string) (map[databaseName]databaseStats, error)
 	getExecutionTimeStats(ctx context.Context, databases []string) (map[databaseName]float64, error)
 	getDatabaseConflicts(ctx context.Context, databases []string) (map[databaseName]databaseConflictStats, error)
+	getDatabaseSessionStats(ctx context.Context, databases []string) (map[databaseName]databaseSessionStats, error)
 	getDatabaseLocks(ctx context.Context) ([]databaseLocks, error)
 	getServerScopedLocks(ctx context.Context) ([]databaseLocks, error)
 	getBGWriterStats(ctx context.Context) (*bgStat, error)
@@ -665,6 +666,78 @@ type databaseConflictStats struct {
 	conflSnapshot   int64
 	conflBufferpin  int64
 	conflDeadlock   int64
+}
+
+// databaseSessionStats holds the session and checksum counters of pg_stat_database. A value is
+// not valid when the server does not report it: the session columns need PostgreSQL 14, the
+// checksum column needs PostgreSQL 12 and is NULL while data checksums are disabled.
+type databaseSessionStats struct {
+	sessions          sql.NullInt64
+	sessionsAbandoned sql.NullInt64
+	sessionsFatal     sql.NullInt64
+	sessionsKilled    sql.NullInt64
+	sessionTime       sql.NullFloat64
+	activeTime        sql.NullFloat64
+	idleInTransaction sql.NullFloat64
+	checksumFailures  sql.NullInt64
+}
+
+const (
+	sessionColumnsMinVersion = 14
+	checksumColumnMinVersion = 12
+)
+
+func (c *postgreSQLClient) getDatabaseSessionStats(ctx context.Context, databases []string) (map[databaseName]databaseSessionStats, error) {
+	version, err := c.getVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	major, err := parseMajorVersion(version)
+	if err != nil {
+		return nil, err
+	}
+
+	// Columns the server does not have are selected as NULL so that the row shape never changes.
+	column := func(minVersion int, expr, nullType string) string {
+		if major >= minVersion {
+			return expr
+		}
+		return "NULL::" + nullType
+	}
+	query := filterQueryByDatabases(
+		"SELECT datname, "+
+			column(sessionColumnsMinVersion, "sessions", "bigint")+", "+
+			column(sessionColumnsMinVersion, "sessions_abandoned", "bigint")+", "+
+			column(sessionColumnsMinVersion, "sessions_fatal", "bigint")+", "+
+			column(sessionColumnsMinVersion, "sessions_killed", "bigint")+", "+
+			column(sessionColumnsMinVersion, "session_time / 1000.0", "float8")+", "+
+			column(sessionColumnsMinVersion, "active_time / 1000.0", "float8")+", "+
+			column(sessionColumnsMinVersion, "idle_in_transaction_time / 1000.0", "float8")+", "+
+			column(checksumColumnMinVersion, "checksum_failures", "bigint")+
+			" FROM pg_stat_database WHERE datname IS NOT NULL",
+		databases,
+		false,
+	)
+
+	rows, err := c.client.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var errs error
+	stats := map[databaseName]databaseSessionStats{}
+	for rows.Next() {
+		var datname string
+		var s databaseSessionStats
+		if err = rows.Scan(&datname, &s.sessions, &s.sessionsAbandoned, &s.sessionsFatal, &s.sessionsKilled,
+			&s.sessionTime, &s.activeTime, &s.idleInTransaction, &s.checksumFailures); err != nil {
+			errs = multierr.Append(errs, err)
+			continue
+		}
+		stats[databaseName(datname)] = s
+	}
+	return stats, multierr.Append(errs, rows.Err())
 }
 
 func (c *postgreSQLClient) getDatabaseConflicts(ctx context.Context, databases []string) (map[databaseName]databaseConflictStats, error) {
