@@ -1,0 +1,6 @@
+change_type: enhancement
+component: exporter/splunk_hec
+note: Add an alpha feature gate to convert telemetry to HEC events at request creation time.
+issues: [53802]
+subtext: Persistent sending queues are not supported when the feature gate is enabled.
+change_logs: [user]
