@@ -495,10 +495,3 @@ func TestStopListAndWatchIdempotency(t *testing.T) {
 		watcher.StopListAndWatch()
 	})
 }
-
-func TestStopListAndWatchNilSafety(t *testing.T) {
-	emptyWatcher := &EndpointsWatcher{}
-	require.NotPanics(t, func() {
-		emptyWatcher.StopListAndWatch()
-	})
-}

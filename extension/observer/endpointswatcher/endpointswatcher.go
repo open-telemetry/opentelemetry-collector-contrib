@@ -170,9 +170,6 @@ func (ew *EndpointsWatcher) updateEndpoints(notify observer.Notify, endpoints []
 
 // StopListAndWatch polling the ListEndpoints.
 func (ew *EndpointsWatcher) StopListAndWatch() {
-	if ew.stop == nil {
-		return
-	}
 	select {
 	case <-ew.stop:
 		// Already stopped.
