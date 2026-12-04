@@ -160,11 +160,9 @@ func (i *Input) Start(persister operator.Persister) error {
 	i.publisherCache = newPublisherCache()
 
 	if i.isRemote() {
-		// Opening a remote subscription (EvtSubscribe) initiates a synchronous Win32 RPC
-		// network connection that can block for ~21s if the remote host is unreachable.
+		i.subscription = NewRemoteSubscription(i.remote.Server, i.Logger())
 		// Defer remote subscription.Open() to the background reader goroutine so Start()
 		// returns without blocking collector startup or reload.
-		i.subscription = NewRemoteSubscription(i.remote.Server, i.Logger())
 	} else {
 		subscription := NewLocalSubscription(i.Logger())
 		if err := subscription.Open(i.startAt, 0, i.channel, i.query, i.path, i.bookmark); err != nil {
