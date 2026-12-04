@@ -247,7 +247,7 @@ func TestInputStart_LocalSubscriptionErrorLogsBookmarkCloseError(t *testing.T) {
 			}
 
 			require.Equal(t, 1, logs.Len())
-			assert.Equal(t, "Failed to close bookmark", logs.All()[0].Message)
+			assert.Equal(t, "Failed to close bookmark after open failure", logs.All()[0].Message)
 			assert.Contains(t, logs.All()[0].ContextMap()["error"], "close bookmark error")
 		})
 	}

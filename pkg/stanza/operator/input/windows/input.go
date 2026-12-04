@@ -171,7 +171,7 @@ func (i *Input) Start(persister operator.Persister) error {
 			if isNonTransientError(err) {
 				errorString := "failed to open local subscription"
 				if closeErr := i.bookmark.Close(); closeErr != nil {
-					i.Logger().Error("Failed to close bookmark", zap.Error(closeErr))
+					i.Logger().Error("Failed to close bookmark after open failure", zap.Error(closeErr))
 				}
 				if !i.ignoreChannelErrors {
 					return fmt.Errorf("%s, error: %w", errorString, err)
