@@ -1060,3 +1060,115 @@ func Test_mapToAdxMetric_hostName(t *testing.T) {
 		})
 	}
 }
+
+func Test_mapToAdxMetric_exponentialHistogram(t *testing.T) {
+	t.Parallel()
+
+	res := newDummyResource()
+	// rows renders each row as "name value" so a whole conversion can be compared in order.
+	rows := func(metrics []*adxMetric) []string {
+		out := make([]string, len(metrics))
+		for i, m := range metrics {
+			assert.Equal(t, "ExponentialHistogram", m.MetricType)
+			assert.Equal(t, "v1", m.MetricAttributes["k1"])
+			out[i] = fmt.Sprintf("%s %v", m.MetricName, m.MetricValue)
+		}
+		return out
+	}
+	// layout returns the JSON written to the ExponentialHistogram column, checking it is only on the _count row.
+	layout := func(metrics []*adxMetric) string {
+		var out string
+		for _, m := range metrics {
+			if m.MetricName != "latency_count" {
+				assert.Nil(t, m.ExponentialHistogram, m.MetricName)
+				continue
+			}
+			row, err := jsoniter.MarshalToString(m)
+			require.NoError(t, err)
+			out = jsoniter.Get([]byte(row), "ExponentialHistogram").ToString()
+		}
+		return out
+	}
+
+	t.Run("all_fields", func(t *testing.T) {
+		m := pmetric.NewMetric()
+		m.SetName("latency")
+		eh := m.SetEmptyExponentialHistogram()
+		eh.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := eh.DataPoints().AppendEmpty()
+		dp.SetStartTimestamp(pcommon.Timestamp(1_700_000_000_000_000_000))
+		dp.SetTimestamp(ts)
+		dp.Attributes().PutStr("k1", "v1")
+		dp.SetCount(15)
+		dp.SetSum(20)
+		dp.SetMin(-3.5)
+		dp.SetMax(15)
+		dp.SetScale(3)
+		dp.SetZeroCount(5)
+		dp.SetZeroThreshold(0.5)
+		dp.Negative().SetOffset(-2)
+		dp.Negative().BucketCounts().FromRaw([]uint64{1, 4})
+		dp.Positive().SetOffset(7)
+		dp.Positive().BucketCounts().FromRaw([]uint64{2, 0, 3})
+		dp.Exemplars().AppendEmpty().SetDoubleValue(3)
+
+		actual := mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())
+		assert.Equal(t, []string{"latency_sum 20", "latency_count 15", "latency_min -3.5", "latency_max 15"}, rows(actual))
+		assert.Len(t, actual[1].Exemplars, 1, "exemplars should be on the _count row")
+		assert.JSONEq(t, `{
+			"scale": 3,
+			"zero_count": 5,
+			"zero_threshold": 0.5,
+			"positive": {"offset": 7, "bucket_counts": [2, 0, 3]},
+			"negative": {"offset": -2, "bucket_counts": [1, 4]},
+			"aggregation_temporality": "Delta",
+			"start_time_unix_nano": 1700000000000000000
+		}`, layout(actual))
+	})
+
+	t.Run("optional_fields_unset", func(t *testing.T) {
+		m := pmetric.NewMetric()
+		m.SetName("latency")
+		eh := m.SetEmptyExponentialHistogram()
+		eh.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		dp := eh.DataPoints().AppendEmpty()
+		dp.SetTimestamp(ts)
+		dp.Attributes().PutStr("k1", "v1")
+		dp.SetCount(2)
+		dp.SetScale(-1)
+		dp.Positive().SetOffset(1)
+		dp.Positive().BucketCounts().FromRaw([]uint64{2})
+
+		actual := mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())
+		assert.Equal(t, []string{"latency_count 2"}, rows(actual))
+		assert.JSONEq(t, `{
+			"scale": -1,
+			"zero_count": 0,
+			"zero_threshold": 0,
+			"positive": {"offset": 1, "bucket_counts": [2]},
+			"negative": {"offset": 0, "bucket_counts": []},
+			"aggregation_temporality": "Cumulative",
+			"start_time_unix_nano": 0
+		}`, layout(actual))
+
+		// A non-finite zero threshold must not fail serialization of the row.
+		dp.SetZeroThreshold(math.Inf(1))
+		assert.Contains(t, layout(mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())), `"zero_threshold":"Infinity"`)
+	})
+
+	t.Run("no_recorded_value", func(t *testing.T) {
+		m := pmetric.NewMetric()
+		m.SetName("latency")
+		eh := m.SetEmptyExponentialHistogram()
+		stale := eh.DataPoints().AppendEmpty()
+		stale.SetTimestamp(ts)
+		stale.Attributes().PutStr("k1", "v1")
+		stale.SetFlags(pmetric.DefaultDataPointFlags.WithNoRecordedValue(true))
+		dp := eh.DataPoints().AppendEmpty()
+		dp.SetTimestamp(ts)
+		dp.Attributes().PutStr("k1", "v1")
+		dp.SetCount(3)
+
+		assert.Equal(t, []string{"latency_count 3"}, rows(mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())))
+	})
+}
