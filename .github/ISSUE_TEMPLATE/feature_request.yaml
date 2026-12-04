@@ -227,6 +227,7 @@ body:
       - processor/metricstransform
       - processor/partitioning
       - processor/probabilisticsampler
+      - processor/prometheusrelabel
       - processor/redaction
       - processor/remotetap
       - processor/resource
