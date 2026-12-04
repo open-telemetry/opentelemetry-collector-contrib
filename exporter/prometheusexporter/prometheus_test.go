@@ -517,7 +517,7 @@ func TestPrometheusExporter_TranslationStrategies(t *testing.T) {
 			config: &Config{},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where_bytes_total Extra ones
 # TYPE this_one_there_where_bytes_total counter
 this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -531,7 +531,7 @@ this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-s
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where_bytes_total Extra ones
 # TYPE this_one_there_where_bytes_total counter
 this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -545,7 +545,7 @@ this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-s
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where Extra ones
 # TYPE this_one_there_where counter
 this_one_there_where{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -562,7 +562,7 @@ this_one_there_where{arch="x86",instance="test-instance",job="test-service",os="
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service","service.instance.id"="test-instance","service.name"="test-service"} 1
 # HELP "this/one/there(where)_bytes_total" Extra ones
 # TYPE "this/one/there(where)_bytes_total" counter
 {"this/one/there(where)_bytes_total",arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -579,7 +579,7 @@ target_info{instance="test-instance",job="test-service"} 1
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where__bytes_total Extra ones
 # TYPE this_one_there_where__bytes_total counter
 this_one_there_where__bytes_total{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -596,7 +596,7 @@ this_one_there_where__bytes_total{arch="x86",instance="test-instance",job="test-
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service","service.instance.id"="test-instance","service.name"="test-service"} 1
 # HELP "this/one/there(where)" Extra ones
 # TYPE "this/one/there(where)" counter
 {"this/one/there(where)",arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -613,7 +613,7 @@ target_info{instance="test-instance",job="test-service"} 1
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where_ Extra ones
 # TYPE this_one_there_where_ counter
 this_one_there_where_{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
