@@ -1,0 +1,5 @@
+change_type: bug_fix
+component: receiver/dns_check
+note: Omit resolved IP attributes for failed or non-address queries and select addresses matching the requested family.
+issues: [9]
+change_logs: [user]
