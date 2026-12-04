@@ -19,7 +19,7 @@ subtext: |
   By default the Supervisor leaves the startup fallback configuration as soon as it connects to the
   OpAMP server, and runs a noop pipeline until the server sends a remote configuration.
   With this option enabled, the fallback configuration stays active until a remote configuration
-  with a non-empty config map is received.
+  with content is received.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

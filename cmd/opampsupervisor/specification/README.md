@@ -417,7 +417,7 @@ received from the OpAMP server.
 
 If `agent::keep_startup_fallback_until_remote_config` is set to `true`, the Supervisor
 does not switch back on connection. It keeps the startup fallback configuration until
-the OpAMP server sends a remote configuration with a non-empty config map, so that the
+the OpAMP server sends a remote configuration with content (at least one config file with a non-blank body), so that the
 Collector keeps running the fallback configuration while the server has not assigned
 a configuration to the agent yet. An empty remote configuration does not replace the
 fallback configuration.

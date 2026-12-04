@@ -1753,10 +1753,22 @@ func (s *Supervisor) hasPersistedRemoteConfig() bool {
 		// An empty remote config does not replace the startup fallback, so it
 		// must not prevent the fallback from being used on the next start.
 		remoteConfig, err := s.loadPersistedRemoteConfig(lastRecvRemoteConfigFile)
-		return err == nil && len(remoteConfig.GetConfig().GetConfigMap()) != 0
+		return err == nil && hasRemoteConfigContent(remoteConfig)
 	}
 	_, err := os.Stat(filepath.Join(s.config.Storage.Directory, lastRecvRemoteConfigFile))
 	return err == nil
+}
+
+// hasRemoteConfigContent returns true if the remote config contains at least one
+// config file with a non-blank body. Some OpAMP servers send a config map with a
+// single empty entry when no configuration is assigned to the agent.
+func hasRemoteConfigContent(remoteConfig *protobufs.AgentRemoteConfig) bool {
+	for _, cfg := range remoteConfig.GetConfig().GetConfigMap() {
+		if len(bytes.TrimSpace(cfg.GetBody())) != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // keepStartupFallback returns true if the startup fallback configuration is
@@ -1860,7 +1872,7 @@ func (s *Supervisor) composeMergedConfig(incomingConfig *protobufs.AgentRemoteCo
 	hasIncomingConfigMap := len(incomingConfig.GetConfig().GetConfigMap()) != 0
 
 	if s.keepStartupFallback() {
-		if !hasIncomingConfigMap {
+		if !hasRemoteConfigContent(incomingConfig) {
 			// No usable remote config yet: recompose the fallback config so that
 			// updates to the OpAMP extension and own telemetry sections are applied.
 			return s.composeFallbackConfig()

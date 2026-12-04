@@ -3853,10 +3853,13 @@ func TestSupervisorKeepsFallbackUntilRemoteConfig(t *testing.T) {
 		return !healthCheckOK(fallbackPort)
 	}, 3*time.Second, 200*time.Millisecond, "Fallback config was dropped after connecting without a remote config")
 
-	// An empty remote config must not replace the fallback config either.
+	// An empty remote config must not replace the fallback config either. Some
+	// servers send a single config file with an empty body when nothing is assigned.
 	server.sendToSupervisor(&protobufs.ServerToAgent{
 		RemoteConfig: &protobufs.AgentRemoteConfig{
-			Config:     &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{}},
+			Config: &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{
+				"": {Body: []byte{}},
+			}},
 			ConfigHash: []byte("empty"),
 		},
 	})
