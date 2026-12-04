@@ -147,7 +147,6 @@ func TestLifecycle(t *testing.T) {
 
 func TestConfig(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.AgentVersion = "7.84.0"
 	require.ErrorContains(t, ValidateConfig(cfg), "api.key")
 	cfg.API.Key = "collector-secret"
 	require.ErrorContains(t, ValidateConfig(cfg), "cache_directory")
@@ -159,7 +158,6 @@ func TestConfig(t *testing.T) {
 
 func TestCollectorConfigDecoding(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.AgentVersion = "7.84.0"
 	cfg.API = APIConfig{Key: "collector-secret", Site: "datadoghq.eu"}
 	conf := confmap.NewFromStringMap(map[string]any{
 		"cache_directory":  t.TempDir(),
@@ -187,7 +185,6 @@ func TestPublishedEngineCacheLifecycle(t *testing.T) {
 	set := extension.Settings{ID: component.NewID(Type), TelemetrySettings: componenttest.NewNopTelemetrySettings()}
 	config := DefaultConfig()
 	config.API.Key = "collector-secret"
-	config.AgentVersion = "7.84.0"
 	config.CacheDirectory = t.TempDir()
 	server, err := New(set, config, configmock.New(t), "resolved-collector-host")
 	require.NoError(t, err)
@@ -219,14 +216,14 @@ func TestRefreshIntervalValidation(t *testing.T) {
 }
 
 func TestAgentVersionValidation(t *testing.T) {
-	for _, agentVersion := range []string{"", "6.0.0", "6.0.0+test", "0.0.0", "not-a-version", "7.84.0"} {
+	for _, agentVersion := range []string{"", "6.0.0", "6.0.0+test", "0.0.0", "not-a-version", "7.84.0", "7.1000.0-otel"} {
 		t.Run(agentVersion, func(t *testing.T) {
 			cfg := DefaultConfig()
 			cfg.API.Key = "collector-secret"
 			cfg.CacheDirectory = t.TempDir()
 			cfg.AgentVersion = agentVersion
 			err := ValidateConfig(cfg)
-			if agentVersion == "7.84.0" {
+			if agentVersion == "7.84.0" || agentVersion == "7.1000.0-otel" {
 				require.NoError(t, err)
 			} else {
 				require.ErrorContains(t, err, "Agent compatibility version")

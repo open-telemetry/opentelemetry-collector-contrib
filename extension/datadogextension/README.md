@@ -134,4 +134,4 @@ Configure the listener through `sdk_http`; `sdk_endpoint` overrides its address.
 
 `refresh_interval` defaults to `0`, allowing backend recommendations; explicit overrides must be at least `5s`. `request_timeout` defaults to `5s` and limits SDK-facing requests.
 
-Builds must set an explicit Agent compatibility version. Verified backend TLS is required, so the insecure proxy example above cannot be combined with RC. See the [adapter limitations](../../pkg/datadog/remoteconfig/README.md) for identity, targeting and transport details.
+Verified backend TLS is required, so the insecure proxy example above cannot be combined with RC. See the [adapter limitations](../../pkg/datadog/remoteconfig/README.md) for targeting and transport details.

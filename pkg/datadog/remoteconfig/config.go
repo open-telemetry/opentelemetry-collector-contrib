@@ -15,6 +15,9 @@ import (
 	"go.opentelemetry.io/collector/config/configopaque"
 )
 
+// The RC backend requires an Agent-compatible identity.
+const agentCompatibilityVersion = "7.1000.0-otel"
+
 // APIConfig holds Collector-owned credentials for the RC backend.
 type APIConfig struct {
 	Key  configopaque.String
@@ -40,7 +43,7 @@ type Config struct {
 func DefaultConfig() *Config {
 	return &Config{
 		API:                APIConfig{Site: "datadoghq.com"},
-		AgentVersion:       version.AgentVersion,
+		AgentVersion:       agentCompatibilityVersion,
 		MaxRequestBodySize: 1 << 20,
 		RequestTimeout:     5 * time.Second,
 	}
@@ -67,7 +70,7 @@ func ValidateConfig(c *Config) error {
 	}
 	parsed, err := version.New(c.AgentVersion, "")
 	if err != nil || parsed.GetNumber() == "6.0.0" || parsed.GetNumber() == "0.0.0" {
-		return errors.New("RC requires an explicit Agent compatibility version: set github.com/DataDog/datadog-agent/pkg/version.AgentVersion at build time instead of its 6.0.0 fallback")
+		return errors.New("RC requires a valid Agent compatibility version")
 	}
 	return nil
 }

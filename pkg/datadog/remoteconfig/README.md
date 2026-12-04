@@ -4,9 +4,7 @@ This module serves the [Datadog SDK Remote Configuration protocol](https://docs.
 
 The adapter registers `POST /v0.7/config` on the shared SDK listener. SDKs discover the endpoint through `GET /info` and use their existing Agent RC clients. See the [extension configuration](../../../extension/datadogextension/README.md#sdk-remote-configuration-experimental).
 
-## Identity and targeting
-
-Builds must explicitly set the Agent compatibility version with `-X github.com/DataDog/datadog-agent/pkg/version.AgentVersion=<compatible-version>`. RC rejects placeholder versions, including the dependency's `6.0.0` default. The same version is reported to the backend and at `/info`; it is not the Collector release version. The final Collector identity contract remains open.
+## Targeting
 
 RC uses the extension's resolved hostname. Service, environment and version targeting are supported. Per-SDK container-tag enrichment is not provided.
 
