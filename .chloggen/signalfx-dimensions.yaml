@@ -1,0 +1,5 @@
+change_type: bug_fix
+component: exporter/signalfx
+note: Preserve metric dimensions when an aggregation rule lists exclusions absent from a data point.
+issues: [8]
+change_logs: [user]
