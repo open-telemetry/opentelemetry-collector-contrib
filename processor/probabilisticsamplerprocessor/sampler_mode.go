@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"strconv"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -89,6 +90,10 @@ type (
 	traceIDW3CSpecMethod     struct{ randomnessMethod }
 	samplingRandomnessMethod struct{ randomnessMethod }
 	samplingPriorityMethod   struct{ randomnessMethod }
+
+	// generatedRandomnessMethod is used for log records that
+	// arrive without any source of randomness.
+	generatedRandomnessMethod struct{ randomnessMethod }
 )
 
 type missingRandomnessMethod struct{}
@@ -126,12 +131,17 @@ func (samplingPriorityMethod) policyName() string {
 	return "sampling_priority"
 }
 
+func (generatedRandomnessMethod) policyName() string {
+	return "generated_randomness"
+}
+
 var (
 	_ randomnessNamer = missingRandomnessMethod{}
 	_ randomnessNamer = traceIDHashingMethod{}
 	_ randomnessNamer = traceIDW3CSpecMethod{}
 	_ randomnessNamer = samplingRandomnessMethod{}
 	_ randomnessNamer = samplingPriorityMethod{}
+	_ randomnessNamer = generatedRandomnessMethod{}
 )
 
 func newMissingRandomnessMethod() randomnessNamer {
@@ -157,6 +167,30 @@ func newTraceIDHashingMethod(rnd sampling.Randomness) randomnessNamer {
 
 func newSamplingPriorityMethod(rnd sampling.Randomness) randomnessNamer {
 	return samplingPriorityMethod{randomnessMethod(rnd)}
+}
+
+// randomSource returns uniformly distributed 56-bit values.  A nil
+// randomSource uses the default, which is safe for concurrent use.
+// Tests substitute a deterministic source.
+type randomSource func() uint64
+
+// defaultRandomSource returns the 56 most-significant bits of a
+// value from the math/rand/v2 global generator, which is seeded
+// randomly and safe for concurrent use without locking.
+func defaultRandomSource() uint64 {
+	return rand.Uint64() >> 8
+}
+
+// generate returns a fresh randomness value for an item that
+// arrived without one.
+func (src randomSource) generate() randomnessNamer {
+	if src == nil {
+		src = defaultRandomSource
+	}
+	// The mask keeps the value inside the 56-bit range, so the
+	// conversion below cannot fail.
+	rnd, _ := sampling.UnsignedToRandomness(src() & (sampling.MaxAdjustedCount - 1))
+	return generatedRandomnessMethod{randomnessMethod(rnd)}
 }
 
 func newAttributeHashingMethod(attribute string, rnd sampling.Randomness) randomnessNamer {
@@ -238,6 +272,9 @@ type hashingSampler struct {
 
 	// Logs only: whether traceID is being used
 	logsTraceIDEnabled bool
+
+	// Logs only: source of randomness for records that have none.
+	logsRandomSource randomSource
 }
 
 func (th *hashingSampler) decide(_ samplingCarrier) sampling.Threshold {
@@ -247,7 +284,10 @@ func (th *hashingSampler) decide(_ samplingCarrier) sampling.Threshold {
 // consistentTracestateCommon contains the common aspects of the
 // Proportional and Equalizing sampler modes.  These samplers sample
 // using the TraceID and do not support use of logs source attribute.
-type consistentTracestateCommon struct{}
+type consistentTracestateCommon struct {
+	// Logs only: source of randomness for records that have none.
+	logsRandomSource randomSource
+}
 
 // neverSampler always decides false.
 type neverSampler struct{}
