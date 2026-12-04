@@ -474,12 +474,19 @@ func newParser[G any]() *participle.Parser[G] {
 	return parser
 }
 
+// OnFailureFunc is called each time a statement or condition of a StatementSequence or ConditionSequence
+// returns an error, regardless of the ErrorMode. The error is the one returned by the statement or condition,
+// before it is wrapped by the sequence. The function is called synchronously, so it must be fast and safe for
+// concurrent use.
+type OnFailureFunc func(ctx context.Context, err error)
+
 // StatementSequence represents a list of statements that will be executed sequentially for a TransformContext
 // and will handle errors based on an ErrorMode.
 type StatementSequence[K any] struct {
 	statements        []*Statement[K]
 	errorMode         ErrorMode
 	telemetrySettings component.TelemetrySettings
+	onFailure         OnFailureFunc
 }
 
 // StatementSequenceOption is an option for a StatementSequence
@@ -489,6 +496,13 @@ type StatementSequenceOption[K any] func(*StatementSequence[K])
 func WithStatementSequenceErrorMode[K any](errorMode ErrorMode) StatementSequenceOption[K] {
 	return func(s *StatementSequence[K]) {
 		s.errorMode = errorMode
+	}
+}
+
+// WithStatementSequenceOnFailure sets a function called each time a statement of the StatementSequence returns an error.
+func WithStatementSequenceOnFailure[K any](onFailure OnFailureFunc) StatementSequenceOption[K] {
+	return func(s *StatementSequence[K]) {
+		s.onFailure = onFailure
 	}
 }
 
@@ -518,6 +532,9 @@ func (s *StatementSequence[K]) Execute(ctx context.Context, tCtx K) error {
 	for _, statement := range s.statements {
 		_, _, err := statement.Execute(ctx, tCtx)
 		if err != nil {
+			if s.onFailure != nil {
+				s.onFailure(ctx, err)
+			}
 			if s.errorMode == PropagateError {
 				err = fmt.Errorf("failed to execute statement: %v, %w", statement.origText, err)
 				return err
@@ -538,6 +555,7 @@ type ConditionSequence[K any] struct {
 	errorMode         ErrorMode
 	telemetrySettings component.TelemetrySettings
 	logicOp           LogicOperation
+	onFailure         OnFailureFunc
 }
 
 // ConditionSequenceOption is an option for a ConditionSequence
@@ -556,6 +574,13 @@ func WithConditionSequenceErrorMode[K any](errorMode ErrorMode) ConditionSequenc
 func WithLogicOperation[K any](logicOp LogicOperation) ConditionSequenceOption[K] {
 	return func(c *ConditionSequence[K]) {
 		c.logicOp = logicOp
+	}
+}
+
+// WithConditionSequenceOnFailure sets a function called each time a condition of the ConditionSequence returns an error.
+func WithConditionSequenceOnFailure[K any](onFailure OnFailureFunc) ConditionSequenceOption[K] {
+	return func(c *ConditionSequence[K]) {
+		c.onFailure = onFailure
 	}
 }
 
@@ -591,6 +616,9 @@ func (c *ConditionSequence[K]) Eval(ctx context.Context, tCtx K) (bool, error) {
 			c.telemetrySettings.Logger.Debug("condition evaluation result", zap.String("condition", condition.origText), zap.Bool("match", match), newTransformContextField(tCtx))
 		}
 		if err != nil {
+			if c.onFailure != nil {
+				c.onFailure(ctx, err)
+			}
 			if c.errorMode == PropagateError {
 				err = fmt.Errorf("failed to eval condition: %v, %w", condition.origText, err)
 				return false, err
