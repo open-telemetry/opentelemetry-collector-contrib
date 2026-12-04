@@ -125,6 +125,11 @@ type HistogramConfig struct {
 	Exponential configoptional.Optional[ExponentialHistogramConfig] `mapstructure:"exponential"`
 	Explicit    configoptional.Optional[ExplicitHistogramConfig]    `mapstructure:"explicit"`
 	Dimensions  []Dimension                                         `mapstructure:"dimensions"`
+	// SelfTime enables the optional self-time histogram metric. When enabled, the
+	// connector computes exclusive/self time from parent-child span timing in each
+	// trace batch and emits a separate histogram that shares the settings of the
+	// duration histogram. Complete traces must be present in each batch.
+	SelfTime bool `mapstructure:"self_time"`
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
@@ -238,7 +243,7 @@ func validateDimensions(dimensions []Dimension) error {
 		labelNames[key] = struct{}{}
 	}
 
-	globs := make(map[string]glob.Glob)
+	globs := make(map[string]glob.Pattern)
 	for _, d := range dimensions {
 		switch {
 		case d.Name != "" && d.Glob != "":
@@ -258,7 +263,7 @@ func validateDimensions(dimensions []Dimension) error {
 			if err != nil {
 				return fmt.Errorf("invalid dimension glob %q: %w", d.Glob, err)
 			}
-			globs[d.Glob] = compiledGlob
+			globs[d.Glob] = *compiledGlob
 		}
 	}
 

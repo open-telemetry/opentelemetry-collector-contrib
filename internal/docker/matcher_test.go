@@ -180,7 +180,7 @@ func TestInvalidStringMatchers(t *testing.T) {
 			filter: []string{
 				"[",
 			},
-			expectedError: "invalid glob item: unexpected end of input",
+			expectedError: "invalid glob item: glob: syntax error at 1: unexpected end of input",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
