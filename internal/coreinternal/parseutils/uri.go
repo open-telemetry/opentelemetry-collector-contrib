@@ -5,6 +5,7 @@ package parseutils // import "github.com/open-telemetry/opentelemetry-collector-
 
 import (
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 
@@ -87,10 +88,8 @@ func urlToSemconvMap(parsedURI *url.URL, m map[string]any) (map[string]any, erro
 		m[string(conventions.URLQueryKey)] = query
 	}
 
-	if periodIdx := strings.LastIndex(parsedURI.Path, "."); periodIdx != -1 {
-		if periodIdx < len(parsedURI.Path)-1 {
-			m[string(conventions.URLExtensionKey)] = parsedURI.Path[periodIdx+1:]
-		}
+	if ext := path.Ext(parsedURI.Path); len(ext) > 1 {
+		m[string(conventions.URLExtensionKey)] = ext[1:]
 	}
 
 	return m, nil
