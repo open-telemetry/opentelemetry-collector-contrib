@@ -160,6 +160,9 @@ properties:
       themselves.'
     x-pointer: true
     type: boolean
+  loadbalance:
+    description: LoadBalance configures whether data sent will be loadbalanced among configured endpoints When disabled, data is routed to one host at a time, if connection fails, a new target is selected.
+    type: boolean
   logs_dynamic_id:
     description: LogsDynamicID configures whether log record attribute `elasticsearch.document_id`
       is set as the document ID in ES.
