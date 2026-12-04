@@ -146,6 +146,12 @@ For histogram metrics, the exporter emits multiple rows per data point:
 - `<name>_max` — the maximum observed value (only emitted when the SDK provides it)
 - `<name>_bucket` — one row per explicit bound (cumulative count), plus a `+Inf` bucket
 
+#### Exponential histogram metric rows
+
+Exponential histograms (`MetricType` `ExponentialHistogram`) use the same row layout as histograms. To include them in histogram queries, filter on `MetricType in ('Histogram', 'ExponentialHistogram')`; `<name>_sum` can be missing, so join to it with `kind=leftouter`.
+- `<name>_count`, plus `<name>_sum`, `<name>_min` and `<name>_max` when the data point has them
+- `<name>_bucket` — one row per non-empty bucket with the cumulative count, in ascending order: negative buckets, the zero bucket (`le` is the zero threshold), then positive buckets, plus a `+Inf` bucket. `le` is the bucket's upper boundary, calculated from the scale and bucket index. Negative buckets include their lower boundary rather than their upper one, as the [OpenTelemetry specification](https://opentelemetry.io/docs/specs/otel/metrics/data-model/#exponential-buckets) defines.
+
 ### Logs
 
 | ADX Table column              | Description / OpenTelemetry attribute                 |
@@ -194,7 +200,7 @@ The following tables need to be created in the database specified in the configu
 with ( docstring = "Histo bucket processing function", folder = "UpdatePolicyFunctions") ExtractHistoColumns()
 {
     OTELMetrics
-    | where MetricType == 'Histogram' and MetricName has "_bucket"
+    | where MetricType in ('Histogram', 'ExponentialHistogram') and MetricName has "_bucket"
     | extend f=parse_json(MetricAttributes)
     | extend le=todouble(f.le)
     | extend M_name=replace_string(MetricName, '_bucket','')

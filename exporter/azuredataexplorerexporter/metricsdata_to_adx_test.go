@@ -1027,3 +1027,167 @@ func Test_mapToAdxMetric_exemplars(t *testing.T) {
 	assert.Equal(t, 1, countRows)
 	assert.Equal(t, 1, exemplarRows, "exemplars must appear exactly once per histogram point")
 }
+
+func Test_mapToAdxMetric_exponentialHistogram(t *testing.T) {
+	t.Parallel()
+
+	res := newDummyResource()
+	// rows renders each row as "name le=<bucket bound> value" so a whole conversion can be compared in order.
+	rows := func(metrics []*adxMetric) []string {
+		out := make([]string, len(metrics))
+		for i, m := range metrics {
+			assert.Equal(t, "ExponentialHistogram", m.MetricType)
+			assert.Equal(t, "v1", m.MetricAttributes["k1"])
+			out[i] = fmt.Sprintf("%s le=%v %v", m.MetricName, m.MetricAttributes["le"], m.MetricValue)
+		}
+		return out
+	}
+
+	t.Run("all_ranges", func(t *testing.T) {
+		m := pmetric.NewMetric()
+		m.SetName("latency")
+		dp := m.SetEmptyExponentialHistogram().DataPoints().AppendEmpty()
+		dp.SetTimestamp(ts)
+		dp.Attributes().PutStr("k1", "v1")
+		dp.SetCount(15)
+		dp.SetSum(20)
+		dp.SetMin(-3.5)
+		dp.SetMax(15)
+		// scale 0: base 2, bucket index i holds absolute values in (2**i, 2**(i+1)].
+		dp.SetScale(0)
+		dp.SetZeroCount(5)
+		dp.SetZeroThreshold(0.5)
+		dp.Negative().SetOffset(0)
+		dp.Negative().BucketCounts().FromRaw([]uint64{1, 4}) // [-2, -1): 1, [-4, -2): 4
+		dp.Positive().SetOffset(1)
+		dp.Positive().BucketCounts().FromRaw([]uint64{2, 0, 3}) // (2, 4]: 2, (4, 8]: 0, (8, 16]: 3
+		dp.Exemplars().AppendEmpty().SetDoubleValue(3)
+
+		actual := mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())
+		assert.Equal(t, []string{
+			"latency_sum le=<nil> 20",
+			"latency_count le=<nil> 15",
+			"latency_min le=<nil> -3.5",
+			"latency_max le=<nil> 15",
+			"latency_bucket le=-2 4",
+			"latency_bucket le=-1 5",
+			"latency_bucket le=0.5 10",
+			"latency_bucket le=4 12",
+			"latency_bucket le=16 15",
+			"latency_bucket le=+Inf 15",
+		}, rows(actual))
+		assert.Len(t, actual[1].Exemplars, 1, "exemplars should be on the _count row")
+		encoder := json.NewEncoder(io.Discard)
+		for _, row := range actual {
+			require.NoError(t, encoder.Encode(row))
+		}
+	})
+
+	t.Run("optional_fields_unset", func(t *testing.T) {
+		m := pmetric.NewMetric()
+		m.SetName("latency")
+		dp := m.SetEmptyExponentialHistogram().DataPoints().AppendEmpty()
+		dp.SetTimestamp(ts)
+		dp.Attributes().PutStr("k1", "v1")
+		dp.SetCount(2)
+		// scale 1: base 2**0.5, so every second boundary is an exact power of two.
+		dp.SetScale(1)
+		dp.Positive().SetOffset(1)
+		dp.Positive().BucketCounts().FromRaw([]uint64{1, 0, 1}) // (2**0.5, 2]: 1, (2, 2**1.5]: 0, (2**1.5, 4]: 1
+
+		assert.Equal(t, []string{
+			"latency_count le=<nil> 2",
+			"latency_bucket le=2 1",
+			"latency_bucket le=4 2",
+			"latency_bucket le=+Inf 2",
+		}, rows(mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())))
+	})
+}
+
+func Test_mapToAdxMetric_exponentialHistogramEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	m := pmetric.NewMetric()
+	m.SetName("latency")
+	dp := m.SetEmptyExponentialHistogram().DataPoints().AppendEmpty()
+	dp.SetTimestamp(ts)
+	// A data point attribute must not replace the bucket boundary.
+	dp.Attributes().PutStr("le", "7")
+	dp.SetCount(3)
+	dp.SetScale(0)
+	// Bucket 1023 is (2**1023, 2**1024]; its upper boundary is beyond float64, so it is counted in +Inf.
+	dp.Positive().SetOffset(1022)
+	dp.Positive().BucketCounts().FromRaw([]uint64{1, 2})
+
+	bucketRows := func() []string {
+		var rows []string
+		for _, row := range mapToAdxMetric(newDummyResource(), m, map[string]any{}, zap.NewNop()) {
+			if row.MetricName == "latency_bucket" {
+				rows = append(rows, fmt.Sprintf("le=%v %v", row.MetricAttributes["le"], row.MetricValue))
+			}
+		}
+		return rows
+	}
+	assert.Equal(t, []string{"le=8.98846567431158e+307 1", "le=+Inf 3"}, bucketRows())
+
+	// An offset near the int32 limit must not wrap around to a tiny boundary.
+	dp.SetScale(20)
+	dp.Positive().SetOffset(math.MaxInt32)
+	dp.Positive().BucketCounts().FromRaw([]uint64{3})
+	assert.Equal(t, []string{"le=+Inf 3"}, bucketRows())
+
+	// The zero threshold is not aligned to bucket boundaries: bucket 0 covers [-2, -1), but values in [-1.5, -1)
+	// are counted in the zero bucket, so the negative bucket only holds values below -1.5.
+	dp.Positive().BucketCounts().FromRaw(nil)
+	dp.SetScale(0)
+	dp.SetZeroThreshold(1.5)
+	dp.SetZeroCount(1)
+	dp.Negative().SetOffset(0)
+	dp.Negative().BucketCounts().FromRaw([]uint64{1})
+	assert.Equal(t, []string{"le=-1.5000000000000002 1", "le=1.5 2", "le=+Inf 2"}, bucketRows())
+
+	// Clipping to the zero threshold can give two buckets the same boundary; they are merged into one row.
+	dp.SetZeroThreshold(math.Nextafter(1, 0))
+	dp.SetZeroCount(1)
+	dp.Negative().SetOffset(-1)
+	dp.Negative().BucketCounts().FromRaw([]uint64{1, 1})
+	assert.Equal(t, []string{"le=-1 2", "le=0.9999999999999999 3", "le=+Inf 3"}, bucketRows())
+
+	// A boundary that underflows to -0 must stay below the zero bucket's le=0.
+	dp.Negative().BucketCounts().FromRaw([]uint64{1})
+	dp.SetScale(-10)
+	dp.SetZeroThreshold(0)
+	dp.Negative().SetOffset(-2)
+	assert.Equal(t, []string{"le=-5e-324 1", "le=0 2", "le=+Inf 2"}, bucketRows())
+}
+
+func Test_exponentialBucketBoundary(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		scale    int32
+		index    int64
+		expected float64
+	}{
+		{scale: 0, index: 0, expected: 1},
+		{scale: 0, index: -2, expected: 0.25},
+		{scale: -2, index: 1, expected: 16},
+		{scale: -2, index: -1, expected: 1.0 / 16},
+		{scale: 3, index: 8, expected: 2},
+		{scale: 3, index: -16, expected: 0.25},
+		{scale: 3, index: 1, expected: math.Pow(2, 1.0/8)},
+		{scale: 1, index: 1, expected: math.Sqrt2},
+		{scale: 20, index: 1 << 20, expected: 2},
+		{scale: 0, index: 1024, expected: math.Inf(1)},
+		{scale: 0, index: -1100, expected: 0},
+		{scale: -10, index: math.MaxInt32, expected: math.Inf(1)},
+	} {
+		actual := exponentialBucketBoundary(tt.scale, tt.index)
+		// Powers of two, 0 and +Inf must be exact; other boundaries may differ in the last bit.
+		if log2 := math.Log2(tt.expected); log2 == math.Trunc(log2) {
+			assert.Equal(t, tt.expected, actual, "scale %d index %d", tt.scale, tt.index)
+		} else {
+			assert.InEpsilon(t, tt.expected, actual, 1e-15, "scale %d index %d", tt.scale, tt.index)
+		}
+	}
+}

@@ -269,6 +269,65 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 			}
 		}
 		return adxMetrics
+	case pmetric.MetricTypeExponentialHistogram:
+		dataPoints := md.ExponentialHistogram().DataPoints()
+		var adxMetrics []*adxMetric
+		for gi := 0; gi < dataPoints.Len(); gi++ {
+			dataPoint := dataPoints.At(gi)
+			timestamp := dataPoint.Timestamp().AsTime()
+			if dataPoint.HasSum() {
+				adxMetrics = append(adxMetrics,
+					createMetric(timestamp, dataPoint.Attributes(), dataPoint.Sum,
+						fmt.Sprintf("%s_%s", md.Name(), sumsuffix),
+						fmt.Sprintf("%s%s", md.Description(), sumdescription),
+						pmetric.MetricTypeExponentialHistogram))
+			}
+			adxMetrics = append(adxMetrics,
+				createMetric(timestamp, dataPoint.Attributes(), func() float64 {
+					return float64(dataPoint.Count())
+				},
+					fmt.Sprintf("%s_%s", md.Name(), countsuffix),
+					fmt.Sprintf("%s%s", md.Description(), countdescription),
+					pmetric.MetricTypeExponentialHistogram))
+			// Exemplars belong to the data point as a whole, so attach them once, to the _count row.
+			adxMetrics[len(adxMetrics)-1].Exemplars = extractExemplars(dataPoint.Exemplars())
+			for _, stat := range []struct {
+				present     bool
+				value       func() float64
+				suffix      string
+				description string
+			}{
+				{dataPoint.HasMin(), dataPoint.Min, minsuffix, mindescription},
+				{dataPoint.HasMax(), dataPoint.Max, maxsuffix, maxdescription},
+			} {
+				if stat.present {
+					adxMetrics = append(adxMetrics,
+						createMetric(timestamp, dataPoint.Attributes(), stat.value,
+							fmt.Sprintf("%s_%s", md.Name(), stat.suffix),
+							fmt.Sprintf("%s%s", md.Description(), stat.description),
+							pmetric.MetricTypeExponentialHistogram))
+				}
+			}
+			// Emit the buckets like an explicit histogram: one cumulative row per non-empty bucket, labeled with the
+			// bucket's upper boundary, followed by a +Inf row.
+			cumulative := uint64(0)
+			for _, bucket := range exponentialHistogramBuckets(dataPoint) {
+				cumulative += bucket.count
+				customMap := dataPoint.Attributes().AsRaw()
+				customMap["le"] = float64ToDimValue(bucket.upperBound)
+				vMap := pcommon.NewMap()
+				//nolint:errcheck
+				vMap.FromRaw(customMap)
+				value := float64(cumulative)
+				adxMetrics = append(adxMetrics, createMetric(timestamp, vMap, func() float64 {
+					return value
+				},
+					fmt.Sprintf("%s_bucket", md.Name()),
+					"",
+					pmetric.MetricTypeExponentialHistogram))
+			}
+		}
+		return adxMetrics
 	case pmetric.MetricTypeSum:
 		dataPoints := md.Sum().DataPoints()
 		adxMetrics := make([]*adxMetric, dataPoints.Len())
@@ -360,6 +419,57 @@ func rawMetricsToAdxMetrics(_ context.Context, metrics pmetric.Metrics, logger *
 
 func float64ToDimValue(f float64) string {
 	return strconv.FormatFloat(f, 'g', -1, 64)
+}
+
+type exponentialHistogramBucket struct {
+	upperBound float64
+	count      uint64
+}
+
+// exponentialHistogramBuckets returns the non-empty buckets of the data point in ascending order of value: the
+// negative range from the most negative bucket, the zero bucket, the positive range, and finally a +Inf bucket.
+// Adjacent buckets with the same upper boundary, e.g. boundaries beyond the float64 range, are merged.
+// See https://opentelemetry.io/docs/specs/otel/metrics/data-model/#exponential-buckets
+func exponentialHistogramBuckets(dataPoint pmetric.ExponentialHistogramDataPoint) []exponentialHistogramBucket {
+	scale := dataPoint.Scale()
+	negative := dataPoint.Negative()
+	positive := dataPoint.Positive()
+	buckets := make([]exponentialHistogramBucket, 0, negative.BucketCounts().Len()+positive.BucketCounts().Len()+2)
+	add := func(upperBound float64, count uint64) {
+		if n := len(buckets); n > 0 && buckets[n-1].upperBound == upperBound {
+			buckets[n-1].count += count
+			return
+		}
+		buckets = append(buckets, exponentialHistogramBucket{upperBound: upperBound, count: count})
+	}
+	// Negative values are bucketed by absolute value, so the highest index holds the most negative values.
+	for i := negative.BucketCounts().Len() - 1; i >= 0; i-- {
+		if count := negative.BucketCounts().At(i); count > 0 {
+			upperBound := -exponentialBucketBoundary(scale, int64(negative.Offset())+int64(i))
+			// Values within the zero threshold are counted in the zero bucket, so a negative bucket only holds values
+			// below -zero_threshold, whatever its boundary.
+			if upperBound >= -dataPoint.ZeroThreshold() {
+				upperBound = math.Nextafter(-dataPoint.ZeroThreshold(), math.Inf(-1))
+			}
+			add(upperBound, count)
+		}
+	}
+	if dataPoint.ZeroCount() > 0 {
+		add(dataPoint.ZeroThreshold(), dataPoint.ZeroCount())
+	}
+	for i := 0; i < positive.BucketCounts().Len(); i++ {
+		if count := positive.BucketCounts().At(i); count > 0 {
+			add(exponentialBucketBoundary(scale, int64(positive.Offset())+int64(i)+1), count)
+		}
+	}
+	add(math.Inf(1), 0)
+	return buckets
+}
+
+// exponentialBucketBoundary returns base**index, where base = 2**(2**-scale): the lower boundary of the bucket at index.
+// Boundaries beyond the float64 range become +Inf or 0.
+func exponentialBucketBoundary(scale int32, index int64) float64 {
+	return math.Exp2(math.Ldexp(float64(index), -int(scale)))
 }
 
 func sanitizeFloat(value float64) any {
