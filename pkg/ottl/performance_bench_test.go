@@ -30,6 +30,10 @@ var (
 	conditionSequenceResult   bool
 )
 
+type noopObserver struct{}
+
+func (noopObserver) OnError(context.Context, error) {}
+
 func BenchmarkParserParseStatements(b *testing.B) {
 	settings := componenttest.NewNopTelemetrySettings()
 
@@ -119,12 +123,12 @@ func BenchmarkStatementSequenceExecuteLogs(b *testing.B) {
 	benchmarkStatementSequenceExecuteLogs(b, nil)
 }
 
-// BenchmarkStatementSequenceExecuteLogsWithOnFailure measures the overhead of setting an OnFailure hook.
-func BenchmarkStatementSequenceExecuteLogsWithOnFailure(b *testing.B) {
-	benchmarkStatementSequenceExecuteLogs(b, func(context.Context, error) {})
+// BenchmarkStatementSequenceExecuteLogsWithObserver measures the overhead of setting a SequenceObserver.
+func BenchmarkStatementSequenceExecuteLogsWithObserver(b *testing.B) {
+	benchmarkStatementSequenceExecuteLogs(b, noopObserver{})
 }
 
-func benchmarkStatementSequenceExecuteLogs(b *testing.B, onFailure ottl.OnFailureFunc) {
+func benchmarkStatementSequenceExecuteLogs(b *testing.B, observer ottl.SequenceObserver) {
 	settings := componenttest.NewNopTelemetrySettings()
 	parser, err := ottllog.NewParser(ottlfuncs.StandardFuncs[*ottllog.TransformContext](), settings, ottllog.EnablePathContextNames())
 	if err != nil {
@@ -147,7 +151,7 @@ func benchmarkStatementSequenceExecuteLogs(b *testing.B, onFailure ottl.OnFailur
 		if err != nil {
 			b.Fatalf("failed to parse log statements: %v", err)
 		}
-		sequence := ottllog.NewStatementSequence(parsed, settings, ottllog.WithStatementSequenceOnFailure(onFailure))
+		sequence := ottllog.NewStatementSequence(parsed, settings, ottllog.StatementSequenceOption(ottl.WithStatementSequenceObserver[*ottllog.TransformContext](observer)))
 
 		contexts := make([]*ottllog.TransformContext, benchmarkContextPoolSize)
 		for i := range contexts {
@@ -174,12 +178,12 @@ func BenchmarkStatementSequenceExecuteSpans(b *testing.B) {
 	benchmarkStatementSequenceExecuteSpans(b, nil)
 }
 
-// BenchmarkStatementSequenceExecuteSpansWithOnFailure measures the overhead of setting an OnFailure hook.
-func BenchmarkStatementSequenceExecuteSpansWithOnFailure(b *testing.B) {
-	benchmarkStatementSequenceExecuteSpans(b, func(context.Context, error) {})
+// BenchmarkStatementSequenceExecuteSpansWithObserver measures the overhead of setting a SequenceObserver.
+func BenchmarkStatementSequenceExecuteSpansWithObserver(b *testing.B) {
+	benchmarkStatementSequenceExecuteSpans(b, noopObserver{})
 }
 
-func benchmarkStatementSequenceExecuteSpans(b *testing.B, onFailure ottl.OnFailureFunc) {
+func benchmarkStatementSequenceExecuteSpans(b *testing.B, observer ottl.SequenceObserver) {
 	settings := componenttest.NewNopTelemetrySettings()
 	parser, err := ottlspan.NewParser(ottlfuncs.StandardFuncs[*ottlspan.TransformContext](), settings, ottlspan.EnablePathContextNames())
 	if err != nil {
@@ -202,7 +206,7 @@ func benchmarkStatementSequenceExecuteSpans(b *testing.B, onFailure ottl.OnFailu
 		if err != nil {
 			b.Fatalf("failed to parse span statements: %v", err)
 		}
-		sequence := ottlspan.NewStatementSequence(parsed, settings, ottlspan.WithStatementSequenceOnFailure(onFailure))
+		sequence := ottlspan.NewStatementSequence(parsed, settings, ottlspan.StatementSequenceOption(ottl.WithStatementSequenceObserver[*ottlspan.TransformContext](observer)))
 
 		contexts := make([]*ottlspan.TransformContext, benchmarkContextPoolSize)
 		for i := range contexts {
@@ -228,12 +232,12 @@ func BenchmarkStatementSequenceExecuteMetrics(b *testing.B) {
 	benchmarkStatementSequenceExecuteMetrics(b, nil)
 }
 
-// BenchmarkStatementSequenceExecuteMetricsWithOnFailure measures the overhead of setting an OnFailure hook.
-func BenchmarkStatementSequenceExecuteMetricsWithOnFailure(b *testing.B) {
-	benchmarkStatementSequenceExecuteMetrics(b, func(context.Context, error) {})
+// BenchmarkStatementSequenceExecuteMetricsWithObserver measures the overhead of setting a SequenceObserver.
+func BenchmarkStatementSequenceExecuteMetricsWithObserver(b *testing.B) {
+	benchmarkStatementSequenceExecuteMetrics(b, noopObserver{})
 }
 
-func benchmarkStatementSequenceExecuteMetrics(b *testing.B, onFailure ottl.OnFailureFunc) {
+func benchmarkStatementSequenceExecuteMetrics(b *testing.B, observer ottl.SequenceObserver) {
 	settings := componenttest.NewNopTelemetrySettings()
 	parser, err := ottlmetric.NewParser(ottlfuncs.StandardFuncs[*ottlmetric.TransformContext](), settings, ottlmetric.EnablePathContextNames())
 	if err != nil {
@@ -256,7 +260,7 @@ func benchmarkStatementSequenceExecuteMetrics(b *testing.B, onFailure ottl.OnFai
 		if err != nil {
 			b.Fatalf("failed to parse metric statements: %v", err)
 		}
-		sequence := ottlmetric.NewStatementSequence(parsed, settings, ottlmetric.WithStatementSequenceOnFailure(onFailure))
+		sequence := ottlmetric.NewStatementSequence(parsed, settings, ottlmetric.StatementSequenceOption(ottl.WithStatementSequenceObserver[*ottlmetric.TransformContext](observer)))
 
 		contexts := make([]*ottlmetric.TransformContext, benchmarkContextPoolSize)
 		for i := range contexts {
@@ -283,12 +287,12 @@ func BenchmarkConditionSequenceEvalLogs(b *testing.B) {
 	benchmarkConditionSequenceEvalLogs(b, nil)
 }
 
-// BenchmarkConditionSequenceEvalLogsWithOnFailure measures the overhead of setting an OnFailure hook.
-func BenchmarkConditionSequenceEvalLogsWithOnFailure(b *testing.B) {
-	benchmarkConditionSequenceEvalLogs(b, func(context.Context, error) {})
+// BenchmarkConditionSequenceEvalLogsWithObserver measures the overhead of setting a SequenceObserver.
+func BenchmarkConditionSequenceEvalLogsWithObserver(b *testing.B) {
+	benchmarkConditionSequenceEvalLogs(b, noopObserver{})
 }
 
-func benchmarkConditionSequenceEvalLogs(b *testing.B, onFailure ottl.OnFailureFunc) {
+func benchmarkConditionSequenceEvalLogs(b *testing.B, observer ottl.SequenceObserver) {
 	settings := componenttest.NewNopTelemetrySettings()
 	parser, err := ottllog.NewParser(ottlfuncs.StandardFuncs[*ottllog.TransformContext](), settings, ottllog.EnablePathContextNames())
 	if err != nil {
@@ -311,7 +315,7 @@ func benchmarkConditionSequenceEvalLogs(b *testing.B, onFailure ottl.OnFailureFu
 		if err != nil {
 			b.Fatalf("failed to parse log conditions: %v", err)
 		}
-		sequence := ottllog.NewConditionSequence(parsed, settings, ottllog.WithConditionSequenceOnFailure(onFailure))
+		sequence := ottllog.NewConditionSequence(parsed, settings, ottllog.ConditionSequenceOption(ottl.WithConditionSequenceObserver[*ottllog.TransformContext](observer)))
 
 		contexts := make([]*ottllog.TransformContext, benchmarkContextPoolSize)
 		for i := range contexts {
@@ -339,12 +343,12 @@ func BenchmarkConditionSequenceEvalMetrics(b *testing.B) {
 	benchmarkConditionSequenceEvalMetrics(b, nil)
 }
 
-// BenchmarkConditionSequenceEvalMetricsWithOnFailure measures the overhead of setting an OnFailure hook.
-func BenchmarkConditionSequenceEvalMetricsWithOnFailure(b *testing.B) {
-	benchmarkConditionSequenceEvalMetrics(b, func(context.Context, error) {})
+// BenchmarkConditionSequenceEvalMetricsWithObserver measures the overhead of setting a SequenceObserver.
+func BenchmarkConditionSequenceEvalMetricsWithObserver(b *testing.B) {
+	benchmarkConditionSequenceEvalMetrics(b, noopObserver{})
 }
 
-func benchmarkConditionSequenceEvalMetrics(b *testing.B, onFailure ottl.OnFailureFunc) {
+func benchmarkConditionSequenceEvalMetrics(b *testing.B, observer ottl.SequenceObserver) {
 	settings := componenttest.NewNopTelemetrySettings()
 	parser, err := ottlmetric.NewParser(ottlfuncs.StandardFuncs[*ottlmetric.TransformContext](), settings, ottlmetric.EnablePathContextNames())
 	if err != nil {
@@ -367,7 +371,7 @@ func benchmarkConditionSequenceEvalMetrics(b *testing.B, onFailure ottl.OnFailur
 		if err != nil {
 			b.Fatalf("failed to parse metric conditions: %v", err)
 		}
-		sequence := ottlmetric.NewConditionSequence(parsed, settings, ottlmetric.WithConditionSequenceOnFailure(onFailure))
+		sequence := ottlmetric.NewConditionSequence(parsed, settings, ottlmetric.ConditionSequenceOption(ottl.WithConditionSequenceObserver[*ottlmetric.TransformContext](observer)))
 
 		contexts := make([]*ottlmetric.TransformContext, benchmarkContextPoolSize)
 		for i := range contexts {

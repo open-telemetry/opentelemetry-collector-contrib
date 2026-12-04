@@ -4254,7 +4254,15 @@ func Test_parseValueExpression_mapKeys(t *testing.T) {
 	}
 }
 
-func Test_StatementSequence_Execute_OnFailure(t *testing.T) {
+type errorRecorder struct {
+	errs *[]error
+}
+
+func (r *errorRecorder) OnError(_ context.Context, err error) {
+	*r.errs = append(*r.errs, err)
+}
+
+func Test_StatementSequence_Execute_Observer(t *testing.T) {
 	testErr := errors.New("test")
 	failing := &Statement[any]{
 		condition:         newAlwaysTrue[any](),
@@ -4285,7 +4293,7 @@ func Test_StatementSequence_Execute_OnFailure(t *testing.T) {
 				tt.statements,
 				componenttest.NewNopTelemetrySettings(),
 				WithStatementSequenceErrorMode[any](tt.errorMode),
-				WithStatementSequenceOnFailure[any](func(_ context.Context, err error) { got = append(got, err) }),
+				WithStatementSequenceObserver[any](&errorRecorder{errs: &got}),
 			)
 			err := seq.Execute(t.Context(), nil)
 			if tt.errorMode == PropagateError {
@@ -4301,7 +4309,7 @@ func Test_StatementSequence_Execute_OnFailure(t *testing.T) {
 	}
 }
 
-func Test_ConditionSequence_Eval_OnFailure(t *testing.T) {
+func Test_ConditionSequence_Eval_Observer(t *testing.T) {
 	testErr := errors.New("test")
 	failing := &Condition[any]{condition: newErrExpr[any](testErr)}
 	matching := &Condition[any]{condition: newAlwaysTrue[any]()}
@@ -4328,7 +4336,7 @@ func Test_ConditionSequence_Eval_OnFailure(t *testing.T) {
 				componenttest.NewNopTelemetrySettings(),
 				WithConditionSequenceErrorMode[any](tt.errorMode),
 				WithLogicOperation[any](tt.logicOp),
-				WithConditionSequenceOnFailure[any](func(_ context.Context, err error) { got = append(got, err) }),
+				WithConditionSequenceObserver[any](&errorRecorder{errs: &got}),
 			)
 			_, err := seq.Eval(t.Context(), nil)
 			if tt.errorMode == PropagateError {
