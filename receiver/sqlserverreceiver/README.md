@@ -90,13 +90,21 @@ sql_server:
     max_query_sample_count: 1000               # maximum number query we store in cache for top queries.
     top_query_count: 250                       # The maximum number of active queries to report in a single run.
     collection_interval: 60s                   # collection interval for top query collection specifically
+    timeout: 5s                                # maximum duration of one top query run. 0s means no timeout.
   query_sample_collection:                     # this collection exports the currently (relate to the query time) executing queries as logs
     max_rows_per_query: 100                    # the maximum number of samples to return for one single query.
+    timeout: 5s                                # maximum duration of one sample run. 0s means no timeout.
   top_procedure_collection:                    # this collection exports aggregated stored procedure statistics as logs
     max_procedure_sample_count: 1000           # maximum number of procedures to consider as candidates in a single run.
     top_procedure_count: 250                   # The maximum number of procedures to report in a single run.
     collection_interval: 60s                   # collection interval for top procedure collection specifically
+    timeout: 5s                                # maximum duration of one top procedure run. 0s means no timeout.
+  query_timeout: 1m                            # maximum duration of one run of each metric query. 0s means no timeout.
 ```
+
+Defaults: `query_sample_collection.timeout`, `top_query_collection.timeout` and `top_procedure_collection.timeout` are 5s, and `query_timeout` is 1m.
+
+A query that reaches its timeout is cancelled on the server and its run fails with `query did not complete: context deadline exceeded`. Rows read before the deadline are dropped, so a timed-out run never exports a partial result. Index physical stats can run longer than the metric default on large databases, so raise `query_timeout` if those metrics are missing with timeout errors. Query samples run once per `collection_interval`. If a sample run takes longer than the interval, the next run starts on the first collection tick after it ends, so runs never overlap.
 
 The following settings are optional:
 - `collection_interval` (default = `10s`): The interval at which metrics should be emitted by this receiver.

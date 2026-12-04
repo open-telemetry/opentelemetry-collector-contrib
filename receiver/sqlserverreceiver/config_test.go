@@ -374,9 +374,13 @@ func TestLoadConfig(t *testing.T) {
 		expected.TopQueryCollection.MaxQuerySampleCount = 1000
 		expected.TopQueryCollection.CollectionInterval = 80 * time.Second
 
+		expected.TopQueryCollection.Timeout = 30 * time.Second
 		expected.QuerySample = QuerySample{
 			MaxRowsPerQuery: 1450,
+			Timeout:         2 * time.Second,
 		}
+		expected.TopProcedureCollection.Timeout = 45 * time.Second
+		expected.QueryTimeout = 10 * time.Second
 		expected.Databases = []string{"sales", "hr"}
 		expected.ExcludeDatabases = []string{"hr"}
 
