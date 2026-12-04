@@ -102,6 +102,9 @@ attributes:
   db.query.text:
     description: The SQL statement text for the event.
     type: string
+  db.stored_procedure.name:
+    description: The name of the stored procedure or function. MySQL has no numeric routine ID, so a routine is identified by db.namespace plus this name and mysql.procedure.type.
+    type: string
   db.system.name:
     description: The name of the database system.
     type: string
@@ -219,6 +222,43 @@ attributes:
     type: string
     enum: [read, write]
     requirement_level: recommended
+  mysql.procedure.cpu_time:
+    description: CPU time spent executing the routine, reported in delta seconds. Reported as 0 when CPU time is not available on the server or not enabled for statement monitoring.
+    type: double
+  mysql.procedure.definition:
+    description: The source text of the routine body, with literals obfuscated and truncated to top_procedure_collection.definition_max_length characters.
+    type: string
+  mysql.procedure.error_count:
+    description: Number of statement errors raised while executing the routine, reported as a delta value.
+    type: int
+  mysql.procedure.execution_count:
+    description: Number of times the routine was executed, reported as a delta value.
+    type: int
+  mysql.procedure.max_duration:
+    description: Longest elapsed time of a single routine execution, in seconds. Covers the period since the server started or the server statistics were last reset, so unlike the other durations it is not a delta.
+    type: double
+  mysql.procedure.rows_affected:
+    description: Rows affected by the statements run by the routine, reported as a delta value.
+    type: int
+  mysql.procedure.rows_examined:
+    description: Rows examined by the statements run by the routine, reported as a delta value.
+    type: int
+  mysql.procedure.rows_sent:
+    description: Rows returned by the statements run by the routine, reported as a delta value.
+    type: int
+  mysql.procedure.sort_merge_passes:
+    description: Sort merge passes done by the statements run by the routine, reported as a delta value. A proxy for sorts that spilled out of memory.
+    type: int
+  mysql.procedure.tmp_disk_tables:
+    description: Internal temporary tables created on disk by the statements run by the routine, reported as a delta value. A proxy for work that spilled out of memory.
+    type: int
+  mysql.procedure.total_elapsed_time:
+    description: Total time spent executing the routine, reported in delta seconds.
+    type: double
+  mysql.procedure.type:
+    description: The kind of stored routine.
+    type: string
+    enum: [procedure, function]
   mysql.query_plan:
     description: The query plan for the statement, if available.
     type: string
@@ -359,6 +399,37 @@ attributes:
     enum: [allow_write, concurrent_insert, low_priority, normal, external]
     requirement_level: recommended
 events:
+  db.server.procedure_definition:
+    enabled: false
+    description: |
+      The obfuscated body of stored procedures and functions reported on db.server.top_procedure. Correlates with db.server.top_procedure via db.namespace, db.stored_procedure.name and mysql.procedure.type.
+      Emits nothing unless db.server.top_procedure is enabled. Reading routine bodies needs a privilege beyond plain monitoring access; without it no body is reported.
+    attributes:
+      - db.system.name
+      - db.namespace
+      - db.stored_procedure.name
+      - mysql.procedure.type
+      - mysql.procedure.definition
+
+  db.server.procedure_statement:
+    enabled: false
+    description: |
+      Statements run inside the stored procedures and functions reported on db.server.top_procedure, grouped by obfuscated statement text and summed over the statements seen since the previous scrape.
+      The server keeps only a short history of recent statements per connection, so counts are a sample, not exact. Correlates with db.server.top_procedure via db.namespace, db.stored_procedure.name and mysql.procedure.type.
+      Emits nothing unless db.server.top_procedure is enabled.
+    attributes:
+      - db.system.name
+      - db.namespace
+      - db.stored_procedure.name
+      - mysql.procedure.type
+      - db.query.text
+      - mysql.procedure.execution_count
+      - mysql.procedure.total_elapsed_time
+      - mysql.procedure.cpu_time
+      - mysql.procedure.rows_examined
+      - mysql.procedure.rows_sent
+      - mysql.procedure.rows_affected
+
   db.server.query_plan:
     enabled: false
     description: The execution plan for a query.
@@ -400,6 +471,27 @@ events:
       - mysql.client.name
       - mysql.blocking.blocker.count
       - mysql.blocking.blocker.details
+
+  db.server.top_procedure:
+    enabled: false
+    description: |
+      Aggregated performance metrics for the top stored procedures and functions by elapsed time, computed as deltas over the collection interval.
+      A routine is identified by db.namespace, db.stored_procedure.name and mysql.procedure.type, as MySQL exposes no numeric routine ID.
+    attributes:
+      - db.system.name
+      - db.namespace
+      - db.stored_procedure.name
+      - mysql.procedure.type
+      - mysql.procedure.execution_count
+      - mysql.procedure.total_elapsed_time
+      - mysql.procedure.cpu_time
+      - mysql.procedure.error_count
+      - mysql.procedure.max_duration
+      - mysql.procedure.rows_affected
+      - mysql.procedure.rows_examined
+      - mysql.procedure.rows_sent
+      - mysql.procedure.sort_merge_passes
+      - mysql.procedure.tmp_disk_tables
 
   db.server.top_query:
     enabled: false

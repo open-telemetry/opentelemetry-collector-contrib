@@ -956,6 +956,43 @@ events:
     enabled: true
 ```
 
+### db.server.procedure_definition
+
+The obfuscated body of stored procedures and functions reported on db.server.top_procedure. Correlates with db.server.top_procedure via db.namespace, db.stored_procedure.name and mysql.procedure.type.
+Emits nothing unless db.server.top_procedure is enabled. Reading routine bodies needs a privilege beyond plain monitoring access; without it no body is reported.
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| db.system.name | The name of the database system. | Str: ``mysql`` | - |
+| db.namespace | The name of the database the statement was executed against, or empty if not available. | Any Str | - |
+| db.stored_procedure.name | The name of the stored procedure or function. MySQL has no numeric routine ID, so a routine is identified by db.namespace plus this name and mysql.procedure.type. | Any Str | - |
+| mysql.procedure.type | The kind of stored routine. | Str: ``procedure``, ``function`` | - |
+| mysql.procedure.definition | The source text of the routine body, with literals obfuscated and truncated to top_procedure_collection.definition_max_length characters. | Any Str | - |
+
+### db.server.procedure_statement
+
+Statements run inside the stored procedures and functions reported on db.server.top_procedure, grouped by obfuscated statement text and summed over the statements seen since the previous scrape.
+The server keeps only a short history of recent statements per connection, so counts are a sample, not exact. Correlates with db.server.top_procedure via db.namespace, db.stored_procedure.name and mysql.procedure.type.
+Emits nothing unless db.server.top_procedure is enabled.
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| db.system.name | The name of the database system. | Str: ``mysql`` | - |
+| db.namespace | The name of the database the statement was executed against, or empty if not available. | Any Str | - |
+| db.stored_procedure.name | The name of the stored procedure or function. MySQL has no numeric routine ID, so a routine is identified by db.namespace plus this name and mysql.procedure.type. | Any Str | - |
+| mysql.procedure.type | The kind of stored routine. | Str: ``procedure``, ``function`` | - |
+| db.query.text | The SQL statement text for the event. | Any Str | - |
+| mysql.procedure.execution_count | Number of times the routine was executed, reported as a delta value. | Any Int | - |
+| mysql.procedure.total_elapsed_time | Total time spent executing the routine, reported in delta seconds. | Any Double | - |
+| mysql.procedure.cpu_time | CPU time spent executing the routine, reported in delta seconds. Reported as 0 when CPU time is not available on the server or not enabled for statement monitoring. | Any Double | - |
+| mysql.procedure.rows_examined | Rows examined by the statements run by the routine, reported as a delta value. | Any Int | - |
+| mysql.procedure.rows_sent | Rows returned by the statements run by the routine, reported as a delta value. | Any Int | - |
+| mysql.procedure.rows_affected | Rows affected by the statements run by the routine, reported as a delta value. | Any Int | - |
+
 ### db.server.query_plan
 
 The execution plan for a query.
@@ -1004,6 +1041,30 @@ This provides real-time visibility into active queries, helping users monitor da
 | mysql.client.name | The client driver's self-reported identity at connection time, e.g. "MySQL Connector/J" or "libmysql". Empty if the client reported no connect attributes or the connect-attrs feature is disabled server-side. | Any Str | - |
 | mysql.blocking.blocker.count | The number of concurrent InnoDB row-lock blockers currently holding a lock this session is waiting on. 0 indicates the session is not currently blocked, but also covers engines where blocking isn't measured (MariaDB, MySQL <8.0.14) -- an int can't carry that case separately. Check mysql.blocking.blocker.details to tell the two apart. | Any Int | - |
 | mysql.blocking.blocker.details | A JSON array of {thread_id, session_id} tuples, one per concurrent InnoDB row-lock blocker for this session. Unordered. session_id is null when that blocker could not be resolved (e.g. it disconnected between reads). "[]" when measured and not blocked, empty string when blocking isn't measurable on this engine/version (MariaDB, MySQL <8.0.14). | Any Str | - |
+
+### db.server.top_procedure
+
+Aggregated performance metrics for the top stored procedures and functions by elapsed time, computed as deltas over the collection interval.
+A routine is identified by db.namespace, db.stored_procedure.name and mysql.procedure.type, as MySQL exposes no numeric routine ID.
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| db.system.name | The name of the database system. | Str: ``mysql`` | - |
+| db.namespace | The name of the database the statement was executed against, or empty if not available. | Any Str | - |
+| db.stored_procedure.name | The name of the stored procedure or function. MySQL has no numeric routine ID, so a routine is identified by db.namespace plus this name and mysql.procedure.type. | Any Str | - |
+| mysql.procedure.type | The kind of stored routine. | Str: ``procedure``, ``function`` | - |
+| mysql.procedure.execution_count | Number of times the routine was executed, reported as a delta value. | Any Int | - |
+| mysql.procedure.total_elapsed_time | Total time spent executing the routine, reported in delta seconds. | Any Double | - |
+| mysql.procedure.cpu_time | CPU time spent executing the routine, reported in delta seconds. Reported as 0 when CPU time is not available on the server or not enabled for statement monitoring. | Any Double | - |
+| mysql.procedure.error_count | Number of statement errors raised while executing the routine, reported as a delta value. | Any Int | - |
+| mysql.procedure.max_duration | Longest elapsed time of a single routine execution, in seconds. Covers the period since the server started or the server statistics were last reset, so unlike the other durations it is not a delta. | Any Double | - |
+| mysql.procedure.rows_affected | Rows affected by the statements run by the routine, reported as a delta value. | Any Int | - |
+| mysql.procedure.rows_examined | Rows examined by the statements run by the routine, reported as a delta value. | Any Int | - |
+| mysql.procedure.rows_sent | Rows returned by the statements run by the routine, reported as a delta value. | Any Int | - |
+| mysql.procedure.sort_merge_passes | Sort merge passes done by the statements run by the routine, reported as a delta value. A proxy for sorts that spilled out of memory. | Any Int | - |
+| mysql.procedure.tmp_disk_tables | Internal temporary tables created on disk by the statements run by the routine, reported as a delta value. A proxy for work that spilled out of memory. | Any Int | - |
 
 ### db.server.top_query
 
