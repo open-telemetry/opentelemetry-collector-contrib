@@ -751,6 +751,43 @@ func TestAggregateExponentialHistogramBucketOffsets(t *testing.T) {
 	}
 }
 
+func TestAggregateExponentialHistogramOverlappingBucketsWithLeadingZero(t *testing.T) {
+	for _, name := range []string{"lower first", "higher first"} {
+		t.Run(name, func(t *testing.T) {
+			in := pmetric.NewMetric()
+			points := in.SetEmptyExponentialHistogram().DataPoints()
+			lower, higher := points.AppendEmpty(), points.AppendEmpty()
+			if name == "higher first" {
+				lower, higher = higher, lower
+			}
+
+			// Each input also contains one zero observation.
+			lower.SetCount(5)
+			lower.SetZeroCount(1)
+			lower.Positive().SetOffset(2)
+			lower.Positive().BucketCounts().Append(0, 4)
+			higher.SetCount(2)
+			higher.SetZeroCount(1)
+			higher.Positive().SetOffset(3)
+			higher.Positive().BucketCounts().Append(1)
+
+			var groups AggGroups
+			GroupDataPoints(in, &groups)
+			out := pmetric.NewMetric()
+			merged := out.SetEmptyExponentialHistogram().DataPoints()
+			MergeDataPoints(out, Sum, groups)
+
+			require.Equal(t, 1, merged.Len())
+			dp := merged.At(0)
+			require.Equal(t, int32(3), dp.Positive().Offset())
+			require.Equal(t, []uint64{5}, dp.Positive().BucketCounts().AsRaw())
+			require.Equal(t, uint64(2), dp.ZeroCount())
+			require.Equal(t, uint64(7), dp.Count())
+			require.Zero(t, dp.Negative().BucketCounts().Len())
+		})
+	}
+}
+
 func TestMergeExponentialHistogramBucketsByIndex(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string
