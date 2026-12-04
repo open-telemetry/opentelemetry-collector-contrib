@@ -85,11 +85,8 @@ func TestInputStart_NoErrorIfIgnoreChannelErrorEnabled(t *testing.T) {
 func TestInputStart_RemoteSubscriptionError(t *testing.T) {
 	persister := testutil.NewMockPersister("")
 
-	core, logs := observer.New(zap.ErrorLevel)
 	host := &mockStatusHost{Host: componenttest.NewNopHost()}
-	input := newInput(component.TelemetrySettings{
-		Logger: zap.New(core),
-	})
+	input := newTestInput()
 	input.SetHost(host)
 	input.startRemoteSession = func() error { return nil }
 	input.channel = "test-channel"
@@ -102,9 +99,6 @@ func TestInputStart_RemoteSubscriptionError(t *testing.T) {
 	require.NoError(t, input.Start(persister))
 	require.NoError(t, input.Stop())
 
-	require.Equal(t, 1, logs.Len())
-	assert.Contains(t, logs.All()[0].Message, "failed to open subscription for remote server: remote-server")
-	assert.Contains(t, logs.All()[0].ContextMap()["error"], "The specified channel could not be found")
 	require.Len(t, host.events, 1)
 	assert.Equal(t, componentstatus.StatusFatalError, host.events[0].Status())
 	assert.ErrorContains(t, host.events[0].Err(), "failed to open subscription for remote server: remote-server")
@@ -264,11 +258,8 @@ func TestInputStart_RemoteAccessDeniedError(t *testing.T) {
 		return 0, windows.ERROR_ACCESS_DENIED
 	}
 
-	core, logs := observer.New(zap.ErrorLevel)
 	host := &mockStatusHost{Host: componenttest.NewNopHost()}
-	input := newInput(component.TelemetrySettings{
-		Logger: zap.New(core),
-	})
+	input := newTestInput()
 	input.SetHost(host)
 	input.startRemoteSession = func() error { return nil }
 	input.channel = "test-channel"
@@ -281,11 +272,9 @@ func TestInputStart_RemoteAccessDeniedError(t *testing.T) {
 	require.NoError(t, input.Start(persister))
 	require.NoError(t, input.Stop())
 
-	require.Equal(t, 1, logs.Len())
-	assert.Contains(t, logs.All()[0].Message, "failed to open subscription for remote server")
-	assert.Contains(t, logs.All()[0].ContextMap()["error"], "Access is denied")
 	require.Len(t, host.events, 1)
 	assert.Equal(t, componentstatus.StatusFatalError, host.events[0].Status())
+	assert.ErrorContains(t, host.events[0].Err(), "failed to open subscription for remote server")
 	assert.ErrorContains(t, host.events[0].Err(), "Access is denied")
 }
 
@@ -300,11 +289,8 @@ func TestInputStart_BadChannelName(t *testing.T) {
 		return 0, windows.ERROR_EVT_CHANNEL_NOT_FOUND
 	}
 
-	core, logs := observer.New(zap.ErrorLevel)
 	host := &mockStatusHost{Host: componenttest.NewNopHost()}
-	input := newInput(component.TelemetrySettings{
-		Logger: zap.New(core),
-	})
+	input := newTestInput()
 	input.SetHost(host)
 	input.startRemoteSession = func() error { return nil }
 	input.channel = "bad-channel"
@@ -317,11 +303,9 @@ func TestInputStart_BadChannelName(t *testing.T) {
 	require.NoError(t, input.Start(persister))
 	require.NoError(t, input.Stop())
 
-	require.Equal(t, 1, logs.Len())
-	assert.Contains(t, logs.All()[0].Message, "failed to open subscription for remote server")
-	assert.Contains(t, logs.All()[0].ContextMap()["error"], "The specified channel could not be found")
 	require.Len(t, host.events, 1)
 	assert.Equal(t, componentstatus.StatusFatalError, host.events[0].Status())
+	assert.ErrorContains(t, host.events[0].Err(), "failed to open subscription for remote server")
 	assert.ErrorContains(t, host.events[0].Err(), "The specified channel could not be found")
 }
 

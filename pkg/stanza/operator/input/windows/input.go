@@ -261,7 +261,6 @@ func (i *Input) openRemoteSubscription() bool {
 		if i.ignoreChannelErrors {
 			i.Logger().Warn(errorString, zap.Error(err))
 		} else {
-			i.Logger().Error(errorString, zap.Error(err))
 			componentstatus.ReportStatus(i.host, componentstatus.NewFatalErrorEvent(fmt.Errorf("%s, error: %w", errorString, err)))
 		}
 		return false
