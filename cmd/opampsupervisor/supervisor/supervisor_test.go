@@ -5176,3 +5176,122 @@ service:
 		require.Equal(t, expectedMergedConfigMulti, gotConfig)
 	})
 }
+
+func TestSupervisor_keepStartupFallbackUntilRemoteConfig(t *testing.T) {
+	const fallbackConfigInput = `receivers:
+  nop/fallback:
+exporters:
+  nop/fallback:
+service:
+  pipelines:
+    logs/fallback:
+      receivers: [nop/fallback]
+      exporters: [nop/fallback]
+`
+	const remoteConfigInput = `receivers:
+  nop/remote:
+exporters:
+  nop/remote:
+service:
+  pipelines:
+    logs/remote:
+      receivers: [nop/remote]
+      exporters: [nop/remote]
+`
+
+	newTestSupervisor := func(t *testing.T, keep bool) *Supervisor {
+		fallbackConfigPath := filepath.Join(t.TempDir(), "fallback_config.yaml")
+		require.NoError(t, os.WriteFile(fallbackConfigPath, []byte(fallbackConfigInput), 0o600))
+
+		metrics, err := telemetry.NewMetrics(metric.NewMeterProvider())
+		require.NoError(t, err)
+
+		s := &Supervisor{
+			telemetrySettings: newNopTelemetrySettings(),
+			persistentState:   &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
+			pidProvider:       staticPIDProvider(1234),
+			config: config.Supervisor{
+				Capabilities: config.Capabilities{AcceptsRemoteConfig: true},
+				Storage:      config.Storage{Directory: t.TempDir()},
+				Agent: config.Agent{
+					ConfigFiles:                          []string{string(config.SpecialConfigFileRemoteConfig)},
+					StartupFallbackConfigs:               []string{fallbackConfigPath},
+					KeepStartupFallbackUntilRemoteConfig: keep,
+				},
+			},
+			hasNewConfig:                   make(chan struct{}, 1),
+			agentConfigOwnTelemetrySection: &atomic.Value{},
+			agentDescription:               &atomic.Value{},
+			cfgState:                       &atomic.Value{},
+			metrics:                        metrics,
+			runCtx:                         t.Context(),
+		}
+		s.agentDescription.Store(&protobufs.AgentDescription{})
+		require.NoError(t, s.createTemplates())
+
+		_, err = s.composeFallbackConfig()
+		require.NoError(t, err)
+		s.usingStartupFallback.Store(true)
+		return s
+	}
+
+	mergedConfig := func(s *Supervisor) string {
+		return s.cfgState.Load().(*configState).mergedConfig
+	}
+
+	emptyRemoteConfig := &protobufs.AgentRemoteConfig{
+		Config: &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{}},
+	}
+	remoteConfig := &protobufs.AgentRemoteConfig{
+		Config: &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{
+			"": {Body: []byte(remoteConfigInput)},
+		}},
+	}
+
+	t.Run("fallback is replaced by an empty remote config when disabled", func(t *testing.T) {
+		s := newTestSupervisor(t, false)
+		_, err := s.composeMergedConfig(emptyRemoteConfig)
+		require.NoError(t, err)
+		require.NotContains(t, mergedConfig(s), "logs/fallback")
+	})
+
+	t.Run("fallback is kept without remote config", func(t *testing.T) {
+		s := newTestSupervisor(t, true)
+		_, err := s.composeMergedConfig(nil)
+		require.NoError(t, err)
+		require.Contains(t, mergedConfig(s), "logs/fallback")
+		require.True(t, s.usingStartupFallback.Load())
+	})
+
+	t.Run("fallback is kept with an empty remote config", func(t *testing.T) {
+		s := newTestSupervisor(t, true)
+		_, err := s.composeMergedConfig(emptyRemoteConfig)
+		require.NoError(t, err)
+		require.Contains(t, mergedConfig(s), "logs/fallback")
+		require.True(t, s.usingStartupFallback.Load())
+	})
+
+	t.Run("fallback is replaced by a non-empty remote config", func(t *testing.T) {
+		s := newTestSupervisor(t, true)
+		configChanged, err := s.composeMergedConfig(remoteConfig)
+		require.NoError(t, err)
+		require.True(t, configChanged)
+		require.Contains(t, mergedConfig(s), "logs/remote")
+		require.NotContains(t, mergedConfig(s), "logs/fallback")
+		require.False(t, s.usingStartupFallback.Load())
+
+		// Later empty remote configs do not bring the fallback back.
+		_, err = s.composeMergedConfig(emptyRemoteConfig)
+		require.NoError(t, err)
+		require.NotContains(t, mergedConfig(s), "logs/fallback")
+	})
+
+	t.Run("persisted empty remote config does not disable the fallback", func(t *testing.T) {
+		s := newTestSupervisor(t, true)
+		require.NoError(t, s.saveLastReceivedConfig(emptyRemoteConfig))
+		require.False(t, s.hasPersistedRemoteConfig())
+
+		require.NoError(t, s.saveLastReceivedConfig(remoteConfig))
+		require.True(t, s.hasPersistedRemoteConfig())
+	})
+}
