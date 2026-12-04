@@ -205,7 +205,7 @@ func TestMetricsBuilder(t *testing.T) {
 				mb.RecordSplunkHealthDataPoint(ts, 3, "splunk.feature-val-2", "splunk.feature.health-val-2", "splunk.splunkd.build-val-2", "splunk.splunkd.version-val-2")
 				// a different timestamp is a different key: must not merge with the above.
 				mb.RecordSplunkHealthDataPoint(ts+1, 3, "splunk.feature-val-2", "splunk.feature.health-val-2", "splunk.splunkd.build-val-2", "splunk.splunkd.version-val-2")
-				assert.Equal(t, 2, mb.metricSplunkHealth.data.Gauge().DataPoints().Len())
+				assert.Equal(t, 2, mb.metricSplunkHealth.data.Sum().DataPoints().Len())
 			}
 
 			allMetricsCount++
@@ -1150,11 +1150,13 @@ func TestMetricsBuilder(t *testing.T) {
 					if tt.name != "reaggregate_set" {
 						assert.False(t, validatedMetrics["splunk.health"], "Found a duplicate in the metrics slice: splunk.health")
 						validatedMetrics["splunk.health"] = true
-						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
-						assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
-						assert.Equal(t, "The status ('red', 'yellow', or 'green') of the Splunk server. Health of 'red' produces a 0 while all other colors produce a 1.", mi.Description())
-						assert.Equal(t, "{status}", mi.Unit())
-						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+						assert.Equal(t, "For each top-level Splunk feature, the value is 1 for its current health color (red, yellow, or green) and 0 for the other colors. All three colors are emitted on every scrape so each color series remains present; summing by splunk.feature.health counts features in each health color.", mi.Description())
+						assert.Equal(t, "1", mi.Unit())
+						assert.False(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityUnspecified, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
 						assert.Equal(t, start, dp.StartTimestamp())
 						assert.Equal(t, ts, dp.Timestamp())
 						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
@@ -1174,13 +1176,15 @@ func TestMetricsBuilder(t *testing.T) {
 					} else {
 						assert.False(t, validatedMetrics["splunk.health"], "Found a duplicate in the metrics slice: splunk.health")
 						validatedMetrics["splunk.health"] = true
-						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
 						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
-						assert.Equal(t, 2, mi.Gauge().DataPoints().Len())
-						assert.Equal(t, ts+1, mi.Gauge().DataPoints().At(1).Timestamp())
-						assert.Equal(t, "The status ('red', 'yellow', or 'green') of the Splunk server. Health of 'red' produces a 0 while all other colors produce a 1.", mi.Description())
-						assert.Equal(t, "{status}", mi.Unit())
-						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "For each top-level Splunk feature, the value is 1 for its current health color (red, yellow, or green) and 0 for the other colors. All three colors are emitted on every scrape so each color series remains present; summing by splunk.feature.health counts features in each health color.", mi.Description())
+						assert.Equal(t, "1", mi.Unit())
+						assert.False(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityUnspecified, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
 						assert.Equal(t, start, dp.StartTimestamp())
 						assert.Equal(t, ts, dp.Timestamp())
 						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())

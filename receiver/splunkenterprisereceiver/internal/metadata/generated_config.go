@@ -2671,7 +2671,7 @@ func DefaultMetricsConfig() MetricsConfig {
 		},
 		SplunkHealth: SplunkHealthMetricConfig{
 			Enabled:             true,
-			AggregationStrategy: AggregationStrategyAvg,
+			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkFeatureHealth, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
 		},
 		SplunkIndexerAvgRate: SplunkIndexerAvgRateMetricConfig{
