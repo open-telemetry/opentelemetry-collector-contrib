@@ -576,12 +576,12 @@ func setupScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.Contr
 // Note: This method will fail silently if there is no work to do. This is an acceptable use case
 // as this receiver can still get information on Windows from performance counters without a direct
 // connection. Messages will be logged at the INFO level in such cases.
-func setupLogsScrapers(params receiver.Settings, cfg *Config) ([]logsCollection, *dbProvider, error) {
+func setupLogsScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.ControllerOption, *dbProvider, error) {
 	sqlServerScrapers, provider := setupSQLServerLogsScrapers(params, cfg)
 
-	var collections []logsCollection
+	var opts []scraperhelper.ControllerOption
 	for _, sqlScraper := range sqlServerScrapers {
-		name, interval, ok := logsCollectionFor(sqlScraper.sqlQuery, cfg)
+		_, interval, ok := logsCollectionFor(sqlScraper.sqlQuery, cfg)
 		if !ok {
 			// The provider owns the shared pool; close it so it is not leaked
 			// when receiver construction fails before Shutdown can run.
@@ -597,14 +597,18 @@ func setupLogsScrapers(params receiver.Settings, cfg *Config) ([]logsCollection,
 			return nil, nil, errors.Join(err, provider.close())
 		}
 
-		collections = append(collections, logsCollection{
-			name:     name,
-			interval: interval,
-			scraper:  s,
-		})
+		// Each collection carries its own interval. The controller gives every
+		// distinct interval its own ticker and keeps collections that share one
+		// in a single batch, so the receiver does not schedule anything itself.
+		opts = append(opts, scraperhelper.AddFactoryWithConfigAndInterval(
+			scraper.NewFactory(metadata.Type, nil,
+				scraper.WithLogs(func(context.Context, scraper.Settings, component.Config) (scraper.Logs, error) {
+					return s, nil
+				}, component.StabilityLevelAlpha)),
+			nil, interval))
 	}
 
-	return collections, provider, nil
+	return opts, provider, nil
 }
 
 // logsCollectionFor maps a log query to the collection that owns its collection
