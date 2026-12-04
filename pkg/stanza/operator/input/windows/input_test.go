@@ -204,7 +204,7 @@ func TestInputStart_BookmarkOpenErrorLogsStopRemoteSessionError(t *testing.T) {
 	err := input.Start(persister)
 	require.ErrorContains(t, err, "failed to open bookmark")
 	require.Equal(t, 1, logs.Len())
-	assert.Equal(t, "Failed to close remote session", logs.All()[0].Message)
+	assert.Equal(t, "Failed to close remote session after failure to open bookmark", logs.All()[0].Message)
 	assert.Contains(t, logs.All()[0].ContextMap()["error"], "close session error")
 }
 
