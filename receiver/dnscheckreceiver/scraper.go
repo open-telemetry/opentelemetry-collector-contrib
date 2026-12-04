@@ -196,15 +196,25 @@ func (s *scraper) recordResult(result *checkResult) {
 
 	s.mb.RecordDnscheckDurationDataPoint(result.now, result.rtt.Milliseconds())
 
+	if result.resp.Rcode != dns.RcodeSuccess {
+		s.mb.RecordDnscheckStatusDataPoint(result.now, 0, int64(result.resp.Rcode), "", "")
+		return
+	}
+
+	qtype := dns.StringToType[strings.ToUpper(recordType)]
 	var resolvedIP string
 	var resolvedAllIPs []string
 	for _, rr := range result.resp.Answer {
 		var ip string
 		switch v := rr.(type) {
 		case *dns.A:
-			ip = v.A.String()
+			if qtype == dns.TypeA {
+				ip = v.A.String()
+			}
 		case *dns.AAAA:
-			ip = v.AAAA.String()
+			if qtype == dns.TypeAAAA {
+				ip = v.AAAA.String()
+			}
 		}
 		if ip != "" {
 			resolvedAllIPs = append(resolvedAllIPs, ip)
@@ -214,10 +224,5 @@ func (s *scraper) recordResult(result *checkResult) {
 		resolvedIP = resolvedAllIPs[0]
 	}
 
-	var success int64
-	if result.resp.Rcode == dns.RcodeSuccess {
-		success = 1
-	}
-
-	s.mb.RecordDnscheckStatusDataPoint(result.now, success, int64(result.resp.Rcode), strings.Join(resolvedAllIPs, ","), resolvedIP)
+	s.mb.RecordDnscheckStatusDataPoint(result.now, 1, int64(result.resp.Rcode), strings.Join(resolvedAllIPs, ","), resolvedIP)
 }
