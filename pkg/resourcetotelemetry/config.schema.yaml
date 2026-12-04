@@ -1,10 +1,10 @@
 $defs:
-  settings:
-    description: 'Settings defines configuration for converting resource attributes
+  config:
+    description: 'Config defines configuration for converting resource attributes
       to telemetry attributes or constant labels. When used, it is typically embedded
       in the exporter configuration under a key name chosen by the exporter (e.g.
       `resource_constant_labels` for Prometheus exporters, or `resource_to_telemetry_conversion`
-      for AWS EMF exporter): type Config struct { // ... resourcetotelemetry.Settings
+      for AWS EMF exporter): type Config struct { // ... ResourceConstantLabels resourcetotelemetry.Config
       `mapstructure:"resource_constant_labels"` }'
     type: object
     properties:
@@ -39,3 +39,7 @@ $defs:
         type: array
         items:
           type: string
+  settings:
+    description: 'Settings is an alias for Config. Deprecated: [v0.167.0] Use Config
+      instead.'
+    $ref: config

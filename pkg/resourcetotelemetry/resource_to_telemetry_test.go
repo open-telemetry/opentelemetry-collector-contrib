@@ -100,7 +100,7 @@ func TestConvertResourceToAttributesWithResourceConstantLabels(t *testing.T) {
 	resource.Attributes().PutStr("ignored.attribute", "ignored-value")
 
 	wme := &wrapperMetricsExporter{
-		constantLabelsMatcher: newResourceAttributeMatcher(Settings{
+		constantLabelsMatcher: newResourceAttributeMatcher(Config{
 			Included: []string{"k8s.*"},
 			Excluded: []string{"*.secret.*"},
 		}),
@@ -127,7 +127,7 @@ func TestConvertResourceToAttributesWithEmptyIncludedAndNonEmptyExcluded(t *test
 	resource.Attributes().PutStr("k8s.secret.name", "secret")
 
 	wme := &wrapperMetricsExporter{
-		constantLabelsMatcher: newResourceAttributeMatcher(Settings{
+		constantLabelsMatcher: newResourceAttributeMatcher(Config{
 			Excluded: []string{"*.secret.*"},
 		}),
 	}
@@ -140,22 +140,26 @@ func TestConvertResourceToAttributesWithEmptyIncludedAndNonEmptyExcluded(t *test
 	assert.False(t, hasSecret)
 }
 
-func TestSettings_Validate(t *testing.T) {
-	valid := Settings{Included: []string{"foo*", "bar?"}, Excluded: []string{"*secret*"}}
+func TestConfig_Validate(t *testing.T) {
+	valid := Config{Included: []string{"foo*", "bar?"}, Excluded: []string{"*secret*"}}
 	assert.NoError(t, valid.Validate())
 	assert.False(t, valid.IsEmpty())
 
-	empty := Settings{}
+	// Verify deprecated Settings type alias remains interchangeable with Config.
+	alias := Settings{Included: valid.Included, Excluded: valid.Excluded}
+	assert.Equal(t, valid, alias)
+
+	empty := Config{}
 	assert.True(t, empty.IsEmpty())
 	assert.NoError(t, empty.Validate())
 
-	invalid := Settings{Enabled: true, Included: []string{"foo*"}}
+	invalid := Config{Enabled: true, Included: []string{"foo*"}}
 	assert.Error(t, invalid.Validate())
 }
 
-func TestWrapMetricsExporterWithSettingsResourceConstantLabels(t *testing.T) {
+func TestWrapMetricsExporterWithConfigResourceConstantLabels(t *testing.T) {
 	exp := &wrapperMetricsExporter{}
-	set := Settings{
+	set := Config{
 		Included: []string{"attr1"},
 	}
 	assert.NoError(t, set.Validate())
@@ -170,7 +174,7 @@ func TestWrapMetricsExporterWithSettingsResourceConstantLabels(t *testing.T) {
 
 func TestWrapMetricsExporterDefault(t *testing.T) {
 	exp := &wrapperMetricsExporter{}
-	wrapped := WrapMetricsExporter(Settings{}, exp)
+	wrapped := WrapMetricsExporter(Config{}, exp)
 	assert.Same(t, exp, wrapped)
 }
 
@@ -181,7 +185,7 @@ func TestConvertResourceToAttributesWithWildcardAllAndNewline(t *testing.T) {
 	resource.Attributes().PutStr("regular.key", "val2")
 
 	wme := &wrapperMetricsExporter{
-		constantLabelsMatcher: newResourceAttributeMatcher(Settings{
+		constantLabelsMatcher: newResourceAttributeMatcher(Config{
 			Included: []string{"*"},
 		}),
 	}
@@ -205,7 +209,7 @@ func TestConvertResourceToAttributesWithExactMatches(t *testing.T) {
 	resource.Attributes().PutStr("other.key", "val3")
 
 	wme := &wrapperMetricsExporter{
-		constantLabelsMatcher: newResourceAttributeMatcher(Settings{
+		constantLabelsMatcher: newResourceAttributeMatcher(Config{
 			Included: []string{"exact.match", "other.pattern*"},
 			Excluded: []string{"excluded.exact"},
 		}),
@@ -299,7 +303,7 @@ func (f *fakeBatchingMetricsExporter) ExporterHelperBatchingEnabled() bool {
 
 func TestWrapMetricsExporterBatchingEnabled(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
-		wrapped := WrapMetricsExporter(Settings{Included: []string{"*"}}, &fakeBatchingMetricsExporter{batching: enabled})
+		wrapped := WrapMetricsExporter(Config{Included: []string{"*"}}, &fakeBatchingMetricsExporter{batching: enabled})
 		b, ok := wrapped.(interface{ ExporterHelperBatchingEnabled() bool })
 		require.True(t, ok)
 		assert.Equal(t, enabled, b.ExporterHelperBatchingEnabled())

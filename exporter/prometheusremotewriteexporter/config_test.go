@@ -88,7 +88,7 @@ func TestLoadConfig(t *testing.T) {
 				ClientConfig:      confighttp.ClientConfig{},
 				HTTP:              clientConfigWithHeaders,
 				//nolint:staticcheck // test deprecated field
-				ResourceToTelemetrySettings: resourcetotelemetry.Settings{Enabled: true},
+				ResourceToTelemetrySettings: resourcetotelemetry.Config{Enabled: true},
 				TargetInfo: TargetInfo{
 					Enabled: true,
 				},
@@ -215,7 +215,7 @@ func TestLoadConfig(t *testing.T) {
 				cfg := createDefaultConfig().(*Config)
 				cfg.ClientConfig = confighttp.ClientConfig{}
 				cfg.HTTP.Endpoint = "localhost:8888"
-				cfg.ResourceConstantLabels = resourcetotelemetry.Settings{
+				cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 					Included: []string{"service*"},
 					Excluded: []string{"service.attr1"},
 				}
@@ -449,7 +449,7 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 
 func TestResourceConstantLabelsValidation(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
-	cfg.ResourceConstantLabels = resourcetotelemetry.Settings{
+	cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 		Included: []string{"service*"},
 	}
 	assert.NoError(t, cfg.Validate())
@@ -464,6 +464,6 @@ func TestResourceConstantLabelsValidation(t *testing.T) {
 	defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewriteDisableResourceToTelemetryConversionFeatureGate, true)()
 	assert.Error(t, cfg.Validate())
 
-	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Settings{}
+	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{}
 	assert.NoError(t, cfg.Validate())
 }
