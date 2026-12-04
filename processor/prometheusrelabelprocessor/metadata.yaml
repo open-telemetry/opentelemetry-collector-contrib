@@ -1,0 +1,9 @@
+type: prometheus_relabel
+display_name: Prometheus Relabel Processor
+description: Applies Prometheus relabel rules to OTLP metrics.
+
+status:
+  class: processor
+  stability:
+    development: [metrics]
+  distributions: []
