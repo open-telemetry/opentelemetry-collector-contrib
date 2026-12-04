@@ -4,7 +4,6 @@
 package auditlog // import "github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/googlecloudlogentryencodingextension/internal/auditlog"
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -213,12 +212,6 @@ func isValid(log auditLog) error {
 	if log.Type != auditLogType {
 		return fmt.Errorf("expected @type to be %q, got %q", auditLogType, log.Type)
 	}
-	if log.ServiceName == "" {
-		return errors.New("missing service name")
-	}
-	if log.MethodName == "" {
-		return errors.New("missing method name")
-	}
 	return nil
 }
 
@@ -389,8 +382,9 @@ func ParsePayloadIntoAttributes(payload []byte, attr pcommon.Map) error {
 	if err := isValid(log); err != nil {
 		return fmt.Errorf("failed to validate audit log payload: %w", err)
 	}
-	attr.PutStr(gcpAuditServiceName, log.ServiceName)
-	attr.PutStr(gcpAuditMethodName, log.MethodName)
+	// serviceName and methodName are not always set, e.g. for some Google-generated system events
+	shared.PutStr(gcpAuditServiceName, log.ServiceName, attr)
+	shared.PutStr(gcpAuditMethodName, log.MethodName, attr)
 
 	if err := shared.AddStrAsInt(gcpAuditNumResponseItems, log.NumResponseItems, attr); err != nil {
 		return fmt.Errorf("failed to add number of response items: %w", err)
