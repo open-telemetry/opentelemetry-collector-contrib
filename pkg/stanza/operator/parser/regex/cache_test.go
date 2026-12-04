@@ -5,8 +5,8 @@ package regex
 
 import (
 	"strconv"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -213,31 +213,27 @@ func TestLimiter(t *testing.T) {
 }
 
 func TestThrottledLimiter(t *testing.T) {
-	const maxVal = uint64(3)
+	for _, tc := range []struct{ limit, afterTick uint64 }{{3, 2}, {10, 9}, {50, 45}} {
+		t.Run(strconv.FormatUint(tc.limit, 10), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := newStartedAtomicLimiter(tc.limit, 1)
+				defer l.stop()
+				for range tc.limit {
+					l.increment()
+				}
+				require.True(t, l.throttled())
+				time.Sleep(time.Second)
+				synctest.Wait()
+				require.Equal(t, tc.afterTick, l.currentCount())
+				require.False(t, l.throttled())
 
-	// Limiter with a count higher than the max, which will force
-	// it to be throttled by default. Also note that the init method
-	// has not been called yet, so the reset go routine is not running
-	count := &atomic.Uint64{}
-	count.Add(maxVal + 1)
-	l := atomicLimiter{
-		max:      maxVal,
-		count:    count,
-		interval: 1,
-		done:     make(chan struct{}),
+				l.count.Store(1)
+				time.Sleep(time.Second)
+				synctest.Wait()
+				require.Zero(t, l.currentCount())
+			})
+		})
 	}
-
-	require.True(t, l.throttled())
-
-	// Test	the reset go routine by calling init() and waiting
-	// for it to reset the counter. The limiter will no longer
-	// be in a throttled state and the count will be reset.
-	l.init()
-	defer l.stop()
-	wait := 2 * l.interval
-	time.Sleep(time.Second * wait)
-	require.False(t, l.throttled())
-	require.Equal(t, uint64(0), l.currentCount())
 }
 
 func TestThrottledCache(t *testing.T) {
