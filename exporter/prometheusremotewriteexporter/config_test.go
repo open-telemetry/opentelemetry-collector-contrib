@@ -247,6 +247,20 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
+func TestWALSegmentCacheSizeConfig(t *testing.T) {
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
+	require.NoError(t, err)
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig()
+
+	sub, err := cm.Sub(component.NewIDWithName(metadata.Type, "wal_segment_cache_size").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+
+	require.True(t, cfg.(*Config).WAL.HasValue())
+	assert.Equal(t, 10, cfg.(*Config).WAL.Get().SegmentCacheSize)
+}
+
 func TestDisabledQueue(t *testing.T) {
 	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
 	require.NoError(t, err)

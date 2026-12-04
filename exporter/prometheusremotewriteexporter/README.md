@@ -71,6 +71,7 @@ The following settings can be optionally configured:
 - `wal`: Write-Ahead-Log settings for the exporter.
   - `directory` (default = ``): The directory to store the WAL in.
   - `buffer_size` (default = `300`): Count of elements to be read from the WAL before truncating.
+  - `segment_cache_size` (default = `2`): Number of WAL segment files (up to 20 MB each) kept in memory.
   - `truncate_frequency` (default = `1m`): Frequency for how often the WAL should be truncated. 
   - `lag_record_frequency` (default = `15s`): Frequency for how often the exporter will record the lag of the WAL. 
   - When the remote endpoint rejects the content of a batch read from the WAL (HTTP `400`, `409`, `413` or `422`), the batch is dropped so it does not block the batches behind it, and `otelcol_exporter_prometheusremotewrite_wal_send_failed_batches` is incremented. Any other failure keeps the batch in the WAL to be sent again.
@@ -100,6 +101,7 @@ exporters:
     wal: # Enabling the Write-Ahead-Log for the exporter.
       directory: ./prom_rw # The directory to store the WAL in
       buffer_size: 100 # Optional count of elements to be read from the WAL before truncating; default of 300
+      segment_cache_size: 2 # Optional number of WAL segment files kept in memory; default of 2
       truncate_frequency: 45s # Optional frequency for how often the WAL should be truncated. It is a time.ParseDuration; default of 1m
     resource_to_telemetry_conversion:
       enabled: true # Convert resource attributes to metric labels

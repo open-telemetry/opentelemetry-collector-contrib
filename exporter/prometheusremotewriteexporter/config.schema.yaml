@@ -32,6 +32,8 @@ $defs:
       lag_record_frequency:
         type: string
         format: duration
+      segment_cache_size:
+        type: integer
       truncate_frequency:
         type: string
         format: duration
