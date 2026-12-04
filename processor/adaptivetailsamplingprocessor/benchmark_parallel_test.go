@@ -42,10 +42,19 @@ func setBatchTraceID(td ptrace.Traces, id pcommon.TraceID) {
 	}
 }
 
+// freshBatch returns a copy of template stamped with id. ConsumeTraces moves
+// its input's spans and resources out, so each call needs its own batch.
+func freshBatch(template ptrace.Traces, id pcommon.TraceID) ptrace.Traces {
+	td := ptrace.NewTraces()
+	template.CopyTo(td)
+	setBatchTraceID(td, id)
+	return td
+}
+
 // BenchmarkConsumeTraces_Parallel measures concurrent ingest on the three
 // steady-state paths: brand-new traces, appends to pending traces, and
-// decision-cache hits (both outcomes). Every goroutine drives its own
-// prebuilt batch; traceIDs come from a shared atomic sequence so goroutines
+// decision-cache hits (both outcomes). Each call copies a fresh batch inside
+// the timed loop; traceIDs come from a shared atomic sequence so goroutines
 // never collide on the same new trace.
 func BenchmarkConsumeTraces_Parallel(b *testing.B) {
 	const spansPerBatch = 10
@@ -62,9 +71,9 @@ func BenchmarkConsumeTraces_Parallel(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		b.RunParallel(func(pb *testing.PB) {
-			td := benchTrace(benchTraceID(0), spansPerBatch, "")
+			template := benchTrace(benchTraceID(0), spansPerBatch, "")
 			for pb.Next() {
-				setBatchTraceID(td, benchTraceID(seq.Add(1)))
+				td := freshBatch(template, benchTraceID(seq.Add(1)))
 				if err := p.ConsumeTraces(ctx, td); err != nil {
 					b.Fatal(err)
 				}
@@ -79,10 +88,9 @@ func BenchmarkConsumeTraces_Parallel(b *testing.B) {
 		ctx := b.Context()
 
 		// Seed a window of pending traces; all goroutines append to them.
-		seedBatch := benchTrace(benchTraceID(0), spansPerBatch, "")
+		seedTemplate := benchTrace(benchTraceID(0), spansPerBatch, "")
 		for i := range uint64(window) {
-			setBatchTraceID(seedBatch, benchTraceID(i))
-			if err := p.ConsumeTraces(ctx, seedBatch); err != nil {
+			if err := p.ConsumeTraces(ctx, freshBatch(seedTemplate, benchTraceID(i))); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -103,13 +111,13 @@ func BenchmarkConsumeTraces_Parallel(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		b.RunParallel(func(pb *testing.PB) {
-			td := benchTrace(benchTraceID(0), spansPerBatch, "")
+			template := benchTrace(benchTraceID(0), spansPerBatch, "")
 			for pb.Next() {
 				n := seq.Add(1)
 				if n%resetEvery == 0 {
 					resetPending()
 				}
-				setBatchTraceID(td, benchTraceID(n%window))
+				td := freshBatch(template, benchTraceID(n%window))
 				if err := p.ConsumeTraces(ctx, td); err != nil {
 					b.Fatal(err)
 				}
@@ -143,9 +151,9 @@ func BenchmarkConsumeTraces_Parallel(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			b.RunParallel(func(pb *testing.PB) {
-				td := benchTrace(benchTraceID(0), spansPerBatch, "")
+				template := benchTrace(benchTraceID(0), spansPerBatch, "")
 				for pb.Next() {
-					setBatchTraceID(td, benchTraceID(seq.Add(1)%window))
+					td := freshBatch(template, benchTraceID(seq.Add(1)%window))
 					if err := p.ConsumeTraces(ctx, td); err != nil {
 						b.Fatal(err)
 					}
@@ -176,11 +184,11 @@ func BenchmarkConsumeTraces_ParallelMixed(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
-		td := benchTrace(benchTraceID(0), spansPerBatch, "")
+		template := benchTrace(benchTraceID(0), spansPerBatch, "")
 		// Make the first span a root so every trace triggers a decision.
-		td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).SetParentSpanID(pcommon.SpanID{})
+		template.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).SetParentSpanID(pcommon.SpanID{})
 		for pb.Next() {
-			setBatchTraceID(td, benchTraceID(seq.Add(1)))
+			td := freshBatch(template, benchTraceID(seq.Add(1)))
 			if err := p.ConsumeTraces(ctx, td); err != nil {
 				b.Fatal(err)
 			}
