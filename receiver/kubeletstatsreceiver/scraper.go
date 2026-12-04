@@ -84,14 +84,17 @@ func newKubeletScraper(
 			metricsConfig.Metrics.K8sPodMemoryRequestUtilization.Enabled ||
 			metricsConfig.Metrics.K8sContainerMemoryLimitUtilization.Enabled ||
 			metricsConfig.Metrics.K8sContainerMemoryRequestUtilization.Enabled ||
-			metricsConfig.Metrics.K8sPodCPULimitUtilizationV1.Enabled ||
-			metricsConfig.Metrics.K8sPodCPURequestUtilizationV1.Enabled ||
-			metricsConfig.Metrics.K8sContainerCPULimitUtilizationV1.Enabled ||
-			metricsConfig.Metrics.K8sContainerCPURequestUtilizationV1.Enabled ||
-			metricsConfig.Metrics.K8sPodMemoryLimitUtilizationV1.Enabled ||
-			metricsConfig.Metrics.K8sPodMemoryRequestUtilizationV1.Enabled ||
-			metricsConfig.Metrics.K8sContainerMemoryLimitUtilizationV1.Enabled ||
-			metricsConfig.Metrics.K8sContainerMemoryRequestUtilizationV1.Enabled,
+			// The v1 metrics are disabled by NewMetricsBuilder unless the
+			// EmitV1K8sConventions feature gate is enabled.
+			(metadata.ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate.IsEnabled() &&
+				(metricsConfig.Metrics.K8sPodCPULimitUtilizationV1.Enabled ||
+					metricsConfig.Metrics.K8sPodCPURequestUtilizationV1.Enabled ||
+					metricsConfig.Metrics.K8sContainerCPULimitUtilizationV1.Enabled ||
+					metricsConfig.Metrics.K8sContainerCPURequestUtilizationV1.Enabled ||
+					metricsConfig.Metrics.K8sPodMemoryLimitUtilizationV1.Enabled ||
+					metricsConfig.Metrics.K8sPodMemoryRequestUtilizationV1.Enabled ||
+					metricsConfig.Metrics.K8sContainerMemoryLimitUtilizationV1.Enabled ||
+					metricsConfig.Metrics.K8sContainerMemoryRequestUtilizationV1.Enabled)),
 		stopCh:             make(chan struct{}),
 		nodeInfo:           &kubelet.NodeInfo{},
 		cpuUsageCalculator: kubelet.NewCPUUsageCalculator(),
