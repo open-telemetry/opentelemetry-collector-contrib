@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/klauspost/compress/gzip"
 	sfxpb "github.com/signalfx/com_signalfx_metrics_protobuf/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -208,9 +207,7 @@ func TestConsumeMetrics(t *testing.T) {
 				sfxClientBase: sfxClientBase{
 					ingestURL: serverURL,
 					client:    client,
-					zippers: sync.Pool{New: func() any {
-						return gzip.NewWriter(nil)
-					}},
+					writer:    newTestGzipWriter(t),
 				},
 				logger:    zap.NewNop(),
 				converter: c,
@@ -945,7 +942,7 @@ func TestConsumeEventData(t *testing.T) {
 				sfxClientBase: sfxClientBase{
 					ingestURL: serverURL,
 					client:    client,
-					zippers:   newGzipPool(),
+					writer:    newTestGzipWriter(t),
 				},
 				logger: zap.NewNop(),
 			}
@@ -1452,9 +1449,7 @@ func BenchmarkExporterConsumeData(b *testing.B) {
 			client: &http.Client{
 				Timeout: 1 * time.Second,
 			},
-			zippers: sync.Pool{New: func() any {
-				return gzip.NewWriter(nil)
-			}},
+			writer: newTestGzipWriter(b),
 		},
 		logger:    zap.NewNop(),
 		converter: c,
@@ -1825,9 +1820,7 @@ func benchmarkExporterConsumeDataWithHistograms(b *testing.B, sendOTLPHistograms
 			client: &http.Client{
 				Timeout: 1 * time.Second,
 			},
-			zippers: sync.Pool{New: func() any {
-				return gzip.NewWriter(nil)
-			}},
+			writer: newTestGzipWriter(b),
 		},
 		logger:             zap.NewNop(),
 		converter:          c,
@@ -2063,9 +2056,7 @@ func TestConsumeMixedMetrics(t *testing.T) {
 				sfxClientBase: sfxClientBase{
 					ingestURL: serverURL,
 					client:    client,
-					zippers: sync.Pool{New: func() any {
-						return gzip.NewWriter(nil)
-					}},
+					writer:    newTestGzipWriter(t),
 				},
 				logger:             zap.NewNop(),
 				converter:          c,

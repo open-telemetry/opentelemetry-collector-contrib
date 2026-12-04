@@ -11,10 +11,18 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
 
+func newTestGzipWriter(tb testing.TB) xcompression.Writer {
+	writer, err := newGzipWriter()
+	require.NoError(tb, err)
+	return writer
+}
+
 func TestGetReader(t *testing.T) {
-	client := &sfxClientBase{zippers: newGzipPool()}
+	client := &sfxClientBase{writer: newTestGzipWriter(t)}
 
 	small := bytes.Repeat([]byte("a"), 1500)
 	reader, compressed, err := client.getReader(small)

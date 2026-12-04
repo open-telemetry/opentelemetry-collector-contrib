@@ -9,11 +9,10 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"sync"
 
-	"github.com/klauspost/compress/gzip"
 	sfxpb "github.com/signalfx/com_signalfx_metrics_protobuf/model"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -28,6 +27,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/gopsutilenv"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk"
 	metadata "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/experimentalmetricmetadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
 
 var errNotStarted = errors.New("exporter has not started")
@@ -138,12 +138,17 @@ func (se *signalfxExporter) start(ctx context.Context, host component.Host) (err
 		return err
 	}
 
+	writer, err := newGzipWriter()
+	if err != nil {
+		return err
+	}
+
 	dpClient := &sfxDPClient{
 		sfxClientBase: sfxClientBase{
 			ingestURL: ingestURL,
 			headers:   headers,
 			client:    client,
-			zippers:   newGzipPool(),
+			writer:    writer,
 		},
 		logDataPoints:          se.config.LogDataPoints,
 		logger:                 se.logger,
@@ -203,10 +208,8 @@ func (se *signalfxExporter) startDimensionClient(ctx context.Context) error {
 	return nil
 }
 
-func newGzipPool() sync.Pool {
-	return sync.Pool{New: func() any {
-		return gzip.NewWriter(nil)
-	}}
+func newGzipWriter() (xcompression.Writer, error) {
+	return xcompression.NewWriterFactory().NewWriter(configcompression.TypeGzip, configcompression.CompressionParams{Level: configcompression.DefaultCompressionLevel})
 }
 
 func newEventExporter(config *Config, createSettings exporter.Settings) (*signalfxExporter, error) {
@@ -235,12 +238,17 @@ func (se *signalfxExporter) startLogs(ctx context.Context, host component.Host) 
 		return err
 	}
 
+	writer, err := newGzipWriter()
+	if err != nil {
+		return err
+	}
+
 	eventClient := &sfxEventClient{
 		sfxClientBase: sfxClientBase{
 			ingestURL: ingestURL,
 			headers:   headers,
 			client:    client,
-			zippers:   newGzipPool(),
+			writer:    writer,
 		},
 		logger:                 se.logger,
 		accessTokenPassthrough: se.config.AccessTokenPassthroughConfig.AccessTokenPassthrough,

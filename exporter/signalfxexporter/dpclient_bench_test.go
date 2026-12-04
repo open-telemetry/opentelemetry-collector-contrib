@@ -36,7 +36,7 @@ func BenchmarkGetReader(b *testing.B) {
 		require.NoError(b, err)
 
 		b.Run(fmt.Sprintf("%d_datapoints", count), func(b *testing.B) {
-			client := &sfxClientBase{zippers: newGzipPool()}
+			client := &sfxClientBase{writer: newTestGzipWriter(b)}
 
 			b.SetBytes(int64(len(body)))
 			b.ReportAllocs()

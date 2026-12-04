@@ -6,7 +6,6 @@ require (
 	github.com/cenkalti/backoff/v7 v7.0.3
 	github.com/gobwas/glob v1.1.0
 	github.com/gogo/protobuf v1.3.2
-	github.com/klauspost/compress v1.20.5
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/gopsutilenv v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk v0.166.0
@@ -15,12 +14,14 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/signalfx v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression v0.166.0
 	github.com/shirou/gopsutil/v4 v4.26.10
 	github.com/signalfx/com_signalfx_metrics_protobuf v0.0.3
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/client v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/component v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/config/confighttp v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/config/configopaque v1.72.1-0.20261202074122-3e0413406cee
 	go.opentelemetry.io/collector/config/configoptional v1.72.1-0.20261202074122-3e0413406cee
@@ -58,6 +59,7 @@ require (
 	github.com/hashicorp/go-version v1.9.0 // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
+	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/knadh/koanf/maps v0.1.3 // indirect
 	github.com/knadh/koanf/providers/confmap v1.0.1 // indirect
 	github.com/knadh/koanf/v2 v2.4.1 // indirect
@@ -68,6 +70,7 @@ require (
 	github.com/mitchellh/reflectwalk v1.0.2 // indirect
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
+	github.com/pierrec/lz4 v2.6.1+incompatible // indirect
 	github.com/pierrec/lz4/v4 v4.1.34 // indirect
 	github.com/power-devops/perfstat v0.0.0-20260805114148-88456608a4f6 // indirect
 	github.com/rs/cors v1.11.1 // indirect
@@ -76,7 +79,6 @@ require (
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/collector/config/configauth v1.72.1-0.20261202074122-3e0413406cee // indirect
-	go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/config/configmiddleware v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/config/confignet v1.72.1-0.20261202074122-3e0413406cee // indirect
 	go.opentelemetry.io/collector/config/configstorage v0.166.1-0.20261202074122-3e0413406cee // indirect
@@ -137,3 +139,5 @@ replace github.com/go-openapi/spec v0.20.5 => github.com/go-openapi/spec v0.20.6
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden => ../../pkg/golden
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/gopsutilenv => ../../internal/gopsutilenv
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression => ../../pkg/xcompression

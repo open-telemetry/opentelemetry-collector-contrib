@@ -11,9 +11,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
-	"sync"
 
-	"github.com/klauspost/compress/gzip"
 	sfxpb "github.com/signalfx/com_signalfx_metrics_protobuf/model"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/consumer/consumererror"
@@ -23,6 +21,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/signalfxexporter/internal/translation"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
 
 const (
@@ -35,28 +34,21 @@ type sfxClientBase struct {
 	ingestURL *url.URL
 	headers   map[string]string
 	client    *http.Client
-	zippers   sync.Pool
+	writer    xcompression.Writer
 }
 
 var metricsMarshaler = &pmetric.JSONMarshaler{}
 
 // avoid attempting to compress things that fit into a single ethernet frame
 func (s *sfxClientBase) getReader(b []byte) (io.Reader, bool, error) {
-	var err error
 	if len(b) > 1500 {
 		buf := new(bytes.Buffer)
-		w := s.zippers.Get().(*gzip.Writer)
-		defer s.zippers.Put(w)
-		w.Reset(buf)
-		_, err = w.Write(b)
-		if err == nil {
-			err = w.Close()
-			if err == nil {
-				return buf, true, nil
-			}
+		if _, err := s.writer.CompressBytes(buf, b); err != nil {
+			return bytes.NewReader(b), false, err
 		}
+		return buf, true, nil
 	}
-	return bytes.NewReader(b), false, err
+	return bytes.NewReader(b), false, nil
 }
 
 // sfxDPClient sends the data to the SignalFx backend.

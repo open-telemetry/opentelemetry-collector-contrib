@@ -1,0 +1,5 @@
+change_type: enhancement
+component: exporter/signalfx
+note: Use the shared `pkg/xcompression` writer for gzip compression.
+issues: [53568]
+change_logs: [user]
