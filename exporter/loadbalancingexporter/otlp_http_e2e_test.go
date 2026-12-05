@@ -222,9 +222,24 @@ func TestOTLPHTTPBackendChanges(t *testing.T) {
 	lb.onBackendChanges([]string{"a", "b:9000"})
 	assert.ElementsMatch(t, []string{"a:4318", "b:9000"}, created)
 	assert.Equal(t, 2, lb.NumBackends())
+	assert.ElementsMatch(t, []string{"a", "b:9000"}, ringEndpoints(lb.ring))
 
 	lb.onBackendChanges([]string{"b:9000", "c"})
 	assert.ElementsMatch(t, []string{"a:4318", "b:9000", "c:4318"}, created)
 	assert.Equal(t, 2, lb.NumBackends())
+	assert.ElementsMatch(t, []string{"b:9000", "c"}, ringEndpoints(lb.ring))
 	lb.exportersShutdownWG.Wait()
+}
+
+// ringEndpoints returns the distinct endpoints present in the routing ring.
+func ringEndpoints(ring *hashRing) []string {
+	seen := map[string]struct{}{}
+	for _, item := range ring.items {
+		seen[item.endpoint] = struct{}{}
+	}
+	out := make([]string, 0, len(seen))
+	for e := range seen {
+		out = append(out, e)
+	}
+	return out
 }

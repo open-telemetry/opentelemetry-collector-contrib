@@ -196,7 +196,7 @@ func (lb *loadBalancer) onBackendChanges(resolved []string) {
 	// left out of the ring until the resolver reports the next change in the backend set.
 	available := make([]string, 0, len(resolved))
 	for _, endpoint := range resolved {
-		if _, ok := running[endpointWithPort(endpoint)]; ok {
+		if _, ok := running[lb.endpointWithPort(endpoint)]; ok {
 			available = append(available, endpoint)
 		}
 	}
