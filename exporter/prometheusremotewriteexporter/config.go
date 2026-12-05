@@ -252,6 +252,10 @@ func (cfg *Config) Validate() error {
 		return errors.New("remote write consumer number can't be negative")
 	}
 
+	if cfg.WAL.HasValue() && cfg.WAL.Get().SegmentCacheSize < 0 {
+		return errors.New("wal.segment_cache_size can't be negative")
+	}
+
 	if cfg.MaxBatchSizeBytes < 0 {
 		return errors.New("max_batch_size_bytes must be greater than 0")
 	}
