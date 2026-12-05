@@ -15,7 +15,27 @@ issues: [34143]
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
-subtext:
+subtext: |
+  With default Prometheus underscore escaping and unit suffixes enabled, update queries as follows:
+  - `mongodbatlas_disk_partition_queue_depth_ratio` to `mongodbatlas_disk_partition_queue_depth`
+  - `mongodbatlas_disk_partition_usage_average_ratio` to `mongodbatlas_disk_partition_usage_average_percent`
+  - `mongodbatlas_disk_partition_usage_max_ratio` to `mongodbatlas_disk_partition_usage_max_percent`
+  - `mongodbatlas_disk_partition_utilization_average_ratio` to `mongodbatlas_disk_partition_utilization_average_percent`
+  - `mongodbatlas_disk_partition_utilization_max_ratio` to `mongodbatlas_disk_partition_utilization_max_percent`
+  - `mongodbatlas_process_cpu_children_normalized_usage_average_ratio` to `mongodbatlas_process_cpu_children_normalized_usage_average_percent`
+  - `mongodbatlas_process_cpu_children_normalized_usage_max_ratio` to `mongodbatlas_process_cpu_children_normalized_usage_max_percent`
+  - `mongodbatlas_process_cpu_children_usage_average_ratio` to `mongodbatlas_process_cpu_children_usage_average_percent`
+  - `mongodbatlas_process_cpu_children_usage_max_ratio` to `mongodbatlas_process_cpu_children_usage_max_percent`
+  - `mongodbatlas_process_cpu_normalized_usage_average_ratio` to `mongodbatlas_process_cpu_normalized_usage_average_percent`
+  - `mongodbatlas_process_cpu_normalized_usage_max_ratio` to `mongodbatlas_process_cpu_normalized_usage_max_percent`
+  - `mongodbatlas_process_cpu_usage_average_ratio` to `mongodbatlas_process_cpu_usage_average_percent`
+  - `mongodbatlas_process_cpu_usage_max_ratio` to `mongodbatlas_process_cpu_usage_max_percent`
+  - `mongodbatlas_system_cpu_normalized_usage_average_ratio` to `mongodbatlas_system_cpu_normalized_usage_average_percent`
+  - `mongodbatlas_system_cpu_normalized_usage_max_ratio` to `mongodbatlas_system_cpu_normalized_usage_max_percent`
+  - `mongodbatlas_system_cpu_usage_average_ratio` to `mongodbatlas_system_cpu_usage_average_percent`
+  - `mongodbatlas_system_cpu_usage_max_ratio` to `mongodbatlas_system_cpu_usage_max_percent`
+  - `mongodbatlas_system_fts_cpu_normalized_usage_ratio` to `mongodbatlas_system_fts_cpu_normalized_usage_percent`
+  - `mongodbatlas_system_fts_cpu_usage_ratio` to `mongodbatlas_system_fts_cpu_usage_percent`
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
