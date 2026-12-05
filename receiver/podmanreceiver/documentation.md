@@ -38,7 +38,7 @@ Percent of CPU used by the container.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| % | Gauge | Double | Development |
 
 ### container.cpu.usage.percpu
 
@@ -76,7 +76,7 @@ Percentage of memory used.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| % | Gauge | Double | Development |
 
 ### container.memory.usage.limit
 
