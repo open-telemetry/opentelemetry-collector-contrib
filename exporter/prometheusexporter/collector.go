@@ -52,8 +52,9 @@ type metricFamily struct {
 }
 
 type attrPair struct {
-	key   string
-	value string
+	rawKey    string
+	labelName string
+	value     string
 }
 
 type labelBuilder struct {
@@ -80,6 +81,61 @@ func (b *labelBuilder) set(key, value string) {
 	b.values = append(b.values, value)
 }
 
+func (b *labelBuilder) setIfAbsent(key, value string) {
+	if _, exists := b.index[key]; exists {
+		return
+	}
+	b.index[key] = len(b.keys)
+	b.keys = append(b.keys, key)
+	b.values = append(b.values, value)
+}
+
+func appendNormalizedAttrs(
+	pairs []attrPair,
+	attrs pcommon.Map,
+	labelNamer otlptranslator.LabelNamer,
+	prefix string,
+	skipRaw, skipNormalized func(string) bool,
+) ([]attrPair, error) {
+	var multiErrs error
+	for k, v := range attrs.All() {
+		if skipRaw != nil && skipRaw(k) {
+			continue
+		}
+		rawKey := k
+		if prefix != "" {
+			rawKey = prefix + k
+		}
+		labelName, err := labelNamer.Build(rawKey)
+		if err != nil {
+			multiErrs = multierr.Append(multiErrs, err)
+			continue
+		}
+		if skipNormalized != nil && skipNormalized(labelName) {
+			continue
+		}
+		pairs = append(pairs, attrPair{rawKey: rawKey, labelName: labelName, value: v.AsString()})
+	}
+	return pairs, multiErrs
+}
+
+func (b *labelBuilder) addSortedPairs(pairs []attrPair) {
+	if len(pairs) > 1 {
+		slices.SortStableFunc(pairs, func(a, b attrPair) int {
+			return cmp.Compare(a.rawKey, b.rawKey)
+		})
+	}
+	for _, p := range pairs {
+		if idx, exists := b.index[p.labelName]; exists {
+			b.values[idx] += ";" + p.value
+			continue
+		}
+		b.index[p.labelName] = len(b.keys)
+		b.keys = append(b.keys, p.labelName)
+		b.values = append(b.values, p.value)
+	}
+}
+
 // addMerged normalizes attrs in lexicographical order of original keys,
 // concatenating values of colliding normalized labels with ";".
 func (b *labelBuilder) addMerged(
@@ -91,44 +147,9 @@ func (b *labelBuilder) addMerged(
 	if attrs.Len() == 0 {
 		return nil
 	}
-
-	pairs := make([]attrPair, 0, attrs.Len())
-	for k, v := range attrs.All() {
-		if skipRaw != nil && skipRaw(k) {
-			continue
-		}
-		pairs = append(pairs, attrPair{key: k, value: v.AsString()})
-	}
-	if len(pairs) > 1 {
-		slices.SortStableFunc(pairs, func(a, b attrPair) int {
-			return cmp.Compare(a.key, b.key)
-		})
-	}
-
-	var multiErrs error
-	for _, p := range pairs {
-		rawKey := p.key
-		if prefix != "" {
-			rawKey = prefix + rawKey
-		}
-		labelName, err := labelNamer.Build(rawKey)
-		if err != nil {
-			multiErrs = multierr.Append(multiErrs, err)
-			continue
-		}
-		if skipNormalized != nil && skipNormalized(labelName) {
-			continue
-		}
-		idx, exists := b.index[labelName]
-		if !exists {
-			b.index[labelName] = len(b.keys)
-			b.keys = append(b.keys, labelName)
-			b.values = append(b.values, p.value)
-			continue
-		}
-		b.values[idx] = b.values[idx] + ";" + p.value
-	}
-	return multiErrs
+	pairs, err := appendNormalizedAttrs(make([]attrPair, 0, attrs.Len()), attrs, labelNamer, prefix, skipRaw, skipNormalized)
+	b.addSortedPairs(pairs)
+	return err
 }
 
 func filterConstLabels(constLabels prometheus.Labels, variableLabels map[string]int) prometheus.Labels {
@@ -529,25 +550,34 @@ func (c *collector) buildDeduplicatedDesc(
 	scopeName, scopeVersion, scopeSchemaURL string,
 	scopeAttributes pcommon.Map,
 ) (*prometheus.Desc, []string, error) {
-	labels := newLabelBuilder(capacity)
+	pairs := make([]attrPair, 0, capacity)
 
 	var multiErrs error
-	multiErrs = multierr.Append(multiErrs, labels.addMerged(attributes, c.labelNamer, "", nil, nil))
+	var err error
+	pairs, err = appendNormalizedAttrs(pairs, attributes, c.labelNamer, "", nil, nil)
+	multiErrs = multierr.Append(multiErrs, err)
 
 	if !c.withoutScopeInfo {
-		if scopeAttributes.Len() > 0 {
-			// Merge scope attributes separately so they concatenate intra-source
-			// and overwrite colliding datapoint labels via labels.set.
-			scopeLabels := newLabelBuilder(scopeAttributes.Len())
-			multiErrs = multierr.Append(multiErrs, scopeLabels.addMerged(scopeAttributes, c.labelNamer, "otel_scope_", nil, isReservedScopeLabel))
-			for i, k := range scopeLabels.keys {
-				labels.set(k, scopeLabels.values[i])
+		pairs, err = appendNormalizedAttrs(pairs, scopeAttributes, c.labelNamer, "otel_scope_", nil, isReservedScopeLabel)
+		multiErrs = multierr.Append(multiErrs, err)
+
+		for _, scopeLabel := range [3]attrPair{
+			{rawKey: "otel_scope_name", labelName: "otel_scope_name", value: scopeName},
+			{rawKey: "otel_scope_version", labelName: "otel_scope_version", value: scopeVersion},
+			{rawKey: "otel_scope_schema_url", labelName: "otel_scope_schema_url", value: scopeSchemaURL},
+		} {
+			if scopeLabel.value != "" {
+				pairs = append(pairs, scopeLabel)
 			}
 		}
+	}
 
-		labels.set("otel_scope_name", scopeName)
-		labels.set("otel_scope_version", scopeVersion)
-		labels.set("otel_scope_schema_url", scopeSchemaURL)
+	labels := newLabelBuilder(capacity)
+	labels.addSortedPairs(pairs)
+	if !c.withoutScopeInfo {
+		labels.setIfAbsent("otel_scope_name", "")
+		labels.setIfAbsent("otel_scope_version", "")
+		labels.setIfAbsent("otel_scope_schema_url", "")
 	}
 
 	if job, ok := extractJob(resourceAttrs); ok {
