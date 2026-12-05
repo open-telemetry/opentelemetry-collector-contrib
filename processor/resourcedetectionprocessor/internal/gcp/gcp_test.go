@@ -8,68 +8,104 @@ package gcp // import "github.com/open-telemetry/opentelemetry-collector-contrib
 import (
 	"context"
 	"errors"
-	"regexp"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
-	computepb "cloud.google.com/go/compute/apiv1/computepb"
-	"github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
+	"go.opentelemetry.io/collector/featuregate"
+	"go.opentelemetry.io/collector/processor/processortest"
+	"go.opentelemetry.io/otel/attribute"
+	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal"
-	localMetadata "github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/gcp/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/gcp/internal/metadata"
 )
 
-type mockInstancesClient struct {
-	labels map[string]string
-	err    error
+const testSchemaURL = "https://opentelemetry.io/schemas/1.45.0"
+
+type fakeSDKDetector struct {
+	res *sdkresource.Resource
+	err error
 }
 
-func (m *mockInstancesClient) Get(_ context.Context, _ *computepb.GetInstanceRequest) (*computepb.Instance, error) {
-	if m.err != nil {
-		return nil, m.err
+func (f *fakeSDKDetector) Detect(_ context.Context) (*sdkresource.Resource, error) {
+	return f.res, f.err
+}
+
+type capturedOptions struct {
+	gkeHostName    bool
+	gkeHostType    bool
+	labelKeyFilter func(string) bool
+}
+
+func withFakeDetector(t *testing.T, res *sdkresource.Resource, err error) *capturedOptions {
+	t.Helper()
+	captured := &capturedOptions{}
+	orig := newResourceDetector
+	newResourceDetector = func(gkeHostName, gkeHostType bool, labelKeyFilter func(string) bool) sdkresource.Detector {
+		captured.gkeHostName = gkeHostName
+		captured.gkeHostType = gkeHostType
+		captured.labelKeyFilter = labelKeyFilter
+		return &fakeSDKDetector{res: res, err: err}
 	}
-	return &computepb.Instance{Labels: m.labels}, nil
+	t.Cleanup(func() { newResourceDetector = orig })
+	return captured
 }
 
-func (*mockInstancesClient) Close() error { return nil }
-
-type mockInstancesBuilder struct {
-	client instancesAPI
-	err    error
+func startFakeMetadataServer(t *testing.T, handler http.HandlerFunc) {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(func() {
+		srv.Close()
+		if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+			tr.CloseIdleConnections()
+		}
+	})
+	t.Setenv("GCE_METADATA_HOST", srv.Listener.Addr().String())
 }
 
-func (b *mockInstancesBuilder) buildClient(_ context.Context) (instancesAPI, error) {
-	return b.client, b.err
-}
+func TestNewDetector(t *testing.T) {
+	t.Run("default config", func(t *testing.T) {
+		d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), false)
+		require.NoError(t, err)
+		require.NotNil(t, d)
+	})
 
-func mustRe(p string) *regexp.Regexp {
-	r, err := regexp.Compile(p)
-	if err != nil {
-		panic(err)
-	}
-	return r
+	t.Run("disabled GKE options and label filter", func(t *testing.T) {
+		cfg := CreateDefaultConfig()
+		cfg.ResourceAttributes.HostName.Enabled = false
+		cfg.ResourceAttributes.HostType.Enabled = false
+		cfg.Labels = []string{"^env$"}
+		d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
+		require.NoError(t, err)
+		require.NotNil(t, d)
+	})
 }
 
 func TestDetect(t *testing.T) {
 	for _, tc := range []struct {
 		desc             string
-		detector         internal.Detector
-		expectErr        bool
+		sdkResource      *sdkresource.Resource
+		sdkErr           error
+		cfgModifier      func(*Config)
 		expectedResource map[string]any
 	}{
 		{
 			desc: "zonal GKE cluster",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:           "my-project",
-				cloudPlatform:       gcp.GKE,
-				gceHostName:         "my-gke-node-1234",
-				gkeHostID:           "1472385723456792345",
-				gkeHostType:         "e2-standard-4",
-				gkeClusterName:      "my-cluster",
-				gkeAvailabilityZone: "us-central1-c",
-			}),
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
+				attribute.String("k8s.cluster.name", "my-cluster"),
+				attribute.String("cloud.availability_zone", "us-central1-c"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("host.id", "1472385723456792345"),
+				attribute.String("host.name", "my-gke-node-1234"),
+				attribute.String("host.type", "e2-standard-4"),
+			),
 			expectedResource: map[string]any{
 				"cloud.provider":          "gcp",
 				"cloud.account.id":        "my-project",
@@ -83,62 +119,17 @@ func TestDetect(t *testing.T) {
 			},
 		},
 		{
-			desc: "zonal GKE cluster with host.type disabled",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:           "my-project",
-				cloudPlatform:       gcp.GKE,
-				gceHostName:         "my-gke-node-1234",
-				gkeHostID:           "1472385723456792345",
-				gkeHostType:         "e2-standard-4",
-				gkeClusterName:      "my-cluster",
-				gkeAvailabilityZone: "us-central1-c",
-			}, func(cfg *localMetadata.ResourceAttributesConfig) {
-				cfg.HostType.Enabled = false
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":          "gcp",
-				"cloud.account.id":        "my-project",
-				"cloud.platform":          "gcp_kubernetes_engine",
-				"k8s.cluster.name":        "my-cluster",
-				"cloud.availability_zone": "us-central1-c",
-				"cloud.region":            "us-central1",
-				"host.id":                 "1472385723456792345",
-				"host.name":               "my-gke-node-1234",
-			},
-		},
-		{
-			desc: "zonal GKE cluster with host type fetch error",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:           "my-project",
-				cloudPlatform:       gcp.GKE,
-				gceHostName:         "my-gke-node-1234",
-				gkeHostID:           "1472385723456792345",
-				gkeHostTypeErr:      errors.New("compute instances.get returned 403 Forbidden"),
-				gkeClusterName:      "my-cluster",
-				gkeAvailabilityZone: "us-central1-c",
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":          "gcp",
-				"cloud.account.id":        "my-project",
-				"cloud.platform":          "gcp_kubernetes_engine",
-				"k8s.cluster.name":        "my-cluster",
-				"cloud.availability_zone": "us-central1-c",
-				"cloud.region":            "us-central1",
-				"host.id":                 "1472385723456792345",
-				"host.name":               "my-gke-node-1234",
-			},
-		},
-		{
 			desc: "regional GKE cluster",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:      "my-project",
-				cloudPlatform:  gcp.GKE,
-				gceHostName:    "my-gke-node-1234",
-				gkeHostID:      "1472385723456792345",
-				gkeHostTypeErr: errors.New("compute instances.get returned 403 Forbidden"),
-				gkeClusterName: "my-cluster",
-				gkeRegion:      "us-central1",
-			}),
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
+				attribute.String("k8s.cluster.name", "my-cluster"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("host.id", "1472385723456792345"),
+				attribute.String("host.name", "my-gke-node-1234"),
+			),
 			expectedResource: map[string]any{
 				"cloud.provider":   "gcp",
 				"cloud.account.id": "my-project",
@@ -150,16 +141,523 @@ func TestDetect(t *testing.T) {
 			},
 		},
 		{
-			desc: "regional GKE cluster with workload identity",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:      "my-project",
-				cloudPlatform:  gcp.GKE,
-				gceHostNameErr: errors.New("metadata endpoint is concealed"),
-				gkeHostID:      "1472385723456792345",
-				gkeHostTypeErr: errors.New("compute instances.get returned 403 Forbidden"),
-				gkeClusterName: "my-cluster",
-				gkeRegion:      "us-central1",
-			}),
+			desc: "GCE instance with default resource attributes",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_compute_engine"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("cloud.availability_zone", "us-central1-c"),
+				attribute.String("host.id", "1472385723456792345"),
+				attribute.String("host.name", "my-gce-instance"),
+				attribute.String("host.type", "e2-standard-2"),
+				attribute.String("gcp.gce.instance.name", "my-gce-instance"),
+				attribute.String("gcp.gce.instance.hostname", "my-gce-instance.c.my-project.internal"),
+				attribute.String("gcp.gce.instance_group_manager.name", "my-mig"),
+				attribute.String("gcp.gce.instance_group_manager.zone", "us-central1-c"),
+			),
+			expectedResource: map[string]any{
+				"cloud.provider":                      "gcp",
+				"cloud.account.id":                    "my-project",
+				"cloud.platform":                      "gcp_compute_engine",
+				"cloud.region":                        "us-central1",
+				"cloud.availability_zone":             "us-central1-c",
+				"host.id":                             "1472385723456792345",
+				"host.name":                           "my-gce-instance",
+				"host.type":                           "e2-standard-2",
+				"gcp.gce.instance_group_manager.name": "my-mig",
+				"gcp.gce.instance_group_manager.zone": "us-central1-c",
+			},
+		},
+		{
+			desc: "GCE instance with optional attributes and dynamic labels",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_compute_engine"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("cloud.availability_zone", "us-central1-c"),
+				attribute.String("host.id", "1472385723456792345"),
+				attribute.String("host.name", "my-gce-instance"),
+				attribute.String("host.type", "e2-standard-2"),
+				attribute.String("gcp.gce.instance.name", "my-gce-instance"),
+				attribute.String("gcp.gce.instance.hostname", "my-gce-instance.c.my-project.internal"),
+				attribute.String("gcp.gce.instance_group_manager.name", "my-mig"),
+				attribute.String("gcp.gce.instance_group_manager.region", "us-central1"),
+				attribute.String("gcp.gce.instance.labels.env", "prod"),
+				attribute.String("gcp.gce.instance.labels.team", "obs"),
+			),
+			cfgModifier: func(cfg *Config) {
+				cfg.Labels = []string{"^env$", "^team$"}
+				cfg.ResourceAttributes.GcpGceInstanceHostname.Enabled = true
+				cfg.ResourceAttributes.GcpGceInstanceName.Enabled = true
+			},
+			expectedResource: map[string]any{
+				"cloud.provider":                        "gcp",
+				"cloud.account.id":                      "my-project",
+				"cloud.platform":                        "gcp_compute_engine",
+				"cloud.region":                          "us-central1",
+				"cloud.availability_zone":               "us-central1-c",
+				"host.id":                               "1472385723456792345",
+				"host.name":                             "my-gce-instance",
+				"host.type":                             "e2-standard-2",
+				"gcp.gce.instance.name":                 "my-gce-instance",
+				"gcp.gce.instance.hostname":             "my-gce-instance.c.my-project.internal",
+				"gcp.gce.instance_group_manager.name":   "my-mig",
+				"gcp.gce.instance_group_manager.region": "us-central1",
+				"gcp.gce.instance.labels.env":           "prod",
+				"gcp.gce.instance.labels.team":          "obs",
+			},
+		},
+		{
+			desc: "Cloud Run Service",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_cloud_run"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("cloud.resource_id", "//run.googleapis.com/projects/my-project/locations/us-central1/services/my-service"),
+				attribute.String("faas.name", "my-service"),
+				attribute.String("faas.version", "123456"),
+				attribute.String("faas.instance", "1472385723456792345"),
+			),
+			expectedResource: map[string]any{
+				"cloud.provider":    "gcp",
+				"cloud.account.id":  "my-project",
+				"cloud.platform":    "gcp_cloud_run",
+				"cloud.region":      "us-central1",
+				"cloud.resource_id": "//run.googleapis.com/projects/my-project/locations/us-central1/services/my-service",
+				"faas.name":         "my-service",
+				"faas.version":      "123456",
+				"faas.instance":     "1472385723456792345",
+			},
+		},
+		{
+			desc: "Cloud Run Job",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_cloud_run"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("cloud.resource_id", "//run.googleapis.com/projects/my-project/locations/us-central1/jobs/my-job"),
+				attribute.String("faas.name", "my-job"),
+				attribute.String("faas.instance", "1472385723456792345"),
+				attribute.String("gcp.cloud_run.job.execution", "my-job-ajg89"),
+				attribute.Int("gcp.cloud_run.job.task_index", 0),
+			),
+			expectedResource: map[string]any{
+				"cloud.provider":               "gcp",
+				"cloud.account.id":             "my-project",
+				"cloud.platform":               "gcp_cloud_run",
+				"cloud.region":                 "us-central1",
+				"cloud.resource_id":            "//run.googleapis.com/projects/my-project/locations/us-central1/jobs/my-job",
+				"faas.name":                    "my-job",
+				"faas.instance":                "1472385723456792345",
+				"gcp.cloud_run.job.execution":  "my-job-ajg89",
+				"gcp.cloud_run.job.task_index": int64(0),
+			},
+		},
+		{
+			desc: "Cloud Run Worker Pool",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_cloud_run"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("cloud.resource_id", "//run.googleapis.com/projects/my-project/locations/us-central1/workerPools/my-pool"),
+				attribute.String("faas.name", "my-pool"),
+				attribute.String("faas.version", "123456"),
+				attribute.String("faas.instance", "1472385723456792345"),
+			),
+			expectedResource: map[string]any{
+				"cloud.provider":    "gcp",
+				"cloud.account.id":  "my-project",
+				"cloud.platform":    "gcp_cloud_run",
+				"cloud.region":      "us-central1",
+				"cloud.resource_id": "//run.googleapis.com/projects/my-project/locations/us-central1/workerPools/my-pool",
+				"faas.name":         "my-pool",
+				"faas.version":      "123456",
+				"faas.instance":     "1472385723456792345",
+			},
+		},
+		{
+			desc: "Cloud Run Instance",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_cloud_run"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("cloud.resource_id", "//run.googleapis.com/projects/my-project/locations/us-central1/instances/my-instance"),
+				attribute.String("faas.name", "my-instance"),
+				attribute.String("faas.instance", "1472385723456792345"),
+			),
+			expectedResource: map[string]any{
+				"cloud.provider":    "gcp",
+				"cloud.account.id":  "my-project",
+				"cloud.platform":    "gcp_cloud_run",
+				"cloud.region":      "us-central1",
+				"cloud.resource_id": "//run.googleapis.com/projects/my-project/locations/us-central1/instances/my-instance",
+				"faas.name":         "my-instance",
+				"faas.instance":     "1472385723456792345",
+			},
+		},
+		{
+			desc: "Cloud Functions",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_cloud_functions"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("cloud.resource_id", "//cloudfunctions.googleapis.com/projects/my-project/locations/us-central1/functions/my-func"),
+				attribute.String("faas.name", "my-func"),
+				attribute.String("faas.version", "123456"),
+				attribute.String("faas.instance", "1472385723456792345"),
+			),
+			expectedResource: map[string]any{
+				"cloud.provider":    "gcp",
+				"cloud.account.id":  "my-project",
+				"cloud.platform":    "gcp_cloud_functions",
+				"cloud.region":      "us-central1",
+				"cloud.resource_id": "//cloudfunctions.googleapis.com/projects/my-project/locations/us-central1/functions/my-func",
+				"faas.name":         "my-func",
+				"faas.version":      "123456",
+				"faas.instance":     "1472385723456792345",
+			},
+		},
+		{
+			desc: "App Engine",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_app_engine"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("cloud.availability_zone", "us-central1-c"),
+				attribute.String("faas.name", "my-service"),
+				attribute.String("faas.version", "123456"),
+				attribute.String("faas.instance", "1472385723456792345"),
+			),
+			expectedResource: map[string]any{
+				"cloud.provider":          "gcp",
+				"cloud.account.id":        "my-project",
+				"cloud.platform":          "gcp_app_engine",
+				"cloud.region":            "us-central1",
+				"cloud.availability_zone": "us-central1-c",
+				"faas.name":               "my-service",
+				"faas.version":            "123456",
+				"faas.instance":           "1472385723456792345",
+			},
+		},
+		{
+			desc: "Bare Metal Solution defaults to host.name with bmsHostID gate disabled",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.platform", "gcp_bare_metal_solution"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("host.id", "1472385723456792345"),
+				attribute.String("cloud.region", "us-central1"),
+			),
+			expectedResource: map[string]any{
+				"cloud.provider":   "gcp",
+				"cloud.account.id": "my-project",
+				"cloud.platform":   "gcp_bare_metal_solution",
+				"cloud.region":     "us-central1",
+				"host.name":        "1472385723456792345",
+			},
+		},
+		{
+			desc: "Bare Metal Solution with host.name disabled drops both host.name and host.id when gate disabled",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.platform", "gcp_bare_metal_solution"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("host.id", "1472385723456792345"),
+				attribute.String("cloud.region", "us-central1"),
+			),
+			cfgModifier: func(cfg *Config) {
+				cfg.ResourceAttributes.HostName.Enabled = false
+			},
+			expectedResource: map[string]any{
+				"cloud.provider":   "gcp",
+				"cloud.account.id": "my-project",
+				"cloud.platform":   "gcp_bare_metal_solution",
+				"cloud.region":     "us-central1",
+			},
+		},
+		{
+			desc: "Bare Metal Solution with host.id disabled still emits host.name when gate disabled",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.platform", "gcp_bare_metal_solution"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("host.id", "1472385723456792345"),
+				attribute.String("cloud.region", "us-central1"),
+			),
+			cfgModifier: func(cfg *Config) {
+				cfg.ResourceAttributes.HostID.Enabled = false
+			},
+			expectedResource: map[string]any{
+				"cloud.provider":   "gcp",
+				"cloud.account.id": "my-project",
+				"cloud.platform":   "gcp_bare_metal_solution",
+				"cloud.region":     "us-central1",
+				"host.name":        "1472385723456792345",
+			},
+		},
+		{
+			desc: "Bare Metal Solution with cloud.platform disabled still rewrites host.id to host.name",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.platform", "gcp_bare_metal_solution"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("host.id", "1472385723456792345"),
+				attribute.String("cloud.region", "us-central1"),
+			),
+			cfgModifier: func(cfg *Config) {
+				cfg.ResourceAttributes.CloudPlatform.Enabled = false
+			},
+			expectedResource: map[string]any{
+				"cloud.provider":   "gcp",
+				"cloud.account.id": "my-project",
+				"cloud.region":     "us-central1",
+				"host.name":        "1472385723456792345",
+			},
+		},
+		{
+			desc: "Unknown Platform",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+			),
+			expectedResource: map[string]any{
+				"cloud.provider":   "gcp",
+				"cloud.account.id": "my-project",
+			},
+		},
+		{
+			desc: "partial resource error keeps available attributes when fail_on_missing_metadata is false",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+			),
+			sdkErr: fmt.Errorf("%w: failed to get host.type", sdkresource.ErrPartialResource),
+			expectedResource: map[string]any{
+				"cloud.provider":   "gcp",
+				"cloud.account.id": "my-project",
+			},
+		},
+		{
+			desc: "cloud.resource_id can be disabled via config",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.platform", "gcp_cloud_run"),
+				attribute.String("cloud.resource_id", "//run.googleapis.com/projects/my-project/locations/us-central1/services/my-service"),
+			),
+			cfgModifier: func(cfg *Config) {
+				cfg.ResourceAttributes.CloudResourceID.Enabled = false
+			},
+			expectedResource: map[string]any{
+				"cloud.provider": "gcp",
+				"cloud.platform": "gcp_cloud_run",
+			},
+		},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			withFakeDetector(t, tc.sdkResource, tc.sdkErr)
+
+			cfg := CreateDefaultConfig()
+			if tc.cfgModifier != nil {
+				tc.cfgModifier(&cfg)
+			}
+
+			d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
+			require.NoError(t, err)
+
+			res, schema, err := d.Detect(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, testSchemaURL, schema)
+			assert.Equal(t, tc.expectedResource, res.Attributes().AsRaw(), "Resource object returned is incorrect")
+		})
+	}
+}
+
+func TestDetectBareMetalSolutionGateEnabled(t *testing.T) {
+	gate := metadata.ProcessorResourcedetectionGcpBmsHostIDFeatureGate
+	original := gate.IsEnabled()
+	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), true))
+	t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), original)) })
+
+	bmsRes := sdkresource.NewWithAttributes(
+		testSchemaURL,
+		attribute.String("cloud.provider", "gcp"),
+		attribute.String("cloud.platform", "gcp_bare_metal_solution"),
+		attribute.String("cloud.account.id", "my-project"),
+		attribute.String("host.id", "1472385723456792345"),
+		attribute.String("cloud.region", "us-central1"),
+	)
+
+	t.Run("emits host.id by default", func(t *testing.T) {
+		withFakeDetector(t, bmsRes, nil)
+
+		d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), false)
+		require.NoError(t, err)
+
+		res, schema, err := d.Detect(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, testSchemaURL, schema)
+		assert.Equal(t, map[string]any{
+			"cloud.provider":   "gcp",
+			"cloud.account.id": "my-project",
+			"cloud.platform":   "gcp_bare_metal_solution",
+			"cloud.region":     "us-central1",
+			"host.id":          "1472385723456792345",
+		}, res.Attributes().AsRaw())
+	})
+
+	t.Run("host.id disabled drops host.id without emitting host.name", func(t *testing.T) {
+		withFakeDetector(t, bmsRes, nil)
+
+		cfg := CreateDefaultConfig()
+		cfg.ResourceAttributes.HostID.Enabled = false
+		d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
+		require.NoError(t, err)
+
+		res, schema, err := d.Detect(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, testSchemaURL, schema)
+		assert.Equal(t, map[string]any{
+			"cloud.provider":   "gcp",
+			"cloud.account.id": "my-project",
+			"cloud.platform":   "gcp_bare_metal_solution",
+			"cloud.region":     "us-central1",
+		}, res.Attributes().AsRaw())
+	})
+}
+
+func TestDetectorOptionsWiring(t *testing.T) {
+	t.Run("default config enables GKE host.name and host.type with no label filter", func(t *testing.T) {
+		captured := withFakeDetector(t, sdkresource.Empty(), nil)
+		_, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), false)
+		require.NoError(t, err)
+		assert.True(t, captured.gkeHostName)
+		assert.True(t, captured.gkeHostType)
+		assert.Nil(t, captured.labelKeyFilter)
+	})
+
+	t.Run("disabling host.name and host.type disables GKE options", func(t *testing.T) {
+		captured := withFakeDetector(t, sdkresource.Empty(), nil)
+		cfg := CreateDefaultConfig()
+		cfg.ResourceAttributes.HostName.Enabled = false
+		cfg.ResourceAttributes.HostType.Enabled = false
+		_, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
+		require.NoError(t, err)
+		assert.False(t, captured.gkeHostName)
+		assert.False(t, captured.gkeHostType)
+	})
+
+	t.Run("configured labels pass matching regex filter to SDK", func(t *testing.T) {
+		captured := withFakeDetector(t, sdkresource.Empty(), nil)
+		cfg := CreateDefaultConfig()
+		cfg.Labels = []string{"^env$", "^team_"}
+		_, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
+		require.NoError(t, err)
+		require.NotNil(t, captured.labelKeyFilter)
+		assert.True(t, captured.labelKeyFilter("env"))
+		assert.True(t, captured.labelKeyFilter("team_obs"))
+		assert.False(t, captured.labelKeyFilter("other"))
+	})
+}
+
+func TestDetectFailOnMissingMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		desc                  string
+		sdkResource           *sdkresource.Resource
+		sdkErr                error
+		cfgModifier           func(*Config)
+		failOnMissingMetadata bool
+		expectErr             bool
+		expectedResource      map[string]any
+	}{
+		{
+			desc:                  "not on GCP with fail_on_missing_metadata false",
+			sdkResource:           nil,
+			failOnMissingMetadata: false,
+			expectedResource:      map[string]any{},
+		},
+		{
+			desc:                  "not on GCP with fail_on_missing_metadata true",
+			sdkResource:           nil,
+			failOnMissingMetadata: true,
+			expectErr:             true,
+		},
+		{
+			desc:                  "empty resource with fail_on_missing_metadata true",
+			sdkResource:           sdkresource.Empty(),
+			failOnMissingMetadata: true,
+			expectErr:             true,
+		},
+		{
+			desc:                  "hard error with fail_on_missing_metadata false",
+			sdkErr:                context.DeadlineExceeded,
+			failOnMissingMetadata: false,
+			expectedResource:      map[string]any{},
+		},
+		{
+			desc:                  "hard error with fail_on_missing_metadata true",
+			sdkErr:                context.DeadlineExceeded,
+			failOnMissingMetadata: true,
+			expectErr:             true,
+		},
+		{
+			desc: "unreachable metadata returning only cloud.provider with fail_on_missing_metadata true fails",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+			),
+			sdkErr:                fmt.Errorf("%w: metadata 503", sdkresource.ErrPartialResource),
+			failOnMissingMetadata: true,
+			expectErr:             true,
+		},
+		{
+			desc: "unreachable metadata returning only cloud.provider with fail_on_missing_metadata false keeps partial",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+			),
+			sdkErr:                fmt.Errorf("%w: metadata 503", sdkresource.ErrPartialResource),
+			failOnMissingMetadata: false,
+			expectedResource: map[string]any{
+				"cloud.provider": "gcp",
+			},
+		},
+		{
+			desc: "GKE missing fallible host.type with fail_on_missing_metadata true keeps partial attributes",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
+				attribute.String("k8s.cluster.name", "my-cluster"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("host.id", "1472385723456792345"),
+				attribute.String("host.name", "my-gke-node"),
+			),
+			sdkErr:                fmt.Errorf("%w: compute instances.get returned 403", sdkresource.ErrPartialResource),
+			failOnMissingMetadata: true,
 			expectedResource: map[string]any{
 				"cloud.provider":   "gcp",
 				"cloud.account.id": "my-project",
@@ -167,720 +665,348 @@ func TestDetect(t *testing.T) {
 				"k8s.cluster.name": "my-cluster",
 				"cloud.region":     "us-central1",
 				"host.id":          "1472385723456792345",
+				"host.name":        "my-gke-node",
 			},
 		},
 		{
-			desc: "GCE",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:              "my-project",
-				cloudPlatform:          gcp.GCE,
-				gceHostID:              "1472385723456792345",
-				gceHostName:            "my-gke-node-1234",
-				gceHostType:            "n1-standard1",
-				gceAvailabilityZone:    "us-central1-c",
-				gceRegion:              "us-central1",
-				gcpGceInstanceHostname: "custom.dns.example.com",
-				gcpGceInstanceName:     "my-gke-node-1234",
-			}),
+			desc: "GKE missing fallible host.name under Workload Identity with fail_on_missing_metadata true keeps partial attributes",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
+				attribute.String("k8s.cluster.name", "my-cluster"),
+				attribute.String("cloud.availability_zone", "us-central1-c"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("host.id", "1472385723456792345"),
+			),
+			sdkErr:                fmt.Errorf("%w: instance/name not found", sdkresource.ErrPartialResource),
+			failOnMissingMetadata: true,
+			expectedResource: map[string]any{
+				"cloud.provider":          "gcp",
+				"cloud.account.id":        "my-project",
+				"cloud.platform":          "gcp_kubernetes_engine",
+				"k8s.cluster.name":        "my-cluster",
+				"cloud.availability_zone": "us-central1-c",
+				"cloud.region":            "us-central1",
+				"host.id":                 "1472385723456792345",
+			},
+		},
+		{
+			desc: "GKE missing required k8s.cluster.name with fail_on_missing_metadata true fails",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("host.id", "1472385723456792345"),
+			),
+			sdkErr:                fmt.Errorf("%w: cluster-name 503", sdkresource.ErrPartialResource),
+			failOnMissingMetadata: true,
+			expectErr:             true,
+		},
+		{
+			desc: "GKE with fallible host.name and host.type disabled fails on partial error",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
+				attribute.String("k8s.cluster.name", "my-cluster"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("host.id", "1472385723456792345"),
+			),
+			cfgModifier: func(cfg *Config) {
+				cfg.ResourceAttributes.HostName.Enabled = false
+				cfg.ResourceAttributes.HostType.Enabled = false
+			},
+			sdkErr:                fmt.Errorf("%w: unexpected partial error", sdkresource.ErrPartialResource),
+			failOnMissingMetadata: true,
+			expectErr:             true,
+		},
+		{
+			desc: "GCE with labels configured tolerates Compute API partial error when core attrs present",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_compute_engine"),
+				attribute.String("cloud.availability_zone", "us-central1-c"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("host.type", "e2-standard-2"),
+				attribute.String("host.id", "1472385723456792345"),
+				attribute.String("host.name", "my-gce-instance"),
+				attribute.String("gcp.gce.instance.name", "my-gce-instance"),
+				attribute.String("gcp.gce.instance.hostname", "my-gce-instance.c.my-project.internal"),
+			),
+			cfgModifier: func(cfg *Config) {
+				cfg.Labels = []string{"^env$"}
+			},
+			sdkErr:                fmt.Errorf("%w: compute instances.get returned 403", sdkresource.ErrPartialResource),
+			failOnMissingMetadata: true,
 			expectedResource: map[string]any{
 				"cloud.provider":          "gcp",
 				"cloud.account.id":        "my-project",
 				"cloud.platform":          "gcp_compute_engine",
+				"cloud.availability_zone": "us-central1-c",
+				"cloud.region":            "us-central1",
+				"host.type":               "e2-standard-2",
 				"host.id":                 "1472385723456792345",
-				"host.name":               "my-gke-node-1234",
-				"host.type":               "n1-standard1",
-				"cloud.region":            "us-central1",
-				"cloud.availability_zone": "us-central1-c",
+				"host.name":               "my-gce-instance",
 			},
 		},
 		{
-			desc: "GCE with instance.hostname and instance.name enabled",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:              "my-project",
-				cloudPlatform:          gcp.GCE,
-				gceHostID:              "1472385723456792345",
-				gceHostName:            "my-gke-node-1234",
-				gceHostType:            "n1-standard1",
-				gceAvailabilityZone:    "us-central1-c",
-				gceRegion:              "us-central1",
-				gcpGceInstanceHostname: "custom.dns.example.com",
-				gcpGceInstanceName:     "my-gke-node-1234",
-			}, func(cfg *localMetadata.ResourceAttributesConfig) {
-				cfg.GcpGceInstanceHostname.Enabled = true
-				cfg.GcpGceInstanceName.Enabled = true
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":            "gcp",
-				"cloud.account.id":          "my-project",
-				"cloud.platform":            "gcp_compute_engine",
-				"host.id":                   "1472385723456792345",
-				"host.name":                 "my-gke-node-1234",
-				"host.type":                 "n1-standard1",
-				"cloud.region":              "us-central1",
-				"cloud.availability_zone":   "us-central1-c",
-				"gcp.gce.instance.hostname": "custom.dns.example.com",
-				"gcp.gce.instance.name":     "my-gke-node-1234",
-			},
+			desc: "GCE without labels configured fails on partial error",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_compute_engine"),
+				attribute.String("cloud.availability_zone", "us-central1-c"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("host.type", "e2-standard-2"),
+				attribute.String("host.id", "1472385723456792345"),
+				attribute.String("host.name", "my-gce-instance"),
+				attribute.String("gcp.gce.instance.name", "my-gce-instance"),
+				attribute.String("gcp.gce.instance.hostname", "my-gce-instance.c.my-project.internal"),
+			),
+			sdkErr:                fmt.Errorf("%w: created-by 503", sdkresource.ErrPartialResource),
+			failOnMissingMetadata: true,
+			expectErr:             true,
 		},
 		{
-			desc: "GCE with MIG",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:              "my-project",
-				cloudPlatform:          gcp.GCE,
-				gceHostID:              "1472385723456792345",
-				gceHostName:            "my-gke-node-1234",
-				gceHostType:            "n1-standard1",
-				gceAvailabilityZone:    "us-central1-c",
-				gceRegion:              "us-central1",
-				gcpGceInstanceHostname: "custom.dns.example.com",
-				gcpGceInstanceName:     "my-gke-node-1234",
-				gcpGceManagedInstanceGroup: gcp.ManagedInstanceGroup{
-					Name:     "my-gke-node",
-					Location: "us-central1",
-					Type:     gcp.Region,
-				},
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":                        "gcp",
-				"cloud.account.id":                      "my-project",
-				"cloud.platform":                        "gcp_compute_engine",
-				"host.id":                               "1472385723456792345",
-				"host.name":                             "my-gke-node-1234",
-				"host.type":                             "n1-standard1",
-				"cloud.region":                          "us-central1",
-				"cloud.availability_zone":               "us-central1-c",
-				"gcp.gce.instance_group_manager.name":   "my-gke-node",
-				"gcp.gce.instance_group_manager.region": "us-central1",
+			desc: "GCE with labels configured fails when required attribute is missing",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_compute_engine"),
+				attribute.String("cloud.availability_zone", "us-central1-c"),
+				attribute.String("cloud.region", "us-central1"),
+				attribute.String("host.type", "e2-standard-2"),
+				attribute.String("host.name", "my-gce-instance"),
+				attribute.String("gcp.gce.instance.name", "my-gce-instance"),
+				attribute.String("gcp.gce.instance.hostname", "my-gce-instance.c.my-project.internal"),
+			),
+			cfgModifier: func(cfg *Config) {
+				cfg.Labels = []string{"^env$"}
 			},
+			sdkErr:                fmt.Errorf("%w: instance/id 503", sdkresource.ErrPartialResource),
+			failOnMissingMetadata: true,
+			expectErr:             true,
 		},
 		{
-			desc: "Cloud Run",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:       "my-project",
-				cloudPlatform:   gcp.CloudRun,
-				faaSID:          "1472385723456792345",
-				faaSCloudRegion: "us-central1",
-				faaSName:        "my-service",
-				faaSVersion:     "123456",
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":   "gcp",
-				"cloud.account.id": "my-project",
-				"cloud.platform":   "gcp_cloud_run",
-				"cloud.region":     "us-central1",
-				"faas.name":        "my-service",
-				"faas.version":     "123456",
-				"faas.instance":    "1472385723456792345",
-			},
+			desc: "Cloud Run partial error fails with fail_on_missing_metadata true",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+				attribute.String("cloud.platform", "gcp_cloud_run"),
+				attribute.String("faas.name", "my-service"),
+			),
+			sdkErr:                fmt.Errorf("%w: instance/region 503", sdkresource.ErrPartialResource),
+			failOnMissingMetadata: true,
+			expectErr:             true,
 		},
 		{
-			desc: "Cloud Run Worker Pool",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:       "my-project",
-				cloudPlatform:   gcp.CloudRunWorkerPool,
-				faaSID:          "1472385723456792345",
-				faaSCloudRegion: "us-central1",
-				faaSName:        "my-service",
-				faaSVersion:     "123456",
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":   "gcp",
-				"cloud.account.id": "my-project",
-				"cloud.platform":   "gcp_cloud_run",
-				"cloud.region":     "us-central1",
-				"faas.name":        "my-service",
-				"faas.version":     "123456",
-				"faas.instance":    "1472385723456792345",
+			desc: "all resource attributes disabled with fail_on_missing_metadata true succeeds with empty resource",
+			sdkResource: sdkresource.NewWithAttributes(
+				testSchemaURL,
+				attribute.String("cloud.provider", "gcp"),
+				attribute.String("cloud.account.id", "my-project"),
+			),
+			cfgModifier: func(cfg *Config) {
+				cfg.ResourceAttributes = metadata.ResourceAttributesConfig{}
 			},
-		},
-		{
-			desc: "Cloud Run Job",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:               "my-project",
-				cloudPlatform:           gcp.CloudRunJob,
-				faaSID:                  "1472385723456792345",
-				faaSCloudRegion:         "us-central1",
-				faaSName:                "my-service",
-				gcpCloudRunJobExecution: "my-service-ajg89",
-				gcpCloudRunJobTaskIndex: "2",
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":               "gcp",
-				"cloud.account.id":             "my-project",
-				"cloud.platform":               "gcp_cloud_run",
-				"cloud.region":                 "us-central1",
-				"faas.name":                    "my-service",
-				"faas.instance":                "1472385723456792345",
-				"gcp.cloud_run.job.execution":  "my-service-ajg89",
-				"gcp.cloud_run.job.task_index": int64(2),
-			},
-		},
-		{
-			desc: "Cloud Run Job invalid task index",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:               "my-project",
-				cloudPlatform:           gcp.CloudRunJob,
-				faaSID:                  "1472385723456792345",
-				faaSCloudRegion:         "us-central1",
-				faaSName:                "my-service",
-				gcpCloudRunJobExecution: "my-service-ajg89",
-				gcpCloudRunJobTaskIndex: "not-a-number",
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":              "gcp",
-				"cloud.account.id":            "my-project",
-				"cloud.platform":              "gcp_cloud_run",
-				"cloud.region":                "us-central1",
-				"faas.name":                   "my-service",
-				"faas.instance":               "1472385723456792345",
-				"gcp.cloud_run.job.execution": "my-service-ajg89",
-			},
-		},
-		{
-			desc: "Cloud Functions",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:       "my-project",
-				cloudPlatform:   gcp.CloudFunctions,
-				faaSID:          "1472385723456792345",
-				faaSCloudRegion: "us-central1",
-				faaSName:        "my-service",
-				faaSVersion:     "123456",
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":   "gcp",
-				"cloud.account.id": "my-project",
-				"cloud.platform":   "gcp_cloud_functions",
-				"cloud.region":     "us-central1",
-				"faas.name":        "my-service",
-				"faas.version":     "123456",
-				"faas.instance":    "1472385723456792345",
-			},
-		},
-		{
-			desc: "App Engine Standard",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:                 "my-project",
-				cloudPlatform:             gcp.AppEngineStandard,
-				appEngineServiceInstance:  "1472385723456792345",
-				appEngineAvailabilityZone: "us-central1-c",
-				appEngineRegion:           "us-central1",
-				appEngineServiceName:      "my-service",
-				appEngineServiceVersion:   "123456",
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":          "gcp",
-				"cloud.account.id":        "my-project",
-				"cloud.platform":          "gcp_app_engine",
-				"cloud.region":            "us-central1",
-				"cloud.availability_zone": "us-central1-c",
-				"faas.name":               "my-service",
-				"faas.version":            "123456",
-				"faas.instance":           "1472385723456792345",
-			},
-		},
-		{
-			desc: "App Engine Flex",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:                 "my-project",
-				cloudPlatform:             gcp.AppEngineFlex,
-				appEngineServiceInstance:  "1472385723456792345",
-				appEngineAvailabilityZone: "us-central1-c",
-				appEngineRegion:           "us-central1",
-				appEngineServiceName:      "my-service",
-				appEngineServiceVersion:   "123456",
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":          "gcp",
-				"cloud.account.id":        "my-project",
-				"cloud.platform":          "gcp_app_engine",
-				"cloud.region":            "us-central1",
-				"cloud.availability_zone": "us-central1-c",
-				"faas.name":               "my-service",
-				"faas.version":            "123456",
-				"faas.instance":           "1472385723456792345",
-			},
-		},
-		{
-			desc: "Bare Metal Solution",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:                       "my-project",
-				cloudPlatform:                   gcp.BareMetalSolution,
-				gcpBareMetalSolutionCloudRegion: "us-central1",
-				gcpBareMetalSolutionInstanceID:  "1472385723456792345",
-				gcpBareMetalSolutionProjectID:   "my-project",
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":   "gcp",
-				"cloud.account.id": "my-project",
-				"cloud.platform":   "gcp_bare_metal_solution",
-				"cloud.region":     "us-central1",
-				"host.name":        "1472385723456792345",
-			},
-		},
-		{
-			desc: "Bare Metal Solution with unknown cloud platform",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:                       "my-project",
-				cloudPlatform:                   gcp.UnknownPlatform,
-				gcpBareMetalSolutionCloudRegion: "us-central1",
-				gcpBareMetalSolutionInstanceID:  "1472385723456792345",
-				gcpBareMetalSolutionProjectID:   "my-project",
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":   "gcp",
-				"cloud.account.id": "my-project",
-				"cloud.platform":   "gcp_bare_metal_solution",
-				"cloud.region":     "us-central1",
-				"host.name":        "1472385723456792345",
-			},
-		},
-		{
-			desc: "Bare Metal Solution with incomplete environment",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:                     "my-project",
-				cloudPlatform:                 gcp.UnknownPlatform,
-				gcpBareMetalSolutionProjectID: "my-project",
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":   "gcp",
-				"cloud.account.id": "my-project",
-			},
-		},
-		{
-			desc: "Unknown Platform",
-			detector: newTestDetector(&fakeGCPDetector{
-				projectID:     "my-project",
-				cloudPlatform: gcp.UnknownPlatform,
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider":   "gcp",
-				"cloud.account.id": "my-project",
-			},
-		},
-		{
-			// With fail_on_missing_metadata off (the default), partial metadata must not
-			// propagate an error: doing so fails collector startup rather than degrading.
-			desc: "error",
-			detector: newTestDetector(&fakeGCPDetector{
-				err: errors.New("failed to get metadata"),
-			}),
-			expectedResource: map[string]any{
-				"cloud.provider": "gcp",
-			},
+			failOnMissingMetadata: true,
+			expectedResource:      map[string]any{},
 		},
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
-			res, schema, err := tc.detector.Detect(t.Context())
+			withFakeDetector(t, tc.sdkResource, tc.sdkErr)
+			cfg := CreateDefaultConfig()
+			if tc.cfgModifier != nil {
+				tc.cfgModifier(&cfg)
+			}
+			d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, tc.failOnMissingMetadata)
+			require.NoError(t, err)
+
+			res, schema, err := d.Detect(t.Context())
 			if tc.expectErr {
 				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
+				assert.Empty(t, schema)
+				assert.Equal(t, 0, res.Attributes().Len())
+				return
 			}
-			assert.Contains(t, schema, "https://opentelemetry.io/schemas/")
-			assert.Equal(t, tc.expectedResource, res.Attributes().AsRaw(), "Resource object returned is incorrect")
+			require.NoError(t, err)
+			assert.Equal(t, tc.expectedResource, res.Attributes().AsRaw())
 		})
 	}
 }
 
-func TestDetectSkipsPlatformWhenContextIsDone(t *testing.T) {
-	fake := &fakeGCPDetector{
-		projectID:     "my-project",
-		cloudPlatform: gcp.GCE,
-	}
-	d := newTestDetector(fake)
-	d.onGCE = func(ctx context.Context) bool {
-		return ctx.Err() == nil
-	}
+func TestDetectRealSDK_GCE(t *testing.T) {
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv("BMS_PROJECT_ID", "")
+	t.Setenv("BMS_LOCATION", "")
+	t.Setenv("BMS_REGION", "")
+	t.Setenv("BMS_INSTANCE_ID", "")
 
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	responses := map[string]string{
+		"/computeMetadata/v1/project/project-id":             "test-project",
+		"/computeMetadata/v1/instance/machine-type":          "projects/123456789/machineTypes/e2-standard-2",
+		"/computeMetadata/v1/instance/id":                    "9876543210",
+		"/computeMetadata/v1/instance/name":                  "test-instance",
+		"/computeMetadata/v1/instance/hostname":              "test-instance.c.test-project.internal",
+		"/computeMetadata/v1/instance/zone":                  "projects/123456789/zones/us-central1-b",
+		"/computeMetadata/v1/instance/attributes/created-by": "projects/123456789/zones/us-central1-b/instanceGroupManagers/test-mig",
+	}
+	startFakeMetadataServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Metadata-Flavor", "Google")
+		if r.URL.Path == "/" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if v, ok := responses[r.URL.Path]; ok {
+			_, _ = w.Write([]byte(v))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
 
-	res, schema, err := d.Detect(ctx)
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), true)
 	require.NoError(t, err)
-	assert.Empty(t, schema)
-	assert.Equal(t, 0, res.Attributes().Len())
-	assert.False(t, fake.cloudPlatformCalled)
+
+	res, schemaURL, err := d.Detect(t.Context())
+	require.NoError(t, err)
+	assert.Contains(t, schemaURL, "https://opentelemetry.io/schemas/")
+	assert.Equal(t, map[string]any{
+		"cloud.provider":                      "gcp",
+		"cloud.account.id":                    "test-project",
+		"cloud.platform":                      "gcp_compute_engine",
+		"cloud.region":                        "us-central1",
+		"cloud.availability_zone":             "us-central1-b",
+		"host.id":                             "9876543210",
+		"host.name":                           "test-instance",
+		"host.type":                           "e2-standard-2",
+		"gcp.gce.instance_group_manager.name": "test-mig",
+		"gcp.gce.instance_group_manager.zone": "us-central1-b",
+	}, res.Attributes().AsRaw())
 }
 
-func TestDetectFailOnMissingMetadata(t *testing.T) {
-	d := newTestDetector(&fakeGCPDetector{
-		err: errors.New("failed to get metadata"),
-	})
-	d.failOnMissingMetadata = true
+func TestDetectRealSDK_ZonalGKE(t *testing.T) {
+	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+	t.Setenv("BMS_PROJECT_ID", "")
+	t.Setenv("BMS_LOCATION", "")
+	t.Setenv("BMS_REGION", "")
+	t.Setenv("BMS_INSTANCE_ID", "")
 
-	res, schema, err := d.Detect(t.Context())
+	responses := map[string]string{
+		"/computeMetadata/v1/project/project-id":                   "test-project",
+		"/computeMetadata/v1/instance/attributes/cluster-name":     "test-cluster",
+		"/computeMetadata/v1/instance/attributes/cluster-location": "us-central1-c",
+		"/computeMetadata/v1/instance/id":                          "9876543210",
+		"/computeMetadata/v1/instance/name":                        "gke-node-1",
+	}
+	startFakeMetadataServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Metadata-Flavor", "Google")
+		if r.URL.Path == "/" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if v, ok := responses[r.URL.Path]; ok {
+			_, _ = w.Write([]byte(v))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	cfg := CreateDefaultConfig()
+	cfg.ResourceAttributes.HostType.Enabled = false
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, true)
+	require.NoError(t, err)
+
+	res, schemaURL, err := d.Detect(t.Context())
+	require.NoError(t, err)
+	assert.Contains(t, schemaURL, "https://opentelemetry.io/schemas/")
+	assert.Equal(t, map[string]any{
+		"cloud.provider":          "gcp",
+		"cloud.account.id":        "test-project",
+		"cloud.platform":          "gcp_kubernetes_engine",
+		"k8s.cluster.name":        "test-cluster",
+		"cloud.availability_zone": "us-central1-c",
+		"cloud.region":            "us-central1",
+		"host.id":                 "9876543210",
+		"host.name":               "gke-node-1",
+	}, res.Attributes().AsRaw())
+}
+
+func TestDetectRealSDK_MetadataServer503FailOnMissingMetadata(t *testing.T) {
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv("BMS_PROJECT_ID", "")
+	t.Setenv("BMS_LOCATION", "")
+	t.Setenv("BMS_REGION", "")
+	t.Setenv("BMS_INSTANCE_ID", "")
+
+	startFakeMetadataServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Metadata-Flavor", "Google")
+		if r.URL.Path == "/" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), true)
+	require.NoError(t, err)
+
+	res, schemaURL, err := d.Detect(t.Context())
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "failed to get metadata")
-	assert.Empty(t, schema)
+	assert.Empty(t, schemaURL)
 	assert.Equal(t, 0, res.Attributes().Len())
 }
 
-func TestDetectFailOnInvalidTaskIndex(t *testing.T) {
-	d := newTestDetector(&fakeGCPDetector{
-		projectID:               "my-project",
-		cloudPlatform:           gcp.CloudRunJob,
-		gcpCloudRunJobTaskIndex: "not-a-number",
+func TestDetectRealSDK_BMS(t *testing.T) {
+	t.Setenv("BMS_PROJECT_ID", "bms-project")
+	t.Setenv("BMS_LOCATION", "us-central1")
+	t.Setenv("BMS_INSTANCE_ID", "bms-inst-1")
+
+	t.Run("gate disabled emits host.name", func(t *testing.T) {
+		d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), true)
+		require.NoError(t, err)
+
+		res, schemaURL, err := d.Detect(t.Context())
+		require.NoError(t, err)
+		assert.Contains(t, schemaURL, "https://opentelemetry.io/schemas/")
+		assert.Equal(t, map[string]any{
+			"cloud.provider":   "gcp",
+			"cloud.platform":   "gcp_bare_metal_solution",
+			"cloud.account.id": "bms-project",
+			"cloud.region":     "us-central1",
+			"host.name":        "bms-inst-1",
+		}, res.Attributes().AsRaw())
 	})
-	d.failOnMissingMetadata = true
 
-	res, schema, err := d.Detect(t.Context())
-	require.ErrorContains(t, err, `parsing "not-a-number"`)
-	assert.Empty(t, schema)
-	assert.Equal(t, 0, res.Attributes().Len())
-}
+	t.Run("gate enabled emits host.id", func(t *testing.T) {
+		gate := metadata.ProcessorResourcedetectionGcpBmsHostIDFeatureGate
+		original := gate.IsEnabled()
+		require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), true))
+		t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), original)) })
 
-func newTestDetector(gcpDetector *fakeGCPDetector, opts ...func(*localMetadata.ResourceAttributesConfig)) *detector {
-	cfg := localMetadata.DefaultResourceAttributesConfig()
-	for _, opt := range opts {
-		opt(&cfg)
-	}
-	return &detector{
-		logger:          zap.NewNop(),
-		detector:        gcpDetector,
-		onGCE:           func(context.Context) bool { return true },
-		rb:              localMetadata.NewResourceBuilder(cfg),
-		hostTypeEnabled: cfg.HostType.Enabled,
-	}
-}
+		d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), true)
+		require.NoError(t, err)
 
-// fakeGCPDetector implements gcpDetector and uses fake values.
-type fakeGCPDetector struct {
-	err                             error
-	projectID                       string
-	cloudPlatform                   gcp.Platform
-	cloudPlatformCalled             bool
-	gkeAvailabilityZone             string
-	gkeRegion                       string
-	gkeClusterName                  string
-	gkeHostID                       string
-	gkeHostType                     string
-	gkeHostTypeErr                  error
-	faaSName                        string
-	faaSVersion                     string
-	faaSID                          string
-	faaSCloudRegion                 string
-	appEngineAvailabilityZone       string
-	appEngineRegion                 string
-	appEngineServiceName            string
-	appEngineServiceVersion         string
-	appEngineServiceInstance        string
-	gceAvailabilityZone             string
-	gceRegion                       string
-	gceHostType                     string
-	gceHostID                       string
-	gceHostName                     string
-	gceHostNameErr                  error
-	gcpCloudRunJobExecution         string
-	gcpCloudRunJobTaskIndex         string
-	gcpGceInstanceName              string
-	gcpGceInstanceHostname          string
-	gcpGceManagedInstanceGroup      gcp.ManagedInstanceGroup
-	gcpBareMetalSolutionInstanceID  string
-	gcpBareMetalSolutionCloudRegion string
-	gcpBareMetalSolutionProjectID   string
-}
-
-func TestGCELabels(t *testing.T) {
-	tests := []struct {
-		name            string
-		instanceLabels  map[string]string
-		instanceErr     error
-		builderErr      error
-		labelRegexes    []*regexp.Regexp
-		expectedPresent map[string]string
-		expectedAbsent  []string
-	}{
-		{
-			name: "success case two labels matched",
-			instanceLabels: map[string]string{
-				"tag1":  "val1",
-				"tag2":  "val2",
-				"other": "nope",
-			},
-			labelRegexes: []*regexp.Regexp{mustRe("^tag1$"), mustRe("^tag2$")},
-			expectedPresent: map[string]string{
-				"tag1": "val1",
-				"tag2": "val2",
-			},
-			expectedAbsent: []string{"other"},
-		},
-		{
-			name:            "error case in Get",
-			instanceErr:     errors.New("compute API is not available"),
-			labelRegexes:    []*regexp.Regexp{mustRe("^tag1$")},
-			expectedPresent: map[string]string{},
-			expectedAbsent:  []string{"tag1"},
-		},
-		{
-			name:            "buildClient error",
-			builderErr:      errors.New("failed to create compute client"),
-			labelRegexes:    []*regexp.Regexp{mustRe("^tag1$")},
-			expectedPresent: map[string]string{},
-			expectedAbsent:  []string{"tag1"},
-		},
-		{
-			name: "no labels match regexes",
-			instanceLabels: map[string]string{
-				"foo": "bar",
-				"baz": "qux",
-			},
-			labelRegexes:    []*regexp.Regexp{mustRe("^nomatch$")},
-			expectedPresent: map[string]string{},
-			expectedAbsent:  []string{"foo", "baz"},
-		},
-		{
-			name: "wildcard regex matches multiple",
-			instanceLabels: map[string]string{
-				"env_prod": "1",
-				"env_dev":  "0",
-				"other":    "x",
-			},
-			labelRegexes: []*regexp.Regexp{mustRe("^env_")},
-			expectedPresent: map[string]string{
-				"env_prod": "1",
-				"env_dev":  "0",
-			},
-			expectedAbsent: []string{"other"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			d := newTestDetector(&fakeGCPDetector{
-				projectID:           "test-proj",
-				cloudPlatform:       gcp.GCE,
-				gceAvailabilityZone: "us-central1-a",
-				gceRegion:           "us-central1",
-				gcpGceInstanceName:  "test-vm",
-				gceHostID:           "1234567890",
-				gceHostName:         "test-vm",
-				gceHostType:         "n2-standard-2",
-			})
-
-			d.labelKeyRegexes = tt.labelRegexes
-			d.gceClientBuilder = &mockInstancesBuilder{
-				client: &mockInstancesClient{
-					labels: tt.instanceLabels,
-					err:    tt.instanceErr,
-				},
-				err: tt.builderErr,
-			}
-
-			res, _, err := d.Detect(t.Context())
-			assert.NoError(t, err)
-
-			attrs := res.Attributes()
-			for k, v := range tt.expectedPresent {
-				val, ok := attrs.Get(gceLabelPrefix + k)
-				assert.True(t, ok, "expected %s to be present", k)
-				assert.Equal(t, v, val.Str())
-			}
-			for _, k := range tt.expectedAbsent {
-				_, ok := attrs.Get(gceLabelPrefix + k)
-				assert.False(t, ok, "did not expect %s to be present", k)
-			}
-		})
-	}
-}
-
-func (f *fakeGCPDetector) ProjectID() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.projectID, nil
-}
-
-func (f *fakeGCPDetector) CloudPlatform() gcp.Platform {
-	f.cloudPlatformCalled = true
-	return f.cloudPlatform
-}
-
-func (f *fakeGCPDetector) GKEAvailabilityZoneOrRegion() (string, gcp.LocationType, error) {
-	if f.err != nil {
-		return "", gcp.UndefinedLocation, f.err
-	}
-	if f.gkeAvailabilityZone != "" {
-		return f.gkeAvailabilityZone, gcp.Zone, nil
-	}
-	return f.gkeRegion, gcp.Region, nil
-}
-
-func (f *fakeGCPDetector) GKEClusterName() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gkeClusterName, nil
-}
-
-func (f *fakeGCPDetector) GKEHostID() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gkeHostID, nil
-}
-
-func (f *fakeGCPDetector) GKEHostType() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	if f.gkeHostTypeErr != nil {
-		return "", f.gkeHostTypeErr
-	}
-	return f.gkeHostType, nil
-}
-
-func (f *fakeGCPDetector) FaaSName() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.faaSName, nil
-}
-
-func (f *fakeGCPDetector) FaaSVersion() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.faaSVersion, nil
-}
-
-func (f *fakeGCPDetector) FaaSID() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.faaSID, nil
-}
-
-func (f *fakeGCPDetector) FaaSCloudRegion() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.faaSCloudRegion, nil
-}
-
-func (f *fakeGCPDetector) AppEngineFlexAvailabilityZoneAndRegion() (string, string, error) {
-	if f.err != nil {
-		return "", "", f.err
-	}
-	return f.appEngineAvailabilityZone, f.appEngineRegion, nil
-}
-
-func (f *fakeGCPDetector) AppEngineStandardAvailabilityZone() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.appEngineAvailabilityZone, nil
-}
-
-func (f *fakeGCPDetector) AppEngineStandardCloudRegion() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.appEngineRegion, nil
-}
-
-func (f *fakeGCPDetector) AppEngineServiceName() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.appEngineServiceName, nil
-}
-
-func (f *fakeGCPDetector) AppEngineServiceVersion() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.appEngineServiceVersion, nil
-}
-
-func (f *fakeGCPDetector) AppEngineServiceInstance() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.appEngineServiceInstance, nil
-}
-
-func (f *fakeGCPDetector) GCEAvailabilityZoneAndRegion() (string, string, error) {
-	if f.err != nil {
-		return "", "", f.err
-	}
-	return f.gceAvailabilityZone, f.gceRegion, nil
-}
-
-func (f *fakeGCPDetector) GCEHostType() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gceHostType, nil
-}
-
-func (f *fakeGCPDetector) GCEHostID() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gceHostID, nil
-}
-
-func (f *fakeGCPDetector) GCEHostName() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gceHostName, f.gceHostNameErr
-}
-
-func (f *fakeGCPDetector) CloudRunJobTaskIndex() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gcpCloudRunJobTaskIndex, nil
-}
-
-func (f *fakeGCPDetector) CloudRunJobExecution() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gcpCloudRunJobExecution, nil
-}
-
-func (f *fakeGCPDetector) GCEInstanceName() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gcpGceInstanceName, nil
-}
-
-func (f *fakeGCPDetector) GCEInstanceHostname() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gcpGceInstanceHostname, nil
-}
-
-func (f *fakeGCPDetector) GCEManagedInstanceGroup() (gcp.ManagedInstanceGroup, error) {
-	if f.err != nil {
-		return gcp.ManagedInstanceGroup{}, f.err
-	}
-	return f.gcpGceManagedInstanceGroup, nil
-}
-
-func (f *fakeGCPDetector) BareMetalSolutionInstanceID() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gcpBareMetalSolutionInstanceID, nil
-}
-
-func (f *fakeGCPDetector) BareMetalSolutionCloudRegion() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gcpBareMetalSolutionCloudRegion, nil
-}
-
-func (f *fakeGCPDetector) BareMetalSolutionProjectID() (string, error) {
-	if f.err != nil {
-		return "", f.err
-	}
-	return f.gcpBareMetalSolutionProjectID, nil
+		res, schemaURL, err := d.Detect(t.Context())
+		require.NoError(t, err)
+		assert.Contains(t, schemaURL, "https://opentelemetry.io/schemas/")
+		assert.Equal(t, map[string]any{
+			"cloud.provider":   "gcp",
+			"cloud.platform":   "gcp_bare_metal_solution",
+			"cloud.account.id": "bms-project",
+			"cloud.region":     "us-central1",
+			"host.id":          "bms-inst-1",
+		}, res.Attributes().AsRaw())
+	})
 }
 
 func TestCompileLabelRegexes(t *testing.T) {
@@ -918,10 +1044,22 @@ func TestCompileLabelRegexes(t *testing.T) {
 			if tt.expectError {
 				assert.Error(t, err)
 				assert.Nil(t, regexes)
+				_, detErr := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
+				assert.Error(t, detErr)
 			} else {
 				assert.NoError(t, err)
 				assert.Len(t, regexes, len(tt.labels))
 			}
 		})
 	}
+}
+
+func TestDetectContextErrorIsWrapped(t *testing.T) {
+	sentinel := errors.New("boom")
+	withFakeDetector(t, nil, sentinel)
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), true)
+	require.NoError(t, err)
+
+	_, _, err = d.Detect(t.Context())
+	require.ErrorIs(t, err, sentinel)
 }
