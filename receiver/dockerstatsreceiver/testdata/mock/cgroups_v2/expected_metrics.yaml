@@ -129,7 +129,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.cpu.shares
-            unit: "1"
+            unit: "{share}"
           - description: Number of periods with throttling active.
             name: container.cpu.throttling_data.periods
             sum:
@@ -207,7 +207,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.cpu.utilization
-            unit: "1"
+            unit: "%"
           - description: The amount of anonymous memory that has been identified as active by the kernel.
             name: container.memory.active_anon
             sum:
@@ -279,7 +279,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.percent
-            unit: "1"
+            unit: "%"
           - description: Indicate the number of times that a process of the cgroup triggered a page fault.
             name: container.memory.pgfault
             sum:

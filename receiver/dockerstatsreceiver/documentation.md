@@ -60,7 +60,7 @@ Percent of CPU used by the container.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| % | Gauge | Double | Development |
 
 ### container.memory.file
 
@@ -78,7 +78,7 @@ Percentage of memory used. Not supported on Windows.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| % | Gauge | Double | Development |
 
 ### container.memory.total_cache
 
@@ -320,7 +320,7 @@ CPU shares set for the container.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {share} | Gauge | Int | Development |
 
 ### container.cpu.throttling_data.periods
 
