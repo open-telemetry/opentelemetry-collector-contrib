@@ -1555,28 +1555,31 @@ func TestMetricLabelCollisions(t *testing.T) {
 			},
 		},
 		{
-			name: "scope labels overwrite colliding datapoint attributes without cross-source concatenation",
+			name: "scope labels concatenate with colliding datapoint attributes sorted by original key",
 			cfg:  &Config{},
 			dpAttrs: func(m pcommon.Map) {
 				m.PutStr("otel_scope_name", "dp-name")
 				m.PutStr("otel.scope.version", "dp-ver")
 				m.PutStr("otel.scope.schema.url", "dp-schema")
 				m.PutStr("otel.scope.custom", "dp-custom")
+				m.PutStr("otel~scope~custom", "dp-tilde")
 				m.PutStr("otel_scope_a_b", "dp-ab")
 				m.PutStr("otel_scope_only_dp", "keep-dp")
 			},
-			scopeName: "real-scope",
+			scopeName:    "real-scope",
+			scopeVersion: "1.0.0",
 			scopeAttrs: func(m pcommon.Map) {
+				m.PutStr("name", "drop-reserved")
 				m.PutStr("custom", "sc-custom")
 				m.PutStr("a_b", "s2")
 				m.PutStr("a.b", "s1")
 			},
 			wantLabels: map[string]string{
-				"otel_scope_name":       "real-scope",
-				"otel_scope_version":    "",
-				"otel_scope_schema_url": "",
-				"otel_scope_custom":     "sc-custom",
-				"otel_scope_a_b":        "s1;s2",
+				"otel_scope_name":       "dp-name;real-scope",
+				"otel_scope_version":    "dp-ver;1.0.0",
+				"otel_scope_schema_url": "dp-schema",
+				"otel_scope_custom":     "dp-custom;sc-custom;dp-tilde",
+				"otel_scope_a_b":        "s1;dp-ab;s2",
 				"otel_scope_only_dp":    "keep-dp",
 			},
 		},
@@ -1838,7 +1841,7 @@ func TestCollectAllMetricTypesWithLabelCollisions(t *testing.T) {
 		"extra":                 "const-extra",
 		"job":                   "svc",
 		"instance":              "inst-1",
-		"otel_scope_name":       "test-scope",
+		"otel_scope_name":       "dp-scope;test-scope",
 		"otel_scope_version":    "1.0.0",
 		"otel_scope_schema_url": "https://opentelemetry.io/schemas/1.26.0",
 		"otel_scope_x_y":        "s1;s2",
