@@ -93,7 +93,7 @@ func TestDetect(t *testing.T) {
 		expectedResource map[string]any
 	}{
 		{
-			desc: "zonal GKE cluster derives cloud.region from zone",
+			desc: "zonal GKE cluster",
 			sdkResource: sdkresource.NewWithAttributes(
 				testSchemaURL,
 				attribute.String("cloud.provider", "gcp"),
@@ -101,6 +101,7 @@ func TestDetect(t *testing.T) {
 				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
 				attribute.String("k8s.cluster.name", "my-cluster"),
 				attribute.String("cloud.availability_zone", "us-central1-c"),
+				attribute.String("cloud.region", "us-central1"),
 				attribute.String("host.id", "1472385723456792345"),
 				attribute.String("host.name", "my-gke-node-1234"),
 				attribute.String("host.type", "e2-standard-4"),
@@ -115,81 +116,6 @@ func TestDetect(t *testing.T) {
 				"host.id":                 "1472385723456792345",
 				"host.name":               "my-gke-node-1234",
 				"host.type":               "e2-standard-4",
-			},
-		},
-		{
-			desc: "zonal GKE cluster with cloud.availability_zone disabled still derives cloud.region",
-			sdkResource: sdkresource.NewWithAttributes(
-				testSchemaURL,
-				attribute.String("cloud.provider", "gcp"),
-				attribute.String("cloud.account.id", "my-project"),
-				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
-				attribute.String("cloud.availability_zone", "us-west4-ai2b"),
-			),
-			cfgModifier: func(cfg *Config) {
-				cfg.ResourceAttributes.CloudAvailabilityZone.Enabled = false
-			},
-			expectedResource: map[string]any{
-				"cloud.provider":   "gcp",
-				"cloud.account.id": "my-project",
-				"cloud.platform":   "gcp_kubernetes_engine",
-				"cloud.region":     "us-west4",
-			},
-		},
-		{
-			desc: "zonal GKE cluster with cloud.platform disabled still derives cloud.region",
-			sdkResource: sdkresource.NewWithAttributes(
-				testSchemaURL,
-				attribute.String("cloud.provider", "gcp"),
-				attribute.String("cloud.account.id", "my-project"),
-				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
-				attribute.String("cloud.availability_zone", "us-central1-c"),
-			),
-			cfgModifier: func(cfg *Config) {
-				cfg.ResourceAttributes.CloudPlatform.Enabled = false
-			},
-			expectedResource: map[string]any{
-				"cloud.provider":          "gcp",
-				"cloud.account.id":        "my-project",
-				"cloud.availability_zone": "us-central1-c",
-				"cloud.region":            "us-central1",
-			},
-		},
-		{
-			desc: "zonal GKE cluster preserves SDK-provided cloud.region",
-			sdkResource: sdkresource.NewWithAttributes(
-				testSchemaURL,
-				attribute.String("cloud.provider", "gcp"),
-				attribute.String("cloud.account.id", "my-project"),
-				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
-				attribute.String("cloud.availability_zone", "us-central1-c"),
-				attribute.String("cloud.region", "custom-region"),
-			),
-			expectedResource: map[string]any{
-				"cloud.provider":          "gcp",
-				"cloud.account.id":        "my-project",
-				"cloud.platform":          "gcp_kubernetes_engine",
-				"cloud.availability_zone": "us-central1-c",
-				"cloud.region":            "custom-region",
-			},
-		},
-		{
-			desc: "zonal GKE cluster with cloud.region disabled drops derived region",
-			sdkResource: sdkresource.NewWithAttributes(
-				testSchemaURL,
-				attribute.String("cloud.provider", "gcp"),
-				attribute.String("cloud.account.id", "my-project"),
-				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
-				attribute.String("cloud.availability_zone", "us-central1-c"),
-			),
-			cfgModifier: func(cfg *Config) {
-				cfg.ResourceAttributes.CloudRegion.Enabled = false
-			},
-			expectedResource: map[string]any{
-				"cloud.provider":          "gcp",
-				"cloud.account.id":        "my-project",
-				"cloud.platform":          "gcp_kubernetes_engine",
-				"cloud.availability_zone": "us-central1-c",
 			},
 		},
 		{
@@ -751,6 +677,7 @@ func TestDetectFailOnMissingMetadata(t *testing.T) {
 				attribute.String("cloud.platform", "gcp_kubernetes_engine"),
 				attribute.String("k8s.cluster.name", "my-cluster"),
 				attribute.String("cloud.availability_zone", "us-central1-c"),
+				attribute.String("cloud.region", "us-central1"),
 				attribute.String("host.id", "1472385723456792345"),
 			),
 			sdkErr:                fmt.Errorf("%w: instance/name not found", sdkresource.ErrPartialResource),

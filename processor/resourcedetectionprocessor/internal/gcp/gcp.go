@@ -135,26 +135,14 @@ func (d *detector) Detect(ctx context.Context) (pcommon.Resource, string, error)
 	}
 
 	attrs := res.Attributes()
-	if platform, ok := attrs.Get(string(conventions.CloudPlatformKey)); ok {
-		switch platform.Str() {
-		case conventions.CloudPlatformGCPBareMetalSolution.Value.AsString():
-			// Preserve the collector's historical BMS host.name behavior until the
-			// processor.resourcedetection.gcp.bmsHostID feature gate is enabled.
-			if !metadata.ProcessorResourcedetectionGcpBmsHostIDFeatureGate.IsEnabled() {
-				if id, hasID := attrs.Get(string(conventions.HostIDKey)); hasID {
-					attrs.PutStr(string(conventions.HostNameKey), id.Str())
-					attrs.Remove(string(conventions.HostIDKey))
-				}
-			}
-		case conventions.CloudPlatformGCPKubernetesEngine.Value.AsString():
-			// The upstream SDK only emits cloud.availability_zone on zonal GKE clusters;
-			// derive cloud.region from the zone until the SDK reports it directly.
-			if _, hasRegion := attrs.Get(string(conventions.CloudRegionKey)); !hasRegion {
-				if zone, hasZone := attrs.Get(string(conventions.CloudAvailabilityZoneKey)); hasZone {
-					if idx := strings.LastIndex(zone.Str(), "-"); idx > 0 {
-						attrs.PutStr(string(conventions.CloudRegionKey), zone.Str()[:idx])
-					}
-				}
+	if platform, ok := attrs.Get(string(conventions.CloudPlatformKey)); ok &&
+		platform.Str() == conventions.CloudPlatformGCPBareMetalSolution.Value.AsString() {
+		// Preserve the collector's historical BMS host.name behavior until the
+		// processor.resourcedetection.gcp.bmsHostID feature gate is enabled.
+		if !metadata.ProcessorResourcedetectionGcpBmsHostIDFeatureGate.IsEnabled() {
+			if id, hasID := attrs.Get(string(conventions.HostIDKey)); hasID {
+				attrs.PutStr(string(conventions.HostNameKey), id.Str())
+				attrs.Remove(string(conventions.HostIDKey))
 			}
 		}
 	}
