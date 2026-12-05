@@ -25,7 +25,7 @@ func AssertEqualSolacereceiverDroppedEgressSpans(t *testing.T, tt *componenttest
 	want := metricdata.Metrics{
 		Name:        "otelcol_solacereceiver_dropped_egress_spans",
 		Description: "Number of dropped egress spans [Development]",
-		Unit:        "1",
+		Unit:        "{span}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -41,7 +41,7 @@ func AssertEqualSolacereceiverDroppedSpanMessages(t *testing.T, tt *componenttes
 	want := metricdata.Metrics{
 		Name:        "otelcol_solacereceiver_dropped_span_messages",
 		Description: "Number of dropped span messages [Development]",
-		Unit:        "1",
+		Unit:        "{message}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -57,7 +57,7 @@ func AssertEqualSolacereceiverFailedReconnections(t *testing.T, tt *componenttes
 	want := metricdata.Metrics{
 		Name:        "otelcol_solacereceiver_failed_reconnections",
 		Description: "Number of failed broker reconnections [Development]",
-		Unit:        "1",
+		Unit:        "{reconnection}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -73,7 +73,7 @@ func AssertEqualSolacereceiverFatalUnmarshallingErrors(t *testing.T, tt *compone
 	want := metricdata.Metrics{
 		Name:        "otelcol_solacereceiver_fatal_unmarshalling_errors",
 		Description: "Number of fatal message unmarshalling errors [Development]",
-		Unit:        "1",
+		Unit:        "{error}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -103,7 +103,7 @@ func AssertEqualSolacereceiverReceivedSpanMessages(t *testing.T, tt *componentte
 	want := metricdata.Metrics{
 		Name:        "otelcol_solacereceiver_received_span_messages",
 		Description: "Number of received span messages [Development]",
-		Unit:        "1",
+		Unit:        "{message}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -119,7 +119,7 @@ func AssertEqualSolacereceiverReceiverFlowControlRecentRetries(t *testing.T, tt 
 	want := metricdata.Metrics{
 		Name:        "otelcol_solacereceiver_receiver_flow_control_recent_retries",
 		Description: "Most recent/current retry count when flow controlled [Development]",
-		Unit:        "1",
+		Unit:        "{retry}",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},
@@ -147,7 +147,7 @@ func AssertEqualSolacereceiverReceiverFlowControlTotal(t *testing.T, tt *compone
 	want := metricdata.Metrics{
 		Name:        "otelcol_solacereceiver_receiver_flow_control_total",
 		Description: "Number of times the receiver instance became flow controlled [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -163,7 +163,7 @@ func AssertEqualSolacereceiverReceiverFlowControlWithSingleSuccessfulRetry(t *te
 	want := metricdata.Metrics{
 		Name:        "otelcol_solacereceiver_receiver_flow_control_with_single_successful_retry",
 		Description: "Number of times the receiver instance became flow controlled and resolved situations after the first retry [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -193,7 +193,7 @@ func AssertEqualSolacereceiverRecoverableUnmarshallingErrors(t *testing.T, tt *c
 	want := metricdata.Metrics{
 		Name:        "otelcol_solacereceiver_recoverable_unmarshalling_errors",
 		Description: "Number of recoverable message unmarshalling errors [Development]",
-		Unit:        "1",
+		Unit:        "{error}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -209,7 +209,7 @@ func AssertEqualSolacereceiverReportedSpans(t *testing.T, tt *componenttest.Tele
 	want := metricdata.Metrics{
 		Name:        "otelcol_solacereceiver_reported_spans",
 		Description: "Number of reported spans [Development]",
-		Unit:        "1",
+		Unit:        "{span}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
