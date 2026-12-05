@@ -53,10 +53,9 @@ receivers:
 
 exporters:
   prometheus_remote_write:
-    http:
-      endpoint: "https://aps-workspaces.us-west-2.amazonaws.com/workspaces/ws-XXX/api/v1/remote_write"
-      auth:
-        authenticator: sigv4auth
+    endpoint: "https://aps-workspaces.us-west-2.amazonaws.com/workspaces/ws-XXX/api/v1/remote_write"
+    auth:
+      authenticator: sigv4auth
 
 service:
   extensions: [sigv4auth]
@@ -96,10 +95,9 @@ receivers:
 
 exporters:
   prometheus_remote_write:
-    http:
-      endpoint: "https://aps-workspaces.us-west-2.amazonaws.com/workspaces/ws-XXX/api/v1/remote_write"
-      auth:
-        authenticator: sigv4auth
+    endpoint: "https://aps-workspaces.us-west-2.amazonaws.com/workspaces/ws-XXX/api/v1/remote_write"
+    auth:
+      authenticator: sigv4auth
 
 service:
   extensions: [sigv4auth]

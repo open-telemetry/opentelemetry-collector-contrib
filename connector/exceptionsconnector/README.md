@@ -95,8 +95,7 @@ receivers:
 
 exporters:
   prometheus_remote_write:
-    http:
-      endpoint: http://prometheus:9090/api/v1/write
+    endpoint: http://prometheus:9090/api/v1/write
   loki:
     endpoint: http://loki:3100/loki/api/v1/push
 

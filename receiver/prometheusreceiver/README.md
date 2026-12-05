@@ -171,8 +171,7 @@ exporters:
         timeout: 10s
         send_batch_size: 1000
   prometheus_remote_write:
-    http:
-      endpoint: https://prometheus:9090/api/v1/write
+    endpoint: https://prometheus:9090/api/v1/write
     sending_queue:
       batch:
         timeout: 10s

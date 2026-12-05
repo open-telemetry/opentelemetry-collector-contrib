@@ -123,6 +123,7 @@ exporters:
 Several helper files are leveraged to provide additional capabilities automatically:
 
 - Configure [HTTP settings](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/confighttp/README.md) under the `http` block. The exporter supports only `snappy` compression, as [required](https://prometheus.io/docs/specs/remote_write_spec/#protocol) by the Prometheus Remote Write protocol.
+  - Legacy top-level HTTP client settings such as `endpoint`, `tls`, and `headers` still work when the `http` block is absent and log a deprecation warning at startup. If you use `http`, move all HTTP client settings into that block. The exporter's top-level `timeout` can be used with either form.
 - [TLS and mTLS settings](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md)
 - [Retry and timeout settings](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md), note that the exporter doesn't support `sending_queue` but provides `remote_write_queue`.
   - `timeout` (default = `5s`) is the time to wait for each attempt to send a request, including the first one. It does not limit the time spent retrying. The timeout of the HTTP client, `http.timeout`, takes the same value when it is not set explicitly (and `timeout` takes the value of `http.timeout` when only `http.timeout` is set); when both are set, the smaller one is what bounds an attempt. A `timeout` of `0` disables the per-attempt timeout of the exporter, which leaves only `http.timeout`.
@@ -149,20 +150,7 @@ Enabling this feature gate, with `num_consumers` higher than 1 requires the targ
 
 #### removeTopLevelHTTPSettings
 
-The `exporter.prometheusremotewritexporter.removeTopLevelHTTPSettings` feature gate is enabled by default. The exporter rejects top-level HTTP client settings, including in configurations that also contain an `http` block.
-
-To migrate a legacy configuration, move HTTP client settings such as `endpoint`, `headers`, `tls`, and `proxy_url` under `http`. Keep the exporter `timeout` at the top level and use `http.timeout` for a separate HTTP client timeout.
-
-```yaml
-exporters:
-  prometheus_remote_write:
-    http:
-      endpoint: https://prometheus.example.com/api/v1/write
-      headers:
-        Authorization: "Bearer ${env:PROMETHEUS_TOKEN}"
-```
-
-To temporarily restore support for a legacy configuration, disable the gate with `--feature-gates=-exporter.prometheusremotewritexporter.removeTopLevelHTTPSettings`. With the gate disabled, any `http` block replaces the entire legacy HTTP client configuration.
+The `exporter.prometheusremotewritexporter.removeTopLevelHTTPSettings` feature gate is Alpha and disabled by default. Enabling it rejects all legacy top-level HTTP client settings. See [#46209](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/46209).
 
 ## Metric names and labels normalization
 

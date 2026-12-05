@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/textproto"
+	"reflect"
+	"slices"
 	"strings"
 
 	remoteapi "github.com/prometheus/client_golang/exp/api/remote"
@@ -42,6 +44,9 @@ type Config struct {
 
 	// HTTP defines the HTTP client configuration in a nested block.
 	HTTP confighttp.ClientConfig `mapstructure:"http"`
+
+	// topLevelHTTPKeys records the deprecated settings to warn about at startup.
+	topLevelHTTPKeys []string
 
 	// maximum size in bytes of time series batch sent to remote storage
 	MaxBatchSizeBytes int `mapstructure:"max_batch_size_bytes"`
@@ -152,45 +157,32 @@ var reservedRemoteWriteHeaders = map[string]struct{}{
 
 var _ component.Config = (*Config)(nil)
 
-// The top-level timeout belongs to the exporter, so it is excluded from this list.
-var topLevelHTTPClientKeys = []string{
-	"endpoint",
-	"proxy_url",
-	"tls",
-	"headers",
-	"auth",
-	"compression",
-	"compression_params",
-	"read_buffer_size",
-	"write_buffer_size",
-	"max_idle_conns",
-	"max_idle_conns_per_host",
-	"max_conns_per_host",
-	"idle_conn_timeout",
-	"disable_keep_alives",
-	"http2_read_idle_timeout",
-	"http2_ping_timeout",
-	"cookies",
-	"middlewares",
-	"force_attempt_http2",
-	"dialer_middleware",
-	"keepalive",
-}
-
 // Unmarshal unmarshals the configuration and handles legacy HTTP settings.
 func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
+	var flatKeys []string
+	for field := range reflect.TypeFor[confighttp.ClientConfig]().Fields() {
+		key, _, _ := strings.Cut(field.Tag.Get("mapstructure"), ",")
+		// The top-level timeout belongs to the exporter.
+		if key == "" || key == "-" || key == "timeout" {
+			continue
+		}
+		if conf.IsSet(key) {
+			flatKeys = append(flatKeys, key)
+		}
+	}
+
+	httpSet := conf.IsSet("http")
 	gate := metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate
 	rejectTopLevelHTTP := gate.IsEnabled()
-	if rejectTopLevelHTTP {
-		var flatKeys []string
-		for _, key := range topLevelHTTPClientKeys {
-			if conf.IsSet(key) {
-				flatKeys = append(flatKeys, key)
-			}
-		}
-		if len(flatKeys) > 0 {
+	if len(flatKeys) > 0 {
+		slices.Sort(flatKeys)
+		switch {
+		case rejectTopLevelHTTP:
 			return fmt.Errorf("top-level HTTP client settings are not allowed when feature gate %s is enabled. Move %s under the 'http' block",
 				gate.ID(), strings.Join(flatKeys, ", "))
+		case httpSet:
+			return fmt.Errorf("cannot combine the 'http' block with top-level HTTP client settings. Move %s under the 'http' block",
+				strings.Join(flatKeys, ", "))
 		}
 	}
 
@@ -198,9 +190,9 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 		return err
 	}
 
-	if !rejectTopLevelHTTP && !conf.IsSet("http") {
+	cfg.topLevelHTTPKeys = flatKeys
+	if !rejectTopLevelHTTP && !httpSet {
 		cfg.HTTP = cfg.ClientConfig
-		// we explicitly set an empty struct for TestLoadConfig to work. ClientConfig is not referenced outside tests
 		cfg.ClientConfig = confighttp.ClientConfig{}
 	}
 

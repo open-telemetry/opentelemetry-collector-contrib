@@ -182,12 +182,11 @@ receivers:
 
 exporters:
   prometheus_remote_write:
-    http:
-      endpoint: https://prometheus.example.com/api/v1/write
-      auth:
-        # Use headers_setter as the authenticator
-        # This will apply both OAuth2 and custom headers
-        authenticator: headers_setter
+    endpoint: https://prometheus.example.com/api/v1/write
+    auth:
+      # Use headers_setter as the authenticator
+      # This will apply both OAuth2 and custom headers
+      authenticator: headers_setter
 
 service:
   extensions: [oauth2client, headers_setter]
