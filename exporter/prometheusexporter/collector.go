@@ -229,27 +229,12 @@ func (c *collector) convertExemplarAttributes(attrs pcommon.Map, hasTraceID, has
 	})
 
 	filtered := make(prometheus.Labels, len(entries)+2)
-	var collidingVals map[string][]string
 	for _, entry := range entries {
-		existingVal, ok := filtered[entry.key]
-		if !ok {
+		if existingVal, ok := filtered[entry.key]; ok {
+			filtered[entry.key] = existingVal + ";" + entry.val
+		} else {
 			filtered[entry.key] = entry.val
-			continue
 		}
-		seen := collidingVals[entry.key]
-		if seen == nil {
-			if existingVal == entry.val {
-				continue
-			}
-			if collidingVals == nil {
-				collidingVals = make(map[string][]string)
-			}
-			seen = []string{existingVal}
-		} else if slices.Contains(seen, entry.val) {
-			continue
-		}
-		collidingVals[entry.key] = append(seen, entry.val)
-		filtered[entry.key] = existingVal + ";" + entry.val
 	}
 	return filtered
 }

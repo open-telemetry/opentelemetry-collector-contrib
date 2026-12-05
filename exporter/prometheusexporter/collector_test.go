@@ -463,17 +463,17 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 			},
 		},
 		{
-			name: "deduplicates equal values on colliding normalized keys",
+			name: "concatenates equal values on colliding normalized keys",
 			setup: func(ex pmetric.Exemplar) {
 				ex.FilteredAttributes().PutStr("a.b", "same")
 				ex.FilteredAttributes().PutStr("a-b", "same")
 			},
 			wantLabels: map[string]string{
-				"a_b": "same",
+				"a_b": "same;same",
 			},
 		},
 		{
-			name: "deduplicates repeated values across 4-way key collision without false match on joined string",
+			name: "concatenates repeated values across 4-way key collision in original key order",
 			setup: func(ex pmetric.Exemplar) {
 				// Lexicographical order: a-b (45), a.b (46), a/b (47), a:b (58).
 				ex.FilteredAttributes().PutStr("a:b", "1;2")
@@ -482,7 +482,7 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 				ex.FilteredAttributes().PutStr("a-b", "1")
 			},
 			wantLabels: map[string]string{
-				"a_b": "1;2;1;2",
+				"a_b": "1;2;1;1;2",
 			},
 		},
 		{
@@ -606,16 +606,16 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 			name: "counts runes on merged colliding attributes rather than raw inputs",
 			setup: func(ex pmetric.Exemplar) {
 				setTraceAndSpan(ex)
-				// Raw inputs would total 63 (trace/span) + (3+60) + (3+60) = 189 > 128,
-				// but after equal-value deduplication merged label "a_b" has 3+60 = 63 runes (63+63 = 126 <= 128).
-				val := strings.Repeat("x", 60)
+				// Raw inputs would total 63 (trace/span) + (3+30) + (3+30) = 129 > 128,
+				// but after concatenation merged label "a_b" has 3+61 = 64 runes (63+64 = 127 <= 128).
+				val := strings.Repeat("x", 30)
 				ex.FilteredAttributes().PutStr("a-b", val)
 				ex.FilteredAttributes().PutStr("a.b", val)
 			},
 			wantLabels: map[string]string{
 				"trace_id": traceIDHex,
 				"span_id":  spanIDHex,
-				"a_b":      strings.Repeat("x", 60),
+				"a_b":      strings.Repeat("x", 30) + ";" + strings.Repeat("x", 30),
 			},
 		},
 	}
