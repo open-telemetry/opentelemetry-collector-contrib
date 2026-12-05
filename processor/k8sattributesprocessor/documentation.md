@@ -64,7 +64,7 @@ Number of cronjob add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.cronjob.deleted
 
@@ -72,7 +72,7 @@ Number of cronjob delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.cronjob.updated
 
@@ -80,7 +80,7 @@ Number of cronjob update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.hpa.added
 
@@ -88,7 +88,7 @@ Number of horizontalpodautoscaler add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.hpa.deleted
 
@@ -96,7 +96,7 @@ Number of horizontalpodautoscaler delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.hpa.updated
 
@@ -104,7 +104,7 @@ Number of horizontalpodautoscaler update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.job.added
 
@@ -112,7 +112,7 @@ Number of job add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.job.deleted
 
@@ -120,7 +120,7 @@ Number of job delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.job.updated
 
@@ -128,7 +128,7 @@ Number of job update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.namespace.added
 
@@ -136,7 +136,7 @@ Number of namespace add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.namespace.deleted
 
@@ -144,7 +144,7 @@ Number of namespace delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.namespace.updated
 
@@ -152,7 +152,7 @@ Number of namespace update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.node.added
 
@@ -160,7 +160,7 @@ Number of node add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.node.deleted
 
@@ -168,7 +168,7 @@ Number of node delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.node.updated
 
@@ -176,7 +176,7 @@ Number of node update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.pod.added
 
@@ -184,7 +184,7 @@ Number of pod add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.pod.deleted
 
@@ -192,7 +192,7 @@ Number of pod delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.pod.updated
 
@@ -200,7 +200,7 @@ Number of pod update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.pod_cache.size
 
@@ -208,7 +208,7 @@ Size of cache table containing pod info
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {pod} | Gauge | Int | Development |
 
 ### otelcol.k8s.watcher.replicaset.added
 
@@ -216,7 +216,7 @@ Number of ReplicaSet add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.replicaset.deleted
 
@@ -224,7 +224,7 @@ Number of ReplicaSet delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.replicaset.updated
 
@@ -232,7 +232,7 @@ Number of ReplicaSet update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.statefulset.added
 
@@ -240,7 +240,7 @@ Number of statefulset add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.statefulset.deleted
 
@@ -248,7 +248,7 @@ Number of statefulset delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol.k8s.watcher.statefulset.updated
 
@@ -256,7 +256,7 @@ Number of statefulset update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_ip_lookup_miss
 
@@ -267,7 +267,7 @@ Number of statefulset update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Deprecated since 0.146.0 |
+| {miss} | Sum | Int | true | Deprecated since 0.146.0 |
 
 **Deprecation note**: Use otelcol.k8s.pod.association instead
 
@@ -277,7 +277,7 @@ Number of namespace add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_namespace_deleted
 
@@ -285,7 +285,7 @@ Number of namespace delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_namespace_updated
 
@@ -293,7 +293,7 @@ Number of namespace update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_node_added
 
@@ -301,7 +301,7 @@ Number of node add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_node_deleted
 
@@ -309,7 +309,7 @@ Number of node delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_node_updated
 
@@ -317,7 +317,7 @@ Number of node update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_pod_added
 
@@ -325,7 +325,7 @@ Number of pod add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_pod_deleted
 
@@ -333,7 +333,7 @@ Number of pod delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_pod_table_size
 
@@ -341,7 +341,7 @@ Size of table containing pod info
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {pod} | Gauge | Int | Development |
 
 ### otelcol_otelsvc_k8s_pod_updated
 
@@ -349,7 +349,7 @@ Number of pod update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_replicaset_added
 
@@ -357,7 +357,7 @@ Number of ReplicaSet add events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_replicaset_deleted
 
@@ -365,7 +365,7 @@ Number of ReplicaSet delete events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_otelsvc_k8s_replicaset_updated
 
@@ -373,7 +373,7 @@ Number of ReplicaSet update events received
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ## Feature Gates
 
