@@ -79,9 +79,7 @@ func (b *labelBuilder) set(key, value string) {
 }
 
 // addMerged normalizes attrs in lexicographical order of original keys,
-// concatenating distinct values of colliding normalized labels with ";".
-// Distinct-value tracking is scoped to a single call, so callers should invoke
-// addMerged on a fresh or key-disjoint labelBuilder.
+// concatenating values of colliding normalized labels with ";".
 func (b *labelBuilder) addMerged(
 	attrs pcommon.Map,
 	labelNamer otlptranslator.LabelNamer,
@@ -106,7 +104,6 @@ func (b *labelBuilder) addMerged(
 	}
 
 	var multiErrs error
-	var seenValues map[string][]string
 	for _, p := range pairs {
 		rawKey := p.key
 		if prefix != "" {
@@ -127,22 +124,7 @@ func (b *labelBuilder) addMerged(
 			b.values = append(b.values, p.value)
 			continue
 		}
-		existing := b.values[idx]
-		if seen, hasSeen := seenValues[labelName]; hasSeen {
-			if slices.Contains(seen, p.value) {
-				continue
-			}
-			seenValues[labelName] = append(seen, p.value)
-		} else {
-			if existing == p.value {
-				continue
-			}
-			if seenValues == nil {
-				seenValues = make(map[string][]string)
-			}
-			seenValues[labelName] = []string{existing, p.value}
-		}
-		b.values[idx] = existing + ";" + p.value
+		b.values[idx] = b.values[idx] + ";" + p.value
 	}
 	return multiErrs
 }

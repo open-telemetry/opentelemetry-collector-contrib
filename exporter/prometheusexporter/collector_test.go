@@ -1409,7 +1409,7 @@ func TestMetricLabelCollisions(t *testing.T) {
 			},
 		},
 		{
-			name: "colliding datapoint attributes deduplicate equal values",
+			name: "colliding datapoint attributes preserve equal values",
 			cfg:  &Config{WithoutScopeInfo: true},
 			dpAttrs: func(m pcommon.Map) {
 				m.PutStr("dup_label", "same")
@@ -1422,13 +1422,13 @@ func TestMetricLabelCollisions(t *testing.T) {
 				m.PutStr("tri2-c", "a")
 			},
 			wantLabels: map[string]string{
-				"dup_label": "same",
-				"tri_c":     "a;b",
-				"tri2_c":    "a;b",
+				"dup_label": "same;same",
+				"tri_c":     "a;b;b",
+				"tri2_c":    "a;b;a",
 			},
 		},
 		{
-			name: "colliding datapoint values containing semicolons are not falsely deduplicated",
+			name: "colliding datapoint values containing semicolons are concatenated",
 			cfg:  &Config{WithoutScopeInfo: true},
 			dpAttrs: func(m pcommon.Map) {
 				m.PutStr("semi_k", "y")
@@ -1459,7 +1459,7 @@ func TestMetricLabelCollisions(t *testing.T) {
 				m.PutInt("mix.k", 1)
 			},
 			wantLabels: map[string]string{
-				"num_k": "42",
+				"num_k": "42;42",
 				"mix_k": "1;true",
 			},
 		},
@@ -1502,7 +1502,7 @@ func TestMetricLabelCollisions(t *testing.T) {
 			},
 		},
 		{
-			name: "colliding scope attributes concatenated sorted by original key with equal-value dedup",
+			name: "colliding scope attributes concatenated sorted by original key preserving equal values",
 			cfg:  &Config{},
 			scopeAttrs: func(m pcommon.Map) {
 				m.PutStr("a_b", "s2")
@@ -1519,8 +1519,8 @@ func TestMetricLabelCollisions(t *testing.T) {
 				"otel_scope_version":    "",
 				"otel_scope_schema_url": "",
 				"otel_scope_a_b":        "s1;s2",
-				"otel_scope_eq_k":       "same",
-				"otel_scope_t_k":        "a;b",
+				"otel_scope_eq_k":       "same;same",
+				"otel_scope_t_k":        "a;b;b",
 			},
 		},
 		{
@@ -1861,7 +1861,7 @@ func TestCollectAllMetricTypesWithLabelCollisions(t *testing.T) {
 }
 
 func TestTargetInfoLabelCollisions(t *testing.T) {
-	t.Run("sorted concatenation, equal-value dedup, and job/instance overwrite", func(t *testing.T) {
+	t.Run("sorted concatenation preserving equal values, and job/instance overwrite", func(t *testing.T) {
 		attrs := pcommon.NewMap()
 		attrs.PutStr("service.name", "api")
 		attrs.PutStr("service.namespace", "shop")
@@ -1887,8 +1887,8 @@ func TestTargetInfoLabelCollisions(t *testing.T) {
 			"job":          "shop/api",
 			"instance":     "replica-1",
 			"k8s_pod_name": "pod-a;pod-b",
-			"env_name":     "prod",
-			"tier_id":      "a;b",
+			"env_name":     "prod;prod",
+			"tier_id":      "a;b;b",
 		}, extractMetricLabels(t, metrics[0]))
 		require.Equal(t, original, attrs.AsRaw())
 	})
