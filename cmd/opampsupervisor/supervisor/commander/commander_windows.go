@@ -8,8 +8,10 @@ package commander
 import (
 	"fmt"
 	"os"
+	"sync"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -42,6 +44,80 @@ func sysProcAttrs() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{
 		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP,
 	}
+}
+
+var (
+	jobOnce sync.Once
+	jobH    windows.Handle
+	jobErr  error
+)
+
+// supervisorJob returns a job object configured so that closing its last handle
+// terminates every process still assigned to it. One job is created per
+// Supervisor process and reused for every agent process it starts, including
+// restarts.
+//
+// The handle is deliberately never closed. Closing it is what terminates the
+// members, so we rely on the OS closing it when the Supervisor process itself
+// goes away - including on a crash or a forced kill, where Commander.Stop never
+// gets to run.
+func supervisorJob() (windows.Handle, error) {
+	jobOnce.Do(func() {
+		// A nil jobAttr requests the default security descriptor and, more
+		// importantly, a non-inheritable handle: a handle inherited by the agent
+		// would keep the job alive after the Supervisor died, which would defeat
+		// the whole mechanism.
+		h, err := windows.CreateJobObject(nil, nil)
+		if err != nil {
+			jobErr = fmt.Errorf("CreateJobObject: %w", err)
+			return
+		}
+
+		info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
+			BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
+				LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+			},
+		}
+		if _, err = windows.SetInformationJobObject(
+			h,
+			windows.JobObjectExtendedLimitInformation,
+			uintptr(unsafe.Pointer(&info)),
+			uint32(unsafe.Sizeof(info)),
+		); err != nil {
+			_ = windows.CloseHandle(h)
+			jobErr = fmt.Errorf("SetInformationJobObject: %w", err)
+			return
+		}
+
+		jobH = h
+	})
+
+	return jobH, jobErr
+}
+
+// superviseLifetime assigns the agent process to the Supervisor's job object so
+// that Windows terminates the agent if the Supervisor exits without stopping it.
+// Process groups and job objects are independent, so the graceful shutdown path
+// is unaffected.
+func superviseLifetime(process *os.Process) error {
+	job, err := supervisorJob()
+	if err != nil {
+		return err
+	}
+
+	// WithHandle keeps the process handle valid for the duration of the
+	// callback, so the assignment cannot land on a reused PID.
+	var assignErr error
+	if err := process.WithHandle(func(handle uintptr) {
+		assignErr = windows.AssignProcessToJobObject(job, windows.Handle(handle))
+	}); err != nil {
+		return fmt.Errorf("process handle unavailable: %w", err)
+	}
+	if assignErr != nil {
+		return fmt.Errorf("AssignProcessToJobObject: %w", assignErr)
+	}
+
+	return nil
 }
 
 // openAgentLogFile opens the file that captures the managed agent's

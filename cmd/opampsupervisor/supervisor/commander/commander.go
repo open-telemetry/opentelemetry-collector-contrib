@@ -111,6 +111,18 @@ func (c *Commander) Start(ctx context.Context) error {
 	return c.startNormal()
 }
 
+// superviseAgentLifetime ties the agent process to the Supervisor's own lifetime
+// where the platform supports it, so a Supervisor that dies without running Stop
+// does not leave the agent behind. A failure here is not fatal: Stop and the
+// agent's own orphan detection are unaffected.
+func (c *Commander) superviseAgentLifetime(process *os.Process) {
+	if err := superviseLifetime(process); err != nil {
+		c.logger.Warn("Could not tie the agent's lifetime to the supervisor; "+
+			"a supervisor that exits without stopping the agent may leave it running",
+			zap.Int("pid", process.Pid), zap.Error(err))
+	}
+}
+
 func (c *Commander) ReloadConfigFile() error {
 	if c.cmd == nil || c.cmd.Process == nil {
 		return errors.New("agent process is not running")
@@ -168,6 +180,7 @@ func (c *Commander) startNormal() error {
 		return fmt.Errorf("startNormal: %w", err)
 	}
 	c.startedAt = time.Now()
+	c.superviseAgentLifetime(c.cmd.Process)
 
 	c.logger.Debug(AgentStartedLogMsg, zap.Int("pid", c.cmd.Process.Pid), zap.String("start_mode", "normal"))
 	c.running.Store(1)
@@ -194,6 +207,7 @@ func (c *Commander) startWithPassthroughLogging() error {
 		return fmt.Errorf("start: %w", err)
 	}
 	c.startedAt = time.Now()
+	c.superviseAgentLifetime(c.cmd.Process)
 	c.running.Store(1)
 
 	colLogger := c.logger.Named("collector")
@@ -330,6 +344,7 @@ func (c *Commander) StartOneShot() ([]byte, []byte, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, nil, fmt.Errorf("start: %w", err)
 	}
+	c.superviseAgentLifetime(cmd.Process)
 	// capture agent output
 	go func() {
 		reader := bufio.NewReader(stdoutPipe)
