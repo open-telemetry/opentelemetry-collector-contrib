@@ -6,6 +6,7 @@ package logs
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -88,6 +89,34 @@ func TestSendLogs(t *testing.T) {
 		assert.Error(t, err)
 		assert.False(t, consumererror.IsPermanent(err))
 	})
+	t.Run("should return retryable error when the connection is closed without a response", func(t *testing.T) {
+		ts := newConnectionClosingServer(t)
+		defer ts.Close()
+
+		ctx, cancel := context.WithCancel(t.Context())
+
+		sender, err := NewSender(ctx, zap.NewNop(), buildLogIngestTestOpts(ts.URL, ts.Client())...)
+		assert.NoError(t, err)
+
+		logInput := translator.ConvertToLMLogInput("test msg", "INFO", utils.NewTimestampFromTime(time.Now()).String(), map[string]any{"system.hostname": "test"}, map[string]any{"cloud.provider": "aws"})
+		err = sender.SendLogs(ctx, []model.LogInput{logInput})
+		cancel()
+		assert.ErrorIs(t, err, io.EOF)
+		assert.False(t, consumererror.IsPermanent(err))
+	})
+}
+
+func newConnectionClosingServer(t *testing.T) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !assert.True(t, ok) {
+			return
+		}
+		conn, _, err := hj.Hijack()
+		if assert.NoError(t, err) {
+			assert.NoError(t, conn.Close())
+		}
+	}))
 }
 
 func buildLogIngestTestOpts(endpoint string, client *http.Client) []lmsdklogs.Option {
