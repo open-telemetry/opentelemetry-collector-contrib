@@ -1659,7 +1659,7 @@ type metricMongodbatlasDiskPartitionQueueDepth struct {
 func (m *metricMongodbatlasDiskPartitionQueueDepth) init() {
 	m.data.SetName("mongodbatlas.disk.partition.queue.depth")
 	m.data.SetDescription("Disk queue depth")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{request}")
 	m.data.SetEmptyGauge()
 }
 
@@ -1984,7 +1984,7 @@ type metricMongodbatlasDiskPartitionUsageAverage struct {
 func (m *metricMongodbatlasDiskPartitionUsageAverage) init() {
 	m.data.SetName("mongodbatlas.disk.partition.usage.average")
 	m.data.SetDescription("Disk partition usage (%)")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -2075,7 +2075,7 @@ type metricMongodbatlasDiskPartitionUsageMax struct {
 func (m *metricMongodbatlasDiskPartitionUsageMax) init() {
 	m.data.SetName("mongodbatlas.disk.partition.usage.max")
 	m.data.SetDescription("Disk partition usage (%)")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -2164,7 +2164,7 @@ type metricMongodbatlasDiskPartitionUtilizationAverage struct {
 func (m *metricMongodbatlasDiskPartitionUtilizationAverage) init() {
 	m.data.SetName("mongodbatlas.disk.partition.utilization.average")
 	m.data.SetDescription("The percentage of time during which requests are being issued to and serviced by the partition.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 }
 
@@ -2214,7 +2214,7 @@ type metricMongodbatlasDiskPartitionUtilizationMax struct {
 func (m *metricMongodbatlasDiskPartitionUtilizationMax) init() {
 	m.data.SetName("mongodbatlas.disk.partition.utilization.max")
 	m.data.SetDescription("The maximum percentage of time during which requests are being issued to and serviced by the partition.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 }
 
@@ -2734,7 +2734,7 @@ type metricMongodbatlasProcessCPUChildrenNormalizedUsageAverage struct {
 func (m *metricMongodbatlasProcessCPUChildrenNormalizedUsageAverage) init() {
 	m.data.SetName("mongodbatlas.process.cpu.children.normalized.usage.average")
 	m.data.SetDescription("CPU Usage for child processes, normalized to pct")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -2825,7 +2825,7 @@ type metricMongodbatlasProcessCPUChildrenNormalizedUsageMax struct {
 func (m *metricMongodbatlasProcessCPUChildrenNormalizedUsageMax) init() {
 	m.data.SetName("mongodbatlas.process.cpu.children.normalized.usage.max")
 	m.data.SetDescription("CPU Usage for child processes, normalized to pct")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -2916,7 +2916,7 @@ type metricMongodbatlasProcessCPUChildrenUsageAverage struct {
 func (m *metricMongodbatlasProcessCPUChildrenUsageAverage) init() {
 	m.data.SetName("mongodbatlas.process.cpu.children.usage.average")
 	m.data.SetDescription("CPU Usage for child processes (%)")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -3007,7 +3007,7 @@ type metricMongodbatlasProcessCPUChildrenUsageMax struct {
 func (m *metricMongodbatlasProcessCPUChildrenUsageMax) init() {
 	m.data.SetName("mongodbatlas.process.cpu.children.usage.max")
 	m.data.SetDescription("CPU Usage for child processes (%)")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -3098,7 +3098,7 @@ type metricMongodbatlasProcessCPUNormalizedUsageAverage struct {
 func (m *metricMongodbatlasProcessCPUNormalizedUsageAverage) init() {
 	m.data.SetName("mongodbatlas.process.cpu.normalized.usage.average")
 	m.data.SetDescription("CPU Usage, normalized to pct")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -3189,7 +3189,7 @@ type metricMongodbatlasProcessCPUNormalizedUsageMax struct {
 func (m *metricMongodbatlasProcessCPUNormalizedUsageMax) init() {
 	m.data.SetName("mongodbatlas.process.cpu.normalized.usage.max")
 	m.data.SetDescription("CPU Usage, normalized to pct")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -3280,7 +3280,7 @@ type metricMongodbatlasProcessCPUUsageAverage struct {
 func (m *metricMongodbatlasProcessCPUUsageAverage) init() {
 	m.data.SetName("mongodbatlas.process.cpu.usage.average")
 	m.data.SetDescription("CPU Usage (%)")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -3371,7 +3371,7 @@ type metricMongodbatlasProcessCPUUsageMax struct {
 func (m *metricMongodbatlasProcessCPUUsageMax) init() {
 	m.data.SetName("mongodbatlas.process.cpu.usage.max")
 	m.data.SetDescription("CPU Usage (%)")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -4192,7 +4192,7 @@ type metricMongodbatlasProcessIndexBtreeMissRatio struct {
 // init fills mongodbatlas.process.index.btree_miss_ratio metric with initial data.
 func (m *metricMongodbatlasProcessIndexBtreeMissRatio) init() {
 	m.data.SetName("mongodbatlas.process.index.btree_miss_ratio")
-	m.data.SetDescription("Index miss ratio (%)")
+	m.data.SetDescription("Fraction of index lookups that missed")
 	m.data.SetUnit("1")
 	m.data.SetEmptyGauge()
 }
@@ -5093,7 +5093,7 @@ type metricMongodbatlasSystemCPUNormalizedUsageAverage struct {
 func (m *metricMongodbatlasSystemCPUNormalizedUsageAverage) init() {
 	m.data.SetName("mongodbatlas.system.cpu.normalized.usage.average")
 	m.data.SetDescription("System CPU Normalized to pct")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -5184,7 +5184,7 @@ type metricMongodbatlasSystemCPUNormalizedUsageMax struct {
 func (m *metricMongodbatlasSystemCPUNormalizedUsageMax) init() {
 	m.data.SetName("mongodbatlas.system.cpu.normalized.usage.max")
 	m.data.SetDescription("System CPU Normalized to pct")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -5275,7 +5275,7 @@ type metricMongodbatlasSystemCPUUsageAverage struct {
 func (m *metricMongodbatlasSystemCPUUsageAverage) init() {
 	m.data.SetName("mongodbatlas.system.cpu.usage.average")
 	m.data.SetDescription("System CPU Usage (%)")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -5366,7 +5366,7 @@ type metricMongodbatlasSystemCPUUsageMax struct {
 func (m *metricMongodbatlasSystemCPUUsageMax) init() {
 	m.data.SetName("mongodbatlas.system.cpu.usage.max")
 	m.data.SetDescription("System CPU Usage (%)")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -5457,7 +5457,7 @@ type metricMongodbatlasSystemFtsCPUNormalizedUsage struct {
 func (m *metricMongodbatlasSystemFtsCPUNormalizedUsage) init() {
 	m.data.SetName("mongodbatlas.system.fts.cpu.normalized.usage")
 	m.data.SetDescription("Full text search disk usage (%)")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -5548,7 +5548,7 @@ type metricMongodbatlasSystemFtsCPUUsage struct {
 func (m *metricMongodbatlasSystemFtsCPUUsage) init() {
 	m.data.SetName("mongodbatlas.system.fts.cpu.usage")
 	m.data.SetDescription("Full-text search (%)")
-	m.data.SetUnit("1")
+	m.data.SetUnit("%")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
