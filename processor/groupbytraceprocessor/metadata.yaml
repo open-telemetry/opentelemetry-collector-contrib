@@ -20,8 +20,8 @@ telemetry:
   metrics:
     processor_groupbytrace_conf_num_traces:
       enabled: true
-      description: Maximum number of traces to hold in the internal storage
-      unit: "1"
+      description: Configured limit for buffered groups (trace IDs in trace mode and trace ID and service pairs in service mode)
+      unit: "{group}"
       gauge:
         value_type: int
       stability: development
@@ -44,37 +44,37 @@ telemetry:
     processor_groupbytrace_num_events_in_queue:
       enabled: true
       description: Number of events currently in the queue
-      unit: "1"
+      unit: "{event}"
       gauge:
         value_type: int
       stability: development
     processor_groupbytrace_num_traces_in_memory:
       enabled: true
-      description: Number of traces currently in the in-memory storage
-      unit: "1"
+      description: Number of groups currently buffered (trace IDs in trace mode and trace ID and service pairs in service mode)
+      unit: "{group}"
       gauge:
         value_type: int
       stability: development
     processor_groupbytrace_spans_released:
       enabled: true
       description: Spans released to the next consumer
-      unit: "1"
+      unit: "{span}"
       sum:
         value_type: int
         monotonic: true
       stability: development
     processor_groupbytrace_traces_evicted:
       enabled: true
-      description: Traces evicted from the internal buffer
-      unit: "1"
+      description: Number of buffered groups evicted (trace IDs in trace mode and trace ID and service pairs in service mode)
+      unit: "{group}"
       sum:
         value_type: int
         monotonic: true
       stability: development
     processor_groupbytrace_traces_released:
       enabled: true
-      description: Traces released to the next consumer
-      unit: "1"
+      description: Number of releases to the next consumer (one per trace in trace mode and one per emitted service call in service mode)
+      unit: "{release}"
       sum:
         value_type: int
         monotonic: true
