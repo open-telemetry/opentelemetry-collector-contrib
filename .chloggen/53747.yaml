@@ -7,7 +7,7 @@
 change_type: bug_fix
 
 # The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
-component: exporter/prometheusremotewrite
+component: exporter/prometheus_remote_write
 
 # A brief description of the change. Surround your text with quotes (") if it needs to start with a backtick (`).
 note: Reject configurations that set both the deprecated top-level HTTP client settings and the `http` block instead of silently dropping the flat settings.
