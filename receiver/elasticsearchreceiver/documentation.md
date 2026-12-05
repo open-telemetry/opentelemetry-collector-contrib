@@ -46,7 +46,7 @@ Total number of times the circuit breaker has been triggered and prevented an ou
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {trip} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -108,7 +108,7 @@ Number of differences between published cluster states.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {difference} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -122,7 +122,7 @@ Number of published cluster states.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {state} | Sum | Int | Cumulative | false | Development |
 
 ### elasticsearch.cluster.shards
 
@@ -144,7 +144,7 @@ Number of cluster states in queue.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {state} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -158,7 +158,7 @@ The number of cluster state update attempts that changed the cluster state since
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {attempt} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -282,7 +282,7 @@ Cumulative number of indexing requests rejected in the primary stage.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {request} | Sum | Int | Cumulative | true | Development |
 
 ### elasticsearch.indexing_pressure.memory.total.replica_rejections
 
@@ -290,7 +290,7 @@ Number of indexing requests rejected in the replica stage.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {request} | Sum | Int | Cumulative | true | Development |
 
 ### elasticsearch.memory.indexing_pressure
 
@@ -544,7 +544,7 @@ Total number of times the script cache has evicted old data.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {eviction} | Sum | Int | Cumulative | true | Development |
 
 ### elasticsearch.node.script.compilation_limit_triggered
 
@@ -552,7 +552,7 @@ Total number of times the script compilation circuit breaker has limited inline 
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {event} | Sum | Int | Cumulative | true | Development |
 
 ### elasticsearch.node.script.compilations
 
@@ -706,7 +706,7 @@ The number of loaded classes
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {class} | Gauge | Int | Development |
 
 ### jvm.gc.collections.count
 
@@ -714,7 +714,7 @@ The total number of garbage collections that have occurred
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {collection} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -810,7 +810,7 @@ The current number of threads
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {thread} | Gauge | Int | Development |
 
 ## Optional Metrics
 
@@ -872,7 +872,7 @@ The number of elements of the query cache for an index.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {entry} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
