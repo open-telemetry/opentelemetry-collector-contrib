@@ -4,13 +4,19 @@
 package githubscraper // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/githubreceiver"
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Khan/genqlient/graphql"
 	"github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -337,4 +343,229 @@ func firstDatapointTimestamp(t *testing.T, m pmetric.Metrics, name string) time.
 	}
 	t.Fatalf("metric %q not found in scrape output", name)
 	return time.Time{}
+}
+
+func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
+	disableAllMetrics := func() metadata.MetricsBuilderConfig {
+		mbc := metadata.NewDefaultMetricsBuilderConfig()
+		mbc.Metrics.VcsChangeCount.Enabled = false
+		mbc.Metrics.VcsChangeDuration.Enabled = false
+		mbc.Metrics.VcsChangeTimeToApproval.Enabled = false
+		mbc.Metrics.VcsChangeTimeToMerge.Enabled = false
+		mbc.Metrics.VcsContributorCount.Enabled = false
+		mbc.Metrics.VcsRefCount.Enabled = false
+		mbc.Metrics.VcsRefLinesDelta.Enabled = false
+		mbc.Metrics.VcsRefRevisionsDelta.Enabled = false
+		mbc.Metrics.VcsRefTime.Enabled = false
+		mbc.Metrics.VcsRepositoryCount.Enabled = false
+		return mbc
+	}
+
+	testCases := []struct {
+		name      string
+		configure func() metadata.MetricsBuilderConfig
+		wantOps   map[string]int
+	}{
+		{
+			name:      "default_config_skips_contributors",
+			configure: metadata.NewDefaultMetricsBuilderConfig,
+			wantOps: map[string]int{
+				"checkLogin":               1,
+				"getRepoDataBySearch":      1,
+				"getBranchData":            1,
+				"getCommitData":            1,
+				"getPullRequestData":       1,
+				"getMergedPullRequestData": 1,
+			},
+		},
+		{
+			name: "only_repository_count_enabled",
+			configure: func() metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics()
+				mbc.Metrics.VcsRepositoryCount.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+			},
+		},
+		{
+			name: "branch_metrics_without_commit_metrics",
+			configure: func() metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics()
+				mbc.Metrics.VcsRefCount.Enabled = true
+				mbc.Metrics.VcsRefRevisionsDelta.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+				"getBranchData":       1,
+			},
+		},
+		{
+			name: "only_open_pr_metrics_enabled",
+			configure: func() metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics()
+				mbc.Metrics.VcsChangeDuration.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+				"getPullRequestData":  1,
+			},
+		},
+		{
+			name: "only_merged_pr_metrics_enabled",
+			configure: func() metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics()
+				mbc.Metrics.VcsChangeTimeToMerge.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":               1,
+				"getRepoDataBySearch":      1,
+				"getMergedPullRequestData": 1,
+			},
+		},
+		{
+			name: "only_contributor_count_enabled",
+			configure: func() metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics()
+				mbc.Metrics.VcsContributorCount.Enabled = true
+				return mbc
+			},
+			wantOps: map[string]int{
+				"checkLogin":          1,
+				"getRepoDataBySearch": 1,
+				"contributors":        1,
+			},
+		},
+		{
+			name:      "all_metrics_disabled",
+			configure: disableAllMetrics,
+			wantOps:   map[string]int{},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			mockMux := MockServer(&responses{
+				scrape: true,
+				checkLoginResponse: loginResponse{
+					checkLogin: checkLoginResponse{
+						Organization: checkLoginOrganization{Login: "open-telemetry"},
+					},
+					responseCode: http.StatusOK,
+				},
+				repoResponse: repoResponse{
+					repos: []getRepoDataBySearchSearchSearchResultItemConnection{
+						{
+							RepositoryCount: 1,
+							Nodes: []SearchNode{
+								&SearchNodeRepository{
+									Name:             "repo1",
+									DefaultBranchRef: SearchNodeDefaultBranchRef{Name: "main"},
+								},
+							},
+							PageInfo: getRepoDataBySearchSearchSearchResultItemConnectionPageInfo{HasNextPage: false},
+						},
+					},
+					responseCode: http.StatusOK,
+				},
+				branchResponse: branchResponse{
+					branches: []getBranchDataRepositoryRefsRefConnection{
+						{
+							TotalCount: 2,
+							Nodes: []BranchNode{
+								{
+									Name:       "feature",
+									Repository: BranchNodeRepository{Name: "repo1", DefaultBranchRef: BranchNodeRepositoryDefaultBranchRef{Name: "main"}},
+									Compare:    BranchNodeCompareComparison{AheadBy: 0, BehindBy: 1},
+								},
+							},
+							PageInfo: getBranchDataRepositoryRefsRefConnectionPageInfo{HasNextPage: false},
+						},
+					},
+					responseCode: http.StatusOK,
+				},
+				commitResponse: commitResponse{
+					commits: []BranchHistoryTargetCommit{
+						{
+							History: BranchHistoryTargetCommitHistoryCommitHistoryConnection{
+								Nodes: []CommitNode{
+									{
+										CommittedDate: time.Now().AddDate(0, 0, -1),
+										Additions:     10,
+										Deletions:     5,
+									},
+								},
+							},
+						},
+					},
+					responseCode: http.StatusOK,
+				},
+				prResponse: prResponse{
+					prs: []getPullRequestDataRepositoryPullRequestsPullRequestConnection{
+						{
+							PageInfo: getPullRequestDataRepositoryPullRequestsPullRequestConnectionPageInfo{HasNextPage: false},
+							Nodes:    []PullRequestNode{{Merged: false}},
+						},
+					},
+					responseCode: http.StatusOK,
+				},
+				mergedPRResponse: mergedPRResponse{
+					prs: []getMergedPullRequestDataRepositoryPullRequestsPullRequestConnection{
+						{
+							PageInfo: getMergedPullRequestDataRepositoryPullRequestsPullRequestConnectionPageInfo{HasPreviousPage: false},
+							Nodes:    []MergedPullRequestNode{{Merged: true}},
+						},
+					},
+					responseCode: http.StatusOK,
+				},
+				contribResponse: contribResponse{
+					contribs:     [][]*github.Contributor{{{ID: new(int64(1))}}},
+					responseCode: http.StatusOK,
+				},
+			})
+
+			var mu sync.Mutex
+			gotOps := make(map[string]int)
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/graphql" {
+					body, err := io.ReadAll(r.Body)
+					require.NoError(t, err)
+					r.Body = io.NopCloser(bytes.NewReader(body))
+
+					var reqBody graphql.Request
+					if err := json.Unmarshal(body, &reqBody); err == nil && reqBody.OpName != "" {
+						mu.Lock()
+						gotOps[reqBody.OpName]++
+						mu.Unlock()
+					}
+				} else if strings.HasSuffix(r.URL.Path, "/contributors") {
+					mu.Lock()
+					gotOps["contributors"]++
+					mu.Unlock()
+				}
+				mockMux.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+
+			cfg := &Config{MetricsBuilderConfig: tc.configure()}
+			ghs := newGitHubScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+			ghs.cfg.GitHubOrg = "open-telemetry"
+			ghs.cfg.ClientConfig.Endpoint = server.URL
+
+			require.NoError(t, ghs.start(t.Context(), componenttest.NewNopHost()))
+
+			_, err := ghs.scrape(t.Context())
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.wantOps, gotOps)
+		})
+	}
 }
