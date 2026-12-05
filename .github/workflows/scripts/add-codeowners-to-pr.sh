@@ -102,6 +102,7 @@ main () {
     LABELS=""
     NEEDS_WINDOWS=""
     NEEDS_DARWIN=""
+    NEEDS_AIX=""
     declare -A PROCESSED_COMPONENTS
     declare -A REVIEWED
     declare -A REVIEWER_SET
@@ -150,6 +151,10 @@ main () {
                 NEEDS_DARWIN=1
             fi
 
+            if [[ -z "${NEEDS_AIX}" ]] && component_targets_platform "${COMPONENT}" aix; then
+                NEEDS_AIX=1
+            fi
+
             OWNERS=$(COMPONENT="${COMPONENT}" bash "${CUR_DIRECTORY}/get-codeowners.sh")
 
             for OWNER in ${OWNERS}; do
@@ -183,6 +188,10 @@ main () {
 
     if [[ -n "${NEEDS_DARWIN}" ]]; then
         LABELS+=",Run Darwin"
+    fi
+
+    if [[ -n "${NEEDS_AIX}" ]]; then
+        LABELS+=",Run AIX"
     fi
 
     if [[ -n "${LABELS}" ]]; then
