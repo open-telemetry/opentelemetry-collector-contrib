@@ -153,7 +153,9 @@ func (c Config) buildArgs() ([]string, error) {
 }
 
 func buildMatchConfig(mc MatchConfig) ([]string, error) {
-	re := regexp.MustCompile("^[_A-Z]+$")
+	// Systemd field names may contain uppercase letters, digits, and underscores,
+	// must not start with a digit, and are at most 64 characters long.
+	re := regexp.MustCompile("^[A-Z_][A-Z0-9_]{0,63}$")
 
 	// Sort keys to be consistent with every run and to be predictable for tests
 	sortedKeys := make([]string, 0, len(mc))

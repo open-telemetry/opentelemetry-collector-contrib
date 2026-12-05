@@ -240,6 +240,28 @@ func TestBuildConfigArgs(t *testing.T) {
 			ExpectedError: "'-SYSTEMD_UNIT' is not a valid Systemd field name",
 		},
 		{
+			Name: "match with digits",
+			Config: func(cfg *Config) {
+				cfg.Matches = []MatchConfig{
+					{
+						"HTTP2_STATUS": "500",
+					},
+				}
+			},
+			Expected: []string{"--utc", "--output=json", "--follow", "--lines=0", "--priority", "info", "HTTP2_STATUS=500"},
+		},
+		{
+			Name: "match starting with digit",
+			Config: func(cfg *Config) {
+				cfg.Matches = []MatchConfig{
+					{
+						"9LIVES": "500",
+					},
+				}
+			},
+			ExpectedError: "'9LIVES' is not a valid Systemd field name",
+		},
+		{
 			Name: "units and matches",
 			Config: func(cfg *Config) {
 				cfg.Units = []string{"ssh"}
