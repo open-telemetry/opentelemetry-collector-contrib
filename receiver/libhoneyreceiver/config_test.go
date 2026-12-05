@@ -48,11 +48,33 @@ func TestUnmarshalAuthAPI(t *testing.T) {
 	tests := []struct {
 		name    string
 		authAPI string
+		want    string
 		wantErr string
 	}{
 		{
 			name:    "valid",
 			authAPI: "https://api.honeycomb.io",
+			want:    "https://api.honeycomb.io",
+		},
+		{
+			name:    "trailing slash",
+			authAPI: "https://api.honeycomb.io/",
+			want:    "https://api.honeycomb.io",
+		},
+		{
+			name:    "missing scheme",
+			authAPI: "api.honeycomb.io",
+			want:    "https://api.honeycomb.io",
+		},
+		{
+			name:    "http scheme kept",
+			authAPI: "http://localhost:8080/",
+			want:    "http://localhost:8080",
+		},
+		{
+			name:    "empty",
+			authAPI: "",
+			want:    "",
 		},
 		{
 			name:    "invalid",
@@ -71,7 +93,7 @@ func TestUnmarshalAuthAPI(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.authAPI, cfg.(*Config).AuthAPI)
+			assert.Equal(t, tt.want, cfg.(*Config).AuthAPI)
 		})
 	}
 }

@@ -64,8 +64,16 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 			}
 		}
 	}
-	if _, err := url.Parse(cfg.AuthAPI); err != nil {
-		return fmt.Errorf("invalid auth_api: %w", err)
+	if cfg.AuthAPI != "" {
+		lower := strings.ToLower(cfg.AuthAPI)
+		if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+			cfg.AuthAPI = "https://" + cfg.AuthAPI
+		}
+		cleanURL, err := url.Parse(cfg.AuthAPI)
+		if err != nil {
+			return fmt.Errorf("invalid auth_api: %w", err)
+		}
+		cfg.AuthAPI = strings.TrimRight(cleanURL.String(), "/")
 	}
 
 	return nil
