@@ -112,7 +112,7 @@ processors:
 
 ## Reload metrics
 
-When `reload_interval` is set, each periodic reload increments one of two counters
-(shared with the `yaml` source): `lookup_source_reloads` (success) and
-`lookup_source_reload_failures`. Alert on the failure counter to detect a stale lookup
-table.
+When `reload_interval` is set, each periodic reload that re-reads the file increments one
+of two counters (shared with the `yaml` source): `lookup_source_reloads` (success) and
+`lookup_source_reload_failures`. A reload that finds the file unchanged skips the re-read
+and increments neither. Alert on the failure counter to detect a stale lookup table.
