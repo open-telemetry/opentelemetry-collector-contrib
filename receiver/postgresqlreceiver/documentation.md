@@ -18,14 +18,14 @@ The number of backend processes associated with each database, optionally broken
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {process} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
-| postgresql.backend.type | The type of backend process, e.g. client backend, autovacuum worker, walsender, or logical replication worker. Reports "unknown" when the type is not available, which happens when the monitoring user lacks the pg_monitor role. | Any Str | Opt-In | - |
+| postgresql.backend.type | Type of the backend, e.g. client backend, autovacuum worker, parallel worker, walsender, or logical replication worker. On postgresql.backends, reports "unknown" when the type is not available, which happens when the monitoring user lacks the pg_monitor role. | Any Str | Opt-In | - |
 | postgresql.backend.state | The connection state of the backend, e.g. active, idle, or idle in transaction. Reports "unknown" when the state is not available, which happens when the monitoring user lacks the pg_monitor role. | Any Str | Opt-In | - |
 | postgresql.backend.wait_event.type | The type of event for which the backend is waiting, e.g. Lock or IO. Reports "none" when the backend is not waiting, and "unknown" when the type is not available, which happens when the monitoring user lacks the pg_monitor role. | Any Str | Opt-In | - |
 
@@ -85,7 +85,7 @@ Number of times the background writer stopped a cleaning scan because it had wri
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {event} | Sum | Int | Cumulative | true | Development |
 
 ### postgresql.blocks_read
 
@@ -93,7 +93,7 @@ The number of blocks read.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {block} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -109,7 +109,7 @@ The number of commits.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {commit} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -188,7 +188,7 @@ The number of db row operations.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {operation} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -218,7 +218,7 @@ The number of rollbacks.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {rollback} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -232,7 +232,7 @@ The number of rows in the database.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {row} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -701,6 +701,7 @@ query sample
 | postgresql.pid | Process ID of this backend. | Any Int | - |
 | postgresql.backend.connection.start | UTC timestamp (RFC3339) when this backend was started. | Any Str | - |
 | postgresql.application_name | Name of the application that is connected to this backend. | Any Str | - |
+| postgresql.backend.type | Type of the backend, e.g. client backend, autovacuum worker, parallel worker, walsender, or logical replication worker. On postgresql.backends, reports "unknown" when the type is not available, which happens when the monitoring user lacks the pg_monitor role. | Any Str | - |
 | network.peer.address | IP address of the client connected to this backend. | Any Str | - |
 | network.peer.port | TCP port number that the client is using for communication with this backend. | Any Int | - |
 | postgresql.client_hostname | Host name of the connected client, as reported by a reverse DNS lookup of client_addr. | Any Str | - |

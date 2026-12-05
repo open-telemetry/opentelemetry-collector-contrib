@@ -6,6 +6,30 @@ import (
 	"go.opentelemetry.io/collector/featuregate"
 )
 
+var ReceiverPrometheusEmitServerPortAsIntFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"receiver.prometheus.EmitServerPortAsInt",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("When enabled, emits the server.port resource attribute as an integer instead of a string when a valid numeric port (1-65535) is present, and omits it otherwise."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53546"),
+	featuregate.WithRegisterFromVersion("v0.167.0"),
+)
+
+var ReceiverPrometheusEnableOpenMetrics2FeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"receiver.prometheus.EnableOpenMetrics2",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("Enables OpenMetrics 2.0 scraping and parsing support in the Prometheus receiver."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53286"),
+	featuregate.WithRegisterFromVersion("v0.166.0"),
+)
+
+var ReceiverPrometheusUseTargetURLForServerAddressFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"receiver.prometheus.UseTargetUrlForServerAddress",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("When enabled, server.address, server.port, and url.scheme are populated from the scraped target's post-relabeling __address__ and __scheme__ labels instead of parsing the instance label and pre-relabeling service discovery labels."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52565"),
+	featuregate.WithRegisterFromVersion("v0.165.0"),
+)
+
 var ReceiverPrometheusreceiverEnableCreatedTimestampZeroIngestionFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"receiver.prometheusreceiver.EnableCreatedTimestampZeroIngestion",
 	featuregate.StageAlpha,

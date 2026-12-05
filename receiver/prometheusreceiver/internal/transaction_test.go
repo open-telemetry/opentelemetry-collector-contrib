@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
@@ -29,7 +30,9 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheus"
+	mdata "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
 )
 
 const (
@@ -43,10 +46,12 @@ var (
 	target = scrape.NewTarget(
 		labels.FromMap(map[string]string{
 			model.InstanceLabel: "localhost:8080",
+			model.AddressLabel:  "localhost:8080",
+			model.SchemeLabel:   "http",
 		}),
 		&config.ScrapeConfig{},
 		map[model.LabelName]model.LabelValue{
-			model.AddressLabel: "address:8080",
+			model.AddressLabel: "localhost:8080",
 			model.SchemeLabel:  "http",
 		},
 		nil,
@@ -146,7 +151,7 @@ func testTransactionAppendResource(t *testing.T) {
 	}), 0, time.Now().UnixMilli(), 1.0, nil, nil, storage.AOptions{})
 	assert.NoError(t, err)
 	assert.NoError(t, tr.Commit())
-	expectedResource := CreateResource("test", "localhost:8080", labels.FromStrings(model.SchemeLabel, "http"))
+	expectedResource := CreateResource("test", "localhost:8080", "localhost:8080", "http", labels.FromStrings(model.SchemeLabel, "http"))
 	mds := sink.AllMetrics()
 	require.Len(t, mds, 1)
 	gotResource := mds[0].ResourceMetrics().At(0).Resource()
@@ -175,8 +180,8 @@ func testTransactionAppendMultipleResources(t *testing.T) {
 	assert.NoError(t, tr.Commit())
 
 	expectedResources := []pcommon.Resource{
-		CreateResource("test-1", "localhost:8080", labels.FromStrings(model.SchemeLabel, "http")),
-		CreateResource("test-2", "localhost:8080", labels.FromStrings(model.SchemeLabel, "http")),
+		CreateResource("test-1", "localhost:8080", "localhost:8080", "http", labels.FromStrings(model.SchemeLabel, "http")),
+		CreateResource("test-2", "localhost:8080", "localhost:8080", "http", labels.FromStrings(model.SchemeLabel, "http")),
 	}
 
 	mds := sink.AllMetrics()
@@ -215,7 +220,7 @@ func testReceiverVersionAndNameAreAttached(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NoError(t, tr.Commit())
 
-	expectedResource := CreateResource("test", "localhost:8080", labels.FromStrings(model.SchemeLabel, "http"))
+	expectedResource := CreateResource("test", "localhost:8080", "localhost:8080", "http", labels.FromStrings(model.SchemeLabel, "http"))
 	mds := sink.AllMetrics()
 	require.Len(t, mds, 1)
 	gotResource := mds[0].ResourceMetrics().At(0).Resource()
@@ -357,7 +362,7 @@ func testTransactionAppendValidAndInvalid(t *testing.T) {
 	assert.Equal(t, 1, observedLogs.FilterMessage("failed to add datapoint").Len())
 
 	assert.NoError(t, tr.Commit())
-	expectedResource := CreateResource("test", "localhost:8080", labels.FromStrings(model.SchemeLabel, "http"))
+	expectedResource := CreateResource("test", "localhost:8080", "localhost:8080", "http", labels.FromStrings(model.SchemeLabel, "http"))
 	mds := sink.AllMetrics()
 	require.Len(t, mds, 1)
 	gotResource := mds[0].ResourceMetrics().At(0).Resource()
@@ -582,7 +587,7 @@ func TestAppendSTZeroSample(t *testing.T) {
 	assert.NoError(t, err)
 
 	assert.NoError(t, tr.Commit())
-	expectedResource := CreateResource("test", "0.0.0.0:8855", labels.FromStrings(model.SchemeLabel, "http"))
+	expectedResource := CreateResource("test", "0.0.0.0:8855", "", "", labels.FromStrings(model.SchemeLabel, "http"))
 	mds := sink.AllMetrics()
 	require.Len(t, mds, 1)
 	gotResource := mds[0].ResourceMetrics().At(0).Resource()
@@ -617,7 +622,7 @@ func TestAppendHistogramCTZeroSample(t *testing.T) {
 	assert.NoError(t, err)
 
 	assert.NoError(t, tr.Commit())
-	expectedResource := CreateResource("test", "0.0.0.0:8855", labels.FromStrings(model.SchemeLabel, "http"))
+	expectedResource := CreateResource("test", "0.0.0.0:8855", "", "", labels.FromStrings(model.SchemeLabel, "http"))
 	mds := sink.AllMetrics()
 	require.Len(t, mds, 1)
 	gotResource := mds[0].ResourceMetrics().At(0).Resource()
@@ -2080,7 +2085,7 @@ func TestAddTargetInfo_DoesNotCopyJobInstanceOrMetricName(t *testing.T) {
 	tr := newTxn(t, false)
 	rk := resourceKey{job: "job-a", instance: "localhost:1234"}
 	// Prime nodeResources
-	tr.nodeResources[rk] = CreateResource(rk.job, rk.instance, labels.FromStrings(model.SchemeLabel, "http"))
+	tr.nodeResources[rk] = CreateResource(rk.job, rk.instance, "", "", labels.FromStrings(model.SchemeLabel, "http"))
 
 	ls := labels.FromStrings(
 		string(model.MetricNameLabel), "target_info",
@@ -2343,4 +2348,153 @@ func TestTransactionAppendFailedScrapeWithReason(t *testing.T) {
 	errField, ok := logs[0].ContextMap()["error"]
 	assert.True(t, ok)
 	assert.Equal(t, "connection refused", errField)
+}
+
+func TestTransactionInitWithUseTargetURLFeatureGate(t *testing.T) {
+	require.NoError(t, featuregate.GlobalRegistry().Set(mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), true))
+	t.Cleanup(func() {
+		require.NoError(t, featuregate.GlobalRegistry().Set(mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), false))
+	})
+
+	relabeledTarget := scrape.NewTarget(
+		labels.FromMap(map[string]string{
+			model.JobLabel:      "my-job",
+			model.InstanceLabel: "logical-instance-1",
+			model.AddressLabel:  "example.com:8443",
+			model.SchemeLabel:   "https",
+		}),
+		&config.ScrapeConfig{},
+		map[model.LabelName]model.LabelValue{
+			model.AddressLabel: "10.0.0.1:8080",
+			model.SchemeLabel:  "http",
+		},
+		nil,
+	)
+
+	ctx := scrape.ContextWithMetricMetadataStore(
+		scrape.ContextWithTarget(t.Context(), relabeledTarget),
+		testMetadataStore(testMetadata),
+	)
+
+	sink := new(consumertest.MetricsSink)
+	tr := newTransaction(ctx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	_, err := tr.Append(0, labels.FromMap(map[string]string{
+		model.JobLabel:        "my-job",
+		model.InstanceLabel:   "logical-instance-1",
+		model.MetricNameLabel: "counter_test",
+	}), 0, time.Now().UnixMilli(), 1.0, nil, nil, storage.AOptions{})
+	require.NoError(t, err)
+	require.NoError(t, tr.Commit())
+
+	mds := sink.AllMetrics()
+	require.Len(t, mds, 1)
+	gotAttrs := mds[0].ResourceMetrics().At(0).Resource().Attributes()
+	require.Equal(t, map[string]any{
+		"service.name":        "my-job",
+		"service.instance.id": "logical-instance-1",
+		"server.address":      "example.com",
+		"server.port":         "8443",
+		"url.scheme":          "https",
+	}, gotAttrs.AsRaw())
+}
+
+func TestTransactionInitWithEmitServerPortAsIntFeatureGate(t *testing.T) {
+	tests := []struct {
+		name           string
+		useTargetURL   bool
+		instanceLabel  string
+		wantAttributes map[string]any
+		wantPortExists bool
+		wantPort       int64
+	}{
+		{
+			name:          "with UseTargetUrlForServerAddress enabled",
+			useTargetURL:  true,
+			instanceLabel: "logical-instance-1",
+			wantAttributes: map[string]any{
+				"service.name":        "my-job",
+				"service.instance.id": "logical-instance-1",
+				"server.address":      "example.com",
+				"server.port":         int64(8443),
+				"url.scheme":          "https",
+			},
+			wantPortExists: true,
+			wantPort:       8443,
+		},
+		{
+			name:          "with UseTargetUrlForServerAddress disabled and numeric instance port",
+			useTargetURL:  false,
+			instanceLabel: "instance-host:9090",
+			wantAttributes: map[string]any{
+				"service.name":        "my-job",
+				"service.instance.id": "instance-host:9090",
+				"server.address":      "instance-host",
+				"server.port":         int64(9090),
+				"url.scheme":          "http",
+			},
+			wantPortExists: true,
+			wantPort:       9090,
+		},
+		{
+			name:          "with UseTargetUrlForServerAddress disabled and portless instance",
+			useTargetURL:  false,
+			instanceLabel: "logical-instance-1",
+			wantAttributes: map[string]any{
+				"service.name":        "my-job",
+				"service.instance.id": "logical-instance-1",
+				"server.address":      "logical-instance-1",
+				"url.scheme":          "http",
+			},
+			wantPortExists: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Cleanup(testutil.SetFeatureGateForTest(t, mdata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
+			t.Cleanup(testutil.SetFeatureGateForTest(t, mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, tt.useTargetURL))
+
+			relabeledTarget := scrape.NewTarget(
+				labels.FromMap(map[string]string{
+					model.JobLabel:      "my-job",
+					model.InstanceLabel: tt.instanceLabel,
+					model.AddressLabel:  "example.com:8443",
+					model.SchemeLabel:   "https",
+				}),
+				&config.ScrapeConfig{},
+				map[model.LabelName]model.LabelValue{
+					model.AddressLabel: "10.0.0.1:8080",
+					model.SchemeLabel:  "http",
+				},
+				nil,
+			)
+
+			ctx := scrape.ContextWithMetricMetadataStore(
+				scrape.ContextWithTarget(t.Context(), relabeledTarget),
+				testMetadataStore(testMetadata),
+			)
+
+			sink := new(consumertest.MetricsSink)
+			tr := newTransaction(ctx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+			_, err := tr.Append(0, labels.FromMap(map[string]string{
+				model.JobLabel:        "my-job",
+				model.InstanceLabel:   tt.instanceLabel,
+				model.MetricNameLabel: "counter_test",
+			}), 0, time.Now().UnixMilli(), 1.0, nil, nil, storage.AOptions{})
+			require.NoError(t, err)
+			require.NoError(t, tr.Commit())
+
+			mds := sink.AllMetrics()
+			require.Len(t, mds, 1)
+			gotAttrs := mds[0].ResourceMetrics().At(0).Resource().Attributes()
+			require.Equal(t, tt.wantAttributes, gotAttrs.AsRaw())
+
+			portVal, ok := gotAttrs.Get("server.port")
+			require.Equal(t, tt.wantPortExists, ok)
+			if tt.wantPortExists {
+				require.Equal(t, pcommon.ValueTypeInt, portVal.Type())
+				require.Equal(t, tt.wantPort, portVal.Int())
+			}
+		})
+	}
 }
