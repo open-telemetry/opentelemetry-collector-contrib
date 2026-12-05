@@ -65,7 +65,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: snowflake.database.query.count
-            unit: "1"
+            unit: "{query}"
           - description: Blocked query count for warehouse over the last 24 hour window.
             gauge:
               dataPoints:
@@ -77,7 +77,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: snowflake.query.blocked
-            unit: "1"
+            unit: "{query}"
           - description: Average bytes deleted in database over the last 24 hour window.
             gauge:
               dataPoints:
@@ -179,7 +179,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: snowflake.query.executed
-            unit: "1"
+            unit: "{query}"
           - description: Average time spent executing queries in database over the last 24 hour window.
             gauge:
               dataPoints:
@@ -221,7 +221,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: snowflake.query.queued_overload
-            unit: "1"
+            unit: "{query}"
           - description: Number of compute resources queued for provisioning over the last 24 hour window.
             gauge:
               dataPoints:
@@ -233,7 +233,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: snowflake.query.queued_provision
-            unit: "1"
+            unit: "{query}"
           - description: Average time spent in warehouse queue due to warehouse being overloaded over the last 24 hour window.
             gauge:
               dataPoints:
