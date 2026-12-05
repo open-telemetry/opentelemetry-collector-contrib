@@ -15,6 +15,7 @@ components:
     - cmd/oteltestbedcol
     - cmd/telemetrygen
     - config/configdbauth
+    - config/xconfigunit
     - connector/count
     - connector/datadog
     - connector/exceptions
@@ -130,6 +131,7 @@ components:
     - extension/text_encoding
     - extension/zipkin_encoding
     - internal/aws
+    - internal/canonicaljson
     - internal/collectd
     - internal/common
     - internal/datadog
@@ -243,6 +245,7 @@ components:
     - processor/tencentcvmdetector
     - processor/transform
     - processor/transformprocessor/internal/logparsingfuncs
+    - processor/transformprocessor/xtransformprocessor
     - processor/unroll
     - processor/upclouddetector
     - processor/verify

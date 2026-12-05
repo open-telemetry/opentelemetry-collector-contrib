@@ -1,6 +1,7 @@
 $defs:
   adaptive_window_config:
-    description: AdaptiveWindowConfig configures automatic window size adjustment based on traffic patterns
+    description: AdaptiveWindowConfig configures automatic window size adjustment
+      based on traffic patterns
     type: object
     properties:
       adaptation_rate:
