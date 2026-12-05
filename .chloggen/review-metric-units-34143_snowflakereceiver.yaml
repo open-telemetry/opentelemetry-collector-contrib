@@ -15,7 +15,16 @@ issues: [34143]
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
-subtext:
+subtext: |
+  With default Prometheus underscore escaping and unit suffixes enabled, update queries as follows:
+  - `snowflake_database_query_count_ratio` to `snowflake_database_query_count`
+  - `snowflake_logins_total_ratio` to `snowflake_logins_total`
+  - `snowflake_query_blocked_ratio` to `snowflake_query_blocked`
+  - `snowflake_query_executed_ratio` to `snowflake_query_executed`
+  - `snowflake_query_partitions_scanned_avg_ratio` to `snowflake_query_partitions_scanned_avg`
+  - `snowflake_query_queued_overload_ratio` to `snowflake_query_queued_overload`
+  - `snowflake_query_queued_provision_ratio` to `snowflake_query_queued_provision`
+  - `snowflake_session_id_count_ratio` to `snowflake_session_id_count`
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
