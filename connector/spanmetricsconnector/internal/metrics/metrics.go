@@ -312,6 +312,7 @@ func (m *exponentialHistogramMetrics) BuildMetrics(
 		dp.SetStartTimestamp(startTimestamp)
 		dp.SetTimestamp(timestamp)
 		dp.SetScale(e.histogram.Scale())
+		dp.SetSum(0)
 		e.attributes.CopyTo(dp.Attributes())
 	}
 	m.zeroed, m.pending = m.pending, m.zeroed
