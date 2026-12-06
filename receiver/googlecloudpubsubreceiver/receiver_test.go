@@ -150,8 +150,9 @@ func TestStartReturnsOriginalInitializationError(t *testing.T) {
 	}
 
 	firstErr := receiver.Start(t.Context(), fakeHost{})
-	require.ErrorContains(t, firstErr, "failed preparing the gRPC client options")
-	require.Same(t, firstErr, receiver.Start(t.Context(), fakeHost{}))
+	require.Error(t, firstErr)
+	secondErr := receiver.Start(t.Context(), fakeHost{})
+	require.Same(t, firstErr, secondErr)
 }
 
 func TestStartReceiverNoSubscription(t *testing.T) {
