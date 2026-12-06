@@ -1,0 +1,5 @@
+change_type: 'deprecation'
+component: processor/isolation_forest
+note: Rename the 'isolationforest' processor to 'isolation_forest'. The old 'isolationforest' type remains available as a deprecated alias.
+issues: [45339]
+change_logs: [user]
