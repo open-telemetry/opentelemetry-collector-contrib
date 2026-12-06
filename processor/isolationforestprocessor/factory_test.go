@@ -35,6 +35,31 @@ func TestFactory_Type_And_DefaultConfig(t *testing.T) {
 	require.True(t, ok, "CreateDefaultConfig should return *Config")
 }
 
+func TestFactoryTypeAlias(t *testing.T) {
+	factory := NewFactory()
+	require.Equal(t, metadata.Type, factory.Type())
+
+	for _, typ := range []component.Type{metadata.Type, metadata.DeprecatedType} {
+		t.Run(typ.String(), func(t *testing.T) {
+			settings := processortest.NewNopSettings(typ)
+			cfg := factory.CreateDefaultConfig()
+			next := consumertest.NewNop()
+
+			tp, err := factory.CreateTraces(t.Context(), settings, cfg, next)
+			require.NoError(t, err)
+			mp, err := factory.CreateMetrics(t.Context(), settings, cfg, next)
+			require.NoError(t, err)
+			lp, err := factory.CreateLogs(t.Context(), settings, cfg, next)
+			require.NoError(t, err)
+
+			for _, p := range []component.Component{tp, mp, lp} {
+				require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+				require.NoError(t, p.Shutdown(t.Context()))
+			}
+		})
+	}
+}
+
 func TestFactory_CreateTraces(t *testing.T) {
 	factory := NewFactory()
 	rawCfg := factory.CreateDefaultConfig()
