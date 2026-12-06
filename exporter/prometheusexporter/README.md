@@ -43,10 +43,7 @@ The following settings are optional:
 - `resource_to_telemetry_conversion` **[Deprecated: use `resource_constant_labels` instead]**: Disabled by default via `exporter.prometheus.DisableResourceToTelemetryConversion`.
   - `enabled` (default = `false`): Converts all resource attributes to metric labels. Equivalent to `resource_constant_labels.included: ["*"]`.
   - `exclude_service_attributes` (default = `false`): Excludes `service.name`, `service.instance.id`, and `service.namespace`. Equivalent to listing them in `resource_constant_labels.excluded`.
-- `enable_open_metrics` (default = `false`): If `true`, allows `/metrics` scrapes to negotiate [OpenMetrics](https://prometheus.io/docs/specs/om/open_metrics_spec/) text (`0.0.1`, `1.0.0`) in addition to Prometheus protobuf and text formats. Exemplar export depends on the negotiated format:
-  - `PrometheusProto`: monotonic sums (counters), classic histograms, and native histograms (regardless of `enable_open_metrics`).
-  - `OpenMetricsText` (`0.0.1`, `1.0.0`, requires `enable_open_metrics: true`): monotonic sums (counters) and classic histograms only.
-  - `PrometheusText` (`0.0.4`, `1.0.0`): no exemplars.
+- `enable_open_metrics` (default = `false`): If `true`, allows `/metrics` scrapes to negotiate [OpenMetrics](https://prometheus.io/docs/specs/om/open_metrics_spec/) text (`0.0.1`, `1.0.0`) in addition to Prometheus protobuf and text formats.
 - `without_scope_info` (default = `false`): If `true`, omits `otel_scope_name`, `otel_scope_version`, `otel_scope_schema_url`, and `otel_scope_<attribute>` labels.
 - `sending_queue` **[Deprecated]**: The Prometheus exporter is pull-based and does not use a sending queue. Can be disabled and rejected via the `exporter.prometheus.DisableSendingQueue` feature gate.
 - `translation_strategy` (default = `UnderscoreEscapingWithSuffixes`): Controls OTLP-to-Prometheus metric and label name translation:
@@ -85,6 +82,14 @@ Given this example, metrics are served at `https://1.2.3.4:1234/metrics`.
 ## Native Histograms
 
 OTLP exponential histograms are exported as [Prometheus native histograms](https://prometheus.io/docs/specs/native_histograms/) (including exemplars, regardless of `enable_open_metrics`) over `PrometheusProto` scrapes. Configure Prometheus to scrape protobuf native histograms via [`scrape_config`](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#scrape_config). Text formats (`PrometheusText`, `OpenMetricsText`) do not expose native histogram buckets or native histogram exemplars.
+
+## Exemplars
+
+Exemplar export depends on the negotiated scrape format:
+
+- `PrometheusProto`: monotonic sums (counters), classic histograms, and native histograms (regardless of `enable_open_metrics`).
+- `OpenMetricsText` (`0.0.1`, `1.0.0`, requires `enable_open_metrics: true`): monotonic sums (counters) and classic histograms only.
+- `PrometheusText` (`0.0.4`, `1.0.0`): no exemplars.
 
 ## Feature Gates
 
