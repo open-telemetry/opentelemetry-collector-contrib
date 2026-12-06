@@ -39,8 +39,8 @@ func floatLabelsMetrics() pmetric.Metrics {
 	hist.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
 	hdp := hist.DataPoints().AppendEmpty()
 	hdp.SetTimestamp(ts)
-	hdp.ExplicitBounds().FromRaw([]float64{0.5, 10, 250})
-	hdp.BucketCounts().FromRaw([]uint64{1, 2, 3, 4})
+	hdp.ExplicitBounds().FromRaw([]float64{0.00001, 0.5, 1, 10, 250})
+	hdp.BucketCounts().FromRaw([]uint64{1, 1, 1, 2, 3, 4})
 	hdp.SetCount(10)
 
 	s := sm.Metrics().AppendEmpty()
@@ -64,13 +64,13 @@ func TestFloatLabelsFormat(t *testing.T) {
 	}{
 		{
 			name:          "gate disabled keeps previous format",
-			wantLe:        []string{"0.5", "10", "250", "+Inf"},
+			wantLe:        []string{"0.00001", "0.5", "1", "10", "250", "+Inf"},
 			wantQuantiles: []string{"0.5", "1"},
 		},
 		{
 			name:          "gate enabled uses OpenMetrics format",
 			enabled:       true,
-			wantLe:        []string{"0.5", "10.0", "250.0", "+Inf"},
+			wantLe:        []string{"1e-05", "0.5", "1.0", "10.0", "250.0", "+Inf"},
 			wantQuantiles: []string{"0.5", "1.0"},
 		},
 	}
