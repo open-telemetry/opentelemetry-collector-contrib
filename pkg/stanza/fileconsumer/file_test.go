@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -801,6 +802,68 @@ func TestRestartOffsets(t *testing.T) {
 			require.NoError(t, operatorTwo.Stop())
 		})
 	}
+}
+
+// A restart while the remainder of a truncated entry is pending must not emit the remainder.
+func TestRestartWhileSkippingTruncatedEntry(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	cfg.MaxLogSize = 10
+	cfg.MaxLogSizeBehavior = "truncate"
+	cfg.FlushPeriod = 100 * time.Millisecond
+
+	persister := testutil.NewUnscopedMockPersister()
+	logFile := filetest.OpenTemp(t, tempDir)
+	filetest.WriteString(t, logFile, "aaaaaaaaaabbbbb")
+
+	operatorOne, sink1 := testManager(t, cfg)
+	operatorOne.persister = persister
+	operatorOne.poll(t.Context())
+	sink1.ExpectToken(t, []byte("aaaaaaaaaa"))
+	require.NoError(t, operatorOne.Stop())
+
+	operatorTwo, sink2 := testManager(t, cfg)
+	require.NoError(t, operatorTwo.Start(persister))
+	defer func() { require.NoError(t, operatorTwo.Stop()) }()
+	sink2.ExpectNoCallsUntil(t, time.Second)
+
+	filetest.WriteString(t, logFile, "ccc\nnext\n")
+	sink2.ExpectToken(t, []byte("next"))
+}
+
+// A truncated file that is read again from the start must not inherit the skip state.
+func TestCopyTruncateWhileSkippingTruncatedEntry(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	log := filetest.OpenTemp(t, tempDir)
+
+	cfg := NewConfig()
+	cfg.Include = append(cfg.Include, log.Name())
+	cfg.StartAt = "beginning"
+	cfg.FingerprintSize = 16
+	cfg.MaxLogSize = 40
+	cfg.MaxLogSizeBehavior = "truncate"
+	cfg.OnTruncate = OnTruncateReadWholeFile
+
+	operator, sink := testManager(t, cfg)
+	operator.persister = testutil.NewUnscopedMockPersister()
+
+	filetest.WriteString(t, log, strings.Repeat("a", 100))
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte(strings.Repeat("a", 40)))
+
+	require.NoError(t, log.Truncate(0))
+	_, err := log.Seek(0, 0)
+	require.NoError(t, err)
+	filetest.WriteString(t, log, strings.Repeat("a", 16)+"\nnext\n")
+
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte(strings.Repeat("a", 16)))
+	sink.ExpectToken(t, []byte("next"))
 }
 
 func TestManyLogsDelivered(t *testing.T) {
