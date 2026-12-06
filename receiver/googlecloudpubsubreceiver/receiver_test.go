@@ -139,6 +139,22 @@ func (fakeHost) GetExtensions() map[component.ID]component.Component {
 	return ext
 }
 
+func TestStartReturnsOriginalInitializationError(t *testing.T) {
+	receiver := &pubsubReceiver{
+		logsConsumer: consumertest.NewNop(),
+		config: &Config{
+			// An invalid URL escape makes gRPC reject the target before connecting.
+			Endpoint: "dns:///%",
+			Insecure: true,
+		},
+	}
+
+	firstErr := receiver.Start(t.Context(), fakeHost{})
+	require.Error(t, firstErr)
+	secondErr := receiver.Start(t.Context(), fakeHost{})
+	require.Same(t, firstErr, secondErr)
+}
+
 func TestStartReceiverNoSubscription(t *testing.T) {
 	ctx := t.Context()
 	srv, receiver := createBaseReceiver()
