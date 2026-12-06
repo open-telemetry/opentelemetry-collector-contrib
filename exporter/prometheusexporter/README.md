@@ -132,7 +132,7 @@ sum by (k8s_namespace_name) (app_ads_ad_requests_total)
 
 ## Self-Observability
 
-- **Pipeline ingestion (`service.telemetry.metrics.level: normal`, default)**: `exporterhelper` emits `otelcol_exporter_sent_metric_points`, `otelcol_exporter_send_failed_metric_points`, and `otelcol_exporter_in_flight_requests`. `otelcol_exporter_sent_metric_points` counts all datapoints passed to the exporter (not scraped by Prometheus), including per-datapoint ingestion drops, which are not counted in `otelcol_exporter_send_failed_metric_points`. Queue metrics are not emitted unless `sending_queue` is enabled (see [documentation.md](./documentation.md#sending-queue)).
+- **Pipeline ingestion (`service.telemetry.metrics.level: normal`, default)**: `exporterhelper` emits `otelcol_exporter_sent_metric_points`, `otelcol_exporter_send_failed_metric_points`, and `otelcol_exporter_in_flight_requests`. `otelcol_exporter_sent_metric_points` counts all datapoints passed to the exporter (not scraped by Prometheus), including per-datapoint ingestion drops, which are not counted in `otelcol_exporter_send_failed_metric_points`.
 - **`/metrics` scrapes (`service.telemetry.metrics.level: detailed`)**: `confighttp` (`otelhttp`) emits `http.server.request.duration`, `http.server.request.body.size`, and `http.server.response.body.size` (with HTTP status codes), plus server trace spans when internal tracing is enabled. HTTP scrape metrics are dropped below `detailed` level; enable them with:
 
 ```yaml
