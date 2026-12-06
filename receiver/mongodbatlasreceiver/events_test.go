@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/extension/xextension/storage"
+	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden"
@@ -290,6 +291,67 @@ func TestPollEventsLegacyCheckpoint(t *testing.T) {
 	mClient.AssertExpectations(t)
 	require.True(t, r.record.ProjectNextStartTimes[testProjectID].After(legacy))
 	require.True(t, r.record.OrgNextStartTimes[testOrgID].After(legacy))
+	require.Nil(t, r.record.NextStartTime, "the shared checkpoint is dropped once every project and organization has its own")
+}
+
+// The shared checkpoint of earlier versions is kept while a project or organization could still need it.
+func TestPollEventsLegacyCheckpointKeptOnError(t *testing.T) {
+	r := newCheckpointTestReceiver(t, testProjectName, nil)
+	legacy := time.Now().Add(-time.Hour)
+	mClient := &mockEventsClient{}
+	mClient.setupGetProject()
+	mClient.setupGetOrganization()
+	mClient.On("GetProjectEvents", mock.Anything, mock.Anything, mock.Anything).Return(mClient.loadTestEvents(t, "project-events.json"), false, nil)
+	mClient.On("GetOrganizationEvents", mock.Anything, mock.Anything, mock.Anything).Return([]*mongodbatlas.Event{}, false, errors.New("temporary failure"))
+	r.client = mClient
+	r.record = &eventRecord{NextStartTime: &legacy}
+
+	require.Error(t, r.pollEvents(t.Context()))
+	require.NotNil(t, r.record.NextStartTime)
+	require.Equal(t, legacy, *r.record.NextStartTime)
+	require.NotContains(t, r.record.OrgNextStartTimes, testOrgID)
+}
+
+// A page that the consumer rejects permanently is dropped, but the next pages are still polled and delivered.
+func TestPollEventsPermanentErrorKeepsPolling(t *testing.T) {
+	var calls, delivered int
+	sink, err := consumer.NewLogs(func(_ context.Context, logs plog.Logs) error {
+		calls++
+		if calls == 1 {
+			return consumererror.NewPermanent(errors.New("rejected"))
+		}
+		delivered += logs.LogRecordCount()
+		return nil
+	})
+	require.NoError(t, err)
+	cfg := createDefaultConfig().(*Config)
+	cfg.Events = configoptional.Some(EventsConfig{
+		Projects:      []*ProjectConfig{{Name: testProjectName}},
+		Organizations: []*OrgConfig{{ID: testOrgID}},
+		PollInterval:  time.Minute,
+	})
+	r, err := newEventsReceiver(receivertest.NewNopSettings(metadata.Type), cfg, sink)
+	require.NoError(t, err)
+
+	page := func(n int) any {
+		return mock.MatchedBy(func(opts *internal.GetEventsOptions) bool { return opts.PageNum == n })
+	}
+	events := (&mockEventsClient{}).loadTestEvents(t, "project-events.json")
+	mClient := &mockEventsClient{}
+	mClient.setupGetProject()
+	mClient.setupGetOrganization()
+	mClient.On("GetProjectEvents", mock.Anything, testProjectID, page(1)).Return(events, true, nil)
+	mClient.On("GetProjectEvents", mock.Anything, testProjectID, page(2)).Return(events, false, nil)
+	mClient.On("GetOrganizationEvents", mock.Anything, testOrgID, mock.Anything).Return([]*mongodbatlas.Event{}, false, nil)
+	r.client = mClient
+	start := time.Now().Add(-time.Hour)
+	r.record = &eventRecord{ProjectNextStartTimes: map[string]time.Time{testProjectID: start}}
+
+	err = r.pollEvents(t.Context())
+	require.True(t, consumererror.IsPermanent(err))
+	mClient.AssertExpectations(t)
+	require.Equal(t, len(events), delivered, "the second page is delivered")
+	require.True(t, r.record.ProjectNextStartTimes[testProjectID].After(start))
 }
 
 type mockEventsClient struct {

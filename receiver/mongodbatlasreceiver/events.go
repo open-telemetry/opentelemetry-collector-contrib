@@ -200,10 +200,20 @@ func (er *eventsReceiver) pollEvents(ctx context.Context) error {
 		}
 	}
 
+	// Once a poll succeeds for every project and organization, they all have a checkpoint of their own. The shared
+	// checkpoint of earlier versions is then dropped, so a project or organization added later does not start from it.
+	if len(errs) == 0 {
+		er.record.NextStartTime = nil
+	}
+
 	return errors.Join(append(errs, er.checkpoint(ctx))...)
 }
 
+// pollProject fetches and delivers the events of a project, page by page. It stops at the first error, except for
+// a permanent consumer error: the events of that page are dropped, the next pages are still polled, and the
+// permanent error is returned at the end.
 func (er *eventsReceiver) pollProject(ctx context.Context, project *mongodbatlas.Project, p *ProjectConfig, startTime, now time.Time) error {
+	var permanentErr error
 	for pageN := 1; pageN <= er.maxPages; pageN++ {
 		opts := &internal.GetEventsOptions{
 			PageNum:    pageN,
@@ -224,7 +234,10 @@ func (er *eventsReceiver) pollProject(ctx context.Context, project *mongodbatlas
 		if logs.LogRecordCount() > 0 {
 			if err = er.consumer.ConsumeLogs(ctx, logs); err != nil {
 				er.logger.Error("error consuming project events", zap.Error(err))
-				return err
+				if !consumererror.IsPermanent(err) {
+					return err
+				}
+				permanentErr = errors.Join(permanentErr, err)
 			}
 		}
 
@@ -232,10 +245,13 @@ func (er *eventsReceiver) pollProject(ctx context.Context, project *mongodbatlas
 			break
 		}
 	}
-	return nil
+	return permanentErr
 }
 
+// pollOrg fetches and delivers the events of an organization, page by page, with the same error handling as
+// pollProject.
 func (er *eventsReceiver) pollOrg(ctx context.Context, org *mongodbatlas.Organization, p *OrgConfig, startTime, now time.Time) error {
+	var permanentErr error
 	for pageN := 1; pageN <= er.maxPages; pageN++ {
 		opts := &internal.GetEventsOptions{
 			PageNum:    pageN,
@@ -256,7 +272,10 @@ func (er *eventsReceiver) pollOrg(ctx context.Context, org *mongodbatlas.Organiz
 		if logs.LogRecordCount() > 0 {
 			if err = er.consumer.ConsumeLogs(ctx, logs); err != nil {
 				er.logger.Error("error consuming organization events", zap.Error(err))
-				return err
+				if !consumererror.IsPermanent(err) {
+					return err
+				}
+				permanentErr = errors.Join(permanentErr, err)
 			}
 		}
 
@@ -264,7 +283,7 @@ func (er *eventsReceiver) pollOrg(ctx context.Context, org *mongodbatlas.Organiz
 			break
 		}
 	}
-	return nil
+	return permanentErr
 }
 
 func (er *eventsReceiver) transformProjectEvents(now pcommon.Timestamp, events []*mongodbatlas.Event, p *mongodbatlas.Project) plog.Logs {
