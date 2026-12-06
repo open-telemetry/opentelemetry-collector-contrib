@@ -197,7 +197,7 @@ func toAMQPAuthentication(config *Config) (amqp.SASLType, error) {
 		if xauth.Bearer == "" || xauth.Username == "" {
 			return nil, errMissingXauth2Params
 		}
-		return connSASLXOAUTH2(xauth.Username, xauth.Bearer, saslMaxInitFrameSizeOverride), nil
+		return connSASLXOAUTH2(xauth.Username, string(xauth.Bearer), saslMaxInitFrameSizeOverride), nil
 	}
 	if config.Auth.External.HasValue() {
 		return connSASLExternal(""), nil
