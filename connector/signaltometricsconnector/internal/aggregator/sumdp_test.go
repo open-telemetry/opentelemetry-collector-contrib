@@ -12,92 +12,78 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 )
 
-func TestSumDP_IntOnly(t *testing.T) {
-	attrs := pcommon.NewMap()
-	attrs.PutStr("key", "val")
-	dp := newSumDP(attrs, false)
+func TestSumDP(t *testing.T) {
+	tests := []struct {
+		name          string
+		initialDouble bool
+		values        []any
+		want          any
+	}{
+		{
+			name:   "int only",
+			values: []any{int64(10), int64(20), int64(-5)},
+			want:   int64(25),
+		},
+		{
+			name:          "double only",
+			initialDouble: true,
+			values:        []any{10.5, 20.25, -5.5},
+			want:          25.25,
+		},
+		{
+			name:   "int then double",
+			values: []any{int64(10), 2.5},
+			want:   12.5,
+		},
+		{
+			name:          "double then int",
+			initialDouble: true,
+			values:        []any{2.5, int64(10)},
+			want:          12.5,
+		},
+		{
+			name:   "interleaved",
+			values: []any{int64(5), 1.5, int64(10), 3.5},
+			want:   20.0,
+		},
+	}
 
-	dp.AggregateInt(10)
-	dp.AggregateInt(20)
-	dp.AggregateInt(-5)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			attrs := pcommon.NewMap()
+			attrs.PutStr("key", "val")
+			dp := newSumDP(attrs, tt.initialDouble)
 
-	dest := pmetric.NewNumberDataPoint()
-	now := time.Now()
-	dp.Copy(now, dest)
+			for _, value := range tt.values {
+				switch value := value.(type) {
+				case int64:
+					dp.AggregateInt(value)
+				case float64:
+					dp.AggregateDouble(value)
+				default:
+					t.Fatalf("unsupported test value type %T", value)
+				}
+			}
 
-	assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dest.ValueType())
-	assert.Equal(t, int64(25), dest.IntValue())
-	assert.Equal(t, pcommon.NewTimestampFromTime(now), dest.Timestamp())
-	v, ok := dest.Attributes().Get("key")
-	assert.True(t, ok)
-	assert.Equal(t, "val", v.Str())
-}
+			dest := pmetric.NewNumberDataPoint()
+			now := time.Now()
+			dp.Copy(now, dest)
 
-func TestSumDP_DoubleOnly(t *testing.T) {
-	attrs := pcommon.NewMap()
-	attrs.PutStr("key", "val")
-	dp := newSumDP(attrs, true)
+			switch want := tt.want.(type) {
+			case int64:
+				assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dest.ValueType())
+				assert.Equal(t, want, dest.IntValue())
+			case float64:
+				assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dest.ValueType())
+				assert.Equal(t, want, dest.DoubleValue())
+			default:
+				t.Fatalf("unsupported expected value type %T", want)
+			}
 
-	dp.AggregateDouble(10.5)
-	dp.AggregateDouble(20.25)
-	dp.AggregateDouble(-5.5)
-
-	dest := pmetric.NewNumberDataPoint()
-	now := time.Now()
-	dp.Copy(now, dest)
-
-	assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dest.ValueType())
-	assert.Equal(t, 25.25, dest.DoubleValue())
-	assert.Equal(t, pcommon.NewTimestampFromTime(now), dest.Timestamp())
-	v, ok := dest.Attributes().Get("key")
-	assert.True(t, ok)
-	assert.Equal(t, "val", v.Str())
-}
-
-func TestSumDP_IntThenDouble(t *testing.T) {
-	attrs := pcommon.NewMap()
-	dp := newSumDP(attrs, false)
-
-	dp.AggregateInt(10)
-	assert.NotPanics(t, func() {
-		dp.AggregateDouble(2.5)
-	})
-
-	dest := pmetric.NewNumberDataPoint()
-	dp.Copy(time.Now(), dest)
-
-	assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dest.ValueType())
-	assert.Equal(t, 12.5, dest.DoubleValue())
-}
-
-func TestSumDP_DoubleThenInt(t *testing.T) {
-	attrs := pcommon.NewMap()
-	dp := newSumDP(attrs, true)
-
-	dp.AggregateDouble(2.5)
-	assert.NotPanics(t, func() {
-		dp.AggregateInt(10)
-	})
-
-	dest := pmetric.NewNumberDataPoint()
-	dp.Copy(time.Now(), dest)
-
-	assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dest.ValueType())
-	assert.Equal(t, 12.5, dest.DoubleValue())
-}
-
-func TestSumDP_Interleaved(t *testing.T) {
-	attrs := pcommon.NewMap()
-	dp := newSumDP(attrs, false)
-
-	dp.AggregateInt(5)
-	dp.AggregateDouble(1.5)
-	dp.AggregateInt(10)
-	dp.AggregateDouble(3.5)
-
-	dest := pmetric.NewNumberDataPoint()
-	dp.Copy(time.Now(), dest)
-
-	assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dest.ValueType())
-	assert.Equal(t, 20.0, dest.DoubleValue())
+			assert.Equal(t, pcommon.NewTimestampFromTime(now), dest.Timestamp())
+			value, ok := dest.Attributes().Get("key")
+			assert.True(t, ok)
+			assert.Equal(t, "val", value.Str())
+		})
+	}
 }
