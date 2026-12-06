@@ -19,8 +19,9 @@ type QuerySample struct {
 	MaxRowsPerQuery uint64 `mapstructure:"max_rows_per_query"`
 
 	// Timeout bounds one query sample run, including its idle-blocker lookup. The next
-	// run starts on the first collection tick after this one ends, so a longer timeout
-	// means more time spent on the server. Zero means no timeout.
+	// run starts on the first collection tick at least a tenth of collection_interval
+	// after this one ends, so a longer timeout means more time spent on the server.
+	// Zero means no timeout.
 	Timeout time.Duration `mapstructure:"timeout"`
 
 	// prevent unkeyed literal initialization
