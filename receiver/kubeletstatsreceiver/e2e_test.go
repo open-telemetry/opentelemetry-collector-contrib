@@ -125,23 +125,21 @@ func TestE2EAllMetricGroups(t *testing.T) {
 }
 
 // TestE2ESemConvV0Schema runs the receiver with both semconv feature gates
-// explicitly disabled and checks that container.memory.* are emitted as the v0
-// gauges.
+// explicitly disabled and checks that the migrated memory metrics are gauges.
 func TestE2ESemConvV0Schema(t *testing.T) {
 	runSemConvE2E(t, "v0schema")
 }
 
 // TestE2ESemConvBothSchema runs the receiver with EmitV1K8sConventions enabled
-// and DontEmitV0K8sConventions disabled (double publish). The migrated
-// container.memory.* metrics keep their names and only change type, so the v1
-// sum is emitted and the v0 gauge is dropped to avoid duplicate metric names.
+// and DontEmitV0K8sConventions disabled. The v1 sums take precedence for the
+// migrated memory metrics that share their legacy names.
 func TestE2ESemConvBothSchema(t *testing.T) {
 	runSemConvE2E(t, "bothschema")
 }
 
 // TestE2ESemConvV1Schema runs the receiver with EmitV1K8sConventions and
-// DontEmitV0K8sConventions both enabled and checks that only the v1
-// container.memory.* sums are emitted.
+// DontEmitV0K8sConventions both enabled and checks that the migrated memory
+// metrics are v1 sums.
 func TestE2ESemConvV1Schema(t *testing.T) {
 	runSemConvE2E(t, "v1schema")
 }
