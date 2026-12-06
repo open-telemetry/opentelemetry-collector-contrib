@@ -101,7 +101,7 @@ By default (`UnderscoreEscapingWithSuffixes`), OTLP metric names and attributes 
 
 ## Setting resource attributes as metric labels
 
-By default, resource attributes are exported on the gauge metric `target_info` (or `<namespace>_target_info` when `namespace` is set) with value `1`. A `target_info` series is emitted only when both `service.name` (producing a non-empty `job`, or `<service.namespace>/<service.name>` when `service.namespace` is set) and a non-empty `service.instance.id` (`instance`) are present. Enable `--feature-gates=+pkg.prometheus.KeepIdentifyingResourceAttributes` to also keep `service.name`, `service.namespace`, and `service.instance.id` on `target_info` (formatted per `translation_strategy`).
+By default, resource attributes are exported on the gauge metric `target_info` (or `<namespace>_target_info` when `namespace` is set) with value `1`. A `target_info` series is emitted only when both `service.name` (producing a non-empty `job`, or `<service.namespace>/<service.name>` when `service.namespace` is set) and a non-empty `service.instance.id` (`instance`) are present.
 
 To filter or group by attributes on `target_info`, [join on `target_info`](https://prometheus.io/docs/prometheus/latest/querying/operators/#many-to-one-and-one-to-many-vector-matches):
 
