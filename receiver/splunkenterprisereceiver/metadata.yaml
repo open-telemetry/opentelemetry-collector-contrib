@@ -27,7 +27,7 @@ attributes:
     type: string
     requirement_level: recommended
   splunk.feature.health:
-    description: The Health (in color form) of a Splunk Feature from the Splunk Health Introspection Endpoint
+    description: The Splunk feature health color represented by this data point (red, yellow, or green)
     type: string
     requirement_level: recommended
   splunk.host:
@@ -177,11 +177,12 @@ metrics:
   #`services/server/health/splunkd/details`
   splunk.health:
     enabled: true
-    description: The status ('red', 'yellow', or 'green') of the Splunk server. Health of 'red' produces a 0 while all other colors produce a 1.
+    description: For each top-level Splunk feature, the value is 1 for its current health color (red, yellow, or green) and 0 for the other colors. All three colors are emitted on every scrape so each color series remains present; summing by splunk.feature.health counts features in each health color.
     stability: development
-    unit: "{status}"
-    gauge:
+    unit: "1"
+    sum:
       value_type: int
+      monotonic: false
     attributes: [splunk.feature, splunk.feature.health, splunk.splunkd.build, splunk.splunkd.version]
   splunk.indexer.avg.rate:
     enabled: false

@@ -1,0 +1,7 @@
+change_type: breaking
+component: receiver/splunk_enterprise
+note: >-
+  Emit `splunk.health` for each health color (`green`, `yellow`, and `red`) on every top-level feature at each scrape. The active color is `1`; the others are `0`. Nested subfeature reporting is disabled by default and can be enabled with `enable_health_feature_recursion: true`.
+issues: [39791]
+subtext:
+change_logs: [user]

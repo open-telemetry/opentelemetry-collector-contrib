@@ -1901,12 +1901,30 @@ func (s *splunkScraper) scrapeHealth(_ context.Context, now pcommon.Timestamp, i
 	if !s.conf.MetricsBuilderConfig.Metrics.SplunkHealth.Enabled {
 		return
 	}
-	i := info[typeCm].Entries[0].Content
+	var endpointType string
+	switch {
+	case s.conf.IdxEndpoint.Endpoint != "":
+		endpointType = typeIdx
+	case s.conf.SHEndpoint.Endpoint != "":
+		endpointType = typeSh
+	case s.conf.CMEndpoint.Endpoint != "":
+		endpointType = typeCm
+	default:
+		errs <- errors.New("no endpoint set for scraping")
+		return
+	}
+
+	serverInfo, ok := info[endpointType]
+	if !ok || len(serverInfo.Entries) == 0 {
+		errs <- errors.New("server info is missing for health metric")
+		return
+	}
+	i := serverInfo.Entries[0].Content
 
 	ept := apiDict[`SplunkHealth`]
 	var ha healthArtifacts
 
-	req, err := s.splunkClient.createAPIRequest(typeCm, ept)
+	req, err := s.splunkClient.createAPIRequest(endpointType, ept)
 	if err != nil {
 		errs <- err
 		return
@@ -1936,14 +1954,18 @@ func (s *splunkScraper) traverseHealthDetailFeatures(details healthDetails, now 
 	}
 
 	for k, feature := range details.Features {
-		if feature.Health != "red" {
-			s.settings.Logger.Debug(feature.Health)
-			s.mb.RecordSplunkHealthDataPoint(now, 1, k, feature.Health, i.Build, i.Version)
-		} else {
-			s.settings.Logger.Debug(feature.Health)
-			s.mb.RecordSplunkHealthDataPoint(now, 0, k, feature.Health, i.Build, i.Version)
+		s.settings.Logger.Debug(feature.Health)
+		// Emit all colors on every scrape so consumers can count features by health state.
+		for _, color := range []string{"green", "yellow", "red"} {
+			value := int64(0)
+			if color == feature.Health {
+				value++
+			}
+			s.mb.RecordSplunkHealthDataPoint(now, value, k, color, i.Build, i.Version)
 		}
-		s.traverseHealthDetailFeatures(feature, now, i)
+		if s.conf.EnableHealthFeatureRecursion {
+			s.traverseHealthDetailFeatures(feature, now, i)
+		}
 	}
 }
 

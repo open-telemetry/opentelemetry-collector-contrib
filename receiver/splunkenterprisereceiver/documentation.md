@@ -14,18 +14,18 @@ metrics:
 
 ### splunk.health
 
-The status ('red', 'yellow', or 'green') of the Splunk server. Health of 'red' produces a 0 while all other colors produce a 1.
+For each top-level Splunk feature, the value is 1 for its current health color (red, yellow, or green) and 0 for the other colors. All three colors are emitted on every scrape so each color series remains present; summing by splunk.feature.health counts features in each health color. 
 
-| Unit | Metric Type | Value Type | Stability |
-| ---- | ----------- | ---------- | --------- |
-| {status} | Gauge | Int | Development |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| 1 | Sum | Int | Unspecified | false | Development |
 
 #### Attributes
 
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | splunk.feature | The Feature name from the Splunk Health Introspection Endpoint | Any Str | Recommended | - |
-| splunk.feature.health | The Health (in color form) of a Splunk Feature from the Splunk Health Introspection Endpoint | Any Str | Recommended | - |
+| splunk.feature.health | The Splunk feature health color represented by this data point (red, yellow, or green) | Any Str | Recommended | - |
 | splunk.splunkd.build | The build number for this Splunk instance version | Any Str | Recommended | - |
 | splunk.splunkd.version | The splunkd version number | Any Str | Recommended | - |
 

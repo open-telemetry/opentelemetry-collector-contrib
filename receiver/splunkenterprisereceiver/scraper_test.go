@@ -264,6 +264,91 @@ func TestScrapeError(t *testing.T) {
 	require.True(t, scrapererror.IsPartialScrapeError(err), "scrape error is PartialScrapeError")
 }
 
+func TestTraverseHealthDetailFeaturesEmitsAllColors(t *testing.T) {
+	metricsCfg := metadata.NewDefaultMetricsBuilderConfig()
+	scraper := newSplunkMetricsScraper(receivertest.NewNopSettings(metadata.Type), &Config{MetricsBuilderConfig: metricsCfg})
+	now := pcommon.NewTimestampFromTime(time.Now())
+
+	scraper.traverseHealthDetailFeatures(healthDetails{
+		Features: map[string]healthDetails{
+			"search": {
+				Health: "yellow",
+				Features: map[string]healthDetails{
+					"cache": {Health: "red"},
+				},
+			},
+		},
+	}, now, infoContent{Build: "build", Version: "version"})
+
+	metrics := scraper.mb.Emit()
+	require.Equal(t, 1, metrics.ResourceMetrics().Len())
+	metric := metrics.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0)
+	require.Equal(t, "splunk.health", metric.Name())
+	require.Equal(t, pmetric.MetricTypeSum, metric.Type())
+	require.False(t, metric.Sum().IsMonotonic())
+	require.Equal(t, 3, metric.Sum().DataPoints().Len())
+
+	got := make(map[string]int64)
+	for i := 0; i < metric.Sum().DataPoints().Len(); i++ {
+		dp := metric.Sum().DataPoints().At(i)
+		color, ok := dp.Attributes().Get("splunk.feature.health")
+		require.True(t, ok)
+		feature, ok := dp.Attributes().Get("splunk.feature")
+		require.True(t, ok)
+		got[feature.Str()+":"+color.Str()] = dp.IntValue()
+	}
+	require.Equal(t, map[string]int64{
+		"search:green":  0,
+		"search:yellow": 1,
+		"search:red":    0,
+	}, got)
+}
+
+func TestTraverseHealthDetailFeaturesRecursesWhenEnabled(t *testing.T) {
+	metricsCfg := metadata.NewDefaultMetricsBuilderConfig()
+	cfg := &Config{MetricsBuilderConfig: metricsCfg, EnableHealthFeatureRecursion: true}
+	scraper := newSplunkMetricsScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	now := pcommon.NewTimestampFromTime(time.Now())
+
+	scraper.traverseHealthDetailFeatures(healthDetails{
+		Features: map[string]healthDetails{
+			"search": {
+				Health: "yellow",
+				Features: map[string]healthDetails{
+					"cache": {Health: "red"},
+				},
+			},
+		},
+	}, now, infoContent{})
+
+	metric := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0)
+	require.Equal(t, 6, metric.Sum().DataPoints().Len())
+	got := make(map[string]int64)
+	for i := 0; i < metric.Sum().DataPoints().Len(); i++ {
+		dp := metric.Sum().DataPoints().At(i)
+		feature, ok := dp.Attributes().Get("splunk.feature")
+		require.True(t, ok)
+		color, ok := dp.Attributes().Get("splunk.feature.health")
+		require.True(t, ok)
+		got[feature.Str()+":"+color.Str()] = dp.IntValue()
+	}
+	require.Equal(t, map[string]int64{
+		"search:green": 0, "search:yellow": 1, "search:red": 0,
+		"cache:green": 0, "cache:yellow": 0, "cache:red": 1,
+	}, got)
+}
+
+func TestScrapeHealthErrorsWhenServerInfoIsMissing(t *testing.T) {
+	metricsCfg := metadata.NewDefaultMetricsBuilderConfig()
+	cfg := &Config{MetricsBuilderConfig: metricsCfg}
+	cfg.CMEndpoint.Endpoint = "http://localhost:8089"
+	scraper := newSplunkMetricsScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	errs := make(chan error, 1)
+
+	scraper.scrapeHealth(t.Context(), pcommon.NewTimestampFromTime(time.Now()), infoDict{typeCm: {}}, errs)
+	require.EqualError(t, <-errs, "server info is missing for health metric")
+}
+
 func TestScrapeCustomSearchesUnconfiguredEndpoint(t *testing.T) {
 	ts := createMockServer()
 	defer ts.Close()
