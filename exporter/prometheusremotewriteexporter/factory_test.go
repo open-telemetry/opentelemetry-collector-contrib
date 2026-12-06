@@ -7,12 +7,16 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/configtls"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exportertest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusremotewriteexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
@@ -120,4 +124,60 @@ func Test_createMetricsExporter_disableResourceToTelemetryConversion(t *testing.
 	exp, err := createMetricsExporter(t.Context(), exportertest.NewNopSettings(metadata.Type), cfg)
 	assert.NoError(t, err)
 	assert.NotNil(t, exp)
+}
+
+func TestTopLevelHTTPSettingsDeprecationWarning(t *testing.T) {
+	t.Parallel()
+
+	const endpoint = "https://example.com/api/v1/write"
+	tests := []struct {
+		name     string
+		conf     map[string]any
+		wantKeys []any
+	}{
+		{
+			name: "flat-only configuration",
+			conf: map[string]any{
+				"endpoint": endpoint,
+				"headers":  map[string]any{"Authorization": "Bearer example"},
+				"timeout":  "15s",
+			},
+			wantKeys: []any{"endpoint", "headers"},
+		},
+		{
+			name: "nested HTTP with exporter timeout",
+			conf: map[string]any{
+				"http":    map[string]any{"endpoint": endpoint},
+				"timeout": "15s",
+			},
+		},
+		{
+			name: "exporter timeout only",
+			conf: map[string]any{"timeout": "15s"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			factory := NewFactory()
+			cfg := factory.CreateDefaultConfig()
+			require.NoError(t, confmap.NewFromStringMap(tt.conf).Unmarshal(cfg))
+
+			core, logs := observer.New(zap.WarnLevel)
+			set := exportertest.NewNopSettings(metadata.Type)
+			set.Logger = zap.New(core)
+			exp, err := factory.CreateMetrics(t.Context(), set, cfg)
+			require.NoError(t, err)
+			require.NoError(t, exp.Shutdown(t.Context()))
+
+			warnings := logs.FilterMessageSnippet("Top-level HTTP client settings are deprecated").All()
+			if len(tt.wantKeys) == 0 {
+				assert.Empty(t, warnings)
+				return
+			}
+			require.Len(t, warnings, 1)
+			assert.Equal(t, zap.WarnLevel, warnings[0].Level)
+			assert.Equal(t, tt.wantKeys, warnings[0].ContextMap()["settings"])
+		})
+	}
 }
