@@ -111,9 +111,7 @@ app_ads_ad_requests_total * on (job, instance) group_left target_info{k8s_namesp
 sum by (k8s_namespace_name) (app_ads_ad_requests_total * on (job, instance) group_left(k8s_namespace_name) target_info)
 ```
 
-To copy resource attributes directly onto metric labels instead of joining:
-
-1. **Using `resource_constant_labels`** (keeps translated attribute names; supports `*` and `?` wildcards in `included`/`excluded`):
+To copy resource attributes directly onto metric labels instead of joining, use `resource_constant_labels` (keeps translated attribute names; supports `*` and `?` wildcards in `included`/`excluded`):
 
 ```yaml
 exporters:
@@ -130,25 +128,6 @@ exporters:
 app_ads_ad_requests_total{k8s_namespace_name="my-namespace"}
 
 sum by (k8s_namespace_name) (app_ads_ad_requests_total)
-```
-
-2. **Using the `transform` processor** (when renaming or deriving labels):
-
-```yaml
-processors:
-  transform:
-    metric_statements:
-      - context: datapoint
-        statements:
-          - set(attributes["namespace"], resource.attributes["k8s.namespace.name"])
-          - set(attributes["container"], resource.attributes["k8s.container.name"])
-          - set(attributes["pod"], resource.attributes["k8s.pod.name"])
-```
-
-```promql
-app_ads_ad_requests_total{namespace="my-namespace"}
-
-sum by (namespace) (app_ads_ad_requests_total)
 ```
 
 ## Self-Observability
