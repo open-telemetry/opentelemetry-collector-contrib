@@ -6,17 +6,20 @@ $defs:
         description: Password holds the password to use for client authentication.
         $ref: go.opentelemetry.io/collector/config/configopaque.string
       password_file:
-        description: PasswordFile points to a file that contains the password. If set, takes precedence over Password. The file is watched for changes.
+        description: PasswordFile points to a file that contains the password. If
+          set, takes precedence over Password. The file is watched for changes.
         type: string
       secret_provider:
-        description: SecretProvider references an external extension that supplies credentials as a JSON secret.
+        description: SecretProvider references an external extension that supplies
+          credentials as a JSON secret.
         x-pointer: true
         $ref: secret_provider_config
       username:
         description: Username holds the username to use for client authentication.
         type: string
       username_file:
-        description: UsernameFile points to a file that contains the username. If set, takes precedence over Username. The file is watched for changes.
+        description: UsernameFile points to a file that contains the username. If
+          set, takes precedence over Username. The file is watched for changes.
         type: string
   htpasswd_settings:
     type: object
@@ -28,11 +31,14 @@ $defs:
         description: Inline contents of the htpasswd file.
         type: string
       secret_provider:
-        description: SecretProvider references an external extension that supplies the htpasswd content.
+        description: SecretProvider references an external extension that supplies
+          the htpasswd content.
         x-pointer: true
         $ref: secret_provider_config
   secret_provider_config:
-    description: SecretProviderConfig references an external secret-providing extension by component ID. The referenced extension must implement the SecretProvider interface.
+    description: SecretProviderConfig references an external secret-providing extension
+      by component ID. The referenced extension must implement the SecretProvider
+      interface.
     type: object
     properties:
       id:
@@ -40,10 +46,12 @@ $defs:
         type: string
         x-customType: go.opentelemetry.io/collector/component.ID
       password_key:
-        description: PasswordKey is the JSON key for the password in the secret value (client_auth only).
+        description: PasswordKey is the JSON key for the password in the secret value
+          (client_auth only).
         type: string
       username_key:
-        description: UsernameKey is the JSON key for the username in the secret value (client_auth only).
+        description: UsernameKey is the JSON key for the username in the secret value
+          (client_auth only).
         type: string
 type: object
 properties:
