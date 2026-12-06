@@ -162,11 +162,6 @@ func TestScraperWithV1K8sConventions(t *testing.T) {
 			}
 			require.Equal(t, wantMetricCounts, found)
 
-			// The golden file covers only container resources.
-			md.ResourceMetrics().RemoveIf(func(rm pmetric.ResourceMetrics) bool {
-				_, ok := rm.Resource().Attributes().Get("k8s.container.name")
-				return !ok
-			})
 			expectedFile := filepath.Join("testdata", "scraper", "test_scraper_with_v1_k8s_conventions_expected.yaml")
 
 			// Uncomment to regenerate '*_expected.yaml' files
