@@ -34,7 +34,7 @@ telemetry:
       enabled: true
       description: Number of statsd metrics received.
       stability: development
-      unit: "1"
+      unit: "{metric}"
       sum:
         value_type: int
         monotonic: true
