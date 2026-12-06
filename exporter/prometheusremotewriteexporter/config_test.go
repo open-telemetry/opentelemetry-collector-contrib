@@ -291,7 +291,7 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 		checkDefaults       bool
 	}{
 		{
-			name:               "gate disabled, http block set overrides flat",
+			name:               "gate disabled, flat endpoint with http block rejected",
 			featureGateEnabled: false,
 			conf: map[string]any{
 				"endpoint": flatEndpoint,
@@ -300,12 +300,33 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 					"endpoint": httpEndpoint,
 				},
 			},
-			wantEndpoint: httpEndpoint,
-			// The top-level timeout configures the exporter timeout of each attempt, and http.timeout
-			// follows it when it is not set.
-			wantTimeout:         flatTimeout,
-			wantExporterTimeout: flatTimeout,
-			checkDefaults:       true,
+			wantErr: "top-level HTTP client settings (endpoint) cannot be combined with the 'http' block",
+		},
+		{
+			name:               "gate disabled, partial http block with flat endpoint rejected",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"endpoint": flatEndpoint,
+				"http": map[string]any{
+					"headers": map[string]any{
+						"Authorization": "ApiKey token",
+					},
+				},
+			},
+			wantErr: "top-level HTTP client settings (endpoint) cannot be combined with the 'http' block",
+		},
+		{
+			name:               "gate disabled, flat headers with http endpoint rejected",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"headers": map[string]any{
+					"Authorization": "ApiKey token",
+				},
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantErr: "top-level HTTP client settings (headers) cannot be combined with the 'http' block",
 		},
 		{
 			name:               "gate disabled, http.timeout set without timeout",

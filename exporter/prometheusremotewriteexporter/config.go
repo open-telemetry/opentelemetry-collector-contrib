@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/textproto"
 	"slices"
+	"strings"
 
 	remoteapi "github.com/prometheus/client_golang/exp/api/remote"
 	"go.opentelemetry.io/collector/component"
@@ -211,6 +212,15 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 			return fmt.Errorf("top-level HTTP client settings are not allowed when feature gate %s is enabled; move them under the 'http' block",
 				metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate.ID())
 		}
+	} else if conf.IsSet("http") && hasTopLevelHTTPClientSettings(conf) {
+		keys := make([]string, 0, len(topLevelHTTPClientKeys))
+		for _, key := range topLevelHTTPClientKeys {
+			if conf.IsSet(key) {
+				keys = append(keys, key)
+			}
+		}
+		return fmt.Errorf("top-level HTTP client settings (%s) cannot be combined with the 'http' block; move them under 'http' or remove the 'http' block",
+			strings.Join(keys, ", "))
 	}
 
 	return nil
