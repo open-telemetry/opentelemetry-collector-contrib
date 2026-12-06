@@ -19,7 +19,27 @@ data:
         endpoint: "https://${env:K8S_NODE_IP}:10250"
         collection_interval: 20s
         metric_groups:
+        - pod
         - container
+        # With EmitV1K8sConventions, the k8s.{pod,container}.{cpu,memory}.{limit,request}.utilization
+        # metrics are enabled automatically along with their legacy counterparts.
+        metrics:
+          k8s.pod.cpu_limit_utilization:
+            enabled: true
+          k8s.pod.cpu_request_utilization:
+            enabled: true
+          k8s.pod.memory_limit_utilization:
+            enabled: true
+          k8s.pod.memory_request_utilization:
+            enabled: true
+          k8s.container.cpu_limit_utilization:
+            enabled: true
+          k8s.container.cpu_request_utilization:
+            enabled: true
+          k8s.container.memory_limit_utilization:
+            enabled: true
+          k8s.container.memory_request_utilization:
+            enabled: true
     service:
       telemetry:
         logs:
