@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 	"go.opentelemetry.io/collector/exporter/otlpexporter"
@@ -199,6 +200,26 @@ func TestWrappedExporterHasEndpointAttribute(t *testing.T) {
 	successValue, found = wrappedExp.failureAttr.Value("success")
 	require.True(t, found, "failure attr should have success field")
 	assert.False(t, successValue.AsBool())
+}
+
+func TestDefaultConfigBackOff(t *testing.T) {
+	t.Run("retry is disabled but backoff fields hold the standard defaults", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+
+		expected := configretry.NewDefaultBackOffConfig()
+		expected.Enabled = false
+		assert.Equal(t, expected, cfg.BackOffConfig)
+	})
+	t.Run("enabling retry_on_failure alone keeps the standard backoff defaults", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		cm := confmap.NewFromStringMap(map[string]any{
+			"retry_on_failure": map[string]any{"enabled": true},
+		})
+		require.NoError(t, cm.Unmarshal(cfg))
+
+		assert.Equal(t, configretry.NewDefaultBackOffConfig(), cfg.BackOffConfig)
+		assert.NoError(t, cfg.BackOffConfig.Validate())
+	})
 }
 
 func TestBuildExporterResilienceOptions(t *testing.T) {
