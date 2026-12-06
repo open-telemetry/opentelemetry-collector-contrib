@@ -49,6 +49,11 @@ func createDefaultConfig() component.Config {
 	idleConnTimeout := 30 * time.Second
 	timeout := 10 * time.Second
 	clientConfig := confighttp.NewDefaultClientConfig()
+	// Response bodies are only drained or quoted in error messages, so cap how much is read.
+	clientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{
+		MaxSize:        defaultMaxResponseBodySize,
+		MaxSizeHandler: "truncate",
+	})
 	clientConfig.Timeout = defaultHTTPTimeout
 	clientConfig.Keepalive = configoptional.Some(confighttp.KeepaliveClientConfig{
 		MaxIdleConns:        maxConnCount,
@@ -181,3 +186,6 @@ func createLogsExporter(
 
 	return le, nil
 }
+
+// defaultMaxResponseBodySize is the default limit, in bytes, on how much of a response body is read.
+const defaultMaxResponseBodySize = 1 << 20 // 1 MiB
