@@ -93,11 +93,7 @@ Exemplar export depends on the negotiated scrape format:
 
 ## Feature Gates
 
-Component feature gates are listed in [documentation.md](./documentation.md#feature-gates). From [pkg/translator/prometheus/documentation.md](../../pkg/translator/prometheus/documentation.md#feature-gates), only `pkg.prometheus.KeepIdentifyingResourceAttributes` applies to this exporter. Toggle gates with `--feature-gates=+<gate>` or `--feature-gates=-<gate>`:
-
-- `exporter.prometheus.DisableResourceToTelemetryConversion` (`beta`, enabled by default): Disables `resource_to_telemetry_conversion` in favor of `resource_constant_labels`. Disable temporarily only while migrating configs.
-- `exporter.prometheus.DisableSendingQueue` (`alpha`, disabled by default): Rejects configs containing the deprecated `sending_queue` block. Enable to check configs ahead of removal.
-- `pkg.prometheus.KeepIdentifyingResourceAttributes` (`alpha`, disabled by default): Keeps `service.name`, `service.namespace`, and `service.instance.id` on `target_info` in addition to `job` and `instance`. Enable if queries read `service.*` directly on `target_info`.
+Component feature gates are listed in [documentation.md](./documentation.md#feature-gates). From [pkg/translator/prometheus/documentation.md](../../pkg/translator/prometheus/documentation.md#feature-gates), only `pkg.prometheus.KeepIdentifyingResourceAttributes` applies to this exporter. Toggle gates with `--feature-gates=+<gate>` or `--feature-gates=-<gate>`.
 
 ## Metric names and labels normalization
 
