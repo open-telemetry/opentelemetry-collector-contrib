@@ -18,6 +18,7 @@ import (
 	"github.com/cespare/xxhash/v2"
 	"github.com/prometheus/common/model"
 	"github.com/prometheus/otlptranslator"
+	promLabels "github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/model/timestamp"
 	"github.com/prometheus/prometheus/model/value"
 	"github.com/prometheus/prometheus/prompb"
@@ -27,6 +28,7 @@ import (
 	"go.uber.org/multierr"
 
 	prometheustranslator "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheus"
+	internalmetadata "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheusremotewrite/internal/metadata"
 )
 
 const (
@@ -352,7 +354,7 @@ func (c *prometheusConverter) addHistogramDataPoints(dataPoints pmetric.Histogra
 			if pt.Flags().NoRecordedValue() {
 				bucket.Value = math.Float64frombits(value.StaleNaN)
 			}
-			boundStr := strconv.FormatFloat(bound, 'f', -1, 64)
+			boundStr := formatFloatLabel(bound)
 			labels := createLabels(baseName+bucketStr, baseLabels, leStr, boundStr)
 			ts := c.addSample(bucket, labels)
 
@@ -530,7 +532,7 @@ func (c *prometheusConverter) addSummaryDataPoints(dataPoints pmetric.SummaryDat
 			if pt.Flags().NoRecordedValue() {
 				quantile.Value = math.Float64frombits(value.StaleNaN)
 			}
-			percentileStr := strconv.FormatFloat(qt.Quantile(), 'f', -1, 64)
+			percentileStr := formatFloatLabel(qt.Quantile())
 			qtlabels := createLabels(baseName, baseLabels, quantileStr, percentileStr)
 			c.addSample(quantile, qtlabels)
 		}
@@ -723,4 +725,15 @@ func selectTargetInfoResources(candidates []targetInfoCandidate, settings Settin
 // convertTimeStamp converts OTLP timestamp in ns to timestamp in ms
 func convertTimeStamp(timestamp pcommon.Timestamp) int64 {
 	return timestamp.AsTime().UnixNano() / (int64(time.Millisecond) / int64(time.Nanosecond))
+}
+
+// formatFloatLabel formats a histogram bucket bound (le) or summary quantile
+// label value. With the pkg.prometheusremotewrite.OpenMetricsFloatLabels
+// feature gate enabled it uses the OpenMetrics format Prometheus itself
+// writes (e.g. "900.0"); otherwise it keeps the previous format (e.g. "900").
+func formatFloatLabel(f float64) string {
+	if internalmetadata.PkgPrometheusremotewriteOpenMetricsFloatLabelsFeatureGate.IsEnabled() {
+		return promLabels.FormatOpenMetricsFloat(f)
+	}
+	return strconv.FormatFloat(f, 'f', -1, 64)
 }

@@ -1,5 +1,18 @@
+type: prometheusremotewrite
+
 status:
   disable_codecov_badge: true
   class: "pkg"
   codeowners:
     active: [Aneurysm9, dashpole]
+
+feature_gates:
+  - id: pkg.prometheusremotewrite.OpenMetricsFloatLabels
+    stage: alpha
+    description: >-
+      When enabled, histogram bucket bounds (le) and summary quantiles
+      (quantile) are formatted as OpenMetrics floats (e.g. "900.0" instead
+      of "900"), matching what Prometheus itself writes. This changes series
+      identity for affected labels.
+    from_version: v0.167.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/33402
