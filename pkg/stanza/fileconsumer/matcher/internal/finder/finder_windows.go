@@ -49,17 +49,27 @@ func pathExcluded(excludes []string, path string) bool {
 	return false
 }
 
+func isPathSeparator(c byte) bool {
+	return c == '\\' || c == '/'
+}
+
 // fixUNCPath corrects UNC path corruption that occurs when doublestar's path.Join
-// collapses // to /. If the pattern starts with \\ (UNC) but the match only has \,
-// we restore the UNC prefix.
+// collapses leading separators. Windows accepts UNC prefixes written with any
+// combination of '/' and '\' (e.g. //server/share, \/server/share, /\server/share),
+// but doublestar may return matches with a single leading separator. If the pattern
+// starts with two separators, restore the '\\' UNC prefix on the match.
 func fixUNCPath(pattern, match string) string {
-	// Check if pattern is a UNC path (starts with \\)
-	if len(pattern) >= 2 && pattern[0] == '\\' && pattern[1] == '\\' {
-		// Check if match is corrupted (starts with single \ instead of \\)
-		if len(match) >= 1 && match[0] == '\\' && (len(match) == 1 || match[1] != '\\') {
-			// Restore the missing backslash
-			return `\` + match
-		}
+	// Check if pattern is a UNC path (starts with two separators of either kind)
+	if len(pattern) < 2 || !isPathSeparator(pattern[0]) || !isPathSeparator(pattern[1]) {
+		return match
+	}
+	// Match already has the UNC prefix
+	if len(match) >= 2 && match[0] == '\\' && match[1] == '\\' {
+		return match
+	}
+	// Match lost a leading separator; restore the UNC prefix
+	if len(match) >= 1 && isPathSeparator(match[0]) {
+		return `\\` + strings.TrimLeft(match, `/\`)
 	}
 	return match
 }

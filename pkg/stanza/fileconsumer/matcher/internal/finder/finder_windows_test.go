@@ -37,6 +37,36 @@ func TestFixUNCPath(t *testing.T) {
 			expected: `\\server\share\file.log`,
 		},
 		{
+			name:     "Forward-slash UNC pattern with collapsed match",
+			pattern:  `//server/share/*.log`,
+			match:    `\server\share\file.log`,
+			expected: `\\server\share\file.log`,
+		},
+		{
+			name:     "Forward-slash UNC pattern with forward-slash match",
+			pattern:  `//server/share/*.log`,
+			match:    `/server/share/file.log`,
+			expected: `\\server/share/file.log`,
+		},
+		{
+			name:     "Mixed-slash UNC pattern (backslash-forward)",
+			pattern:  `\/server/share/*.log`,
+			match:    `\server\share\file.log`,
+			expected: `\\server\share\file.log`,
+		},
+		{
+			name:     "Mixed-slash UNC pattern (forward-backslash)",
+			pattern:  `/\server/share/*.log`,
+			match:    `\server\share\file.log`,
+			expected: `\\server\share\file.log`,
+		},
+		{
+			name:     "Single leading separator pattern is not UNC",
+			pattern:  `/server/share/*.log`,
+			match:    `\server\share\file.log`,
+			expected: `\server\share\file.log`,
+		},
+		{
 			name:     "Non-UNC pattern with local path",
 			pattern:  `C:\Users\*.txt`,
 			match:    `C:\Users\file.txt`,
