@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"sync"
+	"syscall"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -26,7 +27,7 @@ import (
 
 const (
 	// maxUnreadableEntries limits the number of paths tracked in the unreadable map
-	// to prevent memory issues when many files have permission errors.
+	// to prevent memory issues when many files have persistent open errors.
 	maxUnreadableEntries = 10000
 )
 
@@ -256,7 +257,7 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 }
 
 // makeFingerprint opens `path` and computes a fingerprint for the file
-// and contains logic to only log file permission errors once per file per startup
+// and contains logic to only log persistent open errors once per file per startup
 func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.File) {
 	// Normalize the path to handle Windows UNC paths correctly
 	normalizedPath, wasCorrupted := normalizePath(path)
@@ -265,8 +266,8 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 	}
 	file, err := openFile(normalizedPath)
 	if err != nil {
-		// If a file is unreadable due to permissions error, store path in map and log error once (unless in debug mode)
-		if errors.Is(err, fs.ErrPermission) {
+		// If a file cannot be opened due to a persistent error, store path in map and log error once (unless in debug mode)
+		if isPersistentOpenError(err) {
 			_, seen := m.unreadable[path]
 			if !seen {
 				// Limit map size to prevent unbounded growth
@@ -276,7 +277,7 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 				m.set.Logger.Error("Failed to open file - unreadable", zap.Error(err), zap.String("original_path", path), zap.String("normalized_path", normalizedPath))
 			}
 		} else {
-			// For non-permission errors, always log
+			// For other errors, always log
 			m.set.Logger.Error("Failed to open file", zap.Error(err), zap.String("original_path", path), zap.String("normalized_path", normalizedPath))
 		}
 		return nil, nil
@@ -304,6 +305,17 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 		return nil, nil
 	}
 	return fp, file
+}
+
+// isPersistentOpenError reports whether an open failure is expected to repeat
+// on every poll until the underlying problem is fixed, such as a permission
+// error, a missing target (e.g. a dangling symlink), or a symlink loop.
+// Transient errors like a file deleted between matching and opening are not
+// included and continue to be logged on every occurrence.
+func isPersistentOpenError(err error) bool {
+	return errors.Is(err, fs.ErrPermission) ||
+		errors.Is(err, fs.ErrNotExist) ||
+		errors.Is(err, syscall.ELOOP)
 }
 
 // stampLastObserved populates LastObservedPath and LastObservedMtime on the
