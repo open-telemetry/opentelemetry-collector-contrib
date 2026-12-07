@@ -116,8 +116,6 @@ This metric is available when running on Windows via PDH or when the receiver is
 
 Number of pages split as a result of overflowing index pages.
 
-This metric is only available when running on Windows.
-
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | {pages}/s | Gauge | Double | Development |
@@ -421,6 +419,22 @@ Number of execution errors.
 | ---- | ----------- | ---------- | --------- |
 | {errors} | Gauge | Int | Development |
 
+### sqlserver.database.file.size
+
+Size of database files.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server. FILESTREAM containers report a size of 0.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| By | Gauge | Int | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| file_type | The type of file being monitored. | Any Str | Recommended | - |
+
 ### sqlserver.database.full_scan.rate
 
 The number of unrestricted full table or index scans.
@@ -509,6 +523,16 @@ TempDB version store size.
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | kBy | Gauge | Double | Development |
+
+### sqlserver.database.transactions.active
+
+Number of active transactions in the database.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {transactions} | Gauge | Int | Development |
 
 ### sqlserver.deadlock.rate
 
@@ -849,6 +873,12 @@ This metric is only available when the receiver is configured to directly connec
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | {wait} | Sum | Int | Cumulative | true | Development |
 
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| sqlserver.workload_group.name | The name of the SQL Server Resource Governor workload group. | Any Str | Recommended | - |
+
 ### sqlserver.lock.wait_time.total
 
 Total wait time in seconds for locks since the last server restart.
@@ -938,6 +968,12 @@ Total memory in use.
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | kBy | Sum | Double | Cumulative | false | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| sqlserver.resource_pool.name | The name of the SQL Server Resource Governor resource pool. | Any Str | Recommended | - |
 
 ### sqlserver.os.wait.duration
 

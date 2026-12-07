@@ -52,8 +52,12 @@ The following settings are optional:
   `max_connections` on accept instead of queueing them. Use this for long-lived
   clients behind a load balancer, which would otherwise wait on a slot that may
   never free; a refused client reconnects, possibly to another instance.
-  Requires `max_connections` to be greater than `0`.
-  Refusals are counted by `otelcol_fluent_refused_connections`.
+  Requires `max_connections` to be greater than `0`. Clients should enable
+  acknowledgements (for example `require_ack_response true` in Fluentd's
+  `out_forward`, or `Require_ack_response On` in Fluent Bit). A chunk written
+  before the connection is refused is otherwise lost, because the client has no
+  way to know it was dropped. Refusals are counted by
+  `otelcol_fluent_refused_connections`.
 
 ## Data Conversion
 
