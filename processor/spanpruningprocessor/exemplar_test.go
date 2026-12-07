@@ -129,6 +129,25 @@ func TestUpdateExemplarThreshold_NoopWhenNoPriorTh(t *testing.T) {
 	assert.Equal(t, original, span.TraceState().AsRaw(), "TraceState should be unchanged when no prior th is present")
 }
 
+func TestUpdateExemplarThreshold_ZeroCount(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		incoming string
+		want     string
+	}{
+		{name: "zero count only", incoming: "ot=zc:1", want: "ot=zc:1"},
+		{name: "zero count with rv", incoming: "ot=rv:abcdef01234567;zc:1", want: "ot=rv:abcdef01234567;zc:1"},
+		{name: "zero count drops conflicting th", incoming: "ot=th:8;zc:1", want: "ot=zc:1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			span := ptrace.NewSpan()
+			span.TraceState().FromRaw(tc.incoming)
+			updateExemplarThreshold(span, 10, 100)
+			assert.Equal(t, tc.want, span.TraceState().AsRaw())
+		})
+	}
+}
+
 func TestUpdateExemplarThreshold_NoopWhenEmptyTraceState(t *testing.T) {
 	span := ptrace.NewSpan()
 	updateExemplarThreshold(span, 10, 100)
