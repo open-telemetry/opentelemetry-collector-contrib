@@ -393,6 +393,9 @@ func getSharedPolicyEvaluator(settings component.TelemetrySettings, cfg *sharedP
 		if nafCfg.MaxValue != 0 {
 			maxValuePtr = &nafCfg.MaxValue
 		}
+		if minValuePtr == nil && maxValuePtr == nil {
+			return nil, errors.New("numeric_attribute requires a non-zero min_value or max_value")
+		}
 		return sampling.NewNumericAttributeFilter(settings, nafCfg.Key, minValuePtr, maxValuePtr, nafCfg.InvertMatch), nil
 	case Probabilistic:
 		pCfg := cfg.ProbabilisticCfg
