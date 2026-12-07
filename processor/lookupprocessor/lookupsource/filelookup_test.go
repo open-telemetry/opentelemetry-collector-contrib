@@ -605,3 +605,26 @@ func TestFileLookupDeferredFirstLoadIsNotAReload(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 	assert.Zero(t, callbacks.Load(), "completing the first load must not count as a reload")
 }
+
+func TestFileLookupConfirmsRetriedFirstLoadWithoutReloadInterval(t *testing.T) {
+	path := writeFile(t, "v1")
+	var parses atomic.Int64
+	// The first parse rewrites the file once, so Start publishes an unconfirmed
+	// retry read. With no reload interval nothing else would ever read the file.
+	parse := func(content []byte) (map[string]any, error) {
+		if parses.Add(1) == 1 {
+			require.NoError(t, os.WriteFile(path, []byte("rewritten"), 0o600))
+			bumpModTime(t, path)
+		}
+		return contentParser(content)
+	}
+	fl := NewFileLookup(FileLookupSettings{Path: path, Parse: parse})
+	fl.retryInterval = 10 * time.Millisecond
+	require.NoError(t, fl.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { require.NoError(t, fl.Shutdown(t.Context())) }()
+
+	require.Eventually(t, func() bool { return parses.Load() == 3 }, 5*time.Second, 10*time.Millisecond,
+		"an unconfirmed first load must be read again")
+	require.Never(t, func() bool { return parses.Load() > 3 }, 200*time.Millisecond, 10*time.Millisecond,
+		"the retry must stop after a clean read")
+}

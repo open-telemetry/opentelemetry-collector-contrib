@@ -51,12 +51,14 @@ type FileLookup struct {
 	retryInterval time.Duration
 
 	// stamp identifies the file version behind data, stampSettled says whether
-	// it was taken late enough after the file's last change to be trusted, and
-	// loaded says whether any data has been published. Only load writes them,
-	// and load runs on one goroutine at a time (Start, then the reload loop).
+	// it was taken late enough after the file's last change to be trusted,
+	// loaded says whether any data has been published, and unconfirmed says the
+	// published data came from the retry read. Only load writes them, and load
+	// runs on one goroutine at a time (Start, then the reload loop).
 	stamp        fileStamp
 	stampSettled bool
 	loaded       bool
+	unconfirmed  bool
 
 	mu   sync.RWMutex
 	data map[string]any
@@ -109,7 +111,7 @@ func (f *FileLookup) load() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	settled := true
+	retried := false
 	if !after.matches(stamp) {
 		if data, err = f.read(); err != nil {
 			return false, err
@@ -122,17 +124,17 @@ func (f *FileLookup) load() (bool, error) {
 			f.stamp, f.stampSettled = fileStamp{}, false
 			return false, nil
 		}
-		// The file was moving a moment ago, so read it again next tick.
-		stamp, settled = after, false
+		stamp, retried = after, true
 	}
 
 	f.mu.Lock()
 	f.data = data
 	f.mu.Unlock()
 
-	f.loaded = true
+	// The file was moving a moment ago, so a retry read is read again next tick.
+	f.loaded, f.unconfirmed = true, retried
 	f.stamp = stamp
-	f.stampSettled = settled && stamp.settledAt(f.now())
+	f.stampSettled = !retried && stamp.settledAt(f.now())
 	return true, nil
 }
 
@@ -161,15 +163,20 @@ func (f *FileLookup) read() (map[string]any, error) {
 
 // Start loads the file once and, if ReloadInterval > 0, starts the reload loop.
 // A file still being written at Start does not fail it: the source starts empty
-// and retries until a clean read, then reloads on ReloadInterval if set.
+// and retries until a clean read, then reloads on ReloadInterval if set. Without
+// a ReloadInterval, a first load that needed the retry read is also read again
+// until a clean read confirms it.
 func (f *FileLookup) Start(_ context.Context, _ component.Host) error {
 	if _, err := f.load(); err != nil {
 		return err
 	}
 	interval := f.reloadInterval
-	if !f.loaded {
+	switch {
+	case !f.loaded:
 		f.logger.Warn("lookup file changed while it was being read; starting empty and retrying",
 			zap.String("path", f.path))
+		interval = f.retryInterval
+	case f.unconfirmed && f.reloadInterval <= 0:
 		interval = f.retryInterval
 	}
 	if interval <= 0 {
@@ -202,16 +209,19 @@ func (f *FileLookup) reloadLoop(ctx context.Context, interval time.Duration) {
 			} else if !changed {
 				continue
 			}
-			if !wasLoaded {
-				// Completing the first load is not a reload. Once it is done, stop
-				// or settle into the configured interval.
-				if !f.loaded {
-					continue
-				}
-				if f.reloadInterval <= 0 {
+			if f.reloadInterval <= 0 {
+				// Only retrying until a clean first load; there are no reloads.
+				if f.loaded && !f.unconfirmed {
 					return
 				}
-				ticker.Reset(f.reloadInterval)
+				continue
+			}
+			if !wasLoaded {
+				// Completing the first load is not a reload. Once it is done,
+				// settle into the configured interval.
+				if f.loaded {
+					ticker.Reset(f.reloadInterval)
+				}
 				continue
 			}
 			if f.onReload != nil {
