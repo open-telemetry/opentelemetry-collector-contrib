@@ -259,7 +259,7 @@ func TestLoadLegacyJSON(t *testing.T) {
 	require.Equal(t, testData, reloaded)
 }
 
-func TestLoadLegacyJSONLogsDeprecationWarning(t *testing.T) {
+func TestLoadLegacyJSONLogsRewriteNotice(t *testing.T) {
 	testData := []*reader.Metadata{
 		{
 			Fingerprint: fingerprint.New([]byte("test-file")),
@@ -276,18 +276,27 @@ func TestLoadLegacyJSONLogsDeprecationWarning(t *testing.T) {
 	}
 	require.NoError(t, p.Set(t.Context(), knownFilesKey, buf.Bytes()))
 
-	// JSON load warns once.
-	core, logs := observer.New(zap.WarnLevel)
+	const notice = "legacy JSON checkpoint"
+
+	// JSON load logs the notice once.
+	core, logs := observer.New(zap.InfoLevel)
 	_, err := Load(t.Context(), p, zap.New(core))
 	require.NoError(t, err)
-	assert.Equal(t, 1, logs.FilterMessageSnippet("deprecated").Len(), "expected a deprecation warning when reading a JSON checkpoint")
+	require.Equal(t, 1, logs.FilterMessageSnippet(notice).Len())
+	assert.Equal(t, zap.InfoLevel, logs.FilterMessageSnippet(notice).All()[0].Level)
 
-	// After rewrite to protobuf, load does not warn.
+	// LoadKey, used for archives, stays quiet.
+	core, logs = observer.New(zap.InfoLevel)
+	_, err = LoadKey(t.Context(), p, knownFilesKey, zap.New(core))
+	require.NoError(t, err)
+	assert.Equal(t, 0, logs.Len())
+
+	// After rewrite to protobuf, load does not log.
 	require.NoError(t, Save(t.Context(), p, testData))
-	core, logs = observer.New(zap.WarnLevel)
+	core, logs = observer.New(zap.InfoLevel)
 	_, err = Load(t.Context(), p, zap.New(core))
 	require.NoError(t, err)
-	assert.Equal(t, 0, logs.FilterMessageSnippet("deprecated").Len(), "protobuf checkpoint load must not warn")
+	assert.Equal(t, 0, logs.Len())
 }
 
 // TestMigrateHeaderAttributesWithProtobuf ensures deprecated header attributes

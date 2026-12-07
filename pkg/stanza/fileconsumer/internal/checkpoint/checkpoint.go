@@ -28,23 +28,33 @@ func Save(ctx context.Context, persister operator.Persister, rmds []*reader.Meta
 // Load loads the most recent set of files from the database
 // Tries protobuf first, falls back to JSON for checkpoints written by older versions
 func Load(ctx context.Context, persister operator.Persister, logger *zap.Logger) ([]*reader.Metadata, error) {
-	return LoadKey(ctx, persister, knownFilesKey, logger)
+	rmds, legacyJSON, err := loadKey(ctx, persister, knownFilesKey, logger)
+	if legacyJSON && err == nil {
+		logger.Info("Loaded a legacy JSON checkpoint; it will be rewritten as protobuf on the next save")
+	}
+	return rmds, err
 }
 
 func LoadKey(ctx context.Context, persister operator.Persister, key string, logger *zap.Logger) ([]*reader.Metadata, error) {
+	rmds, _, err := loadKey(ctx, persister, key, logger)
+	return rmds, err
+}
+
+// loadKey also reports whether the checkpoint was decoded from the legacy JSON format.
+func loadKey(ctx context.Context, persister operator.Persister, key string, logger *zap.Logger) ([]*reader.Metadata, bool, error) {
 	encoded, err := persister.Get(ctx, key)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	if encoded == nil {
-		return []*reader.Metadata{}, nil
+		return []*reader.Metadata{}, false, nil
 	}
 
 	// Try protobuf first; JSON checkpoints from older versions fall through below
 	rmds, err := tryLoadProtobuf(encoded)
 	if err == nil {
-		return rmds, nil
+		return rmds, false, nil
 	}
 	logger.Debug("failed to load checkpoint as protobuf, falling back to JSON", zap.Error(err))
 
@@ -54,7 +64,7 @@ func LoadKey(ctx context.Context, persister operator.Persister, key string, logg
 	// Decode the number of entries
 	var knownFileCount int
 	if err = dec.Decode(&knownFileCount); err != nil {
-		return nil, fmt.Errorf("decoding file count: %w", err)
+		return nil, false, fmt.Errorf("decoding file count: %w", err)
 	}
 
 	// Decode each of the known files
@@ -64,7 +74,7 @@ func LoadKey(ctx context.Context, persister operator.Persister, key string, logg
 		rmd := new(reader.Metadata)
 		err = dec.Decode(rmd)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if rmd.FileAttributes == nil {
 			rmd.FileAttributes = map[string]any{}
@@ -86,8 +96,5 @@ func LoadKey(ctx context.Context, persister operator.Persister, key string, logg
 		rmds = append(rmds, rmd)
 	}
 
-	logger.Warn("Loaded a legacy JSON checkpoint. Reading JSON checkpoints is deprecated and will be removed in a future release; " +
-		"the checkpoint is rewritten as protobuf on the next save. When upgrading from a collector older than v0.156.0, " +
-		"start on an intermediate version so the checkpoint is migrated before JSON support is removed.")
-	return rmds, errs
+	return rmds, true, errs
 }

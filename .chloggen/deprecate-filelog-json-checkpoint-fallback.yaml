@@ -17,9 +17,8 @@ issues: [52599]
 # Use pipe (|) for multiline entries.
 subtext: |
   Protobuf has been the default checkpoint encoding since v0.156.0, and legacy JSON checkpoints are
-  rewritten as protobuf on the next save. Reading a legacy JSON checkpoint now logs a deprecation
-  warning. Support for reading JSON checkpoints will be removed in a future release; collectors
-  upgrading from before v0.156.0 should start on an intermediate version to migrate their checkpoint.
+  rewritten as protobuf on the next save. Support for reading JSON checkpoints will be removed in a
+  future release.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
