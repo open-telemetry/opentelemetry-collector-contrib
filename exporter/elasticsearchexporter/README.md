@@ -7,7 +7,7 @@
 | Distributions | [contrib] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aexporter%2Felasticsearch%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aexporter%2Felasticsearch) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aexporter%2Felasticsearch%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aexporter%2Felasticsearch) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=exporter_elasticsearch)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=exporter_elasticsearch&displayType=list) |
-| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@JaredTan95](https://www.github.com/JaredTan95), [@blakerouse](https://www.github.com/blakerouse), [@carsonip](https://www.github.com/carsonip), [@lahsivjar](https://www.github.com/lahsivjar) |
+| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@JaredTan95](https://www.github.com/JaredTan95), [@blakerouse](https://www.github.com/blakerouse), [@carsonip](https://www.github.com/carsonip), [@lahsivjar](https://www.github.com/lahsivjar), [@osullivandonal](https://www.github.com/osullivandonal) |
 
 [development]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#development
 [beta]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#beta
@@ -82,6 +82,7 @@ timeout: 90s
 
 The Elasticsearch exporter sets `timeout` (HTTP request timeout) to 90s by default.
 Note that this is per request and is independent between HTTP request retries.
+HTTP client timeouts are all retried.
 All other defaults are as defined by [confighttp].
 
 ### Queuing and batching
@@ -256,6 +257,32 @@ Span events are stored in separate documents. They will be routed with `data_str
 
 Attribute `elasticsearch.index` will be removed from the final document if exists.
 
+**Example indexed document:**
+
+```json
+{
+  "@timestamp": "1730039445123.456789",
+  "attributes": {
+    "attr.foo": "attr.foo.value"
+  },
+  "data_stream": {
+    "dataset": "attr.dataset.otel",
+    "namespace": "resource.attribute.namespace",
+    "type": "logs"
+  },
+  "observed_timestamp": "1730039445123.456789",
+  "resource": {
+    "attributes": {
+      "resource.attr.foo": "resource.attr.foo.value"
+    }
+  },
+  "scope": {},
+  "body": {
+    "text": "foo"
+  }
+}
+```
+
 | Signal    | Supported          |
 | --------- | ------------------ |
 | Logs      | :white_check_mark: |
@@ -271,6 +298,29 @@ Attribute `elasticsearch.index` will be removed from the final document if exist
 In `ecs` mapping mode, the Elasticsearch Exporter maps fields from
 [OpenTelemetry Semantic Conventions][SemConv] (version 1.22.0) to [Elastic Common Schema][ECS] where possible.
 This mode may be used for compatibility with existing dashboards that work with ECS.
+
+**Example indexed document:**
+
+```json
+{
+  "@timestamp": "2024-10-27T14:30:45.123456789Z",
+  "application": "myapp",
+  "attrKey1": "abc",
+  "attrKey2": "def",
+  "data_stream": {
+    "dataset": "generic",
+    "namespace": "default",
+    "type": "logs"
+  },
+  "error": {
+    "stacktrace": "no no no no"
+  },
+  "message": "hello world",
+  "service": {
+    "name": "myservice"
+  }
+}
+```
 
 | Signal    | `ecs`              |
 | --------- | ------------------ |
@@ -296,6 +346,16 @@ of a log record as the exact content of the Elasticsearch document without any t
 This mapping mode is intended for use cases where the client wishes to have complete control over
 the Elasticsearch document structure.
 
+**Example indexed document:**
+
+```json
+{
+  "@timestamp": "2024-03-12T20:00:41.123456789Z",
+  "id": 1,
+  "key": "value"
+}
+```
+
 | Signal    | `bodymap`          |
 | --------- | ------------------ |
 | Logs      | :white_check_mark: |
@@ -307,6 +367,22 @@ the Elasticsearch document structure.
 
 In the `none` mapping mode the Elasticsearch Exporter produces documents with the original
 field names of from the OTLP data structures.
+
+**Example indexed document:**
+
+```json
+{
+  "@timestamp": "2024-10-27T14:30:45.123456789Z",
+  "Scope.name": "",
+  "Scope.version": "",
+  "Scope.keyInt": 42,
+  "Scope.keyStr": "val str",
+  "SeverityNumber": 0,
+  "TraceFlags": 0,
+  "Attributes.o.sub_i": 19,
+  "Attributes.s": "baz"
+}
+```
 
 | Signal    | `none`             |
 | --------- | ------------------ |
@@ -323,6 +399,22 @@ The `raw` mapping mode is identical to `none`, except for two differences:
    while in `raw` mode they are not.
  - In `none` mode span events are mapped with an `Events.` prefix,
    while in `raw` mode they are not.
+
+**Example indexed document:**
+
+```json
+{
+  "@timestamp": "2024-10-27T14:30:45.123456789Z",
+  "Scope.name": "",
+  "Scope.version": "",
+  "Scope.keyInt": 42,
+  "Scope.keyStr": "val str",
+  "SeverityNumber": 0,
+  "TraceFlags": 0,
+  "o.sub_i": 19,
+  "s": "baz"
+}
+```
 
 | Signal    | `raw `             |
 | --------- | ------------------ |
@@ -354,13 +446,27 @@ The deprecated `num_workers` and `flush` settings have been removed. Existing co
 | `flush::bytes` | `sending_queue::batch::max_size` with `sending_queue::batch::sizer` set to `bytes` |
 | `retry::max_requests` | `retry::max_retries` |
 
-- `retry`: Elasticsearch bulk request retry settings
-  - `enabled` (default=true): Enable/Disable request retry on error. Failed requests are retried with exponential backoff. If the request is canceled, e.g. during a shutdown, it is not retried. Timeout errors are retried only before the connection is ready, including during DNS, the TCP handshake, and the TLS handshake. A timeout after the connection is ready, including while the request is being written or while waiting for the response, is not retried, to avoid duplicates. Other transport errors are retried.
+- `retry`: Elasticsearch bulk request retry settings.
+  The default is at-least-once delivery. HTTP client timeouts and other transport errors are retried. See the defaults below for the request and document status codes that are retried.
+  Retrying an HTTP client timeout or status 500, 502, 503, or 504 can index the same documents twice when the first `_bulk` request was applied and its response was lost.
+  HTTP client timeouts are all retried.
+
+  ```yaml
+  retry:
+    enabled: true
+    max_retries: 2
+    initial_interval: 100ms
+    max_interval: 1m
+    retry_on_status: [400, 401, 403, 404, 409, 429, 500, 502, 503, 504]
+    retry_on_document_status: [429, 500, 502, 503, 504]
+  ```
+
+  - `enabled` (default=true): Enable/Disable request retry on error. Failed requests are retried with exponential backoff. If the request is canceled, for example during shutdown, it is not retried. HTTP client timeouts are all retried. Other transport errors are retried.
   - `max_retries` (default=2): Number of HTTP request retries. To disable retries, set `retry::enabled` to `false` instead of setting `max_retries` to `0`.
   - `initial_interval` (default=100ms): Initial waiting time if a HTTP request failed.
   - `max_interval` (default=1m): Max waiting time if a HTTP request failed.
-  - `retry_on_status` (default=[429]): Status codes that trigger request level retries. To avoid duplicates, it defaults to `[429]`.
-  - `retry_on_document_status` (default=same as `retry_on_status`): Status codes that trigger document level retries for failed documents in successful bulk HTTP responses. Set to `[]` to disable document level retries by status code while keeping request level retries configured through `retry_on_status`.
+  - `retry_on_status` (default=[400, 401, 403, 404, 409, 429, 500, 502, 503, 504]): Status codes that retry the whole bulk HTTP request. Version detection reuses this list and excludes `401` and `403`.
+  - `retry_on_document_status` (default=[429, 500, 502, 503, 504]): Status codes that retry failed documents in a successful bulk HTTP response. Set to `[]` to disable document level retries by status code.
 - `sending_queue`: Configures the queueing and batching behaviour. Below are the defaults (which may vary from standard defaults), for full configuration check the [`exporterhelper` docs][exporterhelper].
   - `enabled` (default=true): Enable queueing and batching behaviour.
   - `num_consumers` (default=10): Number of consumers that dequeue batches.
@@ -416,6 +522,10 @@ temporarily unreachable), startup is not blocked. Version detection cannot be
 performed when the endpoint is resolved at request time (for example, when a
 routing middleware rewrites the destination per request).
 
+The version check uses the `retry` settings. It retries the same
+`retry_on_status` codes except `401` and `403`, because the credentials do not
+change between attempts.
+
 ### Telemetry settings
 
 The Elasticsearch Exporter's own telemetry settings for testing and debugging purposes.
@@ -450,7 +560,7 @@ Metrics support is currently in development.
 The metric types supported are:
 
 - Gauge
-- Sum
+- Sum (Both Delta and Cumulative temporality supported)
 - Histogram (Both Delta and Cumulative temporality supported)
 - Exponential histogram (Both Delta and Cumulative temporality supported)
 - Summary
@@ -480,11 +590,31 @@ is only used in OTel mapping mode.
 
 ### Temporality
 
-In OTel mapping mode, metric documents for histograms and exponential histograms contain a `temporality` field,
+In OTel mapping mode, metric documents for sums, histograms and exponential histograms contain a `temporality` field,
 set to `delta` or `cumulative`. This matches the ES OTLP endpoint. This field is only written when the temporality is known.
 
 `temporality` is a time series dimension: cumulative and delta series with the same name and attributes are stored as **separate**
 time series. This allows aggregations to apply the correct semantics (sum for delta, and subtraction for cumulative).
+
+### Exemplars
+
+In OTel mapping mode, metric [exemplars](https://opentelemetry.io/docs/specs/otel/metrics/data-model/#exemplars) are sent to Elasticsearch when connected to Elasticsearch 9.6.0 or later.
+Each exemplar is written as its own document to a dedicated `exemplars-<dataset>-<namespace>` data stream (separate from
+the `metrics-*` stream), matching the Elasticsearch OTLP endpoint. The exemplar document carries the parent series
+dimensions (`resource.*`, `scope.*`, `attributes.*`, `unit`,`metric_name`, `temporality`) plus the exemplar's `value`,
+`trace_id`, `span_id`, and `filtered_attributes`.
+
+Exemplars are attached to gauge, sum, histogram, exponential histogram datapoints, summary has no exemplars.
+
+This feature is behind the feature gate `exporter.elasticsearch.Exemplars` (alpha, disabled by default). To enable:
+
+```sh 
+--feature-gates=exporter.elasticsearch.Exemplars
+```
+
+Support is detected automatically via [version detection](#elasticsearch-version-detection):
+when the feature gate is disabled, or the version detection is disabled (`version_detection.enabled: false`), or the
+connected Elasticsearch is older than 9.6.0, exemplars are dropped. Exemplars are only sent in OTel mapping mode.
 
 ### Metrics dynamic templates
 
@@ -825,3 +955,41 @@ warnings above. To resolve this, you can either:
 - Apply a `cumulativetodelta` processor.
 
 For more details, see [Metrics data ingestion](https://www.elastic.co/docs/reference/opentelemetry/compatibility/limitations#metrics-data-ingestion).
+
+### "histogram <metric-name> bounds are not sorted or are not unique, ignoring"
+
+Symptom: `elasticsearchexporter` logs a warning under `validation errors` similar to:
+
+```
+warn    elasticsearchexporter/exporter.go:387  validation errors
+{
+  "otelcol.component.id": "elasticsearch/otel",
+  "otelcol.component.kind": "exporter",
+  "otelcol.signal": "metrics",
+  "error": "histogram \"<metric-name>\" bounds are not sorted or are not unique, ignoring"
+}
+```
+
+Explicit-bounds histograms must have strictly increasing (sorted and unique)
+`explicitBounds`. Data points that violate this are dropped, matching the
+behavior of the Elasticsearch OTLP endpoint. Check the source that produced the
+metric.
+
+### "invalid number data point <metric-name>, wrong ValueType Empty"
+
+Symptom: `elasticsearchexporter` logs a warning under `validation errors` similar to:
+
+```
+warn    elasticsearchexporter/exporter.go:...  validation errors
+{
+ "otelcol.component.id": "elasticsearch",
+ "otelcol.component.kind": "exporter",
+ "otelcol.signal": "metrics",
+ "error": "invalid number data point \"<metric-name>\", wrong ValueType Empty"
+}
+```
+
+Number (gauge/sum) data points without a value are dropped during validation,
+matching the behavior of the Elasticsearch OTLP endpoint. Dropped data points
+are counted by the `otelcol.elasticsearch.datapoints.dropped` internal metric
+(with `error.type=number_value_missing`). Check the source that produced the metric.
