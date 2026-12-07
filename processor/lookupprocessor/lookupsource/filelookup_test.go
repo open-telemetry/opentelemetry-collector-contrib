@@ -6,6 +6,7 @@ package lookupsource
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -276,11 +277,138 @@ func TestFileLookupRetriesWhenFileChangesMidRead(t *testing.T) {
 		return contentParser(content)
 	}
 	fl := NewFileLookup(FileLookupSettings{Path: path, Parse: parse})
+	// Far enough ahead that even the bumped modification time counts as settled.
+	fl.now = func() time.Time { return time.Now().Add(time.Hour) }
 
 	_, err := fl.load()
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), parses.Load(), "a mid-read change must trigger exactly one retry")
 	assert.Equal(t, "rewritten", lookupVal(t, fl), "the published data must be the post-rewrite content")
+
+	// The retry read was not bracketed by an unchanged stamp from the start, so
+	// the next tick reads again instead of trusting it.
+	_, err = fl.load()
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), parses.Load(), "a retried read must leave the stamp unsettled")
+}
+
+func TestFileLookupKeepsOldTableWhenFileKeepsChanging(t *testing.T) {
+	path := writeFile(t, "v1")
+	var parses atomic.Int64
+	var rewriting atomic.Bool
+	// While rewriting is set, every parse rewrites the file, so neither the first
+	// read nor the retry is bracketed by matching stamps.
+	parse := func(content []byte) (map[string]any, error) {
+		n := parses.Add(1)
+		if rewriting.Load() {
+			require.NoError(t, os.WriteFile(path, []byte(fmt.Sprintf("torn%d", n)), 0o600))
+			bumpModTime(t, path)
+		}
+		return contentParser(content)
+	}
+	fl := NewFileLookup(FileLookupSettings{Path: path, Parse: parse})
+	fl.now = settledClock
+	_, err := fl.load()
+	require.NoError(t, err)
+
+	require.NoError(t, os.WriteFile(path, []byte("v2"), 0o600))
+	bumpModTime(t, path)
+	rewriting.Store(true)
+	changed, err := fl.load()
+	require.NoError(t, err)
+	assert.False(t, changed, "a read torn twice must not be published")
+	assert.Equal(t, "v1", lookupVal(t, fl), "the previous table must stay until a clean read")
+
+	rewriting.Store(false)
+	changed, err = fl.load()
+	require.NoError(t, err)
+	assert.True(t, changed, "the next tick must re-read after a torn read")
+	assert.NotEqual(t, "v1", lookupVal(t, fl))
+}
+
+func TestFileLookupStartsEmptyWhenFileKeepsChanging(t *testing.T) {
+	path := writeFile(t, "v1")
+	var rewriting atomic.Bool
+	rewriting.Store(true)
+	var parses atomic.Int64
+	parse := func(content []byte) (map[string]any, error) {
+		n := parses.Add(1)
+		if rewriting.Load() {
+			require.NoError(t, os.WriteFile(path, []byte(fmt.Sprintf("torn%d", n)), 0o600))
+			bumpModTime(t, path)
+		}
+		return contentParser(content)
+	}
+	// No reload interval, so only the startup retry can complete the first load.
+	fl := NewFileLookup(FileLookupSettings{Path: path, Parse: parse})
+	fl.retryInterval = 10 * time.Millisecond
+	require.NoError(t, fl.Start(t.Context(), componenttest.NewNopHost()), "a torn first read must not fail Start")
+	defer func() { require.NoError(t, fl.Shutdown(t.Context())) }()
+
+	_, found, err := fl.Lookup(t.Context(), "val")
+	require.NoError(t, err)
+	assert.False(t, found, "a torn first read must not be published")
+
+	rewriting.Store(false)
+	require.Eventually(t, func() bool {
+		_, found, _ := fl.Lookup(t.Context(), "val")
+		return found
+	}, 5*time.Second, 10*time.Millisecond, "the startup retry must load the file once it settles")
+}
+
+func TestFileLookupRereadsFileReplacedWithSameStamp(t *testing.T) {
+	path := writeFile(t, "v1")
+	fl := NewFileLookup(FileLookupSettings{Path: path, Parse: contentParser})
+	fl.now = settledClock
+	_, err := fl.load()
+	require.NoError(t, err)
+	fi, err := os.Stat(path)
+	require.NoError(t, err)
+
+	// mv of a same-size file carrying the old modification time: only the file's
+	// identity differs.
+	replacement := filepath.Join(filepath.Dir(path), "replacement")
+	require.NoError(t, os.WriteFile(replacement, []byte("v2"), 0o600))
+	require.NoError(t, os.Chtimes(replacement, fi.ModTime(), fi.ModTime()))
+	require.NoError(t, os.Rename(replacement, path))
+
+	_, err = fl.load()
+	require.NoError(t, err)
+	assert.Equal(t, "v2", lookupVal(t, fl), "a replaced file must be re-read")
+}
+
+func TestFileLookupRereadsInPlaceRewriteWithRestoredModTime(t *testing.T) {
+	path := writeFile(t, "v1")
+	fl := NewFileLookup(FileLookupSettings{Path: path, Parse: contentParser})
+	fl.now = settledClock
+	_, err := fl.load()
+	require.NoError(t, err)
+	fi, err := os.Stat(path)
+	require.NoError(t, err)
+
+	// cp -p over an existing file: same inode, same size, modification time
+	// restored. Only the change time moves.
+	require.NoError(t, os.WriteFile(path, []byte("v2"), 0o600))
+	require.NoError(t, os.Chtimes(path, fi.ModTime(), fi.ModTime()))
+
+	_, err = fl.load()
+	require.NoError(t, err)
+	assert.Equal(t, "v2", lookupVal(t, fl), "an in-place rewrite must be re-read")
+}
+
+func TestFileLookupSettlesOnChangeTime(t *testing.T) {
+	path := writeFile(t, "v1")
+	// An old modification time, as cp -p leaves, on a file that just changed.
+	old := time.Now().Add(-time.Hour)
+	require.NoError(t, os.Chtimes(path, old, old))
+
+	var parses atomic.Int64
+	fl := NewFileLookup(FileLookupSettings{Path: path, Parse: countingParser(&parses)})
+	_, err := fl.load()
+	require.NoError(t, err)
+	_, err = fl.load()
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), parses.Load(), "a fresh change time must keep the stamp unsettled")
 }
 
 func TestFileLookupSurfacesReStatErrors(t *testing.T) {
@@ -409,4 +537,53 @@ func TestFileLookupReloadDoesNotBlockLookups(t *testing.T) {
 	close(release)
 	require.NoError(t, <-reloadDone)
 	assert.Equal(t, "v2", lookupVal(t, fl))
+}
+
+func TestFileLookupAlwaysRereadsWithoutChangeTime(t *testing.T) {
+	var parses atomic.Int64
+	fl := NewFileLookup(FileLookupSettings{Path: writeFile(t, "v1"), Parse: countingParser(&parses)})
+	fl.now = settledClock
+	// A filesystem with no change time, such as FAT, gives an incomplete stamp.
+	fl.stat = func(path string) (fileStamp, error) {
+		stamp, err := statStamp(path)
+		stamp.changeTime, stamp.complete = time.Time{}, false
+		return stamp, err
+	}
+
+	_, err := fl.load()
+	require.NoError(t, err)
+	_, err = fl.load()
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), parses.Load(), "a stamp without a change time must never skip the read")
+}
+
+func TestFileLookupDeferredFirstLoadIsNotAReload(t *testing.T) {
+	path := writeFile(t, "v1")
+	var rewriting atomic.Bool
+	rewriting.Store(true)
+	parse := func(content []byte) (map[string]any, error) {
+		if rewriting.Load() {
+			require.NoError(t, os.WriteFile(path, []byte("torn"), 0o600))
+			bumpModTime(t, path)
+		}
+		return contentParser(content)
+	}
+	var callbacks atomic.Int64
+	fl := NewFileLookup(FileLookupSettings{
+		Path:           path,
+		Parse:          parse,
+		ReloadInterval: time.Hour,
+		OnReload:       func(context.Context, bool) { callbacks.Add(1) },
+	})
+	fl.retryInterval = 10 * time.Millisecond
+	require.NoError(t, fl.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { require.NoError(t, fl.Shutdown(t.Context())) }()
+
+	// The retry, not the hour-long reload interval, completes the first load.
+	rewriting.Store(false)
+	require.Eventually(t, func() bool {
+		_, found, _ := fl.Lookup(t.Context(), "val")
+		return found
+	}, 5*time.Second, 10*time.Millisecond)
+	assert.Zero(t, callbacks.Load(), "completing the first load must not count as a reload")
 }
