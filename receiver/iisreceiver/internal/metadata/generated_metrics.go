@@ -3,15 +3,14 @@
 package metadata
 
 import (
-	"slices"
-	"time"
-
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/strmatch"
+	"slices"
+	"time"
 )
 
 const (
@@ -922,7 +921,7 @@ type metricIisThreadActive struct {
 // init fills iis.thread.active metric with initial data.
 func (m *metricIisThreadActive) init() {
 	m.data.SetName("iis.thread.active")
-	m.data.SetDescription("Current number of active threads.")
+	m.data.SetDescription("Current number of active threads of IIS worker processes.")
 	m.data.SetUnit("{threads}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)

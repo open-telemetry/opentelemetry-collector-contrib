@@ -158,7 +158,7 @@ metrics:
     enabled: true
     stability: development
   iis.thread.active:
-    description: Current number of active threads.
+    description: Current number of active threads of IIS worker processes.
     unit: "{threads}"
     sum:
       monotonic: false

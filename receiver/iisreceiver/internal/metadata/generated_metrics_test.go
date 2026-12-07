@@ -438,7 +438,7 @@ func TestMetricsBuilder(t *testing.T) {
 					validatedMetrics["iis.thread.active"] = true
 					assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
 					assert.Equal(t, 1, mi.Sum().DataPoints().Len())
-					assert.Equal(t, "Current number of active threads.", mi.Description())
+					assert.Equal(t, "Current number of active threads of IIS worker processes.", mi.Description())
 					assert.Equal(t, "{threads}", mi.Unit())
 					assert.False(t, mi.Sum().IsMonotonic())
 					assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
