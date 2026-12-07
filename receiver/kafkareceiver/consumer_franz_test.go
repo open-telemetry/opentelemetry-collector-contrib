@@ -1279,6 +1279,290 @@ func TestLostLeavesRestOfBatchToNextOwner(t *testing.T) {
 		"committing past the in-flight record drops the rest of the batch")
 }
 
+// drainHarness runs an independent consumer whose Consume calls block until
+// release is closed or their context is cancelled, like an exporter waiting on
+// a slow downstream. With fail set they return a retryable error at once.
+type drainHarness struct {
+	c         *franzConsumer
+	client    *kgo.Client
+	logs      *observer.ObservedLogs
+	topic     string
+	group     string
+	started   atomic.Int64
+	cancelled atomic.Int64
+	release   chan struct{}
+	fail      bool
+}
+
+func newDrainHarness(t *testing.T, records int, drainTimeout time.Duration, opts ...func(*Config, *drainHarness)) *drainHarness {
+	t.Helper()
+	const topic = "otlp_spans"
+	const produced = 20
+
+	traces := testdata.GenerateTraces(1)
+	data, err := (&ptrace.ProtoMarshaler{}).MarshalTraces(traces)
+	require.NoError(t, err)
+
+	kafkaClient, cfg := mustNewFakeCluster(t, kfake.SeedTopics(1, topic))
+	cfg.ConsumerConfig.GroupID = t.Name()
+	// Autocommit is required by independent mode. The hour-long interval keeps it
+	// from committing before the revoke does, so the assertions see what the
+	// revoke committed.
+	cfg.ConsumerConfig.AutoCommit = configkafka.AutoCommitConfig{
+		Enable: true, Interval: time.Hour,
+	}
+	// Mark after processing, so the sequential path commits a record only once
+	// its Consume call returned. The concurrent path always marks that way.
+	cfg.MessageMarking.After = true
+	cfg.PartitionProcessing.Independent = true
+	cfg.PartitionProcessing.MaxInFlight.Records = records
+	cfg.PartitionProcessing.DrainTimeout = drainTimeout
+	// Hold the fetch until every record is available, so the worker holds more
+	// records than it may start.
+	cfg.ConsumerConfig.MinFetchSize = int32(len(data) * produced)
+
+	h := &drainHarness{client: kafkaClient, topic: topic, group: t.Name(), release: make(chan struct{})}
+	for _, opt := range opts {
+		opt(cfg, h)
+	}
+	settings, _, logs := mustNewSettings(t)
+	h.logs = logs
+	consumeFn := func(component.Host, *receiverhelper.ObsReport, *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
+		return func(ctx context.Context, _ *kgo.Record, _ attribute.Set, _ *partitionTelemetry) error {
+			h.started.Add(1)
+			if h.fail {
+				return errors.New("downstream unavailable")
+			}
+			select {
+			case <-h.release:
+				return nil
+			case <-ctx.Done():
+				h.cancelled.Add(1)
+				return ctx.Err()
+			}
+		}, nil
+	}
+	h.c, err = newFranzKafkaConsumer(cfg, settings, []string{topic}, nil, consumeFn)
+	require.NoError(t, err)
+	require.NoError(t, h.c.Start(t.Context(), componenttest.NewNopHost()))
+
+	rs := make([]*kgo.Record, 0, produced)
+	for range produced {
+		rs = append(rs, &kgo.Record{Topic: topic, Value: data})
+	}
+	// One ProduceSync keeps every record in a single record batch, see
+	// TestLostLeavesRestOfBatchToNextOwner.
+	require.NoError(t, kafkaClient.ProduceSync(t.Context(), rs...).FirstErr())
+
+	require.Eventually(t, func() bool { return h.started.Load() == int64(records) },
+		5*time.Second, time.Millisecond, "the worker did not start max_in_flight.records calls")
+	return h
+}
+
+// isDraining reports whether the revoke started draining the partition.
+func (h *drainHarness) isDraining() bool {
+	h.c.mu.RLock()
+	defer h.c.mu.RUnlock()
+	pc, ok := h.c.assignments[topicPartition{topic: h.topic, partition: 0}]
+	return ok && pc.isDraining()
+}
+
+func (h *drainHarness) committed(t *testing.T) int64 {
+	t.Helper()
+	offsets, err := kadm.NewClient(h.client).FetchOffsets(t.Context(), h.group)
+	require.NoError(t, err)
+	offset, ok := offsets.Lookup(h.topic, 0)
+	if !ok {
+		return 0
+	}
+	return offset.At
+}
+
+// drainCases covers the sequential and the concurrent path, each with the
+// default drain_timeout of 0 as the control.
+var drainCases = []struct {
+	name         string
+	records      int
+	drainTimeout time.Duration
+	// wantCommitted is also the count of calls that must finish uncancelled.
+	wantCommitted int64
+}{
+	{name: "sequential/no_drain", records: 1, drainTimeout: 0, wantCommitted: 0},
+	{name: "sequential/drain", records: 1, drainTimeout: 30 * time.Second, wantCommitted: 1},
+	{name: "concurrent/no_drain", records: 4, drainTimeout: 0, wantCommitted: 0},
+	{name: "concurrent/drain", records: 4, drainTimeout: 30 * time.Second, wantCommitted: 4},
+}
+
+// stopAndRelease runs stop, which revokes the partition. With a drain it checks
+// that stop waits for the started calls, then releases them. Without one the
+// calls are cancelled and stop returns on its own.
+func (h *drainHarness) stopAndRelease(t *testing.T, drain bool, stop func()) {
+	t.Helper()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		stop()
+	}()
+	if drain {
+		require.Eventually(t, h.isDraining, 5*time.Second, time.Millisecond,
+			"the revoke did not start draining")
+		select {
+		case <-stopped:
+			require.FailNow(t, "the revoke returned before the started calls finished")
+		default:
+		}
+		close(h.release)
+	}
+	waitSignal(t, stopped, "the revoke did not return")
+}
+
+// TestLostDrainsInFlightCalls runs the revoke callback while max_in_flight
+// calls are blocked. With drain_timeout the revoke lets them finish, starts no
+// new call, and commits their offsets, so the next owner does not consume them
+// again. Without it they are cancelled and stay uncommitted, as before.
+func TestLostDrainsInFlightCalls(t *testing.T) {
+	for _, tc := range drainCases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newDrainHarness(t, tc.records, tc.drainTimeout)
+			defer func() { require.NoError(t, h.c.Shutdown(t.Context())) }()
+
+			h.stopAndRelease(t, tc.drainTimeout > 0, func() {
+				h.c.lost(t.Context(), nil, map[string][]int32{h.topic: {0}}, false)
+			})
+
+			assert.Equal(t, int64(tc.records), h.started.Load(),
+				"the revoke must not start new calls")
+			assert.Equal(t, int64(tc.records)-tc.wantCommitted, h.cancelled.Load())
+			assert.Equal(t, tc.wantCommitted, h.committed(t))
+		})
+	}
+}
+
+// TestShutdownDrainsInFlightCalls is TestLostDrainsInFlightCalls through
+// Shutdown, which revokes every partition when it closes the client.
+func TestShutdownDrainsInFlightCalls(t *testing.T) {
+	for _, tc := range drainCases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newDrainHarness(t, tc.records, tc.drainTimeout)
+
+			h.stopAndRelease(t, tc.drainTimeout > 0, func() {
+				assert.NoError(t, h.c.Shutdown(t.Context()))
+			})
+
+			assert.Equal(t, int64(tc.records), h.started.Load(),
+				"the shutdown must not start new calls")
+			assert.Equal(t, int64(tc.records)-tc.wantCommitted, h.cancelled.Load())
+			assert.Equal(t, tc.wantCommitted, h.committed(t))
+		})
+	}
+}
+
+// TestLostDrainTimeout bounds the drain: calls that outlive drain_timeout are
+// cancelled, and their offsets stay uncommitted for the next owner.
+func TestLostDrainTimeout(t *testing.T) {
+	const drainTimeout = 100 * time.Millisecond
+	h := newDrainHarness(t, 4, drainTimeout)
+	defer func() { require.NoError(t, h.c.Shutdown(t.Context())) }()
+
+	start := time.Now()
+	h.c.lost(t.Context(), nil, map[string][]int32{h.topic: {0}}, false)
+
+	assert.GreaterOrEqual(t, time.Since(start), drainTimeout)
+	assert.Equal(t, int64(4), h.started.Load())
+	assert.Equal(t, int64(4), h.cancelled.Load())
+	assert.Equal(t, int64(0), h.committed(t))
+	assert.Equal(t, 1, h.logs.FilterMessage("revoked partitions did not drain before drain_timeout, canceling").Len())
+}
+
+// TestLostDrainStopsErrorBackoff checks that a call retrying a failed record
+// stops on a drain instead of holding the revoke until drain_timeout. The
+// record stays uncommitted for the next owner.
+func TestLostDrainStopsErrorBackoff(t *testing.T) {
+	const drainTimeout = 30 * time.Second
+	h := newDrainHarness(t, 1, drainTimeout, func(cfg *Config, h *drainHarness) {
+		h.fail = true
+		cfg.ErrorBackOff = configretry.NewDefaultBackOffConfig()
+		// Long enough that the call is waiting in the backoff at the revoke.
+		cfg.ErrorBackOff.InitialInterval = time.Minute
+		cfg.ErrorBackOff.MaxElapsedTime = 0
+	})
+	defer func() { require.NoError(t, h.c.Shutdown(t.Context())) }()
+	require.Eventually(t, func() bool {
+		return h.logs.FilterMessage("Backing off due to error from the next consumer.").Len() > 0
+	}, 5*time.Second, time.Millisecond, "the call did not back off")
+
+	start := time.Now()
+	h.c.lost(t.Context(), nil, map[string][]int32{h.topic: {0}}, false)
+
+	assert.Less(t, time.Since(start), drainTimeout/2, "the backoff held the revoke")
+	assert.Equal(t, int64(1), h.started.Load(), "the drain must not retry")
+	assert.Equal(t, int64(0), h.committed(t))
+	assert.Equal(t, 1, h.logs.FilterMessage("drained revoked partitions").Len())
+}
+
+// TestShutdownDrainRespectsDeadline checks that the drain on the revoke
+// Shutdown triggers ends with the context given to Shutdown, not after
+// drain_timeout.
+func TestShutdownDrainRespectsDeadline(t *testing.T) {
+	const drainTimeout = 30 * time.Second
+	h := newDrainHarness(t, 4, drainTimeout)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_ = h.c.Shutdown(ctx) // Either nil or the deadline, depending on which select case wins.
+
+	assert.Less(t, time.Since(start), drainTimeout/2, "the drain outlived the shutdown deadline")
+	assert.Equal(t, int64(4), h.cancelled.Load())
+	assert.Equal(t, int64(0), h.committed(t))
+	assert.Equal(t, 1, h.logs.FilterMessage("shutdown deadline reached before revoked partitions drained, canceling").Len())
+}
+
+// TestSendControlStopsOnDrain checks that a worker waiting for the poll loop
+// to apply a rewind gives up on a drain. The revoke blocks the poll loop, so
+// without this the wait would hold the revoke until drain_timeout.
+func TestSendControlStopsOnDrain(t *testing.T) {
+	_, cfg := mustNewFakeCluster(t)
+	settings, _, _ := mustNewSettings(t)
+	c, err := newFranzKafkaConsumer(cfg, settings, []string{"test"}, nil, nil)
+	require.NoError(t, err)
+
+	p := &pc{draining: make(chan struct{})}
+	p.ctx, p.cancel = context.WithCancelCause(t.Context())
+	defer p.cancel(nil)
+	p.startDrain()
+
+	sent := make(chan bool, 1)
+	go func() { sent <- c.sendControl(partitionControl{tp: topicPartition{topic: "test"}, pc: p}) }()
+	select {
+	case applied := <-sent:
+		assert.False(t, applied)
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "sendControl kept waiting on a draining partition")
+	}
+
+	// The poll loop must not apply a control queued before the drain either.
+	// processControlLocked checks the drain before it reads the mailbox, which
+	// this pc does not have.
+	tp := topicPartition{topic: "test"}
+	c.assignments[tp] = p
+	control := partitionControl{tp: tp, pc: p, applied: make(chan bool, 1)}
+	c.processControlLocked(control)
+	assert.False(t, <-control.applied)
+}
+
+// TestLostFatalIgnoresDrainTimeout checks that a fatal loss still cancels at
+// once: the partition may already belong to another member, so finishing the
+// calls cannot keep their offsets from being consumed again.
+func TestLostFatalIgnoresDrainTimeout(t *testing.T) {
+	h := newDrainHarness(t, 4, 30*time.Second)
+	defer func() { require.NoError(t, h.c.Shutdown(t.Context())) }()
+
+	h.c.lost(t.Context(), nil, map[string][]int32{h.topic: {0}}, true)
+
+	assert.Equal(t, int64(4), h.cancelled.Load())
+}
+
 // queuedRecords reports the record count of every batch the poll loop handed to
 // the partition worker, from the debug line dispatchPartitionBatches logs per
 // batch. The counts stay per batch instead of being summed, so a fetch that was

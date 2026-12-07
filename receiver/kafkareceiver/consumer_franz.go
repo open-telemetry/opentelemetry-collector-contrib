@@ -60,6 +60,11 @@ type franzConsumer struct {
 	started        chan struct{}
 	consumerClosed chan struct{}
 	closing        chan struct{}
+	// shutdownExpired is closed when the context given to Shutdown is done, so
+	// a drain on the revoke that Shutdown triggers ends by the caller's
+	// deadline.
+	shutdownExpired     chan struct{}
+	shutdownExpiredOnce sync.Once
 
 	client      *kgo.Client
 	obsrecv     *receiverhelper.ObsReport
@@ -114,6 +119,7 @@ func newFranzKafkaConsumer(
 		started:          make(chan struct{}),
 		consumerClosed:   make(chan struct{}),
 		closing:          make(chan struct{}),
+		shutdownExpired:  make(chan struct{}),
 		assignments:      make(map[topicPartition]*pc),
 		controls:         make(chan partitionControl, 1),
 		brokerReadOpts:   make(map[brokerReadKey]metric.MeasurementOption),
@@ -457,6 +463,9 @@ func (c *franzConsumer) sendControl(control partitionControl) bool {
 		c.interruptPoll()
 	case <-control.pc.ctx.Done():
 		return false
+	case <-control.pc.draining:
+		// The revoke blocks the poll loop, and the partition is moving anyway.
+		return false
 	case <-c.closing:
 		return false
 	}
@@ -464,6 +473,8 @@ func (c *franzConsumer) sendControl(control partitionControl) bool {
 	case applied := <-control.applied:
 		return applied
 	case <-control.pc.ctx.Done():
+		return false
+	case <-control.pc.draining:
 		return false
 	case <-c.closing:
 		return false
@@ -513,7 +524,9 @@ func (c *franzConsumer) processControlLocked(control partitionControl) {
 	c.mu.RLock()
 	current := c.assignments[control.tp]
 	c.mu.RUnlock()
-	if current != control.pc || control.pc.ctx.Err() != nil {
+	// A draining partition is being revoked, so moving its fetch offset would
+	// restart a cursor for a partition this client no longer owns.
+	if current != control.pc || control.pc.ctx.Err() != nil || control.pc.isDraining() {
 		return
 	}
 
@@ -569,6 +582,13 @@ func (c *franzConsumer) Shutdown(ctx context.Context) error {
 
 	// Report Stopping at shutdown start.
 	c.stoppingOnce.Do(func() { c.reportStatus(componentstatus.StatusStopping) })
+
+	// Closing the client runs the revoke callback synchronously, and a drain
+	// there must not outlive the caller's deadline.
+	stop := context.AfterFunc(ctx, func() {
+		c.shutdownExpiredOnce.Do(func() { close(c.shutdownExpired) })
+	})
+	defer stop()
 
 	if !c.triggerShutdown() {
 		// Idempotent: never fail if not started.
@@ -648,6 +668,7 @@ func (c *franzConsumer) assigned(ctx context.Context, cl *kgo.Client, assigned m
 					attribute.Int64("partition", int64(partition)),
 				),
 			}
+			partitionConsumer.draining = make(chan struct{})
 			partitionConsumer.ctx, partitionConsumer.cancel = context.WithCancelCause(ctx)
 			tp := topicPartition{topic: topic, partition: partition}
 			c.assignments[tp] = &partitionConsumer
@@ -680,6 +701,7 @@ func (c *franzConsumer) lost(ctx context.Context, _ *kgo.Client,
 	lost map[string][]int32, fatal bool,
 ) {
 	independent := c.config.PartitionProcessing.Independent
+	drain := !fatal && independent && c.config.PartitionProcessing.DrainTimeout > 0
 
 	c.mu.Lock()
 	stopping := make(map[topicPartition]*pc)
@@ -697,9 +719,15 @@ func (c *franzConsumer) lost(ctx context.Context, _ *kgo.Client,
 			if !ok {
 				continue
 			}
-			pc.cancelContext(errors.New(
-				"stopping processing: partition reassigned or lost",
-			))
+			if drain {
+				// Graceful revoke: the worker starts no new calls, and the
+				// started ones finish before the cancel after the drain below.
+				pc.startDrain()
+			} else {
+				pc.cancelContext(errors.New(
+					"stopping processing: partition reassigned or lost",
+				))
+			}
 			// A terminal pause ends with the assignment. The next owner
 			// starts unpaused, see assigned.
 			pc.paused.Store(false)
@@ -735,6 +763,15 @@ func (c *franzConsumer) lost(ctx context.Context, _ *kgo.Client,
 		return
 	}
 
+	if drain && len(stopping) > 0 {
+		c.drainPartitionConsumers(ctx, stopping)
+		for _, pc := range stopping {
+			pc.cancelContext(errors.New(
+				"stopping processing: partition reassigned or lost",
+			))
+		}
+	}
+
 	for _, pc := range stopping {
 		pc.wg.Wait()
 	}
@@ -749,6 +786,39 @@ func (c *franzConsumer) lost(ctx context.Context, _ *kgo.Client,
 	if err := c.client.CommitMarkedOffsets(ctx); err != nil {
 		c.settings.Logger.Error("failed to commit offsets", zap.Error(err))
 		c.reportRecoverable(err)
+	}
+}
+
+// drainPartitionConsumers waits up to drain_timeout for revoked workers to
+// finish the calls they started. Their completions mark offsets, so the commit
+// in lost() covers every record that was handed to the pipeline.
+func (c *franzConsumer) drainPartitionConsumers(ctx context.Context, stopping map[topicPartition]*pc) {
+	start := time.Now()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for _, pc := range stopping {
+			pc.wg.Wait()
+		}
+	}()
+	timeout := c.config.PartitionProcessing.DrainTimeout
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		c.settings.Logger.Info("drained revoked partitions",
+			zap.Int("partitions", len(stopping)),
+			zap.Duration("elapsed", time.Since(start)))
+	case <-ctx.Done():
+		c.settings.Logger.Warn("client closed before revoked partitions drained, canceling",
+			zap.Int("partitions", len(stopping)))
+	case <-c.shutdownExpired:
+		c.settings.Logger.Warn("shutdown deadline reached before revoked partitions drained, canceling",
+			zap.Int("partitions", len(stopping)))
+	case <-timer.C:
+		c.settings.Logger.Warn("revoked partitions did not drain before drain_timeout, canceling",
+			zap.Int("partitions", len(stopping)),
+			zap.Duration("timeout", timeout))
 	}
 }
 
@@ -864,6 +934,10 @@ func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool,
 				select {
 				case <-pc.ctx.Done():
 					return !c.config.MessageMarking.After, context.Cause(pc.ctx)
+				case <-pc.draining:
+					// Stop retrying on a drain: the record goes to the next owner
+					// instead of holding the revoke until drain_timeout.
+					return !c.config.MessageMarking.After, err
 				case <-time.After(backOffDelay):
 					continue
 				}

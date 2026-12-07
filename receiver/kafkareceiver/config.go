@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configretry"
@@ -110,6 +111,12 @@ func (c *Config) Validate() error {
 		if c.PartitionProcessing.MaxInFlight.Bytes < 0 {
 			return errors.New("partition_processing.max_in_flight.bytes must not be negative")
 		}
+		if c.PartitionProcessing.DrainTimeout < 0 {
+			return errors.New("partition_processing.drain_timeout must not be negative")
+		}
+		if c.PartitionProcessing.DrainTimeout >= rebalanceTimeout {
+			return fmt.Errorf("partition_processing.drain_timeout must be below the %s consumer group rebalance timeout", rebalanceTimeout)
+		}
 		switch c.PartitionProcessing.MaxInFlight.Window {
 		case InFlightWindowPerFetch:
 		case InFlightWindowCrossFetch:
@@ -209,6 +216,11 @@ type MessageMarking struct {
 	OnPermanentError bool `mapstructure:"on_permanent_error"`
 }
 
+// rebalanceTimeout is franz-go's default consumer group rebalance timeout,
+// which the receiver does not override. A revoke callback that outlives it gets
+// the member removed from the group, and its commit then fails.
+const rebalanceTimeout = 60 * time.Second
+
 // PartitionProcessing controls optional independent processing of assigned
 // Kafka partitions.
 type PartitionProcessing struct {
@@ -223,6 +235,17 @@ type PartitionProcessing struct {
 	// MaxInFlight limits concurrent unmarshal-plus-Consume calls for each
 	// independent partition worker.
 	MaxInFlight MaxInFlightConfig `mapstructure:"max_in_flight"`
+
+	// DrainTimeout is how long a gracefully revoked partition worker, including
+	// one revoked on shutdown, may wait for the calls it already started before
+	// they are cancelled. Their offsets are then marked and committed before the
+	// partition moves, so the next owner does not consume them again. The drain
+	// does not flush downstream batches, so set it above their usual flush plus
+	// request latency. It bounds only the wait before the cancel: the revoke
+	// still waits for cancelled calls to return, then commits. It blocks the
+	// rebalance callback, so it must be below the 60s rebalance timeout, leaving
+	// room for the cancel and the commit. 0 (default) cancels the calls at once.
+	DrainTimeout time.Duration `mapstructure:"drain_timeout"`
 }
 
 // MaxPrefetchConfig limits the fetched batches waiting for one partition worker.
