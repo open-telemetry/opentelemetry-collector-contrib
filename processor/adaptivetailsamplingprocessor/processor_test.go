@@ -2155,3 +2155,89 @@ func TestProcessor_MixedBatchRoutesEachBucket(t *testing.T) {
 	assert.Equal(t, map[string]int{"mixed": 1, "whole-new": 1}, pendingServices(newID))
 	assert.Equal(t, 2, p.traces[newID].spanCount)
 }
+
+// A root_span_condition reading the resource and scope must see the span's
+// own source resource and scope, whether its ResourceSpans holds one trace
+// (moved whole) or several (split per trace).
+func TestProcessor_RootSpanConditionSeesResourceAndScope(t *testing.T) {
+	idWhole := pcommon.TraceID([16]byte{0xD1})
+	idMixed := pcommon.TraceID([16]byte{0xD2})
+	idOther := pcommon.TraceID([16]byte{0xD3})
+
+	addScope := func(rs ptrace.ResourceSpans, scope string, ids ...pcommon.TraceID) {
+		ss := rs.ScopeSpans().AppendEmpty()
+		ss.Scope().SetName(scope)
+		for _, id := range ids {
+			ss.Spans().AppendEmpty().SetTraceID(id)
+		}
+	}
+
+	for _, tc := range []struct {
+		name    string
+		build   func(td ptrace.Traces)
+		decided []pcommon.TraceID
+		pending []pcommon.TraceID
+	}{
+		{
+			name: "whole",
+			build: func(td ptrace.Traces) {
+				rs := td.ResourceSpans().AppendEmpty()
+				rs.Resource().Attributes().PutStr("service.name", "gateway")
+				addScope(rs, "other", idWhole)
+				addScope(rs, "root", idWhole)
+			},
+			decided: []pcommon.TraceID{idWhole},
+		},
+		{
+			name: "mixed",
+			build: func(td ptrace.Traces) {
+				rs := td.ResourceSpans().AppendEmpty()
+				rs.Resource().Attributes().PutStr("service.name", "gateway")
+				addScope(rs, "root", idMixed)
+				addScope(rs, "other", idOther, idMixed)
+				// Same scope name under another service must not match.
+				rs2 := td.ResourceSpans().AppendEmpty()
+				rs2.Resource().Attributes().PutStr("service.name", "worker")
+				addScope(rs2, "root", idOther)
+			},
+			decided: []pcommon.TraceID{idMixed},
+			pending: []pcommon.TraceID{idOther},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &consumertest.TracesSink{}
+			cfg := &Config{
+				TraceTimeout:      time.Hour,
+				DecisionDelay:     10 * time.Millisecond,
+				NumTraces:         10,
+				RootSpanCondition: `resource.attributes["service.name"] == "gateway" and instrumentation_scope.name == "root"`,
+				Rules: []RuleConfig{
+					{Name: "default", Sampler: SamplerConfig{Type: AlwaysSample}},
+				},
+			}
+			p := newTestProcessor(t, cfg, sink)
+
+			td := ptrace.NewTraces()
+			tc.build(td)
+			require.NoError(t, p.ConsumeTraces(t.Context(), td))
+
+			assert.Eventually(t, func() bool {
+				p.mu.Lock()
+				defer p.mu.Unlock()
+				for _, id := range tc.decided {
+					if _, ok := p.traces[id]; ok {
+						return false
+					}
+				}
+				return true
+			}, time.Second, 5*time.Millisecond, "matching traces must decide on the root span")
+
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			for _, id := range tc.pending {
+				_, ok := p.traces[id]
+				assert.True(t, ok, "trace %v must wait for its timeout", id)
+			}
+		})
+	}
+}
