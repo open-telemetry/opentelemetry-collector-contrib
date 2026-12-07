@@ -2,8 +2,8 @@ github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyU
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
-github.com/cazorla19/opamp-go v0.25.1-0.20261126100620-9c10c51e1619 h1:J/cYljJ7jJoxzAv7zRwcC9Z/wlh7/7Z7ze5q61YF77k=
-github.com/cazorla19/opamp-go v0.25.1-0.20261126100620-9c10c51e1619/go.mod h1:xgYySBY286Bei9/0gFH0X+l6h51fQnvZcLvglDQf9DI=
+github.com/cazorla19/opamp-go v0.25.1-0.20261207111603-864913ab942c h1:K3Gqfa1sG+VNbwJoDu/bGAM4b+Idb0dfoETmsHkWHl4=
+github.com/cazorla19/opamp-go v0.25.1-0.20261207111603-864913ab942c/go.mod h1:kPUyTn1x9f9YAwIDM8o8dFq9Sm3NvPvB2eev6avwogo=
 github.com/cenkalti/backoff/v4 v4.3.0 h1:MyRJ/UdXutAwSAT+s3wNd7MfTIcy71VQueUuFK343L8=
 github.com/cenkalti/backoff/v4 v4.3.0/go.mod h1:Y3VNntkOUPxTVeUxJ/G5vcM//AlwfmyYozVcomhLiZE=
 github.com/cenkalti/backoff/v5 v5.0.3 h1:ZN+IMa753KfX5hd8vVaMixjnqRZ3y8CuJKRKj1xcsSM=
