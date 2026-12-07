@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: exporter/awsxray
+note: Fix X-Ray output for current semantic conventions so old and new SDK data translate the same way with the EmitV1 gates enabled.
+issues: [22095]
+subtext: Segment names derived from attributes are now sanitized, and segments rejected by PutTraceSegments are logged.
+change_logs: [user]

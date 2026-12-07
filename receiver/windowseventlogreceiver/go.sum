@@ -92,6 +92,8 @@ go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ
 go.opentelemetry.io/auto/sdk v1.2.1/go.mod h1:KRTj+aOaElaLi+wW1kO/DZRXwkF4C5xPbEe3ZiIhN7Y=
 go.opentelemetry.io/collector/component v1.72.1-0.20261203103250-3502ec9ed331 h1:QgbZqqhlm79IuWROPD7K4Qta1nHNpBgdRQcvwQrSxGg=
 go.opentelemetry.io/collector/component v1.72.1-0.20261203103250-3502ec9ed331/go.mod h1:YxS2wDBHMzI+I4NiPydER7phHkYk7eyiUt8yI+Ih8PE=
+go.opentelemetry.io/collector/component/componentstatus v0.166.1-0.20261203103250-3502ec9ed331 h1:G4SrS2dA6h5SK5fTs/As/4WTESdMLVqlmsxO1lhDGz4=
+go.opentelemetry.io/collector/component/componentstatus v0.166.1-0.20261203103250-3502ec9ed331/go.mod h1:NfGsdPxu6G3um+4YMyYuqCdFi0q49ccxx5dwZgHqAWk=
 go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261203103250-3502ec9ed331 h1:miwvlmAUjIF6F2ShDHr39BVUvYARRQMga9IBuSkLQrQ=
 go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261203103250-3502ec9ed331/go.mod h1:zwTpGEGVwOfek57zZ3PwaGfZaqW7K8d0i7QvxnuIlVs=
 go.opentelemetry.io/collector/config/configauth v1.72.1-0.20261203103250-3502ec9ed331 h1:SDjuxEE2g61J5PsEiEdLE+DAZ2loxzGfHHKvSiYMt3w=
