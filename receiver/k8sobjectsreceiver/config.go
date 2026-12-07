@@ -68,6 +68,7 @@ type Config struct {
 	ErrorMode           ErrorMode           `mapstructure:"error_mode"`
 	IncludeInitialState bool                `mapstructure:"include_initial_state"`
 	CacheSyncTimeout    time.Duration       `mapstructure:"cache_sync_timeout"`
+	DropManagedFields   bool                `mapstructure:"drop_managed_fields"`
 	// WatchSyncPeriod is the informer resync period. Each period, every cached object of a
 	// watch-mode resource is re-emitted as a MODIFIED event. 0 disables resync.
 	WatchSyncPeriod time.Duration `mapstructure:"watch_sync_period"`
