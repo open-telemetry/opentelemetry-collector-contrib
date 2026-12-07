@@ -194,6 +194,7 @@ func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
 		default:
 		}
 
+		tokenStart := r.Offset
 		ok := s.Scan()
 		if !ok {
 			if err := s.Error(); err != nil {
@@ -214,6 +215,7 @@ func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
 			r.Offset = s.Pos() // move past the bad token or we may be stuck
 			continue
 		}
+		token = string(r.stripBOM([]byte(token), tokenStart))
 
 		err = r.headerReader.Process(ctx, token, r.FileAttributes)
 		if err != nil {
@@ -308,6 +310,10 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 		} else {
 			tokenBodies[numTokensBatched], err = r.getDecoder().Bytes(raw)
 		}
+		// A byte order mark at the very beginning of the file is metadata, not part of
+		// the first line, so drop it before emitting the token. Raw encodings are
+		// excluded on purpose: they promise to expose the file bytes unchanged.
+		tokenBodies[numTokensBatched] = r.stripBOM(tokenBodies[numTokensBatched], tokenOffsets[numTokensBatched])
 		tokenOffsets[numTokensBatched+1] = s.Pos()
 		if err != nil {
 			r.set.Logger.Error("failed to decode token", zap.Error(err))
@@ -429,6 +435,24 @@ func (r *Reader) getBufPtrFromPool() *[]byte {
 		return &buf
 	}
 	return bufP.(*[]byte)
+}
+
+// bom is the UTF-8 encoding of U+FEFF. A byte order mark stored at the beginning of a
+// file ends up as this byte sequence in the token, both when the bytes are passed
+// through unchanged (utf-8) and after decoding (utf-16, utf-16le, utf-16be).
+var bom = []byte("\ufeff")
+
+// stripBOM removes a single leading byte order mark from the token that starts at the
+// given file offset. Only the first token of a file is affected, and raw encodings keep
+// the BOM so that they keep returning the file bytes untouched.
+func (r *Reader) stripBOM(token []byte, tokenStart int64) []byte {
+	if tokenStart != 0 {
+		return token
+	}
+	if r.encoding == encoding.Nop || r.encoding == textutils.UTF8Raw {
+		return token
+	}
+	return bytes.TrimPrefix(token, bom)
 }
 
 func (r *Reader) getDecoder() *encoding.Decoder {
