@@ -16,7 +16,6 @@ var (
 )
 
 const (
-	TracesStability  = component.StabilityLevelDeprecated
 	MetricsStability = component.StabilityLevelBeta
 	LogsStability    = component.StabilityLevelBeta
 )
