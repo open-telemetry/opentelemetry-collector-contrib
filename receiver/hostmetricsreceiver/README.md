@@ -272,6 +272,23 @@ receivers:
     root_path: /hostfs
 ```
 
+## Non-Semantic Convention Metrics
+
+The following metrics emitted by `hostmetricsreceiver` are not currently part of the OpenTelemetry Semantic Conventions:
+
+| Metric | Scraper |
+| ------ | ------- |
+| `system.cpu.load_average.1m` | [`load`](./internal/scraper/loadscraper/documentation.md) |
+| `system.cpu.load_average.5m` | [`load`](./internal/scraper/loadscraper/documentation.md) |
+| `system.cpu.load_average.15m` | [`load`](./internal/scraper/loadscraper/documentation.md) |
+| `system.disk.pending_operations` | [`disk`](./internal/scraper/diskscraper/documentation.md) |
+| `system.disk.weighted_io_time` | [`disk`](./internal/scraper/diskscraper/documentation.md) |
+| `system.filesystem.inodes.usage` | [`filesystem`](./internal/scraper/filesystemscraper/documentation.md) |
+| `system.linux.memory.dirty` | [`memory`](./internal/scraper/memoryscraper/documentation.md) |
+| `system.memory.page_size` | [`memory`](./internal/scraper/memoryscraper/documentation.md) |
+| `system.network.conntrack.count` | [`network`](./internal/scraper/networkscraper/documentation.md) |
+| `system.network.conntrack.max` | [`network`](./internal/scraper/networkscraper/documentation.md) |
+
 ## Resource attributes
 
 Currently, the host_metrics receiver does not set any Resource attributes on the exported metrics. However, if you want to set Resource attributes, you can provide them via environment variables via the [resource_detection](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/resourcedetectionprocessor#environment-variable) processor. For example, you can add the following resource attributes to adhere to [Resource Semantic Conventions](https://opentelemetry.io/docs/reference/specification/resource/semantic_conventions/):
