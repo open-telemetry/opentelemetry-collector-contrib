@@ -1,0 +1,14 @@
+change_type: breaking
+
+component: processor/resource_detection
+
+note: "`gcp` detector: report only the machine type in `host.type` on GCE instances"
+
+issues: [50604]
+
+subtext: |
+  Previously, `host.type` on GCE reported the full metadata path
+  (`projects/<project-number>/machineTypes/<machine-type>`).
+  It now reports only the machine type (for example, `e2-standard-2`), matching the host semantic conventions.
+
+change_logs: [user]

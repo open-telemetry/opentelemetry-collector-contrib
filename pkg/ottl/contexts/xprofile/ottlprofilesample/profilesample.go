@@ -137,7 +137,7 @@ func NewParser(functions map[string]ottl.Factory[*TransformContext], telemetrySe
 	return ctxcommon.NewParser(
 		functions,
 		telemetrySettings,
-		pathExpressionParser(getCache),
+		pathExpressionParser(getCache, telemetrySettings),
 		parseEnum,
 		options...,
 	)
@@ -207,7 +207,7 @@ func getCache(tCtx *TransformContext) pcommon.Map {
 	return tCtx.cache
 }
 
-func pathExpressionParser(cacheGetter ctxcache.Getter[*TransformContext]) ottl.PathExpressionParser[*TransformContext] {
+func pathExpressionParser(cacheGetter ctxcache.Getter[*TransformContext], set component.TelemetrySettings) ottl.PathExpressionParser[*TransformContext] {
 	return ctxcommon.PathExpressionParser(
 		ctxprofilesample.Name,
 		ctxprofilesample.DocRef,
@@ -218,7 +218,7 @@ func pathExpressionParser(cacheGetter ctxcache.Getter[*TransformContext]) ottl.P
 			ctxscope.LegacyName:   ctxscope.PathGetSetter[*TransformContext],
 			ctxprofile.Name:       ctxprofile.PathGetSetter[*TransformContext],
 			ctxprofilesample.Name: ctxprofilesample.PathGetSetter[*TransformContext],
-			ctxotelcol.Name:       ctxotelcol.PathGetSetter[*TransformContext],
+			ctxotelcol.Name:       ctxotelcol.PathExpressionParser[*TransformContext](set),
 		},
 	)
 }
