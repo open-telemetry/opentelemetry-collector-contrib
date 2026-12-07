@@ -29,7 +29,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottldatapoint"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlmetric"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlresource"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/condition"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadatatest"
 )
@@ -798,48 +797,48 @@ func TestFilterMetricProcessorWithOTTL(t *testing.T) {
 func Test_ProcessMetrics_DefinedContext(t *testing.T) {
 	tests := []struct {
 		name              string
-		contextConditions []condition.ContextConditions
+		contextConditions []ContextConditions
 		filterEverything  bool
 		want              func(md pmetric.Metrics)
 	}{
 		{
 			name: "resource: drop everything",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`schema_url == "test_schema_url"`}, Context: "resource"},
 			},
 			filterEverything: true,
 		},
 		{
 			name: "resource: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`attributes["host.name"] == "localhost"`}, Context: "resource"},
 			},
 			filterEverything: true,
 		},
 		{
 			name: "scope: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`attributes["lib"] == "awesomelib"`}, Context: "scope"},
 			},
 			want: func(_ pmetric.Metrics) {},
 		},
 		{
 			name: "scope: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`name == "scope"`}, Context: "scope"},
 			},
 			filterEverything: true,
 		},
 		{
 			name: "metrics: drop everything",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`IsMatch(name, "operation.*")`}, Context: "metric"},
 			},
 			filterEverything: true,
 		},
 		{
 			name: "metrics: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`name == "operationA"`}, Context: "metric"},
 			},
 			want: func(md pmetric.Metrics) {
@@ -853,7 +852,7 @@ func Test_ProcessMetrics_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "metric: drop by enum",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`type == METRIC_DATA_TYPE_SUM`}, Context: "metric"},
 			},
 			want: func(md pmetric.Metrics) {
@@ -864,7 +863,7 @@ func Test_ProcessMetrics_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "datapoint: drop by sum",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.type == METRIC_DATA_TYPE_SUM and value_double == 1.0`}, Context: "datapoint"},
 			},
 			want: func(md pmetric.Metrics) {
@@ -875,7 +874,7 @@ func Test_ProcessMetrics_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "datapoint: drop by gauge",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.type == METRIC_DATA_TYPE_GAUGE and value_double == 1.0`}, Context: "datapoint"},
 			},
 			want: func(md pmetric.Metrics) {
@@ -886,7 +885,7 @@ func Test_ProcessMetrics_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "datapoint: drop by histogram",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.type == METRIC_DATA_TYPE_HISTOGRAM and count == 1`}, Context: "datapoint"},
 			},
 			want: func(md pmetric.Metrics) {
@@ -897,7 +896,7 @@ func Test_ProcessMetrics_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "datapoint: drop by exponential histogram",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.type == METRIC_DATA_TYPE_EXPONENTIAL_HISTOGRAM and count == 1`}, Context: "datapoint"},
 			},
 			want: func(md pmetric.Metrics) {
@@ -908,7 +907,7 @@ func Test_ProcessMetrics_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "datapoint: drop by summary",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.type == METRIC_DATA_TYPE_SUMMARY and sum == 43.21`}, Context: "datapoint"},
 			},
 			want: func(md pmetric.Metrics) {
@@ -919,7 +918,7 @@ func Test_ProcessMetrics_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "mixed conditions",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`attributes["unknown"] == "unknown"`}, Context: "resource"},
 				{Conditions: []string{`type == METRIC_DATA_TYPE_SUMMARY`}, Context: "metric"},
 			},
@@ -954,14 +953,14 @@ func Test_ProcessMetrics_DefinedContext(t *testing.T) {
 func Test_ProcessMetrics_InferredContext(t *testing.T) {
 	tests := []struct {
 		name              string
-		contextConditions []condition.ContextConditions
+		contextConditions []ContextConditions
 		filterEverything  bool
 		want              func(md pmetric.Metrics)
 		input             func() pmetric.Metrics
 	}{
 		{
 			name: "resource: drop everything",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`resource.schema_url == "test_schema_url"`}},
 			},
 			filterEverything: true,
@@ -969,7 +968,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "resource: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`resource.attributes["host.name"] == "localhost"`}},
 			},
 			filterEverything: true,
@@ -977,7 +976,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "scope: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`scope.attributes["lib"] == "awesomelib"`}},
 			},
 			want:  func(_ pmetric.Metrics) {},
@@ -985,7 +984,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "scope: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`scope.name == "scope"`}},
 			},
 			filterEverything: true,
@@ -993,7 +992,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "metrics: drop by function",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`IsMatch(metric.name, "operation.*")`}},
 			},
 			filterEverything: true,
@@ -1001,7 +1000,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "metrics: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.name == "operationA"`}},
 			},
 			want: func(md pmetric.Metrics) {
@@ -1016,7 +1015,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "metric: drop by enum",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.type == METRIC_DATA_TYPE_SUM`}},
 			},
 			want: func(md pmetric.Metrics) {
@@ -1028,7 +1027,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "datapoint: drop by sum",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.type == METRIC_DATA_TYPE_SUM and datapoint.value_double == 1.0`}},
 			},
 			want: func(md pmetric.Metrics) {
@@ -1040,7 +1039,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "datapoint: drop by gauge",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.type == METRIC_DATA_TYPE_GAUGE and datapoint.value_double == 1.0`}},
 			},
 			want: func(md pmetric.Metrics) {
@@ -1052,7 +1051,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "datapoint: drop by histogram",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.type == METRIC_DATA_TYPE_HISTOGRAM and datapoint.count == 1`}},
 			},
 			want: func(md pmetric.Metrics) {
@@ -1064,7 +1063,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "datapoint: drop by exponential histogram",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.type == METRIC_DATA_TYPE_EXPONENTIAL_HISTOGRAM and datapoint.count == 1`}},
 			},
 			want: func(md pmetric.Metrics) {
@@ -1076,7 +1075,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "datapoint: drop by summary",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`metric.type == METRIC_DATA_TYPE_SUMMARY and datapoint.sum == 43.21`}},
 			},
 			want: func(md pmetric.Metrics) {
@@ -1088,7 +1087,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "mixed contexts",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`resource.attributes["unknown"] == "unknown"`,
 					`metric.type == METRIC_DATA_TYPE_SUMMARY`,
@@ -1103,7 +1102,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "zero-record lower-context: resource and datapoint with no datapoints",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`resource.attributes["host.name"] == "localhost"`,
 					`datapoint.value_double == 1.0`,
@@ -1114,7 +1113,7 @@ func Test_ProcessMetrics_InferredContext(t *testing.T) {
 		},
 		{
 			name: "group by context: conditions in same group are respected",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`metric.name == "operationB"`,
 					`metric.name == "operationC"`,
@@ -1169,8 +1168,8 @@ func Test_ProcessMetrics_ErrorMode(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(fmt.Sprintf("%s:%s", tt.name, errMode), func(t *testing.T) {
 				cfg, _ := NewFactory().CreateDefaultConfig().(*Config)
-				cfg.MetricConditions = []condition.ContextConditions{
-					{Conditions: []string{`ParseJSON("1")`}, Context: condition.ContextID(tt.name)},
+				cfg.MetricConditions = []ContextConditions{
+					{Conditions: []string{`ParseJSON("1")`}, Context: ContextID(tt.name)},
 				}
 				cfg.ErrorMode = errMode
 				processor, err := newFilterMetricProcessor(processortest.NewNopSettings(metadata.Type), cfg)
@@ -1193,16 +1192,16 @@ func Test_ProcessMetrics_ConditionsErrorMode(t *testing.T) {
 	tests := []struct {
 		name          string
 		errorMode     ottl.ErrorMode
-		conditions    []condition.ContextConditions
+		conditions    []ContextConditions
 		want          func(md pmetric.Metrics)
 		wantErrorWith string
 	}{
 		{
 			name:      "resource: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("resource")},
-				{Conditions: []string{`not IsMatch(resource.attributes["host.name"], ".*")`}, Context: condition.ContextID("resource")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("resource")},
+				{Conditions: []string{`not IsMatch(resource.attributes["host.name"], ".*")`}, Context: ContextID("resource")},
 			},
 			want: func(md pmetric.Metrics) {
 				md.ResourceMetrics().RemoveIf(func(rm pmetric.ResourceMetrics) bool {
@@ -1214,16 +1213,16 @@ func Test_ProcessMetrics_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "resource: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("resource")},
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("true")`}, Context: condition.ContextID("resource")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("resource")},
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("true")`}, Context: ContextID("resource")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "resource: conditions group error mode with undefined context takes precedence",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError},
 			},
 			want: func(_ pmetric.Metrics) {},
@@ -1231,9 +1230,9 @@ func Test_ProcessMetrics_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "scope: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("scope")},
-				{Conditions: []string{`scope.schema_url == "test_schema_url"`}, Context: condition.ContextID("scope")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("scope")},
+				{Conditions: []string{`scope.schema_url == "test_schema_url"`}, Context: ContextID("scope")},
 			},
 			want: func(md pmetric.Metrics) {
 				md.ResourceMetrics().At(0).ScopeMetrics().RemoveIf(func(sm pmetric.ScopeMetrics) bool {
@@ -1244,18 +1243,18 @@ func Test_ProcessMetrics_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "scope: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("scope")},
-				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("true")`}, Context: condition.ContextID("scope")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("scope")},
+				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("true")`}, Context: ContextID("scope")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "metric: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`metric.name == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("metric")},
-				{Conditions: []string{`not IsMatch(metric.name, ".*")`}, Context: condition.ContextID("metric")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`metric.name == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("metric")},
+				{Conditions: []string{`not IsMatch(metric.name, ".*")`}, Context: ContextID("metric")},
 			},
 			want: func(md pmetric.Metrics) {
 				md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().RemoveIf(func(metric pmetric.Metric) bool {
@@ -1266,18 +1265,18 @@ func Test_ProcessMetrics_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "metric: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`metric.name == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("metric")},
-				{Conditions: []string{`metric.name == ParseJSON("true")`}, Context: condition.ContextID("metric")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`metric.name == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("metric")},
+				{Conditions: []string{`metric.name == ParseJSON("true")`}, Context: ContextID("metric")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "datapoint: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`datapoint.attributes["test"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("datapoint")},
-				{Conditions: []string{`datapoint.count == 1`}, Context: condition.ContextID("datapoint")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`datapoint.attributes["test"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("datapoint")},
+				{Conditions: []string{`datapoint.count == 1`}, Context: ContextID("datapoint")},
 			},
 			want: func(md pmetric.Metrics) {
 				md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(1).Histogram().DataPoints().RemoveIf(func(point pmetric.HistogramDataPoint) bool {
@@ -1291,16 +1290,16 @@ func Test_ProcessMetrics_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "datapoint: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`datapoint.attributes["test"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("datapoint")},
-				{Conditions: []string{`datapoint.attributes["test"] == ParseJSON("true")`}, Context: condition.ContextID("datapoint")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`datapoint.attributes["test"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("datapoint")},
+				{Conditions: []string{`datapoint.attributes["test"] == ParseJSON("true")`}, Context: ContextID("datapoint")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "flat style propagate error",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
 					Conditions: []string{
 						`resource.attributes["pass"] == ParseJSON("1")`,
@@ -1313,7 +1312,7 @@ func Test_ProcessMetrics_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "flat style ignore error",
 			errorMode: ottl.IgnoreError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
 					Conditions: []string{
 						`resource.attributes["pass"] == ParseJSON("1")`,
@@ -1375,7 +1374,7 @@ func NewDataPointFuncFactory[K any]() ottl.Factory[K] {
 func Test_Metrics_NonDefaultFunctions(t *testing.T) {
 	type testCase struct {
 		name               string
-		conditions         []condition.ContextConditions
+		conditions         []ContextConditions
 		wantErrorWith      string
 		metricFunctions    map[string]ottl.Factory[*ottlmetric.TransformContext]
 		dataPointFunctions map[string]ottl.Factory[*ottldatapoint.TransformContext]
@@ -1384,9 +1383,9 @@ func Test_Metrics_NonDefaultFunctions(t *testing.T) {
 	tests := []testCase{
 		{
 			name: "metric functions : condition with added metric func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("metric"),
+					Context:    ContextID("metric"),
 					Conditions: []string{`IsMatch(name, TestMetricFunc())`},
 				},
 			},
@@ -1398,9 +1397,9 @@ func Test_Metrics_NonDefaultFunctions(t *testing.T) {
 		},
 		{
 			name: "metric functions : condition with missing metric func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("metric"),
+					Context:    ContextID("metric"),
 					Conditions: []string{`IsMatch(name, TestMetricFunc())`},
 				},
 			},
@@ -1410,9 +1409,9 @@ func Test_Metrics_NonDefaultFunctions(t *testing.T) {
 		},
 		{
 			name: "datapoint functions : condition with added data point func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("datapoint"),
+					Context:    ContextID("datapoint"),
 					Conditions: []string{`IsMatch(count, TestDataPointFunc())`},
 				},
 			},
@@ -1424,9 +1423,9 @@ func Test_Metrics_NonDefaultFunctions(t *testing.T) {
 		},
 		{
 			name: "datapoint functions : condition with missing data point func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("datapoint"),
+					Context:    ContextID("datapoint"),
 					Conditions: []string{`IsMatch(count, TestDataPointFunc())`},
 				},
 			},
