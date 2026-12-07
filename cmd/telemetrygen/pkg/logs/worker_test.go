@@ -5,6 +5,7 @@ package logs
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -561,6 +562,26 @@ func TestLogsWithDefaultLoadSize(t *testing.T) {
 
 	// Should have only 1 attribute ("app") by default (LoadSize = 0)
 	assert.Equal(t, 1, logRecord.AttributesLen(), "should have only 1 attribute by default")
+}
+
+func TestLogsReportZeroDroppedAttributes(t *testing.T) {
+	for _, batch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("batch=%v", batch), func(t *testing.T) {
+			cfg := configWithOneAttribute(1, "custom body")
+			cfg.Batch = batch
+			cfg.BatchSize = 10
+
+			m := &mockExporter{}
+			expFunc := func() (sdklog.Exporter, error) {
+				return m, nil
+			}
+
+			require.NoError(t, run(cfg, expFunc, zap.NewNop()))
+
+			require.Len(t, m.logs, 1)
+			assert.Equal(t, 0, m.logs[0].DroppedAttributes(), "no attributes are dropped, so the count must be zero")
+		})
+	}
 }
 
 func TestLogsWithZeroLoadSize(t *testing.T) {
