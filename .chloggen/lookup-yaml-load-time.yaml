@@ -17,8 +17,7 @@ issues: [53738]
 # Use pipe (|) for multiline entries.
 subtext: |
   Duplicate keys were detected by comparing every pair of top-level keys, so load time grew
-  quadratically with the number of entries. A 100,000-entry file now loads in under a second
-  instead of minutes.
+  quadratically with the number of entries.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
