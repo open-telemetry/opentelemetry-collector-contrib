@@ -7,7 +7,7 @@ change_type: bug_fix
 component: pkg/stanza
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "Fix Windows UNC include patterns written with forward slashes or mixed separators (e.g. `//server/share/*.log`, `\/server/share/*.log`) so matched files keep the `\\\\` UNC prefix and can be opened."
+note: "Fix Windows UNC include patterns using forward slashes or mixed separators so matched files retain the UNC prefix and can be opened."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54009]
