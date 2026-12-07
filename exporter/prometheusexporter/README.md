@@ -91,6 +91,8 @@ Exemplar export depends on the negotiated scrape format:
 - `OpenMetricsText` (`0.0.1`, `1.0.0`, requires `enable_open_metrics: true`): monotonic sums (counters) and classic histograms only.
 - `PrometheusText` (`0.0.4`, `1.0.0`): no exemplars.
 
+Exported exemplar labels include `trace_id`, `span_id`, and `filtered_attributes` (normalized via `translation_strategy`, with `trace_id` and `span_id` taking precedence on collision).
+
 ## Feature Gates
 
 Component feature gates are listed in [documentation.md](./documentation.md#feature-gates). From [pkg/translator/prometheus/documentation.md](../../pkg/translator/prometheus/documentation.md#feature-gates), only `pkg.prometheus.KeepIdentifyingResourceAttributes` applies to this exporter. Toggle gates with `--feature-gates=+<gate>` or `--feature-gates=-<gate>`.
@@ -173,10 +175,10 @@ service:
   - Gauges, summaries, sums, and cumulative histograms/exponential histograms ignore datapoints older than the stored timestamp.
   - Delta sums accumulate only when `StartTimestamp == previous Timestamp`, and otherwise replace the stored value.
   - Delta classic and exponential histograms accumulate when `StartTimestamp == previous Timestamp`, drop overlapping intervals (`StartTimestamp < previous Timestamp`), and reset on forward gaps (`StartTimestamp > previous Timestamp`).
-  - Changing explicit bucket bounds on a delta classic histogram replaces the stored datapoint; aligned delta histogram merges do not preserve exemplars.
+  - Changing explicit bucket bounds on a delta classic histogram replaces the stored datapoint (keeping only the newer datapoint's exemplars).
 - **Metric-family conflicts**: Conflicting metric types for the same translated name are dropped until the existing family expires after `metric_expiration`. Conflicting descriptions keep the existing `HELP` text.
 - **`target_info`**: Omitted unless both `service.name` and a non-empty `service.instance.id` are present. Duplicate `(job, instance)` resources keep the first resource seen per scrape, and colliding normalized attribute names are joined with `;`.
-- **Exemplars**: Only `trace_id` and `span_id` labels are exported (`filtered_attributes` are not). Counters keep the last exemplar in the slice, classic histograms keep the last applicable exemplar per bucket, native histograms export all valid exemplars over `PrometheusProto`, and OpenMetrics text omits exemplars without `trace_id` or `span_id`.
+- **Exemplars**: Invalid, non-UTF-8, or `__`-prefixed `filtered_attributes` are skipped, colliding normalized keys are joined with `;`, and `filtered_attributes` are omitted if total exemplar label runes exceed 128. Counters keep the last exemplar in the slice, classic histograms keep the last applicable exemplar per bucket (including across aligned delta merges), native histograms export all valid exemplars over `PrometheusProto` (with aligned delta exponential histogram merges capped at the 10 most recent exemplars by timestamp), and OpenMetrics text omits exemplars with no exported labels.
 - **OpenMetrics (`enable_open_metrics: true`)**: Follows [OpenMetrics](https://prometheus.io/docs/specs/om/open_metrics_spec/) formatting (including trailing `.0` on whole-number float labels such as `le="1.0"` and `quantile="1.0"`, which changes series identity if enabled on an existing deployment). Counters without a `_total` suffix are exported as `unknown`, and `_created` lines are not emitted.
 - **Label and scope collisions**: With `without_scope_info: true`, colliding series from different scopes with the same (or no) timestamp drop the duplicate non-deterministically and return the first collected series; with `send_timestamps: true` and distinct timestamps, both samples are emitted with identical labels. Distinct attributes normalizing to the same label name (such as `foo.bar` and `foo_bar`) drop the series.
 
