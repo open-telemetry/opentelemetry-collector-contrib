@@ -896,7 +896,7 @@ func TestPrometheusExporterResourceConstantLabelsCollisions(t *testing.T) {
 		"env":        "const-env",
 		"const_only": "kept",
 	}
-	cfg.ResourceConstantLabels = resourcetotelemetry.Settings{
+	cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 		Included: []string{"*"},
 	}
 
