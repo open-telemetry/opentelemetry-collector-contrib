@@ -346,7 +346,7 @@ func TestValidateDimensions(t *testing.T) {
 			dimensions: []Dimension{
 				{Glob: "db.["},
 			},
-			expectedErr: "invalid dimension glob \"db.[\": unexpected end of input",
+			expectedErr: "invalid dimension glob \"db.[\": glob: syntax error at 4: unexpected end of input",
 		},
 		{
 			name: "glob conflicts with reserved label",
