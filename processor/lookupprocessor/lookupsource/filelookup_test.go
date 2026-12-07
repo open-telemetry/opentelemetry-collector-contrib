@@ -6,7 +6,6 @@ package lookupsource
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -169,6 +168,20 @@ func bumpModTime(t *testing.T, path string) {
 	require.NoError(t, os.Chtimes(path, ts, ts))
 }
 
+// waitPastChangeTime waits until the clock has moved past the file's change
+// time. Filesystems stamp from a coarse clock (about 15ms on Windows), so a
+// rewrite landing in the same tick keeps the change time. In production the
+// settle window covers that tick; tests that fake a settled clock must step past
+// it themselves.
+func waitPastChangeTime(t *testing.T, path string) {
+	t.Helper()
+	stamp, err := statStamp(path)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return time.Since(stamp.changeTime) > 50*time.Millisecond
+	}, 5*time.Second, 5*time.Millisecond)
+}
+
 // settledClock reports a time far enough past now that any stamp taken by a load
 // is already settled.
 func settledClock() time.Time { return time.Now().Add(stampSettleWindow) }
@@ -297,11 +310,13 @@ func TestFileLookupKeepsOldTableWhenFileKeepsChanging(t *testing.T) {
 	var parses atomic.Int64
 	var rewriting atomic.Bool
 	// While rewriting is set, every parse rewrites the file, so neither the first
-	// read nor the retry is bracketed by matching stamps.
+	// read nor the retry is bracketed by matching stamps. Each write is a new size,
+	// longer than the fixtures, since two same-size writes within one filesystem
+	// timestamp tick (about 15ms on Windows) leave identical stamps.
 	parse := func(content []byte) (map[string]any, error) {
 		n := parses.Add(1)
 		if rewriting.Load() {
-			require.NoError(t, os.WriteFile(path, []byte(fmt.Sprintf("torn%d", n)), 0o600))
+			require.NoError(t, os.WriteFile(path, []byte(strings.Repeat("t", 10+int(n))), 0o600))
 			bumpModTime(t, path)
 		}
 		return contentParser(content)
@@ -334,7 +349,7 @@ func TestFileLookupStartsEmptyWhenFileKeepsChanging(t *testing.T) {
 	parse := func(content []byte) (map[string]any, error) {
 		n := parses.Add(1)
 		if rewriting.Load() {
-			require.NoError(t, os.WriteFile(path, []byte(fmt.Sprintf("torn%d", n)), 0o600))
+			require.NoError(t, os.WriteFile(path, []byte(strings.Repeat("t", 10+int(n))), 0o600))
 			bumpModTime(t, path)
 		}
 		return contentParser(content)
@@ -388,6 +403,7 @@ func TestFileLookupRereadsInPlaceRewriteWithRestoredModTime(t *testing.T) {
 
 	// cp -p over an existing file: same inode, same size, modification time
 	// restored. Only the change time moves.
+	waitPastChangeTime(t, path)
 	require.NoError(t, os.WriteFile(path, []byte("v2"), 0o600))
 	require.NoError(t, os.Chtimes(path, fi.ModTime(), fi.ModTime()))
 
@@ -561,9 +577,11 @@ func TestFileLookupDeferredFirstLoadIsNotAReload(t *testing.T) {
 	path := writeFile(t, "v1")
 	var rewriting atomic.Bool
 	rewriting.Store(true)
+	var parses atomic.Int64
 	parse := func(content []byte) (map[string]any, error) {
+		n := parses.Add(1)
 		if rewriting.Load() {
-			require.NoError(t, os.WriteFile(path, []byte("torn"), 0o600))
+			require.NoError(t, os.WriteFile(path, []byte(strings.Repeat("t", 10+int(n))), 0o600))
 			bumpModTime(t, path)
 		}
 		return contentParser(content)
