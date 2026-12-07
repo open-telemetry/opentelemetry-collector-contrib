@@ -1,0 +1,4 @@
+change_type: enhancement
+component: receiver/hostmetrics
+note: Document metrics in hostmetricsreceiver that are not part of OpenTelemetry Semantic Conventions.
+issues: [50414]
