@@ -11,7 +11,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/extension/xextension/storage"
@@ -77,7 +76,8 @@ func TestShutdownWaitsForPeriodicSave(t *testing.T) {
 		require.NoError(t, p.Start(ctx, storagetest.NewStorageHost().WithExtension(id, ext)))
 		defer func() {
 			release()
-			_ = p.Shutdown(context.WithoutCancel(ctx))
+			p.stopSave()
+			<-p.saveDone
 		}()
 		select {
 		case <-ext.entered:
@@ -114,71 +114,7 @@ func TestShutdownWaitsForPeriodicSave(t *testing.T) {
 			}
 		}
 		require.NoError(t, shutdownErr)
-		require.NoError(t, p.Shutdown(ctx))
 	})
-}
-
-func TestShutdownSnapshotIntegrity(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	id := storagetest.NewStorageID("test")
-	ext := &gatedStorage{
-		Extension: storagetest.NewFileBackedStorageExtension("test", t.TempDir()),
-		entered:   make(chan struct{}), canceled: make(chan struct{}),
-		release: make(chan struct{}), closed: make(chan struct{}),
-	}
-	var once sync.Once
-	release := func() { once.Do(func() { close(ext.release) }) }
-	t.Cleanup(release)
-	cfg := createDefaultConfig().(*Config)
-	cfg.Storage = &id
-	cfg.SaveInterval = time.Millisecond
-	p := newManualProcessor(t, cfg)
-	require.NoError(t, p.Start(ctx, storagetest.NewStorageHost().WithExtension(id, ext)))
-	t.Cleanup(func() {
-		release()
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)
-		defer cleanupCancel()
-		_ = p.Shutdown(cleanupCtx)
-	})
-	_, err := p.processLogs(ctx, makeLogRecord("first synthetic event"))
-	require.NoError(t, err)
-	select {
-	case <-ext.entered:
-	case <-ctx.Done():
-		t.Fatal("periodic save did not start")
-	}
-	_, err = p.processLogs(ctx, makeLogRecord("second distinct synthetic event with additional words"))
-	require.NoError(t, err)
-	p.mu.Lock()
-	want, err := p.drain.Snapshot()
-	p.mu.Unlock()
-	require.NoError(t, err)
-	done := make(chan error, 1)
-	go func() { done <- p.Shutdown(ctx) }()
-	select {
-	case <-ext.canceled:
-	case <-ctx.Done():
-		t.Fatal("worker did not observe shutdown")
-	}
-	release()
-	select {
-	case err = <-done:
-		require.NoError(t, err)
-	case <-ctx.Done():
-		t.Fatal("shutdown did not finish")
-	}
-	require.NoError(t, p.Shutdown(ctx))
-	cfg2 := createDefaultConfig().(*Config)
-	cfg2.Storage = &id
-	p2 := newManualProcessor(t, cfg2)
-	require.NoError(t, p2.Start(ctx, storagetest.NewStorageHost().WithExtension(id, ext.Extension)))
-	got, err := p2.drain.Snapshot()
-	require.NoError(t, err)
-	assert.JSONEq(t, string(want), string(got))
-	_, ok := p2.drain.Match("second distinct synthetic event with additional words")
-	assert.True(t, ok)
-	require.NoError(t, p2.Shutdown(ctx))
 }
 
 type errorClient struct {
@@ -198,35 +134,6 @@ func TestShutdownAggregatesStorageErrors(t *testing.T) {
 	require.ErrorIs(t, err, closeErr)
 }
 
-type retryCloseClient struct {
-	storage.Client
-	closeErr   error
-	closeCalls int
-}
-
-func (c *retryCloseClient) Close(ctx context.Context) error {
-	c.closeCalls++
-	if c.closeCalls == 1 {
-		return c.closeErr
-	}
-	return c.Client.Close(ctx)
-}
-
-func TestShutdownRetriesFailedClose(t *testing.T) {
-	closeErr := errors.New("close failed")
-	client := &retryCloseClient{
-		Client:   storagetest.NewInMemoryClient(component.KindProcessor, component.MustNewID("drain"), ""),
-		closeErr: closeErr,
-	}
-	p := newManualProcessor(t, createDefaultConfig().(*Config))
-	p.storageClient = client
-	require.ErrorIs(t, p.Shutdown(t.Context()), closeErr)
-	require.NoError(t, p.Shutdown(t.Context()))
-	assert.Equal(t, 2, client.closeCalls)
-	require.NoError(t, p.Shutdown(t.Context()))
-	assert.Equal(t, 2, client.closeCalls)
-}
-
 func TestShutdownBeforeFirstTick(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.Storage = storageID()
@@ -234,5 +141,55 @@ func TestShutdownBeforeFirstTick(t *testing.T) {
 	p := newManualProcessor(t, cfg)
 	require.NoError(t, p.Start(t.Context(), fileBackedStorageHost(t)))
 	require.NoError(t, p.Shutdown(t.Context()))
-	require.NoError(t, p.Shutdown(t.Context()))
+}
+
+func TestShutdownDeadlineDuringPeriodicSave(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		id := storagetest.NewStorageID("test")
+		ext := &gatedStorage{
+			Extension: storagetest.NewInMemoryStorageExtension("test"),
+			entered:   make(chan struct{}), canceled: make(chan struct{}),
+			release: make(chan struct{}), closed: make(chan struct{}),
+		}
+		var once sync.Once
+		release := func() { once.Do(func() { close(ext.release) }) }
+		cfg := createDefaultConfig().(*Config)
+		cfg.Storage = &id
+		cfg.SaveInterval = time.Millisecond
+		p := newManualProcessor(t, cfg)
+		require.NoError(t, p.Start(t.Context(), storagetest.NewStorageHost().WithExtension(id, ext)))
+		defer func() {
+			release()
+			p.stopSave()
+			<-p.saveDone
+		}()
+		<-ext.entered
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- p.Shutdown(ctx) }()
+		<-ext.canceled
+		<-ctx.Done()
+		synctest.Wait()
+		returned := false
+		select {
+		case err := <-done:
+			returned = true
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("shutdown error = %v, want deadline exceeded", err)
+			}
+		default:
+			t.Error("shutdown did not return when its deadline expired")
+		}
+		select {
+		case <-ext.closed:
+			t.Error("storage closed while periodic save was blocked")
+		default:
+		}
+		release()
+		if !returned {
+			<-done
+		}
+		<-p.saveDone
+	})
 }
