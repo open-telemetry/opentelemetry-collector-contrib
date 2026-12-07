@@ -24,7 +24,7 @@ concurrency:
 jobs:
   setup-environment:
     timeout-minutes: 30
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     if: ${{ github.actor != 'dependabot[bot]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,7 +35,7 @@ jobs:
           go-version: oldstable
       - run: ./.github/workflows/scripts/check-disk-space.sh
   check-collector-module-version:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [setup-environment]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,25 +105,6 @@ jobs:
             "^versions.yaml",
             "^cmd/otelcontribcol/"
             ]
-          ALL_TEST_GROUPS: >-
-            [
-            "receiver-0",
-            "receiver-1",
-            "receiver-2",
-            "receiver-3",
-            "processor-0",
-            "processor-1",
-            "exporter-0",
-            "exporter-1",
-            "exporter-2",
-            "exporter-3",
-            "extension",
-            "connector",
-            "internal",
-            "pkg",
-            "cmd-0",
-            "other"
-            ]
         run: ./.github/workflows/scripts/compute-ci-scope.sh
       - name: Filter matrix and derive mode
         id: post
@@ -169,7 +150,7 @@ jobs:
       matrix:
         goos: [windows, linux]
         group: ${{ fromJSON(needs.ci-scope.outputs.direct_matrix) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -200,29 +181,14 @@ jobs:
             false
           fi
   govulncheck:
+    needs: [setup-environment, ci-scope]
+    if: ${{ needs.ci-scope.outputs.matrix != '[]' && needs.ci-scope.outputs.matrix != '' }}
     strategy:
       fail-fast: false
       matrix:
-        group:
-          - receiver-0
-          - receiver-1
-          - receiver-2
-          - receiver-3
-          - processor-0
-          - processor-1
-          - exporter-0
-          - exporter-1
-          - exporter-2
-          - exporter-3
-          - extension
-          - connector
-          - internal
-          - pkg
-          - cmd-0
-          - other
-    runs-on: ubuntu-24.04
+        group: ${{ fromJSON(needs.ci-scope.outputs.matrix) }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
-    needs: [setup-environment]
     steps:
       - name: Checkout Repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -232,10 +198,12 @@ jobs:
         with:
           go-version: stable
       - name: Run `govulncheck`
-        run: GOMEMLIMIT=2GiB make -j2 gogovulncheck GROUP=${{ matrix.group }}
+        env:
+          MATRIX_GROUP: ${{ matrix.group }}
+        run: GOMEMLIMIT=2GiB make -j2 gogovulncheck GROUP="${MATRIX_GROUP}"
       - run: ./.github/workflows/scripts/check-disk-space.sh
   checks-matrix:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [setup-environment, ci-scope]
     if: needs.ci-scope.outputs.mode != 'skip'
     strategy:
@@ -367,7 +335,7 @@ jobs:
   unittest-no-race:
     needs: [setup-environment]
     if: ${{ github.actor != 'dependabot[bot]' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -436,6 +404,10 @@ jobs:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.ci-scope.outputs.matrix) }}
+    # Keep on 24.04: the docker-cache post step fails on the 26.04 image (Docker 29) with
+    # "No such image" when saving digest-pinned images.
+    # NOTE: test this again once the 26.04 image supports a newer
+    # version of Docker > 29.9.0
     runs-on: ubuntu-24.04
     env:
       MATRIX_GROUP: ${{ matrix.group }}
@@ -462,7 +434,7 @@ jobs:
           group_hash="$(printf '%s' "$normalized_group" | sha256sum | cut -d ' ' -f 1)"
           echo "key=docker-${group_hash}" >> "$GITHUB_OUTPUT"
       - name: Cache Docker images.
-        uses: AndreKurait/docker-cache@7a3887908bdb97935395833df69b060cfcca0f7f # 0.7.0
+        uses: AndreKurait/docker-cache@e1eb0120c0c16b3f1c6ff1c0ef4ebc9f67f8dc6a # 0.7.1
         with:
           key: ${{ steps.docker-cache-key.outputs.key }}
       - name: Run Integration Tests
@@ -480,7 +452,7 @@ jobs:
           # its integration tests `go test -exec sudo -run Sudo -tags=integration`
           - extension/cgroupruntimeextension
           - receiver/icmpcheckreceiver
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -489,7 +461,7 @@ jobs:
         with:
           go-version: oldstable
       - name: Cache Docker images.
-        uses: AndreKurait/docker-cache@7a3887908bdb97935395833df69b060cfcca0f7f # 0.7.0
+        uses: AndreKurait/docker-cache@e1eb0120c0c16b3f1c6ff1c0ef4ebc9f67f8dc6a # 0.7.1
         with:
           key: docker-${{ matrix.group }}
       - name: Run Integration Tests
@@ -518,7 +490,7 @@ jobs:
           fi
 
   correctness-traces:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [setup-environment]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -531,7 +503,7 @@ jobs:
         run: make -C testbed run-correctness-traces-tests
       - run: ./.github/workflows/scripts/check-disk-space.sh
   correctness-metrics:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [setup-environment]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -545,7 +517,7 @@ jobs:
       - run: ./.github/workflows/scripts/check-disk-space.sh
 
   build-examples:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [setup-environment]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -582,7 +554,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: oldstable
           cache: false
@@ -686,7 +658,7 @@ jobs:
         id: check
         run: ./.github/workflows/scripts/verify-dist-files-exist.sh
   publish-dev:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [lint, unittest, integration-tests]
     if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && github.repository == 'open-telemetry/opentelemetry-collector-contrib'
     steps:
@@ -711,7 +683,7 @@ jobs:
           docker run otel/opentelemetry-collector-contrib-dev:"$GITHUB_SHA" --version
           docker run otel/opentelemetry-collector-contrib-dev:latest --version
       - name: Login to Docker Hub
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
@@ -721,7 +693,7 @@ jobs:
           docker push otel/opentelemetry-collector-contrib-dev:latest
       - run: ./.github/workflows/scripts/check-disk-space.sh
   publish-stable:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [lint, unittest, integration-tests]
     env:
       RELEASE_NOTES: release-notes.md
@@ -823,7 +795,7 @@ jobs:
 
   flakytests-generate-issues:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [unittest-matrix]
     permissions:
       issues: write
