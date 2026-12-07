@@ -51,6 +51,7 @@ Assess severity using the project guidelines (https://github.com/open-telemetry/
 ## What threats are out of scope
 - Anything that needs a valid client credential. Telemetry from an authenticated client is trusted, so a payload that crashes, stalls or exhausts memory in a processor or an exporter, or one that makes the collector mishandle its own data, is a bug and should be reported as one. The exception is a flaw that breaks isolation between clients.
 - Anything that needs control over the configuration, environment variables or the compiled-in components, including OTTL statements, stanza operators and SQL queries written into the configuration.
+- A processor that removes, masks or rewrites data, such as `processor/redactionprocessor`, leaving data unchanged that its configuration says it should change. The data is trusted pipeline data and the operator chose where it is exported, so this is a bug and should be reported as one.
 - Behavior the operator opted into explicitly, such as `insecure: true`, `insecure_skip_verify`, or running an endpoint with no authentication configured where the component supports it. A receiver that has no authentication mechanism and is bound to a non-loopback address is the operator's deployment decision, but a parser flaw reachable through it is in scope.
 - A debugging or diagnostic component printing telemetry or exposing internal state on its default `localhost` endpoint. Both are by design.
 - Weaknesses in a dependency that cannot be reached from this code. If one can, show the call path.

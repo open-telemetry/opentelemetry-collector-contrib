@@ -44,9 +44,36 @@ For example:
   things or storing them unencrypted. You can use the redaction processor to
   scrub them from your traces.
 
-The above is written by an engineer, not a lawyer. The redaction processor is
-intended as one line of defence rather than the only compliance measure in
-place.
+The above is written by an engineer, not a lawyer. Use the redaction processor
+as one layer of your data protection, alongside controls in your applications
+and backends.
+
+## Guarantees
+
+The redaction processor applies the rules in your configuration to the
+attributes of spans, span events, log records and metric datapoints, to their
+resource and scope attributes, and to log bodies and span names where you
+enable it. Every rule type has unit tests. The [audit attributes](#audit-trail)
+record which keys the processor redacted, masked, or allowed on each item, so
+you can see exactly what it did.
+
+Before sending data to a backend, run your configuration against
+representative telemetry with `summary: debug` and the `debug` exporter, and
+check that the output matches what you expect.
+
+### Bugs and vulnerabilities
+
+The processor works on telemetry that is already inside the Collector
+pipeline. The [Collector threat model](../../THREAT_MODEL.md) treats that data
+as trusted, and you choose the backend it is exported to. If the processor
+leaves data in place that your configuration says it should redact, mask, or
+sanitize, we treat that as a bug and not as a security vulnerability. Report
+it as a [GitHub issue](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/new/choose).
+We fix these bugs in regular releases and list each fix in the changelog.
+
+Flaws that the threat model covers, such as the processor exposing the
+configured `hmac_key`, are still security vulnerabilities. Report those
+through the [security policy](https://github.com/open-telemetry/opentelemetry-collector-contrib/security/policy).
 
 ## Processor Configuration
 
