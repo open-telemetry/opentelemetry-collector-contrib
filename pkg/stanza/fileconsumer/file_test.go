@@ -1233,7 +1233,7 @@ func TestMaxBatchingEndOfPoll(t *testing.T) {
 	cfg.StartAt = "beginning"
 	cfg.MaxConcurrentFiles = 4 // 2 files per batch
 	cfg.MaxBatches = 1
-	cfg.PollsToArchive = 1
+	cfg.PollsToArchive = 4 // one archive slot per poll, so no archived set is overwritten
 	operator, sink := testManager(t, cfg)
 	persister := testutil.NewUnscopedMockPersister()
 	operator.persister = persister
@@ -1280,9 +1280,14 @@ func TestMaxBatchingEndOfPoll(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{"b.log\n", "c.log\n"}, fingerprints(operator.tracker.GetMetadata()))
 
-	// With polls_to_archive: 1 there is a single archive slot.
-	archived, err := checkpoint.LoadKey(t.Context(), persister, "knownFiles0", operator.set.Logger)
-	require.NoError(t, err)
+	// The poll that archives a.log differs by platform (Windows closes files sooner),
+	// so check every archive slot.
+	var archived []*reader.Metadata
+	for i := range cfg.PollsToArchive {
+		mds, err := checkpoint.LoadKey(t.Context(), persister, fmt.Sprintf("knownFiles%d", i), operator.set.Logger)
+		require.NoError(t, err)
+		archived = append(archived, mds...)
+	}
 	require.Equal(t, []string{"a.log\n"}, fingerprints(archived))
 }
 
