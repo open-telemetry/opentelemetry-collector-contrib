@@ -6,6 +6,7 @@ package redactionprocessor
 import (
 	"context"
 	"crypto/fips140"
+	"crypto/sha256"
 	"crypto/sha3"
 	"errors"
 	"fmt"
@@ -1930,6 +1931,17 @@ func TestBlockedKeyPatternMasksMultilineValueWhole(t *testing.T) {
 		val, found := attrs.Get("private_key")
 		require.True(t, found)
 		assert.Equal(t, hashString(multiline, sha3.New256()), val.Str())
+	})
+
+	t.Run("hash sha256", func(t *testing.T) {
+		processor := newMultilineMaskProcessor(t, SHA256)
+		attrs := pcommon.NewMap()
+		attrs.PutStr("private_key", multiline)
+		processor.processAttrs(t.Context(), attrs)
+
+		val, found := attrs.Get("private_key")
+		require.True(t, found)
+		assert.Equal(t, hashString(multiline, sha256.New()), val.Str())
 	})
 }
 

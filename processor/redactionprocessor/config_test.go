@@ -125,6 +125,10 @@ func TestValidateConfig(t *testing.T) {
 			hash: MD5,
 		},
 		{
+			name: "sha256",
+			hash: SHA256,
+		},
+		{
 			name: "empty",
 			hash: None,
 		},
@@ -268,6 +272,11 @@ func TestValidateHashFunctionFIPS(t *testing.T) {
 			fipsEnabled:   true,
 			config:        &Config{HashFunction: SHA1},
 			errorContains: `hash_function "sha1" is not allowed when the collector runs in FIPS 140-3 mode`,
+		},
+		{
+			name:        "sha256 allowed in FIPS mode",
+			fipsEnabled: true,
+			config:      &Config{HashFunction: SHA256},
 		},
 		{
 			name:        "sha3 allowed in FIPS mode",

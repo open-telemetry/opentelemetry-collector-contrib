@@ -23,6 +23,7 @@ type HashFunction string
 const (
 	None       HashFunction = ""
 	SHA1       HashFunction = "sha1"
+	SHA256     HashFunction = "sha256"
 	SHA3       HashFunction = "sha3"
 	MD5        HashFunction = "md5"
 	HMACSHA256 HashFunction = "hmac-sha256"
@@ -114,6 +115,9 @@ func (u *HashFunction) UnmarshalText(text []byte) error {
 	case strings.ToLower(MD5.String()):
 		*u = MD5
 		return nil
+	case strings.ToLower(SHA256.String()):
+		*u = SHA256
+		return nil
 	case strings.ToLower(SHA3.String()):
 		*u = SHA3
 		return nil
@@ -127,7 +131,7 @@ func (u *HashFunction) UnmarshalText(text []byte) error {
 		*u = None
 		return nil
 	}
-	return fmt.Errorf("unknown HashFunction %s, allowed functions are %s, %s, %s, %s and %s", str, SHA1, SHA3, MD5, HMACSHA256, HMACSHA512)
+	return fmt.Errorf("unknown HashFunction %s, allowed functions are %s, %s, %s, %s, %s and %s", str, SHA1, SHA256, SHA3, MD5, HMACSHA256, HMACSHA512)
 }
 
 // Validate validates the configuration
@@ -169,7 +173,7 @@ func (cfg *Config) validateHashFunction(fipsEnabled bool) error {
 	}
 	switch cfg.HashFunction {
 	case MD5, SHA1:
-		return fmt.Errorf("hash_function %q is not allowed when the collector runs in FIPS 140-3 mode, use %s, %s or %s", cfg.HashFunction, SHA3, HMACSHA256, HMACSHA512)
+		return fmt.Errorf("hash_function %q is not allowed when the collector runs in FIPS 140-3 mode, use %s, %s, %s or %s", cfg.HashFunction, SHA256, SHA3, HMACSHA256, HMACSHA512)
 	}
 	return nil
 }

@@ -415,6 +415,8 @@ func (s *redaction) maskValue(val string, regex *regexp.Regexp) string {
 		switch s.hashFunction {
 		case SHA1:
 			return hashString(match, sha1.New())
+		case SHA256:
+			return hashString(match, sha256.New())
 		case SHA3:
 			return hashString(match, hash.Hash(sha3.New256()))
 		case MD5:
