@@ -1,0 +1,5 @@
+change_type: enhancement
+component: exporter/google_cloud_storage
+note: Use the shared `pkg/xcompression` writers for gzip and zstd compression.
+issues: [53568]
+change_logs: [user]

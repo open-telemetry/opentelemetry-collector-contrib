@@ -13,7 +13,7 @@ import (
 var templateFuncs = template.FuncMap{
 	// ident wraps a ClickHouse identifier in backticks, escaping any embedded backticks.
 	"ident": func(s string) string {
-		return fmt.Sprintf("`%s`", strings.ReplaceAll(s, "`", "\\`"))
+		return fmt.Sprintf("%#q", strings.ReplaceAll(s, "`", "\\`"))
 	},
 }
 
@@ -81,6 +81,32 @@ var TracesInsert string
 
 //go:embed traces_json_insert.sql
 var TracesJSONInsert string
+
+// Parsed templates for traces (text/template).
+var (
+	TracesCreateTableTmpl   = newTemplate("traces_table", TracesCreateTable)
+	TracesCreateTsTableTmpl = newTemplate("traces_id_ts_lookup_table", TracesCreateTsTable)
+	TracesCreateTsViewTmpl  = newTemplate("traces_id_ts_lookup_mv", TracesCreateTsView)
+)
+
+// TracesTsTableData contains the template parameters for the trace ID timestamp lookup table.
+type TracesTsTableData struct {
+	Database          string
+	TableName         string
+	ClusterString     string
+	Engine            string
+	TTL               string
+	AggregatingEngine bool
+}
+
+// TracesTsMVData contains the template parameters for the trace ID timestamp materialized view.
+type TracesTsMVData struct {
+	Database        string
+	ViewName        string
+	TableName       string
+	SourceTableName string
+	ClusterString   string
+}
 
 // PROFILES
 
