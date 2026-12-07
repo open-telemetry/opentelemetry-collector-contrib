@@ -304,6 +304,24 @@ func TestParse(t *testing.T) {
 			want:    map[string]any{"a": 1, "b": "x", "123": "y", "c": map[string]any{"d": true}},
 		},
 		{
+			name:    "deeply nested maps",
+			content: "a:\n  b:\n    c:\n      d: 1\n",
+			want:    map[string]any{"a": map[string]any{"b": map[string]any{"c": map[string]any{"d": 1}}}},
+		},
+		{
+			name:    "list value",
+			content: "a: [1, x, true]\n",
+			want:    map[string]any{"a": []any{1, "x", true}},
+		},
+		{
+			name:    "maps in a list",
+			content: "a:\n  - name: x\n    port: 80\n  - name: y\n",
+			want: map[string]any{"a": []any{
+				map[string]any{"name": "x", "port": 80},
+				map[string]any{"name": "y"},
+			}},
+		},
+		{
 			name:    "anchors and merge keys",
 			content: "base: &b {x: 1}\nother: *b\n<<: {m: 2}\n",
 			want:    map[string]any{"base": map[string]any{"x": 1}, "other": map[string]any{"x": 1}, "m": 2},
