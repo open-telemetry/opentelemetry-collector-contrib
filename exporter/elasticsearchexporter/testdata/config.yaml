@@ -111,4 +111,5 @@ elasticsearch/loadbalance_disabled:
   endpoints:
     - https://primary.example.com:9200
     - https://secondary.example.com:9200
-  loadbalance: false
+  loadbalance:
+    enabled: false

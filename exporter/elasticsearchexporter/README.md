@@ -506,17 +506,21 @@ Node discovery can be disabled by setting `discover.interval` to 0.
 
 ### Load balancing
 
-When multiple endpoints are configured, the exporter distributes requests across them.
+When multiple endpoints are available, the exporter distributes requests across them.
+Endpoints are either configured in `endpoints`, or found by [node discovery](#elasticsearch-node-discovery),
+which can return multiple nodes even when only a single endpoint is configured.
 
-- `loadbalance` (default=true): If `true`, requests are sent to the available endpoints in round-robin order.
-  If `false`, all requests are sent to a single endpoint, starting with the first one in `endpoints`.
+- `loadbalance`:
+  - `enabled` (default=true): If `true`, requests are sent to the available endpoints in round-robin order.
+    If `false`, all requests are sent to a single endpoint. Before node discovery runs, this is the first one in `endpoints`;
+    after discovery, it is one of the discovered nodes.
 
-When `loadbalance` is `false`:
+When `loadbalance::enabled` is `false`:
 
 - The exporter switches to the next available endpoint after a connection-level failure.
 - After switching, the exporter keeps sending to the new endpoint. It does not switch back when the previous endpoint recovers; a recovered endpoint is used again only after the current one fails.
 - The request that hit the failed endpoint is retried on the next endpoint only if `retry::enabled` is `true`.
-- The setting has no effect when only one endpoint is configured.
+- The setting has no effect when only one endpoint is available.
 
 ```yaml
 exporters:
@@ -524,7 +528,8 @@ exporters:
     endpoints:
       - https://primary.example.com:9200
       - https://secondary.example.com:9200
-    loadbalance: false
+    loadbalance:
+      enabled: false
 ```
 
 ### Elasticsearch version detection

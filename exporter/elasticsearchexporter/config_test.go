@@ -130,7 +130,7 @@ func TestConfig(t *testing.T) {
 				VersionDetection: VersionDetectionSettings{
 					Enabled: true,
 				},
-				LoadBalance: true,
+				LoadBalance: LoadBalanceSettings{Enabled: true},
 			},
 		},
 		{
@@ -204,7 +204,7 @@ func TestConfig(t *testing.T) {
 				VersionDetection: VersionDetectionSettings{
 					Enabled: true,
 				},
-				LoadBalance: true,
+				LoadBalance: LoadBalanceSettings{Enabled: true},
 			},
 		},
 		{
@@ -278,7 +278,7 @@ func TestConfig(t *testing.T) {
 				VersionDetection: VersionDetectionSettings{
 					Enabled: true,
 				},
-				LoadBalance: true,
+				LoadBalance: LoadBalanceSettings{Enabled: true},
 			},
 		},
 		{
@@ -391,7 +391,7 @@ func TestConfig(t *testing.T) {
 			configFile: "config.yaml",
 			expected: withDefaultConfig(func(cfg *Config) {
 				cfg.Endpoints = []string{"https://primary.example.com:9200", "https://secondary.example.com:9200"}
-				cfg.LoadBalance = false
+				cfg.LoadBalance.Enabled = false
 			}),
 		},
 	}

@@ -5,6 +5,8 @@ package elasticsearchexporter
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -161,16 +163,64 @@ func TestLoadBalanceDisabled(t *testing.T) {
 
 	t.Run("fails over and stays on next endpoint", func(t *testing.T) {
 		down := unreachableEndpoint(t)
-		up, upRequests := newCountingServer(t)
-		client := newLoadBalanceDisabledTestClient(t, []string{down, up.URL})
+		next, nextRequests := newCountingServer(t)
+		last, lastRequests := newCountingServer(t)
+		client := newLoadBalanceDisabledTestClient(t, []string{down, next.URL, last.URL})
 
-		for range 3 {
+		for range 4 {
 			res, err := performBulkRequest(t, client)
 			require.NoError(t, err)
 			assert.Equal(t, http.StatusOK, res.StatusCode)
 		}
-		assert.Equal(t, int32(3), upRequests.Load())
+		assert.Equal(t, int32(4), nextRequests.Load())
+		assert.Equal(t, int32(0), lastRequests.Load())
 	})
+
+	t.Run("single endpoint with discovery sends to one discovered node when loadbalance is false", func(t *testing.T) {
+		first, firstRequests := newCountingServer(t)
+		second, secondRequests := newCountingServer(t)
+		seed := newNodesInfoServer(t, first.URL, second.URL)
+		client := newLoadBalanceDisabledTestClient(t, []string{seed.URL})
+
+		transport := client.(*esClient).transport.(*elastictransport.Client)
+		require.NoError(t, transport.DiscoverNodesContext(t.Context()))
+		require.Len(t, transport.URLs(), 2)
+
+		for range 4 {
+			_, err := performBulkRequest(t, client)
+			require.NoError(t, err)
+		}
+		assert.ElementsMatch(t, []int32{0, 4}, []int32{firstRequests.Load(), secondRequests.Load()})
+	})
+}
+
+// newNodesInfoServer returns a server that responds to node discovery
+// requests with the given node URLs.
+func newNodesInfoServer(t *testing.T, nodeURLs ...string) *httptest.Server {
+	t.Helper()
+	nodes := make(map[string]any, len(nodeURLs))
+	for i, nodeURL := range nodeURLs {
+		u, err := url.Parse(nodeURL)
+		require.NoError(t, err)
+		nodes[fmt.Sprintf("node-%d", i)] = map[string]any{
+			"roles": []string{"data", "ingest"},
+			"http":  map[string]any{"publish_address": u.Host},
+		}
+	}
+	body, err := json.Marshal(map[string]any{"nodes": nodes})
+	require.NoError(t, err)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/_nodes/http" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Elastic-Product", "Elasticsearch")
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(server.Close)
+	return server
 }
 
 func newCountingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
@@ -196,7 +246,7 @@ func newLoadBalanceDisabledTestClient(t *testing.T, endpoints []string) elastict
 	t.Helper()
 	cfg := createDefaultConfig().(*Config)
 	cfg.Endpoints = endpoints
-	cfg.LoadBalance = false
+	cfg.LoadBalance.Enabled = false
 	cfg.Retry.InitialInterval = time.Millisecond
 	cfg.Retry.MaxInterval = time.Millisecond
 	client, err := newElasticsearchClient(t.Context(), cfg, componenttest.NewNopHost(), componenttest.NewNopTelemetrySettings(), "")

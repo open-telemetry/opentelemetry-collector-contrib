@@ -260,7 +260,7 @@ func newElasticsearchClient(
 
 	var selector elastictransport.Selector
 
-	if !config.LoadBalance && len(endpoints) > 1 {
+	if !config.LoadBalance.Enabled {
 		selector = &singleSelector{}
 	}
 
@@ -386,7 +386,7 @@ type singleSelector struct{}
 func (*singleSelector) Select(conn []*elastictransport.Connection) (*elastictransport.Connection, error) {
 	// Select receives a slice of live connections
 	// we always return the first element from the live list until it is marked dead
-	// dead connection are automtically removed from the live list
+	// dead connection are automatically removed from the live list
 	connection := conn[0]
 
 	return connection, nil
