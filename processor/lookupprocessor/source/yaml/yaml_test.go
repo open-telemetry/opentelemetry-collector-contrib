@@ -350,3 +350,12 @@ func TestParse(t *testing.T) {
 		})
 	}
 }
+
+func TestParseReportsAllDuplicateKeys(t *testing.T) {
+	content := "a: 1\nb: 2\na: 3\nc: 4\nb: 5\na: 6\n"
+	_, err := parse([]byte(content))
+	require.EqualError(t, err, `duplicate lookup entries:
+   line 3: mapping key "a" already defined at line 1
+   line 5: mapping key "b" already defined at line 2
+   line 6: mapping key "a" already defined at line 1`)
+}
