@@ -25,8 +25,6 @@ import (
 var (
 	conversionDropAttrOpt = metric.WithAttributeSet(attribute.NewSet(attribute.String("stage", "conversion")))
 	gatherDropAttrOpt     = metric.WithAttributeSet(attribute.NewSet(attribute.String("stage", "gather")))
-	scrapeSuccessAttrOpt  = metric.WithAttributeSet(attribute.NewSet(attribute.String("outcome", "success")))
-	scrapeFailureAttrOpt  = metric.WithAttributeSet(attribute.NewSet(attribute.String("outcome", "failure")))
 )
 
 type prometheusExporter struct {
@@ -107,7 +105,6 @@ func countGatherErrors(err error) int64 {
 
 func newScrapeHandler(gatherer prometheus.Gatherer, opts promhttp.HandlerOpts, telemetry *metadata.TelemetryBuilder) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
 		ctx := r.Context()
 		var exported int64
 
@@ -126,13 +123,9 @@ func newScrapeHandler(gatherer prometheus.Gatherer, opts promhttp.HandlerOpts, t
 		promhttp.HandlerFor(reqGatherer, opts).ServeHTTP(srw, r)
 
 		failed := srw.statusCode >= http.StatusBadRequest || srw.writeErr
-		attrOpt := scrapeSuccessAttrOpt
-		if failed {
-			attrOpt = scrapeFailureAttrOpt
-		} else {
+		if !failed {
 			telemetry.ExporterPrometheusScrapeExportedSeries.Add(ctx, exported)
 		}
-		telemetry.ExporterPrometheusScrapeDuration.Record(ctx, time.Since(start).Seconds(), attrOpt)
 	})
 }
 

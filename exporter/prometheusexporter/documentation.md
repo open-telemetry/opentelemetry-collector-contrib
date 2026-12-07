@@ -53,20 +53,6 @@ Number of time series dropped during /metrics scrapes due to conversion or gathe
 | ---- | ----------- | ------ | ------------------- |
 | stage | The scrape stage where time series were dropped. | Str: ``conversion``, ``gather`` | - |
 
-### otelcol.exporter.prometheus.scrape.duration
-
-Duration of /metrics HTTP scrapes.
-
-| Unit | Metric Type | Value Type | Stability |
-| ---- | ----------- | ---------- | --------- |
-| s | Histogram | Double | Development |
-
-#### Attributes
-
-| Name | Description | Values | Semantic Convention |
-| ---- | ----------- | ------ | ------------------- |
-| outcome | The outcome of the /metrics HTTP scrape request. | Str: ``success``, ``failure`` | - |
-
 ### otelcol.exporter.prometheus.scrape.exported_series
 
 Number of time series gathered and exported during /metrics scrapes.

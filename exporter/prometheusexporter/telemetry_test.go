@@ -30,8 +30,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusexporter/internal/metadatatest"
 )
 
-var expectedScrapeDurationBounds = []float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10, 30}
-
 func newTestTelemetryExporter(t *testing.T, cfg *Config) (*prometheusExporter, *componenttest.Telemetry) {
 	t.Helper()
 	testTel := componenttest.NewTelemetry()
@@ -51,45 +49,6 @@ func newTestTelemetryExporter(t *testing.T, cfg *Config) (*prometheusExporter, *
 		require.NoError(t, exp.Shutdown(context.WithoutCancel(t.Context())))
 	})
 	return exp, testTel
-}
-
-// assertScrapeDuration validates metric metadata via metadatatest and explicitly
-// checks histogram Count, Sum, Bounds, and BucketCounts (which IgnoreValue skips).
-func assertScrapeDuration(t *testing.T, testTel *componenttest.Telemetry, wantCounts map[string]uint64) {
-	t.Helper()
-	wantShape := make([]metricdata.HistogramDataPoint[float64], 0, len(wantCounts))
-	for outcome := range wantCounts {
-		wantShape = append(wantShape, metricdata.HistogramDataPoint[float64]{
-			Attributes: attribute.NewSet(attribute.String("outcome", outcome)),
-		})
-	}
-	metadatatest.AssertEqualExporterPrometheusScrapeDuration(t, testTel, wantShape, metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreValue())
-
-	got, err := testTel.GetMetric("otelcol.exporter.prometheus.scrape.duration")
-	require.NoError(t, err)
-	hist, ok := got.Data.(metricdata.Histogram[float64])
-	require.True(t, ok, "expected Histogram[float64], got %T", got.Data)
-	require.Len(t, hist.DataPoints, len(wantCounts))
-
-	seen := make(map[string]bool, len(wantCounts))
-	for _, dp := range hist.DataPoints {
-		val, exists := dp.Attributes.Value("outcome")
-		require.True(t, exists, "missing outcome attribute")
-		outcome := val.AsString()
-		wantCount, ok := wantCounts[outcome]
-		require.True(t, ok, "unexpected outcome %q", outcome)
-		seen[outcome] = true
-
-		assert.Equal(t, wantCount, dp.Count, "scrape duration count mismatch for outcome=%s", outcome)
-		assert.GreaterOrEqual(t, dp.Sum, float64(0), "scrape duration sum must be non-negative")
-		assert.Equal(t, expectedScrapeDurationBounds, dp.Bounds)
-		var bucketTotal uint64
-		for _, c := range dp.BucketCounts {
-			bucketTotal += c
-		}
-		assert.Equal(t, wantCount, bucketTotal, "bucket counts must sum to histogram count")
-	}
-	assert.Len(t, seen, len(wantCounts))
 }
 
 func TestTelemetryActiveSeries(t *testing.T) {
@@ -246,10 +205,10 @@ func TestAccumulatorActiveSeriesConcurrent(t *testing.T) {
 	}
 }
 
-func TestTelemetryScrapeExportedSeriesAndDuration(t *testing.T) {
+func TestTelemetryScrapeExportedSeries(t *testing.T) {
 	exp, testTel := newTestTelemetryExporter(t, &Config{})
 
-	// Scrape before any metrics arrive: 0 exported series, 1 successful scrape.
+	// Scrape before any metrics arrive: 0 exported series.
 	res := httptest.NewRecorder()
 	exp.handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
 	require.Equal(t, http.StatusOK, res.Code)
@@ -257,7 +216,6 @@ func TestTelemetryScrapeExportedSeriesAndDuration(t *testing.T) {
 	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
 		{Value: 0},
 	}, metricdatatest.IgnoreTimestamp())
-	assertScrapeDuration(t, testTel, map[string]uint64{"success": 1})
 
 	// Ingest 1 resource (produces 1 target_info) + 2 metric series = 3 exported series.
 	require.NoError(t, exp.ConsumeMetrics(t.Context(), metricBuilder(0, "", "svc", "inst-1")))
@@ -269,7 +227,6 @@ func TestTelemetryScrapeExportedSeriesAndDuration(t *testing.T) {
 	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
 		{Value: 3},
 	}, metricdatatest.IgnoreTimestamp())
-	assertScrapeDuration(t, testTel, map[string]uint64{"success": 2})
 }
 
 func TestTelemetryScrapeExportedSeries_NameFilter(t *testing.T) {
@@ -307,7 +264,6 @@ func TestTelemetryScrapeExportedSeries_NameFilter(t *testing.T) {
 	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
 		{Value: 4},
 	}, metricdatatest.IgnoreTimestamp())
-	assertScrapeDuration(t, testTel, map[string]uint64{"success": 3})
 }
 
 type failingGatherer struct {
@@ -339,8 +295,8 @@ func (*failingResponseWriter) Write([]byte) (int, error) {
 	return 0, errors.New("broken pipe")
 }
 
-func TestTelemetryScrapeFailureDuration(t *testing.T) {
-	t.Run("gather error with zero metrics returns 500 and records failure without exported series", func(t *testing.T) {
+func TestTelemetryScrapeFailure(t *testing.T) {
+	t.Run("gather error with zero metrics returns 500 and does not record exported series", func(t *testing.T) {
 		testTel := componenttest.NewTelemetry()
 		t.Cleanup(func() {
 			require.NoError(t, testTel.Shutdown(context.WithoutCancel(t.Context())))
@@ -368,19 +324,17 @@ func TestTelemetryScrapeFailureDuration(t *testing.T) {
 				Value:      1,
 			},
 		}, metricdatatest.IgnoreTimestamp())
-		assertScrapeDuration(t, testTel, map[string]uint64{"failure": 1})
 		_, err = testTel.GetMetric("otelcol.exporter.prometheus.scrape.exported_series")
 		require.Error(t, err, "exported_series should not be recorded on failed scrape")
 	})
 
-	t.Run("response write error records failure outcome without exported series", func(t *testing.T) {
+	t.Run("response write error does not record exported series", func(t *testing.T) {
 		exp, testTel := newTestTelemetryExporter(t, &Config{})
 		require.NoError(t, exp.ConsumeMetrics(t.Context(), metricBuilder(0, "", "svc", "inst-1")))
 
 		fw := &failingResponseWriter{}
 		exp.handler.ServeHTTP(fw, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
 
-		assertScrapeDuration(t, testTel, map[string]uint64{"failure": 1})
 		_, err := testTel.GetMetric("otelcol.exporter.prometheus.scrape.exported_series")
 		require.Error(t, err, "exported_series should not be recorded when response write fails")
 	})

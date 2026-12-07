@@ -7,10 +7,11 @@ import (
 	"errors"
 	"sync"
 
-	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/embedded"
 	"go.opentelemetry.io/otel/trace"
+
+	"go.opentelemetry.io/collector/component"
 )
 
 func Meter(settings component.TelemetrySettings) metric.Meter {
@@ -29,7 +30,6 @@ type TelemetryBuilder struct {
 	registrations                          []metric.Registration
 	ExporterPrometheusActiveSeries         metric.Int64ObservableUpDownCounter
 	ExporterPrometheusScrapeDroppedSeries  metric.Int64Counter
-	ExporterPrometheusScrapeDuration       metric.Float64Histogram
 	ExporterPrometheusScrapeExportedSeries metric.Int64Counter
 }
 
@@ -97,13 +97,6 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		"otelcol.exporter.prometheus.scrape.dropped_series",
 		metric.WithDescription("Number of time series dropped during /metrics scrapes due to conversion or gather errors. [Development]"),
 		metric.WithUnit("{timeseries}"),
-	)
-	errs = errors.Join(errs, err)
-	builder.ExporterPrometheusScrapeDuration, err = builder.meter.Float64Histogram(
-		"otelcol.exporter.prometheus.scrape.duration",
-		metric.WithDescription("Duration of /metrics HTTP scrapes. [Development]"),
-		metric.WithUnit("s"),
-		metric.WithExplicitBucketBoundaries([]float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10, 30}...),
 	)
 	errs = errors.Join(errs, err)
 	builder.ExporterPrometheusScrapeExportedSeries, err = builder.meter.Int64Counter(
