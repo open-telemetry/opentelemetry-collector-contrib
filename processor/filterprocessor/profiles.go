@@ -58,6 +58,15 @@ func newFilterProfilesProcessor(set processor.Settings, cfg *Config) (*filterPro
 		return fpp, nil
 	}
 
+	var deprecatedKeys []string
+	if cfg.Profiles.ResourceConditions != nil {
+		deprecatedKeys = append(deprecatedKeys, "profiles.resource")
+	}
+	if cfg.Profiles.ProfileConditions != nil {
+		deprecatedKeys = append(deprecatedKeys, "profiles.profile")
+	}
+	warnDeprecatedConditions(set.Logger, "profile_conditions", deprecatedKeys)
+
 	if cfg.Profiles.ResourceConditions != nil {
 		fpp.skipResourceExpr, err = filterottl.NewBoolExprForResource(cfg.Profiles.ResourceConditions, cfg.resourceFunctions, cfg.ErrorMode, set.TelemetrySettings)
 		if err != nil {

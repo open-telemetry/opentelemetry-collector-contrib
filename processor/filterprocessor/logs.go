@@ -61,6 +61,15 @@ func newFilterLogsProcessor(set processor.Settings, cfg *Config) (*filterLogProc
 	}
 
 	if cfg.Logs.ResourceConditions != nil || cfg.Logs.LogConditions != nil {
+		var deprecatedKeys []string
+		if cfg.Logs.ResourceConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "logs.resource")
+		}
+		if cfg.Logs.LogConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "logs.log_record")
+		}
+		warnDeprecatedConditions(set.Logger, "log_conditions", deprecatedKeys)
+
 		if cfg.Logs.ResourceConditions != nil {
 			flp.skipResourceExpr, err = filterottl.NewBoolExprForResource(cfg.Logs.ResourceConditions, cfg.resourceFunctions, cfg.ErrorMode, set.TelemetrySettings)
 			if err != nil {

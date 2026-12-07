@@ -1,6 +1,7 @@
 $defs:
   log_filters:
-    description: LogFilters filters by Log properties.
+    description: 'LogFilters filters by Log properties. Deprecated: use Config.LogConditions
+      instead.'
     type: object
     properties:
       exclude:
@@ -17,16 +18,16 @@ $defs:
         x-pointer: true
         $ref: log_match_properties
       log_record:
-        description: LogConditions is a list of OTTL conditions for an ottllog context.
+        description: 'LogConditions is a list of OTTL conditions for an ottllog context.
           If any condition resolves to true, the log event will be dropped. Supports
-          `and`, `or`, and `()`
+          `and`, `or`, and `()`. Deprecated: use Config.LogConditions instead.'
         type: array
         items:
           type: string
       resource:
-        description: ResourceConditions is a list of OTTL conditions for an ottlresource
+        description: 'ResourceConditions is a list of OTTL conditions for an ottlresource
           context. If any condition resolves to true, the whole resource will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.LogConditions instead.'
         type: array
         items:
           type: string
@@ -86,13 +87,15 @@ $defs:
           this field is case-insensitive ("INFO" == "info")'
         type: string
   metric_filters:
-    description: MetricFilters filters by Metric properties.
+    description: 'MetricFilters filters by Metric properties. Deprecated: use Config.MetricConditions
+      instead.'
     type: object
     properties:
       datapoint:
-        description: DataPointConditions is a list of OTTL conditions for an ottldatapoint
+        description: 'DataPointConditions is a list of OTTL conditions for an ottldatapoint
           context. If any condition resolves to true, the datapoint will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.MetricConditions
+          instead.'
         type: array
         items:
           type: string
@@ -110,9 +113,10 @@ $defs:
         x-pointer: true
         $ref: /internal/filter/filterconfig.metric_match_properties
       metric:
-        description: MetricConditions is a list of OTTL conditions for an ottlmetric
+        description: 'MetricConditions is a list of OTTL conditions for an ottlmetric
           context. If any condition resolves to true, the metric will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.MetricConditions
+          instead.'
         type: array
         items:
           type: string
@@ -121,52 +125,57 @@ $defs:
         x-pointer: true
         $ref: /internal/filter/filterset/regexp.config
       resource:
-        description: ResourceConditions is a list of OTTL conditions for an ottlresource
+        description: 'ResourceConditions is a list of OTTL conditions for an ottlresource
           context. If any condition resolves to true, the whole resource will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.MetricConditions
+          instead.'
         type: array
         items:
           type: string
   profile_filters:
-    description: ProfileFilters filters by OTTL conditions
+    description: 'ProfileFilters filters by OTTL conditions. Deprecated: use Config.ProfileConditions
+      instead.'
     type: object
     properties:
       profile:
-        description: ProfileConditions is a list of OTTL conditions for an ottlprofile
+        description: 'ProfileConditions is a list of OTTL conditions for an ottlprofile
           context. If any condition resolves to true, the profile will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.ProfileConditions
+          instead.'
         type: array
         items:
           type: string
       resource:
-        description: ResourceConditions is a list of OTTL conditions for an ottlresource
+        description: 'ResourceConditions is a list of OTTL conditions for an ottlresource
           context. If any condition resolves to true, the whole resource will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.ProfileConditions
+          instead.'
         type: array
         items:
           type: string
   trace_filters:
-    description: TraceFilters filters by OTTL conditions
+    description: 'TraceFilters filters by OTTL conditions. Deprecated: use Config.TraceConditions
+      instead.'
     type: object
     properties:
       resource:
-        description: ResourceConditions is a list of OTTL conditions for an ottlresource
+        description: 'ResourceConditions is a list of OTTL conditions for an ottlresource
           context. If any condition resolves to true, the whole resource will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.TraceConditions instead.'
         type: array
         items:
           type: string
       span:
-        description: SpanConditions is a list of OTTL conditions for an ottlspan context.
-          If any condition resolves to true, the span will be dropped. Supports `and`,
-          `or`, and `()`
+        description: 'SpanConditions is a list of OTTL conditions for an ottlspan
+          context. If any condition resolves to true, the span will be dropped. Supports
+          `and`, `or`, and `()`. Deprecated: use Config.TraceConditions instead.'
         type: array
         items:
           type: string
       spanevent:
-        description: SpanEventConditions is a list of OTTL conditions for an ottlspanevent
+        description: 'SpanEventConditions is a list of OTTL conditions for an ottlspanevent
           context. If any condition resolves to true, the span event will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.TraceConditions instead.'
         type: array
         items:
           type: string

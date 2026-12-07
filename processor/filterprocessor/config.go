@@ -65,6 +65,8 @@ type Config struct {
 }
 
 // MetricFilters filters by Metric properties.
+//
+// Deprecated: use Config.MetricConditions instead.
 type MetricFilters struct {
 	// Include match properties describe metrics that should be included in the Collector Service pipeline,
 	// all other metrics should be dropped from further processing.
@@ -81,39 +83,55 @@ type MetricFilters struct {
 
 	// ResourceConditions is a list of OTTL conditions for an ottlresource context.
 	// If any condition resolves to true, the whole resource will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.MetricConditions instead.
 	ResourceConditions []string `mapstructure:"resource"`
 
 	// MetricConditions is a list of OTTL conditions for an ottlmetric context.
 	// If any condition resolves to true, the metric will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.MetricConditions instead.
 	MetricConditions []string `mapstructure:"metric"`
 
 	// DataPointConditions is a list of OTTL conditions for an ottldatapoint context.
 	// If any condition resolves to true, the datapoint will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.MetricConditions instead.
 	DataPointConditions []string `mapstructure:"datapoint"`
 }
 
-// TraceFilters filters by OTTL conditions
+// TraceFilters filters by OTTL conditions.
+//
+// Deprecated: use Config.TraceConditions instead.
 type TraceFilters struct {
 	// ResourceConditions is a list of OTTL conditions for an ottlresource context.
 	// If any condition resolves to true, the whole resource will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.TraceConditions instead.
 	ResourceConditions []string `mapstructure:"resource"`
 
 	// SpanConditions is a list of OTTL conditions for an ottlspan context.
 	// If any condition resolves to true, the span will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.TraceConditions instead.
 	SpanConditions []string `mapstructure:"span"`
 
 	// SpanEventConditions is a list of OTTL conditions for an ottlspanevent context.
 	// If any condition resolves to true, the span event will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.TraceConditions instead.
 	SpanEventConditions []string `mapstructure:"spanevent"`
 }
 
 // LogFilters filters by Log properties.
+//
+// Deprecated: use Config.LogConditions instead.
 type LogFilters struct {
 	// Include match properties describe logs that should be included in the Collector Service pipeline,
 	// all other logs should be dropped from further processing.
@@ -126,12 +144,16 @@ type LogFilters struct {
 
 	// ResourceConditions is a list of OTTL conditions for an ottlresource context.
 	// If any condition resolves to true, the whole resource will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.LogConditions instead.
 	ResourceConditions []string `mapstructure:"resource"`
 
 	// LogConditions is a list of OTTL conditions for an ottllog context.
 	// If any condition resolves to true, the log event will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.LogConditions instead.
 	LogConditions []string `mapstructure:"log_record"`
 }
 
@@ -303,18 +325,24 @@ func (lmp LogSeverityNumberMatchProperties) validate() error {
 	return lmp.Min.validate()
 }
 
-// ProfileFilters filters by OTTL conditions
+// ProfileFilters filters by OTTL conditions.
+//
+// Deprecated: use Config.ProfileConditions instead.
 type ProfileFilters struct {
 	_ struct{} // prevent unkeyed literals
 
 	// ResourceConditions is a list of OTTL conditions for an ottlresource context.
 	// If any condition resolves to true, the whole resource will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.ProfileConditions instead.
 	ResourceConditions []string `mapstructure:"resource"`
 
 	// ProfileConditions is a list of OTTL conditions for an ottlprofile context.
 	// If any condition resolves to true, the profile will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.ProfileConditions instead.
 	ProfileConditions []string `mapstructure:"profile"`
 }
 
