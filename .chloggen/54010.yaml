@@ -7,7 +7,7 @@ change_type: bug_fix
 component: receiver/iis
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "`iis.thread.active` now scrapes `W3SVC_W3WP(_Total)\Active Threads Count` so it reports only IIS worker process threads instead of the host-wide `Process(_Total)\Thread Count`."
+note: "Report IIS worker process thread counts instead of host-wide process thread counts for iis.thread.active."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54010]
