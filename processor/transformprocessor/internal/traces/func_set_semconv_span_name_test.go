@@ -305,6 +305,45 @@ func TestSemconvSpanName(t *testing.T) {
 			want: "valkey-cart",
 		},
 		{
+			name:                   "Redis client span ignores db.namespace and uses server.address:server.port",
+			currentSpanName:        "GET user:12345",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindClient,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("db.system.name", "redis")
+				attrs.PutStr("db.operation.name", "GET")
+				attrs.PutStr("db.namespace", "0")
+				attrs.PutStr("server.address", "cache.example.com")
+				attrs.PutInt("server.port", 6379)
+			},
+			want: "GET cache.example.com:6379",
+		},
+		{
+			name:                   "Redis client span with deprecated db.system and db.name ignores the database index",
+			currentSpanName:        "SET user:12345",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindClient,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("db.system", "redis")
+				attrs.PutStr("db.operation", "SET")
+				attrs.PutStr("db.name", "1")
+				attrs.PutStr("server.address", "cache.example.com")
+			},
+			want: "SET cache.example.com",
+		},
+		{
+			name:                   "Redis client span with only db.namespace falls back to the operation name",
+			currentSpanName:        "GET user:12345",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindClient,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("db.system.name", "redis")
+				attrs.PutStr("db.operation.name", "GET")
+				attrs.PutStr("db.namespace", "0")
+			},
+			want: "GET",
+		},
+		{
 			name:                   "DB client - OTel Demo - accounting",
 			currentSpanName:        "otel",
 			instrumentationLibrary: "NpgsqlLibrary:0.1.0",
