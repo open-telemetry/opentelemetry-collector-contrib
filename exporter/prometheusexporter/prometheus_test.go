@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -115,8 +116,8 @@ func TestPrometheusExporter_WithTLS(t *testing.T) {
 		Config: configtls.Config{
 			CertFile: "./testdata/certs/server.crt",
 			KeyFile:  "./testdata/certs/server.key",
-			CAFile:   "./testdata/certs/ca.crt",
 		},
+		ClientCAFile: "./testdata/certs/ca.crt",
 	})
 	cfg := &Config{
 		Namespace: "test",
@@ -512,10 +513,8 @@ func TestPrometheusExporter_TranslationStrategies(t *testing.T) {
 		want         string
 	}{
 		{
-			name: "Legacy AddMetricSuffixes=false is ignored (no translation_strategy set)",
-			config: &Config{
-				AddMetricSuffixes: false, // Ignored since DisableAddMetricSuffixes is stable; default translation_strategy (UnderscoreEscapingWithSuffixes) is used.
-			},
+			name:   "Default (no translation_strategy set)",
+			config: &Config{},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
 target_info{instance="test-instance",job="test-service"} 1
@@ -523,21 +522,6 @@ target_info{instance="test-instance",job="test-service"} 1
 # TYPE this_one_there_where_bytes_total counter
 this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
 this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-service",os="windows",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 99
-`,
-		},
-		{
-			name: "TranslationStrategy takes precedence over AddMetricSuffixes",
-			config: &Config{
-				AddMetricSuffixes:   true, // This should be ignored
-				TranslationStrategy: underscoreEscapingWithoutSuffixes,
-			},
-			want: `# HELP target_info Target metadata
-# TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
-# HELP this_one_there_where Extra ones
-# TYPE this_one_there_where counter
-this_one_there_where{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
-this_one_there_where{arch="x86",instance="test-instance",job="test-service",os="windows",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 99
 `,
 		},
 		{
@@ -681,6 +665,107 @@ this_one_there_where_{arch="x86",instance="test-instance",job="test-service",os=
 			output := string(blob)
 
 			assert.Equal(t, tt.want, output)
+		})
+	}
+}
+
+// TestPrometheusExporter_ContentNegotiation checks escaping after translation,
+// including when UTF-8 is requested only on formats the exporter does not serve.
+func TestPrometheusExporter_ContentNegotiation(t *testing.T) {
+	const prometheusAccept = "application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.6,application/openmetrics-text;version=0.0.1;q=0.5,text/plain;version=1.0.0;escaping=allow-utf-8;q=0.4,text/plain;version=0.0.4;q=0.3,*/*;q=0.2"
+	tests := []struct {
+		name              string
+		accept            string
+		enableOpenMetrics bool
+		wantContentType   string
+		wantUTF8          bool
+	}{
+		{
+			name:            "Prometheus scrape preserves UTF-8 without OpenMetrics",
+			accept:          prometheusAccept,
+			wantContentType: "text/plain; version=1.0.0; charset=utf-8; escaping=allow-utf-8",
+			wantUTF8:        true,
+		},
+		{
+			name:              "OpenMetrics honors its explicit UTF-8 request",
+			accept:            prometheusAccept,
+			enableOpenMetrics: true,
+			wantContentType:   "application/openmetrics-text; version=1.0.0; charset=utf-8; escaping=allow-utf-8",
+			wantUTF8:          true,
+		},
+		{
+			name:            "text 1.0.0 honors its explicit UTF-8 request",
+			accept:          "text/plain;version=1.0.0;escaping=allow-utf-8",
+			wantContentType: "text/plain; version=1.0.0; charset=utf-8; escaping=allow-utf-8",
+			wantUTF8:        true,
+		},
+		{
+			name:            "selected escaping overrides an unsupported UTF-8 offer",
+			accept:          "application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.9,text/plain;version=0.0.4;escaping=underscores;q=0.8",
+			wantContentType: "text/plain; version=0.0.4; charset=utf-8; escaping=underscores",
+		},
+		{
+			name:            "unsupported UTF-8 offer falls back to underscore escaping",
+			accept:          "application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.9,text/plain;version=0.0.4;q=0.8",
+			wantContentType: "text/plain; version=0.0.4; charset=utf-8; escaping=underscores",
+		},
+		{
+			name:            "missing Accept header uses underscore escaping",
+			wantContentType: "text/plain; version=0.0.4; charset=utf-8; escaping=underscores",
+		},
+	}
+	for _, strategy := range []translationStrategy{noUTF8EscapingWithSuffixes, noTranslation} {
+		t.Run(string(strategy), func(t *testing.T) {
+			for _, tt := range tests {
+				t.Run(tt.name, func(t *testing.T) {
+					cfg := createDefaultConfig().(*Config)
+					cfg.ServerConfig.NetAddr.Endpoint = "localhost:8889"
+					cfg.TranslationStrategy = strategy
+					cfg.EnableOpenMetrics = tt.enableOpenMetrics
+					exp, err := newPrometheusExporter(cfg, exportertest.NewNopSettings(metadata.Type))
+					require.NoError(t, err)
+
+					md := pmetric.NewMetrics()
+					metric := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+					metric.SetName("foo.bar")
+					metric.SetDescription("Example counter")
+					metric.SetUnit("By")
+					sum := metric.SetEmptySum()
+					sum.SetIsMonotonic(true)
+					sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+					dp := sum.DataPoints().AppendEmpty()
+					dp.SetIntValue(7)
+					dp.Attributes().PutStr("my.label", "value")
+					require.NoError(t, exp.ConsumeMetrics(t.Context(), md))
+
+					req := httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody)
+					if tt.accept != "" {
+						req.Header.Set("Accept", tt.accept)
+					}
+					res := httptest.NewRecorder()
+					exp.handler.ServeHTTP(res, req)
+					require.Equal(t, http.StatusOK, res.Code)
+					assert.Equal(t, tt.wantContentType, res.Header().Get("Content-Type"))
+
+					wantName, wantLabel := "foo_bar", "my_label"
+					if tt.wantUTF8 {
+						wantName, wantLabel = "foo.bar", `"my.label"`
+					}
+					if strategy == noUTF8EscapingWithSuffixes {
+						wantName += "_bytes_total"
+					}
+					wantSamplePrefix := wantName + "{"
+					if tt.wantUTF8 {
+						wantSamplePrefix = `{"` + wantName + `",`
+					}
+					wantValue := "7"
+					if tt.enableOpenMetrics {
+						wantValue = "7.0"
+					}
+					wantSample := wantSamplePrefix + wantLabel + `="value",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} ` + wantValue + "\n"
+					assert.Contains(t, res.Body.String(), wantSample)
+				})
+			}
 		})
 	}
 }

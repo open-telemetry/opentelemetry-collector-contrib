@@ -3020,7 +3020,7 @@ func Test_Parser_experimentalFunctionFeatureGate(t *testing.T) {
 			err := tt.parse()
 			require.Error(t, err)
 			assert.ErrorContains(t, err, fmt.Sprintf(
-				"function %q is experimental and requires the `%s` feature gate to be enabled",
+				"function %q is experimental and requires the %#q feature gate to be enabled",
 				tt.function,
 				metadata.PkgOttlFunctionsEnableExperimentalFeatureGate.ID(),
 			))
@@ -3080,7 +3080,7 @@ func Test_Parser_experimentalFunctionFeatureGate_legacy(t *testing.T) {
 			defer testutil.SetFeatureGateForTest(t, metadata.OttlFunctionsEnableLambdaFeatureGate, false)()
 			_, err := p.ParseStatement(statement)
 			assert.ErrorContains(t, err, fmt.Sprintf(
-				"function %q is experimental and requires the `%s` feature gate to be enabled",
+				"function %q is experimental and requires the %#q feature gate to be enabled",
 				name,
 				metadata.OttlFunctionsEnableLambdaFeatureGate.ID(),
 			))
