@@ -5,20 +5,16 @@ package googlecloudstorageexporter // import "github.com/open-telemetry/opentele
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"path"
 	"strings"
-	"sync"
 	"time"
 
 	"cloud.google.com/go/compute/metadata"
 	"cloud.google.com/go/storage"
 	"github.com/google/uuid"
-	"github.com/klauspost/compress/zstd"
 	"github.com/lestrrat-go/strftime"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
@@ -27,45 +23,47 @@ import (
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.uber.org/zap"
 	"google.golang.org/api/option"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
 
-type poolItem interface {
-	io.WriteCloser
-	Reset(io.Writer)
-}
 type signalType string
 
 const (
-	signalTypeLogs   signalType = "logs"
-	signalTypeTraces signalType = "traces"
+	signalTypeLogs    signalType = "logs"
+	signalTypeTraces  signalType = "traces"
+	signalTypeMetrics signalType = "metrics"
 )
 
 var (
-	errNotLogsMarshaler   = errors.New("extension is not a logs marshaler")
-	errNotTracesMarshaler = errors.New("extension is not a traces marshaler")
+	errNotLogsMarshaler    = errors.New("extension is not a logs marshaler")
+	errNotTracesMarshaler  = errors.New("extension is not a traces marshaler")
+	errNotMetricsMarshaler = errors.New("extension is not a metrics marshaler")
 )
 
-var validSignals = []signalType{signalTypeLogs, signalTypeTraces}
+var validSignals = []signalType{signalTypeLogs, signalTypeTraces, signalTypeMetrics}
 
 type storageExporter struct {
-	cfg             *Config
-	logsMarshaler   plog.Marshaler
-	tracesMarshaler ptrace.Marshaler
-	storageClient   *storage.Client
-	bucketHandle    *storage.BucketHandle
-	logger          *zap.Logger
-	partitionFormat *strftime.Strftime
-	gzipWriterPool  *sync.Pool
-	zstdWriterPool  *sync.Pool
-	signal          signalType
+	cfg              *Config
+	logsMarshaler    plog.Marshaler
+	tracesMarshaler  ptrace.Marshaler
+	metricsMarshaler pmetric.Marshaler
+	storageClient    *storage.Client
+	bucketHandle     *storage.BucketHandle
+	logger           *zap.Logger
+	partitionFormat  *strftime.Strftime
+	writer           xcompression.Writer
+	signal           signalType
 }
 
 var (
-	_ exporter.Logs   = (*storageExporter)(nil)
-	_ exporter.Traces = (*storageExporter)(nil)
+	_ exporter.Logs    = (*storageExporter)(nil)
+	_ exporter.Traces  = (*storageExporter)(nil)
+	_ exporter.Metrics = (*storageExporter)(nil)
 )
 
 func newGCSExporter(
@@ -94,7 +92,7 @@ func newStorageExporter(
 ) (*storageExporter, error) {
 	// Validate signal type
 	switch signal {
-	case signalTypeLogs, signalTypeTraces: // valid
+	case signalTypeLogs, signalTypeTraces, signalTypeMetrics: // valid
 	default:
 		return nil, fmt.Errorf("signal type %q not recognized, valid values are %v", signal, validSignals)
 	}
@@ -125,40 +123,37 @@ func newStorageExporter(
 		}
 	}
 
+	var writer xcompression.Writer
+	if cfg.Bucket.Compression.IsCompressed() {
+		var err error
+		writer, err = xcompression.NewWriterFactory().NewWriter(cfg.Bucket.Compression, compressionParams(cfg.Bucket.Compression))
+		if err != nil {
+			return nil, fmt.Errorf("failed to create compression writer: %w", err)
+		}
+	}
+
 	return &storageExporter{
 		cfg:             cfg,
 		logger:          logger,
 		partitionFormat: partitionFormat,
 		signal:          signal,
-		gzipWriterPool: &sync.Pool{
-			New: func() any {
-				// Create a new gzip writer that writes to a dummy buffer initially
-				// It will be reset to the actual destination when used
-				writer := gzip.NewWriter(io.Discard)
-				return writer
-			},
-		},
-		zstdWriterPool: &sync.Pool{
-			New: func() any {
-				// Create a new zstd writer that writes to a dummy buffer initially
-				// It will be reset to the actual destination when used
-				writer, err := zstd.NewWriter(io.Discard)
-				if err != nil {
-					logger.Error("failed to create zstd writer for pool, falling back to on-demand creation",
-						zap.Error(err))
-					// Return nil on error - sync.Pool will handle this gracefully
-					return nil
-				}
-				return writer
-			},
-		},
+		writer:          writer,
 	}, nil
+}
+
+// compressionParams returns the default level of the compression type.
+func compressionParams(compression configcompression.Type) configcompression.CompressionParams {
+	if compression == configcompression.TypeZstd {
+		return configcompression.CompressionParams{Level: 3}
+	}
+	return configcompression.CompressionParams{Level: configcompression.DefaultCompressionLevel}
 }
 
 func (s *storageExporter) Start(ctx context.Context, host component.Host) error {
 	// Initialize default marshalers
 	s.logsMarshaler = &plog.JSONMarshaler{}
 	s.tracesMarshaler = &ptrace.JSONMarshaler{}
+	s.metricsMarshaler = &pmetric.JSONMarshaler{}
 
 	// Load encoding extension if configured
 	if s.cfg.Encoding != nil {
@@ -178,6 +173,16 @@ func (s *storageExporter) Start(ctx context.Context, host component.Host) error 
 				s.logger.Warn("Configured encoding extension does not support traces, falling back to JSON marshaler", zap.String("encoding", s.cfg.Encoding.String()))
 			} else {
 				s.tracesMarshaler = tracesEncoding
+			}
+		case signalTypeMetrics:
+			metricsEncoding, err := loadExtension[pmetric.Marshaler](host, *s.cfg.Encoding, "metrics marshaler", errNotMetricsMarshaler)
+			if err != nil {
+				if !errors.Is(err, errNotMetricsMarshaler) {
+					return fmt.Errorf("failed to load metrics extension: %w", err)
+				}
+				s.logger.Warn("Configured encoding extension does not support metrics, falling back to JSON marshaler", zap.String("encoding", s.cfg.Encoding.String()))
+			} else {
+				s.metricsMarshaler = metricsEncoding
 			}
 		}
 	}
@@ -266,6 +271,23 @@ func (s *storageExporter) ConsumeTraces(ctx context.Context, td ptrace.Traces) e
 	return nil
 }
 
+func (s *storageExporter) ConsumeMetrics(ctx context.Context, md pmetric.Metrics) error {
+	buf, err := s.metricsMarshaler.MarshalMetrics(md)
+	if err != nil {
+		return fmt.Errorf("failed to marshal metrics: %w", err)
+	}
+
+	attributePartition := ""
+	if md.ResourceMetrics().Len() > 0 {
+		attributePartition = s.attributePartition(md.ResourceMetrics().At(0).Resource())
+	}
+
+	if err = s.uploadFile(ctx, buf, attributePartition); err != nil {
+		return fmt.Errorf("failed to upload metrics: %w", err)
+	}
+	return nil
+}
+
 // attributePartition returns the sanitized resource_attrs_to_gcs partition segment for the
 // resource, or "" when the mapping is unset, the attribute is absent, or it sanitizes empty.
 func (s *storageExporter) attributePartition(res pcommon.Resource) string {
@@ -328,15 +350,7 @@ func generateFilename(
 		filename = partitionPrefix + filename
 	}
 
-	// Add compression extension
-	switch compression {
-	case configcompression.TypeGzip:
-		filename += ".gz"
-	case configcompression.TypeZstd:
-		filename += ".zst"
-	}
-
-	return filename
+	return xcompression.AppendFileExtension(filename, compression)
 }
 
 func (s *storageExporter) uploadFile(ctx context.Context, content []byte, attributePartition string) (err error) {
@@ -392,61 +406,13 @@ func (s *storageExporter) uploadFile(ctx context.Context, content []byte, attrib
 }
 
 func (s *storageExporter) compressContent(raw []byte) ([]byte, error) {
-	switch s.cfg.Bucket.Compression {
-	case configcompression.TypeGzip:
-		return compress[*gzip.Writer](s.gzipWriterPool, raw, func(w io.Writer) (*gzip.Writer, error) {
-			return gzip.NewWriter(w), nil
-		})
-	case configcompression.TypeZstd:
-		return compress[*zstd.Encoder](s.zstdWriterPool, raw, func(w io.Writer) (*zstd.Encoder, error) {
-			return zstd.NewWriter(w)
-		})
-	default:
+	if s.writer == nil {
 		return raw, nil
 	}
-}
-
-func compress[T poolItem](pool *sync.Pool, raw []byte, newItem func(io.Writer) (T, error)) ([]byte, error) {
-	if pool == nil {
-		return nil, errors.New("unexpected: compress pool is nil")
-	}
-
 	content := bytes.NewBuffer(nil)
-
-	// Get writer from pool or create new one
-	pooled := pool.Get()
-	var zipper T
-	var fromPool bool
-	if pooled != nil {
-		if w, ok := pooled.(T); ok {
-			zipper = w
-			zipper.Reset(content)
-			fromPool = true
-		}
-	}
-	if !fromPool {
-		var err error
-		zipper, err = newItem(content)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	// Write the data
-	if _, err := zipper.Write(raw); err != nil {
-		// Always close to release resources, but ignore close error on write failure
-		_ = zipper.Close()
+	if _, err := s.writer.CompressBytes(content, raw); err != nil {
 		return nil, err
 	}
-
-	// Close the writer
-	if err := zipper.Close(); err != nil {
-		return nil, err
-	}
-
-	// Only return the writer to the pool after successful write and close
-	pool.Put(zipper)
-
 	return content.Bytes(), nil
 }
 
