@@ -5,8 +5,8 @@ go 1.26.0
 require (
 	github.com/google/uuid v1.6.0
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261202074122-3e0413406cee
-	go.opentelemetry.io/collector/pdata v1.72.1-0.20261202074122-3e0413406cee
+	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261203103250-3502ec9ed331
+	go.opentelemetry.io/collector/pdata v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/otel v1.47.0
 	go.uber.org/goleak v1.3.0
 	skywalking.apache.org/repo/goapi v0.0.0-20240104145220-ba7202308dd4

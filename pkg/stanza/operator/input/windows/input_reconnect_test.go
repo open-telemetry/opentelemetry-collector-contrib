@@ -144,7 +144,7 @@ func TestEventDrivenResubscribesAfterInvalidHandle(t *testing.T) {
 	setResubscribeBackoff(t, time.Millisecond, 4*time.Millisecond)
 	input, logs := newReconnectTestInput(t, true, true)
 
-	// Start opens; the next `failures` reopens fail; the one after succeeds.
+	// The first open succeeds; the next `failures` reopens fail; the one after succeeds.
 	opens := mockSubscribe(t, func(n int32) error {
 		if n > 1 && n <= 1+failures {
 			return windows.RPC_S_SERVER_UNAVAILABLE
@@ -164,7 +164,7 @@ func TestEventDrivenResubscribesAfterInvalidHandle(t *testing.T) {
 
 	// Reads keep happening after recovery, so the reader is alive and subscribed.
 	require.Eventually(t, func() bool { return readsAfterRecovery.Load() >= 3 }, 10*time.Second, time.Millisecond)
-	assert.Equal(t, int32(1+failures+1), opens.Load(), "Start, then failures+1 reopen attempts")
+	assert.Equal(t, int32(1+failures+1), opens.Load(), "the first open, then failures+1 reopen attempts")
 
 	failed := logs.FilterMessage(resubscribeFailedMsg).All()
 	assert.Equal(t, []zapcore.Level{zapcore.ErrorLevel, zapcore.DebugLevel, zapcore.DebugLevel}, levels(failed),
@@ -179,7 +179,7 @@ func TestEventDrivenResubscribesAfterInvalidHandle(t *testing.T) {
 	assert.Equal(t, "test-channel", resubscribed[0].ContextMap()["channel"])
 }
 
-// TestStartRetriesOpenErrors verifies that a failed open at Start is retried by the event-driven
+// TestStartRetriesOpenErrors verifies that a failed first open is retried by the event-driven
 // reader after the initial backoff, for local and remote inputs, including access denied from a
 // remote host when channel errors are ignored, and that events are read once the subscription is open.
 func TestStartRetriesOpenErrors(t *testing.T) {
@@ -216,7 +216,7 @@ func TestStartRetriesOpenErrors(t *testing.T) {
 			input.ignoreChannelErrors = tc.ignore
 			processed := countProcessed(input)
 
-			// Start and the first retry fail, the second retry succeeds.
+			// The first open and the first retry fail, the second retry succeeds.
 			opens := mockSubscribe(t, func(n int32) error {
 				if n <= 2 {
 					return tc.err
@@ -227,10 +227,10 @@ func TestStartRetriesOpenErrors(t *testing.T) {
 
 			beforeStart := time.Now()
 			startReconnectTestInput(t, input)
-			assert.Equal(t, 1, logs.FilterMessage(tc.wantWarn).Len())
 
 			require.Eventually(t, func() bool { return processed.Load() == 1 }, 10*time.Second, time.Millisecond)
 			assert.Equal(t, int32(3), opens.Load())
+			assert.Equal(t, 1, logs.FilterMessage(tc.wantWarn).Len())
 
 			failed := logs.FilterMessage(resubscribeFailedMsg).All()
 			require.Len(t, failed, 1)
@@ -240,8 +240,8 @@ func TestStartRetriesOpenErrors(t *testing.T) {
 	}
 }
 
-// TestStartDoesNotRetryNonTransientOpenErrors verifies the cases where Start still gives up on the
-// subscription without starting a reader when channel errors are ignored.
+// TestStartDoesNotRetryNonTransientOpenErrors verifies the cases where the input still gives up on
+// the subscription after the first open when channel errors are ignored.
 func TestStartDoesNotRetryNonTransientOpenErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -253,15 +253,17 @@ func TestStartDoesNotRetryNonTransientOpenErrors(t *testing.T) {
 		{name: "local access denied", err: windows.ERROR_ACCESS_DENIED},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			setResubscribeBackoff(t, time.Millisecond, time.Millisecond)
 			input, _ := newReconnectTestInput(t, tc.remote, true)
 			input.ignoreChannelErrors = true
 			opens := mockSubscribe(t, func(int32) error { return tc.err })
 
 			startReconnectTestInput(t, input)
 
-			// The event-driven reader creates the cancel event when it starts.
-			assert.Zero(t, input.cancelEvent, "no reader should be started")
-			assert.Equal(t, int32(1), opens.Load())
+			// A remote subscription is opened by the reader, so wait for the first open.
+			require.Eventually(t, func() bool { return opens.Load() == 1 }, 10*time.Second, time.Millisecond)
+			assert.Never(t, func() bool { return opens.Load() > 1 }, 100*time.Millisecond, time.Millisecond,
+				"the open must not be retried")
 		})
 	}
 }
@@ -282,7 +284,7 @@ func TestPollingResubscribeBackoff(t *testing.T) {
 		// With a 1ms poll interval this spans many polls.
 		startReconnectTestInput(t, input)
 		assert.Never(t, func() bool { return opens.Load() > 1 }, 100*time.Millisecond, time.Millisecond,
-			"only Start may open before the backoff has passed")
+			"only the first open may happen before the backoff has passed")
 		stopWithin(t, input)
 
 		assert.Zero(t, logs.FilterMessage(readFailedMsg).Len(), "a subscription that is not open must not be read")
@@ -307,7 +309,7 @@ func TestPollingResubscribeBackoff(t *testing.T) {
 			}
 		}
 		assert.Equal(t, wantLevels, levels(failed), "identical failures are logged at Debug between Error lines")
-		// Start's failure waits 5ms, then the delay doubles up to the 20ms cap.
+		// The first failure waits 5ms, then the delay doubles up to the 20ms cap.
 		for i, want := range []time.Duration{10 * time.Millisecond, 20 * time.Millisecond, 20 * time.Millisecond, 20 * time.Millisecond} {
 			assert.Equal(t, want, failed[i].ContextMap()["retry_in"], "retry %d", i+1)
 		}
@@ -423,6 +425,21 @@ func TestReadBatchResubscribeTriggers(t *testing.T) {
 	}
 }
 
+// TestReadBatchDoesNotResubscribeDuringShutdown verifies that a read that fails once the context is
+// cancelled does not start a resubscribe attempt.
+func TestReadBatchDoesNotResubscribeDuringShutdown(t *testing.T) {
+	input, _ := newReconnectTestInput(t, true, false)
+	opens := mockSubscribe(t, func(int32) error { return nil })
+	mockNext(t, func(*uintptr, *uint32) error { return windows.ERROR_INVALID_HANDLE })
+	input.subscription = Subscription{handle: 42}
+	t.Cleanup(func() { _ = input.subscription.Close() })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	input.readBatch(ctx)
+	assert.Zero(t, opens.Load())
+}
+
 // TestResubscribeBackoffSurvivesSuccessfulOpen verifies that a subscription that opens but cannot
 // be read is not resubscribed on every failed read: the backoff keeps growing across successful
 // reopens and only a successful read resets it.
@@ -449,7 +466,7 @@ func TestResubscribeBackoffSurvivesSuccessfulOpen(t *testing.T) {
 			}, 10*time.Second, time.Millisecond)
 			stopWithin(t, input)
 
-			// openedAt[0] is Start and openedAt[1] the first resubscribe; from then on each attempt
+			// openedAt[0] is the first open and openedAt[1] the first resubscribe; from then on each attempt
 			// waits for the previous delay, which doubles from 10ms to the 40ms cap.
 			for k, want := range []time.Duration{10 * time.Millisecond, 20 * time.Millisecond, 40 * time.Millisecond, 40 * time.Millisecond} {
 				gap := openedAt[k+2].Sub(openedAt[k+1])
