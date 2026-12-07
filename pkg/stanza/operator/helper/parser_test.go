@@ -264,6 +264,34 @@ func TestParserInvalidTimeParseSend(t *testing.T) {
 	fakeOut.ExpectNoEntry(t, 100*time.Millisecond)
 }
 
+func TestParserDropFieldKeptOnTimeParseError(t *testing.T) {
+	writer, fakeOut := writerWithFakeOut(t)
+	parser := ParserOperator{
+		TransformerOperator: TransformerOperator{
+			WriterOperator: *writer,
+			OnError:        SendOnError,
+		},
+		DropFieldConfig: DropFieldConfig{DropField: true},
+		ParseFrom:       entry.NewAttributeField("raw"),
+		ParseTo:         entry.NewAttributeField(),
+		TimeParser: &TimeParser{
+			ParseFrom: func() *entry.Field {
+				f := entry.NewAttributeField("missing-key")
+				return &f
+			}(),
+		},
+	}
+	parse := func(any) (any, error) {
+		return map[string]any{"parsed": "value"}, nil
+	}
+	testEntry := entry.New()
+	testEntry.Attributes = map[string]any{"raw": "original"}
+	err := parser.ProcessWith(t.Context(), testEntry, parse)
+	require.ErrorContains(t, err, "time parser: log entry does not have the expected parse_from field")
+	require.Equal(t, map[string]any{"raw": "original", "parsed": "value"}, testEntry.Attributes)
+	fakeOut.ExpectEntry(t, testEntry)
+}
+
 func TestParserInvalidSeverityParseDrop(t *testing.T) {
 	writer, fakeOut := writerWithFakeOut(t)
 	parser := ParserOperator{
@@ -719,6 +747,29 @@ func TestParserFields(t *testing.T) {
 				e.Attributes = map[string]any{
 					"key": "value",
 					"one": map[string]any{},
+				}
+				return e
+			},
+		},
+		{
+			"ParseFromAttributeFieldWithDropParsedSameKey",
+			func(cfg *ParserConfig) {
+				cfg.ParseFrom = entry.NewAttributeField("key")
+				cfg.DropField = true
+			},
+			func() *entry.Entry {
+				e := entry.New()
+				e.ObservedTimestamp = now
+				e.Attributes = map[string]any{
+					"key": keyValue,
+				}
+				return e
+			},
+			func() *entry.Entry {
+				e := entry.New()
+				e.ObservedTimestamp = now
+				e.Attributes = map[string]any{
+					"key": "value",
 				}
 				return e
 			},

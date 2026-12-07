@@ -207,6 +207,19 @@ func (p *ParserOperator) ParseWith(ctx context.Context, entry *entry.Entry, pars
 		return handle(err)
 	}
 
+	// Drop before setting parse_to, which may write a parsed key at the parse_from path.
+	if p.DropField {
+		entry.Delete(p.ParseFrom)
+		handleParsed := handle
+		handle = func(err error) error {
+			// Keep the original field on error unless a parsed value took its place.
+			if _, ok := entry.Get(p.ParseFrom); !ok {
+				_ = entry.Set(p.ParseFrom, value)
+			}
+			return handleParsed(err)
+		}
+	}
+
 	if err := entry.Set(p.ParseTo, newValue); err != nil {
 		return handle(fmt.Errorf("set parse_to: %w", err))
 	}
@@ -250,7 +263,6 @@ func (p *ParserOperator) ParseWith(ctx context.Context, entry *entry.Entry, pars
 	if scopeNameParserErr != nil {
 		return handle(fmt.Errorf("scope_name parser: %w", scopeNameParserErr))
 	}
-	p.Drop(entry, p.ParseFrom)
 	return nil
 }
 
