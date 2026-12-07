@@ -1027,6 +1027,60 @@ func TestEncodings(t *testing.T) {
 			"big5",
 			[][]byte{{230, 138, 152}},
 		},
+		{
+			"UTF8BOM",
+			[]byte("\xef\xbb\xbffirst\nsecond\n"),
+			"utf-8",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			"UTF8BOMRawPreserved",
+			[]byte("\xef\xbb\xbffirst\nsecond\n"),
+			"utf-8-raw",
+			[][]byte{[]byte("\xef\xbb\xbffirst"), []byte("second")},
+		},
+		{
+			// nop encoding does not split lines; the whole file is one token.
+			"UTF8BOMNopPreserved",
+			[]byte("\xef\xbb\xbffirst\nsecond\n"),
+			"nop",
+			[][]byte{[]byte("\xef\xbb\xbffirst\nsecond\n")},
+		},
+		{
+			"UTF8MidFileBOMPreserved",
+			[]byte("first\n\xef\xbb\xbfsecond\n"),
+			"utf-8",
+			[][]byte{[]byte("first"), []byte("\xef\xbb\xbfsecond")},
+		},
+		{
+			// UTF-16LE BOM (FF FE) followed by "first\nsecond\n"
+			"UTF16LEBOM",
+			[]byte{0xff, 0xfe, 0x66, 0x00, 0x69, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x0a, 0x00, 0x73, 0x00, 0x65, 0x00, 0x63, 0x00, 0x6f, 0x00, 0x6e, 0x00, 0x64, 0x00, 0x0a, 0x00},
+			"utf-16le",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			// Same bytes as UTF16LEBOM; "utf-16" is configured as UTF-16LE.
+			"UTF16BOM",
+			[]byte{0xff, 0xfe, 0x66, 0x00, 0x69, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x0a, 0x00, 0x73, 0x00, 0x65, 0x00, 0x63, 0x00, 0x6f, 0x00, 0x6e, 0x00, 0x64, 0x00, 0x0a, 0x00},
+			"utf-16",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			// UTF-16BE BOM (FE FF) followed by "first\nsecond\n"
+			"UTF16BEBOM",
+			[]byte{0xfe, 0xff, 0x00, 0x66, 0x00, 0x69, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x0a, 0x00, 0x73, 0x00, 0x65, 0x00, 0x63, 0x00, 0x6f, 0x00, 0x6e, 0x00, 0x64, 0x00, 0x0a},
+			"utf-16be",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			// UTF-16LE BOM, then "a\n", then a mid-file U+FEFF (FF FE) before "b\n".
+			// Only the leading BOM is stripped; the mid-file one is preserved.
+			"UTF16LEMidFileBOMPreserved",
+			[]byte{0xff, 0xfe, 0x61, 0x00, 0x0a, 0x00, 0xff, 0xfe, 0x62, 0x00, 0x0a, 0x00},
+			"utf-16le",
+			[][]byte{[]byte("a"), []byte("\ufeffb")},
+		},
 	}
 
 	for _, tc := range cases {

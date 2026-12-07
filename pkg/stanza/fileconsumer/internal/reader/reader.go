@@ -31,6 +31,10 @@ import (
 
 const gzipExtension = ".gz"
 
+// utf8BOM is the UTF-8 encoding of U+FEFF. Text decoders emit it for a leading
+// byte order mark, so it is also the prefix to strip from decoded tokens.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
 type Metadata struct {
 	Fingerprint      *fingerprint.Fingerprint
 	Offset           int64
@@ -313,6 +317,12 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 			r.set.Logger.Error("failed to decode token", zap.Error(err))
 			r.Offset = s.Pos() // move past the bad token or we may be stuck
 			continue
+		}
+		// A byte order mark is only meaningful at the start of the file. Decoders
+		// surface it as a leading U+FEFF, which is stripped here so the first
+		// record matches the rest. Raw encodings keep the original bytes.
+		if tokenOffsets[numTokensBatched] == 0 && !isNopEncoding {
+			tokenBodies[numTokensBatched] = bytes.TrimPrefix(tokenBodies[numTokensBatched], utf8BOM)
 		}
 		numTokensBatched++
 
