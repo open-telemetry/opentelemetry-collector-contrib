@@ -188,7 +188,9 @@ func TestShutdownDeadlineDuringPeriodicSave(t *testing.T) {
 		}
 		release()
 		if !returned {
-			<-done
+			if err := <-done; err != nil {
+				t.Errorf("shutdown after release: %v", err)
+			}
 		}
 		<-p.saveDone
 	})
