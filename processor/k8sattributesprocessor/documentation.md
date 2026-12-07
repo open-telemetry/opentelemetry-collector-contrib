@@ -204,11 +204,11 @@ Number of pod update events received
 
 ### otelcol.k8s.watcher.pod_cache.size
 
-Size of cache table containing pod info
+Number of lookup entries in the pod metadata cache
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| {pod} | Gauge | Int | Development |
+| {entry} | Gauge | Int | Development |
 
 ### otelcol.k8s.watcher.replicaset.added
 
@@ -337,11 +337,11 @@ Number of pod delete events received
 
 ### otelcol_otelsvc_k8s_pod_table_size
 
-Size of table containing pod info
+Number of lookup entries in the pod metadata cache
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| {pod} | Gauge | Int | Development |
+| {entry} | Gauge | Int | Development |
 
 ### otelcol_otelsvc_k8s_pod_updated
 

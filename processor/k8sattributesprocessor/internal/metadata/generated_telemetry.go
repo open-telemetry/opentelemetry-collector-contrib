@@ -266,8 +266,8 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	errs = errors.Join(errs, err)
 	builder.K8sWatcherPodCacheSize, err = builder.meter.Int64Gauge(
 		"otelcol.k8s.watcher.pod_cache.size",
-		metric.WithDescription("Size of cache table containing pod info [Development]"),
-		metric.WithUnit("{pod}"),
+		metric.WithDescription("Number of lookup entries in the pod metadata cache [Development]"),
+		metric.WithUnit("{entry}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.K8sWatcherReplicasetAdded, err = builder.meter.Int64Counter(
@@ -416,8 +416,8 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	errs = errors.Join(errs, err)
 	builder.OtelsvcK8sPodTableSize, err = builder.meter.Int64Gauge(
 		"otelcol_otelsvc_k8s_pod_table_size",
-		metric.WithDescription("Size of table containing pod info [Development]"),
-		metric.WithUnit("{pod}"),
+		metric.WithDescription("Number of lookup entries in the pod metadata cache [Development]"),
+		metric.WithUnit("{entry}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.OtelsvcK8sPodUpdated, err = builder.meter.Int64Counter(

@@ -424,8 +424,8 @@ func AssertEqualK8sWatcherPodUpdated(t *testing.T, tt *componenttest.Telemetry, 
 func AssertEqualK8sWatcherPodCacheSize(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.pod_cache.size",
-		Description: "Size of cache table containing pod info [Development]",
-		Unit:        "{pod}",
+		Description: "Number of lookup entries in the pod metadata cache [Development]",
+		Unit:        "{entry}",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},
@@ -822,8 +822,8 @@ func AssertEqualOtelsvcK8sPodDeleted(t *testing.T, tt *componenttest.Telemetry, 
 func AssertEqualOtelsvcK8sPodTableSize(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_pod_table_size",
-		Description: "Size of table containing pod info [Development]",
-		Unit:        "{pod}",
+		Description: "Number of lookup entries in the pod metadata cache [Development]",
+		Unit:        "{entry}",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},

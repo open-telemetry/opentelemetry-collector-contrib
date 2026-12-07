@@ -526,9 +526,9 @@ telemetry:
     k8s.watcher.pod_cache.size:
       prefix: otelcol.
       enabled: true
-      description: Size of cache table containing pod info
+      description: Number of lookup entries in the pod metadata cache
       stability: development
-      unit: "{pod}"
+      unit: "{entry}"
       gauge:
         value_type: int
     k8s.watcher.replicaset.added:
@@ -734,9 +734,9 @@ telemetry:
         monotonic: true
     otelsvc_k8s_pod_table_size:
       enabled: true
-      description: Size of table containing pod info
+      description: Number of lookup entries in the pod metadata cache
       stability: development
-      unit: "{pod}"
+      unit: "{entry}"
       gauge:
         value_type: int
     otelsvc_k8s_pod_updated:
