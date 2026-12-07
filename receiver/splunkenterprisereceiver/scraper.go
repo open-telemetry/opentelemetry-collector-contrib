@@ -1955,13 +1955,22 @@ func (s *splunkScraper) traverseHealthDetailFeatures(details healthDetails, now 
 
 	for k, feature := range details.Features {
 		s.settings.Logger.Debug(feature.Health)
-		// Emit all colors on every scrape so consumers can count features by health state.
-		for _, color := range []string{"green", "yellow", "red"} {
-			value := int64(0)
-			if color == feature.Health {
-				value++
-			}
-			s.mb.RecordSplunkHealthDataPoint(now, value, k, color, i.Build, i.Version)
+		var health int64
+		validHealth := true
+		switch feature.Health {
+		case "green":
+			health = 1
+		case "yellow":
+			health = 2
+		case "red":
+			health = 3
+		default:
+			s.settings.Logger.Warn(fmt.Sprintf("Skipping splunk.health data point for feature %q with unrecognized health status %q", k, feature.Health))
+			validHealth = false
+		}
+		if validHealth {
+			// Encode the feature's health directly in the gauge value.
+			s.mb.RecordSplunkHealthDataPoint(now, health, k, i.Build, i.Version)
 		}
 		if s.conf.EnableHealthFeatureRecursion {
 			s.traverseHealthDetailFeatures(feature, now, i)

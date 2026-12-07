@@ -39,6 +39,8 @@ type: object
 properties:
   build_version_info:
     type: boolean
+  enable_health_feature_recursion:
+    type: boolean
   cluster_master:
     $ref: go.opentelemetry.io/collector/config/confighttp.client_config
   indexer:

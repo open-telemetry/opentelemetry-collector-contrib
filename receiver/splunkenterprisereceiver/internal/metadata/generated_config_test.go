@@ -73,8 +73,8 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					},
 					SplunkHealth: SplunkHealthMetricConfig{
 						Enabled:             true,
-						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkFeatureHealth, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
+						AggregationStrategy: AggregationStrategyAvg,
+						EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
 					},
 					SplunkIndexerAvgRate: SplunkIndexerAvgRateMetricConfig{
 						Enabled:             true,
@@ -335,8 +335,8 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					},
 					SplunkHealth: SplunkHealthMetricConfig{
 						Enabled:             false,
-						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkFeatureHealth, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
+						AggregationStrategy: AggregationStrategyAvg,
+						EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
 					},
 					SplunkIndexerAvgRate: SplunkIndexerAvgRateMetricConfig{
 						Enabled:             false,
@@ -668,7 +668,7 @@ func TestSplunkHealthMetricsConfig_Validate(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	cfg.EnabledAttributes = []SplunkHealthMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric splunk.health doesn't have an attribute invalid, valid attributes: [splunk.feature, splunk.feature.health, splunk.splunkd.build, splunk.splunkd.version]")
+	require.ErrorContains(t, cfg.Validate(), "metric splunk.health doesn't have an attribute invalid, valid attributes: [splunk.feature, splunk.splunkd.build, splunk.splunkd.version]")
 
 	cfg = DefaultMetricsConfig().SplunkHealth
 	cfg.AggregationStrategy = "invalid"

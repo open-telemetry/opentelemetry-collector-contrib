@@ -14,18 +14,25 @@ metrics:
 
 ### splunk.health
 
-For each top-level Splunk feature, the value is 1 for its current health color (red, yellow, or green) and 0 for the other colors. All three colors are emitted on every scrape so each color series remains present; summing by splunk.feature.health counts features in each health color. 
+Gauge value containing the health status of a Splunk feature.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Unspecified | false | Development |
+Gauge values map to feature health as follows:
+1 - Green
+2 - Yellow
+3 - Red
+
+Each data point represents one feature. Health status is encoded in the gauge value and is not emitted as an attribute.
+Nested subfeatures are included when enable_health_feature_recursion is enabled.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Int | Development |
 
 #### Attributes
 
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | splunk.feature | The Feature name from the Splunk Health Introspection Endpoint | Any Str | Recommended | - |
-| splunk.feature.health | The Splunk feature health color represented by this data point (red, yellow, or green) | Any Str | Recommended | - |
 | splunk.splunkd.build | The build number for this Splunk instance version | Any Str | Recommended | - |
 | splunk.splunkd.version | The splunkd version number | Any Str | Recommended | - |
 
