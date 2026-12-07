@@ -2545,6 +2545,8 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 				require.Equal(t, map[string]string{
 					"job":                         "svc",
 					"instance":                    "inst-1",
+					"service_name":                "svc",
+					"service_instance_id":         "inst-1",
 					"deployment_environment_name": tt.wantEnv,
 				}, labels)
 			}
@@ -2580,6 +2582,8 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 		require.Equal(t, []map[string]string{{
 			"job":                         "svc",
 			"instance":                    "inst-1",
+			"service_name":                "svc",
+			"service_instance_id":         "inst-1",
 			"deployment_environment_name": "newer-env",
 		}}, collectTargetInfos(t, c))
 
@@ -2588,6 +2592,8 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 		require.Equal(t, []map[string]string{{
 			"job":                         "svc",
 			"instance":                    "inst-1",
+			"service_name":                "svc",
+			"service_instance_id":         "inst-1",
 			"deployment_environment_name": "newer-env",
 		}}, collectTargetInfos(t, c))
 
@@ -2596,6 +2602,8 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 		require.Equal(t, []map[string]string{{
 			"job":                         "svc",
 			"instance":                    "inst-1",
+			"service_name":                "svc",
+			"service_instance_id":         "inst-1",
 			"deployment_environment_name": "newest-env",
 		}}, collectTargetInfos(t, c))
 	})
@@ -2629,6 +2637,8 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 		require.Equal(t, []map[string]string{{
 			"job":                         "svc",
 			"instance":                    "inst-1",
+			"service_name":                "svc",
+			"service_instance_id":         "inst-1",
 			"deployment_environment_name": "env-1",
 		}}, collectTargetInfos(t, c))
 	})
@@ -2650,6 +2660,8 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 		require.Equal(t, []map[string]string{{
 			"job":                         "svc",
 			"instance":                    "inst-1",
+			"service_name":                "svc",
+			"service_instance_id":         "inst-1",
 			"deployment_environment_name": "fresh-env",
 		}}, collectTargetInfos(t, c))
 
@@ -2673,11 +2685,15 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 			{
 				"job":                         "svc-a",
 				"instance":                    "inst-1",
+				"service_name":                "svc-a",
+				"service_instance_id":         "inst-1",
 				"deployment_environment_name": "env-a-new",
 			},
 			{
 				"job":                         "svc-b",
 				"instance":                    "inst-2",
+				"service_name":                "svc-b",
+				"service_instance_id":         "inst-2",
 				"deployment_environment_name": "env-b",
 			},
 		}, collectTargetInfos(t, c))
