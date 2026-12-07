@@ -224,7 +224,7 @@ func TestNotExistErrorLoggedOnce(t *testing.T) {
 	require.Equal(t, 1, countErrMsgs, "expected still exactly one error after second call")
 
 	// Create the file so the path becomes readable; expect recovery message
-	require.NoError(t, os.WriteFile(missingPath, []byte("abc\n"), 0o644))
+	require.NoError(t, os.WriteFile(missingPath, []byte("abc\n"), 0o600))
 
 	fp, file = operator.makeFingerprint(missingPath)
 	if file != nil {
