@@ -3,15 +3,14 @@
 package metadata
 
 import (
-	"slices"
-	"time"
-
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/strmatch"
+	"slices"
+	"time"
 )
 
 const (
@@ -232,7 +231,7 @@ type metricIisApplicationPoolUptime struct {
 func (m *metricIisApplicationPoolUptime) init() {
 	m.data.SetName("iis.application_pool.uptime")
 	m.data.SetDescription("The application pools uptime period since the last restart.")
-	m.data.SetUnit("{ms}")
+	m.data.SetUnit("s")
 	m.data.SetEmptyGauge()
 }
 
