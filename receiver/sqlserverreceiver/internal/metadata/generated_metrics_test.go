@@ -155,6 +155,9 @@ func TestMetricsBuilder(t *testing.T) {
 			defaultMetricsCount++
 			allMetricsCount++
 			mb.RecordSqlserverBatchSQLRecompilationRateDataPoint(ts, 1)
+			defaultMetricsCount++
+			allMetricsCount++
+			mb.RecordSqlserverCheckStatusDataPoint(ts, 1, AttributeSqlserverCheckTypeReachable)
 
 			allMetricsCount++
 			mb.RecordSqlserverClrExecutionTimeDataPoint(ts, 1)
@@ -951,6 +954,21 @@ func TestMetricsBuilder(t *testing.T) {
 					assert.Equal(t, ts, dp.Timestamp())
 					assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dp.ValueType())
 					assert.InDelta(t, float64(1), dp.DoubleValue(), 0.01)
+				case "sqlserver.check.status":
+					assert.False(t, validatedMetrics["sqlserver.check.status"], "Found a duplicate in the metrics slice: sqlserver.check.status")
+					validatedMetrics["sqlserver.check.status"] = true
+					assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+					assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
+					assert.Equal(t, "The connection health of the SQL Server target, reported per check as 1 (healthy) or 0 (unhealthy).", mi.Description())
+					assert.Equal(t, "1", mi.Unit())
+					dp := mi.Gauge().DataPoints().At(0)
+					assert.Equal(t, start, dp.StartTimestamp())
+					assert.Equal(t, ts, dp.Timestamp())
+					assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+					assert.Equal(t, int64(1), dp.IntValue())
+					sqlserverCheckTypeAttrVal, ok := dp.Attributes().Get("sqlserver.check.type")
+					assert.True(t, ok)
+					assert.Equal(t, "reachable", sqlserverCheckTypeAttrVal.Str())
 				case "sqlserver.clr.execution.time":
 					assert.False(t, validatedMetrics["sqlserver.clr.execution.time"], "Found a duplicate in the metrics slice: sqlserver.clr.execution.time")
 					validatedMetrics["sqlserver.clr.execution.time"] = true

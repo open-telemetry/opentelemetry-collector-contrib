@@ -400,6 +400,32 @@ var MapAttributeSqlserverAvailabilityGroupQueueType = map[string]AttributeSqlser
 	"redo":     AttributeSqlserverAvailabilityGroupQueueTypeRedo,
 }
 
+// AttributeSqlserverCheckType specifies the value sqlserver.check.type attribute.
+type AttributeSqlserverCheckType int
+
+const (
+	_ AttributeSqlserverCheckType = iota
+	AttributeSqlserverCheckTypeReachable
+	AttributeSqlserverCheckTypeQueryable
+)
+
+// String returns the string representation of the AttributeSqlserverCheckType.
+func (av AttributeSqlserverCheckType) String() string {
+	switch av {
+	case AttributeSqlserverCheckTypeReachable:
+		return "reachable"
+	case AttributeSqlserverCheckTypeQueryable:
+		return "queryable"
+	}
+	return ""
+}
+
+// MapAttributeSqlserverCheckType is a helper map of string to AttributeSqlserverCheckType attribute value.
+var MapAttributeSqlserverCheckType = map[string]AttributeSqlserverCheckType{
+	"reachable": AttributeSqlserverCheckTypeReachable,
+	"queryable": AttributeSqlserverCheckTypeQueryable,
+}
+
 // AttributeSqlserverErrorCategory specifies the value sqlserver.error.category attribute.
 type AttributeSqlserverErrorCategory int
 
@@ -957,6 +983,10 @@ var MetricsInfo = metricsInfo{
 	SqlserverBatchSQLRecompilationRate: metricInfo{
 		Name: "sqlserver.batch.sql_recompilation.rate",
 	},
+	SqlserverCheckStatus: metricInfo{
+		Name:       "sqlserver.check.status",
+		Attributes: []string{"sqlserver.check.type"},
+	},
 	SqlserverClrExecutionTime: metricInfo{
 		Name: "sqlserver.clr.execution.time",
 	},
@@ -1301,6 +1331,7 @@ type metricsInfo struct {
 	SqlserverBatchRequestRate                             metricInfo
 	SqlserverBatchSQLCompilationRate                      metricInfo
 	SqlserverBatchSQLRecompilationRate                    metricInfo
+	SqlserverCheckStatus                                  metricInfo
 	SqlserverClrExecutionTime                             metricInfo
 	SqlserverComputerUptime                               metricInfo
 	SqlserverConnectionResetRate                          metricInfo
@@ -1937,6 +1968,58 @@ func (m *metricSqlserverBatchSQLRecompilationRate) emit(metrics pmetric.MetricSl
 
 func newMetricSqlserverBatchSQLRecompilationRate(cfg SqlserverBatchSQLRecompilationRateMetricConfig) metricSqlserverBatchSQLRecompilationRate {
 	m := metricSqlserverBatchSQLRecompilationRate{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricSqlserverCheckStatus struct {
+	data     pmetric.Metric                   // data buffer for generated metric.
+	config   SqlserverCheckStatusMetricConfig // metric config provided by user.
+	capacity int                              // max observed number of data points added to the metric.
+}
+
+// init fills sqlserver.check.status metric with initial data.
+func (m *metricSqlserverCheckStatus) init() {
+	m.data.SetName("sqlserver.check.status")
+	m.data.SetDescription("The connection health of the SQL Server target, reported per check as 1 (healthy) or 0 (unhealthy).")
+	m.data.SetUnit("1")
+	m.data.SetEmptyGauge()
+	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
+}
+
+func (m *metricSqlserverCheckStatus) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, sqlserverCheckTypeAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Gauge().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+	dp.Attributes().PutStr("sqlserver.check.type", sqlserverCheckTypeAttributeValue)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricSqlserverCheckStatus) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricSqlserverCheckStatus) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricSqlserverCheckStatus(cfg SqlserverCheckStatusMetricConfig) metricSqlserverCheckStatus {
+	m := metricSqlserverCheckStatus{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -8383,6 +8466,7 @@ type MetricsBuilder struct {
 	metricSqlserverBatchRequestRate                             metricSqlserverBatchRequestRate
 	metricSqlserverBatchSQLCompilationRate                      metricSqlserverBatchSQLCompilationRate
 	metricSqlserverBatchSQLRecompilationRate                    metricSqlserverBatchSQLRecompilationRate
+	metricSqlserverCheckStatus                                  metricSqlserverCheckStatus
 	metricSqlserverClrExecutionTime                             metricSqlserverClrExecutionTime
 	metricSqlserverComputerUptime                               metricSqlserverComputerUptime
 	metricSqlserverConnectionResetRate                          metricSqlserverConnectionResetRate
@@ -8513,6 +8597,7 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricSqlserverBatchRequestRate:                             newMetricSqlserverBatchRequestRate(mbc.Metrics.SqlserverBatchRequestRate),
 		metricSqlserverBatchSQLCompilationRate:                      newMetricSqlserverBatchSQLCompilationRate(mbc.Metrics.SqlserverBatchSQLCompilationRate),
 		metricSqlserverBatchSQLRecompilationRate:                    newMetricSqlserverBatchSQLRecompilationRate(mbc.Metrics.SqlserverBatchSQLRecompilationRate),
+		metricSqlserverCheckStatus:                                  newMetricSqlserverCheckStatus(mbc.Metrics.SqlserverCheckStatus),
 		metricSqlserverClrExecutionTime:                             newMetricSqlserverClrExecutionTime(mbc.Metrics.SqlserverClrExecutionTime),
 		metricSqlserverComputerUptime:                               newMetricSqlserverComputerUptime(mbc.Metrics.SqlserverComputerUptime),
 		metricSqlserverConnectionResetRate:                          newMetricSqlserverConnectionResetRate(mbc.Metrics.SqlserverConnectionResetRate),
@@ -8756,6 +8841,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricSqlserverBatchRequestRate.emit(ils.Metrics())
 	mb.metricSqlserverBatchSQLCompilationRate.emit(ils.Metrics())
 	mb.metricSqlserverBatchSQLRecompilationRate.emit(ils.Metrics())
+	mb.metricSqlserverCheckStatus.emit(ils.Metrics())
 	mb.metricSqlserverClrExecutionTime.emit(ils.Metrics())
 	mb.metricSqlserverComputerUptime.emit(ils.Metrics())
 	mb.metricSqlserverConnectionResetRate.emit(ils.Metrics())
@@ -8922,6 +9008,11 @@ func (mb *MetricsBuilder) RecordSqlserverBatchSQLCompilationRateDataPoint(ts pco
 // RecordSqlserverBatchSQLRecompilationRateDataPoint adds a data point to sqlserver.batch.sql_recompilation.rate metric.
 func (mb *MetricsBuilder) RecordSqlserverBatchSQLRecompilationRateDataPoint(ts pcommon.Timestamp, val float64) {
 	mb.metricSqlserverBatchSQLRecompilationRate.recordDataPoint(mb.startTime, ts, val)
+}
+
+// RecordSqlserverCheckStatusDataPoint adds a data point to sqlserver.check.status metric.
+func (mb *MetricsBuilder) RecordSqlserverCheckStatusDataPoint(ts pcommon.Timestamp, val int64, sqlserverCheckTypeAttributeValue AttributeSqlserverCheckType) {
+	mb.metricSqlserverCheckStatus.recordDataPoint(mb.startTime, ts, val, sqlserverCheckTypeAttributeValue.String())
 }
 
 // RecordSqlserverClrExecutionTimeDataPoint adds a data point to sqlserver.clr.execution.time metric.

@@ -259,6 +259,26 @@ func (ms *SqlserverBatchSQLRecompilationRateMetricConfig) Unmarshal(parser *conf
 	return nil
 }
 
+// SqlserverCheckStatusMetricConfig provides config for the sqlserver.check.status metric.
+type SqlserverCheckStatusMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *SqlserverCheckStatusMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // SqlserverClrExecutionTimeMetricConfig provides config for the sqlserver.clr.execution.time metric.
 type SqlserverClrExecutionTimeMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -3218,6 +3238,7 @@ type MetricsConfig struct {
 	SqlserverBatchRequestRate                             SqlserverBatchRequestRateMetricConfig                             `mapstructure:"sqlserver.batch.request.rate"`
 	SqlserverBatchSQLCompilationRate                      SqlserverBatchSQLCompilationRateMetricConfig                      `mapstructure:"sqlserver.batch.sql_compilation.rate"`
 	SqlserverBatchSQLRecompilationRate                    SqlserverBatchSQLRecompilationRateMetricConfig                    `mapstructure:"sqlserver.batch.sql_recompilation.rate"`
+	SqlserverCheckStatus                                  SqlserverCheckStatusMetricConfig                                  `mapstructure:"sqlserver.check.status"`
 	SqlserverClrExecutionTime                             SqlserverClrExecutionTimeMetricConfig                             `mapstructure:"sqlserver.clr.execution.time"`
 	SqlserverComputerUptime                               SqlserverComputerUptimeMetricConfig                               `mapstructure:"sqlserver.computer.uptime"`
 	SqlserverConnectionResetRate                          SqlserverConnectionResetRateMetricConfig                          `mapstructure:"sqlserver.connection.reset.rate"`
@@ -3347,6 +3368,9 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled: true,
 		},
 		SqlserverBatchSQLRecompilationRate: SqlserverBatchSQLRecompilationRateMetricConfig{
+			Enabled: true,
+		},
+		SqlserverCheckStatus: SqlserverCheckStatusMetricConfig{
 			Enabled: true,
 		},
 		SqlserverClrExecutionTime: SqlserverClrExecutionTimeMetricConfig{

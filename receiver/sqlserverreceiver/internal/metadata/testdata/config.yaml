@@ -20,6 +20,8 @@ all_set:
       enabled: true
     sqlserver.batch.sql_recompilation.rate:
       enabled: true
+    sqlserver.check.status:
+      enabled: true
     sqlserver.clr.execution.time:
       enabled: true
     sqlserver.computer.uptime:
@@ -304,6 +306,8 @@ reaggregate_set:
       enabled: true
     sqlserver.batch.sql_recompilation.rate:
       enabled: true
+    sqlserver.check.status:
+      enabled: true
     sqlserver.clr.execution.time:
       enabled: true
     sqlserver.computer.uptime:
@@ -587,6 +591,8 @@ none_set:
     sqlserver.batch.sql_compilation.rate:
       enabled: false
     sqlserver.batch.sql_recompilation.rate:
+      enabled: false
+    sqlserver.check.status:
       enabled: false
     sqlserver.clr.execution.time:
       enabled: false
