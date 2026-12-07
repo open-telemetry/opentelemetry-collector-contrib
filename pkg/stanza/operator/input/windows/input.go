@@ -31,8 +31,13 @@ var (
 	resubscribeMaxBackoff = 30 * time.Second
 )
 
+// How long non-transient errors (channel not found, access denied) are retried before the reader
+// gives up. A remote host that is restarting denies access for a while.
+var nonTransientGracePeriod = 5 * time.Minute
+
 const (
 	resubscribeFailedMsg = "Failed to resubscribe to Windows Event Log, will retry"
+	gaveUpMsg            = "Giving up on the Windows Event Log subscription"
 	// A failure that repeats the previous error is logged at Debug, except every
 	// errorLogEveryFailures-th consecutive failure, so a host that stays down remains visible.
 	errorLogEveryFailures = 20
@@ -46,6 +51,10 @@ type reconnectState struct {
 	downSince time.Time     // start of the current outage
 	attempts  failureLog    // failed resubscribe attempts in the current outage
 	reads     failureLog    // failed reads since the last successful read
+	// nonTransientSince is the time of the first of the non-transient errors that every attempt
+	// has returned since; zero when the last attempt succeeded or failed with a transient error.
+	nonTransientSince time.Time
+	gaveUp            bool // the reader stops; set when the grace period has run out
 }
 
 // failureLog tracks a repeating failure so that its log can be throttled.
@@ -58,6 +67,19 @@ type failureLog struct {
 func (r *reconnectState) backoff(now time.Time) {
 	r.delay = min(max(2*r.delay, resubscribeMinBackoff), resubscribeMaxBackoff)
 	r.next = now.Add(r.delay)
+}
+
+// nonTransientExpired reports whether err is a non-transient error and every attempt has returned
+// one for the whole grace period. A transient error starts the grace period again.
+func (r *reconnectState) nonTransientExpired(err error, now time.Time) bool {
+	if !isNonTransientError(err) {
+		r.nonTransientSince = time.Time{}
+		return false
+	}
+	if r.nonTransientSince.IsZero() {
+		r.nonTransientSince = now
+	}
+	return now.Sub(r.nonTransientSince) >= nonTransientGracePeriod
 }
 
 // Input is an operator that creates entries using the windows event log api.
@@ -187,9 +209,9 @@ func (i *Input) resubscribe() error {
 // successful one, so a subscription that opens but cannot be read is not torn down on every read;
 // only a successful read resets it.
 //
-// A failed attempt is always retried, whatever the error and whether or not channel errors are
-// ignored: a remote host that is restarting denies access for a while, and stopping the collector
-// for that would be worse than retrying.
+// Non-transient errors are retried as well, because a remote host that is restarting denies access
+// for a while. When they have lasted for the grace period the reader gives up: it stops, and unless
+// channel errors are ignored it reports a fatal error, which stops the collector.
 func (i *Input) tryResubscribe() {
 	r := &i.reconnect
 	if time.Now().Before(r.next) {
@@ -206,6 +228,15 @@ func (i *Input) tryResubscribe() {
 		server = zap.String("server", i.remote.Server)
 	}
 	if err != nil {
+		if r.nonTransientExpired(err, time.Now()) {
+			r.gaveUp = true
+			if i.ignoreChannelErrors {
+				i.Logger().Warn(gaveUpMsg, server, zap.String("channel", i.channel), zap.Error(err))
+			} else {
+				componentstatus.ReportStatus(i.host, componentstatus.NewFatalErrorEvent(fmt.Errorf("failed to resubscribe to Windows Event Log: %w", err)))
+			}
+			return
+		}
 		i.logFailure(&r.attempts, resubscribeFailedMsg, err, server, zap.Duration("retry_in", r.delay))
 		return
 	}
@@ -214,7 +245,7 @@ func (i *Input) tryResubscribe() {
 		zap.String("channel", i.channel),
 		zap.Int("failed_attempts", r.attempts.count),
 		zap.Duration("downtime", time.Since(r.downSince)))
-	r.attempts, r.downSince = failureLog{}, time.Time{}
+	r.attempts, r.downSince, r.nonTransientSince = failureLog{}, time.Time{}, time.Time{}
 }
 
 // stopRemoteSession stops the remote session if it is active.
@@ -363,7 +394,8 @@ func (i *Input) Stop() error {
 
 // openRemoteSubscription opens the remote subscription on the background reader goroutine.
 // It returns false if a non-transient channel error occurred while channel errors are not ignored,
-// and the reader loop should exit. After any other error the reader retries with backoff.
+// and the reader loop should exit. After any other error the reader retries with backoff, a
+// non-transient error only for the grace period.
 func (i *Input) openRemoteSubscription() bool {
 	err := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark)
 	if err == nil {
@@ -383,6 +415,7 @@ func (i *Input) openRemoteSubscription() bool {
 	// The reader retries once the initial backoff has passed.
 	i.reconnect.downSince = time.Now()
 	i.reconnect.backoff(i.reconnect.downSince)
+	i.reconnect.nonTransientExpired(err, i.reconnect.downSince) // starts the grace period
 	return true
 }
 
@@ -403,6 +436,9 @@ func (i *Input) pollAndRead(ctx context.Context) {
 			return
 		case <-time.After(i.pollInterval):
 			i.read(ctx)
+		}
+		if i.reconnect.gaveUp {
+			return
 		}
 	}
 }
@@ -499,6 +535,9 @@ func (i *Input) awaitAndReadEvents(ctx context.Context) {
 
 	timeoutMs := uint32(i.waitTimeout.Milliseconds())
 	for {
+		if i.reconnect.gaveUp {
+			return
+		}
 		if i.subscription.handle == 0 {
 			// Not subscribed: wait until the next attempt is due, then retry. Stop cancels ctx before
 			// it signals cancelEvent, so ctx alone is enough to wake up here.

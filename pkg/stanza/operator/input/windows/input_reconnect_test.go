@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -58,6 +60,10 @@ func newReconnectTestInput(t *testing.T, remote, eventDriven bool) (*Input, *obs
 func setResubscribeBackoff(t *testing.T, minBackoff, maxBackoff time.Duration) {
 	t.Cleanup(mockWithDeferredRestore(&resubscribeMinBackoff, minBackoff))
 	t.Cleanup(mockWithDeferredRestore(&resubscribeMaxBackoff, maxBackoff))
+}
+
+func setNonTransientGracePeriod(t *testing.T, d time.Duration) {
+	t.Cleanup(mockWithDeferredRestore(&nonTransientGracePeriod, d))
 }
 
 // mockSubscribe makes the n-th evtSubscribe call (from 1) fail with openErr(n), or return a fake
@@ -268,6 +274,87 @@ func TestStartDoesNotRetryNonTransientOpenErrors(t *testing.T) {
 			assert.Never(t, func() bool { return opens.Load() != 1 }, 100*time.Millisecond, time.Millisecond,
 				"the open must not be retried")
 		})
+	}
+}
+
+// TestNonTransientGracePeriod verifies that the grace period covers consecutive non-transient errors
+// only: a transient error starts it again.
+func TestNonTransientGracePeriod(t *testing.T) {
+	setNonTransientGracePeriod(t, time.Minute)
+	var denied, notFound, unavailable error = windows.ERROR_ACCESS_DENIED, windows.ERROR_EVT_CHANNEL_NOT_FOUND, windows.RPC_S_SERVER_UNAVAILABLE
+	var r reconnectState
+	t0 := time.Now()
+	at := t0.Add
+
+	assert.False(t, r.nonTransientExpired(denied, at(0)))
+	assert.False(t, r.nonTransientExpired(notFound, at(59*time.Second)))
+	assert.True(t, r.nonTransientExpired(denied, at(time.Minute)))
+
+	assert.False(t, r.nonTransientExpired(unavailable, at(2*time.Minute)), "a transient error never expires")
+	assert.False(t, r.nonTransientExpired(denied, at(3*time.Minute)), "the grace period starts again after a transient error")
+	assert.True(t, r.nonTransientExpired(denied, at(4*time.Minute)))
+}
+
+// TestGivesUpAfterGracePeriod verifies that the reader stops once non-transient errors have lasted
+// for the grace period, after a lost subscription and after a failed first open, and that it reports
+// a fatal error unless channel errors are ignored.
+func TestGivesUpAfterGracePeriod(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		ignore          bool
+		firstOpenFails  bool
+		wantFatalEvents int
+		wantWarnings    int
+	}{
+		{name: "lost subscription", wantFatalEvents: 1},
+		{name: "lost subscription with ignore_channel_errors", ignore: true, wantWarnings: 1},
+		{name: "first open with ignore_channel_errors", ignore: true, firstOpenFails: true, wantWarnings: 1},
+	} {
+		for _, eventDriven := range []bool{false, true} {
+			name := tc.name + " polling"
+			if eventDriven {
+				name = tc.name + " event driven"
+			}
+			t.Run(name, func(t *testing.T) {
+				setResubscribeBackoff(t, time.Millisecond, 2*time.Millisecond)
+				setNonTransientGracePeriod(t, 50*time.Millisecond)
+				input, logs := newReconnectTestInput(t, true, eventDriven)
+				input.ignoreChannelErrors = tc.ignore
+				host := &mockStatusHost{Host: componenttest.NewNopHost()}
+				input.SetHost(host)
+				fatalEvents := func() int {
+					host.mu.Lock()
+					defer host.mu.Unlock()
+					return len(host.events)
+				}
+
+				opens := mockSubscribe(t, func(n int32) error {
+					if n == 1 && !tc.firstOpenFails {
+						return nil
+					}
+					return windows.ERROR_ACCESS_DENIED
+				})
+				mockNext(t, func(*uintptr, *uint32) error { return windows.ERROR_INVALID_HANDLE })
+
+				beforeStart := time.Now()
+				startReconnectTestInput(t, input)
+				require.Eventually(t, func() bool {
+					return fatalEvents() == tc.wantFatalEvents && logs.FilterMessage(gaveUpMsg).Len() == tc.wantWarnings
+				}, 10*time.Second, time.Millisecond)
+				assert.GreaterOrEqual(t, time.Since(beforeStart), 50*time.Millisecond, "the errors must be retried for the grace period")
+				assert.Greater(t, opens.Load(), int32(2), "the errors must be retried during the grace period")
+
+				// The reader has stopped: nothing is retried, logged or reported anymore.
+				stopped := opens.Load()
+				assert.Never(t, func() bool { return opens.Load() != stopped }, 50*time.Millisecond, time.Millisecond)
+				assert.Equal(t, tc.wantFatalEvents, fatalEvents())
+				assert.Equal(t, tc.wantWarnings, logs.FilterMessage(gaveUpMsg).Len())
+				if tc.wantFatalEvents == 1 {
+					assert.Equal(t, componentstatus.StatusFatalError, host.events[0].Status())
+					assert.ErrorIs(t, host.events[0].Err(), windows.ERROR_ACCESS_DENIED)
+				}
+			})
+		}
 	}
 }
 

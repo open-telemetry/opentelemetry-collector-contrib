@@ -15,7 +15,7 @@ issues: [51962]
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
-subtext: With `ignore_channel_errors` enabled, a remote channel that could not be opened is now retried in the background.
+subtext: A channel not found or access denied error from a remote host is now retried for 5 minutes before the receiver gives up, except at collector start without `ignore_channel_errors`.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

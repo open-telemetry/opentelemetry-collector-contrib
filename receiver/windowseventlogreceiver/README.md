@@ -23,7 +23,7 @@ This receiver tails and parses logs from windows event log API using the
 | Field                               | Default      | Description                                                                                                                                                                                                                                    |
 |-------------------------------------|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `channel`                           | required     | The windows event log channel to monitor                                                                                                                                                                                                       |
-| `ignore_channel_errors`             | false        | If true, Prevents shutdown of collector when failing to open event log channels and instead logs a warning. With a `remote` server, opening the channel is then retried in the background.  |
+| `ignore_channel_errors`             | false        | If true, Prevents shutdown of collector when failing to open event log channels and instead logs a warning. With a `remote` server, such errors are first retried for 5 minutes, see [Remote Configuration](#remote-configuration).  |
 | `max_reads`                         | 100          | The maximum number of records read into memory, before beginning a new batch                                                                                                                                                                  |
 | `start_at`                          | `end`        | On first startup, where to start reading logs from the API. Options are `beginning` or `end`                                                                                                                                                   |
 | `poll_interval`                     | 1s           | The interval at which the channel is checked for new log entries. This check begins again after all new bodies have been read. Only used when event-driven scraping is disabled (see `event_driven_scraping` below).                    |
@@ -173,6 +173,11 @@ For events that use `UserData` instead of `EventData` (e.g., Security event 1102
 If collection of the local event log is desired, a separate receiver needs to be created.
 
 If the remote host is unreachable or restarts, the receiver keeps retrying and logs when it has resubscribed. The wait between attempts starts at 1s and doubles up to 30s; an attempt against an unreachable host can itself take around 20s.
+
+A channel that cannot be found and an access denied error usually mean a configuration problem, but a host that is restarting also denies access for a while. Such errors are handled as follows:
+
+- When the collector starts, they stop the collector, unless `ignore_channel_errors` is enabled.
+- When `ignore_channel_errors` is enabled, or when the subscription is lost later, they are retried for 5 minutes. If they persist, the collector is stopped, or with `ignore_channel_errors` enabled the receiver logs a warning and stops reading.
 
 **Requirements for Remote Configuration:**
 
