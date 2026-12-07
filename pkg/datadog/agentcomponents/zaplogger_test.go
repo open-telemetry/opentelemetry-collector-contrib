@@ -4,6 +4,7 @@
 package agentcomponents // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog/agentcomponents"
 
 import (
+	"io"
 	"testing"
 
 	tracelog "github.com/DataDog/datadog-agent/pkg/trace/log"
@@ -281,5 +282,50 @@ func BenchmarkZapLogger_Critical(b *testing.B) {
 
 	for b.Loop() {
 		_ = zapLogger.Critical("benchmark critical message")
+	}
+}
+
+type benchPayload struct {
+	ID    int
+	Name  string
+	Attrs map[string]string
+}
+
+func BenchmarkZapLogger_Debug(b *testing.B) {
+	payload := benchPayload{ID: 42, Name: "payload", Attrs: map[string]string{"service": "agent", "env": "prod"}}
+	for _, level := range []struct {
+		name  string
+		level zapcore.Level
+	}{
+		{"enabled", zapcore.DebugLevel},
+		{"disabled", zapcore.InfoLevel},
+	} {
+		encoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
+		zapLogger := &ZapLogger{Logger: zap.New(zapcore.NewCore(encoder, zapcore.AddSync(io.Discard), level.level))}
+
+		b.Run(level.name+"/Debug/string", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				zapLogger.Debug("benchmark message")
+			}
+		})
+		b.Run(level.name+"/Debug/struct", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				zapLogger.Debug("payload: ", payload)
+			}
+		})
+		b.Run(level.name+"/Debugf/string", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				zapLogger.Debugf("benchmark %s", "message")
+			}
+		})
+		b.Run(level.name+"/Debugf/struct", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				zapLogger.Debugf("payload: %+v", payload)
+			}
+		})
 	}
 }
