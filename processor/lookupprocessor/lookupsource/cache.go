@@ -68,6 +68,8 @@ func (e *cacheEntry) isExpired() bool {
 	return time.Now().After(e.expiresAt)
 }
 
+// Cache holds lookup results in memory, or in a storage extension when
+// StorageID is set.
 type Cache struct {
 	config  CacheConfig
 	mu      sync.RWMutex
@@ -80,6 +82,7 @@ type Cache struct {
 	now    func() time.Time
 }
 
+// NewCache creates a cache from cfg. Call Start to open storage.
 func NewCache(cfg CacheConfig) *Cache {
 	return &Cache{
 		config:  cfg,
