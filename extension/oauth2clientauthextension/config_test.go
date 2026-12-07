@@ -80,7 +80,7 @@ func TestLoadConfig(t *testing.T) {
 				TokenEndpointAuthMethod:  "private_key_jwt",
 				ClientCertificateKeyFile: "/etc/otelcol/oauth/client.key",
 				ClientCertificateKeyID:   "key-1",
-				Audience:                 "https://issuer.example.com/oauth2/token",
+				Audience:                 "https://issuer.example.com",
 				Scopes:                   []string{"api.metrics"},
 				TokenURL:                 "https://example.com/oauth2/default/v1/token",
 				Timeout:                  time.Second,
@@ -108,6 +108,10 @@ func TestLoadConfig(t *testing.T) {
 		{
 			id:          component.NewIDWithName(metadata.Type, "private-key-jwt-withjwtbearer"),
 			expectedErr: errAuthMethodWithJWTBearer,
+		},
+		{
+			id:          component.NewIDWithName(metadata.Type, "private-key-jwt-missingaudience"),
+			expectedErr: errNoAudienceWithPrivateKey,
 		},
 		{
 			id:          component.NewIDWithName(metadata.Type, "private-key-jwt-withiss"),
@@ -163,6 +167,7 @@ func TestValidatePrivateKeyJWTClaims(t *testing.T) {
 			ClientID:                 "someclientid",
 			TokenEndpointAuthMethod:  authMethodPrivateKeyJWT,
 			ClientCertificateKeyFile: "testdata/client.key",
+			Audience:                 "https://example.com",
 			TokenURL:                 "https://example.com/oauth2/token",
 			Claims:                   claims,
 		}

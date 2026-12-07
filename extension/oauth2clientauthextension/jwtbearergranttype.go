@@ -122,7 +122,7 @@ func (js jwtSource) Token() (*oauth2.Token, error) {
 		claims["scope"] = scopes
 	}
 
-	payload, err := js.conf.signer.sign(claims)
+	payload, err := js.conf.signer.sign(claims, "")
 	if err != nil {
 		return nil, err
 	}

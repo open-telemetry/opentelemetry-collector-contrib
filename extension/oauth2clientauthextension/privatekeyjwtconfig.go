@@ -18,6 +18,10 @@ import (
 const (
 	clientAssertionTypeJWTBearer = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" //nolint:gosec // false positive, this is the assertion type name
 
+	// clientAssertionJWTType is the explicit JWT "typ" of a client
+	// authentication assertion (RFC 10070 section 3.2).
+	clientAssertionJWTType = "client-authentication+jwt"
+
 	// clientAssertionLifetime is how long a signed client assertion is valid.
 	// A new assertion is signed for every token request, so it only needs
 	// to outlive a single round trip to the token endpoint.
@@ -75,21 +79,18 @@ func (s privateKeyJWTSource) Token() (*oauth2.Token, error) {
 		return nil, multierr.Combine(errNoClientIDProvided, err)
 	}
 
-	audience := s.conf.tokenURL
-	if s.conf.audience != "" {
-		audience = s.conf.audience
-	}
-
 	now := time.Now()
-	// RFC 7523 section 3: iss and sub must both be the client_id.
+	// RFC 7523 section 3: iss and sub must both be the client_id. The audience
+	// is required by Validate: RFC 10070 requires the authorization server's
+	// issuer identifier, while older servers may expect the token endpoint URL.
 	assertion, err := s.conf.signer.sign(jwt.MapClaims{
 		"iss": clientID,
 		"sub": clientID,
-		"aud": audience,
+		"aud": s.conf.audience,
 		"jti": uuid.New(),
 		"iat": jwt.NewNumericDate(now),
 		"exp": jwt.NewNumericDate(now.Add(clientAssertionLifetime)),
-	})
+	}, clientAssertionJWTType)
 	if err != nil {
 		return nil, err
 	}

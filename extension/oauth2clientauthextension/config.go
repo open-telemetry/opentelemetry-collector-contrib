@@ -25,6 +25,7 @@ var (
 	errClientSecretWithPrivateKey  = errors.New("client_secret and client_secret_file must not be set when token_endpoint_auth_method is private_key_jwt")
 	errAuthMethodWithJWTBearer     = errors.New("token_endpoint_auth_method is not supported with the jwt-bearer grant type")
 	errIssWithPrivateKey           = errors.New("iss must not be set when token_endpoint_auth_method is private_key_jwt, iss is always the client_id")
+	errNoAudienceWithPrivateKey    = errors.New("audience must be set when token_endpoint_auth_method is private_key_jwt")
 	errReservedClaimWithPrivateKey = errors.New("claims must not set a claim the extension sets when token_endpoint_auth_method is private_key_jwt")
 )
 
@@ -93,10 +94,12 @@ type Config struct {
 	// Must not be set when TokenEndpointAuthMethod is "private_key_jwt".
 	Iss string `mapstructure:"iss,omitempty"`
 
-	// Audience optionally specifies the "aud" claim of the signed JWT.
-	// If empty, the value of TokenURL is used. Only used if
-	// GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or
-	// TokenEndpointAuthMethod is set to "private_key_jwt".
+	// Audience specifies the "aud" claim of the signed JWT.
+	// With GrantType "urn:ietf:params:oauth:grant-type:jwt-bearer" it is
+	// optional and defaults to TokenURL. With TokenEndpointAuthMethod
+	// "private_key_jwt" it is required: servers that implement RFC 10070
+	// expect the authorization server's issuer identifier, older servers
+	// may expect the token endpoint URL.
 	Audience string `mapstructure:"audience,omitempty"`
 
 	// Claims is a map of claims to be added to the JWT token. Only used if
@@ -165,6 +168,9 @@ func (cfg *Config) Validate() error {
 			if _, ok := cfg.Claims[name]; ok {
 				return fmt.Errorf("claim %q: %w", name, errReservedClaimWithPrivateKey)
 			}
+		}
+		if cfg.Audience == "" {
+			return errNoAudienceWithPrivateKey
 		}
 	default:
 		if !hasSecret {

@@ -78,7 +78,8 @@ func (s *jwtSigner) loadKey() ([]byte, error) {
 }
 
 // sign merges the private claims into claims and returns the signed JWT.
-func (s *jwtSigner) sign(claims jwt.MapClaims) (string, error) {
+// typ sets the JWT "typ" header; when empty, the default "JWT" is used.
+func (s *jwtSigner) sign(claims jwt.MapClaims, typ string) (string, error) {
 	keyPEM, err := s.loadKey()
 	if err != nil {
 		return "", err
@@ -93,6 +94,9 @@ func (s *jwtSigner) sign(claims jwt.MapClaims) (string, error) {
 	token := jwt.NewWithClaims(s.method, claims)
 	if s.keyID != "" {
 		token.Header["kid"] = s.keyID
+	}
+	if typ != "" {
+		token.Header["typ"] = typ
 	}
 	return token.SignedString(pk)
 }

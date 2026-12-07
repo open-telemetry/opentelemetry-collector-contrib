@@ -2,7 +2,7 @@ description: Config stores the configuration for OAuth2 Client Credentials (2-le
 type: object
 properties:
   audience:
-    description: Audience optionally specifies the "aud" claim of the signed JWT. If empty, the value of TokenURL is used. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or TokenEndpointAuthMethod is set to "private_key_jwt".
+    description: 'Audience specifies the "aud" claim of the signed JWT. With GrantType "urn:ietf:params:oauth:grant-type:jwt-bearer" it is optional and defaults to TokenURL. With TokenEndpointAuthMethod "private_key_jwt" it is required: servers that implement RFC 10070 expect the authorization server''s issuer identifier, older servers may expect the token endpoint URL.'
     type: string
   claims:
     description: Claims is a map of claims to be added to the JWT token. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or TokenEndpointAuthMethod is set to "private_key_jwt". With "private_key_jwt", the iss, sub, aud, exp, iat and jti claims are set by the extension and must not be set here.

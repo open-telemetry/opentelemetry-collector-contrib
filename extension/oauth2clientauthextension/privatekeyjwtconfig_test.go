@@ -88,7 +88,7 @@ func TestPrivateKeyJWTClientAuth(t *testing.T) {
 		ClientCertificateKeyFile: keyFile,
 		ClientCertificateKeyID:   "key-1",
 		SignatureAlgorithm:       "RS384",
-		Audience:                 "https://issuer.example.com/oauth2/token",
+		Audience:                 "https://issuer.example.com",
 		Claims:                   map[string]any{"extra": "value"},
 		TokenURL:                 srv.URL,
 		Scopes:                   []string{"api.metrics", "api.traces"},
@@ -120,8 +120,9 @@ func TestPrivateKeyJWTClientAuth(t *testing.T) {
 		assert.NotContains(t, req.form, "assertion")
 		require.Len(t, req.form["client_assertion"], 1)
 
-		tok, claims := parseAssertion(t, req.form.Get("client_assertion"), pub, "https://issuer.example.com/oauth2/token")
+		tok, claims := parseAssertion(t, req.form.Get("client_assertion"), pub, "https://issuer.example.com")
 		assert.Equal(t, "key-1", tok.Header["kid"])
+		assert.Equal(t, clientAssertionJWTType, tok.Header["typ"])
 		assert.Equal(t, "my-client", claims["iss"])
 		assert.Equal(t, "my-client", claims["sub"])
 		assert.Equal(t, "value", claims["extra"])
@@ -136,7 +137,7 @@ func TestPrivateKeyJWTClientAuth(t *testing.T) {
 	assert.Len(t, jtis, 2, "each token request must use a fresh assertion")
 }
 
-func TestPrivateKeyJWTAudienceDefaultsToTokenURL(t *testing.T) {
+func TestPrivateKeyJWTClientIDFile(t *testing.T) {
 	srv, requests := newFakeTokenServer(t)
 
 	auth, err := newClientAuthenticator(&Config{
@@ -144,6 +145,7 @@ func TestPrivateKeyJWTAudienceDefaultsToTokenURL(t *testing.T) {
 		TokenEndpointAuthMethod:  authMethodPrivateKeyJWT,
 		ClientCertificateKeyFile: "testdata/client.key",
 		SignatureAlgorithm:       "RS384",
+		Audience:                 "https://issuer.example.com",
 		TokenURL:                 srv.URL,
 	}, zap.NewNop())
 	require.NoError(t, err)
@@ -154,7 +156,7 @@ func TestPrivateKeyJWTAudienceDefaultsToTokenURL(t *testing.T) {
 	reqs := requests()
 	require.Len(t, reqs, 1)
 	assert.NotContains(t, reqs[0].form, "scope")
-	tok, claims := parseAssertion(t, reqs[0].form.Get("client_assertion"), publicKeyFromPEMFile(t, "testdata/client.key"), srv.URL)
+	tok, claims := parseAssertion(t, reqs[0].form.Get("client_assertion"), publicKeyFromPEMFile(t, "testdata/client.key"), "https://issuer.example.com")
 	assert.NotContains(t, tok.Header, "kid")
 
 	clientID, err := readCredentialsFile("testdata/test-cred.txt")
@@ -184,6 +186,7 @@ func TestPrivateKeyJWTRereadsRotatedKeyFile(t *testing.T) {
 		TokenEndpointAuthMethod:  authMethodPrivateKeyJWT,
 		ClientCertificateKeyFile: keyFile,
 		SignatureAlgorithm:       "RS384",
+		Audience:                 srv.URL,
 		TokenURL:                 srv.URL,
 		ExpiryBuffer:             10 * time.Second,
 	}, zap.NewNop())

@@ -57,7 +57,7 @@ oauth2client/private-key-jwt:
   token_endpoint_auth_method: private_key_jwt
   client_certificate_key_file: /etc/otelcol/oauth/client.key
   client_certificate_key_id: key-1
-  audience: https://issuer.example.com/oauth2/token
+  audience: https://issuer.example.com
   token_url: https://example.com/oauth2/default/v1/token
   scopes: ["api.metrics"]
   timeout: 1s
@@ -77,6 +77,12 @@ oauth2client/private-key-jwt-withsecret:
 oauth2client/private-key-jwt-withjwtbearer:
   client_id: someclientid
   grant_type: urn:ietf:params:oauth:grant-type:jwt-bearer
+  token_endpoint_auth_method: private_key_jwt
+  client_certificate_key_file: /etc/otelcol/oauth/client.key
+  token_url: https://example.com/oauth2/default/v1/token
+
+oauth2client/private-key-jwt-missingaudience:
+  client_id: someclientid
   token_endpoint_auth_method: private_key_jwt
   client_certificate_key_file: /etc/otelcol/oauth/client.key
   token_url: https://example.com/oauth2/default/v1/token

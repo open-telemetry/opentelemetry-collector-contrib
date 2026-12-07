@@ -58,6 +58,7 @@ extensions:
     token_endpoint_auth_method: private_key_jwt
     client_certificate_key_file: /etc/otelcol/oauth/client.key
     client_certificate_key_id: my-key-1
+    audience: https://example.com
     token_url: https://example.com/oauth2/token
     scopes: ["api.metrics"]
     timeout: 1s
@@ -132,8 +133,11 @@ Following are the configuration fields
 - **client_certificate_key_id** - **Optional** [kid](https://datatracker.ietf.org/doc/html/rfc7515#section-4.1.4) used to sign the jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523).
 - **signature_algorithm** - **Optional** RSA algorithm used to sign jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523) and defaults to "RS256".
 - **iss** - **Optional** client identifier used added to jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523) and defaults to "client_id". Must not be set with "private_key_jwt", where `iss` and `sub` are always the client identifier.
-- **audience**: - **Optional** value of the `aud` claim of the jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523) and defaults to "token_url".
-  Set it when the authorization server expects a different value, for example when `token_url` points at a proxy. This is not the audience of the requested access token; use `endpoint_params` for that.
+- **audience**: - Value of the `aud` claim of the jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523).
+  - With grant_type "urn:ietf:params:oauth:grant-type:jwt-bearer" it is **Optional** and defaults to "token_url".
+  - With token_endpoint_auth_method "private_key_jwt" it is **Required**. Authorization servers that implement [RFC10070](https://datatracker.ietf.org/doc/html/rfc10070) expect their issuer identifier (the `issuer` in the server's metadata, which is the `iss` of the tokens it issues). Older servers may expect the token endpoint URL instead.
+
+  This is not the audience of the requested access token; use `endpoint_params` for that.
 - **claims**: - **Optional** extra claims to be added to jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523).
   With "private_key_jwt", `iss`, `sub`, `aud`, `exp`, `iat` and `jti` are set by the extension and must not be set here.
 - [**endpoint_params**](https://github.com/golang/oauth2/blob/master/clientcredentials/clientcredentials.go#L44) - Additional parameters that are sent to the token endpoint.
@@ -150,6 +154,6 @@ Following are the configuration fields
   The JWT is the authorization grant and is sent as `assertion`.
 - **JWT client authentication** ([section 2.2](https://datatracker.ietf.org/doc/html/rfc7523#section-2.2)), called `private_key_jwt` in [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication), `token_endpoint_auth_method: private_key_jwt`.
   The grant is `client_credentials`, and the JWT replaces the client secret. The token request contains `grant_type=client_credentials`, `client_id`, `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`, `client_assertion` and, when configured, `scope`.
-  A new assertion with `iss` and `sub` set to the client identifier, `aud`, `iat`, a five minute `exp` and a unique `jti` is signed for every token request.
+  A new assertion with `iss` and `sub` set to the client identifier, `aud` set to `audience`, `iat`, a five minute `exp` and a unique `jti` is signed for every token request. Its `typ` header is `client-authentication+jwt` ([RFC10070](https://datatracker.ietf.org/doc/html/rfc10070)).
 
 For more information on client side TLS settings, see [configtls README](https://github.com/open-telemetry/opentelemetry-collector/tree/main/config/configtls).
