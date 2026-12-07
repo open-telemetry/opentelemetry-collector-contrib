@@ -372,10 +372,10 @@ FROM (
 	lastActiveTimeAttr  = "LAST_ACTIVE_TIME"
 
 	// Procedure source columns
-	procOwnerAttr = "OWNER"
 	procNameAttr  = "NAME"
-	procTypeAttr  = "TYPE"
+	procOwnerAttr = "OWNER"
 	procTextAttr  = "TEXT"
+	procTypeAttr  = "TYPE"
 )
 
 var (
@@ -2523,7 +2523,7 @@ func (s *oracleScraper) collectProcedureMetrics(ctx context.Context, logs plog.L
 			hit.lastActiveTime)
 
 		if definitions != nil {
-			s.lb.RecordDbServerProcedureDefinitionEvent(context.Background(),
+			s.lb.RecordDbServerProcedureDefinitionEvent(ctx,
 				pcommon.NewTimestampFromTime(collectionTime),
 				dbSystemNameVal,
 				hit.dbNamespace,
