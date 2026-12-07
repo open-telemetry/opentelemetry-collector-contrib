@@ -33,8 +33,11 @@ type fakeMetricServer struct {
 }
 
 func (fakeMetricServer) ListTimeSeries(_ context.Context, req *monitoringpb.ListTimeSeriesRequest) (*monitoringpb.ListTimeSeriesResponse, error) {
-	if req.Filter == `metric.type = "custom.googleapis.com/slow"` {
+	switch req.Filter {
+	case `metric.type = "custom.googleapis.com/slow"`:
 		return nil, status.Error(codes.DeadlineExceeded, "This query timed out. Please shorten the time interval.")
+	case `metric.type = "custom.googleapis.com/broken"`:
+		return nil, status.Error(codes.Internal, "internal error")
 	}
 	return &monitoringpb.ListTimeSeriesResponse{TimeSeries: []*monitoringpb.TimeSeries{{
 		Metric:     &metric.Metric{Type: "custom.googleapis.com/ok"},
@@ -48,7 +51,7 @@ func (fakeMetricServer) ListTimeSeries(_ context.Context, req *monitoringpb.List
 	}}}, nil
 }
 
-func TestScrape_FailedMetricTypeKeepsOthers(t *testing.T) {
+func newFakeServerReceiver(t *testing.T, metricTypes ...string) *monitoringReceiver {
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	srv := grpc.NewServer()
@@ -65,16 +68,36 @@ func TestScrape_FailedMetricTypeKeepsOthers(t *testing.T) {
 
 	mr := newGoogleCloudMonitoringReceiver(&Config{ProjectID: "p"}, zap.NewNop())
 	mr.client = client
-	for _, typ := range []string{"custom.googleapis.com/slow", "custom.googleapis.com/ok"} {
+	for _, typ := range metricTypes {
 		mr.metricDescriptors[typ] = &metric.MetricDescriptor{Type: typ, MetricKind: metric.MetricDescriptor_GAUGE, ValueType: metric.MetricDescriptor_DOUBLE}
 	}
+	return mr
+}
+
+func TestScrape_FailedMetricTypesKeepOthers(t *testing.T) {
+	mr := newFakeServerReceiver(t, "custom.googleapis.com/slow", "custom.googleapis.com/broken", "custom.googleapis.com/ok")
 
 	metrics, err := mr.Scrape(t.Context())
 
-	require.Error(t, err)
-	assert.True(t, scrapererror.IsPartialScrapeError(err))
+	var partialErr scrapererror.PartialScrapeError
+	require.ErrorAs(t, err, &partialErr)
+	assert.Equal(t, 2, partialErr.Failed)
 	assert.ErrorContains(t, err, "custom.googleapis.com/slow")
+	assert.ErrorContains(t, err, "custom.googleapis.com/broken")
 	assert.Equal(t, 1, metrics.DataPointCount())
+}
+
+func TestScrape_CancelledContextStopsEarly(t *testing.T) {
+	mr := newFakeServerReceiver(t, "custom.googleapis.com/ok", "custom.googleapis.com/other")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := mr.Scrape(ctx)
+
+	var partialErr scrapererror.PartialScrapeError
+	require.ErrorAs(t, err, &partialErr)
+	assert.Equal(t, 1, partialErr.Failed)
+	assert.ErrorContains(t, err, "context canceled")
 }
 
 func TestConvertGCPTimeSeriesToMetrics_DistributionSum(t *testing.T) {
