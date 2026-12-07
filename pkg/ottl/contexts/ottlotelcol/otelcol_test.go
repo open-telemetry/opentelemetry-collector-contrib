@@ -174,11 +174,14 @@ func Test_newPathGetSetter(t *testing.T) {
 			wantErrOnSet: true,
 		},
 		{
-			name: "resource.attributes",
+			name: "telemetry.resource.attributes",
 			path: &pathtest.Path[*TransformContext]{
-				N: "resource",
+				N: "telemetry",
 				NextPath: &pathtest.Path[*TransformContext]{
-					N: "attributes",
+					N: "resource",
+					NextPath: &pathtest.Path[*TransformContext]{
+						N: "attributes",
+					},
 				},
 			},
 			orig:         resourceAttrs,
@@ -186,14 +189,17 @@ func Test_newPathGetSetter(t *testing.T) {
 			wantErrOnSet: true,
 		},
 		{
-			name: `resource.attributes["service.name"]`,
+			name: `telemetry.resource.attributes["service.name"]`,
 			path: &pathtest.Path[*TransformContext]{
-				N: "resource",
+				N: "telemetry",
 				NextPath: &pathtest.Path[*TransformContext]{
-					N: "attributes",
-					KeySlice: []ottl.Key[*TransformContext]{
-						&pathtest.Key[*TransformContext]{
-							S: new("service.name"),
+					N: "resource",
+					NextPath: &pathtest.Path[*TransformContext]{
+						N: "attributes",
+						KeySlice: []ottl.Key[*TransformContext]{
+							&pathtest.Key[*TransformContext]{
+								S: new("service.name"),
+							},
 						},
 					},
 				},
@@ -203,11 +209,14 @@ func Test_newPathGetSetter(t *testing.T) {
 			wantErrOnSet: true,
 		},
 		{
-			name: "resource.schema_url",
+			name: "telemetry.resource.schema_url",
 			path: &pathtest.Path[*TransformContext]{
-				N: "resource",
+				N: "telemetry",
 				NextPath: &pathtest.Path[*TransformContext]{
-					N: "schema_url",
+					N: "resource",
+					NextPath: &pathtest.Path[*TransformContext]{
+						N: "schema_url",
+					},
 				},
 			},
 			orig:         "https://example.com/schema",

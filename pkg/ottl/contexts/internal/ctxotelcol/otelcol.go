@@ -19,7 +19,7 @@ import (
 
 var errResourcePathsDisabled = fmt.Errorf(
 	"the %q paths require the `%s` feature gate to be enabled",
-	"otelcol.resource", metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate.ID(),
+	"otelcol.telemetry.resource", metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate.ID(),
 )
 
 func PathExpressionParser[K any](set component.TelemetrySettings) ottl.PathExpressionParser[K] {
@@ -29,11 +29,11 @@ func PathExpressionParser[K any](set component.TelemetrySettings) ottl.PathExpre
 			return accessClient[K](path)
 		case "grpc":
 			return accessGRPC[K](path)
-		case "resource":
+		case "telemetry":
 			if !metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate.IsEnabled() {
 				return nil, errResourcePathsDisabled
 			}
-			return accessResource[K](path, set)
+			return accessTelemetry[K](path, set)
 		default:
 			return nil, ctxerror.New(path.Name(), path.String(), Name, DocRef)
 		}

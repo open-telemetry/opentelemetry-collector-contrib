@@ -7,7 +7,7 @@ change_type: enhancement
 component: pkg/ottl
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Add read-only `otelcol.resource.attributes` and `otelcol.resource.schema_url` paths to the `otelcol` context, enabled by the alpha `pkg.ottl.otelcol.enableResourcePaths` feature gate.
+note: Add read-only `otelcol.telemetry.resource.attributes` and `otelcol.telemetry.resource.schema_url` paths to the `otelcol` context, enabled by the alpha `pkg.ottl.otelcol.enableResourcePaths` feature gate.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [53904]

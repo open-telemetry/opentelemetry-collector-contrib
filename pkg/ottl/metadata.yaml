@@ -36,7 +36,7 @@ feature_gates:
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/50927
 
   - id: "pkg.ottl.otelcol.enableResourcePaths"
-    description: Allow OTTL statements and conditions to read the collector's telemetry resource via the `otelcol.resource` paths. When disabled, these paths are rejected.
+    description: Allow OTTL statements and conditions to read the collector's telemetry resource via the `otelcol.telemetry.resource` paths. When disabled, these paths are rejected.
     stage: alpha
     from_version: v0.167.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53904

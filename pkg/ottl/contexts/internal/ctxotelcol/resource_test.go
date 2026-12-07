@@ -36,10 +36,13 @@ func newResourceTestSettings() component.TelemetrySettings {
 
 func resourcePath(name string, keys ...ottl.Key[testContext]) *pathtest.Path[testContext] {
 	return &pathtest.Path[testContext]{
-		N: "resource",
+		N: "telemetry",
 		NextPath: &pathtest.Path[testContext]{
-			N:        name,
-			KeySlice: keys,
+			N: "resource",
+			NextPath: &pathtest.Path[testContext]{
+				N:        name,
+				KeySlice: keys,
+			},
 		},
 	}
 }
@@ -129,9 +132,9 @@ func TestContextResourceReadOnly(t *testing.T) {
 		path    *pathtest.Path[testContext]
 		errName string
 	}{
-		{"attributes", resourcePath("attributes"), "otelcol.resource.attributes"},
-		{"attributes key", resourcePath("attributes", strKey("str")), "otelcol.resource.attributes"},
-		{"schema_url", resourcePath("schema_url"), "otelcol.resource.schema_url"},
+		{"attributes", resourcePath("attributes"), "otelcol.telemetry.resource.attributes"},
+		{"attributes key", resourcePath("attributes", strKey("str")), "otelcol.telemetry.resource.attributes"},
+		{"schema_url", resourcePath("schema_url"), "otelcol.telemetry.resource.schema_url"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -186,4 +189,19 @@ func TestContextResourceIsolation(t *testing.T) {
 		assert.Equal(t, original["s"], val2.(pcommon.Slice).AsRaw())
 		assert.Equal(t, original, set.Resource.Attributes().AsRaw())
 	})
+}
+
+func TestContextResourceUninitialized(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
+
+	for _, path := range []*pathtest.Path[testContext]{
+		resourcePath("attributes"),
+		resourcePath("attributes", strKey("str")),
+		resourcePath("schema_url"),
+	} {
+		t.Run(path.String(), func(t *testing.T) {
+			_, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
+			require.ErrorIs(t, err, errResourceUninitialized)
+		})
+	}
 }

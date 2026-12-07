@@ -95,7 +95,7 @@ The `pkg.ottl.enableDynamicMapKeys` feature gate controls whether the keys of [m
 
 ### `pkg.ottl.otelcol.enableResourcePaths`
 
-The `pkg.ottl.otelcol.enableResourcePaths` feature gate controls whether OTTL statements and conditions may read the Collector's own telemetry resource through the [`otelcol.resource` paths](contexts/ottlotelcol/README.md#paths). This gate is `alpha` and disabled by default; when disabled, statements and conditions that use `otelcol.resource.*` paths fail to parse. The `otelcol.client` and `otelcol.grpc` paths are not affected.
+The `pkg.ottl.otelcol.enableResourcePaths` feature gate controls whether OTTL statements and conditions may read the Collector's own telemetry resource through the [`otelcol.telemetry.resource` paths](contexts/ottlotelcol/README.md#paths). This gate is `alpha` and disabled by default; when disabled, statements and conditions that use `otelcol.telemetry.resource.*` paths fail to parse. The `otelcol.client` and `otelcol.grpc` paths are not affected.
 
 ## Benchmarks
 

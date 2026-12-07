@@ -5,6 +5,7 @@ package ctxotelcol // import "github.com/open-telemetry/opentelemetry-collector-
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"go.opentelemetry.io/collector/component"
@@ -15,10 +16,31 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/ctxutil"
 )
 
+var errResourceUninitialized = errors.New(
+	"the \"otelcol.telemetry.resource\" paths cannot be used: the component's telemetry settings do not contain an initialized resource",
+)
+
+func accessTelemetry[K any](path ottl.Path[K], set component.TelemetrySettings) (ottl.GetSetter[K], error) {
+	nextPath := path.Next()
+	if nextPath == nil {
+		return nil, ctxerror.New(path.Name(), path.String(), Name, DocRef)
+	}
+	switch nextPath.Name() {
+	case "resource":
+		return accessResource[K](nextPath, set)
+	default:
+		return nil, ctxerror.New(nextPath.Name(), nextPath.String(), Name, DocRef)
+	}
+}
+
 func accessResource[K any](path ottl.Path[K], set component.TelemetrySettings) (ottl.GetSetter[K], error) {
 	nextPath := path.Next()
 	if nextPath == nil {
 		return nil, ctxerror.New(path.Name(), path.String(), Name, DocRef)
+	}
+	// A zero-value pcommon.Resource has no backing data and panics when accessed.
+	if set.Resource == (pcommon.Resource{}) {
+		return nil, errResourceUninitialized
 	}
 	switch nextPath.Name() {
 	case "attributes":
@@ -32,7 +54,7 @@ func accessResource[K any](path ottl.Path[K], set component.TelemetrySettings) (
 				return set.ResourceSchemaURL, nil
 			},
 			Setter: func(context.Context, K, any) error {
-				return fmt.Errorf(readOnlyPathErrMsg, "otelcol.resource.schema_url")
+				return fmt.Errorf(readOnlyPathErrMsg, "otelcol.telemetry.resource.schema_url")
 			},
 		}, nil
 	default:
@@ -48,7 +70,7 @@ func accessResourceAttributes[K any](res pcommon.Resource) ottl.StandardGetSette
 			return m, nil
 		},
 		Setter: func(context.Context, K, any) error {
-			return fmt.Errorf(readOnlyPathErrMsg, "otelcol.resource.attributes")
+			return fmt.Errorf(readOnlyPathErrMsg, "otelcol.telemetry.resource.attributes")
 		},
 	}
 }
@@ -74,7 +96,7 @@ func accessResourceAttributesKey[K any](res pcommon.Resource, keys []ottl.Key[K]
 			return val, nil
 		},
 		Setter: func(context.Context, K, any) error {
-			return fmt.Errorf(readOnlyPathErrMsg, "otelcol.resource.attributes")
+			return fmt.Errorf(readOnlyPathErrMsg, "otelcol.telemetry.resource.attributes")
 		},
 	}
 }

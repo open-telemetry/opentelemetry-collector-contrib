@@ -3431,7 +3431,7 @@ func Test_e2e_otelcol_resource_paths(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("read", func(t *testing.T) {
-		statement, err := parser.ParseStatement(`set(log.attributes["x"], otelcol.resource.attributes["service.name"])`)
+		statement, err := parser.ParseStatement(`set(log.attributes["x"], otelcol.telemetry.resource.attributes["service.name"])`)
 		require.NoError(t, err)
 		tCtx := constructLogTransformContext()
 		_, _, err = statement.Execute(t.Context(), tCtx)
@@ -3442,7 +3442,7 @@ func Test_e2e_otelcol_resource_paths(t *testing.T) {
 	})
 
 	t.Run("read schema_url", func(t *testing.T) {
-		statement, err := parser.ParseStatement(`set(log.attributes["x"], otelcol.resource.schema_url)`)
+		statement, err := parser.ParseStatement(`set(log.attributes["x"], otelcol.telemetry.resource.schema_url)`)
 		require.NoError(t, err)
 		tCtx := constructLogTransformContext()
 		_, _, err = statement.Execute(t.Context(), tCtx)
@@ -3453,9 +3453,9 @@ func Test_e2e_otelcol_resource_paths(t *testing.T) {
 	})
 
 	for _, statement := range []string{
-		`delete_key(otelcol.resource.attributes, "k")`,
-		`set(otelcol.resource.attributes["k"], "v")`,
-		`set(otelcol.resource.schema_url, "x")`,
+		`delete_key(otelcol.telemetry.resource.attributes, "k")`,
+		`set(otelcol.telemetry.resource.attributes["k"], "v")`,
+		`set(otelcol.telemetry.resource.schema_url, "x")`,
 	} {
 		t.Run(statement, func(t *testing.T) {
 			stmt, err := parser.ParseStatement(statement)
@@ -3464,7 +3464,7 @@ func Test_e2e_otelcol_resource_paths(t *testing.T) {
 			_, _, err = stmt.Execute(t.Context(), tCtx)
 			require.Error(t, err)
 
-			expr, err := parser.ParseValueExpression(`otelcol.resource.attributes["k"]`)
+			expr, err := parser.ParseValueExpression(`otelcol.telemetry.resource.attributes["k"]`)
 			require.NoError(t, err)
 			got, err := expr.Eval(t.Context(), tCtx)
 			require.NoError(t, err)
@@ -3481,12 +3481,32 @@ func Test_e2e_otelcol_resource_paths_feature_gate(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, statement := range []string{
-		`set(log.attributes["x"], otelcol.resource.attributes)`,
-		`set(log.attributes["x"], otelcol.resource.attributes["k"])`,
-		`set(log.attributes["x"], otelcol.resource.schema_url)`,
+		`set(log.attributes["x"], otelcol.telemetry.resource.attributes)`,
+		`set(log.attributes["x"], otelcol.telemetry.resource.attributes["k"])`,
+		`set(log.attributes["x"], otelcol.telemetry.resource.schema_url)`,
 	} {
 		_, err = parser.ParseStatement(statement)
 		require.ErrorContains(t, err, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate.ID())
+	}
+
+	_, err = parser.ParseStatement(`set(log.attributes["x"], otelcol.client.addr)`)
+	require.NoError(t, err)
+}
+
+func Test_e2e_otelcol_resource_paths_uninitialized_resource(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlOtelcolEnableResourcePathsFeatureGate, true))
+	settings := componenttest.NewNopTelemetrySettings()
+	settings.Resource = pcommon.Resource{}
+	parser, err := ottllog.NewParser(ottlfuncs.StandardFuncs[*ottllog.TransformContext](), settings)
+	require.NoError(t, err)
+
+	for _, statement := range []string{
+		`set(log.attributes["x"], otelcol.telemetry.resource.attributes)`,
+		`set(log.attributes["x"], otelcol.telemetry.resource.attributes["k"])`,
+		`set(log.attributes["x"], otelcol.telemetry.resource.schema_url)`,
+	} {
+		_, err = parser.ParseStatement(statement)
+		require.ErrorContains(t, err, "initialized resource")
 	}
 
 	_, err = parser.ParseStatement(`set(log.attributes["x"], otelcol.client.addr)`)
