@@ -249,6 +249,73 @@ func TestProcessLambdaEvent_S3LogNotification(t *testing.T) {
 	}
 }
 
+type closeCountingReader struct {
+	io.Reader
+	closeCount int
+}
+
+func (r *closeCountingReader) Close() error {
+	r.closeCount++
+	return nil
+}
+
+func TestS3HandlerClosesResponseBody(t *testing.T) {
+	decodeErr := errors.New("failed to decode S3 object")
+	for _, tc := range []struct {
+		name       string
+		key        string
+		compressed bool
+		decodeErr  error
+		wantErr    error
+		wantDecode bool
+	}{
+		{name: "success", key: "logs.txt", wantDecode: true},
+		{name: "valid gzip", key: "logs.gz", compressed: true, wantDecode: true},
+		{name: "invalid gzip header", key: "logs.gz", wantErr: gzip.ErrHeader},
+		{name: "decode failure", key: "logs.txt", decodeErr: decodeErr, wantErr: decodeErr, wantDecode: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const content = "S3 object contents"
+			event, err := json.Marshal(events.S3Event{Records: []events.S3EventRecord{{
+				S3: events.S3Entity{
+					Bucket: events.S3Bucket{Name: "test-bucket"},
+					Object: events.S3Object{Key: tc.key, Size: int64(len(content))},
+				},
+			}}})
+			require.NoError(t, err)
+
+			bodyData := []byte(content)
+			if tc.compressed {
+				bodyData = compressData(t, bodyData)
+			}
+			body := &closeCountingReader{Reader: bytes.NewReader(bodyData)}
+			service := internal.NewMockS3Service(gomock.NewController(t))
+			service.EXPECT().GetReader(gomock.Any(), "test-bucket", tc.key).Return(body, nil)
+			decodeCalled := false
+			handler := &s3Handler{
+				s3Service: service,
+				logger:    zap.NewNop(),
+				decodeF: func(_ context.Context, reader io.Reader, _ events.S3EventRecord) error {
+					decodeCalled = true
+					data, readErr := io.ReadAll(reader)
+					require.NoError(t, readErr)
+					require.Equal(t, content, string(data))
+					return tc.decodeErr
+				},
+			}
+
+			err = handler.handle(t.Context(), event)
+			if tc.wantErr == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tc.wantErr)
+			}
+			require.Equal(t, tc.wantDecode, decodeCalled)
+			require.Equal(t, 1, body.closeCount)
+		})
+	}
+}
+
 func TestS3HandlerParseEvent(t *testing.T) {
 	tests := []struct {
 		name     string
