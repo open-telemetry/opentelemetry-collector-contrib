@@ -22,6 +22,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/attrs"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/emit"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/checkpoint"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/emittest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/reader"
@@ -1268,6 +1269,21 @@ func TestMaxBatchingEndOfPoll(t *testing.T) {
 		operator.poll(t.Context())
 	}
 	require.Equal(t, 2, operator.tracker.TotalReaders())
+
+	// A fingerprint is the first bytes of a file, so each file's content identifies it.
+	fingerprints := func(mds []*reader.Metadata) []string {
+		fps := make([]string, 0, len(mds))
+		for _, md := range mds {
+			fps = append(fps, string(md.Fingerprint.Bytes()))
+		}
+		return fps
+	}
+	require.ElementsMatch(t, []string{"b.log\n", "c.log\n"}, fingerprints(operator.tracker.GetMetadata()))
+
+	// With polls_to_archive: 1 there is a single archive slot.
+	archived, err := checkpoint.LoadKey(t.Context(), persister, "knownFiles0", operator.set.Logger)
+	require.NoError(t, err)
+	require.Equal(t, []string{"a.log\n"}, fingerprints(archived))
 }
 
 // TestReadExistingLogsWithHeader tests that, when starting from beginning, we
