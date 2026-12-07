@@ -25,6 +25,18 @@ func Test_createSetSemconvSpanNameFunction_parameterChecks(t *testing.T) {
 		wantError                 bool
 	}{
 		{
+			name:                      "valid semconv version 1.45.0 and original span name attribute",
+			semconvVersion:            "1.45.0",
+			originalSpanNameAttribute: ottl.NewTestingOptional("original_span_name"),
+			wantError:                 false,
+		},
+		{
+			name:                      "valid semconv version 1.44.0 and original span name attribute",
+			semconvVersion:            "1.44.0",
+			originalSpanNameAttribute: ottl.NewTestingOptional("original_span_name"),
+			wantError:                 false,
+		},
+		{
 			name:                      "valid semconv version 1.43.0 and original span name attribute",
 			semconvVersion:            "1.43.0",
 			originalSpanNameAttribute: ottl.NewTestingOptional("original_span_name"),
@@ -86,7 +98,7 @@ func Test_createSetSemconvSpanNameFunction_parameterChecks(t *testing.T) {
 		},
 		{
 			name:                      "unsupported semconv version above maximum and valid original span name attribute",
-			semconvVersion:            "1.44.0",
+			semconvVersion:            "1.46.0",
 			originalSpanNameAttribute: ottl.NewTestingOptional("original_span_name"),
 			wantError:                 true,
 		},
@@ -447,6 +459,41 @@ VALUES (@p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16);
 			want: "process orders",
 		},
 
+		// MESSAGING - messaging.system.name (semconv 1.45.0+)
+		{
+			name:                   "Messaging consumer span with messaging.system.name, messaging.operation.name, and messaging.destination.name",
+			currentSpanName:        "orders process",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindConsumer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "kafka")
+				attrs.PutStr("messaging.operation.name", "process")
+				attrs.PutStr("messaging.destination.name", "orders")
+			},
+			want: "process orders",
+		},
+		{
+			name:                   "Messaging producer span with only messaging.system.name",
+			currentSpanName:        "send 12345",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindProducer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+			},
+			want: "aws.sqs",
+		},
+		{
+			name:                   "Messaging span with both messaging.system.name and deprecated messaging.system prefers messaging.system.name",
+			currentSpanName:        "send 12345",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindProducer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+				attrs.PutStr("messaging.system", "aws_sqs")
+			},
+			want: "aws.sqs",
+		},
+
 		// MESSAGING - RABBIT MQ
 		{
 			name:                   "Messaging consumer span with messaging.system, messaging.operation, and messaging.destination.name",
@@ -572,7 +619,7 @@ VALUES (@p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16);
 			if tt.want == tt.currentSpanName {
 				assert.False(t, ok)
 			} else {
-				assert.True(t, ok)
+				require.True(t, ok)
 				assert.Equal(t, tt.currentSpanName, originalSpanName.AsString())
 			}
 		})

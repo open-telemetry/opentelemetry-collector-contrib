@@ -13,7 +13,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/otel/attribute"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
@@ -21,7 +21,7 @@ import (
 
 var (
 	minKnownSemConvVersion = semver.MustParse("1.37.0")
-	maxKnownSemConvVersion = semver.MustParse("1.43.0")
+	maxKnownSemConvVersion = semver.MustParse("1.45.0")
 	// Semconv 1.39.0 made rpc.method fully-qualified and introduced the `{rpc.system.name}` span name when rpc.method is missing or `_OTHER`.
 	rpcFullyQualifiedMethodSemConvVersion = semver.MustParse("1.39.0")
 )
@@ -230,7 +230,7 @@ func databaseTarget(span ptrace.Span) string {
 
 // https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/#span-name
 func messagingSpanName(span ptrace.Span) string {
-	if system, ok := span.Attributes().Get(string(conventions.MessagingSystemKey)); ok {
+	if system, ok := attributeValue(span, conventions.MessagingSystemNameKey, "messaging.system"); ok {
 		operation, okOperation := attributeValue(span, conventions.MessagingOperationNameKey, "messaging.operation")
 		destination := messagingDestination(span)
 
