@@ -127,6 +127,18 @@ func initQuery(counterPath string, collectOnStartup bool) (*win_perf_counters.Pe
 	var handle win_perf_counters.PDH_HCOUNTER
 	handle, err = query.AddEnglishCounterToQuery(counterPath)
 	if err != nil {
+		// PDH caches the list of registered counter objects per process. When a
+		// Windows feature or service registers new objects after PDH was first
+		// used in this process (e.g. IIS installed while the Collector runs),
+		// adding a counter for them fails with PDH_CSTATUS_NO_OBJECT. Enumerating
+		// objects with a nil buffer forces PDH to refresh that cache; retry once.
+		var pdhErr *win_perf_counters.PdhError
+		if errors.As(err, &pdhErr) && pdhErr.ErrorCode == win_perf_counters.PDH_CSTATUS_NO_OBJECT {
+			_ = win_perf_counters.PdhEnumObjects("", win_perf_counters.PERF_DETAIL_WIZARD)
+			handle, err = query.AddEnglishCounterToQuery(counterPath)
+		}
+	}
+	if err != nil {
 		_ = query.Close()
 		return nil, nil, err
 	}

@@ -157,6 +157,7 @@ const (
 	PDH_FMT_NOCAP100     = 0x00008000 // can be OR-ed: do not cap values > 100.
 	PERF_DETAIL_COSTLY   = 0x00010000
 	PERF_DETAIL_STANDARD = 0x0000FFFF
+	PERF_DETAIL_WIZARD   = PERF_DETAIL_COSTLY | PERF_DETAIL_STANDARD
 )
 
 type (
@@ -182,6 +183,7 @@ var (
 	pdh_GetCounterInfoW           *syscall.Proc
 	pdh_GetRawCounterValue        *syscall.Proc
 	pdh_GetRawCounterArrayW       *syscall.Proc
+	pdh_EnumObjectsW              *syscall.Proc
 )
 
 func init() {
@@ -202,6 +204,7 @@ func init() {
 	pdh_GetCounterInfoW = libpdhDll.MustFindProc("PdhGetCounterInfoW")
 	pdh_GetRawCounterValue = libpdhDll.MustFindProc("PdhGetRawCounterValue")
 	pdh_GetRawCounterArrayW = libpdhDll.MustFindProc("PdhGetRawCounterArrayW")
+	pdh_EnumObjectsW = libpdhDll.MustFindProc("PdhEnumObjectsW")
 }
 
 // PdhAddCounter adds the specified counter to the query. This is the internationalized version. Preferably, use the
@@ -474,6 +477,34 @@ func PdhExpandWildCardPath(szWildCardPath string, mszExpandedPathList *uint16, p
 func PdhValidatePath(path string) uint32 {
 	ptxt, _ := syscall.UTF16PtrFromString(path)
 	ret, _, _ := pdh_ValidatePathW.Call(uintptr(unsafe.Pointer(ptxt)))
+
+	return uint32(ret)
+}
+
+// PdhEnumObjects enumerates the performance counter objects known to the PDH
+// service. Passing a nil buffer with a zero size causes PDH to refresh its
+// per-process cache of registered counter objects and return PDH_MORE_DATA,
+// which allows counter objects installed after process startup (for example
+// by enabling a Windows feature such as IIS) to become visible to subsequent
+// PdhAddCounter calls in the same process.
+//
+// szObjectList optionally restricts enumeration to a single object; pass an
+// empty string to enumerate all objects. dwDetailLevel should be one of the
+// PERF_DETAIL_* constants. The return value is typically PDH_MORE_DATA when
+// the buffer is too small, and callers should not treat it as fatal.
+func PdhEnumObjects(szObjectList string, dwDetailLevel uint32) uint32 {
+	var pszObjectList *uint16
+	if szObjectList != "" {
+		pszObjectList, _ = syscall.UTF16PtrFromString(szObjectList)
+	}
+	var size uint32
+	ret, _, _ := pdh_EnumObjectsW.Call(
+		0, // local computer
+		uintptr(unsafe.Pointer(pszObjectList)),
+		uintptr(dwDetailLevel),
+		uintptr(unsafe.Pointer(&size)),
+		0, // nil buffer: forces PDH to report the required size and refresh its cache
+	)
 
 	return uint32(ret)
 }
