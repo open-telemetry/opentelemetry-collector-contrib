@@ -52,19 +52,3 @@ func AssertEqualExporterPrometheusScrapeDroppedSeries(t *testing.T, tt *componen
 	require.NoError(t, err)
 	metricdatatest.AssertEqual(t, want, got, opts...)
 }
-
-func AssertEqualExporterPrometheusScrapeExportedSeries(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
-	want := metricdata.Metrics{
-		Name:        "otelcol.exporter.prometheus.scrape.exported_series",
-		Description: "Number of time series gathered and exported during /metrics scrapes. [Development]",
-		Unit:        "{timeseries}",
-		Data: metricdata.Sum[int64]{
-			Temporality: metricdata.CumulativeTemporality,
-			IsMonotonic: true,
-			DataPoints:  dps,
-		},
-	}
-	got, err := tt.GetMetric("otelcol.exporter.prometheus.scrape.exported_series")
-	require.NoError(t, err)
-	metricdatatest.AssertEqual(t, want, got, opts...)
-}

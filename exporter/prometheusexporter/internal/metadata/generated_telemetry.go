@@ -25,12 +25,11 @@ func Tracer(settings component.TelemetrySettings) trace.Tracer {
 // TelemetryBuilder provides an interface for components to report telemetry
 // as defined in metadata and user config.
 type TelemetryBuilder struct {
-	meter                                  metric.Meter
-	mu                                     sync.Mutex
-	registrations                          []metric.Registration
-	ExporterPrometheusActiveSeries         metric.Int64ObservableUpDownCounter
-	ExporterPrometheusScrapeDroppedSeries  metric.Int64Counter
-	ExporterPrometheusScrapeExportedSeries metric.Int64Counter
+	meter                                 metric.Meter
+	mu                                    sync.Mutex
+	registrations                         []metric.Registration
+	ExporterPrometheusActiveSeries        metric.Int64ObservableUpDownCounter
+	ExporterPrometheusScrapeDroppedSeries metric.Int64Counter
 }
 
 // TelemetryBuilderOption applies changes to default builder.
@@ -96,12 +95,6 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.ExporterPrometheusScrapeDroppedSeries, err = builder.meter.Int64Counter(
 		"otelcol.exporter.prometheus.scrape.dropped_series",
 		metric.WithDescription("Number of time series dropped during /metrics scrapes due to conversion or gather errors. [Development]"),
-		metric.WithUnit("{timeseries}"),
-	)
-	errs = errors.Join(errs, err)
-	builder.ExporterPrometheusScrapeExportedSeries, err = builder.meter.Int64Counter(
-		"otelcol.exporter.prometheus.scrape.exported_series",
-		metric.WithDescription("Number of time series gathered and exported during /metrics scrapes. [Development]"),
 		metric.WithUnit("{timeseries}"),
 	)
 	errs = errors.Join(errs, err)

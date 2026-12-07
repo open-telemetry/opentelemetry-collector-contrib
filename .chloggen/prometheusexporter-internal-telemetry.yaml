@@ -7,7 +7,7 @@ change_type: enhancement
 component: exporter/prometheus
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Add internal telemetry metrics for active series, exported series, and scrape-time dropped series.
+note: Add internal telemetry metrics for active series and scrape-time dropped series.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [53369]

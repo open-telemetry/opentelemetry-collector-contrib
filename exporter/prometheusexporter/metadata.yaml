@@ -68,12 +68,3 @@ telemetry:
       sum:
         value_type: int
         monotonic: true
-    exporter.prometheus.scrape.exported_series:
-      prefix: otelcol.
-      enabled: true
-      description: Number of time series gathered and exported during /metrics scrapes.
-      stability: development
-      unit: "{timeseries}"
-      sum:
-        value_type: int
-        monotonic: true

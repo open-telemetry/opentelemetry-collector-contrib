@@ -40,59 +40,6 @@ type prometheusExporter struct {
 	stopCh       chan struct{} // signals the background metric cleanup goroutine to stop
 }
 
-type statusResponseWriter struct {
-	http.ResponseWriter
-	statusCode  int
-	wroteHeader bool
-	writeErr    bool
-}
-
-func (w *statusResponseWriter) WriteHeader(code int) {
-	if !w.wroteHeader {
-		w.statusCode = code
-		w.wroteHeader = true
-	}
-	w.ResponseWriter.WriteHeader(code)
-}
-
-func (w *statusResponseWriter) Write(p []byte) (int, error) {
-	if !w.wroteHeader {
-		w.statusCode = http.StatusOK
-		w.wroteHeader = true
-	}
-	n, err := w.ResponseWriter.Write(p)
-	if err != nil {
-		w.writeErr = true
-	}
-	return n, err
-}
-
-func (w *statusResponseWriter) Unwrap() http.ResponseWriter {
-	return w.ResponseWriter
-}
-
-func countExportedSeries(mfs []*dto.MetricFamily, req *http.Request) int64 {
-	var metricFilter map[string]struct{}
-	if req.URL != nil {
-		if metricNames := req.URL.Query()["name[]"]; len(metricNames) > 0 {
-			metricFilter = make(map[string]struct{}, len(metricNames))
-			for _, name := range metricNames {
-				metricFilter[name] = struct{}{}
-			}
-		}
-	}
-	var exported int64
-	for _, mf := range mfs {
-		if metricFilter != nil {
-			if _, ok := metricFilter[mf.GetName()]; !ok {
-				continue
-			}
-		}
-		exported += int64(len(mf.GetMetric()))
-	}
-	return exported
-}
-
 func countGatherErrors(err error) int64 {
 	if err == nil {
 		return 0
@@ -106,11 +53,9 @@ func countGatherErrors(err error) int64 {
 func newScrapeHandler(gatherer prometheus.Gatherer, opts promhttp.HandlerOpts, telemetry *metadata.TelemetryBuilder) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		var exported int64
 
 		reqGatherer := prometheus.GathererFunc(func() ([]*dto.MetricFamily, error) {
 			mfs, err := gatherer.Gather()
-			exported = countExportedSeries(mfs, r)
 			if err != nil {
 				if dropped := countGatherErrors(err); dropped > 0 {
 					telemetry.ExporterPrometheusScrapeDroppedSeries.Add(ctx, dropped, gatherDropAttrOpt)
@@ -119,13 +64,7 @@ func newScrapeHandler(gatherer prometheus.Gatherer, opts promhttp.HandlerOpts, t
 			return mfs, err
 		})
 
-		srw := &statusResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
-		promhttp.HandlerFor(reqGatherer, opts).ServeHTTP(srw, r)
-
-		failed := srw.statusCode >= http.StatusBadRequest || srw.writeErr
-		if !failed {
-			telemetry.ExporterPrometheusScrapeExportedSeries.Add(ctx, exported)
-		}
+		promhttp.HandlerFor(reqGatherer, opts).ServeHTTP(w, r)
 	})
 }
 

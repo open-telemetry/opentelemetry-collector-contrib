@@ -53,14 +53,6 @@ Number of time series dropped during /metrics scrapes due to conversion or gathe
 | ---- | ----------- | ------ | ------------------- |
 | stage | The scrape stage where time series were dropped. | Str: ``conversion``, ``gather`` | - |
 
-### otelcol.exporter.prometheus.scrape.exported_series
-
-Number of time series gathered and exported during /metrics scrapes.
-
-| Unit | Metric Type | Value Type | Monotonic | Stability |
-| ---- | ----------- | ---------- | --------- | --------- |
-| {timeseries} | Sum | Int | true | Development |
-
 ## Feature Gates
 
 This component has the following feature gates:

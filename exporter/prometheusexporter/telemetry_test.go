@@ -205,67 +205,6 @@ func TestAccumulatorActiveSeriesConcurrent(t *testing.T) {
 	}
 }
 
-func TestTelemetryScrapeExportedSeries(t *testing.T) {
-	exp, testTel := newTestTelemetryExporter(t, &Config{})
-
-	// Scrape before any metrics arrive: 0 exported series.
-	res := httptest.NewRecorder()
-	exp.handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
-	require.Equal(t, http.StatusOK, res.Code)
-
-	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
-		{Value: 0},
-	}, metricdatatest.IgnoreTimestamp())
-
-	// Ingest 1 resource (produces 1 target_info) + 2 metric series = 3 exported series.
-	require.NoError(t, exp.ConsumeMetrics(t.Context(), metricBuilder(0, "", "svc", "inst-1")))
-
-	res = httptest.NewRecorder()
-	exp.handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
-	require.Equal(t, http.StatusOK, res.Code)
-
-	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
-		{Value: 3},
-	}, metricdatatest.IgnoreTimestamp())
-}
-
-func TestTelemetryScrapeExportedSeries_NameFilter(t *testing.T) {
-	exp, testTel := newTestTelemetryExporter(t, &Config{})
-
-	// Ingest 1 target_info + 2 counter series ("this_one_there_where_bytes_total").
-	require.NoError(t, exp.ConsumeMetrics(t.Context(), metricBuilder(0, "", "svc", "inst-1")))
-
-	// Filter to only target_info -> 1 series exported.
-	res := httptest.NewRecorder()
-	exp.handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics?name[]=target_info", http.NoBody))
-	require.Equal(t, http.StatusOK, res.Code)
-	assert.Contains(t, res.Body.String(), "target_info")
-	assert.NotContains(t, res.Body.String(), "this_one_there_where_bytes_total")
-
-	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
-		{Value: 1},
-	}, metricdatatest.IgnoreTimestamp())
-
-	// Filter to a non-existent metric -> 0 series exported (cumulative stays 1).
-	res = httptest.NewRecorder()
-	exp.handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics?name[]=does_not_exist", http.NoBody))
-	require.Equal(t, http.StatusOK, res.Code)
-	assert.Empty(t, res.Body.String())
-
-	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
-		{Value: 1},
-	}, metricdatatest.IgnoreTimestamp())
-
-	// Filter matching both families -> 3 series exported (cumulative becomes 4).
-	res = httptest.NewRecorder()
-	exp.handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics?name[]=target_info&name[]=this_one_there_where_bytes_total", http.NoBody))
-	require.Equal(t, http.StatusOK, res.Code)
-
-	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
-		{Value: 4},
-	}, metricdatatest.IgnoreTimestamp())
-}
-
 type failingGatherer struct {
 	mfs []*dto.MetricFamily
 	err error
@@ -275,69 +214,34 @@ func (f *failingGatherer) Gather() ([]*dto.MetricFamily, error) {
 	return f.mfs, f.err
 }
 
-type failingResponseWriter struct {
-	header http.Header
-	code   int
-}
-
-func (w *failingResponseWriter) Header() http.Header {
-	if w.header == nil {
-		w.header = make(http.Header)
-	}
-	return w.header
-}
-
-func (w *failingResponseWriter) WriteHeader(code int) {
-	w.code = code
-}
-
-func (*failingResponseWriter) Write([]byte) (int, error) {
-	return 0, errors.New("broken pipe")
-}
-
-func TestTelemetryScrapeFailure(t *testing.T) {
-	t.Run("gather error with zero metrics returns 500 and does not record exported series", func(t *testing.T) {
-		testTel := componenttest.NewTelemetry()
-		t.Cleanup(func() {
-			require.NoError(t, testTel.Shutdown(context.WithoutCancel(t.Context())))
-		})
-		tb, err := metadata.NewTelemetryBuilder(testTel.NewTelemetrySettings())
-		require.NoError(t, err)
-		t.Cleanup(tb.Shutdown)
-
-		h := newScrapeHandler(
-			&failingGatherer{err: errors.New("gather failed")},
-			promhttp.HandlerOpts{
-				ErrorHandling: promhttp.ContinueOnError,
-				ErrorLog:      newPromLogger(zap.NewNop()),
-			},
-			tb,
-		)
-
-		res := httptest.NewRecorder()
-		h.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
-		require.Equal(t, http.StatusInternalServerError, res.Code)
-
-		metadatatest.AssertEqualExporterPrometheusScrapeDroppedSeries(t, testTel, []metricdata.DataPoint[int64]{
-			{
-				Attributes: attribute.NewSet(attribute.String("stage", "gather")),
-				Value:      1,
-			},
-		}, metricdatatest.IgnoreTimestamp())
-		_, err = testTel.GetMetric("otelcol.exporter.prometheus.scrape.exported_series")
-		require.Error(t, err, "exported_series should not be recorded on failed scrape")
+func TestTelemetryScrapeDroppedSeries_GatherFailure(t *testing.T) {
+	testTel := componenttest.NewTelemetry()
+	t.Cleanup(func() {
+		require.NoError(t, testTel.Shutdown(context.WithoutCancel(t.Context())))
 	})
+	tb, err := metadata.NewTelemetryBuilder(testTel.NewTelemetrySettings())
+	require.NoError(t, err)
+	t.Cleanup(tb.Shutdown)
 
-	t.Run("response write error does not record exported series", func(t *testing.T) {
-		exp, testTel := newTestTelemetryExporter(t, &Config{})
-		require.NoError(t, exp.ConsumeMetrics(t.Context(), metricBuilder(0, "", "svc", "inst-1")))
+	h := newScrapeHandler(
+		&failingGatherer{err: errors.New("gather failed")},
+		promhttp.HandlerOpts{
+			ErrorHandling: promhttp.ContinueOnError,
+			ErrorLog:      newPromLogger(zap.NewNop()),
+		},
+		tb,
+	)
 
-		fw := &failingResponseWriter{}
-		exp.handler.ServeHTTP(fw, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
+	require.Equal(t, http.StatusInternalServerError, res.Code)
 
-		_, err := testTel.GetMetric("otelcol.exporter.prometheus.scrape.exported_series")
-		require.Error(t, err, "exported_series should not be recorded when response write fails")
-	})
+	metadatatest.AssertEqualExporterPrometheusScrapeDroppedSeries(t, testTel, []metricdata.DataPoint[int64]{
+		{
+			Attributes: attribute.NewSet(attribute.String("stage", "gather")),
+			Value:      1,
+		},
+	}, metricdatatest.IgnoreTimestamp())
 }
 
 func TestTelemetryScrapeDroppedSeries_Conversion(t *testing.T) {
@@ -396,10 +300,7 @@ func TestTelemetryScrapeDroppedSeries_Conversion(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.Code)
 	assert.Contains(t, res.Body.String(), "valid_gauge")
 
-	// 1 target_info drop + 3 metric conversion drops = 4 conversion drops; 1 exported series.
-	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
-		{Value: 1},
-	}, metricdatatest.IgnoreTimestamp())
+	// 1 target_info drop + 3 metric conversion drops = 4 conversion drops.
 	metadatatest.AssertEqualExporterPrometheusScrapeDroppedSeries(t, testTel, []metricdata.DataPoint[int64]{
 		{
 			Attributes: attribute.NewSet(attribute.String("stage", "conversion")),
@@ -441,9 +342,6 @@ func TestTelemetryTargetInfoMultiErrDrop(t *testing.T) {
 	exp.handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
 	require.Equal(t, http.StatusOK, res.Code)
 
-	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
-		{Value: 2},
-	}, metricdatatest.IgnoreTimestamp())
 	metadatatest.AssertEqualExporterPrometheusScrapeDroppedSeries(t, testTel, []metricdata.DataPoint[int64]{
 		{
 			Attributes: attribute.NewSet(attribute.String("stage", "conversion")),
@@ -480,9 +378,6 @@ func TestTelemetryScrapeDroppedSeries_Gather(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.Code)
 	assert.Contains(t, res.Body.String(), "colliding_gauge")
 
-	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
-		{Value: 1},
-	}, metricdatatest.IgnoreTimestamp())
 	metadatatest.AssertEqualExporterPrometheusScrapeDroppedSeries(t, testTel, []metricdata.DataPoint[int64]{
 		{
 			Attributes: attribute.NewSet(attribute.String("stage", "gather")),
@@ -497,9 +392,6 @@ func TestTelemetryScrapeDroppedSeries_Gather(t *testing.T) {
 	exp.handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
 	require.Equal(t, http.StatusOK, res.Code)
 
-	metadatatest.AssertEqualExporterPrometheusScrapeExportedSeries(t, testTel, []metricdata.DataPoint[int64]{
-		{Value: 2},
-	}, metricdatatest.IgnoreTimestamp())
 	metadatatest.AssertEqualExporterPrometheusScrapeDroppedSeries(t, testTel, []metricdata.DataPoint[int64]{
 		{
 			Attributes: attribute.NewSet(attribute.String("stage", "gather")),

@@ -148,5 +148,5 @@ Current Prometheus exporter benchmark results are published on the [Collector Be
 
 ## Internal Telemetry
 
-The exporter emits internal telemetry at the default `normal` telemetry level for active series in the accumulator, exported series, and scrape-time dropped series. For the complete list of metrics and their attributes, see the [Internal Telemetry documentation](./documentation.md#internal-telemetry).
+The exporter emits internal telemetry at the default `normal` telemetry level for active series in the accumulator and scrape-time dropped series. For the complete list of metrics and their attributes, see the [Internal Telemetry documentation](./documentation.md#internal-telemetry).
 
