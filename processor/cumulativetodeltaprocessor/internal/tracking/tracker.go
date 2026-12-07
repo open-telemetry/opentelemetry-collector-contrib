@@ -264,6 +264,11 @@ func (t *MetricTracker) Convert(in MetricPoint) (out DeltaValue, valid bool, rea
 			prevValue.ZeroCount += prevValue.Positive.TrimZeros(thresholdBucket)
 			prevValue.ZeroCount += prevValue.Negative.TrimZeros(thresholdBucket)
 		}
+		// ZeroCount should only increase, so a decrease means the stream was reset.
+		if value.ZeroCount < prevValue.ZeroCount {
+			state.prevPoint = metricPoint
+			return out, false, ReasonReset
+		}
 		delta.ZeroCount -= prevValue.ZeroCount
 
 		if value.Scale < prevValue.Scale {
@@ -283,6 +288,17 @@ func (t *MetricTracker) Convert(in MetricPoint) (out DeltaValue, valid bool, rea
 		if reset {
 			state.prevPoint = metricPoint
 			return out, false, ReasonReset
+		}
+
+		// Same NaN Sum handling as for regular histograms. It runs after the reset checks so that
+		// a reset frame with NaN Sum is stored as-is rather than carrying forward the pre-reset Sum.
+		if math.IsNaN(delta.Sum) {
+			delta.Sum = 0
+			if math.IsNaN(value.Sum) {
+				expHistCopy := value.Clone()
+				expHistCopy.Sum = prevValue.Sum
+				metricPoint.ExponentialHistogramValue = &expHistCopy
+			}
 		}
 
 		out.ExponentialHistogramPoint = &delta

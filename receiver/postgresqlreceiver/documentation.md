@@ -18,7 +18,7 @@ The number of backend processes associated with each database. Counts backends a
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {process} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -82,7 +82,7 @@ Number of times the background writer stopped a cleaning scan because it had wri
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {event} | Sum | Int | Cumulative | true | Development |
 
 ### postgresql.blocks_read
 
@@ -90,7 +90,7 @@ The number of blocks read.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {block} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -106,7 +106,7 @@ The number of commits.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {commit} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -164,6 +164,9 @@ The number of index scans on a table.
 
 The size of the index on disk.
 
+No data point is reported for an index that is dropped while the receiver is collecting,
+because its size is no longer measurable.
+
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
@@ -182,7 +185,7 @@ The number of db row operations.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {operation} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -212,7 +215,7 @@ The number of rollbacks.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | true | Development |
+| {rollback} | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -226,7 +229,7 @@ The number of rows in the database.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {row} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -253,6 +256,9 @@ Number of user tables in a database.
 ### postgresql.table.size
 
 Total disk space used by a table, including its indexes and TOAST data.
+
+No data point is reported for a table that is dropped while the receiver is collecting,
+because its size is no longer measurable. The table's other metrics are still reported.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
@@ -672,6 +678,7 @@ The execution plan for a query.
 | db.system.name | The database management system (DBMS) product as identified by the client instrumentation. | Str: ``postgresql`` | - |
 | postgresql.queryid | Hash code to identify identical normalized queries. | Any Str | - |
 | db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | - |
+| postgresql.userid | OID of the role that executed the statement. Stays set even after the role is dropped. | Any Str | - |
 | postgresql.rolname | The name of the PostgreSQL role that executed the query. | Any Str | - |
 | postgresql.query_plan | The execution plan used by PostgreSQL for the query. | Any Str | - |
 
@@ -691,6 +698,7 @@ query sample
 | postgresql.pid | Process ID of this backend. | Any Int | - |
 | postgresql.backend.connection.start | UTC timestamp (RFC3339) when this backend was started. | Any Str | - |
 | postgresql.application_name | Name of the application that is connected to this backend. | Any Str | - |
+| postgresql.backend.type | Type of the backend. Possible values include client backend, autovacuum worker, parallel worker and walsender. | Any Str | - |
 | network.peer.address | IP address of the client connected to this backend. | Any Str | - |
 | network.peer.port | TCP port number that the client is using for communication with this backend. | Any Int | - |
 | postgresql.client_hostname | Host name of the connected client, as reported by a reverse DNS lookup of client_addr. | Any Str | - |
@@ -727,6 +735,7 @@ top query
 | postgresql.temp_blks_read | Total number of temp blocks read by the statement, reported in delta value. | Any Int | - |
 | postgresql.temp_blks_written | Total number of temp blocks written by the statement, reported in delta value. | Any Int | - |
 | postgresql.queryid | Hash code to identify identical normalized queries. | Any Str | - |
+| postgresql.userid | OID of the role that executed the statement. Stays set even after the role is dropped. | Any Str | - |
 | postgresql.rolname | The name of the PostgreSQL role that executed the query. | Any Str | - |
 | postgresql.total_exec_time | Total time spent executing the statement, in delta seconds. | Any Double | - |
 | postgresql.total_plan_time | Total time spent planning the statement, in delta seconds. | Any Double | - |

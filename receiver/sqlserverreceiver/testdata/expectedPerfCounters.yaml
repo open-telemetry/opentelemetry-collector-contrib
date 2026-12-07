@@ -1938,6 +1938,10 @@ resourceMetrics:
               aggregationTemporality: 2
               dataPoints:
                 - asDouble: 24944
+                  attributes:
+                    - key: sqlserver.resource_pool.name
+                      value:
+                        stringValue: default
                   startTimeUnixNano: "2000000"
                   timeUnixNano: "1000000"
             unit: kBy
@@ -2279,6 +2283,10 @@ resourceMetrics:
               aggregationTemporality: 2
               dataPoints:
                 - asDouble: 234720
+                  attributes:
+                    - key: sqlserver.resource_pool.name
+                      value:
+                        stringValue: internal
                   startTimeUnixNano: "2000000"
                   timeUnixNano: "1000000"
             unit: kBy
@@ -2578,47 +2586,6 @@ resourceMetrics:
             stringValue: d26d40521426
     scopeMetrics:
       - metrics:
-          - description: Total free space in temporary DB.
-            name: sqlserver.database.tempdb.space
-            sum:
-              aggregationTemporality: 2
-              dataPoints:
-                - asInt: "18256656"
-                  attributes:
-                    - key: tempdb.state
-                      value:
-                        stringValue: free
-                  startTimeUnixNano: "2000000"
-                  timeUnixNano: "1000000"
-            unit: kBy
-        scope:
-          name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
-          version: latest
-  - resource:
-      attributes:
-        - key: host.name
-          value:
-            stringValue: 0.0.0.0
-        - key: server.address
-          value:
-            stringValue: 0.0.0.0
-        - key: server.port
-          value:
-            intValue: "1433"
-        - key: service.instance.id
-          value:
-            stringValue: 0.0.0.0:1433
-        - key: service.name
-          value:
-            stringValue: unknown_service:microsoft.sql_server
-        - key: service.namespace
-          value:
-            stringValue: ""
-        - key: sqlserver.instance.name
-          value:
-            stringValue: d26d40521426
-    scopeMetrics:
-      - metrics:
           - description: TempDB version store size.
             gauge:
               dataPoints:
@@ -2661,6 +2628,10 @@ resourceMetrics:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "0"
+                  attributes:
+                    - key: sqlserver.workload_group.name
+                      value:
+                        stringValue: default
                   startTimeUnixNano: "2000000"
                   timeUnixNano: "1000000"
               isMonotonic: true
@@ -2699,6 +2670,10 @@ resourceMetrics:
               aggregationTemporality: 2
               dataPoints:
                 - asInt: "20"
+                  attributes:
+                    - key: sqlserver.workload_group.name
+                      value:
+                        stringValue: internal
                   startTimeUnixNano: "2000000"
                   timeUnixNano: "1000000"
               isMonotonic: true
@@ -4206,6 +4181,84 @@ resourceMetrics:
             stringValue: ""
         - key: sqlserver.database.name
           value:
+            stringValue: master
+        - key: sqlserver.instance.name
+          value:
+            stringValue: d26d40521426
+    scopeMetrics:
+      - metrics:
+          - description: Number of active transactions in the database.
+            gauge:
+              dataPoints:
+                - asInt: "0"
+                  startTimeUnixNano: "2000000"
+                  timeUnixNano: "1000000"
+            name: sqlserver.database.transactions.active
+            unit: '{transactions}'
+        scope:
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
+          version: latest
+  - resource:
+      attributes:
+        - key: host.name
+          value:
+            stringValue: 0.0.0.0
+        - key: server.address
+          value:
+            stringValue: 0.0.0.0
+        - key: server.port
+          value:
+            intValue: "1433"
+        - key: service.instance.id
+          value:
+            stringValue: 0.0.0.0:1433
+        - key: service.name
+          value:
+            stringValue: unknown_service:microsoft.sql_server
+        - key: service.namespace
+          value:
+            stringValue: ""
+        - key: sqlserver.database.name
+          value:
+            stringValue: model
+        - key: sqlserver.instance.name
+          value:
+            stringValue: d26d40521426
+    scopeMetrics:
+      - metrics:
+          - description: Number of active transactions in the database.
+            gauge:
+              dataPoints:
+                - asInt: "0"
+                  startTimeUnixNano: "2000000"
+                  timeUnixNano: "1000000"
+            name: sqlserver.database.transactions.active
+            unit: '{transactions}'
+        scope:
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
+          version: latest
+  - resource:
+      attributes:
+        - key: host.name
+          value:
+            stringValue: 0.0.0.0
+        - key: server.address
+          value:
+            stringValue: 0.0.0.0
+        - key: server.port
+          value:
+            intValue: "1433"
+        - key: service.instance.id
+          value:
+            stringValue: 0.0.0.0:1433
+        - key: service.name
+          value:
+            stringValue: unknown_service:microsoft.sql_server
+        - key: service.namespace
+          value:
+            stringValue: ""
+        - key: sqlserver.database.name
+          value:
             stringValue: model
         - key: sqlserver.instance.name
           value:
@@ -4419,6 +4472,84 @@ resourceMetrics:
                   timeUnixNano: "1000000"
             name: sqlserver.database.backup_or_restore.rate
             unit: '{backups_or_restores}/s'
+        scope:
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
+          version: latest
+  - resource:
+      attributes:
+        - key: host.name
+          value:
+            stringValue: 0.0.0.0
+        - key: server.address
+          value:
+            stringValue: 0.0.0.0
+        - key: server.port
+          value:
+            intValue: "1433"
+        - key: service.instance.id
+          value:
+            stringValue: 0.0.0.0:1433
+        - key: service.name
+          value:
+            stringValue: unknown_service:microsoft.sql_server
+        - key: service.namespace
+          value:
+            stringValue: ""
+        - key: sqlserver.database.name
+          value:
+            stringValue: model_msdb
+        - key: sqlserver.instance.name
+          value:
+            stringValue: d26d40521426
+    scopeMetrics:
+      - metrics:
+          - description: Number of active transactions in the database.
+            gauge:
+              dataPoints:
+                - asInt: "0"
+                  startTimeUnixNano: "2000000"
+                  timeUnixNano: "1000000"
+            name: sqlserver.database.transactions.active
+            unit: '{transactions}'
+        scope:
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
+          version: latest
+  - resource:
+      attributes:
+        - key: host.name
+          value:
+            stringValue: 0.0.0.0
+        - key: server.address
+          value:
+            stringValue: 0.0.0.0
+        - key: server.port
+          value:
+            intValue: "1433"
+        - key: service.instance.id
+          value:
+            stringValue: 0.0.0.0:1433
+        - key: service.name
+          value:
+            stringValue: unknown_service:microsoft.sql_server
+        - key: service.namespace
+          value:
+            stringValue: ""
+        - key: sqlserver.database.name
+          value:
+            stringValue: model_replicatedmaster
+        - key: sqlserver.instance.name
+          value:
+            stringValue: d26d40521426
+    scopeMetrics:
+      - metrics:
+          - description: Number of active transactions in the database.
+            gauge:
+              dataPoints:
+                - asInt: "0"
+                  startTimeUnixNano: "2000000"
+                  timeUnixNano: "1000000"
+            name: sqlserver.database.transactions.active
+            unit: '{transactions}'
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
           version: latest
@@ -4682,6 +4813,84 @@ resourceMetrics:
             stringValue: ""
         - key: sqlserver.database.name
           value:
+            stringValue: msdb
+        - key: sqlserver.instance.name
+          value:
+            stringValue: d26d40521426
+    scopeMetrics:
+      - metrics:
+          - description: Number of active transactions in the database.
+            gauge:
+              dataPoints:
+                - asInt: "0"
+                  startTimeUnixNano: "2000000"
+                  timeUnixNano: "1000000"
+            name: sqlserver.database.transactions.active
+            unit: '{transactions}'
+        scope:
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
+          version: latest
+  - resource:
+      attributes:
+        - key: host.name
+          value:
+            stringValue: 0.0.0.0
+        - key: server.address
+          value:
+            stringValue: 0.0.0.0
+        - key: server.port
+          value:
+            intValue: "1433"
+        - key: service.instance.id
+          value:
+            stringValue: 0.0.0.0:1433
+        - key: service.name
+          value:
+            stringValue: unknown_service:microsoft.sql_server
+        - key: service.namespace
+          value:
+            stringValue: ""
+        - key: sqlserver.database.name
+          value:
+            stringValue: mssqlsystemresource
+        - key: sqlserver.instance.name
+          value:
+            stringValue: d26d40521426
+    scopeMetrics:
+      - metrics:
+          - description: Number of active transactions in the database.
+            gauge:
+              dataPoints:
+                - asInt: "0"
+                  startTimeUnixNano: "2000000"
+                  timeUnixNano: "1000000"
+            name: sqlserver.database.transactions.active
+            unit: '{transactions}'
+        scope:
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
+          version: latest
+  - resource:
+      attributes:
+        - key: host.name
+          value:
+            stringValue: 0.0.0.0
+        - key: server.address
+          value:
+            stringValue: 0.0.0.0
+        - key: server.port
+          value:
+            intValue: "1433"
+        - key: service.instance.id
+          value:
+            stringValue: 0.0.0.0:1433
+        - key: service.name
+          value:
+            stringValue: unknown_service:microsoft.sql_server
+        - key: service.namespace
+          value:
+            stringValue: ""
+        - key: sqlserver.database.name
+          value:
             stringValue: mssqlsystemresource
         - key: sqlserver.instance.name
           value:
@@ -4895,6 +5104,45 @@ resourceMetrics:
                   timeUnixNano: "1000000"
             name: sqlserver.database.backup_or_restore.rate
             unit: '{backups_or_restores}/s'
+        scope:
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
+          version: latest
+  - resource:
+      attributes:
+        - key: host.name
+          value:
+            stringValue: 0.0.0.0
+        - key: server.address
+          value:
+            stringValue: 0.0.0.0
+        - key: server.port
+          value:
+            intValue: "1433"
+        - key: service.instance.id
+          value:
+            stringValue: 0.0.0.0:1433
+        - key: service.name
+          value:
+            stringValue: unknown_service:microsoft.sql_server
+        - key: service.namespace
+          value:
+            stringValue: ""
+        - key: sqlserver.database.name
+          value:
+            stringValue: tempdb
+        - key: sqlserver.instance.name
+          value:
+            stringValue: d26d40521426
+    scopeMetrics:
+      - metrics:
+          - description: Number of active transactions in the database.
+            gauge:
+              dataPoints:
+                - asInt: "0"
+                  startTimeUnixNano: "2000000"
+                  timeUnixNano: "1000000"
+            name: sqlserver.database.transactions.active
+            unit: '{transactions}'
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver
           version: latest

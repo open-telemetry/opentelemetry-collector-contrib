@@ -35,7 +35,7 @@ Count of the completed bulk requests.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Alpha |
+| {request} | Sum | Int | true | Alpha |
 
 #### Attributes
 
@@ -59,9 +59,9 @@ Latency of Elasticsearch bulk operations in seconds.
 | outcome | The operation outcome. | Str: ``success``, ``failed_client``, ``failed_server``, ``timeout``, ``too_many``, ``failure_store``, ``internal_server_error`` | - |
 | http.response.status_code | HTTP status code. | Any Int | - |
 
-### otelcol.elasticsearch.docs.processed
+### otelcol.elasticsearch.datapoints.dropped
 
-Count of documents flushed to Elasticsearch.
+Number of dropped datapoints.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
@@ -71,10 +71,25 @@ Count of documents flushed to Elasticsearch.
 
 | Name | Description | Values | Semantic Convention |
 | ---- | ----------- | ------ | ------------------- |
+| error.type | The type of error that occurred when processing the documents. | Any Str | - |
+
+### otelcol.elasticsearch.docs.processed
+
+Count of documents flushed to Elasticsearch.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {document} | Sum | Int | true | Alpha |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
 | outcome | The operation outcome. | Str: ``success``, ``failed_client``, ``failed_server``, ``timeout``, ``too_many``, ``failure_store``, ``internal_server_error`` | - |
 | http.response.status_code | HTTP status code. | Any Int | - |
 | failure_store | The status of the failure store. | Str: ``unknown``, ``not_enabled``, ``used``, ``failed`` | - |
 | error.type | The type of error that occurred when processing the documents. | Any Str | - |
+| db.collection.name | The index or data stream documents were written to, as reported in the bulk response `_index`, with backing and failure store indices folded into their data stream name. Only set when `telemetry::include_destination_index` is enabled. | Any Str | - |
 
 ### otelcol.elasticsearch.docs.received
 
@@ -82,7 +97,7 @@ Count of Elasticsearch documents successfully received to be buffered.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Alpha |
+| {document} | Sum | Int | true | Alpha |
 
 ### otelcol.elasticsearch.docs.retried
 
@@ -92,7 +107,7 @@ Only document level retries are captured, whole bulk request retries are not cap
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Alpha |
+| {document} | Sum | Int | true | Alpha |
 
 ### otelcol.elasticsearch.docs.retried_http_request
 
@@ -109,7 +124,7 @@ document-specific failures such as mapping conflicts.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Alpha |
+| {document} | Sum | Int | true | Alpha |
 
 #### Attributes
 
@@ -133,3 +148,13 @@ Number of uncompressed bytes flushed by the indexer.
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
 | By | Sum | Int | true | Alpha |
+
+## Feature Gates
+
+This component has the following feature gates:
+
+| Feature Gate | Stage | Description | From Version | To Version | Reference |
+| ------------ | ----- | ----------- | ------------ | ---------- | --------- |
+| `exporter.elasticsearch.Exemplars` | alpha | When enabled, exemplars are sent to ES | v0.167.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52803) |
+
+For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.

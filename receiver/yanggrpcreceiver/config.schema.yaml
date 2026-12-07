@@ -14,7 +14,8 @@ $defs:
         description: Enabled indicates whether rate limiting should be enabled
         type: boolean
       requests_per_second:
-        description: RequestsPerSecond is the maximum number of requests per second per client
+        description: RequestsPerSecond is the maximum number of requests per second
+          per client
         type: number
         x-customType: float64
   security_config:
@@ -50,7 +51,8 @@ $defs:
         description: MaxModules is the maximum number of YANG modules to cache
         type: integer
       module_paths:
-        description: ModulePaths defines the directories where .yang files are stored. This is used by the internal parser to resolve Cisco-specific schemas.
+        description: ModulePaths defines the directories where .yang files are stored.
+          This is used by the internal parser to resolve Cisco-specific schemas.
         type: array
         items:
           type: string

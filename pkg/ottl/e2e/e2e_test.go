@@ -561,6 +561,7 @@ func Test_e2e_editors(t *testing.T) {
 }
 
 func Test_e2e_converters(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlEnableDynamicMapKeysFeatureGate, true))
 	tests := []struct {
 		statement string
 		want      func(tCtx *ottllog.TransformContext)
@@ -1138,6 +1139,20 @@ func Test_e2e_converters(t *testing.T) {
 			},
 		},
 		{
+			statement: `set(attributes["test"], ParseJSON("{ \"timestamp\": 1790259447635 }", true))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				m := tCtx.GetLogRecord().Attributes().PutEmptyMap("test")
+				m.PutInt("timestamp", 1790259447635)
+			},
+		},
+		{
+			statement: `set(attributes["test"], ParseJSON("{ \"timestamp\": 1790259447635 }", parse_ints=true))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				m := tCtx.GetLogRecord().Attributes().PutEmptyMap("test")
+				m.PutInt("timestamp", 1790259447635)
+			},
+		},
+		{
 			statement: `set(attributes["test"], ParseKeyValue("k1=v1 k2=v2"))`,
 			want: func(tCtx *ottllog.TransformContext) {
 				m := tCtx.GetLogRecord().Attributes().PutEmptyMap("test")
@@ -1561,11 +1576,140 @@ func Test_e2e_converters(t *testing.T) {
 			errMsg:    "provided object does not contain the path",
 		},
 		{
+			statement: `set(attributes["test"], SliceToMap([{"name": "k", "v": "1"}], ["name"]))`,
+			want: func(tCtx *ottllog.TransformContext) {
+				m := tCtx.GetLogRecord().Attributes().PutEmptyMap("test").PutEmptyMap("k")
+				m.PutStr("name", "k")
+				m.PutStr("v", "1")
+			},
+		},
+		{
+			statement: `set(attributes["test"], {ToUpperCase("key"): "value", attributes["http.method"]: 1})`,
+			want: func(tCtx *ottllog.TransformContext) {
+				m := tCtx.GetLogRecord().Attributes().PutEmptyMap("test")
+				m.PutStr("KEY", "value")
+				m.PutInt("get", 1)
+			},
+		},
+		{
+			statement: `set(attributes["test"], {attributes["int_value"]: 1})`,
+			wantErr:   true,
+			want:      func(*ottllog.TransformContext) {},
+			errMsg:    "map key must evaluate to a string",
+		},
+		{
 			statement: `set(attributes["test"], {"list":[{"foo":"bar"}]})`,
 			want: func(tCtx *ottllog.TransformContext) {
 				m := tCtx.GetLogRecord().Attributes().PutEmptyMap("test")
 				m2 := m.PutEmptySlice("list").AppendEmpty().SetEmptyMap()
 				m2.PutStr("foo", "bar")
+			},
+		},
+		{
+			statement: `set(attributes["test"], {"k": [attributes["things"]]})`,
+			want: func(tCtx *ottllog.TransformContext) {
+				attrs := tCtx.GetLogRecord().Attributes()
+				things := pcommon.NewSlice()
+				if v, ok := attrs.Get("things"); ok {
+					v.Slice().CopyTo(things)
+				}
+				things.CopyTo(attrs.PutEmptyMap("test").PutEmptySlice("k").AppendEmpty().SetEmptySlice())
+			},
+		},
+		{
+			statement: `set(attributes["test"], {"k": attributes["things"]})`,
+			want: func(tCtx *ottllog.TransformContext) {
+				attrs := tCtx.GetLogRecord().Attributes()
+				things := pcommon.NewSlice()
+				if v, ok := attrs.Get("things"); ok {
+					v.Slice().CopyTo(things)
+				}
+				things.CopyTo(attrs.PutEmptyMap("test").PutEmptySlice("k"))
+			},
+		},
+		{
+			statement: `set(attributes["test"], {"k": Split("a,b", ",")})`,
+			want: func(tCtx *ottllog.TransformContext) {
+				s := tCtx.GetLogRecord().Attributes().PutEmptyMap("test").PutEmptySlice("k")
+				s.AppendEmpty().SetStr("a")
+				s.AppendEmpty().SetStr("b")
+			},
+		},
+		{
+			statement: `set(attributes["test"], {"k": [{"m": Split("a,b", ",")}]})`,
+			want: func(tCtx *ottllog.TransformContext) {
+				s := tCtx.GetLogRecord().Attributes().PutEmptyMap("test").PutEmptySlice("k").AppendEmpty().SetEmptyMap().PutEmptySlice("m")
+				s.AppendEmpty().SetStr("a")
+				s.AppendEmpty().SetStr("b")
+			},
+		},
+		{
+			statement: `set(attributes["test"], {"k": [[Split("a,b", ",")]]})`,
+			want: func(tCtx *ottllog.TransformContext) {
+				s := tCtx.GetLogRecord().Attributes().PutEmptyMap("test").PutEmptySlice("k").AppendEmpty().SetEmptySlice().AppendEmpty().SetEmptySlice()
+				s.AppendEmpty().SetStr("a")
+				s.AppendEmpty().SetStr("b")
+			},
+		},
+		{
+			statement: `set(attributes["test"], {"k": TypedSlice("bool"), "n": [{"m": [TypedSlice("bool")]}]})`,
+			want: func(tCtx *ottllog.TransformContext) {
+				m := tCtx.GetLogRecord().Attributes().PutEmptyMap("test")
+				s := m.PutEmptySlice("k")
+				s.AppendEmpty().SetBool(true)
+				s.AppendEmpty().SetBool(false)
+				s = m.PutEmptySlice("n").AppendEmpty().SetEmptyMap().PutEmptySlice("m").AppendEmpty().SetEmptySlice()
+				s.AppendEmpty().SetBool(true)
+				s.AppendEmpty().SetBool(false)
+			},
+		},
+		{
+			statement: `set(attributes["test"], {"k": TypedSlice("int64"), "n": [{"m": [TypedSlice("int64")]}]})`,
+			want: func(tCtx *ottllog.TransformContext) {
+				m := tCtx.GetLogRecord().Attributes().PutEmptyMap("test")
+				s := m.PutEmptySlice("k")
+				s.AppendEmpty().SetInt(1)
+				s.AppendEmpty().SetInt(2)
+				s = m.PutEmptySlice("n").AppendEmpty().SetEmptyMap().PutEmptySlice("m").AppendEmpty().SetEmptySlice()
+				s.AppendEmpty().SetInt(1)
+				s.AppendEmpty().SetInt(2)
+			},
+		},
+		{
+			statement: `set(attributes["test"], {"k": TypedSlice("float64"), "n": [{"m": [TypedSlice("float64")]}]})`,
+			want: func(tCtx *ottllog.TransformContext) {
+				m := tCtx.GetLogRecord().Attributes().PutEmptyMap("test")
+				s := m.PutEmptySlice("k")
+				s.AppendEmpty().SetDouble(1.5)
+				s.AppendEmpty().SetDouble(2.5)
+				s = m.PutEmptySlice("n").AppendEmpty().SetEmptyMap().PutEmptySlice("m").AppendEmpty().SetEmptySlice()
+				s.AppendEmpty().SetDouble(1.5)
+				s.AppendEmpty().SetDouble(2.5)
+			},
+		},
+		{
+			statement: `set(attributes["test"], {"k": [[{"a": "1"}]]})`,
+			want: func(tCtx *ottllog.TransformContext) {
+				m := tCtx.GetLogRecord().Attributes().PutEmptyMap("test")
+				m.PutEmptySlice("k").AppendEmpty().SetEmptySlice().AppendEmpty().SetEmptyMap().PutStr("a", "1")
+			},
+		},
+		{
+			statement: `set(attributes["test"], {"k": [attributes["foo"], attributes["array"], {"a": "1"}, "lit", 1]})`,
+			want: func(tCtx *ottllog.TransformContext) {
+				attrs := tCtx.GetLogRecord().Attributes()
+				foo, _ := attrs.Get("foo")
+				arr, _ := attrs.Get("array")
+				fooCopy := pcommon.NewMap()
+				foo.Map().CopyTo(fooCopy)
+				arrCopy := pcommon.NewSlice()
+				arr.Slice().CopyTo(arrCopy)
+				l := attrs.PutEmptyMap("test").PutEmptySlice("k")
+				fooCopy.CopyTo(l.AppendEmpty().SetEmptyMap())
+				arrCopy.CopyTo(l.AppendEmpty().SetEmptySlice())
+				l.AppendEmpty().SetEmptyMap().PutStr("a", "1")
+				l.AppendEmpty().SetStr("lit")
+				l.AppendEmpty().SetInt(1)
 			},
 		},
 		{
@@ -1834,6 +1978,13 @@ func Test_e2e_ottl_features(t *testing.T) {
 		{
 			name:      "where clause with ContainsValue floats return value",
 			statement: `set(attributes["test"], "pass") where ContainsValue([1.1, 2.2, 3.3, 4.4], 4.4)`,
+			want: func(tCtx *ottllog.TransformContext) {
+				tCtx.GetLogRecord().Attributes().PutStr("test", "pass")
+			},
+		},
+		{
+			name:      "where clause with ContainsValue list literal containing a map",
+			statement: `set(attributes["test"], "pass") where ContainsValue([{"a": "1"}], {"a": "1"})`,
 			want: func(tCtx *ottllog.TransformContext) {
 				tCtx.GetLogRecord().Attributes().PutStr("test", "pass")
 			},
@@ -2755,6 +2906,7 @@ func parseStatementWithAndWithoutPathContext(statement string) ([]*ottl.Statemen
 	settings := componenttest.NewNopTelemetrySettings()
 	functions := ottlfuncs.StandardFuncs[*ottllog.TransformContext]()
 	functions["SliceGetter"] = newSliceGetterFactory[*ottllog.TransformContext]()
+	functions["TypedSlice"] = newTypedSliceFactory[*ottllog.TransformContext]()
 	parserWithoutPathCtx, err := ottllog.NewParser(functions, settings)
 	if err != nil {
 		return nil, err
@@ -3177,6 +3329,34 @@ func createSliceGetterFunction[K any](_ ottl.FunctionContext, oArgs ottl.Argumen
 	}, nil
 }
 
+type typedSliceArguments struct {
+	Kind string
+}
+
+// newTypedSliceFactory creates a test-only function that returns a []bool, []int64 or []float64,
+// which no standard function returns.
+func newTypedSliceFactory[K any]() ottl.Factory[K] {
+	return ottl.NewFactory("TypedSlice", &typedSliceArguments{}, createTypedSliceFunction[K])
+}
+
+func createTypedSliceFunction[K any](_ ottl.FunctionContext, oArgs ottl.Arguments) (ottl.ExprFunc[K], error) {
+	args, ok := oArgs.(*typedSliceArguments)
+	if !ok {
+		return nil, errors.New("typedSliceArguments args must be of type *typedSliceArguments")
+	}
+	return func(context.Context, K) (any, error) {
+		switch args.Kind {
+		case "bool":
+			return []bool{true, false}, nil
+		case "int64":
+			return []int64{1, 2}, nil
+		case "float64":
+			return []float64{1.5, 2.5}, nil
+		}
+		return nil, errors.New("unsupported kind: " + args.Kind)
+	}, nil
+}
+
 func Test_e2e_dynamic_slice_arguments_feature_gate(t *testing.T) {
 	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlFunctionsEnableDynamicSliceArgumentsFeatureGate, false))
 	parser, err := ottllog.NewParser(ottlfuncs.StandardFuncs[*ottllog.TransformContext](), componenttest.NewNopTelemetrySettings())
@@ -3223,4 +3403,32 @@ func Test_e2e_slice_arguments_reject_non_slice_literals(t *testing.T) {
 			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
+}
+
+func Test_e2e_dynamic_map_keys_feature_gate(t *testing.T) {
+	parser, err := ottllog.NewParser(ottlfuncs.StandardFuncs[*ottllog.TransformContext](), componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+
+	t.Run("disabled", func(t *testing.T) {
+		t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlEnableDynamicMapKeysFeatureGate, false))
+		for _, statement := range []string{
+			`set(attributes["test"], {ToUpperCase("key"): "value"})`,
+			`set(attributes["test"], {attributes["http.method"]: "value"})`,
+		} {
+			_, err := parser.ParseStatement(statement)
+			require.ErrorContains(t, err, metadata.PkgOttlEnableDynamicMapKeysFeatureGate.ID())
+		}
+	})
+
+	t.Run("string literal keys are always allowed", func(t *testing.T) {
+		t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlEnableDynamicMapKeysFeatureGate, false))
+		_, err := parser.ParseStatement(`set(attributes["test"], {"key": "value"})`)
+		require.NoError(t, err)
+	})
+
+	t.Run("enabled", func(t *testing.T) {
+		t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlEnableDynamicMapKeysFeatureGate, true))
+		_, err := parser.ParseStatement(`set(attributes["test"], {ToUpperCase("key"): "value"})`)
+		require.NoError(t, err)
+	})
 }

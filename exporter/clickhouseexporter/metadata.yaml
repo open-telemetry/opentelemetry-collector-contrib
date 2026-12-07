@@ -9,11 +9,15 @@ status:
     beta: [traces, logs]
   distributions: [contrib]
   codeowners:
-    active: [hanjm, Frapschen, SpencerTorres]
-    emeritus: [dmitryax]
+    active: [Frapschen, SpencerTorres]
+    emeritus: [dmitryax, hanjm]
 
 sending_queue:
-  support: default
+  support: has_overrides
+  overrides:
+    enabled: true
+    batch:
+      enabled: true
 
 tests:
   config:
