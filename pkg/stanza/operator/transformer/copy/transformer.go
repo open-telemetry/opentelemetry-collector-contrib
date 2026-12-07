@@ -33,5 +33,26 @@ func (t *Transformer) Transform(e *entry.Entry) error {
 	if !exist {
 		return fmt.Errorf("copy: from field does not exist in this entry: %s", t.From.String())
 	}
-	return t.To.Set(e, val)
+	return t.To.Set(e, deepCopy(val))
+}
+
+// deepCopy copies nested maps and slices so the new field does not share them with the source.
+// Without it, copying a map into its own subfield (for example body to body.backup) creates a cycle.
+func deepCopy(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		m := make(map[string]any, len(v))
+		for k, val := range v {
+			m[k] = deepCopy(val)
+		}
+		return m
+	case []any:
+		s := make([]any, len(v))
+		for i, val := range v {
+			s[i] = deepCopy(val)
+		}
+		return s
+	default:
+		return v
+	}
 }

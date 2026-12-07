@@ -304,3 +304,47 @@ func TestBuildAndProcess(t *testing.T) {
 		})
 	}
 }
+
+func TestCopyIntoOwnSubfield(t *testing.T) {
+	cfg := NewConfig()
+	cfg.From = entry.NewBodyField()
+	cfg.To = entry.NewBodyField("backup")
+	cfg.OutputIDs = []string{"fake"}
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+
+	e := entry.New()
+	e.Body = map[string]any{"key": "val"}
+	require.NoError(t, op.(*Transformer).Transform(e))
+	require.Equal(t, map[string]any{
+		"key":    "val",
+		"backup": map[string]any{"key": "val"},
+	}, e.Body)
+}
+
+func TestCopyDoesNotShareNestedValues(t *testing.T) {
+	cfg := NewConfig()
+	cfg.From = entry.NewBodyField("nested")
+	cfg.To = entry.NewAttributeField("nested")
+	cfg.OutputIDs = []string{"fake"}
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+
+	e := entry.New()
+	e.Body = map[string]any{
+		"nested": map[string]any{
+			"inner": map[string]any{"key": "val"},
+			"list":  []any{"a"},
+		},
+	}
+	require.NoError(t, op.(*Transformer).Transform(e))
+	require.NoError(t, entry.NewAttributeField("nested", "inner", "key").Set(e, "changed"))
+	e.Attributes["nested"].(map[string]any)["list"].([]any)[0] = "changed"
+
+	require.Equal(t, map[string]any{
+		"nested": map[string]any{
+			"inner": map[string]any{"key": "val"},
+			"list":  []any{"a"},
+		},
+	}, e.Body)
+}
