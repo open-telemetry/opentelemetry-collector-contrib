@@ -41,6 +41,8 @@ type worker struct {
 	batchBuffer    []sdklog.Record       // buffer for batching logs
 	bufferMutex    sync.Mutex            // mutex for thread-safe access to buffer
 	batchSize      int                   // number of logs to batch before flushing
+	batchTimeout   time.Duration         // maximum time a log waits in the buffer before flushing
+	flushTimer     *time.Timer           // fires batchTimeout after the last send, guarded by bufferMutex
 	loadSize       int                   // desired minimum size in MB of string data for each generated log
 	allowFailures  bool                  // whether to continue on export failures
 }
@@ -48,6 +50,11 @@ type worker struct {
 func (w *worker) simulateLogs(res *resource.Resource, exporter sdklog.Exporter, telemetryAttributes []attribute.KeyValue) {
 	limiter := rate.NewLimiter(w.limitPerSecond, 1)
 	var i int64
+
+	stopFlusher := func() {}
+	if w.batch {
+		stopFlusher = w.startBatchTimeoutFlusher(exporter)
+	}
 
 	for w.running.Load() {
 		var tid trace.TraceID
@@ -109,9 +116,14 @@ func (w *worker) simulateLogs(res *resource.Resource, exporter sdklog.Exporter, 
 		}
 	}
 
+	// Stop the timer before the final flush so the two can't run at the same time.
+	stopFlusher()
+
 	// Flush any remaining logs in the buffer
-	if w.batch && len(w.batchBuffer) > 0 {
+	if w.batch {
+		w.bufferMutex.Lock()
 		w.flushBuffer(exporter)
+		w.bufferMutex.Unlock()
 	}
 
 	w.logger.Info("logs generated", zap.Int64("logs", i))
@@ -130,6 +142,43 @@ func (w *worker) addToBuffer(log sdklog.Record, exporter sdklog.Exporter) {
 	}
 }
 
+// startBatchTimeoutFlusher sends the buffer once batchTimeout has passed since
+// the last send, so logs are sent even when the batch never fills up.
+// The returned function stops it.
+func (w *worker) startBatchTimeoutFlusher(exporter sdklog.Exporter) (stop func()) {
+	if w.batchTimeout <= 0 {
+		return func() {}
+	}
+	w.bufferMutex.Lock()
+	w.flushTimer = time.NewTimer(w.batchTimeout)
+	w.bufferMutex.Unlock()
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-done:
+				return
+			case <-w.flushTimer.C:
+				w.bufferMutex.Lock()
+				w.flushBuffer(exporter)
+				w.flushTimer.Reset(w.batchTimeout)
+				w.bufferMutex.Unlock()
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-stopped
+		w.bufferMutex.Lock()
+		w.flushTimer.Stop()
+		w.flushTimer = nil
+		w.bufferMutex.Unlock()
+	}
+}
+
+// flushBuffer exports the buffered logs. The caller must hold bufferMutex.
 func (w *worker) flushBuffer(exporter sdklog.Exporter) {
 	if len(w.batchBuffer) == 0 {
 		return
@@ -147,4 +196,7 @@ func (w *worker) flushBuffer(exporter sdklog.Exporter) {
 
 	// Clear buffer
 	w.batchBuffer = w.batchBuffer[:0]
+	if w.flushTimer != nil {
+		w.flushTimer.Reset(w.batchTimeout)
+	}
 }

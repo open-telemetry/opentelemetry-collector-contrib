@@ -38,6 +38,8 @@ type worker struct {
 	index                  int                          // worker index
 	clock                  Clock                        // clock
 	batchSize              int                          // number of metrics to batch before flushing
+	batchTimeout           time.Duration                // maximum time a metric waits in the buffer before flushing
+	flushTimer             *time.Timer                  // fires batchTimeout after the last send, guarded by bufferMutex
 	metricBuffer           []metricdata.ResourceMetrics // buffer for batching metrics
 	bufferMutex            sync.Mutex                   // mutex for buffer access
 	batch                  bool                         // whether to batch metrics
@@ -100,6 +102,11 @@ func (w *worker) simulateMetrics(res *resource.Resource, exporter sdkmetric.Expo
 	limiter := rate.NewLimiter(w.limitPerSecond, 1)
 
 	startTime := w.clock.Now()
+
+	stopFlusher := func() {}
+	if w.batch {
+		stopFlusher = w.startBatchTimeoutFlusher(exporter)
+	}
 
 	var i int64
 	for w.running.Load() {
@@ -243,7 +250,11 @@ func (w *worker) simulateMetrics(res *resource.Resource, exporter sdkmetric.Expo
 		}
 	}
 
+	// Stop the timer before the final flush so the two can't run at the same time.
+	stopFlusher()
+	w.bufferMutex.Lock()
 	w.flushBuffer(exporter)
+	w.bufferMutex.Unlock()
 
 	w.logger.Info("metrics generated", zap.Int64("metrics", i))
 	w.wg.Done()
@@ -260,6 +271,43 @@ func (w *worker) addToBuffer(rm metricdata.ResourceMetrics, exporter sdkmetric.E
 	}
 }
 
+// startBatchTimeoutFlusher sends the buffer once batchTimeout has passed since
+// the last send, so metrics are sent even when the batch never fills up.
+// The returned function stops it.
+func (w *worker) startBatchTimeoutFlusher(exporter sdkmetric.Exporter) (stop func()) {
+	if w.batchTimeout <= 0 {
+		return func() {}
+	}
+	w.bufferMutex.Lock()
+	w.flushTimer = time.NewTimer(w.batchTimeout)
+	w.bufferMutex.Unlock()
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-done:
+				return
+			case <-w.flushTimer.C:
+				w.bufferMutex.Lock()
+				w.flushBuffer(exporter)
+				w.flushTimer.Reset(w.batchTimeout)
+				w.bufferMutex.Unlock()
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-stopped
+		w.bufferMutex.Lock()
+		w.flushTimer.Stop()
+		w.flushTimer = nil
+		w.bufferMutex.Unlock()
+	}
+}
+
+// flushBuffer exports the buffered metrics. The caller must hold bufferMutex.
 func (w *worker) flushBuffer(exporter sdkmetric.Exporter) {
 	if len(w.metricBuffer) == 0 {
 		return
@@ -283,6 +331,9 @@ func (w *worker) flushBuffer(exporter sdkmetric.Exporter) {
 	}
 
 	w.metricBuffer = w.metricBuffer[:0]
+	if w.flushTimer != nil {
+		w.flushTimer.Reset(w.batchTimeout)
+	}
 }
 
 // expoHistToSDKExponentialDataPoint copies `lightstep/go-expohisto` structure.Histogram to

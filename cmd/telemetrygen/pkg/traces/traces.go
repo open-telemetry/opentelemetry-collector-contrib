@@ -29,6 +29,12 @@ import (
 )
 
 func Start(cfg *Config) error {
+	// Validate before starting the batch span processor, which would otherwise
+	// run with an invalid batch timeout until run() rejects the config.
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+
 	logger, err := log.CreateLogger(cfg.SkipSettingGRPCLogger)
 	if err != nil {
 		return err
@@ -70,7 +76,7 @@ func Start(cfg *Config) error {
 
 	var ssp sdktrace.SpanProcessor
 	if cfg.Batch {
-		ssp = sdktrace.NewBatchSpanProcessor(exp, sdktrace.WithBatchTimeout(time.Second), sdktrace.WithMaxExportBatchSize(cfg.BatchSize))
+		ssp = sdktrace.NewBatchSpanProcessor(exp, sdktrace.WithBatchTimeout(cfg.GetBatchTimeout()), sdktrace.WithMaxExportBatchSize(cfg.BatchSize))
 		defer func() {
 			logger.Info("stop the batch span processor")
 
