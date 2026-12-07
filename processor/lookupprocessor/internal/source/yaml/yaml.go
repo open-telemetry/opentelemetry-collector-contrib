@@ -6,7 +6,9 @@ package yaml // import "github.com/open-telemetry/opentelemetry-collector-contri
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"go.yaml.in/yaml/v4"
 
@@ -65,6 +67,7 @@ func parse(content []byte) (map[string]any, error) {
 
 	data := make(map[string]any, len(root.Content)/2)
 	keyLines := make(map[string]int, len(root.Content)/2)
+	var duplicates strings.Builder
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		keyNode, valueNode := root.Content[i], root.Content[i+1]
 
@@ -73,15 +76,23 @@ func parse(content []byte) (map[string]any, error) {
 			return nil, err
 		}
 		if line, ok := keyLines[key]; ok {
-			return nil, fmt.Errorf("line %d: mapping key %q already defined at line %d", keyNode.Line, key, line)
+			fmt.Fprintf(&duplicates, "\n   line %d: mapping key %q already defined at line %d", keyNode.Line, key, line)
+			continue
 		}
 		keyLines[key] = keyNode.Line
 
+		// The load fails once a duplicate is found, so skip decoding the rest.
+		if duplicates.Len() > 0 {
+			continue
+		}
 		var value any
 		if err := valueNode.Decode(&value); err != nil {
 			return nil, err
 		}
 		data[key] = value
+	}
+	if duplicates.Len() > 0 {
+		return nil, errors.New("duplicate lookup entries:" + duplicates.String())
 	}
 	return data, nil
 }
