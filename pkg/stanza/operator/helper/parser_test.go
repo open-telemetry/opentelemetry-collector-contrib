@@ -292,6 +292,48 @@ func TestParserDropFieldKeptOnTimeParseError(t *testing.T) {
 	fakeOut.ExpectEntry(t, testEntry)
 }
 
+func TestParserDropFieldEmbeddedParsersReadParseFrom(t *testing.T) {
+	parse := func(any) (any, error) {
+		return map[string]any{"parsed": "value"}, nil
+	}
+
+	t.Run("timestamp", func(t *testing.T) {
+		cfg := NewParserConfig("test-id", "test-type")
+		cfg.ParseFrom = entry.NewAttributeField("raw")
+		cfg.DropField = true
+		tp := NewTimeParser()
+		tp.ParseFrom = &cfg.ParseFrom
+		tp.LayoutType = GotimeKey
+		tp.Layout = time.RFC3339
+		cfg.TimeParser = &tp
+		parser, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+		require.NoError(t, err)
+
+		e := entry.New()
+		e.Attributes = map[string]any{"raw": "2026-12-08T10:00:00Z"}
+		require.NoError(t, parser.ProcessWith(t.Context(), e, parse))
+		require.Equal(t, time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC), e.Timestamp.UTC())
+		require.Equal(t, map[string]any{"parsed": "value"}, e.Attributes)
+	})
+
+	t.Run("severity", func(t *testing.T) {
+		cfg := NewParserConfig("test-id", "test-type")
+		cfg.ParseFrom = entry.NewAttributeField("raw")
+		cfg.DropField = true
+		sp := NewSeverityConfig()
+		sp.ParseFrom = &cfg.ParseFrom
+		cfg.SeverityConfig = &sp
+		parser, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+		require.NoError(t, err)
+
+		e := entry.New()
+		e.Attributes = map[string]any{"raw": "error"}
+		require.NoError(t, parser.ProcessWith(t.Context(), e, parse))
+		require.Equal(t, entry.Error, e.Severity)
+		require.Equal(t, map[string]any{"parsed": "value"}, e.Attributes)
+	})
+}
+
 func TestParserInvalidSeverityParseDrop(t *testing.T) {
 	writer, fakeOut := writerWithFakeOut(t)
 	parser := ParserOperator{
@@ -770,6 +812,34 @@ func TestParserFields(t *testing.T) {
 				e.ObservedTimestamp = now
 				e.Attributes = map[string]any{
 					"key": "value",
+				}
+				return e
+			},
+		},
+		{
+			"ParseFromNestedAttributeFieldWithDropParsedSameKey",
+			func(cfg *ParserConfig) {
+				cfg.ParseFrom = entry.NewAttributeField("one", "key")
+				cfg.ParseTo = entry.RootableField{Field: entry.NewAttributeField("one")}
+				cfg.DropField = true
+			},
+			func() *entry.Entry {
+				e := entry.New()
+				e.ObservedTimestamp = now
+				e.Attributes = map[string]any{
+					"one": map[string]any{
+						"key": keyValue,
+					},
+				}
+				return e
+			},
+			func() *entry.Entry {
+				e := entry.New()
+				e.ObservedTimestamp = now
+				e.Attributes = map[string]any{
+					"one": map[string]any{
+						"key": "value",
+					},
 				}
 				return e
 			},

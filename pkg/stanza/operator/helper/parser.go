@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"go.opentelemetry.io/collector/component"
 
@@ -207,19 +208,6 @@ func (p *ParserOperator) ParseWith(ctx context.Context, entry *entry.Entry, pars
 		return handle(err)
 	}
 
-	// Drop before setting parse_to, which may write a parsed key at the parse_from path.
-	if p.DropField {
-		entry.Delete(p.ParseFrom)
-		handleParsed := handle
-		handle = func(err error) error {
-			// Keep the original field on error unless a parsed value took its place.
-			if _, ok := entry.Get(p.ParseFrom); !ok {
-				_ = entry.Set(p.ParseFrom, value)
-			}
-			return handleParsed(err)
-		}
-	}
-
 	if err := entry.Set(p.ParseTo, newValue); err != nil {
 		return handle(fmt.Errorf("set parse_to: %w", err))
 	}
@@ -263,7 +251,31 @@ func (p *ParserOperator) ParseWith(ctx context.Context, entry *entry.Entry, pars
 	if scopeNameParserErr != nil {
 		return handle(fmt.Errorf("scope_name parser: %w", scopeNameParserErr))
 	}
+	if !p.parsedAtParseFrom(newValue) {
+		p.Drop(entry, p.ParseFrom)
+	}
 	return nil
+}
+
+// parsedAtParseFrom reports whether setting parse_to wrote a parsed value at the parse_from path,
+// which happens when parse_from is inside parse_to and the parsed map has the same key.
+func (p *ParserOperator) parsedAtParseFrom(newValue any) bool {
+	fromPrefix, fromKeys, fromOK := fieldPrefixAndKeys(p.ParseFrom)
+	toPrefix, toKeys, toOK := fieldPrefixAndKeys(p.ParseTo)
+	if !fromOK || !toOK || fromPrefix != toPrefix || len(fromKeys) <= len(toKeys) || !slices.Equal(toKeys, fromKeys[:len(toKeys)]) {
+		return false
+	}
+	value := newValue
+	for _, key := range fromKeys[len(toKeys):] {
+		m, ok := value.(map[string]any)
+		if !ok {
+			return false
+		}
+		if value, ok = m[key]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // ParseFunction is function that parses a raw value.
