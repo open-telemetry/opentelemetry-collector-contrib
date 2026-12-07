@@ -24,6 +24,8 @@ var (
 	errInvalidAuthMethod           = errors.New("invalid token_endpoint_auth_method")
 	errClientSecretWithPrivateKey  = errors.New("client_secret and client_secret_file must not be set when token_endpoint_auth_method is private_key_jwt")
 	errAuthMethodWithJWTBearer     = errors.New("token_endpoint_auth_method is not supported with the jwt-bearer grant type")
+	errIssWithPrivateKey           = errors.New("iss must not be set when token_endpoint_auth_method is private_key_jwt, iss is always the client_id")
+	errReservedClaimWithPrivateKey = errors.New("claims must not set a claim the extension sets when token_endpoint_auth_method is private_key_jwt")
 )
 
 const (
@@ -31,6 +33,11 @@ const (
 	authMethodClientSecretPost  = "client_secret_post"
 	authMethodPrivateKeyJWT     = "private_key_jwt"
 )
+
+// privateKeyJWTReservedClaims are the claims of a private_key_jwt client
+// assertion that the extension sets itself (RFC 7523 section 3) and that
+// therefore must not be overridden through Claims.
+var privateKeyJWTReservedClaims = []string{"iss", "sub", "aud", "exp", "iat", "jti"}
 
 // Config stores the configuration for OAuth2 Client Credentials (2-legged OAuth2 flow) setup.
 type Config struct {
@@ -83,6 +90,7 @@ type Config struct {
 	// Iss is the OAuth client identifier used when communicating with
 	// the configured OAuth provider. Default value is client_id. Only used if
 	// GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer".
+	// Must not be set when TokenEndpointAuthMethod is "private_key_jwt".
 	Iss string `mapstructure:"iss,omitempty"`
 
 	// Audience optionally specifies the "aud" claim of the signed JWT.
@@ -93,7 +101,9 @@ type Config struct {
 
 	// Claims is a map of claims to be added to the JWT token. Only used if
 	// GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or
-	// TokenEndpointAuthMethod is set to "private_key_jwt".
+	// TokenEndpointAuthMethod is set to "private_key_jwt". With "private_key_jwt",
+	// the iss, sub, aud, exp, iat and jti claims are set by the extension and
+	// must not be set here.
 	Claims map[string]any `mapstructure:"claims,omitempty"`
 
 	// EndpointParams specifies additional parameters for requests to the token endpoint.
@@ -147,6 +157,14 @@ func (cfg *Config) Validate() error {
 		}
 		if hasSecret {
 			return errClientSecretWithPrivateKey
+		}
+		if cfg.Iss != "" {
+			return errIssWithPrivateKey
+		}
+		for _, name := range privateKeyJWTReservedClaims {
+			if _, ok := cfg.Claims[name]; ok {
+				return fmt.Errorf("claim %q: %w", name, errReservedClaimWithPrivateKey)
+			}
 		}
 	default:
 		if !hasSecret {

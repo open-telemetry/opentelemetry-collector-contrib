@@ -131,10 +131,11 @@ Following are the configuration fields
   This setting takes precedence over `client_certificate_key`.
 - **client_certificate_key_id** - **Optional** [kid](https://datatracker.ietf.org/doc/html/rfc7515#section-4.1.4) used to sign the jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523).
 - **signature_algorithm** - **Optional** RSA algorithm used to sign jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523) and defaults to "RS256".
-- **iss** - **Optional** client identifier used added to jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523) and defaults to "client_id". Not used with "private_key_jwt", where `iss` and `sub` are always the client identifier.
+- **iss** - **Optional** client identifier used added to jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523) and defaults to "client_id". Must not be set with "private_key_jwt", where `iss` and `sub` are always the client identifier.
 - **audience**: - **Optional** value of the `aud` claim of the jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523) and defaults to "token_url".
   Set it when the authorization server expects a different value, for example when `token_url` points at a proxy. This is not the audience of the requested access token; use `endpoint_params` for that.
 - **claims**: - **Optional** extra claims to be added to jwt assertion used for [RFC7523](https://datatracker.ietf.org/doc/html/rfc7523).
+  With "private_key_jwt", `iss`, `sub`, `aud`, `exp`, `iat` and `jti` are set by the extension and must not be set here.
 - [**endpoint_params**](https://github.com/golang/oauth2/blob/master/clientcredentials/clientcredentials.go#L44) - Additional parameters that are sent to the token endpoint.
 - [**scopes**](https://datatracker.ietf.org/doc/html/rfc6749#section-3.3) - **Optional** optional requested permissions associated for the client.
 - [**timeout**](https://golang.org/src/net/http/client.go#L90) -  **Optional** specifies the timeout on the underlying client to authorization server for fetching the tokens (initial and while refreshing).

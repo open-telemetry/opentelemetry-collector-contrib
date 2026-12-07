@@ -110,6 +110,14 @@ func TestLoadConfig(t *testing.T) {
 			expectedErr: errAuthMethodWithJWTBearer,
 		},
 		{
+			id:          component.NewIDWithName(metadata.Type, "private-key-jwt-withiss"),
+			expectedErr: errIssWithPrivateKey,
+		},
+		{
+			id:          component.NewIDWithName(metadata.Type, "private-key-jwt-reservedclaim"),
+			expectedErr: errReservedClaimWithPrivateKey,
+		},
+		{
 			id:          component.NewIDWithName(metadata.Type, "invalidauthmethod"),
 			expectedErr: errInvalidAuthMethod,
 		},
@@ -147,4 +155,32 @@ func TestLoadConfig(t *testing.T) {
 			assert.Equal(t, tt.expected, cfg)
 		})
 	}
+}
+
+func TestValidatePrivateKeyJWTClaims(t *testing.T) {
+	newCfg := func(claims map[string]any) *Config {
+		return &Config{
+			ClientID:                 "someclientid",
+			TokenEndpointAuthMethod:  authMethodPrivateKeyJWT,
+			ClientCertificateKeyFile: "testdata/client.key",
+			TokenURL:                 "https://example.com/oauth2/token",
+			Claims:                   claims,
+		}
+	}
+	for _, name := range privateKeyJWTReservedClaims {
+		t.Run(name, func(t *testing.T) {
+			err := newCfg(map[string]any{name: "x"}).Validate()
+			assert.ErrorIs(t, err, errReservedClaimWithPrivateKey)
+			assert.ErrorContains(t, err, name)
+		})
+	}
+	t.Run("other claims allowed", func(t *testing.T) {
+		assert.NoError(t, newCfg(map[string]any{"extra": "value", "nbf": 0}).Validate())
+	})
+	t.Run("jwt-bearer allows overriding claims", func(t *testing.T) {
+		cfg := newCfg(map[string]any{"iss": "x", "sub": "y"})
+		cfg.TokenEndpointAuthMethod = ""
+		cfg.GrantType = grantTypeJWTBearer
+		assert.NoError(t, cfg.Validate())
+	})
 }

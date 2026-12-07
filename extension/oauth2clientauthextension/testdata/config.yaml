@@ -81,6 +81,22 @@ oauth2client/private-key-jwt-withjwtbearer:
   client_certificate_key_file: /etc/otelcol/oauth/client.key
   token_url: https://example.com/oauth2/default/v1/token
 
+oauth2client/private-key-jwt-withiss:
+  client_id: someclientid
+  token_endpoint_auth_method: private_key_jwt
+  client_certificate_key_file: /etc/otelcol/oauth/client.key
+  iss: someissuer
+  token_url: https://example.com/oauth2/default/v1/token
+
+oauth2client/private-key-jwt-reservedclaim:
+  client_id: someclientid
+  token_endpoint_auth_method: private_key_jwt
+  client_certificate_key_file: /etc/otelcol/oauth/client.key
+  claims:
+    extra: value
+    sub: someone-else
+  token_url: https://example.com/oauth2/default/v1/token
+
 oauth2client/invalidauthmethod:
   client_id: someclientid
   client_secret: someclientsecret

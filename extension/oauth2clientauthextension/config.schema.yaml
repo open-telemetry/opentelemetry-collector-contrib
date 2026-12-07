@@ -5,7 +5,7 @@ properties:
     description: Audience optionally specifies the "aud" claim of the signed JWT. If empty, the value of TokenURL is used. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or TokenEndpointAuthMethod is set to "private_key_jwt".
     type: string
   claims:
-    description: Claims is a map of claims to be added to the JWT token. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or TokenEndpointAuthMethod is set to "private_key_jwt".
+    description: Claims is a map of claims to be added to the JWT token. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or TokenEndpointAuthMethod is set to "private_key_jwt". With "private_key_jwt", the iss, sub, aud, exp, iat and jti claims are set by the extension and must not be set here.
     type: object
     additionalProperties:
       x-customType: any
@@ -41,7 +41,7 @@ properties:
     description: GrantType is the OAuth2 grant type to use. It can be one of "client_credentials" or "urn:ietf:params:oauth:grant-type:jwt-bearer" (RFC 7523). Default value is "client_credentials"
     type: string
   iss:
-    description: Iss is the OAuth client identifier used when communicating with the configured OAuth provider. Default value is client_id. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer".
+    description: Iss is the OAuth client identifier used when communicating with the configured OAuth provider. Default value is client_id. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer". Must not be set when TokenEndpointAuthMethod is "private_key_jwt".
     type: string
   scopes:
     description: Scope specifies optional requested permissions. See https://datatracker.ietf.org/doc/html/rfc6749#section-3.3
