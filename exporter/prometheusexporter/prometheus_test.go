@@ -933,7 +933,7 @@ func TestPrometheusExporterResourceConstantLabelsCollisions(t *testing.T) {
 
 	body := res.Body.String()
 	assert.Contains(t, body, `test_requests{const_only="kept",env="res-env",instance="localhost:8888",job="otel-collector",k8s_pod_name="pod-a;pod-b",otel_scope_name="my-scope",otel_scope_schema_url="",otel_scope_version="",service_instance_id="localhost:8888",service_name="otel-collector"} 5`)
-	assert.Contains(t, body, `target_info{env="res-env",instance="localhost:8888",job="otel-collector",k8s_pod_name="pod-a;pod-b"} 1`)
+	assert.Contains(t, body, `target_info{env="res-env",instance="localhost:8888",job="otel-collector",k8s_pod_name="pod-a;pod-b",service_instance_id="localhost:8888",service_name="otel-collector"} 1`)
 }
 
 func TestPrometheusExporterDisableResourceToTelemetryConversion(t *testing.T) {

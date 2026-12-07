@@ -2325,7 +2325,12 @@ func TestCollectAllMetricTypesWithLabelCollisions(t *testing.T) {
 	for _, name := range []string{"test_gauge", "test_counter_total", "test_hist", "test_exp_hist", "test_summary"} {
 		require.Equal(t, wantLabels, gotFamilies[name], "metric %s labels mismatch", name)
 	}
-	require.Equal(t, map[string]string{"job": "svc", "instance": "inst-1"}, gotFamilies["target_info"])
+	require.Equal(t, map[string]string{
+		"job":                 "svc",
+		"instance":            "inst-1",
+		"service_name":        "svc",
+		"service_instance_id": "inst-1",
+	}, gotFamilies["target_info"])
 }
 
 func TestTargetInfoLabelCollisions(t *testing.T) {
@@ -2352,11 +2357,38 @@ func TestTargetInfoLabelCollisions(t *testing.T) {
 		require.Len(t, metrics, 1)
 
 		require.Equal(t, map[string]string{
+			"job":                 "shop/api",
+			"instance":            "replica-1",
+			"service_name":        "api",
+			"service_namespace":   "shop",
+			"service_instance_id": "replica-1",
+			"k8s_pod_name":        "pod-a;pod-b",
+			"env_name":            "prod;prod",
+			"tier_id":             "a;b;b",
+		}, extractMetricLabels(t, metrics[0]))
+		require.Equal(t, original, attrs.AsRaw())
+	})
+
+	t.Run("KeepIdentifyingResourceAttributes disabled strips identifying service attributes", func(t *testing.T) {
+		defer testutil.SetFeatureGateForTest(t, prometheustranslator.KeepIdentifyingResourceAttributesGate, false)()
+
+		attrs := pcommon.NewMap()
+		attrs.PutStr("service.name", "api")
+		attrs.PutStr("service.namespace", "shop")
+		attrs.PutStr("service.instance.id", "replica-1")
+		attrs.PutStr("k8s_pod_name", "pod-b")
+		attrs.PutStr("k8s.pod.name", "pod-a")
+
+		original := attrs.AsRaw()
+		c := newCollector(&Config{}, zap.NewNop())
+		metrics, err := c.createTargetInfoMetrics([]pcommon.Map{attrs})
+		require.NoError(t, err)
+		require.Len(t, metrics, 1)
+
+		require.Equal(t, map[string]string{
 			"job":          "shop/api",
 			"instance":     "replica-1",
 			"k8s_pod_name": "pod-a;pod-b",
-			"env_name":     "prod;prod",
-			"tier_id":      "a;b;b",
 		}, extractMetricLabels(t, metrics[0]))
 		require.Equal(t, original, attrs.AsRaw())
 	})
