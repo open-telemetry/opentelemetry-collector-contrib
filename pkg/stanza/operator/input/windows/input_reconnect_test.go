@@ -296,19 +296,19 @@ func TestNonTransientGracePeriod(t *testing.T) {
 }
 
 // TestGivesUpAfterGracePeriod verifies that the reader stops once non-transient errors have lasted
-// for the grace period, after a lost subscription and after a failed first open, and that it reports
-// a fatal error unless channel errors are ignored.
+// for the grace period, after a lost subscription and after a failed first open, and that it logs an
+// error and reports a permanent error unless channel errors are ignored, when it logs a warning.
 func TestGivesUpAfterGracePeriod(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		ignore          bool
-		firstOpenFails  bool
-		wantFatalEvents int
-		wantWarnings    int
+		name             string
+		ignore           bool
+		firstOpenFails   bool
+		wantStatusEvents int
+		wantLevel        zapcore.Level
 	}{
-		{name: "lost subscription", wantFatalEvents: 1},
-		{name: "lost subscription with ignore_channel_errors", ignore: true, wantWarnings: 1},
-		{name: "first open with ignore_channel_errors", ignore: true, firstOpenFails: true, wantWarnings: 1},
+		{name: "lost subscription", wantStatusEvents: 1, wantLevel: zapcore.ErrorLevel},
+		{name: "lost subscription with ignore_channel_errors", ignore: true, wantLevel: zapcore.WarnLevel},
+		{name: "first open with ignore_channel_errors", ignore: true, firstOpenFails: true, wantLevel: zapcore.WarnLevel},
 	} {
 		for _, eventDriven := range []bool{false, true} {
 			name := tc.name + " polling"
@@ -322,7 +322,7 @@ func TestGivesUpAfterGracePeriod(t *testing.T) {
 				input.ignoreChannelErrors = tc.ignore
 				host := &mockStatusHost{Host: componenttest.NewNopHost()}
 				input.SetHost(host)
-				fatalEvents := func() int {
+				statusEvents := func() int {
 					host.mu.Lock()
 					defer host.mu.Unlock()
 					return len(host.events)
@@ -338,19 +338,19 @@ func TestGivesUpAfterGracePeriod(t *testing.T) {
 
 				beforeStart := time.Now()
 				startReconnectTestInput(t, input)
-				require.Eventually(t, func() bool {
-					return fatalEvents() == tc.wantFatalEvents && logs.FilterMessage(gaveUpMsg).Len() == tc.wantWarnings
-				}, 10*time.Second, time.Millisecond)
+				require.Eventually(t, func() bool { return logs.FilterMessage(gaveUpMsg).Len() == 1 }, 10*time.Second, time.Millisecond)
 				assert.GreaterOrEqual(t, time.Since(beforeStart), 50*time.Millisecond, "the errors must be retried for the grace period")
 				assert.Greater(t, opens.Load(), int32(2), "the errors must be retried during the grace period")
 
 				// The reader has stopped: nothing is retried, logged or reported anymore.
 				stopped := opens.Load()
 				assert.Never(t, func() bool { return opens.Load() != stopped }, 50*time.Millisecond, time.Millisecond)
-				assert.Equal(t, tc.wantFatalEvents, fatalEvents())
-				assert.Equal(t, tc.wantWarnings, logs.FilterMessage(gaveUpMsg).Len())
-				if tc.wantFatalEvents == 1 {
-					assert.Equal(t, componentstatus.StatusFatalError, host.events[0].Status())
+				gaveUp := logs.FilterMessage(gaveUpMsg).All()
+				require.Len(t, gaveUp, 1)
+				assert.Equal(t, tc.wantLevel, gaveUp[0].Level)
+				require.Equal(t, tc.wantStatusEvents, statusEvents())
+				if tc.wantStatusEvents == 1 {
+					assert.Equal(t, componentstatus.StatusPermanentError, host.events[0].Status())
 					assert.ErrorIs(t, host.events[0].Err(), windows.ERROR_ACCESS_DENIED)
 				}
 			})

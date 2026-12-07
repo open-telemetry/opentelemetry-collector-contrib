@@ -211,7 +211,8 @@ func (i *Input) resubscribe() error {
 //
 // Non-transient errors are retried as well, because a remote host that is restarting denies access
 // for a while. When they have lasted for the grace period the reader gives up: it stops, and unless
-// channel errors are ignored it reports a fatal error, which stops the collector.
+// channel errors are ignored it reports a permanent error, which leaves the collector running in a
+// degraded state.
 func (i *Input) tryResubscribe() {
 	r := &i.reconnect
 	if time.Now().Before(r.next) {
@@ -233,7 +234,8 @@ func (i *Input) tryResubscribe() {
 			if i.ignoreChannelErrors {
 				i.Logger().Warn(gaveUpMsg, server, zap.String("channel", i.channel), zap.Error(err))
 			} else {
-				componentstatus.ReportStatus(i.host, componentstatus.NewFatalErrorEvent(fmt.Errorf("failed to resubscribe to Windows Event Log: %w", err)))
+				i.Logger().Error(gaveUpMsg, server, zap.String("channel", i.channel), zap.Error(err))
+				componentstatus.ReportStatus(i.host, componentstatus.NewPermanentErrorEvent(fmt.Errorf("failed to resubscribe to Windows Event Log: %w", err)))
 			}
 			return
 		}
