@@ -180,8 +180,8 @@ func TestEventDrivenResubscribesAfterInvalidHandle(t *testing.T) {
 }
 
 // TestStartRetriesOpenErrors verifies that a failed first open is retried by the event-driven
-// reader after the initial backoff, for local and remote inputs, including access denied from a
-// remote host when channel errors are ignored, and that events are read once the subscription is open.
+// reader after the initial backoff, for local and remote inputs, including non-transient errors from
+// a remote host when channel errors are ignored, and that events are read once the subscription is open.
 func TestStartRetriesOpenErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -201,7 +201,14 @@ func TestStartRetriesOpenErrors(t *testing.T) {
 			remote:   true,
 			err:      windows.ERROR_ACCESS_DENIED,
 			ignore:   true,
-			wantWarn: "Transient error opening subscription for remote server, continuing",
+			wantWarn: "failed to open subscription for remote server: remote-server",
+		},
+		{
+			name:     "remote channel not found with ignore_channel_errors",
+			remote:   true,
+			err:      windows.ERROR_EVT_CHANNEL_NOT_FOUND,
+			ignore:   true,
+			wantWarn: "failed to open subscription for remote server: remote-server",
 		},
 		{
 			name:     "local transient error",
@@ -240,29 +247,25 @@ func TestStartRetriesOpenErrors(t *testing.T) {
 	}
 }
 
-// TestStartDoesNotRetryNonTransientOpenErrors verifies the cases where the input still gives up on
-// the subscription after the first open when channel errors are ignored.
+// TestStartDoesNotRetryNonTransientOpenErrors verifies that a local input still gives up on the
+// subscription at Start when channel errors are ignored.
 func TestStartDoesNotRetryNonTransientOpenErrors(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		remote bool
-		err    error
+		name string
+		err  error
 	}{
-		{name: "local channel not found", err: windows.ERROR_EVT_CHANNEL_NOT_FOUND},
-		{name: "remote channel not found", remote: true, err: windows.ERROR_EVT_CHANNEL_NOT_FOUND},
-		{name: "local access denied", err: windows.ERROR_ACCESS_DENIED},
+		{name: "channel not found", err: windows.ERROR_EVT_CHANNEL_NOT_FOUND},
+		{name: "access denied", err: windows.ERROR_ACCESS_DENIED},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setResubscribeBackoff(t, time.Millisecond, time.Millisecond)
-			input, _ := newReconnectTestInput(t, tc.remote, true)
+			input, _ := newReconnectTestInput(t, false, true)
 			input.ignoreChannelErrors = true
 			opens := mockSubscribe(t, func(int32) error { return tc.err })
 
 			startReconnectTestInput(t, input)
 
-			// A remote subscription is opened by the reader, so wait for the first open.
-			require.Eventually(t, func() bool { return opens.Load() == 1 }, 10*time.Second, time.Millisecond)
-			assert.Never(t, func() bool { return opens.Load() > 1 }, 100*time.Millisecond, time.Millisecond,
+			assert.Never(t, func() bool { return opens.Load() != 1 }, 100*time.Millisecond, time.Millisecond,
 				"the open must not be retried")
 		})
 	}
@@ -398,10 +401,11 @@ func TestReadBatchResubscribeTriggers(t *testing.T) {
 		reads     []error // one per readBatch call; nil is a successful read of no events
 		wantOpens int32
 	}{
-		{name: "remote single errors between successful reads", remote: true, reads: []error{callFailed, nil, callFailed, nil, callFailed}},
-		{name: "remote two consecutive errors", remote: true, reads: []error{callFailed, callFailed}},
-		{name: "remote three consecutive errors", remote: true, reads: []error{callFailed, callFailed, callFailed}, wantOpens: 1},
+		{name: "remote error", remote: true, reads: []error{callFailed}, wantOpens: 1},
 		{name: "remote invalid handle", remote: true, reads: []error{windows.ERROR_INVALID_HANDLE}, wantOpens: 1},
+		{name: "remote errors between successful reads", remote: true, reads: []error{callFailed, nil, callFailed, nil, callFailed}, wantOpens: 3},
+		// The second and third error fall inside the backoff started by the first resubscribe.
+		{name: "remote consecutive errors", remote: true, reads: []error{callFailed, callFailed, callFailed}, wantOpens: 1},
 		{name: "local consecutive errors", reads: []error{callFailed, callFailed, callFailed, callFailed, callFailed}},
 		{name: "local invalid handle", reads: []error{windows.ERROR_INVALID_HANDLE}},
 	} {
