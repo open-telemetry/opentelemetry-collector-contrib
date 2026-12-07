@@ -6,6 +6,7 @@ package oauth2clientauthextension // import "github.com/open-telemetry/opentelem
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -16,6 +17,10 @@ import (
 	"go.uber.org/multierr"
 	"golang.org/x/oauth2"
 )
+
+// errMissingAccessToken is returned when a successful token response has no
+// access_token, which RFC 6749 section 5.1 requires.
+var errMissingAccessToken = errors.New("oauth2: server response missing access_token")
 
 // parseSigningMethod returns the RSA signing method for the configured
 // algorithm name, defaulting to RS256.
@@ -136,6 +141,9 @@ func postTokenRequest(ctx context.Context, tokenURL string, v, endpointParams ur
 	}
 	if err := json.Unmarshal(body, &tokenRes); err != nil {
 		return nil, fmt.Errorf("oauth2: cannot fetch token: %w", err)
+	}
+	if tokenRes.AccessToken == "" {
+		return nil, errMissingAccessToken
 	}
 	token := &oauth2.Token{
 		AccessToken: tokenRes.AccessToken,
