@@ -33,7 +33,7 @@ var (
 
 const (
 	resubscribeFailedMsg = "Failed to resubscribe to Windows Event Log, will retry"
-	// A failed resubscribe that repeats the previous error is logged at Debug, except every
+	// A failure that repeats the previous error is logged at Debug, except every
 	// errorLogEveryFailures-th consecutive failure, so a host that stays down remains visible.
 	errorLogEveryFailures = 20
 )
@@ -43,9 +43,15 @@ const (
 type reconnectState struct {
 	delay     time.Duration // current backoff; reset by a successful read
 	next      time.Time     // earliest time of the next attempt; reset by a successful read
-	failures  int           // failed attempts in the current outage
 	downSince time.Time     // start of the current outage
-	lastErr   string        // last error logged at Error level in the current outage
+	attempts  failureLog    // failed resubscribe attempts in the current outage
+	reads     failureLog    // failed reads since the last successful read
+}
+
+// failureLog tracks a repeating failure so that its log can be throttled.
+type failureLog struct {
+	count int    // consecutive failures
+	last  string // last error logged at Error level
 }
 
 // backoff schedules the next attempt, doubling the delay up to the maximum.
@@ -140,6 +146,17 @@ func (i *Input) defaultStartRemoteSession() error {
 	return nil
 }
 
+// logFailure logs a failure at Error level the first time, when the error changes and every
+// errorLogEveryFailures-th consecutive time, and at Debug level otherwise.
+func (i *Input) logFailure(f *failureLog, msg string, err error, fields ...zap.Field) {
+	f.count++
+	log := i.Logger().Debug
+	if e := err.Error(); e != f.last || f.count%errorLogEveryFailures == 0 {
+		log, f.last = i.Logger().Error, e
+	}
+	log(msg, append(fields, zap.Error(err))...)
+}
+
 // resubscribe closes the current subscription and reopens it, tearing down and
 // recreating the remote session as well for remote connections. Handles that fail
 // to close are dropped, so Open is always attempted.
@@ -189,20 +206,15 @@ func (i *Input) tryResubscribe() {
 		server = zap.String("server", i.remote.Server)
 	}
 	if err != nil {
-		r.failures++
-		log := i.Logger().Debug
-		if msg := err.Error(); msg != r.lastErr || r.failures%errorLogEveryFailures == 0 {
-			log, r.lastErr = i.Logger().Error, msg
-		}
-		log(resubscribeFailedMsg, server, zap.Error(err), zap.Duration("retry_in", r.delay))
+		i.logFailure(&r.attempts, resubscribeFailedMsg, err, server, zap.Duration("retry_in", r.delay))
 		return
 	}
 
 	i.Logger().Info("Resubscribed to Windows Event Log", server,
 		zap.String("channel", i.channel),
-		zap.Int("failed_attempts", r.failures),
+		zap.Int("failed_attempts", r.attempts.count),
 		zap.Duration("downtime", time.Since(r.downSince)))
-	r.failures, r.downSince, r.lastErr = 0, time.Time{}, ""
+	r.attempts, r.downSince = failureLog{}, time.Time{}
 }
 
 // stopRemoteSession stops the remote session if it is active.
@@ -446,7 +458,7 @@ func (i *Input) readBatch(ctx context.Context) bool {
 
 	events, err := i.readWithRetry(maxBatchSize)
 	if err != nil {
-		i.Logger().Error("Failed to read events from subscription", zap.Error(err))
+		i.logFailure(&i.reconnect.reads, "Failed to read events from subscription", err)
 		// A lost remote connection does not always surface as ERROR_INVALID_HANDLE, so resubscribe
 		// after any read error. An attempt skipped while the backoff runs is triggered again by the
 		// next failed read. Do not start another blocking subscribe attempt when the read failed
@@ -456,8 +468,8 @@ func (i *Input) readBatch(ctx context.Context) bool {
 		}
 		return false
 	}
-	// The subscription works: clear the backoff, so the next resubscribe is immediate.
-	i.reconnect.delay, i.reconnect.next = 0, time.Time{}
+	// The subscription works: clear the read failures and the backoff, so the next resubscribe is immediate.
+	i.reconnect.reads, i.reconnect.delay, i.reconnect.next = failureLog{}, 0, time.Time{}
 
 	for n, event := range events {
 		if err := i.processEvent(ctx, event); err != nil {

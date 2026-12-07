@@ -429,6 +429,29 @@ func TestReadBatchResubscribeTriggers(t *testing.T) {
 	}
 }
 
+// TestReadErrorLogging verifies that a repeating read error is logged at Error once and at Debug
+// after that, until the error changes or a read succeeds.
+func TestReadErrorLogging(t *testing.T) {
+	input, logs := newReconnectTestInput(t, false, false)
+	callFailed := windows.RPC_S_CALL_FAILED
+	reads := []error{callFailed, callFailed, callFailed, windows.ERROR_INVALID_HANDLE, nil, callFailed}
+	var n int
+	mockNext(t, func(*uintptr, *uint32) error {
+		err := reads[n]
+		n++
+		return err
+	})
+	input.subscription = Subscription{handle: 42}
+	t.Cleanup(func() { _ = input.subscription.Close() })
+
+	for range reads {
+		input.readBatch(t.Context())
+	}
+
+	e, d := zapcore.ErrorLevel, zapcore.DebugLevel
+	assert.Equal(t, []zapcore.Level{e, d, d, e, e}, levels(logs.FilterMessage(readFailedMsg).All()))
+}
+
 // TestReadBatchDoesNotResubscribeDuringShutdown verifies that a read that fails once the context is
 // cancelled does not start a resubscribe attempt.
 func TestReadBatchDoesNotResubscribeDuringShutdown(t *testing.T) {

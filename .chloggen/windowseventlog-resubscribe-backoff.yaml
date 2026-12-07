@@ -7,7 +7,7 @@ change_type: bug_fix
 component: receiver/windows_event_log
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Keep resubscribing with backoff when a subscription is lost or could not be opened, instead of stopping the reader for good when `event_driven_scraping` is enabled.
+note: Keep resubscribing with backoff when a subscription is lost or could not be opened, in both polling and event-driven mode. Previously the reader stopped for good when `event_driven_scraping` was enabled.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [51962]
