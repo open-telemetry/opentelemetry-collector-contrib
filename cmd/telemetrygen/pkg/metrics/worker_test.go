@@ -1036,3 +1036,43 @@ func TestBatchTimeoutNoLossOrDuplicates(t *testing.T) {
 		}
 	}
 }
+
+// TestBatchTimeoutTickAfterSizeSend replays this order of events: the flush
+// timer fires, a full batch is sent before the timer handler gets the lock,
+// one more metric is queued, and only then the handler runs. The handler must
+// not send that single metric right away, because a batch was just sent.
+func TestBatchTimeoutTickAfterSizeSend(t *testing.T) {
+	m := &syncExporter{}
+	w := &worker{
+		batch:        true,
+		batchSize:    2,
+		batchTimeout: time.Hour,
+		metricBuffer: make([]metricdata.ResourceMetrics, 0),
+		logger:       zap.NewNop(),
+	}
+	w.flushTimer = time.NewTimer(w.batchTimeout)
+	defer w.flushTimer.Stop()
+	w.flushDeadline = time.Now().Add(-time.Second) // the timer has fired
+
+	rm := func(name string) metricdata.ResourceMetrics {
+		return metricdata.ResourceMetrics{ScopeMetrics: []metricdata.ScopeMetrics{{Metrics: []metricdata.Metrics{{Name: name}}}}}
+	}
+	w.addToBuffer(rm("a"), m) // the producer wins the lock: full batch is sent
+	w.addToBuffer(rm("b"), m)
+	w.addToBuffer(rm("c"), m) // and one more metric is queued
+
+	w.bufferMutex.Lock()
+	w.flushOnTimeout(m) // the handler for the tick that already fired
+	w.bufferMutex.Unlock()
+
+	assert.Equal(t, []int{2}, m.sizes(), "the tick must not send the new metric right after a full batch")
+	assert.Len(t, w.metricBuffer, 1)
+
+	// Once the deadline passes, the timer sends the waiting metric.
+	w.flushDeadline = time.Now().Add(-time.Second)
+	w.bufferMutex.Lock()
+	w.flushOnTimeout(m)
+	w.bufferMutex.Unlock()
+	assert.Equal(t, []int{2, 1}, m.sizes())
+	assert.Empty(t, w.metricBuffer)
+}

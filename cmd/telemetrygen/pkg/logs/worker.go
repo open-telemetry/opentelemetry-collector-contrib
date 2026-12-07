@@ -43,6 +43,7 @@ type worker struct {
 	batchSize      int                   // number of logs to batch before flushing
 	batchTimeout   time.Duration         // maximum time a log waits in the buffer before flushing
 	flushTimer     *time.Timer           // fires batchTimeout after the last send, guarded by bufferMutex
+	flushDeadline  time.Time             // earliest time of the next timeout send, guarded by bufferMutex
 	loadSize       int                   // desired minimum size in MB of string data for each generated log
 	allowFailures  bool                  // whether to continue on export failures
 }
@@ -151,6 +152,7 @@ func (w *worker) startBatchTimeoutFlusher(exporter sdklog.Exporter) (stop func()
 	}
 	w.bufferMutex.Lock()
 	w.flushTimer = time.NewTimer(w.batchTimeout)
+	w.flushDeadline = time.Now().Add(w.batchTimeout)
 	w.bufferMutex.Unlock()
 	done := make(chan struct{})
 	stopped := make(chan struct{})
@@ -162,8 +164,7 @@ func (w *worker) startBatchTimeoutFlusher(exporter sdklog.Exporter) (stop func()
 				return
 			case <-w.flushTimer.C:
 				w.bufferMutex.Lock()
-				w.flushBuffer(exporter)
-				w.flushTimer.Reset(w.batchTimeout)
+				w.flushOnTimeout(exporter)
 				w.bufferMutex.Unlock()
 			}
 		}
@@ -176,6 +177,33 @@ func (w *worker) startBatchTimeoutFlusher(exporter sdklog.Exporter) (stop func()
 		w.flushTimer = nil
 		w.bufferMutex.Unlock()
 	}
+}
+
+// flushOnTimeout runs when the flush timer fires. The caller must hold bufferMutex.
+func (w *worker) flushOnTimeout(exporter sdklog.Exporter) {
+	// A size-triggered send can happen after the timer fired but before this
+	// call got bufferMutex. Resetting the timer in that send can't take back a
+	// tick that was already received, so check the deadline instead of sending
+	// the next, nearly empty batch right away.
+	if wait := time.Until(w.flushDeadline); wait > 0 {
+		w.flushTimer.Reset(wait)
+		return
+	}
+	if len(w.batchBuffer) == 0 {
+		w.restartFlushTimer()
+		return
+	}
+	w.flushBuffer(exporter)
+}
+
+// restartFlushTimer schedules the next timeout send batchTimeout from now.
+// The caller must hold bufferMutex.
+func (w *worker) restartFlushTimer() {
+	if w.flushTimer == nil {
+		return
+	}
+	w.flushDeadline = time.Now().Add(w.batchTimeout)
+	w.flushTimer.Reset(w.batchTimeout)
 }
 
 // flushBuffer exports the buffered logs. The caller must hold bufferMutex.
@@ -196,7 +224,5 @@ func (w *worker) flushBuffer(exporter sdklog.Exporter) {
 
 	// Clear buffer
 	w.batchBuffer = w.batchBuffer[:0]
-	if w.flushTimer != nil {
-		w.flushTimer.Reset(w.batchTimeout)
-	}
+	w.restartFlushTimer()
 }

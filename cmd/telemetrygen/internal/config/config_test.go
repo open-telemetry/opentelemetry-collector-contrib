@@ -383,11 +383,11 @@ func TestBatchTimeout(t *testing.T) {
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 	cfg.CommonFlags(fs)
 	require.NoError(t, fs.Parse([]string{"--batch-timeout=250ms"}))
-	assert.Equal(t, 250*time.Millisecond, cfg.GetBatchTimeout())
+	assert.Equal(t, 250*time.Millisecond, cfg.EffectiveBatchTimeout())
 	require.NoError(t, cfg.ValidateBatch())
 
 	// A Config built in code without BatchTimeout keeps working.
-	assert.Equal(t, DefaultBatchTimeout, (&Config{}).GetBatchTimeout())
+	assert.Equal(t, DefaultBatchTimeout, (&Config{}).EffectiveBatchTimeout())
 
 	cfg.BatchTimeout = -time.Second
 	assert.ErrorContains(t, cfg.ValidateBatch(), "batch timeout must not be negative")

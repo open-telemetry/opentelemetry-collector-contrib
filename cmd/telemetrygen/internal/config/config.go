@@ -408,9 +408,9 @@ func (c *Config) ValidateBatch() error {
 	return nil
 }
 
-// GetBatchTimeout returns the maximum time a record waits in a batch before it
+// EffectiveBatchTimeout returns the maximum time a record waits in a batch before it
 // is sent, falling back to DefaultBatchTimeout when BatchTimeout is not set.
-func (c *Config) GetBatchTimeout() time.Duration {
+func (c *Config) EffectiveBatchTimeout() time.Duration {
 	if c.BatchTimeout == 0 {
 		return DefaultBatchTimeout
 	}
