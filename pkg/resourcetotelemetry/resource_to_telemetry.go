@@ -35,15 +35,18 @@ type Config struct {
 	Excluded []string `mapstructure:"excluded"`
 	// Enabled indicates whether to convert resource attributes to telemetry attributes. Default is `false`.
 	//
-	// Deprecated: Use Included and Excluded instead. To convert all resource attributes, set Included to ["*"].
+	// Deprecated: [v0.160.0] Use Included and Excluded instead. To convert all resource attributes, set Included to ["*"].
 	Enabled bool `mapstructure:"enabled"`
 	// ExcludeServiceAttributes indicates whether to exclude `service.name`, `service.instance.id` and `service.namespace`
 	// resource attributes from being converted to metric attributes. Default is `false`.
 	// When set to `true`, these attributes will not be added to metric labels since they are
 	// already mapped to Prometheus `job` and `instance` labels respectively.
 	//
-	// Deprecated: Use Excluded instead. To exclude service attributes, add "service.name", "service.instance.id", and "service.namespace" to Excluded.
+	// Deprecated: [v0.160.0] Use Excluded instead. To exclude service attributes, add "service.name", "service.instance.id", and "service.namespace" to Excluded.
 	ExcludeServiceAttributes bool `mapstructure:"exclude_service_attributes"`
+
+	// prevent unkeyed literal initialization
+	_ struct{}
 }
 
 // Settings is an alias for Config.
