@@ -1,10 +1,10 @@
 module github.com/open-telemetry/opentelemetry-collector-contrib/receiver/nginxreceiver
 
-go 1.26.0
+go 1.26.9
 
 require (
 	github.com/google/go-cmp v0.7.0
-	github.com/nginx/nginx-prometheus-exporter v1.5.3
+	github.com/nginx/nginx-prometheus-exporter v1.5.4
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.166.0
 	github.com/stretchr/testify v1.12.1
