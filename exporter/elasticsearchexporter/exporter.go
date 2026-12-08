@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/elastic/go-docappender/v2"
@@ -23,7 +24,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/datapoints"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/elasticsearch"
@@ -173,7 +173,7 @@ func (e *elasticsearchExporter) pushLogsData(ctx context.Context, ld plog.Logs) 
 		}
 		errs = append(errs, err)
 	}
-	return errors.Join(errs...)
+	return joinExportErrors(errs...)
 }
 
 func (e *elasticsearchExporter) pushLogRecord(
@@ -477,7 +477,7 @@ func (e *elasticsearchExporter) pushMetricsData(ctx context.Context, metrics pme
 		errs = append(errs, err)
 	}
 
-	return errors.Join(errs...)
+	return joinExportErrors(errs...)
 }
 
 func (e *elasticsearchExporter) pushTraceData(
@@ -537,7 +537,7 @@ func (e *elasticsearchExporter) pushTraceData(
 		}
 		errs = append(errs, err)
 	}
-	return errors.Join(errs...)
+	return joinExportErrors(errs...)
 }
 
 func (e *elasticsearchExporter) pushTraceRecord(
@@ -726,7 +726,7 @@ func (e *elasticsearchExporter) pushProfilesData(ctx context.Context, pd pprofil
 		}
 		errs = append(errs, err)
 	}
-	return errors.Join(errs...)
+	return joinExportErrors(errs...)
 }
 
 func (*elasticsearchExporter) pushProfileRecord(
@@ -792,13 +792,30 @@ type sessionList []bulkIndexerSession
 
 // Flush concurrently flushes all sessions.
 func (sessions *sessionList) Flush(ctx context.Context) error {
-	var g errgroup.Group
-	for _, session := range *sessions {
-		g.Go(func() error {
-			return session.Flush(ctx)
+	var wg sync.WaitGroup
+	errs := make([]error, len(*sessions))
+	for i, session := range *sessions {
+		wg.Go(func() {
+			errs[i] = session.Flush(ctx)
 		})
 	}
-	return g.Wait()
+	wg.Wait()
+	return joinExportErrors(errs...)
+}
+
+// joinExportErrors returns only retryable errors if there are any.
+// A permanent error anywhere in the result would make the whole export look permanent.
+func joinExportErrors(errs ...error) error {
+	var retryable []error
+	for _, err := range errs {
+		if err != nil && !consumererror.IsPermanent(err) {
+			retryable = append(retryable, err)
+		}
+	}
+	if len(retryable) > 0 {
+		return errors.Join(retryable...)
+	}
+	return errors.Join(errs...)
 }
 
 // End ends all sessions.

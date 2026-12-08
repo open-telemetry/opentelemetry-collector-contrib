@@ -34,6 +34,7 @@ import (
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
@@ -49,6 +50,9 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/datapoints"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/elasticsearch"
@@ -1137,6 +1141,299 @@ func TestExporterLogs(t *testing.T) {
 		require.Len(t, items, 1, "only the non-noindex log record should reach the bulk indexer")
 		assert.Equal(t, "kept", gjson.GetBytes(items[0].Document, "body.text").Str)
 	})
+}
+
+func TestExporterLogsWaitForResultMixedBulkFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		recoverOnRetry bool
+		maxBatchItems  int64
+	}{
+		{name: "exhausted item retry overrides permanent bulk failure"},
+		{name: "successful item retry leaves permanent failures", recoverOnRetry: true},
+		{name: "exhausted item retry after queue split", maxBatchItems: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var rejectedBulks, mixedBulks atomic.Int32
+			server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
+				if len(docs) == 1 && gjson.GetBytes(docs[0].Action, "create._index").Str == "rejected-bulk" {
+					rejectedBulks.Add(1)
+					return nil, &httpTestError{status: http.StatusRequestEntityTooLarge}
+				}
+
+				attempt := mixedBulks.Add(1)
+				statuses := make([]itemResponse, len(docs))
+				var bodies []string
+				for i, doc := range docs {
+					body := gjson.GetBytes(doc.Document, "body.text").Str
+					bodies = append(bodies, body)
+					switch body {
+					case "rejected item":
+						statuses[i].Status = http.StatusBadRequest
+					case "throttled item":
+						statuses[i].Status = http.StatusTooManyRequests
+						if tc.recoverOnRetry && attempt == 3 {
+							statuses[i].Status = http.StatusCreated
+						}
+					default:
+						statuses[i].Status = http.StatusCreated
+					}
+				}
+				if attempt <= 2 {
+					assert.Equal(t, []string{"stored item", "rejected item", "throttled item"}, bodies)
+				} else {
+					assert.Equal(t, []string{"throttled item"}, bodies)
+				}
+				if attempt == 1 {
+					return nil, &httpTestError{status: http.StatusServiceUnavailable}
+				}
+				return statuses, nil
+			})
+
+			logs := plog.NewLogs()
+			scopes := logs.ResourceLogs().AppendEmpty().ScopeLogs()
+			mixedBulk := scopes.AppendEmpty()
+			mixedBulk.Scope().Attributes().PutStr(elasticsearch.MappingModeAttributeName, "otel")
+			for _, body := range []string{"stored item", "rejected item", "throttled item"} {
+				mixedBulk.LogRecords().AppendEmpty().Body().SetStr(body)
+			}
+			rejectedBulk := scopes.AppendEmpty()
+			rejectedBulk.Scope().Attributes().PutStr(elasticsearch.MappingModeAttributeName, "ecs")
+			rejectedBulk.LogRecords().AppendEmpty().Attributes().PutStr("elasticsearch.index", "rejected-bulk")
+
+			exp := newTestLogsExporter(t, server.URL, func(cfg *Config) {
+				queue := cfg.QueueBatchConfig.Get()
+				queue.WaitForResult = true
+				batch := queue.Batch.Get()
+				batch.MinSize = 0
+				if tc.maxBatchItems > 0 {
+					batch.Sizer = exporterhelper.RequestSizerTypeItems
+					batch.MaxSize = tc.maxBatchItems
+				}
+				cfg.Retry.MaxRetries = 1
+				cfg.Retry.InitialInterval = time.Millisecond
+				cfg.Retry.MaxInterval = time.Millisecond
+			})
+			err := exp.ConsumeLogs(t.Context(), logs)
+			require.Error(t, err)
+			assert.EqualValues(t, 1, rejectedBulks.Load())
+			assert.EqualValues(t, 3, mixedBulks.Load())
+			assert.Equal(t, tc.recoverOnRetry, consumererror.IsPermanent(err), "%v", err)
+		})
+	}
+}
+
+func TestExporterLogsWaitForResultDocumentFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		itemStatus   int
+		wantErr      bool
+		wantAttempts int32
+	}{
+		{name: "exhausted retryable item is returned as retryable", itemStatus: http.StatusTooManyRequests, wantErr: true, wantAttempts: 3},
+		{name: "permanent item rejection is not returned", itemStatus: http.StatusBadRequest, wantAttempts: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
+				attempt := attempts.Add(1)
+				statuses := make([]itemResponse, len(docs))
+				var bodies []string
+				for i, doc := range docs {
+					body := gjson.GetBytes(doc.Document, "body.text").Str
+					bodies = append(bodies, body)
+					statuses[i].Status = http.StatusCreated
+					if body == "failing item" {
+						statuses[i].Status = tc.itemStatus
+					}
+				}
+				if attempt == 1 {
+					assert.Equal(t, []string{"stored item", "failing item"}, bodies)
+				} else {
+					assert.Equal(t, []string{"failing item"}, bodies, "attempt %d must not resend stored or permanent items", attempt)
+				}
+				return statuses, nil
+			})
+
+			logs := plog.NewLogs()
+			scope := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty()
+			scope.Scope().Attributes().PutStr(elasticsearch.MappingModeAttributeName, "otel")
+			scope.LogRecords().AppendEmpty().Body().SetStr("stored item")
+			scope.LogRecords().AppendEmpty().Body().SetStr("failing item")
+
+			exp := newTestLogsExporter(t, server.URL, func(cfg *Config) {
+				queue := cfg.QueueBatchConfig.Get()
+				queue.WaitForResult = true
+				queue.Batch.Get().MinSize = 0
+				cfg.Retry.MaxRetries = 2
+				cfg.Retry.InitialInterval = time.Millisecond
+				cfg.Retry.MaxInterval = time.Millisecond
+			})
+			err := exp.ConsumeLogs(t.Context(), logs)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.False(t, consumererror.IsPermanent(err), "%v", err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.wantAttempts, attempts.Load())
+		})
+	}
+}
+
+// A bulk that times out on every attempt is retryable. A permanent failure from
+// an independent bulk in the same export must not hide it.
+func TestExporterLogsWaitForResultTimeoutAndPermanentBulk(t *testing.T) {
+	done := make(chan struct{})
+	defer close(done)
+	server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
+		if gjson.GetBytes(docs[0].Action, "create._index").Str == "rejected-bulk" {
+			return nil, &httpTestError{status: http.StatusRequestEntityTooLarge}
+		}
+		<-done
+		return nil, &httpTestError{status: http.StatusTeapot}
+	})
+
+	logs := plog.NewLogs()
+	scopes := logs.ResourceLogs().AppendEmpty().ScopeLogs()
+	timedOut := scopes.AppendEmpty()
+	timedOut.Scope().Attributes().PutStr(elasticsearch.MappingModeAttributeName, "otel")
+	timedOut.LogRecords().AppendEmpty()
+	rejected := scopes.AppendEmpty()
+	rejected.Scope().Attributes().PutStr(elasticsearch.MappingModeAttributeName, "ecs")
+	rejected.LogRecords().AppendEmpty().Attributes().PutStr("elasticsearch.index", "rejected-bulk")
+
+	exp := newTestLogsExporter(t, server.URL, func(cfg *Config) {
+		cfg.ClientConfig.Timeout = 50 * time.Millisecond
+		cfg.Retry.MaxRetries = 1
+		cfg.Retry.InitialInterval = time.Millisecond
+		cfg.Retry.MaxInterval = time.Millisecond
+		queue := cfg.QueueBatchConfig.Get()
+		queue.WaitForResult = true
+		queue.Batch.Get().MinSize = 0
+	})
+	err := exp.ConsumeLogs(t.Context(), logs)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.False(t, consumererror.IsPermanent(err), "%v", err)
+}
+
+// Add flushes the bulk once it reaches the batch max size. A document that runs
+// out of retries in that flush must make the export fail with a retryable
+// error, whatever the result of a later flush in the same export.
+func TestExporterLogsWaitForResultFlushInAdd(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		laterFlushErr error
+	}{
+		{name: "later flush succeeds"},
+		{name: "later flush fails permanently", laterFlushErr: &httpTestError{status: http.StatusRequestEntityTooLarge}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var bulks [][]string
+			server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
+				statuses := make([]itemResponse, len(docs))
+				var bodies []string
+				for i, doc := range docs {
+					body := gjson.GetBytes(doc.Document, "body.text").Str
+					bodies = append(bodies, body)
+					statuses[i].Status = http.StatusCreated
+					if body == "throttled item" {
+						statuses[i].Status = http.StatusTooManyRequests
+					}
+				}
+				mu.Lock()
+				bulks = append(bulks, bodies)
+				mu.Unlock()
+				if tc.laterFlushErr != nil && slices.Contains(bodies, "stored item") {
+					return nil, tc.laterFlushErr
+				}
+				return statuses, nil
+			})
+
+			logs := plog.NewLogs()
+			records := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+			throttled := records.AppendEmpty()
+			throttled.Body().SetStr("throttled item")
+			throttled.Attributes().PutStr("padding", strings.Repeat("x", 1000))
+			records.AppendEmpty().Body().SetStr("stored item")
+
+			exp := newTestLogsExporter(t, server.URL, func(cfg *Config) {
+				queue := cfg.QueueBatchConfig.Get()
+				queue.WaitForResult = true
+				batch := queue.Batch.Get()
+				batch.MinSize = 0
+				// The logs are about 1.1 KB as pdata, so the queue does not split them.
+				// The first document alone is about 1.3 KB as ndjson, so Add flushes it.
+				batch.MaxSize = 1200
+				cfg.Retry.MaxRetries = 1
+				cfg.Retry.InitialInterval = time.Millisecond
+				cfg.Retry.MaxInterval = time.Millisecond
+			})
+			err := exp.ConsumeLogs(t.Context(), logs)
+			require.EqualError(t, err, "failed to index documents with retryable status: 1")
+			assert.False(t, consumererror.IsPermanent(err))
+			mu.Lock()
+			defer mu.Unlock()
+			assert.Equal(t, [][]string{
+				{"throttled item"}, // flush in Add
+				{"throttled item"}, // its only document retry
+				{"stored item"},    // later flush
+			}, bulks)
+		})
+	}
+}
+
+// suppress_conflict_errors only hides the logs for version conflicts. A 409 in
+// retry_on_document_status is still retried and still fails the export with a
+// retryable error.
+func TestExporterLogsSuppressConflictErrorsKeepsDocumentRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		suppress bool
+		wantLogs int
+	}{
+		{name: "conflicts logged", wantLogs: 1},
+		{name: "conflicts suppressed", suppress: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			server := newESTestServerBulkHandlerFunc(t, "", func(w http.ResponseWriter, _ *http.Request) {
+				attempts.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"items":[{"create":{"status":409,"error":{"type":"version_conflict_engine_exception"}}}]}`))
+			})
+
+			cfg := withDefaultConfig(func(cfg *Config) {
+				cfg.Endpoints = []string{server.URL}
+				cfg.SuppressConflictErrors = tc.suppress
+				cfg.Retry.RetryOnDocumentStatus = []int{http.StatusConflict}
+				cfg.Retry.MaxRetries = 1
+				cfg.Retry.InitialInterval = time.Millisecond
+				cfg.Retry.MaxInterval = time.Millisecond
+				queue := cfg.QueueBatchConfig.Get()
+				queue.WaitForResult = true
+				queue.Batch.Get().MinSize = 0
+			})
+			core, observed := observer.New(zapcore.InfoLevel)
+			set := exportertest.NewNopSettings(metadata.Type)
+			set.Logger = zap.New(core)
+			exp, err := NewFactory().CreateLogs(t.Context(), set, cfg)
+			require.NoError(t, err)
+			require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+			t.Cleanup(func() {
+				require.NoError(t, exp.Shutdown(context.Background())) //nolint:usetesting
+			})
+
+			logs := plog.NewLogs()
+			logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+			err = exp.ConsumeLogs(t.Context(), logs)
+			require.EqualError(t, err, "failed to index documents with retryable status: 1")
+			assert.False(t, consumererror.IsPermanent(err))
+			assert.Equal(t, int32(2), attempts.Load(), "first request and one document retry")
+			assert.Equal(t, tc.wantLogs, observed.FilterMessage("failed to index document").Len())
+		})
+	}
 }
 
 func TestExporterMetrics(t *testing.T) {

@@ -21,6 +21,10 @@ import (
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exporterhelper/xexporterhelper"
 	"go.opentelemetry.io/collector/exporter/xexporter"
+	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/collector/pdata/pprofile"
+	"go.opentelemetry.io/collector/pdata/ptrace"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/metadata"
 )
@@ -136,13 +140,12 @@ func createLogsExporter(
 		qbs.MergeCtx = partitioner.MergeCtx
 	}
 
-	return exporterhelper.NewLogs(
-		ctx,
-		set,
-		cfg,
-		exporter.pushLogsData,
-		exporterhelperOptions(cf, exporter.Start, exporter.Shutdown, qbs)...,
-	)
+	exp, err := exporterhelper.NewLogs(ctx, set, cfg, exporter.pushLogsData,
+		exporterhelperOptions(cf, exporter.Start, exporter.Shutdown, qbs)...)
+	if err != nil {
+		return nil, err
+	}
+	return logsExporter{exp}, nil
 }
 
 func createMetricsExporter(
@@ -165,13 +168,12 @@ func createMetricsExporter(
 		qbs.MergeCtx = partitioner.MergeCtx
 	}
 
-	return exporterhelper.NewMetrics(
-		ctx,
-		set,
-		cfg,
-		exporter.pushMetricsData,
-		exporterhelperOptions(cf, exporter.Start, exporter.Shutdown, qbs)...,
-	)
+	exp, err := exporterhelper.NewMetrics(ctx, set, cfg, exporter.pushMetricsData,
+		exporterhelperOptions(cf, exporter.Start, exporter.Shutdown, qbs)...)
+	if err != nil {
+		return nil, err
+	}
+	return metricsExporter{exp}, nil
 }
 
 func createTracesExporter(ctx context.Context,
@@ -193,13 +195,12 @@ func createTracesExporter(ctx context.Context,
 		qbs.MergeCtx = partitioner.MergeCtx
 	}
 
-	return exporterhelper.NewTraces(
-		ctx,
-		set,
-		cfg,
-		exporter.pushTraceData,
-		exporterhelperOptions(cf, exporter.Start, exporter.Shutdown, qbs)...,
-	)
+	exp, err := exporterhelper.NewTraces(ctx, set, cfg, exporter.pushTraceData,
+		exporterhelperOptions(cf, exporter.Start, exporter.Shutdown, qbs)...)
+	if err != nil {
+		return nil, err
+	}
+	return tracesExporter{exp}, nil
 }
 
 // createProfilesExporter creates a new exporter for profiles.
@@ -226,14 +227,60 @@ func createProfilesExporter(
 		qbs.MergeCtx = partitioner.MergeCtx
 	}
 
-	return xexporterhelper.NewProfiles(
-		ctx,
-		set,
-		cfg,
-		exporter.pushProfilesData,
-		exporterhelperOptions(cf, exporter.Start, exporter.Shutdown, qbs)...,
-	)
+	exp, err := xexporterhelper.NewProfiles(ctx, set, cfg, exporter.pushProfilesData,
+		exporterhelperOptions(cf, exporter.Start, exporter.Shutdown, qbs)...)
+	if err != nil {
+		return nil, err
+	}
+	return profilesExporter{exp}, nil
 }
+
+// The queue can split one input into multiple exports and join their errors.
+// Apply retry precedence again after the queue returns that result.
+func normalizeExportResult(err error) error {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		return joinExportErrors(joined.Unwrap()...)
+	}
+	return err
+}
+
+// batchingEnabled preserves the signal the Collector uses to detect double batching.
+func batchingEnabled(exp component.Component) bool {
+	reporter, ok := exp.(interface{ ExporterHelperBatchingEnabled() bool })
+	return ok && reporter.ExporterHelperBatchingEnabled()
+}
+
+type logsExporter struct{ exporter.Logs }
+
+func (e logsExporter) ConsumeLogs(ctx context.Context, data plog.Logs) error {
+	return normalizeExportResult(e.Logs.ConsumeLogs(ctx, data))
+}
+
+func (e logsExporter) ExporterHelperBatchingEnabled() bool { return batchingEnabled(e.Logs) }
+
+type metricsExporter struct{ exporter.Metrics }
+
+func (e metricsExporter) ConsumeMetrics(ctx context.Context, data pmetric.Metrics) error {
+	return normalizeExportResult(e.Metrics.ConsumeMetrics(ctx, data))
+}
+
+func (e metricsExporter) ExporterHelperBatchingEnabled() bool { return batchingEnabled(e.Metrics) }
+
+type tracesExporter struct{ exporter.Traces }
+
+func (e tracesExporter) ConsumeTraces(ctx context.Context, data ptrace.Traces) error {
+	return normalizeExportResult(e.Traces.ConsumeTraces(ctx, data))
+}
+
+func (e tracesExporter) ExporterHelperBatchingEnabled() bool { return batchingEnabled(e.Traces) }
+
+type profilesExporter struct{ xexporter.Profiles }
+
+func (e profilesExporter) ConsumeProfiles(ctx context.Context, data pprofile.Profiles) error {
+	return normalizeExportResult(e.Profiles.ConsumeProfiles(ctx, data))
+}
+
+func (e profilesExporter) ExporterHelperBatchingEnabled() bool { return batchingEnabled(e.Profiles) }
 
 func exporterhelperOptions(
 	cfg *Config,

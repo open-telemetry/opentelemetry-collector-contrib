@@ -253,12 +253,13 @@ func (*syncBulkIndexerSession) End() {
 
 // Flush flushes documents added to the bulk indexer session.
 func (s *syncBulkIndexerSession) Flush(ctx context.Context) error {
+	var retryableDocs int
 	var retryBackoff func(int) time.Duration
 	for attempts := 0; ; attempts++ {
-		if err := flushBulkIndexer(
+		failedDocs, err := flushBulkIndexer(
 			ctx,
 			s.bi,
-			s.s.retryConfig.RetryOnStatus,
+			s.s.retryConfig,
 			s.s.metadataKeys,
 			s.s.telemetryBuilder,
 			s.s.logger,
@@ -266,12 +267,13 @@ func (s *syncBulkIndexerSession) Flush(ctx context.Context) error {
 			s.s.getErrorHintFunc,
 			s.s.suppressConflictErrors,
 			s.s.config.PopulateIndexStats,
-		); err != nil {
+		)
+		retryableDocs += failedDocs
+		if err != nil || s.bi.Items() == 0 {
+			if retryableDocs > 0 && (err == nil || consumererror.IsPermanent(err)) {
+				return fmt.Errorf("failed to index documents with retryable status: %d", retryableDocs)
+			}
 			return err
-		}
-		if s.bi.Items() == 0 {
-			// No documents in buffer waiting for per-document retry, exit retry loop.
-			return nil
 		}
 		if retryBackoff == nil {
 			retryBackoff = createElasticsearchBackoffFunc(&s.s.retryConfig)
@@ -293,10 +295,12 @@ func (s *syncBulkIndexerSession) Flush(ctx context.Context) error {
 	}
 }
 
+// flushBulkIndexer returns the number of failed documents that still have a
+// retryable status, because docappender reached its document retry limit.
 func flushBulkIndexer(
 	ctx context.Context,
 	bi *docappender.BulkIndexer,
-	retryOnStatus []int,
+	retryConfig RetrySettings,
 	tMetaKeys []string,
 	tb *metadata.TelemetryBuilder,
 	logger *zap.Logger,
@@ -304,10 +308,10 @@ func flushBulkIndexer(
 	getErrorHintFunc func(index, errorType string) string,
 	suppressConflictErrors bool,
 	includeDestinationIndex bool,
-) error {
+) (retryableDocs int, requestErr error) {
 	itemsCount := bi.Items()
 	if itemsCount == 0 {
-		return nil
+		return 0, nil
 	}
 
 	// Create context with attempt counter to track http requests
@@ -400,6 +404,11 @@ func flushBulkIndexer(
 		tb.ElasticsearchDocsProcessed.Add(ctx, count, metric.WithAttributeSet(attribute.NewSet(kvs...)))
 	}
 	for _, resp := range stat.FailedDocs {
+		// docappender only leaves a retryable status here after its retry limit.
+		if retryableStatusCode(resp.Status, retryConfig.RetryOnDocumentStatus) {
+			retryableDocs++
+		}
+
 		// Collect telemetry
 		addDocsProcessed(1, resp.Index,
 			withOutcome(statusToOutcome(resp.Status)),
@@ -473,10 +482,10 @@ func flushBulkIndexer(
 		)
 	}
 	var bulkFailedErr docappender.ErrorFlushFailed
-	if errors.As(err, &bulkFailedErr) && !retryableStatusCode(bulkFailedErr.StatusCode(), retryOnStatus) {
-		return consumererror.NewPermanent(err)
+	if errors.As(err, &bulkFailedErr) && !retryableStatusCode(bulkFailedErr.StatusCode(), retryConfig.RetryOnStatus) {
+		return retryableDocs, consumererror.NewPermanent(err)
 	}
-	return err
+	return retryableDocs, err
 }
 
 func retryableStatusCode(statusCode int, retryOnStatus []int) bool {
