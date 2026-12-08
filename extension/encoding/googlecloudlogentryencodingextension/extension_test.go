@@ -295,6 +295,11 @@ func TestPayloads(t *testing.T) {
 			expectedFilename: "testdata/auditlog/system_event_expected.yaml",
 		},
 		{
+			name:             "audit log - system event without service name",
+			logFilename:      "testdata/auditlog/system_event_no_service_name.json",
+			expectedFilename: "testdata/auditlog/system_event_no_service_name_expected.yaml",
+		},
+		{
 			name:             "vpc flow log - 0 bytes sent",
 			logFilename:      "testdata/vpc-flow-log/vpc-flow-log-0-bytes-sent.json",
 			expectedFilename: "testdata/vpc-flow-log/vpc-flow-log-0-bytes-sent_expected.yaml",

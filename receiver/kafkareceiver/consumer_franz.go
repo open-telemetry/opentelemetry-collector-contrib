@@ -130,7 +130,30 @@ func newFranzKafkaConsumer(
 		telemetryBuilder.Shutdown()
 		return nil, err
 	}
+	if err := telemetryBuilder.RegisterKafkaReceiverPartitionPausedCallback(consumer.observePartitionPaused); err != nil {
+		telemetryBuilder.Shutdown()
+		return nil, err
+	}
 	return consumer, nil
+}
+
+// observePartitionPaused reports 1 for each assigned partition that is
+// terminally paused after an unmarked processing error, and 0 for the rest.
+// storeAssignmentSnapshot keeps a paused partition until it is revoked or
+// lost, even though its worker has already stopped.
+func (c *franzConsumer) observePartitionPaused(_ context.Context, observer metric.Int64Observer) error {
+	assignmentsSnapshot := c.assignmentsSnapshot.Load()
+	if assignmentsSnapshot == nil {
+		return nil
+	}
+	for _, pc := range *assignmentsSnapshot {
+		var paused int64
+		if pc.paused.Load() {
+			paused = 1
+		}
+		observer.Observe(paused, metric.WithAttributeSet(pc.attrs))
+	}
+	return nil
 }
 
 // observeOffsetLag report offset lag for all current partition assignments.
@@ -172,7 +195,10 @@ func (c *franzConsumer) storeAssignmentSnapshot() {
 	for _, partitionAssignment := range c.assignments {
 		// A cancelled context means the partition was lost, revoked, or hit a
 		// terminal error, so it must not be reported.
-		if partitionAssignment.ctx.Err() == nil {
+		// Keep a terminally paused partition even though its worker cancelled
+		// the context. It is still assigned, and partition_paused reports 1
+		// for it until it is revoked.
+		if partitionAssignment.ctx.Err() == nil || partitionAssignment.paused.Load() {
 			assignments = append(assignments, partitionAssignment)
 		}
 	}
@@ -205,10 +231,6 @@ func (c *franzConsumer) Start(ctx context.Context, host component.Host) error {
 		return errors.New("franz kafka consumer already started")
 	default:
 		close(c.started)
-	}
-
-	if c.config.PartitionProcessing.maxBufferedBatchesSet {
-		c.settings.Logger.Warn("partition_processing.max_buffered_batches is deprecated, use partition_processing.max_prefetch.batches instead")
 	}
 
 	// Report "Starting" as soon as Start() is called.
@@ -580,6 +602,9 @@ func (c *franzConsumer) triggerShutdown() bool {
 		return true
 	default:
 		close(c.closing)
+		for _, partition := range c.assignments {
+			partition.telemetry.stop()
+		}
 		client := c.client
 		c.mu.Unlock()
 		// Close the client without holding the write mutex, otherwise, the
@@ -628,11 +653,13 @@ func (c *franzConsumer) assigned(ctx context.Context, cl *kgo.Client, assigned m
 			c.assignments[tp] = &partitionConsumer
 			haveAssignmentsChanged = true
 			if c.config.PartitionProcessing.Independent {
+				partitionConsumer.telemetry = newPartitionTelemetry(c.telemetryBuilder, partitionConsumer.attrs)
 				partitionConsumer.mailbox = newPartitionMailbox(
 					partitionConsumer.ctx,
 					c.config.PartitionProcessing.MaxPrefetch.Batches,
 					c.config.PartitionProcessing.MaxPrefetch.Bytes,
 				)
+				partitionConsumer.mailbox.telemetry = partitionConsumer.telemetry
 				if partitionConsumer.add() {
 					go c.runPartitionWorker(&partitionConsumer, tp)
 				}
@@ -673,6 +700,9 @@ func (c *franzConsumer) lost(ctx context.Context, _ *kgo.Client,
 			pc.cancelContext(errors.New(
 				"stopping processing: partition reassigned or lost",
 			))
+			// A terminal pause ends with the assignment. The next owner
+			// starts unpaused, see assigned.
+			pc.paused.Store(false)
 			// Discard the queue at cancel time. Fatal loss can return while
 			// the worker is still inside consumeMessage, and the wait helper
 			// keeps pc reachable until that call ends. The in-flight batch
@@ -779,14 +809,41 @@ func (c *franzConsumer) shouldMarkOnError(pc *pc, err error) bool {
 	return c.config.MessageMarking.OnError
 }
 
-// handleMessage is called on a per-partition basis.
+// handleMessage processes one record on the sequential path. A record that
+// message marking skips counts as dropped here, because the After mark passes
+// it in the same batch.
 func (c *franzConsumer) handleMessage(pc *pc, record *kgo.Record) error {
+	skipped, err := c.processRecord(pc, record)
+	if skipped {
+		c.countDropped(pc, 1)
+	}
+	return err
+}
+
+// countDropped adds n records that message marking committed past without
+// the pipeline accepting them.
+func (c *franzConsumer) countDropped(pc *pc, n int64) {
+	c.telemetryBuilder.KafkaReceiverRecordsDropped.Add(
+		context.Background(), n, metric.WithAttributeSet(pc.attrs),
+	)
+}
+
+// processRecord runs the pipeline for one record with retries. It returns
+// skipped when the record was rejected and message marking marks it anyway.
+// The caller counts a skipped record as dropped once the mark passes it.
+// A cancelled retry of an already-marked record is skipped and still returns
+// the cancellation, so revocation can commit the mark and the drop is counted.
+func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool, err error) {
+	pc.telemetry.startCall()
+	defer func() {
+		pc.telemetry.finishCall(err)
+	}()
 	backOff := newExponentialBackOff(c.config.ErrorBackOff)
 
 	for {
-		err := c.consumeMessage(pc.ctx, record, pc.attrs)
+		err := c.consumeMessage(pc.ctx, record, pc.attrs, pc.telemetry)
 		if err == nil {
-			return nil // Successfully processed.
+			return false, nil // Successfully processed.
 		}
 		// In the future, with Consumer Share Groups, messages not processed
 		// within a configurable timeout, are re-delivered to the consumer in
@@ -806,7 +863,7 @@ func (c *franzConsumer) handleMessage(pc *pc, record *kgo.Record) error {
 				)
 				select {
 				case <-pc.ctx.Done():
-					return context.Cause(pc.ctx)
+					return !c.config.MessageMarking.After, context.Cause(pc.ctx)
 				case <-time.After(backOffDelay):
 					continue
 				}
@@ -818,13 +875,13 @@ func (c *franzConsumer) handleMessage(pc *pc, record *kgo.Record) error {
 
 		if c.config.MessageMarking.After && !c.shouldMarkOnError(pc, err) {
 			// Only return an error if messages are marked after successful processing.
-			return err
+			return false, err
 		}
 		pc.logger.Error("failed to consume message, skipping due to message_marking config",
 			zap.Error(err),
 			zap.Int64("offset", record.Offset),
 		)
-		return nil
+		return true, nil
 	}
 }
 

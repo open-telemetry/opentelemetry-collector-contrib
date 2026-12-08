@@ -28,21 +28,16 @@ This exporter supports sending OpenTelemetry data to [ClickHouse](https://clickh
 
 Note:
 **Batching Recommendation**
-For optimal performance, [ClickHouse recommends](https://clickhouse.com/docs/en/introduction/performance/#performance-when-inserting-data) inserting data in large batches:
+For optimal performance, ClickHouse recommends inserting data in large batches:
 > We recommend inserting data in packets of at least 5000 rows, or no more than a single request per second. When inserting to a MergeTree table from a tab-separated dump, the insertion speed can be from 50 to 200 MB/s.
 
-To achieve this natively, enable batching within the exporter's `sending_queue` configuration. You do not need to add the external `batch` processor to your collector pipeline. Relying on the exporter's internal batching is the recommended approach to avoid data-loss issues associated with the external processor.
-
-Enable it by adding a `batch` block inside `sending_queue`:
+Batching within the exporter's `sending_queue` is enabled by default. To tune it:
 
 ```yaml
 exporters:
   clickhouse:
     endpoint: tcp://127.0.0.1:9000
     sending_queue:
-      # num_consumers controls how many batches are inserted into ClickHouse
-      # concurrently.
-      num_consumers: 10
       batch:
         min_size: 5000      # rows per INSERT (items sizer); tune to your workload
         flush_timeout: 5s   # flush a partial batch after this delay
@@ -55,7 +50,7 @@ If you are migrating from a pipeline that uses the standalone `batch` processor,
 #### Official ClickHouse Plugin for Grafana
 
 The official [ClickHouse Datasource for Grafana](https://grafana.com/grafana/plugins/grafana-clickhouse-datasource/) contains features that integrate directly with this exporter.
-You can view associated [logs](https://clickhouse.com/docs/en/integrations/grafana/query-builder#logs) and [traces](https://clickhouse.com/docs/en/integrations/grafana/query-builder#traces), as well as visualize other queries such as tables and time series graphs. Learn [how to configure the OpenTelemetry integration](https://clickhouse.com/docs/en/integrations/grafana/config#opentelemetry).
+You can view associated logs and traces, as well as visualize other queries such as tables and time series graphs. Learn [how to configure the OpenTelemetry integration](https://clickhouse.com/docs/en/integrations/grafana/config#opentelemetry).
 
 #### Altinity's ClickHouse Plugin for Grafana
 
@@ -162,6 +157,14 @@ LIMIT 100;
 ```
 
 ### Traces
+
+> [!NOTE]
+> On ClickHouse 26.2 or newer, the traces table is created with `text` (full-text-search) indexes on
+> `TraceId`, the attribute map keys, and the attribute items columns; on older servers it falls back
+> to `bloom_filter` indexes. The table also exposes zero-storage
+> `ResourceAttributeItems`/`SpanAttributeItems` ALIAS columns that render attributes as `key=value`
+> arrays for exact-match lookups, e.g.
+> `WHERE has(SpanAttributeItems, 'peer.service=telemetrygen-server')`.
 
 - Find spans with specific attribute.
 
@@ -412,12 +415,12 @@ Processing:
 - `timeout` (default = 5s): The timeout for every attempt to send data to the backend.
 - `sending_queue`
     - `enabled` (default = true)
-    - `num_consumers` (default = 10): Number of concurrent consumers that dequeue and insert data into ClickHouse. Enabling `batch` does not reduce this parallelism, only the (cheap) queue reader becomes single-threaded, while inserts still run on up to `num_consumers` workers. Ignored if `enabled` is `false`.
+    - `num_consumers` (default = 10): Number of concurrent consumers that dequeue and insert data into ClickHouse. Enabling `batch` does not reduce this parallelism, only the (cheap) queue reader becomes single-threaded, while inserts still run on up to `num_consumers` workers. Ignored if `enabled` is `false`. Also used to size the ClickHouse client's connection pool unless they are set in the `endpoint` or `connection_params`.
     - `queue_size` (default = 1000): Maximum size of the queue, measured in `sizer` units. Data is dropped when the queue is full unless `block_on_overflow` is enabled.
     - `sizer` (default = `requests`): How `queue_size` is measured. One of `requests`, `items`, or `bytes`.
     - `block_on_overflow` (default = false): If `true`, waits for space when the queue is full instead of dropping data (applies backpressure to the pipeline).
     - `storage` (default = none): Name of a [storage extension](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/extension/storage/filestorage) for a persistent, crash-safe queue. When unset, the queue is in-memory and is lost on restart.
-    - `batch` (disabled by default): Batches data inside the sending queue. Add an empty `batch: {}` to enable it with the defaults below. This replaces the standalone `batch` processor; see the batching recommendation near the top of this document.
+    - `batch` (enabled by default): Batches data inside the sending queue.
         - `flush_timeout` (default = 200ms): Time after which a batch is sent regardless of size.
         - `min_size` (default = 8192): Minimum batch size before it is sent, in `batch.sizer` units.
         - `max_size` (default = 0): Maximum batch size; `0` means no limit. When set, larger batches are split, and it must be `>= min_size`.
@@ -473,7 +476,7 @@ If you already have tables created by a previous version of the exporter, you wi
 Here is an example of a command you can use to update your existing table (adjust database and table names as needed):
 
 ```sql
-ALTER TABLE otel.otel_logs ADD COLUMN IF NOT EXISTS EventName String CODEC(ZSTD(1));
+ALTER TABLE otel.otel_logs ADD COLUMN IF NOT EXISTS EventName String CODEC(ZSTD(3));
 ```
 
 To find the newest columns available check the `internal/sqltemplates` folder.
@@ -489,13 +492,16 @@ Here are some columns you can add to your table to update the schema:
 
 ```sql
 -- EventName
-ALTER TABLE otel.otel_logs ADD COLUMN IF NOT EXISTS EventName String CODEC(ZSTD(1));
+ALTER TABLE otel.otel_logs ADD COLUMN IF NOT EXISTS EventName String CODEC(ZSTD(3));
+
+-- ScopeAttributes. Map traces tables only.
+ALTER TABLE otel.otel_traces ADD COLUMN IF NOT EXISTS ScopeAttributes Map(LowCardinality(String), String) CODEC(ZSTD(3)) AFTER ScopeVersion;
 
 -- JSON tables only. These 3 columns are part of one feature, you must add all 3 at once.
 ALTER TABLE otel.otel_logs
-  ADD COLUMN IF NOT EXISTS ResourceAttributesKeys Array(LowCardinality(String)) CODEC(ZSTD(1)),
-  ADD COLUMN IF NOT EXISTS ScopeAttributesKeys Array(LowCardinality(String)) CODEC(ZSTD(1)),
-  ADD COLUMN IF NOT EXISTS LogAttributesKeys Array(LowCardinality(String)) CODEC(ZSTD(1)),
+  ADD COLUMN IF NOT EXISTS ResourceAttributesKeys Array(LowCardinality(String)) CODEC(ZSTD(3)),
+  ADD COLUMN IF NOT EXISTS ScopeAttributesKeys Array(LowCardinality(String)) CODEC(ZSTD(3)),
+  ADD COLUMN IF NOT EXISTS LogAttributesKeys Array(LowCardinality(String)) CODEC(ZSTD(3)),
   -- Optional indices
   ADD INDEX IF NOT EXISTS idx_res_attr_keys ResourceAttributesKeys TYPE bloom_filter(0.01) GRANULARITY 1,
   ADD INDEX IF NOT EXISTS idx_scope_attr_keys ScopeAttributesKeys TYPE bloom_filter(0.01) GRANULARITY 1,
@@ -503,8 +509,8 @@ ALTER TABLE otel.otel_logs
 
 -- JSON tables only. These 2 columns are part of one feature, you must add all 2 at once.
 ALTER TABLE otel.otel_traces
-  ADD COLUMN IF NOT EXISTS ResourceAttributesKeys Array(LowCardinality(String)) CODEC(ZSTD(1)),
-  ADD COLUMN IF NOT EXISTS SpanAttributesKeys  Array(LowCardinality(String)) CODEC(ZSTD(1)),
+  ADD COLUMN IF NOT EXISTS ResourceAttributesKeys Array(LowCardinality(String)) CODEC(ZSTD(3)),
+  ADD COLUMN IF NOT EXISTS SpanAttributesKeys  Array(LowCardinality(String)) CODEC(ZSTD(3)),
   -- Optional indices
   ADD INDEX IF NOT EXISTS idx_res_attr_keys ResourceAttributesKeys TYPE bloom_filter(0.01) GRANULARITY 1,
   ADD INDEX IF NOT EXISTS idx_span_attr_keys SpanAttributesKeys TYPE bloom_filter(0.01) GRANULARITY 1;

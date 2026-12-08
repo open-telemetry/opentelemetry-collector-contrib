@@ -86,6 +86,25 @@ func getAttributes(reader *sdkmetric.ManualReader, name string) ([]attribute.Set
 	return ret, err
 }
 
+func TestHeartbeatCounterOverrideUnit(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	const customName = "custom_heartbeat_count"
+	counter, err := heartbeatCounter(provider.Meter("test"), nil, map[string]string{
+		defaultHBSentMetricsName: customName,
+	}, defaultHBSentMetricsName, "number of heartbeats sent")
+	require.NoError(t, err)
+	counter.Add(t.Context(), 1)
+
+	var metrics metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &metrics))
+	require.Len(t, metrics.ScopeMetrics, 1)
+	require.Len(t, metrics.ScopeMetrics[0].Metrics, 1)
+	got := metrics.ScopeMetrics[0].Metrics[0]
+	assert.Equal(t, customName, got.Name)
+	assert.Equal(t, "{heartbeat}", got.Unit)
+}
+
 func Test_newHeartbeater_disabled(t *testing.T) {
 	config := createTestConfig(map[string]string{}, false)
 	config.Heartbeat.Interval = 0
@@ -126,7 +145,10 @@ func Test_Heartbeat_success(t *testing.T) {
 	for _, tt := range tests {
 		consumeLogsChan := make(chan plog.Logs, 10)
 		consumeFn := func(_ context.Context, ld plog.Logs) error {
-			consumeLogsChan <- ld
+			select {
+			case consumeLogsChan <- ld:
+			default:
+			}
 			return nil
 		}
 		reader := sdkmetric.NewManualReader()
@@ -147,9 +169,10 @@ func Test_Heartbeat_success(t *testing.T) {
 			assert.EventuallyWithT(t, func(tt *assert.CollectT) {
 				got, err = getMetricValue(reader, sentMetricsName)
 				require.NoError(tt, err)
-				assert.NotEmpty(tt, got)
+				if assert.NotEmpty(tt, got) {
+					assert.Positive(tt, got[0], "there should be at least one success metric datapoint")
+				}
 			}, time.Second, 10*time.Millisecond)
-			assert.Positive(t, got[0], "there should be at least one success metric datapoint")
 			attrs, err := getAttributes(reader, sentMetricsName)
 			require.NoError(t, err)
 			assert.Equal(t, attribute.NewSet(attribute.String(metricLabelKey, metricLabelVal)), attrs[0])
