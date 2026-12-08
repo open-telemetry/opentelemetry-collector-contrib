@@ -5,13 +5,16 @@ package googlecloudpubsubreceiver // import "github.com/open-telemetry/opentelem
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/googlecloudpubsubreceiver/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/googlecloudpubsubreceiver/internal/metadata"
 )
@@ -64,11 +67,16 @@ func (factory *pubsubReceiverFactory) ensureReceiver(settings receiver.Settings,
 	if err != nil {
 		return nil, err
 	}
+	reader, err := xcompression.NewReaderFactory().NewReader(configcompression.TypeGzip, configcompression.CompressionParams{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gzip reader: %w", err)
+	}
 	receiver = &pubsubReceiver{
 		settings:  settings,
 		obsrecv:   obsrecv,
 		userAgent: strings.ReplaceAll(rconfig.UserAgent, "{{version}}", settings.BuildInfo.Version),
 		config:    rconfig,
+		reader:    reader,
 	}
 	factory.receivers[config.(*Config)] = receiver
 	return receiver, nil

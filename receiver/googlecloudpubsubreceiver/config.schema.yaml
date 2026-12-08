@@ -34,7 +34,7 @@ properties:
   compression:
     description: Lock down the compression of the payload, leave empty for attribute
       based detection
-    type: string
+    $ref: go.opentelemetry.io/collector/config/configcompression.type
   encoding:
     description: Lock down the encoding of the payload, leave empty for attribute
       based detection

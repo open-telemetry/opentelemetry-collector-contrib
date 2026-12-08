@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"time"
 
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/googlecloudpubsubreceiver/internal"
@@ -36,7 +37,7 @@ type Config struct {
 	// Lock down the encoding of the payload, leave empty for attribute based detection
 	Encoding string `mapstructure:"encoding"`
 	// Lock down the compression of the payload, leave empty for attribute based detection
-	Compression string `mapstructure:"compression"`
+	Compression configcompression.Type `mapstructure:"compression"`
 
 	// Ignore errors when the configured encoder fails to decoding a PubSub messages
 	IgnoreEncodingError bool `mapstructure:"ignore_encoding_error"`

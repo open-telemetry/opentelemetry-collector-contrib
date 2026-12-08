@@ -1,0 +1,5 @@
+change_type: enhancement
+component: receiver/googlecloudpubsub
+note: Use the shared `pkg/xcompression` reader for gzip decompression, which reuses readers instead of creating one for every message.
+issues: [53568]
+change_logs: [user]
