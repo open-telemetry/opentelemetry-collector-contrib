@@ -1488,39 +1488,50 @@ func TestCalculateDeltaDatapoints_ExponentialHistogramDataPointSlice_OverflowAnd
 	defer require.NoError(t, shutdownEmfCalculators(emfCalcs))
 	dmd := generateDeltaMetricMetadata(false, "foo", false)
 
-	t.Run("scale <= -10 does not overflow float64 and marshals cleanly to JSON", func(t *testing.T) {
-		histogramDPS := pmetric.NewExponentialHistogramDataPointSlice()
-		histogramDP := histogramDPS.AppendEmpty()
-		histogramDP.SetScale(-10)
-		histogramDP.Positive().BucketCounts().FromRaw([]uint64{1, 2})
-		histogramDP.SetZeroCount(1)
-		histogramDP.Negative().BucketCounts().FromRaw([]uint64{1, 2})
-		histogramDP.SetCount(6)
+	for _, tc := range []struct {
+		name          string
+		scale, offset int32
+		lower, upper  float64
+	}{
+		{"scale -10 below one", -10, -1, math.Ldexp(1, -1024), 1},
+		{"scale -10 above one", -10, 0, 1, math.MaxFloat64},
+		{"scale -9 with large positive offset", -9, 1, math.Ldexp(1, 512), math.MaxFloat64},
+		{"scale 0 with large positive offset", 0, 1023, math.Ldexp(1, 1023), math.MaxFloat64},
+		{"scale 0 with subnormal bounds", 0, -1074, math.SmallestNonzeroFloat64, 2 * math.SmallestNonzeroFloat64},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			histogramDPS := pmetric.NewExponentialHistogramDataPointSlice()
+			histogramDP := histogramDPS.AppendEmpty()
+			histogramDP.SetScale(tc.scale)
+			histogramDP.Positive().SetOffset(tc.offset)
+			histogramDP.Positive().BucketCounts().FromRaw([]uint64{2})
+			histogramDP.Negative().SetOffset(tc.offset)
+			histogramDP.Negative().BucketCounts().FromRaw([]uint64{1})
+			histogramDP.SetCount(3)
+			histogramDP.SetSum(tc.lower)
 
-		slice := exponentialHistogramDataPointSlice{dmd, histogramDPS}
-		isStale, _ := slice.IsStaleNaNInf(0)
-		assert.True(t, isStale, "scale < -9 should be identified as stale/dropped before calculation")
+			slice := exponentialHistogramDataPointSlice{dmd, histogramDPS}
+			isStale, _ := slice.IsStaleNaNInf(0)
+			assert.False(t, isStale)
 
-		dps, retained := slice.CalculateDeltaDatapoints(0, "cloudwatch-otel", false, emfCalcs)
-		assert.True(t, retained)
-		require.Len(t, dps, 1)
-
-		cwHisto, ok := dps[0].value.(*cWMetricHistogram)
-		require.True(t, ok)
-
-		// Boundaries and values must not contain NaN or Inf
-		assert.False(t, math.IsInf(cwHisto.Min, 0))
-		assert.False(t, math.IsInf(cwHisto.Max, 0))
-		for _, v := range cwHisto.Values {
-			assert.False(t, math.IsInf(v, 0))
-			assert.False(t, math.IsNaN(v))
-		}
-
-		// Ensure JSON serialization succeeds without unsupported Inf values
-		bytes, err := json.Marshal(cwHisto)
-		require.NoError(t, err)
-		assert.NotEmpty(t, bytes)
-	})
+			dps, retained := slice.CalculateDeltaDatapoints(0, "cloudwatch-otel", false, emfCalcs)
+			require.True(t, retained)
+			require.Len(t, dps, 1)
+			cwHisto := dps[0].value.(*cWMetricHistogram)
+			_, err := json.Marshal(cwHisto)
+			require.NoError(t, err)
+			assert.Equal(t, tc.upper, cwHisto.Max)
+			assert.Equal(t, -tc.upper, cwHisto.Min)
+			midpoint := (tc.lower + tc.upper) / 2
+			if math.IsInf(midpoint, 1) {
+				midpoint = tc.lower/2 + tc.upper/2
+			}
+			assert.Equal(t, []float64{midpoint, -midpoint}, cwHisto.Values)
+			assert.Equal(t, []float64{2, 1}, cwHisto.Counts)
+			assert.EqualValues(t, 3, cwHisto.Count)
+			assert.Equal(t, tc.lower, cwHisto.Sum)
+		})
+	}
 
 	t.Run("preserves calculated bucket boundaries when Min and Max are unset", func(t *testing.T) {
 		histogramDPS := pmetric.NewExponentialHistogramDataPointSlice()
@@ -1758,7 +1769,7 @@ func TestIsStaleNaNInf_ExponentialHistogramDataPointSlice(t *testing.T) {
 			boolAssertFunc: assert.True,
 		},
 		{
-			name: "Exponential histogram with scale < -9 (overflow)",
+			name: "Exponential histogram with scale < -9 (valid)",
 			histogramDPS: func() pmetric.ExponentialHistogramDataPointSlice {
 				histogramDPS := pmetric.NewExponentialHistogramDataPointSlice()
 				histogramDP := histogramDPS.AppendEmpty()
@@ -1767,7 +1778,7 @@ func TestIsStaleNaNInf_ExponentialHistogramDataPointSlice(t *testing.T) {
 				histogramDP.Attributes().PutStr("label1", "value1")
 				return histogramDPS
 			}(),
-			boolAssertFunc: assert.True,
+			boolAssertFunc: assert.False,
 		},
 		{
 			name: "Exponential histogram with scale = -9 (valid)",
