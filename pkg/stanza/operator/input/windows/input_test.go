@@ -102,7 +102,9 @@ func TestInputStart_QueryWithMissingChannel(t *testing.T) {
 	input.ignoreChannelErrors = true
 	require.NoError(t, input.Start(testutil.NewMockPersister("")))
 	defer func() { require.NoError(t, input.Stop()) }()
-	assert.Equal(t, 1, logs.FilterMessageSnippet("skipping them").Len())
+	skipped := logs.FilterMessageSnippet("Skipping a channel").All()
+	require.Len(t, skipped, 1)
+	assert.Equal(t, "no-such-channel", skipped[0].ContextMap()["channel"])
 
 	require.Eventually(t, func() bool {
 		events, err := input.subscription.Read(1)
@@ -111,6 +113,31 @@ func TestInputStart_QueryWithMissingChannel(t *testing.T) {
 		}
 		return err == nil && len(events) > 0
 	}, 5*time.Second, 50*time.Millisecond, "expected events from the existing channel")
+}
+
+// TestInputStart_QueryWithOnlyMissingChannels ensures a query none of whose channels exist is not reported as a
+// subscription when ignore_channel_errors is enabled, the same as a missing single channel.
+func TestInputStart_QueryWithOnlyMissingChannels(t *testing.T) {
+	query := `<QueryList><Query Id="0"><Select Path="no-such-channel">*</Select><Select Path="no-such-channel-either">*</Select></Query></QueryList>`
+	core, logs := observer.New(zap.WarnLevel)
+	input := newInput(component.TelemetrySettings{Logger: zap.New(core)})
+	input.query = &query
+	input.ignoreChannelErrors = true
+	input.pollInterval = time.Hour
+
+	require.NoError(t, input.Start(testutil.NewMockPersister("")))
+	defer func() { require.NoError(t, input.Stop()) }()
+
+	assert.Zero(t, logs.FilterMessageSnippet("Skipping a channel").Len())
+	failed := logs.FilterMessage("failed to open local subscription").All()
+	require.Len(t, failed, 1)
+	var openErr error
+	for _, field := range failed[0].Context {
+		if field.Key == "error" {
+			openErr, _ = field.Interface.(error)
+		}
+	}
+	assert.ErrorIs(t, openErr, windows.ERROR_EVT_CHANNEL_NOT_FOUND)
 }
 
 // TestInputStart_RemoteSubscriptionError ensures the input correctly handles remote subscription errors asynchronously.
