@@ -2159,6 +2159,43 @@ func TestTailStorageTakeErrorDropsTraceState(t *testing.T) {
 	}
 }
 
+func TestTailStorageEmptyTakeDropsTraceState(t *testing.T) {
+	enableTailStorageFeatureGateForTest(t)
+
+	controller := newTestTSPController()
+	sink := new(consumertest.TracesSink)
+
+	cfg := Config{
+		DecisionWait:     defaultTestDecisionWait,
+		NumTraces:        defaultNumTraces,
+		SamplingStrategy: samplingStrategyTraceComplete,
+		PolicyCfgs:       testPolicy,
+		TailStorageID:    &testExtensionID,
+		Options:          []Option{withTestController(controller)},
+	}
+
+	// A failed Append leaves nothing in storage, so the decision tick takes
+	// an empty trace.
+	host := &extensionHost{
+		extension: &extension{appendErr: errors.New("boom")},
+	}
+	p, err := newTracesProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), sink, cfg)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), host))
+
+	require.NoError(t, p.ConsumeTraces(t.Context(), simpleTraces()))
+	controller.waitForTick()
+	controller.waitForTick()
+
+	require.NoError(t, p.Shutdown(t.Context()))
+
+	tsp := shard0(p)
+	assert.Empty(t, sink.AllTraces())
+	assert.Positive(t, host.extension.takeCount, "tail storage must be read on the decision tick")
+	assert.Empty(t, tsp.idToTrace, "trace state must be dropped when tail storage has no spans")
+	assert.Zero(t, tsp.deleteTraceQueue.Len(), "delete queue must be cleaned when tail storage has no spans")
+}
+
 func TestTailStorageExtensionNotConfigured(t *testing.T) {
 	controller := newTestTSPController()
 	msp := new(consumertest.TracesSink)
@@ -2244,6 +2281,7 @@ type extension struct {
 	cfg        map[string]any
 	storage    tailstorageextension.TailStorage
 	takeErr    error
+	appendErr  error
 	appendCount,
 	takeCount,
 	takeManyCount,
@@ -2272,6 +2310,9 @@ func (e *extension) ensureStorage() {
 func (e *extension) Append(traceID pcommon.TraceID, td ptrace.Traces) error {
 	e.ensureStorage()
 	e.appendCount++
+	if e.appendErr != nil {
+		return e.appendErr
+	}
 	return e.storage.Append(traceID, td)
 }
 

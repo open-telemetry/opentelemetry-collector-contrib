@@ -796,6 +796,8 @@ func (tsp *tailSamplingSpanProcessor) samplingPolicyOnTick() bool {
 		}
 		if allSpans[i].ResourceSpans().Len() == 0 {
 			metrics.idNotFoundOnMapCount++
+			// The trace leaves the batcher here, so nothing would decide it again.
+			tsp.dropTrace(p.id, time.Now())
 			continue
 		}
 
