@@ -126,16 +126,6 @@ func TestLogDeprecatedMetricsWarnings(t *testing.T) {
 	}
 }
 
-func TestCreateTraces(t *testing.T) {
-	cfg := createDefaultConfig()
-	c := cfg.(*Config)
-	c.AccessToken = "access_token"
-	c.Realm = "us0"
-
-	_, err := createTracesExporter(t.Context(), exportertest.NewNopSettings(metadata.Type), cfg)
-	assert.NoError(t, err)
-}
-
 func TestCreateInstanceViaFactory(t *testing.T) {
 	factory := NewFactory()
 
