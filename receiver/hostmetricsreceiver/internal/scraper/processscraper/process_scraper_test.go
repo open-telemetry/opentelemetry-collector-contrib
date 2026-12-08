@@ -87,10 +87,6 @@ func TestScrape(t *testing.T) {
 	for _, test := range testCases {
 		t.Run(test.name, func(t *testing.T) {
 			metricsBuilderConfig := metadata.NewDefaultMetricsBuilderConfig()
-			if runtime.GOOS == "darwin" {
-				// disable darwin unsupported default metric
-				metricsBuilderConfig.Metrics.ProcessDiskIo.Enabled = false
-			}
 
 			if test.mutateMetricsConfig != nil {
 				test.mutateMetricsConfig(t, &metricsBuilderConfig.Metrics)
@@ -813,7 +809,6 @@ func TestScrapeMetrics_ProcessErrors(t *testing.T) {
 		},
 		{
 			name:            "IO Counters Error",
-			osFilter:        []string{"darwin"},
 			ioCountersError: errors.New("err7"),
 			expectedError:   `error reading disk usage for process "test" (pid 1): err7`,
 		},
@@ -922,9 +917,7 @@ func TestScrapeMetrics_ProcessErrors(t *testing.T) {
 			if runtime.GOOS != "darwin" {
 				enableOptionalMetrics(&metricsBuilderConfig.Metrics)
 			} else {
-				// disable darwin unsupported default metric
 				metricsBuilderConfig.Metrics.ProcessUptime.Enabled = true
-				metricsBuilderConfig.Metrics.ProcessDiskIo.Enabled = false
 			}
 
 			// If not on Linux, don't bother collecting a metric that
@@ -1017,7 +1010,7 @@ func getExpectedLengthOfReturnedMetrics(nameError, exeError, timeError, memError
 	if memPercentError == nil && runtime.GOOS != "darwin" {
 		expectedLen += memoryUtilizationMetricsLen
 	}
-	if diskError == nil && runtime.GOOS != "darwin" {
+	if diskError == nil {
 		expectedLen += diskMetricsLen
 	}
 
@@ -1061,7 +1054,7 @@ func getExpectedScrapeFailures(nameError, exeError, timeError, memError, memPerc
 
 	// excluding unsupported metrics from darwin 'metricsLen'
 	if runtime.GOOS == "darwin" {
-		darwinMetricsLen := cpuMetricsLen + memoryMetricsLen + uptimeMetricsLen
+		darwinMetricsLen := cpuMetricsLen + memoryMetricsLen + diskMetricsLen + uptimeMetricsLen
 		return darwinMetricsLen - expectedMetricsLen
 	}
 
@@ -1071,6 +1064,39 @@ func getExpectedScrapeFailures(nameError, exeError, timeError, memError, memPerc
 	}
 
 	return metricsLen - expectedMetricsLen
+}
+
+func TestScrapeMetrics_MuteProcessIOError(t *testing.T) {
+	testCases := []struct {
+		name string
+		mute bool
+	}{
+		{name: "muted", mute: true},
+		{name: "unmuted", mute: false},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.name, func(t *testing.T) {
+			config := &Config{MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(), MuteProcessIOError: test.mute}
+			scraper, err := newProcessScraper(scrapertest.NewNopSettings(metadata.Type), config)
+			require.NoError(t, err)
+			require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
+
+			handleMock := &processHandleMock{}
+			handleMock.On("IOCountersWithContext", mock.Anything).Return((*process.IOCountersStat)(nil), errors.New("operation not permitted"))
+			initDefaultsHandleMock(t, handleMock)
+			scraper.getProcessHandles = func(context.Context) (processHandles, error) {
+				return &processHandlesMock{handles: []*processHandleMock{handleMock}}, nil
+			}
+
+			_, err = scraper.scrape(t.Context())
+			if test.mute {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, `error reading disk usage for process "processname" (pid 1): operation not permitted`)
+			}
+		})
+	}
 }
 
 func TestScrapeMetrics_MuteErrorFlags(t *testing.T) {
@@ -1152,13 +1178,7 @@ func TestScrapeMetrics_MuteErrorFlags(t *testing.T) {
 			skipProcessNameError: true,
 			muteProcessExeError:  true,
 			muteProcessNameError: true,
-			expectedCount: func() int {
-				if runtime.GOOS == "darwin" {
-					// disk.io is not collected on darwin
-					return 3
-				}
-				return 4
-			}(),
+			expectedCount:        4,
 		},
 		{
 			name:                 "Process User Error Unmuted",
@@ -1169,13 +1189,7 @@ func TestScrapeMetrics_MuteErrorFlags(t *testing.T) {
 			expectedError: func() string {
 				return fmt.Sprintf("error reading username for process \"processname\" (pid 1): %v", processNameError)
 			}(),
-			expectedCount: func() int {
-				if runtime.GOOS == "darwin" {
-					// disk.io is not collected on darwin
-					return 3
-				}
-				return 4
-			}(),
+			expectedCount: 4,
 		},
 		{
 			name:                 "All Process Errors Muted",
@@ -1193,13 +1207,7 @@ func TestScrapeMetrics_MuteErrorFlags(t *testing.T) {
 			muteProcessExeError:  true,
 			muteProcessNameError: true,
 			muteProcessAllErrors: true,
-			expectedCount: func() int {
-				if runtime.GOOS == "darwin" {
-					// disk.io is not collected on darwin
-					return 3
-				}
-				return 4
-			}(),
+			expectedCount:        4,
 		},
 	}
 
