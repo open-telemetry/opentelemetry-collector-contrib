@@ -275,6 +275,7 @@ func TestConfigValidateNumShards(t *testing.T) {
 
 			cfg := &Config{
 				SamplingStrategy: samplingStrategyTraceComplete,
+				NumTraces:        defaultNumTraces,
 				NumShards:        tc.numShards,
 				TailStorageID:    tc.tailStorage,
 			}
@@ -288,6 +289,14 @@ func TestConfigValidateNumShards(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestConfigValidateNumTraces(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	require.NoError(t, cfg.Validate())
+
+	cfg.NumTraces = 0
+	require.ErrorContains(t, cfg.Validate(), "num_traces")
 }
 
 func TestConfigValidateTailStorageFeatureGate(t *testing.T) {
@@ -331,6 +340,7 @@ func TestConfigValidateTailStorageFeatureGate(t *testing.T) {
 
 			cfg := &Config{
 				SamplingStrategy: samplingStrategyTraceComplete,
+				NumTraces:        defaultNumTraces,
 				TailStorageID:    tc.tailStorage,
 			}
 

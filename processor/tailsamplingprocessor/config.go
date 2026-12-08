@@ -401,6 +401,10 @@ func (cfg *Config) Validate() error {
 		)
 	}
 
+	if cfg.NumTraces == 0 {
+		return errors.New("num_traces must be greater than 0")
+	}
+
 	if cfg.NumShards > maxNumShards {
 		return fmt.Errorf("num_shards (%d) must not exceed %d", cfg.NumShards, maxNumShards)
 	}
