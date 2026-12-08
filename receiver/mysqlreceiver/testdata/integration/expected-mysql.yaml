@@ -184,7 +184,7 @@ resourceMetrics:
                   startTimeUnixNano: "1674545255370693000"
                   timeUnixNano: "1674545265375344000"
               isMonotonic: true
-            unit: "{write}"
+            unit: "1"
           - description: The number of requests to various MySQL handlers.
             name: mysql.handlers
             sum:
@@ -555,7 +555,7 @@ resourceMetrics:
                   startTimeUnixNano: "1674545255370693000"
                   timeUnixNano: "1674545265375344000"
               isMonotonic: true
-            unit: "{lock}"
+            unit: "1"
           - description: The number of InnoDB row operations.
             name: mysql.row_operations
             sum:
@@ -625,7 +625,7 @@ resourceMetrics:
                   startTimeUnixNano: "1674545255370693000"
                   timeUnixNano: "1674545265375344000"
               isMonotonic: true
-            unit: "{sort}"
+            unit: "1"
           - description: The state of MySQL threads.
             name: mysql.threads
             sum:

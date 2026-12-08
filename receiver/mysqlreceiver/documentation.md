@@ -90,7 +90,7 @@ The number of writes to the InnoDB doublewrite buffer.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| {write} | Sum | Int | Cumulative | true | Development |
+| 1 | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -252,7 +252,7 @@ The number of InnoDB row locks.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| {lock} | Sum | Int | Cumulative | true | Development |
+| 1 | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -280,7 +280,7 @@ The number of MySQL sorts.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| {sort} | Sum | Int | Cumulative | true | Development |
+| 1 | Sum | Int | Cumulative | true | Development |
 
 #### Attributes
 
@@ -652,7 +652,7 @@ The number of slow queries.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| {query} | Sum | Int | Cumulative | true | Development |
+| {statement} | Sum | Int | Cumulative | true | Development |
 
 ### mysql.replica.sql_delay
 
@@ -721,7 +721,7 @@ Summary of current and recent statement events.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| {event} | Sum | Int | Cumulative | false | Development |
+| 1 | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 

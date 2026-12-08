@@ -362,7 +362,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "{write}"
+            unit: "1"
           - description: The number of currently open files.
             gauge:
               dataPoints:
@@ -1060,7 +1060,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "{query}"
+            unit: "{statement}"
           - description: The number of seconds that the replica must lag the source.
             name: mysql.replica.sql_delay
             sum:
@@ -1132,7 +1132,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "{lock}"
+            unit: "1"
           - description: The number of InnoDB row operations.
             name: mysql.row_operations
             sum:
@@ -1202,7 +1202,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "{sort}"
+            unit: "1"
           - description: Summary of current and recent statement events.
             name: mysql.statement_event.count
             sum:
@@ -1368,7 +1368,7 @@ resourceMetrics:
                         stringValue: otel
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "{event}"
+            unit: "1"
           - description: The total wait time of the summarized timed events.
             name: mysql.statement_event.wait.time
             sum:

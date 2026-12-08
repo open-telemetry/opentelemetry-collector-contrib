@@ -2357,7 +2357,7 @@ type metricMysqlDoubleWrites struct {
 func (m *metricMysqlDoubleWrites) init() {
 	m.data.SetName("mysql.double_writes")
 	m.data.SetDescription("The number of writes to the InnoDB doublewrite buffer.")
-	m.data.SetUnit("{write}")
+	m.data.SetUnit("1")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -4814,7 +4814,7 @@ type metricMysqlQuerySlowCount struct {
 func (m *metricMysqlQuerySlowCount) init() {
 	m.data.SetName("mysql.query.slow.count")
 	m.data.SetDescription("The number of slow queries.")
-	m.data.SetUnit("{query}")
+	m.data.SetUnit("{statement}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -5116,7 +5116,7 @@ type metricMysqlRowLocks struct {
 func (m *metricMysqlRowLocks) init() {
 	m.data.SetName("mysql.row_locks")
 	m.data.SetDescription("The number of InnoDB row locks.")
-	m.data.SetUnit("{lock}")
+	m.data.SetUnit("1")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -5402,7 +5402,7 @@ type metricMysqlSorts struct {
 func (m *metricMysqlSorts) init() {
 	m.data.SetName("mysql.sorts")
 	m.data.SetDescription("The number of MySQL sorts.")
-	m.data.SetUnit("{sort}")
+	m.data.SetUnit("1")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -5495,7 +5495,7 @@ type metricMysqlStatementEventCount struct {
 func (m *metricMysqlStatementEventCount) init() {
 	m.data.SetName("mysql.statement_event.count")
 	m.data.SetDescription("Summary of current and recent statement events.")
-	m.data.SetUnit("{event}")
+	m.data.SetUnit("1")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)

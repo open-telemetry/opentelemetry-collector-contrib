@@ -528,7 +528,7 @@ metrics:
     enabled: true
     description: The number of writes to the InnoDB doublewrite buffer.
     stability: development
-    unit: "{write}"
+    unit: "1"
     sum:
       value_type: int
       input_type: string
@@ -859,7 +859,7 @@ metrics:
     enabled: false
     description: The number of slow queries.
     stability: development
-    unit: "{query}"
+    unit: "{statement}"
     sum:
       value_type: int
       input_type: string
@@ -905,7 +905,7 @@ metrics:
     enabled: true
     description: The number of InnoDB row locks.
     stability: development
-    unit: "{lock}"
+    unit: "1"
     sum:
       value_type: int
       input_type: string
@@ -943,7 +943,7 @@ metrics:
     enabled: true
     description: The number of MySQL sorts.
     stability: development
-    unit: "{sort}"
+    unit: "1"
     sum:
       value_type: int
       input_type: string
@@ -954,7 +954,7 @@ metrics:
     enabled: false
     description: Summary of current and recent statement events.
     stability: development
-    unit: "{event}"
+    unit: "1"
     sum:
       value_type: int
       monotonic: false
