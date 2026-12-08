@@ -114,7 +114,7 @@ components:
         - groupbyattrs
         - groupbytrace
         - interval
-        - isolationforest
+        - isolation_forest
         - k8s_attributes
         - log_dedup
         - metric_start_time
