@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -428,6 +430,7 @@ func TestEncodingWithCompressionConfig(t *testing.T) {
 	receiver.obsrecv = obsrecv
 	receiver.config.Encoding = "otlp_proto_trace"
 	receiver.config.Compression = "gzip"
+	receiver.reader = newTestReceiver(t).reader
 	receiver.tracesConsumer = traceSink
 	assert.NoError(t, receiver.Start(ctx, fakeHost{}))
 
@@ -567,4 +570,51 @@ func TestHandleLogEncodingErrorIgnored(t *testing.T) {
 	entry := debugLogs.All()[0]
 	assert.Equal(t, "failed to decode pubsub message for logs", entry.Message)
 	assert.Equal(t, "msg-ignored-001", entry.ContextMap()["message_id"])
+}
+
+func newTestReceiver(tb testing.TB) *pubsubReceiver {
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig().(*Config)
+	cfg.Subscription = "projects/my-project/subscriptions/otlp"
+	created, err := factory.CreateLogs(tb.Context(), receivertest.NewNopSettings(metadata.Type), cfg, consumertest.NewNop())
+	require.NoError(tb, err)
+	return created.(*pubsubReceiver)
+}
+
+func gzipBytes(tb testing.TB, data []byte) []byte {
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	_, err := w.Write(data)
+	require.NoError(tb, err)
+	require.NoError(tb, w.Close())
+	return buf.Bytes()
+}
+
+func TestDecompress(t *testing.T) {
+	recv := newTestReceiver(t)
+
+	raw := []byte("not compressed")
+	got, err := recv.decompress(raw, uncompressed)
+	require.NoError(t, err)
+	assert.Equal(t, raw, got)
+
+	// The handlers for all signals share one reader, so calls overlap.
+	var wg sync.WaitGroup
+	for i := range 8 {
+		payload := bytes.Repeat([]byte("payload "+strconv.Itoa(i)+" "), 200*(i+1))
+		compressed := gzipBytes(t, payload)
+		wg.Go(func() {
+			decompressed, decompressErr := recv.decompress(compressed, gZip)
+			assert.NoError(t, decompressErr)
+			assert.Equal(t, payload, decompressed)
+		})
+	}
+	wg.Wait()
+
+	_, err = recv.decompress([]byte("not gzip"), gZip)
+	require.Error(t, err)
+
+	compressed := gzipBytes(t, bytes.Repeat([]byte("truncated "), 100))
+	_, err = recv.decompress(compressed[:len(compressed)/2], gZip)
+	require.Error(t, err)
 }

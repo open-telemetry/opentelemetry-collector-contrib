@@ -5,11 +5,9 @@ package googlecloudpubsubreceiver // import "github.com/open-telemetry/opentelem
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 
@@ -26,6 +24,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/googlecloudpubsubreceiver/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/googlecloudpubsubreceiver/internal/metadata"
 )
@@ -46,6 +45,7 @@ type pubsubReceiver struct {
 	handler            *internal.StreamHandler
 	startOnce          sync.Once
 	telemetryBuilder   *metadata.TelemetryBuilder
+	reader             xcompression.Reader
 }
 
 type buildInEncoding int
@@ -215,19 +215,19 @@ func (receiver *pubsubReceiver) Shutdown(_ context.Context) error {
 	return client.Close()
 }
 
-func decompress(payload []byte, compression buildInCompression) ([]byte, error) {
+func (receiver *pubsubReceiver) decompress(payload []byte, compression buildInCompression) ([]byte, error) {
 	if compression == gZip {
-		reader, err := gzip.NewReader(bytes.NewReader(payload))
-		if err != nil {
+		var buf bytes.Buffer
+		if _, err := receiver.reader.DecompressBytes(&buf, payload); err != nil {
 			return nil, err
 		}
-		return io.ReadAll(reader)
+		return buf.Bytes(), nil
 	}
 	return payload, nil
 }
 
 func (receiver *pubsubReceiver) handleTrace(ctx context.Context, message *pubsubpb.ReceivedMessage, compression buildInCompression) error {
-	payload, err := decompress(message.Message.Data, compression)
+	payload, err := receiver.decompress(message.Message.Data, compression)
 	if err != nil {
 		return err
 	}
@@ -252,7 +252,7 @@ func (receiver *pubsubReceiver) handleTrace(ctx context.Context, message *pubsub
 }
 
 func (receiver *pubsubReceiver) handleMetric(ctx context.Context, message *pubsubpb.ReceivedMessage, compression buildInCompression) error {
-	payload, err := decompress(message.Message.Data, compression)
+	payload, err := receiver.decompress(message.Message.Data, compression)
 	if err != nil {
 		return err
 	}
@@ -277,7 +277,7 @@ func (receiver *pubsubReceiver) handleMetric(ctx context.Context, message *pubsu
 }
 
 func (receiver *pubsubReceiver) handleLog(ctx context.Context, message *pubsubpb.ReceivedMessage, compression buildInCompression) error {
-	payload, err := decompress(message.Message.Data, compression)
+	payload, err := receiver.decompress(message.Message.Data, compression)
 	if err != nil {
 		return err
 	}
