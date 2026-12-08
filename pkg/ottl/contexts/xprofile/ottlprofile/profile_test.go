@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pprofile"
 
@@ -115,7 +116,7 @@ func Test_newPathGetSetter(t *testing.T) {
 			cacheGetter := func(_ *TransformContext) pcommon.Map {
 				return testCache
 			}
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			profile := createProfileTelemetry()
@@ -209,7 +210,7 @@ func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			got, err := accessor.Get(t.Context(), ctx)
@@ -231,7 +232,7 @@ func createProfileTelemetry() pprofile.Profile {
 func Test_WithCache(t *testing.T) {
 	cachetest.TestWithCache(t, cachetest.Context[*TransformContext, TransformContextOption]{
 		Name:                 ContextName,
-		PathExpressionParser: pathExpressionParser(getCache),
+		PathExpressionParser: pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings()),
 		NewTransformContext: func(options ...TransformContextOption) *TransformContext {
 			return NewTransformContext(pprofile.NewResourceProfiles(), pprofile.NewScopeProfiles(), pprofile.NewProfile(), pprofile.NewProfilesDictionary(), options...)
 		},
