@@ -1,0 +1,90 @@
+resourceLogs:
+  - resource:
+      attributes:
+        - key: gcp.project
+          value:
+            stringValue: example-project
+        - key: cloud.resource_id
+          value:
+            stringValue: cloudaudit.googleapis.com%2Factivity
+        - key: gcp.resource_type
+          value:
+            stringValue: gce_instance
+        - key: gcp.label.instance_id
+          value:
+            stringValue: "1"
+        - key: gcp.label.zone
+          value:
+            stringValue: europe-west1-b
+        - key: gcp.label.project_id
+          value:
+            stringValue: example-project
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: log.record.uid
+                value:
+                  stringValue: activity-example-1
+              - key: gcp.audit.service.name
+                value:
+                  stringValue: compute.googleapis.com
+              - key: gcp.audit.method.name
+                value:
+                  stringValue: v1.compute.instances.insert
+              - key: client.address
+                value:
+                  stringValue: 203.0.113.1
+              - key: user_agent.original
+                value:
+                  stringValue: google-cloud-sdk gcloud/1.0.0
+              - key: gcp.audit.resource.name
+                value:
+                  stringValue: projects/example-project/zones/europe-west1-b/instances/example-instance
+              - key: user.email
+                value:
+                  stringValue: user@example.com
+              - key: gcp.audit.request.payload
+                value:
+                  kvlistValue:
+                    values:
+                      - key: '@type'
+                        value:
+                          stringValue: type.googleapis.com/compute.instances.insert
+                      - key: name
+                        value:
+                          stringValue: example-instance
+                      - key: machineType
+                        value:
+                          stringValue: projects/example-project/zones/europe-west1-b/machineTypes/e2-small
+              - key: gcp.audit.response.payload
+                value:
+                  kvlistValue:
+                    values:
+                      - key: operationType
+                        value:
+                          stringValue: insert
+                      - key: status
+                        value:
+                          stringValue: RUNNING
+                      - key: targetLink
+                        value:
+                          stringValue: https://www.googleapis.com/compute/v1/projects/example-project/zones/europe-west1-b/instances/example-instance
+                      - key: '@type'
+                        value:
+                          stringValue: type.googleapis.com/operation
+                      - key: id
+                        value:
+                          stringValue: "1"
+                      - key: name
+                        value:
+                          stringValue: operation-example
+            body: {}
+            observedTimeUnixNano: "1755262578095662412"
+            severityNumber: 10
+            severityText: NOTICE
+            timeUnixNano: "1755262577261620203"
+        scope:
+          attributes:
+            - key: encoding.format
+              value:
+                stringValue: gcp.auditlog
