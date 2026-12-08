@@ -79,6 +79,11 @@ properties:
       are used. ClickHouse v25+ is recommended for reliable JSON support. You may
       also need to add `enable_json_type=1` to your endpoint or connection_params.
     type: boolean
+  json_complex_attributes_as_strings:
+    description: JSONComplexAttributesAsStrings stores map attribute values, and array
+      attribute values holding maps or arrays, as JSON strings, so each attribute
+      is a single path in the JSON column. Only applies when JSON is true.
+    type: boolean
   logs_table_name:
     description: LogsTableName is the table name for logs. default is `otel_logs`.
     type: string

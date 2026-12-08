@@ -143,6 +143,86 @@ func TestUniqueFlattenedAttributes(t *testing.T) {
 	})
 }
 
+func complexAttributes() pcommon.Map {
+	m := pcommon.NewMap()
+	m.PutStr("str", "v")
+	m.PutInt("int", 1)
+	args := m.PutEmptyMap("args")
+	args.PutStr("command", "ls")
+	args.PutEmptyMap("opts").PutInt("n", 1)
+	m.PutEmptySlice("messages").AppendEmpty().SetEmptyMap().PutStr("role", "user")
+	nested := m.PutEmptySlice("nested").AppendEmpty().SetEmptySlice()
+	nested.AppendEmpty().SetInt(1)
+	nested.AppendEmpty().SetInt(2)
+	reasons := m.PutEmptySlice("reasons")
+	reasons.AppendEmpty().SetStr("stop")
+	reasons.AppendEmpty().SetStr("length")
+	m.PutEmptyMap("empty")
+	dotted := m.PutEmptyMap("dotted")
+	dotted.PutInt("a.b", 1)
+	dotted.PutEmpty("z")
+	return m
+}
+
+func TestAttributesToJSON(t *testing.T) {
+	t.Run("empty map", func(t *testing.T) {
+		for _, complexAsStrings := range []bool{false, true} {
+			b, err := AttributesToJSON(pcommon.NewMap(), complexAsStrings)
+			require.NoError(t, err)
+			require.JSONEq(t, `{}`, string(b))
+		}
+	})
+
+	t.Run("complex values nested", func(t *testing.T) {
+		b, err := AttributesToJSON(complexAttributes(), false)
+		require.NoError(t, err)
+		require.JSONEq(t, `{
+			"str": "v",
+			"int": 1,
+			"args": {"command": "ls", "opts": {"n": 1}},
+			"messages": [{"role": "user"}],
+			"nested": [[1, 2]],
+			"reasons": ["stop", "length"],
+			"empty": {},
+			"dotted": {"a.b": 1, "z": null}
+		}`, string(b))
+	})
+
+	t.Run("complex values as strings", func(t *testing.T) {
+		b, err := AttributesToJSON(complexAttributes(), true)
+		require.NoError(t, err)
+		require.JSONEq(t, `{
+			"str": "v",
+			"int": 1,
+			"args": "{\"command\":\"ls\",\"opts\":{\"n\":1}}",
+			"messages": "[{\"role\":\"user\"}]",
+			"nested": "[[1,2]]",
+			"reasons": ["stop", "length"],
+			"empty": "{}",
+			"dotted": "{\"a.b\":1,\"z\":null}"
+		}`, string(b))
+	})
+}
+
+func TestUniqueAttributeKeys(t *testing.T) {
+	t.Run("empty map returns nil", func(t *testing.T) {
+		require.Nil(t, UniqueAttributeKeys(pcommon.NewMap(), false))
+		require.Nil(t, UniqueAttributeKeys(pcommon.NewMap(), true))
+	})
+
+	t.Run("flattened paths", func(t *testing.T) {
+		require.Equal(t,
+			[]string{"args.command", "args.opts.n", "dotted.a.b", "dotted.z", "int", "messages", "nested", "reasons", "str"},
+			UniqueAttributeKeys(complexAttributes(), false))
+	})
+
+	t.Run("top-level keys with complex values as strings", func(t *testing.T) {
+		require.Equal(t,
+			[]string{"args", "dotted", "empty", "int", "messages", "nested", "reasons", "str"},
+			UniqueAttributeKeys(complexAttributes(), true))
+	})
+}
+
 func BenchmarkUniqueFlattenedAttributes(b *testing.B) {
 	m := pcommon.NewMap()
 

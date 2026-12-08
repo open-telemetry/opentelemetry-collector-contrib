@@ -234,6 +234,8 @@ func testIntegrationWithImage(t *testing.T, clickhouseImage string) {
 	t.Run("TestLogsJSONExporterSchemaFeatures", testProtocolsMapBody(testLogsJSONExporterSchemaFeatures))
 	t.Run("TestTracesJSONExporter", testProtocols(testTracesJSONExporter, false))
 	t.Run("TestTracesJSONExporterSchemaFeatures", testProtocols(testTracesJSONExporterSchemaFeatures, false))
+	t.Run("TestLogsJSONExporterComplexAttributesAsStrings", testProtocols(testLogsJSONExporterComplexAttributesAsStrings, false))
+	t.Run("TestTracesJSONExporterComplexAttributesAsStrings", testProtocols(testTracesJSONExporterComplexAttributesAsStrings, false))
 	t.Run("TestLogsCombinedExporter", testProtocolsMapBody(testLogsCombinedExporter))
 	t.Run("TestTracesCombinedExporter", testProtocols(testTracesCombinedExporter, false))
 
