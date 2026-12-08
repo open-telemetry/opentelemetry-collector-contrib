@@ -255,7 +255,6 @@ func TestLoadConfig(t *testing.T) {
 				cfg.PartitionProcessing.MaxInFlight.Records = 4
 				cfg.PartitionProcessing.MaxInFlight.Bytes = 33554432
 				cfg.PartitionProcessing.MaxInFlight.Window = InFlightWindowCrossFetch
-				cfg.PartitionProcessing.DrainTimeout = 10 * time.Second
 				return cfg
 			}(),
 		},
@@ -266,14 +265,6 @@ func TestLoadConfig(t *testing.T) {
 		{
 			name:        "kafka/invalid_partition_processing_negative_max_in_flight_bytes",
 			expectedErr: "partition_processing.max_in_flight.bytes must not be negative",
-		},
-		{
-			name:        "kafka/invalid_partition_processing_negative_drain_timeout",
-			expectedErr: "partition_processing.drain_timeout must not be negative",
-		},
-		{
-			name:        "kafka/invalid_partition_processing_drain_timeout_above_rebalance_timeout",
-			expectedErr: "partition_processing.drain_timeout must be below the 1m0s consumer group rebalance timeout",
 		},
 		{
 			name:        "kafka/invalid_partition_processing_cross_fetch_without_bytes",
