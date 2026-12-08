@@ -26,3 +26,21 @@ func TestCreateSystemScraper(t *testing.T) {
 		assert.Nil(t, scraper)
 	}
 }
+
+func TestIsSupportedOS(t *testing.T) {
+	for goos, want := range map[string]bool{
+		"linux":     true,
+		"windows":   true,
+		"darwin":    true,
+		"aix":       true,
+		"freebsd":   true,
+		"openbsd":   true,
+		"netbsd":    true,
+		"dragonfly": false,
+		"solaris":   false,
+	} {
+		t.Run(goos, func(t *testing.T) {
+			assert.Equal(t, want, isSupportedOS(goos))
+		})
+	}
+}
