@@ -69,9 +69,11 @@ func marshalPartitionBuckets[T, R any](
 	build func([]R) T,
 	marshal func(T, func([]byte, []byte)) error,
 	yield func(kgo.Record),
+	unitDone func(T),
 ) error {
 	for destination, bucket := range buckets {
-		err := marshal(build(bucket.refs), func(_, value []byte) {
+		data := build(bucket.refs)
+		err := marshal(data, func(_, value []byte) {
 			yield(kgo.Record{
 				Topic: destination.topic,
 				Key:   bucket.key,
@@ -84,6 +86,7 @@ func marshalPartitionBuckets[T, R any](
 		if err != nil {
 			return fmt.Errorf("error exporting to topic %q: %w", destination.topic, err)
 		}
+		unitDone(data)
 	}
 	return nil
 }
@@ -99,6 +102,7 @@ func (e *kafkaTracesMessenger) partitionAwareRecords(
 	td ptrace.Traces,
 	partitioner *partitionAwarePartitioner,
 	yield func(kgo.Record),
+	unitDone func(ptrace.Traces),
 ) (bool, error) {
 	if !e.config.PartitionTracesByID || !supportsPartitionAwareBatching(e.marshaler) {
 		return false, nil
@@ -130,6 +134,7 @@ func (e *kafkaTracesMessenger) partitionAwareRecords(
 		func(refs []traceRef) ptrace.Traces { return buildTraces(td, refs) },
 		e.marshalData,
 		yield,
+		unitDone,
 	)
 	return true, err
 }
@@ -175,6 +180,7 @@ func (e *kafkaLogsMessenger) partitionAwareRecords(
 	ld plog.Logs,
 	partitioner *partitionAwarePartitioner,
 	yield func(kgo.Record),
+	unitDone func(plog.Logs),
 ) (bool, error) {
 	if (!e.config.PartitionLogsByResourceAttributes && !e.config.PartitionLogsByTraceID) ||
 		!supportsPartitionAwareBatching(e.marshaler) {
@@ -228,12 +234,14 @@ func (e *kafkaLogsMessenger) partitionAwareRecords(
 		func(refs []logRef) plog.Logs { return buildLogs(ld, refs) },
 		e.marshalData,
 		yield,
+		unitDone,
 	)
 	if err != nil {
 		return true, err
 	}
 	for _, bucket := range unplanned {
-		if err := e.marshalData(buildLogs(ld, bucket.refs), func(key, value []byte) {
+		data := buildLogs(ld, bucket.refs)
+		if err := e.marshalData(data, func(key, value []byte) {
 			yield(kgo.Record{
 				Topic: bucket.topic,
 				Key:   key,
@@ -242,6 +250,7 @@ func (e *kafkaLogsMessenger) partitionAwareRecords(
 		}); err != nil {
 			return true, fmt.Errorf("error exporting to topic %q: %w", bucket.topic, err)
 		}
+		unitDone(data)
 	}
 	return true, nil
 }
@@ -276,6 +285,7 @@ func (e *kafkaMetricsMessenger) partitionAwareRecords(
 	md pmetric.Metrics,
 	partitioner *partitionAwarePartitioner,
 	yield func(kgo.Record),
+	unitDone func(pmetric.Metrics),
 ) (bool, error) {
 	if !e.config.PartitionMetricsByResourceAttributes || !supportsPartitionAwareBatching(e.marshaler) {
 		return false, nil
@@ -300,6 +310,7 @@ func (e *kafkaMetricsMessenger) partitionAwareRecords(
 		func(refs []int) pmetric.Metrics { return buildMetrics(md, refs) },
 		e.marshalData,
 		yield,
+		unitDone,
 	)
 	return true, err
 }

@@ -91,7 +91,7 @@ func TestPartitionAwareProfilesUseLegacyConversion(t *testing.T) {
 	var records []kgo.Record
 	err = exp.convertData(t.Context(), testdata.GenerateProfiles(2), func(record kgo.Record) {
 		records = append(records, record)
-	})
+	}, nil)
 	require.NoError(t, err)
 	require.Len(t, records, 1)
 	require.Equal(t, cfg.Profiles.Topic, records[0].Topic)
@@ -475,7 +475,7 @@ func collectPartitionAwareRecords[T any](
 	var records []kgo.Record
 	batched, err := m.partitionAwareRecords(ctx, data, partitioner, func(record kgo.Record) {
 		records = append(records, record)
-	})
+	}, func(T) {})
 	return records, batched, err
 }
 

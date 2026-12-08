@@ -30,7 +30,7 @@ func newRequestConverter[T any](exp *kafkaExporter[T]) xexporterhelper.RequestCo
 		var records []*kgo.Record
 		err := exp.convertData(ctx, data, func(record kgo.Record) {
 			records = append(records, &record)
-		})
+		}, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -59,6 +59,11 @@ func newRequestPusher[T any](exp *kafkaExporter[T]) xexporterhelper.RequestConsu
 				zap.Int("actual_message_bytes", msgTooLarge.RecordBytes),
 				zap.Int("max_message_bytes", msgTooLarge.MaxMessageBytes),
 			)
+		}
+		if pe, ok := errors.AsType[*kafkaclient.ProduceError](err); ok {
+			if permanentErr := exp.permanentWithoutRetries(pe, err); permanentErr != nil {
+				return permanentErr
+			}
 		}
 		return err
 	}

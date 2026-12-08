@@ -5,7 +5,10 @@ package kafkaexporter
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,12 +17,14 @@ import (
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/consumer/consumererror"
+	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 	"go.opentelemetry.io/collector/exporter/xexporter"
@@ -31,12 +36,15 @@ import (
 	"go.opentelemetry.io/collector/pdata/testdata"
 	"go.opentelemetry.io/collector/pipeline"
 	"go.opentelemetry.io/collector/pipeline/xpipeline"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/kafkaclient"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/kafka"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/kafka/kafkatest"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/kafka/configkafka"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/kafka/topic"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/plogtest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetrictest"
@@ -1652,4 +1660,455 @@ func fetchKgoRecords(tb testing.TB, brokers []string, topic string, maxRecords i
 		records = append(records, r)
 	})
 	return records
+}
+
+const (
+	topicAttr          = "kafka.topic"
+	topicAcked         = "acked"
+	topicPermanent     = "permanent"
+	topicRetryable     = "retryable"
+	partialAttemptTime = 300 * time.Millisecond
+)
+
+// partialFailures decides produce outcomes for the partial retry tests.
+// Until armed it accepts everything, which lets a test warm the exporter up.
+// Once armed it rejects topicPermanent with MESSAGE_TOO_LARGE, and
+// topicRetryable with NOT_ENOUGH_REPLICAS until the first exporter attempt
+// has timed out.
+type partialFailures struct {
+	mu    sync.Mutex
+	armed bool
+	first time.Time
+	*fakeProduce
+}
+
+func newPartialFailures(tb testing.TB, cluster *kfake.Cluster) *partialFailures {
+	p := &partialFailures{}
+	p.fakeProduce = installFakeProduce(tb, cluster, p.errorCode)
+	return p
+}
+
+func (p *partialFailures) errorCode(topic string) int16 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.armed {
+		return 0
+	}
+	if p.first.IsZero() {
+		p.first = time.Now()
+	}
+	switch {
+	case topic == topicPermanent:
+		return kerr.MessageTooLarge.Code
+	case topic == topicRetryable && time.Since(p.first) < 2*partialAttemptTime:
+		return kerr.NotEnoughReplicas.Code
+	}
+	return 0
+}
+
+// arm starts injecting failures and forgets the records accepted so far.
+func (p *partialFailures) arm() {
+	p.mu.Lock()
+	p.armed = true
+	p.mu.Unlock()
+	p.reset()
+}
+
+// startPartialExporter builds an exporter through the factory, with retries
+// on, no sending queue, and a short per-attempt timeout, against a kfake
+// cluster whose produce outcomes are controlled by partialFailures.
+func startPartialExporter[E interface {
+	Start(context.Context, component.Host) error
+	Shutdown(context.Context) error
+}](t *testing.T, configure func(*Config), create func(context.Context, exporter.Settings, *Config) (E, error)) (E, *partialFailures) {
+	return startPartialExporterWith(t, exportertest.NewNopSettings(metadata.Type), configure, create)
+}
+
+func startPartialExporterWith[E interface {
+	Start(context.Context, component.Host) error
+	Shutdown(context.Context) error
+}](t *testing.T, set exporter.Settings, configure func(*Config), create func(context.Context, exporter.Settings, *Config) (E, error)) (E, *partialFailures) {
+	cluster, clientCfg := kafkatest.NewCluster(t, kfake.SeedTopics(1, topicAcked, topicPermanent, topicRetryable))
+	failures := newPartialFailures(t, cluster)
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.ClientConfig = clientCfg
+	cfg.TopicFromAttribute = topicAttr
+	cfg.QueueBatchConfig = configoptional.None[exporterhelper.QueueBatchConfig]()
+	cfg.TimeoutSettings.Timeout = partialAttemptTime
+	cfg.BackOffConfig.InitialInterval = 10 * time.Millisecond
+	cfg.BackOffConfig.MaxInterval = 50 * time.Millisecond
+	cfg.BackOffConfig.MaxElapsedTime = 30 * time.Second
+	configure(cfg)
+
+	exp, err := create(t.Context(), set, cfg)
+	require.NoError(t, err)
+	require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { assert.NoError(t, exp.Shutdown(context.WithoutCancel(t.Context()))) })
+	return exp, failures
+}
+
+// partialLogs returns one log record per topic, routed by topicAttr.
+func partialLogs(topics ...string) plog.Logs {
+	ld := plog.NewLogs()
+	for _, topic := range topics {
+		rl := ld.ResourceLogs().AppendEmpty()
+		rl.Resource().Attributes().PutStr(topicAttr, topic)
+		rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr("body-" + topic)
+	}
+	return ld
+}
+
+// enablePartitionAware turns on partition-aware batching, which needs the
+// sticky key partitioner and a partition_* option per signal.
+func enablePartitionAware(cfg *Config) {
+	cfg.PartitionAwareBatching.Enabled = true
+	cfg.RecordPartitioner = RecordPartitionerConfig{StickyKey: &StickyKeyPartitionerConfig{Hasher: HasherSaramaCompat}}
+	cfg.PartitionLogsByResourceAttributes = true
+	cfg.PartitionMetricsByResourceAttributes = true
+	cfg.PartitionTracesByID = true
+}
+
+// TestPartialRetry_ExactlyOnce sends one request whose three records go to
+// three topics: one is acknowledged, one fails permanently and one fails with
+// a retryable error during the first attempt. The acknowledged record must
+// not be sent again and the retryable one must be delivered exactly once.
+// The permanent one is retried with it and never accepted, so once it is the
+// only failure left the caller gets a permanent error and the loss is
+// visible.
+//
+// The partition-aware modes first send the same data once unarmed, so the
+// exporter learns the partition counts and batches by partition.
+//
+// Each case takes about 5s: after a retryable produce error franz-go waits
+// for its minimum metadata age before producing to that partition again, and
+// the exporter does not expose that setting. The signal cases run in
+// parallel; the feature gate is read when each exporter is created and is
+// only restored after all of them finish.
+func TestPartialRetry_ExactlyOnce(t *testing.T) {
+	want := map[string]int{topicAcked: 1, topicRetryable: 1}
+	topics := []string{topicAcked, topicPermanent, topicRetryable}
+	modes := []struct {
+		name           string
+		requestType    bool
+		partitionAware bool
+	}{
+		{name: "pdata"},
+		{name: "request_type", requestType: true},
+		{name: "pdata_partition_aware", partitionAware: true},
+		{name: "request_type_partition_aware", requestType: true, partitionAware: true},
+	}
+	for _, mode := range modes {
+		t.Run(mode.name, func(t *testing.T) {
+			setUseRequestTypeFeatureGate(t, mode.requestType)
+			factory := NewFactory()
+			configure := func(cfg *Config) {
+				if mode.partitionAware {
+					enablePartitionAware(cfg)
+				}
+			}
+			warmUp := func(rec *partialFailures, consume func() error) {
+				if mode.partitionAware {
+					require.NoError(t, consume())
+				}
+				rec.arm()
+			}
+
+			t.Run("logs", func(t *testing.T) {
+				t.Parallel()
+				exp, rec := startPartialExporter(t, configure, func(ctx context.Context, set exporter.Settings, cfg *Config) (exporter.Logs, error) {
+					return factory.CreateLogs(ctx, set, cfg)
+				})
+				ld := partialLogs(topics...)
+				warmUp(rec, func() error { return exp.ConsumeLogs(t.Context(), ld) })
+				requirePermanent(t, exp.ConsumeLogs(t.Context(), ld))
+				assert.Equal(t, want, rec.counts())
+			})
+			t.Run("traces", func(t *testing.T) {
+				t.Parallel()
+				exp, rec := startPartialExporter(t, configure, func(ctx context.Context, set exporter.Settings, cfg *Config) (exporter.Traces, error) {
+					return factory.CreateTraces(ctx, set, cfg)
+				})
+				td := ptrace.NewTraces()
+				for i, topic := range topics {
+					rs := td.ResourceSpans().AppendEmpty()
+					rs.Resource().Attributes().PutStr(topicAttr, topic)
+					sp := rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+					sp.SetName(topic)
+					sp.SetTraceID(pcommon.TraceID{byte(i + 1)})
+				}
+				warmUp(rec, func() error { return exp.ConsumeTraces(t.Context(), td) })
+				requirePermanent(t, exp.ConsumeTraces(t.Context(), td))
+				assert.Equal(t, want, rec.counts())
+			})
+			t.Run("metrics", func(t *testing.T) {
+				t.Parallel()
+				exp, rec := startPartialExporter(t, configure, func(ctx context.Context, set exporter.Settings, cfg *Config) (exporter.Metrics, error) {
+					return factory.CreateMetrics(ctx, set, cfg)
+				})
+				md := pmetric.NewMetrics()
+				for _, topic := range topics {
+					rm := md.ResourceMetrics().AppendEmpty()
+					rm.Resource().Attributes().PutStr(topicAttr, topic)
+					m := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+					m.SetName(topic)
+					m.SetEmptyGauge().DataPoints().AppendEmpty().SetIntValue(1)
+				}
+				warmUp(rec, func() error { return exp.ConsumeMetrics(t.Context(), md) })
+				requirePermanent(t, exp.ConsumeMetrics(t.Context(), md))
+				assert.Equal(t, want, rec.counts())
+			})
+			if mode.partitionAware {
+				return // profiles do not support partition-aware batching
+			}
+			t.Run("profiles", func(t *testing.T) {
+				t.Parallel()
+				exp, rec := startPartialExporter(t, configure, func(ctx context.Context, set exporter.Settings, cfg *Config) (xexporter.Profiles, error) {
+					return factory.(xexporter.Factory).CreateProfiles(ctx, set, cfg)
+				})
+				pd := pprofile.NewProfiles()
+				for _, topic := range topics {
+					rp := pd.ResourceProfiles().AppendEmpty()
+					rp.Resource().Attributes().PutStr(topicAttr, topic)
+					rp.ScopeProfiles().AppendEmpty().Profiles().AppendEmpty()
+				}
+				warmUp(rec, func() error { return exp.ConsumeProfiles(t.Context(), pd) })
+				requirePermanent(t, exp.ConsumeProfiles(t.Context(), pd))
+				assert.Equal(t, want, rec.counts())
+			})
+		})
+	}
+}
+
+// TestPartialRetry_RetriesDisabled checks that without retry_on_failure a
+// batch with a permanent failure stays permanent, as before partial retries,
+// so the caller does not resend records the broker already acknowledged. A
+// batch with only retryable failures stays retryable.
+func TestPartialRetry_RetriesDisabled(t *testing.T) {
+	for _, requestType := range []bool{false, true} {
+		t.Run(fmt.Sprintf("request_type=%v", requestType), func(t *testing.T) {
+			setUseRequestTypeFeatureGate(t, requestType)
+			for _, tc := range []struct {
+				topics        []string
+				wantPermanent bool
+			}{
+				{topics: []string{topicAcked, topicPermanent, topicRetryable}, wantPermanent: true},
+				{topics: []string{topicAcked, topicRetryable}, wantPermanent: false},
+			} {
+				t.Run(fmt.Sprintf("permanent=%v", tc.wantPermanent), func(t *testing.T) {
+					t.Parallel()
+					exp, failures := startPartialExporter(t, func(cfg *Config) { cfg.BackOffConfig.Enabled = false },
+						func(ctx context.Context, set exporter.Settings, cfg *Config) (exporter.Logs, error) {
+							return NewFactory().CreateLogs(ctx, set, cfg)
+						})
+					failures.arm()
+					err := exp.ConsumeLogs(t.Context(), partialLogs(tc.topics...))
+					require.Error(t, err)
+					assert.Equal(t, tc.wantPermanent, consumererror.IsPermanent(err), "topics %v", tc.topics)
+				})
+			}
+		})
+	}
+}
+
+// TestPartialRetry_FinalResultAndExporterMetrics checks what a caller and
+// exporterhelper see when one record of a batch can never be written while
+// the others are delivered after a retry. The caller gets a permanent error.
+// Exporterhelper counts a request as all sent or all failed, so the whole
+// batch is counted as failed, as it is when every record fails.
+func TestPartialRetry_FinalResultAndExporterMetrics(t *testing.T) {
+	setUseRequestTypeFeatureGate(t, false)
+	tel := componenttest.NewTelemetry()
+	t.Cleanup(func() { require.NoError(t, tel.Shutdown(context.WithoutCancel(t.Context()))) })
+	set := exportertest.NewNopSettings(metadata.Type)
+	set.TelemetrySettings = tel.NewTelemetrySettings()
+
+	exp, failures := startPartialExporterWith(t, set, func(*Config) {}, func(ctx context.Context, set exporter.Settings, cfg *Config) (exporter.Logs, error) {
+		return NewFactory().CreateLogs(ctx, set, cfg)
+	})
+	failures.arm()
+	requirePermanent(t, exp.ConsumeLogs(t.Context(), partialLogs(topicAcked, topicPermanent, topicRetryable)))
+	assert.Equal(t, map[string]int{topicAcked: 1, topicRetryable: 1}, failures.counts())
+
+	assert.Equal(t, int64(3), sumCounter(t, tel, "otelcol_exporter_send_failed_log_records", nil))
+	assert.Equal(t, int64(0), sumCounter(t, tel, "otelcol_exporter_sent_log_records", nil))
+	assert.Positive(t, sumCounter(t, tel, "otelcol_kafka_exporter_records", map[string]string{
+		"topic": topicPermanent, "outcome": "failure",
+	}))
+}
+
+// TestPartialRetry_ProfilesWithDictionary checks that profiles routed by
+// topic_from_attribute keep the dictionary their attributes reference, so a
+// partial failure retries only the failed units and every record carries
+// resolvable attributes.
+func TestPartialRetry_ProfilesWithDictionary(t *testing.T) {
+	setUseRequestTypeFeatureGate(t, false)
+	exp, failures := startPartialExporter(t, func(*Config) {}, func(ctx context.Context, set exporter.Settings, cfg *Config) (xexporter.Profiles, error) {
+		return NewFactory().(xexporter.Factory).CreateProfiles(ctx, set, cfg)
+	})
+	pd := pprofile.NewProfiles()
+	dict := pd.Dictionary()
+	dict.StringTable().Append("", "profile.key")
+	topics := []string{topicAcked, topicPermanent, topicRetryable}
+	for i, topic := range topics {
+		attr := dict.AttributeTable().AppendEmpty()
+		attr.SetKeyStrindex(1)
+		attr.Value().SetStr(topic)
+		rp := pd.ResourceProfiles().AppendEmpty()
+		rp.Resource().Attributes().PutStr(topicAttr, topic)
+		rp.ScopeProfiles().AppendEmpty().Profiles().AppendEmpty().AttributeIndices().Append(int32(i))
+	}
+
+	failures.arm()
+	requirePermanent(t, exp.ConsumeProfiles(t.Context(), pd))
+	assert.Equal(t, map[string]int{topicAcked: 1, topicRetryable: 1}, failures.counts())
+
+	var u pprofile.ProtoUnmarshaler
+	for _, topic := range []string{topicAcked, topicRetryable} {
+		got, err := u.UnmarshalProfiles(failures.values(topic)[0])
+		require.NoError(t, err)
+		profile := got.ResourceProfiles().At(0).ScopeProfiles().At(0).Profiles().At(0)
+		require.Equal(t, 1, profile.AttributeIndices().Len())
+		gotDict := got.Dictionary()
+		attr := gotDict.AttributeTable().At(int(profile.AttributeIndices().At(0)))
+		assert.Equal(t, "profile.key", gotDict.StringTable().At(int(attr.KeyStrindex())))
+		assert.Equal(t, topic, attr.Value().Str())
+	}
+}
+
+// TestPartialRetry_InFlightTimeoutNoDuplicate holds the broker's first
+// produce response past the attempt timeout and then writes the records.
+// With required_acks all the producer is idempotent and keeps a batch whose
+// outcome is unknown until it knows, so no record is produced twice.
+func TestPartialRetry_InFlightTimeoutNoDuplicate(t *testing.T) {
+	for _, requestType := range []bool{false, true} {
+		t.Run(fmt.Sprintf("request_type=%v", requestType), func(t *testing.T) {
+			setUseRequestTypeFeatureGate(t, requestType)
+			cluster, clientCfg := kafkatest.NewCluster(t, kfake.SeedTopics(1, topicAcked, topicRetryable))
+			var once sync.Once
+			fp := installFakeProduce(t, cluster, func(string) int16 {
+				once.Do(func() { time.Sleep(3 * partialAttemptTime) })
+				return 0
+			})
+
+			cfg := createDefaultConfig().(*Config)
+			cfg.ClientConfig = clientCfg
+			cfg.TopicFromAttribute = topicAttr
+			cfg.Producer.RequiredAcks = configkafka.WaitForAll
+			cfg.QueueBatchConfig = configoptional.None[exporterhelper.QueueBatchConfig]()
+			cfg.TimeoutSettings.Timeout = partialAttemptTime
+			cfg.BackOffConfig.InitialInterval = 10 * time.Millisecond
+			exp, err := NewFactory().CreateLogs(t.Context(), exportertest.NewNopSettings(metadata.Type), cfg)
+			require.NoError(t, err)
+			require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+			t.Cleanup(func() { assert.NoError(t, exp.Shutdown(context.WithoutCancel(t.Context()))) })
+
+			require.NoError(t, exp.ConsumeLogs(t.Context(), partialLogs(topicAcked, topicRetryable)))
+			assert.Equal(t, map[string]int{topicAcked: 1, topicRetryable: 1}, fp.counts())
+		})
+	}
+}
+
+func requirePermanent(t *testing.T, err error) {
+	t.Helper()
+	require.Error(t, err)
+	require.True(t, consumererror.IsPermanent(err), "expected a permanent error, got %v", err)
+}
+
+// sumCounter adds the data points of an int64 sum metric whose attributes
+// include every key and value in attrs.
+func sumCounter(t *testing.T, tel *componenttest.Telemetry, name string, attrs map[string]string) int64 {
+	t.Helper()
+	m, err := tel.GetMetric(name)
+	require.NoError(t, err)
+	var total int64
+	for _, dp := range m.Data.(metricdata.Sum[int64]).DataPoints {
+		match := true
+		for k, v := range attrs {
+			got, ok := dp.Attributes.Value(attribute.Key(k))
+			match = match && ok && got.AsString() == v
+		}
+		if match {
+			total += dp.Value
+		}
+	}
+	return total
+}
+
+// fakeProduce answers every produce request to a kfake cluster. errorCode
+// returns the Kafka error code for a topic, 0 to accept its records, and is
+// called once per topic and partition of each request. Accepted record values
+// are kept per topic.
+type fakeProduce struct {
+	mu       sync.Mutex
+	accepted map[string][][]byte
+}
+
+func installFakeProduce(tb testing.TB, cluster *kfake.Cluster, errorCode func(topic string) int16) *fakeProduce {
+	fp := &fakeProduce{accepted: map[string][][]byte{}}
+	cluster.ControlKey(int16(kmsg.Produce), func(kreq kmsg.Request) (kmsg.Response, error, bool) {
+		cluster.KeepControl()
+		fp.mu.Lock()
+		defer fp.mu.Unlock()
+		req := kreq.(*kmsg.ProduceRequest)
+		resp := req.ResponseKind().(*kmsg.ProduceResponse)
+		for _, rt := range req.Topics {
+			st := kmsg.NewProduceResponseTopic()
+			st.Topic = rt.Topic
+			for _, rp := range rt.Partitions {
+				sp := kmsg.NewProduceResponseTopicPartition()
+				sp.Partition = rp.Partition
+				sp.ErrorCode = errorCode(rt.Topic)
+				if sp.ErrorCode == 0 {
+					fp.accepted[rt.Topic] = append(fp.accepted[rt.Topic], batchValues(tb, rp.Records)...)
+				}
+				st.Partitions = append(st.Partitions, sp)
+			}
+			resp.Topics = append(resp.Topics, st)
+		}
+		return resp, nil, true
+	})
+	return fp
+}
+
+// reset forgets the records accepted so far.
+func (fp *fakeProduce) reset() {
+	fp.mu.Lock()
+	defer fp.mu.Unlock()
+	clear(fp.accepted)
+}
+
+// counts returns how many records were accepted per topic.
+func (fp *fakeProduce) counts() map[string]int {
+	fp.mu.Lock()
+	defer fp.mu.Unlock()
+	out := make(map[string]int, len(fp.accepted))
+	for topic, values := range fp.accepted {
+		out[topic] = len(values)
+	}
+	return out
+}
+
+// values returns the values of the records accepted for topic.
+func (fp *fakeProduce) values(topic string) [][]byte {
+	fp.mu.Lock()
+	defer fp.mu.Unlock()
+	return fp.accepted[topic]
+}
+
+// batchValues returns the record values of an uncompressed record batch.
+func batchValues(tb testing.TB, raw []byte) [][]byte {
+	var batch kmsg.RecordBatch
+	require.NoError(tb, batch.ReadFrom(raw))
+	var values [][]byte
+	b := batch.Records
+	for range batch.NumRecords {
+		length, n := binary.Varint(b)
+		require.Positive(tb, n)
+		var rec kmsg.Record
+		require.NoError(tb, rec.ReadFrom(b[:n+int(length)]))
+		values = append(values, rec.Value)
+		b = b[n+int(length):]
+	}
+	return values
 }

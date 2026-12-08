@@ -13,6 +13,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exporterhelper/xexporterhelper"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/kafkaclient"
 )
 
 var (
@@ -76,10 +78,25 @@ func (r *Request) MergeSplit(
 	}
 }
 
-// OnError implements RequestErrorHandler. PoC stub: returns r unchanged.
-// Per-record retry requires surfacing kgo per-record errors from the producer;
-// tracked as follow-up.
-func (r *Request) OnError(_ error) xexporterhelper.Request { return r }
+// OnError implements RequestErrorHandler. When the producer reports which
+// records failed, the returned Request holds only those, so records the
+// broker already acknowledged are not sent twice. Any other error retries r
+// unchanged.
+func (r *Request) OnError(err error) xexporterhelper.Request {
+	pe, ok := errors.AsType[*kafkaclient.ProduceError](err)
+	if !ok || len(pe.Failed) == 0 || len(pe.Failed) >= len(r.records) {
+		return r
+	}
+	records := make([]*kgo.Record, 0, len(pe.Failed))
+	for _, i := range pe.Failed {
+		if i < 0 || i >= len(r.records) {
+			// The error does not describe this request; retry it whole.
+			return r
+		}
+		records = append(records, r.records[i])
+	}
+	return New(records)
+}
 
 func sumRecordSize(records []*kgo.Record) int {
 	var total int

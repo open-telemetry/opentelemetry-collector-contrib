@@ -14,6 +14,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exporterhelper/xexporterhelper"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/kafkaclient"
 )
 
 func rec(key, value []byte, headers ...kgo.RecordHeader) *kgo.Record {
@@ -60,9 +62,32 @@ func TestRecordsAccessor(t *testing.T) {
 	assert.Same(t, &r[0], &New(r).Records()[0])
 }
 
-func TestOnErrorReturnsSelf(t *testing.T) {
+func TestOnError_ForeignErrorReturnsSelf(t *testing.T) {
 	r := New([]*kgo.Record{rec(nil, []byte("v"))})
 	assert.Same(t, r, r.OnError(errors.New("anything")))
+}
+
+func TestOnError_ReturnsOnlyFailed(t *testing.T) {
+	a, b, c := rec(nil, []byte("a")), rec(nil, []byte("bb")), rec(nil, []byte("ccc"))
+	r := New([]*kgo.Record{a, b, c})
+	err := fmt.Errorf("wrapped: %w", &kafkaclient.ProduceError{Failed: []int{0, 2}})
+
+	got, ok := r.OnError(err).(*Request)
+	require.True(t, ok)
+	require.Len(t, got.Records(), 2)
+	assert.Same(t, a, got.Records()[0])
+	assert.Same(t, c, got.Records()[1])
+	assert.Equal(t, 4, got.BytesSize())
+}
+
+func TestOnError_AllFailedReturnsSelf(t *testing.T) {
+	r := New([]*kgo.Record{rec(nil, []byte("a")), rec(nil, []byte("b"))})
+	assert.Same(t, r, r.OnError(&kafkaclient.ProduceError{Failed: []int{0, 1}}))
+}
+
+func TestOnError_IndexOutOfRangeReturnsSelf(t *testing.T) {
+	r := New([]*kgo.Record{rec(nil, []byte("a")), rec(nil, []byte("b"))})
+	assert.Same(t, r, r.OnError(&kafkaclient.ProduceError{Failed: []int{5}}))
 }
 
 func TestMergeSplit_NoSplit(t *testing.T) {

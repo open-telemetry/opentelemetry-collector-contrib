@@ -9,6 +9,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/pdata/ptrace"
 )
 
 func BenchmarkPartitionTracesByID(b *testing.B) {
@@ -44,7 +45,7 @@ func BenchmarkPartitionTracesByID(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				batched, err := messenger.partitionAwareRecords(
-					b.Context(), input, aware, func(kgo.Record) {},
+					b.Context(), input, aware, func(kgo.Record) {}, func(ptrace.Traces) {},
 				)
 				if err != nil {
 					b.Fatal(err)
