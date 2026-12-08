@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"net"
 	"strconv"
-	"sync"
 
 	"github.com/lib/pq"
 	"go.opentelemetry.io/collector/config/configopaque"
@@ -29,34 +28,6 @@ func NewPostgreSQLCredentialDB(cfg sqlquery.Config, maxOpenConns int, getProvide
 	db := sql.OpenDB(&postgresCredentialConnector{config: cfg, getProvider: getProvider})
 	db.SetMaxOpenConns(maxOpenConns)
 	return db
-}
-
-// NewPostgreSQLCredentialPool returns a lazy, shared PostgreSQL database pool.
-func NewPostgreSQLCredentialPool(cfg sqlquery.Config, maxOpenConns int, getProvider CredentialProviderFunc) interface {
-	DB() (*sql.DB, error)
-} {
-	return &postgresCredentialPool{
-		config:       cfg,
-		maxOpenConns: maxOpenConns,
-		getProvider:  getProvider,
-	}
-}
-
-type postgresCredentialPool struct {
-	mu           sync.Mutex
-	config       sqlquery.Config
-	maxOpenConns int
-	getProvider  CredentialProviderFunc
-	db           *sql.DB
-}
-
-func (p *postgresCredentialPool) DB() (*sql.DB, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.db == nil {
-		p.db = NewPostgreSQLCredentialDB(p.config, p.maxOpenConns, p.getProvider)
-	}
-	return p.db, nil
 }
 
 type postgresCredentialConnector struct {

@@ -394,7 +394,7 @@ func TestConfigValidateDBAuth(t *testing.T) {
 			mutate: func(cfg *Config) {
 				cfg.Config.Driver = sqlquery.DriverMySQL
 			},
-			wantErr: "'db_auth' is currently supported only with the 'postgres' driver",
+			wantErr: "'db_auth' is currently supported only with the 'postgres', 'sqlserver' and 'azuresql' drivers",
 		},
 		{
 			name: "datasource cannot be combined with db_auth",
@@ -415,7 +415,34 @@ func TestConfigValidateDBAuth(t *testing.T) {
 			mutate: func(cfg *Config) {
 				cfg.Config.Username = ""
 			},
-			wantErr: "'username' must be set when 'db_auth' is configured",
+			wantErr: "'username' must be set when 'db_auth' is configured with the 'postgres' driver",
+		},
+		{
+			name: "sqlserver accepts db_auth without username",
+			mutate: func(cfg *Config) {
+				cfg.Config.Driver = sqlquery.DriverSQLServer
+				cfg.Config.Host = "example.database.windows.net"
+				cfg.Config.Port = 1433
+				cfg.Config.Username = ""
+			},
+		},
+		{
+			name: "azuresql accepts db_auth",
+			mutate: func(cfg *Config) {
+				cfg.Config.Driver = sqlquery.DriverAzureSQL
+				cfg.Config.Host = "example.database.windows.net"
+				cfg.Config.Port = 1433
+			},
+		},
+		{
+			name: "azuresql rejects fedauth with db_auth",
+			mutate: func(cfg *Config) {
+				cfg.Config.Driver = sqlquery.DriverAzureSQL
+				cfg.Config.Host = "example.database.windows.net"
+				cfg.Config.Port = 1433
+				cfg.Config.AdditionalParams = map[string]any{"fedauth": "ActiveDirectoryManagedIdentity"}
+			},
+			wantErr: "'fedauth' in 'additional_params' cannot be combined with 'db_auth'",
 		},
 	}
 

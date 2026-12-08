@@ -57,7 +57,7 @@ func createMetricsReceiverFunc(sqlOpenerFunc sqlquery.SQLOpenerFunc, clientProvi
 		var pool interface{ DB() (*sql.DB, error) }
 		resolver := newDBAuthResolver(sqlCfg.DBAuth)
 		if !sqlCfg.DBAuth.IsEmpty() {
-			pool = internal.NewPostgreSQLCredentialPool(sqlCfg.Config, sqlCfg.MaxOpenConn, resolver.getProvider)
+			pool = internal.NewCredentialPool(sqlCfg.Config, sqlCfg.MaxOpenConn, resolver.getProvider)
 		} else {
 			pool = internal.NewPool(sqlOpenerFunc, sqlCfg.Config.Driver, dataSource, sqlCfg.MaxOpenConn)
 		}
