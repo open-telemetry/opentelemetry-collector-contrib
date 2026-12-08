@@ -7,7 +7,7 @@ change_type: bug_fix
 component: receiver/mysql
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Default `top_query_collection.lookback_time` to twice `top_query_collection.collection_interval`, as documented.
+note: Default `top_query_collection.lookback_time` to twice the larger of `collection_interval` and `top_query_collection.collection_interval`.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [43406]

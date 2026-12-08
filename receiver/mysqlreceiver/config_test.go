@@ -148,7 +148,7 @@ func TestEffectiveLookbackTime(t *testing.T) {
 		want      uint64
 	}{
 		{
-			name:      "default is twice the collection interval",
+			name:      "default is twice the top query collection interval",
 			configure: func(*Config) {},
 			want:      120,
 		},
@@ -156,6 +156,14 @@ func TestEffectiveLookbackTime(t *testing.T) {
 			name:      "default follows a custom collection interval",
 			configure: func(cfg *Config) { cfg.TopQueryCollection.CollectionInterval = 5 * time.Minute },
 			want:      600,
+		},
+		{
+			name: "default uses the receiver collection interval when it is larger",
+			configure: func(cfg *Config) {
+				cfg.ControllerConfig.CollectionInterval = 10 * time.Second
+				cfg.TopQueryCollection.CollectionInterval = 5 * time.Second
+			},
+			want: 20,
 		},
 		{
 			name: "explicit value is used as is",

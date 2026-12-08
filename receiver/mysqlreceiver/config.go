@@ -133,7 +133,7 @@ func (cfg *Config) resolveCredentialProvider(extensions map[component.ID]compone
 
 func (cfg *Config) effectiveLookbackTime() uint64 {
 	if cfg.TopQueryCollection.LookbackTime == 0 {
-		return uint64(2 * cfg.TopQueryCollection.CollectionInterval / time.Second)
+		return uint64(2 * max(cfg.ControllerConfig.CollectionInterval, cfg.TopQueryCollection.CollectionInterval) / time.Second)
 	}
 	return cfg.TopQueryCollection.LookbackTime
 }
