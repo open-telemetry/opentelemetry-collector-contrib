@@ -104,6 +104,24 @@ func TestSendLogs(t *testing.T) {
 		assert.ErrorIs(t, err, io.EOF)
 		assert.False(t, consumererror.IsPermanent(err))
 	})
+
+	t.Run("should return permanent failure error when the server certificate is not trusted", func(t *testing.T) {
+		ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+		}))
+		defer ts.Close()
+
+		ctx, cancel := context.WithCancel(t.Context())
+
+		sender, err := NewSender(ctx, zap.NewNop(), buildLogIngestTestOpts(ts.URL, &http.Client{})...)
+		assert.NoError(t, err)
+
+		logInput := translator.ConvertToLMLogInput("test msg", "INFO", utils.NewTimestampFromTime(time.Now()).String(), map[string]any{"system.hostname": "test"}, map[string]any{"cloud.provider": "aws"})
+		err = sender.SendLogs(ctx, []model.LogInput{logInput})
+		cancel()
+		assert.Error(t, err)
+		assert.True(t, consumererror.IsPermanent(err))
+	})
 }
 
 func newConnectionClosingServer(t *testing.T) *httptest.Server {

@@ -103,6 +103,23 @@ func TestSendTraces(t *testing.T) {
 		assert.ErrorIs(t, err, io.EOF)
 		assert.False(t, consumererror.IsPermanent(err))
 	})
+
+	t.Run("should return permanent failure error when the server certificate is not trusted", func(t *testing.T) {
+		ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+		}))
+		defer ts.Close()
+
+		ctx, cancel := context.WithCancel(t.Context())
+
+		sender, err := NewSender(ctx, ts.URL, &http.Client{}, authParams, zap.NewNop())
+		assert.NoError(t, err)
+
+		err = sender.SendTraces(ctx, testdata.GenerateTraces(1))
+		cancel()
+		assert.Error(t, err)
+		assert.True(t, consumererror.IsPermanent(err))
+	})
 }
 
 func newConnectionClosingServer(t *testing.T) *httptest.Server {
