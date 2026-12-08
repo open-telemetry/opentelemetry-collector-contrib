@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"time"
 
 	lmsdklogs "github.com/logicmonitor/lm-data-sdk-go/api/logs"
@@ -78,6 +77,5 @@ func isPermanentClientFailure(code int) bool {
 }
 
 func isTransportFailure(err error) bool {
-	var urlErr *url.Error
-	return errors.As(err, &urlErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
