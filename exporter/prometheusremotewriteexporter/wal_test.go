@@ -102,6 +102,40 @@ func orderByLabelValue(wreq *prompb.WriteRequest) {
 	})
 }
 
+func TestWALSegmentCacheSize(t *testing.T) {
+	tests := []struct {
+		name     string
+		config   WALConfig
+		expected int
+	}{
+		{
+			name:     "default",
+			config:   WALConfig{},
+			expected: defaultWALSegmentCacheSize,
+		},
+		{
+			name:     "not tied to buffer_size",
+			config:   WALConfig{BufferSize: 300},
+			expected: defaultWALSegmentCacheSize,
+		},
+		{
+			name:     "configured",
+			config:   WALConfig{SegmentCacheSize: 10},
+			expected: 10,
+		},
+		{
+			name:     "negative uses default",
+			config:   WALConfig{SegmentCacheSize: -1},
+			expected: defaultWALSegmentCacheSize,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, tt.config.walOptions().SegmentCacheSize)
+		})
+	}
+}
+
 func TestWALStopManyTimes(t *testing.T) {
 	tempDir := t.TempDir()
 	config := &WALConfig{
@@ -559,6 +593,29 @@ func decodeWriteRequest(tb testing.TB, body []byte) *prompb.WriteRequest {
 // that record forever, so every later record was resent alongside it and nothing
 // was ever accepted again.
 func TestWALUnblocksAfterPayloadRejection(t *testing.T) {
+	// With retries enabled, execute() goes through backoff.Retry, which wraps a
+	// permanent failure in a *backoff.RetryError. The rejection must still be
+	// recognized, otherwise the batch stays at the head of the WAL forever.
+	for _, tt := range []struct {
+		name  string
+		retry configretry.BackOffConfig
+	}{
+		{name: "retry_disabled"},
+		{name: "retry_enabled", retry: configretry.BackOffConfig{
+			Enabled:         true,
+			InitialInterval: 10 * time.Millisecond,
+			MaxInterval:     10 * time.Millisecond,
+			MaxElapsedTime:  time.Second,
+			Multiplier:      1.5,
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testWALUnblocksAfterPayloadRejection(t, tt.retry)
+		})
+	}
+}
+
+func testWALUnblocksAfterPayloadRejection(t *testing.T, retry configretry.BackOffConfig) {
 	const staleTimestamp, freshTimestamp = int64(100), int64(200)
 
 	accepted := &sync.Map{}
@@ -570,8 +627,8 @@ func TestWALUnblocksAfterPayloadRejection(t *testing.T) {
 		req := decodeWriteRequest(t, body)
 
 		var timestamps []int64
-		for _, ts := range req.Timeseries {
-			for _, s := range ts.Samples {
+		for i := range req.Timeseries {
+			for _, s := range req.Timeseries[i].Samples {
 				timestamps = append(timestamps, s.Timestamp)
 			}
 		}
@@ -592,6 +649,7 @@ func TestWALUnblocksAfterPayloadRejection(t *testing.T) {
 			TruncateFrequency: 100 * time.Millisecond,
 		}),
 		RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
+		BackOffConfig:       retry,
 	}
 	clientConfig := confighttp.NewDefaultClientConfig()
 	clientConfig.Endpoint = server.URL

@@ -148,3 +148,113 @@ func constructSQLSpan(attributes map[string]pcommon.Value) ptrace.Span {
 	spanAttributes.CopyTo(span.Attributes())
 	return span
 }
+
+func TestMakeSQLV1Endpoint(t *testing.T) {
+	enableGate(t, metadata.ExporterAwsxrayEmitV1DBConventionsFeatureGate)
+	for testCaseName, tt := range map[string]struct {
+		spanServerAddress                                    string
+		useLegacySpanDBAttributes                            bool
+		spanDBConnectionString                               string
+		expectedSegmentConnectionString, expectedSegmentName string
+	}{
+		"v1_endpoint":                            {spanServerAddress: "db.example.com", expectedSegmentConnectionString: "postgresql://db.example.com:5432/orders", expectedSegmentName: "orders@db.example.com"},
+		"ipv6_endpoint":                          {spanServerAddress: "2001:db8::1", expectedSegmentConnectionString: "postgresql://[2001:db8::1]:5432/orders", expectedSegmentName: "orders@2001:db8::1"},
+		"v0_db_keys_with_v1_endpoint":            {spanServerAddress: "db.example.com", useLegacySpanDBAttributes: true, expectedSegmentConnectionString: "postgresql://db.example.com:5432/orders", expectedSegmentName: "orders@db.example.com"},
+		"v0_connection_string_is_kept":           {spanServerAddress: "db.example.com", spanDBConnectionString: "mysql://legacy.example.com:3306", expectedSegmentConnectionString: "mysql://legacy.example.com:3306/orders", expectedSegmentName: "orders@db.example.com"},
+		"empty_host_falls_back_to_v0_connection": {spanDBConnectionString: "mysql://legacy.example.com:3306", expectedSegmentConnectionString: "mysql://legacy.example.com:3306/orders", expectedSegmentName: "orders@legacy.example.com"},
+	} {
+		t.Run(testCaseName, func(t *testing.T) {
+			spanAttributes := map[string]any{"db.system.name": "postgresql", "db.namespace": "orders", "db.query.text": "SELECT $1", "server.address": tt.spanServerAddress, "server.port": int64(5432)}
+			if tt.useLegacySpanDBAttributes {
+				delete(spanAttributes, "db.system.name")
+				delete(spanAttributes, "db.namespace")
+				delete(spanAttributes, "db.query.text")
+				spanAttributes["db.system"] = "postgresql"
+				spanAttributes["db.name"] = "orders"
+				spanAttributes["db.statement"] = "SELECT $1"
+			}
+			if tt.spanDBConnectionString != "" {
+				spanAttributes["db.connection_string"] = tt.spanDBConnectionString
+			}
+			span := constructHTTPClientSpan(spanAttributes)
+			remainingSpanAttributesAfterHTTP, _ := makeHTTP(span)
+			remainingSpanAttributesAfterSQL, segmentSQL := makeSQL(span, remainingSpanAttributesAfterHTTP)
+			require.NotNil(t, segmentSQL)
+			require.NotNil(t, segmentSQL.ConnectionString)
+			assert.Equal(t, tt.expectedSegmentConnectionString, *segmentSQL.ConnectionString)
+			// server.address is a shared network attribute owned by the HTTP/network gate.
+			require.NotContains(t, remainingSpanAttributesAfterSQL, "server.address")
+			segment, err := MakeSegment(span, pcommon.NewResource(), nil, false, nil, false)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedSegmentName, *segment.Name)
+			assert.Equal(t, tt.expectedSegmentConnectionString, *segment.SQL.ConnectionString)
+		})
+	}
+}
+
+func TestMakeSQLV1DBWithoutEndpointUsesLocalhost(t *testing.T) {
+	enableGate(t, metadata.ExporterAwsxrayEmitV1DBConventionsFeatureGate)
+	span := constructHTTPClientSpan(map[string]any{
+		"db.system.name": "postgresql",
+		"db.namespace":   "orders",
+	})
+	remainingSpanAttributes, _ := makeHTTP(span)
+	_, segmentSQL := makeSQL(span, remainingSpanAttributes)
+	require.NotNil(t, segmentSQL)
+	// Same fallback as legacy data without an endpoint, so old and new SDK data match.
+	assert.Equal(t, "localhost/orders", *segmentSQL.ConnectionString)
+}
+
+func TestMakeSQLMixedConventionsRespectFeatureGates(t *testing.T) {
+	for testCaseName, mode := range map[string]struct {
+		EmitV1DBConventions     bool
+		DontEmitV0DBConventions bool
+	}{
+		"v0_only":   {EmitV1DBConventions: false, DontEmitV0DBConventions: false},
+		"v0_and_v1": {EmitV1DBConventions: true, DontEmitV0DBConventions: false},
+		"v1_only":   {EmitV1DBConventions: true, DontEmitV0DBConventions: true},
+	} {
+		t.Run(testCaseName, func(t *testing.T) {
+			setGates(t, map[*featuregate.Gate]bool{
+				metadata.ExporterAwsxrayEmitV1DBConventionsFeatureGate:     mode.EmitV1DBConventions,
+				metadata.ExporterAwsxrayDontEmitV0DBConventionsFeatureGate: mode.DontEmitV0DBConventions,
+			})
+			span := constructHTTPClientSpan(map[string]any{
+				"db.system":            "mysql",
+				"db.name":              "legacy-db",
+				"db.statement":         "SELECT 2",
+				"db.connection_string": "mysql://legacy.example.com:3306",
+				"db.user":              "db-user",
+				"db.system.name":       "postgresql",
+				"db.namespace":         "orders",
+				"db.query.text":        "SELECT $1",
+				"db.query.summary":     "SELECT orders",
+				"server.address":       "db.example.com",
+				"server.port":          int64(5432),
+			})
+			remainingSpanAttributesAfterHTTP, _ := makeHTTP(span)
+			remainingSpanAttributesAfterSQL, segmentSQL := makeSQL(span, remainingSpanAttributesAfterHTTP)
+			require.NotNil(t, segmentSQL)
+			require.Contains(t, remainingSpanAttributesAfterSQL, "db.query.summary")
+			if !mode.EmitV1DBConventions {
+				assert.Equal(t, "mysql", *segmentSQL.DatabaseType)
+				assert.Equal(t, "SELECT 2", *segmentSQL.SanitizedQuery)
+				assert.Equal(t, "mysql://legacy.example.com:3306/legacy-db", *segmentSQL.ConnectionString)
+			} else {
+				assert.Equal(t, "postgresql", *segmentSQL.DatabaseType)
+				assert.Equal(t, "SELECT $1", *segmentSQL.SanitizedQuery)
+				if mode.DontEmitV0DBConventions {
+					assert.Equal(t, "postgresql://db.example.com:5432/orders", *segmentSQL.ConnectionString)
+				} else {
+					// db.connection_string has no current replacement, so it is kept when present.
+					assert.Equal(t, "mysql://legacy.example.com:3306/orders", *segmentSQL.ConnectionString)
+				}
+			}
+			if mode.DontEmitV0DBConventions {
+				assert.Nil(t, segmentSQL.User)
+			} else {
+				assert.Equal(t, "db-user", *segmentSQL.User)
+			}
+		})
+	}
+}

@@ -216,11 +216,11 @@ func TestLogRecordToEnvelopeDeviceTags(t *testing.T) {
 
 func getLogsExporter(config *Config, transportChannel appinsights.TelemetryChannel) *azureMonitorExporter {
 	return &azureMonitorExporter{
-		config,
-		transportChannel,
-		exportertest.NewNopSettings(metadata.Type).TelemetrySettings,
-		zap.NewNop(),
-		newMetricPacker(zap.NewNop(), nil),
+		config:           config,
+		transportChannel: transportChannel,
+		settings:         exportertest.NewNopSettings(metadata.Type).TelemetrySettings,
+		logger:           zap.NewNop(),
+		packer:           newMetricPacker(zap.NewNop(), nil),
 	}
 }
 
