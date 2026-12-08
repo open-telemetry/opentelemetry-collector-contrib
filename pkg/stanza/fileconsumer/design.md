@@ -279,7 +279,7 @@ On Windows, files are opened with the `FILE_SHARE_DELETE` flag, which allows the
 deleted by other processes while the operator still holds an open handle. This makes it possible
 for the operator to keep file handles open between poll cycles so that data written to a file that
 was rotated out of the matching pattern can still be read from the retained handle, matching the
-behavior on other platforms. The handle is released within a couple of poll cycles once the file is
+behavior on other platforms. The handle is released on the next poll cycle once the file is
 no longer matched, so it is never held perpetually.
 
 On Windows this behavior is opt-in via the `filelog.windows.keepFilesOpen` feature gate, which is

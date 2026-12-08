@@ -123,6 +123,9 @@ func (t *fileTracker) AddUnmatched(file *os.File, fp *fingerprint.Fingerprint) {
 	// exclude duplicate fingerprints
 	if slices.ContainsFunc(t.unmatchedFps, fp.Equal) {
 		t.set.Logger.Debug("Skipping duplicate file", zap.String("path", file.Name()))
+		if err := file.Close(); err != nil {
+			t.set.Logger.Debug("problem closing file", zap.Error(err))
+		}
 		return
 	}
 	t.unmatchedFps = append(t.unmatchedFps, fp)
@@ -176,27 +179,22 @@ func (t *fileTracker) ClosePreviousFiles() (filesClosed int) {
 // current poll's files are promoted while still open, so that we can detect and read
 // "lost" files, which have been moved out of the matching pattern. On Windows, files
 // are opened with FILE_SHARE_DELETE so they can still be moved or deleted while we hold
-// the handle; the handle is released within a couple of polls once the file is no
+// the handle; the handle is released on the next poll once the file is no
 // longer matched, so it is never held perpetually.
 //
 // When keepFilesOpen is false, the current poll's files are promoted and then closed
 // immediately, so no handles are held open between polls.
 func (t *fileTracker) EndConsume() (filesClosed int) {
 	spare := t.previousPollFiles
+	filesClosed = t.ClosePreviousFiles()
 
-	if t.keepFilesOpen {
-		filesClosed = t.ClosePreviousFiles()
+	// t.currentPollFiles -> t.previousPollFiles
+	t.previousPollFiles = t.currentPollFiles
+	t.previousPollFiles.Reindex()
 
-		// t.currentPollFiles -> t.previousPollFiles
-		t.previousPollFiles = t.currentPollFiles
-		t.previousPollFiles.Reindex()
-	} else {
-		// t.currentPollFiles -> t.previousPollFiles
-		t.previousPollFiles = t.currentPollFiles
-		t.previousPollFiles.Reindex()
-
+	if !t.keepFilesOpen {
 		// Close the just-promoted files so nothing is kept open between polls.
-		filesClosed = t.ClosePreviousFiles()
+		filesClosed += t.ClosePreviousFiles()
 	}
 
 	if spare == nil {

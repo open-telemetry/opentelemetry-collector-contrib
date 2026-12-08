@@ -230,23 +230,27 @@ func TestDeletePendingFileNotReportedUnreadable(t *testing.T) {
 	operator.set.Logger = zap.New(core)
 
 	temp := filetest.OpenTemp(t, tempDir)
-	filetest.WriteString(t, temp, "testlog\n")
-	require.NoError(t, temp.Close())
+	filetest.WriteString(t, temp, "testlog1\n")
 
 	operator.poll(t.Context())
-	sink.ExpectToken(t, []byte("testlog"))
+	sink.ExpectToken(t, []byte("testlog1"))
 	operator.wg.Wait()
 	require.Len(t, operator.tracker.PreviousPollFiles(), 1)
 
+	filetest.WriteString(t, temp, "testlog2\n")
+	require.NoError(t, temp.Close())
 	markDeletePending(t, temp.Name())
 	_, err := openFile(temp.Name())
 	require.ErrorIs(t, err, fs.ErrPermission, "file should be pending deletion while the operator holds its handle")
 
 	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("testlog2"))
 	operator.wg.Wait()
 	require.Empty(t, operator.unreadable)
 	require.Zero(t, observedLogs.Len())
 	require.Empty(t, operator.tracker.PreviousPollFiles())
+	_, err = os.Stat(temp.Name())
+	require.ErrorIs(t, err, fs.ErrNotExist, "file should be deleted once the operator releases its handle")
 }
 
 // markDeletePending deletes path without POSIX semantics, so it stays delete-pending while other handles are open.

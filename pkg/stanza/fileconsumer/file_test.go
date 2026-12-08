@@ -1421,7 +1421,7 @@ func TestKeepFilesOpenFeatureGate(t *testing.T) {
 // TestFilesKeptOpenBetweenPolls verifies that, when keep-files-open is enabled, file
 // handles are kept open between poll cycles. It also verifies that the file can still
 // be moved while we hold the handle (made possible by opening with FILE_SHARE_DELETE on
-// Windows) and that the handle is released within a couple of polls once the file is no
+// Windows) and that the handle is released on the next poll once the file is no
 // longer matched, so it is never held perpetually.
 func TestFilesKeptOpenBetweenPolls(t *testing.T) {
 	t.Parallel()
@@ -1449,11 +1449,9 @@ func TestFilesKeptOpenBetweenPolls(t *testing.T) {
 	require.NoError(t, os.MkdirAll(newDir, 0o777))
 	require.NoError(t, os.Rename(temp.Name(), filepath.Join(newDir, "moved.log")))
 
-	// After the file is no longer matched, the handle should be released within
-	// a couple of polls rather than being held perpetually (which on Windows
-	// would leave a cross-volume move stuck in a delete-pending state).
-	operator.poll(t.Context())
-	operator.wg.Wait()
+	// After the file is no longer matched, the handle should be released on the
+	// next poll rather than being held perpetually (which on Windows would leave
+	// a cross-volume move stuck in a delete-pending state).
 	operator.poll(t.Context())
 	operator.wg.Wait()
 	require.Empty(t, operator.tracker.PreviousPollFiles())

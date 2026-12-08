@@ -49,14 +49,14 @@ feature_gates:
       rotated out of the matching pattern can still be read, matching the behavior on other platforms.
       When disabled (the default), files are closed immediately after each poll on Windows.
       Rotation that renames over or deletes a file that is still held open can fail when enabled.
-    from_version: v0.167.0
+    from_version: v0.168.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49213
 
 telemetry:
   metrics:
     fileconsumer_open_files:
       description: Number of open files
-      unit: "1"
+      unit: "{file}"
       enabled: true
       stability: development
       sum:
@@ -64,7 +64,7 @@ telemetry:
         monotonic: false
     fileconsumer_reading_files:
       description: Number of open files that are being read
-      unit: "1"
+      unit: "{file}"
       enabled: true
       stability: development
       sum:

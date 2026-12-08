@@ -4,27 +4,34 @@ $defs:
     type: object
     properties:
       host:
-        description: Host indicates the mapping of the host field to a specific unified model attribute.
+        description: Host indicates the mapping of the host field to a specific unified
+          model attribute.
         type: string
       index:
-        description: Index indicates the mapping of the index field to a specific unified model attribute.
+        description: Index indicates the mapping of the index field to a specific
+          unified model attribute.
         type: string
       source:
-        description: Source indicates the mapping of the source field to a specific unified model attribute.
+        description: Source indicates the mapping of the source field to a specific
+          unified model attribute.
         type: string
       sourcetype:
-        description: SourceType indicates the mapping of the sourcetype field to a specific unified model attribute.
+        description: SourceType indicates the mapping of the sourcetype field to a
+          specific unified model attribute.
         type: string
   otel_to_hec_fields:
     description: OtelToHecFields defines the mapping of attributes to HEC fields
     type: object
     properties:
       name:
-        description: Name informs the exporter to map the log record event name field to a specific HEC field.
+        description: Name informs the exporter to map the log record event name field
+          to a specific HEC field.
         type: string
       severity_number:
-        description: SeverityNumber informs the exporter to map the severity number field to a specific HEC field.
+        description: SeverityNumber informs the exporter to map the severity number
+          field to a specific HEC field.
         type: string
       severity_text:
-        description: SeverityText informs the exporter to map the severity text field to a specific HEC field.
+        description: SeverityText informs the exporter to map the severity text field
+          to a specific HEC field.
         type: string
