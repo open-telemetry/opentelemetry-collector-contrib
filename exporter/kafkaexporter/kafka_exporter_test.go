@@ -1905,6 +1905,9 @@ func TestPartialRetry_RetriesDisabled(t *testing.T) {
 					err := exp.ConsumeLogs(t.Context(), partialLogs(tc.topics...))
 					require.Error(t, err)
 					assert.Equal(t, tc.wantPermanent, consumererror.IsPermanent(err), "topics %v", tc.topics)
+					// Nothing retries, so the failed data must not be copied.
+					var narrowed consumererror.Logs
+					assert.NotErrorAs(t, err, &narrowed, "narrowed without a retry")
 				})
 			}
 		})

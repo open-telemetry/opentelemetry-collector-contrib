@@ -45,15 +45,15 @@ type messenger[T any] interface {
 
 	// partitionAwareRecords marshals data grouped by destination partition,
 	// calling yield per record. When unitDone is not nil it is called after
-	// each group with the pdata built for it, once that group's records
-	// were yielded. It returns false, without yielding, when the data cannot
+	// each group, once that group's records were yielded, with a function
+	// that builds the group's pdata again. It returns false, without yielding, when the data cannot
 	// be planned and must take the per-key path.
 	partitionAwareRecords(
 		ctx context.Context,
 		data T,
 		partitioner *partitionAwarePartitioner,
 		yield func(kgo.Record),
-		unitDone func(T),
+		unitDone func(rebuild func() T),
 	) (bool, error)
 
 	// marshalData marshals a pdata type into zero or more messages,
@@ -88,14 +88,13 @@ type recordsBuffer[T any] struct {
 // so a partial produce failure can be retried with only the data behind the
 // failed records. Unit i produced records [ends[i-1], ends[i]).
 //
-// On the partition-aware path srcs[i] is the pdata built for unit i, which
-// is retained as is (it is a fresh object). On the per-key path partitionData
-// may reuse the pdata it yields, so units are not retained and retryOnly
-// derives them again.
+// On the partition-aware path srcs[i] builds the pdata of unit i again, so a
+// copy of the batch is not held while the produce runs. On the per-key path
+// srcs is empty and retryOnly iterates partitionData again.
 type unitTracker[T any] struct {
 	records int
 	ends    []int
-	srcs    []T
+	srcs    []func() T
 }
 
 func (u *unitTracker[T]) reset() {
@@ -240,7 +239,8 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 			if permanentErr := e.permanentWithoutRetries(pe, err); permanentErr != nil {
 				return permanentErr
 			}
-			if len(pe.Failed) > 0 && len(pe.Failed) < len(buf.pointers) {
+			// Narrow only when exporterhelper will retry.
+			if e.cfg.BackOffConfig.Enabled && !consumererror.IsPermanent(err) && len(pe.Failed) < len(buf.pointers) {
 				return e.retryOnly(data, &buf.units, pe.Failed, err)
 			}
 		}
@@ -260,15 +260,16 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 // retryOnly.
 func (e *kafkaExporter[T]) convertData(ctx context.Context, data T, yield func(kgo.Record), units *unitTracker[T]) error {
 	if e.partitioner != nil {
-		recordYield, unitDone := yield, func(T) {}
+		recordYield := yield
+		var unitDone func(func() T)
 		if units != nil {
 			recordYield = func(r kgo.Record) {
 				units.records++
 				yield(r)
 			}
-			unitDone = func(src T) {
+			unitDone = func(rebuild func() T) {
 				units.ends = append(units.ends, units.records)
-				units.srcs = append(units.srcs, src)
+				units.srcs = append(units.srcs, rebuild)
 			}
 		}
 		batched, err := e.messenger.partitionAwareRecords(
@@ -340,8 +341,8 @@ func (e *kafkaExporter[T]) permanentWithoutRetries(pe *kafkaclient.ProduceError,
 // retry does not resend records the broker already acknowledged. failed holds
 // record indices in ascending order.
 //
-// On the partition-aware path each unit's pdata was retained while
-// converting. On the per-key path partitionData is deterministic, so
+// On the partition-aware path each unit's pdata is built again from its
+// group. On the per-key path partitionData is deterministic, so
 // iterating it again yields the same units in the same order.
 //
 // A unit is retried whole. This is exact when a unit marshals to one record,
@@ -358,7 +359,7 @@ func (e *kafkaExporter[T]) retryOnly(data T, units *unitTracker[T], failed []int
 	if len(units.srcs) > 0 { // partition-aware path
 		for i, end := range units.ends {
 			if anyFailed(start, end) {
-				add(units.srcs[i])
+				add(units.srcs[i]())
 			}
 			start = end
 		}
@@ -635,7 +636,7 @@ func (*kafkaProfilesMessenger) partitionAwareRecords(
 	pprofile.Profiles,
 	*partitionAwarePartitioner,
 	func(kgo.Record),
-	func(pprofile.Profiles),
+	func(func() pprofile.Profiles),
 ) (bool, error) {
 	return false, nil
 }

@@ -475,7 +475,7 @@ func collectPartitionAwareRecords[T any](
 	var records []kgo.Record
 	batched, err := m.partitionAwareRecords(ctx, data, partitioner, func(record kgo.Record) {
 		records = append(records, record)
-	}, func(T) {})
+	}, nil)
 	return records, batched, err
 }
 
