@@ -36,7 +36,7 @@ func (t *Transformer) Process(ctx context.Context, entry *entry.Entry) error {
 // Transform will apply the add operations to an entry
 func (t *Transformer) Transform(e *entry.Entry) error {
 	if t.Value != nil {
-		return e.Set(t.Field, t.Value)
+		return e.Set(t.Field, deepCopy(t.Value))
 	}
 	if t.program != nil {
 		env := helper.GetExprEnv(e)
@@ -46,11 +46,32 @@ func (t *Transformer) Transform(e *entry.Entry) error {
 		if err != nil {
 			return fmt.Errorf("evaluate value_expr: %w", err)
 		}
-		return e.Set(t.Field, result)
+		return e.Set(t.Field, deepCopy(result))
 	}
 	return errors.New("add: missing required field 'value'")
 }
 
 func isExpr(str string) bool {
 	return strings.HasPrefix(str, "EXPR(") && strings.HasSuffix(str, ")")
+}
+
+// deepCopy copies nested maps and slices so entries do not share them with each other, with the config,
+// or with the fields an expression read. Without it, EXPR(attributes) added to attributes.backup creates a cycle.
+func deepCopy(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		m := make(map[string]any, len(v))
+		for k, val := range v {
+			m[k] = deepCopy(val)
+		}
+		return m
+	case []any:
+		s := make([]any, len(v))
+		for i, val := range v {
+			s[i] = deepCopy(val)
+		}
+		return s
+	default:
+		return v
+	}
 }

@@ -358,3 +358,47 @@ func TestProcessAndBuild(t *testing.T) {
 		})
 	}
 }
+
+func TestAddDoesNotShareValueBetweenEntries(t *testing.T) {
+	cfg := NewConfig()
+	cfg.Field = entry.NewAttributeField("new")
+	cfg.Value = map[string]any{
+		"nested": map[string]any{"key": "val"},
+		"list":   []any{"a"},
+	}
+	cfg.OutputIDs = []string{"fake"}
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+	add := op.(*Transformer)
+
+	first := entry.New()
+	require.NoError(t, add.Transform(first))
+	require.NoError(t, entry.NewAttributeField("new", "nested", "key").Set(first, "changed"))
+	first.Attributes["new"].(map[string]any)["list"].([]any)[0] = "changed"
+
+	second := entry.New()
+	require.NoError(t, add.Transform(second))
+	require.Equal(t, map[string]any{
+		"new": map[string]any{
+			"nested": map[string]any{"key": "val"},
+			"list":   []any{"a"},
+		},
+	}, second.Attributes)
+}
+
+func TestAddExprIntoOwnSubfield(t *testing.T) {
+	cfg := NewConfig()
+	cfg.Field = entry.NewAttributeField("backup")
+	cfg.Value = "EXPR(attributes)"
+	cfg.OutputIDs = []string{"fake"}
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+
+	e := entry.New()
+	e.Attributes = map[string]any{"key": "val"}
+	require.NoError(t, op.(*Transformer).Transform(e))
+	require.Equal(t, map[string]any{
+		"key":    "val",
+		"backup": map[string]any{"key": "val"},
+	}, e.Attributes)
+}
