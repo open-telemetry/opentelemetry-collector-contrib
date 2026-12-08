@@ -165,7 +165,7 @@ func (i *Input) Start(persister operator.Persister) error {
 		// returns without blocking collector startup or reload.
 	} else {
 		subscription := NewLocalSubscription(i.Logger())
-		if err := subscription.Open(i.startAt, 0, i.channel, i.query, i.path, i.bookmark); err != nil {
+		if err := subscription.Open(i.startAt, 0, i.channel, i.query, i.path, i.bookmark, i.ignoreChannelErrors); err != nil {
 			if isNonTransientError(err) {
 				errorString := "failed to open local subscription"
 				if closeErr := i.bookmark.Close(); closeErr != nil {
@@ -251,7 +251,7 @@ func (i *Input) Stop() error {
 // openRemoteSubscription opens the remote subscription on the background reader goroutine.
 // It returns false if a non-transient channel error occurred and the reader loop should exit.
 func (i *Input) openRemoteSubscription() bool {
-	err := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark)
+	err := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark, i.ignoreChannelErrors)
 	if err == nil {
 		return true
 	}
@@ -317,7 +317,7 @@ func (i *Input) readWithRetry(maxReads int) ([]Event, error) {
 	if closeErr := i.subscription.Close(); closeErr != nil {
 		return nil, fmt.Errorf("failed to close subscription during RPC_S_INVALID_BOUND recovery: %w", closeErr)
 	}
-	if openErr := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark); openErr != nil {
+	if openErr := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark, i.ignoreChannelErrors); openErr != nil {
 		return nil, fmt.Errorf("failed to reopen subscription during RPC_S_INVALID_BOUND recovery: %w", openErr)
 	}
 	newMaxReads := max(maxReads/2, 1)
@@ -352,7 +352,7 @@ func (i *Input) readBatch(ctx context.Context) bool {
 				i.Logger().Error("Failed to re-establish remote session", zap.String("server", i.remote.Server), zap.Error(err))
 				return false
 			}
-			if err := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark); err != nil {
+			if err := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark, i.ignoreChannelErrors); err != nil {
 				i.Logger().Error("Failed to re-open subscription for remote server", zap.String("server", i.remote.Server), zap.Error(err))
 				return false
 			}

@@ -31,11 +31,13 @@ var (
 	openPublisherMetadataProc = api.NewProc("EvtOpenPublisherMetadata")
 	formatMessageProc         = api.NewProc("EvtFormatMessage")
 	openSessionProc           = api.NewProc("EvtOpenSession")
+	getQueryInfoProc          = api.NewProc("EvtGetQueryInfo")
 )
 
 var _ = []*windows.LazyProc{
 	subscribeProc, queryProc, nextProc, renderProc, closeProc, createBookmarkProc,
 	createRenderContextProc, updateBookmarkProc, openPublisherMetadataProc, formatMessageProc, openSessionProc,
+	getQueryInfoProc,
 }
 
 type EvtRPCLogin struct {
@@ -53,6 +55,10 @@ const (
 	EvtSubscribeStartAtOldestRecord uint32 = 2
 	// EvtSubscribeStartAfterBookmark is a flag that will subscribe to all events that begin after a bookmark.
 	EvtSubscribeStartAfterBookmark uint32 = 3
+	// EvtSubscribeTolerateQueryErrors is a flag that will complete the subscription even if part of the query fails,
+	// e.g. one of the channels of a multi-channel XML query does not exist. It also makes a subscription to a single
+	// missing channel succeed without delivering anything, so it must not be passed unconditionally.
+	EvtSubscribeTolerateQueryErrors uint32 = 0x1000
 	// EvtRPCLoginClass is a flag that indicates the login class.
 	EvtRPCLoginClass uint32 = 1
 )
@@ -98,6 +104,24 @@ const (
 	EvtQueryFilePath uint32 = 2
 )
 
+// https://learn.microsoft.com/en-us/windows/win32/api/winevt/ne-winevt-evt_query_property_id
+// https://learn.microsoft.com/en-us/windows/win32/api/winevt/ne-winevt-evt_variant_type
+const (
+	evtQueryNames       uint32 = 0
+	evtQueryStatuses    uint32 = 1
+	evtVarTypeString    uint32 = 1
+	evtVarTypeUInt32    uint32 = 8
+	evtVariantTypeArray uint32 = 128
+)
+
+// evtVariant is EVT_VARIANT holding an array, so only the pointer member of its 8-byte union is declared.
+type evtVariant struct {
+	array unsafe.Pointer
+	_     [8 - unsafe.Sizeof(uintptr(0))]byte
+	count uint32
+	typ   uint32
+}
+
 // evtSubscribe is the direct syscall implementation of EvtSubscribe (https://docs.microsoft.com/en-us/windows/win32/api/winevt/nf-winevt-evtsubscribe)
 var evtSubscribe = func(session uintptr, signalEvent windows.Handle, channelPath, query *uint16, bookmark, context, callback uintptr, flags uint32) (uintptr, error) {
 	handle, _, err := subscribeProc.Call(session, uintptr(signalEvent), uintptr(unsafe.Pointer(channelPath)), uintptr(unsafe.Pointer(query)), bookmark, context, callback, uintptr(flags))
@@ -138,6 +162,17 @@ var evtClose = func(handle uintptr) error {
 	}
 
 	return nil
+}
+
+// evtGetQueryInfo is the direct syscall implementation of EvtGetQueryInfo (https://learn.microsoft.com/en-us/windows/win32/api/winevt/nf-winevt-evtgetqueryinfo)
+var evtGetQueryInfo = func(queryOrSubscription uintptr, propertyID, bufferSize uint32, buffer *byte) (uint32, error) {
+	var bufferUsed uint32
+	_, _, err := getQueryInfoProc.Call(queryOrSubscription, uintptr(propertyID), uintptr(bufferSize), uintptr(unsafe.Pointer(buffer)), uintptr(unsafe.Pointer(&bufferUsed)))
+	if !errors.Is(err, ErrorSuccess) {
+		return bufferUsed, err
+	}
+
+	return bufferUsed, nil
 }
 
 // evtCreateBookmark is the direct syscall implementation of EvtCreateBookmark (https://docs.microsoft.com/en-us/windows/win32/api/winevt/nf-winevt-evtcreatebookmark)
