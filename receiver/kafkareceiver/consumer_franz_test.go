@@ -1302,7 +1302,8 @@ func TestHandleMessageRecordsDropped(t *testing.T) {
 		attribute.Int64("partition", 0),
 	)
 	permanent := consumererror.NewPermanent(errors.New("refused"))
-	transient := errors.New("refused")
+	transient := errors.New("unavailable")
+	mixed := consumererror.NewDownstream(errors.Join(permanent, transient))
 
 	cases := []struct {
 		name      string
@@ -1322,9 +1323,42 @@ func TestHandleMessageRecordsDropped(t *testing.T) {
 			dropped: 1,
 		},
 		{
-			name:      "cancelled partition does not skip",
+			name:    "joined permanent errors count as dropped",
+			marking: MessageMarking{After: true, OnPermanentError: true},
+			err:     errors.Join(permanent, fmt.Errorf("destination: %w", permanent)),
+			dropped: 1,
+		},
+		{
+			name:    "permanent wrapper applies to the whole error",
+			marking: MessageMarking{After: true, OnPermanentError: true},
+			err:     fmt.Errorf("destination: %w", consumererror.NewPermanent(mixed)),
+			dropped: 1,
+		},
+		{
+			name:    "mixed errors stay unmarked when no setting allows marking",
+			marking: MessageMarking{After: true},
+			err:     mixed,
+		},
+		{
+			name:    "mixed errors stay unmarked when only permanent errors can mark",
+			marking: MessageMarking{After: true, OnPermanentError: true},
+			err:     fmt.Errorf("destinations: %w", errors.Join(permanent, mixed)),
+		},
+		{
+			name:    "mixed errors stay unmarked when only retryable errors can mark",
+			marking: MessageMarking{After: true, OnError: true},
+			err:     mixed,
+		},
+		{
+			name:    "mixed errors count as dropped when both settings allow marking",
+			marking: MessageMarking{After: true, OnError: true, OnPermanentError: true},
+			err:     mixed,
+			dropped: 1,
+		},
+		{
+			name:      "cancelled partition does not skip mixed errors",
 			marking:   MessageMarking{After: true, OnError: true, OnPermanentError: true},
-			err:       transient,
+			err:       mixed,
 			cancelled: true,
 		},
 		{name: "success is not dropped"},
@@ -1888,9 +1922,10 @@ func TestNoResumePartitionsAfterPermanentError(t *testing.T) {
 			case errored <- struct{}{}:
 			default:
 			}
-			// Always return a permanent error. handleMessage won't retry it,
-			// and the outer layer should NOT resume the partition.
-			return consumererror.NewPermanent(errors.New("simulated permanent error"))
+			return errors.Join(
+				consumererror.NewPermanent(errors.New("first destination rejected the record")),
+				consumererror.NewPermanent(errors.New("second destination rejected the record")),
+			)
 		}, nil
 	}
 

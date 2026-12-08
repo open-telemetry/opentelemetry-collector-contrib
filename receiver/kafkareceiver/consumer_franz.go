@@ -8,6 +8,7 @@ import (
 	"errors"
 	"maps"
 	"net"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -794,19 +795,40 @@ func (c *franzConsumer) deleteStoppingAssignments(stopping map[topicPartition]*p
 // shouldMarkOnError reports whether a record the pipeline rejected may still be
 // marked, following the message_marking on_error and on_permanent_error config.
 //
-// A cancelled partition consumer overrides both. A real rejection and a record
-// that was only cut short look the same here: errors from several exporters get
-// joined, so a permanent one can hide a cancellation. Not marking is the safe
-// side. The record comes back, and the next try marks it if the pipeline
-// rejects it again. That costs one extra delivery per cancellation.
+// A canceled partition consumer overrides both settings. A call can finish
+// with a permanent error during revocation, so leave the record for the next owner.
 func (c *franzConsumer) shouldMarkOnError(pc *pc, err error) bool {
 	if pc.ctx.Err() != nil {
 		return false
 	}
-	if consumererror.IsPermanent(err) {
-		return c.config.MessageMarking.OnPermanentError
+	marking := c.config.MessageMarking
+	if marking.OnError {
+		return marking.OnPermanentError || !consumererror.IsPermanent(err)
 	}
-	return c.config.MessageMarking.OnError
+	return marking.OnPermanentError && isEntirelyPermanent(err)
+}
+
+// IsPermanent searches the whole error tree. Compare the wrapper type so an
+// explicit NewPermanent can classify an entire error, including joined causes.
+var permanentErrorType = reflect.TypeOf(consumererror.NewPermanent(errors.New("permanent")))
+
+func isEntirelyPermanent(err error) bool {
+	for err != nil {
+		if reflect.TypeOf(err) == permanentErrorType {
+			return true
+		}
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			children := joined.Unwrap()
+			for _, child := range children {
+				if !isEntirelyPermanent(child) {
+					return false
+				}
+			}
+			return len(children) > 0
+		}
+		err = errors.Unwrap(err)
+	}
+	return false
 }
 
 // handleMessage processes one record on the sequential path. A record that
@@ -854,7 +876,7 @@ func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool,
 		// https://cwiki.apache.org/confluence/display/KAFKA/KIP-932%3A+Queues+for+Kafka.
 		// One possible exception is if the OTel collector is used for analytics
 		// pipelines, where it may make sense to make share groups opt-in.
-		if backOff != nil && !consumererror.IsPermanent(err) {
+		if backOff != nil && !isEntirelyPermanent(err) {
 			backOffDelay := backOff.NextBackOff()
 			if backOffDelay != backoff.Stop {
 				pc.logger.Info("Backing off due to error from the next consumer.",
