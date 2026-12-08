@@ -148,7 +148,7 @@ Aggregate of MongoDB Metrics DISK_PARTITION_SPACE_PERCENT_FREE, DISK_PARTITION_S
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -164,7 +164,7 @@ Aggregate of MongoDB Metrics MAX_DISK_PARTITION_SPACE_PERCENT_USED, MAX_DISK_PAR
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -180,7 +180,7 @@ MongoDB Metrics DISK_PARTITION_UTILIZATION
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 ### mongodbatlas.disk.partition.utilization.max
 
@@ -190,7 +190,7 @@ MongoDB Metrics MAX_DISK_PARTITION_UTILIZATION
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 ### mongodbatlas.process.asserts
 
@@ -268,7 +268,7 @@ Aggregate of MongoDB Metrics PROCESS_NORMALIZED_CPU_CHILDREN_KERNEL, PROCESS_NOR
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -284,7 +284,7 @@ Aggregate of MongoDB Metrics MAX_PROCESS_NORMALIZED_CPU_CHILDREN_KERNEL, MAX_PRO
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -300,7 +300,7 @@ Aggregate of MongoDB Metrics PROCESS_CPU_CHILDREN_KERNEL, PROCESS_CPU_CHILDREN_U
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -316,7 +316,7 @@ Aggregate of MongoDB Metrics MAX_PROCESS_CPU_CHILDREN_USER, MAX_PROCESS_CPU_CHIL
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -332,7 +332,7 @@ Aggregate of MongoDB Metrics PROCESS_NORMALIZED_CPU_KERNEL, PROCESS_NORMALIZED_C
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -348,7 +348,7 @@ Aggregate of MongoDB Metrics MAX_PROCESS_NORMALIZED_CPU_USER, MAX_PROCESS_NORMAL
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -364,7 +364,7 @@ Aggregate of MongoDB Metrics PROCESS_CPU_KERNEL, PROCESS_CPU_USER
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -380,7 +380,7 @@ Aggregate of MongoDB Metrics MAX_PROCESS_CPU_KERNEL, MAX_PROCESS_CPU_USER
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -519,7 +519,7 @@ Aggregate of MongoDB Metrics GLOBAL_LOCK_CURRENT_QUEUE_WRITERS, GLOBAL_LOCK_CURR
 
 ### mongodbatlas.process.index.btree_miss_ratio
 
-Fraction of index lookups that missed
+Index miss ratio (%)
 
 MongoDB Metric INDEX_COUNTERS_BTREE_MISS_RATIO
 
@@ -691,7 +691,7 @@ Aggregate of MongoDB Metrics SYSTEM_NORMALIZED_CPU_IOWAIT, SYSTEM_NORMALIZED_CPU
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -707,7 +707,7 @@ Aggregate of MongoDB Metrics MAX_SYSTEM_NORMALIZED_CPU_USER, MAX_SYSTEM_NORMALIZ
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -723,7 +723,7 @@ Aggregate of MongoDB Metrics SYSTEM_CPU_USER, SYSTEM_CPU_GUEST, SYSTEM_CPU_SOFTI
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -739,7 +739,7 @@ Aggregate of MongoDB Metrics MAX_SYSTEM_CPU_SOFTIRQ, MAX_SYSTEM_CPU_IRQ, MAX_SYS
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -755,7 +755,7 @@ Aggregate of MongoDB Metrics FTS_PROCESS_NORMALIZED_CPU_USER, FTS_PROCESS_NORMAL
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 
@@ -771,7 +771,7 @@ Aggregate of MongoDB Metrics FTS_PROCESS_CPU_USER, FTS_PROCESS_CPU_KERNEL
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| % | Gauge | Double | Development |
+| 1 | Gauge | Double | Development |
 
 #### Attributes
 

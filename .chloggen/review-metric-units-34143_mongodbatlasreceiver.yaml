@@ -7,7 +7,7 @@ change_type: telemetry
 component: receiver/mongodb_atlas
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "Use descriptive units for MongoDB Atlas Receiver metrics."
+note: "Use `{request}` for the MongoDB Atlas disk queue-depth gauge."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [34143]
@@ -15,27 +15,7 @@ issues: [34143]
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
-subtext: |
-  With default Prometheus underscore escaping and unit suffixes enabled, update queries as follows:
-  - `mongodbatlas_disk_partition_queue_depth_ratio` to `mongodbatlas_disk_partition_queue_depth`
-  - `mongodbatlas_disk_partition_usage_average_ratio` to `mongodbatlas_disk_partition_usage_average_percent`
-  - `mongodbatlas_disk_partition_usage_max_ratio` to `mongodbatlas_disk_partition_usage_max_percent`
-  - `mongodbatlas_disk_partition_utilization_average_ratio` to `mongodbatlas_disk_partition_utilization_average_percent`
-  - `mongodbatlas_disk_partition_utilization_max_ratio` to `mongodbatlas_disk_partition_utilization_max_percent`
-  - `mongodbatlas_process_cpu_children_normalized_usage_average_ratio` to `mongodbatlas_process_cpu_children_normalized_usage_average_percent`
-  - `mongodbatlas_process_cpu_children_normalized_usage_max_ratio` to `mongodbatlas_process_cpu_children_normalized_usage_max_percent`
-  - `mongodbatlas_process_cpu_children_usage_average_ratio` to `mongodbatlas_process_cpu_children_usage_average_percent`
-  - `mongodbatlas_process_cpu_children_usage_max_ratio` to `mongodbatlas_process_cpu_children_usage_max_percent`
-  - `mongodbatlas_process_cpu_normalized_usage_average_ratio` to `mongodbatlas_process_cpu_normalized_usage_average_percent`
-  - `mongodbatlas_process_cpu_normalized_usage_max_ratio` to `mongodbatlas_process_cpu_normalized_usage_max_percent`
-  - `mongodbatlas_process_cpu_usage_average_ratio` to `mongodbatlas_process_cpu_usage_average_percent`
-  - `mongodbatlas_process_cpu_usage_max_ratio` to `mongodbatlas_process_cpu_usage_max_percent`
-  - `mongodbatlas_system_cpu_normalized_usage_average_ratio` to `mongodbatlas_system_cpu_normalized_usage_average_percent`
-  - `mongodbatlas_system_cpu_normalized_usage_max_ratio` to `mongodbatlas_system_cpu_normalized_usage_max_percent`
-  - `mongodbatlas_system_cpu_usage_average_ratio` to `mongodbatlas_system_cpu_usage_average_percent`
-  - `mongodbatlas_system_cpu_usage_max_ratio` to `mongodbatlas_system_cpu_usage_max_percent`
-  - `mongodbatlas_system_fts_cpu_normalized_usage_ratio` to `mongodbatlas_system_fts_cpu_normalized_usage_percent`
-  - `mongodbatlas_system_fts_cpu_usage_ratio` to `mongodbatlas_system_fts_cpu_usage_percent`
+subtext: With Prometheus unit suffixes enabled, the disk queue-depth gauge changes from `mongodbatlas_disk_partition_queue_depth_ratio` to `mongodbatlas_disk_partition_queue_depth`.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
