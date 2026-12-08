@@ -6,7 +6,7 @@ require (
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/elastic/elastic-transport-go/v8 v8.8.0
-	github.com/elastic/go-docappender/v2 v2.15.0
+	github.com/elastic/go-docappender/v2 v2.16.0
 	github.com/elastic/go-freelru v0.16.0
 	github.com/elastic/go-structform v0.0.12
 	github.com/klauspost/compress v1.20.5
@@ -42,7 +42,7 @@ require (
 	go.opentelemetry.io/collector/pdata v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/pdata/pprofile v0.166.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/pdata/testdata v0.166.1-0.20261203103250-3502ec9ed331
-	go.opentelemetry.io/ebpf-profiler v0.0.202645
+	go.opentelemetry.io/ebpf-profiler v0.0.202649
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/metric v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
