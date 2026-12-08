@@ -1638,10 +1638,6 @@ func TestReadGzipCompressedLogsFromEnd(t *testing.T) {
 }
 
 func TestArchive(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Time sensitive tests disabled for now on Windows. See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/32715#issuecomment-2107737828")
-	}
-
 	t.Parallel()
 	persister := testutil.NewUnscopedMockPersister()
 
@@ -1650,44 +1646,49 @@ func TestArchive(t *testing.T) {
 	cfg.StartAt = "beginning"
 	// store metadata of last 50 poll cycles
 	cfg.PollsToArchive = 50
-	cfg.PollInterval = 50 * time.Millisecond
 
 	temp := filetest.OpenTempWithPattern(t, tempDir, "file.log")
 	filetest.WriteString(t, temp, "testlog1\n")
+	require.NoError(t, temp.Close())
 
 	operator, sink := testManager(t, cfg)
-	require.NoError(t, operator.Start(persister))
-	defer func() {
-		require.NoError(t, operator.Stop())
-	}()
+	operator.persister = persister
+	operator.instantiateTracker(t.Context(), persister)
+	operator.poll(t.Context())
+
+	archiveFile := func(path string) {
+		require.NoError(t, os.Remove(path))
+		// Allow one poll to close the reader and three more to move its metadata into the archive.
+		for range 4 {
+			operator.poll(t.Context())
+		}
+	}
 
 	sink.ExpectCall(t, []byte("testlog1"), map[string]any{
 		attrs.LogFileName: filepath.Base(temp.Name()),
 	})
 
-	os.Remove(temp.Name())
-
-	// this will let the fileconsumer run for ~10 poll cycles (because poll interval is 50ms and we're waiting 500ms)
-	time.Sleep(500 * time.Millisecond)
+	archiveFile(temp.Name())
 
 	temp = filetest.OpenTempWithPattern(t, tempDir, "file.log")
 	filetest.WriteString(t, temp, "testlog1\n")
 	filetest.WriteString(t, temp, "testlog2\n")
+	require.NoError(t, temp.Close())
+	operator.poll(t.Context())
 
 	sink.ExpectCall(t, []byte("testlog2"), map[string]any{
 		attrs.LogFileName: filepath.Base(temp.Name()),
 	})
 
-	os.Remove(temp.Name())
-
-	// this will let the fileconsumer run for ~10 poll cycles (because poll interval is 50ms and we're waiting 500ms)
-	time.Sleep(500 * time.Millisecond)
+	archiveFile(temp.Name())
 
 	temp = filetest.OpenTempWithPattern(t, tempDir, "file.log")
 	filetest.WriteString(t, temp, "testlog1\n")
 	filetest.WriteString(t, temp, "testlog2\n")
 	filetest.WriteString(t, temp, "testlog3\n")
 	filetest.WriteString(t, temp, "testlog4\n")
+	require.NoError(t, temp.Close())
+	operator.poll(t.Context())
 
 	log3 := emit.Token{Body: []byte("testlog3"), Attributes: map[string]any{attrs.LogFileName: filepath.Base(temp.Name())}}
 	log4 := emit.Token{Body: []byte("testlog4"), Attributes: map[string]any{attrs.LogFileName: filepath.Base(temp.Name())}}
