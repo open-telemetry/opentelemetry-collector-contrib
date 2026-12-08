@@ -32,6 +32,7 @@ type ResourceAttributesConfig struct {
 	CloudPlatform                    ResourceAttributeConfig `mapstructure:"cloud.platform"`
 	CloudProvider                    ResourceAttributeConfig `mapstructure:"cloud.provider"`
 	CloudRegion                      ResourceAttributeConfig `mapstructure:"cloud.region"`
+	CloudResourceID                  ResourceAttributeConfig `mapstructure:"cloud.resource_id"`
 	FaasInstance                     ResourceAttributeConfig `mapstructure:"faas.instance"`
 	FaasName                         ResourceAttributeConfig `mapstructure:"faas.name"`
 	FaasVersion                      ResourceAttributeConfig `mapstructure:"faas.version"`
@@ -63,6 +64,9 @@ func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 			Enabled: true,
 		},
 		CloudRegion: ResourceAttributeConfig{
+			Enabled: true,
+		},
+		CloudResourceID: ResourceAttributeConfig{
 			Enabled: true,
 		},
 		FaasInstance: ResourceAttributeConfig{

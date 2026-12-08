@@ -321,7 +321,7 @@ Attribute renames:
 | `llm.response.stop_reason` | `gen_ai.response.finish_reasons` | string wrapped into a single-element string[] |
 | `llm.request.type` | `gen_ai.operation.name` | with value mapping, see below |
 | `traceloop.span.kind` | `gen_ai.operation.name` | with value mapping, see below |
-| `traceloop.entity.name` | `gen_ai.agent.name` | |
+| `traceloop.entity.name` | `gen_ai.agent.name` | Only for `workflow` and `agent` spans |
 | `traceloop.entity.input` | `gen_ai.input.messages` | source-shape preserved ([Type handling](#type-handling)) |
 | `traceloop.entity.output` | `gen_ai.output.messages` | source-shape preserved ([Type handling](#type-handling)) |
 
@@ -369,14 +369,11 @@ When a built-in mapping lands on `gen_ai.operation.name`, the string value is no
 |---|---|---|---|
 | `openinference` | `openinference.span.kind` | `LLM` | `chat` |
 | `openinference` | `openinference.span.kind` | `EMBEDDING` | `embeddings` |
-| `openinference` | `openinference.span.kind` | `CHAIN` | `invoke_agent` |
 | `openinference` | `openinference.span.kind` | `RETRIEVER` | `retrieval` |
 | `openinference` | `openinference.span.kind` | `RERANKER` | `retrieval` |
 | `openinference` | `openinference.span.kind` | `TOOL` | `execute_tool` |
 | `openinference` | `openinference.span.kind` | `AGENT` | `invoke_agent` |
-| `openinference` | `openinference.span.kind` | `PROMPT` | `text_completion` |
 | `openllmetry` | `traceloop.span.kind` | `workflow` | `invoke_workflow` |
-| `openllmetry` | `traceloop.span.kind` | `task` | `invoke_agent` |
 | `openllmetry` | `traceloop.span.kind` | `agent` | `invoke_agent` |
 | `openllmetry` | `traceloop.span.kind` | `tool` | `execute_tool` |
 | `openllmetry` | `llm.request.type` | `completion` | `text_completion` |
@@ -384,6 +381,8 @@ When a built-in mapping lands on `gen_ai.operation.name`, the string value is no
 | `openllmetry` | `llm.request.type` | `rerank` | `retrieval` |
 | `openllmetry` | `llm.request.type` | `embedding` | `embeddings` |
 | `spring_ai` | `gen_ai.operation.name` | `embedding` | `embeddings` |
+
+`CHAIN` and `PROMPT` OpenInference spans and OpenLLMetry `task` spans are not GenAI operations, so normalization leaves their original kind attributes intact without creating `gen_ai.operation.name`. OpenLLMetry entity names are mapped to `gen_ai.agent.name` only on `agent` and `workflow` spans.
 
 When a mapped attribute lands on `gen_ai.response.finish_reasons` with a string source value, the value is wrapped into a single-element `string[]` to match the OTel GenAI spec type.
 
