@@ -59,7 +59,7 @@ The available scrapers are:
 | [nfs]        | Linux                                              | NFS server and client metrics                          |
 | [paging]     | All                                                | Paging/Swap space utilization and I/O metrics          |
 | [processes]  | Linux, Mac, FreeBSD, OpenBSD                       | Process count metrics                                  |
-| [process]    | Linux, Windows, Mac, FreeBSD                       | Per process CPU, Memory, and Disk I/O metrics          |
+| [process]    | Linux, Windows, Mac, AIX, FreeBSD, Android         | Per process CPU, Memory, and Disk I/O metrics          |
 | [system]     | Linux, Windows, Mac, AIX, FreeBSD, OpenBSD, NetBSD | Miscellaneous system metrics                           |
 
 [cpu]: ./internal/scraper/cpuscraper/documentation.md
