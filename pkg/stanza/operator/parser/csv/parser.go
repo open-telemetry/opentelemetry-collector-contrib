@@ -81,6 +81,15 @@ func (p *Parser) Process(ctx context.Context, e *entry.Entry) error {
 		return p.ProcessWith(ctx, e, p.parse)
 	}
 
+	// Check the if expression before reading the header attribute, as ProcessBatch does.
+	skip, err := p.Skip(ctx, e)
+	if err != nil {
+		return p.HandleEntryError(ctx, e, err)
+	}
+	if skip {
+		return p.Write(ctx, e)
+	}
+
 	// Dynamically generate the parse function based on a header attribute
 	parse, err := p.parseFuncFromHeaderAttribute(e)
 	if err != nil {

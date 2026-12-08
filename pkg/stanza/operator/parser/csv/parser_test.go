@@ -1229,3 +1229,27 @@ func TestParserCSVDynamicHeaderMissingAttribute(t *testing.T) {
 	}))
 	output.AssertNumberOfCalls(t, "ProcessBatch", 1)
 }
+
+// TestParserCSVDynamicHeaderSkipsEntry verifies that an entry skipped by the
+// if expression is forwarded even when it has no header attribute.
+func TestParserCSVDynamicHeaderSkipsEntry(t *testing.T) {
+	output := &testutil.Operator{}
+	output.On("ID").Return("test-output")
+	output.On("CanProcess").Return(true)
+	output.On("Process", mock.Anything, mock.Anything).Return(nil)
+
+	cfg := NewConfigWithID("test")
+	cfg.HeaderAttribute = "Fields"
+	cfg.IfExpr = "attributes.Fields != nil"
+	cfg.OutputIDs = []string{"test-output"}
+	set := componenttest.NewNopTelemetrySettings()
+	op, err := cfg.Build(set)
+	require.NoError(t, err)
+	require.NoError(t, op.SetOutputs([]operator.Operator{output}))
+
+	e := entry.New() // no "Fields" attribute
+	e.Body = "not a csv line"
+
+	require.NoError(t, op.Process(t.Context(), e))
+	output.AssertCalled(t, "Process", mock.Anything, e)
+}
