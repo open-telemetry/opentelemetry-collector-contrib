@@ -7,14 +7,11 @@ package semconvtest
 
 import "fmt"
 
-// These variables expose unexported functions to the external test package.
-// The shared Makefile's integration-test discovery only works with a single
-// *integration_test.go file per module root, so their tests live in
-// semconvtest_integration_test.go instead of internal test files.
-var (
-	ValidateWeaverVersion = validateWeaverVersion
-	RegistryForSchemaURL  = registryForSchemaURL
-)
+// ValidateWeaverVersion exposes validateWeaverVersion to the external test
+// package. The shared Makefile's integration-test discovery only works with
+// a single *integration_test.go file per module root, so its tests live in
+// semconvtest_integration_test.go instead of an internal test file.
+var ValidateWeaverVersion = validateWeaverVersion
 
 // DefaultRegistry is the registry runLiveCheck uses when no option selects
 // one. Tests assert against it instead of a literal so a Renovate pin bump

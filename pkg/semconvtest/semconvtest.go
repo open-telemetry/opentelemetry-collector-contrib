@@ -79,6 +79,17 @@ const (
 	// releases before v1.28.0. See
 	// https://github.com/open-telemetry/weaver/releases/tag/v0.29.0.
 	strictYAMLWeaverVersion = "v0.29.0"
+
+	// minRegistryVersion is the oldest semantic-conventions release that any
+	// supported Weaver (v0.22.1+) can load: earlier releases use the pre-1.26
+	// "constraints" syntax that Weaver rejects at startup.
+	minRegistryVersion = "v1.26.0"
+
+	// strictYAMLMinRegistryVersion is the oldest release that Weaver versions
+	// from strictYAMLWeaverVersion on can load: v1.26.0 and v1.27.0 contain
+	// multiline scalar indentation that the strict YAML 1.2 parser rejects,
+	// fixed in v1.28.0.
+	strictYAMLMinRegistryVersion = "v1.28.0"
 )
 
 // WeaverOption configures the Weaver container used for a live-check test.
@@ -88,7 +99,8 @@ type WeaverOption func(*weaverOptions)
 // Defaults to defaultWeaverVersion, a pinned version tested with this
 // package; must be v0.22.1+ (the first version with --output=http
 // support). Semver versions older than that fail the test immediately;
-// non-semver tags (e.g. "latest") are passed to Docker as-is.
+// non-semver tags (e.g. "latest") are passed to Docker as-is. An empty
+// string selects the default.
 func WithVersion(version string) WeaverOption {
 	return func(o *weaverOptions) { o.version = version }
 }
@@ -156,12 +168,12 @@ func validateWeaverVersion(version string) error {
 	return nil
 }
 
-// registryForSchemaURL maps an OpenTelemetry schema URL (for example
-// https://opentelemetry.io/schemas/1.34.0) to the semantic-conventions
-// release registry for that version. Only opentelemetry.io schema URLs
-// have a corresponding release registry; anything else is an error, and
+// schemaURLVersion extracts the "v"-prefixed semantic-conventions version
+// from an OpenTelemetry schema URL (for example v1.34.0 from
+// https://opentelemetry.io/schemas/1.34.0). Only opentelemetry.io schema
+// URLs correspond to a release registry; anything else is an error, and
 // the caller should use WithRegistry instead.
-func registryForSchemaURL(schemaURL string) (string, error) {
+func schemaURLVersion(schemaURL string) (string, error) {
 	version, ok := strings.CutPrefix(schemaURL, schemaURLPrefix)
 	if !ok {
 		return "", fmt.Errorf("schema URL %q is not an opentelemetry.io schema URL (%s<version>); use WithRegistry to select a custom registry", schemaURL, schemaURLPrefix)
@@ -173,29 +185,21 @@ func registryForSchemaURL(schemaURL string) (string, error) {
 	if semver.Canonical(v) != v || semver.Prerelease(v) != "" {
 		return "", fmt.Errorf("schema URL %q does not end in a valid semantic-conventions version (MAJOR.MINOR.PATCH)", schemaURL)
 	}
-	return fmt.Sprintf(defaultRegistryTemplate, v), nil
+	return v, nil
 }
 
 // registryFloor returns the oldest semantic-conventions release that the
-// given otel/weaver version can load. Weaver raised this floor twice: all
-// supported versions (v0.22.1+) reject releases before v1.26.0 (the pre-1.26
-// "constraints" syntax), and strictYAMLWeaverVersion raised it to v1.28.0
-// (v1.26.0 and v1.27.0 contain multiline scalar indentation that the strict
-// YAML 1.2 parser rejects; fixed in v1.28.0). Empty and "latest" versions
-// are assumed to track the newest behavior; other non-semver tags get the
-// conservative older floor.
+// given otel/weaver version can load. "latest" is assumed to track the
+// newest behavior; other non-semver tags get the conservative older floor,
+// so client-side validation never falsely rejects a custom image.
 func registryFloor(weaverVersion string) string {
-	if weaverVersion == "" || weaverVersion == "latest" {
-		return "v1.28.0"
+	if weaverVersion == "latest" {
+		return strictYAMLMinRegistryVersion
 	}
-	normalized, ok := normalizeWeaverVersion(weaverVersion)
-	if !ok {
-		return "v1.26.0"
+	if normalized, ok := normalizeWeaverVersion(weaverVersion); ok && semver.Compare(normalized, strictYAMLWeaverVersion) >= 0 {
+		return strictYAMLMinRegistryVersion
 	}
-	if semver.Compare(normalized, strictYAMLWeaverVersion) >= 0 {
-		return "v1.28.0"
-	}
-	return "v1.26.0"
+	return minRegistryVersion
 }
 
 // weaverUsesReportEndpoint reports whether version uses the GET /report +
@@ -262,6 +266,9 @@ func resolveWeaverOptions(opts []WeaverOption) (*weaverOptions, error) {
 	for _, opt := range opts {
 		opt(options)
 	}
+	if options.version == "" {
+		options.version = defaultWeaverVersion
+	}
 
 	if err := validateWeaverVersion(options.version); err != nil {
 		return nil, err
@@ -271,18 +278,16 @@ func resolveWeaverOptions(opts []WeaverOption) (*weaverOptions, error) {
 		if options.registrySet {
 			return nil, errors.New("WithSchemaURL and WithRegistry cannot be combined: pick one registry source")
 		}
-		registry, err := registryForSchemaURL(options.schemaURL)
+		schemaVersion, err := schemaURLVersion(options.schemaURL)
 		if err != nil {
 			return nil, err
 		}
 		// The oldest loadable registry depends on the Weaver version, so the
-		// floor is checked here, where the resolved version is known. The
-		// mapping above validated the URL, so the version is its suffix.
-		schemaVersion := "v" + strings.TrimPrefix(options.schemaURL, schemaURLPrefix)
+		// floor is checked here, where the resolved version is known.
 		if floor := registryFloor(options.version); semver.Compare(schemaVersion, floor) < 0 {
 			return nil, fmt.Errorf("schema URL %q maps to semantic-conventions release %s, which weaver %s cannot load (minimum %s)", options.schemaURL, schemaVersion, options.version, floor)
 		}
-		options.registry = registry
+		options.registry = fmt.Sprintf(defaultRegistryTemplate, schemaVersion)
 	}
 
 	return options, nil

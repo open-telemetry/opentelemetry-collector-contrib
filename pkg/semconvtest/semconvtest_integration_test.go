@@ -171,77 +171,6 @@ func TestValidateWeaverVersion(t *testing.T) {
 	}
 }
 
-func TestRegistryForSchemaURL(t *testing.T) {
-	tests := []struct {
-		name      string
-		schemaURL string
-		want      string
-		wantErr   string
-	}{
-		{
-			name:      "release schema URL maps to its release registry",
-			schemaURL: "https://opentelemetry.io/schemas/1.34.0",
-			want:      "https://github.com/open-telemetry/semantic-conventions.git@v1.34.0[model]",
-		},
-		{
-			name:      "old release still maps: the floor is checked at option resolution",
-			schemaURL: "https://opentelemetry.io/schemas/1.25.0",
-			want:      "https://github.com/open-telemetry/semantic-conventions.git@v1.25.0[model]",
-		},
-		{
-			name:      "http scheme rejected",
-			schemaURL: "http://opentelemetry.io/schemas/1.34.0",
-			wantErr:   "use WithRegistry",
-		},
-		{
-			name:      "non-opentelemetry.io host rejected",
-			schemaURL: "https://example.com/schemas/1.34.0",
-			wantErr:   "use WithRegistry",
-		},
-		{
-			name:      "missing version rejected",
-			schemaURL: "https://opentelemetry.io/schemas/",
-			wantErr:   "valid semantic-conventions version",
-		},
-		{
-			name:      "non-semver version rejected",
-			schemaURL: "https://opentelemetry.io/schemas/latest",
-			wantErr:   "valid semantic-conventions version",
-		},
-		{
-			name:      "semver shorthand rejected",
-			schemaURL: "https://opentelemetry.io/schemas/1.34",
-			wantErr:   "valid semantic-conventions version",
-		},
-		{
-			name:      "prerelease version rejected",
-			schemaURL: "https://opentelemetry.io/schemas/1.34.0-rc.1",
-			wantErr:   "valid semantic-conventions version",
-		},
-		{
-			name:      "build metadata rejected",
-			schemaURL: "https://opentelemetry.io/schemas/1.34.0+custom",
-			wantErr:   "valid semantic-conventions version",
-		},
-		{
-			name:      "trailing slash rejected",
-			schemaURL: "https://opentelemetry.io/schemas/1.34.0/",
-			wantErr:   "valid semantic-conventions version",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := semconvtest.RegistryForSchemaURL(tt.schemaURL)
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
-		})
-	}
-}
-
 func TestResolveRegistry(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -257,6 +186,62 @@ func TestResolveRegistry(t *testing.T) {
 			name: "schema URL overrides the default registry",
 			opts: []semconvtest.WeaverOption{semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/1.34.0")},
 			want: "https://github.com/open-telemetry/semantic-conventions.git@v1.34.0[model]",
+		},
+		{
+			name:    "http scheme rejected",
+			opts:    []semconvtest.WeaverOption{semconvtest.WithSchemaURL("http://opentelemetry.io/schemas/1.34.0")},
+			wantErr: "use WithRegistry",
+		},
+		{
+			name:    "non-opentelemetry.io host rejected",
+			opts:    []semconvtest.WeaverOption{semconvtest.WithSchemaURL("https://example.com/schemas/1.34.0")},
+			wantErr: "use WithRegistry",
+		},
+		{
+			name:    "missing version rejected",
+			opts:    []semconvtest.WeaverOption{semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/")},
+			wantErr: "valid semantic-conventions version",
+		},
+		{
+			name:    "non-semver version rejected",
+			opts:    []semconvtest.WeaverOption{semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/latest")},
+			wantErr: "valid semantic-conventions version",
+		},
+		{
+			name:    "semver shorthand rejected",
+			opts:    []semconvtest.WeaverOption{semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/1.34")},
+			wantErr: "valid semantic-conventions version",
+		},
+		{
+			name:    "prerelease version rejected",
+			opts:    []semconvtest.WeaverOption{semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/1.34.0-rc.1")},
+			wantErr: "valid semantic-conventions version",
+		},
+		{
+			name:    "build metadata rejected",
+			opts:    []semconvtest.WeaverOption{semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/1.34.0+custom")},
+			wantErr: "valid semantic-conventions version",
+		},
+		{
+			name:    "trailing slash rejected",
+			opts:    []semconvtest.WeaverOption{semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/1.34.0/")},
+			wantErr: "valid semantic-conventions version",
+		},
+		{
+			name: "weaver v0.29.0 boundary applies the strict floor",
+			opts: []semconvtest.WeaverOption{
+				semconvtest.WithVersion("v0.29.0"),
+				semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/1.27.0"),
+			},
+			wantErr: "minimum v1.28.0",
+		},
+		{
+			name: "empty weaver version uses the default's floor",
+			opts: []semconvtest.WeaverOption{
+				semconvtest.WithVersion(""),
+				semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/1.27.0"),
+			},
+			wantErr: "minimum v1.28.0",
 		},
 		{
 			name:    "schema version below the default weaver's floor rejected",
