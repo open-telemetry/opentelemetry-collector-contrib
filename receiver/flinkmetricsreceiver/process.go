@@ -151,6 +151,8 @@ func (s *flinkmetricsScraper) processJobsMetrics(now pcommon.Timestamp, jobsMetr
 			switch metric.ID {
 			case "numRestarts":
 				_ = s.mb.RecordFlinkJobRestartCountDataPoint(now, metric.Value)
+			case "restartingTimeTotal":
+				_ = s.mb.RecordFlinkJobRestartingTimeDataPoint(now, metric.Value)
 			case "lastCheckpointSize":
 				_ = s.mb.RecordFlinkJobLastCheckpointSizeDataPoint(now, metric.Value)
 			case "lastCheckpointDuration":

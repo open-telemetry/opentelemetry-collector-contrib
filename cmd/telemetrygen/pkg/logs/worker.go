@@ -75,15 +75,14 @@ func (w *worker) simulateLogs(res *resource.Resource, exporter sdklog.Exporter, 
 		}
 
 		rf := logtest.RecordFactory{
-			Timestamp:         time.Now(),
-			Severity:          w.severityNumber,
-			SeverityText:      w.severityText,
-			Body:              attribute.StringValue(w.body),
-			Attributes:        attrs,
-			TraceID:           tid,
-			SpanID:            sid,
-			Resource:          res,
-			DroppedAttributes: 1,
+			Timestamp:    time.Now(),
+			Severity:     w.severityNumber,
+			SeverityText: w.severityText,
+			Body:         attribute.StringValue(w.body),
+			Attributes:   attrs,
+			TraceID:      tid,
+			SpanID:       sid,
+			Resource:     res,
 		}
 
 		logs := []sdklog.Record{rf.NewRecord()}

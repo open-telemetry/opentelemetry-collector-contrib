@@ -417,7 +417,7 @@ func (f *factory) createMetricsExporter(
 	if err != nil {
 		return nil, err
 	}
-	var rttSettings resourcetotelemetry.Settings
+	var rttSettings resourcetotelemetry.Config
 	if cfg.Metrics.ExporterConfig.ResourceAttributesAsTags {
 		rttSettings.Included = []string{"*"}
 	}
