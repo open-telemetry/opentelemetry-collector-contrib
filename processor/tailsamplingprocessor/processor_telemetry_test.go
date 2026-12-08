@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/collector/processor"
 	"go.opentelemetry.io/collector/processor/processortest"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
@@ -25,6 +26,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor/cache"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor/pkg/samplingpolicy"
 )
 
 func TestMetricsAfterOneEvaluation(t *testing.T) {
@@ -877,6 +879,41 @@ func TestMetricsCountBytesSampled(t *testing.T) {
 			metricdatatest.AssertEqual(t, expected, got, metricdatatest.IgnoreTimestamp())
 		})
 	}
+}
+
+func TestProcessorTailSamplingPolicyReturningPendingDecision(t *testing.T) {
+	s := setupTestTelemetry()
+	controller := newTestTSPController()
+	mpe := &mockPolicyEvaluator{}
+	// A policy from an extension can return a decision that has no metric
+	// attributes, such as Pending.
+	mpe.SetDecision(samplingpolicy.Pending)
+
+	cfg := Config{
+		SamplingStrategy: samplingStrategyTraceComplete,
+		DecisionWait:     defaultTestDecisionWait,
+		NumTraces:        defaultNumTraces,
+		Options: []Option{
+			withTestController(controller),
+			withPolicies([]*policy{
+				{name: "pending", evaluator: mpe, attribute: metric.WithAttributes(attribute.String("policy", "pending"))},
+			}),
+		},
+	}
+	cs := &consumertest.TracesSink{}
+	proc, err := newTracesProcessor(t.Context(), s.newSettings(), cs, cfg)
+	require.NoError(t, err)
+	require.NoError(t, proc.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() {
+		require.NoError(t, proc.Shutdown(t.Context()))
+	}()
+
+	require.NoError(t, proc.ConsumeTraces(t.Context(), simpleTraces()))
+	controller.waitForTick() // the first tick always gets an empty batch
+	controller.waitForTick()
+
+	require.Equal(t, 1, mpe.EvaluationCount())
+	require.Equal(t, 0, cs.SpanCount())
 }
 
 func TestProcessorTailSamplingSamplingTraceRemovalAge(t *testing.T) {
