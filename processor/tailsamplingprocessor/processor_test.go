@@ -2040,6 +2040,44 @@ func TestSpanIngestPendingStorageDeletedOnDecisionWait(t *testing.T) {
 	}
 }
 
+func TestBlockOnOverflowEvictsDecidedTrace(t *testing.T) {
+	nextConsumer := new(consumertest.TracesSink)
+	mpe := &mockPolicyEvaluator{}
+	mpe.SetDecision(samplingpolicy.Sampled)
+	policies := []*policy{
+		{name: "mock-policy", evaluator: mpe, attribute: metric.WithAttributes(attribute.String("policy", "mock-policy"))},
+	}
+
+	controller := newTestTSPController()
+	cfg := Config{
+		SamplingStrategy: samplingStrategyTraceComplete,
+		DecisionWait:     defaultTestDecisionWait,
+		NumTraces:        1,
+		BlockOnOverflow:  true,
+		Options: []Option{
+			withTestController(controller),
+			withPolicies(policies),
+		},
+	}
+	p, err := newTracesProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), nextConsumer, cfg)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+
+	require.NoError(t, p.ConsumeTraces(t.Context(), simpleTracesWithID(uInt64ToTraceID(1))))
+	controller.waitForTick()
+	controller.waitForTick()
+	require.Equal(t, 1, nextConsumer.SpanCount())
+
+	// Without a decision cache the decided first trace stays in memory and
+	// holds the only slot, so the second trace must be able to evict it.
+	require.NoError(t, p.ConsumeTraces(t.Context(), simpleTracesWithID(uInt64ToTraceID(2))))
+	controller.waitForTick()
+	controller.waitForTick()
+	require.Equal(t, 2, nextConsumer.SpanCount())
+
+	require.NoError(t, p.Shutdown(t.Context()))
+}
+
 // TestSpanIngestPendingStorageDeletedOnNumTracesOverflow verifies that when
 // NumTraces is exhausted, waitForSpace evicts the oldest pending trace and
 // deletes its storage entry via dropTrace, and that the evicting trace's own

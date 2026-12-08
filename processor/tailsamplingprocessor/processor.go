@@ -632,6 +632,18 @@ func (tsp *tailSamplingSpanProcessor) waitForSpace(tickChan <-chan time.Time) {
 		// Ticks are not guaranteed to drop data, since they may process an
 		// empty batch. We loop until we have space for a new trace.
 		for uint64(len(tsp.idToTrace)) >= tsp.cfg.NumTraces {
+			// A decided trace is only kept to handle late spans, so evicting
+			// it does not lose data that still needs a decision. Without a
+			// decision cache nothing else removes it from idToTrace.
+			if front := tsp.deleteTraceQueue.Front(); front != nil {
+				id := front.Value.(pcommon.TraceID)
+				if trace, ok := tsp.idToTrace[id]; !ok || trace.FinalDecision != samplingpolicy.Unspecified {
+					if !tsp.dropTrace(id, time.Now()) {
+						tsp.deleteTraceQueue.Remove(front)
+					}
+					continue
+				}
+			}
 			// Recursively iter with a nil workChan to wait for space.
 			tsp.iter(tickChan, nil)
 		}
@@ -1213,9 +1225,7 @@ func (tsp *tailSamplingSpanProcessor) processTrace(id pcommon.TraceID, rss ptrac
 		newTraceIDs++
 		actualData.batchID = tsp.decisionBatcher.AddToCurrentBatch(id)
 
-		if !tsp.blockOnOverflow {
-			actualData.deleteElement = tsp.deleteTraceQueue.PushBack(id)
-		}
+		actualData.deleteElement = tsp.deleteTraceQueue.PushBack(id)
 	} else {
 		actualData.SpanCount += spanCount
 	}
