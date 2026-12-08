@@ -46,7 +46,7 @@ func (h *ByteSize) UnmarshalText(text []byte) (err error) {
 		return fmt.Errorf("invalid byte size '%s'", stringType)
 	}
 
-	numeral, err := strconv.ParseFloat(matches[1], 32)
+	numeral, err := strconv.ParseFloat(matches[1], 64)
 	if err != nil {
 		return fmt.Errorf("invalid numeric base '%s'", matches[1])
 	}
