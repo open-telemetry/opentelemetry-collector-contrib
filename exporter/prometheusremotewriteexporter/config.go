@@ -57,10 +57,10 @@ type Config struct {
 	// which are already converted to `job` and `instance` labels respectively, will be excluded from the final metrics.
 	//
 	// Deprecated: Use ResourceConstantLabels instead.
-	ResourceToTelemetrySettings resourcetotelemetry.Settings `mapstructure:"resource_to_telemetry_conversion"`
+	ResourceToTelemetrySettings resourcetotelemetry.Config `mapstructure:"resource_to_telemetry_conversion"`
 
 	// ResourceConstantLabels controls which resource attributes are added as constant labels on Prometheus metrics.
-	ResourceConstantLabels resourcetotelemetry.Settings `mapstructure:"resource_constant_labels"`
+	ResourceConstantLabels resourcetotelemetry.Config `mapstructure:"resource_constant_labels"`
 
 	// WAL enables persisting metrics to a write-ahead-log before sending to the remote storage.
 	WAL configoptional.Optional[WALConfig] `mapstructure:"wal"`
@@ -250,6 +250,10 @@ func (cfg *Config) Validate() error {
 
 	if cfg.RemoteWriteQueue.NumConsumers < 0 {
 		return errors.New("remote write consumer number can't be negative")
+	}
+
+	if cfg.WAL.HasValue() && cfg.WAL.Get().SegmentCacheSize < 0 {
+		return errors.New("wal.segment_cache_size can't be negative")
 	}
 
 	if cfg.MaxBatchSizeBytes < 0 {
