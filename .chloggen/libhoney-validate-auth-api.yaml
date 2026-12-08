@@ -15,7 +15,7 @@ issues: [53093]
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
-subtext: The receiver now also trims a trailing `/` from `auth_api` and prepends `https://` when no `http://` or `https://` scheme is given.
+subtext: The receiver now also trims a trailing `/` from `auth_api`, prepends `https://` when no scheme is given, and rejects schemes other than `http` and `https`.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

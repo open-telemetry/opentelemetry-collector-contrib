@@ -72,6 +72,16 @@ func TestUnmarshalAuthAPI(t *testing.T) {
 			want:    "http://localhost:8080",
 		},
 		{
+			name:    "host and port without scheme",
+			authAPI: "localhost:8080",
+			want:    "https://localhost:8080",
+		},
+		{
+			name:    "unsupported scheme",
+			authAPI: "ftp://api.honeycomb.io",
+			wantErr: `invalid auth_api: scheme must be http or https, got "ftp"`,
+		},
+		{
 			name:    "empty",
 			authAPI: "",
 			want:    "",
