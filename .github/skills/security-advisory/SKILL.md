@@ -44,7 +44,7 @@ Advisories are read with the GitHub CLI. The description is often only a stub
 so always read the comments too:
 
 ```sh
-gh api repos/open-telemetry/opentelemetry-collector/security-advisories/GHSA-xxxx-xxxx-xxxx
+gh api repos/open-telemetry/opentelemetry-collector-contrib/security-advisories/GHSA-xxxx-xxxx-xxxx
 gh api repos/open-telemetry/opentelemetry-collector/security-advisories/GHSA-xxxx-xxxx-xxxx/comments \
   --jq '.[] | "=== \(.id) \(.user.login) \(.created_at)\n\(.body)"'
 ```
