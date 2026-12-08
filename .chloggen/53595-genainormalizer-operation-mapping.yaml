@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: processor/gen_ai_normalizer
+note: Avoid reporting generic workflow steps and prompt templates as GenAI operations or agents.
+issues: [53595]
+subtext:
+change_logs: [user]
