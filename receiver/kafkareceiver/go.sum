@@ -139,8 +139,8 @@ github.com/twmb/franz-go/pkg/kadm v1.20.1 h1:tYEHkPXG/2v//26wpQKVG/5rAqppO6ZxRQt
 github.com/twmb/franz-go/pkg/kadm v1.20.1/go.mod h1:Uo324Acdk0d9V2O52/sCkjEBU5zwn9FFXyGlPnMopAw=
 github.com/twmb/franz-go/pkg/kfake v0.0.0-20261109062748-d6ea02a174bc h1:iEwk/B0Q3oYg4UuZEnTRhUWez/dek+sZHoYx8NSPZuk=
 github.com/twmb/franz-go/pkg/kfake v0.0.0-20261109062748-d6ea02a174bc/go.mod h1:HMiZ0NoKeqBbmnF3BRM74siT8nEGqWejQYShFZq2sMk=
-github.com/twmb/franz-go/pkg/kmsg v1.15.2 h1:uqpiNaTc2xbXNPXu1xFrOuUkQKwkwRmy43lOQINpqk0=
-github.com/twmb/franz-go/pkg/kmsg v1.15.2/go.mod h1:sGkGxKexpRLBThFHJLjjywcyfkK09qB/g+X+wFWZQ/A=
+github.com/twmb/franz-go/pkg/kmsg v1.15.3 h1:fMxHkXdd2WvlwHQ08lpL+roFh0CY+Qd22Ksieur76Nc=
+github.com/twmb/franz-go/pkg/kmsg v1.15.3/go.mod h1:sGkGxKexpRLBThFHJLjjywcyfkK09qB/g+X+wFWZQ/A=
 github.com/twmb/franz-go/pkg/sasl/kerberos v1.1.1 h1:vMN624sypVpEv5iEKX9UBd/Gj5QnHuZ3yrCDVWj/1QU=
 github.com/twmb/franz-go/pkg/sasl/kerberos v1.1.1/go.mod h1:0N+m7S/XGVZNP+rKNKQ9ZjZ/uyUaza6VfCGdMyee88w=
 github.com/twmb/franz-go/plugin/kzap v1.1.2 h1:0arX5xJ0soUPX1LlDay6ZZoxuWkWk1lggQ5M/IgRXAE=
