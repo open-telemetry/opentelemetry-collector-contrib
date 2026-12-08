@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/entry"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/helper"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/parser/syslog"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/parser/syslog/syslogtest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/testutil"
@@ -472,4 +473,26 @@ func TestSyslogQuietModeProcess(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSyslogSkipPriHeaderIfSkipsEntry verifies that an entry skipped by the
+// if expression is forwarded unchanged even when its body is not a string.
+func TestSyslogSkipPriHeaderIfSkipsEntry(t *testing.T) {
+	cfg := syslog.NewConfigWithID("test_operator_id")
+	cfg.OutputIDs = []string{"fake"}
+	cfg.Protocol = syslog.RFC3164
+	cfg.AllowSkipPriHeader = true
+	cfg.IfExpr = "attributes.raw != nil"
+	cfg.OnError = helper.DropOnError
+
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+
+	fake := testutil.NewFakeOutput(t)
+	require.NoError(t, op.SetOutputs([]operator.Operator{fake}))
+
+	e := entry.New()
+	e.Body = map[string]any{"already": "parsed"}
+	require.NoError(t, op.Process(t.Context(), e))
+	fake.ExpectEntry(t, e)
 }

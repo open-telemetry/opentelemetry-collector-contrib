@@ -7,7 +7,7 @@ change_type: bug_fix
 component: pkg/stanza
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "Forward entries skipped by the `if` expression in `csv_parser` with `header_attribute` instead of dropping them when the header attribute is missing."
+note: "Forward entries skipped by the `if` expression in `csv_parser` with `header_attribute` and in `syslog_parser` with `allow_skip_pri_header`, instead of returning an error before the expression is checked."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: []

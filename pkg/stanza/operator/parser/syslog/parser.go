@@ -122,6 +122,15 @@ func (p *Parser) Process(ctx context.Context, entry *entry.Entry) error {
 
 	// if pri header is missing and this is an expected behavior then facility and severity values should be skipped.
 	if !p.enableOctetCounting && p.allowSkipPriHeader {
+		// Check the if expression before reading the body, as ProcessBatch does.
+		skip, err := p.Skip(ctx, entry)
+		if err != nil {
+			return p.HandleEntryError(ctx, entry, err)
+		}
+		if skip {
+			return p.Write(ctx, entry)
+		}
+
 		bytes, err := toBytes(entry.Body)
 		if err != nil {
 			return p.HandleEntryError(ctx, entry, err)
