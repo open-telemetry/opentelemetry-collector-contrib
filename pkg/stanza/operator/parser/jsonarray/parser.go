@@ -38,8 +38,9 @@ func generateParseToArrayFunc(pool *fastjson.ParserPool) parseFunc {
 		}
 
 		p := pool.Get()
+		// v points into p's buffers, so p must not be reused until v has been read.
+		defer pool.Put(p)
 		v, err := p.Parse(jArrayLine)
-		pool.Put(p)
 		if err != nil {
 			return nil, errors.New("failed to parse entry")
 		}
@@ -78,8 +79,9 @@ func generateParseToMapFunc(pool *fastjson.ParserPool, header []string) parseFun
 		}
 
 		p := pool.Get()
+		// v points into p's buffers, so p must not be reused until v has been read.
+		defer pool.Put(p)
 		v, err := p.Parse(jArrayLine)
-		pool.Put(p)
 		if err != nil {
 			return nil, errors.New("failed to parse entry")
 		}
