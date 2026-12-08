@@ -74,10 +74,11 @@ const (
 	// WithSchemaURL maps to semantic-conventions release registries.
 	schemaURLPrefix = "https://opentelemetry.io/schemas/"
 
-	// minRegistryVersion is the oldest semantic-conventions release Weaver
-	// can load: earlier releases use registry syntax (for example the
-	// "constraints" property) that Weaver rejects at startup.
-	minRegistryVersion = "v1.26.0"
+	// strictYAMLWeaverVersion is the otel/weaver version that switched to a
+	// strict YAML 1.2 parser and dropped support for semantic-conventions
+	// releases before v1.28.0. See
+	// https://github.com/open-telemetry/weaver/releases/tag/v0.29.0.
+	strictYAMLWeaverVersion = "v0.29.0"
 )
 
 // WeaverOption configures the Weaver container used for a live-check test.
@@ -109,8 +110,9 @@ func WithRegistry(registry string) WeaverOption {
 // component's schema URL constant (for example semconv.SchemaURL). Only
 // https://opentelemetry.io/schemas/<version> URLs are supported; for any
 // other registry, use WithRegistry. Combining both options fails the test.
-// Schema versions older than 1.26.0 fail: Weaver does not support those
-// registries.
+// The minimum schema version depends on the selected Weaver version: 1.28.0
+// for Weaver v0.29.0 and newer (including the pinned default), 1.26.0 for
+// v0.22.1 through v0.28.x.
 func WithSchemaURL(schemaURL string) WeaverOption {
 	return func(o *weaverOptions) {
 		o.schemaURL = schemaURL
@@ -171,10 +173,29 @@ func registryForSchemaURL(schemaURL string) (string, error) {
 	if semver.Canonical(v) != v || semver.Prerelease(v) != "" {
 		return "", fmt.Errorf("schema URL %q does not end in a valid semantic-conventions version (MAJOR.MINOR.PATCH)", schemaURL)
 	}
-	if semver.Compare(v, minRegistryVersion) < 0 {
-		return "", fmt.Errorf("schema URL %q maps to semantic-conventions release %s, which Weaver does not support (minimum %s)", schemaURL, v, minRegistryVersion)
-	}
 	return fmt.Sprintf(defaultRegistryTemplate, v), nil
+}
+
+// registryFloor returns the oldest semantic-conventions release that the
+// given otel/weaver version can load. Weaver raised this floor twice: all
+// supported versions (v0.22.1+) reject releases before v1.26.0 (the pre-1.26
+// "constraints" syntax), and strictYAMLWeaverVersion raised it to v1.28.0
+// (v1.26.0 and v1.27.0 contain multiline scalar indentation that the strict
+// YAML 1.2 parser rejects; fixed in v1.28.0). Empty and "latest" versions
+// are assumed to track the newest behavior; other non-semver tags get the
+// conservative older floor.
+func registryFloor(weaverVersion string) string {
+	if weaverVersion == "" || weaverVersion == "latest" {
+		return "v1.28.0"
+	}
+	normalized, ok := normalizeWeaverVersion(weaverVersion)
+	if !ok {
+		return "v1.26.0"
+	}
+	if semver.Compare(normalized, strictYAMLWeaverVersion) >= 0 {
+		return "v1.28.0"
+	}
+	return "v1.26.0"
 }
 
 // weaverUsesReportEndpoint reports whether version uses the GET /report +
@@ -253,6 +274,13 @@ func resolveWeaverOptions(opts []WeaverOption) (*weaverOptions, error) {
 		registry, err := registryForSchemaURL(options.schemaURL)
 		if err != nil {
 			return nil, err
+		}
+		// The oldest loadable registry depends on the Weaver version, so the
+		// floor is checked here, where the resolved version is known. The
+		// mapping above validated the URL, so the version is its suffix.
+		schemaVersion := "v" + strings.TrimPrefix(options.schemaURL, schemaURLPrefix)
+		if floor := registryFloor(options.version); semver.Compare(schemaVersion, floor) < 0 {
+			return nil, fmt.Errorf("schema URL %q maps to semantic-conventions release %s, which weaver %s cannot load (minimum %s)", options.schemaURL, schemaVersion, options.version, floor)
 		}
 		options.registry = registry
 	}
