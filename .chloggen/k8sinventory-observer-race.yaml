@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: internal/k8sinventory
+note: Prevent a data race when Kubernetes event and object watchers restart across multiple namespaces.
+issues: [54104]
+subtext:
+change_logs: [user]
