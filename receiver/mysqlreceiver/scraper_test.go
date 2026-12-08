@@ -1431,6 +1431,7 @@ type mockClient struct {
 	replicaStatusStats           []replicaStatusStats
 	querySamplesFile             string
 	topQueriesFile               string
+	topQueriesErr                error
 	checkDBAvailabilityErr       error
 	checkDBAvailabilityCallCount int
 	queryExecutionTime           float64
@@ -1908,7 +1909,7 @@ func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
 		queries = append(queries, q)
 	}
 
-	return queries, nil
+	return queries, c.topQueriesErr
 }
 
 func (c *mockClient) explainQuery(digestText, sampleStatement, _, _ string, _ *zap.Logger) string {
@@ -2534,6 +2535,33 @@ func TestScrapeTopQueriesSkipsEmptyDigestText(t *testing.T) {
 	require.Len(t, dropped, 1)
 	assert.Equal(t, zapcore.DebugLevel, dropped[0].Level)
 	assert.Equal(t, int64(1), dropped[0].ContextMap()["count"])
+}
+
+// TestScrapeTopQueriesPartialScanError verifies that when getTopQueries returns both
+// rows and an error (some rows were skipped due to scan failures), the scraper logs a
+// warning and continues processing the good rows instead of aborting.
+func TestScrapeTopQueriesPartialScanError(t *testing.T) {
+	const schema = "mysql"
+	const digest = "c16f24f908846019a741db580f6545a5933e9435a7cf1579c50794a6ca287739"
+
+	mc := &mockClient{
+		topQueriesFile: "top_queries",
+		topQueriesErr:  errors.New("scan error on row 2: value out of range"),
+	}
+	s := newTopQueryScraper(t, mc)
+	core, observed := observer.New(zapcore.WarnLevel)
+	s.logger = zap.New(core)
+
+	s.cacheAndDiff(schema, digest, "count_star", 1)
+	s.cacheAndDiff(schema, digest, "sum_timer_wait", 1)
+
+	logs, err := s.scrapeTopQueryFunc(t.Context())
+	require.Error(t, err, "partial scan error should be reported")
+	assert.Positive(t, logs.LogRecordCount(), "good rows must still be emitted despite the error")
+
+	warnLogs := observed.FilterMessage("some top query rows were skipped").All()
+	require.Len(t, warnLogs, 1, "expected one warning log for the skipped row")
+	assert.Equal(t, zapcore.WarnLevel, warnLogs[0].Level)
 }
 
 // TestScrapeTopQueriesRowsExaminedSent verifies that SUM_ROWS_EXAMINED/SUM_ROWS_SENT

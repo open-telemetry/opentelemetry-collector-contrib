@@ -996,4 +996,20 @@ func TestGetTopQueriesSumTimerWaitOverflow(t *testing.T) {
 		require.NoError(t, err, "one overflowing row must not drop the whole batch")
 		require.Len(t, queries, 3)
 	})
+
+	t.Run("unscannable row is skipped and good rows are returned", func(t *testing.T) {
+		// "not-a-number" in count_star triggers a scan error unrelated to uint64 overflow,
+		// verifying the skip-bad-row path returns the remaining good rows alongside an error.
+		db := newDB(t, [][]driver.Value{
+			{"db1", "d1", "SELECT 1", int64(5), int64(1000), int64(0), int64(0), "SELECT 1"},
+			{"db2", "d2", "SELECT 2", "not-a-number", int64(500), int64(0), int64(0), "SELECT 2"},
+			{"db3", "d3", "SELECT 3", int64(7), int64(2000), int64(0), int64(0), "SELECT 3"},
+		})
+		c := &mySQLClient{client: db}
+		queries, err := c.getTopQueries(10, 60, true)
+		require.Error(t, err, "scan error for the bad row should be returned")
+		require.Len(t, queries, 2, "the two good rows must still be returned")
+		assert.Equal(t, "db1", queries[0].schemaName)
+		assert.Equal(t, "db3", queries[1].schemaName)
+	})
 }

@@ -1203,10 +1203,12 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 	}
 
 	var topQueries []topQuery
+	var scanErrs []error
 	for rows.Next() {
 		var tq topQuery
 		if err := scanRow(&tq); err != nil {
-			return nil, err
+			scanErrs = append(scanErrs, err)
+			continue
 		}
 		topQueries = append(topQueries, tq)
 	}
@@ -1215,7 +1217,7 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 		return nil, err
 	}
 
-	return topQueries, nil
+	return topQueries, errors.Join(scanErrs...)
 }
 
 //go:embed templates/querySample.tmpl
