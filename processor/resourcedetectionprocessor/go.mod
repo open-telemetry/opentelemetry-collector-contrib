@@ -3,12 +3,12 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/processor/resou
 go 1.26.9
 
 require (
-	github.com/aws/aws-sdk-go-v2 v1.48.2
-	github.com/aws/aws-sdk-go-v2/config v1.33.23
-	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.11
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.351.0
-	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.2
-	github.com/aws/smithy-go v1.28.11
+	github.com/aws/aws-sdk-go-v2 v1.49.0
+	github.com/aws/aws-sdk-go-v2/config v1.33.26
+	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.12
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.352.0
+	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3
+	github.com/aws/smithy-go v1.28.13
 	github.com/cenkalti/backoff/v7 v7.0.3
 	github.com/google/go-cmp v0.7.0
 	github.com/google/uuid v1.6.0
@@ -18,7 +18,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xk8stest v0.166.0
-	github.com/shirou/gopsutil/v4 v4.26.10
+	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261203103250-3502ec9ed331
@@ -83,16 +83,16 @@ require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/Showmax/go-fqdn v1.0.0 // indirect
-	github.com/aws/aws-sdk-go-v2/credentials v1.21.5 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.14 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.14 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.14 // indirect
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.7 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.15 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.15 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.15 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.27 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.14 // indirect
-	github.com/aws/aws-sdk-go-v2/service/signin v1.14.2 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sso v1.39.7 // indirect
-	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.7 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sts v1.53.2 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.15 // indirect
+	github.com/aws/aws-sdk-go-v2/service/signin v1.14.3 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
@@ -102,7 +102,7 @@ require (
 	github.com/distribution/reference v0.6.0 // indirect
 	github.com/docker/go-connections v0.8.2 // indirect
 	github.com/docker/go-units v0.5.0 // indirect
-	github.com/ebitengine/purego v0.11.2 // indirect
+	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/emicklei/go-restful/v3 v3.14.0 // indirect
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
@@ -171,7 +171,7 @@ require (
 	github.com/openshift/client-go v0.0.0-20251015124057-db0dee36e235 // indirect
 	github.com/pierrec/lz4/v4 v4.1.34 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
-	github.com/power-devops/perfstat v0.0.0-20260805114148-88456608a4f6 // indirect
+	github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 // indirect
 	github.com/prometheus/client_golang v1.24.1 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
 	github.com/prometheus/common v0.72.0 // indirect
