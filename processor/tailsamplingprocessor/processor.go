@@ -1241,6 +1241,10 @@ func (tsp *tailSamplingSpanProcessor) processTrace(id pcommon.TraceID, rss ptrac
 		actualData.FinalDecision = samplingpolicy.NotSampled
 		// Since we are not in a normal decision flow when dropping large traces, also be sure to remove it from the batcher.
 		tsp.decisionBatcher.RemoveFromBatch(id, actualData.batchID)
+		// Without a decision cache the trace stays in idToTrace, so free its stored spans now.
+		if err := tsp.tailStorage.Delete(id); err != nil {
+			tsp.logger.Error("Failed to delete trace from tail storage", zap.Error(err))
+		}
 		tsp.releaseNotSampledTrace(id, actualData)
 		return
 	}

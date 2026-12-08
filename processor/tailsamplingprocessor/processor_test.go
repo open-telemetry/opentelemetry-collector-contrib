@@ -1753,6 +1753,43 @@ func TestDropLargeTraces(t *testing.T) {
 	}, 2*time.Second, 100*time.Millisecond)
 }
 
+func TestDropLargeTraceReleasesStoredSpans(t *testing.T) {
+	controller := newTestTSPController()
+	sink := new(consumertest.TracesSink)
+	cfg := Config{
+		SamplingStrategy:        samplingStrategyTraceComplete,
+		DecisionWait:            defaultTestDecisionWait,
+		NumTraces:               defaultNumTraces,
+		ExpectedNewTracesPerSec: 64,
+		MaximumTraceSizeBytes:   1024,
+		PolicyCfgs:              testPolicy,
+		Options:                 []Option{withTestController(controller)},
+	}
+	p, err := newTracesProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), sink, cfg)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+
+	id := pcommon.TraceID([16]byte{1, 2, 3, 4})
+	batch := func(value string) ptrace.Traces {
+		td := ptrace.NewTraces()
+		sp := td.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+		sp.SetTraceID(id)
+		sp.Attributes().PutStr("foo", value)
+		return td
+	}
+	require.NoError(t, p.ConsumeTraces(t.Context(), batch("small")))
+	require.NoError(t, p.ConsumeTraces(t.Context(), batch(strings.Repeat("bar", 1024))))
+	controller.waitForTick()
+	controller.waitForTick()
+	require.NoError(t, p.Shutdown(t.Context()))
+
+	tsp := shard0(p)
+	assert.Empty(t, sink.AllTraces())
+	stored, err := tsp.tailStorage.Take(id)
+	require.NoError(t, err)
+	assert.Zero(t, stored.SpanCount(), "spans of a trace dropped for size must not stay in tail storage")
+}
+
 // TestSetMaxTraceSizeDrainedBeforeEvaluation is a regression test for the fix
 // that drains pending configuration updates (SetMaximumTraceSizeBytes) before
 // processing incoming trace batches in the iter loop. Without the drain, Go's
