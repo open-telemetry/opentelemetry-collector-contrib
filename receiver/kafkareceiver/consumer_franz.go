@@ -8,7 +8,6 @@ import (
 	"errors"
 	"maps"
 	"net"
-	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -802,21 +801,28 @@ func (c *franzConsumer) shouldMarkOnError(pc *pc, err error) bool {
 		return false
 	}
 	marking := c.config.MessageMarking
-	if marking.OnError {
-		return marking.OnPermanentError || !consumererror.IsPermanent(err)
+	switch {
+	case isEntirelyPermanent(err):
+		return marking.OnPermanentError
+	case consumererror.IsPermanent(err):
+		// Mixed permanent and retryable failures.
+		return marking.OnError && marking.OnPermanentError
+	default:
+		return marking.OnError
 	}
-	return marking.OnPermanentError && isEntirelyPermanent(err)
 }
 
-// IsPermanent searches the whole error tree. Compare the wrapper type so an
-// explicit NewPermanent can classify an entire error, including joined causes.
-var permanentErrorType = reflect.TypeOf(consumererror.NewPermanent(errors.New("permanent")))
-
+// isEntirelyPermanent reports whether every branch of err is permanent.
+// When err is permanent and errors.Unwrap(err) is not, err itself is the
+// permanent wrapper (for example NewPermanent around joined plain errors).
+//
+// TODO: Replace this once consumererror handles joined errors directly,
+// see https://github.com/open-telemetry/opentelemetry-collector/issues/12393.
 func isEntirelyPermanent(err error) bool {
+	if !consumererror.IsPermanent(err) {
+		return false
+	}
 	for err != nil {
-		if reflect.TypeOf(err) == permanentErrorType {
-			return true
-		}
 		if joined, ok := err.(interface{ Unwrap() []error }); ok {
 			children := joined.Unwrap()
 			for _, child := range children {
@@ -826,7 +832,11 @@ func isEntirelyPermanent(err error) bool {
 			}
 			return len(children) > 0
 		}
-		err = errors.Unwrap(err)
+		next := errors.Unwrap(err)
+		if !consumererror.IsPermanent(next) {
+			return true
+		}
+		err = next
 	}
 	return false
 }

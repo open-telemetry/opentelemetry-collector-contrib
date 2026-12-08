@@ -1331,7 +1331,7 @@ func TestHandleMessageRecordsDropped(t *testing.T) {
 		{
 			name:    "permanent wrapper applies to the whole error",
 			marking: MessageMarking{After: true, OnPermanentError: true},
-			err:     fmt.Errorf("destination: %w", consumererror.NewPermanent(mixed)),
+			err:     fmt.Errorf("destination: %w", consumererror.NewPermanent(errors.Join(transient, errors.New("timeout")))),
 			dropped: 1,
 		},
 		{
@@ -1415,6 +1415,7 @@ func TestHandleMessageRecordsDropped(t *testing.T) {
 func TestShouldMarkOnError(t *testing.T) {
 	permanent := consumererror.NewPermanent(errors.New("refused"))
 	transient := errors.New("refused")
+	mixed := errors.Join(permanent, transient)
 
 	cases := []struct {
 		name      string
@@ -1450,6 +1451,27 @@ func TestShouldMarkOnError(t *testing.T) {
 			err:       transient,
 			cancelled: true,
 		},
+		{
+			name:    "permanent error does not mark with only on_error",
+			marking: MessageMarking{OnError: true},
+			err:     permanent,
+		},
+		{
+			name:    "mixed error does not mark with only on_permanent_error",
+			marking: MessageMarking{OnPermanentError: true},
+			err:     mixed,
+		},
+		{
+			name:    "mixed error does not mark with only on_error",
+			marking: MessageMarking{OnError: true},
+			err:     mixed,
+		},
+		{
+			name:    "mixed error marks with on_error and on_permanent_error",
+			marking: MessageMarking{OnError: true, OnPermanentError: true},
+			err:     mixed,
+			want:    true,
+		},
 	}
 
 	for _, tc := range cases {
@@ -1465,6 +1487,44 @@ func TestShouldMarkOnError(t *testing.T) {
 		})
 	}
 }
+
+func TestIsEntirelyPermanent(t *testing.T) {
+	permanent := consumererror.NewPermanent(errors.New("refused"))
+	transient := errors.New("refused")
+
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "nil", err: nil},
+		{name: "transient", err: transient},
+		{name: "permanent", err: permanent, want: true},
+		{name: "wrapped permanent", err: fmt.Errorf("wrap: %w", permanent), want: true},
+		{name: "empty join", err: emptyJoinError{}},
+		{name: "permanent wrapper around empty join", err: consumererror.NewPermanent(emptyJoinError{}), want: true},
+		{name: "all-permanent join", err: errors.Join(permanent, permanent), want: true},
+		{name: "permanent wrapper around all-permanent join", err: consumererror.NewPermanent(errors.Join(permanent, permanent)), want: true},
+		{name: "permanent wrapper around joined plain errors", err: consumererror.NewPermanent(errors.Join(transient, errors.New("timeout"))), want: true},
+		{name: "wrapped permanent wrapper around joined plain errors", err: fmt.Errorf("wrap: %w", consumererror.NewPermanent(errors.Join(transient, errors.New("timeout")))), want: true},
+		{name: "mixed join", err: errors.Join(permanent, transient)},
+		{name: "wrapped mixed join", err: fmt.Errorf("wrap: %w", errors.Join(permanent, transient))},
+		// Without reflect, a permanent wrapper around a mixed join cannot be told
+		// from a permanent leaf inside the join, so it falls back to retryable.
+		{name: "permanent wrapper around mixed join", err: consumererror.NewPermanent(errors.Join(permanent, transient))},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, isEntirelyPermanent(tc.err))
+		})
+	}
+}
+
+type emptyJoinError struct{}
+
+func (emptyJoinError) Error() string   { return "empty join" }
+func (emptyJoinError) Unwrap() []error { return nil }
 
 // TestOffsetLagMetricSuppressedOnForcedRebalance verifies real consumer-group callbacks suppress lag while replacing an assignment.
 func TestOffsetLagMetricSuppressedOnForcedRebalance(t *testing.T) {
