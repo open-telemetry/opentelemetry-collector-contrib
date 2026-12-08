@@ -921,6 +921,87 @@ func Test_rpcSpanName(t *testing.T) {
 	}
 }
 
+func Test_messagingSpanName(t *testing.T) {
+	tests := []struct {
+		name           string
+		semconvVersion string
+		addAttributes  func(pcommon.Map)
+		want           string
+	}{
+		{
+			name:           "semconv 1.44.0: only 'messaging.system'",
+			semconvVersion: "1.44.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system", "aws_sqs")
+			},
+			want: "aws_sqs",
+		},
+		{
+			name:           "semconv 1.44.0: only 'messaging.system.name' - falls back to 'messaging.system.name'",
+			semconvVersion: "1.44.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+			},
+			want: "aws.sqs",
+		},
+		{
+			name:           "semconv 1.44.0: both 'messaging.system' and 'messaging.system.name' - prioritizes 'messaging.system'",
+			semconvVersion: "1.44.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system", "aws_sqs")
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+			},
+			want: "aws_sqs",
+		},
+		{
+			name:           "semconv 1.45.0: only 'messaging.system.name'",
+			semconvVersion: "1.45.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+			},
+			want: "aws.sqs",
+		},
+		{
+			name:           "semconv 1.45.0: only 'messaging.system' - falls back to 'messaging.system'",
+			semconvVersion: "1.45.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system", "aws_sqs")
+			},
+			want: "aws_sqs",
+		},
+		{
+			name:           "semconv 1.45.0: both 'messaging.system' and 'messaging.system.name' - prioritizes 'messaging.system.name'",
+			semconvVersion: "1.45.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system", "aws_sqs")
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+			},
+			want: "aws.sqs",
+		},
+		{
+			name:           "semconv 1.44.0: operation and destination with 'messaging.system.name'",
+			semconvVersion: "1.44.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "kafka")
+				attrs.PutStr("messaging.operation.name", "process")
+				attrs.PutStr("messaging.destination.name", "orders")
+			},
+			want: "process orders",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			span := ptrace.NewSpan()
+			span.SetName("a span name")
+			span.SetKind(ptrace.SpanKindProducer)
+			tt.addAttributes(span.Attributes())
+			got := messagingSpanName(semver.MustParse(tt.semconvVersion), span)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func Test_dbSpanName(t *testing.T) {
 	tests := []struct {
 		name                   string
