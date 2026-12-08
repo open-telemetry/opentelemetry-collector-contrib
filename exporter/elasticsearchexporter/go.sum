@@ -204,8 +204,8 @@ go.opentelemetry.io/collector/receiver/xreceiver v0.166.1-0.20261203103250-3502e
 go.opentelemetry.io/collector/receiver/xreceiver v0.166.1-0.20261203103250-3502ec9ed331/go.mod h1:QN8hfj9R5+JeGChV96VnLBXpnCfhgP7+4+8K07ZAwOY=
 go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 h1:LxwW/9ctSCv+QkE/cLR7M91ZIkXNMqJtEMi1vCw9U8s=
 go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0/go.mod h1:tOsftB4SslBwwErVEPaenU2RpThXWPIU8DoJHEC4dyw=
-go.opentelemetry.io/ebpf-profiler v0.0.202645 h1:ZqYCCUftMK+gEF5blKo2+wzGJ+gfDRmBzP/StJ5/0MA=
-go.opentelemetry.io/ebpf-profiler v0.0.202645/go.mod h1:XjGWRAchumsLyn0mVyGZhiocP7lJbauKvhRI8ORK1Gw=
+go.opentelemetry.io/ebpf-profiler v0.0.202649 h1:lgEanhLdElTubZIlcHNb78Wm15hcdrDaagYdRrF/+eg=
+go.opentelemetry.io/ebpf-profiler v0.0.202649/go.mod h1:ZgNFsnhThDr/8zBQukhjXsKtTXsnio7XBfdAgsy+lq8=
 go.opentelemetry.io/otel v1.47.0 h1:j7ALJ/zgkS7Z6aeJW09p8VC9804bC+PpeTfCD4XPnOM=
 go.opentelemetry.io/otel v1.47.0/go.mod h1:8wS9O2qfXrYrzp6hIF/HOYJJf/wIhFPhR2xLuP+iXQU=
 go.opentelemetry.io/otel/log v1.47.0 h1:cOTS1CcLbSQeZKanGJ+0JpF/+t4PELi3O3bbl2lqCcI=
