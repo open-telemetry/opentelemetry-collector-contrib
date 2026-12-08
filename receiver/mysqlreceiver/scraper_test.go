@@ -1892,7 +1892,7 @@ func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
 		q.digest = text[1]
 		q.digestText = text[2]
 		q.countStar, _ = parseInt(text[3])
-		q.sumTimerWaitInPicoSeconds, _ = parseInt(text[4])
+		q.sumTimerWaitNs, _ = parseInt(text[4])
 		// Fallback fixtures (MySQL <8 / MariaDB) leave this field blank since the
 		// fallback template omits query_sample_text.
 		if len(text) > 5 {
@@ -1975,7 +1975,7 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 					digestText:                "SELECT * FROM t",
 					querySampleText:           "SELECT * FROM t",
 					countStar:                 10,
-					sumTimerWaitInPicoSeconds: 200,
+					sumTimerWaitNs: 200,
 				},
 			},
 			explainPlan: `{"query_block":{"select_id":1}}`,
@@ -2019,7 +2019,7 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 					digestText:                "SELECT * FROM t",
 					querySampleText:           "SELECT * FROM t",
 					countStar:                 10,
-					sumTimerWaitInPicoSeconds: 200,
+					sumTimerWaitNs: 200,
 				},
 			},
 			explainPlan: ``,
@@ -2073,7 +2073,7 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 					digestText:                "SELECT * FROM t",
 					querySampleText:           "SELECT * FROM t",
 					countStar:                 10,
-					sumTimerWaitInPicoSeconds: 200,
+					sumTimerWaitNs: 200,
 				},
 			},
 			explainPlan: `{"query_block":{"select_id":1}}`,
@@ -2160,7 +2160,7 @@ func TestQueryPlanEvents(t *testing.T) {
 				digestText:                digestText,
 				querySampleText:           digestText,
 				countStar:                 10,
-				sumTimerWaitInPicoSeconds: 200,
+				sumTimerWaitNs: 200,
 			})
 		}
 		return queries

@@ -6,8 +6,10 @@ package mysqlreceiver
 import (
 	"database/sql"
 	"database/sql/driver"
+	"io"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -899,4 +901,99 @@ func TestIndexIoWaitsQueryColumnOrder(t *testing.T) {
 			"%s columns must appear in DELETE, FETCH, INSERT, UPDATE order to match the scan; got delete=%d fetch=%d insert=%d update=%d",
 			prefix, del, fetch, insert, update)
 	}
+}
+
+// overflowDriver is a minimal sql.Driver that returns one or more rows whose
+// sum_timer_wait column carries a uint64 value exceeding math.MaxInt64.
+// go-sqlmock v1.5.2 panics on such values, so we use a hand-rolled driver.
+type overflowDriver struct{ rows [][]driver.Value }
+
+func (d *overflowDriver) Open(_ string) (driver.Conn, error) {
+	return &overflowConn{rows: d.rows}, nil
+}
+
+type overflowConn struct{ rows [][]driver.Value }
+
+func (c *overflowConn) Prepare(_ string) (driver.Stmt, error) {
+	return &overflowStmt{rows: c.rows}, nil
+}
+func (*overflowConn) Close() error              { return nil }
+func (*overflowConn) Begin() (driver.Tx, error) { return nil, io.ErrUnexpectedEOF }
+
+type overflowStmt struct{ rows [][]driver.Value }
+
+func (*overflowStmt) Close() error                                   { return nil }
+func (*overflowStmt) NumInput() int                                   { return -1 }
+func (*overflowStmt) Exec(_ []driver.Value) (driver.Result, error)  { return nil, io.ErrUnexpectedEOF }
+func (s *overflowStmt) Query(_ []driver.Value) (driver.Rows, error) { return &overflowRows{data: s.rows}, nil }
+
+type overflowRows struct {
+	data [][]driver.Value
+	pos  int
+}
+
+func (*overflowRows) Columns() []string {
+	return []string{
+		"schema_name", "digest", "digest_text",
+		"count_star", "sum_timer_wait",
+		"sum_rows_examined", "sum_rows_sent",
+		"query_sample_text",
+	}
+}
+func (*overflowRows) Close() error { return nil }
+func (r *overflowRows) Next(dest []driver.Value) error {
+	if r.pos >= len(r.data) {
+		return io.EOF
+	}
+	copy(dest, r.data[r.pos])
+	r.pos++
+	return nil
+}
+
+var registerOverflowDriverOnce sync.Once
+
+// TestGetTopQueriesSumTimerWaitOverflow reproduces the bug where sum_timer_wait
+// (BIGINT UNSIGNED, picoseconds) exceeds math.MaxInt64 and causes the entire
+// getTopQueries call to fail with a scan error.
+func TestGetTopQueriesSumTimerWaitOverflow(t *testing.T) {
+	// 15807306619555682000 is the exact customer value from NR-660610 (> math.MaxInt64).
+	const overflowVal = uint64(15807306619555682000)
+
+	const driverName = "mysql-overflow-test"
+	var drv *overflowDriver
+	registerOverflowDriverOnce.Do(func() {
+		drv = &overflowDriver{}
+		sql.Register(driverName, drv)
+	})
+
+	newDB := func(t *testing.T, rows [][]driver.Value) *sql.DB {
+		t.Helper()
+		drv.rows = rows
+		db, err := sql.Open(driverName, "")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		return db
+	}
+
+	t.Run("single overflowing row fails entire collection", func(t *testing.T) {
+		db := newDB(t, [][]driver.Value{
+			{"mydb", "abc123", "SELECT * FROM t", int64(1), overflowVal, int64(0), int64(0), "SELECT * FROM t"},
+		})
+		c := &mySQLClient{client: db}
+		queries, err := c.getTopQueries(10, 60, true)
+		require.NoError(t, err, "an overflowing sum_timer_wait must not fail the entire collection")
+		require.Len(t, queries, 1)
+	})
+
+	t.Run("overflowing row among normal rows must not drop whole batch", func(t *testing.T) {
+		db := newDB(t, [][]driver.Value{
+			{"db1", "d1", "SELECT 1", int64(5), int64(1000), int64(0), int64(0), "SELECT 1"},
+			{"db2", "d2", "SELECT 2", int64(3), overflowVal, int64(0), int64(0), "SELECT 2"},
+			{"db3", "d3", "SELECT 3", int64(7), int64(2000), int64(0), int64(0), "SELECT 3"},
+		})
+		c := &mySQLClient{client: db}
+		queries, err := c.getTopQueries(10, 60, true)
+		require.NoError(t, err, "one overflowing row must not drop the whole batch")
+		require.Len(t, queries, 3)
+	})
 }

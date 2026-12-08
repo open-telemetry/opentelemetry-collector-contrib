@@ -430,7 +430,7 @@ type topQuery struct {
 	digest                    string
 	digestText                string
 	countStar                 int64
-	sumTimerWaitInPicoSeconds int64
+	sumTimerWaitNs int64
 	querySampleText           string
 	// sumRowsExamined and sumRowsSent are raw cumulative counters from
 	// events_statements_summary_by_digest, diffed the same way as countStar.
@@ -1165,29 +1165,41 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 
 	// scanRow is defined once outside the loop to avoid re-evaluating
 	// supportsSampleText on every iteration.
+	//
+	// sum_timer_wait is BIGINT UNSIGNED (picoseconds) and can exceed math.MaxInt64,
+	// so we scan it into uint64 and divide by 1000 to convert to nanoseconds before
+	// storing in the int64 field.
 	scanRow := func(tq *topQuery) error {
+		var rawTimerWait uint64
+		var err error
 		if supportsSampleText {
-			return rows.Scan(
+			err = rows.Scan(
 				&tq.schemaName,
 				&tq.digest,
 				&tq.digestText,
 				&tq.countStar,
-				&tq.sumTimerWaitInPicoSeconds,
+				&rawTimerWait,
 				&tq.sumRowsExamined,
 				&tq.sumRowsSent,
 				&tq.querySampleText,
 			)
+		} else {
+			// querySampleText stays "" — sentinel for "no sample available"
+			err = rows.Scan(
+				&tq.schemaName,
+				&tq.digest,
+				&tq.digestText,
+				&tq.countStar,
+				&rawTimerWait,
+				&tq.sumRowsExamined,
+				&tq.sumRowsSent,
+			)
 		}
-		// querySampleText stays "" — sentinel for "no sample available"
-		return rows.Scan(
-			&tq.schemaName,
-			&tq.digest,
-			&tq.digestText,
-			&tq.countStar,
-			&tq.sumTimerWaitInPicoSeconds,
-			&tq.sumRowsExamined,
-			&tq.sumRowsSent,
-		)
+		if err != nil {
+			return err
+		}
+		tq.sumTimerWaitNs = int64(rawTimerWait / 1000)
+		return nil
 	}
 
 	var topQueries []topQuery
