@@ -135,11 +135,8 @@ func (c *Composite) Evaluate(ctx context.Context, traceID pcommon.TraceID, trace
 	return samplingpolicy.NotSampled, nil
 }
 
-func (c *Composite) IsStateful() bool {
-	for _, sub := range c.subpolicies {
-		if sub.evaluator.IsStateful() {
-			return true
-		}
-	}
-	return false
+// IsStateful returns true because the per-second span counters carry over
+// between evaluations, as in rate_limiting.
+func (*Composite) IsStateful() bool {
+	return true
 }

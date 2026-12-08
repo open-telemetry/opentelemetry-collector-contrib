@@ -105,3 +105,34 @@ func TestCreateProcessorRejectsStatefulPolicyForSpanIngest(t *testing.T) {
 	assert.Contains(t, err.Error(), "requires all policies to be stateless")
 	assert.Contains(t, err.Error(), "stateful-policy")
 }
+
+func TestCreateProcessorRejectsCompositePolicyForSpanIngest(t *testing.T) {
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig().(*Config)
+	cfg.SamplingStrategy = samplingStrategySpanIngest
+	cfg.PolicyCfgs = []PolicyCfg{
+		{
+			sharedPolicyCfg: sharedPolicyCfg{
+				Name: "composite-policy",
+				Type: Composite,
+			},
+			CompositeCfg: CompositeCfg{
+				MaxTotalSpansPerSecond: 10,
+				PolicyOrder:            []string{"always"},
+				SubPolicyCfg: []CompositeSubPolicyCfg{
+					{sharedPolicyCfg: sharedPolicyCfg{Name: "always", Type: AlwaysSample}},
+				},
+				RateAllocation: []RateAllocationCfg{{Policy: "always", Percent: 100}},
+			},
+		},
+	}
+
+	params := processortest.NewNopSettings(metadata.Type)
+	tp, err := factory.CreateTraces(t.Context(), params, cfg, consumertest.NewNop())
+	require.NoError(t, err)
+	require.NotNil(t, tp)
+	err = tp.Start(t.Context(), componenttest.NewNopHost())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "requires all policies to be stateless")
+	assert.Contains(t, err.Error(), "composite-policy")
+}
