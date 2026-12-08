@@ -338,14 +338,30 @@ func TestEventAcknowledgmentEnqueueTimeoutClosesWithoutACK(t *testing.T) {
 	require.True(t, errors.Is(readErr, io.ErrClosedPipe) || errors.Is(readErr, io.EOF), "expected closed connection, got: %v", readErr)
 }
 
-func TestConnectionsBoundedByLimitListener(t *testing.T) {
-	next := new(consumertest.LogsSink)
-	connect, cancel, recv := setupServerWithConsumer(t, next, func(r *fluentReceiver) {
-		r.conf.MaxConnections = 1
-	})
-	defer cancel()
+// startReceiver starts a receiver with conf and returns it along with the
+// telemetry its metrics are recorded to. It is shut down when the test ends.
+func startReceiver(t *testing.T, conf *Config) (*fluentReceiver, *componenttest.Telemetry) {
+	tel := componenttest.NewTelemetry()
+	t.Cleanup(func() { require.NoError(t, tel.Shutdown(context.Background())) })
 
-	srv := recv.(*fluentReceiver).server
+	set := receivertest.NewNopSettings(metadata.Type)
+	set.TelemetrySettings = tel.NewTelemetrySettings()
+
+	recv, err := newFluentReceiver(set, conf, new(consumertest.LogsSink))
+	require.NoError(t, err)
+	require.NoError(t, recv.Start(context.Background(), componenttest.NewNopHost()))
+	t.Cleanup(func() { assert.NoError(t, recv.Shutdown(context.Background())) })
+	return recv.(*fluentReceiver), tel
+}
+
+func TestConnectionsBoundedByLimitListener(t *testing.T) {
+	fr, tel := startReceiver(t, &Config{ListenAddress: "127.0.0.1:0", MaxConnections: 1})
+	srv := fr.server
+	connect := func() net.Conn {
+		conn, err := net.Dial(fr.listener.Addr().Network(), fr.listener.Addr().String())
+		require.NoError(t, err)
+		return conn
+	}
 
 	// The first connection takes the only slot. It sends nothing, so its
 	// handler parks reading and keeps the connection (and the LimitListener
@@ -375,24 +391,40 @@ func TestConnectionsBoundedByLimitListener(t *testing.T) {
 	require.NoError(t, secondConn.SetReadDeadline(time.Time{}))
 	resp := readACKResponse(t, secondConn)
 	require.Equal(t, "chunk-limited", resp["ack"])
+
+	// Queued connections are not refusals, so nothing is counted as refused.
+	_, err = tel.GetMetric("otelcol_fluent_refused_connections")
+	require.Error(t, err)
 }
 
 func TestConnectionsOverLimitAreRefused(t *testing.T) {
-	tel := componenttest.NewTelemetry()
-	defer func() { require.NoError(t, tel.Shutdown(t.Context())) }()
+	tests := []struct {
+		name          string
+		listenAddress func(t *testing.T) string
+	}{
+		{
+			name:          "tcp",
+			listenAddress: func(*testing.T) string { return "127.0.0.1:0" },
+		},
+		{
+			name: "unix",
+			listenAddress: func(t *testing.T) string {
+				return "unix://" + filepath.Join(t.TempDir(), "fluent.sock")
+			},
+		},
+	}
 
-	set := receivertest.NewNopSettings(metadata.Type)
-	set.TelemetrySettings = tel.NewTelemetrySettings()
-	conf := &Config{ListenAddress: "127.0.0.1:0", MaxConnections: 1, RefuseOverLimit: true}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testOverLimitRefused(t, tt.listenAddress(t))
+		})
+	}
+}
 
-	recv, err := newFluentReceiver(set, conf, new(consumertest.LogsSink))
-	require.NoError(t, err)
-	require.NoError(t, recv.Start(t.Context(), componenttest.NewNopHost()))
-	defer func() { assert.NoError(t, recv.Shutdown(t.Context())) }()
-
-	fr := recv.(*fluentReceiver)
+func testOverLimitRefused(t *testing.T, listenAddress string) {
+	fr, tel := startReceiver(t, &Config{ListenAddress: listenAddress, MaxConnections: 1, RefuseOverLimit: true})
 	dial := func() net.Conn {
-		conn, dialErr := net.Dial("tcp", fr.listener.Addr().String())
+		conn, dialErr := net.Dial(fr.listener.Addr().Network(), fr.listener.Addr().String())
 		require.NoError(t, dialErr)
 		t.Cleanup(func() { _ = conn.Close() })
 		return conn
@@ -406,7 +438,7 @@ func TestConnectionsOverLimitAreRefused(t *testing.T) {
 	// a connection that is never read.
 	secondConn := dial()
 	require.NoError(t, secondConn.SetReadDeadline(time.Now().Add(5*time.Second)))
-	_, err = secondConn.Read(make([]byte, 1))
+	_, err := secondConn.Read(make([]byte, 1))
 	require.Error(t, err)
 	require.False(t, isTimeout(err), "expected the refused connection to be closed, got: %v", err)
 	require.Equal(t, 1, connCount(fr.server))
