@@ -98,12 +98,9 @@ Optionally, users can set different `translation_strategy` options to control ho
 
 ## Setting resource attributes as metric labels
 
-By default, resource attributes are added to a special metric called `target_info`. Enable the alpha feature gate
-`pkg.prometheus.KeepIdentifyingResourceAttributes` with
-`--feature-gates=pkg.prometheus.KeepIdentifyingResourceAttributes` to also preserve
-`service.name`, `service.namespace`, and `service.instance.id` on `target_info`.
-These attributes continue to populate `job` and `instance`.
+By default, resource attributes (including `service.name`, `service.namespace`, and `service.instance.id`, which also populate `job` and `instance`) are added to a special metric called `target_info`.
 Label names follow the configured translation strategy.
+To temporarily restore the previous behavior of stripping `service.name`, `service.namespace`, and `service.instance.id` from `target_info`, disable the beta feature gate with `--feature-gates=-pkg.prometheus.KeepIdentifyingResourceAttributes`.
 
 To select and group by metrics by resource attributes, you [need to do join on `target_info`](https://prometheus.io/docs/prometheus/latest/querying/operators/#many-to-one-and-one-to-many-vector-matches). For example, to select metrics with `k8s_namespace_name` attribute equal to `my-namespace`:
 
