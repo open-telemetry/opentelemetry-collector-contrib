@@ -4,6 +4,7 @@
 package agentcomponents // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog/agentcomponents"
 
 import (
+	"io"
 	"testing"
 
 	tracelog "github.com/DataDog/datadog-agent/pkg/trace/log"
@@ -209,6 +210,46 @@ func TestZapLogger_FlushWithBufferedLogger(t *testing.T) {
 	})
 }
 
+type countingStringer struct{ calls int }
+
+func (c *countingStringer) String() string {
+	c.calls++
+	return "formatted"
+}
+
+func TestZapLogger_DisabledLevelsSkipFormatting(t *testing.T) {
+	core, recorded := observer.New(zapcore.FatalLevel)
+	zapLogger := &ZapLogger{Logger: zap.New(core)}
+	arg := &countingStringer{}
+
+	zapLogger.Debug(arg)
+	zapLogger.Debugf("%s", arg)
+	zapLogger.Info(arg)
+	zapLogger.Infof("%s", arg)
+	require.NoError(t, zapLogger.Warn(arg))
+	require.NoError(t, zapLogger.Warnf("%s", arg))
+	require.NoError(t, zapLogger.Error(arg))
+	require.NoError(t, zapLogger.Errorf("%s", arg))
+	require.NoError(t, zapLogger.Critical(arg))
+	require.NoError(t, zapLogger.Criticalf("%s", arg))
+
+	assert.Equal(t, 0, arg.calls)
+	assert.Equal(t, 0, recorded.Len())
+}
+
+func TestZapLogger_EnabledLevelFormatsOnce(t *testing.T) {
+	core, recorded := observer.New(zapcore.WarnLevel)
+	zapLogger := &ZapLogger{Logger: zap.New(core)}
+	arg := &countingStringer{}
+
+	zapLogger.Info(arg)
+	require.NoError(t, zapLogger.Warnf("warn %s", arg))
+
+	assert.Equal(t, 1, arg.calls)
+	require.Equal(t, 1, recorded.Len())
+	assert.Equal(t, "warn formatted", recorded.All()[0].Message)
+}
+
 // Helper function to find a field in the context
 func findField(fields []zapcore.Field, key string) *zapcore.Field {
 	for _, field := range fields {
@@ -241,5 +282,50 @@ func BenchmarkZapLogger_Critical(b *testing.B) {
 
 	for b.Loop() {
 		_ = zapLogger.Critical("benchmark critical message")
+	}
+}
+
+type benchPayload struct {
+	ID    int
+	Name  string
+	Attrs map[string]string
+}
+
+func BenchmarkZapLogger_Debug(b *testing.B) {
+	payload := benchPayload{ID: 42, Name: "payload", Attrs: map[string]string{"service": "agent", "env": "prod"}}
+	for _, level := range []struct {
+		name  string
+		level zapcore.Level
+	}{
+		{"enabled", zapcore.DebugLevel},
+		{"disabled", zapcore.InfoLevel},
+	} {
+		encoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
+		zapLogger := &ZapLogger{Logger: zap.New(zapcore.NewCore(encoder, zapcore.AddSync(io.Discard), level.level))}
+
+		b.Run(level.name+"/Debug/string", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				zapLogger.Debug("benchmark message")
+			}
+		})
+		b.Run(level.name+"/Debug/struct", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				zapLogger.Debug("payload: ", payload)
+			}
+		})
+		b.Run(level.name+"/Debugf/string", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				zapLogger.Debugf("benchmark %s", "message")
+			}
+		})
+		b.Run(level.name+"/Debugf/struct", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				zapLogger.Debugf("payload: %+v", payload)
+			}
+		})
 	}
 }
