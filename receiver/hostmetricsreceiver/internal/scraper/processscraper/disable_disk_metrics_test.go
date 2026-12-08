@@ -6,6 +6,7 @@ package processscraper
 import (
 	"testing"
 
+	"github.com/shirou/gopsutil/v4/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -30,6 +31,14 @@ func TestDisableUnsupportedDiskMetrics(t *testing.T) {
 			wantDiskIoV1:       false,
 			wantDiskOperations: true,
 			wantWarnings:       []string{"process.disk.io", "process.disk.io@v1"},
+		},
+		{
+			name:               "darwin disables process.disk.operations",
+			goos:               "darwin",
+			wantDiskIo:         true,
+			wantDiskIoV1:       true,
+			wantDiskOperations: false,
+			wantWarnings:       []string{"process.disk.operations"},
 		},
 		{
 			name:               "linux keeps all disk metrics",
@@ -77,4 +86,18 @@ func TestDisableUnsupportedDiskMetrics_NoopWhenDisabled(t *testing.T) {
 	disableUnsupportedDiskMetrics("freebsd", cfg, zap.New(core))
 
 	assert.Equal(t, 0, logs.Len())
+}
+
+func TestDiskIOBytes(t *testing.T) {
+	io := &process.IOCountersStat{ReadBytes: 1, WriteBytes: 2, DiskReadBytes: 3, DiskWriteBytes: 4}
+
+	read, write := diskIOBytes("darwin", io)
+	assert.Equal(t, uint64(3), read)
+	assert.Equal(t, uint64(4), write)
+
+	for _, goos := range []string{"linux", "windows", "freebsd", "aix"} {
+		read, write = diskIOBytes(goos, io)
+		assert.Equal(t, uint64(1), read, goos)
+		assert.Equal(t, uint64(2), write, goos)
+	}
 }
