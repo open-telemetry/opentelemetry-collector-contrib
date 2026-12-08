@@ -76,7 +76,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.cpu.utilization
-            unit: "%"
+            unit: "1"
           - description: Amount of memory used to cache filesystem data, including tmpfs and shared memory (Only available with cgroups v2).
             name: container.memory.file
             sum:
@@ -93,7 +93,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.percent
-            unit: "%"
+            unit: "1"
           - description: Memory limit of the container. Not supported on Windows.
             name: container.memory.usage.limit
             sum:

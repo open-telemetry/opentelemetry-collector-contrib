@@ -267,7 +267,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.cpu.utilization
-            unit: "%"
+            unit: "1"
           - description: The amount of anonymous memory that has been identified as active by the kernel.
             name: container.memory.active_anon
             sum:
@@ -339,7 +339,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.memory.percent
-            unit: "%"
+            unit: "1"
           - description: Indicate the number of times that a process of the cgroup triggered a page fault.
             name: container.memory.pgfault
             sum:

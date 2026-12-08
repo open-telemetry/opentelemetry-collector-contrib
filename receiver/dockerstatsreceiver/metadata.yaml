@@ -318,7 +318,7 @@ metrics:
     enabled: true
     stability: development
     description: "Percent of CPU used by the container."
-    unit: "%"
+    unit: "1"
     gauge:
       value_type: double
   container.memory.active_anon:
@@ -440,7 +440,7 @@ metrics:
     enabled: true
     stability: development
     description: "Percentage of memory used. Not supported on Windows."
-    unit: "%"
+    unit: "1"
     gauge:
       value_type: double
   container.memory.pgfault:
