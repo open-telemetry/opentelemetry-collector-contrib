@@ -103,6 +103,7 @@ components:
     processor:
         - adaptive_tail_sampling
         - attributes
+        - aws_ecs_attributes
         - cardinality_guardian
         - cumulative_to_delta
         - delta_to_cumulative
