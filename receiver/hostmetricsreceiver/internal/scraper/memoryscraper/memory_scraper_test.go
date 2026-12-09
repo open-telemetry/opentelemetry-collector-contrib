@@ -128,14 +128,17 @@ func TestScrape(t *testing.T) {
 			assert.NotEqual(t, -1, memUsageIdx)
 			assertMemoryUsageMetricValid(t, metrics.At(memUsageIdx), "system.memory.usage")
 
-			if runtime.GOOS == "linux" {
+			switch {
+			case runtime.GOOS == "linux":
 				if memSharedIdx != -1 {
 					assertMemorySharedMetricValid(t, metrics.At(memSharedIdx), "system.memory.linux.shared")
 				}
 				assertMemoryUsageMetricHasLinuxSpecificStateLabels(t, metrics.At(memUsageIdx))
-			} else if runtime.GOOS != "windows" {
+			case reportsInactiveMemory():
 				internal.AssertSumMetricHasAttributeValue(t, metrics.At(memUsageIdx), 2, "state",
 					pcommon.NewValueStr(metadata.AttributeStateInactive.String()))
+			default:
+				assert.Equal(t, 2, metrics.At(memUsageIdx).Sum().DataPoints().Len(), "only used and free on %s", runtime.GOOS)
 			}
 
 			internal.AssertSameTimeStampForAllMetrics(t, metrics)
@@ -186,11 +189,14 @@ func TestScrape_MemoryUtilization(t *testing.T) {
 			metrics := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
 			assertMemoryUtilizationMetricValid(t, metrics.At(0), "system.memory.utilization")
 
-			if runtime.GOOS == "linux" {
+			switch {
+			case runtime.GOOS == "linux":
 				assertMemoryUtilizationMetricHasLinuxSpecificStateLabels(t, metrics.At(0))
-			} else if runtime.GOOS != "windows" {
+			case reportsInactiveMemory():
 				internal.AssertGaugeMetricHasAttributeValue(t, metrics.At(0), 2, "state",
 					pcommon.NewValueStr(metadata.AttributeStateInactive.String()))
+			default:
+				assert.Equal(t, 2, metrics.At(0).Gauge().DataPoints().Len(), "only used and free on %s", runtime.GOOS)
 			}
 
 			internal.AssertSameTimeStampForAllMetrics(t, metrics)
@@ -210,6 +216,16 @@ func assertMemorySharedMetricValid(t *testing.T, metric pmetric.Metric, expected
 	assert.GreaterOrEqual(t, dataPoints.At(0).IntValue(), int64(0), "shared memory should be non-negative")
 	_, hasState := dataPoints.At(0).Attributes().Get("state")
 	assert.False(t, hasState, "system.memory.shared should not have a state attribute")
+}
+
+// reportsInactiveMemory reports whether gopsutil measures inactive memory on this platform.
+// Linux reports it through its own set of states.
+func reportsInactiveMemory() bool {
+	switch runtime.GOOS {
+	case "darwin", "freebsd", "openbsd", "netbsd":
+		return true
+	}
+	return false
 }
 
 func assertMemoryUsageMetricValid(t *testing.T, metric pmetric.Metric, expectedName string) {
