@@ -95,7 +95,7 @@ func TestTraces_Enrich_AddsAttributes(t *testing.T) {
 	cfg := baseConfigEnrich(t)
 
 	trSink := new(consumertest.TracesSink)
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 
 	p, err := factory.CreateTraces(ctx, settings, cfg, trSink)
 	require.NoError(t, err)
@@ -127,7 +127,7 @@ func TestLogs_Enrich_AddsAttributes(t *testing.T) {
 	cfg := baseConfigEnrich(t)
 
 	logSink := new(consumertest.LogsSink)
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 
 	p, err := factory.CreateLogs(ctx, settings, cfg, logSink)
 	require.NoError(t, err)
@@ -159,7 +159,7 @@ func TestMetrics_Enrich_AddsAttributes(t *testing.T) {
 	cfg := baseConfigEnrich(t)
 
 	metSink := new(consumertest.MetricsSink)
-	settings := processortest.NewNopSettings(component.MustNewType("isolationforest"))
+	settings := processortest.NewNopSettings(component.MustNewType("isolation_forest"))
 
 	p, err := factory.CreateMetrics(ctx, settings, cfg, metSink)
 	require.NoError(t, err)
