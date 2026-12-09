@@ -16,10 +16,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/go-jose/go-jose/v4"
 	"go.uber.org/multierr"
 )
+
+const defaultHTTPTimeout = 5 * time.Second
 
 // Config has the configuration for the OIDC Authenticator extension.
 type Config struct {
@@ -148,6 +151,10 @@ type ProviderCfg struct {
 	// URL of a remote JWKS endpoint used instead of OpenID Connect discovery.
 	// Mutually exclusive with PublicKeysFile. Optional.
 	JWKSURL string `mapstructure:"jwks_url"`
+
+	// Timeout for HTTP requests to the OIDC provider, including discovery
+	// and JWKS fetches. Default: 5s.
+	HTTPTimeout time.Duration `mapstructure:"http_timeout"`
 }
 
 func (p *ProviderCfg) Validate() error {

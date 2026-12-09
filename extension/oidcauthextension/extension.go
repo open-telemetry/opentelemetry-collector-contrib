@@ -301,16 +301,21 @@ func (e *oidcExtension) processProviderConfig(ctx context.Context, p ProviderCfg
 		return nil
 	}
 
+	httpTimeout := p.HTTPTimeout
+	if httpTimeout == 0 {
+		httpTimeout = defaultHTTPTimeout
+	}
+
 	pc.transport = &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
-			Timeout:   5 * time.Second,
+			Timeout:   httpTimeout,
 			KeepAlive: 10 * time.Second,
 		}).DialContext,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          100,
 		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   5 * time.Second,
+		TLSHandshakeTimeout:   httpTimeout,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 
@@ -328,7 +333,7 @@ func (e *oidcExtension) processProviderConfig(ctx context.Context, p ProviderCfg
 	}
 
 	pc.client = &http.Client{
-		Timeout:   5 * time.Second,
+		Timeout:   httpTimeout,
 		Transport: pc.transport,
 	}
 	oidcContext := oidc.ClientContext(ctx, pc.client)
