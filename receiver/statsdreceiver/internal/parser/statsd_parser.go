@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lightstep/go-expohisto/structure"
 	"go.opentelemetry.io/collector/client"
@@ -467,6 +468,10 @@ func (p *StatsDParser) Aggregate(line string, addr net.Addr) error {
 }
 
 func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool) (statsDMetric, error) {
+	if !utf8.ValidString(line) {
+		return statsDMetric{}, fmt.Errorf("invalid UTF-8 in metric line: %q", line)
+	}
+
 	result := statsDMetric{}
 
 	nameValue, rest, foundName := strings.Cut(line, "|")
