@@ -5,7 +5,6 @@ package azureblobexporter // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"text/template"
 	"time"
 
@@ -22,9 +20,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/appendblob"
-	"github.com/klauspost/compress/zstd"
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -32,6 +28,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/pipeline"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
 
 type azureBlobExporter struct {
@@ -42,8 +40,7 @@ type azureBlobExporter struct {
 	marshaller       *marshaller
 	blobNameTemplate *blobNameTemplate
 	timeLocation     *time.Location
-	gzipWriterPool   *sync.Pool
-	zstdWriterPool   *sync.Pool
+	writer           xcompression.Writer
 }
 
 type blobNameTemplate struct {
@@ -59,93 +56,102 @@ func getAttrStandalone(attrs pcommon.Map, key string) any {
 	return nil
 }
 
+// tempFuncs take the template's root object, which is the whole payload with
+// template_scope request, or a view of one resource entry with template_scope
+// resource.
 var tempFuncs = template.FuncMap{
-	"getResourceSpanAttr": func(traces ptrace.Traces, rmIndex int, key string) any {
-		if traces.ResourceSpans().Len() > 0 {
-			rs := traces.ResourceSpans().At(rmIndex)
-			return getAttrStandalone(rs.Resource().Attributes(), key)
+	"getResourceSpanAttr": func(traces any, rmIndex int, key string) (any, error) {
+		rs, ok, err := resourceSpansAt(traces, rmIndex)
+		if !ok {
+			return nil, err
 		}
-		return nil
+		return getAttrStandalone(rs.Resource().Attributes(), key), nil
 	},
-	"getResourceMetricAttr": func(metrics pmetric.Metrics, rmIndex int, key string) any {
-		if metrics.ResourceMetrics().Len() > 0 {
-			rm := metrics.ResourceMetrics().At(rmIndex)
-			return getAttrStandalone(rm.Resource().Attributes(), key)
+	"getResourceMetricAttr": func(metrics any, rmIndex int, key string) (any, error) {
+		rm, ok, err := resourceMetricsAt(metrics, rmIndex)
+		if !ok {
+			return nil, err
 		}
-		return nil
+		return getAttrStandalone(rm.Resource().Attributes(), key), nil
 	},
-	"getResourceLogAttr": func(logs plog.Logs, rlIndex int, key string) any {
-		if logs.ResourceLogs().Len() > 0 {
-			rl := logs.ResourceLogs().At(rlIndex)
-			return getAttrStandalone(rl.Resource().Attributes(), key)
+	"getResourceLogAttr": func(logs any, rlIndex int, key string) (any, error) {
+		rl, ok, err := resourceLogsAt(logs, rlIndex)
+		if !ok {
+			return nil, err
 		}
-		return nil
+		return getAttrStandalone(rl.Resource().Attributes(), key), nil
 	},
-	"getScopeSpanAttr": func(traces ptrace.Traces, rmIndex, ilsIndex int, key string) any {
-		if traces.ResourceSpans().Len() > 0 {
-			rs := traces.ResourceSpans().At(rmIndex)
-			if rs.ScopeSpans().Len() > 0 {
-				ils := rs.ScopeSpans().At(ilsIndex)
-				return getAttrStandalone(ils.Scope().Attributes(), key)
+	"getScopeSpanAttr": func(traces any, rmIndex, ilsIndex int, key string) (any, error) {
+		rs, ok, err := resourceSpansAt(traces, rmIndex)
+		if !ok {
+			return nil, err
+		}
+		if rs.ScopeSpans().Len() > 0 {
+			ils := rs.ScopeSpans().At(ilsIndex)
+			return getAttrStandalone(ils.Scope().Attributes(), key), nil
+		}
+		return nil, nil
+	},
+	"getScopeMetricAttr": func(metrics any, rmIndex, ilsIndex int, key string) (any, error) {
+		rm, ok, err := resourceMetricsAt(metrics, rmIndex)
+		if !ok {
+			return nil, err
+		}
+		if rm.ScopeMetrics().Len() > 0 {
+			ils := rm.ScopeMetrics().At(ilsIndex)
+			return getAttrStandalone(ils.Scope().Attributes(), key), nil
+		}
+		return nil, nil
+	},
+	"getScopeLogAttr": func(logs any, rlIndex, ilsIndex int, key string) (any, error) {
+		rl, ok, err := resourceLogsAt(logs, rlIndex)
+		if !ok {
+			return nil, err
+		}
+		if rl.ScopeLogs().Len() > 0 {
+			ils := rl.ScopeLogs().At(ilsIndex)
+			return getAttrStandalone(ils.Scope().Attributes(), key), nil
+		}
+		return nil, nil
+	},
+	"getSpan": func(traces any, rmIndex, ilsIndex, spanIndex int) (any, error) {
+		rs, ok, err := resourceSpansAt(traces, rmIndex)
+		if err != nil {
+			return nil, err
+		}
+		if ok && rs.ScopeSpans().Len() > 0 {
+			ils := rs.ScopeSpans().At(ilsIndex)
+			if ils.Spans().Len() > 0 {
+				return ils.Spans().At(spanIndex), nil
 			}
 		}
-		return nil
+		return ptrace.Span{}, nil
 	},
-	"getScopeMetricAttr": func(metrics pmetric.Metrics, rmIndex, ilsIndex int, key string) any {
-		if metrics.ResourceMetrics().Len() > 0 {
-			rm := metrics.ResourceMetrics().At(rmIndex)
-			if rm.ScopeMetrics().Len() > 0 {
-				ils := rm.ScopeMetrics().At(ilsIndex)
-				return getAttrStandalone(ils.Scope().Attributes(), key)
+	"getMetric": func(metrics any, rmIndex, ilsIndex, metricIndex int) (any, error) {
+		rm, ok, err := resourceMetricsAt(metrics, rmIndex)
+		if err != nil {
+			return nil, err
+		}
+		if ok && rm.ScopeMetrics().Len() > 0 {
+			ils := rm.ScopeMetrics().At(ilsIndex)
+			if ils.Metrics().Len() > 0 {
+				return ils.Metrics().At(metricIndex), nil
 			}
 		}
-		return nil
+		return pmetric.Metric{}, nil
 	},
-	"getScopeLogAttr": func(logs plog.Logs, rlIndex, ilsIndex int, key string) any {
-		if logs.ResourceLogs().Len() > 0 {
-			rl := logs.ResourceLogs().At(rlIndex)
-			if rl.ScopeLogs().Len() > 0 {
-				ils := rl.ScopeLogs().At(ilsIndex)
-				return getAttrStandalone(ils.Scope().Attributes(), key)
+	"getLogRecord": func(logs any, rlIndex, ilsIndex, logIndex int) (any, error) {
+		rl, ok, err := resourceLogsAt(logs, rlIndex)
+		if err != nil {
+			return nil, err
+		}
+		if ok && rl.ScopeLogs().Len() > 0 {
+			ils := rl.ScopeLogs().At(ilsIndex)
+			if ils.LogRecords().Len() > 0 {
+				return ils.LogRecords().At(logIndex), nil
 			}
 		}
-		return nil
-	},
-	"getSpan": func(traces ptrace.Traces, rmIndex, ilsIndex, spanIndex int) any {
-		if traces.ResourceSpans().Len() > 0 {
-			rs := traces.ResourceSpans().At(rmIndex)
-			if rs.ScopeSpans().Len() > 0 {
-				ils := rs.ScopeSpans().At(ilsIndex)
-				if ils.Spans().Len() > 0 {
-					return ils.Spans().At(spanIndex)
-				}
-			}
-		}
-		return ptrace.Span{}
-	},
-	"getMetric": func(metrics pmetric.Metrics, rmIndex, ilsIndex, metricIndex int) any {
-		if metrics.ResourceMetrics().Len() > 0 {
-			rm := metrics.ResourceMetrics().At(rmIndex)
-			if rm.ScopeMetrics().Len() > 0 {
-				ils := rm.ScopeMetrics().At(ilsIndex)
-				if ils.Metrics().Len() > 0 {
-					return ils.Metrics().At(metricIndex)
-				}
-			}
-		}
-		return pmetric.Metric{}
-	},
-	"getLogRecord": func(logs plog.Logs, rlIndex, ilsIndex, logIndex int) any {
-		if logs.ResourceLogs().Len() > 0 {
-			rl := logs.ResourceLogs().At(rlIndex)
-			if rl.ScopeLogs().Len() > 0 {
-				ils := rl.ScopeLogs().At(ilsIndex)
-				if ils.LogRecords().Len() > 0 {
-					return ils.LogRecords().At(logIndex)
-				}
-			}
-		}
-		return plog.LogRecord{}
+		return plog.LogRecord{}, nil
 	},
 }
 
@@ -193,35 +199,23 @@ func (c *azblobClientImpl) AppendBlock(ctx context.Context, containerName, blobN
 	return fmt.Errorf("failed to append block: %w", err)
 }
 
-func newAzureBlobExporter(config *Config, logger *zap.Logger, signal pipeline.Signal) *azureBlobExporter {
+func newAzureBlobExporter(config *Config, logger *zap.Logger, signal pipeline.Signal) (*azureBlobExporter, error) {
+	var w xcompression.Writer
+	if config.Compression.IsCompressed() {
+		writer, err := xcompression.NewWriterFactory().NewWriter(config.Compression, config.CompressionSettings)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create compression writer: %w", err)
+		}
+		w = writer
+	}
+
 	return &azureBlobExporter{
 		config:           config,
 		logger:           logger,
 		signal:           signal,
 		blobNameTemplate: &blobNameTemplate{},
-		gzipWriterPool: &sync.Pool{
-			New: func() any {
-				// Create a new gzip writer that writes to a dummy buffer initially
-				// It will be reset to the actual destination when used
-				writer := gzip.NewWriter(io.Discard)
-				return writer
-			},
-		},
-		zstdWriterPool: &sync.Pool{
-			New: func() any {
-				// Create a new zstd writer that writes to a dummy buffer initially
-				// It will be reset to the actual destination when used
-				writer, err := zstd.NewWriter(io.Discard)
-				if err != nil {
-					logger.Error("failed to create zstd writer for pool, falling back to on-demand creation",
-						zap.Error(err))
-					// Return nil on error - sync.Pool will handle this gracefully
-					return nil
-				}
-				return writer
-			},
-		},
-	}
+		writer:           w,
+	}, nil
 }
 
 func randomInRange(low, hi int) int {
@@ -333,78 +327,78 @@ func (e *azureBlobExporter) start(_ context.Context, host component.Host) error 
 }
 
 func (e *azureBlobExporter) generateBlobNameWithCompression(signal pipeline.Signal, telemetryData any) (string, error) {
-	blobName, err := e.generateBlobName(signal, telemetryData)
-	if err != nil {
-		return "", err
-	}
-
-	// Append compression extension if configured. This must be done after generateBlobName
-	// so that the base name (including serial number etc) is generated first.
-	switch e.config.Compression {
-	case configcompression.TypeGzip:
-		blobName += ".gz"
-	case configcompression.TypeZstd:
-		blobName += ".zst"
-	}
-
-	return blobName, nil
-}
-
-func (e *azureBlobExporter) generateBlobName(signal pipeline.Signal, telemetryData any) (string, error) {
-	// Get current time
-	now := time.Now()
-
-	if e.timeLocation != nil {
-		now = now.In(e.timeLocation)
-	}
-
 	var format string
-	var tmpl *template.Template
 	switch signal {
 	case pipeline.SignalMetrics:
 		format = e.config.BlobNameFormat.MetricsFormat
-		tmpl = e.blobNameTemplate.metrics
 	case pipeline.SignalLogs:
 		format = e.config.BlobNameFormat.LogsFormat
-		tmpl = e.blobNameTemplate.logs
 	case pipeline.SignalTraces:
 		format = e.config.BlobNameFormat.TracesFormat
-		tmpl = e.blobNameTemplate.traces
 	default:
 		return "", fmt.Errorf("unsupported signal type: %v", signal)
 	}
-	var blobName string
 
 	// if template enabled, parse and apply template. if met error, fallback to default blob name format
 	if e.config.BlobNameFormat.TemplateEnabled {
-		// Parse and apply template with telemetry data
-		var buf bytes.Buffer
-		err := tmpl.Execute(&buf, telemetryData)
+		// Render template with telemetry data
+		rendered, err := e.renderBlobNameTemplate(signal, telemetryData)
 		if err != nil {
 			e.logger.Warn("Failed to execute blob name template, using default blob name format", zap.Error(err))
 		} else {
-			blobName = buf.String()
-			format = blobName
+			format = rendered
 		}
 	}
 
-	if !e.config.BlobNameFormat.SerialNumEnabled {
-		// No serial number enabled, return the formatted blob name
-		return e.parseTimeInBlobName(now, format), nil
-	}
+	return e.finalizeBlobName(e.resolveBlobName(e.now(), format)), nil
+}
 
-	if e.config.BlobNameFormat.SerialNumBeforeExtension {
-		// Append a random number and do so before the file extension if there is one
+func (e *azureBlobExporter) now() time.Time {
+	now := time.Now()
+	if e.timeLocation != nil {
+		now = now.In(e.timeLocation)
+	}
+	return now
+}
+
+// resolvedBlobName is a blob name with every deterministic part applied. The
+// final name is prefix + suffix, with the random serial number inserted
+// between them when enabled.
+type resolvedBlobName struct {
+	prefix string
+	suffix string
+}
+
+// resolveBlobName applies every deterministic part of the blob name: time
+// formatting at now, the position of the serial number, and the compression
+// extension. Only the random serial number is left for finalizeBlobName.
+// Partitioning groups by this result, so any new deterministic part of the
+// name must be applied here; applying it later could give two groups the same
+// final blob name, and the second upload would overwrite the first.
+func (e *azureBlobExporter) resolveBlobName(now time.Time, format string) resolvedBlobName {
+	var resolved resolvedBlobName
+	if e.config.BlobNameFormat.SerialNumEnabled && e.config.BlobNameFormat.SerialNumBeforeExtension {
+		// The serial number goes before the file extension if there is one
 		ext := filepath.Ext(format)
-		formatWithoutExt := strings.TrimSuffix(format, ext)
-		randInt := randomInRange(0, int(e.config.BlobNameFormat.SerialNumRange))
-		blobName = fmt.Sprintf("%s_%d%s", e.parseTimeInBlobName(now, formatWithoutExt), randInt, ext)
+		resolved = resolvedBlobName{
+			prefix: e.parseTimeInBlobName(now, strings.TrimSuffix(format, ext)),
+			suffix: ext,
+		}
 	} else {
-		// Appends the random number after any potential file extension to minimize performance impact when high throughput
-		blobName = fmt.Sprintf("%s_%d", e.parseTimeInBlobName(now, format), randomInRange(0, int(e.config.BlobNameFormat.SerialNumRange)))
+		// The serial number goes after any potential file extension to minimize performance impact when high throughput
+		resolved = resolvedBlobName{prefix: e.parseTimeInBlobName(now, format)}
 	}
 
-	return blobName, nil
+	resolved.suffix = xcompression.AppendFileExtension(resolved.suffix, e.config.Compression)
+	return resolved
+}
+
+// finalizeBlobName adds the random serial number, if enabled, to a resolved blob name.
+func (e *azureBlobExporter) finalizeBlobName(resolved resolvedBlobName) string {
+	if !e.config.BlobNameFormat.SerialNumEnabled {
+		return resolved.prefix + resolved.suffix
+	}
+	return fmt.Sprintf("%s_%d%s", resolved.prefix, randomInRange(0, int(e.config.BlobNameFormat.SerialNumRange)), resolved.suffix)
 }
 
 func (e *azureBlobExporter) parseTimeInBlobName(now time.Time, format string) string {
@@ -467,43 +461,45 @@ func (*azureBlobExporter) Capabilities() consumer.Capabilities {
 }
 
 func (e *azureBlobExporter) ConsumeMetrics(ctx context.Context, md pmetric.Metrics) error {
-	// Marshal the metrics data
-	data, err := e.marshaller.marshalMetrics(md)
-	if err != nil {
-		return fmt.Errorf("failed to marshal metrics: %w", err)
-	}
-
-	return e.consumeData(ctx, md, data, pipeline.SignalMetrics)
+	return export(ctx, e, metricsOps, md, e.marshaller.marshalMetrics)
 }
 
 func (e *azureBlobExporter) ConsumeLogs(ctx context.Context, ld plog.Logs) error {
-	// Marshal the logs data
-	data, err := e.marshaller.marshalLogs(ld)
-	if err != nil {
-		return fmt.Errorf("failed to marshal logs: %w", err)
-	}
-
-	return e.consumeData(ctx, ld, data, pipeline.SignalLogs)
+	return export(ctx, e, logsOps, ld, e.marshaller.marshalLogs)
 }
 
 func (e *azureBlobExporter) ConsumeTraces(ctx context.Context, td ptrace.Traces) error {
-	// Marshal the trace data
-	data, err := e.marshaller.marshalTraces(td)
-	if err != nil {
-		return fmt.Errorf("failed to marshal traces: %w", err)
-	}
-
-	return e.consumeData(ctx, td, data, pipeline.SignalTraces)
+	return export(ctx, e, tracesOps, td, e.marshaller.marshalTraces)
 }
 
-func (e *azureBlobExporter) consumeData(ctx context.Context, telemetryData any, data []byte, signal pipeline.Signal) error {
-	// Generate a unique blob name
-	blobName, err := e.generateBlobNameWithCompression(signal, telemetryData)
-	if err != nil {
-		return fmt.Errorf("failed to generate blobname: %w", err)
+// renderBlobNameTemplate executes the blob name template for the given signal
+// against telemetryData and returns the rendered output.
+func (e *azureBlobExporter) renderBlobNameTemplate(signal pipeline.Signal, telemetryData any) (string, error) {
+	var tmpl *template.Template
+	switch signal {
+	case pipeline.SignalMetrics:
+		tmpl = e.blobNameTemplate.metrics
+	case pipeline.SignalLogs:
+		tmpl = e.blobNameTemplate.logs
+	case pipeline.SignalTraces:
+		tmpl = e.blobNameTemplate.traces
+	default:
+		return "", fmt.Errorf("unsupported signal type: %v", signal)
 	}
 
-	// Compress the content if compression is configured (note: for append_blob, compression is applied to each block)
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, telemetryData); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
+func (e *azureBlobExporter) consumeData(ctx context.Context, blobName string, data []byte, signal pipeline.Signal) error {
+	if e.config.AppendBlob.Enabled {
+		// Keep the separator inside the frame so consecutive blocks form a decodable stream.
+		data = append(data, e.config.AppendBlob.Separator...)
+	}
+
 	compressedData, err := e.compressContent(data)
 	if err != nil {
 		return fmt.Errorf("failed to compress content: %w", err)
@@ -523,10 +519,6 @@ func (e *azureBlobExporter) consumeData(ctx context.Context, telemetryData any, 
 	}
 
 	if e.config.AppendBlob.Enabled {
-		// Add separator if configured
-		if e.config.AppendBlob.Separator != "" {
-			data = append(data, []byte(e.config.AppendBlob.Separator)...)
-		}
 		err = e.client.AppendBlock(ctx, containerName, blobName, data, nil)
 	} else {
 		blobContentReader := bytes.NewReader(data)
@@ -546,70 +538,15 @@ func (e *azureBlobExporter) consumeData(ctx context.Context, telemetryData any, 
 	return nil
 }
 
-// compressContent compresses the data using the configured compression type.
-// It uses a pool for reuse of compressors to reduce GC pressure.
 func (e *azureBlobExporter) compressContent(raw []byte) ([]byte, error) {
-	switch e.config.Compression {
-	case configcompression.TypeGzip:
-		return compress[*gzip.Writer](e.gzipWriterPool, raw, func(w io.Writer) (*gzip.Writer, error) {
-			return gzip.NewWriter(w), nil
-		})
-	case configcompression.TypeZstd:
-		return compress[*zstd.Encoder](e.zstdWriterPool, raw, func(w io.Writer) (*zstd.Encoder, error) {
-			return zstd.NewWriter(w)
-		})
-	default:
+	if e.writer == nil {
 		return raw, nil
 	}
-}
-
-type poolItem interface {
-	io.WriteCloser
-	Reset(io.Writer)
-}
-
-func compress[T poolItem](pool *sync.Pool, raw []byte, newItem func(io.Writer) (T, error)) ([]byte, error) {
-	if pool == nil {
-		return nil, errors.New("unexpected: compress pool is nil")
-	}
-
-	content := bytes.NewBuffer(nil)
-
-	// Get writer from pool or create new one
-	pooled := pool.Get()
-	var zipper T
-	var fromPool bool
-	if pooled != nil {
-		if w, ok := pooled.(T); ok {
-			zipper = w
-			zipper.Reset(content)
-			fromPool = true
-		}
-	}
-	if !fromPool {
-		var err error
-		zipper, err = newItem(content)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	// Write the data
-	if _, err := zipper.Write(raw); err != nil {
-		// Always close to release resources, but ignore close error on write failure
-		_ = zipper.Close()
+	data := bytes.NewBuffer(nil)
+	if _, err := e.writer.CompressBytes(data, raw); err != nil {
 		return nil, err
 	}
-
-	// Close the writer
-	if err := zipper.Close(); err != nil {
-		return nil, err
-	}
-
-	// Only return the writer to the pool after successful write and close
-	pool.Put(zipper)
-
-	return content.Bytes(), nil
+	return data.Bytes(), nil
 }
 
 func newReadSeekCloserWrapper(data []byte) *readSeekCloserWrapper {

@@ -94,7 +94,7 @@ receivers:
       grpc:            # → listen on 0.0.0.0:4317
 
 processors:
-  isolationforest:
+  isolation_forest:
     # ─── core algorithm parameters ────────────────────────────────
     forest_size:        150          # trees per forest
     subsample_size:     512          # rows per tree
@@ -130,7 +130,7 @@ service:
   pipelines:
     metrics:
       receivers:  [otlp]
-      processors: [isolationforest]
+      processors: [isolation_forest]
       exporters:  [prometheus]
 
 ```

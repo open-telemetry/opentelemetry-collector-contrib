@@ -10,6 +10,10 @@ inputs:
     description: Whether to run `make -j2 gomoddownload` when Go cache is cold.
     required: false
     default: "true"
+  build-cache:
+    description: Whether to restore and save the Go build cache.
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -23,7 +27,7 @@ runs:
         ./.github/workflows/scripts/free-disk-space.sh
 
     - name: Setup Go
-      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version: ${{ inputs.go-version }}
         # Caching is handled below instead of via setup-go's built-in cache
@@ -60,6 +64,7 @@ runs:
           gomodcache-
 
     - name: Restore Go build cache (per OS/arch)
+      if: inputs.build-cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: gocache
       with:

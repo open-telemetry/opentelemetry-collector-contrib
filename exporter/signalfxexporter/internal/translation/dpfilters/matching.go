@@ -52,7 +52,7 @@ func (m *regexMatcher) Matches(s string) (bool, bool) {
 }
 
 type globMatcher struct {
-	glob    glob.Glob
+	glob    glob.Pattern
 	negated bool
 }
 
