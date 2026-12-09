@@ -56,6 +56,9 @@ func (c *Config) Validate() error {
 	if u.Host == "" {
 		return errors.New("endpoint must include a host")
 	}
+	if u.User != nil {
+		return errors.New("endpoint must not contain credentials, use username and password")
+	}
 
 	if c.Username == "" {
 		return errors.New("username is required")

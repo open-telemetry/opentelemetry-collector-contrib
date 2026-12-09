@@ -19,6 +19,7 @@ import (
 	"github.com/vmware/govmomi/session"
 	"github.com/vmware/govmomi/view"
 	"github.com/vmware/govmomi/vim25"
+	"github.com/vmware/govmomi/vim25/methods"
 	"github.com/vmware/govmomi/vim25/soap"
 	"github.com/vmware/govmomi/vim25/types"
 	"go.opentelemetry.io/collector/component"
@@ -35,8 +36,14 @@ const (
 	initialRetryDelay = 5 * time.Second
 	maxRetryDelay     = 5 * time.Minute
 
-	// logoutTimeout bounds the logout call made on shutdown.
-	logoutTimeout = 5 * time.Second
+	// defaultMaxWatchWait is how long one request waits for inventory changes on vCenter.
+	// A request that ends without a change is simply repeated. The limit makes a connection
+	// that was dropped silently (for example by a firewall) fail instead of waiting forever.
+	defaultMaxWatchWait = time.Minute
+
+	// cleanupTimeout bounds best-effort calls that release resources on vCenter,
+	// such as logging out or destroying a view, so an unresponsive vCenter cannot block them.
+	cleanupTimeout = 5 * time.Second
 )
 
 // NewFactory creates the factory of the vcenter lookup source.
@@ -57,6 +64,8 @@ func createSource(_ context.Context, settings lookupsource.CreateSettings, cfg l
 		logger:            settings.TelemetrySettings.Logger,
 		initialRetryDelay: initialRetryDelay,
 		maxRetryDelay:     maxRetryDelay,
+		maxWatchWait:      defaultMaxWatchWait,
+		cleanupTimeout:    cleanupTimeout,
 	}, nil
 }
 
@@ -66,9 +75,12 @@ type vcenterSource struct {
 	cfg    *Config
 	logger *zap.Logger
 
-	// initialRetryDelay and maxRetryDelay bound the wait between retries. They are fields so tests can shorten them.
+	// These bound the wait between retries, one wait for changes, and the cleanup calls.
+	// They are fields so tests can shorten them.
 	initialRetryDelay time.Duration
 	maxRetryDelay     time.Duration
+	maxWatchWait      time.Duration
+	cleanupTimeout    time.Duration
 
 	snap atomic.Pointer[snapshot]
 
@@ -125,7 +137,7 @@ func (s *vcenterSource) Shutdown(ctx context.Context) error {
 	if sessions == nil {
 		return nil
 	}
-	logoutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), logoutTimeout)
+	logoutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cleanupTimeout)
 	defer cancel()
 	if err := sessions.Logout(logoutCtx); err != nil {
 		return fmt.Errorf("failed to log out of vCenter: %w", err)
@@ -133,9 +145,9 @@ func (s *vcenterSource) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// run loads the inventory and then refreshes it whenever vCenter reports a
-// change. It runs until ctx is cancelled. If connecting, loading or watching
-// fails, it waits and starts over, with a growing wait.
+// run keeps the inventory up to date until ctx is cancelled. It connects to vCenter,
+// loads the inventory and refreshes it whenever vCenter reports a change. If any of
+// that fails, it waits and starts over, with a growing wait.
 func (s *vcenterSource) run(ctx context.Context) {
 	s.logger.Info("started the vCenter inventory source",
 		zap.String("endpoint", s.cfg.Endpoint),
@@ -144,17 +156,20 @@ func (s *vcenterSource) run(ctx context.Context) {
 		s.logger.Info("stopped the vCenter inventory source", zap.NamedError("reason", context.Cause(ctx)))
 	}()
 
+	if u, err := url.Parse(s.cfg.Endpoint); err == nil && u.Scheme == "http" {
+		s.logger.Warn("the vCenter endpoint uses http, so the username and password are sent unencrypted; use https",
+			zap.String("endpoint", s.cfg.Endpoint))
+	}
+
 	delay := s.initialRetryDelay
 	for {
-		err := s.sync(ctx)
+		err := s.ensureConnection(ctx)
 		if err == nil {
-			var watching bool
-			watching, err = s.waitForChanges(ctx)
-			if watching {
+			// watch only returns when something went wrong or ctx was cancelled.
+			var loaded bool
+			loaded, err = s.watch(ctx)
+			if loaded {
 				delay = s.initialRetryDelay
-			}
-			if err == nil {
-				err = errors.New("the change watcher stopped")
 			}
 		}
 		if ctx.Err() != nil {
@@ -170,14 +185,6 @@ func (s *vcenterSource) run(ctx context.Context) {
 		}
 		delay = min(delay*2, s.maxRetryDelay)
 	}
-}
-
-// sync makes sure there is a session and reloads the inventory.
-func (s *vcenterSource) sync(ctx context.Context) error {
-	if err := s.ensureConnection(ctx); err != nil {
-		return err
-	}
-	return s.refresh(ctx)
 }
 
 // ensureConnection reuses the current vCenter session while it is valid and logs
@@ -251,7 +258,15 @@ func (s *vcenterSource) refresh(ctx context.Context) error {
 
 	if !s.loaded {
 		s.loaded = true
-		s.logger.Info("loaded the vCenter inventory", zap.Int("keys", len(snap.byKey)))
+		// Keys shared by several virtual machines are left out, so tell the operator once.
+		fields := []zap.Field{
+			zap.Int("keys", len(snap.byKey)),
+			zap.Int("ambiguous_keys_skipped", snap.ambiguous),
+		}
+		if len(snap.ambiguousExamples) > 0 {
+			fields = append(fields, zap.Strings("ambiguous_key_examples", snap.ambiguousExamples))
+		}
+		s.logger.Info("loaded the vCenter inventory", fields...)
 	}
 	s.logger.Debug("refreshed the vCenter inventory",
 		zap.Int("keys", len(snap.byKey)),
@@ -259,56 +274,154 @@ func (s *vcenterSource) refresh(ctx context.Context) error {
 	return nil
 }
 
-// waitForChanges blocks until ctx is cancelled or watching fails, and refreshes
-// the snapshot on every change. Virtual machines, hosts, clusters, resource pools
-// and datacenters are watched for the properties the inventory is built from. It
-// reports whether the watch was established before it failed.
-func (s *vcenterSource) waitForChanges(ctx context.Context) (watching bool, err error) {
-	createCtx, cancelCreate := context.WithTimeout(ctx, s.cfg.Timeout)
-	defer cancelCreate()
-	v, err := view.NewManager(s.client).CreateContainerView(createCtx, s.client.ServiceContent.RootFolder,
+// watch loads the inventory and keeps it up to date. It always returns an error,
+// either because ctx was cancelled or because something failed and the caller must
+// start over. It reports whether the first load succeeded, so the caller can tell a
+// source that worked for a while from one that never did.
+//
+// Steps:
+//  1. Ask vCenter to report changes. This is done before loading, so a change that
+//     happens while loading is reported afterwards and cannot be missed.
+//  2. Load the inventory.
+//  3. Wait for changes and reload on each one, at most once per min_refresh_interval.
+//
+// If a reload fails, watch returns. vCenter reports a change only once, so the
+// caller has to start over to get a fresh load instead of waiting for the next change.
+func (s *vcenterSource) watch(ctx context.Context) (loaded bool, _ error) {
+	setupCtx, cancelSetup := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancelSetup()
+
+	v, err := view.NewManager(s.client).CreateContainerView(setupCtx, s.client.ServiceContent.RootFolder,
 		[]string{"VirtualMachine", "HostSystem", "ClusterComputeResource", "ResourcePool", "Datacenter"}, true)
 	if err != nil {
 		return false, err
 	}
-	// Best effort: vCenter drops the view when the session ends, so a failure here is harmless.
-	defer func() { _ = v.Destroy(context.WithoutCancel(ctx)) }()
+	defer destroyView(ctx, v, s.cleanupTimeout)
 
-	filter := new(property.WaitFilter)
-	filter.Spec.ObjectSet = []types.ObjectSpec{{
-		Obj:  v.Reference(),
-		Skip: new(true),
-		SelectSet: []types.BaseSelectionSpec{
-			&types.TraversalSpec{Type: v.Reference().Type, Path: "view"},
+	// A collector of our own is used, because the helper of the library cancels the wait
+	// and destroys the collector without a time limit, which could block Shutdown.
+	pc, err := property.DefaultCollector(s.client).Create(setupCtx)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		// Destroying the collector releases the filter on vCenter, and with it any wait left over from a cancelled call.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cleanupTimeout)
+		defer cancel()
+		_ = pc.Destroy(cleanupCtx)
+	}()
+
+	_, err = pc.CreateFilter(setupCtx, types.CreateFilter{Spec: types.PropertyFilterSpec{
+		ObjectSet: []types.ObjectSpec{{
+			Obj:  v.Reference(),
+			Skip: new(true),
+			SelectSet: []types.BaseSelectionSpec{
+				&types.TraversalSpec{Type: v.Reference().Type, Path: "view"},
+			},
+		}},
+		PropSet: []types.PropertySpec{
+			{Type: "VirtualMachine", PathSet: vmProperties},
+			{Type: "HostSystem", PathSet: entityProperties},
+			{Type: "ClusterComputeResource", PathSet: []string{"name"}},
+			{Type: "ResourcePool", PathSet: []string{"name"}},
+			{Type: "Datacenter", PathSet: []string{"name"}},
 		},
-	}}
-	filter.Spec.PropSet = []types.PropertySpec{
-		{Type: "VirtualMachine", PathSet: vmProperties},
-		{Type: "HostSystem", PathSet: entityProperties},
-		{Type: "ClusterComputeResource", PathSet: []string{"name"}},
-		{Type: "ResourcePool", PathSet: []string{"name"}},
-		{Type: "Datacenter", PathSet: []string{"name"}},
+	}})
+	if err != nil {
+		return false, err
 	}
 
-	// The first batch is the current state, which sync already loaded.
+	// The first answer describes the current state of the whole inventory. It is only
+	// needed to get the version to continue from, because the load below reads the state itself.
+	version, err := s.skipCurrentState(ctx, pc)
+	if err != nil {
+		return false, err
+	}
+
+	if refreshErr := s.refresh(ctx); refreshErr != nil {
+		return false, refreshErr
+	}
 	lastRefresh := time.Now()
-	err = property.WaitForUpdates(ctx, property.DefaultCollector(s.client), filter, func([]types.ObjectUpdate) bool {
-		if !watching {
-			watching = true
-			return false
+
+	for {
+		update, pollErr := s.nextUpdate(ctx, pc, version, s.maxWatchWait)
+		if pollErr != nil {
+			return true, pollErr
 		}
-		// Changes that arrive while waiting are queued by vCenter and the refresh
-		// below reads the latest state, so no change is lost.
-		select {
-		case <-ctx.Done():
-			return true
-		case <-time.After(time.Until(lastRefresh.Add(s.cfg.MinRefreshInterval))):
+		if update == nil {
+			// No change within the wait. Ask again.
+			continue
+		}
+		version = update.Version
+		if update.Truncated != nil && *update.Truncated {
+			// vCenter has more changes of this batch. Read them all before reloading.
+			continue
+		}
+
+		// A burst of changes (for example many vMotions) causes one reload.
+		if sleepErr := sleepUntil(ctx, lastRefresh.Add(s.cfg.MinRefreshInterval)); sleepErr != nil {
+			return true, sleepErr
 		}
 		if refreshErr := s.refresh(ctx); refreshErr != nil {
-			s.logger.Warn("failed to refresh the vCenter inventory, keeping the previous one", zap.Error(refreshErr))
+			return true, refreshErr
 		}
 		lastRefresh = time.Now()
-		return false
-	})
-	return watching, err
+	}
+}
+
+// skipCurrentState reads the current state of the watched inventory, which vCenter
+// sends first, and returns the version to continue from.
+func (s *vcenterSource) skipCurrentState(ctx context.Context, pc *property.Collector) (string, error) {
+	version := ""
+	for {
+		update, err := s.nextUpdate(ctx, pc, version, 0)
+		if err != nil {
+			return "", err
+		}
+		if update == nil {
+			return "", errors.New("vCenter did not report the current state of the inventory")
+		}
+		version = update.Version
+		if update.Truncated == nil || !*update.Truncated {
+			return version, nil
+		}
+	}
+}
+
+// nextUpdate asks vCenter for the changes since version. With a maxWait it returns
+// nil when nothing changed during that time. Without one, it expects an answer
+// right away. The call is also limited on our side, so a connection that went
+// silent ends with an error instead of waiting forever.
+func (s *vcenterSource) nextUpdate(ctx context.Context, pc *property.Collector, version string, maxWait time.Duration) (*types.UpdateSet, error) {
+	req := types.WaitForUpdatesEx{This: pc.Reference(), Version: version}
+	limit := s.cfg.Timeout
+	if maxWait > 0 {
+		seconds := int32(max(maxWait/time.Second, 1))
+		req.Options = &types.WaitOptions{MaxWaitSeconds: &seconds}
+		limit += time.Duration(seconds) * time.Second
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	res, err := methods.WaitForUpdatesEx(ctx, s.client, &req)
+	if err != nil {
+		return nil, err
+	}
+	return res.Returnval, nil
+}
+
+// sleepUntil waits until t, or returns early with an error if ctx is cancelled.
+func sleepUntil(ctx context.Context, t time.Time) error {
+	d := time.Until(t)
+	if d <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }

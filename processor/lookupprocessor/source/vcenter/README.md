@@ -69,7 +69,7 @@ slow database can be tied to the ESXi host it runs on.
 | `username` | vCenter user. A read-only user is sufficient (required) | - |
 | `password` | Password of the vCenter user (required) | - |
 | `tls` | TLS settings, see the [configtls](https://github.com/open-telemetry/opentelemetry-collector/tree/main/config/configtls#client-configuration) client configuration | - |
-| `timeout` | Maximum time to wait for a vCenter call such as logging in or loading the inventory. Waiting for changes is not limited. Must be `> 0` | `30s` |
+| `timeout` | Maximum time to wait for a vCenter call such as logging in or loading the inventory. Must be `> 0` | `30s` |
 | `min_refresh_interval` | Minimum time between two inventory refreshes. A burst of changes causes one refresh. Must be `> 0` | `1m` |
 
 Behind a proxy, set the standard `HTTPS_PROXY` (or `HTTP_PROXY`) environment variable of the collector.
@@ -80,8 +80,9 @@ The collector does not wait for vCenter. The source connects and loads the inven
 the first load succeeds lookups find nothing, so telemetry passes through unchanged. If vCenter cannot be reached,
 the source logs a warning and retries with a growing wait of up to 5 minutes.
 
-If a refresh fails, the previous inventory stays in use. A virtual machine that was deleted disappears with the
-next successful refresh.
+If a refresh fails, the previous inventory stays in use and the source reconnects and loads the inventory again,
+with the same growing wait. A virtual machine that was deleted disappears with the next successful refresh. A
+connection to vCenter that is lost without notice is detected within about a minute plus `timeout`.
 
 ## Lookup keys
 
