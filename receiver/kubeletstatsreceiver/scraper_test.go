@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/collector/scraper"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/watch"
@@ -1294,4 +1295,54 @@ func TestScraperNodeInfoFollowsNodeUpdates(t *testing.T) {
 		assert.InDelta(c, 16.0, n.CPUCapacity, 0)
 		assert.InDelta(c, float64(32*1024*1024*1024), n.MemoryCapacity, 0)
 	}, 10*time.Second, 100*time.Millisecond, "node update not reflected in node info")
+}
+
+func TestScraperForgetsVolumeSourcesOfRemovedPods(t *testing.T) {
+	data, err := os.ReadFile("testdata/stats-summary.json")
+	require.NoError(t, err)
+	var summary stats.Summary
+	require.NoError(t, json.Unmarshal(data, &summary))
+	summary.Pods = nil
+	noPods, err := json.Marshal(summary)
+	require.NoError(t, err)
+	noPodsFile := filepath.Join(t.TempDir(), "stats-summary-no-pods.json")
+	require.NoError(t, os.WriteFile(noPodsFile, noPods, 0o600))
+
+	restClient := &fakeRestClient{statsSummaryFiles: []string{"testdata/stats-summary.json", "testdata/stats-summary.json", noPodsFile}}
+	k8sClient := fake.NewClientset(getValidMockedObjects()...)
+	set := receivertest.NewNopSettings(metadata.Type)
+	mbc := metadata.NewDefaultMetricsBuilderConfig()
+	ks := &kubeletScraper{
+		statsProvider:         kubelet.NewStatsProvider(restClient),
+		metadataProvider:      kubelet.NewMetadataProvider(restClient),
+		logger:                zap.NewNop(),
+		extraMetadataLabels:   []kubelet.MetadataLabel{kubelet.MetadataLabelVolumeType},
+		metricGroupsToCollect: map[kubelet.MetricGroup]bool{kubelet.VolumeMetricGroup: true},
+		k8sAPIClient:          k8sClient,
+		cachedVolumeSource:    make(map[string]v1.PersistentVolumeSource),
+		mbs: &metadata.MetricsBuilders{
+			NodeMetricsBuilder:      metadata.NewMetricsBuilder(mbc, set),
+			PodMetricsBuilder:       metadata.NewMetricsBuilder(mbc, set),
+			ContainerMetricsBuilder: metadata.NewMetricsBuilder(mbc, set),
+			OtherMetricsBuilder:     metadata.NewMetricsBuilder(mbc, set),
+		},
+		nodeInfo:           &kubelet.NodeInfo{},
+		cpuUsageCalculator: kubelet.NewCPUUsageCalculator(),
+	}
+
+	_, err = ks.scrape(t.Context())
+	require.NoError(t, err)
+	require.Len(t, ks.cachedVolumeSource, 3)
+	apiCalls := len(k8sClient.Actions())
+
+	// The pods are still there, so their volume sources come from the cache.
+	_, err = ks.scrape(t.Context())
+	require.NoError(t, err)
+	require.Len(t, ks.cachedVolumeSource, 3)
+	assert.Len(t, k8sClient.Actions(), apiCalls)
+
+	// The pods are gone from the node, so their volume sources must not stay cached.
+	_, err = ks.scrape(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, ks.cachedVolumeSource)
 }

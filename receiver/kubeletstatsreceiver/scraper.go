@@ -122,9 +122,12 @@ func (r *kubeletScraper) scrape(context.Context) (pmetric.Metrics, error) {
 		nodeInfo = r.node()
 	}
 
-	metaD := kubelet.NewMetadata(r.extraMetadataLabels, podsMetadata, nodeInfo, r.detailedPVCLabelsSetter())
+	// Keep only the volume sources of pods seen in this scrape, so removed pods do not stay cached.
+	volumeSources := make(map[string]v1.PersistentVolumeSource)
+	metaD := kubelet.NewMetadata(r.extraMetadataLabels, podsMetadata, nodeInfo, r.detailedPVCLabelsSetter(volumeSources))
 
 	mds := kubelet.MetricsData(r.logger, summary, metaD, r.metricGroupsToCollect, r.allNetworkInterfaces, r.mbs, r.cpuUsageCalculator)
+	r.cachedVolumeSource = volumeSources
 	md := pmetric.NewMetrics()
 	for i := range mds {
 		mds[i].ResourceMetrics().MoveAndAppendTo(md.ResourceMetrics())
@@ -132,13 +135,15 @@ func (r *kubeletScraper) scrape(context.Context) (pmetric.Metrics, error) {
 	return md, nil
 }
 
-func (r *kubeletScraper) detailedPVCLabelsSetter() func(rb *metadata.ResourceBuilder, volCacheID, volumeClaim, namespace string) error {
+func (r *kubeletScraper) detailedPVCLabelsSetter(volumeSources map[string]v1.PersistentVolumeSource) func(rb *metadata.ResourceBuilder, volCacheID, volumeClaim, namespace string) error {
 	return func(rb *metadata.ResourceBuilder, volCacheID, volumeClaim, namespace string) error {
 		if r.k8sAPIClient == nil {
 			return nil
 		}
 
-		if _, ok := r.cachedVolumeSource[volCacheID]; !ok {
+		if source, ok := r.cachedVolumeSource[volCacheID]; ok {
+			volumeSources[volCacheID] = source
+		} else {
 			ctx := context.Background()
 			pvc, err := r.k8sAPIClient.CoreV1().PersistentVolumeClaims(namespace).Get(ctx, volumeClaim, metav1.GetOptions{})
 			if err != nil {
@@ -156,9 +161,9 @@ func (r *kubeletScraper) detailedPVCLabelsSetter() func(rb *metadata.ResourceBui
 			}
 
 			// Cache collected source.
-			r.cachedVolumeSource[volCacheID] = pv.Spec.PersistentVolumeSource
+			volumeSources[volCacheID] = pv.Spec.PersistentVolumeSource
 		}
-		kubelet.SetPersistentVolumeLabels(rb, r.cachedVolumeSource[volCacheID])
+		kubelet.SetPersistentVolumeLabels(rb, volumeSources[volCacheID])
 		return nil
 	}
 }
