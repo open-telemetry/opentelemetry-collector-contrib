@@ -87,6 +87,14 @@ func TestErrorModes(t *testing.T) {
 			expectError: false,
 		},
 		{
+			desc:          "ignore error mode returns the discovery error when the API server is unreachable",
+			errorMode:     IgnoreError,
+			objectName:    "pods",
+			discovery:     &failingDiscovery{err: errors.New("connection refused")},
+			expectError:   true,
+			expectedError: "connection refused",
+		},
+		{
 			desc:          "ignore error mode fails when no valid objects found",
 			errorMode:     IgnoreError,
 			objectName:    "nonexistent-resource",

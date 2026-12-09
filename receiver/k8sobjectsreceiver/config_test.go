@@ -5,7 +5,9 @@ package k8sobjectsreceiver
 
 import (
 	"errors"
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -626,20 +628,24 @@ func TestCreateDefaultConfigAPIRateLimit(t *testing.T) {
 }
 
 func TestGetValidObjectsDiscoveryErrors(t *testing.T) {
+	t.Parallel()
+
 	pods := []*metav1.APIResourceList{{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods"}}}}
 	groupErr := &discovery.ErrGroupDiscoveryFailed{Groups: map[schema.GroupVersion]error{{Group: "metrics.k8s.io", Version: "v1beta1"}: errors.New("unavailable")}}
 
 	tests := []struct {
-		name    string
-		disc    *failingDiscovery
-		wantErr string
+		name        string
+		disc        *failingDiscovery
+		wantObjects []string
+		wantErr     string
 	}{
 		{name: "server unreachable", disc: &failingDiscovery{err: errors.New("connection refused")}, wantErr: "connection refused"},
-		{name: "one group unavailable", disc: &failingDiscovery{resources: pods, err: groupErr}},
+		{name: "one group unavailable", disc: &failingDiscovery{resources: pods, err: groupErr}, wantObjects: []string{"pods"}},
 		{name: "group discovery failed without result", disc: &failingDiscovery{err: groupErr}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			cfg := &Config{makeDiscoveryClient: func() (discovery.ServerResourcesInterface, error) { return tt.disc, nil }}
 			objects, err := cfg.getValidObjects()
 			if tt.wantErr != "" {
@@ -647,9 +653,7 @@ func TestGetValidObjectsDiscoveryErrors(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			if tt.disc.resources != nil {
-				assert.Contains(t, objects, "pods")
-			}
+			assert.ElementsMatch(t, tt.wantObjects, slices.Collect(maps.Keys(objects)))
 		})
 	}
 }
