@@ -952,7 +952,10 @@ func (r *overflowRows) Next(dest []driver.Value) error {
 	return nil
 }
 
-var registerOverflowDriverOnce sync.Once
+var (
+	registerOverflowDriverOnce sync.Once
+	sharedOverflowDriver       *overflowDriver
+)
 
 // TestGetTopQueriesSumTimerWaitOverflow reproduces the bug where sum_timer_wait
 // (BIGINT UNSIGNED, picoseconds) exceeds math.MaxInt64 and causes the entire
@@ -962,15 +965,14 @@ func TestGetTopQueriesSumTimerWaitOverflow(t *testing.T) {
 	const overflowVal = uint64(15807306619555682000)
 
 	const driverName = "mysql-overflow-test"
-	var drv *overflowDriver
 	registerOverflowDriverOnce.Do(func() {
-		drv = &overflowDriver{}
-		sql.Register(driverName, drv)
+		sharedOverflowDriver = &overflowDriver{}
+		sql.Register(driverName, sharedOverflowDriver)
 	})
 
 	newDB := func(t *testing.T, rows [][]driver.Value) *sql.DB {
 		t.Helper()
-		drv.rows = rows
+		sharedOverflowDriver.rows = rows
 		db, err := sql.Open(driverName, "")
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.Close() })
