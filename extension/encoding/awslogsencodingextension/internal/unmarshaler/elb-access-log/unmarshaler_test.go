@@ -101,7 +101,7 @@ func TestUnmarshallELBAccessLogs(t *testing.T) {
 		},
 		"invalid syntax": {
 			reader:      readAndCompressLogFile(t, filesDirectory, "elb_invalid_syntax.log"),
-			expectedErr: "failed to parse log line",
+			expectedErr: "unable to determine log syntax: invalid type: field1",
 		},
 		"control message handling": {
 			reader:               strings.NewReader("Enable ConnectionLog for ELB\n"),
@@ -223,6 +223,12 @@ func Test_peekAndGetSyntax(t *testing.T) {
 		{
 			name:      "CLB log",
 			input:     []byte("2015-05-13T23:39:43.945958Z my-loadbalancer 192.168.131.39:2817 10.0.0.1:80 0.000073 0.001048 0.000057 200 200 0 29 \"GET http://www.example.com:80/ HTTP/1.1\" \"curl/7.38.0\" - -\n"),
+			logSyntax: clbAccessLogs,
+			wantError: "",
+		},
+		{
+			name:      "CLB log with quoted field cut by the peek",
+			input:     []byte("2015-05-13T23:39:43.945958Z a 1.1.1.1:1 1.1.1.1:1 0.1 0.1 0.1 200 200 0 0 \"GET http://www.example.com:80/some/long/path HTTP/1.1\" \"curl/7.38.0\" - -\n"),
 			logSyntax: clbAccessLogs,
 			wantError: "",
 		},

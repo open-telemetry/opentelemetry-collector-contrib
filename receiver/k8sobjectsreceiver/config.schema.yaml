@@ -62,5 +62,11 @@ properties:
     x-pointer: true
     type: string
     x-customType: go.opentelemetry.io/collector/component.ID
+  watch_sync_period:
+    description: WatchSyncPeriod is the informer resync period. Each period, every
+      cached object of a watch-mode resource is re-emitted as a MODIFIED event. 0
+      disables resync.
+    type: string
+    format: duration
 allOf:
   - $ref: /internal/k8sconfig.api_config

@@ -44,4 +44,4 @@ CREATE TABLE IF NOT EXISTS %q.%q %s (
 PARTITION BY toDate(Timestamp)
 ORDER BY (ServiceName, SampleType, toDateTime(Timestamp))
 %s
-SETTINGS index_granularity=8192, ttl_only_drop_parts = 1
+SETTINGS index_granularity=8192, ttl_only_drop_parts = 1%s
