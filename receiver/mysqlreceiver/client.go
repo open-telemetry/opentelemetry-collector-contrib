@@ -1351,7 +1351,13 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 	}
 
 	var plan string
-	if err = conn.QueryRowContext(ctx, query, args...).Scan(&plan); err != nil {
+	err = conn.QueryRowContext(ctx, query, args...).Scan(&plan)
+	// Only a custom procedure can return no rows, e.g. for statements it does not allow.
+	if errors.Is(err, sql.ErrNoRows) {
+		logger.Debug("explain procedure returned no plan", zap.String("digest", digest))
+		return ""
+	}
+	if err != nil {
 		logger.Warn("unable to execute explain statement", zap.String("digest", digest), zap.Error(err))
 		return ""
 	}

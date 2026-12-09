@@ -234,6 +234,11 @@ func TestIntegrationExplainProcedure(t *testing.T) {
 		require.Contains(t, plan, `"table_name": "plan_target"`)
 	}
 
+	// The procedure returns no rows for statements it does not approve.
+	core, logs := observer.New(zapcore.WarnLevel)
+	require.Empty(t, withProcedure.explainQuery(digest, "UPDATE plan_target SET value = 'other' WHERE id = 1", "otel", "digest", zap.New(core)))
+	require.Empty(t, logs.All())
+
 	var value string
 	require.NoError(t, adminDB.QueryRowContext(ctx, "SELECT value FROM otel.plan_target WHERE id = 1").Scan(&value))
 	require.Equal(t, "original", value)

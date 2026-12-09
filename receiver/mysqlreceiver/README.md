@@ -209,7 +209,9 @@ monitor. The receiver uses the sampled statement's database, then the receiver's
 `database` setting if needed. If both are empty, it uses direct `EXPLAIN`.
 
 The procedure takes the sampled SQL as one input and returns one row with a single
-`EXPLAIN FORMAT=JSON` column. A failed call leaves the query without a plan.
+`EXPLAIN FORMAT=JSON` column. If it returns no rows, the query has no plan. A failed
+call also leaves the query without a plan. The procedure runs with the `sql_mode` it was
+created with, not the `sql_mode` of the Collector's session.
 Use a dedicated definer with only the required privileges. This example allows one
 approved statement on `app.orders`.
 
