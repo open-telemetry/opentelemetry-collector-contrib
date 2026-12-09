@@ -1,0 +1,31 @@
+# Use this changelog template to create an entry for release notes.
+#
+# If your change doesn't affect end users, you should instead start
+# your pull request title with `[chore]` or use the "Skip Changelog" label.
+#
+# One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix'
+change_type: bug_fix
+
+# The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
+component: cmd/telemetrygen
+
+# A brief description of the change. Surround your text with quotes (") if it needs to start with a backtick (`).
+note: Fix generated logs incorrectly reporting one dropped attribute when all attributes are retained.
+
+# One or more tracking issues related to the change. You can use the PR number here if no issue exists.
+issues: [53971]
+
+# (Optional) One or more lines of additional information to render under the primary note.
+# subtext:
+
+# (Optional) One or more lines of text to be included as a callout above the primary note.
+# Use subtext in cases where it's important to provide additional context for the note.
+# comments: |
+#   These are some comments
+#   that will be rendered as a callout.
+
+# (Optional) A list of new components.
+# new_components:
+
+# (Optional) A list of components removed in this change.
+# removed_components:

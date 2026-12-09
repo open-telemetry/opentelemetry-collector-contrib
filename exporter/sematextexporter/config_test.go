@@ -43,12 +43,14 @@ func TestLoadConfig(t *testing.T) {
 	require.NoError(t, err)
 
 	defaultClientConfig := confighttp.NewDefaultClientConfig()
+	defaultClientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{MaxSize: defaultMaxResponseBodySize, MaxSizeHandler: "truncate"})
 	defaultClientConfig.Timeout = 5 * time.Second
 	defaultClientConfig.Headers = configopaque.MapList{
 		{Name: "User-Agent", Value: "OpenTelemetry -> Sematext"},
 	}
 
 	overrideClientConfig := confighttp.NewDefaultClientConfig()
+	overrideClientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{MaxSize: defaultMaxResponseBodySize, MaxSizeHandler: "truncate"})
 	overrideClientConfig.Timeout = 500 * time.Millisecond
 	overrideClientConfig.Headers = configopaque.MapList{
 		{Name: "User-Agent", Value: "OpenTelemetry -> Sematext"},

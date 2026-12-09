@@ -1,0 +1,6 @@
+change_type: enhancement
+component: pkg/datadog
+note: Skip formatting Datadog Agent log messages when their zap level is disabled
+issues: [52833]
+subtext:
+change_logs: [user]
