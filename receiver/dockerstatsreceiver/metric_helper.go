@@ -37,17 +37,18 @@ func calculateCPULimit(hostConfig *ctypes.HostConfig) (float64, error) {
 	switch {
 	case hostConfig.NanoCPUs > 0:
 		cpuLimit = float64(hostConfig.NanoCPUs) / nanosInASecond
-	case hostConfig.CpusetCpus != "":
-		cpuLimit, err = parseCPUSet(hostConfig.CpusetCpus)
-		if err != nil {
-			return cpuLimit, err
-		}
+	// --cpus is stored as a CFS quota too, so --cpu-quota takes the same precedence over the cpuset.
 	case hostConfig.CPUQuota > 0:
 		period := hostConfig.CPUPeriod
 		if period == 0 {
 			period = 100000 // Default CFS Period
 		}
 		cpuLimit = float64(hostConfig.CPUQuota) / float64(period)
+	case hostConfig.CpusetCpus != "":
+		cpuLimit, err = parseCPUSet(hostConfig.CpusetCpus)
+		if err != nil {
+			return cpuLimit, err
+		}
 	}
 	return cpuLimit, nil
 }

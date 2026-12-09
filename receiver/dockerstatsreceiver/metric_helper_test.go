@@ -60,6 +60,17 @@ func Test_calculateCPULimit1(t *testing.T) {
 			nil,
 		},
 		{
+			"Test CPUQuota With CPUSetCpu",
+			&ctypes.HostConfig{
+				Resources: ctypes.Resources{
+					CpusetCpus: "0-3",
+					CPUQuota:   50000,
+				},
+			},
+			0.5,
+			nil,
+		},
+		{
 			"Test Default",
 			&ctypes.HostConfig{
 				Resources: ctypes.Resources{
