@@ -11,6 +11,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.166.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.72.1-0.20261203103250-3502ec9ed331
+	go.opentelemetry.io/collector/component/componentstatus v0.166.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/config/configoptional v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/confmap v1.72.1-0.20261203103250-3502ec9ed331
