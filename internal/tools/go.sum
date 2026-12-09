@@ -614,8 +614,8 @@ go.opentelemetry.io/build-tools/checkapi v0.31.0 h1:RlUto6t0lZ8TVJ4YcUVogGplgrDl
 go.opentelemetry.io/build-tools/checkapi v0.31.0/go.mod h1:w+eSk+Ty70qoi2gYYSbw57UH5k+HTQwAM+JzTlTyl5M=
 go.opentelemetry.io/build-tools/checkfile v0.31.0 h1:zQMiNq+9141oOlUN8UamMdS6qYsqmIGEH8Go+r8lvFQ=
 go.opentelemetry.io/build-tools/checkfile v0.31.0/go.mod h1:72z9KygHSrxST8XIA2x7CIGq7tBSaqJ8MPG1x+ql1ko=
-go.opentelemetry.io/build-tools/chloggen v0.31.0 h1:t1RtrLK5W0czG3sP05gdDVi0SVV5/CnDyFUPFnq/tUo=
-go.opentelemetry.io/build-tools/chloggen v0.31.0/go.mod h1:wsDnhTTZMeA1GlCAkVFVc7X+eDqKyFyRaWrqSL0S8l0=
+go.opentelemetry.io/build-tools/chloggen v0.31.1-0.20261209205948-9fca52716ddc h1:Exo/YX48cI4H7KmG8aHgJx8LYbL2nApvVaxToLQRCoU=
+go.opentelemetry.io/build-tools/chloggen v0.31.1-0.20261209205948-9fca52716ddc/go.mod h1:wsDnhTTZMeA1GlCAkVFVc7X+eDqKyFyRaWrqSL0S8l0=
 go.opentelemetry.io/build-tools/crosslink v0.31.0 h1:l+A7zSZYnD8fDz96ITugF3LBEH2fSZzUe1D2GOzTReI=
 go.opentelemetry.io/build-tools/crosslink v0.31.0/go.mod h1:UfOGdmsjKrtRp0TQgJDohyk/5Q30KPZ8adnfGdPFxOk=
 go.opentelemetry.io/build-tools/githubgen v0.31.0 h1:9wXZlpJYt4e4RCjiWDDKEyhl78Blr+UNS1cmdrbkw6Y=
