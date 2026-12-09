@@ -1682,6 +1682,7 @@ func findSeriesTS(c *prometheusConverter, name string) *prompb.TimeSeries {
 }
 
 func TestPrometheusConverter_AddHistogramDataPointsNormalizedLeLabels(t *testing.T) {
+	setOpenMetricsFloatLabels(t, true)
 	ts := pcommon.Timestamp(time.Now().UnixNano())
 	metric := pmetric.NewMetric()
 	metric.SetName("test_hist")
@@ -1697,6 +1698,7 @@ func TestPrometheusConverter_AddHistogramDataPointsNormalizedLeLabels(t *testing
 		metric.Histogram().DataPoints(),
 		pcommon.NewResource(),
 		pcommon.NewInstrumentationScope(),
+		"",
 		Settings{},
 		metric.Name(),
 	)

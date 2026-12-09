@@ -743,6 +743,7 @@ func TestPrometheusConverterV2_addExemplars(t *testing.T) {
 }
 
 func TestPrometheusConverterV2_AddHistogramDataPointsNormalizedLeLabels(t *testing.T) {
+	setOpenMetricsFloatLabels(t, true)
 	ts := pcommon.Timestamp(time.Now().UnixNano())
 	metric := pmetric.NewMetric()
 	metric.SetName("test_hist")
