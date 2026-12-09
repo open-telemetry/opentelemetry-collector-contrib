@@ -10,7 +10,7 @@ component: processor/tail_sampling
 note: Fail at startup instead of panicking when a `numeric_attribute` policy has neither a non-zero `min_value` nor a non-zero `max_value`.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [43499]
+issues: [54147]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
