@@ -526,6 +526,7 @@ func copyMetricMetadata(metric pmetric.Metric) pmetric.Metric {
 	m.SetName(metric.Name())
 	m.SetDescription(metric.Description())
 	m.SetUnit(metric.Unit())
+	metric.Metadata().CopyTo(m.Metadata())
 
 	return m
 }

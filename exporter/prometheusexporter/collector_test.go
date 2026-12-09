@@ -1835,3 +1835,31 @@ func TestCollectDeltaExponentialHistogramExemplars(t *testing.T) {
 		require.Equal(t, timestamppb.New(want.Timestamp().AsTime()), gotExemplars[i].GetTimestamp())
 	}
 }
+
+func TestCollectUnknownTypeThroughAccumulator(t *testing.T) {
+	rm := pmetric.NewResourceMetrics()
+	metric := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	metric.SetName("test_metric")
+	metric.Metadata().PutStr(prometheustranslator.MetricMetadataTypeKey, "unknown")
+	dp := metric.SetEmptyGauge().DataPoints().AppendEmpty()
+	dp.SetDoubleValue(42.42)
+	dp.SetTimestamp(pcommon.NewTimestampFromTime(time.Now()))
+
+	c := newCollector(&Config{MetricExpiration: time.Minute}, zap.NewNop())
+	require.Equal(t, 1, c.processMetrics(rm))
+
+	ch := make(chan prometheus.Metric, 10)
+	c.Collect(ch)
+	close(ch)
+	for m := range ch {
+		if !strings.Contains(m.Desc().String(), `"test_metric"`) {
+			continue
+		}
+		pbMetric := io_prometheus_client.Metric{}
+		require.NoError(t, m.Write(&pbMetric))
+		require.NotNil(t, pbMetric.Untyped)
+		require.Nil(t, pbMetric.Gauge)
+		return
+	}
+	t.Fatal("test_metric was not collected")
+}
