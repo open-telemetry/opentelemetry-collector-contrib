@@ -6,7 +6,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/pdatautil v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.167.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl v1.5.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl v1.6.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
 	github.com/stretchr/testify v1.12.1
