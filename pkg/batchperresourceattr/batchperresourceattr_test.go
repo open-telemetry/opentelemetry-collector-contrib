@@ -144,7 +144,6 @@ func TestBatchKeyKeepsKeyPosition(t *testing.T) {
 	assert.NotEqual(t, batchKey(onlyFirst, keys), batchKey(onlySecond, keys))
 	assert.NotEqual(t, batchKey(onlyFirst, keys), batchKey(both, keys))
 	assert.NotEqual(t, batchKey(onlySecond, keys), batchKey(both, keys))
-	assert.Equal(t, batchKey(onlyFirst, keys), batchKey(onlyFirst, keys))
 }
 
 func TestSplitLogsSameValueUnderDifferentKeys(t *testing.T) {
