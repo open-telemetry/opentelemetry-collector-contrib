@@ -256,7 +256,7 @@ func (u *CloudTrailLogUnmarshaler) NewLogsDecoder(reader io.Reader, options ...e
 		}
 
 		if isEOF {
-			return plog.Logs{}, io.EOF
+			return plog.NewLogs(), io.EOF
 		}
 
 		isEOF = true
@@ -363,7 +363,7 @@ func (u *CloudTrailLogUnmarshaler) fromCloudWatch(reader *bufio.Reader) (encodin
 	if len(cwLog.LogEvents) == 0 {
 		return xstreamencoding.NewLogsDecoderAdapter(
 				func() (plog.Logs, error) {
-					return plog.Logs{}, io.EOF
+					return plog.NewLogs(), io.EOF
 				},
 				func() int64 {
 					return 0
@@ -407,7 +407,7 @@ func (u *CloudTrailLogUnmarshaler) fromCloudWatch(reader *bufio.Reader) (encodin
 	isEOF := false
 	decoderF := func() (plog.Logs, error) {
 		if isEOF {
-			return plog.Logs{}, io.EOF
+			return plog.NewLogs(), io.EOF
 		}
 
 		isEOF = true

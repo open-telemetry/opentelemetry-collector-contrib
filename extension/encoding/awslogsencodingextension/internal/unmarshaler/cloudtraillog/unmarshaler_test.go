@@ -533,3 +533,15 @@ func TestFullyQualifiedRPCMethod(t *testing.T) {
 		})
 	}
 }
+
+func TestCloudTrailLogUnmarshaler_UnmarshalAWSLogs_EmptyCloudWatchLogEvents(t *testing.T) {
+	t.Parallel()
+
+	unmarshaler := NewCloudTrailLogUnmarshaler(component.BuildInfo{Version: "test-version"}, false)
+	input := `{"messageType":"DATA_MESSAGE","owner":"123456789010","logGroup":"g","logStream":"s","subscriptionFilters":["f"],"logEvents":[]}`
+
+	logs, err := unmarshaler.UnmarshalAWSLogs(bytes.NewReader([]byte(input)))
+	require.NoError(t, err)
+	// Must be a usable value: a zero-value plog.Logs would panic here.
+	require.Equal(t, 0, logs.LogRecordCount())
+}
