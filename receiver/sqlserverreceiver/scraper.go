@@ -2196,6 +2196,8 @@ func (s *sqlServerScraperHelper) recordDatabaseQueryTextAndPlan(ctx context.Cont
 	)
 	if err != nil {
 		if !errors.Is(err, sqlquery.ErrNullValueWarning) {
+			// A failed or timed-out run still paces the next one, so it is not retried on every tick.
+			s.lastExecutionTimestamp = time.Now()
 			return resources, fmt.Errorf("sqlServerScraperHelper failed getting rows: %w", err)
 		}
 		s.logger.Warn("problems encountered getting log rows", zap.Error(err))
@@ -3134,6 +3136,8 @@ func (s *sqlServerScraperHelper) recordDatabaseTopProcedure(ctx context.Context)
 		}, s.databaseFilter.args()...)...)
 	if err != nil {
 		if !errors.Is(err, sqlquery.ErrNullValueWarning) {
+			// A failed or timed-out run still paces the next one, so it is not retried on every tick.
+			s.lastExecutionTimestamp = time.Now()
 			return pcommon.NewResource(), fmt.Errorf("sqlServerScraperHelper failed getting rows: %w", err)
 		}
 		s.logger.Warn("problems encountered getting log rows", zap.Error(err))

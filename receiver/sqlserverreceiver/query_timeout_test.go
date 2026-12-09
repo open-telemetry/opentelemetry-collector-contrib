@@ -180,6 +180,39 @@ func TestQueryTimeoutCancelsQuerySample(t *testing.T) {
 	assert.Equal(t, 0, logs.LogRecordCount())
 }
 
+// A timed-out top query run must still pace the next run, so the next logs tick does not
+// start the same slow query again.
+func TestTimedOutTopQueryPacesNextRun(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.TopQueryCollection.Timeout = 50 * time.Millisecond
+	client := blockingRunClient()
+	s := newTimeoutTestScraper(t, getSQLServerQueryTextAndPlanQuery(), cfg, client)
+
+	_, err := s.ScrapeLogs(t.Context())
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	runs := client.callCount()
+
+	_, err = s.ScrapeLogs(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, runs, client.callCount(), "the timed-out run must pace the next one")
+}
+
+// A timed-out top procedure run must still pace the next run, as the top query does.
+func TestTimedOutTopProcedurePacesNextRun(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.TopProcedureCollection.Timeout = 50 * time.Millisecond
+	client := blockingRunClient()
+	s := newTimeoutTestScraper(t, getSQLServerTopProcedureQuery(), cfg, client)
+
+	_, err := s.ScrapeLogs(t.Context())
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	runs := client.callCount()
+
+	_, err = s.ScrapeLogs(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, runs, client.callCount(), "the timed-out run must pace the next one")
+}
+
 func TestQueryWithoutTimeoutIsNotBounded(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.QueryTimeout = 0
