@@ -29,6 +29,5 @@ jobs:
           ISSUE: ${{ github.event.issue.number }}
           BODY: ${{ github.event.issue.body }}
           OPENER: ${{ github.event.issue.user.login }}
-          WARN_THRESHOLD: 3
-          CLOSE_THRESHOLD: 10
+          ISSUE_LIMIT: 5
           WINDOW_HOURS: 72

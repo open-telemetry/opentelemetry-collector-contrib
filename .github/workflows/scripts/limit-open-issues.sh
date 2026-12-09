@@ -3,14 +3,14 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Warns, or closes, a newly opened issue when its author opened too many
-# issues in the last WINDOW_HOURS. Triagers, approvers, maintainers and code owners of the issue's
-# components are exempt.
+# Closes a newly opened issue, with an explanatory comment, when its author
+# opened more than ISSUE_LIMIT issues in the last WINDOW_HOURS. Triagers,
+# approvers, maintainers and code owners of the issue's components are exempt.
 
 set -euo pipefail
 
-if [[ -z "${ISSUE:-}" || -z "${OPENER:-}" || -z "${WARN_THRESHOLD:-}" || -z "${CLOSE_THRESHOLD:-}" || -z "${WINDOW_HOURS:-}" ]]; then
-  echo "Missing one of ISSUE, OPENER, WARN_THRESHOLD, CLOSE_THRESHOLD or WINDOW_HOURS, please ensure all are set."
+if [[ -z "${ISSUE:-}" || -z "${OPENER:-}" || -z "${ISSUE_LIMIT:-}" || -z "${WINDOW_HOURS:-}" ]]; then
+  echo "Missing one of ISSUE, OPENER, ISSUE_LIMIT or WINDOW_HOURS, please ensure all are set."
   exit 0
 fi
 
@@ -30,7 +30,7 @@ COUNT=$(gh issue list --author "${OPENER}" --state all --limit 200 --json create
   --jq "[.[] | select((.createdAt | fromdateiso8601) > (now - ${WINDOW_HOURS} * 3600))] | length")
 echo "${OPENER} opened ${COUNT} issues in the last ${WINDOW_HOURS}h"
 
-if (( COUNT <= WARN_THRESHOLD )); then
+if (( COUNT <= ISSUE_LIMIT )); then
   exit 0
 fi
 
@@ -61,12 +61,6 @@ done
 
 CONTACT='If you believe this is a mistake, please ping `@open-telemetry/collector-contrib-triagers`.'
 
-if (( COUNT > CLOSE_THRESHOLD )); then
-  echo "Closing #${ISSUE}: ${COUNT} > ${CLOSE_THRESHOLD}"
-  run gh issue close "${ISSUE}" --reason "not planned" --comment \
-"@${OPENER} you opened ${COUNT} issues in this repository in the last ${WINDOW_HOURS} hours, above the limit of ${CLOSE_THRESHOLD}, so this issue has been closed automatically. Please wait for your existing issues to be triaged, or consolidate related reports into a single issue, before opening new ones. ${CONTACT}"
-else
-  echo "Warning on #${ISSUE}: ${COUNT} > ${WARN_THRESHOLD}"
-  run gh issue comment "${ISSUE}" --body \
-"@${OPENER} you opened ${COUNT} issues in this repository in the last ${WINDOW_HOURS} hours. To keep triage manageable, please consolidate related reports and wait for existing issues to be triaged before opening new ones. New issues will be closed automatically once you open more than ${CLOSE_THRESHOLD} issues within ${WINDOW_HOURS} hours. ${CONTACT}"
-fi
+echo "Closing #${ISSUE}: ${COUNT} > ${ISSUE_LIMIT}"
+run gh issue close "${ISSUE}" --reason "not planned" --comment \
+"@${OPENER} you opened ${COUNT} issues in this repository in the last ${WINDOW_HOURS} hours, above the limit of ${ISSUE_LIMIT}, so this issue has been closed automatically. Please wait for your existing issues to be triaged before opening new ones. ${CONTACT}"

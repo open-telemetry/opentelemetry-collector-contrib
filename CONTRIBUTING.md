@@ -139,6 +139,22 @@ full set of rules that apply to AI-assisted contributions.
 
 See [issue-triaging.md](./issue-triaging.md) for more information on the issue triaging process.
 
+### Limit on new issues
+
+A user can open at most 5 issues within 72 hours. Issues above this limit are closed automatically with a comment explaining why. Issues closed by maintainers or triagers still count towards the limit.
+
+The limit exists because the repository has been receiving large batches of issues, many of them AI-generated, that follow the same pattern and lack real investigation. They crowd out genuine reports from users and keep triagers from the issues that matter. Please report problems you have actually encountered or verified, and wait for your existing issues to be triaged before opening new ones.
+
+The following are exempt from the limit:
+
+- Members of `@open-telemetry/collector-contrib-triagers`
+- Members of `@open-telemetry/collector-contrib-approvers`
+- Members of `@open-telemetry/collector-contrib-maintainers`
+- Code owners listed in [CODEOWNERS](.github/CODEOWNERS) for a component selected
+  in the issue form's "Component(s)" field
+
+If an issue was closed by mistake, please ping `@open-telemetry/collector-contrib-triagers`.
+
 ### Adding Labels via Comments
 
 In order to facilitate proper label usage and to empower Code Owners, you are able to add labels to issues via comments. To add a label through a comment, post a new comment on an issue starting with `/label`, followed by a space-separated list of your desired labels. Supported labels come from the table below, or correspond to a component defined in the [CODEOWNERS file](.github/CODEOWNERS).
