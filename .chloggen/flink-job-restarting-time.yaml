@@ -1,4 +1,0 @@
-change_type: enhancement
-component: receiver/flink_metrics
-note: "Add the optional `flink.job.restarting.time` metric for the total time a job spends restarting."
-issues: [53170]
