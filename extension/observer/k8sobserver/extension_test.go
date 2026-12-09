@@ -211,6 +211,43 @@ func TestExtensionObservePods(t *testing.T) {
 	require.NoError(t, ext.Shutdown(t.Context()))
 }
 
+func TestExtensionObservePodsMissedDelete(t *testing.T) {
+	factory := NewFactory()
+	config := factory.CreateDefaultConfig().(*Config)
+	mockServiceHost(t, config)
+
+	set := extensiontest.NewNopSettings(factory.Type())
+	set.ID = component.NewID(metadata.Type)
+	ext, err := newObserver(config, set)
+	require.NoError(t, err)
+
+	obs := ext.(*k8sObserver)
+	podListerWatcher := framework.NewFakeControllerSource()
+	obs.podListerWatchers = []cache.ListerWatcher{podListerWatcher}
+	podListerWatcher.Add(pod1V1)
+
+	require.NoError(t, ext.Start(t.Context(), componenttest.NewNopHost()))
+
+	sink := &endpointSink{}
+	obs.ListAndWatch(sink)
+
+	requireSink(t, sink, func() bool {
+		return len(sink.added) == 1
+	})
+
+	// The pod is deleted without a delete event reaching the informer. It finds the pod gone
+	// when it lists the pods again after its watch is broken.
+	podListerWatcher.DeleteDropWatch(pod1V1)
+	podListerWatcher.ResetWatch()
+
+	requireSink(t, sink, func() bool {
+		return len(sink.removed) == 1
+	})
+	assert.Equal(t, observer.EndpointID("k8s_observer/pod1-UID"), sink.removed[0].ID)
+
+	require.NoError(t, ext.Shutdown(t.Context()))
+}
+
 func TestExtensionInitNamespacedListWatchers(t *testing.T) {
 	factory := NewFactory()
 	config := factory.CreateDefaultConfig().(*Config)
