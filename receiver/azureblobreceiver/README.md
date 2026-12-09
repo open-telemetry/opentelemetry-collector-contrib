@@ -38,10 +38,10 @@ The following settings can be optionally configured:
 - `cloud` (default = "AzureCloud"): Defines which Azure Cloud to use when using the `service_principal` authentication method. Value is either `AzureCloud` or `AzureUSGovernment`.
 - `logs:`
   - `container_name:` (default = "logs"): Name of the blob container with the logs
-  - `encoding:` (default = "otlp_json"): Encoding of log blob payloads. Either one of the built-in values `otlp_json` or `otlp_proto`, or the ID of an encoding extension that implements `encoding.LogsDecoderExtension` or `plog.Unmarshaler`.
+  - `encoding:` (default = "otlp_json"): Encoding of log blob payloads. Use `otlp_json`, `otlp_proto`, or the ID of an encoding extension that supports logs.
 - `traces:`
   - `container_name:` (default = "traces"): Name of the blob container with the traces
-  - `encoding:` (default = "otlp_json"): Encoding of trace blob payloads. Either one of the built-in values `otlp_json` or `otlp_proto`, or the ID of an encoding extension that implements `ptrace.Unmarshaler`.
+  - `encoding:` (default = "otlp_json"): Encoding of trace blob payloads. Use `otlp_json`, `otlp_proto`, or the ID of an encoding extension that supports traces.
 - `compression:` (default = ""): Compression format of blob payloads. Options are `` (none), `gzip`, or `auto`. `auto` detects gzip per blob from its header ([see RFC 1952](https://www.rfc-editor.org/rfc/rfc1952#section-2.3)), and is useful when a container holds a mix of compressed and uncompressed blobs. Decompression is applied before the payload is decoded with the configured encoding.
 
 Authenticating using a connection string requires configuration of the following additional setting:
@@ -134,34 +134,15 @@ In **polling mode**, the receiver periodically lists all blobs in the configured
 
 ### Streaming logs
 
-When the configured log encoding supports streaming, the receiver downloads and decodes the
-blob incrementally, including gzip decompression. Each decoded batch is passed through the
-pipeline before decoding the next batch. The encoding extension controls the batch boundaries;
-`text_encoding` uses the decoder defaults of 1,000 records or 1 MiB of input text, whichever
-threshold is reached first. A single record can exceed the byte threshold. These thresholds
-do not limit serialized exporter message sizes or memory used by processors and exporter queues.
+Use a streaming encoding such as `text_encoding` to read large log blobs in batches and reduce
+memory use. Streaming also supports gzip-compressed blobs. Built-in OTLP encodings, encodings
+without streaming support, and traces still load the full decompressed blob into memory. The
+receiver deletes a blob only after decoding succeeds and the pipeline accepts all batches.
+Retrying a blob starts from the beginning and can duplicate records.
 
-The built-in OTLP encodings, extensions that only implement `plog.Unmarshaler`, and trace
-decoding still read the full decompressed payload into memory.
-
-In both modes, a blob is deleted only after decoding completes and every batch has been
-accepted by the downstream pipeline. A read, decompression, decoding, or consumer error leaves
-the blob in storage. If it is processed again, previously accepted batches can be delivered
-again; the receiver does not resume at a batch offset. Retaining a blob does not itself schedule
-another Event Hub notification. Downstream acceptance may mean enqueueing data in an exporter,
-so exporter queue and retry settings determine when that data reaches its destination.
-
-In polling mode, a blob that fails decoding or gzip validation is retained and marked with
-`otel_decode_failed=true` in its Azure Blob metadata. Subsequent polls skip marked blobs, including
-after Collector restarts, so a corrupt blob does not repeatedly resend its earlier batches.
-Download errors, cancellation, and downstream consumer errors remain retryable and do not set this
-marker. Event Hub mode does not set or consult the marker.
-
-Polling requires permission to write blob metadata. Existing metadata is preserved, and the marker
-is written only if the blob's ETag still matches the downloaded version. If writing the marker fails,
-the receiver logs the failure and leaves the blob eligible for retry.
-
-To reprocess a marked blob, fix its contents or the receiver's decoding configuration, then remove
-the `otel_decode_failed` metadata entry (or set it to `false`). If replacing the blob preserves its
-metadata, clear the marker as well. Reprocessing starts at the beginning and can resend batches
-accepted before the original failure.
+In polling mode, the receiver marks blobs with decoding or gzip errors as `otel_decode_failed=true`
+in their Azure Blob metadata. Later polls skip marked blobs, including after Collector restarts.
+This requires permission to write blob metadata. To reprocess a marked blob, fix its contents or
+the encoding configuration, then remove the marker or set it to `false`. Download and downstream
+errors remain retryable. Event Hub mode does not use this marker; retaining a failed blob does not
+trigger a new notification.
