@@ -8,14 +8,14 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl v1.5.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.166.0
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/component v1.72.1-0.20261203103250-3502ec9ed331
+	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261203103250-3502ec9ed331
-	go.opentelemetry.io/collector/confmap v1.72.1-0.20261203103250-3502ec9ed331
-	go.opentelemetry.io/collector/consumer v1.72.1-0.20261203103250-3502ec9ed331
+	go.opentelemetry.io/collector/confmap v1.73.0
+	go.opentelemetry.io/collector/consumer v1.73.0
 	go.opentelemetry.io/collector/consumer/consumertest v0.166.1-0.20261203103250-3502ec9ed331
-	go.opentelemetry.io/collector/pdata v1.72.1-0.20261203103250-3502ec9ed331
-	go.opentelemetry.io/collector/pipeline v1.72.1-0.20261203103250-3502ec9ed331
-	go.opentelemetry.io/collector/processor v1.72.1-0.20261203103250-3502ec9ed331
+	go.opentelemetry.io/collector/pdata v1.73.0
+	go.opentelemetry.io/collector/pipeline v1.73.0
+	go.opentelemetry.io/collector/processor v1.73.0
 	go.opentelemetry.io/collector/processor/processorhelper v0.166.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/processor/processortest v0.166.1-0.20261203103250-3502ec9ed331
 	go.uber.org/goleak v1.3.0
@@ -55,10 +55,10 @@ require (
 	github.com/ua-parser/uap-go v0.0.0-20251207011819-db9adb27a0b8 // indirect
 	github.com/zeebo/xxh3 v1.2.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
-	go.opentelemetry.io/collector/client v1.72.1-0.20261203103250-3502ec9ed331 // indirect
+	go.opentelemetry.io/collector/client v1.73.0 // indirect
 	go.opentelemetry.io/collector/component/componentstatus v0.166.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/collector/consumer/xconsumer v0.166.1-0.20261203103250-3502ec9ed331 // indirect
-	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261203103250-3502ec9ed331 // indirect
+	go.opentelemetry.io/collector/featuregate v1.73.0 // indirect
 	go.opentelemetry.io/collector/internal/componentalias v0.166.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/collector/pdata/pprofile v0.166.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/collector/pdata/testdata v0.166.1-0.20261203103250-3502ec9ed331 // indirect
