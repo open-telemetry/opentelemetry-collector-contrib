@@ -62,6 +62,21 @@ receivers:
 | cloud_foundry.auth.refresh_token | string | none                                                      | Refresh Token (auth.type: token)                                   |
 
 
+### Security considerations
+
+The observer exposes container information from Garden and, when `include_app_labels` is `true`, the labels of
+the application as stored in Cloud Foundry. App labels are set by the users who manage the applications. The
+[receiver creator](../../../receiver/receivercreator/README.md#security-considerations) can use these values in rules
+and in the configuration of the receivers it starts.
+
+Steps to consider when configuring this observer:
+
+- Enable `include_app_labels` only when the labels are needed, and make sure that the permissions to change app labels
+  are limited to trusted users.
+- Use a Cloud Foundry account for `cloud_foundry.auth` with the minimum read-only permissions required.
+- Prefer receiver creator rules that select containers narrowly and avoid using label values in sensitive receiver
+  settings such as paths, URLs, or credentials.
+
 ### Endpoint Variables
 
 Endpoint variables exposed by this observer are as follows.
