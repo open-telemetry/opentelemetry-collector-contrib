@@ -16,6 +16,8 @@ import (
 	"go.opentelemetry.io/collector/otelcol"
 	"go.opentelemetry.io/collector/otelcol/otelcoltest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
+	zapobserver "go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/receivercreator/internal/metadata"
@@ -383,6 +385,8 @@ func TestOnAddWithInvalidHintsKeepsHandlingOtherEndpoints(t *testing.T) {
 	cfg.Discovery.Enabled = true
 
 	handler, mr := newObserverHandler(t, cfg, consumertest.NewNop(), consumertest.NewNop(), nil, nil)
+	core, logs := zapobserver.New(zap.ErrorLevel)
+	handler.params.Logger = zap.New(core)
 	handler.OnAdd([]observer.Endpoint{
 		invalidHintsEndpoint,
 		podContainerEndpointWithHints,
@@ -392,6 +396,10 @@ func TestOnAddWithInvalidHintsKeepsHandlingOtherEndpoints(t *testing.T) {
 	assert.Equal(t, 1, handler.receiversByEndpointID.Size())
 	assert.Empty(t, handler.receiversByEndpointID.Get(invalidHintsEndpoint.ID))
 	assert.Len(t, handler.receiversByEndpointID.Get(podContainerEndpointWithHints.ID), 1)
+
+	errorLogs := logs.FilterMessage("could not extract configurations from K8s hints' annotations").All()
+	require.Len(t, errorLogs, 1)
+	assert.Equal(t, string(invalidHintsEndpoint.ID), errorLogs[0].ContextMap()["endpoint"])
 }
 
 func TestOnAddForTraces(t *testing.T) {

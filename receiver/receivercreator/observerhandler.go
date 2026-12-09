@@ -88,7 +88,7 @@ func (obs *observerHandler) OnAdd(added []observer.Endpoint) {
 			builder := createK8sHintsBuilder(obs.config.Discovery, obs.params.Logger)
 			subreceiverTemplate, err := builder.createReceiverTemplateFromHints(env)
 			if err != nil {
-				obs.params.Logger.Error("could not extract configurations from K8s hints' annotations", zap.Error(err))
+				obs.params.Logger.Error("could not extract configurations from K8s hints' annotations", zap.String("endpoint", string(e.ID)), zap.Error(err))
 				continue
 			}
 			if subreceiverTemplate != nil {
