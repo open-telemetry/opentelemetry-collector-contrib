@@ -48,7 +48,7 @@ require (
 	go.opentelemetry.io/collector/exporter/exporterhelper v0.166.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/featuregate v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/pdata v1.72.1-0.20261203103250-3502ec9ed331
-	go.opentelemetry.io/otel/metric v1.47.1-0.20261102082644-9c507082cd98
+	go.opentelemetry.io/otel/metric v1.48.0
 	go.uber.org/goleak v1.3.0
 	go.uber.org/zap v1.28.0
 	golang.org/x/net v0.63.0
@@ -121,20 +121,20 @@ require (
 	github.com/DataDog/zstd v1.5.8-0.20260421145859-31a7e515a571 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.39.0 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
-	github.com/aws/aws-sdk-go-v2 v1.48.2 // indirect
-	github.com/aws/aws-sdk-go-v2/config v1.33.23 // indirect
-	github.com/aws/aws-sdk-go-v2/credentials v1.21.5 // indirect
-	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.11 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.14 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.14 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.14 // indirect
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.351.0 // indirect
+	github.com/aws/aws-sdk-go-v2 v1.49.0 // indirect
+	github.com/aws/aws-sdk-go-v2/config v1.33.26 // indirect
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.7 // indirect
+	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.12 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.15 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.15 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.15 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.352.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.27 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.14 // indirect
-	github.com/aws/aws-sdk-go-v2/service/signin v1.14.2 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sso v1.39.7 // indirect
-	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.7 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sts v1.53.2 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.15 // indirect
+	github.com/aws/aws-sdk-go-v2/service/signin v1.14.3 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0 // indirect
 	github.com/aws/smithy-go v1.28.11 // indirect
 	github.com/benbjohnson/clock v1.3.5 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
@@ -143,7 +143,7 @@ require (
 	github.com/cihub/seelog v0.0.0-20170130134532-f561c5e57575 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
-	github.com/ebitengine/purego v0.11.2 // indirect
+	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
@@ -208,7 +208,7 @@ require (
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
-	github.com/power-devops/perfstat v0.0.0-20260805114148-88456608a4f6 // indirect
+	github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 // indirect
 	github.com/prometheus/client_golang v1.25.0 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
 	github.com/prometheus/common v0.72.1 // indirect
@@ -217,7 +217,7 @@ require (
 	github.com/rs/cors v1.11.1 // indirect
 	github.com/secure-systems-lab/go-securesystemslib v0.11.1 // indirect
 	github.com/shirou/gopsutil/v3 v3.24.4 // indirect
-	github.com/shirou/gopsutil/v4 v4.26.10 // indirect
+	github.com/shirou/gopsutil/v4 v4.26.11 // indirect
 	github.com/shoenig/go-m1cpu v0.1.6 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
@@ -229,7 +229,7 @@ require (
 	github.com/twmb/murmur3 v1.2.2 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
-	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
+	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/collector/client v1.72.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/collector/config/configmiddleware v1.72.1-0.20261203103250-3502ec9ed331 // indirect
@@ -251,11 +251,11 @@ require (
 	go.opentelemetry.io/collector/pipeline/xpipeline v0.166.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/collector/processor v1.72.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
-	go.opentelemetry.io/otel v1.47.1-0.20261102082644-9c507082cd98 // indirect
-	go.opentelemetry.io/otel/log v1.47.0 // indirect
-	go.opentelemetry.io/otel/sdk v1.47.1-0.20261102082644-9c507082cd98 // indirect
-	go.opentelemetry.io/otel/sdk/metric v1.47.1-0.20261102082644-9c507082cd98 // indirect
-	go.opentelemetry.io/otel/trace v1.47.1-0.20261102082644-9c507082cd98 // indirect
+	go.opentelemetry.io/otel v1.48.0 // indirect
+	go.opentelemetry.io/otel/log v1.48.0 // indirect
+	go.opentelemetry.io/otel/sdk v1.48.0 // indirect
+	go.opentelemetry.io/otel/sdk/metric v1.48.0 // indirect
+	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
 	go.uber.org/dig v1.19.0 // indirect
 	go.uber.org/fx v1.24.0 // indirect

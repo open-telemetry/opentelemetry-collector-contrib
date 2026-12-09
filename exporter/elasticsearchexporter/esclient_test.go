@@ -44,7 +44,10 @@ func TestTimeoutInterceptor(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := newESTestServerBulkHandlerFunc(t, currentESVersion, func(w http.ResponseWriter, _ *http.Request) {
+			server := newESTestServerBulkHandlerFunc(t, currentESVersion, func(w http.ResponseWriter, r *http.Request) {
+				// One response item per document, to satisfy go-docappender's
+				// item-count validation.
+				respBody := bulkIndexSuccessResponse(countBulkRequestDocs(t, r), "logs-generic-default")
 				w.WriteHeader(http.StatusOK)
 				if f, ok := w.(http.Flusher); ok {
 					f.Flush()
@@ -52,7 +55,7 @@ func TestTimeoutInterceptor(t *testing.T) {
 				if tc.bodyLatency > 0 {
 					time.Sleep(tc.bodyLatency)
 				}
-				_, _ = w.Write([]byte(`{"took":1,"errors":false,"items":[{"create":{"_index":"logs-generic-default","status":201}}]}`))
+				_, _ = w.Write([]byte(respBody))
 			})
 			exporter := newTestLogsExporter(t, server.URL, func(cfg *Config) {
 				cfg.ClientConfig.Timeout = tc.timeout
