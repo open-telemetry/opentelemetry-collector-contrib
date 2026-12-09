@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/proto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -181,7 +182,7 @@ func TestRenderProfilesSQL(t *testing.T) {
 	assert.Contains(t, insertSQL, `"default"."otel_profiles"`)
 	assert.True(t, strings.HasPrefix(insertSQL, "INSERT INTO"))
 
-	createSQL := renderCreateProfilesTableSQL(cfg)
+	createSQL := renderCreateProfilesTableSQL(cfg, proto.Version{Major: 26, Minor: 2})
 	assert.Contains(t, createSQL, `"default"."otel_profiles"`)
 	assert.Contains(t, createSQL, "ENGINE = MergeTree()")
 	assert.Contains(t, createSQL, "ORDER BY (ServiceName, SampleType, toDateTime(Timestamp))")
@@ -190,6 +191,16 @@ func TestRenderProfilesSQL(t *testing.T) {
 	assert.Contains(t, createSQL, "INDEX idx_function_names FunctionNames TYPE text(tokenizer = 'splitByNonAlpha')")
 
 	assert.Contains(t, createSQL, "`__otel_materialized_k8s.pod.name`")
+	assert.Contains(t, createSQL, "SETTINGS index_granularity=8192, ttl_only_drop_parts = 1\n")
+	assert.NotContains(t, createSQL, "text_index_dictionary_block_size")
+}
+
+func TestRenderProfilesSQLTextIndexDictionaryBlockSize(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Endpoint = defaultEndpoint
+
+	createSQL := renderCreateProfilesTableSQL(cfg, proto.Version{Major: 26, Minor: 6})
+	assert.Contains(t, createSQL, "SETTINGS index_granularity=8192, ttl_only_drop_parts = 1, text_index_dictionary_block_size = 8192\n")
 }
 
 func TestRenderProfilesSQLCustomTableName(t *testing.T) {
@@ -198,5 +209,5 @@ func TestRenderProfilesSQLCustomTableName(t *testing.T) {
 	cfg.ProfilesTableName = "custom_profiles"
 
 	assert.Contains(t, renderInsertProfilesSQL(cfg), `"default"."custom_profiles"`)
-	assert.Contains(t, renderCreateProfilesTableSQL(cfg), `"default"."custom_profiles"`)
+	assert.Contains(t, renderCreateProfilesTableSQL(cfg, proto.Version{Major: 26, Minor: 2}), `"default"."custom_profiles"`)
 }
