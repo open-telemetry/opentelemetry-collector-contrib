@@ -10,7 +10,7 @@ component: receiver/mysql
 note: Fix `sum_timer_wait` uint64 overflow that aborted top query collection when a value exceeded `math.MaxInt64`.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: []
+issues: [54171]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
