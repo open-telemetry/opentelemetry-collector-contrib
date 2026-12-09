@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -31,6 +32,10 @@ import (
 )
 
 const attrValuesSeparator = ","
+
+// maxBodyKeyPathLen bounds, in bytes, the key path under which the debug
+// summary reports a value nested in a log body.
+const maxBodyKeyPathLen = 1024
 
 // maskAllValuesRegex masks a whole value, for keys matching the blocked key patterns.
 // (?s) makes '.' match newlines. Without it, ReplaceAll treats each line as its
@@ -253,7 +258,7 @@ func (s *redaction) redactLogBodyRecursive(ctx context.Context, key string, valu
 	case pcommon.ValueTypeMap:
 		var redactedCurrentValueKeys []string
 		value.Map().Range(func(k string, v pcommon.Value) bool {
-			keyWithPath := fmt.Sprintf("%s.%s", key, k)
+			keyWithPath := s.bodyKeyPath(key, k)
 			if s.shouldIgnoreKey(k) {
 				*ignoredKeys = append(*ignoredKeys, keyWithPath)
 				return true
@@ -272,12 +277,12 @@ func (s *redaction) redactLogBodyRecursive(ctx context.Context, key string, valu
 		})
 		for _, k := range redactedCurrentValueKeys {
 			value.Map().Remove(k)
-			keyWithPath := fmt.Sprintf("%s.%s", key, k)
+			keyWithPath := s.bodyKeyPath(key, k)
 			*redactedKeys = append(*redactedKeys, keyWithPath)
 		}
 	case pcommon.ValueTypeSlice:
 		for i := 0; i < value.Slice().Len(); i++ {
-			keyWithPath := fmt.Sprintf("%s.[%d]", key, i)
+			keyWithPath := s.bodyKeyPath(key, fmt.Sprintf("[%d]", i))
 			s.redactLogBodyRecursive(ctx, keyWithPath, value.Slice().At(i), redactedKeys, maskedKeys, allowedKeys, ignoredKeys)
 		}
 	default:
@@ -292,6 +297,36 @@ func (s *redaction) redactLogBodyRecursive(ctx context.Context, key string, valu
 			value.SetStr(processedValue)
 		}
 	}
+}
+
+// bodyKeyPath returns the name under which the value at child, nested in the
+// log body value named parent, is reported. Only the debug summary shows these
+// names; the other levels just count them, so no path is built for those.
+//
+// A path stays referenced for as long as the walk is below it, and once more
+// for every value reported under it. Unbounded, the paths of a body nested d
+// levels deep take memory quadratic in d, so a path is cut at
+// maxBodyKeyPathLen. One that has come within a UTF-8 sequence of the limit is
+// final, and is shared by everything below it.
+func (s *redaction) bodyKeyPath(parent, child string) string {
+	if s.config.Summary != debug {
+		return parent
+	}
+	if len(parent) > maxBodyKeyPathLen-utf8.UTFMax {
+		return truncateUTF8(parent, maxBodyKeyPathLen)
+	}
+	return parent + "." + truncateUTF8(child, maxBodyKeyPathLen-len(parent)-len("."))
+}
+
+// truncateUTF8 cuts s to at most limit bytes without splitting a UTF-8 sequence.
+func truncateUTF8(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
 }
 
 func (s *redaction) processResourceMetric(ctx context.Context, rm pmetric.ResourceMetrics) {
