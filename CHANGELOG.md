@@ -253,7 +253,7 @@ If you are looking for developer-facing changes, check out [CHANGELOG-API.md](./
   Failure reasons are now only logged by the collector, not returned to the client.
 - `extension/google_cloud_logentry_encoding`: Do not fail to decode audit logs that have no `serviceName` or `methodName`. (#53902)
 - `extension/headers_setter`: Fix a collector crash when `from_attribute` is used and the request has no authentication data. (#53652)
-- `extension/health_check`: Apply configured HTTP server settings such as `auth`, `cors`, `response_headers` and `middlewares` to the health check endpoint. ()
+- `extension/health_check`: Apply configured HTTP server settings such as `auth`, `cors`, `response_headers` and `middlewares` to the health check endpoint. (#54236)
   When `auth` is configured, health check requests must include valid credentials.
 - `pkg/fileconsumer`: Close discarded file handles when newly discovered files have duplicate fingerprints. (#53135)
 - `pkg/ottl`: Improve `replace_all_patterns` key-mode performance for large maps (#51716)
