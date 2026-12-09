@@ -13,11 +13,60 @@
     COALESCE(thread.processlist_db, '') AS current_database,
     COALESCE(thread.processlist_command, '') AS session_command,
     COALESCE(thread.processlist_state, '') AS session_state,
-    COALESCE(statement.DIGEST_TEXT, statement.sql_text, COALESCE(thread.PROCESSLIST_info, '')) AS digest_text,
+    -- DIGEST_TEXT is normally the better text: it is already normalized. The
+    -- exception is a protocol-command event (statement/com/%), where the digest
+    -- describes the command rather than the statement -- a COM_STMT_CLOSE on
+    -- MySQL 9.x digests as "DEALLOCATE UPDATE `t` SET ?" while SQL_TEXT still
+    -- holds the UPDATE itself. Reporting the digest there would name the wrong
+    -- statement, so SQL_TEXT wins for those events. The obfuscator takes raw
+    -- text, as it already does for the PROCESSLIST_info fallback below. On
+    -- versions that record these events with a NULL SQL_TEXT the COALESCE falls
+    -- through as before, ending at '' for an idle blocker with no text anywhere.
+    -- The matching digest is suppressed below, so text and digest stay
+    -- consistent rather than describing two different statements.
+    COALESCE(
+        IF(statement.EVENT_NAME LIKE 'statement/com/%', statement.SQL_TEXT, statement.DIGEST_TEXT),
+        statement.sql_text,
+        thread.PROCESSLIST_info,
+        ''
+    ) AS digest_text,
     COALESCE(statement.sql_text, COALESCE(thread.PROCESSLIST_info, '')) AS sql_text,
-    COALESCE(statement.digest, '') AS fingerprint,
+    -- Suppressed for the protocol-command events described above, because the
+    -- digest belongs to the command and not to the statement the text now
+    -- reports: on MySQL 9.x a COM_STMT_CLOSE carries the digest of
+    -- "DEALLOCATE UPDATE ..." , which would group this sample under a signature
+    -- no other sample of the same query shares. Reporting no digest also keeps
+    -- the scraper from trying to EXPLAIN text that still holds '?' placeholders,
+    -- which no server can parse outside a prepared statement. An empty digest
+    -- is already a documented value for this column, since the statements_digest
+    -- consumer can be off. STATEMENT_DIGEST() is not a way out: it cannot parse
+    -- placeholder text either.
+    COALESCE(IF(statement.EVENT_NAME LIKE 'statement/com/%', NULL, statement.digest), '') AS fingerprint,
     COALESCE(wait.event_id, statement.event_id, 0) AS activity_event_id,
     CASE
+        {{- if .supportsDataLockWaits}}
+        -- A session that is idle itself but holds a lock someone else wants. It
+        -- only reaches this query through the blocker branch of the WHERE clause
+        -- (the main predicates exclude 'Sleep' and 'Daemon'), so any such row is
+        -- a blocker rather than ordinary activity. Reported explicitly, instead
+        -- of the 'waiting' its idle wait row would otherwise produce, so
+        -- consumers counting active sessions can exclude it without having to
+        -- infer idleness from processlist_command. SQL Server reports the same
+        -- case as command 'IDLE_BLOCKER'.
+        WHEN thread.processlist_command IN ('Sleep', 'Daemon') THEN 'idle_blocker'
+        -- A pending row in data_locks (see the requested_lock join below) means
+        -- this thread has asked for a lock it has not been granted, i.e. it is
+        -- waiting by definition. Checked before the wait arm because that arm
+        -- depends on events_waits_current, whose consumer is disabled by
+        -- default on every supported MySQL version; without this arm a session
+        -- blocked on a row lock has no wait row, falls through to the 'running'
+        -- arm below (its statement is still current, with text) and is reported
+        -- as running. Ordered after the idle_blocker arm so a session that both
+        -- holds and wants a lock mid-chain is still classified by what it is
+        -- doing now -- such a session is executing, so its command is not
+        -- 'Sleep' and it reaches this arm anyway.
+        WHEN requested_lock.thread_id IS NOT NULL THEN 'waiting'
+        {{- end}}
         WHEN wait.thread_id IS NOT NULL
             AND wait.end_event_id IS NULL THEN 'waiting'
         -- actively executing on CPU
@@ -34,12 +83,20 @@
         )
     ) AS wait_type,
     -- wait_event_type is the top-level classification from EVENT_NAME's second
-    -- path segment ('io' | 'lock' | 'synch'). Gated on the exact same
-    -- conditions as session_status above so this only reports a real category
-    -- while session_status = 'waiting'; it reports 'CPU' in lockstep with
-    -- 'running', and 'other' in lockstep with 'other'. A NULL wait.event_name
-    -- on a genuinely waiting row is guarded by the outer COALESCE so this
-    -- column is never NULL.
+    -- path segment ('io' | 'lock' | 'synch'). Gated on the same
+    -- events_waits_current conditions as session_status' wait arm, so it
+    -- reports 'CPU' in lockstep with 'running' and 'other' in lockstep with
+    -- 'other'. On versions that report row-lock blocking, session_status has
+    -- two further arms driven by pending lock requests rather than by wait
+    -- instrumentation, and those are deliberately not mirrored here: a pending
+    -- lock request says nothing about which wait consumers are enabled, so
+    -- under the default configuration a row-lock waiter is reported as waiting
+    -- by session_status while this column stays 'other'. Consumers wanting the
+    -- elapsed lock wait should read
+    -- mysql.events_statements_current.timer_wait, which is populated for those
+    -- rows and matches blocking.start_time. A NULL wait.event_name on a
+    -- genuinely waiting row is guarded by the outer COALESCE so this column is
+    -- never NULL.
     CASE
         WHEN wait.thread_id IS NOT NULL AND wait.end_event_id IS NULL THEN
             COALESCE(
@@ -53,8 +110,9 @@
     END AS wait_event_type,
     -- wait_event is everything after the category segment of EVENT_NAME
     -- (subsystem/component/instrument), e.g. 'table/sql/handler',
-    -- 'mutex/innodb/checkpoint_state'. Same session_status-aligned gating and
-    -- NULL-safety as wait_event_type above.
+    -- 'mutex/innodb/checkpoint_state'. Same gating, same non-mirroring of the
+    -- lock-request-driven session_status arms, and same NULL-safety as
+    -- wait_event_type above.
     CASE
         WHEN wait.thread_id IS NOT NULL AND wait.end_event_id IS NULL THEN
             COALESCE(
@@ -149,7 +207,42 @@
     -- event intact for monitoring users without that privilege, rather than
     -- failing the whole query.
     ''
-    {{- end}} AS blocker_details
+    {{- end}} AS blocker_details,
+    {{- if .supportsDataLockWaits}}
+    -- The lock this session is waiting to acquire, from its own pending request
+    -- row in data_locks (see the requested_lock join below). LOCK_DATA is
+    -- deliberately not selected: it holds the primary-key values of the locked
+    -- record, which is customer data and would need obfuscating.
+    COALESCE(requested_lock.lock_mode, '') AS blocking_lock_mode,
+    COALESCE(requested_lock.lock_type, '') AS blocking_lock_type,
+    COALESCE(requested_lock.object_schema, '') AS blocking_object_schema,
+    COALESCE(requested_lock.object_name, '') AS blocking_object_name,
+    -- blocking_statement_timer_start is picoseconds since server start at which
+    -- the waiting statement began; Go converts it to a wall-clock timestamp
+    -- against a server boot time cached across scrapes. InnoDB's only exact lock
+    -- wait start is information_schema.INNODB_TRX.trx_wait_started, which needs
+    -- the global PROCESS privilege this receiver avoids depending on, so the
+    -- statement start stands in for it -- it is at or before the lock wait
+    -- itself began. Reporting TIMER_START rather than a per-scrape
+    -- UTC_TIMESTAMP() - elapsed subtraction is what makes the value stable
+    -- across scrapes, so consumers can correlate repeated reads of one wait.
+    -- Elapsed wait time is not repeated here: for a lock waiter it is already
+    -- carried by statement_timer_wait_seconds above.
+    CASE
+        WHEN requested_lock.thread_id IS NOT NULL
+        THEN COALESCE(statement.timer_start, 0)
+        ELSE 0
+    END AS blocking_statement_timer_start
+    {{- else}}
+    -- Lock wait detail shares blocker_details' PROCESS dependency on
+    -- MySQL <8.0.14 and MariaDB, so it reports the same "not measured"
+    -- values -- empty string and 0 -- rather than failing the whole query.
+    '' AS blocking_lock_mode,
+    '' AS blocking_lock_type,
+    '' AS blocking_object_schema,
+    '' AS blocking_object_name,
+    0 AS blocking_statement_timer_start
+    {{- end}}
 FROM
     performance_schema.threads AS thread
     LEFT JOIN performance_schema.events_statements_current AS statement ON statement.thread_id = thread.thread_id
@@ -160,6 +253,33 @@ FROM
     -- regardless of how the client spelled them, so '= traceparent' matches any case.
     LEFT JOIN performance_schema.user_variables_by_thread AS uvt ON uvt.thread_id = thread.thread_id AND uvt.VARIABLE_NAME = 'traceparent'
     LEFT JOIN performance_schema.session_connect_attrs AS attrs ON attrs.PROCESSLIST_ID = thread.PROCESSLIST_ID AND attrs.ATTR_NAME = '_client_name'
+    {{- if .supportsDataLockWaits}}
+    -- requested_lock is the pending lock request of each waiting thread. It is
+    -- driven from data_lock_waits, which holds one row per actual wait, and
+    -- probes data_locks by its unique ENGINE_LOCK_ID, so the much larger
+    -- data_locks is never scanned per candidate thread. GROUP BY collapses the
+    -- one row per blocker that data_lock_waits produces for a single waiter --
+    -- all of them repeat the same REQUESTING_ENGINE_LOCK_ID, because a
+    -- transaction waits on exactly one request at a time -- so this stays
+    -- 1:0..1 per thread and cannot fan out the sample.
+    LEFT JOIN (
+        SELECT
+            requesting_wait.REQUESTING_THREAD_ID AS thread_id,
+            requested.LOCK_MODE AS lock_mode,
+            requested.LOCK_TYPE AS lock_type,
+            requested.OBJECT_SCHEMA AS object_schema,
+            requested.OBJECT_NAME AS object_name
+        FROM performance_schema.data_lock_waits AS requesting_wait
+        JOIN performance_schema.data_locks AS requested
+            ON requested.ENGINE_LOCK_ID = requesting_wait.REQUESTING_ENGINE_LOCK_ID
+        GROUP BY
+            requesting_wait.REQUESTING_THREAD_ID,
+            requested.LOCK_MODE,
+            requested.LOCK_TYPE,
+            requested.OBJECT_SCHEMA,
+            requested.OBJECT_NAME
+    ) AS requested_lock ON requested_lock.thread_id = thread.thread_id
+    {{- end}}
     {{- if .supportsProcesslist}}
     -- performance_schema.processlist.HOST returns "host:port" for TCP/IP connections,
     -- enabling population of client.port. Available MySQL 8.0.22+; lock-free unlike
@@ -167,11 +287,34 @@ FROM
     LEFT JOIN performance_schema.processlist AS pl ON pl.ID = thread.PROCESSLIST_ID
     {{- end}}
 WHERE
-    thread.processlist_state IS NOT NULL
-    AND thread.processlist_command NOT IN ('Sleep', 'Daemon')
+    (
+        (
+            thread.processlist_state IS NOT NULL
+            AND thread.processlist_command NOT IN ('Sleep', 'Daemon')
+            AND (wait.EVENT_NAME != 'idle' OR wait.EVENT_NAME IS NULL)
+            AND (wait.operation != 'idle' OR wait.operation IS NULL)
+            AND COALESCE(statement.sql_text, thread.PROCESSLIST_info) != ''
+        )
+        {{- if .supportsDataLockWaits}}
+        -- The classic row-lock blocker is idle in the middle of a transaction:
+        -- no processlist_state, command 'Sleep', an 'idle' wait and often no
+        -- current statement text, so it fails every predicate above and would
+        -- never be sampled. Without a sample of its own, consumers can resolve
+        -- a blocker's thread and session id from blocker_details but nothing
+        -- else, and the blocker shows up as an unknown session. Admitting any
+        -- thread that appears as a blocker fixes that, and the branch has to sit
+        -- outside the group above rather than being ANDed into it, or it is dead
+        -- code. The blocker's statement text comes from the row
+        -- events_statements_current keeps after a statement completes, i.e. the
+        -- last thing the blocker ran, matching what SQL Server reports from
+        -- most_recent_sql_handle and Oracle from PREV_SQL_ID.
+        OR thread.thread_id IN (
+            SELECT blocking_wait.BLOCKING_THREAD_ID
+            FROM performance_schema.data_lock_waits AS blocking_wait
+        )
+        {{- end}}
+    )
     AND thread.processlist_id != CONNECTION_ID()
-    AND (wait.EVENT_NAME != 'idle' OR wait.EVENT_NAME IS NULL)
-    AND (wait.operation != 'idle' OR wait.operation IS NULL)
     -- events_waits_current can have multiple rows per thread, thus we use EVENT_ID to identify the row we want to use.
     -- Additionally, we want the row with the highest EVENT_ID which reflects the most recent and current wait.
     AND (
@@ -181,6 +324,37 @@ WHERE
           FROM  performance_schema.events_waits_current AS current_waits
           Where current_waits.thread_id = thread.thread_id
     ) OR wait.event_id is NULL)
-    AND COALESCE(statement.sql_text, thread.PROCESSLIST_info) != ''
-    AND COALESCE(statement.sql_text, thread.PROCESSLIST_info) NOT LIKE '/* otel-collector-ignore */%'
+    -- Defaulted to '' because an idle blocker admitted by the branch above can
+    -- have no statement text at all, and NULL NOT LIKE ... is NULL, which would
+    -- filter the row back out.
+    AND COALESCE(statement.sql_text, thread.PROCESSLIST_info, '') NOT LIKE '/* otel-collector-ignore */%'
+{{- if .supportsDataLockWaits}}
+-- Without an ordering, which rows survive LIMIT is the optimizer's choice, and
+-- sampling a victim while dropping its blocker leaves consumers with an
+-- unresolvable blocker id -- the exact failure the blocker branch above exists
+-- to remove. Both sides of a block therefore sort ahead of ordinary activity.
+--
+-- Root holders come first, and "appears in BLOCKING_THREAD_ID" is not enough to
+-- find them: InnoDB conflicts a pending request against the requests queued
+-- ahead of it as well as against the granted lock, so in a convoy nearly every
+-- waiter also appears as a blocker. Ranking on that alone puts the whole queue
+-- in one tier, where the real holders tie with their own waiters and LIMIT can
+-- drop them. A root holder is the thread others wait on that is not itself
+-- waiting, so requested_lock being absent is what separates it from the queue.
+-- Mid-chain threads -- blocking someone while blocked themselves -- rank next,
+-- then plain waiters. Losing waiters to LIMIT is recoverable, because each
+-- surviving waiter still names its blocker and the blocker is present; losing
+-- the root is not. The IN lists are uncorrelated, so they are materialized once
+-- rather than per row.
+ORDER BY
+    (requested_lock.thread_id IS NULL AND thread.thread_id IN (
+        SELECT root_wait.BLOCKING_THREAD_ID
+        FROM performance_schema.data_lock_waits AS root_wait
+    )) DESC,
+    (thread.thread_id IN (
+        SELECT ordering_wait.BLOCKING_THREAD_ID
+        FROM performance_schema.data_lock_waits AS ordering_wait
+    )) DESC,
+    (requested_lock.thread_id IS NOT NULL) DESC
+{{- end}}
 LIMIT {{ .limit }}
