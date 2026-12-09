@@ -341,16 +341,20 @@ func TestEventAcknowledgmentEnqueueTimeoutClosesWithoutACK(t *testing.T) {
 // startReceiver starts a receiver with conf and returns it along with the
 // telemetry its metrics are recorded to. It is shut down when the test ends.
 func startReceiver(t *testing.T, conf *Config) (*fluentReceiver, *componenttest.Telemetry) {
+	// t.Context() is canceled before cleanup functions run, so shut down with a
+	// context that outlives it.
+	ctx := context.WithoutCancel(t.Context())
+
 	tel := componenttest.NewTelemetry()
-	t.Cleanup(func() { require.NoError(t, tel.Shutdown(context.Background())) })
+	t.Cleanup(func() { require.NoError(t, tel.Shutdown(ctx)) })
 
 	set := receivertest.NewNopSettings(metadata.Type)
 	set.TelemetrySettings = tel.NewTelemetrySettings()
 
 	recv, err := newFluentReceiver(set, conf, new(consumertest.LogsSink))
 	require.NoError(t, err)
-	require.NoError(t, recv.Start(context.Background(), componenttest.NewNopHost()))
-	t.Cleanup(func() { assert.NoError(t, recv.Shutdown(context.Background())) })
+	require.NoError(t, recv.Start(ctx, componenttest.NewNopHost()))
+	t.Cleanup(func() { assert.NoError(t, recv.Shutdown(ctx)) })
 	return recv.(*fluentReceiver), tel
 }
 
@@ -442,6 +446,12 @@ func testOverLimitRefused(t *testing.T, listenAddress string) {
 	require.Error(t, err)
 	require.False(t, isTimeout(err), "expected the refused connection to be closed, got: %v", err)
 	require.Equal(t, 1, connCount(fr.server))
+	// The server closes the connection before it counts the refusal, so the
+	// client can see the close first.
+	require.Eventually(t, func() bool {
+		_, metricErr := tel.GetMetric("otelcol_fluent_refused_connections")
+		return metricErr == nil
+	}, 5*time.Second, 10*time.Millisecond)
 	metadatatest.AssertEqualFluentRefusedConnections(t, tel,
 		[]metricdata.DataPoint[int64]{{Value: 1}},
 		metricdatatest.IgnoreTimestamp())
