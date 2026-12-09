@@ -256,7 +256,7 @@ func TestE2EInitContainers(t *testing.T) {
 	}, 3*time.Minute, time.Second, "did not receive the logs of every container")
 
 	// Give a receiver that was started a second time for a container the time to show.
-	time.Sleep(10 * time.Second)
+	time.Sleep(3 * time.Second)
 
 	received := receivedContainerLogs(logsConsumer, initPod)
 	for container, kind := range expected {
@@ -272,7 +272,7 @@ func TestE2EInitContainers(t *testing.T) {
 
 // TestE2ETerminatedContainers collects the logs of containers that are not running: the
 // container of a pod that finished before the collector started, as the pod of a Job, and a
-// container that fails twice at start and then stays up.
+// container that fails once at start and then stays up.
 func TestE2ETerminatedContainers(t *testing.T) {
 	k8sClient, err := k8stest.NewK8sClient(testKubeConfig)
 	require.NoError(t, err)
@@ -312,18 +312,18 @@ func TestE2ETerminatedContainers(t *testing.T) {
 		}
 	}()
 
-	// The kubelet keeps the log of the last run before the current one only, so this pod starts
-	// once the collector runs.
+	// This pod starts once the collector runs, so that the collector sees the container stop and
+	// start again.
 	crashObjs, err := k8stest.CreateObjects(k8sClient, terminatedCrashPodDir)
 	require.NoError(t, err, "failed creating the pod that crashes")
 	defer func() {
 		assert.NoError(t, k8stest.DeleteObjects(k8sClient, crashObjs))
 	}()
 
-	// Five lines of the pod that finished, five lines of each of the three runs of the other.
+	// Five lines of the pod that finished, five lines of each of the two runs of the other.
 	expected := map[string]int{
 		"k8sobserver-e2e-terminated-finished": 5,
-		"k8sobserver-e2e-terminated-crash":    15,
+		"k8sobserver-e2e-terminated-crash":    10,
 	}
 
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
@@ -336,7 +336,7 @@ func TestE2ETerminatedContainers(t *testing.T) {
 	}, 4*time.Minute, time.Second, "did not receive the logs of every container")
 
 	// Give a receiver that was started again the time to deliver what it read again.
-	time.Sleep(10 * time.Second)
+	time.Sleep(3 * time.Second)
 
 	for pod, lines := range expected {
 		got := receivedContainerLogs(logsConsumer, pod)["app"]

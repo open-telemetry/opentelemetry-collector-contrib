@@ -12,7 +12,7 @@ spec:
   initContainers:
     - name: init
       image: busybox:1.37.0
-      command: ["/bin/sh", "-c", "for i in 0 1 2 3 4; do echo seq=$i; done; sleep 20"]
+      command: ["/bin/sh", "-c", "for i in 0 1 2 3 4; do echo seq=$i; done; sleep 5"]
     - name: sidecar
       image: busybox:1.37.0
       restartPolicy: Always
