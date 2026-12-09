@@ -2159,6 +2159,40 @@ func TestTailStorageTakeErrorDropsTraceState(t *testing.T) {
 	}
 }
 
+func TestTailStorageDeleteErrorCleansDeleteQueue(t *testing.T) {
+	enableTailStorageFeatureGateForTest(t)
+
+	controller := newTestTSPController()
+	sink := new(consumertest.TracesSink)
+
+	cfg := Config{
+		DecisionWait:     defaultTestDecisionWait,
+		NumTraces:        defaultNumTraces,
+		SamplingStrategy: samplingStrategyTraceComplete,
+		PolicyCfgs:       testPolicy,
+		TailStorageID:    &testExtensionID,
+		Options:          []Option{withTestController(controller)},
+	}
+
+	host := &extensionHost{
+		extension: &extension{takeErr: errors.New("take boom"), deleteErr: errors.New("delete boom")},
+	}
+	p, err := newTracesProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), sink, cfg)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), host))
+
+	require.NoError(t, p.ConsumeTraces(t.Context(), simpleTraces()))
+	controller.waitForTick()
+	controller.waitForTick()
+
+	require.NoError(t, p.Shutdown(t.Context()))
+
+	tsp := shard0(p)
+	assert.Positive(t, host.extension.deleteCount, "tail storage Delete must be exercised")
+	assert.Empty(t, tsp.idToTrace, "trace state must be dropped after Take failure")
+	assert.Zero(t, tsp.deleteTraceQueue.Len(), "delete queue must be cleaned even when tail storage Delete fails")
+}
+
 func TestTailStorageExtensionNotConfigured(t *testing.T) {
 	controller := newTestTSPController()
 	msp := new(consumertest.TracesSink)
@@ -2244,6 +2278,7 @@ type extension struct {
 	cfg        map[string]any
 	storage    tailstorageextension.TailStorage
 	takeErr    error
+	deleteErr  error
 	appendCount,
 	takeCount,
 	takeManyCount,
@@ -2298,6 +2333,9 @@ func (e *extension) TakeMany(traceIDs []pcommon.TraceID) ([]ptrace.Traces, []err
 func (e *extension) Delete(traceID pcommon.TraceID) error {
 	e.ensureStorage()
 	e.deleteCount++
+	if e.deleteErr != nil {
+		return e.deleteErr
+	}
 	return e.storage.Delete(traceID)
 }
 

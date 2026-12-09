@@ -1374,12 +1374,14 @@ func (tsp *tailSamplingSpanProcessor) dropTrace(traceID pcommon.TraceID, deletio
 	// The trace is gone from idToTrace regardless of whether the storage
 	// delete below succeeds, so the counter must be decremented here.
 	tsp.tracesOnMemory.Add(-1)
+	// Same for deleteTraceQueue: a stale entry would later be consumed by
+	// waitForSpace without evicting anything, letting idToTrace exceed num_traces.
+	if trace.deleteElement != nil {
+		tsp.deleteTraceQueue.Remove(trace.deleteElement)
+	}
 	if err := tsp.tailStorage.Delete(traceID); err != nil {
 		tsp.logger.Error("Failed to delete trace from tail storage", zap.Error(err))
 		return false
-	}
-	if trace.deleteElement != nil {
-		tsp.deleteTraceQueue.Remove(trace.deleteElement)
 	}
 
 	tsp.telemetry.ProcessorTailSamplingSamplingTraceRemovalAge.Record(tsp.ctx, int64(deletionTime.Sub(trace.arrivalTime)/time.Second))
