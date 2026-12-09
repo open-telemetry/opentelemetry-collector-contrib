@@ -17,22 +17,27 @@ import (
 )
 
 func BenchmarkYAMLSourceLookup(b *testing.B) {
-	sizes := []int{10, 100, 1000, 10000}
+	sizes := []int{10, 100, 1000}
+	batches := []int{1, 10, 100, 1000}
 
 	for _, size := range sizes {
-		b.Run(fmt.Sprintf("entries_%d", size), func(b *testing.B) {
-			source := createBenchmarkSource(b, size)
-			keys := generateKeys(size, 100)
+		source := createBenchmarkSource(b, size)
+		for _, batch := range batches {
+			b.Run(fmt.Sprintf("entries_%d/batch_%d", size, batch), func(b *testing.B) {
+				keys := generateKeys(size, batch)
 
-			b.ReportAllocs()
-			b.ResetTimer()
+				b.ReportAllocs()
+				b.ResetTimer()
 
-			for b.Loop() {
-				for _, key := range keys {
-					_, _, _ = source.Lookup(b.Context(), key)
+				for b.Loop() {
+					for _, key := range keys {
+						_, _, _ = source.Lookup(b.Context(), key)
+					}
 				}
-			}
-		})
+				// ns/op covers the whole batch, so also report the cost of one lookup.
+				b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*batch), "ns/lookup")
+			})
+		}
 	}
 }
 
@@ -68,7 +73,7 @@ func createBenchmarkSource(b *testing.B, numEntries int) lookupsource.Source {
 	factory := NewFactory()
 	cfg := &Config{FileSourceConfig: lookupsource.FileSourceConfig{Path: yamlPath}}
 
-	source, err := factory.CreateSource(b.Context(), lookupsource.CreateSettings{}, cfg)
+	source, err := factory.CreateSource(b.Context(), lookupsource.CreateSettings{TelemetrySettings: componenttest.NewNopTelemetrySettings()}, cfg)
 	require.NoError(b, err)
 
 	err = source.Start(b.Context(), componenttest.NewNopHost())
