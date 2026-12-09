@@ -59,6 +59,12 @@ func TestCloudTrailLogUnmarshaler_UnmarshalAWSLogs_Valid(t *testing.T) {
 			outputLogsFile: "cloudtrail_log_cw_reordered_expected.yaml",
 			userIDFeature:  true,
 		},
+		{
+			name:           "Valid with null entries in resources",
+			inputLogsFile:  "cloudtrail_log_null_resource.json",
+			outputLogsFile: "cloudtrail_log_null_resource_expected.yaml",
+			userIDFeature:  false,
+		},
 	}
 
 	for _, test := range tests {
