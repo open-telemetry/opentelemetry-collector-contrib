@@ -339,8 +339,8 @@ func (m *mySQLScraper) scrapeTopProcedures(now pcommon.Timestamp, errs *scrapere
 		candidates = append(candidates, candidate{
 			p:         p,
 			count:     diff("count_star", p.countStar),
-			elapsed:   diff("sum_timer_wait", p.sumTimerWait),
-			cpu:       diff("sum_cpu_time", p.sumCPUTime),
+			elapsed:   diff("sum_timer_wait", p.sumTimerWaitNs),
+			cpu:       diff("sum_cpu_time", p.sumCPUTimeNs),
 			errCount:  diff("sum_errors", p.sumErrors),
 			affected:  diff("sum_rows_affected", p.sumRowsAffected),
 			examined:  diff("sum_rows_examined", p.sumRowsExamined),
@@ -357,7 +357,7 @@ func (m *mySQLScraper) scrapeTopProcedures(now pcommon.Timestamp, errs *scrapere
 
 	m.lastExecutionTimestamp = now.AsTime()
 
-	const picosPerSecond = 1_000_000_000_000.0
+	const nanosPerSecond = 1_000_000_000.0
 	var reported []topProcedure
 	for _, c := range candidates {
 		// Idle routines, and the seeding scrape that only primes the delta cache, report nothing.
@@ -376,10 +376,10 @@ func (m *mySQLScraper) scrapeTopProcedures(now pcommon.Timestamp, errs *scrapere
 			c.p.name,
 			procType,
 			c.count,
-			float64(c.elapsed)/picosPerSecond,
-			float64(c.cpu)/picosPerSecond,
+			float64(c.elapsed)/nanosPerSecond,
+			float64(c.cpu)/nanosPerSecond,
 			c.errCount,
-			float64(c.p.maxTimerWait)/picosPerSecond,
+			float64(c.p.maxTimerWaitNs)/nanosPerSecond,
 			c.affected,
 			c.examined,
 			c.sent,

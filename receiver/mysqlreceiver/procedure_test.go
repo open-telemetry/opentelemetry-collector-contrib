@@ -49,14 +49,14 @@ func TestScrapeTopProcedures(t *testing.T) {
 	proc := func(count, elapsed int64) topProcedure {
 		return topProcedure{
 			schemaName: "shop", name: "place_order", objectType: "procedure",
-			countStar: count, sumTimerWait: elapsed, sumCPUTime: elapsed / 2, sumErrors: count / 4,
-			maxTimerWait:    3_000_000_000_000,
+			countStar: count, sumTimerWaitNs: elapsed, sumCPUTimeNs: elapsed / 2, sumErrors: count / 4,
+			maxTimerWaitNs:  3_000_000_000,
 			sumRowsAffected: count * 2, sumRowsExamined: count * 10, sumRowsSent: count * 3,
 			sumTmpDiskTables: count / 2, sumSortMergePasses: count / 4,
 		}
 	}
-	fn := topProcedure{schemaName: "shop", name: "place_order", objectType: "function", countStar: 5, sumTimerWait: 5}
-	mc := &mockClient{topProcedures: []topProcedure{proc(4, 4_000_000_000_000), fn}}
+	fn := topProcedure{schemaName: "shop", name: "place_order", objectType: "function", countStar: 5, sumTimerWaitNs: 5}
+	mc := &mockClient{topProcedures: []topProcedure{proc(4, 4_000_000_000), fn}}
 	s := newTopProcedureScraper(t, mc)
 
 	// Seeding scrape primes the delta cache and reports nothing.
@@ -65,7 +65,7 @@ func TestScrapeTopProcedures(t *testing.T) {
 	assert.Empty(t, recordsByEvent(logs)[topProcedureEvent])
 
 	// A procedure and a function sharing a name are tracked separately: only the procedure moves.
-	mc.topProcedures = []topProcedure{proc(8, 10_000_000_000_000), fn}
+	mc.topProcedures = []topProcedure{proc(8, 10_000_000_000), fn}
 	logs, err = s.scrapeTopProcedureFunc(t.Context())
 	require.NoError(t, err)
 	records := recordsByEvent(logs)[topProcedureEvent]
@@ -91,7 +91,7 @@ func TestScrapeTopProcedures(t *testing.T) {
 
 func TestScrapeTopProceduresCountResetAndTopN(t *testing.T) {
 	mk := func(name string, count, elapsed int64) topProcedure {
-		return topProcedure{schemaName: "s", name: name, objectType: "procedure", countStar: count, sumTimerWait: elapsed}
+		return topProcedure{schemaName: "s", name: name, objectType: "procedure", countStar: count, sumTimerWaitNs: elapsed}
 	}
 	mc := &mockClient{topProcedures: []topProcedure{mk("a", 10, 100), mk("b", 10, 100)}}
 	s := newTopProcedureScraper(t, mc)
@@ -187,7 +187,7 @@ func TestSupportsProcedureCPUTime(t *testing.T) {
 
 func TestScrapeProcedureDefinitions(t *testing.T) {
 	proc := func(name string, count int64) topProcedure {
-		return topProcedure{schemaName: "shop", name: name, objectType: "procedure", countStar: count, sumTimerWait: count}
+		return topProcedure{schemaName: "shop", name: name, objectType: "procedure", countStar: count, sumTimerWaitNs: count}
 	}
 	mc := &mockClient{
 		topProcedures: []topProcedure{proc("a", 1), proc("idle", 1), proc("hidden", 1)},
@@ -238,7 +238,7 @@ func TestConfigValidate_ProcedureDefinition(t *testing.T) {
 
 func TestScrapeProcedureStatements(t *testing.T) {
 	proc := func(name string, count int64) topProcedure {
-		return topProcedure{schemaName: "shop", name: name, objectType: "procedure", countStar: count, sumTimerWait: count}
+		return topProcedure{schemaName: "shop", name: name, objectType: "procedure", countStar: count, sumTimerWaitNs: count}
 	}
 	stmt := func(name, text string, end uint64, wait int64) procedureStatement {
 		return procedureStatement{
@@ -305,7 +305,7 @@ func TestScrapeProcedureStatements(t *testing.T) {
 // statement, so only its end time can order the rows.
 func TestScrapeProcedureStatementsLateFinisher(t *testing.T) {
 	proc := func(count int64) topProcedure {
-		return topProcedure{schemaName: "shop", name: "a", objectType: "procedure", countStar: count, sumTimerWait: count}
+		return topProcedure{schemaName: "shop", name: "a", objectType: "procedure", countStar: count, sumTimerWaitNs: count}
 	}
 	stmt := func(text string, end uint64) procedureStatement {
 		return procedureStatement{schemaName: "shop", name: "a", objectType: "procedure", sqlText: text, timerEnd: end, timerWait: 1}
@@ -338,7 +338,7 @@ func TestScrapeProcedureStatementsLateFinisher(t *testing.T) {
 // idle, left the sampled list, or was first reported later does not get its earlier rows back.
 func TestScrapeProcedureStatementsIntervalBoundaries(t *testing.T) {
 	proc := func(name string, count int64) topProcedure {
-		return topProcedure{schemaName: "shop", name: name, objectType: "procedure", countStar: count, sumTimerWait: count}
+		return topProcedure{schemaName: "shop", name: name, objectType: "procedure", countStar: count, sumTimerWaitNs: count}
 	}
 	stmt := func(name, text string, end uint64) procedureStatement {
 		return procedureStatement{schemaName: "shop", name: name, objectType: "procedure", sqlText: text, timerEnd: end, timerWait: 1}
@@ -383,7 +383,7 @@ func TestScrapeProcedureStatementsIntervalBoundaries(t *testing.T) {
 // the watermark is reset instead of hiding every later statement.
 func TestScrapeProcedureStatementsRestart(t *testing.T) {
 	proc := func(count int64) topProcedure {
-		return topProcedure{schemaName: "shop", name: "a", objectType: "procedure", countStar: count, sumTimerWait: count}
+		return topProcedure{schemaName: "shop", name: "a", objectType: "procedure", countStar: count, sumTimerWaitNs: count}
 	}
 	stmt := func(text string, end uint64) procedureStatement {
 		return procedureStatement{schemaName: "shop", name: "a", objectType: "procedure", sqlText: text, timerEnd: end, timerWait: 1}
@@ -415,4 +415,13 @@ func TestConfigValidate_ProcedureStatement(t *testing.T) {
 
 	cfg.TopProcedureCollection.DefinitionMaxLength = 0
 	require.ErrorContains(t, cfg.Validate(), "definition_max_length")
+}
+
+// The cumulative timers in events_statements_summary_by_program are BIGINT UNSIGNED picoseconds and
+// can exceed math.MaxInt64, which makes Scan into int64 fail for the whole query. Dividing in SQL
+// keeps every value in range, so the template must not select them raw.
+func TestTopProcedureTemplateDividesTimersInSQL(t *testing.T) {
+	for _, col := range []string{"sum_timer_wait", "sum_cpu_time", "max_timer_wait"} {
+		assert.Contains(t, topProcedureTemplate, "FLOOR(`"+col+"` / 1000)")
+	}
 }

@@ -491,10 +491,10 @@ type topProcedure struct {
 	name               string
 	objectType         string
 	countStar          int64
-	sumTimerWait       int64 // picoseconds
-	sumCPUTime         int64 // picoseconds
+	sumTimerWaitNs     int64 // nanoseconds, FLOOR(ps / 1000) in SQL so the unsigned column fits int64
+	sumCPUTimeNs       int64 // nanoseconds
 	sumErrors          int64
-	maxTimerWait       int64 // picoseconds
+	maxTimerWaitNs     int64 // nanoseconds
 	sumRowsAffected    int64
 	sumRowsExamined    int64
 	sumRowsSent        int64
@@ -1305,10 +1305,10 @@ func (c *mySQLClient) getTopProcedures(limit uint64) ([]topProcedure, error) {
 			&p.name,
 			&p.objectType,
 			&p.countStar,
-			&p.sumTimerWait,
-			&p.sumCPUTime,
+			&p.sumTimerWaitNs,
+			&p.sumCPUTimeNs,
 			&p.sumErrors,
-			&p.maxTimerWait,
+			&p.maxTimerWaitNs,
 			&p.sumRowsAffected,
 			&p.sumRowsExamined,
 			&p.sumRowsSent,
