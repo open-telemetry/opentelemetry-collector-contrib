@@ -282,7 +282,7 @@ require (
 	go.opentelemetry.io/build-tools v0.31.0 // indirect
 	go.opentelemetry.io/build-tools/checkapi v0.31.0 // indirect
 	go.opentelemetry.io/build-tools/checkfile v0.31.0 // indirect
-	go.opentelemetry.io/build-tools/chloggen v0.31.0 // indirect
+	go.opentelemetry.io/build-tools/chloggen v0.31.1-0.20261209205948-9fca52716ddc // indirect
 	go.opentelemetry.io/build-tools/crosslink v0.31.0 // indirect
 	go.opentelemetry.io/build-tools/githubgen v0.31.0 // indirect
 	go.opentelemetry.io/build-tools/issuegenerator v0.31.0 // indirect

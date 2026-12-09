@@ -26,7 +26,10 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth"
 )
 
-var errServerAuthConfigRequired = errors.New("azure_auth server authentication requires server.issuer_url and server.audience")
+var (
+	errServerAuthConfigRequired = errors.New("azure_auth server authentication requires server.issuer_url and server.audience")
+	errInvalidToken             = errors.New("unauthorized: invalid token")
+)
 
 type configServer struct {
 	issuerURL string
@@ -293,7 +296,10 @@ func (a *authenticator) Authenticate(ctx context.Context, headers map[string][]s
 	}
 
 	if err = a.verifier.Verify(ctx, authFormat[1]); err != nil {
-		return ctx, fmt.Errorf("unauthorized: invalid token: %w", err)
+		// The verifier's error can carry the key endpoint's URL, address and
+		// response. It is logged and must not be returned to the client.
+		a.logger.Warn("Authentication failed: token verification failed", zap.Error(err))
+		return ctx, errInvalidToken
 	}
 
 	return ctx, nil
