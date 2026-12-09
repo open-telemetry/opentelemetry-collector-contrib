@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
@@ -39,7 +40,7 @@ type Config struct {
 	// The fully qualified resource name of the Pubsub topic
 	Topic string `mapstructure:"topic"`
 	// Compression of the payload (only gzip or is supported, no compression is the default)
-	Compression string `mapstructure:"compression"`
+	Compression configcompression.Type `mapstructure:"compression"`
 	// Watermark defines the watermark (the ce-time attribute on the message) behavior
 	Watermark WatermarkConfig `mapstructure:"watermark"`
 	// Ordering configures the ordering keys
@@ -85,8 +86,8 @@ func (config *Config) Validate() error {
 	if !topicMatcher.MatchString(config.Topic) {
 		errors = multierr.Append(errors, fmt.Errorf("topic '%s' is not a valid format, use 'projects/<project_id>/topics/<name>'", config.Topic))
 	}
-	if _, err := config.parseCompression(); err != nil {
-		errors = multierr.Append(errors, err)
+	if config.Compression != "" && config.Compression != configcompression.TypeGzip {
+		errors = multierr.Append(errors, fmt.Errorf("compression %v is not supported.  supported compression formats include [gzip]", config.Compression))
 	}
 	errors = multierr.Append(errors, config.Watermark.validate())
 	errors = multierr.Append(errors, config.Ordering.validate())
@@ -106,16 +107,6 @@ func (cfg *OrderingConfig) validate() error {
 		return errors.New("'from_resource_attribute' is required if ordering is enabled")
 	}
 	return nil
-}
-
-func (config *Config) parseCompression() (compression, error) {
-	switch config.Compression {
-	case "gzip":
-		return gZip, nil
-	case "":
-		return uncompressed, nil
-	}
-	return uncompressed, fmt.Errorf("compression %v is not supported.  supported compression formats include [gzip]", config.Compression)
 }
 
 func (config *WatermarkConfig) parseWatermarkBehavior() (WatermarkBehavior, error) {

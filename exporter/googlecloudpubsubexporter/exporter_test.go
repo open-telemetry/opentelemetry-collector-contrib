@@ -4,8 +4,11 @@
 package googlecloudpubsubexporter
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -279,7 +282,8 @@ func TestExporterClientError(t *testing.T) {
 	cfg.Topic = defaultTopic
 	require.NoError(t, cfg.Validate())
 
-	exporter := ensureExporter(exportertest.NewNopSettings(metadata.Type), cfg)
+	exporter, err := ensureExporter(exportertest.NewNopSettings(metadata.Type), cfg)
+	require.NoError(t, err)
 	exporter.makeClient = func(context.Context, *Config, string) (publisherClient, error) {
 		return nil, errors.New("something went wrong")
 	}
@@ -362,7 +366,8 @@ func TestExporterStartError(t *testing.T) {
 
 			require.NoError(t, cfg.Validate())
 
-			exporter := ensureExporter(exportertest.NewNopSettings(metadata.Type), cfg)
+			exporter, err := ensureExporter(exportertest.NewNopSettings(metadata.Type), cfg)
+			require.NoError(t, err)
 			publisher := &mockPublisher{}
 			exporter.makeClient = func(context.Context, *Config, string) (publisherClient, error) {
 				return publisher, nil
@@ -371,7 +376,7 @@ func TestExporterStartError(t *testing.T) {
 				return uuid.Parse(defaultUUID)
 			}
 
-			err := exporter.start(t.Context(), &mockHost{})
+			err = exporter.start(t.Context(), &mockHost{})
 			assert.Equal(t, tc.expected, err.Error())
 			t.Cleanup(func() { assert.NoError(t, exporter.shutdown(t.Context())) })
 		})
@@ -683,6 +688,44 @@ func TestExporterWithOrdering(t *testing.T) {
 
 // Helpers
 
+func TestExporterCompressedPayload(t *testing.T) {
+	logs := plog.NewLogs()
+	records := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+	for range 100 {
+		records.AppendEmpty().Body().SetStr("some log message")
+	}
+	expected, err := (&plog.ProtoMarshaler{}).MarshalLogs(logs)
+	require.NoError(t, err)
+
+	t.Run("gzip", func(t *testing.T) {
+		exporter, publisher := newTestExporter(t, func(config *Config) {
+			config.Compression = "gzip"
+		})
+		require.NoError(t, exporter.consumeLogs(t.Context(), logs))
+		require.Len(t, publisher.requests, 1)
+
+		message := publisher.requests[0].Messages[0]
+		assert.Equal(t, "gzip", message.Attributes["content-encoding"])
+		assert.Less(t, len(message.Data), len(expected))
+
+		reader, err := gzip.NewReader(bytes.NewReader(message.Data))
+		require.NoError(t, err)
+		actual, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		assert.Equal(t, expected, actual)
+	})
+
+	t.Run("uncompressed", func(t *testing.T) {
+		exporter, publisher := newTestExporter(t)
+		require.NoError(t, exporter.consumeLogs(t.Context(), logs))
+		require.Len(t, publisher.requests, 1)
+
+		message := publisher.requests[0].Messages[0]
+		assert.NotContains(t, message.Attributes, "content-encoding")
+		assert.Equal(t, expected, message.Data)
+	})
+}
+
 func newTestExporter(t *testing.T, options ...func(*Config)) (*pubsubExporter, *mockPublisher) {
 	t.Helper()
 
@@ -695,7 +738,8 @@ func newTestExporter(t *testing.T, options ...func(*Config)) (*pubsubExporter, *
 	}
 	require.NoError(t, cfg.Validate())
 
-	exporter := ensureExporter(exportertest.NewNopSettings(metadata.Type), cfg)
+	exporter, err := ensureExporter(exportertest.NewNopSettings(metadata.Type), cfg)
+	require.NoError(t, err)
 	publisher := &mockPublisher{}
 	exporter.makeClient = func(context.Context, *Config, string) (publisherClient, error) {
 		return publisher, nil
