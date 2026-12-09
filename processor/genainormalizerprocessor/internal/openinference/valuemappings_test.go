@@ -19,12 +19,12 @@ func TestTransform_OperationName(t *testing.T) {
 	}{
 		{"LLM", "LLM", "chat"},
 		{"EMBEDDING", "EMBEDDING", "embeddings"},
-		{"CHAIN", "CHAIN", "invoke_agent"},
+		{"CHAIN (unmapped)", "CHAIN", "CHAIN"},
 		{"RETRIEVER", "RETRIEVER", "retrieval"},
 		{"RERANKER", "RERANKER", "retrieval"},
 		{"TOOL", "TOOL", "execute_tool"},
 		{"AGENT", "AGENT", "invoke_agent"},
-		{"PROMPT", "PROMPT", "text_completion"},
+		{"PROMPT (unmapped)", "PROMPT", "PROMPT"},
 
 		// Case-insensitivity.
 		{"lowercase", "llm", "chat"},

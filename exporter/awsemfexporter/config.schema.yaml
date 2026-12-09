@@ -139,7 +139,7 @@ properties:
       attributes to telemetry attributes. "Enabled" - A boolean field to enable/disable
       this option. Default is `false`. If enabled, all the resource attributes will
       be converted to metric labels by default.
-    $ref: /pkg/resourcetotelemetry.settings
+    $ref: /pkg/resourcetotelemetry.config
   retain_initial_value_of_delta_metric:
     description: RetainInitialValueOfDeltaMetric is the flag to signal that the initial
       value of a metric is a valid datapoint. The default behavior is that the first
