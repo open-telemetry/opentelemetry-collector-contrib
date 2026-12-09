@@ -57,7 +57,7 @@ The SQL Query Receiver uses custom SQL queries to generate logs and/or metrics f
 - `driver` (required): The name of the database driver: one of _postgres_, _mysql_, _snowflake_, _sqlserver_, _azuresql_, _hdb_ (SAP
   HANA), _oracle_ (Oracle DB), _tds_ (SapASE/Sybase), _clickhouse_.
 - `queries` (required): A list of queries, where a query is a sql statement and one or more `logs` and/or `metrics` sections (details below).
-- `collection_interval`(optional): The time interval between query executions. Defaults to _10s_.
+- `collection_interval`(optional): The time interval between query executions. Defaults to _60s_.
 - `initial_delay` (default = `1s`): defines how long this receiver waits before starting.
 - `timeout` (optional, default = `0s`): the maximum duration a single query execution is allowed to take before it is
   cancelled. This prevents collection from blocking indefinitely when, for example, a queried table or relation is
@@ -250,6 +250,10 @@ To prevent reading the same rows on every collection interval, use a parameteriz
 together with the `tracking_start_value` and `tracking_column` configuration properties.
 The receiver will use the configured `tracking_start_value` as the value for the query parameter when running the query for the first time.
 After each query run, the receiver will store the value of the `tracking_column` from the last row of the result set and use it as the value for the query parameter on next collection interval. To prevent duplicate log downloads, make sure to sort the query results in ascending order by the tracking_column value.
+
+The `tracking_column` must match the column name as returned by the database, including letter case.
+For example, SQL Server returns column names as declared in the table, and Oracle returns unquoted names in upper case.
+If the column is not found in a row, or its value is NULL, an error is reported and the previous tracking value is kept.
 
 Note that the notation for the parameter depends on the database backend. For example in MySQL this is `?`, in PostgreSQL this is `$1`, in Oracle this is any string identifier starting with a colon `:`, for example `:my_parameter`.
 

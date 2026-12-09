@@ -117,10 +117,10 @@ The following settings can be optionally configured:
   - `interval`: (default = 1s) How frequently to commit updated offsets. Ineffective unless auto-commit is enabled
 - `message_marking`:
   - `after`: (default = false) If true, the messages are marked after the pipeline execution
-  - `on_error`: (default = false) If false, only the successfully processed messages are marked. This applies to non-permanent errors.
-    **Note: when `error_backoff` is enabled, the failed record is automatically retried on the next poll cycle once all retries are exhausted. Without `error_backoff`, the partition remains paused until a rebalance occurs.**
-  - `on_permanent_error`: (default = value of `on_error`) If false, messages that generate permanent errors are not marked. If true, messages that generate permanent errors are marked.
-    **Note: this can block the entire partition in case a message processing returns a permanent error. Permanent errors are not retried via `error_backoff`, but the uncommitted message will be reprocessed after a rebalance.**
+  - `on_error`: (default = false) If true, mark messages with retryable failures. When `error_backoff` is enabled, the receiver retries before it applies the marking settings. If the message stays unmarked, the receiver retries it on the next poll. Without `error_backoff`, an unmarked message pauses the partition until a rebalance.
+  - `on_permanent_error`: (default = value of `on_error`) If true, mark messages with only permanent failures. These messages skip `error_backoff`. If the message stays unmarked, the partition stays paused until a rebalance.
+
+  When `after` is true and a message has both kinds of failure, the receiver applies `error_backoff` if enabled and marks the message only if both settings allow it.
 - `partition_processing`:
   - `independent` (default = false): Process each assigned topic partition sequentially in its own worker so a blocked partition does not block polling healthy partitions. Requires `autocommit.enable` to be true.
   - `max_prefetch`:

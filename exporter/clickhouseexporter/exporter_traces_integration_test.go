@@ -6,9 +6,11 @@
 package clickhouseexporter
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/proto"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
@@ -16,20 +18,55 @@ import (
 )
 
 func testTracesExporter(t *testing.T, endpoint string) {
-	exporter := newTestTracesExporter(t, endpoint)
-	verifyExportTraces(t, exporter)
+	exporter := newTestTracesExporter(t, endpoint, false)
+	verifyTracesIndexType(t, exporter)
+	verifyExportTraces(t, exporter, false)
 }
 
-func newTestTracesExporter(t *testing.T, dsn string, fns ...func(*Config)) *tracesExporter {
+func testTracesExporterSchemaFeatures(t *testing.T, endpoint string) {
+	overrideTracesTableName := func(config *Config) {
+		config.TracesTableName = "otel_traces_schema_features"
+	}
+	exporter := newTestTracesExporter(t, endpoint, true, overrideTracesTableName)
+	verifyExportTraces(t, exporter, true)
+}
+
+// verifyTracesIndexType checks that the version-gated index set was created on the server:
+// text indexes on ClickHouse 26.2+, bloom_filter indexes on older versions.
+func verifyTracesIndexType(t *testing.T, exporter *tracesExporter) {
+	sv, err := exporter.db.ServerVersion()
+	require.NoError(t, err)
+
+	expectedType := "bloom_filter"
+	if proto.CheckMinVersion(versionFullTextSearch, sv.Version) {
+		expectedType = "text"
+	}
+
+	var actualType string
+	row := exporter.db.QueryRow(t.Context(),
+		"SELECT type FROM system.data_skipping_indices WHERE database = ? AND table = ? AND name = 'idx_trace_id'",
+		exporter.cfg.database(), exporter.cfg.TracesTableName)
+	require.NoError(t, row.Scan(&actualType))
+	require.Equal(t, expectedType, actualType, "server version %s", sv.Version)
+}
+
+func newTestTracesExporter(t *testing.T, dsn string, testSchemaFeatures bool, fns ...func(*Config)) *tracesExporter {
 	exporter := newTracesExporter(zaptest.NewLogger(t), withTestExporterConfig(fns...)(dsn))
 
 	require.NoError(t, exporter.start(t.Context(), nil))
+	require.True(t, exporter.schemaFeatures.ScopeAttributes, "ScopeAttributes column should be detected on a newly created table")
+
+	// Tests the schema feature flags by disabling newer columns. The insert logic should adapt.
+	if testSchemaFeatures {
+		exporter.schemaFeatures.ScopeAttributes = false
+		exporter.renderInsertTracesSQL()
+	}
 
 	t.Cleanup(func() { _ = exporter.shutdown(t.Context()) })
 	return exporter
 }
 
-func verifyExportTraces(t *testing.T, exporter *tracesExporter) {
+func verifyExportTraces(t *testing.T, exporter *tracesExporter, testSchemaFeatures bool) {
 	pushConcurrentlyNoError(t, func() error {
 		return exporter.pushTraceData(t.Context(), simpleTraces(5000))
 	})
@@ -46,6 +83,7 @@ func verifyExportTraces(t *testing.T, exporter *tracesExporter) {
 		ResourceAttributes map[string]string   `ch:"ResourceAttributes"`
 		ScopeName          string              `ch:"ScopeName"`
 		ScopeVersion       string              `ch:"ScopeVersion"`
+		ScopeAttributes    map[string]string   `ch:"ScopeAttributes"`
 		SpanAttributes     map[string]string   `ch:"SpanAttributes"`
 		Duration           uint64              `ch:"Duration"`
 		StatusCode         string              `ch:"StatusCode"`
@@ -73,6 +111,9 @@ func verifyExportTraces(t *testing.T, exporter *tracesExporter) {
 		},
 		ScopeName:    "io.opentelemetry.contrib.clickhouse",
 		ScopeVersion: "1.0.0",
+		ScopeAttributes: map[string]string{
+			"lib": "clickhouse",
+		},
 		SpanAttributes: map[string]string{
 			"service.name": "v",
 		},
@@ -104,7 +145,11 @@ func verifyExportTraces(t *testing.T, exporter *tracesExporter) {
 		},
 	}
 
-	row := exporter.db.QueryRow(t.Context(), "SELECT * FROM otel_int_test.otel_traces")
+	if testSchemaFeatures {
+		expectedTrace.ScopeAttributes = map[string]string{}
+	}
+
+	row := exporter.db.QueryRow(t.Context(), fmt.Sprintf("SELECT * FROM %q.%q", exporter.cfg.database(), exporter.cfg.TracesTableName))
 	require.NoError(t, row.Err())
 
 	var actualTrace trace

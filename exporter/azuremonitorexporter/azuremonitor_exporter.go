@@ -5,6 +5,9 @@ package azuremonitorexporter // import "github.com/open-telemetry/opentelemetry-
 
 import (
 	"context"
+	"fmt"
+	"sync/atomic"
+	"time"
 
 	"github.com/microsoft/ApplicationInsights-Go/appinsights"
 	"go.opentelemetry.io/collector/component"
@@ -23,6 +26,10 @@ type azureMonitorExporter struct {
 	settings         component.TelemetrySettings
 	logger           *zap.Logger
 	packer           *metricPacker
+
+	// users counts the signal exporters (traces, metrics, logs) that share
+	// this instance and its transport channel. See newSharedShutdown.
+	users atomic.Int32
 }
 
 func (exporter *azureMonitorExporter) Start(ctx context.Context, host component.Host) (err error) {
@@ -48,11 +55,26 @@ func (exporter *azureMonitorExporter) Start(ctx context.Context, host component.
 	return nil
 }
 
-func (exporter *azureMonitorExporter) Shutdown(_ context.Context) (err error) {
-	if exporter.transportChannel != nil {
-		exporter.transportChannel.Close(exporter.config.ShutdownTimeout)
+func (exporter *azureMonitorExporter) Shutdown(ctx context.Context) error {
+	if exporter.transportChannel == nil {
+		return nil
 	}
 
+	// Close sends what is still buffered. The channel it returns is closed
+	// once everything has been submitted, so wait for it, up to shutdown_timeout.
+	done := exporter.transportChannel.Close(exporter.config.ShutdownTimeout)
+	if done == nil {
+		return nil
+	}
+	timer := time.NewTimer(exporter.config.ShutdownTimeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		exporter.logger.Warn("Timed out waiting for buffered telemetry to be sent", zap.Duration("shutdown_timeout", exporter.config.ShutdownTimeout))
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	return nil
 }
 
@@ -103,6 +125,7 @@ func (exporter *azureMonitorExporter) consumeMetrics(_ context.Context, metricDa
 
 type traceVisitor struct {
 	processed int
+	failed    int
 	err       error
 	exporter  *azureMonitorExporter
 }
@@ -120,9 +143,13 @@ func (v *traceVisitor) visit(
 	}
 	envelopes, err := spanToEnvelopes(resource, scope, span, v.exporter.config.SpanEventsEnabled, httpSuccessConfig, &v.exporter.config.TagMappings, v.exporter.logger)
 	if err != nil {
-		// record the error and short-circuit
-		v.err = consumererror.NewPermanent(err)
-		return false
+		// Record the error and keep going. With batching, the spans after
+		// this one can come from other, unrelated requests.
+		if v.err == nil {
+			v.err = err
+		}
+		v.failed++
+		return true
 	}
 
 	for _, envelope := range envelopes {
@@ -151,5 +178,8 @@ func (exporter *azureMonitorExporter) consumeTraces(_ context.Context, traceData
 		exporter.transportChannel.Flush()
 	}
 
-	return visitor.err
+	if visitor.err != nil {
+		return consumererror.NewPermanent(fmt.Errorf("failed to convert %d of %d spans: %w", visitor.failed, spanCount, visitor.err))
+	}
+	return nil
 }

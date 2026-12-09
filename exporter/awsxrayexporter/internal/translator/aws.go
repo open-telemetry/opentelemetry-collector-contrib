@@ -118,6 +118,15 @@ func makeAws(attributes map[string]pcommon.Value, resource pcommon.Resource, log
 		operation = awsOperation.Str()
 	} else if rpcMethod, ok := attributes[string(conventions.RPCMethodKey)]; ok {
 		operation = rpcMethod.Str()
+		if metadata.ExporterAwsxrayEmitV1RPCConventionsFeatureGate.IsEnabled() {
+			// Migrated AWS SDK instrumentation emits Service/Operation in rpc.method.
+			// X-Ray needs only the operation name.
+			if system, ok := attributes[string(conventions.RPCSystemNameKey)]; ok && system.Str() == awsAPIRPCSystem {
+				if _, method, ok := strings.Cut(operation, "/"); ok && method != "" {
+					operation = method
+				}
+			}
+		}
 	}
 
 	for key, value := range attributes {
@@ -152,8 +161,17 @@ func makeAws(attributes map[string]pcommon.Value, resource pcommon.Resource, log
 
 	// Favor Semantic Conventions for specific SQS and DynamoDB attributes.
 	// TODO: Remove "messaging.url" fallback when exporter.awsxray.DontEmitV0HTTPNetworkConventions is removed.
-	if !metadata.ExporterAwsxrayDontEmitV0HTTPNetworkConventionsFeatureGate.IsEnabled() {
+	// Python's boto3sqs instrumentation still reports the queue URL only as messaging.url, so it stays
+	// supported for SQS messaging spans even when DontEmitV0 is enabled.
+	if !metadata.ExporterAwsxrayDontEmitV0HTTPNetworkConventionsFeatureGate.IsEnabled() || isSQSMessaging(attributes) {
 		if value, ok := attributes["messaging.url"]; ok {
+			queueURL = value.Str()
+		}
+	}
+	// aws.sqs.queue.url is the current convention for the SQS queue URL; with EmitV1 it wins
+	// over both messaging.url and the X-Ray specific aws.queue_url/aws.queue.url attributes.
+	if metadata.ExporterAwsxrayEmitV1HTTPNetworkConventionsFeatureGate.IsEnabled() {
+		if value, ok := attributes[string(conventions.AWSSQSQueueURLKey)]; ok {
 			queueURL = value.Str()
 		}
 	}
@@ -339,4 +357,10 @@ func parseLogGroup(arn string) string {
 	}
 
 	return arn
+}
+
+// isSQSMessaging reports whether the span describes Amazon SQS messaging.
+func isSQSMessaging(attributes map[string]pcommon.Value) bool {
+	system, ok := attributes[string(conventions.MessagingSystemKey)]
+	return ok && (system.Str() == conventions.MessagingSystemAWSSQS.Value.AsString() || system.Str() == "aws.sqs" || system.Str() == "AmazonSQS")
 }
