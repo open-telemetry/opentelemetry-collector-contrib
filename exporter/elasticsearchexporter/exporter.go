@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/elastic/go-docappender/v2"
@@ -49,6 +50,10 @@ type elasticsearchExporter struct {
 	spanEventDocumentRouters [NumMappingModes]documentRouter
 
 	telemetryBuilder *metadata.TelemetryBuilder
+
+	// requestSizes is only used with the
+	// exporter.elasticsearch.ExactBatchSizing feature gate.
+	requestSizes requestSizeEstimator
 
 	defaultHistogramMapping      datapoints.HistogramMapping
 	cumulativeHistogramSupported bool
@@ -122,23 +127,48 @@ func (e *elasticsearchExporter) Shutdown(ctx context.Context) error {
 }
 
 func (e *elasticsearchExporter) pushLogsData(ctx context.Context, ld plog.Logs) error {
-	defaultMappingMode, err := e.getRequestMappingMode(ctx)
-	if err != nil {
-		return err
-	}
 	mappingModeSessions := mappingModeSessions{indexers: &e.bulkIndexers.modes}
 	defer mappingModeSessions.End()
 
-	var errs []error
+	errs, err := e.encodeLogs(ctx, ld, mappingModeSessions.documentAdder)
+	if err != nil {
+		return err
+	}
+
+	if err := mappingModeSessions.Flush(ctx); err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// encodeLogs encodes the log records into documents, and adds every document
+// to the documentAdder that adderFor returns for its mapping mode.
+//
+// It returns the errors of the log records that could not be encoded or
+// added, which do not prevent the other log records from being processed. If
+// the error that it returns is not nil, then processing was aborted.
+func (e *elasticsearchExporter) encodeLogs(
+	ctx context.Context,
+	ld plog.Logs,
+	adderFor documentAdderFunc,
+) (errs []error, err error) {
+	defaultMappingMode, err := e.getRequestMappingMode(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	for _, rl := range ld.ResourceLogs().All() {
 		resource := rl.Resource()
 		for _, ill := range rl.ScopeLogs().All() {
 			scope := ill.Scope()
 			mappingMode, err := e.getScopeMappingMode(scope, defaultMappingMode)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			session := mappingModeSessions.StartSession(ctx, mappingMode)
+			session := adderFor(ctx, mappingMode)
 			router := e.documentRouters[int(mappingMode)]
 			encoder := e.documentEncoders[int(mappingMode)]
 
@@ -153,7 +183,7 @@ func (e *elasticsearchExporter) pushLogsData(ctx context.Context, ld plog.Logs) 
 			for _, lr := range ill.LogRecords().All() {
 				if err := e.pushLogRecord(ctx, router, encoder, ec, lr, session); err != nil {
 					if cerr := ctx.Err(); cerr != nil {
-						return cerr
+						return nil, cerr
 					}
 
 					if errors.Is(err, ErrInvalidTypeForBodyMapMode) {
@@ -166,14 +196,7 @@ func (e *elasticsearchExporter) pushLogsData(ctx context.Context, ld plog.Logs) 
 			}
 		}
 	}
-
-	if err := mappingModeSessions.Flush(ctx); err != nil {
-		if cerr := ctx.Err(); cerr != nil {
-			return cerr
-		}
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
+	return errs, nil
 }
 
 func (e *elasticsearchExporter) pushLogRecord(
@@ -182,7 +205,7 @@ func (e *elasticsearchExporter) pushLogRecord(
 	encoder documentEncoder,
 	ec encodingContext,
 	record plog.LogRecord,
-	bulkIndexerSession bulkIndexerSession,
+	bulkIndexerSession documentAdder,
 ) error {
 	ctrl := extractControlAttrs(record.Attributes(), e.config.LogsDynamicID.Enabled, e.config.LogsDynamicPipeline.Enabled)
 	if ctrl.noindex {
@@ -484,25 +507,49 @@ func (e *elasticsearchExporter) pushTraceData(
 	ctx context.Context,
 	td ptrace.Traces,
 ) error {
-	// Get the partioner key from the context
-	// Decode the key to get the info
-	defaultMappingMode, err := e.getRequestMappingMode(ctx)
-	if err != nil {
-		return err
-	}
 	sessions := mappingModeSessions{indexers: &e.bulkIndexers.modes}
 	defer sessions.End()
 
-	var errs []error
+	errs, err := e.encodeTraces(ctx, td, sessions.documentAdder)
+	if err != nil {
+		return err
+	}
+
+	if err := sessions.Flush(ctx); err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// encodeTraces encodes the spans and their events into documents, and adds
+// every document to the documentAdder that adderFor returns for its mapping
+// mode.
+//
+// It returns the errors of the spans and span events that could not be
+// encoded or added, which do not prevent the other ones from being processed.
+// If the error that it returns is not nil, then processing was aborted.
+func (e *elasticsearchExporter) encodeTraces(
+	ctx context.Context,
+	td ptrace.Traces,
+	adderFor documentAdderFunc,
+) (errs []error, err error) {
+	defaultMappingMode, err := e.getRequestMappingMode(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	for _, il := range td.ResourceSpans().All() {
 		resource := il.Resource()
 		for _, scopeSpan := range il.ScopeSpans().All() {
 			scope := scopeSpan.Scope()
 			mappingMode, err := e.getScopeMappingMode(scope, defaultMappingMode)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			session := sessions.StartSession(ctx, mappingMode)
+			session := adderFor(ctx, mappingMode)
 			router := e.documentRouters[int(mappingMode)]
 			spanEventRouter := e.spanEventDocumentRouters[int(mappingMode)]
 			encoder := e.documentEncoders[int(mappingMode)]
@@ -518,7 +565,7 @@ func (e *elasticsearchExporter) pushTraceData(
 			for _, span := range scopeSpan.Spans().All() {
 				if err := e.pushTraceRecord(ctx, router, encoder, ec, span, session); err != nil {
 					if cerr := ctx.Err(); cerr != nil {
-						return cerr
+						return nil, cerr
 					}
 					errs = append(errs, err)
 				}
@@ -530,14 +577,7 @@ func (e *elasticsearchExporter) pushTraceData(
 			}
 		}
 	}
-
-	if err := sessions.Flush(ctx); err != nil {
-		if cerr := ctx.Err(); cerr != nil {
-			return cerr
-		}
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
+	return errs, nil
 }
 
 func (e *elasticsearchExporter) pushTraceRecord(
@@ -546,7 +586,7 @@ func (e *elasticsearchExporter) pushTraceRecord(
 	encoder documentEncoder,
 	ec encodingContext,
 	span ptrace.Span,
-	bulkIndexerSession bulkIndexerSession,
+	bulkIndexerSession documentAdder,
 ) error {
 	ctrl := extractControlAttrs(span.Attributes(), e.config.TracesDynamicID.Enabled, false)
 	if ctrl.noindex {
@@ -574,7 +614,7 @@ func (e *elasticsearchExporter) pushSpanEvent(
 	ec encodingContext,
 	span ptrace.Span,
 	spanEvent ptrace.SpanEvent,
-	bulkIndexerSession bulkIndexerSession,
+	bulkIndexerSession documentAdder,
 ) error {
 	ctrl := extractControlAttrs(spanEvent.Attributes(), e.config.TracesDynamicID.Enabled, false)
 	if ctrl.noindex {
@@ -763,6 +803,17 @@ func (*elasticsearchExporter) pushProfileRecord(
 	})
 }
 
+// documentAdder is the destination of encoded documents.
+type documentAdder interface {
+	// Add adds an encoded document. The document is consumed by Add, unless
+	// an error is returned.
+	Add(ctx context.Context, index, docID, pipeline string, document io.WriterTo, dynamicTemplates map[string]string, action string) error
+}
+
+// documentAdderFunc returns the destination of the documents that are
+// encoded with the given mapping mode.
+type documentAdderFunc func(ctx context.Context, mappingMode MappingMode) documentAdder
+
 // mappingModeSessions holds mapping-mode specific bulk indexer sessions.
 type mappingModeSessions struct {
 	indexers *[NumMappingModes]bulkIndexer
@@ -783,6 +834,12 @@ func (s *mappingModeSessions) StartSession(ctx context.Context, mappingMode Mapp
 	s.sessions[mappingMode] = session
 	s.sessionList = append(s.sessionList, session)
 	return session
+}
+
+// documentAdder returns the session for the given mapping mode, starting it if
+// it has not yet been started. It is a documentAdderFunc.
+func (s *mappingModeSessions) documentAdder(ctx context.Context, mappingMode MappingMode) documentAdder {
+	return s.StartSession(ctx, mappingMode)
 }
 
 // sessionList holds a list of bulkIndexerSession instances.
