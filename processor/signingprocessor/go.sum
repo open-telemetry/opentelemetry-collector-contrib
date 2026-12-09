@@ -144,6 +144,8 @@ go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261203103250-
 go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261203103250-3502ec9ed331/go.mod h1:zwTpGEGVwOfek57zZ3PwaGfZaqW7K8d0i7QvxnuIlVs=
 go.opentelemetry.io/collector/config/configopaque v1.72.1-0.20261203103250-3502ec9ed331 h1:aoSNHiw+uowJDNhU8i2cs2GiTz1yusvWsax8tZ3VhEg=
 go.opentelemetry.io/collector/config/configopaque v1.72.1-0.20261203103250-3502ec9ed331/go.mod h1:kMyEGzjD/rNtsC0r3wiBq1NFJ8ot62vwYwwJcv8gcoo=
+go.opentelemetry.io/collector/config/configretry v1.72.1-0.20261203103250-3502ec9ed331 h1:gOH+ytJ4AQTLSaowc60LDnEnTiwwcZo5fU8ZYi1kgs0=
+go.opentelemetry.io/collector/config/configretry v1.72.1-0.20261203103250-3502ec9ed331/go.mod h1:Y2Kdgd0HFBXYbGqUUUWGDLYviRHgl9aJVSyDfFYY7U8=
 go.opentelemetry.io/collector/confmap v1.72.1-0.20261203103250-3502ec9ed331 h1:PfxIfXgJsad9q8ASYyW0UEaMD8E+7wBL39KaFzQBK8E=
 go.opentelemetry.io/collector/confmap v1.72.1-0.20261203103250-3502ec9ed331/go.mod h1:n1wT/FG7sop5kMM+ApX8jJedclYO/7Gvqfnkgf+PAwE=
 go.opentelemetry.io/collector/consumer v1.72.1-0.20261203103250-3502ec9ed331 h1:U1U6p7/E6iu1Tc2hAKuMIC35fy+V2YN4tUjuNx6kYqo=

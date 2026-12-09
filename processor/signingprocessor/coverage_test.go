@@ -46,6 +46,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configopaque"
+	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -353,6 +354,32 @@ func TestLoadConfig(t *testing.T) {
 			},
 		},
 		{
+			id: component.NewIDWithName(component.MustNewType("signing"), "bao_retry"),
+			expected: &Config{
+				Algorithm:      "RS256",
+				CertificateRef: "fingerprint",
+				KeySource: KeySourceConfig{
+					Type: KeySourceBao,
+					Bao: &BaoKeyConfig{
+						Address:    "https://bao.example.com",
+						SecretPath: "signing",
+						SecretConfig: SecretConfig{
+							Certificate: "certificate",
+							PrivateKey:  "private_key",
+						},
+					},
+					RetryOnFailure: configretry.BackOffConfig{
+						Enabled:             true,
+						InitialInterval:     time.Second,
+						MaxInterval:         10 * time.Second,
+						MaxElapsedTime:      2 * time.Minute,
+						Multiplier:          2,
+						RandomizationFactor: 0.2,
+					},
+				},
+			},
+		},
+		{
 			id: component.NewIDWithName(component.MustNewType("signing"), "hmac"),
 			expected: &Config{
 				Algorithm:      "HMAC-SHA256",
@@ -374,6 +401,9 @@ func TestLoadConfig(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, sub.Unmarshal(cfg))
 
+			if tt.expected.KeySource.RetryOnFailure == (configretry.BackOffConfig{}) {
+				tt.expected.KeySource.RetryOnFailure = configretry.NewDefaultBackOffConfig()
+			}
 			assert.Equal(t, tt.expected, cfg)
 		})
 	}
