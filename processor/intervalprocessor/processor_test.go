@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/processor/processortest"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetrictest"
@@ -155,4 +156,25 @@ func TestFlushOnShutdown(t *testing.T) {
 	expectedExportData, err := golden.ReadMetrics(filepath.Join(dir, "output.yaml"))
 	require.NoError(t, err)
 	require.NoError(t, pmetrictest.CompareMetrics(expectedExportData, allMetrics[1]))
+}
+
+func TestMetricMetadataIsPreserved(t *testing.T) {
+	t.Parallel()
+
+	next := &consumertest.MetricsSink{}
+	p := newProcessor(&Config{Interval: time.Hour}, zap.NewNop(), next)
+
+	md := pmetric.NewMetrics()
+	m := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	m.SetName("test_metric")
+	m.Metadata().PutStr("prometheus.type", "unknown")
+	m.SetEmptyGauge().DataPoints().AppendEmpty().SetDoubleValue(1)
+
+	require.NoError(t, p.ConsumeMetrics(t.Context(), md))
+	p.exportMetrics(t.Context())
+
+	allMetrics := next.AllMetrics()
+	require.Len(t, allMetrics, 2)
+	exported := allMetrics[1].ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0)
+	require.Equal(t, map[string]any{"prometheus.type": "unknown"}, exported.Metadata().AsRaw())
 }
