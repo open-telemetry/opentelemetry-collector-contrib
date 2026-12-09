@@ -875,14 +875,14 @@ Sanitization examples:
 
 Version-specific span name rules:
 
-| Rule                                                             | Applies to `semconvVersion` |
-|------------------------------------------------------------------|-----------------------------|
-| An `_OTHER` `rpc.method` produces `{rpc.system.name}`            | `1.39.0` and later          |
-| A missing `rpc.method` produces `{rpc.system.name}`              | `1.39.0` and later          |
-| A fully-qualified `rpc.method` is not prefixed with the service  | `1.39.0` and later          |
-| `messaging.system.name` takes precedence over `messaging.system` | `1.45.0` and later          |
+| Rule                                                                | Applies to `semconvVersion` |
+|---------------------------------------------------------------------|-----------------------------|
+| An `_OTHER` `rpc.method` produces `{rpc.system.name}`               | `1.39.0` and later          |
+| A missing `rpc.method` produces `{rpc.system.name}`                 | `1.39.0` and later          |
+| A fully-qualified `rpc.method` is not prefixed with the service     | `1.39.0` and later          |
+| `messaging.system.name` is read, falling back to `messaging.system` | `1.45.0` and later          |
 
-Backward compatibility: `set_semconv_span_name` will also read the following deprecated attributes, mapping each to its current equivalent. Below `1.45.0`, `messaging.system` takes precedence over `messaging.system.name`; from `1.45.0`, the precedence is reversed:
+Backward compatibility: `set_semconv_span_name` will also read the following deprecated attributes, mapping each to its current equivalent. Below `1.45.0`, only `messaging.system` is read and `messaging.system.name` is ignored:
 
 | v1.45.0 Attribute            | Older attribute         |
 |------------------------------|-------------------------|

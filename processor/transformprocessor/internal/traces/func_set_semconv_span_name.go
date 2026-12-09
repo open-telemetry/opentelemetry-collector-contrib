@@ -250,11 +250,12 @@ func messagingSpanName(semconvVersion *semver.Version, span ptrace.Span) string 
 	return ""
 }
 
-// messagingSystem prefers the attribute name defined by the given semconv version
-// and falls back to the other name.
+// messagingSystem returns the messaging system attribute defined by the given semconv version.
+// Before 1.45.0, only `messaging.system` is read to preserve the existing behavior.
+// From 1.45.0, `messaging.system.name` is read, falling back to the deprecated `messaging.system`.
 func messagingSystem(semconvVersion *semver.Version, span ptrace.Span) (pcommon.Value, bool) {
 	if semconvVersion.LessThan(messagingSystemNameSemConvVersion) {
-		return attributeValue(span, "messaging.system", string(conventions.MessagingSystemNameKey))
+		return span.Attributes().Get("messaging.system")
 	}
 	return attributeValue(span, conventions.MessagingSystemNameKey, "messaging.system")
 }

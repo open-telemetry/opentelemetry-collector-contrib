@@ -937,12 +937,32 @@ func Test_messagingSpanName(t *testing.T) {
 			want: "aws_sqs",
 		},
 		{
-			name:           "semconv 1.44.0: only 'messaging.system.name' - falls back to 'messaging.system.name'",
+			name:           "semconv 1.44.0: only 'messaging.system.name' - ignored before 1.45.0",
 			semconvVersion: "1.44.0",
 			addAttributes: func(attrs pcommon.Map) {
 				attrs.PutStr("messaging.system.name", "aws.sqs")
 			},
-			want: "aws.sqs",
+			want: "",
+		},
+		{
+			name:           "semconv 1.43.0: only 'messaging.system.name' - ignored before 1.45.0",
+			semconvVersion: "1.43.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "kafka")
+				attrs.PutStr("messaging.operation.name", "process")
+				attrs.PutStr("messaging.destination.name", "orders")
+			},
+			want: "",
+		},
+		{
+			name:           "semconv 1.37.0: only 'messaging.system'",
+			semconvVersion: "1.37.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system", "kafka")
+				attrs.PutStr("messaging.operation.name", "process")
+				attrs.PutStr("messaging.destination.name", "orders")
+			},
+			want: "process orders",
 		},
 		{
 			name:           "semconv 1.44.0: both 'messaging.system' and 'messaging.system.name' - prioritizes 'messaging.system'",
@@ -979,8 +999,8 @@ func Test_messagingSpanName(t *testing.T) {
 			want: "aws.sqs",
 		},
 		{
-			name:           "semconv 1.44.0: operation and destination with 'messaging.system.name'",
-			semconvVersion: "1.44.0",
+			name:           "semconv 1.45.0: operation and destination with 'messaging.system.name'",
+			semconvVersion: "1.45.0",
 			addAttributes: func(attrs pcommon.Map) {
 				attrs.PutStr("messaging.system.name", "kafka")
 				attrs.PutStr("messaging.operation.name", "process")
