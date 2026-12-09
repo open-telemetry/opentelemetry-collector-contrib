@@ -567,6 +567,36 @@ func TestScrape_UtilizationExcludesReservedBlocks(t *testing.T) {
 	assert.Equal(t, 0.63, actual, "utilization should be Used/(Used+Free), not Used/Total")
 }
 
+func TestScrape_InodesUsage(t *testing.T) {
+	scraper, err := newFileSystemScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type), &Config{
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+	})
+	require.NoError(t, err)
+
+	scraper.partitions = func(context.Context, bool) ([]disk.PartitionStat, error) {
+		return []disk.PartitionStat{{Device: "/dev/hd4", Mountpoint: "/", Fstype: "jfs2"}}, nil
+	}
+	scraper.usage = func(context.Context, string) (*disk.UsageStat, error) {
+		return &disk.UsageStat{Total: 100, Used: 60, Free: 40, InodesTotal: 10, InodesUsed: 7, InodesFree: 3}, nil
+	}
+
+	require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
+	md, err := scraper.scrape(t.Context())
+	require.NoError(t, err)
+
+	metrics := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	m, err := findMetricByName(metrics, "system.filesystem.inodes.usage")
+	if !isUnix() {
+		require.Error(t, err)
+		return
+	}
+	require.NoError(t, err)
+	dps := m.Sum().DataPoints()
+	require.Equal(t, 2, dps.Len())
+	assert.Equal(t, int64(7), dps.At(0).IntValue())
+	assert.Equal(t, int64(3), dps.At(1).IntValue())
+}
+
 func TestTranslateMountpoint(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -646,5 +676,5 @@ func TestTranslateMountpoint(t *testing.T) {
 }
 
 func isUnix() bool {
-	return slices.Contains([]string{"linux", "darwin", "freebsd", "openbsd", "solaris"}, runtime.GOOS)
+	return slices.Contains([]string{"linux", "darwin", "freebsd", "openbsd", "netbsd", "solaris", "aix"}, runtime.GOOS)
 }
