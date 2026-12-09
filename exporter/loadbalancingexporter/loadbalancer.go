@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	defaultPort = "4317"
+	defaultPort     = "4317" // OTLP/gRPC
+	defaultHTTPPort = "4318" // OTLP/HTTP
 
 	// backendStartTimeout bounds the creation and start of the exporter for each new backend.
 	backendStartTimeout = 5 * time.Second
@@ -39,6 +40,9 @@ type loadBalancer struct {
 
 	res  resolver
 	ring *hashRing
+
+	// port is appended to backends that the resolver returns without one.
+	port string
 
 	componentFactory    componentFactory
 	exporters           map[string]*wrappedExporter
@@ -146,7 +150,13 @@ func newLoadBalancer(logger *zap.Logger, cfg component.Config, factory component
 		return nil, errNoResolver
 	}
 
+	port := defaultPort
+	if oCfg.Protocol.OTLPHTTP.HasValue() {
+		port = defaultHTTPPort
+	}
+
 	return &loadBalancer{
+		port:             port,
 		logger:           logger,
 		res:              res,
 		componentFactory: factory,
@@ -186,7 +196,7 @@ func (lb *loadBalancer) onBackendChanges(resolved []string) {
 	// left out of the ring until the resolver reports the next change in the backend set.
 	available := make([]string, 0, len(resolved))
 	for _, endpoint := range resolved {
-		if _, ok := running[endpointWithPort(endpoint)]; ok {
+		if _, ok := running[lb.endpointWithPort(endpoint)]; ok {
 			available = append(available, endpoint)
 		}
 	}
@@ -205,7 +215,7 @@ func (lb *loadBalancer) onBackendChanges(resolved []string) {
 func (lb *loadBalancer) startMissingExporters(endpoints []string, existing map[string]*wrappedExporter) map[string]*wrappedExporter {
 	added := make(map[string]*wrappedExporter)
 	for _, endpoint := range endpoints {
-		endpoint = endpointWithPort(endpoint)
+		endpoint = lb.endpointWithPort(endpoint)
 
 		if _, ok := existing[endpoint]; ok {
 			continue
@@ -243,9 +253,9 @@ func (lb *loadBalancer) startExporter(endpoint string) (*wrappedExporter, error)
 	return we, nil
 }
 
-func endpointWithPort(endpoint string) string {
+func (lb *loadBalancer) endpointWithPort(endpoint string) string {
 	if !strings.Contains(endpoint, ":") {
-		endpoint = fmt.Sprintf("%s:%s", endpoint, defaultPort)
+		endpoint = fmt.Sprintf("%s:%s", endpoint, lb.port)
 	}
 	return endpoint
 }
@@ -253,7 +263,7 @@ func endpointWithPort(endpoint string) string {
 func (lb *loadBalancer) removeExtraExporters(ctx context.Context, endpoints []string) {
 	endpointsWithPort := make([]string, len(endpoints))
 	for i, e := range endpoints {
-		endpointsWithPort[i] = endpointWithPort(e)
+		endpointsWithPort[i] = lb.endpointWithPort(e)
 	}
 	for existing := range lb.exporters {
 		if !slices.Contains(endpointsWithPort, existing) {
@@ -286,7 +296,7 @@ func (lb *loadBalancer) exporterAndEndpoint(identifier []byte) (*wrappedExporter
 	lb.updateLock.RLock()
 	defer lb.updateLock.RUnlock()
 	endpoint := lb.ring.endpointFor(identifier)
-	exp, found := lb.exporters[endpointWithPort(endpoint)]
+	exp, found := lb.exporters[lb.endpointWithPort(endpoint)]
 	if !found {
 		// something is really wrong... how come we couldn't find the exporter??
 		return nil, "", fmt.Errorf("couldn't find the exporter for the endpoint %q", endpoint)
