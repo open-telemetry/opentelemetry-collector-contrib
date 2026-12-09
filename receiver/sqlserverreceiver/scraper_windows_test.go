@@ -6,6 +6,7 @@
 package sqlserverreceiver
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/multierr"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
@@ -123,6 +125,40 @@ var (
 	goldenNamedInstanceScrapePath = filepath.Join("testdata", "golden_named_instance_scrape.yaml")
 	dbInstance                    = "db-instance"
 )
+
+type mockIgnorableError struct{ error }
+
+func (mockIgnorableError) IsIgnorable() bool { return true }
+
+func TestRecordersPerDatabaseSkipsIgnorableErrors(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	transientErr := mockIgnorableError{errors.New("negative denominator")}
+	scrapeErr := errors.New("counter could not be scraped")
+	transientWatcher := &mockPerfCounterWatcher{}
+	transientWatcher.On("ScrapeData").Return(nil, transientErr).Once()
+	failingWatcher := &mockPerfCounterWatcher{}
+	failingWatcher.On("ScrapeData").Return(nil, scrapeErr).Once()
+	workingWatcher := &mockPerfCounterWatcher{}
+	workingWatcher.On("ScrapeData").Return([]winperfcounters.CounterValue{{InstanceName: dbInstance, Value: 2}}, nil).Once()
+
+	scraper := &sqlServerPCScraper{
+		logger: zap.New(core),
+		watcherRecorders: []watcherRecorder{
+			{watcher: transientWatcher, counterName: "transient counter"},
+			{watcher: failingWatcher},
+			{watcher: workingWatcher, counterName: sqlCompilationsCounter},
+		},
+	}
+
+	recorders, compilations, _, err := scraper.recordersPerDatabase()
+	require.Equal(t, []error{scrapeErr}, multierr.Errors(err))
+	require.Len(t, recorders[dbInstance], 1)
+	require.Equal(t, float64(2), compilations[dbInstance])
+	entries := logs.All()
+	require.Len(t, entries, 1)
+	require.Equal(t, zap.DebugLevel, entries[0].Level)
+	require.Equal(t, transientErr.Error(), entries[0].ContextMap()["error"])
+}
 
 func TestScrape(t *testing.T) {
 	t.Run("default", func(t *testing.T) {

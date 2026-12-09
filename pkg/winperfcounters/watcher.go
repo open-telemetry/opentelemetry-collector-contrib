@@ -8,7 +8,6 @@ package winperfcounters // import "github.com/open-telemetry/opentelemetry-colle
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"go.uber.org/zap"
 
@@ -339,30 +338,15 @@ func removeItemAt[C CounterValue | RawCounterValue](vals []C, idx int) []C {
 func (pc *perfCounter) collectDataForScrape() (bool, error) {
 	if err := pc.query.CollectData(); err != nil {
 		var pdhErr *win_perf_counters.PdhError
-		if !errors.As(err, &pdhErr) || (pdhErr.ErrorCode != win_perf_counters.PDH_NO_DATA && pdhErr.ErrorCode != win_perf_counters.PDH_CALC_NEGATIVE_DENOMINATOR) {
+		if !errors.As(err, &pdhErr) || pdhErr.ErrorCode != win_perf_counters.PDH_NO_DATA {
 			return false, fmt.Errorf("failed to collect data for performance counter '%s': %w", pc.path, err)
 		}
 
-		if pdhErr.ErrorCode == win_perf_counters.PDH_NO_DATA {
-			if pc.logger != nil {
-				pc.logger.Debug("Transient error collecting data for performance counter", zap.String("counter", pc.path), zap.Error(err))
-			}
-			// No data is available for the counter, so no error but also no data
-			return false, nil
+		if pc.logger != nil {
+			pc.logger.Debug("Transient error collecting data for performance counter", zap.String("counter", pc.path), zap.Error(err))
 		}
-
-		if pdhErr.ErrorCode == win_perf_counters.PDH_CALC_NEGATIVE_DENOMINATOR {
-			// A counter rolled over, so the value is invalid
-			// See https://support.microfocus.com/kb/doc.php?id=7010545
-			// Wait one second and retry once
-			time.Sleep(time.Second)
-			if retryErr := pc.query.CollectData(); retryErr != nil {
-				if pc.logger != nil {
-					pc.logger.Debug("Transient error collecting data for performance counter after retry", zap.String("counter", pc.path), zap.Error(err))
-				}
-				return false, fmt.Errorf("failed retry for performance counter '%s': %w", pc.path, err)
-			}
-		}
+		// No data is available for the counter, so no error but also no data
+		return false, nil
 	}
 
 	return true, nil
