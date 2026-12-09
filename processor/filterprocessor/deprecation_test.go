@@ -222,10 +222,6 @@ func TestDeprecatedConditionsWarning(t *testing.T) {
 					assert.NotContains(t, entry.Message, strconv.Quote(key))
 				}
 			}
-
-			fields := entry.ContextMap()
-			assert.Equal(t, tt.replacement, fields["replacement"])
-			assert.ElementsMatch(t, tt.wantKeys, fields["deprecated_options"])
 		})
 	}
 }

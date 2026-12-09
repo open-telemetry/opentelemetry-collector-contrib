@@ -28,7 +28,5 @@ func warnDeprecatedConditions(logger *zap.Logger, replacement string, keys []str
 			strings.Join(quoted, ", "),
 			replacement,
 		),
-		zap.Strings("deprecated_options", keys),
-		zap.String("replacement", replacement),
 	)
 }
