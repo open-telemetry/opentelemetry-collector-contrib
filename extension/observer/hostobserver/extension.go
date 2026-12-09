@@ -188,15 +188,17 @@ func collectConnectionDetails(c *net.ConnectionStat) connectionDetails {
 	// An IP addr of 0.0.0.0 (or "*" on darwin) means it listens on all
 	// interfaces, including localhost, so use that since we can't
 	// actually connect to 0.0.0.0.
-	if ip == "0.0.0.0" || ip == "*" {
+	isIPv6 := c.Family == syscall.AF_INET6
+	switch {
+	case ip == "*" && isIPv6:
+		// darwin reports the IPv6 wildcard as "*" too; 127.0.0.1 can't reach an IPv6-only socket.
+		ip = "::1"
+	case ip == "0.0.0.0" || ip == "*":
 		ip = "127.0.0.1"
 	}
 
-	isIPv6 := false
-
-	if c.Family == syscall.AF_INET6 {
+	if isIPv6 {
 		ip = "[" + ip + "]"
-		isIPv6 = true
 	}
 
 	port := uint16(c.Laddr.Port)

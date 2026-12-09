@@ -140,7 +140,7 @@ func getExpectedHost(host string, isIPv6 bool) string {
 	out := host
 
 	if runtime.GOOS == "darwin" && host == "::" {
-		out = "127.0.0.1"
+		out = "::1"
 	}
 
 	if isIPv6 {
@@ -409,6 +409,24 @@ func TestCollectConnectionDetails(t *testing.T) {
 				port:      uint16(8080),
 				target:    "127.0.0.1:8080",
 				transport: observer.ProtocolUDP,
+			},
+		},
+		{
+			name: "Listening on all IPv6 interfaces (Darwin)",
+			conn: &psnet.ConnectionStat{
+				Family: syscall.AF_INET6,
+				Type:   syscall.SOCK_STREAM,
+				Laddr: psnet.Addr{
+					IP:   "*",
+					Port: 8080,
+				},
+			},
+			want: connectionDetails{
+				ip:        "[::1]",
+				isIPv6:    true,
+				port:      uint16(8080),
+				target:    "[::1]:8080",
+				transport: observer.ProtocolTCP,
 			},
 		},
 	}
