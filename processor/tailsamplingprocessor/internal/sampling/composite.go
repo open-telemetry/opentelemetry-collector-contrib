@@ -33,6 +33,9 @@ type Composite struct {
 	// maximum total spans per second that must be sampled
 	maxTotalSPS int64
 
+	// spans per second that all subpolicies sampled in this period
+	totalSampledSPS int64
+
 	// current unix timestamp second
 	currentSecond int64
 
@@ -95,6 +98,7 @@ func (c *Composite) Evaluate(ctx context.Context, traceID pcommon.TraceID, trace
 		// This is a new second
 		c.currentSecond = currSecond
 		// Reset counters
+		c.totalSampledSPS = 0
 		for i := range c.subpolicies {
 			c.subpolicies[i].sampledSPS = 0
 		}
@@ -114,8 +118,9 @@ func (c *Composite) Evaluate(ctx context.Context, traceID pcommon.TraceID, trace
 			spansInSecondIfSampled := sub.sampledSPS + trace.SpanCount
 
 			// Check if the rate will be within the allocated bandwidth.
-			if spansInSecondIfSampled <= sub.allocatedSPS && spansInSecondIfSampled <= c.maxTotalSPS {
+			if spansInSecondIfSampled <= sub.allocatedSPS && c.totalSampledSPS+trace.SpanCount <= c.maxTotalSPS {
 				sub.sampledSPS = spansInSecondIfSampled
+				c.totalSampledSPS += trace.SpanCount
 
 				// Let the sampling happen
 				if c.recordSubPolicy {

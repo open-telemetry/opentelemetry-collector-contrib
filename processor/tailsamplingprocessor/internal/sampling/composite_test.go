@@ -324,3 +324,28 @@ func TestCompositeIsStatefulIfAnySubpolicyIsStateful(t *testing.T) {
 	}, FakeTimeProvider{}, false)
 	assert.True(t, c.IsStateful())
 }
+
+func TestCompositeEvaluatorMaxTotalAcrossSubpolicies(t *testing.T) {
+	settings := componenttest.NewNopTelemetrySettings()
+	min50, max1000 := int64(50), int64(1000)
+	min0, max100 := int64(0), int64(100)
+	n1 := NewNumericAttributeFilter(settings, "key1", &min50, &max1000, false)
+	n2 := NewNumericAttributeFilter(settings, "key2", &min0, &max100, false)
+	n3 := NewAlwaysSample(settings)
+	// The README example: 50% and 25% of 1000, and an omitted always_sample
+	// sub-policy that gets the default 1000/3.
+	c := NewComposite(zap.NewNop(), 1000, []SubPolicyEvalParams{{n1, 500, "eval-1"}, {n2, 250, "eval-2"}, {n3, 333, "eval-3"}}, &FakeTimeProvider{}, false)
+
+	evaluate := func(trace *samplingpolicy.TraceData, spanCount int64) samplingpolicy.Decision {
+		trace.SpanCount = spanCount
+		decision, err := c.Evaluate(t.Context(), traceID, trace)
+		require.NoError(t, err)
+		return decision
+	}
+
+	assert.Equal(t, samplingpolicy.Sampled, evaluate(newTraceWithKV(traceID, "key1", 60), 500))
+	assert.Equal(t, samplingpolicy.Sampled, evaluate(newTraceWithKV(traceID, "key2", 10), 250))
+	// 750 spans are sampled in this second, so 333 more would exceed the total of 1000.
+	assert.Equal(t, samplingpolicy.NotSampled, evaluate(createTrace(), 333))
+	assert.Equal(t, samplingpolicy.Sampled, evaluate(createTrace(), 250))
+}
