@@ -242,6 +242,31 @@ func TestCloudTrailLogUnmarshaler_UnmarshalAWSLogs_InvalidJSON(t *testing.T) {
 	require.ErrorContains(t, err, "failed to extract the first JSON key")
 }
 
+func TestCloudTrailLogUnmarshaler_UnmarshalAWSLogs_NullResource(t *testing.T) {
+	t.Parallel()
+	unmarshaler := NewCloudTrailLogUnmarshaler(component.BuildInfo{Version: "test-version"}, false)
+	reader := bytes.NewReader([]byte(`{
+		"Records": [{
+			"eventTime": "2024-01-01T00:00:00Z",
+			"eventSource": "test.amazonaws.com",
+			"eventName": "TestEvent",
+			"resources": [null, {"ARN": "arn:aws:s3:::bucket", "type": "AWS::S3::Bucket"}, null]
+		}]
+	}`))
+
+	var logs plog.Logs
+	var err error
+	require.NotPanics(t, func() { logs, err = unmarshaler.UnmarshalAWSLogs(reader) })
+	require.NoError(t, err)
+	require.Equal(t, 1, logs.LogRecordCount())
+
+	val, ok := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes().Get("aws.resources")
+	require.True(t, ok)
+	require.Equal(t, 1, val.Slice().Len())
+	arn, _ := val.Slice().At(0).Map().Get("arn")
+	require.Equal(t, "arn:aws:s3:::bucket", arn.Str())
+}
+
 func TestCloudTrailLogUnmarshaler_UnmarshalAWSLogs_InvalidTimestamp(t *testing.T) {
 	t.Parallel()
 	unmarshaler := NewCloudTrailLogUnmarshaler(component.BuildInfo{Version: "test-version"}, false)
