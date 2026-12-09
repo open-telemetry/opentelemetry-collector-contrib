@@ -5,6 +5,7 @@ package k8sobjectsreceiver
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,6 +31,7 @@ import (
 	apiWatch "k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/dynamic/fake"
 	k8s_testing "k8s.io/client-go/testing"
+	"k8s.io/client-go/tools/cache"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/storagetest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sinventory"
@@ -1071,6 +1073,51 @@ func TestCacheSyncFailureRecovers(t *testing.T) {
 	}
 }
 
+func TestWatchSyncPeriodReemitsUnchangedObjects(t *testing.T) {
+	enableInformerObserver(t)
+
+	mockClient := newMockDynamicClient()
+	mockClient.createPods(generatePod("pod1", "default", map[string]any{"environment": "production"}, "1"))
+
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = mockClient.getMockDynamicClient
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.ErrorMode = PropagateError
+	rCfg.WatchSyncPeriod = time.Second
+	rCfg.Objects = []*K8sObjectsConfig{
+		{Name: "pods", Mode: k8sinventory.WatchMode, Namespaces: []string{"default"}},
+	}
+	require.NoError(t, rCfg.Validate())
+
+	sink := new(consumertest.LogsSink)
+	r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, sink)
+	require.NoError(t, err)
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { assert.NoError(t, r.Shutdown(t.Context())) })
+
+	// include_initial_state is false and the pod never changes, so every record is a resync.
+	require.Eventually(t, func() bool {
+		return sink.LogRecordCount() >= 2
+	}, 10*time.Second, 50*time.Millisecond, "expected the unchanged pod to be re-emitted on every resync")
+
+	for _, logs := range sink.AllLogs() {
+		records := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+		for i := 0; i < records.Len(); i++ {
+			body := records.At(i).Body().Map()
+			eventType, ok := body.Get("type")
+			require.True(t, ok)
+			assert.Equal(t, string(apiWatch.Modified), eventType.Str())
+			object, ok := body.Get("object")
+			require.True(t, ok)
+			metadataVal, ok := object.Map().Get("metadata")
+			require.True(t, ok)
+			rv, ok := metadataVal.Map().Get("resourceVersion")
+			require.True(t, ok)
+			assert.Equal(t, "1", rv.Str())
+		}
+	}
+}
+
 func TestCacheSyncRetryStopsOnShutdown(t *testing.T) {
 	enableInformerObserver(t)
 
@@ -1278,4 +1325,89 @@ func primeStorage(t *testing.T, host component.Host, storageID, receiverID compo
 	require.NoError(t, err)
 	require.NoError(t, client.Set(t.Context(), checkpoint.CheckpointKey(namespace, resource), []byte(rv)))
 	require.NoError(t, client.Close(t.Context()))
+}
+
+func TestDropManagedFieldsTransform(t *testing.T) {
+	pod := generatePod("pod1", "default", map[string]any{"app": "web"}, "1")
+	pod.SetManagedFields([]metav1.ManagedFieldsEntry{{Manager: "kubectl", Operation: metav1.ManagedFieldsOperationApply}})
+
+	got, err := dropManagedFields(pod)
+	require.NoError(t, err)
+	u, ok := got.(*unstructured.Unstructured)
+	require.True(t, ok)
+	assert.Nil(t, u.GetManagedFields())
+	assert.Equal(t, "pod1", u.GetName())
+	assert.Equal(t, map[string]string{"app": "web"}, u.GetLabels())
+
+	_, err = dropManagedFields(u)
+	require.NoError(t, err)
+
+	tombstone := cache.DeletedFinalStateUnknown{Key: "default/pod1", Obj: pod}
+	got, err = dropManagedFields(tombstone)
+	require.NoError(t, err)
+	assert.Equal(t, tombstone, got)
+}
+
+func TestDropManagedFields(t *testing.T) {
+	for _, drop := range []bool{true, false} {
+		t.Run(fmt.Sprintf("drop=%t", drop), func(t *testing.T) {
+			enableInformerObserver(t)
+
+			podWithManagedFields := func(name, rv string) *unstructured.Unstructured {
+				pod := generatePod(name, "default", nil, rv)
+				pod.SetManagedFields([]metav1.ManagedFieldsEntry{{Manager: "kubectl", Operation: metav1.ManagedFieldsOperationApply}})
+				return pod
+			}
+			mockClient := newMockDynamicClient()
+			mockClient.createPods(podWithManagedFields("pod1", "1"))
+
+			rCfg := createDefaultConfig().(*Config)
+			rCfg.makeDynamicClient = mockClient.getMockDynamicClient
+			rCfg.makeDiscoveryClient = getMockDiscoveryClient
+			rCfg.DropManagedFields = drop
+			rCfg.Objects = []*K8sObjectsConfig{
+				{Name: "pods", Mode: k8sinventory.PullMode, Interval: 30 * time.Second},
+				{Name: "pods", Mode: k8sinventory.WatchMode},
+			}
+
+			consumer := newMockLogConsumer()
+			r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumer)
+			require.NoError(t, err)
+			require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+			t.Cleanup(func() { assert.NoError(t, r.Shutdown(t.Context())) })
+
+			mockClient.createPods(podWithManagedFields("pod2", "2"))
+
+			// Collect the metadata of every emitted object, unwrapping watch bodies.
+			collect := func() (metadatas []pcommon.Map, watched bool) {
+				for _, logs := range consumer.Logs() {
+					for _, rl := range logs.ResourceLogs().All() {
+						for _, sl := range rl.ScopeLogs().All() {
+							for _, lr := range sl.LogRecords().All() {
+								body := lr.Body().Map()
+								if obj, ok := body.Get("object"); ok {
+									body = obj.Map()
+									watched = true
+								}
+								if md, ok := body.Get("metadata"); ok {
+									metadatas = append(metadatas, md.Map())
+								}
+							}
+						}
+					}
+				}
+				return metadatas, watched
+			}
+			require.Eventually(t, func() bool {
+				metadatas, watched := collect()
+				return watched && len(metadatas) >= 2
+			}, 5*time.Second, 10*time.Millisecond)
+
+			metadatas, _ := collect()
+			for _, md := range metadatas {
+				_, found := md.Get("managedFields")
+				assert.Equal(t, !drop, found)
+			}
+		})
+	}
 }

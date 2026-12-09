@@ -10,7 +10,7 @@ receivers:
       network:
 
 processors:
-  isolationforest:
+  isolation_forest:
     num_trees: 50
     subsample_size: 128
     window_size: 500
@@ -40,7 +40,7 @@ service:
   pipelines:
     metrics:
       receivers: [hostmetrics]
-      processors: [isolationforest]
+      processors: [isolation_forest]
       exporters: [debug, file]
 
   telemetry:
