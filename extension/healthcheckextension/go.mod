@@ -9,9 +9,11 @@ require (
 	go.opentelemetry.io/collector/component v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/component/componentstatus v0.166.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261203103250-3502ec9ed331
+	go.opentelemetry.io/collector/config/configauth v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/config/configgrpc v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/config/confighttp v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/config/confignet v1.72.1-0.20261203103250-3502ec9ed331
+	go.opentelemetry.io/collector/config/configopaque v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/config/configoptional v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/config/configtls v1.72.1-0.20261203103250-3502ec9ed331
 	go.opentelemetry.io/collector/confmap v1.72.1-0.20261203103250-3502ec9ed331
@@ -52,10 +54,8 @@ require (
 	github.com/rs/cors v1.11.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/collector/client v1.72.1-0.20261203103250-3502ec9ed331 // indirect
-	go.opentelemetry.io/collector/config/configauth v1.72.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/collector/config/configcompression v1.72.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/collector/config/configmiddleware v1.72.1-0.20261203103250-3502ec9ed331 // indirect
-	go.opentelemetry.io/collector/config/configopaque v1.72.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/collector/extension/extensionauth v1.72.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/collector/extension/extensionmiddleware v0.166.1-0.20261203103250-3502ec9ed331 // indirect
 	go.opentelemetry.io/collector/internal/componentalias v0.166.1-0.20261203103250-3502ec9ed331 // indirect
