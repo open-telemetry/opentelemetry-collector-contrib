@@ -5,6 +5,7 @@ package k8sobserver
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -240,10 +241,15 @@ func TestExtensionObservePodsMissedDelete(t *testing.T) {
 	podListerWatcher.DeleteDropWatch(pod1V1)
 	podListerWatcher.ResetWatch()
 
-	requireSink(t, sink, func() bool {
+	// The informer lists again only after its watch is broken and it backed off.
+	require.Eventually(t, func() bool {
+		sink.Lock()
+		defer sink.Unlock()
 		return len(sink.removed) == 1
-	})
+	}, 30*time.Second, 10*time.Millisecond, "the endpoint of the pod was not removed")
+	sink.Lock()
 	assert.Equal(t, observer.EndpointID("k8s_observer/pod1-UID"), sink.removed[0].ID)
+	sink.Unlock()
 
 	require.NoError(t, ext.Shutdown(t.Context()))
 }
