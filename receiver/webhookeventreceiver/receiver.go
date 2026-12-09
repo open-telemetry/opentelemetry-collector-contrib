@@ -6,7 +6,6 @@ package webhookeventreceiver // import "github.com/open-telemetry/opentelemetry-
 import (
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -25,11 +24,14 @@ import (
 	"github.com/julienschmidt/httprouter"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/webhookeventreceiver/internal/metadata"
 )
 
@@ -54,7 +56,7 @@ type eventReceiver struct {
 	server              *http.Server
 	shutdownWG          sync.WaitGroup
 	obsrecv             *receiverhelper.ObsReport
-	gzipPool            *sync.Pool
+	gzipLeaser          xcompression.ReadLeaser
 	includeHeadersRegex *regexp.Regexp
 	maxRequestBodySize  int // Computed max token size for scanner (minimum 64KB)
 }
@@ -88,13 +90,18 @@ func newLogsReceiver(params receiver.Settings, cfg Config, consumer consumer.Log
 		return nil, err
 	}
 
+	gzipLeaser, err := xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
+	if err != nil {
+		return nil, err
+	}
+
 	// create eventReceiver instance
 	er := &eventReceiver{
 		settings:            params,
 		cfg:                 &cfg,
 		logConsumer:         consumer,
 		obsrecv:             obsrecv,
-		gzipPool:            &sync.Pool{New: func() any { return new(gzip.Reader) }},
+		gzipLeaser:          gzipLeaser,
 		includeHeadersRegex: includeHeaderRegex,
 		maxRequestBodySize:  int(cfg.ServerConfig.MaxRequestBodySize),
 	}
@@ -226,31 +233,32 @@ func (er *eventReceiver) handleReq(w http.ResponseWriter, r *http.Request, _ htt
 		r.Body = io.NopCloser(bytes.NewReader(rawBody))
 	}
 
-	bodyReader := r.Body
-	// gzip encoded case
+	defer r.Body.Close()
+	var ld plog.Logs
+	var numLogs int
+	var err error
+	var resetFailed bool
 	if encoding == "gzip" || encoding == "x-gzip" {
-		reader := er.gzipPool.Get().(*gzip.Reader)
-		err := reader.Reset(bodyReader)
-		if err != nil {
-			er.failBadReq(ctx, w, http.StatusBadRequest, err)
-			er.obsrecv.EndLogsOp(ctx, metadata.Type.String(), 0, err)
-			_, _ = io.ReadAll(r.Body)
-			_ = r.Body.Close()
-			return
-		}
-		bodyReader = reader
-		defer er.gzipPool.Put(reader)
+		err = er.gzipLeaser.LeaseReader(func(reader xcompression.ResettableReader) error {
+			if resetErr := reader.Reset(r.Body); resetErr != nil {
+				resetFailed = true
+				return resetErr
+			}
+			defer reader.Close()
+			var decodeErr error
+			ld, numLogs, decodeErr = er.reqToLog(bufio.NewScanner(reader), r.Header, r.URL.Query())
+			return decodeErr
+		})
+	} else {
+		ld, numLogs, err = er.reqToLog(bufio.NewScanner(r.Body), r.Header, r.URL.Query())
 	}
-
-	// send body into a scanner and then convert the request body into a log
-	sc := bufio.NewScanner(bodyReader)
-	ld, numLogs, err := er.reqToLog(sc, r.Header, r.URL.Query())
-
-	_ = bodyReader.Close()
 
 	if err != nil {
 		er.failBadReq(ctx, w, http.StatusBadRequest, err)
 		er.obsrecv.EndLogsOp(ctx, metadata.Type.String(), numLogs, err)
+		if resetFailed {
+			_, _ = io.ReadAll(r.Body)
+		}
 		return
 	}
 
