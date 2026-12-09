@@ -69,6 +69,7 @@ func marshalPartitionBuckets[T, R any](
 	build func([]R) T,
 	marshal func(T, func([]byte, []byte)) error,
 	yield func(kgo.Record),
+	unitDone func(rebuild func() T),
 ) error {
 	for destination, bucket := range buckets {
 		err := marshal(build(bucket.refs), func(_, value []byte) {
@@ -83,6 +84,9 @@ func marshalPartitionBuckets[T, R any](
 		})
 		if err != nil {
 			return fmt.Errorf("error exporting to topic %q: %w", destination.topic, err)
+		}
+		if unitDone != nil {
+			unitDone(func() T { return build(bucket.refs) })
 		}
 	}
 	return nil
@@ -99,6 +103,7 @@ func (e *kafkaTracesMessenger) partitionAwareRecords(
 	td ptrace.Traces,
 	partitioner *partitionAwarePartitioner,
 	yield func(kgo.Record),
+	unitDone func(rebuild func() ptrace.Traces),
 ) (bool, error) {
 	if !e.config.PartitionTracesByID || !supportsPartitionAwareBatching(e.marshaler) {
 		return false, nil
@@ -130,6 +135,7 @@ func (e *kafkaTracesMessenger) partitionAwareRecords(
 		func(refs []traceRef) ptrace.Traces { return buildTraces(td, refs) },
 		e.marshalData,
 		yield,
+		unitDone,
 	)
 	return true, err
 }
@@ -175,6 +181,7 @@ func (e *kafkaLogsMessenger) partitionAwareRecords(
 	ld plog.Logs,
 	partitioner *partitionAwarePartitioner,
 	yield func(kgo.Record),
+	unitDone func(rebuild func() plog.Logs),
 ) (bool, error) {
 	if (!e.config.PartitionLogsByResourceAttributes && !e.config.PartitionLogsByTraceID) ||
 		!supportsPartitionAwareBatching(e.marshaler) {
@@ -228,6 +235,7 @@ func (e *kafkaLogsMessenger) partitionAwareRecords(
 		func(refs []logRef) plog.Logs { return buildLogs(ld, refs) },
 		e.marshalData,
 		yield,
+		unitDone,
 	)
 	if err != nil {
 		return true, err
@@ -241,6 +249,9 @@ func (e *kafkaLogsMessenger) partitionAwareRecords(
 			})
 		}); err != nil {
 			return true, fmt.Errorf("error exporting to topic %q: %w", bucket.topic, err)
+		}
+		if unitDone != nil {
+			unitDone(func() plog.Logs { return buildLogs(ld, bucket.refs) })
 		}
 	}
 	return true, nil
@@ -276,6 +287,7 @@ func (e *kafkaMetricsMessenger) partitionAwareRecords(
 	md pmetric.Metrics,
 	partitioner *partitionAwarePartitioner,
 	yield func(kgo.Record),
+	unitDone func(rebuild func() pmetric.Metrics),
 ) (bool, error) {
 	if !e.config.PartitionMetricsByResourceAttributes || !supportsPartitionAwareBatching(e.marshaler) {
 		return false, nil
@@ -300,6 +312,7 @@ func (e *kafkaMetricsMessenger) partitionAwareRecords(
 		func(refs []int) pmetric.Metrics { return buildMetrics(md, refs) },
 		e.marshalData,
 		yield,
+		unitDone,
 	)
 	return true, err
 }

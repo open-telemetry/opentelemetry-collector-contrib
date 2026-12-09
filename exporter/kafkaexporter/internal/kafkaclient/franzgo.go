@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -191,10 +192,54 @@ func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Recor
 			// onto the current export context so hooks observe this attempt's
 			// context rather than the converter's potentially expired context.
 			r.Context = WithPlannedPartition(ctx, partition)
+		} else {
+			// franz-go sets Record.Context to the produce ctx when it is nil
+			// and fails the record once that ctx is done. A retried record
+			// would keep the previous attempt's expired ctx and fail on every
+			// retry.
+			r.Context = nil
 		}
 	}
 	result := p.client.ProduceSync(ctx, records...)
-	var errs []error
+	if result.FirstErr() == nil {
+		return nil
+	}
+	return newProduceError(records, result, p.maxMessageBytes)
+}
+
+// ProduceError reports the final outcome of an ExportData call in which at
+// least one record failed. Records not listed in Failed were acknowledged by
+// the broker and must not be sent again, as that would duplicate them.
+//
+// ExportData wraps a ProduceError in consumererror.NewPermanent only when
+// every failure is permanent. A mix of permanent and retryable failures is
+// retryable as a whole: callers retry the Failed records, and once only
+// permanent failures remain the error becomes permanent, so the loss is
+// reported rather than hidden behind a successful retry.
+type ProduceError struct {
+	// Failed holds the indices, in ascending order, of the records passed to
+	// ExportData that failed.
+	Failed []int
+	// Permanent is the number of failed records whose failure is permanent.
+	Permanent int
+	err       error
+}
+
+func (e *ProduceError) Error() string { return e.err.Error() }
+func (e *ProduceError) Unwrap() error { return e.err }
+
+// newProduceError classifies every failed result. ProduceSync returns results
+// in completion order, so they are mapped back to input indices by pointer.
+func newProduceError(records []*kgo.Record, result kgo.ProduceResults, maxMessageBytes int) error {
+	index := make(map[*kgo.Record]int, len(records))
+	for i, r := range records {
+		index[r] = i
+	}
+	var (
+		errs      []error
+		failed    []int
+		permanent int
+	)
 	for _, r := range result {
 		if r.Err == nil {
 			continue
@@ -202,18 +247,27 @@ func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Recor
 		var err error
 		if errors.Is(r.Err, kerr.MessageTooLarge) {
 			err = fmt.Errorf("error exporting to topic %q: %w", r.Record.Topic,
-				&MessageTooLargeError{RecordBytes: recordUserSize(r.Record), MaxMessageBytes: p.maxMessageBytes, Err: r.Err})
+				&MessageTooLargeError{RecordBytes: recordUserSize(r.Record), MaxMessageBytes: maxMessageBytes, Err: r.Err})
 		} else {
 			err = fmt.Errorf("error exporting to topic %q: %w", r.Record.Topic, r.Err)
 		}
-		// check if its defined as a non-retriable error by franzgo
-		kgoErr := &kerr.Error{}
-		if errors.As(r.Err, &kgoErr) && !kgoErr.Retriable {
-			err = consumererror.NewPermanent(err)
-		}
 		errs = append(errs, err)
+		// Errors franz-go defines as non-retriable are permanent. Anything
+		// else (retriable broker errors, record timeouts, context errors)
+		// may succeed on a later attempt.
+		if kgoErr, ok := errors.AsType[*kerr.Error](r.Err); ok && !kgoErr.Retriable {
+			permanent++
+		}
+		if i, ok := index[r.Record]; ok {
+			failed = append(failed, i)
+		}
 	}
-	return errors.Join(errs...)
+	slices.Sort(failed)
+	err := &ProduceError{Failed: failed, Permanent: permanent, err: errors.Join(errs...)}
+	if permanent == len(errs) {
+		return consumererror.NewPermanent(err)
+	}
+	return err
 }
 
 // Close shuts down the producer, unblocking any in-flight ExportData call.

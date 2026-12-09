@@ -44,7 +44,7 @@ func BenchmarkPartitionTracesByID(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				batched, err := messenger.partitionAwareRecords(
-					b.Context(), input, aware, func(kgo.Record) {},
+					b.Context(), input, aware, func(kgo.Record) {}, nil,
 				)
 				if err != nil {
 					b.Fatal(err)

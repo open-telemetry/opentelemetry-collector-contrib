@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/consumer/consumererror"
+	"go.opentelemetry.io/collector/consumer/consumererror/xconsumererror"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -42,11 +43,17 @@ type messenger[T any] interface {
 	// type (plog.Logs, etc.)
 	partitionData(T) iter.Seq2[[]byte, T]
 
+	// partitionAwareRecords marshals data grouped by destination partition,
+	// calling yield per record. When unitDone is not nil it is called after
+	// each group, once that group's records were yielded, with a function
+	// that builds the group's pdata again. It returns false, without yielding, when the data cannot
+	// be planned and must take the per-key path.
 	partitionAwareRecords(
-		context.Context,
-		T,
-		*partitionAwarePartitioner,
-		func(kgo.Record),
+		ctx context.Context,
+		data T,
+		partitioner *partitionAwarePartitioner,
+		yield func(kgo.Record),
+		unitDone func(rebuild func() T),
 	) (bool, error)
 
 	// marshalData marshals a pdata type into zero or more messages,
@@ -60,14 +67,39 @@ type messenger[T any] interface {
 	// or nil if message_key_from_metadata_key is not configured or the metadata
 	// value is absent.
 	getMessageKey(context.Context) []byte
+
+	// newRetryCollector returns add, which copies a unit yielded by
+	// partitionData into an accumulator (units may be reused by the
+	// iterator, so they must be copied), and wrap, which attaches the
+	// accumulated data to err so exporterhelper retries only that data.
+	newRetryCollector() (add func(T), wrap func(err error) error)
 }
 
 // recordsBuffer is a pooled holder for a batch of kgo.Records. space owns
 // the record values; pointers[i] points to space[i] and is what the producer
-// API expects. Both slices are reused across exports.
-type recordsBuffer struct {
+// API expects. All slices are reused across exports.
+type recordsBuffer[T any] struct {
 	space    []kgo.Record
 	pointers []*kgo.Record
+	units    unitTracker[T]
+}
+
+// unitTracker records which data produced which records during convertData,
+// so a partial produce failure can be retried with only the data behind the
+// failed records. Unit i produced records [ends[i-1], ends[i]).
+//
+// On the partition-aware path srcs[i] builds the pdata of unit i again, so a
+// copy of the batch is not held while the produce runs. On the per-key path
+// srcs is empty and retryOnly iterates partitionData again.
+type unitTracker[T any] struct {
+	records int
+	ends    []int
+	srcs    []func() T
+}
+
+func (u *unitTracker[T]) reset() {
+	clear(u.srcs)
+	u.records, u.ends, u.srcs = 0, u.ends[:0], u.srcs[:0]
 }
 
 type kafkaExporter[T any] struct {
@@ -95,7 +127,7 @@ func newKafkaExporter[T any](
 		newMessenger: newMessenger,
 		recordsPool: sync.Pool{
 			New: func() any {
-				return &recordsBuffer{}
+				return &recordsBuffer[T]{}
 			},
 		},
 	}
@@ -170,16 +202,18 @@ func (e *kafkaExporter[T]) Close(ctx context.Context) (err error) {
 }
 
 func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
-	buf := e.recordsPool.Get().(*recordsBuffer)
+	buf := e.recordsPool.Get().(*recordsBuffer[T])
 	buf.space = buf.space[:0]
+	buf.units.reset()
 	defer func() {
 		clear(buf.space)
 		clear(buf.pointers)
+		buf.units.reset()
 		e.recordsPool.Put(buf)
 	}()
 	if err := e.convertData(ctx, data, func(record kgo.Record) {
 		buf.space = append(buf.space, record)
-	}); err != nil {
+	}, &buf.units); err != nil {
 		return err
 	}
 	// Build the pointer slice from space. We do this once here rather
@@ -201,6 +235,15 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 				zap.Int("max_message_bytes", msgTooLarge.MaxMessageBytes),
 			)
 		}
+		if pe, ok := errors.AsType[*kafkaclient.ProduceError](err); ok {
+			if permanentErr := e.permanentWithoutRetries(pe, err); permanentErr != nil {
+				return permanentErr
+			}
+			// Narrow only when exporterhelper will retry.
+			if e.cfg.BackOffConfig.Enabled && !consumererror.IsPermanent(err) && len(pe.Failed) < len(buf.pointers) {
+				return e.retryOnly(data, &buf.units, pe.Failed, err)
+			}
+		}
 		return err
 	}
 	// TODO move this logging to a kgo hook, so we capture topic and partition details.
@@ -212,13 +255,29 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 	return nil
 }
 
-func (e *kafkaExporter[T]) convertData(ctx context.Context, data T, yield func(kgo.Record)) error {
+// convertData marshals data into records, calling yield for each. When units
+// is not nil, it also records which data produced which records, for
+// retryOnly.
+func (e *kafkaExporter[T]) convertData(ctx context.Context, data T, yield func(kgo.Record), units *unitTracker[T]) error {
 	if e.partitioner != nil {
+		recordYield := yield
+		var unitDone func(func() T)
+		if units != nil {
+			recordYield = func(r kgo.Record) {
+				units.records++
+				yield(r)
+			}
+			unitDone = func(rebuild func() T) {
+				units.ends = append(units.ends, units.records)
+				units.srcs = append(units.srcs, rebuild)
+			}
+		}
 		batched, err := e.messenger.partitionAwareRecords(
 			ctx,
 			data,
 			e.partitioner,
-			yield,
+			recordYield,
+			unitDone,
 		)
 		if err != nil {
 			e.logger.Error("kafka records marshal data failed", zap.Error(err))
@@ -242,6 +301,9 @@ func (e *kafkaExporter[T]) convertData(ctx context.Context, data T, yield func(k
 			} else if metadataKey != nil {
 				key = metadataKey
 			}
+			if units != nil {
+				units.records++
+			}
 			yield(kgo.Record{
 				Topic: topic,
 				Key:   key,
@@ -256,8 +318,70 @@ func (e *kafkaExporter[T]) convertData(ctx context.Context, data T, yield func(k
 			)
 			return consumererror.NewPermanent(err)
 		}
+		if units != nil {
+			units.ends = append(units.ends, units.records)
+		}
 	}
 	return nil
+}
+
+// permanentWithoutRetries returns err as permanent when some records failed
+// permanently and retry_on_failure is disabled. Nothing would retry the other
+// failed records, and a retryable error would make the caller resend records
+// the broker already acknowledged, so the batch is reported as permanent, as
+// before partial retries. It returns nil otherwise.
+func (e *kafkaExporter[T]) permanentWithoutRetries(pe *kafkaclient.ProduceError, err error) error {
+	if pe.Permanent == 0 || e.cfg.BackOffConfig.Enabled {
+		return nil
+	}
+	return consumererror.NewPermanent(err)
+}
+
+// retryOnly returns err carrying only the data whose records failed, so a
+// retry does not resend records the broker already acknowledged. failed holds
+// record indices in ascending order.
+//
+// On the partition-aware path each unit's pdata is built again from its
+// group. On the per-key path partitionData is deterministic, so
+// iterating it again yields the same units in the same order.
+//
+// A unit is retried whole. This is exact when a unit marshals to one record,
+// which is the case for OTLP encodings. For encodings that write several
+// records per unit (raw logs, jaeger), a unit with both acknowledged and
+// failed records is sent again in full.
+func (e *kafkaExporter[T]) retryOnly(data T, units *unitTracker[T], failed []int, err error) error {
+	add, wrap := e.messenger.newRetryCollector()
+	anyFailed := func(start, end int) bool {
+		i, _ := slices.BinarySearch(failed, start)
+		return i < len(failed) && failed[i] < end
+	}
+	start := 0
+	if len(units.srcs) > 0 { // partition-aware path
+		for i, end := range units.ends {
+			if anyFailed(start, end) {
+				add(units.srcs[i]())
+			}
+			start = end
+		}
+	} else {
+		unit := 0
+		for _, d := range e.messenger.partitionData(data) {
+			if unit >= len(units.ends) {
+				break
+			}
+			end := units.ends[unit]
+			unit++
+			if anyFailed(start, end) {
+				add(d)
+			}
+			start = end
+		}
+	}
+	e.logger.Warn("kafka export partially failed, retrying only failed records",
+		zap.Int("records", units.records),
+		zap.Int("failed_records", len(failed)),
+	)
+	return wrap(err)
 }
 
 func newTracesExporter(config Config, set exporter.Settings) *kafkaExporter[ptrace.Traces] {
@@ -294,6 +418,17 @@ func (e *kafkaTracesMessenger) getTopic(ctx context.Context, td ptrace.Traces) s
 
 func (e *kafkaTracesMessenger) getMessageKey(ctx context.Context) []byte {
 	return getMessageKey(ctx, e.config.Traces)
+}
+
+func (*kafkaTracesMessenger) newRetryCollector() (func(ptrace.Traces), func(error) error) {
+	acc := ptrace.NewTraces()
+	return func(td ptrace.Traces) {
+			for _, rs := range td.ResourceSpans().All() {
+				rs.CopyTo(acc.ResourceSpans().AppendEmpty())
+			}
+		}, func(err error) error {
+			return consumererror.NewTraces(err, acc)
+		}
 }
 
 func (e *kafkaTracesMessenger) partitionData(td ptrace.Traces) iter.Seq2[[]byte, ptrace.Traces] {
@@ -357,6 +492,17 @@ func (e *kafkaLogsMessenger) getTopic(ctx context.Context, ld plog.Logs) string 
 
 func (e *kafkaLogsMessenger) getMessageKey(ctx context.Context) []byte {
 	return getMessageKey(ctx, e.config.Logs)
+}
+
+func (*kafkaLogsMessenger) newRetryCollector() (func(plog.Logs), func(error) error) {
+	acc := plog.NewLogs()
+	return func(ld plog.Logs) {
+			for _, rl := range ld.ResourceLogs().All() {
+				rl.CopyTo(acc.ResourceLogs().AppendEmpty())
+			}
+		}, func(err error) error {
+			return consumererror.NewLogs(err, acc)
+		}
 }
 
 func (e *kafkaLogsMessenger) partitionData(ld plog.Logs) iter.Seq2[[]byte, plog.Logs] {
@@ -429,6 +575,17 @@ func (e *kafkaMetricsMessenger) getMessageKey(ctx context.Context) []byte {
 	return getMessageKey(ctx, e.config.Metrics)
 }
 
+func (*kafkaMetricsMessenger) newRetryCollector() (func(pmetric.Metrics), func(error) error) {
+	acc := pmetric.NewMetrics()
+	return func(md pmetric.Metrics) {
+			for _, rm := range md.ResourceMetrics().All() {
+				rm.CopyTo(acc.ResourceMetrics().AppendEmpty())
+			}
+		}, func(err error) error {
+			return consumererror.NewMetrics(err, acc)
+		}
+}
+
 func (e *kafkaMetricsMessenger) partitionData(md pmetric.Metrics) iter.Seq2[[]byte, pmetric.Metrics] {
 	return func(yield func([]byte, pmetric.Metrics) bool) {
 		splitByResource := e.config.PartitionMetricsByResourceAttributes ||
@@ -479,6 +636,7 @@ func (*kafkaProfilesMessenger) partitionAwareRecords(
 	pprofile.Profiles,
 	*partitionAwarePartitioner,
 	func(kgo.Record),
+	func(func() pprofile.Profiles),
 ) (bool, error) {
 	return false, nil
 }
@@ -495,10 +653,31 @@ func (e *kafkaProfilesMessenger) getMessageKey(ctx context.Context) []byte {
 	return getMessageKey(ctx, e.config.Profiles)
 }
 
+func (*kafkaProfilesMessenger) newRetryCollector() (func(pprofile.Profiles), func(error) error) {
+	acc := pprofile.NewProfiles()
+	first := true
+	return func(pd pprofile.Profiles) {
+			// Every unit of a request carries the request's dictionary, so
+			// copy it once and keep the indices the resources refer to.
+			if first {
+				pd.Dictionary().CopyTo(acc.Dictionary())
+				first = false
+			}
+			for _, rp := range pd.ResourceProfiles().All() {
+				rp.CopyTo(acc.ResourceProfiles().AppendEmpty())
+			}
+		}, func(err error) error {
+			return xconsumererror.NewProfiles(err, acc)
+		}
+}
+
 func (e *kafkaProfilesMessenger) partitionData(pd pprofile.Profiles) iter.Seq2[[]byte, pprofile.Profiles] {
 	return func(yield func([]byte, pprofile.Profiles) bool) {
 		if e.config.TopicFromAttribute != "" {
 			newProfiles := pprofile.NewProfiles()
+			// Profiles reference the shared dictionary by index, so every
+			// unit needs it. Only ResourceProfiles change between units.
+			pd.Dictionary().CopyTo(newProfiles.Dictionary())
 			target := newProfiles.ResourceProfiles().AppendEmpty()
 			for _, resourceProfiles := range pd.ResourceProfiles().All() {
 				resourceProfiles.CopyTo(target)

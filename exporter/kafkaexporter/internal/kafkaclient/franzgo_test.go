@@ -17,6 +17,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
+	"github.com/twmb/franz-go/pkg/kversion"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
@@ -200,6 +202,165 @@ func TestPlannedPartitionContext(t *testing.T) {
 	partition, ok := PlannedPartition(ctx)
 	require.True(t, ok)
 	require.Equal(t, 3, partition)
+}
+
+// injectProduceErrors makes every produce request to the cluster fail with the
+// given error for the listed topics and succeed for all other topics.
+func injectProduceErrors(cluster *kfake.Cluster, errs map[string]*kerr.Error) {
+	cluster.ControlKey(int16(kmsg.Produce), func(kreq kmsg.Request) (kmsg.Response, error, bool) {
+		cluster.KeepControl()
+		req := kreq.(*kmsg.ProduceRequest)
+		resp := req.ResponseKind().(*kmsg.ProduceResponse)
+		for _, rt := range req.Topics {
+			st := kmsg.NewProduceResponseTopic()
+			st.Topic = rt.Topic
+			st.TopicID = rt.TopicID
+			for _, rp := range rt.Partitions {
+				sp := kmsg.NewProduceResponseTopicPartition()
+				sp.Partition = rp.Partition
+				if kerrErr, ok := errs[rt.Topic]; ok {
+					sp.ErrorCode = kerrErr.Code
+				}
+				st.Partitions = append(st.Partitions, sp)
+			}
+			resp.Topics = append(resp.Topics, st)
+		}
+		return resp, nil, true
+	})
+}
+
+func TestExportData_MixedOutcomes(t *testing.T) {
+	const (
+		topicOK        = "acked"
+		topicPermanent = "too-large"
+		topicRetryable = "not-enough-replicas"
+	)
+	tests := []struct {
+		name               string
+		errs               map[string]*kerr.Error
+		wantPermanent      bool
+		wantFailed         []int
+		wantPermanentCount int
+	}{
+		{
+			name:               "mixed permanent and retryable",
+			errs:               map[string]*kerr.Error{topicPermanent: kerr.MessageTooLarge, topicRetryable: kerr.NotEnoughReplicas},
+			wantFailed:         []int{1, 2},
+			wantPermanentCount: 1,
+		},
+		{
+			name:               "only permanent",
+			errs:               map[string]*kerr.Error{topicPermanent: kerr.MessageTooLarge},
+			wantPermanent:      true,
+			wantFailed:         []int{1},
+			wantPermanentCount: 1,
+		},
+		{
+			name:       "only retryable",
+			errs:       map[string]*kerr.Error{topicPermanent: kerr.NotEnoughReplicas, topicRetryable: kerr.NotEnoughReplicas},
+			wantFailed: []int{1, 2},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cluster, err := kfake.NewCluster(kfake.SeedTopics(1, topicOK, topicPermanent, topicRetryable))
+			require.NoError(t, err)
+			t.Cleanup(cluster.Close)
+			injectProduceErrors(cluster, tt.errs)
+
+			kgoClient, err := kgo.NewClient(
+				kgo.SeedBrokers(cluster.ListenAddrs()...),
+				// Topic names in produce responses; newer versions use topic IDs.
+				kgo.MaxVersions(kversion.V3_6_0()),
+				kgo.RecordRetries(1),
+				kgo.RetryBackoffFn(func(int) time.Duration { return time.Millisecond }),
+				// Retriable produce errors trigger a metadata refresh, which
+				// otherwise waits for the 5s default minimum age.
+				kgo.MetadataMinAge(10*time.Millisecond),
+			)
+			require.NoError(t, err)
+			t.Cleanup(kgoClient.Close)
+
+			producer := NewFranzSyncProducer(kgoClient, nil, nil, 1024*1024, nil)
+			records := []*kgo.Record{
+				{Topic: topicOK, Value: []byte("a")},
+				{Topic: topicPermanent, Value: []byte("b")},
+				{Topic: topicRetryable, Value: []byte("c")},
+			}
+			err = producer.ExportData(t.Context(), records)
+			require.Error(t, err)
+
+			assert.Equal(t, tt.wantPermanent, consumererror.IsPermanent(err))
+			pe, ok := errors.AsType[*ProduceError](err)
+			require.True(t, ok, "expected ProduceError, got %v", err)
+			assert.Equal(t, tt.wantFailed, pe.Failed)
+			assert.Equal(t, tt.wantPermanentCount, pe.Permanent)
+			if _, ok := tt.errs[topicPermanent]; ok && tt.errs[topicPermanent] == kerr.MessageTooLarge {
+				require.ErrorIs(t, err, kerr.MessageTooLarge)
+			}
+		})
+	}
+}
+
+// TestExportData_RetryAfterExpiredContext checks that a record whose previous
+// attempt ran with a context that is now done can be produced again.
+func TestExportData_RetryAfterExpiredContext(t *testing.T) {
+	const topic = "test-topic"
+	cluster, err := kfake.NewCluster(kfake.SeedTopics(1, topic))
+	require.NoError(t, err)
+	t.Cleanup(cluster.Close)
+
+	kgoClient, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...))
+	require.NoError(t, err)
+	t.Cleanup(kgoClient.Close)
+	producer := NewFranzSyncProducer(kgoClient, nil, nil, 1024*1024, nil)
+
+	records := []*kgo.Record{{Topic: topic, Value: []byte("a")}}
+	expired, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.Error(t, producer.ExportData(expired, records))
+	require.NoError(t, producer.ExportData(t.Context(), records))
+}
+
+// TestExportData_RetryKeepsPlannedPartition checks that a record planned for
+// a partition keeps that plan when it is retried after its previous attempt's
+// context expired.
+func TestExportData_RetryKeepsPlannedPartition(t *testing.T) {
+	const topic = "test-topic"
+	cluster, err := kfake.NewCluster(kfake.SeedTopics(1, topic))
+	require.NoError(t, err)
+	t.Cleanup(cluster.Close)
+
+	kgoClient, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...))
+	require.NoError(t, err)
+	t.Cleanup(kgoClient.Close)
+	producer := NewFranzSyncProducer(kgoClient, nil, nil, 1024*1024, nil)
+
+	expired, cancel := context.WithCancel(t.Context())
+	cancel()
+	records := []*kgo.Record{{Topic: topic, Value: []byte("a"), Context: WithPlannedPartition(expired, 0)}}
+	require.NoError(t, producer.ExportData(t.Context(), records))
+	partition, ok := PlannedPartition(records[0].Context)
+	require.True(t, ok)
+	assert.Equal(t, 0, partition)
+	assert.NoError(t, records[0].Context.Err())
+}
+
+func TestExportData_AllSucceed(t *testing.T) {
+	const topic = "test-topic"
+	cluster, err := kfake.NewCluster(kfake.SeedTopics(1, topic))
+	require.NoError(t, err)
+	t.Cleanup(cluster.Close)
+
+	kgoClient, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...))
+	require.NoError(t, err)
+	t.Cleanup(kgoClient.Close)
+
+	producer := NewFranzSyncProducer(kgoClient, nil, nil, 1024*1024, nil)
+	require.NoError(t, producer.ExportData(t.Context(), []*kgo.Record{
+		{Topic: topic, Value: []byte("a")},
+		{Topic: topic, Value: []byte("b")},
+	}))
 }
 
 func TestExportData_AttachesHeaders(t *testing.T) {
