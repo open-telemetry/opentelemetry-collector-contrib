@@ -1,26 +1,34 @@
 $defs:
   rate_limit_config:
-    description: RateLimitConfig configures per-client rate limiting for the StatsD receiver.
+    description: RateLimitConfig configures per-client rate limiting for the StatsD
+      receiver.
     type: object
     properties:
       burst:
-        description: Burst is the maximum burst of StatsD lines per client. Defaults to MaxLinesPerSecond when 0.
+        description: Burst is the maximum burst of StatsD lines per client. Defaults
+          to MaxLinesPerSecond when 0.
         type: integer
       client_ttl:
-        description: ClientTTL evicts idle client buckets after this duration (default 5m).
+        description: ClientTTL evicts idle client buckets after this duration (default
+          5m).
         type: string
         format: duration
       enforce:
-        description: Enforce drops lines exceeding the limit when true. When false, lines are still processed and only counted/logged.
+        description: Enforce drops lines exceeding the limit when true. When false,
+          lines are still processed and only counted/logged.
         type: boolean
       key_tag:
-        description: KeyTag optionally extracts the client key from a DogStatsD tag (for example, "k8s.pod.ip") when traffic is forwarded through a local proxy or unixgram socket. When empty, the remote IP is used.
+        description: KeyTag optionally extracts the client key from a DogStatsD tag
+          (for example, "k8s.pod.ip") when traffic is forwarded through a local proxy
+          or unixgram socket. When empty, the remote IP is used.
         type: string
       max_clients:
-        description: MaxClients bounds the number of tracked per-client buckets (default 4096).
+        description: MaxClients bounds the number of tracked per-client buckets (default
+          4096).
         type: integer
       max_lines_per_second:
-        description: MaxLinesPerSecond caps accepted StatsD lines per second per client. 0 disables rate limiting.
+        description: MaxLinesPerSecond caps accepted StatsD lines per second per client.
+          0 disables rate limiting.
         type: integer
 description: Config defines configuration for StatsD receiver.
 type: object
@@ -43,7 +51,8 @@ properties:
   is_monotonic_counter:
     type: boolean
   rate_limit:
-    description: RateLimit configures optional per-client rate limiting on incoming StatsD lines.
+    description: RateLimit configures optional per-client rate limiting on incoming
+      StatsD lines.
     $ref: rate_limit_config
   socket_buffer_size:
     description: SocketBufferSize sets SO_RCVBUF on the listening socket (bytes).
