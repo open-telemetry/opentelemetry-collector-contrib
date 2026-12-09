@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: extension/azure_auth
+note: Return a generic error to clients when token verification fails, instead of the verifier's internal error.
+issues: [54182]
+subtext: Failure reasons are now only logged by the collector, not returned to the client.
+change_logs: [user]
