@@ -347,8 +347,8 @@ func (e *kafkaExporter[T]) permanentWithoutRetries(pe *kafkaclient.ProduceError,
 //
 // A unit is retried whole. This is exact when a unit marshals to one record,
 // which is the case for OTLP encodings. For encodings that write several
-// records per unit (jaeger), a unit with both acknowledged and failed records
-// is sent again in full.
+// records per unit (raw logs, jaeger), a unit with both acknowledged and
+// failed records is sent again in full.
 func (e *kafkaExporter[T]) retryOnly(data T, units *unitTracker[T], failed []int, err error) error {
 	add, wrap := e.messenger.newRetryCollector()
 	anyFailed := func(start, end int) bool {
@@ -655,18 +655,18 @@ func (e *kafkaProfilesMessenger) getMessageKey(ctx context.Context) []byte {
 
 func (*kafkaProfilesMessenger) newRetryCollector() (func(pprofile.Profiles), func(error) error) {
 	acc := pprofile.NewProfiles()
-	var mergeErr error
+	first := true
 	return func(pd pprofile.Profiles) {
-			// Profiles reference a shared dictionary, so merge rather than
-			// copy resources. MergeTo consumes its source, hence the copy.
-			unit := pprofile.NewProfiles()
-			pd.CopyTo(unit)
-			mergeErr = errors.Join(mergeErr, unit.MergeTo(acc))
-		}, func(err error) error {
-			if mergeErr != nil {
-				// Without the subset, retrying everything is the safe choice.
-				return err
+			// Every unit of a request carries the request's dictionary, so
+			// copy it once and keep the indices the resources refer to.
+			if first {
+				pd.Dictionary().CopyTo(acc.Dictionary())
+				first = false
 			}
+			for _, rp := range pd.ResourceProfiles().All() {
+				rp.CopyTo(acc.ResourceProfiles().AppendEmpty())
+			}
+		}, func(err error) error {
 			return xconsumererror.NewProfiles(err, acc)
 		}
 }

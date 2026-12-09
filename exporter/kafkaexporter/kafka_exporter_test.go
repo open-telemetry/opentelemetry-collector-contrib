@@ -4,6 +4,7 @@
 package kafkaexporter
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -1688,7 +1689,7 @@ func newPartialFailures(tb testing.TB, cluster *kfake.Cluster) *partialFailures 
 	return p
 }
 
-func (p *partialFailures) errorCode(topic string) int16 {
+func (p *partialFailures) errorCode(topic string, _ int32) int16 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.armed {
@@ -1880,6 +1881,94 @@ func TestPartialRetry_ExactlyOnce(t *testing.T) {
 	}
 }
 
+// TestPartialRetry_PartitionAwareGroupedRetry checks that a failed partition
+// group is rebuilt and retried as one record, and that the other partition's
+// record is not resent. Eight resources on a two-partition topic must be
+// grouped into fewer records, which only the partition-aware path does.
+func TestPartialRetry_PartitionAwareGroupedRetry(t *testing.T) {
+	setUseRequestTypeFeatureGate(t, false)
+	const topic = "grouped"
+	cluster, clientCfg := kafkatest.NewCluster(t, kfake.SeedTopics(2, topic))
+	var (
+		mu         sync.Mutex
+		failing    = int32(-1)
+		firstArmed time.Time
+	)
+	fp := installFakeProduce(t, cluster, func(_ string, partition int32) int16 {
+		mu.Lock()
+		defer mu.Unlock()
+		if partition != failing {
+			return 0
+		}
+		if firstArmed.IsZero() {
+			firstArmed = time.Now()
+		}
+		if time.Since(firstArmed) < 2*partialAttemptTime {
+			return kerr.NotEnoughReplicas.Code
+		}
+		return 0
+	})
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.ClientConfig = clientCfg
+	cfg.Logs.Topic = topic
+	cfg.QueueBatchConfig = configoptional.None[exporterhelper.QueueBatchConfig]()
+	cfg.TimeoutSettings.Timeout = partialAttemptTime
+	cfg.BackOffConfig.InitialInterval = 10 * time.Millisecond
+	cfg.BackOffConfig.MaxInterval = 50 * time.Millisecond
+	cfg.BackOffConfig.MaxElapsedTime = 30 * time.Second
+	enablePartitionAware(cfg)
+	exp, err := NewFactory().CreateLogs(t.Context(), exportertest.NewNopSettings(metadata.Type), cfg)
+	require.NoError(t, err)
+	require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { assert.NoError(t, exp.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	const items = 8
+	ld := plog.NewLogs()
+	for i := range items {
+		rl := ld.ResourceLogs().AppendEmpty()
+		rl.Resource().Attributes().PutInt("item", int64(i))
+		rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr(fmt.Sprintf("body-%d", i))
+	}
+	bodiesIn := func(value []byte) (bodies []string) {
+		for i := range items {
+			if body := fmt.Sprintf("body-%d", i); bytes.Contains(value, []byte(body)) {
+				bodies = append(bodies, body)
+			}
+		}
+		return bodies
+	}
+
+	// The first export learns the partition counts. The second shows how the
+	// items are grouped.
+	require.NoError(t, exp.ConsumeLogs(t.Context(), ld))
+	fp.reset()
+	require.NoError(t, exp.ConsumeLogs(t.Context(), ld))
+	require.Less(t, fp.counts()[topic], items, "items were not grouped by partition")
+	groups := map[int32][]string{}
+	for _, partition := range []int32{0, 1} {
+		values := fp.partitionValues(topic, partition)
+		require.Len(t, values, 1, "partition %d", partition)
+		groups[partition] = bodiesIn(values[0])
+	}
+	failed, acked := int32(0), int32(1)
+	if len(groups[1]) > len(groups[0]) {
+		failed, acked = 1, 0
+	}
+	require.Greater(t, len(groups[failed]), 1, "the failing group must hold several items")
+
+	fp.reset()
+	mu.Lock()
+	failing = failed
+	mu.Unlock()
+	require.NoError(t, exp.ConsumeLogs(t.Context(), ld))
+
+	assert.Len(t, fp.partitionValues(topic, acked), 1, "the acknowledged partition was resent")
+	retried := fp.partitionValues(topic, failed)
+	require.Len(t, retried, 1, "the failed group must be retried as one record")
+	assert.ElementsMatch(t, groups[failed], bodiesIn(retried[0]))
+}
+
 // TestPartialRetry_RetriesDisabled checks that without retry_on_failure a
 // batch with a permanent failure stays permanent, as before partial retries,
 // so the caller does not resend records the broker already acknowledged. A
@@ -1952,6 +2041,10 @@ func TestPartialRetry_ProfilesWithDictionary(t *testing.T) {
 	pd := pprofile.NewProfiles()
 	dict := pd.Dictionary()
 	dict.StringTable().Append("", "profile.key")
+	// Link index 0 means no link, so the samples refer to index 1.
+	traceID := pcommon.TraceID{1, 2, 3}
+	dict.LinkTable().AppendEmpty()
+	dict.LinkTable().AppendEmpty().SetTraceID(traceID)
 	topics := []string{topicAcked, topicPermanent, topicRetryable}
 	for i, topic := range topics {
 		attr := dict.AttributeTable().AppendEmpty()
@@ -1959,7 +2052,9 @@ func TestPartialRetry_ProfilesWithDictionary(t *testing.T) {
 		attr.Value().SetStr(topic)
 		rp := pd.ResourceProfiles().AppendEmpty()
 		rp.Resource().Attributes().PutStr(topicAttr, topic)
-		rp.ScopeProfiles().AppendEmpty().Profiles().AppendEmpty().AttributeIndices().Append(int32(i))
+		profile := rp.ScopeProfiles().AppendEmpty().Profiles().AppendEmpty()
+		profile.AttributeIndices().Append(int32(i))
+		profile.Samples().AppendEmpty().SetLinkIndex(1)
 	}
 
 	failures.arm()
@@ -1976,6 +2071,9 @@ func TestPartialRetry_ProfilesWithDictionary(t *testing.T) {
 		attr := gotDict.AttributeTable().At(int(profile.AttributeIndices().At(0)))
 		assert.Equal(t, "profile.key", gotDict.StringTable().At(int(attr.KeyStrindex())))
 		assert.Equal(t, topic, attr.Value().Str())
+		link := profile.Samples().At(0).LinkIndex()
+		require.Positive(t, link, "the sample lost its link")
+		assert.Equal(t, traceID, gotDict.LinkTable().At(int(link)).TraceID())
 	}
 }
 
@@ -1989,7 +2087,7 @@ func TestPartialRetry_InFlightTimeoutNoDuplicate(t *testing.T) {
 			setUseRequestTypeFeatureGate(t, requestType)
 			cluster, clientCfg := kafkatest.NewCluster(t, kfake.SeedTopics(1, topicAcked, topicRetryable))
 			var once sync.Once
-			fp := installFakeProduce(t, cluster, func(string) int16 {
+			fp := installFakeProduce(t, cluster, func(string, int32) int16 {
 				once.Do(func() { time.Sleep(3 * partialAttemptTime) })
 				return 0
 			})
@@ -2039,16 +2137,21 @@ func sumCounter(t *testing.T, tel *componenttest.Telemetry, name string, attrs m
 }
 
 // fakeProduce answers every produce request to a kfake cluster. errorCode
-// returns the Kafka error code for a topic, 0 to accept its records, and is
-// called once per topic and partition of each request. Accepted record values
-// are kept per topic.
+// returns the Kafka error code for a topic and partition, 0 to accept its
+// records, and is called once per topic and partition of each request.
+// Accepted record values are kept per topic and partition.
 type fakeProduce struct {
 	mu       sync.Mutex
-	accepted map[string][][]byte
+	accepted map[topicPartition][][]byte
 }
 
-func installFakeProduce(tb testing.TB, cluster *kfake.Cluster, errorCode func(topic string) int16) *fakeProduce {
-	fp := &fakeProduce{accepted: map[string][][]byte{}}
+type topicPartition struct {
+	topic     string
+	partition int32
+}
+
+func installFakeProduce(tb testing.TB, cluster *kfake.Cluster, errorCode func(topic string, partition int32) int16) *fakeProduce {
+	fp := &fakeProduce{accepted: map[topicPartition][][]byte{}}
 	cluster.ControlKey(int16(kmsg.Produce), func(kreq kmsg.Request) (kmsg.Response, error, bool) {
 		cluster.KeepControl()
 		fp.mu.Lock()
@@ -2061,9 +2164,10 @@ func installFakeProduce(tb testing.TB, cluster *kfake.Cluster, errorCode func(to
 			for _, rp := range rt.Partitions {
 				sp := kmsg.NewProduceResponseTopicPartition()
 				sp.Partition = rp.Partition
-				sp.ErrorCode = errorCode(rt.Topic)
+				sp.ErrorCode = errorCode(rt.Topic, rp.Partition)
 				if sp.ErrorCode == 0 {
-					fp.accepted[rt.Topic] = append(fp.accepted[rt.Topic], batchValues(tb, rp.Records)...)
+					tp := topicPartition{rt.Topic, rp.Partition}
+					fp.accepted[tp] = append(fp.accepted[tp], batchValues(tb, rp.Records)...)
 				}
 				st.Partitions = append(st.Partitions, sp)
 			}
@@ -2085,9 +2189,9 @@ func (fp *fakeProduce) reset() {
 func (fp *fakeProduce) counts() map[string]int {
 	fp.mu.Lock()
 	defer fp.mu.Unlock()
-	out := make(map[string]int, len(fp.accepted))
-	for topic, values := range fp.accepted {
-		out[topic] = len(values)
+	out := map[string]int{}
+	for tp, values := range fp.accepted {
+		out[tp.topic] += len(values)
 	}
 	return out
 }
@@ -2096,7 +2200,21 @@ func (fp *fakeProduce) counts() map[string]int {
 func (fp *fakeProduce) values(topic string) [][]byte {
 	fp.mu.Lock()
 	defer fp.mu.Unlock()
-	return fp.accepted[topic]
+	var out [][]byte
+	for tp, values := range fp.accepted {
+		if tp.topic == topic {
+			out = append(out, values...)
+		}
+	}
+	return out
+}
+
+// partitionValues returns the values of the records accepted for one
+// partition of topic.
+func (fp *fakeProduce) partitionValues(topic string, partition int32) [][]byte {
+	fp.mu.Lock()
+	defer fp.mu.Unlock()
+	return fp.accepted[topicPartition{topic, partition}]
 }
 
 // batchValues returns the record values of an uncompressed record batch.
