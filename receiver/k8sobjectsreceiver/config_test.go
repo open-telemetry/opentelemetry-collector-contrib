@@ -636,6 +636,7 @@ func TestGetValidObjectsDiscoveryErrors(t *testing.T) {
 	}{
 		{name: "server unreachable", disc: &failingDiscovery{err: errors.New("connection refused")}, wantErr: "connection refused"},
 		{name: "one group unavailable", disc: &failingDiscovery{resources: pods, err: groupErr}},
+		{name: "group discovery failed without result", disc: &failingDiscovery{err: groupErr}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -646,7 +647,9 @@ func TestGetValidObjectsDiscoveryErrors(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Contains(t, objects, "pods")
+			if tt.disc.resources != nil {
+				assert.Contains(t, objects, "pods")
+			}
 		})
 	}
 }
