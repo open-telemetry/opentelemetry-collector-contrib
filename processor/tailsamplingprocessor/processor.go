@@ -1283,6 +1283,8 @@ func (tsp *tailSamplingSpanProcessor) processTrace(id pcommon.TraceID, rss ptrac
 				} else {
 					tsp.releaseNotSampledTrace(id, actualData)
 				}
+				// As on the tick path, don't keep the released spans in idToTrace.
+				actualData.ReceivedBatches = ptrace.NewTraces()
 			} else {
 				// Persist current batch for pending traces.
 				if err := tsp.tailStorage.Append(id, spanIngestTraceData.ReceivedBatches); err != nil {

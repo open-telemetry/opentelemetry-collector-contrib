@@ -2337,3 +2337,31 @@ func (*nonTailStorageExtension) Start(context.Context, component.Host) error {
 func (*nonTailStorageExtension) Shutdown(context.Context) error {
 	return nil
 }
+
+func TestSpanIngestReleasedTraceDoesNotKeepSpans(t *testing.T) {
+	controller := newTestTSPController()
+	sink := new(consumertest.TracesSink)
+	cfg := Config{
+		SamplingStrategy:        samplingStrategySpanIngest,
+		DecisionWait:            defaultTestDecisionWait,
+		NumTraces:               defaultNumTraces,
+		ExpectedNewTracesPerSec: 64,
+		PolicyCfgs:              testPolicy,
+		Options:                 []Option{withTestController(controller)},
+	}
+	p, err := newTracesProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), sink, cfg)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+
+	id := pcommon.TraceID([16]byte{1, 2, 3, 4})
+	td := ptrace.NewTraces()
+	td.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty().SetTraceID(id)
+	require.NoError(t, p.ConsumeTraces(t.Context(), td))
+	controller.waitForTick()
+	require.NoError(t, p.Shutdown(t.Context()))
+
+	assert.Equal(t, 1, sink.SpanCount())
+	trace, ok := shard0(p).idToTrace[id]
+	require.True(t, ok, "without a decision cache the trace stays in idToTrace for late spans")
+	assert.Zero(t, trace.ReceivedBatches.SpanCount(), "a released trace must not keep its spans in memory")
+}
