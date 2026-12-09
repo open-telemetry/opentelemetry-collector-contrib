@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 
@@ -190,7 +191,7 @@ func Test_newPathGetSetter(t *testing.T) {
 				return testCache
 			}
 
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			metric := createTelemetry()
@@ -275,7 +276,7 @@ func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			accessor, err := pathExpressionParser(getCache)(tt.path)
+			accessor, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			got, err := accessor.Get(t.Context(), ctx)
@@ -323,7 +324,7 @@ func Test_newPathGetSetter_RelaxedNames(t *testing.T) {
 		return pcommon.NewMap()
 	}
 	path := &pathtest.Path[*TransformContext]{N: "name"}
-	accessor, err := pathExpressionParser(cacheGetter)(path)
+	accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(path)
 	require.NoError(t, err)
 
 	for _, name := range relaxedNames {
@@ -422,7 +423,7 @@ func Test_ParseEnum_False(t *testing.T) {
 func Test_WithCache(t *testing.T) {
 	cachetest.TestWithCache(t, cachetest.Context[*TransformContext, TransformContextOption]{
 		Name:                 ContextName,
-		PathExpressionParser: pathExpressionParser(getCache),
+		PathExpressionParser: pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings()),
 		NewTransformContext: func(options ...TransformContextOption) *TransformContext {
 			return NewTransformContext(pmetric.NewResourceMetrics(), pmetric.NewScopeMetrics(), pmetric.NewMetric(), options...)
 		},
