@@ -1,0 +1,15 @@
+change_type: breaking
+
+component: processor/resource_detection
+
+note: "`gcp` detector: report Cloud Functions 2nd gen (Cloud Run functions) as `gcp_cloud_run` instead of `gcp_cloud_functions`"
+
+issues: [48159]
+
+subtext: |
+  The upstream `go.opentelemetry.io/contrib/detectors/gcp` detector checks `K_CONFIGURATION` before
+  `FUNCTION_TARGET`, so Cloud Functions 2nd gen (Cloud Run functions) now reports
+  `cloud.platform: gcp_cloud_run` (with `cloud.resource_id` under `//run.googleapis.com/.../services/...`).
+  Cloud Functions 1st gen continues to report `cloud.platform: gcp_cloud_functions`.
+
+change_logs: [user]
