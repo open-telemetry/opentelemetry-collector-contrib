@@ -150,8 +150,7 @@ The following are exempt from the limit:
 - Members of `@open-telemetry/collector-contrib-triagers`
 - Members of `@open-telemetry/collector-contrib-approvers`
 - Members of `@open-telemetry/collector-contrib-maintainers`
-- Code owners listed in [CODEOWNERS](.github/CODEOWNERS) for a component selected
-  in the issue form's "Component(s)" field
+- Code owners listed in [CODEOWNERS](.github/CODEOWNERS) for a component selected in the issue form's "Component(s)" field
 
 If an issue was closed by mistake, please ping `@open-telemetry/collector-contrib-triagers`.
 
