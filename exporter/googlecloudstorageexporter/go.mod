@@ -8,7 +8,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/klauspost/compress v1.20.5
 	github.com/lestrrat-go/strftime v1.2.1
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0

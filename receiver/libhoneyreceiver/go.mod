@@ -4,8 +4,8 @@ go 1.26.0
 
 require (
 	github.com/klauspost/compress v1.20.5
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/sharedcomponent v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/sharedcomponent v0.167.0
 	github.com/stretchr/testify v1.12.1
 	github.com/vmihailenco/msgpack/v5 v5.4.1
 	go.opentelemetry.io/collector/client v1.73.0

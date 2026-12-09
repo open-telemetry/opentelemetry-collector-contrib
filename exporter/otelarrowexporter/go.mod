@@ -3,8 +3,8 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/exporter/otelar
 go 1.26.0
 
 require (
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/grpcutil v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/grpcutil v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow v0.167.0
 	github.com/open-telemetry/otel-arrow/go v0.60.4
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/client v1.73.0

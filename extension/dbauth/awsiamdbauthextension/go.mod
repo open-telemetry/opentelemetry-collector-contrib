@@ -6,7 +6,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.26
 	github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.15
-	github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0

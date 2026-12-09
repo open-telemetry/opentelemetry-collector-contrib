@@ -12,12 +12,12 @@ require (
 	github.com/cenkalti/backoff/v7 v7.0.3
 	github.com/google/go-cmp v0.7.0
 	github.com/google/uuid v1.6.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/ecsutil v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/metadataproviders v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xk8stest v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/ecsutil v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/metadataproviders v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xk8stest v0.167.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0
@@ -164,7 +164,7 @@ require (
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.166.0 // indirect
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/openshift/api v0.0.0-20251015095338-264e80a2b6e7 // indirect
