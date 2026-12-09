@@ -31,6 +31,7 @@ func createMetricsScraper(
 	config component.Config,
 ) (scraper.Metrics, error) {
 	cfg := config.(*Config)
+	validatePlatformEnabledMetrics(cfg, settings.Logger, enableProcessesCount, enableProcessesCreated)
 	s := newProcessesScraper(ctx, settings, cfg)
 
 	return scraper.NewMetrics(
