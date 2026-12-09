@@ -1,0 +1,34 @@
+name: 'Limit new issues per user'
+on:
+  issues:
+    types: [opened]
+
+permissions: read-all
+
+jobs:
+  limit-open-issues:
+    runs-on: ubuntu-slim
+    if: ${{ github.repository_owner == 'open-telemetry' && !endsWith(github.event.issue.user.login, '[bot]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: otelbot-token
+        with:
+          client-id: ${{ vars.OTELBOT_CLIENT_ID }}
+          private-key: ${{ secrets.OTELBOT_PRIVATE_KEY }}
+          permission-issues: write
+          permission-members: read
+
+      - name: Run limit-open-issues.sh
+        run: ./.github/workflows/scripts/limit-open-issues.sh
+        env:
+          GH_TOKEN: ${{ steps.otelbot-token.outputs.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          BODY: ${{ github.event.issue.body }}
+          OPENER: ${{ github.event.issue.user.login }}
+          WARN_THRESHOLD: 3
+          CLOSE_THRESHOLD: 10
+          WINDOW_HOURS: 72
