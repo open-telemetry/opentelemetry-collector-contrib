@@ -27,6 +27,8 @@ type Config struct {
 	API datadogconfig.APIConfig `mapstructure:"api"`
 	// If Hostname is empty extension will use available system APIs and cloud provider endpoints.
 	Hostname string `mapstructure:"hostname"`
+	// HostnameDetection defines the hostname detection configuration.
+	HostnameDetection datadogconfig.HostnameDetectionConfig `mapstructure:"hostname_detection"`
 	// HTTPConfig is v2 config for the http metadata service.
 	HTTPConfig *httpserver.Config `mapstructure:"http"`
 	// DeploymentType indicates the type of deployment (gateway, daemonset, or unknown).
@@ -56,6 +58,9 @@ func (c *Config) Validate() error {
 	}
 	if c.HTTPConfig == nil {
 		return errors.New("http config is required")
+	}
+	if err := c.HostnameDetection.Validate(); err != nil {
+		return err
 	}
 	// Validate deployment_type if set
 	if c.DeploymentType != "" && c.DeploymentType != "gateway" && c.DeploymentType != "daemonset" && c.DeploymentType != "unknown" {

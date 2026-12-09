@@ -56,11 +56,12 @@ type HostnameDetectionConfig struct {
 	_ struct{}
 }
 
-var errEmptyHostnameDetectors = errors.New("hostname_detection::detectors must contain at least one detector")
-
 // Validate the hostname detection configuration.
-// An empty list is treated as the default list of detectors.
+// A nil list (for example, in a configuration built in code) means the default detectors.
 func (c *HostnameDetectionConfig) Validate() error {
+	if c.Detectors != nil && len(c.Detectors) == 0 {
+		return errors.New("hostname_detection::detectors must contain at least one detector")
+	}
 	valid := DefaultHostnameDetectors()
 	seen := make(map[string]struct{}, len(c.Detectors))
 	for _, d := range c.Detectors {

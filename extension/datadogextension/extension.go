@@ -397,9 +397,10 @@ func newExtension(
 ) (*datadogExtension, error) {
 	var host source.Source
 	var hostnameSource string
-	if cfg.Hostname != "" {
-		// Hostname is already known from config; skip the source provider to avoid
-		// unnecessary cloud metadata probes (e.g. GCP metadata server on non-GCP hosts).
+	if cfg.Hostname != "" && configDetectorFirst(cfg.HostnameDetection.Detectors) {
+		// Hostname is already known from config and the config detector has the highest priority;
+		// skip the source provider to avoid unnecessary cloud metadata probes
+		// (e.g. GCP metadata server on non-GCP hosts).
 		hostnameSource = "config"
 		host = source.Source{Kind: source.HostnameKind, Identifier: cfg.Hostname, SourceIdentifier: source.SourceIdentifier{Primary: cfg.Hostname}} //nolint:staticcheck // SA1019: dual-write during Source.Identifier migration (datadog-agent#51116)
 	} else {
@@ -456,4 +457,13 @@ func newExtension(
 		},
 	}
 	return e, nil
+}
+
+// configDetectorFirst returns true if the config hostname detector has the highest priority.
+// A nil list means the default detectors, where config comes first.
+func configDetectorFirst(detectors []string) bool {
+	if detectors == nil {
+		return true
+	}
+	return len(detectors) > 0 && detectors[0] == datadogconfig.HostnameDetectorConfig
 }

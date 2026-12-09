@@ -103,6 +103,11 @@ func TestGetSourceProviderWithDetectors(t *testing.T) {
 		assert.Error(t, err)
 	})
 
+	t.Run("empty list", func(t *testing.T) {
+		_, err := GetSourceProviderWithDetectors(set, "test-host", 31*time.Second, []string{})
+		assert.EqualError(t, err, "at least one hostname detector is required")
+	})
+
 	t.Run("invalid detector", func(t *testing.T) {
 		_, err := GetSourceProviderWithDetectors(set, "test-host", 31*time.Second, []string{"invalid"})
 		assert.EqualError(t, err, `unknown hostname detector "invalid"`)

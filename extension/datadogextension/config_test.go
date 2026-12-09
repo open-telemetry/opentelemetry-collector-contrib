@@ -164,6 +164,51 @@ func TestConfig_Validate(t *testing.T) {
 			},
 			wantErr: nil,
 		},
+		{
+			name: "Valid hostname_detection::detectors",
+			config: Config{
+				API: datadogconfig.APIConfig{
+					Site: datadogconfig.DefaultSite,
+					Key:  "1234567890abcdef1234567890abcdef",
+				},
+				HTTPConfig: &httpserver.Config{
+					ServerConfig: serverConfig,
+					Path:         "/metadata",
+				},
+				HostnameDetection: datadogconfig.HostnameDetectionConfig{Detectors: []string{"ec2", "kubernetes", "system"}},
+			},
+			wantErr: nil,
+		},
+		{
+			name: "Invalid hostname_detection::detectors",
+			config: Config{
+				API: datadogconfig.APIConfig{
+					Site: datadogconfig.DefaultSite,
+					Key:  "1234567890abcdef1234567890abcdef",
+				},
+				HTTPConfig: &httpserver.Config{
+					ServerConfig: serverConfig,
+					Path:         "/metadata",
+				},
+				HostnameDetection: datadogconfig.HostnameDetectionConfig{Detectors: []string{"ec2", "alibaba"}},
+			},
+			wantErr: errors.New(`hostname_detection::detectors contains invalid detector "alibaba", valid values are: config, azure, ecs, ec2, gcp, kubernetes, system`),
+		},
+		{
+			name: "Empty hostname_detection::detectors",
+			config: Config{
+				API: datadogconfig.APIConfig{
+					Site: datadogconfig.DefaultSite,
+					Key:  "1234567890abcdef1234567890abcdef",
+				},
+				HTTPConfig: &httpserver.Config{
+					ServerConfig: serverConfig,
+					Path:         "/metadata",
+				},
+				HostnameDetection: datadogconfig.HostnameDetectionConfig{Detectors: []string{}},
+			},
+			wantErr: errors.New("hostname_detection::detectors must contain at least one detector"),
+		},
 	}
 
 	for _, tt := range tests {

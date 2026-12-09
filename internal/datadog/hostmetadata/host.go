@@ -4,6 +4,7 @@
 package hostmetadata // import "github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog/hostmetadata"
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -45,11 +46,14 @@ func GetSourceProvider(set component.TelemetrySettings, configHostname string, t
 }
 
 // GetSourceProviderWithDetectors builds the hostname resolution chain using only the given detectors,
-// in the given priority order. If detectors is empty, DefaultDetectors is used.
+// in the given priority order. If detectors is nil, DefaultDetectors is used. An empty (non-nil) list is an error.
 // Detectors not in the list are never invoked, including for Kubernetes cluster name lookup.
 func GetSourceProviderWithDetectors(set component.TelemetrySettings, configHostname string, timeout time.Duration, detectors []string) (source.Provider, error) {
-	if len(detectors) == 0 {
+	if detectors == nil {
 		detectors = DefaultDetectors()
+	}
+	if len(detectors) == 0 {
+		return nil, errors.New("at least one hostname detector is required")
 	}
 
 	providers, aliased, err := buildProviders(set, configHostname, detectors)

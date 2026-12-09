@@ -216,6 +216,15 @@ func TestValidate(t *testing.T) {
 			err: `hostname_detection::detectors contains invalid detector "alibaba", valid values are: config, azure, ecs, ec2, gcp, kubernetes, system`,
 		},
 		{
+			name: "empty hostname_detection::detectors",
+			cfg: &Config{
+				API:               APIConfig{Key: "abcdef0"},
+				HostMetadata:      HostMetadataConfig{Enabled: true, ReporterPeriod: 10 * time.Minute},
+				HostnameDetection: HostnameDetectionConfig{Detectors: []string{}},
+			},
+			err: "hostname_detection::detectors must contain at least one detector",
+		},
+		{
 			name: "duplicate hostname_detection::detectors",
 			cfg: &Config{
 				API:               APIConfig{Key: "abcdef0"},
@@ -462,15 +471,7 @@ func TestUnmarshal(t *testing.T) {
 			}),
 			err: "\"metrics::sums::initial_cumulative_monotonic_value\" can only be configured when \"metrics::sums::cumulative_monotonic_mode\" is set to \"to_delta\"",
 		},
-		{
-			name: "empty hostname_detection::detectors",
-			configMap: confmap.NewFromStringMap(map[string]any{
-				"hostname_detection": map[string]any{
-					"detectors": []any{},
-				},
-			}),
-			err: "hostname_detection::detectors must contain at least one detector",
-		},
+
 		{
 			name: "custom hostname_detection::detectors",
 			configMap: confmap.NewFromStringMap(map[string]any{
@@ -503,6 +504,36 @@ func TestUnmarshal(t *testing.T) {
 			} else {
 				assert.Equal(t, testInstance.cfg, cfg)
 			}
+		})
+	}
+}
+
+func TestHostnameDetectionDetectorsFromYAML(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    any
+		expected []string
+		err      string
+	}{
+		{name: "empty list is rejected", input: []any{}, err: "hostname_detection::detectors must contain at least one detector"},
+		{name: "null keeps defaults", input: nil, expected: DefaultHostnameDetectors()},
+		{name: "custom list", input: []any{"gcp", "system"}, expected: []string{"gcp", "system"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := CreateDefaultConfig().(*Config)
+			cm := confmap.NewFromStringMap(map[string]any{
+				"api":                map[string]any{"key": "abcdef0"},
+				"hostname_detection": map[string]any{"detectors": tt.input},
+			})
+			require.NoError(t, cm.Unmarshal(cfg))
+			err := confmap.Validate(cfg)
+			if tt.err != "" {
+				assert.ErrorContains(t, err, tt.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, cfg.HostnameDetection.Detectors)
 		})
 	}
 }

@@ -323,10 +323,6 @@ func (c *Config) Unmarshal(configMap *confmap.Conf) error {
 		c.OrchestratorExplorer.Endpoint = fmt.Sprintf("https://orchestrator.%s/api/v2/orchmanif", c.API.Site)
 	}
 
-	if configMap.IsSet("hostname_detection::detectors") && len(c.HostnameDetection.Detectors) == 0 {
-		return errEmptyHostnameDetectors
-	}
-
 	// Return an error if an endpoint is explicitly set to ""
 	if c.Metrics.Endpoint == "" || c.Traces.Endpoint == "" || c.Logs.Endpoint == "" {
 		return ErrEmptyEndpoint
