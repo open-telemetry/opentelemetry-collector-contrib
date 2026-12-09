@@ -336,6 +336,11 @@ func (kr *k8seventsReceiver) shouldEmitModified(ev *corev1.Event) bool {
 // not older than the receiver start time so that
 // event flood can be avoided upon startup.
 func (kr *k8seventsReceiver) allowEvent(ev *corev1.Event) bool {
+	// With storage, the persisted resourceVersion decides where the watch
+	// resumes, so Events replayed from it predate startTime and must be kept.
+	if kr.storageClient != nil {
+		return true
+	}
 	eventTimestamp := k8sinventory.GetEventTimestamp(ev)
 	return !eventTimestamp.Before(kr.startTime)
 }
