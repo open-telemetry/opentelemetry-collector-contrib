@@ -24,7 +24,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	apiWatch "k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic/fake"
 	k8s_testing "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/cache"
@@ -39,13 +41,32 @@ import (
 func TestErrorModes(t *testing.T) {
 	t.Parallel()
 
+	pods := []*metav1.APIResourceList{{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods"}}}}
+	groupErr := &discovery.ErrGroupDiscoveryFailed{Groups: map[schema.GroupVersion]error{{Group: "metrics.k8s.io", Version: "v1beta1"}: errors.New("unavailable")}}
+
 	tests := []struct {
 		desc          string
 		errorMode     ErrorMode
 		objectName    string
+		discovery     discovery.ServerResourcesInterface
 		expectError   bool
 		expectedError string
 	}{
+		{
+			desc:          "group discovery failure without result reports the object as not found",
+			errorMode:     PropagateError,
+			objectName:    "pods",
+			discovery:     &failingDiscovery{err: groupErr},
+			expectError:   true,
+			expectedError: "resource not found: pods",
+		},
+		{
+			desc:        "partial group discovery failure keeps the resources that were found",
+			errorMode:   PropagateError,
+			objectName:  "pods",
+			discovery:   &failingDiscovery{resources: pods, err: groupErr},
+			expectError: false,
+		},
 		{
 			desc:          "propagate error mode returns error for invalid resource",
 			errorMode:     PropagateError,
@@ -87,6 +108,9 @@ func TestErrorModes(t *testing.T) {
 			rCfg := createDefaultConfig().(*Config)
 			rCfg.makeDynamicClient = mockClient.getMockDynamicClient
 			rCfg.makeDiscoveryClient = getMockDiscoveryClient
+			if tt.discovery != nil {
+				rCfg.makeDiscoveryClient = func() (discovery.ServerResourcesInterface, error) { return tt.discovery, nil }
+			}
 			rCfg.ErrorMode = tt.errorMode
 			// include_initial_state defaults to false, no override needed
 			rCfg.Objects = []*K8sObjectsConfig{
