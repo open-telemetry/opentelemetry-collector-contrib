@@ -26,8 +26,10 @@ func calculateMemoryPercent(limit, usedNoCache uint64) float64 {
 //
 // Calculation is based on 3 alternatives by the following order:
 // - nanocpus:   if set by i.e docker run -cpus=2
-// - cpusetCpus: if set by i.e docker run -docker run -cpuset-cpus="0,2"
 // - cpuquota:   if set by i.e docker run -cpu-quota=50000
+// - cpusetCpus: if set by i.e docker run -docker run -cpuset-cpus="0,2"
+//
+// -cpus is the same as setting -cpu-period and -cpu-quota, so both take precedence over -cpuset-cpus.
 //
 // See https://docs.docker.com/config/containers/resource_constraints/#configure-the-default-cfs-scheduler for background.
 func calculateCPULimit(hostConfig *ctypes.HostConfig) (float64, error) {
@@ -37,7 +39,6 @@ func calculateCPULimit(hostConfig *ctypes.HostConfig) (float64, error) {
 	switch {
 	case hostConfig.NanoCPUs > 0:
 		cpuLimit = float64(hostConfig.NanoCPUs) / nanosInASecond
-	// --cpus is stored as a CFS quota too, so --cpu-quota takes the same precedence over the cpuset.
 	case hostConfig.CPUQuota > 0:
 		period := hostConfig.CPUPeriod
 		if period == 0 {
