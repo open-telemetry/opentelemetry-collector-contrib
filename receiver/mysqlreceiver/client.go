@@ -426,12 +426,12 @@ type querySample struct {
 }
 
 type topQuery struct {
-	schemaName                string
-	digest                    string
-	digestText                string
-	countStar                 int64
-	sumTimerWaitNs int64
-	querySampleText           string
+	schemaName      string
+	digest          string
+	digestText      string
+	countStar       int64
+	sumTimerWaitNs  int64
+	querySampleText string
 	// sumRowsExamined and sumRowsSent are raw cumulative counters from
 	// events_statements_summary_by_digest, diffed the same way as countStar.
 	sumRowsExamined int64

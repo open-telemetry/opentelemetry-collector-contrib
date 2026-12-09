@@ -922,10 +922,12 @@ func (*overflowConn) Begin() (driver.Tx, error) { return nil, io.ErrUnexpectedEO
 
 type overflowStmt struct{ rows [][]driver.Value }
 
-func (*overflowStmt) Close() error                                   { return nil }
-func (*overflowStmt) NumInput() int                                   { return -1 }
-func (*overflowStmt) Exec(_ []driver.Value) (driver.Result, error)  { return nil, io.ErrUnexpectedEOF }
-func (s *overflowStmt) Query(_ []driver.Value) (driver.Rows, error) { return &overflowRows{data: s.rows}, nil }
+func (*overflowStmt) Close() error                                 { return nil }
+func (*overflowStmt) NumInput() int                                { return -1 }
+func (*overflowStmt) Exec(_ []driver.Value) (driver.Result, error) { return nil, io.ErrUnexpectedEOF }
+func (s *overflowStmt) Query(_ []driver.Value) (driver.Rows, error) {
+	return &overflowRows{data: s.rows}, nil
+}
 
 type overflowRows struct {
 	data [][]driver.Value
