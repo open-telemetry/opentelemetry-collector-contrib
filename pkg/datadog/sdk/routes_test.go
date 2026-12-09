@@ -50,6 +50,7 @@ func routeConfig() *Config {
 	c := DefaultConfig()
 	c.ServerConfig.NetAddr.Endpoint = "127.0.0.1:0"
 	c.Version = "7.85.0"
+	c.API.Key = "collector-secret"
 	return c
 }
 
@@ -78,7 +79,7 @@ func TestAdditionalRouteDiscoveryAndDecoding(t *testing.T) {
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&info))
 	require.NoError(t, response.Body.Close())
 	require.Contains(t, info.Endpoints, "/v0.7/config")
-	require.Equal(t, []string{"/v0.7/config"}, info.Endpoints)
+	require.Equal(t, []string{"/v0.7/config", telemetryDiscoveryPath}, info.Endpoints)
 	require.Equal(t, config.Version, info.Version)
 	var compressed bytes.Buffer
 	writer := gzip.NewWriter(&compressed)
@@ -132,7 +133,7 @@ func TestAdditionalRouteStartFailureReleasesResources(t *testing.T) {
 }
 
 func TestReservedSDKRoutesAreRejected(t *testing.T) {
-	for _, path := range []string{"/info", "/path?query=x", "not-a-path"} {
+	for _, path := range []string{"/info", telemetryPath, "/path?query=x", "not-a-path"} {
 		route := Route{Path: path, Method: http.MethodPost, Timeout: time.Second, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})}
 		_, err := New(extension.Settings{}, routeConfig(), route)
 		require.Error(t, err)
@@ -155,7 +156,7 @@ func TestListenerHTTPContract(t *testing.T) {
 		{http.MethodGet, "/info?key=value", http.StatusBadRequest},
 		{http.MethodPost, "/v0.7/config", http.StatusNoContent},
 		{http.MethodGet, "/v0.7/config", http.StatusMethodNotAllowed},
-		{http.MethodPost, "/telemetry/proxy/api/v2/apmtelemetry", http.StatusNotFound},
+		{http.MethodGet, telemetryPath, http.StatusMethodNotAllowed},
 		{http.MethodPost, "/v0.4/traces", http.StatusNotFound},
 	} {
 		t.Run(tc.method+tc.path, func(t *testing.T) {
@@ -179,4 +180,22 @@ func TestListenerValidation(t *testing.T) {
 	config = routeConfig()
 	config.ServerConfig.NetAddr.Endpoint = "invalid"
 	require.ErrorContains(t, ValidateConfig(config), "sdk_endpoint")
+}
+
+func TestTelemetryUsesListenerBodyLimit(t *testing.T) {
+	config := routeConfig()
+	config.ServerConfig.MaxRequestBodySize = 2
+	route := Route{Path: "/v0.7/config", Method: http.MethodPost, Timeout: time.Second, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})}
+	server, err := New(extension.Settings{TelemetrySettings: componenttest.NewNopTelemetrySettings()}, config, route)
+	require.NoError(t, err)
+	sdk := server.(*sdkServer)
+	sdk.routes[len(sdk.routes)-1].Component.(*instrumentationTelemetry).endpoint = "http://127.0.0.1:0"
+	address := startSDKServer(t, sdk)
+	request, err := http.NewRequest(http.MethodPost, address+telemetryPath, strings.NewReader(`{"oversized":true}`))
+	require.NoError(t, err)
+	request.ContentLength = -1
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, http.StatusRequestEntityTooLarge, response.StatusCode)
 }

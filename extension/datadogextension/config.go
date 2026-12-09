@@ -103,6 +103,8 @@ func (c *Config) Validate() error {
 
 func (c *Config) sdkConfig() *sdk.Config {
 	config := sdk.DefaultConfig()
+	config.API = c.API
+	config.Backend = c.ClientConfig
 	if c.RemoteConfig != nil {
 		config.Version = c.RemoteConfig.AgentVersion
 	}

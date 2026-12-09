@@ -252,6 +252,7 @@ func TestDeadlineResponseThroughSDKListener(t *testing.T) {
 	address := listener.Addr().String()
 	require.NoError(t, listener.Close())
 	config := sdk.DefaultConfig()
+	config.API.Key = e.config.API.Key
 	config.ServerConfig.NetAddr.Endpoint = address
 	server, err := sdk.New(e.settings, config, e.Route())
 	require.NoError(t, err)

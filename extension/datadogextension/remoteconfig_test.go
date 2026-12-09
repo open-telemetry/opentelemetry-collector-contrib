@@ -38,6 +38,8 @@ func TestRCIsOptionalAndUsesExtensionCredentials(t *testing.T) {
 			require.Equal(t, cfg.API.Site, cfg.rcConfig().API.Site)
 			if enabled {
 				require.Equal(t, cfg.RemoteConfig.AgentVersion, cfg.sdkConfig().Version)
+				require.Equal(t, cfg.API, cfg.sdkConfig().API)
+				require.Equal(t, cfg.ClientConfig, cfg.sdkConfig().Backend)
 			}
 			require.NoError(t, e.Shutdown(t.Context()))
 		})

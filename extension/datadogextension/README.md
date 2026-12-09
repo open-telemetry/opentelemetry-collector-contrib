@@ -112,7 +112,7 @@ extensions:
 
 ## SDK Remote Configuration (experimental)
 
-Enable the published Agent RC engine to serve existing Datadog SDK RC clients on a dedicated SDK listener. It advertises `/v0.7/config` through `/info` and leaves the Collector telemetry pipelines unchanged.
+Enable the published Agent RC engine to serve existing Datadog SDK RC clients on a dedicated SDK listener. SDK instrumentation telemetry is forwarded automatically using the configured Datadog site and credentials. The Collector telemetry pipelines stay unchanged.
 
 ```yaml
 extensions:

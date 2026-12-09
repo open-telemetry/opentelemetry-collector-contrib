@@ -47,6 +47,7 @@ func New(set extension.Settings, c *Config, routes ...Route) (extension.Extensio
 	if len(routes) == 0 {
 		return nil, errors.New("at least one SDK capability must be enabled")
 	}
+	routes = append(slices.Clone(routes), newTelemetryRoute(c))
 	seen := map[string]bool{"/info": true}
 	for _, route := range routes {
 		if !strings.HasPrefix(route.Path, "/") || strings.ContainsAny(route.Path, "?#") || seen[route.Path] || route.Method == "" || route.Timeout <= 0 || route.Handler == nil {
@@ -55,7 +56,7 @@ func New(set extension.Settings, c *Config, routes ...Route) (extension.Extensio
 		seen[route.Path] = true
 	}
 	config := *c
-	s := &sdkServer{config: &config, settings: set, routes: append([]Route(nil), routes...)}
+	s := &sdkServer{config: &config, settings: set, routes: routes}
 
 	return s, nil
 }
@@ -159,7 +160,11 @@ func (s *sdkServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/info" {
 		endpoints := make([]string, 0, len(s.routes)+1)
 		for _, route := range s.routes {
-			endpoints = append(endpoints, route.Path)
+			path := route.Path
+			if path == telemetryPath {
+				path = telemetryDiscoveryPath
+			}
+			endpoints = append(endpoints, path)
 		}
 		body, err := json.Marshal(map[string]any{"version": s.config.Version, "endpoints": endpoints})
 		if err != nil {
