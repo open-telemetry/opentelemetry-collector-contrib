@@ -84,6 +84,17 @@ processors:
       #   certificate: certificate           # PEM or base64-encoded PEM
       #   # hmac_key:  hmac_key              # field value must be standard base64
 
+      # Retry loading key material from k8s_secret or bao when the source is
+      # temporarily unavailable at startup. Same settings as the exporterhelper
+      # retry_on_failure. Ignored by the env and file providers.
+      retry_on_failure:
+        enabled: true             # default: true
+        initial_interval: 5s      # default: 5s
+        max_interval: 30s         # default: 30s
+        max_elapsed_time: 5m      # default: 5m, 0 retries forever
+        multiplier: 1.5           # default: 1.5
+        randomization_factor: 0.5 # default: 0.5
+
     # Persistent storage for verification failures.
     # One JSON entry per failed record, in the named storage extension.
     # Entries are not replayed into the pipeline.
@@ -168,6 +179,26 @@ and **KV version 2**.
 
 Equivalent logical read: mount `secret` + path `verify` → HTTP
 `.../v1/secret/data/verify`. Do not put `secret/data/...` in `secret_path`.
+
+### Retrying key source failures
+
+`key_source.retry_on_failure` uses the Collector
+[`configretry`](https://github.com/open-telemetry/opentelemetry-collector/tree/main/config/configretry)
+settings. It applies to the `bao` and `k8s_secret` providers, which read the key
+material over the network when the processor is created. If the key source is
+still unavailable after `max_elapsed_time`, the processor fails to start.
+`enabled: false` makes the first failure fatal.
+
+Only failures that can clear up on their own are retried:
+
+| Provider | Retried | Not retried |
+| --- | --- | --- |
+| `bao` | Network errors and HTTP 412, 429, 500, 502, 503, 504 | HTTP 400, 403 (bad token or policy), 404 (missing secret), a missing or malformed field |
+| `k8s_secret` | Secret not found yet, API server timeouts, 429, 500, 503, network errors | Forbidden, unauthorized, a missing key in the Secret, malformed key material |
+
+The OpenBao client's own retries are turned off so that `retry_on_failure` is
+the only retry policy. Each retry is logged at `warn` level with the attempt
+number and the delay before the next one.
 
 ## Integrity attributes (from `signingprocessor`)
 
