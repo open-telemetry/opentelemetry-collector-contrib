@@ -7,9 +7,9 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl v1.5.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.166.0
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/component/componenttest v0.166.1-0.20261203103250-3502ec9ed331
+	go.opentelemetry.io/collector/component/componenttest v0.167.0
 	go.opentelemetry.io/collector/pdata v1.73.0
-	go.opentelemetry.io/collector/pdata/xpdata v0.166.1-0.20261203103250-3502ec9ed331
+	go.opentelemetry.io/collector/pdata/xpdata v0.167.0
 	go.uber.org/goleak v1.3.0
 )
 
