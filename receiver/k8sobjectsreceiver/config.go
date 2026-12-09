@@ -175,7 +175,7 @@ func (c *Config) getValidObjects() (map[string][]*schema.GroupVersionResource, e
 	if err != nil {
 		// Check if Partial result is returned from discovery client, that means some API servers have issues,
 		// but we can still continue, as we check for the needed groups later in Validate function.
-		if res != nil && !discovery.IsGroupDiscoveryFailedError(err) {
+		if res == nil || !discovery.IsGroupDiscoveryFailedError(err) {
 			return nil, err
 		}
 	}
