@@ -84,7 +84,7 @@ func TestPodObjectToPortEndpointIPv6(t *testing.T) {
 func TestPodEndpointsEphemeralContainers(t *testing.T) {
 	pod := podWithNamedPorts.DeepCopy()
 	pod.Spec.EphemeralContainers = []v1.EphemeralContainer{
-		{EphemeralContainerCommon: v1.EphemeralContainerCommon{Name: "debugger", Image: "debug-image"}},
+		{EphemeralContainerCommon: v1.EphemeralContainerCommon{Name: "debugger", Image: "debug-image", Ports: []v1.ContainerPort{{Name: "debug", ContainerPort: 9000}}}},
 		{EphemeralContainerCommon: v1.EphemeralContainerCommon{Name: "old-debugger", Image: "debug-image"}},
 	}
 	pod.Status.EphemeralContainerStatuses = []v1.ContainerStatus{
@@ -95,7 +95,8 @@ func TestPodEndpointsEphemeralContainers(t *testing.T) {
 	// Without the option the ephemeral containers get no endpoint.
 	require.Len(t, convertPodToEndpoints("namespace", pod, podEndpointOptions{}), 3)
 
-	// With it the one that runs gets a container endpoint.
+	// With it the one that runs gets a container endpoint, and no port endpoint as ephemeral
+	// containers cannot have ports.
 	endpoints := convertPodToEndpoints("namespace", pod, podEndpointOptions{ephemeralContainers: true})
 	require.Len(t, endpoints, 4)
 	require.Equal(t, observer.Endpoint{

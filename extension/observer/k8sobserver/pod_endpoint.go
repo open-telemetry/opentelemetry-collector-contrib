@@ -6,7 +6,6 @@ package k8sobserver // import "github.com/open-telemetry/opentelemetry-collector
 import (
 	"fmt"
 	"net"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -64,55 +63,31 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOpti
 		}
 	}
 
-	containers := pod.Spec.Containers
-	containerKinds := map[string]string{}
-	if opts.ephemeralContainers {
-		for i := range pod.Status.EphemeralContainerStatuses {
-			container := &pod.Status.EphemeralContainerStatuses[i]
-			if container.State.Running != nil {
-				runningContainers[container.Name] = containerIDWithRuntime(container)
-			}
-		}
-		containers = slices.Clone(containers)
-		for i := range pod.Spec.EphemeralContainers {
-			container := v1.Container(pod.Spec.EphemeralContainers[i].EphemeralContainerCommon)
-			containerKinds[container.Name] = containerKindEphemeral
-			containers = append(containers, container)
-		}
-	}
-
-	// Create endpoint for each named container port.
-	for i := range containers {
-		container := &containers[i]
-		kind, ok := containerKinds[container.Name]
-		if !ok {
-			kind = containerKindApp
-		}
-		var rc runningContainer
-		if rc, ok = runningContainers[container.Name]; !ok {
-			continue
-		}
-
-		endpointID := observer.EndpointID(
-			fmt.Sprintf(
-				"%s/%s", podID, container.Name,
-			),
-		)
+	appendContainer := func(name, image, kind string, rc runningContainer) {
 		endpoints = append(endpoints, observer.Endpoint{
-			ID:     endpointID,
+			ID:     observer.EndpointID(fmt.Sprintf("%s/%s", podID, name)),
 			Target: podIP,
 			Details: &observer.PodContainer{
-				Name:        container.Name,
+				Name:        name,
 				ContainerID: rc.ID,
-				Image:       container.Image,
+				Image:       image,
 				Kind:        kind,
 				Pod:         podDetails,
 			},
 		})
+	}
+
+	for i := range pod.Spec.Containers {
+		container := &pod.Spec.Containers[i]
+		rc, ok := runningContainers[container.Name]
+		if !ok {
+			continue
+		}
+		appendContainer(container.Name, container.Image, containerKindApp, rc)
 
 		// Create endpoint for each named container port.
 		for _, port := range container.Ports {
-			endpointID = observer.EndpointID(
+			endpointID := observer.EndpointID(
 				fmt.Sprintf(
 					"%s/%s(%d)", podID, port.Name, port.ContainerPort,
 				),
@@ -130,6 +105,20 @@ func convertPodToEndpoints(idNamespace string, pod *v1.Pod, opts podEndpointOpti
 					ContainerImage: container.Image,
 				},
 			})
+		}
+	}
+
+	// Ephemeral containers cannot have ports, so they get no port endpoints.
+	if opts.ephemeralContainers {
+		for i := range pod.Spec.EphemeralContainers {
+			container := &pod.Spec.EphemeralContainers[i].EphemeralContainerCommon
+			for j := range pod.Status.EphemeralContainerStatuses {
+				status := &pod.Status.EphemeralContainerStatuses[j]
+				if status.Name == container.Name && status.State.Running != nil {
+					appendContainer(container.Name, container.Image, containerKindEphemeral, containerIDWithRuntime(status))
+					break
+				}
+			}
 		}
 	}
 
