@@ -53,9 +53,11 @@ and backends.
 The redaction processor applies the rules in your configuration to the
 attributes of spans, span events, log records and metric datapoints, to their
 resource and scope attributes, and to log bodies and span names where you
-enable it. Every rule type has unit tests. The [audit attributes](#audit-trail)
-record which keys the processor redacted, masked, or allowed on each item, so
-you can see exactly what it did.
+enable it. Every rule type has unit tests. With `summary: debug`, the
+[audit attributes](#audit-trail) list the keys the processor redacted or
+masked on each item, and the keys it kept because their value matched
+`allowed_values`. They don't name ignored keys, which only appear in
+`redaction.ignored.count`, and they don't record span name changes.
 
 Before sending data to a backend, run your configuration against
 representative telemetry with `summary: debug` and the `debug` exporter, and
