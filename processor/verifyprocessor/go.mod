@@ -3,9 +3,9 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/processor/verif
 go 1.26.0
 
 require (
-	github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/filestorage v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/canonicaljson v0.0.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/filestorage v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/canonicaljson v0.167.0
 	github.com/openbao/openbao/api/v2 v2.7.1
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0

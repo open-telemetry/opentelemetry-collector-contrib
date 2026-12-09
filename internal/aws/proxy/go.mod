@@ -6,8 +6,8 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.12
 	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/awsutil v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/awsutil v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0

@@ -12,9 +12,9 @@ require (
 	github.com/gogo/protobuf v1.3.2
 	github.com/google/uuid v1.6.0
 	github.com/jaegertracing/jaeger-idl v0.14.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/jaeger v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/zipkin v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/jaeger v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/zipkin v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0
@@ -62,8 +62,8 @@ require (
 	github.com/mitchellh/reflectwalk v1.0.2 // indirect
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.166.0 // indirect
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/core/xidutils v0.166.0 // indirect
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.167.0 // indirect
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/core/xidutils v0.167.0 // indirect
 	github.com/openzipkin/zipkin-go v0.4.3 // indirect
 	github.com/pierrec/lz4 v2.6.1+incompatible // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect

@@ -4,9 +4,9 @@ go 1.26.0
 
 require (
 	github.com/google/uuid v1.6.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xk8stest v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xk8stest v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0

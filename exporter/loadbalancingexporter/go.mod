@@ -7,11 +7,11 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/servicediscovery v1.50.3
 	github.com/aws/smithy-go v1.28.13
 	github.com/goccy/go-json v0.12.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/exp/metrics v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/batchpersignal v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/sampling v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/exp/metrics v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/batchpersignal v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/sampling v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0

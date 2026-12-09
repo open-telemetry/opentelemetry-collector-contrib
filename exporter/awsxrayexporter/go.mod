@@ -6,9 +6,9 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/service/xray v1.46.10
 	github.com/aws/smithy-go v1.28.13
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/awsutil v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/xray v0.166.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/awsutil v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/xray v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0
