@@ -8,7 +8,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
-  "io"
+	"io"
 	"regexp"
 	"strings"
 	"sync"
