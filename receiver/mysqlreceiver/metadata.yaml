@@ -172,9 +172,34 @@ attributes:
     type: string
     enum: [waits, write_requests, writes, fsyncs]
     requirement_level: recommended
+  mysql.blocking.blocker.count:
+    description: The number of concurrent InnoDB row-lock blockers currently holding a lock this session is waiting on. 0 indicates the session is not currently blocked, but also covers engines where blocking isn't measured (MariaDB, MySQL <8.0.14) -- an int can't carry that case separately. Check mysql.blocking.blocker.details to tell the two apart.
+    type: int
+  mysql.blocking.blocker.details:
+    description: A JSON array of {thread_id, session_id} tuples, one per concurrent InnoDB row-lock blocker for this session. Unordered. session_id is null when that blocker could not be resolved (e.g. it disconnected between reads). "[]" when measured and not blocked, empty string when blocking isn't measurable on this engine/version (MariaDB, MySQL <8.0.14).
+    type: string
+  mysql.blocking.lock.mode:
+    description: The InnoDB mode of the lock this session is waiting to acquire (e.g. X, S, X,REC_NOT_GAP, IX). Empty string when not blocked or when blocking isn't measurable on this engine/version.
+    type: string
+  mysql.blocking.lock.type:
+    description: The kind of lock resource this session is waiting on (RECORD or TABLE). Empty string when not blocked or when blocking isn't measurable on this engine/version.
+    type: string
+  mysql.blocking.object.name:
+    description: The name of the table whose lock this session is waiting on. Empty string when not blocked or when blocking isn't measurable on this engine/version.
+    type: string
+  mysql.blocking.object.schema:
+    description: The schema of the table whose lock this session is waiting on. Empty string when not blocked or when blocking isn't measurable on this engine/version.
+    type: string
+  mysql.blocking.start_time:
+    description: UTC timestamp (RFC3339) of when the statement that is waiting on a lock started, which is at or before the lock wait itself began. Empty string when not blocked, when blocking isn't measurable on this engine/version, or when the value could not be resolved to a plausible timestamp. For elapsed wait time, use mysql.events_statements_current.timer_wait on the same event.
+    type: string
   mysql.client.name:
     description: The client driver's self-reported identity at connection time, e.g. "MySQL Connector/J" or "libmysql". Empty if the client reported no connect attributes or the connect-attrs feature is disabled server-side.
     type: string
+  mysql.column.name:
+    description: The name of the table column.
+    type: string
+    requirement_level: recommended
   mysql.event_id:
     description: The thread associated with the event and the thread current event number when the event starts.
     type: int
@@ -232,7 +257,7 @@ attributes:
     description: The unique identifier for the session associated with the event.
     type: int
   mysql.session.status:
-    description: Simplified session status, either 'waiting', 'running' or 'other'.
+    description: Simplified session status, either 'waiting', 'running', 'idle_blocker' or 'other'. 'idle_blocker' marks a session that is idle itself but holds a row lock another session is waiting on; such sessions are sampled only so the blocker can be identified, and are not executing work.
     type: string
   mysql.threads.processlist_command:
     description: The type of command the thread is executing on behalf of the client for foreground threads, or `Sleep` if the session is idle.
@@ -243,6 +268,12 @@ attributes:
   mysql.threads.thread_id:
     description: The unique identifier for the thread executing the statement.
     type: int
+  mysql.wait_event.name:
+    description: Detailed wait breakdown -- the wait event name with its category segment stripped (e.g. 'table/sql/handler', 'mutex/innodb/checkpoint_state'), or 'CPU'/'User sleep'/'other' when not actually waiting. Paired with mysql.wait_event.type. Distinct from mysql.wait_type, which reports the raw, unprocessed event name and is unchanged.
+    type: string
+  mysql.wait_event.type:
+    description: Top-level wait classification derived from the second path segment of the wait event name ('io', 'lock', 'synch'), or 'CPU'/'User sleep'/'other' when not actually waiting. Paired with mysql.wait_event.name.
+    type: string
   mysql.wait_type:
     description: The name of the instrument that produced the event.
     type: string
@@ -370,6 +401,8 @@ events:
       - mysql.query_plan
       - mysql.query_plan.hash
       - mysql.event_id
+      - mysql.wait_event.type
+      - mysql.wait_event.name
       - mysql.wait_type
       - mysql.session.status
       - mysql.session.id
@@ -380,6 +413,13 @@ events:
       - network.peer.address
       - network.peer.port
       - mysql.client.name
+      - mysql.blocking.blocker.count
+      - mysql.blocking.blocker.details
+      - mysql.blocking.start_time
+      - mysql.blocking.lock.mode
+      - mysql.blocking.lock.type
+      - mysql.blocking.object.schema
+      - mysql.blocking.object.name
 
   db.server.top_query:
     enabled: false
@@ -950,6 +990,30 @@ metrics:
       monotonic: false
       aggregation_temporality: cumulative
     attributes: [schema, digest, digest_text]
+  mysql.table.auto_increment.limit:
+    enabled: false
+    description: The maximum value the auto_increment column can hold for a given table, based on its declared integer type and signedness. Reported as a double; values above 2^53 (the largest BIGINT UNSIGNED values) may be off by a small amount due to floating-point precision.
+    stability: development
+    unit: "1"
+    gauge:
+      value_type: double
+    attributes: [table_name, schema, mysql.column.name]
+  mysql.table.auto_increment.usage:
+    enabled: false
+    description: The current auto_increment value for a given table. Reported as a double; values above 2^53 (the largest BIGINT UNSIGNED values) may be off by a small amount due to floating-point precision.
+    stability: development
+    unit: "1"
+    gauge:
+      value_type: double
+    attributes: [table_name, schema, mysql.column.name]
+  mysql.table.auto_increment.utilization:
+    enabled: false
+    description: The fraction of the auto_increment column's integer range currently in use for a given table, between 0 and 1.
+    stability: development
+    unit: "1"
+    gauge:
+      value_type: double
+    attributes: [table_name, schema, mysql.column.name]
   mysql.table.average_row_length:
     enabled: false
     description: The average row length in bytes for a given table.

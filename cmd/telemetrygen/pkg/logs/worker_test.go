@@ -5,6 +5,7 @@ package logs
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -205,6 +206,36 @@ func TestLogsWithOneTelemetryAttributes(t *testing.T) {
 			}
 			return true
 		})
+	}
+}
+
+func TestLogsWithMapTelemetryAttributes(t *testing.T) {
+	qty := 1
+	cfg := configWithMapAttribute(qty, "custom body")
+
+	m := &mockExporter{}
+	expFunc := func() (sdklog.Exporter, error) {
+		return m, nil
+	}
+
+	// test
+	logger, _ := zap.NewDevelopment()
+	require.NoError(t, run(cfg, expFunc, logger))
+
+	time.Sleep(1 * time.Second)
+
+	// verify
+	require.Len(t, m.logs, qty)
+	for _, l := range m.logs {
+		found := false
+		l.WalkAttributes(func(attr attribute.KeyValue) bool {
+			if attr.Key == "kubernetes" {
+				found = true
+				assert.Equal(t, expectedMapAttributeValue(), attr.Value)
+			}
+			return true
+		})
+		assert.True(t, found, "map attribute should be present")
 	}
 }
 
@@ -413,6 +444,33 @@ func configWithOneAttribute(qty int, body string) *Config {
 	}
 }
 
+func configWithMapAttribute(qty int, body string) *Config {
+	return &Config{
+		Body:    body,
+		NumLogs: qty,
+		Config: config.Config{
+			WorkerCount: 1,
+			TelemetryAttributes: config.KeyValue{
+				"kubernetes": map[string]any{
+					"namespace_name": "test-ns",
+					"pod_name":       "test-pod",
+					"labels":         map[string]any{"some_label": "test"},
+				},
+			},
+		},
+		SeverityText:   "Info",
+		SeverityNumber: 9,
+	}
+}
+
+func expectedMapAttributeValue() attribute.Value {
+	return attribute.MapValue(
+		attribute.String("namespace_name", "test-ns"),
+		attribute.String("pod_name", "test-pod"),
+		attribute.Map("labels", attribute.String("some_label", "test")),
+	)
+}
+
 func configWithMultipleAttributes(qty int, body string) *Config {
 	kvs := config.KeyValue{
 		telemetryAttrKeyOne:     telemetryAttrValueOne,
@@ -504,6 +562,26 @@ func TestLogsWithDefaultLoadSize(t *testing.T) {
 
 	// Should have only 1 attribute ("app") by default (LoadSize = 0)
 	assert.Equal(t, 1, logRecord.AttributesLen(), "should have only 1 attribute by default")
+}
+
+func TestLogsReportZeroDroppedAttributes(t *testing.T) {
+	for _, batch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("batch=%v", batch), func(t *testing.T) {
+			cfg := configWithOneAttribute(1, "custom body")
+			cfg.Batch = batch
+			cfg.BatchSize = 10
+
+			m := &mockExporter{}
+			expFunc := func() (sdklog.Exporter, error) {
+				return m, nil
+			}
+
+			require.NoError(t, run(cfg, expFunc, zap.NewNop()))
+
+			require.Len(t, m.logs, 1)
+			assert.Equal(t, 0, m.logs[0].DroppedAttributes(), "no attributes are dropped, so the count must be zero")
+		})
+	}
 }
 
 func TestLogsWithZeroLoadSize(t *testing.T) {

@@ -116,8 +116,6 @@ This metric is available when running on Windows via PDH or when the receiver is
 
 Number of pages split as a result of overflowing index pages.
 
-This metric is only available when running on Windows.
-
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | {pages}/s | Gauge | Double | Development |
@@ -421,6 +419,22 @@ Number of execution errors.
 | ---- | ----------- | ---------- | --------- |
 | {errors} | Gauge | Int | Development |
 
+### sqlserver.database.file.size
+
+Size of database files.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server. FILESTREAM containers report a size of 0.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| By | Gauge | Int | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| file_type | The type of file being monitored. | Any Str | Recommended | - |
+
 ### sqlserver.database.full_scan.rate
 
 The number of unrestricted full table or index scans.
@@ -502,6 +516,26 @@ This metric is only available when the receiver is configured to directly connec
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | tempdb.state | The tempdb space usage category. The values are mutually exclusive and partition total tempdb space. | Str: ``free``, ``user_objects``, ``internal_objects``, ``version_store``, ``mixed_extents`` | Recommended | - |
 
+### sqlserver.database.tempdb.version_store.cleanup.rate
+
+Rate at which row versions are removed from the snapshot isolation version store in tempdb.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| By/s | Gauge | Double | Development |
+
+### sqlserver.database.tempdb.version_store.generation.rate
+
+Rate at which new row versions are added to the snapshot isolation version store in tempdb.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| By/s | Gauge | Double | Development |
+
 ### sqlserver.database.tempdb.version_store.size
 
 TempDB version store size.
@@ -509,6 +543,16 @@ TempDB version store size.
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | kBy | Gauge | Double | Development |
+
+### sqlserver.database.transactions.active
+
+Number of active transactions in the database.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {transactions} | Gauge | Int | Development |
 
 ### sqlserver.deadlock.rate
 
@@ -849,6 +893,12 @@ This metric is only available when the receiver is configured to directly connec
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | {wait} | Sum | Int | Cumulative | true | Development |
 
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| sqlserver.workload_group.name | The name of the SQL Server Resource Governor workload group. | Any Str | Recommended | - |
+
 ### sqlserver.lock.wait_time.total
 
 Total wait time in seconds for locks since the last server restart.
@@ -938,6 +988,12 @@ Total memory in use.
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | kBy | Sum | Double | Cumulative | false | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| sqlserver.resource_pool.name | The name of the SQL Server Resource Governor resource pool. | Any Str | Recommended | - |
 
 ### sqlserver.os.wait.duration
 
@@ -1210,6 +1266,22 @@ This metric is only available when the receiver is configured to directly connec
 | file_type | The type of file being monitored. | Any Str | Recommended | - |
 | sqlserver.tempdb.file.id | Numeric identifier of the tempdb file. | Any Int | Recommended | - |
 
+### sqlserver.thread_pool.task.count
+
+Number of SQL Server tasks tracked by schedulers.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {task} | Gauge | Int | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| sqlserver.thread_pool.task.state | State of a SQL Server task tracked for thread-pool diagnostics. | Str: ``current``, ``waiting_for_threadpool`` | Required | - |
+
 ### sqlserver.transaction.delay
 
 Time consumed in transaction delays.
@@ -1217,6 +1289,16 @@ Time consumed in transaction delays.
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | ms | Sum | Double | Cumulative | false | Development |
+
+### sqlserver.transaction.longest_running_time
+
+Age of the longest currently-open transaction in the database.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| s | Gauge | Double | Development |
 
 ### sqlserver.transaction.mirror_write.rate
 
@@ -1359,6 +1441,7 @@ query sample
 | sqlserver.transaction_id | Unique ID of the active transaction. | Any Int | - |
 | sqlserver.transaction_isolation_level | Transaction isolation level used in the session. Represented as numeric constant. | Any Int | - |
 | sqlserver.wait_resource | The resource for which the session is waiting. | Any Str | - |
+| sqlserver.wait.start_time | Timestamp of when the current wait started (ISO 8601 format). Empty if not waiting. | Any Str | - |
 | sqlserver.wait_time | Duration in seconds the request has been waiting. | Any Double | - |
 | sqlserver.wait_type | Type of wait encountered by the request. Empty if none. | Any Str | - |
 | sqlserver.writes | Number of writes performed by the query. | Any Int | - |

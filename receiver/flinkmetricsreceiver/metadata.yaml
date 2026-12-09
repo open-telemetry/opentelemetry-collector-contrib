@@ -12,7 +12,8 @@ status:
     alpha: [metrics]
   distributions: [contrib]
   codeowners:
-    active: [JonathanWamsley, Abhimanyu9988]
+    active: [Abhimanyu9988]
+    emeritus: [JonathanWamsley]
     seeking_new: true
 
 resource_attributes:
@@ -118,6 +119,17 @@ metrics:
     stability: development
     description: The total number of restarts since this job was submitted, including full restarts and fine-grained restarts.
     unit: "{restarts}"
+    sum:
+      monotonic: true
+      aggregation_temporality: cumulative
+      value_type: int
+      input_type: string
+    attributes: []
+  flink.job.restarting.time:
+    enabled: false
+    stability: development
+    description: The total time the job has spent in the RESTARTING state.
+    unit: ms
     sum:
       monotonic: true
       aggregation_temporality: cumulative

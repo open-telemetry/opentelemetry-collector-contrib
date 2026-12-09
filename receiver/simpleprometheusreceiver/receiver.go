@@ -8,12 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"reflect"
+	"strings"
 
 	configutil "github.com/prometheus/common/config"
 	"github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/config"
 	"github.com/prometheus/prometheus/discovery"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/config/confighttp"
+	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
 	"go.uber.org/zap"
@@ -22,6 +26,9 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/simpleprometheusreceiver/internal/metadata"
 )
+
+// inClusterConfig is a seam so tests can stub the in-cluster Kubernetes config.
+var inClusterConfig = rest.InClusterConfig
 
 type prometheusReceiverWrapper struct {
 	params             receiver.Settings
@@ -59,20 +66,24 @@ func (prw *prometheusReceiverWrapper) Start(ctx context.Context, host component.
 }
 
 func getPrometheusConfig(cfg *Config, logger *zap.Logger) (*prometheusreceiver.Config, error) {
-	var bearerToken string
+	var bearerTokenFile string
 	if cfg.UseServiceAccount {
-		restConfig, err := rest.InClusterConfig()
+		restConfig, err := inClusterConfig()
 		if err != nil {
 			return nil, err
 		}
-		bearerToken = restConfig.BearerToken
-		if bearerToken == "" {
+		if restConfig.BearerToken == "" {
 			return nil, errors.New("bearer token was empty")
 		}
+		// Pass the token file rather than the token so Prometheus re-reads it
+		// on each scrape and picks up rotated service account tokens.
+		bearerTokenFile = restConfig.BearerTokenFile
 	}
 
 	out := &prometheusreceiver.Config{}
-	httpConfig := configutil.HTTPClientConfig{}
+	// Start from the Prometheus defaults: the prometheus receiver round-trips this
+	// config through YAML, so zero values would replace them.
+	httpConfig := configutil.DefaultHTTPClientConfig
 
 	scheme := "http"
 
@@ -96,9 +107,26 @@ func getPrometheusConfig(cfg *Config, logger *zap.Logger) (*prometheusreceiver.C
 			MinVersion: configutil.TLSVersion(tlsConfig.MinVersion),
 			MaxVersion: configutil.TLSVersion(tlsConfig.MaxVersion),
 		}
+		if keys := unsupportedTLSSettings(cfg.ClientConfig.TLS); len(keys) > 0 {
+			logger.Warn("tls settings have no equivalent in the prometheus scrape config and are ignored",
+				zap.Strings("settings", keys))
+		}
+	} else if keys := ignoredHTTPTLSSettings(cfg.ClientConfig.TLS); len(keys) > 0 {
+		logger.Warn("tls settings are ignored because the target is scraped over http; set tls insecure to false to scrape over https",
+			zap.Strings("settings", keys))
 	}
 
-	httpConfig.BearerToken = configutil.Secret(bearerToken)
+	if keys := unsupportedHTTPSettings(cfg.ClientConfig); len(keys) > 0 {
+		logger.Debug("http client settings are not applied to the prometheus scrape and are ignored",
+			zap.Strings("settings", keys))
+	}
+
+	if bearerTokenFile != "" {
+		httpConfig.Authorization = &configutil.Authorization{
+			Type:            "Bearer",
+			CredentialsFile: bearerTokenFile,
+		}
+	}
 
 	if len(cfg.ClientConfig.Headers) > 0 {
 		headers := make(map[string]configutil.Header, len(cfg.ClientConfig.Headers))
@@ -139,20 +167,21 @@ func getPrometheusConfig(cfg *Config, logger *zap.Logger) (*prometheusreceiver.C
 		}
 	}
 
-	scrapeConfig := &config.ScrapeConfig{
-		ScrapeInterval:  model.Duration(cfg.CollectionInterval),
-		ScrapeTimeout:   model.Duration(scrapeTimeout),
-		JobName:         jobName,
-		HonorTimestamps: true,
-		Scheme:          scheme,
-		MetricsPath:     cfg.MetricsPath,
-		Params:          cfg.Params,
-		ServiceDiscoveryConfigs: discovery.Configs{
-			discovery.StaticConfig{
-				{
-					Targets: []model.LabelSet{{model.AddressLabel: model.LabelValue(cfg.ClientConfig.Endpoint)}},
-					Labels:  labels,
-				},
+	scrapeConfig := new(config.ScrapeConfig)
+	*scrapeConfig = config.DefaultScrapeConfig
+	scrapeConfig.ScrapeInterval = model.Duration(cfg.CollectionInterval)
+	scrapeConfig.ScrapeTimeout = model.Duration(scrapeTimeout)
+	scrapeConfig.JobName = jobName
+	scrapeConfig.Scheme = scheme
+	scrapeConfig.MetricsPath = cfg.MetricsPath
+	scrapeConfig.Params = cfg.Params
+	// Match the prometheus receiver, which sets this in PromConfig.Validate.
+	scrapeConfig.ScrapeFallbackProtocol = config.PrometheusText0_0_4
+	scrapeConfig.ServiceDiscoveryConfigs = discovery.Configs{
+		discovery.StaticConfig{
+			{
+				Targets: []model.LabelSet{{model.AddressLabel: model.LabelValue(cfg.ClientConfig.Endpoint)}},
+				Labels:  labels,
 			},
 		},
 	}
@@ -166,6 +195,130 @@ func getPrometheusConfig(cfg *Config, logger *zap.Logger) (*prometheusreceiver.C
 	}
 
 	return out, nil
+}
+
+// unsupportedTLSSettings returns the keys of the set tls settings that the
+// prometheus scrape config cannot express.
+func unsupportedTLSSettings(tls configtls.ClientConfig) []string {
+	var keys []string
+	if len(tls.CipherSuites) > 0 {
+		keys = append(keys, "cipher_suites")
+	}
+	// include_insecure_cipher_suites only widens the cipher_suites choices.
+	if tls.IncludeInsecureCipherSuites && len(tls.CipherSuites) > 0 {
+		keys = append(keys, "include_insecure_cipher_suites")
+	}
+	if len(tls.CurvePreferences) > 0 {
+		keys = append(keys, "curve_preferences")
+	}
+	// Without a CA the prometheus client already uses the system pool.
+	if tls.IncludeSystemCACertsPool && (tls.CAFile != "" || len(tls.CAPem) > 0) {
+		keys = append(keys, "include_system_ca_certs_pool")
+	}
+	// The prometheus client cannot use a TPM-backed key. reload_interval is not
+	// listed because the prometheus client re-reads changed files on its own.
+	if tls.TPMConfig.Enabled {
+		keys = append(keys, "tpm")
+	}
+	return keys
+}
+
+// unsupportedHTTPSettings returns the keys of the http client settings that are
+// set to a non-default value but not applied to the prometheus scrape. The tls
+// settings are checked by unsupportedTLSSettings.
+func unsupportedHTTPSettings(cc confighttp.ClientConfig) []string {
+	defaults := confighttp.NewDefaultClientConfig()
+	var keys []string
+	if cc.DialerMiddleware.HasValue() {
+		keys = append(keys, "dialer_middleware")
+	}
+	if cc.ReadBufferSize != 0 {
+		keys = append(keys, "read_buffer_size")
+	}
+	if cc.WriteBufferSize != 0 {
+		keys = append(keys, "write_buffer_size")
+	}
+	if cc.Auth.HasValue() {
+		keys = append(keys, "auth")
+	}
+	if cc.Compression.IsCompressed() {
+		keys = append(keys, "compression")
+	}
+	if cc.CompressionParams != defaults.CompressionParams {
+		keys = append(keys, "compression_params")
+	}
+	if cc.MaxConnsPerHost != 0 {
+		keys = append(keys, "max_conns_per_host")
+	}
+	if cc.HTTP2ReadIdleTimeout != 0 {
+		keys = append(keys, "http2_read_idle_timeout")
+	}
+	if cc.HTTP2PingTimeout != 0 {
+		keys = append(keys, "http2_ping_timeout")
+	}
+	if cc.Cookies.HasValue() {
+		keys = append(keys, "cookies")
+	}
+	if cc.ForceAttemptHTTP2 != defaults.ForceAttemptHTTP2 {
+		keys = append(keys, "force_attempt_http2")
+	}
+	if len(cc.Middlewares) > 0 {
+		keys = append(keys, "middlewares")
+	}
+	// The default keeps keep-alives enabled; disabling them or changing their
+	// limits has no effect on the prometheus client.
+	if cc.Keepalive.HasValue() != defaults.Keepalive.HasValue() ||
+		(cc.Keepalive.HasValue() && *cc.Keepalive.Get() != *defaults.Keepalive.Get()) {
+		keys = append(keys, "keepalive")
+	}
+	if cc.ResponseBody.HasValue() {
+		keys = append(keys, "response_body")
+	}
+	return keys
+}
+
+// ignoredHTTPTLSSettings returns the keys of the tls settings that differ from
+// their defaults. It is used when the target is scraped over http, where no
+// tls setting is used. insecure is not returned because it selects the scheme.
+func ignoredHTTPTLSSettings(tls configtls.ClientConfig) []string {
+	// A disabled tpm block has no effect, so it is not reported, as in
+	// unsupportedTLSSettings.
+	if !tls.TPMConfig.Enabled {
+		tls.TPMConfig = configtls.NewDefaultClientConfig().TPMConfig
+	}
+	return changedSettings(reflect.ValueOf(tls), reflect.ValueOf(configtls.NewDefaultClientConfig()), "insecure")
+}
+
+// changedSettings returns the mapstructure keys of the exported fields of the
+// struct value v that differ from def, flattening squashed fields. An empty
+// slice or map is treated as equal to a nil one.
+func changedSettings(v, def reflect.Value, skip string) []string {
+	var keys []string
+	for i := range v.NumField() {
+		field := v.Type().Field(i)
+		name, opts, _ := strings.Cut(field.Tag.Get("mapstructure"), ",")
+		if strings.Contains(opts, "squash") {
+			keys = append(keys, changedSettings(v.Field(i), def.Field(i), skip)...)
+			continue
+		}
+		if !field.IsExported() {
+			continue
+		}
+		if name == "" {
+			name = field.Name
+		}
+		if name == skip {
+			continue
+		}
+		fv, dv := v.Field(i), def.Field(i)
+		if (fv.Kind() == reflect.Slice || fv.Kind() == reflect.Map) && fv.Len() == 0 && dv.Len() == 0 {
+			continue
+		}
+		if !reflect.DeepEqual(fv.Interface(), dv.Interface()) {
+			keys = append(keys, name)
+		}
+	}
+	return keys
 }
 
 // Shutdown stops the underlying Prometheus receiver.

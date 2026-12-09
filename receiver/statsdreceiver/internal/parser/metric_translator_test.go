@@ -238,10 +238,10 @@ func TestBuildSummaryMetricUnsampled(t *testing.T) {
 	}
 	quantile := []float64{0, 10, 50, 90, 95, 100}
 	value := []float64{1, 1, 3, 6, 6, 6}
-	for int, v := range quantile {
+	for idx, v := range quantile {
 		eachQuantile := dp.QuantileValues().AppendEmpty()
 		eachQuantile.SetQuantile(v / 100)
-		eachQuantileValue := value[int]
+		eachQuantileValue := value[idx]
 		eachQuantile.SetValue(eachQuantileValue)
 	}
 
@@ -261,6 +261,14 @@ func TestBuildSummaryMetricSampled(t *testing.T) {
 	}
 
 	for _, test := range []testCase{
+		{
+			points:      []float64{8, 2, 4},
+			weights:     []float64{1.5, 2.5, 1},
+			count:       5,
+			sum:         21,
+			percentiles: []float64{75, 25, 60, 50},
+			values:      []float64{8, 2, 4, 2},
+		},
 		{
 			points:      []float64{1, 2, 3},
 			weights:     []float64{100, 1, 100},
