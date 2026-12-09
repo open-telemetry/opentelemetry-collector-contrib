@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: exporter/google_cloud_storage
+note: Fix permanent upload and marshal errors being retried instead of dropped.
+issues: [54188]
+subtext:
+change_logs: [user]
