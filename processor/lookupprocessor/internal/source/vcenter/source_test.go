@@ -4,8 +4,10 @@
 package vcenter
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -22,11 +24,13 @@ import (
 	"github.com/vmware/govmomi/object"
 	"github.com/vmware/govmomi/simulator"
 	"github.com/vmware/govmomi/vim25/mo"
+	"github.com/vmware/govmomi/vim25/types"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/lookupsource"
 )
@@ -70,6 +74,7 @@ func TestConfigValidate(t *testing.T) {
 		{name: "bad scheme", mutate: func(c *Config) { c.Endpoint = "ftp://vcenter" }, wantErr: "scheme must be http or https"},
 		{name: "missing host", mutate: func(c *Config) { c.Endpoint = "https://" }, wantErr: "must include a host"},
 		{name: "unparsable endpoint", mutate: func(c *Config) { c.Endpoint = "https://[::1" }, wantErr: "invalid endpoint"},
+		{name: "credentials in endpoint", mutate: func(c *Config) { c.Endpoint = "https://user:secret@vcenter" }, wantErr: "must not contain credentials"},
 		{name: "missing username", mutate: func(c *Config) { c.Username = "" }, wantErr: "username is required"},
 		{name: "missing password", mutate: func(c *Config) { c.Password = "" }, wantErr: "password is required"},
 		{name: "bad refresh interval", mutate: func(c *Config) { c.MinRefreshInterval = 0 }, wantErr: "min_refresh_interval"},
@@ -102,7 +107,7 @@ func TestNormalizeKey(t *testing.T) {
 	assert.Empty(t, normalizeKey(""))
 }
 
-func TestSnapshotBuilder(t *testing.T) {
+func TestAmbiguousKeysAreDropped(t *testing.T) {
 	first := &entry{fields: map[string]any{fieldVMName: "first"}}
 	second := &entry{fields: map[string]any{fieldVMName: "second"}}
 
@@ -121,6 +126,29 @@ func TestSnapshotBuilder(t *testing.T) {
 	assert.NotContains(t, snap.byKey, "shared")
 	assert.NotContains(t, snap.byKey, "")
 	assert.Equal(t, 1, snap.ambiguous)
+	assert.Equal(t, []string{"shared"}, snap.ambiguousExamples)
+}
+
+func TestAddVMKeys(t *testing.T) {
+	vm := func(name, guestHost string) *mo.VirtualMachine {
+		return &mo.VirtualMachine{
+			ManagedEntity: mo.ManagedEntity{Name: name},
+			Guest:         &types.GuestInfo{HostName: guestHost},
+		}
+	}
+
+	b := newSnapshotBuilder()
+	addVM(b, vm("web-vm", "Web-01.corp.example.com"), nil, "dc")
+	addVM(b, vm("db-vm", "db-01.corp.example.com"), nil, "dc")
+	snap := b.build()
+
+	// The VM is found by its name and by its guest host name, in any case.
+	for _, key := range []string{"web-vm", "WEB-01.CORP.EXAMPLE.COM"} {
+		require.Contains(t, snap.byKey, normalizeKey(key), key)
+		assert.Equal(t, "web-vm", snap.byKey[normalizeKey(key)].fields[fieldVMName])
+	}
+	assert.Equal(t, "db-vm", snap.byKey["db-01.corp.example.com"].fields[fieldVMName])
+	assert.NotContains(t, snap.byKey, "web-01", "a short host name is not a key")
 }
 
 func TestLookupBeforeStart(t *testing.T) {
@@ -149,6 +177,32 @@ func TestStartDoesNotFailWithoutServer(t *testing.T) {
 	start := time.Now()
 	require.NoError(t, src.Shutdown(t.Context()))
 	assert.Less(t, time.Since(start), 5*time.Second)
+}
+
+func TestWarnsWhenEndpointIsHTTP(t *testing.T) {
+	for endpoint, wantWarning := range map[string]bool{
+		"http://127.0.0.1:1":  true,
+		"https://127.0.0.1:1": false,
+	} {
+		core, logs := observer.New(zap.WarnLevel)
+		src := newTestSource(t, &Config{
+			Endpoint:           endpoint,
+			Username:           "user",
+			Password:           "pass",
+			MinRefreshInterval: time.Second,
+			Timeout:            time.Second,
+		})
+		src.logger = zap.New(core)
+
+		require.NoError(t, src.Start(t.Context(), componenttest.NewNopHost()))
+		require.NoError(t, src.Shutdown(t.Context()))
+
+		var warned bool
+		for _, entry := range logs.All() {
+			warned = warned || strings.Contains(entry.Message, "uses http")
+		}
+		assert.Equal(t, wantWarning, warned, endpoint)
+	}
 }
 
 func TestConnectionTimesOutWhenServerDoesNotAnswer(t *testing.T) {
@@ -261,6 +315,121 @@ func TestLookupSeveralDatacenters(t *testing.T) {
 	})
 }
 
+func TestVMsWithTheSameNameAreNotFound(t *testing.T) {
+	runSimulator(t, func(ctx context.Context, cfg *Config, client *govmomi.Client) {
+		// Two VMs can share a name when they are in different folders. Move one into
+		// a new folder and give it the name of the other.
+		first := findVM(ctx, t, client, clusterVM)
+		second := findVM(ctx, t, client, standaloneVM)
+
+		finder := find.NewFinder(client.Client)
+		dc, err := finder.DefaultDatacenter(ctx)
+		require.NoError(t, err)
+		folders, err := dc.Folders(ctx)
+		require.NoError(t, err)
+		folder, err := folders.VmFolder.CreateFolder(ctx, "other-folder")
+		require.NoError(t, err)
+
+		secondVM := object.NewVirtualMachine(client.Client, second.Self)
+		task, err := folder.MoveInto(ctx, []types.ManagedObjectReference{secondVM.Reference()})
+		require.NoError(t, err)
+		require.NoError(t, task.Wait(ctx))
+		task, err = secondVM.Rename(ctx, first.Name)
+		require.NoError(t, err)
+		require.NoError(t, task.Wait(ctx))
+
+		core, logs := observer.New(zap.InfoLevel)
+		src := newTestSource(t, cfg)
+		src.logger = zap.New(core)
+		require.NoError(t, src.Start(ctx, componenttest.NewNopHost()))
+		t.Cleanup(func() { require.NoError(t, src.Shutdown(ctx)) })
+		// Another VM of the simulator proves that the inventory was loaded.
+		waitFound(t, src, "DC0_C0_RP0_VM1")
+
+		// The shared name is reported once, at info level, when the inventory is first loaded.
+		loaded := logs.FilterMessage("loaded the vCenter inventory").All()
+		require.Len(t, loaded, 1)
+		fields := loaded[0].ContextMap()
+		assert.EqualValues(t, 1, fields["ambiguous_keys_skipped"])
+		assert.Equal(t, []any{strings.ToLower(first.Name)}, fields["ambiguous_key_examples"])
+
+		_, found, err := src.Lookup(ctx, first.Name)
+		require.NoError(t, err)
+		assert.False(t, found, "a name shared by two VMs must not match")
+	})
+}
+
+func TestWatchSurvivesQuietPeriods(t *testing.T) {
+	runSimulator(t, func(ctx context.Context, cfg *Config, client *govmomi.Client) {
+		cfg.MinRefreshInterval = 10 * time.Millisecond
+		src := newTestSource(t, cfg)
+		src.maxWatchWait = time.Second // every wait for changes ends after one second
+		require.NoError(t, src.Start(ctx, componenttest.NewNopHost()))
+		t.Cleanup(func() { require.NoError(t, src.Shutdown(ctx)) })
+		waitFound(t, src, clusterVM)
+
+		// Several waits end without a change. The inventory must stay as it is.
+		require.Never(t, func() bool {
+			_, found, _ := src.Lookup(ctx, clusterVM)
+			return !found
+		}, 2500*time.Millisecond, 50*time.Millisecond)
+
+		vm := findVM(ctx, t, client, clusterVM)
+		task, err := object.NewVirtualMachine(client.Client, vm.Self).Rename(ctx, "renamed-vm")
+		require.NoError(t, err)
+		require.NoError(t, task.Wait(ctx))
+		waitFound(t, src, "renamed-vm")
+	})
+}
+
+func TestFailedRefreshIsRetried(t *testing.T) {
+	runSimulator(t, func(ctx context.Context, cfg *Config, client *govmomi.Client) {
+		g := newGate(t, cfg.Endpoint)
+		cfg.Endpoint = g.url
+		cfg.TLS = configtls.ClientConfig{}
+		cfg.MinRefreshInterval = 10 * time.Millisecond
+		src := startSource(t, cfg)
+		waitFound(t, src, clusterVM)
+
+		// vCenter reports a rename while reading the inventory fails.
+		g.failRetrieve.Store(true)
+		vm := findVM(ctx, t, client, clusterVM)
+		task, err := object.NewVirtualMachine(client.Client, vm.Self).Rename(ctx, "renamed-vm")
+		require.NoError(t, err)
+		require.NoError(t, task.Wait(ctx))
+		require.Never(t, func() bool {
+			_, found, _ := src.Lookup(ctx, "renamed-vm")
+			return found
+		}, 300*time.Millisecond, 20*time.Millisecond, "the old inventory is used while reading fails")
+
+		// vCenter reports the rename only once, so the source must load again by itself.
+		g.failRetrieve.Store(false)
+		waitFound(t, src, "renamed-vm")
+	})
+}
+
+func TestShutdownDoesNotHangWhenVCenterStopsAnswering(t *testing.T) {
+	runSimulator(t, func(ctx context.Context, cfg *Config, _ *govmomi.Client) {
+		g := newGate(t, cfg.Endpoint)
+		cfg.Endpoint = g.url
+		cfg.TLS = configtls.ClientConfig{}
+		src := newTestSource(t, cfg)
+		src.cleanupTimeout = 200 * time.Millisecond
+		// The simulator keeps a wait running until it ends, because the gate blocks the call that cancels it.
+		src.maxWatchWait = time.Second
+		require.NoError(t, src.Start(ctx, componenttest.NewNopHost()))
+		waitFound(t, src, clusterVM)
+
+		g.hang.Store(true)
+		// Wait until the source is stuck on the silent vCenter.
+		require.Eventually(t, func() bool { return g.hung.Load() > 0 }, 10*time.Second, 10*time.Millisecond)
+
+		start := time.Now()
+		_ = src.Shutdown(ctx) // the logout fails, which does not matter here
+		assert.Less(t, time.Since(start), 3*time.Second)
+	})
+}
+
 func TestTemplatesAreSkipped(t *testing.T) {
 	runSimulator(t, func(ctx context.Context, cfg *Config, client *govmomi.Client) {
 		vm := findVM(ctx, t, client, clusterVM)
@@ -346,6 +515,46 @@ func TestStartRetriesUntilVCenterIsAvailable(t *testing.T) {
 		waitFound(t, src, clusterVM)
 		assert.Greater(t, requests.Load(), int32(3))
 	})
+}
+
+// gate sits between a source and the simulator. It can make requests that read
+// properties fail, or stop answering at all, as a vCenter in trouble would.
+type gate struct {
+	url          string
+	failRetrieve atomic.Bool
+	hang         atomic.Bool
+	hung         atomic.Int32 // requests that were left unanswered
+}
+
+func newGate(t *testing.T, endpoint string) *gate {
+	t.Helper()
+	target, err := url.Parse(endpoint)
+	require.NoError(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+
+	g := &gate{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, readErr := io.ReadAll(r.Body)
+		if readErr != nil {
+			http.Error(w, readErr.Error(), http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		switch {
+		case g.hang.Load():
+			g.hung.Add(1)
+			<-r.Context().Done()
+		case g.failRetrieve.Load() && bytes.Contains(body, []byte("<RetrieveProperties")):
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		default:
+			proxy.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(server.CloseClientConnections)
+	g.url = server.URL
+	return g
 }
 
 // newTestSource creates a source that retries quickly.

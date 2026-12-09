@@ -6,7 +6,9 @@ package vcenter // import "github.com/open-telemetry/opentelemetry-collector-con
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/vmware/govmomi/view"
 	"github.com/vmware/govmomi/vim25"
@@ -26,7 +28,12 @@ const (
 	fieldResourcePool   = "vcenter.resource_pool.name"
 )
 
-const clusterKind = "ClusterComputeResource"
+const (
+	clusterKind = "ClusterComputeResource"
+
+	// maxAmbiguousExamples limits how many ambiguous keys are reported in the log.
+	maxAmbiguousExamples = 10
+)
 
 // Properties read for the inventory. Only what is needed is requested, because
 // without a list vCenter returns every property of every object.
@@ -59,6 +66,8 @@ type snapshot struct {
 	byKey map[string]*entry
 	// ambiguous is the number of keys left out because they matched several virtual machines.
 	ambiguous int
+	// ambiguousExamples are a few of those keys, to help an operator find the duplicates.
+	ambiguousExamples []string
 }
 
 // snapshotBuilder collects keys while the inventory is read.
@@ -96,7 +105,13 @@ func (b *snapshotBuilder) add(key string, e *entry) {
 }
 
 func (b *snapshotBuilder) build() *snapshot {
-	return &snapshot{byKey: b.byKey, ambiguous: len(b.ambiguous)}
+	examples := make([]string, 0, len(b.ambiguous))
+	for key := range b.ambiguous {
+		examples = append(examples, key)
+	}
+	slices.Sort(examples)
+	examples = examples[:min(len(examples), maxAmbiguousExamples)]
+	return &snapshot{byKey: b.byKey, ambiguous: len(b.ambiguous), ambiguousExamples: examples}
 }
 
 // normalizeKey makes lookup keys comparable: names are not case sensitive.
@@ -141,18 +156,32 @@ func loadDatacenter(ctx context.Context, m *view.Manager, dc *mo.Datacenter, b *
 	}
 
 	for i := range vms {
-		vm := &vms[i]
-		// A template never runs, so it cannot emit telemetry. Leaving it out avoids name clashes.
-		if vm.Config != nil && vm.Config.Template {
-			continue
-		}
-		e := buildEntry(vm, byRef, dc.Name)
-		b.add(vm.Name, e)
-		if vm.Guest != nil {
-			b.add(vm.Guest.HostName, e)
-		}
+		addVM(b, &vms[i], byRef, dc.Name)
 	}
 	return nil
+}
+
+// addVM registers the lookup keys of one virtual machine: its name and the host name
+// of its guest operating system.
+func addVM(b *snapshotBuilder, vm *mo.VirtualMachine, byRef map[types.ManagedObjectReference]mo.ManagedEntity, datacenter string) {
+	// A template never runs, so it cannot emit telemetry. Leaving it out avoids name clashes.
+	if vm.Config != nil && vm.Config.Template {
+		return
+	}
+	e := buildEntry(vm, byRef, datacenter)
+	b.add(vm.Name, e)
+	if vm.Guest != nil {
+		b.add(vm.Guest.HostName, e)
+	}
+}
+
+// destroyView releases a view on vCenter. It is best effort: vCenter drops the view
+// when the session ends, so a failure is harmless. It has its own timeout so that an
+// unresponsive vCenter cannot block the caller, even when ctx is already cancelled.
+func destroyView(ctx context.Context, v *view.ContainerView, timeout time.Duration) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+	_ = v.Destroy(cleanupCtx)
 }
 
 // retrieve reads properties of all objects of the given kinds below container.
@@ -161,8 +190,7 @@ func retrieve(ctx context.Context, m *view.Manager, container types.ManagedObjec
 	if err != nil {
 		return err
 	}
-	// Best effort: vCenter drops the view when the session ends, so a failure here is harmless.
-	defer func() { _ = v.Destroy(context.WithoutCancel(ctx)) }()
+	defer destroyView(ctx, v, cleanupTimeout)
 
 	return v.Retrieve(ctx, kinds, properties, dst)
 }
