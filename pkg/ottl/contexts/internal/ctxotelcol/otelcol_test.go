@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/client"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"google.golang.org/grpc/metadata"
 
@@ -39,7 +40,7 @@ func TestContextClientMetadata(t *testing.T) {
 			},
 		}
 
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 
 		val, err := getter.Get(ctx, testContext{})
@@ -74,7 +75,7 @@ func TestContextClientMetadata(t *testing.T) {
 			},
 		}
 
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 
 		val, err := getter.Get(ctx, testContext{})
@@ -101,7 +102,7 @@ func TestContextClientMetadata(t *testing.T) {
 			},
 		}
 
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 
 		val, err := getter.Get(ctx, testContext{})
@@ -126,7 +127,7 @@ func TestContextClientMetadata(t *testing.T) {
 			},
 		}
 
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 
 		val, err := getter.Get(ctx, testContext{})
@@ -151,7 +152,7 @@ func TestContextClientMetadata(t *testing.T) {
 			},
 		}
 
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 
 		val, err := getter.Get(ctx, testContext{})
@@ -181,7 +182,7 @@ func TestContextClientMetadata(t *testing.T) {
 			},
 		}
 
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 
 		val, err := getter.Get(ctx, testContext{})
@@ -203,7 +204,7 @@ func TestContextClientMetadata(t *testing.T) {
 			},
 		}
 
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 
 		newMetadata := client.NewMetadata(map[string][]string{
@@ -232,7 +233,7 @@ func TestContextClientMetadata(t *testing.T) {
 			},
 		}
 
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 
 		err = getter.Set(ctx, testContext{}, "new-value")
@@ -268,7 +269,7 @@ func TestContextClientMetadata(t *testing.T) {
 			},
 		}
 
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 
 		val, err := getter.Get(emptyCtx, testContext{})
@@ -291,7 +292,7 @@ func TestContextClientAddr(t *testing.T) {
 		},
 	}
 
-	getter, err := PathGetSetter[testContext](path)
+	getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 	require.NoError(t, err)
 
 	addr := testAddr{"127.0.0.1:4317"}
@@ -330,7 +331,7 @@ func TestContextClientAuthAttributes_AllAndKey(t *testing.T) {
 			},
 		}
 
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 
 		val, err := getter.Get(ctx, testContext{})
@@ -366,7 +367,7 @@ func TestContextClientAuthAttributes_AllAndKey(t *testing.T) {
 				},
 			},
 		}
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 		val, err := getter.Get(ctx, testContext{})
 		require.NoError(t, err)
@@ -391,7 +392,7 @@ func TestContextClientAuthAttributes_AllAndKey(t *testing.T) {
 				},
 			},
 		}
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 		val, err := getter.Get(ctx, testContext{})
 		require.NoError(t, err)
@@ -415,7 +416,7 @@ func TestContextClientAuthAttributes_AllAndKey(t *testing.T) {
 				},
 			},
 		}
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 		val, err := getter.Get(ctx, testContext{})
 		require.NoError(t, err)
@@ -457,7 +458,7 @@ func TestContextGrpcMetadata(t *testing.T) {
 				N: "metadata",
 			},
 		}
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 		val, err := getter.Get(ctxWithMD, testContext{})
 		require.NoError(t, err)
@@ -490,7 +491,7 @@ func TestContextGrpcMetadata(t *testing.T) {
 				},
 			},
 		}
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 		val, err := getter.Get(ctxWithMD, testContext{})
 		require.NoError(t, err)
@@ -517,7 +518,7 @@ func TestContextGrpcMetadata(t *testing.T) {
 				},
 			},
 		}
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 		val, err := getter.Get(ctxWithMD, testContext{})
 		require.NoError(t, err)
@@ -546,7 +547,7 @@ func TestContextGrpcMetadata(t *testing.T) {
 				N: "metadata",
 			},
 		}
-		getter, err := PathGetSetter[testContext](path)
+		getter, err := PathExpressionParser[testContext](component.TelemetrySettings{})(path)
 		require.NoError(t, err)
 		val, err := getter.Get(t.Context(), testContext{})
 		require.NoError(t, err)
