@@ -25,6 +25,7 @@ import (
 )
 
 func TestScrape(t *testing.T) {
+	skipTestOnUnsupportedOS(t)
 	type testCase struct {
 		name                string
 		bootTimeFunc        func(context.Context) (uint64, error)
@@ -127,6 +128,7 @@ func TestScrape(t *testing.T) {
 }
 
 func TestScrape_CpuCount(t *testing.T) {
+	skipTestOnUnsupportedOS(t)
 	type testCase struct {
 		name                 string
 		enabledPhysicalCount bool
@@ -225,6 +227,7 @@ func TestScrape_CpuCount(t *testing.T) {
 // TestScrape_CpuUtilization to test utilization we need to execute scrape at least twice to have
 // data to calculate the difference, so assertions will be done after the second scraping
 func TestScrape_CpuUtilization(t *testing.T) {
+	skipTestOnUnsupportedOS(t)
 	type testCase struct {
 		name                string
 		metricsConfig       metadata.MetricsBuilderConfig
@@ -314,6 +317,7 @@ func TestScrape_CpuUtilization(t *testing.T) {
 
 // Error in calculation should be returned as PartialScrapeError
 func TestScrape_CpuUtilizationError(t *testing.T) {
+	skipTestOnUnsupportedOS(t)
 	scraper := newCPUScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type), &Config{MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig()})
 	// mock times function to force an error in next scrape
 	scraper.times = func(context.Context, bool) ([]cpu.TimesStat, error) {
@@ -336,6 +340,7 @@ func TestScrape_CpuUtilizationError(t *testing.T) {
 }
 
 func TestScrape_CpuUtilizationStandard(t *testing.T) {
+	skipTestOnUnsupportedOS(t)
 	overriddenMetricsSettings := metadata.NewDefaultMetricsBuilderConfig()
 	overriddenMetricsSettings.Metrics.SystemCPUUtilization.Enabled = true
 	overriddenMetricsSettings.Metrics.SystemCPUTime.Enabled = false
@@ -404,9 +409,8 @@ func TestScrape_CpuUtilizationStandard(t *testing.T) {
 		assertCPUUtilizationMetricValid(t, metric, 0)
 		dp := metric.Gauge().DataPoints()
 
-		expectedDataPoints := 4
+		expectedDataPoints := statesPerCPU()
 		if runtime.GOOS == "linux" {
-			expectedDataPoints = 8
 			assertCPUUtilizationMetricHasLinuxSpecificStateLabels(t, metric)
 		}
 		assert.Equal(t, expectedDataPoints, dp.Len())
@@ -441,10 +445,7 @@ func assertCPUMetricValid(t *testing.T, metric pmetric.Metric, startTime pcommon
 	if startTime != 0 {
 		internal.AssertSumMetricStartTimeEquals(t, metric, startTime)
 	}
-	expectedDataPoints := 4
-	if runtime.GOOS == "linux" {
-		expectedDataPoints = 8
-	}
+	expectedDataPoints := statesPerCPU()
 	require.Equal(t, expectedDataPoints, metric.Sum().DataPoints().Len())
 	_, exists := metric.Sum().DataPoints().At(0).Attributes().Get("cpu")
 	assert.False(t, exists)
@@ -456,6 +457,10 @@ func assertCPUMetricValid(t *testing.T, metric pmetric.Metric, startTime pcommon
 		pcommon.NewValueStr(metadata.AttributeStateIdle.String()))
 	internal.AssertSumMetricHasAttributeValue(t, metric, 3, "state",
 		pcommon.NewValueStr(metadata.AttributeStateInterrupt.String()))
+	if recordsNiceState() {
+		internal.AssertSumMetricHasAttributeValue(t, metric, 4, "state",
+			pcommon.NewValueStr(metadata.AttributeStateNice.String()))
+	}
 }
 
 func assertCPUMetricHasLinuxSpecificStateLabels(t *testing.T, metric pmetric.Metric) {
@@ -509,10 +514,7 @@ func assertCPUUtilizationMetricValid(t *testing.T, metric pmetric.Metric, startT
 	if startTime != 0 {
 		internal.AssertGaugeMetricStartTimeEquals(t, metric, startTime)
 	}
-	expectedDataPoints := 4
-	if runtime.GOOS == "linux" {
-		expectedDataPoints = 8
-	}
+	expectedDataPoints := statesPerCPU()
 	require.Equal(t, expectedDataPoints, metric.Gauge().DataPoints().Len())
 	_, exists := metric.Gauge().DataPoints().At(0).Attributes().Get("cpu")
 	assert.False(t, exists)
@@ -524,6 +526,10 @@ func assertCPUUtilizationMetricValid(t *testing.T, metric pmetric.Metric, startT
 		pcommon.NewValueStr(metadata.AttributeStateIdle.String()))
 	internal.AssertGaugeMetricHasAttributeValue(t, metric, 3, "state",
 		pcommon.NewValueStr(metadata.AttributeStateInterrupt.String()))
+	if recordsNiceState() {
+		internal.AssertGaugeMetricHasAttributeValue(t, metric, 4, "state",
+			pcommon.NewValueStr(metadata.AttributeStateNice.String()))
+	}
 }
 
 func assertCPUUtilizationMetricHasLinuxSpecificStateLabels(t *testing.T, metric pmetric.Metric) {
@@ -535,4 +541,46 @@ func assertCPUUtilizationMetricHasLinuxSpecificStateLabels(t *testing.T, metric 
 		pcommon.NewValueStr(metadata.AttributeStateSteal.String()))
 	internal.AssertGaugeMetricHasAttributeValue(t, metric, 7, "state",
 		pcommon.NewValueStr(metadata.AttributeStateWait.String()))
+}
+
+// recordsNiceState reports whether the scraper records the nice state on this platform.
+func recordsNiceState() bool {
+	switch runtime.GOOS {
+	case "freebsd", "openbsd", "netbsd", "darwin":
+		return true
+	}
+	return false
+}
+
+// statesPerCPU returns the number of cpu states the scraper records on this platform.
+func statesPerCPU() int {
+	switch {
+	case runtime.GOOS == "linux":
+		return 8
+	case recordsNiceState():
+		return 5
+	}
+	return 4
+}
+
+func TestScrape_SkipsTimesWhenTimeMetricsDisabled(t *testing.T) {
+	skipTestOnUnsupportedOS(t)
+	cfg := metadata.NewDefaultMetricsBuilderConfig()
+	cfg.Metrics.SystemCPUTime.Enabled = false
+	cfg.Metrics.SystemCPUUtilization.Enabled = false
+	scraper := newCPUScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type), &Config{MetricsBuilderConfig: cfg})
+	require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
+	scraper.times = func(context.Context, bool) ([]cpu.TimesStat, error) {
+		return nil, errors.New("times should not be read")
+	}
+
+	md, err := scraper.scrape(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, md.MetricCount(), "only system.cpu.logical.count is enabled")
+}
+
+func skipTestOnUnsupportedOS(t *testing.T) {
+	if !supportedOS {
+		t.Skipf("skipping test on %v", runtime.GOOS)
+	}
 }
