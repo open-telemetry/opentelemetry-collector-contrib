@@ -1308,7 +1308,8 @@ func TestScraperForgetsVolumeSourcesOfRemovedPods(t *testing.T) {
 	noPodsFile := filepath.Join(t.TempDir(), "stats-summary-no-pods.json")
 	require.NoError(t, os.WriteFile(noPodsFile, noPods, 0o600))
 
-	restClient := &fakeRestClient{statsSummaryFiles: []string{"testdata/stats-summary.json", "testdata/stats-summary.json", noPodsFile}}
+	// The third file is consumed by the scrape whose /pods call fails.
+	restClient := &fakeRestClient{statsSummaryFiles: []string{"testdata/stats-summary.json", "testdata/stats-summary.json", "testdata/stats-summary.json", noPodsFile}}
 	k8sClient := fake.NewClientset(getValidMockedObjects()...)
 	set := receivertest.NewNopSettings(metadata.Type)
 	mbc := metadata.NewDefaultMetricsBuilderConfig()
@@ -1340,6 +1341,18 @@ func TestScraperForgetsVolumeSourcesOfRemovedPods(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, ks.cachedVolumeSource, 3)
 	assert.Len(t, k8sClient.Actions(), apiCalls)
+
+	// A failed scrape keeps the cache as it was.
+	restClient.statsSummaryFail = true
+	_, err = ks.scrape(t.Context())
+	require.Error(t, err)
+	require.Len(t, ks.cachedVolumeSource, 3)
+	restClient.statsSummaryFail = false
+	restClient.podsFail = true
+	_, err = ks.scrape(t.Context())
+	require.Error(t, err)
+	require.Len(t, ks.cachedVolumeSource, 3)
+	restClient.podsFail = false
 
 	// The pods are gone from the node, so their volume sources must not stay cached.
 	_, err = ks.scrape(t.Context())
