@@ -198,6 +198,32 @@ func TestValidate(t *testing.T) {
 			},
 			err: "reporter_period must be 5 minutes or higher",
 		},
+		{
+			name: "valid hostname_detection::detectors",
+			cfg: &Config{
+				API:               APIConfig{Key: "abcdef0"},
+				HostMetadata:      HostMetadataConfig{Enabled: true, ReporterPeriod: 10 * time.Minute},
+				HostnameDetection: HostnameDetectionConfig{Detectors: []string{"config", "ec2", "kubernetes", "system"}},
+			},
+		},
+		{
+			name: "invalid hostname_detection::detectors",
+			cfg: &Config{
+				API:               APIConfig{Key: "abcdef0"},
+				HostMetadata:      HostMetadataConfig{Enabled: true, ReporterPeriod: 10 * time.Minute},
+				HostnameDetection: HostnameDetectionConfig{Detectors: []string{"config", "alibaba"}},
+			},
+			err: `hostname_detection::detectors contains invalid detector "alibaba", valid values are: config, azure, ecs, ec2, gcp, kubernetes, system`,
+		},
+		{
+			name: "duplicate hostname_detection::detectors",
+			cfg: &Config{
+				API:               APIConfig{Key: "abcdef0"},
+				HostMetadata:      HostMetadataConfig{Enabled: true, ReporterPeriod: 10 * time.Minute},
+				HostnameDetection: HostnameDetectionConfig{Detectors: []string{"ec2", "system", "ec2"}},
+			},
+			err: `hostname_detection::detectors contains duplicate detector "ec2"`,
+		},
 	}
 	for _, testInstance := range tests {
 		t.Run(testInstance.name, func(t *testing.T) {
@@ -437,6 +463,28 @@ func TestUnmarshal(t *testing.T) {
 			err: "\"metrics::sums::initial_cumulative_monotonic_value\" can only be configured when \"metrics::sums::cumulative_monotonic_mode\" is set to \"to_delta\"",
 		},
 		{
+			name: "empty hostname_detection::detectors",
+			configMap: confmap.NewFromStringMap(map[string]any{
+				"hostname_detection": map[string]any{
+					"detectors": []any{},
+				},
+			}),
+			err: "hostname_detection::detectors must contain at least one detector",
+		},
+		{
+			name: "custom hostname_detection::detectors",
+			configMap: confmap.NewFromStringMap(map[string]any{
+				"hostname_detection": map[string]any{
+					"detectors": []any{"kubernetes", "ec2", "system"},
+				},
+			}),
+			cfg: func() *Config {
+				cfg := CreateDefaultConfig().(*Config)
+				cfg.HostnameDetection.Detectors = []string{"kubernetes", "ec2", "system"}
+				return cfg
+			}(),
+		},
+		{
 			name:      "unmarshall confighttp client configs",
 			configMap: confmap.NewFromStringMap(httpConfigs),
 			cfg:       cfgWithHTTPConfigs,
@@ -530,6 +578,7 @@ func TestCreateDefaultConfig(t *testing.T) {
 			ReporterPeriod: 30 * time.Minute,
 		},
 		HostnameDetectionTimeout: 25 * time.Second,
+		HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 		OnlyMetadata:             false,
 		OrchestratorExplorer: OrchestratorExplorerConfig{
 			TCPAddrConfig: confignet.TCPAddrConfig{
@@ -636,6 +685,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 30 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OnlyMetadata:             false,
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{
@@ -711,6 +761,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 30 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{
 						Endpoint: "https://orchestrator.datadoghq.eu/api/v2/orchmanif",
@@ -783,6 +834,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 30 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{
 						Endpoint: "https://orchestrator.datadoghq.test/api/v2/orchmanif",
@@ -849,6 +901,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 10 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OnlyMetadata:             false,
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{

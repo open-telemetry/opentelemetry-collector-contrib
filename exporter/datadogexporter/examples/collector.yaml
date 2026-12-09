@@ -454,6 +454,21 @@ exporters:
     #
     # hostname_detection_timeout: 25s
 
+    ## @param hostname_detection - custom object - optional
+    ## Hostname detection configuration.
+    #
+    # hostname_detection:
+      ## @param detectors - list of strings - optional - default: [config, azure, ecs, ec2, gcp, kubernetes, system]
+      ## The ordered list of detectors used to determine the fallback hostname.
+      ## Detectors are tried in priority order and the first one that succeeds is used.
+      ## Detectors that are not listed are never invoked. Removing detectors that cannot succeed
+      ## in your environment can reduce the time hostname detection takes on startup.
+      ## The cloud provider detectors (azure, ec2, gcp) are also used, in the same order,
+      ## to determine the Kubernetes cluster name for the kubernetes detector.
+      ## Valid values are: config, azure, ecs, ec2, gcp, kubernetes, system.
+      #
+      # detectors: [config, azure, ecs, ec2, gcp, kubernetes, system]
+
     ## @param logs - custom object - optional
     ## Logs exporter specific configuration.
     #

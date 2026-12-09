@@ -102,6 +102,9 @@ type Config struct {
 	// Default is 25 seconds.
 	HostnameDetectionTimeout time.Duration `mapstructure:"hostname_detection_timeout"`
 
+	// HostnameDetection defines the hostname detection configuration.
+	HostnameDetection HostnameDetectionConfig `mapstructure:"hostname_detection"`
+
 	// OnlyMetadata defines whether to only send metadata
 	// This is useful for agent-collector setups, so that
 	// metadata about a host is sent to the backend even
@@ -176,6 +179,10 @@ func (c *Config) Validate() error {
 
 	if c.HostMetadata.ReporterPeriod < 5*time.Minute {
 		return errors.New("reporter_period must be 5 minutes or higher")
+	}
+
+	if err := c.HostnameDetection.Validate(); err != nil {
+		return err
 	}
 
 	return nil
@@ -316,6 +323,10 @@ func (c *Config) Unmarshal(configMap *confmap.Conf) error {
 		c.OrchestratorExplorer.Endpoint = fmt.Sprintf("https://orchestrator.%s/api/v2/orchmanif", c.API.Site)
 	}
 
+	if configMap.IsSet("hostname_detection::detectors") && len(c.HostnameDetection.Detectors) == 0 {
+		return errEmptyHostnameDetectors
+	}
+
 	// Return an error if an endpoint is explicitly set to ""
 	if c.Metrics.Endpoint == "" || c.Traces.Endpoint == "" || c.Logs.Endpoint == "" {
 		return ErrEmptyEndpoint
@@ -414,6 +425,10 @@ func CreateDefaultConfig() component.Config {
 		},
 
 		HostnameDetectionTimeout: 25 * time.Second, // set to 25 to prevent 30-second pod restart on K8s as reported in issue #40372 and #40373
+
+		HostnameDetection: HostnameDetectionConfig{
+			Detectors: DefaultHostnameDetectors(),
+		},
 	}
 }
 
