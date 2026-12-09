@@ -318,7 +318,9 @@ Steps to consider when configuring the receiver creator:
   managed by a trusted party.
 - Prefer fixed values in the receiver configuration. When a value from an endpoint variable is used in a setting such
   as a URL, host, path, file name, or credential, keep in mind that the value is defined by whoever manages the
-  discovered resource. Values that are not controlled by resource authors, such as `endpoint`, are preferred.
+  discovered resource. Values assigned by the platform, such as the `endpoint` of a pod or container port, are
+  preferred. Not every `endpoint` is platform assigned: for the `k8s_observer` ingress endpoints, for example, it is
+  built from the host and path defined by the ingress author.
 - Run the Collector with the least privileges needed. Dynamically created receivers can access the files, network
   locations, and environment variables that are available to the Collector.
 - Include in the Collector build only the receivers that are expected to be created dynamically.
