@@ -187,9 +187,14 @@ func (o *Observer) Start(ctx context.Context, wg *sync.WaitGroup) (chan struct{}
 
 	if o.onSyncTimeout != nil {
 		// Handlers stay registered while waiting, so no events are lost between waits.
+		// Their checkpoints are buffered from the start, so the flusher runs from the start too.
 		if o.watchHandler != nil {
 			wg.Add(1)
 			go o.runHandlerRemover(ctx, stopCh, wg)
+		}
+		if o.cp != nil {
+			wg.Add(1)
+			go o.runCheckpointFlusher(ctx, stopCh, wg)
 		}
 		wg.Go(func() {
 			if o.waitForCacheSyncInBackground(ctx, stopCh) {
@@ -211,10 +216,14 @@ func (o *Observer) Start(ctx context.Context, wg *sync.WaitGroup) (chan struct{}
 	}
 
 	o.startWorkers(ctx, stopCh, wg)
+	if o.cp != nil {
+		wg.Add(1)
+		go o.runCheckpointFlusher(ctx, stopCh, wg)
+	}
 	return stopCh, nil
 }
 
-// startWorkers persists the post-sync checkpoint and launches the checkpoint flusher and pull tickers.
+// startWorkers persists the post-sync checkpoint and launches the pull tickers.
 func (o *Observer) startWorkers(ctx context.Context, stopCh <-chan struct{}, wg *sync.WaitGroup) {
 	o.logger.Info("informer cache synced, observer ready",
 		zap.String("gvr", o.base.Gvr.String()))
@@ -237,11 +246,6 @@ func (o *Observer) startWorkers(ctx context.Context, stopCh <-chan struct{}, wg 
 				}
 			}
 		}
-	}
-
-	if o.cp != nil {
-		wg.Add(1)
-		go o.runCheckpointFlusher(ctx, stopCh, wg)
 	}
 
 	if o.pullHandler != nil {
@@ -268,14 +272,27 @@ func (o *Observer) waitForCacheSyncInBackground(ctx context.Context, stopCh <-ch
 
 	for {
 		err := o.waitForCacheSync(syncCtx)
+		// WaitForCacheSync can report synced after a stop, so check the stop signals directly.
+		if o.isStopped(ctx, stopCh) {
+			return false
+		}
 		if err == nil {
 			return true
 		}
-		if syncCtx.Err() != nil {
-			return false
-		}
 		o.onSyncTimeout(err)
 	}
+}
+
+// isStopped reports whether ctx, stopCh or the registry has stopped, without blocking.
+func (o *Observer) isStopped(ctx context.Context, stopCh <-chan struct{}) bool {
+	select {
+	case <-ctx.Done():
+	case <-stopCh:
+	case <-o.stopCh:
+	default:
+		return false
+	}
+	return true
 }
 
 // waitForCacheSync waits for every informer (or handler, for watch observers) to sync.
