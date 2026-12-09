@@ -61,6 +61,27 @@ func TestLoadConfig(t *testing.T) {
 
 	assert.NoError(t, confmap.Validate(cfg))
 	assert.Equal(t, testdataConfigYaml(), cfg)
+
+	effective := confmap.New()
+	require.NoError(t, effective.Marshal(cfg))
+
+	operators, ok := effective.Get("operators").([]any)
+	require.True(t, ok)
+	require.Len(t, operators, 1)
+	effectiveOperator, ok := operators[0].(map[string]any)
+	require.True(t, ok)
+
+	rawOperators, ok := sub.Get("operators").([]any)
+	require.True(t, ok)
+	require.Len(t, rawOperators, 1)
+	rawOperator, ok := rawOperators[0].(map[string]any)
+	require.True(t, ok)
+
+	assert.NotContains(t, effectiveOperator, "builder")
+	assert.Equal(t, rawOperator["type"], effectiveOperator["type"])
+	assert.Equal(t, rawOperator["regex"], effectiveOperator["regex"])
+	assert.Contains(t, effectiveOperator, "severity")
+	assert.Contains(t, effectiveOperator, "timestamp")
 }
 
 func TestCreateWithInvalidInputConfig(t *testing.T) {
