@@ -258,15 +258,16 @@ func (s *redaction) redactLogBodyRecursive(ctx context.Context, key string, valu
 	case pcommon.ValueTypeMap:
 		var redactedCurrentValueKeys []string
 		value.Map().Range(func(k string, v pcommon.Value) bool {
-			keyWithPath := s.bodyKeyPath(key, k)
 			if s.shouldIgnoreKey(k) {
-				*ignoredKeys = append(*ignoredKeys, keyWithPath)
+				// Ignored keys are only counted, never listed, so no path is built.
+				*ignoredKeys = append(*ignoredKeys, k)
 				return true
 			}
 			if s.shouldRedactKey(k) {
 				redactedCurrentValueKeys = append(redactedCurrentValueKeys, k)
 				return true
 			}
+			keyWithPath := s.bodyKeyPath(key, k)
 			if s.shouldMaskKey(k) {
 				*maskedKeys = append(*maskedKeys, keyWithPath)
 				v.SetStr(s.maskValue(v.Str(), maskAllValuesRegex))
