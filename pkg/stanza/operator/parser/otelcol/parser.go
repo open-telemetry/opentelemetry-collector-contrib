@@ -93,7 +93,9 @@ func parseJSONLine(line string) (map[string]any, error) {
 func parseConsoleLine(line string) (map[string]any, error) {
 	head, fields, stacktrace := splitConsoleFields(line)
 
-	parts := strings.Split(head, consoleSeparator)
+	// Only the first four fields (ts, level, optional logger, optional caller)
+	// are inspected individually; the rest belongs to msg.
+	parts := strings.SplitN(head, consoleSeparator, 5)
 	if len(parts) < 3 {
 		return nil, errors.New("line cannot be parsed as a console-encoded otelcol self-log")
 	}
@@ -154,25 +156,37 @@ func splitConsoleFields(line string) (head string, fields map[string]any, stackt
 					break
 				}
 				idx := msgStart + rel
-				end = idx
 
 				candidate := line[idx+len(consoleSeparator):]
 				after := ""
+				validCandidate := true
 				if i := strings.IndexAny(candidate, consoleSeparator+"\n"); i != -1 {
 					if candidate[i] != '\n' {
 						// Followed by another field, so this is part of the message.
-						continue
+						validCandidate = false
+					} else {
+						candidate, after = candidate[:i], candidate[i+1:]
 					}
-					candidate, after = candidate[:i], candidate[i+1:]
 				}
-				if len(candidate) < 2 || candidate[len(candidate)-1] != '}' {
-					continue
+				// candidate[0] is always '{', so ending with '}' guarantees len(candidate) >= 2.
+				if validCandidate && candidate[len(candidate)-1] == '}' {
+					// Without '\t' or '\n', only '"', '}', ' ', or '\r' can legally follow '{' in JSON.
+					switch candidate[1] {
+					case '"', '}', ' ', '\r':
+						var decoded map[string]any
+						if err := json.Unmarshal([]byte(candidate), &decoded); err == nil {
+							return line[:idx], decoded, strings.TrimSpace(after)
+						}
+					}
 				}
-				var decoded map[string]any
-				if err := json.Unmarshal([]byte(candidate), &decoded); err != nil {
-					continue
+
+				// Any earlier "\t{" on this same line sits before line[idx] == '\t',
+				// so it cannot be the last tab-separated field on the line.
+				nl := strings.LastIndexByte(line[msgStart:idx], '\n')
+				if nl == -1 {
+					break
 				}
-				return line[:idx], decoded, strings.TrimSpace(after)
+				end = msgStart + nl
 			}
 		}
 	}

@@ -198,6 +198,16 @@ func TestParseConsoleLine(t *testing.T) {
 			want: map[string]any{"ts": ts, "level": "info", "msg": ""},
 		},
 		{
+			name: "spaced_json_fields",
+			line: ts + "\tinfo\treceived payload\t" + `{ "otelcol.signal": "logs" }`,
+			want: map[string]any{"ts": ts, "level": "info", "msg": "received payload", "otelcol.signal": "logs"},
+		},
+		{
+			name: "non_json_braces_after_tab",
+			line: ts + "\tinfo\treceived payload\t{x}\nsecond line",
+			want: map[string]any{"ts": ts, "level": "info", "msg": "received payload\t{x}", "stacktrace": "second line"},
+		},
+		{
 			name: "stacktrace_with_tab_brace",
 			line: ts + "\terror\tinternal/transaction.go:127\tExporting failed\t" +
 				`{"error":"connection refused"}` + "\nmain.main\n\t{frame}",
@@ -205,6 +215,16 @@ func TestParseConsoleLine(t *testing.T) {
 				"ts": ts, "level": "error", "caller": "internal/transaction.go:127",
 				"msg": "Exporting failed", "error": "connection refused",
 				"stacktrace": "main.main\n\t{frame}",
+			},
+		},
+		{
+			name: "stacktrace_line_with_valid_json_followed_by_tab",
+			line: ts + "\terror\tinternal/transaction.go:127\tExporting failed\t" +
+				`{"error":"connection refused"}` + "\n\t" + `{"a":1}` + "\ttrailing",
+			want: map[string]any{
+				"ts": ts, "level": "error", "caller": "internal/transaction.go:127",
+				"msg": "Exporting failed", "error": "connection refused",
+				"stacktrace": `{"a":1}` + "\ttrailing",
 			},
 		},
 		{
@@ -300,6 +320,18 @@ func TestParseConsoleLineRepeatedFieldsPrefix(t *testing.T) {
 		got, err := parseConsoleLine(ts + "\tinfo\t" + msg)
 		require.NoError(t, err)
 		require.Equal(t, map[string]any{"ts": ts, "level": "info", "msg": msg}, got)
+	})
+
+	t.Run("newline_delimited_braces", func(t *testing.T) {
+		unit := "\t{x}\n"
+		body := "received payload" + strings.Repeat(unit, size/len(unit))
+		wantMsg, wantTrace, _ := strings.Cut(body, "\n")
+
+		got, err := parseConsoleLine(ts + "\tinfo\t" + body)
+		require.NoError(t, err)
+		require.Equal(t, map[string]any{
+			"ts": ts, "level": "info", "msg": wantMsg, "stacktrace": strings.TrimSpace(wantTrace),
+		}, got)
 	})
 
 	t.Run("newline_delimited_invalid_objects", func(t *testing.T) {
