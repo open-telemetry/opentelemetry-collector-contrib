@@ -922,8 +922,8 @@ func (*overflowConn) Begin() (driver.Tx, error) { return nil, io.ErrUnexpectedEO
 
 type overflowStmt struct{ rows [][]driver.Value }
 
-func (*overflowStmt) Close() error  { return nil }
-func (*overflowStmt) NumInput() int { return -1 }
+func (*overflowStmt) Close() error                                 { return nil }
+func (*overflowStmt) NumInput() int                                { return -1 }
 func (*overflowStmt) Exec(_ []driver.Value) (driver.Result, error) { return nil, io.ErrUnexpectedEOF }
 
 func (s *overflowStmt) Query(_ []driver.Value) (driver.Rows, error) {
@@ -954,67 +954,51 @@ func (r *overflowRows) Next(dest []driver.Value) error {
 }
 
 var (
-	registerOverflowDriverOnce sync.Once
-	sharedOverflowDriver       *overflowDriver
+	registerBadRowDriverOnce sync.Once
+	sharedBadRowDriver       *overflowDriver
 )
 
-// TestGetTopQueriesSumTimerWaitOverflow reproduces the bug where sum_timer_wait
-// (BIGINT UNSIGNED, picoseconds) exceeds math.MaxInt64 and causes the entire
-// getTopQueries call to fail with a scan error.
-func TestGetTopQueriesSumTimerWaitOverflow(t *testing.T) {
-	// 15807306619555682000 is the exact customer value from NR-660610 (> math.MaxInt64).
-	const overflowVal = uint64(15807306619555682000)
+// TestGetTopQueriesTemplateFloorDivision verifies that the top query SQL templates
+// use FLOOR(sum_timer_wait / 1000) to convert picoseconds to nanoseconds, preventing
+// uint64 overflow when MySQL returns a BIGINT UNSIGNED value exceeding math.MaxInt64.
+// FLOOR() returns a signed BIGINT in MySQL, which always fits in int64 for any
+// BIGINT UNSIGNED divided by 1000.
+func TestGetTopQueriesTemplateFloorDivision(t *testing.T) {
+	for _, tmpl := range []string{topQueryTemplate, topQueryNoSampleTextTemplate} {
+		assert.Contains(t, tmpl, "FLOOR(`sum_timer_wait` / 1000)",
+			"template must use FLOOR(sum_timer_wait / 1000) to prevent uint64 overflow")
+	}
+}
 
-	const driverName = "mysql-overflow-test"
-	registerOverflowDriverOnce.Do(func() {
-		sharedOverflowDriver = &overflowDriver{}
-		sql.Register(driverName, sharedOverflowDriver)
+// TestGetTopQueriesSkipsBadRows verifies that when a row fails to scan, the
+// remaining good rows are still returned alongside an error.
+func TestGetTopQueriesSkipsBadRows(t *testing.T) {
+	const driverName = "mysql-bad-row-test"
+	registerBadRowDriverOnce.Do(func() {
+		sharedBadRowDriver = &overflowDriver{}
+		sql.Register(driverName, sharedBadRowDriver)
 	})
 
 	newDB := func(t *testing.T, rows [][]driver.Value) *sql.DB {
 		t.Helper()
-		sharedOverflowDriver.rows = rows
+		sharedBadRowDriver.rows = rows
 		db, err := sql.Open(driverName, "")
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.Close() })
 		return db
 	}
 
-	t.Run("single overflowing row fails entire collection", func(t *testing.T) {
-		db := newDB(t, [][]driver.Value{
-			{"mydb", "abc123", "SELECT * FROM t", int64(1), overflowVal, int64(0), int64(0), "SELECT * FROM t"},
-		})
-		c := &mySQLClient{client: db}
-		queries, err := c.getTopQueries(10, 60, true)
-		require.NoError(t, err, "an overflowing sum_timer_wait must not fail the entire collection")
-		require.Len(t, queries, 1)
+	// "not-a-number" in count_star triggers a scan error, verifying the
+	// skip-bad-row path returns the remaining good rows alongside an error.
+	db := newDB(t, [][]driver.Value{
+		{"db1", "d1", "SELECT 1", int64(5), int64(1000), int64(0), int64(0), "SELECT 1"},
+		{"db2", "d2", "SELECT 2", "not-a-number", int64(500), int64(0), int64(0), "SELECT 2"},
+		{"db3", "d3", "SELECT 3", int64(7), int64(2000), int64(0), int64(0), "SELECT 3"},
 	})
-
-	t.Run("overflowing row among normal rows must not drop whole batch", func(t *testing.T) {
-		db := newDB(t, [][]driver.Value{
-			{"db1", "d1", "SELECT 1", int64(5), int64(1000), int64(0), int64(0), "SELECT 1"},
-			{"db2", "d2", "SELECT 2", int64(3), overflowVal, int64(0), int64(0), "SELECT 2"},
-			{"db3", "d3", "SELECT 3", int64(7), int64(2000), int64(0), int64(0), "SELECT 3"},
-		})
-		c := &mySQLClient{client: db}
-		queries, err := c.getTopQueries(10, 60, true)
-		require.NoError(t, err, "one overflowing row must not drop the whole batch")
-		require.Len(t, queries, 3)
-	})
-
-	t.Run("unscannable row is skipped and good rows are returned", func(t *testing.T) {
-		// "not-a-number" in count_star triggers a scan error unrelated to uint64 overflow,
-		// verifying the skip-bad-row path returns the remaining good rows alongside an error.
-		db := newDB(t, [][]driver.Value{
-			{"db1", "d1", "SELECT 1", int64(5), int64(1000), int64(0), int64(0), "SELECT 1"},
-			{"db2", "d2", "SELECT 2", "not-a-number", int64(500), int64(0), int64(0), "SELECT 2"},
-			{"db3", "d3", "SELECT 3", int64(7), int64(2000), int64(0), int64(0), "SELECT 3"},
-		})
-		c := &mySQLClient{client: db}
-		queries, err := c.getTopQueries(10, 60, true)
-		require.Error(t, err, "scan error for the bad row should be returned")
-		require.Len(t, queries, 2, "the two good rows must still be returned")
-		assert.Equal(t, "db1", queries[0].schemaName)
-		assert.Equal(t, "db3", queries[1].schemaName)
-	})
+	c := &mySQLClient{client: db}
+	queries, err := c.getTopQueries(10, 60, true)
+	require.Error(t, err, "scan error for the bad row should be returned")
+	require.Len(t, queries, 2, "the two good rows must still be returned")
+	assert.Equal(t, "db1", queries[0].schemaName)
+	assert.Equal(t, "db3", queries[1].schemaName)
 }

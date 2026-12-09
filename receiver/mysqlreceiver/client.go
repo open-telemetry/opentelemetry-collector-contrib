@@ -1166,40 +1166,32 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 	// scanRow is defined once outside the loop to avoid re-evaluating
 	// supportsSampleText on every iteration.
 	//
-	// sum_timer_wait is BIGINT UNSIGNED (picoseconds) and can exceed math.MaxInt64,
-	// so we scan it into uint64 and divide by 1000 to convert to nanoseconds before
-	// storing in the int64 field.
+	// sum_timer_wait is fetched as FLOOR(sum_timer_wait / 1000) in SQL, converting
+	// picoseconds to nanoseconds and ensuring the value fits in int64 (MySQL FLOOR
+	// returns a signed BIGINT for any BIGINT UNSIGNED input divided by 1000).
 	scanRow := func(tq *topQuery) error {
-		var rawTimerWait uint64
-		var err error
 		if supportsSampleText {
-			err = rows.Scan(
+			return rows.Scan(
 				&tq.schemaName,
 				&tq.digest,
 				&tq.digestText,
 				&tq.countStar,
-				&rawTimerWait,
+				&tq.sumTimerWaitNs,
 				&tq.sumRowsExamined,
 				&tq.sumRowsSent,
 				&tq.querySampleText,
 			)
-		} else {
-			// querySampleText stays "" — sentinel for "no sample available"
-			err = rows.Scan(
-				&tq.schemaName,
-				&tq.digest,
-				&tq.digestText,
-				&tq.countStar,
-				&rawTimerWait,
-				&tq.sumRowsExamined,
-				&tq.sumRowsSent,
-			)
 		}
-		if err != nil {
-			return err
-		}
-		tq.sumTimerWaitNs = int64(rawTimerWait / 1000)
-		return nil
+		// querySampleText stays "" — sentinel for "no sample available"
+		return rows.Scan(
+			&tq.schemaName,
+			&tq.digest,
+			&tq.digestText,
+			&tq.countStar,
+			&tq.sumTimerWaitNs,
+			&tq.sumRowsExamined,
+			&tq.sumRowsSent,
+		)
 	}
 
 	var topQueries []topQuery
