@@ -19,6 +19,9 @@ subtext: |
   Requests to the kubelet API are now instrumented with `otelhttp` and reported in the collector's internal telemetry.
   Each scrape emits one client span per request, parented to the scrape span, and records the request duration,
   making failed or slow kubelet calls visible.
+  The scrape context is now also passed to the kubelet requests, so stalled `/stats/summary` and `/pods` requests
+  are canceled when the scrape is canceled instead of blocking indefinitely; a canceled `/pods` request results in a
+  partial scrape error.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should mark this change as an internal change.
