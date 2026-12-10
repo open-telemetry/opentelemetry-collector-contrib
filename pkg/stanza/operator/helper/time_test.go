@@ -491,6 +491,20 @@ func TestTimeErrors(t *testing.T) {
 			parseErr:   true,
 		},
 		{
+			name:       "sign-only-fraction",
+			sample:     "1136214245.+",
+			layoutType: "epoch",
+			layout:     "s.ms",
+			parseErr:   true,
+		},
+		{
+			name:       "signed-fraction",
+			sample:     "1136214245.-5",
+			layoutType: "epoch",
+			layout:     "s.us",
+			parseErr:   true,
+		},
+		{
 			name:       "bad-layout-type",
 			layoutType: "fake",
 			buildErr:   true,
