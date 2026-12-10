@@ -189,6 +189,10 @@ func (sp *spanProcessor) processToAttributes(span ptrace.Span) {
 		// We will go over submatches and will simultaneously build a new span name,
 		// replacing matched subexpressions by attribute names.
 		for i := 1; i < len(submatches); i++ {
+			if submatchIdxPairs[i*2] < 0 {
+				// An optional subexpression that did not take part in the match.
+				continue
+			}
 			attrs.PutStr(rule.attrNames[i], submatches[i])
 
 			// Add part of span name from end of previous match to start of this match
