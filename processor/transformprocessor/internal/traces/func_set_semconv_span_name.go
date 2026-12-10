@@ -13,7 +13,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/otel/attribute"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
@@ -21,9 +21,11 @@ import (
 
 var (
 	minKnownSemConvVersion = semver.MustParse("1.37.0")
-	maxKnownSemConvVersion = semver.MustParse("1.43.0")
+	maxKnownSemConvVersion = semver.MustParse("1.45.0")
 	// Semconv 1.39.0 made rpc.method fully-qualified and introduced the `{rpc.system.name}` span name when rpc.method is missing or `_OTHER`.
 	rpcFullyQualifiedMethodSemConvVersion = semver.MustParse("1.39.0")
+	// Semconv 1.45.0 renamed `messaging.system` to `messaging.system.name`.
+	messagingSystemNameSemConvVersion = semver.MustParse("1.45.0")
 )
 
 const otherValue = "_OTHER"
@@ -86,12 +88,12 @@ func deriveSemconvSpanName(semconvVersion *semver.Version, span ptrace.Span) str
 		if spanName != "" {
 			return spanName
 		}
-		spanName = messagingSpanName(span)
+		spanName = messagingSpanName(semconvVersion, span)
 		if spanName != "" {
 			return spanName
 		}
 	case ptrace.SpanKindConsumer:
-		spanName := messagingSpanName(span)
+		spanName := messagingSpanName(semconvVersion, span)
 		if spanName != "" {
 			return spanName
 		}
@@ -108,12 +110,12 @@ func deriveSemconvSpanName(semconvVersion *semver.Version, span ptrace.Span) str
 		if spanName != "" {
 			return spanName
 		}
-		spanName = messagingSpanName(span)
+		spanName = messagingSpanName(semconvVersion, span)
 		if spanName != "" {
 			return spanName
 		}
 	case ptrace.SpanKindProducer:
-		spanName := messagingSpanName(span)
+		spanName := messagingSpanName(semconvVersion, span)
 		if spanName != "" {
 			return spanName
 		}
@@ -229,8 +231,8 @@ func databaseTarget(span ptrace.Span) string {
 }
 
 // https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/#span-name
-func messagingSpanName(span ptrace.Span) string {
-	if system, ok := span.Attributes().Get(string(conventions.MessagingSystemKey)); ok {
+func messagingSpanName(semconvVersion *semver.Version, span ptrace.Span) string {
+	if system, ok := messagingSystem(semconvVersion, span); ok {
 		operation, okOperation := attributeValue(span, conventions.MessagingOperationNameKey, "messaging.operation")
 		destination := messagingDestination(span)
 
@@ -246,6 +248,16 @@ func messagingSpanName(span ptrace.Span) string {
 		return system.AsString()
 	}
 	return ""
+}
+
+// messagingSystem returns the messaging system attribute defined by the given semconv version.
+// Before 1.45.0, only `messaging.system` is read to preserve the existing behavior.
+// From 1.45.0, `messaging.system.name` is read, falling back to the deprecated `messaging.system`.
+func messagingSystem(semconvVersion *semver.Version, span ptrace.Span) (pcommon.Value, bool) {
+	if semconvVersion.LessThan(messagingSystemNameSemConvVersion) {
+		return span.Attributes().Get("messaging.system")
+	}
+	return attributeValue(span, conventions.MessagingSystemNameKey, "messaging.system")
 }
 
 // https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/#span-name

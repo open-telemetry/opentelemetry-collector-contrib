@@ -5,6 +5,7 @@ package ottlfuncs // import "github.com/open-telemetry/opentelemetry-collector-c
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -55,6 +56,24 @@ func Test_GetXML(t *testing.T) {
 			document: `<a><x env="prod">1</x><b><x env="dev">2</x></b><d><e><f><x env="prod">3</x></f></e></d></a>`,
 			xPath:    "/a//x[@env='prod']",
 			want:     `<x env="prod">1</x><x env="prod">3</x>`,
+		},
+		{
+			name:     "get nested elements",
+			document: `<a><a><a></a></a></a>`,
+			xPath:    "//a",
+			want:     `<a><a><a></a></a></a><a><a></a></a><a></a>`,
+		},
+		{
+			name:     "get nested elements with mixed content",
+			document: `<a>x<a>y</a>z</a>`,
+			xPath:    "//a",
+			want:     `<a>x<a>y</a>z</a><a>y</a>`,
+		},
+		{
+			name:     "get nested elements with inner element first",
+			document: `<r><a><b/></a></r>`,
+			xPath:    "//b/ancestor::*",
+			want:     `<a><b></b></a><r><a><b></b></a></r>`,
 		},
 		{
 			name:     "ignore empty",
@@ -112,6 +131,70 @@ func Test_GetXML(t *testing.T) {
 			result, err := exprFunc(t.Context(), nil)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, result)
+		})
+	}
+}
+
+func Test_GetXML_ResultSizeLimit(t *testing.T) {
+	quotes := strings.Repeat(`"`, 100_000)
+	tests := []struct {
+		name     string
+		document string
+		xPath    string
+		wantLen  int
+		wantErr  bool
+	}{
+		{
+			// 7 bytes per element, 500*501/2 elements, below the 1 MiB minimum limit
+			name:     "nested elements below limit",
+			document: strings.Repeat("<a>", 500) + strings.Repeat("</a>", 500),
+			xPath:    "//a",
+			wantLen:  7 * 500 * 501 / 2,
+		},
+		{
+			// 600*601/2 elements, above the 1 MiB minimum limit
+			name:     "nested elements above limit",
+			document: strings.Repeat("<a>", 600) + strings.Repeat("</a>", 600),
+			xPath:    "//a",
+			wantErr:  true,
+		},
+		{
+			// 20,000 levels: 140,000 bytes of input, limit of 16 times that
+			name:     "deeply nested elements above limit",
+			document: strings.Repeat("<a>", 20_000) + strings.Repeat("</a>", 20_000),
+			xPath:    "//a",
+			wantErr:  true,
+		},
+		{
+			name:     "single element larger than minimum limit",
+			document: "<a>" + strings.Repeat("x", 2<<20) + "</a>",
+			xPath:    "/a",
+			wantLen:  7 + 2<<20,
+		},
+		{
+			// the attribute value is escaped and returned three times: in <a>, in <b> and on its own
+			name:     "escaped attribute returned with its elements",
+			document: `<a><b x='` + quotes + `'/></a>`,
+			xPath:    "//@x | //*",
+			wantLen:  15*len(quotes) + 2*len(`<b x=""></b>`) + len(`<a></a>`),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			exprFunc := getXML[any](ottl.StandardStringGetter[any]{
+				Getter: func(context.Context, any) (any, error) {
+					return tt.document, nil
+				},
+			}, tt.xPath)
+
+			result, err := exprFunc(t.Context(), nil)
+			if tt.wantErr {
+				require.ErrorContains(t, err, "GetXML result exceeds maximum size")
+				assert.Nil(t, result)
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, result, tt.wantLen)
 		})
 	}
 }
