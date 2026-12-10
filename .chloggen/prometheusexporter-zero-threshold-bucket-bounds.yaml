@@ -10,7 +10,7 @@ component: exporter/prometheus
 note: Fix the bucket upper bound used when moving delta exponential histogram buckets into the zero bucket at a higher zero threshold, so scales other than 0 move the right buckets.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: []
+issues: [54273]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
