@@ -94,6 +94,7 @@ func TestLoadConfig(t *testing.T) {
 
 func withDefaultHTTPClientConfig(fns ...func(config *confighttp.ClientConfig)) confighttp.ClientConfig {
 	cfg := confighttp.NewDefaultClientConfig()
+	cfg.ResponseBody = configoptional.Some(confighttp.ResponseBody{MaxSize: defaultMaxResponseBodySize, MaxSizeHandler: "truncate"})
 	for _, fn := range fns {
 		fn(&cfg)
 	}

@@ -18,12 +18,12 @@ properties:
   resource_constant_labels:
     description: ResourceConstantLabels controls which resource attributes are added
       as constant labels on Prometheus metrics.
-    $ref: /pkg/resourcetotelemetry.settings
+    $ref: /pkg/resourcetotelemetry.config
   resource_to_telemetry_conversion:
     description: 'ResourceToTelemetrySettings defines configuration for converting
       resource attributes to metric labels. Deprecated: Use ResourceConstantLabels
       instead.'
-    $ref: /pkg/resourcetotelemetry.settings
+    $ref: /pkg/resourcetotelemetry.config
   send_timestamps:
     description: SendTimestamps will send the underlying scrape timestamp with the
       export
