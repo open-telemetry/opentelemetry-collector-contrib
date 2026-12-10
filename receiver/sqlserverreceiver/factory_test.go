@@ -141,7 +141,6 @@ func TestFactory(t *testing.T) {
 						CollectionInterval:      time.Minute,
 						Timeout:                 5 * time.Second,
 					},
-					QueryTimeout:         time.Minute,
 					MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
 					LogsBuilderConfig:    metadata.DefaultLogsBuilderConfig(),
 				}

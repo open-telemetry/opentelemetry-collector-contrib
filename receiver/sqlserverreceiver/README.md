@@ -99,12 +99,12 @@ sql_server:
     top_procedure_count: 250                   # The maximum number of procedures to report in a single run.
     collection_interval: 60s                   # collection interval for top procedure collection specifically
     timeout: 5s                                # maximum duration of one top procedure run. 0s means no timeout.
-  query_timeout: 1m                            # maximum duration of one run of each metric query. 0s means no timeout.
+  query_timeout: 0s                            # maximum duration of one run of each metric query. 0s means no timeout (default).
 ```
 
-Defaults: `query_sample_collection.timeout`, `top_query_collection.timeout` and `top_procedure_collection.timeout` are 5s, and `query_timeout` is 1m.
+Defaults: `query_sample_collection.timeout`, `top_query_collection.timeout` and `top_procedure_collection.timeout` are 5s, and `query_timeout` is 0s (no limit).
 
-A query that reaches its timeout is cancelled on the server and its run fails with `query did not complete: context deadline exceeded`. Rows read before the deadline are dropped, so a timed-out run never exports a partial result. Index physical stats can run longer than the metric default on large databases, so raise `query_timeout` if those metrics are missing with timeout errors. Query samples run once per `collection_interval`. If a sample run takes longer than the interval, the next run starts on the first collection tick after it ends, so runs never overlap.
+A query that reaches its timeout is cancelled on the server and its run fails with `query did not complete: context deadline exceeded`. Rows read before the deadline are dropped, so a timed-out run never exports a partial result. Index physical stats can run for a long time on large databases. If you set `query_timeout`, choose a value longer than that query needs, otherwise its metrics are missing with timeout errors. Query samples run once per `collection_interval`. If a sample run takes longer than the interval, the next run starts on the first collection tick after it ends, so runs never overlap.
 
 The following settings are optional:
 - `collection_interval` (default = `10s`): The interval at which metrics should be emitted by this receiver.

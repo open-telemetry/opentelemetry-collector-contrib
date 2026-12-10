@@ -77,7 +77,6 @@ func createDefaultConfig() component.Config {
 			CollectionInterval:      time.Minute,
 			Timeout:                 5 * time.Second,
 		},
-		QueryTimeout: time.Minute,
 	}
 }
 
