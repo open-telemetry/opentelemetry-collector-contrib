@@ -4,6 +4,8 @@
 package udp
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net"
@@ -779,4 +781,61 @@ func BenchmarkUDPInput(b *testing.B) {
 	}
 
 	close(done)
+}
+
+type failFirstReadConn struct {
+	net.PacketConn
+	failed atomic.Bool
+}
+
+func (c *failFirstReadConn) ReadFrom(b []byte) (int, net.Addr, error) {
+	if c.failed.CompareAndSwap(false, true) {
+		return 0, nil, errors.New("transient read error")
+	}
+	return c.PacketConn.ReadFrom(b)
+}
+
+func TestInputKeepsReadingAfterReadError(t *testing.T) {
+	for _, async := range []bool{false, true} {
+		t.Run(fmt.Sprintf("async=%v", async), func(t *testing.T) {
+			cfg := NewConfigWithID("test_input")
+			cfg.ListenAddress = "127.0.0.1:0"
+			if async {
+				cfg.AsyncConfig = &AsyncConfig{Readers: 1, Processors: 1}
+			}
+			op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+			require.NoError(t, err)
+			udpInput := op.(*Input)
+
+			mockOutput := testutil.Operator{}
+			udpInput.OutputOperators = []operator.Operator{&mockOutput}
+			entryChan := make(chan *entry.Entry, 1)
+			mockOutput.On("Process", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+				entryChan <- args.Get(1).(*entry.Entry)
+			}).Return(nil)
+
+			conn, err := net.ListenUDP("udp", udpInput.address)
+			require.NoError(t, err)
+			udpInput.connection = &failFirstReadConn{PacketConn: conn}
+			ctx, cancel := context.WithCancel(t.Context())
+			udpInput.cancel = cancel
+			udpInput.goHandleMessages(ctx)
+			defer func() {
+				require.NoError(t, udpInput.Stop())
+			}()
+
+			sender, err := net.Dial("udp", conn.LocalAddr().String())
+			require.NoError(t, err)
+			defer sender.Close()
+			_, err = sender.Write([]byte("message after error"))
+			require.NoError(t, err)
+
+			select {
+			case e := <-entryChan:
+				require.Equal(t, "message after error", e.Body)
+			case <-time.After(time.Second):
+				require.FailNow(t, "Timed out waiting for message to be written")
+			}
+		})
+	}
 }

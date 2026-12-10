@@ -108,7 +108,7 @@ func (i *Input) readAndProcessMessages(ctx context.Context) {
 			default:
 				i.Logger().Error("Failed reading messages", zap.Error(err))
 			}
-			break
+			continue
 		}
 
 		i.processMessage(ctx, message, remoteAddr, dec, scannerBuffer)
@@ -149,7 +149,7 @@ func (i *Input) readMessagesAsync(ctx context.Context) {
 			default:
 				i.Logger().Error("Failed reading messages", zap.Error(err))
 			}
-			break
+			continue
 		}
 
 		messageAndAddr := messageAndAddress{
