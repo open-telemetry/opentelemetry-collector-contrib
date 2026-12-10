@@ -369,7 +369,7 @@ metrics:
   postgresql.archiver.archived:
     description: The number of WAL files that have been successfully archived.
     extended_documentation: |
-      Collected from `pg_stat_archiver`. The counter resets when the archiver statistics are reset.
+      The counter resets when the archiver statistics are reset.
     stability: development
     enabled: false
     unit: "{file}"
@@ -380,7 +380,7 @@ metrics:
   postgresql.archiver.failed:
     description: The number of failed attempts to archive WAL files.
     extended_documentation: |
-      Collected from `pg_stat_archiver`. The counter resets when the archiver statistics are reset.
+      The counter resets when the archiver statistics are reset.
     stability: development
     enabled: false
     unit: "{attempt}"

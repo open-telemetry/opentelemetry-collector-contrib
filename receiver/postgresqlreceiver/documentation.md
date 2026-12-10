@@ -327,7 +327,7 @@ metrics:
 
 The number of WAL files that have been successfully archived.
 
-Collected from `pg_stat_archiver`. The counter resets when the archiver statistics are reset.
+The counter resets when the archiver statistics are reset.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
@@ -337,7 +337,7 @@ Collected from `pg_stat_archiver`. The counter resets when the archiver statisti
 
 The number of failed attempts to archive WAL files.
 
-Collected from `pg_stat_archiver`. The counter resets when the archiver statistics are reset.
+The counter resets when the archiver statistics are reset.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
