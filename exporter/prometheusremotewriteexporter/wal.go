@@ -120,6 +120,7 @@ type prweWAL struct {
 
 const (
 	defaultWALBufferSize         = 300
+	defaultWALSegmentCacheSize   = 2
 	defaultWALTruncateFrequency  = 1 * time.Minute
 	defaultWALLagRecordFrequency = 15 * time.Second
 )
@@ -127,6 +128,7 @@ const (
 type WALConfig struct {
 	Directory          string        `mapstructure:"directory"`
 	BufferSize         int           `mapstructure:"buffer_size"`
+	SegmentCacheSize   int           `mapstructure:"segment_cache_size"`
 	TruncateFrequency  time.Duration `mapstructure:"truncate_frequency"`
 	LagRecordFrequency time.Duration `mapstructure:"lag_record_frequency"`
 }
@@ -136,6 +138,13 @@ func (wc *WALConfig) bufferSize() int {
 		return wc.BufferSize
 	}
 	return defaultWALBufferSize
+}
+
+func (wc *WALConfig) segmentCacheSize() int {
+	if wc.SegmentCacheSize > 0 {
+		return wc.SegmentCacheSize
+	}
+	return defaultWALSegmentCacheSize
 }
 
 func (wc *WALConfig) truncateFrequency() time.Duration {
@@ -177,13 +186,17 @@ func newWAL(walConfig *WALConfig, set exporter.Settings, exportSink func(context
 	}, nil
 }
 
-func (wc *WALConfig) createWAL() (*wal.Log, string, error) {
-	walPath := filepath.Join(wc.Directory, "prom_remotewrite")
-	log, err := wal.Open(walPath, &wal.Options{
-		SegmentCacheSize: wc.bufferSize(),
+func (wc *WALConfig) walOptions() *wal.Options {
+	return &wal.Options{
+		SegmentCacheSize: wc.segmentCacheSize(),
 		NoCopy:           true,
 		AllowEmpty:       true,
-	})
+	}
+}
+
+func (wc *WALConfig) createWAL() (*wal.Log, string, error) {
+	walPath := filepath.Join(wc.Directory, "prom_remotewrite")
+	log, err := wal.Open(walPath, wc.walOptions())
 	if err != nil {
 		return nil, "", fmt.Errorf("prometheusremotewriteexporter: failed to open WAL: %w", err)
 	}
