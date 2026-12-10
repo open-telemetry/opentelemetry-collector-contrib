@@ -120,7 +120,7 @@ func convertEndpointSlice(
 			}
 			for j := range slice.Ports {
 				p := &slice.Ports[j]
-				if p.Port == nil {
+				if p.Port == nil || *p.Port < 1 || *p.Port > 65535 {
 					continue
 				}
 				portName := ""
@@ -148,8 +148,6 @@ func convertEndpointSlice(
 						PortName:     portName,
 						Port:         uint16(*p.Port),
 						Protocol:     protocol,
-						Ready:        ep.Conditions.Ready,
-						Terminating:  ep.Conditions.Terminating,
 					},
 				})
 			}

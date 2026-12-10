@@ -196,10 +196,6 @@ type K8sEndpointSlice struct {
 	Port uint16
 	// Protocol is the IP protocol for the port (e.g. TCP, UDP, SCTP).
 	Protocol string
-	// Ready indicates whether the endpoint is ready to receive traffic.
-	Ready *bool
-	// Terminating indicates whether the endpoint is terminating.
-	Terminating *bool
 }
 
 // Env returns the rule evaluation environment for this EndpointSlice backend.
@@ -212,24 +208,15 @@ func (e *K8sEndpointSlice) Env() EndpointEnv {
 			"uid":       e.PodUID,
 			"namespace": e.PodNamespace,
 		},
-		"node_name":   e.NodeName,
-		"port_name":   e.PortName,
-		"port":        e.Port,
-		"protocol":    e.Protocol,
-		"ready":       optionalBoolEnv(e.Ready),
-		"terminating": optionalBoolEnv(e.Terminating),
+		"node_name": e.NodeName,
+		"port_name": e.PortName,
+		"port":      e.Port,
+		"protocol":  e.Protocol,
 	}
 }
 
 func (*K8sEndpointSlice) Type() EndpointType {
 	return K8sEndpointSliceType
-}
-
-func optionalBoolEnv(b *bool) any {
-	if b == nil {
-		return nil
-	}
-	return *b
 }
 
 // Pod is a discovered k8s pod.

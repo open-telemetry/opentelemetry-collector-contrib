@@ -59,8 +59,6 @@ func TestEndpointSliceObjectToEndpoint(t *testing.T) {
 				PortName:     "http",
 				Port:         8080,
 				Protocol:     "TCP",
-				Ready:        new(true),
-				Terminating:  new(false),
 			},
 		},
 	}
@@ -72,6 +70,37 @@ func TestEndpointSliceObjectToEndpoint(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uint16(8080), env["port"])
 	assert.Equal(t, "10.0.0.1", env["host"])
+
+	slice := endpointSlice1.DeepCopy()
+	slice.Endpoints[0].Conditions = discoveryv1.EndpointConditions{}
+	endpoints = listSlices(t, "namespace", "", svc, slice)
+	require.Len(t, endpoints, 1)
+	implicitEnv, err := endpoints[0].Env()
+	require.NoError(t, err)
+	assert.Equal(t, env, implicitEnv)
+}
+
+func TestEndpointSliceMixedPorts(t *testing.T) {
+	slice := endpointSlice1.DeepCopy()
+	slice.Ports = []discoveryv1.EndpointPort{
+		{Port: nil}, {Port: new(int32(-1))}, {Port: new(int32(0))}, {Port: new(int32(65536))},
+		{Port: new(int32(1))}, {Port: new(int32(65535)), Protocol: new(v1.ProtocolSCTP)},
+	}
+	endpoints := listSlices(t, "obs", "", serviceWithClusterIP, slice)
+	require.Len(t, endpoints, 2)
+	for i, want := range []struct {
+		target   string
+		port     uint16
+		protocol string
+	}{
+		{"10.0.0.1:1", 1, "TCP"}, {"10.0.0.1:65535", 65535, "SCTP"},
+	} {
+		assert.Equal(t, want.target, endpoints[i].Target)
+		env, err := endpoints[i].Env()
+		require.NoError(t, err)
+		assert.Equal(t, want.port, env["port"])
+		assert.Equal(t, want.protocol, env["protocol"])
+	}
 }
 
 func TestEndpointSliceEndpoints(t *testing.T) {
@@ -85,7 +114,6 @@ func TestEndpointSliceEndpoints(t *testing.T) {
 	port53 := int32(53)
 	port80 := int32(80)
 	port8080 := int32(8080)
-	port9090 := int32(9090)
 	node1 := "node-1"
 	node2 := "node-2"
 
@@ -165,15 +193,6 @@ func TestEndpointSliceEndpoints(t *testing.T) {
 				s.Ports = nil
 				return []*discoveryv1.EndpointSlice{s}
 			},
-		},
-		"nil port skipped, valid port emitted": {
-			svc: func() *v1.Service { return serviceWithClusterIP },
-			slices: func() []*discoveryv1.EndpointSlice {
-				s := newEndpointSlice("svc-mixed-ports", "service-1")
-				s.Ports = []discoveryv1.EndpointPort{{Port: nil}, {Port: &port9090}}
-				return []*discoveryv1.EndpointSlice{s}
-			},
-			wantIDs: []observer.EndpointID{"obs/default/service-1/10.0.0.1:9090/TCP/"},
 		},
 		"empty address skipped": {
 			svc: func() *v1.Service { return serviceWithClusterIP },

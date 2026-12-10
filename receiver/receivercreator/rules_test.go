@@ -31,8 +31,6 @@ func Test_ruleEval(t *testing.T) {
 		{"basic pod", args{`type == "pod" && labels["region"] == "west-1"`, podEndpoint}, true, false},
 		{"basic service", args{`type == "k8s.service" && labels["region"] == "west-1"`, serviceEndpoint}, true, false},
 		{"basic endpointslice", args{`type == "k8s.endpointslice" && protocol == "TCP" && service.annotations["scrape"] == "true" && string(port) == ("scrape_port" in service.annotations ? service.annotations["scrape_port"] : "9090")`, endpointSliceEndpoint}, true, false},
-		{"endpointslice nil ready strict", args{`type == "k8s.endpointslice" && ready == true`, endpointSliceEndpointNoPod}, false, false},
-		{"endpointslice nil ready safe", args{`type == "k8s.endpointslice" && ready != false`, endpointSliceEndpointNoPod}, true, false},
 		{"annotations", args{`type == "pod" && annotations["scrape"] == "true"`, podEndpoint}, true, false},
 		{"basic container", args{`type == "container" && labels["region"] == "east-1"`, containerEndpoint}, true, false},
 		{"basic k8s.node", args{`type == "k8s.node" && kubelet_endpoint_port == 10250`, k8sNodeEndpoint}, true, false},

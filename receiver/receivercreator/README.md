@@ -171,6 +171,8 @@ None
 | k8s.namespace.name | \`namespace\` |
 | k8s.pod.name       | \`pod.name\`  |
 | k8s.pod.uid        | \`pod.uid\`   |
+| k8s.service.name   | \`service.name\` |
+| k8s.service.uid    | \`service.uid\` |
 
 See `redis/2` in [examples](#examples).
 
@@ -305,8 +307,6 @@ targeting it will have different variables available.
 | port_name            | The name of the backend port                                                                      | String                        |
 | protocol             | The IP protocol for the port (`TCP`, `UDP`, or `SCTP`)                                            | String                        |
 | node_name            | The name of the node hosting this endpoint, or empty string if unknown                            | String                        |
-| ready                | Whether the endpoint is ready, or `nil` if unknown (use in rules, not `resource_attributes`)      | Boolean (nullable)            |
-| terminating          | Whether the endpoint is terminating, or `nil` if unknown (use in rules, not `resource_attributes`)| Boolean (nullable)            |
 | pod.name             | The name of the backing pod, or empty string if not backed by a pod                               | String                        |
 | pod.uid              | The unique ID of the backing pod, or empty string if not backed by a pod                          | String                        |
 | pod.namespace        | The namespace of the backing pod, or empty string if not backed by a pod                          | String                        |

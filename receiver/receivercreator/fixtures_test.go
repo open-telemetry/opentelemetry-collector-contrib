@@ -72,8 +72,6 @@ var endpointSliceEndpoint = observer.Endpoint{
 		PortName:     "metrics",
 		Port:         8080,
 		Protocol:     "TCP",
-		Ready:        new(true),
-		Terminating:  new(false),
 	},
 }
 

@@ -742,6 +742,8 @@ func TestOnAddForMetricsEndpointSlice(t *testing.T) {
 			expectedEndpoint: "10.0.0.1:8080",
 			expectedAttrs: map[string]string{
 				"k8s.namespace.name": "default",
+				"k8s.service.name":   "service-1",
+				"k8s.service.uid":    "uid-1",
 				"k8s.pod.name":       "pod-1",
 				"k8s.pod.uid":        "pod-uid-1",
 			},
@@ -753,6 +755,8 @@ func TestOnAddForMetricsEndpointSlice(t *testing.T) {
 			expectedEndpoint: "[fd00::1]:9090",
 			expectedAttrs: map[string]string{
 				"k8s.namespace.name": "default",
+				"k8s.service.name":   "service-1",
+				"k8s.service.uid":    "uid-1",
 			},
 		},
 	} {
