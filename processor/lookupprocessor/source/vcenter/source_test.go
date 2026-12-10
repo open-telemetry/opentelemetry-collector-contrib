@@ -51,6 +51,8 @@ func TestNewFactory(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, time.Minute, cfg.MinRefreshInterval)
 	assert.Equal(t, 30*time.Second, cfg.Timeout)
+	assert.False(t, cfg.WaitForMetadata)
+	assert.Equal(t, 30*time.Second, cfg.WaitForMetadataTimeout)
 }
 
 func TestConfigValidate(t *testing.T) {
@@ -75,6 +77,7 @@ func TestConfigValidate(t *testing.T) {
 		{name: "missing host", mutate: func(c *Config) { c.Endpoint = "https://" }, wantErr: "must include a host"},
 		{name: "unparsable endpoint", mutate: func(c *Config) { c.Endpoint = "https://[::1" }, wantErr: "invalid endpoint"},
 		{name: "credentials in endpoint", mutate: func(c *Config) { c.Endpoint = "https://user:secret@vcenter" }, wantErr: "must not contain credentials"},
+		{name: "bad wait timeout", mutate: func(c *Config) { c.WaitForMetadata = true; c.WaitForMetadataTimeout = 0 }, wantErr: "wait_for_metadata_timeout"},
 		{name: "missing username", mutate: func(c *Config) { c.Username = "" }, wantErr: "username is required"},
 		{name: "missing password", mutate: func(c *Config) { c.Password = "" }, wantErr: "password is required"},
 		{name: "bad refresh interval", mutate: func(c *Config) { c.MinRefreshInterval = 0 }, wantErr: "min_refresh_interval"},
@@ -177,6 +180,40 @@ func TestStartDoesNotFailWithoutServer(t *testing.T) {
 	start := time.Now()
 	require.NoError(t, src.Shutdown(t.Context()))
 	assert.Less(t, time.Since(start), 5*time.Second)
+}
+
+func TestWaitForMetadataBlocksStartUntilLoaded(t *testing.T) {
+	runSimulator(t, func(ctx context.Context, cfg *Config, _ *govmomi.Client) {
+		cfg.WaitForMetadata = true
+		cfg.WaitForMetadataTimeout = 10 * time.Second
+		src := newTestSource(t, cfg)
+		require.NoError(t, src.Start(ctx, componenttest.NewNopHost()))
+		t.Cleanup(func() { require.NoError(t, src.Shutdown(ctx)) })
+
+		// No waiting is needed: the inventory is there when Start returns.
+		_, found, err := src.Lookup(ctx, clusterVM)
+		require.NoError(t, err)
+		assert.True(t, found)
+	})
+}
+
+func TestWaitForMetadataFailsStartWhenNotLoaded(t *testing.T) {
+	src := newTestSource(t, &Config{
+		Endpoint:               "http://127.0.0.1:1",
+		Username:               "user",
+		Password:               "pass",
+		MinRefreshInterval:     time.Second,
+		Timeout:                time.Second,
+		WaitForMetadata:        true,
+		WaitForMetadataTimeout: 500 * time.Millisecond,
+	})
+
+	err := src.Start(t.Context(), componenttest.NewNopHost())
+	require.ErrorContains(t, err, "was not loaded within 500ms")
+	require.ErrorContains(t, err, "failed to connect to vCenter", "the reason is part of the error")
+
+	// The background goroutine is stopped, so another Shutdown has nothing left to do.
+	require.NoError(t, src.Shutdown(t.Context()))
 }
 
 func TestWarnsWhenEndpointIsHTTP(t *testing.T) {

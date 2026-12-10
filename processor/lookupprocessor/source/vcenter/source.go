@@ -53,8 +53,9 @@ func NewFactory() lookupsource.SourceFactory {
 
 func createDefaultConfig() lookupsource.SourceConfig {
 	return &Config{
-		MinRefreshInterval: time.Minute,
-		Timeout:            30 * time.Second,
+		MinRefreshInterval:     time.Minute,
+		Timeout:                30 * time.Second,
+		WaitForMetadataTimeout: 30 * time.Second,
 	}
 }
 
@@ -66,6 +67,7 @@ func createSource(_ context.Context, settings lookupsource.CreateSettings, cfg l
 		maxRetryDelay:     maxRetryDelay,
 		maxWatchWait:      defaultMaxWatchWait,
 		cleanupTimeout:    cleanupTimeout,
+		ready:             make(chan struct{}),
 	}, nil
 }
 
@@ -90,6 +92,10 @@ type vcenterSource struct {
 	sessions *session.Manager
 	// loaded is true once the first inventory load succeeded. Only that goroutine uses it.
 	loaded bool
+	// ready is closed when the first inventory load succeeded.
+	ready chan struct{}
+	// lastError is the message of the latest failure, to explain why Start gave up waiting.
+	lastError atomic.Value
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -111,17 +117,39 @@ func (s *vcenterSource) Lookup(_ context.Context, key string) (any, bool, error)
 	return e.fields, true, nil
 }
 
-// Start returns right away. A background goroutine connects to vCenter, loads the
-// inventory and keeps it up to date. Until the first load succeeds, lookups find
-// nothing and telemetry passes through unchanged, so an unreachable vCenter does
-// not stop the collector from starting.
+// Start connects to vCenter, loads the inventory and keeps it up to date, all in a
+// background goroutine. By default it returns right away. Until the first load
+// succeeds, lookups find nothing and telemetry passes through unchanged, so an
+// unreachable vCenter does not stop the collector from starting. With
+// wait_for_metadata it waits for the first load and fails if that takes too long.
 func (s *vcenterSource) Start(ctx context.Context, _ component.Host) error {
 	// The goroutine outlives Start, so it must not stop when Start's context ends.
 	// Shutdown stops it through cancel.
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
 	s.wg.Go(func() { s.run(runCtx) })
-	return nil
+
+	if !s.cfg.WaitForMetadata {
+		return nil
+	}
+
+	timer := time.NewTimer(s.cfg.WaitForMetadataTimeout)
+	defer timer.Stop()
+	var waitErr error
+	select {
+	case <-s.ready:
+		return nil
+	case <-timer.C:
+		waitErr = fmt.Errorf("the vCenter inventory was not loaded within %s", s.cfg.WaitForMetadataTimeout)
+	case <-ctx.Done():
+		waitErr = fmt.Errorf("stopped while waiting for the vCenter inventory: %w", ctx.Err())
+	}
+	if last, ok := s.lastError.Load().(string); ok {
+		waitErr = fmt.Errorf("%w: %s", waitErr, last)
+	}
+	// The collector does not call Shutdown for a component that failed to start.
+	_ = s.Shutdown(ctx)
+	return waitErr
 }
 
 // Shutdown stops the background goroutine and logs out of vCenter.
@@ -176,6 +204,7 @@ func (s *vcenterSource) run(ctx context.Context) {
 			return
 		}
 
+		s.lastError.Store(err.Error())
 		s.logger.Warn("the vCenter inventory is not up to date, retrying",
 			zap.Error(err), zap.Duration("retry_in", delay))
 		select {
@@ -258,6 +287,7 @@ func (s *vcenterSource) refresh(ctx context.Context) error {
 
 	if !s.loaded {
 		s.loaded = true
+		close(s.ready)
 		// Keys shared by several virtual machines are left out, so tell the operator once.
 		fields := []zap.Field{
 			zap.Int("keys", len(snap.byKey)),
