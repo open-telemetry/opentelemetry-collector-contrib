@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jpillora/backoff"
 	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.uber.org/zap"
 	"golang.org/x/text/encoding"
@@ -263,10 +262,18 @@ func (i *Input) handleMessage(ctx context.Context, remoteAddr net.Addr, dec *enc
 	}
 }
 
-// newReadBackoff returns the backoff used between failed reads, matching the tcp input's accept loop.
-func newReadBackoff() *backoff.Backoff {
-	return &backoff.Backoff{Max: 3 * time.Second}
+// readBackoff doubles the wait between failed reads from 100ms up to 3s, matching the tcp input's accept loop.
+type readBackoff struct{ next time.Duration }
+
+func newReadBackoff() *readBackoff { return &readBackoff{} }
+
+func (b *readBackoff) Duration() time.Duration {
+	d := max(b.next, 100*time.Millisecond)
+	b.next = min(2*d, 3*time.Second)
+	return d
 }
+
+func (b *readBackoff) Reset() { b.next = 0 }
 
 // readMessage will read log messages from the connection.
 func (i *Input) readMessage(buffer []byte) ([]byte, net.Addr, int, error) {
