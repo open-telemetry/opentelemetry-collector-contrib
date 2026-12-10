@@ -10,7 +10,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/lightstep/go-expohisto/mapping/logarithm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
@@ -18,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/metricstestutil"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto/mapping/logarithm"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/statsdreceiver/protocol"
 )
 
@@ -1976,7 +1976,7 @@ func TestStatsDParser_AggregateTimerWithHistogram(t *testing.T) {
 				dp.SetMin(0)
 				dp.SetMax(0)
 				dp.SetZeroCount(4)
-				dp.SetScale(0)
+				dp.SetScale(logarithm.MaxScale)
 				return data
 			}(),
 			mapping: normalMapping,

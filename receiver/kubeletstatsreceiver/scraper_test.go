@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/collector/scraper"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -380,7 +381,6 @@ func TestScraperWithNodeFilesystemInodeMetrics(t *testing.T) {
 }
 
 func TestScraperWithPodFilesystemInodeMetrics(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	options := &scraperOptions{
 		metricGroupsToCollect: allMetricGroups,
 	}
@@ -388,7 +388,7 @@ func TestScraperWithPodFilesystemInodeMetrics(t *testing.T) {
 	metricsConfig.Metrics.K8sPodFilesystemInodeUsed.Enabled = true
 
 	r, err := newKubeletScraper(
-		&fakeRestClient{},
+		&fakeRestClient{advanceCPU: true},
 		receivertest.NewNopSettings(metadata.Type),
 		options,
 		metricsConfig,
@@ -396,6 +396,7 @@ func TestScraperWithPodFilesystemInodeMetrics(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	primeScrape(t, r)
 	md, err := r.ScrapeMetrics(t.Context())
 	require.NoError(t, err)
 
@@ -1130,6 +1131,7 @@ func TestClientErrors(t *testing.T) {
 		extraMetadataLabels   []kubelet.MetadataLabel
 		metricGroupsToCollect map[kubelet.MetricGroup]bool
 		expectedErr           string
+		partialErr            bool
 	}{
 		{
 			name:                  "no_errors_without_metadata",
@@ -1160,6 +1162,7 @@ func TestClientErrors(t *testing.T) {
 			extraMetadataLabels:   []kubelet.MetadataLabel{kubelet.MetadataLabelContainerID},
 			metricGroupsToCollect: allMetricGroups,
 			expectedErr:           "call to /pods endpoint failed",
+			partialErr:            true,
 		},
 	}
 	for _, test := range tests {
@@ -1184,10 +1187,15 @@ func TestClientErrors(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			_, err = r.ScrapeMetrics(t.Context())
-			if test.expectedErr == "" {
+			md, err := r.ScrapeMetrics(t.Context())
+			switch {
+			case test.expectedErr == "":
 				require.NoError(t, err)
-			} else {
+			case test.partialErr:
+				require.True(t, scrapererror.IsPartialScrapeError(err))
+				require.ErrorContains(t, err, test.expectedErr)
+				require.Positive(t, md.DataPointCount())
+			default:
 				require.ErrorContains(t, err, test.expectedErr)
 			}
 			// The scraper must not log endpoint errors itself; scraperhelper logs the returned error.
