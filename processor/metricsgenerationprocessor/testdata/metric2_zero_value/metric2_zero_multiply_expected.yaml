@@ -22,6 +22,7 @@ resourceMetrics:
             unit: By
           - name: new_metric
             sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asDouble: 0
                   startTimeUnixNano: "1000000"

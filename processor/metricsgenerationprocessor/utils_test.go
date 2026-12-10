@@ -6,8 +6,10 @@ package metricsgenerationprocessor
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.uber.org/zap"
 )
 
 func TestCalculateValue(t *testing.T) {
@@ -55,4 +57,27 @@ func TestGetMetricValueWithNoDataPoint(t *testing.T) {
 
 	value := getMetricValue(md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0))
 	require.Equal(t, 0.0, value)
+}
+
+func TestGeneratedSumKeepsTemporality(t *testing.T) {
+	newSum := func(name string) pmetric.Metric {
+		m := pmetric.NewMetric()
+		m.SetName(name)
+		s := m.SetEmptySum()
+		s.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		s.SetIsMonotonic(true)
+		s.DataPoints().AppendEmpty().SetDoubleValue(10)
+		return m
+	}
+	rule := internalRule{name: "new", operation: string(multiply)}
+
+	for name, got := range map[string]pmetric.Metric{
+		"scale":     generateMetricFromOperand(newSum("m1"), 2, string(multiply), zap.NewNop()),
+		"calculate": generateMetricFromMatchingAttributes(newSum("m1"), newSum("m2"), rule, zap.NewNop()),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, pmetric.MetricTypeSum, got.Type())
+			assert.Equal(t, pmetric.AggregationTemporalityCumulative, got.Sum().AggregationTemporality())
+		})
+	}
 }

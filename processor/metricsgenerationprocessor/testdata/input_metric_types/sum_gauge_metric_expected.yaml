@@ -799,6 +799,7 @@ resourceMetrics:
             unit: "1"
           - name: system.filesystem.capacity
             sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asDouble: 4.046309679639759e+11
                   attributes:

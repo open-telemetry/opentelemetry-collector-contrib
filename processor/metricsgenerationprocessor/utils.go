@@ -83,7 +83,7 @@ func generateMetricFromMatchingAttributes(metric1, metric2 pmetric.Metric, rule 
 		metric1DataPoints = metric1.Gauge().DataPoints()
 		toDataPoints = to.Gauge().DataPoints()
 	case pmetric.MetricTypeSum:
-		to.SetEmptySum()
+		to.SetEmptySum().SetAggregationTemporality(metric1.Sum().AggregationTemporality())
 		metric1DataPoints = metric1.Sum().DataPoints()
 		toDataPoints = to.Sum().DataPoints()
 	default:
@@ -179,7 +179,7 @@ func generateMetricFromOperand(from pmetric.Metric, operand2 float64, operation 
 		to.SetEmptyGauge()
 		dataPoints = from.Gauge().DataPoints()
 	case pmetric.MetricTypeSum:
-		to.SetEmptySum()
+		to.SetEmptySum().SetAggregationTemporality(from.Sum().AggregationTemporality())
 		dataPoints = from.Sum().DataPoints()
 	default:
 		logger.Debug(fmt.Sprintf("Calculations are only supported on gauge or sum metric types. Given metric '%s' is of type %#q", from.Name(), metricType.String()))
