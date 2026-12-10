@@ -138,6 +138,7 @@ func (r *kubeletScraper) scrape(context.Context) (pmetric.Metrics, error) {
 		// The number of data points that could not be enriched or were skipped
 		// is unknown, so count the failed /pods call as one.
 		errs = append([]error{fmt.Errorf("call to /pods endpoint failed: %w", podsErr)}, errs...)
+		droppedPoints++
 	}
 	if len(errs) > 0 {
 		return md, scrapererror.NewPartialScrapeError(errors.Join(errs...), droppedPoints)

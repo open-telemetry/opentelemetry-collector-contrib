@@ -256,8 +256,7 @@ func TestPodFilesystemInodeUsed(t *testing.T) {
 		PodMetricsBuilder: metadata.NewMetricsBuilder(cfg, receivertest.NewNopSettings(metadata.Type)),
 	}
 
-	mds, errs := MetricsData(summary, Metadata{}, map[MetricGroup]bool{PodMetricGroup: true}, map[MetricGroup]bool{}, mbs, NewCPUUsageCalculator())
-	require.Empty(t, errs)
+	mds := mustMetricsData(t, summary, Metadata{}, map[MetricGroup]bool{PodMetricGroup: true}, map[MetricGroup]bool{}, mbs, NewCPUUsageCalculator())
 	requireMetricsOk(t, mds)
 
 	// Only pods reporting InodesUsed emit the metric, including a zero value.
