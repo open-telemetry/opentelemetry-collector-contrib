@@ -209,6 +209,7 @@ func TestMetadataExporterCardinalityLimit(t *testing.T) {
 
 	require.Len(t, rcv.spanCountByMetadata, cardLimit)
 }
+
 func TestSendTracesWithMetadataQueueBatching(t *testing.T) {
 	ln, err := net.Listen("tcp", "localhost:")
 	require.NoError(t, err, "Failed to find an available address to run the gRPC server: %v", err)

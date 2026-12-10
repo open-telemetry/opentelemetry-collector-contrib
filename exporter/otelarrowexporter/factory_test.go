@@ -239,6 +239,7 @@ func TestCreateArrowTracesExporter(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, oexp)
 }
+
 func TestQueueSettingsWithMetadataKeys(t *testing.T) {
 	t.Run("adds metadata_keys to partition keys when batching is enabled", func(t *testing.T) {
 		cfg := createDefaultConfig().(*Config)
