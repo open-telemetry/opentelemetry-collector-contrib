@@ -161,6 +161,9 @@ func TestContainerIDFromAttrs(t *testing.T) {
 	require.Equal(t, testContainerID, containerIDFromAttrs(attrs, "log.file.name"))
 	// No matching source yields an empty ID.
 	require.Empty(t, containerIDFromAttrs(attrs, "missing"))
+	// An empty source is skipped in favor of the next one.
+	attrs.PutStr("container.id", "")
+	require.Equal(t, testContainerID, containerIDFromAttrs(attrs, "container.id", "log.file.name"))
 }
 
 func TestEnrichResourceSkipsNilMetadata(t *testing.T) {

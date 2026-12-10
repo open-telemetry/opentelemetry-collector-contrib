@@ -310,7 +310,7 @@ func fetchMetadata(ctx context.Context, url string) (containerMetadata, error) {
 func containerIDFromAttrs(attrs pcommon.Map, sources ...string) string {
 	var id string
 	for _, s := range sources {
-		if v, ok := attrs.Get(s); ok {
+		if v, ok := attrs.Get(s); ok && v.AsString() != "" {
 			id = v.AsString()
 			break
 		}
