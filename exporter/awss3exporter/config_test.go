@@ -5,6 +5,7 @@ package awss3exporter
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -429,6 +430,56 @@ func TestConfig_Validate(t *testing.T) {
 				return c
 			}(),
 			errExpected: errors.New("cannot use both static credentials (access_key/secret_key) and role_arn"),
+		},
+		{
+			name: "resource_attrs_to_s3 bucket and prefix differ only in case",
+			config: func() *Config {
+				c := createDefaultConfig().(*Config)
+				c.S3Uploader.Region = "us-east-1"
+				c.S3Uploader.S3Bucket = "mybucket"
+				c.ResourceAttrsToS3.S3Bucket = "env"
+				c.ResourceAttrsToS3.S3Prefix = "ENV"
+				return c
+			}(),
+			errExpected: fmt.Errorf("resource_attrs_to_s3: s3_bucket (%q) and s3_prefix (%q) must not differ only in case", "env", "ENV"),
+		},
+		{
+			name: "resource_attrs_to_s3 bucket and prefix set to the same value",
+			config: func() *Config {
+				c := createDefaultConfig().(*Config)
+				c.S3Uploader.Region = "us-east-1"
+				c.S3Uploader.S3Bucket = "mybucket"
+				c.ResourceAttrsToS3.S3Bucket = "env"
+				c.ResourceAttrsToS3.S3Prefix = "env"
+				return c
+			}(),
+			errExpected: nil,
+		},
+		{
+			name: "resource_attrs_to_s3 routing key differs only in case from a metadata key",
+			config: func() *Config {
+				c := createDefaultConfig().(*Config)
+				c.S3Uploader.Region = "us-east-1"
+				c.S3Uploader.S3Bucket = "mybucket"
+				c.ResourceAttrsToS3.S3Prefix = "s3.prefix"
+				enableQueueBatching(c)
+				c.QueueSettings.Get().Batch.Get().Partition.MetadataKeys = []string{"S3.Prefix"}
+				return c
+			}(),
+			errExpected: fmt.Errorf("resource_attrs_to_s3 routing key %q must not differ only in case from sending_queue.batch.partition.metadata_keys entry %q", "s3.prefix", "S3.Prefix"),
+		},
+		{
+			name: "resource_attrs_to_s3 routing key exactly matches a metadata key",
+			config: func() *Config {
+				c := createDefaultConfig().(*Config)
+				c.S3Uploader.Region = "us-east-1"
+				c.S3Uploader.S3Bucket = "mybucket"
+				c.ResourceAttrsToS3.S3Prefix = "s3.prefix"
+				enableQueueBatching(c)
+				c.QueueSettings.Get().Batch.Get().Partition.MetadataKeys = []string{"s3.prefix"}
+				return c
+			}(),
+			errExpected: nil,
 		},
 	}
 
