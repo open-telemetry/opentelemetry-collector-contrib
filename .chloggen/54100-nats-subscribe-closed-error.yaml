@@ -10,7 +10,7 @@ component: receiver/nats
 note: "Report the server's reason when it closes the connection over a rejected subject before a later subscription is created."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [54279]
+issues: [54100]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
