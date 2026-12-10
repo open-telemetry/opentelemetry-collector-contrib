@@ -352,7 +352,8 @@ func (ap *AttrProc) Process(ctx context.Context, logger *zap.Logger, attrs pcomm
 
 			if action.Regex != nil {
 				for key, val := range attrs.All() {
-					if action.Regex.MatchString(key) {
+					// Skip the key hashed above so it is not hashed twice.
+					if key != action.Key && action.Regex.MatchString(key) {
 						sha2Hasher(val)
 					}
 				}

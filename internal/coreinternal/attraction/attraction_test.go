@@ -687,6 +687,30 @@ func TestAttributes_HashValue(t *testing.T) {
 	}
 }
 
+func TestAttributes_HashKeyMatchingPattern(t *testing.T) {
+	tc := testCase{
+		name: "HashKeyMatchingPattern",
+		inputAttributes: map[string]any{
+			"user.email": "a@example.com",
+		},
+		expectedAttributes: map[string]any{
+			"user.email": hash([]byte("a@example.com")),
+		},
+	}
+
+	cfg := &Settings{
+		Actions: []ActionKeyValue{
+			{Key: "user.email", RegexPattern: "^user\\..*", Action: HASH},
+		},
+	}
+
+	ap, err := NewAttrProc(cfg)
+	require.NoError(t, err)
+	require.NotNil(t, ap)
+
+	runIndividualTestCase(t, tc, ap)
+}
+
 func TestAttributes_FromAttributeNoChange(t *testing.T) {
 	tc := testCase{
 		name: "FromAttributeNoChange",
