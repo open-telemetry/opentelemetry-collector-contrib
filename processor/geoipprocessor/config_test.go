@@ -136,7 +136,6 @@ func newMaxMindConfig() *maxmind.Config {
 	return cfg
 }
 
-
 func TestLoadConfig_InvalidProviderKey(t *testing.T) {
 	factories, err := otelcoltest.NopFactories()
 	require.NoError(t, err)

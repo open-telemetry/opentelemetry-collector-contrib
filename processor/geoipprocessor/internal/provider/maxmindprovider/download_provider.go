@@ -92,6 +92,11 @@ func (m *maxMindDownloadProvider) Close(ctx context.Context) error {
 	return err
 }
 
+// Shutdown implements component.Component for internal/sharedcomponent.
+func (m *maxMindDownloadProvider) Shutdown(ctx context.Context) error {
+	return m.Close(ctx)
+}
+
 // Start downloads the database and opens it. When that fails,
 // on_startup_error decides whether Start returns the error or Location
 // returns errDatabaseUnavailable.
@@ -134,8 +139,7 @@ func (m *maxMindDownloadProvider) loadDatabase(ctx context.Context, resolver dat
 		return fmt.Errorf("resolving database url: %w", err)
 	}
 
-	// Each signal pipeline has its own provider, so a random name avoids clashes.
-	// TODO: Use a fixed name once one provider is shared across pipelines (internal/sharedcomponent)
+	// A random name avoids clashes between processors that use the same dir.
 	f, err := os.CreateTemp(m.cfg.Dir, "otelcol-geoip-*.mmdb")
 	if err != nil {
 		return fmt.Errorf("creating database file: %w", err)
