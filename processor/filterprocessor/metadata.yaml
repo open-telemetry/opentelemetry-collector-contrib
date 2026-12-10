@@ -17,6 +17,13 @@ status:
 tests:
   config:
 
+feature_gates:
+  - id: "processor.filter.enableExperimentalFunctions"
+    description: Allow the filter processor's experimental functions to be used in conditions. When disabled, experimental functions are rejected.
+    stage: alpha
+    from_version: v0.168.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52995
+
 telemetry:
   metrics:
     processor_filter_datapoints.filtered:
