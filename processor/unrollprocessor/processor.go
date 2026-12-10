@@ -44,7 +44,10 @@ func (p *unrollProcessor) ProcessLogs(_ context.Context, ld plog.Logs) (plog.Log
 				if lr.Body().Type() != pcommon.ValueTypeSlice {
 					continue
 				}
-				for _, l := range lr.Body().Slice().All() {
+				// Leave an empty slice for RemoveIf without copying the elements into each record.
+				elements := pcommon.NewSlice()
+				lr.Body().Slice().MoveAndAppendTo(elements)
+				for _, l := range elements.All() {
 					newRecord := sls.LogRecords().AppendEmpty()
 					lr.CopyTo(newRecord)
 					if err := setBody(newRecord, l); err != nil {
