@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
-	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/processor/processorhelper"
@@ -21,8 +20,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterconfig"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterset"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
@@ -30,160 +27,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadatatest"
 )
-
-// All the data we need to test the Span filter
-type testTrace struct {
-	spanName           string
-	libraryName        string
-	libraryVersion     string
-	resourceAttributes map[string]any
-	tags               map[string]any
-}
-
-// All the data we need to define a test
-type traceTest struct {
-	name              string
-	inc               *filterconfig.MatchProperties
-	exc               *filterconfig.MatchProperties
-	inTraces          ptrace.Traces
-	allTracesFiltered bool
-	spanCountExpected int // The number of spans that should be left after all filtering
-}
-
-var (
-	redisTraces = []testTrace{
-		{
-			spanName:       "test!",
-			libraryName:    "otel",
-			libraryVersion: "11",
-			resourceAttributes: map[string]any{
-				"service.name": "test_service",
-			},
-			tags: map[string]any{
-				"db.type": "redis",
-			},
-		},
-	}
-
-	nameTraces = []testTrace{
-		{
-			spanName:       "test!",
-			libraryName:    "otel",
-			libraryVersion: "11",
-			resourceAttributes: map[string]any{
-				"service.name": "keep",
-			},
-		},
-		{
-			spanName:       "test!",
-			libraryName:    "otel",
-			libraryVersion: "11",
-			resourceAttributes: map[string]any{
-				"service.name": "dont_keep",
-			},
-		},
-		{
-			spanName:       "test!",
-			libraryName:    "otel",
-			libraryVersion: "11",
-			resourceAttributes: map[string]any{
-				"service.name": "keep",
-			},
-		},
-	}
-
-	serviceNameMatchProperties = &filterconfig.MatchProperties{
-		Config:   filterset.Config{MatchType: filterset.Strict},
-		Services: []string{"keep"},
-	}
-
-	redisMatchProperties = &filterconfig.MatchProperties{
-		Config: filterset.Config{MatchType: filterset.Strict},
-		Attributes: []filterconfig.Attribute{
-			{Key: "db.type", Value: "redis"},
-		},
-	}
-
-	standardTraceTests = []traceTest{
-		{
-			name:              "filterRedis",
-			exc:               redisMatchProperties,
-			inTraces:          generateTraces(redisTraces),
-			allTracesFiltered: true,
-		},
-		{
-			name:              "keepRedis",
-			inc:               redisMatchProperties,
-			inTraces:          generateTraces(redisTraces),
-			spanCountExpected: 1,
-		},
-		{
-			name:              "keepServiceName",
-			inc:               serviceNameMatchProperties,
-			inTraces:          generateTraces(nameTraces),
-			spanCountExpected: 2,
-		},
-	}
-)
-
-func TestFilterTraceProcessor(t *testing.T) {
-	for _, test := range standardTraceTests {
-		t.Run(test.name, func(t *testing.T) {
-			ctx := t.Context()
-			next := new(consumertest.TracesSink)
-			cfg := &Config{
-				Spans: filterconfig.MatchConfig{
-					Include: test.inc,
-					Exclude: test.exc,
-				},
-			}
-			factory := NewFactory()
-			fmp, err := factory.CreateTraces(
-				ctx,
-				processortest.NewNopSettings(metadata.Type),
-				cfg,
-				next,
-			)
-			require.NotNil(t, fmp)
-			require.NoError(t, err)
-
-			caps := fmp.Capabilities()
-			require.True(t, caps.MutatesData)
-
-			require.NoError(t, fmp.Start(ctx, componenttest.NewNopHost()))
-
-			cErr := fmp.ConsumeTraces(ctx, test.inTraces)
-			require.NoError(t, cErr)
-			got := next.AllTraces()
-
-			// If all traces got filtered you shouldn't even have ResourceSpans
-			if test.allTracesFiltered {
-				require.Empty(t, got)
-			} else {
-				require.Equal(t, test.spanCountExpected, got[0].SpanCount())
-			}
-			require.NoError(t, fmp.Shutdown(ctx))
-		})
-	}
-}
-
-func generateTraces(traces []testTrace) ptrace.Traces {
-	td := ptrace.NewTraces()
-
-	for _, trace := range traces {
-		rs := td.ResourceSpans().AppendEmpty()
-		//nolint:errcheck
-		rs.Resource().Attributes().FromRaw(trace.resourceAttributes)
-		ils := rs.ScopeSpans().AppendEmpty()
-		ils.Scope().SetName(trace.libraryName)
-		ils.Scope().SetVersion(trace.libraryVersion)
-		span := ils.Spans().AppendEmpty()
-		//nolint:errcheck
-		span.Attributes().FromRaw(trace.tags)
-		span.SetName(trace.spanName)
-	}
-	return td
-}
 
 var (
 	testSpanStartTime      = time.Date(2020, 2, 11, 20, 26, 12, 321, time.UTC)

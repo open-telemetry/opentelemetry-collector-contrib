@@ -6,3 +6,4 @@ google_client_auth/customname:
   - "https://www.something.com/world"
   quota_project: other-project
   audience: my-audience
+  universe_domain: example.com
