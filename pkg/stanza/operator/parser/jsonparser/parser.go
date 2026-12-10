@@ -5,7 +5,9 @@ package jsonparser // import "github.com/open-telemetry/opentelemetry-collector-
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/goccy/go-json"
@@ -44,6 +46,10 @@ func (p *Parser) parse(value any) (any, error) {
 			err := d.Decode(&parsedValue)
 			if err != nil {
 				return nil, err
+			}
+			// Decode stops after the first value; reject trailing data like json.Unmarshal does.
+			if _, err := d.Token(); !errors.Is(err, io.EOF) {
+				return nil, errors.New("invalid data after top-level value")
 			}
 			if err := convertNumbers(parsedValue); err != nil {
 				return nil, err

@@ -70,6 +70,28 @@ func TestParserParseIntsOutOfRange(t *testing.T) {
 	}
 }
 
+func TestParserParseIntsTrailingData(t *testing.T) {
+	config := NewConfigWithID("test")
+	config.ParseInts = true
+	op, err := config.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+	parser := op.(*Parser)
+
+	for _, input := range []string{
+		`{"a":1} trailing`,
+		`{"a":1}{"b":2}`,
+	} {
+		t.Run(input, func(t *testing.T) {
+			_, parseErr := parser.parse(input)
+			require.Error(t, parseErr)
+		})
+	}
+
+	parsed, err := parser.parse(`{"a":1}  `)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"a": int64(1)}, parsed)
+}
+
 func TestParserByteFailure(t *testing.T) {
 	parser := newTestParser(t)
 	_, err := parser.parse([]byte("invalid"))
