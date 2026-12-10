@@ -118,9 +118,10 @@ func TestDownloadProviderStart(t *testing.T) {
 			wantLoaded:  true,
 		},
 		{
-			name:    "download fails with skip",
-			status:  http.StatusInternalServerError,
-			wantLog: "GeoIP database is not available at startup. Lookups return an error until a database is loaded; error_mode controls how the processor handles it.",
+			name:           "download fails with skip",
+			status:         http.StatusInternalServerError,
+			onStartupError: StartupErrorModeSkip,
+			wantLog:        "GeoIP database is not available at startup. Lookups return an error until a database is loaded; error_mode controls how the processor handles it.",
 		},
 		{
 			name:           "missing dir with fail",

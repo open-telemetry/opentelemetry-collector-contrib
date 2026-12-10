@@ -6,6 +6,7 @@ package maxmind // import "github.com/open-telemetry/opentelemetry-collector-con
 import (
 	"context"
 
+	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/processor"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/geoipprocessor/internal/provider"
@@ -23,11 +24,14 @@ var _ provider.GeoIPProviderFactory = (*Factory)(nil)
 
 // CreateDefaultConfig creates the default configuration for the Provider.
 func (*Factory) CreateDefaultConfig() provider.Config {
-	return &Config{}
+	return &Config{Download: configoptional.Default(*createDefaultDownloadConfig())}
 }
 
 // CreateGeoIPProvider creates a provider based on this config.
-func (*Factory) CreateGeoIPProvider(_ context.Context, _ processor.Settings, cfg provider.Config) (provider.GeoIPProvider, error) {
+func (*Factory) CreateGeoIPProvider(_ context.Context, set processor.Settings, cfg provider.Config) (provider.GeoIPProvider, error) {
 	maxMindConfig := cfg.(*Config)
+	if maxMindConfig.Download.HasValue() {
+		return newMaxMindDownloadProvider(maxMindConfig.Download.Get(), set), nil
+	}
 	return newMaxMindProvider(maxMindConfig)
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/processor"
 	"go.opentelemetry.io/collector/processor/processortest"
@@ -61,6 +62,10 @@ func (fm *providerFactoryMock) CreateGeoIPProvider(ctx context.Context, settings
 
 func (pm *providerMock) Location(ctx context.Context, ip netip.Addr) (attribute.Set, error) {
 	return pm.LocationF(ctx, ip)
+}
+
+func (*providerMock) Start(context.Context, component.Host) error {
+	return nil
 }
 
 func (pm *providerMock) Close(ctx context.Context) error {
@@ -165,6 +170,7 @@ func compareAllSignals(cfg component.Config, goldenDir string) func(t *testing.T
 		nextMetrics := new(consumertest.MetricsSink)
 		metricsProcessor, err := factory.CreateMetrics(t.Context(), processortest.NewNopSettings(metadata.Type), cfg, nextMetrics)
 		require.NoError(t, err)
+		require.NoError(t, metricsProcessor.Start(t.Context(), componenttest.NewNopHost()))
 
 		inputMetrics, err := golden.ReadMetrics(filepath.Join(dir, "input-metrics.yaml"))
 		require.NoError(t, err)
@@ -182,6 +188,7 @@ func compareAllSignals(cfg component.Config, goldenDir string) func(t *testing.T
 		nextTraces := new(consumertest.TracesSink)
 		tracesProcessor, err := factory.CreateTraces(t.Context(), processortest.NewNopSettings(metadata.Type), cfg, nextTraces)
 		require.NoError(t, err)
+		require.NoError(t, tracesProcessor.Start(t.Context(), componenttest.NewNopHost()))
 
 		inputTraces, err := golden.ReadTraces(filepath.Join(dir, "input-traces.yaml"))
 		require.NoError(t, err)
@@ -202,6 +209,7 @@ func compareAllSignals(cfg component.Config, goldenDir string) func(t *testing.T
 		nextLogs := new(consumertest.LogsSink)
 		logsProcessor, err := factory.CreateLogs(t.Context(), processortest.NewNopSettings(metadata.Type), cfg, nextLogs)
 		require.NoError(t, err)
+		require.NoError(t, logsProcessor.Start(t.Context(), componenttest.NewNopHost()))
 
 		inputLogs, err := golden.ReadLogs(filepath.Join(dir, "input-logs.yaml"))
 		require.NoError(t, err)

@@ -7,7 +7,7 @@ change_type: enhancement
 component: processor/geoip
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Add an internal HTTP downloader for MaxMind databases in tar.gz, tar, gzip, or raw .mmdb format.
+note: Add the `download` setting to the `maxmind` provider to download the database from a URL at startup.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54264]
@@ -15,7 +15,7 @@ issues: [54264]
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
-subtext: This is an incremental change. The downloader is not wired into the processor yet, and the processor has no new configuration or behavior.
+subtext: The `download` setting is in development. It does not refresh the database after startup.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
