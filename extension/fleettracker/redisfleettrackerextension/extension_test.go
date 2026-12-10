@@ -381,3 +381,22 @@ func TestExtension_UsernameAuth_WrongUserCannotHeartbeat(t *testing.T) {
 	e.mu.Unlock()
 	assert.Equal(t, unknownCount, count, "a rejected heartbeat must leave the count unknown")
 }
+
+func TestExtension_ShutdownLeavesNoMember(t *testing.T) {
+	srv := miniredis.RunT(t)
+	cfg := newTestConfig(srv.Addr())
+	cfg.HeartbeatInterval = time.Millisecond
+	cfg.TTL = time.Minute
+
+	// A heartbeat that runs after the deregister re-adds the member, so repeat
+	// to give that interleaving a chance to occur.
+	for range 100 {
+		e := newTestExtension(t, cfg, nil)
+		require.NoError(t, e.Start(t.Context(), componenttest.NewNopHost()))
+		time.Sleep(2 * time.Millisecond)
+		require.NoError(t, e.Shutdown(t.Context()))
+
+		members, _ := srv.ZMembers(e.key)
+		require.NotContains(t, members, e.memberID, "member still registered after Shutdown")
+	}
+}

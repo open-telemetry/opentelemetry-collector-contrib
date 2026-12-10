@@ -126,20 +126,18 @@ func (e *fleetTrackerExtension) Shutdown(ctx context.Context) error {
 	e.stopped = true
 	e.mu.Unlock()
 
-	if e.client != nil {
-		deregisterCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		if err := e.client.ZRem(deregisterCtx, e.key, e.memberID).Err(); err != nil {
-			e.logger.Warn("redis_fleet_tracker: deregister on shutdown failed", zap.Error(err))
-		}
-		cancel()
-	}
-
+	// Stop heartbeats first so none can re-add the member after the ZREM.
 	if e.cancel != nil {
 		e.cancel()
 	}
 	e.wg.Wait()
 
 	if e.client != nil {
+		deregisterCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		if err := e.client.ZRem(deregisterCtx, e.key, e.memberID).Err(); err != nil {
+			e.logger.Warn("redis_fleet_tracker: deregister on shutdown failed", zap.Error(err))
+		}
+		cancel()
 		return e.client.Close()
 	}
 	return nil
