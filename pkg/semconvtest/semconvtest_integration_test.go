@@ -315,9 +315,22 @@ func TestResolveRegistry(t *testing.T) {
 			wantErr: "cannot be combined",
 		},
 		{
+			name: "empty registry and schema URL rejected",
+			opts: []semconvtest.WeaverOption{
+				semconvtest.WithRegistry(""),
+				semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/1.34.0"),
+			},
+			wantErr: "cannot be combined",
+		},
+		{
 			name: "empty registry restores weaver's default",
 			opts: []semconvtest.WeaverOption{semconvtest.WithRegistry("")},
 			want: "",
+		},
+		{
+			name:    "unsupported weaver version rejected during resolution",
+			opts:    []semconvtest.WeaverOption{semconvtest.WithVersion("v0.21.0")},
+			wantErr: "is not supported",
 		},
 	}
 	for _, tt := range tests {
