@@ -5,6 +5,7 @@ package maxmind // import "github.com/open-telemetry/opentelemetry-collector-con
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"sync/atomic"
 
@@ -40,8 +41,12 @@ func (*Factory) CreateGeoIPProvider(_ context.Context, set processor.Settings, c
 		sc := downloadProviders.GetOrAdd(downloadCfg, func() component.Component {
 			return &refCountedDownloadProvider{maxMindDownloadProvider: newMaxMindDownloadProvider(downloadCfg, set)}
 		})
-		sc.Unwrap().(*refCountedDownloadProvider).refs.Add(1)
-		return &sharedDownloadProvider{SharedComponent: sc}, nil
+		p, ok := sc.Unwrap().(*refCountedDownloadProvider)
+		if !ok {
+			return nil, fmt.Errorf("unexpected shared provider type %T", sc.Unwrap())
+		}
+		p.refs.Add(1)
+		return &sharedDownloadProvider{SharedComponent: sc, provider: p}, nil
 	}
 	return newMaxMindProvider(maxMindConfig)
 }
@@ -65,12 +70,13 @@ type refCountedDownloadProvider struct {
 // Close shuts down the shared provider only when the last pipeline closes it.
 type sharedDownloadProvider struct {
 	*sharedcomponent.SharedComponent
-	closed atomic.Bool
+	provider *refCountedDownloadProvider
+	closed   atomic.Bool
 }
 
 // Location implements provider.GeoIPProvider. It delegates to the shared maxMindDownloadProvider.
 func (s *sharedDownloadProvider) Location(ctx context.Context, addr netip.Addr) (attribute.Set, error) {
-	return s.Unwrap().(*refCountedDownloadProvider).Location(ctx, addr)
+	return s.provider.Location(ctx, addr)
 }
 
 // Close implements provider.GeoIPProvider.
@@ -78,7 +84,7 @@ func (s *sharedDownloadProvider) Location(ctx context.Context, addr netip.Addr) 
 // only when the last pipeline closes it.
 func (s *sharedDownloadProvider) Close(ctx context.Context) error {
 	// Only the first Close of this pipeline releases its reference.
-	if s.closed.Swap(true) || s.Unwrap().(*refCountedDownloadProvider).refs.Add(-1) > 0 {
+	if s.closed.Swap(true) || s.provider.refs.Add(-1) > 0 {
 		return nil
 	}
 	return s.Shutdown(ctx)

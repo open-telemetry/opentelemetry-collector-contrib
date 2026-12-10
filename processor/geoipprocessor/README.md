@@ -80,6 +80,6 @@ processors:
       providers:
         maxmind:
           download:
-            url: https://${env:MM_ACCOUNT_ID}:${env:MM_LICENSE_KEY}@download.maxmind.com/geoip/databases/GeoLite2-City/download?suffix=tar.gz
+            url: https://example.com/database/GeoLite2-City.tar.gz
             on_startup_error: fail
 ```
