@@ -15,7 +15,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"text/template"
 	"time"
@@ -2423,6 +2425,14 @@ func (m *mockClient) getDatabaseStats(_ context.Context, databases []string) (ma
 	return args.Get(0).(map[databaseName]databaseStats), args.Error(1)
 }
 
+func (m *mockClient) getDatabaseActivityStats(_ context.Context, databases []string) (map[databaseName]databaseActivityStats, error) {
+	args := m.Called(databases)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(map[databaseName]databaseActivityStats), args.Error(1)
+}
+
 func (m *mockClient) getDatabaseConflicts(_ context.Context, databases []string) (map[databaseName]databaseConflictStats, error) {
 	args := m.Called(databases)
 	return args.Get(0).(map[databaseName]databaseConflictStats), args.Error(1)
@@ -2938,6 +2948,11 @@ func TestScraperSkipsServerWideQueriesForDisabledMetrics(t *testing.T) {
 			disableMetrics: func(cfg *Config) { cfg.MetricsBuilderConfig.Metrics.PostgresqlWalAge.Enabled = false },
 			mockMethod:     "getLatestWalAgeSeconds",
 		},
+		{
+			name:           "getDatabaseActivityStats skipped when backend xid and xmin age metrics are disabled",
+			disableMetrics: func(_ *Config) {},
+			mockMethod:     "getDatabaseActivityStats",
+		},
 	}
 
 	for _, tc := range tests {
@@ -3096,6 +3111,7 @@ var queryGuards = []queryGuard{
 	{"databaseLocksMetricsEnabled", (*postgreSQLScraper).databaseLocksMetricsEnabled, []string{"PostgresqlDatabaseLocks"}},
 	{"maxConnectionsMetricsEnabled", (*postgreSQLScraper).maxConnectionsMetricsEnabled, []string{"PostgresqlConnectionMax"}},
 	{"walAgeMetricsEnabled", (*postgreSQLScraper).walAgeMetricsEnabled, []string{"PostgresqlWalAge"}},
+	{"activityStatsMetricsEnabled", (*postgreSQLScraper).activityStatsMetricsEnabled, []string{"PostgresqlBackendXidAge", "PostgresqlBackendXminAge"}},
 	{"databaseStatsMetricsEnabled", (*postgreSQLScraper).databaseStatsMetricsEnabled, []string{
 		"PostgresqlCommits", "PostgresqlRollbacks", "PostgresqlDeadlocks",
 		"PostgresqlTempFiles", "PostgresqlTempIo", "PostgresqlTupUpdated",
@@ -3612,4 +3628,212 @@ func TestServerEndpointUnresolvedOmitsAttributes(t *testing.T) {
 
 	_, ok = res.Attributes().Get("server.port")
 	assert.False(t, ok)
+}
+
+func newActivityTestScraper(t *testing.T, cfg *Config) *postgreSQLScraper {
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+	return scraper
+}
+
+// activityMetrics returns the backend xid and xmin age metrics of m. recordDatabase also records
+// default-enabled metrics such as postgresql.table.count, which these tests do not look at.
+func activityMetrics(m pmetric.Metrics) []pmetric.Metric {
+	var out []pmetric.Metric
+	sms := m.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	for i := 0; i < sms.Len(); i++ {
+		if strings.HasPrefix(sms.At(i).Name(), "postgresql.backend.") {
+			out = append(out, sms.At(i))
+		}
+	}
+	return out
+}
+
+func TestRecordDatabaseActivityStats(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlBackendXidAge.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlBackendXminAge.Enabled = true
+	scraper := newActivityTestScraper(t, cfg)
+
+	r := &dbRetrieval{activityStats: map[databaseName]databaseActivityStats{
+		"otel": {
+			xidAge:  sql.NullInt64{Int64: 1500, Valid: true},
+			xminAge: sql.NullInt64{Int64: 2500, Valid: true},
+		},
+	}}
+	scraper.recordDatabase(pcommon.NewTimestampFromTime(time.Now()), "otel", r, 0)
+
+	got := map[string]int64{}
+	for _, m := range activityMetrics(scraper.mb.Emit()) {
+		require.Equal(t, pmetric.MetricTypeGauge, m.Type(), m.Name())
+		require.Equal(t, 1, m.Gauge().DataPoints().Len(), m.Name())
+		assert.Equal(t, "{transaction}", m.Unit(), m.Name())
+		got[m.Name()] = m.Gauge().DataPoints().At(0).IntValue()
+	}
+	assert.Equal(t, map[string]int64{
+		"postgresql.backend.xid.age":  1500,
+		"postgresql.backend.xmin.age": 2500,
+	}, got)
+}
+
+func TestRecordDatabaseActivityStatsSkipsNullValues(t *testing.T) {
+	// A database with no writing backend has no xid, and one with no snapshot has no xmin.
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlBackendXidAge.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlBackendXminAge.Enabled = true
+	scraper := newActivityTestScraper(t, cfg)
+
+	r := &dbRetrieval{activityStats: map[databaseName]databaseActivityStats{"otel": {}}}
+	scraper.recordDatabase(pcommon.NewTimestampFromTime(time.Now()), "otel", r, 0)
+	assert.Empty(t, activityMetrics(scraper.mb.Emit()))
+
+	scraper = newActivityTestScraper(t, cfg)
+	r = &dbRetrieval{activityStats: map[databaseName]databaseActivityStats{
+		"otel": {xminAge: sql.NullInt64{Int64: 0, Valid: true}},
+	}}
+	scraper.recordDatabase(pcommon.NewTimestampFromTime(time.Now()), "otel", r, 0)
+	got := activityMetrics(scraper.mb.Emit())
+	require.Len(t, got, 1)
+	assert.Equal(t, "postgresql.backend.xmin.age", got[0].Name())
+	assert.Equal(t, int64(0), got[0].Gauge().DataPoints().At(0).IntValue())
+}
+
+func TestRecordDatabaseActivityStatsOnlyEnabledMetricEmitted(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlBackendXminAge.Enabled = true
+	scraper := newActivityTestScraper(t, cfg)
+
+	r := &dbRetrieval{activityStats: map[databaseName]databaseActivityStats{
+		"otel": {
+			xidAge:  sql.NullInt64{Int64: 1, Valid: true},
+			xminAge: sql.NullInt64{Int64: 2, Valid: true},
+		},
+	}}
+	scraper.recordDatabase(pcommon.NewTimestampFromTime(time.Now()), "otel", r, 0)
+
+	var names []string
+	for _, m := range activityMetrics(scraper.mb.Emit()) {
+		names = append(names, m.Name())
+	}
+	assert.Equal(t, []string{"postgresql.backend.xmin.age"}, names)
+}
+
+func TestRetrieveDatabaseActivityStats(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlBackendXidAge.Enabled = true
+	scraper := newActivityTestScraper(t, cfg)
+
+	t.Run("stores the result", func(t *testing.T) {
+		c := new(mockClient)
+		want := map[databaseName]databaseActivityStats{"otel": {xidAge: sql.NullInt64{Int64: 1, Valid: true}}}
+		c.On("getDatabaseActivityStats", []string{"otel"}).Return(want, nil)
+
+		r := &dbRetrieval{}
+		var errs errsMux
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+		scraper.retrieveDatabaseActivityStats(t.Context(), wg, c, []string{"otel"}, r, &errs)
+		wg.Wait()
+		require.NoError(t, errs.combine())
+		assert.Equal(t, want, r.activityStats)
+	})
+
+	t.Run("a failed query is a partial scrape error", func(t *testing.T) {
+		c := new(mockClient)
+		c.On("getDatabaseActivityStats", []string{"otel"}).Return(nil, errors.New("some error"))
+
+		r := &dbRetrieval{}
+		var errs errsMux
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+		scraper.retrieveDatabaseActivityStats(t.Context(), wg, c, []string{"otel"}, r, &errs)
+		wg.Wait()
+		require.True(t, scrapererror.IsPartialScrapeError(errs.combine()))
+		assert.Nil(t, r.activityStats)
+	})
+}
+
+// The activity query must receive the same database list as every other per-database query:
+// the configured databases (or all of them when none are configured) minus exclude_databases.
+func TestScrapeActivityStatsHonorsDatabaseFilters(t *testing.T) {
+	tests := []struct {
+		name      string
+		databases []string
+		exclude   []string
+		wantArg   []string
+	}{
+		{
+			name:    "all databases listed, one excluded",
+			exclude: []string{"rdsadmin"},
+			wantArg: []string{"otel", "telemetry"},
+		},
+		{
+			name:      "configured databases, one excluded",
+			databases: []string{"otel", "rdsadmin"},
+			exclude:   []string{"rdsadmin"},
+			wantArg:   []string{"otel"},
+		},
+		{
+			name:      "configured databases are not widened",
+			databases: []string{"telemetry"},
+			wantArg:   []string{"telemetry"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			factory := new(mockClientFactory)
+			factory.initMocks([]string{"otel", "telemetry", "rdsadmin"})
+			listClientAny, err := factory.getClient(t.Context(), defaultPostgreSQLDatabase)
+			require.NoError(t, err)
+			listClient := listClientAny.(*mockClient)
+
+			// The mock reports a row for every database, including excluded ones, to prove
+			// nothing is recorded for a database that is filtered out.
+			stats := map[databaseName]databaseActivityStats{}
+			for _, db := range []string{"otel", "telemetry", "rdsadmin"} {
+				stats[databaseName(db)] = databaseActivityStats{xminAge: sql.NullInt64{Int64: 5, Valid: true}}
+			}
+			// A call with any other database list has no matching expectation and fails the test.
+			listClient.On("getDatabaseActivityStats", tc.wantArg).Return(stats, nil)
+
+			// Only the xmin metric is enabled, so the other per-database queries do not run.
+			cfg := allMetricsDisabledConfig()
+			cfg.Databases = tc.databases
+			cfg.ExcludeDatabases = tc.exclude
+			cfg.MetricsBuilderConfig.Metrics.PostgresqlBackendXminAge.Enabled = true
+			scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+			require.NoError(t, err)
+
+			md, err := scraper.scrape(t.Context())
+			require.NoError(t, err)
+			listClient.AssertCalled(t, "getDatabaseActivityStats", tc.wantArg)
+
+			// A scrape emits one resource per database, so look at all of them.
+			got := map[string]bool{}
+			rms := md.ResourceMetrics()
+			for i := 0; i < rms.Len(); i++ {
+				sms := rms.At(i).ScopeMetrics()
+				for j := 0; j < sms.Len(); j++ {
+					ms := sms.At(j).Metrics()
+					for k := 0; k < ms.Len(); k++ {
+						if ms.At(k).Name() != "postgresql.backend.xmin.age" {
+							continue
+						}
+						dps := ms.At(k).Gauge().DataPoints()
+						for d := 0; d < dps.Len(); d++ {
+							dps.At(d).Attributes().Range(func(_ string, v pcommon.Value) bool {
+								got[v.Str()] = true
+								return true
+							})
+						}
+					}
+				}
+			}
+			for _, db := range tc.wantArg {
+				assert.True(t, got[db], "expected xmin age data point for %s", db)
+			}
+			assert.False(t, got["rdsadmin"] && !slices.Contains(tc.wantArg, "rdsadmin"), "excluded database must not be recorded")
+		})
+	}
 }

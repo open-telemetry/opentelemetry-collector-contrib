@@ -323,6 +323,38 @@ metrics:
     enabled: true
 ```
 
+### postgresql.backend.xid.age
+
+The age of the oldest transaction ID held by a client backend in the database.
+
+Collected from `pg_stat_activity` for client backends. Only backends that have been assigned a transaction ID (those that wrote data) are counted. Sessions of other roles are hidden unless the monitoring user has the `pg_monitor` role.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {transaction} | Gauge | Int | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
+
+### postgresql.backend.xmin.age
+
+The age of the oldest xmin held by a client backend in the database, which prevents VACUUM from removing newer dead rows.
+
+Collected from `pg_stat_activity` for client backends. Sessions of other roles are hidden unless the monitoring user has the `pg_monitor` role.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {transaction} | Gauge | Int | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
+
 ### postgresql.blks_hit
 
 Number of times disk blocks were found already in the buffer cache.

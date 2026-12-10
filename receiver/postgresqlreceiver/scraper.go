@@ -222,6 +222,7 @@ type dbRetrieval struct {
 	dbSizeMap        map[databaseName]int64
 	dbStats          map[databaseName]databaseStats
 	dbConflictStats  map[databaseName]databaseConflictStats
+	activityStats    map[databaseName]databaseActivityStats
 	executionTimeMap map[databaseName]float64
 }
 
@@ -733,6 +734,13 @@ func (p *postgreSQLScraper) executionTimeMetricsEnabled() bool {
 	return p.config.MetricsBuilderConfig.Metrics.PostgresqlQueryExecutionTime.Enabled
 }
 
+// The backend xid and xmin ages come from their own pg_stat_activity query, so it only runs when
+// one of those metrics is enabled.
+func (p *postgreSQLScraper) activityStatsMetricsEnabled() bool {
+	m := p.config.MetricsBuilderConfig.Metrics
+	return m.PostgresqlBackendXidAge.Enabled || m.PostgresqlBackendXminAge.Enabled
+}
+
 func (p *postgreSQLScraper) retrieveDBMetrics(
 	ctx context.Context,
 	listClient client,
@@ -760,6 +768,11 @@ func (p *postgreSQLScraper) retrieveDBMetrics(
 	if p.databaseConflictsMetricsEnabled() {
 		wg.Add(1)
 		go p.retrieveDatabaseConflicts(ctx, wg, listClient, databases, r, errs)
+	}
+
+	if p.activityStatsMetricsEnabled() {
+		wg.Add(1)
+		go p.retrieveDatabaseActivityStats(ctx, wg, listClient, databases, r, errs)
 	}
 
 	if p.executionTimeMetricsEnabled() {
@@ -792,6 +805,9 @@ func (p *postgreSQLScraper) recordDatabase(now pcommon.Timestamp, db string, r *
 		p.mb.RecordPostgresqlTupDeletedDataPoint(now, stats.tupDeleted, db)
 		p.mb.RecordPostgresqlBlksHitDataPoint(now, stats.blksHit, db)
 		p.mb.RecordPostgresqlBlksReadDataPoint(now, stats.blksRead, db)
+	}
+	if activityStats, ok := r.activityStats[dbName]; ok {
+		p.recordActivityStats(now, db, activityStats)
 	}
 	if executionTime, ok := r.executionTimeMap[dbName]; ok {
 		p.mb.RecordPostgresqlQueryExecutionTimeDataPoint(now, executionTime, db)
@@ -1312,6 +1328,35 @@ func (p *postgreSQLScraper) retrieveDatabaseStats(
 	r.Lock()
 	r.dbStats = dbStats
 	r.Unlock()
+}
+
+func (p *postgreSQLScraper) retrieveDatabaseActivityStats(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+	client client,
+	databases []string,
+	r *dbRetrieval,
+	errs *errsMux,
+) {
+	defer wg.Done()
+	activityStats, err := client.getDatabaseActivityStats(ctx, databases)
+	if err != nil {
+		p.logger.Error("Errors encountered while fetching database activity statistics", zap.Error(err))
+		errs.addPartial(err)
+		return
+	}
+	r.Lock()
+	r.activityStats = activityStats
+	r.Unlock()
+}
+
+func (p *postgreSQLScraper) recordActivityStats(now pcommon.Timestamp, db string, s databaseActivityStats) {
+	if s.xidAge.Valid {
+		p.mb.RecordPostgresqlBackendXidAgeDataPoint(now, s.xidAge.Int64, db)
+	}
+	if s.xminAge.Valid {
+		p.mb.RecordPostgresqlBackendXminAgeDataPoint(now, s.xminAge.Int64, db)
+	}
 }
 
 func (p *postgreSQLScraper) retrieveDatabaseConflicts(

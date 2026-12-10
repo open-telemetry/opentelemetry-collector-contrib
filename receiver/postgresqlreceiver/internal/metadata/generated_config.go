@@ -10,6 +10,102 @@ import (
 	"go.opentelemetry.io/collector/strmatch"
 )
 
+// PostgresqlBackendXidAgeMetricAttributeKey specifies the key of an attribute for the postgresql.backend.xid.age metric.
+type PostgresqlBackendXidAgeMetricAttributeKey string
+
+const (
+	PostgresqlBackendXidAgeMetricAttributeKeyDbNamespace PostgresqlBackendXidAgeMetricAttributeKey = "db.namespace"
+)
+
+// PostgresqlBackendXidAgeMetricConfig provides config for the postgresql.backend.xid.age metric.
+type PostgresqlBackendXidAgeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                      `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlBackendXidAgeMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlBackendXidAgeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlBackendXidAgeMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlBackendXidAgeMetricAttributeKeyDbNamespace:
+		default:
+			return fmt.Errorf("metric postgresql.backend.xid.age doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// PostgresqlBackendXminAgeMetricAttributeKey specifies the key of an attribute for the postgresql.backend.xmin.age metric.
+type PostgresqlBackendXminAgeMetricAttributeKey string
+
+const (
+	PostgresqlBackendXminAgeMetricAttributeKeyDbNamespace PostgresqlBackendXminAgeMetricAttributeKey = "db.namespace"
+)
+
+// PostgresqlBackendXminAgeMetricConfig provides config for the postgresql.backend.xmin.age metric.
+type PostgresqlBackendXminAgeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                       `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlBackendXminAgeMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlBackendXminAgeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlBackendXminAgeMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlBackendXminAgeMetricAttributeKeyDbNamespace:
+		default:
+			return fmt.Errorf("metric postgresql.backend.xmin.age doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
 // PostgresqlBackendsMetricAttributeKey specifies the key of an attribute for the postgresql.backends metric.
 type PostgresqlBackendsMetricAttributeKey string
 
@@ -1959,6 +2055,8 @@ func (ms *PostgresqlWalLagMetricConfig) Validate() error {
 
 // MetricsConfig provides config for postgresql metrics.
 type MetricsConfig struct {
+	PostgresqlBackendXidAge            PostgresqlBackendXidAgeMetricConfig            `mapstructure:"postgresql.backend.xid.age"`
+	PostgresqlBackendXminAge           PostgresqlBackendXminAgeMetricConfig           `mapstructure:"postgresql.backend.xmin.age"`
 	PostgresqlBackends                 PostgresqlBackendsMetricConfig                 `mapstructure:"postgresql.backends"`
 	PostgresqlBgwriterBuffersAllocated PostgresqlBgwriterBuffersAllocatedMetricConfig `mapstructure:"postgresql.bgwriter.buffers.allocated"`
 	PostgresqlBgwriterBuffersWrites    PostgresqlBgwriterBuffersWritesMetricConfig    `mapstructure:"postgresql.bgwriter.buffers.writes"`
@@ -2006,6 +2104,16 @@ type MetricsConfig struct {
 
 func DefaultMetricsConfig() MetricsConfig {
 	return MetricsConfig{
+		PostgresqlBackendXidAge: PostgresqlBackendXidAgeMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []PostgresqlBackendXidAgeMetricAttributeKey{PostgresqlBackendXidAgeMetricAttributeKeyDbNamespace},
+		},
+		PostgresqlBackendXminAge: PostgresqlBackendXminAgeMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []PostgresqlBackendXminAgeMetricAttributeKey{PostgresqlBackendXminAgeMetricAttributeKeyDbNamespace},
+		},
 		PostgresqlBackends: PostgresqlBackendsMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,

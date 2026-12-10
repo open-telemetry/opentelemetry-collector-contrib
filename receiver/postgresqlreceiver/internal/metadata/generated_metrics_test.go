@@ -67,6 +67,8 @@ func TestMetricsBuilder(t *testing.T) {
 			settings.Logger = zap.New(observedZapCore)
 			mb := NewMetricsBuilder(loadMetricsBuilderConfig(t, tt.name), settings, WithStartTime(start))
 			aggMap := make(map[string]string) // contains the aggregation strategies for each metric name
+			aggMap["postgresql.backend.xid.age"] = mb.metricPostgresqlBackendXidAge.config.AggregationStrategy
+			aggMap["postgresql.backend.xmin.age"] = mb.metricPostgresqlBackendXminAge.config.AggregationStrategy
 			aggMap["postgresql.backends"] = mb.metricPostgresqlBackends.config.AggregationStrategy
 			aggMap["postgresql.bgwriter.buffers.writes"] = mb.metricPostgresqlBgwriterBuffersWrites.config.AggregationStrategy
 			aggMap["postgresql.bgwriter.checkpoint.count"] = mb.metricPostgresqlBgwriterCheckpointCount.config.AggregationStrategy
@@ -113,6 +115,24 @@ func TestMetricsBuilder(t *testing.T) {
 
 			defaultMetricsCount := 0
 			allMetricsCount := 0
+
+			allMetricsCount++
+			mb.RecordPostgresqlBackendXidAgeDataPoint(ts, 1, "db.namespace-val")
+			if tt.name == "reaggregate_set" {
+				mb.RecordPostgresqlBackendXidAgeDataPoint(ts, 3, "db.namespace-val-2")
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordPostgresqlBackendXidAgeDataPoint(ts+1, 3, "db.namespace-val-2")
+				assert.Equal(t, 2, mb.metricPostgresqlBackendXidAge.data.Gauge().DataPoints().Len())
+			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlBackendXminAgeDataPoint(ts, 1, "db.namespace-val")
+			if tt.name == "reaggregate_set" {
+				mb.RecordPostgresqlBackendXminAgeDataPoint(ts, 3, "db.namespace-val-2")
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordPostgresqlBackendXminAgeDataPoint(ts+1, 3, "db.namespace-val-2")
+				assert.Equal(t, 2, mb.metricPostgresqlBackendXminAge.data.Gauge().DataPoints().Len())
+			}
 			defaultMetricsCount++
 			allMetricsCount++
 			mb.RecordPostgresqlBackendsDataPoint(ts, 1, "db.namespace-val")
@@ -485,6 +505,8 @@ func TestMetricsBuilder(t *testing.T) {
 			res := rb.Emit()
 			metrics := mb.Emit(WithResource(res))
 			if tt.name == "reaggregate_set" {
+				assert.Empty(t, mb.metricPostgresqlBackendXidAge.aggDataPoints)
+				assert.Empty(t, mb.metricPostgresqlBackendXminAge.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlBackends.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlBgwriterBuffersWrites.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlBgwriterCheckpointCount.aggDataPoints)
@@ -550,6 +572,90 @@ func TestMetricsBuilder(t *testing.T) {
 			validatedMetrics := make(map[string]bool)
 			for _, mi := range allMetricsList {
 				switch mi.Name() {
+				case "postgresql.backend.xid.age":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["postgresql.backend.xid.age"], "Found a duplicate in the metrics slice: postgresql.backend.xid.age")
+						validatedMetrics["postgresql.backend.xid.age"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, "The age of the oldest transaction ID held by a client backend in the database.", mi.Description())
+						assert.Equal(t, "{transaction}", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						assert.Equal(t, int64(1), dp.IntValue())
+						dbNamespaceAttrVal, ok := dp.Attributes().Get("db.namespace")
+						assert.True(t, ok)
+						assert.Equal(t, "db.namespace-val", dbNamespaceAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["postgresql.backend.xid.age"], "Found a duplicate in the metrics slice: postgresql.backend.xid.age")
+						validatedMetrics["postgresql.backend.xid.age"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Gauge().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "The age of the oldest transaction ID held by a client backend in the database.", mi.Description())
+						assert.Equal(t, "{transaction}", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						switch aggMap["postgresql.backend.xid.age"] {
+						case "sum":
+							assert.Equal(t, int64(4), dp.IntValue())
+						case "avg":
+							assert.Equal(t, int64(2), dp.IntValue())
+						case "min":
+							assert.Equal(t, int64(1), dp.IntValue())
+						case "max":
+							assert.Equal(t, int64(3), dp.IntValue())
+						}
+						_, ok := dp.Attributes().Get("db.namespace")
+						assert.False(t, ok)
+					}
+				case "postgresql.backend.xmin.age":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["postgresql.backend.xmin.age"], "Found a duplicate in the metrics slice: postgresql.backend.xmin.age")
+						validatedMetrics["postgresql.backend.xmin.age"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, "The age of the oldest xmin held by a client backend in the database, which prevents VACUUM from removing newer dead rows.", mi.Description())
+						assert.Equal(t, "{transaction}", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						assert.Equal(t, int64(1), dp.IntValue())
+						dbNamespaceAttrVal, ok := dp.Attributes().Get("db.namespace")
+						assert.True(t, ok)
+						assert.Equal(t, "db.namespace-val", dbNamespaceAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["postgresql.backend.xmin.age"], "Found a duplicate in the metrics slice: postgresql.backend.xmin.age")
+						validatedMetrics["postgresql.backend.xmin.age"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Gauge().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "The age of the oldest xmin held by a client backend in the database, which prevents VACUUM from removing newer dead rows.", mi.Description())
+						assert.Equal(t, "{transaction}", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						switch aggMap["postgresql.backend.xmin.age"] {
+						case "sum":
+							assert.Equal(t, int64(4), dp.IntValue())
+						case "avg":
+							assert.Equal(t, int64(2), dp.IntValue())
+						case "min":
+							assert.Equal(t, int64(1), dp.IntValue())
+						case "max":
+							assert.Equal(t, int64(3), dp.IntValue())
+						}
+						_, ok := dp.Attributes().Get("db.namespace")
+						assert.False(t, ok)
+					}
 				case "postgresql.backends":
 					if tt.name != "reaggregate_set" {
 						assert.False(t, validatedMetrics["postgresql.backends"], "Found a duplicate in the metrics slice: postgresql.backends")
