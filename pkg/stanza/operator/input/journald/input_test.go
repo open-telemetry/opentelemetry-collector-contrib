@@ -851,3 +851,25 @@ func TestInputJournaldStopLogsAtInfo(t *testing.T) {
 	assert.Equal(t, 1, logs.FilterMessage("journalctl command stopped").FilterLevelExact(zapcore.InfoLevel).Len())
 	assert.Zero(t, logs.FilterLevelExact(zapcore.ErrorLevel).Len(), "a normal Stop must not log errors")
 }
+
+func TestInputJournaldConvertMessageBytesKeepsMultiValueMessage(t *testing.T) {
+	// journalctl prints a field that appears more than once as an array of its values.
+	const line = `{"MESSAGE":["first","second"],"__REALTIME_TIMESTAMP":"1587047866229555","__CURSOR":"s=1"}` + "\n"
+
+	cfg := NewConfigWithID("my_journald_input")
+	cfg.ConvertMessageBytes = true
+
+	received, stop := newTestOperator(t, cfg, func(_ context.Context, _ []byte) cmd {
+		return &fakeJournaldCmdCustom{response: line}
+	})
+	defer stop()
+
+	select {
+	case e := <-received:
+		body, ok := e.Body.(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, []any{"first", "second"}, body["MESSAGE"])
+	case <-time.After(time.Second):
+		require.FailNow(t, "timed out waiting for entry")
+	}
+}

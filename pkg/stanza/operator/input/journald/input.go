@@ -245,14 +245,19 @@ func (operator *Input) parseJournalEntry(line []byte) (*entry.Entry, string, err
 		// Convert the message bytes to string if given as a byte array
 		msgArr, msgArrayOk := body["MESSAGE"].([]any)
 		if msgArrayOk {
-			var bytes []byte
+			bytes := make([]byte, 0, len(msgArr))
 			for _, val := range msgArr {
 				floatVal, floatCheckOk := val.(float64)
-				if floatCheckOk {
-					bytes = append(bytes, byte(int(floatVal)))
+				if !floatCheckOk {
+					// A MESSAGE that appears more than once is an array of values, not bytes; keep it as is.
+					bytes = nil
+					break
 				}
+				bytes = append(bytes, byte(int(floatVal)))
 			}
-			body["MESSAGE"] = string(bytes)
+			if bytes != nil {
+				body["MESSAGE"] = string(bytes)
+			}
 		}
 	}
 
