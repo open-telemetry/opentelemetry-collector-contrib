@@ -165,6 +165,9 @@ func (p *ProviderCfg) Validate() error {
 	if p.IssuerURL == "" {
 		return errNoIssuerURL
 	}
+	if p.HTTPTimeout < 0 {
+		return errNegativeHTTPTimeout
+	}
 	if p.JWKSURL != "" {
 		if p.PublicKeysFile != "" {
 			return errors.New("jwks_url and public_keys_file are mutually exclusive")
