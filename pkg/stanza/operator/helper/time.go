@@ -249,11 +249,14 @@ func (t *TimeParser) parseEpochTime(value any) (time.Time, error) {
 		}
 		// The part after the dot is a decimal fraction, so ".5" is 500ms for s.ms, not 5ms.
 		frac, digits := secSubsec[1], subsecDigits[t.Layout]
-		if frac == "" || len(frac) > digits || strings.TrimLeft(frac, "0123456789") != "" {
-			return time.Time{}, fmt.Errorf("invalid value '%v' for layout '%s'", stamp, t.Layout)
+		if frac != "" && frac[0] >= '0' && frac[0] <= '9' {
+			if len(frac) > digits {
+				return time.Time{}, fmt.Errorf("invalid value '%v' for layout '%s'", stamp, t.Layout)
+			}
+			frac += strings.Repeat("0", digits-len(frac))
 		}
 		sec, secErr := strconv.ParseInt(secSubsec[0], 10, 64)
-		subsec, subsecErr := strconv.ParseInt(frac+strings.Repeat("0", digits-len(frac)), 10, 64)
+		subsec, subsecErr := strconv.ParseInt(frac, 10, 64)
 		if secErr != nil || subsecErr != nil {
 			return time.Time{}, fmt.Errorf("invalid value '%v' for layout '%s'", stamp, t.Layout)
 		}

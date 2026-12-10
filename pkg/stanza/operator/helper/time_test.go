@@ -399,6 +399,18 @@ func TestTimeEpochs(t *testing.T) {
 			expected: time.Unix(1136214245, 500000000),
 		},
 		{
+			name:     "s.us-negative-fraction-string",
+			sample:   "1136214245.-5",
+			layout:   "s.us",
+			expected: time.Unix(1136214245, -5000),
+		},
+		{
+			name:     "s.ms-positive-sign-fraction-string",
+			sample:   "1136214245.+123",
+			layout:   "s.ms",
+			expected: time.Unix(1136214245, 123000000),
+		},
+		{
 			name:     "s.ms-default-int",
 			sample:   1136214245,
 			layout:   "s.ms",
@@ -495,13 +507,6 @@ func TestTimeErrors(t *testing.T) {
 			sample:     "1136214245.+",
 			layoutType: "epoch",
 			layout:     "s.ms",
-			parseErr:   true,
-		},
-		{
-			name:       "signed-fraction",
-			sample:     "1136214245.-5",
-			layoutType: "epoch",
-			layout:     "s.us",
 			parseErr:   true,
 		},
 		{
