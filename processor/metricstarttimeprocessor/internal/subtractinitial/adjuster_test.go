@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/metricstarttimeprocessor/internal/testhelper"
@@ -1025,4 +1026,44 @@ func TestExponentialHistogramDownscaleAndZeroThreshold(t *testing.T) {
 		},
 	}
 	testhelper.RunScript(t, NewAdjuster(componenttest.NewNopTelemetrySettings(), time.Minute), script)
+}
+
+func TestHistogramWithoutSumKeepsNoSum(t *testing.T) {
+	histogram := func(ts pcommon.Timestamp, count uint64) pmetric.Metrics {
+		md := pmetric.NewMetrics()
+		m := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+		m.SetName("h")
+		h := m.SetEmptyHistogram()
+		h.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		dp := h.DataPoints().AppendEmpty()
+		dp.SetTimestamp(ts)
+		dp.SetCount(count)
+		dp.BucketCounts().FromRaw([]uint64{count})
+		return md
+	}
+	expHistogram := func(ts pcommon.Timestamp, count uint64) pmetric.Metrics {
+		md := pmetric.NewMetrics()
+		m := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+		m.SetName("e")
+		h := m.SetEmptyExponentialHistogram()
+		h.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		dp := h.DataPoints().AppendEmpty()
+		dp.SetTimestamp(ts)
+		dp.SetCount(count)
+		dp.SetZeroCount(count)
+		return md
+	}
+
+	a := NewAdjuster(componenttest.NewNopTelemetrySettings(), time.Minute)
+	_, _ = a.AdjustMetrics(t.Context(), histogram(t1, 1))
+	got, _ := a.AdjustMetrics(t.Context(), histogram(t2, 3))
+	dp := got.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Histogram().DataPoints().At(0)
+	assert.Equal(t, uint64(2), dp.Count())
+	assert.False(t, dp.HasSum())
+
+	_, _ = a.AdjustMetrics(t.Context(), expHistogram(t1, 1))
+	got, _ = a.AdjustMetrics(t.Context(), expHistogram(t2, 3))
+	edp := got.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).ExponentialHistogram().DataPoints().At(0)
+	assert.Equal(t, uint64(2), edp.Count())
+	assert.False(t, edp.HasSum())
 }

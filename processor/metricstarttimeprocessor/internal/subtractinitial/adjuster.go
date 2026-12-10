@@ -299,7 +299,9 @@ func adjustMetricSummary(referenceValueTsm *datapointstorage.TimeseriesMap, metr
 func subtractHistogramDataPoint(a pmetric.HistogramDataPoint, ref datapointstorage.HistogramInfo) {
 	a.SetStartTimestamp(ref.StartTime)
 	a.SetCount(a.Count() - ref.RefCount)
-	a.SetSum(a.Sum() - ref.RefSum)
+	if a.HasSum() {
+		a.SetSum(a.Sum() - ref.RefSum)
+	}
 	aBuckets := a.BucketCounts()
 	bBuckets := ref.RefBucketCounts
 	if len(bBuckets) != aBuckets.Len() {
@@ -317,7 +319,9 @@ func subtractHistogramDataPoint(a pmetric.HistogramDataPoint, ref datapointstora
 func subtractExponentialHistogramDataPoint(a pmetric.ExponentialHistogramDataPoint, ref datapointstorage.ExponentialHistogramInfo) {
 	a.SetStartTimestamp(ref.StartTime)
 	a.SetCount(a.Count() - ref.RefCount)
-	a.SetSum(a.Sum() - ref.RefSum)
+	if a.HasSum() {
+		a.SetSum(a.Sum() - ref.RefSum)
+	}
 	a.SetZeroCount(a.ZeroCount() - ref.RefZeroCount)
 	a.Positive().BucketCounts().FromRaw(subtractExponentialBuckets(a.Positive(), ref.RefPositive))
 	a.Negative().BucketCounts().FromRaw(subtractExponentialBuckets(a.Negative(), ref.RefNegative))
