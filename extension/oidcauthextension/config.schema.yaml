@@ -9,8 +9,10 @@ $defs:
         description: The claim that holds the subject's group membership information. Optional.
         type: string
       http_timeout:
-        description: 'Timeout for HTTP requests to the OIDC provider, including discovery and JWKS fetches.  Optional, default value: 5s.'
+        description: 'Timeout for HTTP requests to the OIDC provider, including discovery
+          and JWKS fetches. Default: 5s.'
         type: string
+        format: duration
       ignore_audience:
         description: When true, this skips validating the audience field. Optional.
         type: boolean

@@ -98,7 +98,8 @@ func (cfg *Config) Validate() (errs error) {
 	seenIssuers := make(map[string]struct{})
 	providerConfigs := cfg.getProviderConfigs()
 
-	for _, provider := range providerConfigs {
+	for i := range providerConfigs {
+		provider := &providerConfigs[i]
 		if len(providerConfigs) > 1 && provider.IgnoreIssuer {
 			errs = multierr.Append(errs, errIgnoreIssuerMultiProvider)
 		}

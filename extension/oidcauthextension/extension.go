@@ -126,8 +126,9 @@ func newExtension(cfg *Config, logger *zap.Logger) extension.Extension {
 
 func (e *oidcExtension) Start(ctx context.Context, _ component.Host) error {
 	var errs error
-	for _, providerCfg := range e.cfg.getProviderConfigs() {
-		errs = multierr.Append(errs, e.processProviderConfig(ctx, providerCfg))
+	providerConfigs := e.cfg.getProviderConfigs()
+	for i := range providerConfigs {
+		errs = multierr.Append(errs, e.processProviderConfig(ctx, providerConfigs[i]))
 	}
 	if errs != nil {
 		return fmt.Errorf("failed to get configuration from at least one configured auth server: %w", errs)
