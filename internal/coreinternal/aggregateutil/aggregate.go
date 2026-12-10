@@ -158,13 +158,12 @@ func mergeNumberDataPoints(dpsMap map[string]pmetric.NumberDataPointSlice, agg A
 					dp.SetDoubleValue(math.Min(dp.DoubleValue(), doubleVal(dps.At(i))))
 				case Median:
 					medianNumbers = append(medianNumbers, doubleVal(dps.At(i)))
+				case Count:
+					dp.SetDoubleValue(float64(dps.Len()))
 				}
 				if dps.At(i).StartTimestamp() < dp.StartTimestamp() {
 					dp.SetStartTimestamp(dps.At(i).StartTimestamp())
 				}
-			}
-			if agg == Count {
-				dp.SetDoubleValue(float64(dps.Len()))
 			}
 			if agg == Mean {
 				dp.SetDoubleValue(dp.DoubleValue() / float64(dps.Len()))
@@ -198,6 +197,8 @@ func mergeNumberDataPoints(dpsMap map[string]pmetric.NumberDataPointSlice, agg A
 					}
 				case Median:
 					medianNumbers = append(medianNumbers, intVal(dps.At(i)))
+				case Count:
+					dp.SetIntValue(int64(dps.Len()))
 				}
 				if dps.At(i).StartTimestamp() < dp.StartTimestamp() {
 					dp.SetStartTimestamp(dps.At(i).StartTimestamp())
@@ -215,9 +216,6 @@ func mergeNumberDataPoints(dpsMap map[string]pmetric.NumberDataPointSlice, agg A
 						dp.SetIntValue((medianNumbers[mNumber-1] + medianNumbers[mNumber]) / 2)
 					}
 				}
-			}
-			if agg == Count {
-				dp.SetIntValue(int64(dps.Len()))
 			}
 			if agg == Mean {
 				dp.SetIntValue(dp.IntValue() / int64(dps.Len()))
