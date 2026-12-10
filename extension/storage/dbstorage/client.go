@@ -72,7 +72,7 @@ func (c *dbStorageClient) Batch(ctx context.Context, ops ...*storage.Operation) 
 		// It might happened, for example, if Context was canceled outside of Batch() function
 		// in this case whole transaction will be rolled back by sql package and we'll receive ErrTxDone here,
 		// which is actually not an issue because transaction was correctly closed with rollback
-		if rollbackErr := tx.Rollback(); !errors.Is(rollbackErr, sql.ErrTxDone) {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
 			c.logger.Error("Failed to rollback Batch() transaction", zap.Error(rollbackErr))
 		}
 	}()

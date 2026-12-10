@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/extension/xextension/storage"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var testTableName = "exporter_otlp_test"
@@ -323,6 +324,21 @@ func Test_dbStorageClient_Batch(t *testing.T) {
 		assert.NoError(t, client.Batch(t.Context(), ops...))
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+func Test_dbStorageClient_BatchRollbackDoesNotLogError(t *testing.T) {
+	client, mock := newTestClient(t, driverSQLite)
+	defer client.db.Close()
+	core, logs := observer.New(zap.ErrorLevel)
+	client.logger = zap.New(core)
+
+	mock.ExpectBegin()
+	mock.ExpectExec(".*").WillReturnError(assert.AnError)
+	mock.ExpectRollback()
+
+	require.ErrorIs(t, client.Batch(t.Context(), storage.SetOperation("test", []byte("value"))), assert.AnError)
+	assert.NoError(t, mock.ExpectationsWereMet())
+	assert.Zero(t, logs.FilterMessage("Failed to rollback Batch() transaction").Len())
 }
 
 func Test_dbStorageClient_Close(t *testing.T) {
