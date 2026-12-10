@@ -15,6 +15,8 @@ but doesn't have mapping for specific Category in this extension following rules
 * Common known fields are parsed according to [common map below](#common-fields-available-in-all-categories)
 * If `properties` field is parsable JSON - all parsed attributes are put as is into Log Attributes (except for `message` - goes to Body, `correlationId` and `duration` - goes to Log Attributes according to map below)
 * If `properties` field couldn't be parsed as JSON - it will be stored into `azure.properties` Log Attribute as string and parsing error will be logged
+* Top level `Message` field goes to Body and `SeverityLevel` (0 to 4, as used by Application Insights) is mapped to `log.SeverityNumber`
+* Other top level fields outside the common schema, like the columns of Azure Monitor table records (e.g. Application Insights `AppTraces`), are put as is into Log Attributes
 
 ### Unparsable Azure Resource Log record
 
@@ -28,8 +30,8 @@ in OpenTelemetry Collector pipeline (for example, using `transformprocessor`) or
 
 | Azure                 | OpenTelemetry                 | OpenTelemetry Scope |
 |-----------------------|-------------------------------|---------------------|
-| `time`, `timestamp`   | `log.timestamp`               | Log |
-| `resourceId`          | `cloud.resource_id`           | Resource Attribute |
+| `time`, `timestamp`, `TimeGenerated` | `log.timestamp` | Log |
+| `resourceId`, `_ResourceId` | `cloud.resource_id` | Resource Attribute |
 | `tenantId`            | `azure.tenant.id`             | Resource Attribute |
 | `location`            | `cloud.region`                | Resource Attribute |
 | `operationName`       | `azure.operation.name`        | Log Attribute |

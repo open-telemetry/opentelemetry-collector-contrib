@@ -1,0 +1,15 @@
+{
+  "records": [
+    {
+      "time": "2026-12-09T23:31:11Z",
+      "resourceId": "/RESOURCE_ID-2",
+      "Type": "FunctionAppLogs",
+      "operationName": "Microsoft.Web/sites/functions/log",
+      "properties": {
+        "message": "Executed function",
+        "functionName": "Function1",
+        "level": "Information"
+      }
+    }
+  ]
+}
