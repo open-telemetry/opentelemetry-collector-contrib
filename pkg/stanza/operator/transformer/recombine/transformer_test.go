@@ -1463,3 +1463,14 @@ func TestIfFieldSkipsNonMatchingEntries(t *testing.T) {
 	fake.ExpectEntry(t, expectSkip)
 	fake.ExpectEntry(t, expectRecombined)
 }
+
+func TestBuildRejectsNonPositiveForceFlushPeriod(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Second} {
+		cfg := NewConfig()
+		cfg.CombineField = entry.NewBodyField()
+		cfg.IsFirstEntry = "true"
+		cfg.ForceFlushTimeout = d
+		_, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+		require.ErrorContains(t, err, "'force_flush_period' must be positive")
+	}
+}

@@ -94,6 +94,10 @@ func (c *Config) Build(set component.TelemetrySettings) (operator.Operator, erro
 		}
 	}
 
+	if c.ForceFlushTimeout <= 0 {
+		return nil, errors.New("'force_flush_period' must be positive")
+	}
+
 	if c.CombineField.FieldInterface == nil {
 		return nil, errors.New("missing required argument 'combine_field'")
 	}
