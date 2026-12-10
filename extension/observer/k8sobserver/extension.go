@@ -66,7 +66,7 @@ func (k *k8sObserver) Start(_ context.Context, _ component.Host) error {
 			for _, serviceListerWatcher := range k.serviceListerWatchers {
 				k.telemetry.Logger.Debug("creating and starting service informer")
 				serviceInformer := cache.NewSharedInformer(serviceListerWatcher, &v1.Service{}, 0)
-				if k.config.ObserveServices || !k.config.ObserveEndpointSlices {
+				if k.config.ObserveServices {
 					if _, err := serviceInformer.AddEventHandler(k.handler); err != nil {
 						k.telemetry.Logger.Error("error adding event handler to service informer", zap.Error(err))
 					}

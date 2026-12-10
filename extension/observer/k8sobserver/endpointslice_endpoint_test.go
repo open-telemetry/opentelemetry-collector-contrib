@@ -355,15 +355,6 @@ func TestEndpointSliceEndpoints(t *testing.T) {
 				assert.Empty(t, endpoints)
 				return
 			}
-			if tt.wantServiceUID != "" {
-				require.NotEmpty(t, endpoints)
-				details := endpoints[0].Details.(*observer.K8sEndpointSlice)
-				assert.Equal(t, tt.wantServiceUID, details.Service.UID)
-				if tt.wantServiceAnno != nil {
-					assert.Equal(t, tt.wantServiceAnno, details.Service.Annotations)
-				}
-				return
-			}
 			if tt.wantIDs != nil {
 				ids := make([]observer.EndpointID, len(endpoints))
 				for i, ep := range endpoints {
@@ -379,6 +370,7 @@ func TestEndpointSliceEndpoints(t *testing.T) {
 				assert.Equal(t, tt.wantTargets, targets)
 			}
 			if tt.wantServiceUID != "" {
+				require.NotEmpty(t, endpoints)
 				details := endpoints[0].Details.(*observer.K8sEndpointSlice)
 				assert.Equal(t, tt.wantServiceUID, details.Service.UID)
 				if tt.wantServiceAnno != nil {

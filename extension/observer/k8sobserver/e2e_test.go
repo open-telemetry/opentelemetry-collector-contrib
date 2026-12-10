@@ -8,6 +8,8 @@ package k8sobserver
 import (
 	"context"
 	"maps"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -28,9 +30,10 @@ import (
 )
 
 const (
-	testKubeConfig                  = "/tmp/kube-config-otelcol-e2e-testing"
-	namespacedCollectorObjectsDir   = "./testdata/e2e/namespaced/collector/"
-	endpointSliceWorkloadObjectsDir = "./testdata/e2e/endpointslice/workload/"
+	testKubeConfig                   = "/tmp/kube-config-otelcol-e2e-testing"
+	namespacedCollectorObjectsDir    = "./testdata/e2e/namespaced/collector/"
+	endpointSliceCollectorObjectsDir = "./testdata/e2e/endpointslice/collector/"
+	endpointSliceWorkloadObjectsDir  = "./testdata/e2e/endpointslice/workload/"
 )
 
 // getOrInsertDefault is a helper function to get or insert a default value for a configoptional.Optional type.
@@ -108,13 +111,22 @@ func TestE2EEndpointSlice(t *testing.T) {
 		assert.NoError(t, rcvr.Shutdown(context.Background()))
 	}()
 
-	workloadObjs, err := k8stest.CreateObjects(k8sClient, endpointSliceWorkloadObjectsDir)
-	require.NoError(t, err, "failed to create endpointslice workload objects")
-	defer func() {
-		assert.NoError(t, k8stest.DeleteObjects(k8sClient, workloadObjs))
-	}()
+	files, err := os.ReadDir(endpointSliceWorkloadObjectsDir)
+	require.NoError(t, err)
+	for _, file := range files {
+		if file.IsDir() {
+			continue
+		}
+		manifest, err := os.ReadFile(filepath.Join(endpointSliceWorkloadObjectsDir, file.Name()))
+		require.NoError(t, err)
+		obj, err := k8stest.CreateObject(k8sClient, manifest)
+		require.NoErrorf(t, err, "creating %s", file.Name())
+		t.Cleanup(func() {
+			assert.NoErrorf(t, k8stest.DeleteObject(k8sClient, obj), "deleting %s", obj.GetName())
+		})
+	}
 
-	collectorObjs := k8stest.CreateCollectorObjects(t, k8sClient, testID, namespacedCollectorObjectsDir, map[string]string{}, "")
+	collectorObjs := k8stest.CreateCollectorObjects(t, k8sClient, testID, endpointSliceCollectorObjectsDir, map[string]string{}, "")
 	defer func() {
 		assert.NoError(t, k8stest.DeleteObjects(k8sClient, collectorObjs))
 	}()
