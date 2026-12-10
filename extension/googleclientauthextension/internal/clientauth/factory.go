@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"cloud.google.com/go/auth"
 	"cloud.google.com/go/auth/credentials"
@@ -26,6 +27,10 @@ const (
 	// (https://pkg.go.dev/cloud.google.com/go/auth) in project ID detection
 	// process.
 	envProjectID = "GOOGLE_CLOUD_PROJECT"
+
+	// envUniverseDomain is the standard Google Cloud environment variable for
+	// specifying the universe domain when not explicitly set in config.
+	envUniverseDomain = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
 )
 
 func CreateExtension(_ context.Context, _ extension.Settings, cfg component.Config) (extension.Extension, error) {
@@ -47,12 +52,24 @@ type clientAuthenticator struct {
 
 func (ca *clientAuthenticator) Start(ctx context.Context, _ component.Host) error {
 	config := ca.config
+	universeDomain := config.UniverseDomain
+	if universeDomain == "" {
+		universeDomain = os.Getenv(envUniverseDomain)
+	}
+	if err := validateUniverseDomain(universeDomain); err != nil {
+		return err
+	}
 	creds, err := credentials.DetectDefault(&credentials.DetectOptions{
 		Scopes: config.Scopes,
 	})
 	if err != nil {
 		return err
 	}
+	err = validateCredentialsUniverseDomain(ctx, creds, universeDomain)
+	if err != nil {
+		return err
+	}
+	config.UniverseDomain = universeDomain
 	// Allow users to override the Project ID using environment variables
 	if config.Project == "" {
 		config.Project = os.Getenv(envProjectID)
@@ -75,6 +92,39 @@ func (ca *clientAuthenticator) Start(ctx context.Context, _ component.Host) erro
 		return err
 	}
 	ca.TokenSource = &oauth.TokenSource{TokenSource: source}
+	return nil
+}
+
+func validateCredentialsUniverseDomain(ctx context.Context, creds *auth.Credentials, configured string) error {
+	// Match cloud.google.com/go/auth transport semantics: for file-based credentials
+	// (non-empty JSON), always validate against the configured universe domain (or
+	// the default "googleapis.com"). For compute metadata credentials (empty JSON),
+	// validate only when a universe domain was explicitly configured via config or
+	// GOOGLE_CLOUD_UNIVERSE_DOMAIN so existing GCE/GKE deployments without an explicit
+	// universe_domain continue to work seamlessly across universes.
+	if len(creds.JSON()) == 0 && configured == "" {
+		return nil
+	}
+	expected := configured
+	if expected == "" {
+		expected = defaultUniverseDomain
+	}
+	actual, err := creds.UniverseDomain(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get universe domain from application default credentials: %w", err)
+	}
+	actual = strings.TrimSpace(actual)
+	if actual == "" {
+		actual = defaultUniverseDomain
+	}
+	if actual != expected {
+		return fmt.Errorf(
+			"the configured universe domain (%q) does not match the universe domain found in the credentials (%q). If you haven't configured the universe domain explicitly, %q is the default",
+			expected,
+			actual,
+			defaultUniverseDomain,
+		)
+	}
 	return nil
 }
 
