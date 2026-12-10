@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: exporter/otelarrow
+note: Align sending_queue.batch.partition.metadata_keys with exporter metadata_keys when queue batching is enabled.
+issues: [54265]
