@@ -32,6 +32,8 @@ $defs:
       lag_record_frequency:
         type: string
         format: duration
+      segment_cache_size:
+        type: integer
       truncate_frequency:
         type: string
         format: duration
@@ -92,7 +94,7 @@ properties:
   resource_constant_labels:
     description: ResourceConstantLabels controls which resource attributes are added
       as constant labels on Prometheus metrics.
-    $ref: /pkg/resourcetotelemetry.settings
+    $ref: /pkg/resourcetotelemetry.config
   resource_to_telemetry_conversion:
     description: 'ResourceToTelemetrySettings is the option for converting resource
       attributes to telemetry attributes. "Enabled" - A boolean field to enable/disable
@@ -102,7 +104,7 @@ properties:
       resource attributes, which are already converted to `job` and `instance` labels
       respectively, will be excluded from the final metrics. Deprecated: Use ResourceConstantLabels
       instead.'
-    $ref: /pkg/resourcetotelemetry.settings
+    $ref: /pkg/resourcetotelemetry.config
   retry_on_failure:
     $ref: go.opentelemetry.io/collector/config/configretry.back_off_config
   send_metadata:

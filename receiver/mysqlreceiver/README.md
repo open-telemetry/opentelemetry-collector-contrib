@@ -248,6 +248,44 @@ plan to report on those versions (see the table under [Supported database
 versions](#supported-database-versions)) and enabling `db.server.query_plan` there reports sample
 plans only.
 
+### Blocking sessions
+
+`db.server.query_sample` reports which sessions a blocked session is waiting on, through
+`mysql.blocking.blocker.details`, `mysql.blocking.blocker.count` and the `mysql.blocking.lock.*` /
+`mysql.blocking.object.*` attributes. Only InnoDB row locks are covered.
+
+This requires **MySQL 8.0.14 or later**. It is never available on MariaDB, or on MySQL before
+8.0.14. On those versions the receiver reports blocking as *not measured* rather than as *not
+blocked*, and the two are distinguishable:
+
+| `mysql.blocking.blocker.details` | Meaning |
+|---|---|
+| `[{"thread_id":…,"session_id":…}, …]` | Blocked, by these sessions |
+| `[]` | Measured, and not blocked |
+| `""` (empty string) | Blocking is not measured on this engine/version |
+
+`mysql.blocking.blocker.count` is `0` for both of the latter two cases, since an integer cannot
+carry the distinction — check `mysql.blocking.blocker.details` to tell them apart. The
+`mysql.blocking.lock.*` and `mysql.blocking.object.*` attributes are empty strings when the session
+is not blocked and when blocking is not measured. See
+[COMPATIBILITY.md](./COMPATIBILITY.md#blocking-sessions) for the full matrix.
+
+A session that is idle inside an open transaction while holding a lock someone else wants fails
+every ordinary activity predicate, so it would never be sampled and the blocked session would name
+a blocker that resolves to nothing. Such sessions are therefore sampled as
+`mysql.session.status: idle_blocker`. They are not executing work, so consumers counting active
+sessions should exclude them. Their `db.query.text` is the last statement the session ran, which can
+be empty: Performance Schema records no statement text for some protocol commands, including the
+`COM_STMT_CLOSE` that ends every server-side prepared statement.
+
+Blocking needs no privilege beyond the `SELECT` on `performance_schema` above. The exact moment a
+lock wait began is only available from `information_schema.INNODB_TRX`, which requires the global
+`PROCESS` privilege, so `mysql.blocking.start_time` reports the start of the waiting *statement*
+instead — at or before the lock wait itself began. For elapsed wait time use
+`mysql.events_statements_current.timer_wait` on the same event, which is populated for blocked
+sessions without any extra consumer; `mysql.events_waits_current.timer_wait` is `0` for row-lock
+waits unless the consumer below is enabled.
+
 ### MySQL Requirements to enable log collection
 
 | Parameter                                | Value                            | Description                                         |
