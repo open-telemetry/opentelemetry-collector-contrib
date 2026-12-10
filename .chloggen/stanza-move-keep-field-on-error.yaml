@@ -10,7 +10,7 @@ component: pkg/stanza
 note: Keep the source field when the `move` operator fails to set the destination, instead of dropping the value from the entry.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [54290, 54290]
+issues: [54290]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
