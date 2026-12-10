@@ -12,6 +12,7 @@ require (
 	github.com/DataDog/datadog-agent/pkg/tagset v0.86.0
 	github.com/google/uuid v1.6.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0
@@ -182,7 +183,6 @@ require (
 	github.com/mohae/deepcopy v0.0.0-20170929034955-c48cc78d4826 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/ecsutil v0.167.0 // indirect
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog v0.167.0 // indirect
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig v0.167.0 // indirect
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/metadataproviders v0.167.0 // indirect
 	github.com/openshift/api v0.0.0-20251015095338-264e80a2b6e7 // indirect
