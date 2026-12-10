@@ -65,3 +65,21 @@ processors:
       context: record
       attributes: [client.address, source.address, custom.address]
 ```
+
+### Download Database from URL
+> [!NOTE]
+> The `download` setting is in development. Its configuration and behavior can change.
+> See for details https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54264.
+
+To download the database from a URL at startup, use the `download` setting of the `maxmind` provider. 
+This setting is in development. See the [maxmind provider](./internal/provider/maxmindprovider/README.md#download) for all settings.
+
+```yaml
+processors:
+    geoip:
+      providers:
+        maxmind:
+          download:
+            url: https://${env:MM_ACCOUNT_ID}:${env:MM_LICENSE_KEY}@download.maxmind.com/geoip/databases/GeoLite2-City/download?suffix=tar.gz
+            on_startup_error: fail
+```

@@ -62,7 +62,7 @@ var _ provider.Config = (*DownloadConfig)(nil)
 
 func createDefaultDownloadConfig() *DownloadConfig {
 	return &DownloadConfig{
-		OnStartupError: StartupErrorModeSkip,
+		OnStartupError: StartupErrorModeFail,
 		ClientTimeout:  defaultClientTimeout,
 		MaxSize:        defaultMaxDownloadSize,
 	}

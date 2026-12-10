@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/netip"
 
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/processor"
 	"go.opentelemetry.io/otel/attribute"
@@ -122,6 +123,15 @@ func (g *geoIPProcessor) processAttributes(ctx context.Context, metadata pcommon
 		}
 	}
 
+	return nil
+}
+
+func (g *geoIPProcessor) start(ctx context.Context, host component.Host) error {
+	for _, geoProvider := range g.providers {
+		if err := geoProvider.Start(ctx, host); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
