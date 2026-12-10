@@ -381,7 +381,6 @@ func TestScraperWithNodeFilesystemInodeMetrics(t *testing.T) {
 }
 
 func TestScraperWithPodFilesystemInodeMetrics(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	options := &scraperOptions{
 		metricGroupsToCollect: allMetricGroups,
 	}
@@ -389,7 +388,7 @@ func TestScraperWithPodFilesystemInodeMetrics(t *testing.T) {
 	metricsConfig.Metrics.K8sPodFilesystemInodeUsed.Enabled = true
 
 	r, err := newKubeletScraper(
-		&fakeRestClient{},
+		&fakeRestClient{advanceCPU: true},
 		receivertest.NewNopSettings(metadata.Type),
 		options,
 		metricsConfig,
@@ -397,6 +396,7 @@ func TestScraperWithPodFilesystemInodeMetrics(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	primeScrape(t, r)
 	md, err := r.ScrapeMetrics(t.Context())
 	require.NoError(t, err)
 
