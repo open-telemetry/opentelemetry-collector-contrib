@@ -3,9 +3,9 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/receiver/statsd
 go 1.26.0
 
 require (
-	github.com/lightstep/go-expohisto v1.0.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/client v1.73.0
 	go.opentelemetry.io/collector/component v1.73.0
@@ -81,3 +81,5 @@ retract (
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest => ../../pkg/pdatatest
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden => ../../pkg/golden
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto => ../../pkg/expohisto
