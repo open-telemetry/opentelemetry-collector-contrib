@@ -730,3 +730,43 @@ func testDataExpHistogramWithDifferentOffsets() pmetric.ExponentialHistogramData
 
 	return dataWant
 }
+
+func Test_MergeDataPoints_NumberEdgeCases(t *testing.T) {
+	tests := []struct {
+		name    string
+		typ     AggregationType
+		values  []any
+		wantInt int64
+		wantDbl float64
+	}{
+		{name: "count_single_int", typ: Count, values: []any{int64(7)}, wantInt: 1},
+		{name: "count_single_double", typ: Count, values: []any{7.5}, wantDbl: 1},
+		{name: "sum_int_then_double", typ: Sum, values: []any{int64(1), 2.0}, wantInt: 3},
+		{name: "mean_int_then_double", typ: Mean, values: []any{int64(2), 4.0}, wantInt: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dps := pmetric.NewNumberDataPointSlice()
+			for _, v := range tt.values {
+				dp := dps.AppendEmpty()
+				switch v := v.(type) {
+				case int64:
+					dp.SetIntValue(v)
+				case float64:
+					dp.SetDoubleValue(v)
+				}
+			}
+			m := pmetric.NewMetric()
+			m.SetEmptyGauge()
+			MergeDataPoints(m, tt.typ, AggGroups{gauge: map[string]pmetric.NumberDataPointSlice{"k": dps}})
+
+			require.Equal(t, 1, m.Gauge().DataPoints().Len())
+			got := m.Gauge().DataPoints().At(0)
+			if got.ValueType() == pmetric.NumberDataPointValueTypeInt {
+				require.Equal(t, tt.wantInt, got.IntValue())
+			} else {
+				require.InDelta(t, tt.wantDbl, got.DoubleValue(), 1e-12)
+			}
+		})
+	}
+}
