@@ -82,7 +82,8 @@ func (s *Server) Watch(req *healthpb.HealthCheckRequest, stream healthpb.Health_
 			default:
 				if failureTimer != nil {
 					if !failureTimer.Stop() {
-						<-failureTimer.C
+						// AfterFunc timers have no C; the callback is blocked sending on failureCh.
+						<-failureCh
 					}
 					failureTimer = nil
 				}

@@ -1608,3 +1608,67 @@ func TestWatch(t *testing.T) {
 		})
 	}
 }
+
+type blockingWatchStream struct {
+	grpc.ServerStream
+	ctx  context.Context
+	sent chan healthpb.HealthCheckResponse_ServingStatus
+}
+
+func (s *blockingWatchStream) Context() context.Context { return s.ctx }
+
+func (s *blockingWatchStream) Send(resp *healthpb.HealthCheckResponse) error {
+	select {
+	case s.sent <- resp.Status:
+		return nil
+	case <-s.ctx.Done():
+		return s.ctx.Err()
+	}
+}
+
+// TestWatchRecoveryFiresWhileSending covers a recovery timer that fires while Watch
+// is blocked in Send, followed by a recovery event. Watch must stay responsive.
+func TestWatchRecoveryFiresWhileSending(t *testing.T) {
+	metrics := testhelpers.NewPipelineMetadata(pipeline.SignalMetrics)
+	healthCfg := &hcconfig.ComponentHealthConfig{
+		IncludeRecoverable: true,
+		RecoveryDuration:   time.Millisecond,
+	}
+
+	for range 20 {
+		agg := status.NewAggregator(internalhelpers.ErrPriority(healthCfg))
+		server := NewServer(&Config{}, healthCfg, componenttest.NewNopTelemetrySettings(), agg)
+		agg.RecordStatus(metrics.ExporterID, componentstatus.NewRecoverableErrorEvent(assert.AnError))
+
+		ctx, cancel := context.WithCancel(t.Context())
+		stream := &blockingWatchStream{ctx: ctx, sent: make(chan healthpb.HealthCheckResponse_ServingStatus)}
+		done := make(chan struct{})
+		go func() {
+			_ = server.Watch(&healthpb.HealthCheckRequest{}, stream)
+			close(done)
+		}()
+
+		// Watch is now blocked sending SERVING; let the recovery timer fire meanwhile.
+		time.Sleep(20 * time.Millisecond)
+		agg.RecordStatus(metrics.ExporterID, componentstatus.NewEvent(componentstatus.StatusOK))
+		require.Equal(t, healthpb.HealthCheckResponse_SERVING, <-stream.sent)
+
+		// Drain whatever Watch sends next, then make sure it returns on cancel.
+		drained := time.After(50 * time.Millisecond)
+	drain:
+		for {
+			select {
+			case <-stream.sent:
+			case <-drained:
+				break drain
+			}
+		}
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			require.FailNow(t, "Watch did not return after the stream context was canceled")
+		}
+		agg.Close()
+	}
+}
