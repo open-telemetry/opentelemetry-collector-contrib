@@ -58,8 +58,8 @@ func generateParseToArrayFunc(pool *fastjson.ParserPool) parseFunc {
 				parsedValues[i] = false
 			case fastjson.TypeNull:
 				parsedValues[i] = nil
-			case fastjson.TypeObject:
-				// Nested objects handled as a string since this parser doesn't support nested headers
+			case fastjson.TypeObject, fastjson.TypeArray:
+				// Nested objects and arrays handled as a string since this parser doesn't support nested headers
 				parsedValues[i] = jArray[i].String()
 			default:
 				return nil, errors.New("failed to parse entry")
@@ -101,8 +101,8 @@ func generateParseToMapFunc(pool *fastjson.ParserPool, header []string) parseFun
 				parsedValues[header[i]] = false
 			case fastjson.TypeNull:
 				parsedValues[header[i]] = nil
-			case fastjson.TypeObject:
-				// Nested objects handled as a string since this parser doesn't support nested headers
+			case fastjson.TypeObject, fastjson.TypeArray:
+				// Nested objects and arrays handled as a string since this parser doesn't support nested headers
 				parsedValues[header[i]] = jArray[i].String()
 			default:
 				return nil, errors.New("failed to parse entry")

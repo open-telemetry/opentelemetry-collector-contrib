@@ -167,6 +167,24 @@ func TestParserJarray(t *testing.T) {
 			false,
 		},
 		{
+			"nested-array",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewBodyField()}
+			},
+			[]entry.Entry{
+				{
+					Body: "[\"stanza\", 42, [1, 2, 3]]",
+				},
+			},
+			[]entry.Entry{
+				{
+					Body: []any{"stanza", int64(42), "[1,2,3]"},
+				},
+			},
+			false,
+			false,
+		},
+		{
 			"basic-multiple-static-bodies",
 			func(p *Config) {
 				p.ParseTo = entry.RootableField{Field: entry.NewBodyField()}
@@ -234,6 +252,29 @@ func TestParserJarray(t *testing.T) {
 						"message": "started agent",
 						"count":   int64(42),
 						"isBool":  true,
+					},
+				},
+			},
+			false,
+			false,
+		},
+		{
+			"nested-array-with-header",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewAttributeField()}
+				p.Header = "origin,values"
+			},
+			[]entry.Entry{
+				{
+					Body: "[\"stanza\", [1, 2, 3]]",
+				},
+			},
+			[]entry.Entry{
+				{
+					Body: "[\"stanza\", [1, 2, 3]]",
+					Attributes: map[string]any{
+						"origin": "stanza",
+						"values": "[1,2,3]",
 					},
 				},
 			},
