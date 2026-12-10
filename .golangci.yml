@@ -174,9 +174,6 @@ linters:
         path: testdata/
         text: confighttp
 
-    # Log a warning if an exclusion rule is unused.
-    warn-unused: true
-
   # all available settings of specific linters
   settings:
     depguard:
