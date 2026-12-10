@@ -33,8 +33,6 @@ data:
             config:
               collection_interval: 5s
               metrics_path: "/metrics"
-            resource_attributes:
-              k8s.service.name: '`service.name`'
     service:
       extensions:
         - health_check

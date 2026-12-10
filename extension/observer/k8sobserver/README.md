@@ -94,6 +94,7 @@ can be found at the [Receiver Creator](../../../receiver/receivercreator/README.
 
 - Each `k8s.endpointslice` endpoint is joined with its backing Service at list time via the `kubernetes.io/service-name` label; a slice declaring a core Service `ownerReference` must match the joined Service's UID, while ownerless (manually managed) slices join by label alone.
 - Slices are skipped when they are FQDN-typed, have no ports, reference a missing Service, or do not match the Service's primary IP family (`spec.ipFamilies[0]`, IPv4 if unset); endpoints are skipped when `ready == false` or `terminating == true` (a nil `ready` is eligible) or when a `node` is configured and `nodeName` does not match.
+- Individual endpoint ports must be set and within 1-65535. The observer skips invalid ports and emits endpoints for the remaining valid ports in the slice.
 - Requires the Kubernetes `discovery.k8s.io/v1` API (Kubernetes >= 1.21).
 - RBAC needs `get`/`list`/`watch` on `discovery.k8s.io/endpointslices` and core `services` (even when `observe_services` is `false`); see [Setting up RBAC permissions](#setting-up-rbac-permissions).
 
