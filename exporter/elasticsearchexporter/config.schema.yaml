@@ -168,8 +168,8 @@ properties:
     type: boolean
   loadbalance:
     description: LoadBalance configures whether data sent will be load balanced among
-      configured endpoints When disabled, data is routed to one host at a time, if
-      connection fails, a new target is selected.
+      endpoints, configured or discovered. When disabled, data is routed to one host
+      at a time, if connection fails, a new target is selected.
     $ref: load_balance_settings
   logs_dynamic_id:
     description: LogsDynamicID configures whether log record attribute `elasticsearch.document_id`
