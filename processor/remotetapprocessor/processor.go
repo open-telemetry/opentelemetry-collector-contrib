@@ -85,6 +85,12 @@ func (w *wsprocessor) handleConn(conn *websocket.Conn) {
 		_, err := conn.Write(bytes)
 		if err != nil {
 			w.telemetrySettings.Logger.Debug("websocket write error: %w", zap.Error(err))
+			// writeBytes may be blocked sending on ch while holding the read lock,
+			// so keep receiving until closeAndRemove can take the lock and close ch.
+			go func() {
+				for range ch {
+				}
+			}()
 			w.cs.closeAndRemove(idx)
 			break
 		}
