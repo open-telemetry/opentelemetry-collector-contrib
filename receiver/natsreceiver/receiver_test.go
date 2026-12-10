@@ -322,6 +322,27 @@ func TestReceiver_StartErrors(t *testing.T) {
 	}
 }
 
+// TestReceiver_SubscribeAfterServerClose covers the case where the server
+// closes the connection over a rejected subject before a later subscription in
+// the loop is created: the server's reason must still be reported.
+func TestReceiver_SubscribeAfterServerClose(t *testing.T) {
+	t.Parallel()
+
+	url := runServer(t)
+	nc, err := nats.Connect(url, nats.NoReconnect())
+	require.NoError(t, err)
+	t.Cleanup(nc.Close)
+	_, err = nc.Subscribe("otel.>.logs", func(*nats.Msg) {})
+	require.NoError(t, err)
+	require.Error(t, nc.Flush())
+	require.Eventually(t, nc.IsClosed, 5*time.Second, 10*time.Millisecond)
+
+	r := newTestReceiver(newTestConfig(url))
+	r.conn = nc
+	err = r.subscribe(t.Context(), []subscription{{&r.config.Metrics, func(*nats.Msg) {}}})
+	require.ErrorContains(t, err, "Invalid Subject")
+}
+
 // TestReceiver_Reconnects verifies that the receiver resumes receiving once a
 // NATS server that went away comes back on the same address.
 func TestReceiver_Reconnects(t *testing.T) {

@@ -145,7 +145,7 @@ func (r *natsReceiver) subscribe(ctx context.Context, subs []subscription) error
 		// An empty queue group is a plain subscription.
 		sub, err := r.conn.QueueSubscribe(s.cfg.Subject, s.cfg.QueueGroup, s.handler)
 		if err != nil {
-			return fmt.Errorf("failed to subscribe to %q: %w", s.cfg.Subject, err)
+			return fmt.Errorf("failed to subscribe to %q: %w", s.cfg.Subject, r.closeReason(err))
 		}
 		// The closed handler runs after the last message handler returns.
 		r.handlers.Add(1)
@@ -161,12 +161,7 @@ func (r *natsReceiver) subscribe(ctx context.Context, subs []subscription) error
 		err = r.conn.Flush()
 	}
 	if err != nil {
-		// An invalid subject makes the server close the connection; its reason
-		// is more useful than the resulting "connection closed".
-		if lastErr := r.conn.LastError(); errors.Is(err, nats.ErrConnectionClosed) && lastErr != nil {
-			err = lastErr
-		}
-		return fmt.Errorf("failed to subscribe: %w", err)
+		return fmt.Errorf("failed to subscribe: %w", r.closeReason(err))
 	}
 	// A permissions violation or an exceeded subscription limit keeps the
 	// connection open, so the flush succeeds; the server's error arrives before
@@ -176,6 +171,16 @@ func (r *natsReceiver) subscribe(ctx context.Context, subs []subscription) error
 		return fmt.Errorf("failed to subscribe: %w", lastErr)
 	}
 	return nil
+}
+
+// closeReason returns the server's error when err only says the connection is
+// closed: an invalid subject makes the server close it, possibly before a later
+// subscription in the loop, and its reason is more useful.
+func (r *natsReceiver) closeReason(err error) error {
+	if lastErr := r.conn.LastError(); errors.Is(err, nats.ErrConnectionClosed) && lastErr != nil {
+		return lastErr
+	}
+	return err
 }
 
 // Shutdown drains the subscriptions, which stops them and waits for messages
