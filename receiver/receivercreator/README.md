@@ -318,7 +318,7 @@ targeting it will have different variables available.
 | service.cluster_ip   | The cluster IP assigned to the associated service                                                 | String                        |
 | service.service_type | The type of the associated Kubernetes service: ClusterIP, NodePort, LoadBalancer, ExternalName    | String                        |
 
-Note: `k8s.endpointslice` emits one endpoint per eligible backend address and port (`ready != false` and `terminating != true`; a nil `ready` is eligible). For multi-port Services, filter by `port_name` or `port` (and `protocol`) in your rule to avoid creating a receiver for every port.
+Note: `k8s.endpointslice` emits one endpoint per eligible backend address and port. Backends whose EndpointSlice `conditions.ready` is `false` or `conditions.terminating` is `true` are skipped (unset conditions count as ready and not terminating); these conditions are not rule variables. For multi-port Services, filter by `port_name` or `port` (and `protocol`) in your rule to avoid creating a receiver for every port.
 
 ### Kubernetes Node
 

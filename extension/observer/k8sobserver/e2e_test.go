@@ -117,10 +117,10 @@ func TestE2EEndpointSlice(t *testing.T) {
 		if file.IsDir() {
 			continue
 		}
-		manifest, err := os.ReadFile(filepath.Join(endpointSliceWorkloadObjectsDir, file.Name()))
-		require.NoError(t, err)
-		obj, err := k8stest.CreateObject(k8sClient, manifest)
-		require.NoErrorf(t, err, "creating %s", file.Name())
+		manifest, readErr := os.ReadFile(filepath.Join(endpointSliceWorkloadObjectsDir, file.Name()))
+		require.NoError(t, readErr)
+		obj, createErr := k8stest.CreateObject(k8sClient, manifest)
+		require.NoErrorf(t, createErr, "creating %s", file.Name())
 		t.Cleanup(func() {
 			assert.NoErrorf(t, k8stest.DeleteObject(k8sClient, obj), "deleting %s", obj.GetName())
 		})

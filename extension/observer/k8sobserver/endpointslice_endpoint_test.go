@@ -83,18 +83,25 @@ func TestEndpointSliceObjectToEndpoint(t *testing.T) {
 func TestEndpointSliceMixedPorts(t *testing.T) {
 	slice := endpointSlice1.DeepCopy()
 	slice.Ports = []discoveryv1.EndpointPort{
-		{Port: nil}, {Port: new(int32(-1))}, {Port: new(int32(0))}, {Port: new(int32(65536))},
-		{Port: new(int32(1))}, {Port: new(int32(65535)), Protocol: new(v1.ProtocolSCTP)},
+		{Port: nil},
+		{Port: new(int32(-1))},
+		{Port: new(int32(0))},
+		{Port: new(int32(65536))},
+		{Port: new(int32(1))},
+		{Port: new(int32(65535)), Protocol: new(v1.ProtocolSCTP)},
 	}
 	endpoints := listSlices(t, "obs", "", serviceWithClusterIP, slice)
 	require.Len(t, endpoints, 2)
 	for i, want := range []struct {
+		id       observer.EndpointID
 		target   string
 		port     uint16
 		protocol string
 	}{
-		{"10.0.0.1:1", 1, "TCP"}, {"10.0.0.1:65535", 65535, "SCTP"},
+		{"obs/default/service-1/10.0.0.1:1/TCP/", "10.0.0.1:1", 1, "TCP"},
+		{"obs/default/service-1/10.0.0.1:65535/SCTP/", "10.0.0.1:65535", 65535, "SCTP"},
 	} {
+		assert.Equal(t, want.id, endpoints[i].ID)
 		assert.Equal(t, want.target, endpoints[i].Target)
 		env, err := endpoints[i].Env()
 		require.NoError(t, err)

@@ -472,7 +472,7 @@ func startObserverWithCleanup(t *testing.T, ext extension.Extension) func() {
 	var once sync.Once
 	shutdown := func() {
 		once.Do(func() {
-			assert.NoError(t, ext.Shutdown(context.Background()))
+			assert.NoError(t, ext.Shutdown(context.WithoutCancel(t.Context())))
 		})
 	}
 	t.Cleanup(shutdown)
