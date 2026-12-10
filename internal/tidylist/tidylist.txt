@@ -9,11 +9,13 @@ extension/basicauthextension
 extension/bearertokenauthextension
 extension/oauth2clientauthextension
 cmd/opampsupervisor
+pkg/expohisto
 cmd/telemetrygen
 internal/common
 cmd/telemetrygen/internal/e2etest
 extension/dbauth
 config/configdbauth
+config/xconfigunit
 confmap/provider/aesprovider
 confmap/provider/googlesecretmanagerprovider
 confmap/provider/s3provider
@@ -61,6 +63,7 @@ exporter/awsemfexporter
 pkg/core/xidutils
 pkg/translator/jaeger
 pkg/translator/zipkin
+pkg/xcompression
 exporter/awskinesisexporter
 pkg/batchperresourceattr
 exporter/awss3exporter
@@ -195,13 +198,13 @@ internal/aws/containerinsight
 internal/aws/k8s
 internal/aws/xray/testdata/sampleapp
 internal/aws/xray/testdata/sampleserver
+internal/canonicaljson
 internal/collectd
 internal/kubelet
 pkg/semconvtest
 processor/k8sattributesprocessor
 processor/probabilisticsamplerprocessor
 processor/resourcedetectionprocessor
-pkg/expohisto
 processor/transformprocessor
 receiver/dockerstatsreceiver
 pkg/stanza
@@ -215,7 +218,6 @@ pkg/ottl/contexts/xspanlink
 pkg/translator/azure
 pkg/translator/azurelogs
 pkg/translator/loki
-pkg/xcompression
 processor/attributesprocessor
 processor/awsecsattributesprocessor
 processor/cardinalityguardianprocessor

@@ -1,5 +1,5 @@
 processors:
-  isolationforest:
+  isolation_forest:
     forest_size: 50
     mode: "enrich"
     threshold: 0.75
