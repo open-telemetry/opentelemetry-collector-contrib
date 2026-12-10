@@ -47,20 +47,20 @@ host_metrics:
 
 The available scrapers are:
 
-| Scraper      | Supported OSs                | Description                                            |
-|--------------| ---------------------------- | ------------------------------------------------------ |
-| [cpu]        | All                          | CPU utilization metrics                                |
-| [disk]       | All                          | Disk I/O metrics                                       |
-| [filesystem] | All                          | File System utilization metrics                        |
-| [hardware]   | Linux                        | Hardware sensor metrics (temperature)          |
-| [load]       | All                          | CPU load metrics                                       |
-| [memory]     | All                          | Memory utilization metrics                             |
-| [network]    | All                          | Network interface I/O metrics & TCP connection metrics |
-| [nfs]        | Linux                        | NFS server and client metrics                          |
-| [paging]     | All                          | Paging/Swap space utilization and I/O metrics          |
-| [processes]  | Linux, Mac, FreeBSD, OpenBSD | Process count metrics                                  |
-| [process]    | Linux, Windows, Mac, FreeBSD | Per process CPU, Memory, and Disk I/O metrics          |
-| [system]     | Linux, Windows, Mac          | Miscellaneous system metrics                           |
+| Scraper      | Supported OSs                                      | Description                                            |
+|--------------|----------------------------------------------------|--------------------------------------------------------|
+| [cpu]        | All                                                | CPU utilization metrics                                |
+| [disk]       | All                                                | Disk I/O metrics                                       |
+| [filesystem] | All                                                | File System utilization metrics                        |
+| [hardware]   | Linux                                              | Hardware sensor metrics (temperature)                  |
+| [load]       | All                                                | CPU load metrics                                       |
+| [memory]     | All                                                | Memory utilization metrics                             |
+| [network]    | All                                                | Network interface I/O metrics & TCP connection metrics |
+| [nfs]        | Linux                                              | NFS server and client metrics                          |
+| [paging]     | All                                                | Paging/Swap space utilization and I/O metrics          |
+| [processes]  | Linux, Mac, FreeBSD, OpenBSD                       | Process count metrics                                  |
+| [process]    | Linux, Windows, Mac, AIX, FreeBSD, Android         | Per process CPU, Memory, and Disk I/O metrics          |
+| [system]     | Linux, Windows, Mac, AIX, FreeBSD, OpenBSD, NetBSD | Miscellaneous system metrics                           |
 
 [cpu]: ./internal/scraper/cpuscraper/documentation.md
 [disk]: ./internal/scraper/diskscraper/documentation.md
@@ -282,7 +282,7 @@ export OTEL_RESOURCE_ATTRIBUTES="service.name=<the name of your service>,service
 
 ## Entity Events
 
-**Entity Events as logs are experimental** and might eventually be replaced by the result of [the OTEP](https://github.com/open-telemetry/oteps/blob/main/text/entities/0256-entities-data-model.md#entity-events). For now, the host_metrics receiver can send the host entity event as a log records. By default, the host_metrics receiver sends periodic EntityState events every 5 minutes. You can change that by setting `metadata_collection_interval`. Entity Events as logs are experimental. The result of the OTEP might eventually replace that.
+**Entity Events as logs are experimental** and might eventually be replaced by the result of [the OTEP](https://github.com/open-telemetry/opentelemetry-specification/blob/main/oteps/entities/0256-entities-data-model.md#entity-events). For now, the host_metrics receiver can send the host entity event as a log records. By default, the host_metrics receiver sends periodic EntityState events every 5 minutes. You can change that by setting `metadata_collection_interval`. Entity Events as logs are experimental. The result of the OTEP might eventually replace that.
 
 ## Using a Collector not linked to glibc (Linux-specific)
 

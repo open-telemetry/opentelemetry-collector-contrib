@@ -5,6 +5,7 @@ package healthcheckextension
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -13,9 +14,13 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/configauth"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
+	"go.opentelemetry.io/collector/config/configopaque"
+	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/extension/extensioncapabilities"
 	"go.opentelemetry.io/collector/extension/extensiontest"
 
@@ -311,4 +316,85 @@ func TestHealthCheckShutdownWithoutStart(t *testing.T) {
 	require.NotNil(t, hcExt)
 
 	require.NoError(t, hcExt.Shutdown(t.Context()))
+}
+
+type testAuthServer struct {
+	component.StartFunc
+	component.ShutdownFunc
+}
+
+func (testAuthServer) Authenticate(ctx context.Context, sources map[string][]string) (context.Context, error) {
+	if auth := sources["Authorization"]; len(auth) != 1 || auth[0] != "Bearer token" {
+		return ctx, errors.New("unauthorized")
+	}
+	return ctx, nil
+}
+
+type hostWithExtensions struct {
+	component.Host
+	extensions map[component.ID]component.Component
+}
+
+func (h hostWithExtensions) GetExtensions() map[component.ID]component.Component {
+	return h.extensions
+}
+
+func TestHealthCheckExtensionAppliesServerConfig(t *testing.T) {
+	authID := component.MustNewID("testauth")
+	serverConfig := confighttp.NewDefaultServerConfig()
+	serverConfig.NetAddr = confignet.AddrConfig{
+		Transport: "tcp",
+		Endpoint:  testutil.GetAvailableLocalAddress(t),
+	}
+	serverConfig.Auth = configoptional.Some(confighttp.AuthConfig{
+		Config: configauth.Config{AuthenticatorID: authID},
+	})
+	serverConfig.ResponseHeaders = configopaque.MapList{{Name: "X-Test", Value: "value"}}
+	config := &Config{
+		Config: healthcheck.Config{
+			LegacyConfig: healthcheck.HTTPLegacyConfig{
+				ServerConfig: serverConfig,
+				Path:         "/",
+			},
+		},
+	}
+
+	hcExt := newServer(*config, componenttest.NewNopTelemetrySettings())
+	host := hostWithExtensions{
+		Host:       componenttest.NewNopHost(),
+		extensions: map[component.ID]component.Component{authID: testAuthServer{}},
+	}
+	require.NoError(t, hcExt.Start(t.Context(), host))
+	t.Cleanup(func() {
+		require.NoError(t, hcExt.Shutdown(context.WithoutCancel(t.Context())))
+	})
+	require.NoError(t, hcExt.Ready())
+	require.Eventuallyf(t, ensureServerRunning(serverConfig.NetAddr.Endpoint), 30*time.Second, 100*time.Millisecond, "Failed to start the testing server.")
+
+	url := "http://" + serverConfig.NetAddr.Endpoint + "/"
+	tests := []struct {
+		name               string
+		authorization      string
+		expectedStatusCode int
+	}{
+		{name: "no credentials", expectedStatusCode: http.StatusUnauthorized},
+		{name: "wrong credentials", authorization: "Bearer wrong", expectedStatusCode: http.StatusUnauthorized},
+		{name: "valid credentials", authorization: "Bearer token", expectedStatusCode: http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
+			require.NoError(t, err)
+			if tt.authorization != "" {
+				req.Header.Set("Authorization", tt.authorization)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, tt.expectedStatusCode, resp.StatusCode)
+			if tt.expectedStatusCode == http.StatusOK {
+				require.Equal(t, "value", resp.Header.Get("X-Test"))
+			}
+		})
+	}
 }

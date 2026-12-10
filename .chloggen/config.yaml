@@ -131,6 +131,7 @@ components:
     - extension/text_encoding
     - extension/zipkin_encoding
     - internal/aws
+    - internal/canonicaljson
     - internal/collectd
     - internal/common
     - internal/datadog
@@ -216,7 +217,7 @@ components:
     - processor/ibmcloudclassicdetector
     - processor/ibmcloudvpcdetector
     - processor/interval
-    - processor/isolationforest
+    - processor/isolation_forest
     - processor/k8s_attributes
     - processor/log_dedup
     - processor/logstransform

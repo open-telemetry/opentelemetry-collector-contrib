@@ -1,4 +1,5 @@
-description: Config defines the configuration for the various elements of the receiver agent.
+description: Config defines the configuration for the various elements of the receiver
+  agent.
 type: object
 properties:
   targets:

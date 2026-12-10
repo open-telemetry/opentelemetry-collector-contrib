@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/clickhouseexporter/internal"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/clickhouseexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/clickhouseexporter/internal/metrics"
 )
 
@@ -128,7 +129,7 @@ func createDefaultConfig() component.Config {
 		collectorVersion: "unknown",
 
 		TimeoutSettings:   exporterhelper.NewDefaultTimeoutConfig(),
-		QueueSettings:     configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings:     metadata.NewDefaultSendingQueueConfig(),
 		BackOffConfig:     configretry.NewDefaultBackOffConfig(),
 		ConnectionParams:  map[string]string{},
 		Database:          defaultDatabase,
@@ -306,6 +307,27 @@ func (cfg *Config) tableEngineString() string {
 	return fmt.Sprintf("%s(%s)", engine, params)
 }
 
+// traceIDTsTableEngine generates the ENGINE string for the trace ID timestamp lookup table,
+// preferring an aggregating engine so rows with the same TraceId collapse during merges.
+// The returned bool reports whether the engine is aggregating; non-aggregating engines
+// (e.g. ReplacingMergeTree) must keep Start in the sorting key to avoid losing rows.
+func (cfg *Config) traceIDTsTableEngine() (string, bool) {
+	engine := cfg.TableEngine.Name
+	params := cfg.TableEngine.Params
+
+	switch engine {
+	case "":
+		engine = "AggregatingMergeTree"
+		params = ""
+	case defaultTableEngineName:
+		engine = "AggregatingMergeTree"
+	case "ReplicatedMergeTree":
+		engine = "ReplicatedAggregatingMergeTree"
+	}
+
+	return fmt.Sprintf("%s(%s)", engine, params), strings.HasSuffix(engine, "AggregatingMergeTree")
+}
+
 // databaseEngineString generates the ENGINE clause for creating the database. Returns empty string if not set.
 func (cfg *Config) databaseEngineString() string {
 	if cfg.DatabaseEngine.Name == "" {
@@ -351,7 +373,7 @@ func (cfg *Config) clusterString() string {
 		return ""
 	}
 	escaped := strings.ReplaceAll(cfg.ClusterName, "`", "``")
-	return fmt.Sprintf("ON CLUSTER `%s`", escaped)
+	return fmt.Sprintf("ON CLUSTER `%s`", escaped) //nolint:gocritic //sprintfQuotedString
 }
 
 // tableClusterString generates the ON CLUSTER string for table DDL.

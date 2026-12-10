@@ -6,13 +6,13 @@ package parser // import "github.com/open-telemetry/opentelemetry-collector-cont
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/lightstep/go-expohisto/structure"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-	"gonum.org/v1/gonum/stat"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/statsdreceiver/protocol"
 )
@@ -129,12 +129,30 @@ func buildSummaryMetric(desc statsDMetricDescription, summary summaryMetric, sta
 	}
 
 	sort.Sort(dualSorter{summary.points, summary.weights})
+	// The samples are discarded after this flush, so reuse the weights slice.
+	cumulativeWeights := summary.weights
+	for i := 1; i < len(cumulativeWeights); i++ {
+		cumulativeWeights[i] += cumulativeWeights[i-1]
+	}
 
 	for _, pct := range percentiles {
+		q := pct / 100
 		eachQuantile := dp.QuantileValues().AppendEmpty()
-		eachQuantile.SetQuantile(pct / 100)
-		eachQuantile.SetValue(stat.Quantile(pct/100, stat.Empirical, summary.points, summary.weights))
+		eachQuantile.SetQuantile(q)
+		eachQuantile.SetValue(weightedQuantile(q, summary.points, cumulativeWeights))
 	}
+}
+
+func weightedQuantile(q float64, points, cumulativeWeights []float64) float64 {
+	last := len(points) - 1
+	switch q {
+	case 0:
+		return points[0]
+	case 1:
+		return points[last]
+	}
+	i, _ := slices.BinarySearch(cumulativeWeights, q*cumulativeWeights[last])
+	return points[i]
 }
 
 func buildExplicitBucketHistogramMetric(desc statsDMetricDescription, histogram histogramMetric, startTime, timeNow time.Time, ilm pmetric.ScopeMetrics) {
