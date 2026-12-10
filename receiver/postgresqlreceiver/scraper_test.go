@@ -3112,8 +3112,8 @@ var queryGuards = []queryGuard{
 	{"maxConnectionsMetricsEnabled", (*postgreSQLScraper).maxConnectionsMetricsEnabled, []string{"PostgresqlConnectionMax"}},
 	{"walAgeMetricsEnabled", (*postgreSQLScraper).walAgeMetricsEnabled, []string{"PostgresqlWalAge"}},
 	{"sessionStatsMetricsEnabled", (*postgreSQLScraper).sessionStatsMetricsEnabled, []string{
-		"PostgresqlSessions", "PostgresqlSessionsTerminated", "PostgresqlSessionsTime",
-		"PostgresqlSessionsActiveTime", "PostgresqlSessionsIdleInTransactionTime", "PostgresqlChecksumFailures",
+		"PostgresqlSessionCount", "PostgresqlSessionTerminated", "PostgresqlSessionTime",
+		"PostgresqlSessionActiveTime", "PostgresqlSessionIdleInTransactionTime", "PostgresqlChecksumFailures",
 	}},
 	{"databaseStatsMetricsEnabled", (*postgreSQLScraper).databaseStatsMetricsEnabled, []string{
 		"PostgresqlCommits", "PostgresqlRollbacks", "PostgresqlDeadlocks",
@@ -3635,11 +3635,11 @@ func TestServerEndpointUnresolvedOmitsAttributes(t *testing.T) {
 
 func enableSessionMetrics(cfg *Config) {
 	m := &cfg.MetricsBuilderConfig.Metrics
-	m.PostgresqlSessions.Enabled = true
-	m.PostgresqlSessionsTerminated.Enabled = true
-	m.PostgresqlSessionsTime.Enabled = true
-	m.PostgresqlSessionsActiveTime.Enabled = true
-	m.PostgresqlSessionsIdleInTransactionTime.Enabled = true
+	m.PostgresqlSessionCount.Enabled = true
+	m.PostgresqlSessionTerminated.Enabled = true
+	m.PostgresqlSessionTime.Enabled = true
+	m.PostgresqlSessionActiveTime.Enabled = true
+	m.PostgresqlSessionIdleInTransactionTime.Enabled = true
 	m.PostgresqlChecksumFailures.Enabled = true
 }
 
@@ -3655,7 +3655,7 @@ func sessionMetrics(m pmetric.Metrics) []pmetric.Metric {
 	var out []pmetric.Metric
 	sms := m.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
 	for i := 0; i < sms.Len(); i++ {
-		if n := sms.At(i).Name(); strings.HasPrefix(n, "postgresql.sessions") || n == "postgresql.checksum.failures" {
+		if n := sms.At(i).Name(); strings.HasPrefix(n, "postgresql.session.") || n == "postgresql.checksum.failures" {
 			out = append(out, sms.At(i))
 		}
 	}
@@ -3698,16 +3698,16 @@ func TestRecordDatabaseSessionStats(t *testing.T) {
 		}
 	}
 
-	assert.Equal(t, point{ival: 100}, got["postgresql.sessions"][0])
-	assert.Equal(t, point{fval: 10.5}, got["postgresql.sessions.time"][0])
-	assert.Equal(t, point{fval: 4.25}, got["postgresql.sessions.active_time"][0])
-	assert.Equal(t, point{fval: 0.5}, got["postgresql.sessions.idle_in_transaction_time"][0])
+	assert.Equal(t, point{ival: 100}, got["postgresql.session.count"][0])
+	assert.Equal(t, point{fval: 10.5}, got["postgresql.session.time"][0])
+	assert.Equal(t, point{fval: 4.25}, got["postgresql.session.active.time"][0])
+	assert.Equal(t, point{fval: 0.5}, got["postgresql.session.idle_in_transaction.time"][0])
 	assert.Equal(t, point{ival: 7}, got["postgresql.checksum.failures"][0])
 	assert.ElementsMatch(t, []point{
 		{reason: "abandoned", ival: 1},
 		{reason: "fatal", ival: 2},
 		{reason: "killed", ival: 3},
-	}, got["postgresql.sessions.terminated"])
+	}, got["postgresql.session.terminated"])
 }
 
 func TestRecordDatabaseSessionStatsSkipsNullColumns(t *testing.T) {
@@ -3733,7 +3733,7 @@ func TestRecordDatabaseSessionStatsSkipsNullColumns(t *testing.T) {
 
 func TestRecordDatabaseSessionStatsOnlyEnabledMetricsEmitted(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
-	cfg.MetricsBuilderConfig.Metrics.PostgresqlSessionsActiveTime.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlSessionActiveTime.Enabled = true
 	scraper := newSessionTestScraper(t, cfg)
 
 	r := &dbRetrieval{sessionStats: map[databaseName]databaseSessionStats{
@@ -3748,7 +3748,7 @@ func TestRecordDatabaseSessionStatsOnlyEnabledMetricsEmitted(t *testing.T) {
 	for _, m := range sessionMetrics(scraper.mb.Emit()) {
 		names = append(names, m.Name())
 	}
-	assert.Equal(t, []string{"postgresql.sessions.active_time"}, names)
+	assert.Equal(t, []string{"postgresql.session.active.time"}, names)
 }
 
 func TestRetrieveDatabaseSessionStats(t *testing.T) {
@@ -3834,7 +3834,7 @@ func TestScrapeSessionStatsHonorsDatabaseFilters(t *testing.T) {
 			cfg := allMetricsDisabledConfig()
 			cfg.Databases = tc.databases
 			cfg.ExcludeDatabases = tc.exclude
-			cfg.MetricsBuilderConfig.Metrics.PostgresqlSessions.Enabled = true
+			cfg.MetricsBuilderConfig.Metrics.PostgresqlSessionCount.Enabled = true
 			scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
 			require.NoError(t, err)
 
@@ -3849,7 +3849,7 @@ func TestScrapeSessionStatsHonorsDatabaseFilters(t *testing.T) {
 				for j := 0; j < sms.Len(); j++ {
 					ms := sms.At(j).Metrics()
 					for k := 0; k < ms.Len(); k++ {
-						if ms.At(k).Name() != "postgresql.sessions" {
+						if ms.At(k).Name() != "postgresql.session.count" {
 							continue
 						}
 						dps := ms.At(k).Sum().DataPoints()

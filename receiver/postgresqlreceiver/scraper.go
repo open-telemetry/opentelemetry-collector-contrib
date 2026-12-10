@@ -738,11 +738,11 @@ func (p *postgreSQLScraper) executionTimeMetricsEnabled() bool {
 // server version, so it only runs when one of those metrics is enabled.
 func (p *postgreSQLScraper) sessionStatsMetricsEnabled() bool {
 	m := p.config.MetricsBuilderConfig.Metrics
-	return m.PostgresqlSessions.Enabled ||
-		m.PostgresqlSessionsTerminated.Enabled ||
-		m.PostgresqlSessionsTime.Enabled ||
-		m.PostgresqlSessionsActiveTime.Enabled ||
-		m.PostgresqlSessionsIdleInTransactionTime.Enabled ||
+	return m.PostgresqlSessionCount.Enabled ||
+		m.PostgresqlSessionTerminated.Enabled ||
+		m.PostgresqlSessionTime.Enabled ||
+		m.PostgresqlSessionActiveTime.Enabled ||
+		m.PostgresqlSessionIdleInTransactionTime.Enabled ||
 		m.PostgresqlChecksumFailures.Enabled
 }
 
@@ -1357,25 +1357,25 @@ func (p *postgreSQLScraper) retrieveDatabaseSessionStats(
 
 func (p *postgreSQLScraper) recordSessionStats(now pcommon.Timestamp, db string, s databaseSessionStats) {
 	if s.sessions.Valid {
-		p.mb.RecordPostgresqlSessionsDataPoint(now, s.sessions.Int64, db)
+		p.mb.RecordPostgresqlSessionCountDataPoint(now, s.sessions.Int64, db)
 	}
 	if s.sessionsAbandoned.Valid {
-		p.mb.RecordPostgresqlSessionsTerminatedDataPoint(now, s.sessionsAbandoned.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonAbandoned)
+		p.mb.RecordPostgresqlSessionTerminatedDataPoint(now, s.sessionsAbandoned.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonAbandoned)
 	}
 	if s.sessionsFatal.Valid {
-		p.mb.RecordPostgresqlSessionsTerminatedDataPoint(now, s.sessionsFatal.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonFatal)
+		p.mb.RecordPostgresqlSessionTerminatedDataPoint(now, s.sessionsFatal.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonFatal)
 	}
 	if s.sessionsKilled.Valid {
-		p.mb.RecordPostgresqlSessionsTerminatedDataPoint(now, s.sessionsKilled.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonKilled)
+		p.mb.RecordPostgresqlSessionTerminatedDataPoint(now, s.sessionsKilled.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonKilled)
 	}
 	if s.sessionTime.Valid {
-		p.mb.RecordPostgresqlSessionsTimeDataPoint(now, s.sessionTime.Float64, db)
+		p.mb.RecordPostgresqlSessionTimeDataPoint(now, s.sessionTime.Float64, db)
 	}
 	if s.activeTime.Valid {
-		p.mb.RecordPostgresqlSessionsActiveTimeDataPoint(now, s.activeTime.Float64, db)
+		p.mb.RecordPostgresqlSessionActiveTimeDataPoint(now, s.activeTime.Float64, db)
 	}
 	if s.idleInTransaction.Valid {
-		p.mb.RecordPostgresqlSessionsIdleInTransactionTimeDataPoint(now, s.idleInTransaction.Float64, db)
+		p.mb.RecordPostgresqlSessionIdleInTransactionTimeDataPoint(now, s.idleInTransaction.Float64, db)
 	}
 	if s.checksumFailures.Valid {
 		p.mb.RecordPostgresqlChecksumFailuresDataPoint(now, s.checksumFailures.Int64, db)

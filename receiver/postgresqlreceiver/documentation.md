@@ -355,7 +355,7 @@ Number of disk blocks read in this database.
 
 The number of data page checksum failures detected in the database.
 
-Collected from `pg_stat_database`. Reported only when data checksums are enabled for the cluster (PostgreSQL 12 or later).
+Reported only when data checksums are enabled for the cluster (PostgreSQL 12 or later).
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
@@ -457,27 +457,11 @@ The number of sequential scans.
 | db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
 | db.collection.name | The name of the table within the database. | Any Str | Recommended | - |
 
-### postgresql.sessions
-
-The number of sessions established to the database.
-
-Collected from `pg_stat_database`. Requires PostgreSQL 14 or later.
-
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| {session} | Sum | Int | Cumulative | true | Development |
-
-#### Attributes
-
-| Name | Description | Values | Requirement Level | Semantic Convention |
-| ---- | ----------- | ------ | ----------------- | ------------------- |
-| db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
-
-### postgresql.sessions.active_time
+### postgresql.session.active.time
 
 The time sessions spent executing SQL statements in the database.
 
-Collected from `pg_stat_database`. Requires PostgreSQL 14 or later. Statistics are updated when the state of a session changes.
+Requires PostgreSQL 14 or later. Statistics are updated when the state of a session changes.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
@@ -489,27 +473,11 @@ Collected from `pg_stat_database`. Requires PostgreSQL 14 or later. Statistics a
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
 
-### postgresql.sessions.idle_in_transaction_time
+### postgresql.session.count
 
-The time sessions spent idle in a transaction in the database.
+The number of sessions established to the database.
 
-Collected from `pg_stat_database`. Requires PostgreSQL 14 or later. Statistics are updated when the state of a session changes.
-
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| s | Sum | Double | Cumulative | true | Development |
-
-#### Attributes
-
-| Name | Description | Values | Requirement Level | Semantic Convention |
-| ---- | ----------- | ------ | ----------------- | ------------------- |
-| db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
-
-### postgresql.sessions.terminated
-
-The number of sessions that ended for the given reason.
-
-Collected from `pg_stat_database`. Requires PostgreSQL 14 or later. `abandoned` means the connection to the client was lost, `fatal` means a fatal error ended the session and `killed` means an operator ended it.
+Requires PostgreSQL 14 or later.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
@@ -520,13 +488,45 @@ Collected from `pg_stat_database`. Requires PostgreSQL 14 or later. `abandoned` 
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
-| postgresql.session.termination_reason | The reason a database session ended. | Str: ``abandoned``, ``fatal``, ``killed`` | Recommended | - |
 
-### postgresql.sessions.time
+### postgresql.session.idle_in_transaction.time
+
+The time sessions spent idle in a transaction in the database.
+
+Requires PostgreSQL 14 or later. Statistics are updated when the state of a session changes.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| s | Sum | Double | Cumulative | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
+
+### postgresql.session.terminated
+
+The number of sessions that ended for the given reason.
+
+Requires PostgreSQL 14 or later.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| {session} | Sum | Int | Cumulative | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
+| postgresql.session.termination_reason | The reason a database session ended. `abandoned` means the connection to the client was lost, `fatal` means a fatal error ended the session and `killed` means an operator ended it. | Str: ``abandoned``, ``fatal``, ``killed`` | Recommended | - |
+
+### postgresql.session.time
 
 The total time sessions spent connected to the database, including idle time.
 
-Collected from `pg_stat_database`. Requires PostgreSQL 14 or later. Statistics are updated when the state of a session changes.
+Requires PostgreSQL 14 or later. Statistics are updated when the state of a session changes.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |

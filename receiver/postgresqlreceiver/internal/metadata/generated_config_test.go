@@ -149,30 +149,30 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						AggregationStrategy: AggregationStrategySum,
 						EnabledAttributes:   []PostgresqlSequentialScansMetricAttributeKey{PostgresqlSequentialScansMetricAttributeKeyDbNamespace, PostgresqlSequentialScansMetricAttributeKeyDbCollectionName},
 					},
-					PostgresqlSessions: PostgresqlSessionsMetricConfig{
+					PostgresqlSessionActiveTime: PostgresqlSessionActiveTimeMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []PostgresqlSessionsMetricAttributeKey{PostgresqlSessionsMetricAttributeKeyDbNamespace},
+						EnabledAttributes:   []PostgresqlSessionActiveTimeMetricAttributeKey{PostgresqlSessionActiveTimeMetricAttributeKeyDbNamespace},
 					},
-					PostgresqlSessionsActiveTime: PostgresqlSessionsActiveTimeMetricConfig{
+					PostgresqlSessionCount: PostgresqlSessionCountMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []PostgresqlSessionsActiveTimeMetricAttributeKey{PostgresqlSessionsActiveTimeMetricAttributeKeyDbNamespace},
+						EnabledAttributes:   []PostgresqlSessionCountMetricAttributeKey{PostgresqlSessionCountMetricAttributeKeyDbNamespace},
 					},
-					PostgresqlSessionsIdleInTransactionTime: PostgresqlSessionsIdleInTransactionTimeMetricConfig{
+					PostgresqlSessionIdleInTransactionTime: PostgresqlSessionIdleInTransactionTimeMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []PostgresqlSessionsIdleInTransactionTimeMetricAttributeKey{PostgresqlSessionsIdleInTransactionTimeMetricAttributeKeyDbNamespace},
+						EnabledAttributes:   []PostgresqlSessionIdleInTransactionTimeMetricAttributeKey{PostgresqlSessionIdleInTransactionTimeMetricAttributeKeyDbNamespace},
 					},
-					PostgresqlSessionsTerminated: PostgresqlSessionsTerminatedMetricConfig{
+					PostgresqlSessionTerminated: PostgresqlSessionTerminatedMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []PostgresqlSessionsTerminatedMetricAttributeKey{PostgresqlSessionsTerminatedMetricAttributeKeyDbNamespace, PostgresqlSessionsTerminatedMetricAttributeKeyPostgresqlSessionTerminationReason},
+						EnabledAttributes:   []PostgresqlSessionTerminatedMetricAttributeKey{PostgresqlSessionTerminatedMetricAttributeKeyDbNamespace, PostgresqlSessionTerminatedMetricAttributeKeyPostgresqlSessionTerminationReason},
 					},
-					PostgresqlSessionsTime: PostgresqlSessionsTimeMetricConfig{
+					PostgresqlSessionTime: PostgresqlSessionTimeMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []PostgresqlSessionsTimeMetricAttributeKey{PostgresqlSessionsTimeMetricAttributeKeyDbNamespace},
+						EnabledAttributes:   []PostgresqlSessionTimeMetricAttributeKey{PostgresqlSessionTimeMetricAttributeKeyDbNamespace},
 					},
 					PostgresqlTableCount: PostgresqlTableCountMetricConfig{
 						Enabled:             true,
@@ -403,30 +403,30 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						AggregationStrategy: AggregationStrategySum,
 						EnabledAttributes:   []PostgresqlSequentialScansMetricAttributeKey{PostgresqlSequentialScansMetricAttributeKeyDbNamespace, PostgresqlSequentialScansMetricAttributeKeyDbCollectionName},
 					},
-					PostgresqlSessions: PostgresqlSessionsMetricConfig{
+					PostgresqlSessionActiveTime: PostgresqlSessionActiveTimeMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []PostgresqlSessionsMetricAttributeKey{PostgresqlSessionsMetricAttributeKeyDbNamespace},
+						EnabledAttributes:   []PostgresqlSessionActiveTimeMetricAttributeKey{PostgresqlSessionActiveTimeMetricAttributeKeyDbNamespace},
 					},
-					PostgresqlSessionsActiveTime: PostgresqlSessionsActiveTimeMetricConfig{
+					PostgresqlSessionCount: PostgresqlSessionCountMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []PostgresqlSessionsActiveTimeMetricAttributeKey{PostgresqlSessionsActiveTimeMetricAttributeKeyDbNamespace},
+						EnabledAttributes:   []PostgresqlSessionCountMetricAttributeKey{PostgresqlSessionCountMetricAttributeKeyDbNamespace},
 					},
-					PostgresqlSessionsIdleInTransactionTime: PostgresqlSessionsIdleInTransactionTimeMetricConfig{
+					PostgresqlSessionIdleInTransactionTime: PostgresqlSessionIdleInTransactionTimeMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []PostgresqlSessionsIdleInTransactionTimeMetricAttributeKey{PostgresqlSessionsIdleInTransactionTimeMetricAttributeKeyDbNamespace},
+						EnabledAttributes:   []PostgresqlSessionIdleInTransactionTimeMetricAttributeKey{PostgresqlSessionIdleInTransactionTimeMetricAttributeKeyDbNamespace},
 					},
-					PostgresqlSessionsTerminated: PostgresqlSessionsTerminatedMetricConfig{
+					PostgresqlSessionTerminated: PostgresqlSessionTerminatedMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []PostgresqlSessionsTerminatedMetricAttributeKey{PostgresqlSessionsTerminatedMetricAttributeKeyDbNamespace, PostgresqlSessionsTerminatedMetricAttributeKeyPostgresqlSessionTerminationReason},
+						EnabledAttributes:   []PostgresqlSessionTerminatedMetricAttributeKey{PostgresqlSessionTerminatedMetricAttributeKeyDbNamespace, PostgresqlSessionTerminatedMetricAttributeKeyPostgresqlSessionTerminationReason},
 					},
-					PostgresqlSessionsTime: PostgresqlSessionsTimeMetricConfig{
+					PostgresqlSessionTime: PostgresqlSessionTimeMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []PostgresqlSessionsTimeMetricAttributeKey{PostgresqlSessionsTimeMetricAttributeKeyDbNamespace},
+						EnabledAttributes:   []PostgresqlSessionTimeMetricAttributeKey{PostgresqlSessionTimeMetricAttributeKeyDbNamespace},
 					},
 					PostgresqlTableCount: PostgresqlTableCountMetricConfig{
 						Enabled:             false,
@@ -535,7 +535,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadMetricsBuilderConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(PostgresqlBackendsMetricConfig{}, PostgresqlBgwriterBuffersAllocatedMetricConfig{}, PostgresqlBgwriterBuffersWritesMetricConfig{}, PostgresqlBgwriterCheckpointCountMetricConfig{}, PostgresqlBgwriterDurationMetricConfig{}, PostgresqlBgwriterMaxwrittenMetricConfig{}, PostgresqlBlksHitMetricConfig{}, PostgresqlBlksReadMetricConfig{}, PostgresqlBlocksReadMetricConfig{}, PostgresqlChecksumFailuresMetricConfig{}, PostgresqlCommitsMetricConfig{}, PostgresqlConnectionMaxMetricConfig{}, PostgresqlDatabaseCountMetricConfig{}, PostgresqlDatabaseLocksMetricConfig{}, PostgresqlDbSizeMetricConfig{}, PostgresqlDeadlocksMetricConfig{}, PostgresqlFunctionCallsMetricConfig{}, PostgresqlIndexScansMetricConfig{}, PostgresqlIndexSizeMetricConfig{}, PostgresqlOperationsMetricConfig{}, PostgresqlQueryConflictsMetricConfig{}, PostgresqlQueryExecutionTimeMetricConfig{}, PostgresqlReplicationDataDelayMetricConfig{}, PostgresqlRollbacksMetricConfig{}, PostgresqlRowsMetricConfig{}, PostgresqlSequentialScansMetricConfig{}, PostgresqlSessionsMetricConfig{}, PostgresqlSessionsActiveTimeMetricConfig{}, PostgresqlSessionsIdleInTransactionTimeMetricConfig{}, PostgresqlSessionsTerminatedMetricConfig{}, PostgresqlSessionsTimeMetricConfig{}, PostgresqlTableCountMetricConfig{}, PostgresqlTableSizeMetricConfig{}, PostgresqlTableVacuumCountMetricConfig{}, PostgresqlTempIoMetricConfig{}, PostgresqlTempFilesMetricConfig{}, PostgresqlTupDeletedMetricConfig{}, PostgresqlTupFetchedMetricConfig{}, PostgresqlTupInsertedMetricConfig{}, PostgresqlTupReturnedMetricConfig{}, PostgresqlTupUpdatedMetricConfig{}, PostgresqlVectorInsertDurationMetricConfig{}, PostgresqlVectorInsertRowsMetricConfig{}, PostgresqlVectorSearchCallsMetricConfig{}, PostgresqlVectorSearchDurationMetricConfig{}, PostgresqlVectorSearchRowsReturnedMetricConfig{}, PostgresqlWalAgeMetricConfig{}, PostgresqlWalDelayMetricConfig{}, PostgresqlWalLagMetricConfig{}, DbSystemVersionResourceAttributeConfig{}, PostgresqlDatabaseNameResourceAttributeConfig{}, PostgresqlIndexNameResourceAttributeConfig{}, PostgresqlSchemaNameResourceAttributeConfig{}, PostgresqlTableNameResourceAttributeConfig{}, ServerAddressResourceAttributeConfig{}, ServerPortResourceAttributeConfig{}, ServiceInstanceIDResourceAttributeConfig{}, ServiceNameResourceAttributeConfig{}, ServiceNamespaceResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(PostgresqlBackendsMetricConfig{}, PostgresqlBgwriterBuffersAllocatedMetricConfig{}, PostgresqlBgwriterBuffersWritesMetricConfig{}, PostgresqlBgwriterCheckpointCountMetricConfig{}, PostgresqlBgwriterDurationMetricConfig{}, PostgresqlBgwriterMaxwrittenMetricConfig{}, PostgresqlBlksHitMetricConfig{}, PostgresqlBlksReadMetricConfig{}, PostgresqlBlocksReadMetricConfig{}, PostgresqlChecksumFailuresMetricConfig{}, PostgresqlCommitsMetricConfig{}, PostgresqlConnectionMaxMetricConfig{}, PostgresqlDatabaseCountMetricConfig{}, PostgresqlDatabaseLocksMetricConfig{}, PostgresqlDbSizeMetricConfig{}, PostgresqlDeadlocksMetricConfig{}, PostgresqlFunctionCallsMetricConfig{}, PostgresqlIndexScansMetricConfig{}, PostgresqlIndexSizeMetricConfig{}, PostgresqlOperationsMetricConfig{}, PostgresqlQueryConflictsMetricConfig{}, PostgresqlQueryExecutionTimeMetricConfig{}, PostgresqlReplicationDataDelayMetricConfig{}, PostgresqlRollbacksMetricConfig{}, PostgresqlRowsMetricConfig{}, PostgresqlSequentialScansMetricConfig{}, PostgresqlSessionActiveTimeMetricConfig{}, PostgresqlSessionCountMetricConfig{}, PostgresqlSessionIdleInTransactionTimeMetricConfig{}, PostgresqlSessionTerminatedMetricConfig{}, PostgresqlSessionTimeMetricConfig{}, PostgresqlTableCountMetricConfig{}, PostgresqlTableSizeMetricConfig{}, PostgresqlTableVacuumCountMetricConfig{}, PostgresqlTempIoMetricConfig{}, PostgresqlTempFilesMetricConfig{}, PostgresqlTupDeletedMetricConfig{}, PostgresqlTupFetchedMetricConfig{}, PostgresqlTupInsertedMetricConfig{}, PostgresqlTupReturnedMetricConfig{}, PostgresqlTupUpdatedMetricConfig{}, PostgresqlVectorInsertDurationMetricConfig{}, PostgresqlVectorInsertRowsMetricConfig{}, PostgresqlVectorSearchCallsMetricConfig{}, PostgresqlVectorSearchDurationMetricConfig{}, PostgresqlVectorSearchRowsReturnedMetricConfig{}, PostgresqlWalAgeMetricConfig{}, PostgresqlWalDelayMetricConfig{}, PostgresqlWalLagMetricConfig{}, DbSystemVersionResourceAttributeConfig{}, PostgresqlDatabaseNameResourceAttributeConfig{}, PostgresqlIndexNameResourceAttributeConfig{}, PostgresqlSchemaNameResourceAttributeConfig{}, PostgresqlTableNameResourceAttributeConfig{}, ServerAddressResourceAttributeConfig{}, ServerPortResourceAttributeConfig{}, ServiceInstanceIDResourceAttributeConfig{}, ServiceNameResourceAttributeConfig{}, ServiceNamespaceResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}
@@ -804,62 +804,62 @@ func TestPostgresqlSequentialScansMetricsConfig_Validate(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }
 
-func TestPostgresqlSessionsMetricsConfig_Validate(t *testing.T) {
-	cfg := DefaultMetricsConfig().PostgresqlSessions
+func TestPostgresqlSessionActiveTimeMetricsConfig_Validate(t *testing.T) {
+	cfg := DefaultMetricsConfig().PostgresqlSessionActiveTime
 	require.NoError(t, cfg.Validate())
 
-	cfg.EnabledAttributes = []PostgresqlSessionsMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric postgresql.sessions doesn't have an attribute invalid, valid attributes: [db.namespace]")
+	cfg.EnabledAttributes = []PostgresqlSessionActiveTimeMetricAttributeKey{"invalid"}
+	require.ErrorContains(t, cfg.Validate(), "metric postgresql.session.active.time doesn't have an attribute invalid, valid attributes: [db.namespace]")
 
-	cfg = DefaultMetricsConfig().PostgresqlSessions
+	cfg = DefaultMetricsConfig().PostgresqlSessionActiveTime
 	cfg.AggregationStrategy = "invalid"
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }
 
-func TestPostgresqlSessionsActiveTimeMetricsConfig_Validate(t *testing.T) {
-	cfg := DefaultMetricsConfig().PostgresqlSessionsActiveTime
+func TestPostgresqlSessionCountMetricsConfig_Validate(t *testing.T) {
+	cfg := DefaultMetricsConfig().PostgresqlSessionCount
 	require.NoError(t, cfg.Validate())
 
-	cfg.EnabledAttributes = []PostgresqlSessionsActiveTimeMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric postgresql.sessions.active_time doesn't have an attribute invalid, valid attributes: [db.namespace]")
+	cfg.EnabledAttributes = []PostgresqlSessionCountMetricAttributeKey{"invalid"}
+	require.ErrorContains(t, cfg.Validate(), "metric postgresql.session.count doesn't have an attribute invalid, valid attributes: [db.namespace]")
 
-	cfg = DefaultMetricsConfig().PostgresqlSessionsActiveTime
+	cfg = DefaultMetricsConfig().PostgresqlSessionCount
 	cfg.AggregationStrategy = "invalid"
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }
 
-func TestPostgresqlSessionsIdleInTransactionTimeMetricsConfig_Validate(t *testing.T) {
-	cfg := DefaultMetricsConfig().PostgresqlSessionsIdleInTransactionTime
+func TestPostgresqlSessionIdleInTransactionTimeMetricsConfig_Validate(t *testing.T) {
+	cfg := DefaultMetricsConfig().PostgresqlSessionIdleInTransactionTime
 	require.NoError(t, cfg.Validate())
 
-	cfg.EnabledAttributes = []PostgresqlSessionsIdleInTransactionTimeMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric postgresql.sessions.idle_in_transaction_time doesn't have an attribute invalid, valid attributes: [db.namespace]")
+	cfg.EnabledAttributes = []PostgresqlSessionIdleInTransactionTimeMetricAttributeKey{"invalid"}
+	require.ErrorContains(t, cfg.Validate(), "metric postgresql.session.idle_in_transaction.time doesn't have an attribute invalid, valid attributes: [db.namespace]")
 
-	cfg = DefaultMetricsConfig().PostgresqlSessionsIdleInTransactionTime
+	cfg = DefaultMetricsConfig().PostgresqlSessionIdleInTransactionTime
 	cfg.AggregationStrategy = "invalid"
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }
 
-func TestPostgresqlSessionsTerminatedMetricsConfig_Validate(t *testing.T) {
-	cfg := DefaultMetricsConfig().PostgresqlSessionsTerminated
+func TestPostgresqlSessionTerminatedMetricsConfig_Validate(t *testing.T) {
+	cfg := DefaultMetricsConfig().PostgresqlSessionTerminated
 	require.NoError(t, cfg.Validate())
 
-	cfg.EnabledAttributes = []PostgresqlSessionsTerminatedMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric postgresql.sessions.terminated doesn't have an attribute invalid, valid attributes: [db.namespace, postgresql.session.termination_reason]")
+	cfg.EnabledAttributes = []PostgresqlSessionTerminatedMetricAttributeKey{"invalid"}
+	require.ErrorContains(t, cfg.Validate(), "metric postgresql.session.terminated doesn't have an attribute invalid, valid attributes: [db.namespace, postgresql.session.termination_reason]")
 
-	cfg = DefaultMetricsConfig().PostgresqlSessionsTerminated
+	cfg = DefaultMetricsConfig().PostgresqlSessionTerminated
 	cfg.AggregationStrategy = "invalid"
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }
 
-func TestPostgresqlSessionsTimeMetricsConfig_Validate(t *testing.T) {
-	cfg := DefaultMetricsConfig().PostgresqlSessionsTime
+func TestPostgresqlSessionTimeMetricsConfig_Validate(t *testing.T) {
+	cfg := DefaultMetricsConfig().PostgresqlSessionTime
 	require.NoError(t, cfg.Validate())
 
-	cfg.EnabledAttributes = []PostgresqlSessionsTimeMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric postgresql.sessions.time doesn't have an attribute invalid, valid attributes: [db.namespace]")
+	cfg.EnabledAttributes = []PostgresqlSessionTimeMetricAttributeKey{"invalid"}
+	require.ErrorContains(t, cfg.Validate(), "metric postgresql.session.time doesn't have an attribute invalid, valid attributes: [db.namespace]")
 
-	cfg = DefaultMetricsConfig().PostgresqlSessionsTime
+	cfg = DefaultMetricsConfig().PostgresqlSessionTime
 	cfg.AggregationStrategy = "invalid"
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }

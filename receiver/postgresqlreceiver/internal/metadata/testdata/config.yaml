@@ -75,19 +75,19 @@ all_set:
     postgresql.sequential_scans:
       enabled: true
       attributes: ["db.namespace","db.collection.name"]
-    postgresql.sessions:
+    postgresql.session.active.time:
       enabled: true
       attributes: ["db.namespace"]
-    postgresql.sessions.active_time:
+    postgresql.session.count:
       enabled: true
       attributes: ["db.namespace"]
-    postgresql.sessions.idle_in_transaction_time:
+    postgresql.session.idle_in_transaction.time:
       enabled: true
       attributes: ["db.namespace"]
-    postgresql.sessions.terminated:
+    postgresql.session.terminated:
       enabled: true
       attributes: ["db.namespace","postgresql.session.termination_reason"]
-    postgresql.sessions.time:
+    postgresql.session.time:
       enabled: true
       attributes: ["db.namespace"]
     postgresql.table.count:
@@ -247,19 +247,19 @@ reaggregate_set:
     postgresql.sequential_scans:
       enabled: true
       attributes: []
-    postgresql.sessions:
+    postgresql.session.active.time:
       enabled: true
       attributes: []
-    postgresql.sessions.active_time:
+    postgresql.session.count:
       enabled: true
       attributes: []
-    postgresql.sessions.idle_in_transaction_time:
+    postgresql.session.idle_in_transaction.time:
       enabled: true
       attributes: []
-    postgresql.sessions.terminated:
+    postgresql.session.terminated:
       enabled: true
       attributes: []
-    postgresql.sessions.time:
+    postgresql.session.time:
       enabled: true
       attributes: []
     postgresql.table.count:
@@ -419,19 +419,19 @@ none_set:
     postgresql.sequential_scans:
       enabled: false
       attributes: ["db.namespace","db.collection.name"]
-    postgresql.sessions:
+    postgresql.session.active.time:
       enabled: false
       attributes: ["db.namespace"]
-    postgresql.sessions.active_time:
+    postgresql.session.count:
       enabled: false
       attributes: ["db.namespace"]
-    postgresql.sessions.idle_in_transaction_time:
+    postgresql.session.idle_in_transaction.time:
       enabled: false
       attributes: ["db.namespace"]
-    postgresql.sessions.terminated:
+    postgresql.session.terminated:
       enabled: false
       attributes: ["db.namespace","postgresql.session.termination_reason"]
-    postgresql.sessions.time:
+    postgresql.session.time:
       enabled: false
       attributes: ["db.namespace"]
     postgresql.table.count:
