@@ -839,3 +839,41 @@ func TestInputKeepsReadingAfterReadError(t *testing.T) {
 		})
 	}
 }
+
+type alwaysFailReadConn struct {
+	net.PacketConn
+	reads atomic.Int64
+}
+
+func (c *alwaysFailReadConn) ReadFrom([]byte) (int, net.Addr, error) {
+	c.reads.Add(1)
+	return 0, nil, errors.New("persistent read error")
+}
+
+func TestInputBacksOffOnRepeatedReadErrors(t *testing.T) {
+	for _, async := range []bool{false, true} {
+		t.Run(fmt.Sprintf("async=%v", async), func(t *testing.T) {
+			cfg := NewConfigWithID("test_input")
+			cfg.ListenAddress = "127.0.0.1:0"
+			if async {
+				cfg.AsyncConfig = &AsyncConfig{Readers: 1, Processors: 1}
+			}
+			op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+			require.NoError(t, err)
+			udpInput := op.(*Input)
+
+			conn, err := net.ListenUDP("udp", udpInput.address)
+			require.NoError(t, err)
+			failingConn := &alwaysFailReadConn{PacketConn: conn}
+			udpInput.connection = failingConn
+			ctx, cancel := context.WithCancel(t.Context())
+			udpInput.cancel = cancel
+			udpInput.goHandleMessages(ctx)
+
+			time.Sleep(500 * time.Millisecond)
+			require.NoError(t, udpInput.Stop())
+			// Without backoff the reader retries in a tight loop and makes many thousands of reads.
+			require.Less(t, failingConn.reads.Load(), int64(10))
+		})
+	}
+}

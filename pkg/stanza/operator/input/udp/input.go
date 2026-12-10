@@ -11,7 +11,9 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"time"
 
+	"github.com/jpillora/backoff"
 	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.uber.org/zap"
 	"golang.org/x/text/encoding"
@@ -97,6 +99,7 @@ func (i *Input) readAndProcessMessages(ctx context.Context) {
 	dec := i.encoding.NewDecoder()
 	readBuffer := make([]byte, MaxUDPSize)
 	scannerBuffer := make([]byte, 0, MaxUDPSize)
+	readBackoff := newReadBackoff()
 	for {
 		message, remoteAddr, bufferLength, err := i.readMessage(readBuffer)
 		message = i.removeTrailingCharactersAndNULsFromBuffer(message, bufferLength)
@@ -107,9 +110,11 @@ func (i *Input) readAndProcessMessages(ctx context.Context) {
 				return
 			default:
 				i.Logger().Error("Failed reading messages", zap.Error(err))
+				time.Sleep(readBackoff.Duration())
 			}
 			continue
 		}
+		readBackoff.Reset()
 
 		i.processMessage(ctx, message, remoteAddr, dec, scannerBuffer)
 	}
@@ -138,6 +143,7 @@ func (i *Input) processMessage(ctx context.Context, message []byte, remoteAddr n
 func (i *Input) readMessagesAsync(ctx context.Context) {
 	defer i.wgReader.Done()
 
+	readBackoff := newReadBackoff()
 	for {
 		readBuffer := i.readBufferPool.Get().(*[]byte) // Can't reuse the same buffer since same references would be written multiple times to the messageQueue (and cause data override of previous entries)
 		message, remoteAddr, bufferLength, err := i.readMessage(*readBuffer)
@@ -148,9 +154,11 @@ func (i *Input) readMessagesAsync(ctx context.Context) {
 				return
 			default:
 				i.Logger().Error("Failed reading messages", zap.Error(err))
+				time.Sleep(readBackoff.Duration())
 			}
 			continue
 		}
+		readBackoff.Reset()
 
 		messageAndAddr := messageAndAddress{
 			Message:       &message,
@@ -253,6 +261,11 @@ func (i *Input) handleMessage(ctx context.Context, remoteAddr net.Addr, dec *enc
 	if err != nil {
 		i.Logger().Error("Failed to write entry", zap.Error(err))
 	}
+}
+
+// newReadBackoff returns the backoff used between failed reads, matching the tcp input's accept loop.
+func newReadBackoff() *backoff.Backoff {
+	return &backoff.Backoff{Max: 3 * time.Second}
 }
 
 // readMessage will read log messages from the connection.
