@@ -106,6 +106,7 @@ For more information about the approver role, see the [community repository](htt
 - [Douglas Camata](https://github.com/douglascamata), Coralogix
 - [Dylan Strohschein](https://github.com/dyl10s), Dynatrace
 - [George Krajcsovits](https://github.com/krajorama), Grafana Labs
+- [Harshit Kushwaha](https://github.com/harshitt13), Independent
 - [Himanshu Singh](https://github.com/himanshu130700), Sumo Logic
 - [James Moessis](https://github.com/jamesmoessis), Optiver
 - [Jared Tan](https://github.com/JaredTan95), DaoCloud

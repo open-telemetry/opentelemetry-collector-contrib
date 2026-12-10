@@ -37,3 +37,11 @@ var PkgOttlFunctionsEnableExperimentalFeatureGate = featuregate.GlobalRegistry()
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/50927"),
 	featuregate.WithRegisterFromVersion("v0.163.0"),
 )
+
+var PkgOttlOtelcolEnableResourcePathsFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"pkg.ottl.otelcol.enableResourcePaths",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("Allow OTTL statements and conditions to read the collector's telemetry resource via the `otelcol.telemetry.resource` paths. When disabled, these paths are rejected."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53904"),
+	featuregate.WithRegisterFromVersion("v0.167.0"),
+)
