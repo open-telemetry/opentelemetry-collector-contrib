@@ -1211,8 +1211,9 @@ func TestGetTopQueriesSkipsBadRows(t *testing.T) {
 		{"db3", "d3", "SELECT 3", int64(7), int64(2000), int64(0), int64(0), "SELECT 3"},
 	})
 	c := &mySQLClient{client: db}
-	queries, err := c.getTopQueries(10, 60, true)
+	queries, skipped, err := c.getTopQueries(10, 60, true)
 	require.Error(t, err, "scan error for the bad row should be returned")
+	assert.Equal(t, 1, skipped, "one bad row should be counted as skipped")
 	require.Len(t, queries, 2, "the two good rows must still be returned")
 	assert.Equal(t, "db1", queries[0].schemaName)
 	assert.Equal(t, "db3", queries[1].schemaName)

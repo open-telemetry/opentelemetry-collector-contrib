@@ -1631,6 +1631,7 @@ type mockClient struct {
 	querySamplesFile             string
 	topQueriesFile               string
 	topQueriesErr                error
+	topQueriesSkipped            int
 	checkDBAvailabilityErr       error
 	checkDBAvailabilityCallCount int
 	queryExecutionTime           float64
@@ -1679,8 +1680,8 @@ func (c *queryPlanSpyClient) getQuerySamples(uint64, bool, bool) ([]querySample,
 	return c.querySamples, nil
 }
 
-func (c *queryPlanSpyClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
-	return c.topQueries, nil
+func (c *queryPlanSpyClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error) {
+	return c.topQueries, 0, nil
 }
 
 func (c *queryPlanSpyClient) explainQuery(_, _, _, _ string, _ *zap.Logger) string {
@@ -2093,11 +2094,11 @@ func (c *mockClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) 
 	return samples, nil
 }
 
-func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
+func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error) {
 	var queries []topQuery
 	file, err := os.Open(filepath.Join("testdata", "scraper", c.topQueriesFile+".txt"))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer file.Close()
 
@@ -2126,7 +2127,7 @@ func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
 		queries = append(queries, q)
 	}
 
-	return queries, c.topQueriesErr
+	return queries, c.topQueriesSkipped, c.topQueriesErr
 }
 
 func (c *mockClient) explainQuery(digestText, sampleStatement, _, _ string, _ *zap.Logger) string {
@@ -2762,8 +2763,9 @@ func TestScrapeTopQueriesPartialScanError(t *testing.T) {
 	const digest = "c16f24f908846019a741db580f6545a5933e9435a7cf1579c50794a6ca287739"
 
 	mc := &mockClient{
-		topQueriesFile: "top_queries",
-		topQueriesErr:  errors.New("scan error on row 2: value out of range"),
+		topQueriesFile:    "top_queries",
+		topQueriesErr:     errors.New("scan error on row 2: value out of range"),
+		topQueriesSkipped: 1,
 	}
 	s := newTopQueryScraper(t, mc)
 	core, observed := observer.New(zapcore.WarnLevel)
@@ -2779,6 +2781,7 @@ func TestScrapeTopQueriesPartialScanError(t *testing.T) {
 	warnLogs := observed.FilterMessage("some top query rows were skipped").All()
 	require.Len(t, warnLogs, 1, "expected one warning log for the skipped row")
 	assert.Equal(t, zapcore.WarnLevel, warnLogs[0].Level)
+	assert.Equal(t, int64(1), warnLogs[0].ContextMap()["skipped_rows"], "skipped_rows field must be present in warning")
 }
 
 // TestScrapeTopQueriesRowsExaminedSent verifies that SUM_ROWS_EXAMINED/SUM_ROWS_SENT
