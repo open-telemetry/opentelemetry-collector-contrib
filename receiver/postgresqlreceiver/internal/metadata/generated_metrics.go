@@ -2534,7 +2534,7 @@ type metricPostgresqlReplicationSlotXminAge struct {
 // init fills postgresql.replication_slot.xmin.age metric with initial data.
 func (m *metricPostgresqlReplicationSlotXminAge) init() {
 	m.data.SetName("postgresql.replication_slot.xmin.age")
-	m.data.SetDescription("The number of transactions that have started since the oldest transaction the replication slot requires the database to retain.")
+	m.data.SetDescription("The number of transaction IDs assigned since the oldest transaction the replication slot requires the database to retain.")
 	m.data.SetUnit("{transaction}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)

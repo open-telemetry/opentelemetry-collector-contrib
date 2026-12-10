@@ -428,9 +428,9 @@ The total execution time of SQL statements currently tracked by pg_stat_statemen
 
 ### postgresql.replication_slot.xmin.age
 
-The number of transactions that have started since the oldest transaction the replication slot requires the database to retain.
+The number of transaction IDs assigned since the oldest transaction the replication slot requires the database to retain.
 
-This is a count of transactions, not a duration. A slot that does not hold a value (for example a physical slot has no catalog xmin) reports no data point for it.
+This is a count of transaction IDs, not a duration. Read-only transactions do not use a transaction ID and are not counted. A slot that does not hold a value (for example a physical slot has no catalog xmin) reports no data point for it.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |

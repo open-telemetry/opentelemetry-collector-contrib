@@ -1502,7 +1502,7 @@ func TestMetricsBuilder(t *testing.T) {
 						validatedMetrics["postgresql.replication_slot.xmin.age"] = true
 						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
 						assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
-						assert.Equal(t, "The number of transactions that have started since the oldest transaction the replication slot requires the database to retain.", mi.Description())
+						assert.Equal(t, "The number of transaction IDs assigned since the oldest transaction the replication slot requires the database to retain.", mi.Description())
 						assert.Equal(t, "{transaction}", mi.Unit())
 						dp := mi.Gauge().DataPoints().At(0)
 						assert.Equal(t, start, dp.StartTimestamp())
@@ -1525,7 +1525,7 @@ func TestMetricsBuilder(t *testing.T) {
 						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
 						assert.Equal(t, 2, mi.Gauge().DataPoints().Len())
 						assert.Equal(t, ts+1, mi.Gauge().DataPoints().At(1).Timestamp())
-						assert.Equal(t, "The number of transactions that have started since the oldest transaction the replication slot requires the database to retain.", mi.Description())
+						assert.Equal(t, "The number of transaction IDs assigned since the oldest transaction the replication slot requires the database to retain.", mi.Description())
 						assert.Equal(t, "{transaction}", mi.Unit())
 						dp := mi.Gauge().DataPoints().At(0)
 						assert.Equal(t, start, dp.StartTimestamp())
