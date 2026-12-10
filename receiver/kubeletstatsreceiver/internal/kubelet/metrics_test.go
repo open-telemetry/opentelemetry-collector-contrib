@@ -4,6 +4,7 @@
 package kubelet
 
 import (
+	"context"
 	"os"
 	"testing"
 	"time"
@@ -21,20 +22,20 @@ import (
 
 type fakeRestClient struct{}
 
-func (fakeRestClient) StatsSummary() ([]byte, error) {
+func (fakeRestClient) StatsSummary(context.Context) ([]byte, error) {
 	return os.ReadFile("../../testdata/stats-summary.json")
 }
 
-func (fakeRestClient) Pods() ([]byte, error) {
+func (fakeRestClient) Pods(context.Context) ([]byte, error) {
 	return os.ReadFile("../../testdata/pods.json")
 }
 
 func TestMetricAccumulator(t *testing.T) {
 	rc := &fakeRestClient{}
 	statsProvider := NewStatsProvider(rc)
-	summary, _ := statsProvider.StatsSummary()
+	summary, _ := statsProvider.StatsSummary(t.Context())
 	metadataProvider := NewMetadataProvider(rc)
-	podsMetadata, _ := metadataProvider.Pods()
+	podsMetadata, _ := metadataProvider.Pods(t.Context())
 	k8sMetadata := NewMetadata([]MetadataLabel{MetadataLabelContainerID}, podsMetadata, NodeInfo{}, nil)
 	mbs := &metadata.MetricsBuilders{
 		NodeMetricsBuilder:      metadata.NewMetricsBuilder(metadata.NewDefaultMetricsBuilderConfig(), receivertest.NewNopSettings(metadata.Type)),
@@ -142,7 +143,7 @@ func TestMajorPageFaults(t *testing.T) {
 func TestUptime(t *testing.T) {
 	rc := &fakeRestClient{}
 	statsProvider := NewStatsProvider(rc)
-	summary, _ := statsProvider.StatsSummary()
+	summary, _ := statsProvider.StatsSummary(t.Context())
 	mgs := map[MetricGroup]bool{
 		ContainerMetricGroup: true,
 		PodMetricGroup:       true,
@@ -193,7 +194,7 @@ func TestEmitMetrics(t *testing.T) {
 func TestRlimit(t *testing.T) {
 	rc := &fakeRestClient{}
 	statsProvider := NewStatsProvider(rc)
-	summary, _ := statsProvider.StatsSummary()
+	summary, _ := statsProvider.StatsSummary(t.Context())
 	mgs := map[MetricGroup]bool{
 		NodeMetricGroup: true,
 	}
@@ -294,7 +295,7 @@ func indexedFakeMetrics(mds []pmetric.Metrics) map[string][]pmetric.Metric {
 func fakeMetrics() []pmetric.Metrics {
 	rc := &fakeRestClient{}
 	statsProvider := NewStatsProvider(rc)
-	summary, _ := statsProvider.StatsSummary()
+	summary, _ := statsProvider.StatsSummary(context.Background())
 	mgs := map[MetricGroup]bool{
 		ContainerMetricGroup: true,
 		PodMetricGroup:       true,

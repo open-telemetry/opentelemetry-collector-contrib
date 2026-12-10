@@ -7,7 +7,7 @@ change_type: enhancement
 component: receiver/kubelet_stats
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Instrument HTTP requests to the kubelet API with `otelhttp`.
+note: "Add spans and `http.client.request.duration` metrics for kubelet `/stats/summary` and `/pods` requests."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [52264]
@@ -16,8 +16,9 @@ issues: [52264]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  The collector's internal telemetry now includes spans and HTTP client metrics (for example `http.client.request.duration`)
-  for the `/stats/summary` and `/pods` requests, making failed or slow kubelet calls visible.
+  Requests to the kubelet API are now instrumented with `otelhttp` and reported in the collector's internal telemetry.
+  Each scrape emits one client span per request, parented to the scrape span, and records the request duration,
+  making failed or slow kubelet calls visible.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should mark this change as an internal change.
