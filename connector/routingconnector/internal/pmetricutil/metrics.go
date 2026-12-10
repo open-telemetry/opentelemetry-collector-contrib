@@ -342,5 +342,6 @@ func copyMetricDescription(from pmetric.Metric, to pmetric.MetricSlice) pmetric.
 	mc.SetName(from.Name())
 	mc.SetDescription(from.Description())
 	mc.SetUnit(from.Unit())
+	from.Metadata().CopyTo(mc.Metadata())
 	return mc
 }
