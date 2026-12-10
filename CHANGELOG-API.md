@@ -7,6 +7,41 @@ If you are looking for user-facing changes, check out [CHANGELOG.md](./CHANGELOG
 
 <!-- next version -->
 
+## v1.6.0/v0.167.0
+
+### 🛑 Breaking changes 🛑
+
+- `exporter/prometheus`: Remove the deprecated `add_metric_suffixes` (`Config.AddMetricSuffixes`) configuration option and the stable `exporter.prometheusexporter.DisableAddMetricSuffixes` feature gate. (#53366)
+  Use `translation_strategy` instead of `add_metric_suffixes` (for example, `translation_strategy: UnderscoreEscapingWithoutSuffixes` replaces `add_metric_suffixes: false`), and remove `exporter.prometheusexporter.DisableAddMetricSuffixes` from `--feature-gates`.
+  
+- `pkg/prometheus`: Promote the `pkg.prometheus.KeepIdentifyingResourceAttributes` feature gate to beta. (#48890)
+  `KeepIdentifyingResourceAttributesGate` is now enabled by default, changing the default `target_info` labels emitted by `exporter/prometheusexporter` and `pkg/translator/prometheusremotewrite` (`FromMetrics` and `FromMetricsV2`).
+  Pass `--feature-gates=-pkg.prometheus.KeepIdentifyingResourceAttributes` to temporarily restore the legacy stripping behavior.
+  
+- `pkg/resourcetotelemetry`: `Settings` can no longer be initialized with unkeyed struct literals. (#53368)
+- `processor/filter`: Remove the deprecated legacy `include`/`exclude` match configuration. Use OTTL conditions instead. (#47233)
+  Removed options are `spans`, `metrics.include`, `metrics.exclude`, `metrics.regexp`, `logs.include` and `logs.exclude`.
+
+### 🚩 Deprecations 🚩
+
+- `pkg/resourcetotelemetry`: Rename `Settings` to `Config` and deprecate the `Settings` type alias. (#53368)
+
+### 💡 Enhancements 💡
+
+- `exporter/awss3`: Add `s3uploader.compression_settings.level` to configure gzip, zstd, zlib, and deflate compression levels. (#53568)
+- `exporter/azure_blob`: Add `compression_settings.level` to configure gzip, zstd, zlib, and deflate compression levels. (#53568)
+- `pkg/semconvtest`: Add a WithSchemaURL option that validates against the semantic-conventions release matching the given schema URL (#52124)
+- `pkg/xcompression`: Add the `AppendFileExtension` helper for appending compression suffixes to filenames. (#53568)
+- `processor/transform`: Add `WithResourceFunctions` and `WithScopeFunctions` factory options to the experimental `xtransformprocessor` module to override the OTTL functions available in the resource and scope contexts. (#53403)
+
+### 🧰 Bug fixes 🧰
+
+- `pkg/ottl`: Fix data race in StandardFunctionGetter.Get when instantiating functions concurrently (#53461)
+- `pkg/translator/prometheusremotewrite`: Deduplicate `target_info` metrics across resources with the same `job` and `instance` labels in a batch by keeping the resource with the most recent metric timestamp. (#53545)
+- `pkg/xcompression`: Release the zstd reader's input when its lease is closed. (#53568)
+
+<!-- previous-version -->
+
 ## v1.5.0/v0.166.0
 
 ### 🛑 Breaking changes 🛑

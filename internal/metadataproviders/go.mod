@@ -7,7 +7,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.12
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.352.0
-	github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig v0.166.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig v0.167.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/otel v1.48.0
