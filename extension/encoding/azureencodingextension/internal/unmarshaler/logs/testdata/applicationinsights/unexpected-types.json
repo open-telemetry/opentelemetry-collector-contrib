@@ -8,7 +8,10 @@
       "_ResourceId": 42,
       "SeverityLevel": true,
       "Message": "Unexpected types",
-      "CustomId": 9223372036854775809
+      "CustomId": 9223372036854775809,
+      "Properties": {
+        "CustomId": "from-properties"
+      }
     },
     {
       "time": "2026-12-09T23:31:13Z",

@@ -77,6 +77,9 @@ const (
 	// cannot map parsed "properties" to attributes directly
 	attributesAzureProperties = "azure.properties"
 
+	// Prefix for a table column whose name is already taken by another attribute
+	attributeAzureColumnPrefix = "azure.column."
+
 	// OpenTelemetry attribute name for Azure Result Type,
 	// from `resultType` field in Azure Log Record
 	attributeAzureResultType = "azure.result.type"
@@ -294,8 +297,8 @@ func (r *azureLogRecordGeneric) PutCommonAttributes(attrs pcommon.Map, body pcom
 	}
 }
 
-// putColumns puts top level fields outside the common schema into attributes,
-// without overwriting attributes that are already set
+// putColumns puts top level fields outside the common schema into attributes.
+// A field whose name is already taken goes to azure.column.<name> instead
 func (r *azureLogRecordGeneric) putColumns(attrs pcommon.Map) {
 	_, _, severityMapped := r.appInsightsSeverity()
 	severityMapped = severityMapped && r.Level == nil
@@ -308,7 +311,10 @@ func (r *azureLogRecordGeneric) putColumns(attrs pcommon.Map) {
 			continue
 		}
 		if _, exists := attrs.Get(name); exists {
-			continue
+			name = attributeAzureColumnPrefix + name
+			if _, exists = attrs.Get(name); exists {
+				continue
+			}
 		}
 		putRawValue(attrs.PutEmpty(name), value)
 	}
