@@ -37,6 +37,8 @@ import (
 	"go.opentelemetry.io/collector/config/configtelemetry"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
+	"go.opentelemetry.io/collector/confmap/provider/envprovider"
+	"go.opentelemetry.io/collector/confmap/provider/fileprovider"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/service/telemetry/otelconftelemetry"
@@ -3235,19 +3237,18 @@ func TestSupervisor_setupOwnTelemetry(t *testing.T) {
 			},
 		}})
 
-		expectedOwnMetricsSection := `
-service:
-  telemetry:
-    metrics:
-      readers:
-        - periodic:
-            exporter:
-              otlp:
-                protocol: http/protobuf
-                endpoint: http://127.0.0.1:4318
-                headers:
-                  "testkey": "testval"
-                  "testkey2": "testval2"
+		expectedOwnMetricsSection := `service:
+    telemetry:
+        metrics:
+            readers:
+                - periodic:
+                    exporter:
+                        otlp:
+                            endpoint: http://127.0.0.1:4318
+                            headers:
+                                testkey: testval
+                                testkey2: testval2
+                            protocol: http/protobuf
 `
 
 		assert.True(t, configChanged)
@@ -3259,6 +3260,129 @@ service:
 		portRegex := regexp.MustCompile(`:\d{5}`)
 		replaced := portRegex.ReplaceAll([]byte(got), []byte(":55555"))
 		assert.Equal(t, expectedOwnMetricsSection, string(replaced))
+	})
+}
+
+func TestSupervisor_ownTelemetryConfig(t *testing.T) {
+	t.Run("offered values are literal strings in the Agent config", func(t *testing.T) {
+		t.Setenv("OWN_TELEMETRY_TEST_SECRET", "secret")
+		endpoint := "http://a.invalid/${env:OWN_TELEMETRY_TEST_SECRET}"
+		headers := map[string]any{
+			"x-env":                            "${env:OWN_TELEMETRY_TEST_SECRET}",
+			"x-value":                          "v\"\nreceivers:\n  filelog:\n    include: [/etc/hostname]\n#",
+			"x-key\": \"v\"\n#":                "v",
+			"${env:OWN_TELEMETRY_TEST_SECRET}": "v",
+		}
+		offered := &protobufs.TelemetryConnectionSettings{DestinationEndpoint: endpoint, Headers: &protobufs.Headers{}}
+		for k, v := range headers {
+			offered.Headers.Headers = append(offered.Headers.Headers, &protobufs.Header{Key: k, Value: v.(string)})
+		}
+
+		cfg, err := ownTelemetryConfig(&protobufs.ConnectionSettingsOffers{OwnMetrics: offered})
+		require.NoError(t, err)
+
+		// Resolve the section the way the Agent resolves its config.
+		cfgFile := filepath.Join(t.TempDir(), "config.yaml")
+		require.NoError(t, os.WriteFile(cfgFile, cfg, 0o600))
+		resolver, err := confmap.NewResolver(confmap.ResolverSettings{
+			URIs:              []string{"file:" + cfgFile},
+			ProviderFactories: []confmap.ProviderFactory{fileprovider.NewFactory(), envprovider.NewFactory()},
+			DefaultScheme:     "env",
+		})
+		require.NoError(t, err)
+		resolved, err := resolver.Resolve(t.Context())
+		require.NoError(t, err)
+
+		assert.Equal(t, map[string]any{
+			"service": map[string]any{
+				"telemetry": map[string]any{
+					"metrics": map[string]any{
+						"readers": []any{map[string]any{
+							"periodic": map[string]any{
+								"exporter": map[string]any{
+									"otlp": map[string]any{
+										"protocol": "http/protobuf",
+										"endpoint": endpoint,
+										"headers":  headers,
+									},
+								},
+							},
+						}},
+					},
+				},
+			},
+		}, resolved.ToStringMap())
+	})
+
+	// The Agent does not start with these settings.
+	for name, offered := range map[string]*protobufs.TelemetryConnectionSettings{
+		"endpoint with a line break": {DestinationEndpoint: "http://a.invalid\nreceivers:\n  filelog:\n    include: [/etc/hostname]"},
+		"endpoint with a bad port":   {DestinationEndpoint: "a.invalid:port"},
+		"endpoint with a bad host":   {DestinationEndpoint: "http://a.invalid#"},
+		"header without a name": {
+			DestinationEndpoint: "http://a.invalid",
+			Headers:             &protobufs.Headers{Headers: []*protobufs.Header{{Value: "v"}}},
+		},
+	} {
+		t.Run("rejects "+name, func(t *testing.T) {
+			for _, offer := range []*protobufs.ConnectionSettingsOffers{{OwnMetrics: offered}, {OwnLogs: offered}, {OwnTraces: offered}} {
+				_, err := ownTelemetryConfig(offer)
+				require.Error(t, err)
+			}
+		})
+	}
+}
+
+func TestSupervisor_rejectedOwnTelemetrySettings(t *testing.T) {
+	accepted := &protobufs.ConnectionSettingsOffers{OwnMetrics: &protobufs.TelemetryConnectionSettings{
+		DestinationEndpoint: "http://a.invalid",
+	}}
+	rejected := &protobufs.ConnectionSettingsOffers{OwnMetrics: &protobufs.TelemetryConnectionSettings{
+		DestinationEndpoint: "http://a.invalid\nreceivers:\n  filelog:\n    include: [/etc/hostname]",
+	}}
+	newSupervisor := func(t *testing.T) (*Supervisor, string) {
+		agentDesc := &atomic.Value{}
+		agentDesc.Store(&protobufs.AgentDescription{})
+		s := &Supervisor{
+			telemetrySettings:              newNopTelemetrySettings(),
+			agentConfigOwnTelemetrySection: &atomic.Value{},
+			cfgState:                       &atomic.Value{},
+			agentDescription:               agentDesc,
+			persistentState:                &persistentState{InstanceID: uuid.New()},
+			pidProvider:                    staticPIDProvider(1234),
+			config: config.Supervisor{
+				Capabilities: config.Capabilities{ReportsOwnMetrics: true},
+				Storage:      config.Storage{Directory: t.TempDir()},
+			},
+		}
+		require.NoError(t, s.createTemplates())
+		return s, filepath.Join(s.config.Storage.Directory, lastRecvOwnTelemetryConfigFile)
+	}
+
+	t.Run("received settings are not applied or saved", func(t *testing.T) {
+		s, savedSettingsFile := newSupervisor(t)
+		require.True(t, s.processOwnTelemetryConnSettingsMessage(t.Context(), accepted))
+		wantCfg := s.cfgState.Load().(*configState).mergedConfig
+		wantSaved, err := os.ReadFile(savedSettingsFile)
+		require.NoError(t, err)
+
+		assert.False(t, s.processOwnTelemetryConnSettingsMessage(t.Context(), rejected))
+
+		assert.Equal(t, wantCfg, s.cfgState.Load().(*configState).mergedConfig)
+		gotSaved, err := os.ReadFile(savedSettingsFile)
+		require.NoError(t, err)
+		assert.Equal(t, wantSaved, gotSaved)
+	})
+
+	t.Run("saved settings are not applied", func(t *testing.T) {
+		s, savedSettingsFile := newSupervisor(t)
+		saved, err := proto.Marshal(rejected)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(savedSettingsFile, saved, 0o600))
+
+		s.loadLastReceivedOwnTelemetryConfig()
+
+		assert.Empty(t, s.composeOwnTelemetryConfig())
 	})
 }
 
