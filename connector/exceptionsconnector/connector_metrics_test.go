@@ -382,7 +382,7 @@ func TestBuildKeyWithDimensions(t *testing.T) {
 			optionalDims: []pdatautil.Dimension{
 				{Name: "foo", Value: &defaultFoo},
 			},
-			wantKey: "ab\u0000c\u0000SPAN_KIND_UNSPECIFIED\u0000STATUS_CODE_UNSET\u0000bar",
+			wantKey: "ab\u0000c\u0000SPAN_KIND_UNSPECIFIED\u0000STATUS_CODE_UNSET\u0000foo:bar",
 		},
 		{
 			name: "neither span nor resource contains key, dim provides no default",
@@ -399,7 +399,7 @@ func TestBuildKeyWithDimensions(t *testing.T) {
 			spanAttrMap: map[string]any{
 				"foo": 99,
 			},
-			wantKey: "ab\u0000c\u0000SPAN_KIND_UNSPECIFIED\u0000STATUS_CODE_UNSET\u000099",
+			wantKey: "ab\u0000c\u0000SPAN_KIND_UNSPECIFIED\u0000STATUS_CODE_UNSET\u0000foo:99",
 		},
 		{
 			name: "resource attribute contains dimension",
@@ -409,7 +409,7 @@ func TestBuildKeyWithDimensions(t *testing.T) {
 			resourceAttrMap: map[string]any{
 				"foo": 99,
 			},
-			wantKey: "ab\u0000c\u0000SPAN_KIND_UNSPECIFIED\u0000STATUS_CODE_UNSET\u000099",
+			wantKey: "ab\u0000c\u0000SPAN_KIND_UNSPECIFIED\u0000STATUS_CODE_UNSET\u0000foo:99",
 		},
 		{
 			name: "both span and resource attribute contains dimension, should prefer span attribute",
@@ -422,7 +422,7 @@ func TestBuildKeyWithDimensions(t *testing.T) {
 			resourceAttrMap: map[string]any{
 				"foo": 99,
 			},
-			wantKey: "ab\u0000c\u0000SPAN_KIND_UNSPECIFIED\u0000STATUS_CODE_UNSET\u0000100",
+			wantKey: "ab\u0000c\u0000SPAN_KIND_UNSPECIFIED\u0000STATUS_CODE_UNSET\u0000foo:100",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -435,5 +435,33 @@ func TestBuildKeyWithDimensions(t *testing.T) {
 			buildKey(buf, "ab", span0.Name(), traceutil.SpanKindStr(span0.Kind()), traceutil.StatusCodeStr(span0.Status().Code()), true, tc.optionalDims, span0.Attributes(), pcommon.NewMap(), resAttr)
 			assert.Equal(t, tc.wantKey, buf.String())
 		})
+	}
+}
+
+func TestConnectorConsumeTracesMissingDimensionsDoNotCollide(t *testing.T) {
+	msink := &consumertest.MetricsSink{}
+	cfg := &Config{Dimensions: []Dimension{{Name: "a"}, {Name: "b"}}}
+	c := newMetricsConnector(zaptest.NewLogger(t), cfg)
+	c.metricsConsumer = msink
+
+	traces := ptrace.NewTraces()
+	rs := traces.ResourceSpans().AppendEmpty()
+	rs.Resource().Attributes().PutStr(serviceNameKey, "svc")
+	spans := rs.ScopeSpans().AppendEmpty().Spans()
+	for _, dim := range []string{"a", "b"} {
+		span := spans.AppendEmpty()
+		span.SetName("op")
+		span.Attributes().PutStr(dim, "x")
+		span.Events().AppendEmpty().SetName(eventNameExc)
+	}
+
+	require.NoError(t, c.ConsumeTraces(t.Context(), traces))
+
+	metrics := msink.AllMetrics()
+	require.Len(t, metrics, 1)
+	dps := metrics[0].ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints()
+	require.Equal(t, 2, dps.Len(), "spans with a=x and b=x must be separate series")
+	for i := 0; i < dps.Len(); i++ {
+		assert.Equal(t, int64(1), dps.At(i).IntValue())
 	}
 }

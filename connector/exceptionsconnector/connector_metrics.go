@@ -247,7 +247,8 @@ func buildKey(dest *strings.Builder, serviceName, spanName, spanKind, statusCode
 
 	for _, d := range optionalDims {
 		if v, ok := pdatautil.GetDimensionValue(d, attrSets...); ok {
-			concatDimensionValue(dest, v.AsString(), true)
+			// Include the name so a=x and b=x do not share a key when the other dimension is missing.
+			concatDimensionValue(dest, d.Name+":"+v.AsString(), true)
 		}
 	}
 }
