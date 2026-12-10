@@ -76,7 +76,7 @@ func TestLoadConfig(t *testing.T) {
 				OutputDestination:     "cloudwatch",
 				Version:               "1",
 				//nolint:staticcheck // test deprecated field
-				ResourceToTelemetrySettings: resourcetotelemetry.Settings{Enabled: true},
+				ResourceToTelemetrySettings: resourcetotelemetry.Config{Enabled: true},
 				logger:                      zap.NewNop(),
 			},
 		},
@@ -343,7 +343,7 @@ func TestIsApplicationSignalsEnabled(t *testing.T) {
 
 func TestDisableLegacyResourceToTelemetryConversionValidation(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
-	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Settings{
+	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{
 		Included: []string{"service*"},
 	}
 	assert.NoError(t, cfg.Validate())

@@ -596,6 +596,9 @@ func (c *prometheusConverter) addResourceTargetInfo(resource pcommon.Resource, s
 	}
 
 	attributes := resource.Attributes()
+	if attributes.Len() == 0 {
+		return nil
+	}
 	var identifyingAttrs []string
 	if !prometheustranslator.KeepIdentifyingResourceAttributesGate.IsEnabled() {
 		identifyingAttrs = []string{

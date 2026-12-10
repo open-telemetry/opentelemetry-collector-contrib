@@ -471,7 +471,7 @@ type metricApacheConnectionStatus struct {
 func (m *metricApacheConnectionStatus) init() {
 	m.data.SetName("apache.connection.status")
 	m.data.SetDescription("The number of connections in different asynchronous states reported by Apache's server-status.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{connection}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -1612,7 +1612,7 @@ type metricApacheWorkerStatus struct {
 func (m *metricApacheWorkerStatus) init() {
 	m.data.SetName("apache.worker.status")
 	m.data.SetDescription("The number of workers in each state.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{worker}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
