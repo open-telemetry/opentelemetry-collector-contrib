@@ -6,7 +6,12 @@ package recombine
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/entry"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/helper"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/operatortest"
 )
@@ -105,4 +110,15 @@ func TestUnmarshal(t *testing.T) {
 			},
 		},
 	}.Run(t)
+}
+
+func TestBuildRejectsNonPositiveForceFlushPeriod(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Second} {
+		cfg := NewConfig()
+		cfg.CombineField = entry.NewBodyField()
+		cfg.IsFirstEntry = "true"
+		cfg.ForceFlushTimeout = d
+		_, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+		require.ErrorContains(t, err, "'force_flush_period' must be positive")
+	}
 }
