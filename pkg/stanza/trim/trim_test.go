@@ -288,6 +288,18 @@ func TestToLengthWithTruncate(t *testing.T) {
 			},
 		},
 		{
+			// Without its newline, the remainder is dropped up to the last half of maxLength bytes,
+			// so it is not read again in full on every poll.
+			name:      "SkipUnterminatedRemainderAtEOF",
+			input:     []byte("aaaaaaaaaabbbbbbbbb"),
+			baseFunc:  splittest.ScanLinesStrict,
+			maxLength: 10,
+			steps: []splittest.Step{
+				splittest.ExpectAdvanceToken(10, "aaaaaaaaaa"),
+				splittest.ExpectAdvanceNil(4),
+			},
+		},
+		{
 			name:      "SkipRemainderLongerThanMaxLength",
 			input:     []byte("aaaaaaaaaabbbbbbbbbbbb\nnext\n"),
 			baseFunc:  splittest.ScanLinesStrict,
@@ -304,7 +316,7 @@ func TestToLengthWithTruncate(t *testing.T) {
 
 	for _, tc := range testCases {
 		skipping := false
-		splitFunc := ToLengthWithTruncate(tc.baseFunc, tc.maxLength, &skipping)
+		splitFunc := ToLengthWithTruncate(tc.baseFunc, tc.maxLength, &skipping, false)
 		t.Run(tc.name, splittest.New(splitFunc, tc.input, tc.steps...))
 	}
 }
@@ -322,7 +334,7 @@ func scanUTF16LELines(data []byte, _ bool) (int, []byte, error) {
 func TestToLengthWithTruncateKeepsEncodingAlignment(t *testing.T) {
 	// maxLength/2 is odd here, so keeping the last half of maxLength bytes would split a code unit.
 	skipping := true
-	splitFunc := ToLengthWithTruncate(scanUTF16LELines, 14, &skipping)
+	splitFunc := ToLengthWithTruncate(scanUTF16LELines, 14, &skipping, false)
 	for _, size := range []int{14, 16, 18} {
 		advance, token, err := splitFunc(make([]byte, size), false)
 		assert.NoError(t, err)
@@ -376,7 +388,7 @@ func TestToLengthWithTruncate_Scanner(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			skipping := false
-			splitFunc := ToLengthWithTruncate(bufio.ScanLines, tc.maxLength, &skipping)
+			splitFunc := ToLengthWithTruncate(bufio.ScanLines, tc.maxLength, &skipping, false)
 			scanner := bufio.NewScanner(bytes.NewReader(tc.input))
 			scanner.Split(splitFunc)
 
@@ -435,7 +447,7 @@ func TestToLengthWithTruncate_LimitedBuffer(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			skipping := false
-			splitFunc := ToLengthWithTruncate(bufio.ScanLines, tc.maxLength, &skipping)
+			splitFunc := ToLengthWithTruncate(bufio.ScanLines, tc.maxLength, &skipping, false)
 			scanner := bufio.NewScanner(bytes.NewReader(tc.input))
 			scanner.Split(splitFunc)
 			// Set buffer to exactly maxLength to simulate collector behavior
@@ -489,7 +501,7 @@ func TestToLengthWithTruncate_PositionalScanner(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			skipping := false
-			splitFunc := ToLengthWithTruncate(bufio.ScanLines, tc.maxLength, &skipping)
+			splitFunc := ToLengthWithTruncate(bufio.ScanLines, tc.maxLength, &skipping, false)
 
 			// Create a positional scanner wrapper like the collector does
 			reader := bytes.NewReader(tc.input)
@@ -590,7 +602,7 @@ func TestToLengthWithTruncate_MultilinePattern(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			skipping := false
-			splitFunc := ToLengthWithTruncate(lineStartSplitFunc, tc.maxLength, &skipping)
+			splitFunc := ToLengthWithTruncate(lineStartSplitFunc, tc.maxLength, &skipping, false)
 			scanner := bufio.NewScanner(bytes.NewReader(tc.input))
 			scanner.Split(splitFunc)
 

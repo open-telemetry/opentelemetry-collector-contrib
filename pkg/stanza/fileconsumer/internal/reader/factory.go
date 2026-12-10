@@ -171,10 +171,8 @@ func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, 
 	flushFunc := m.FlushState.Func(tokenLenFunc, f.FlushTimeout)
 	var lengthLimitedFunc bufio.SplitFunc
 	if f.TruncateOnMaxLogSize {
-		lengthLimitedFunc = trim.ToLengthWithTruncate(skipFlushWhileSkipping(flushFunc, tokenLenFunc, m), f.MaxLogSize, &m.TruncateSkipping)
-		if f.BoundaryConsumesData && m.FileType != gzipExtension {
-			lengthLimitedFunc = keepSkippingWithoutData(lengthLimitedFunc, &m.TruncateSkipping)
-		}
+		keepSkippingAtEOF := f.BoundaryConsumesData && m.FileType != gzipExtension
+		lengthLimitedFunc = trim.ToLengthWithTruncate(skipFlushWhileSkipping(flushFunc, tokenLenFunc, m), f.MaxLogSize, &m.TruncateSkipping, keepSkippingAtEOF)
 	} else {
 		lengthLimitedFunc = trim.ToLength(flushFunc, f.MaxLogSize)
 	}
@@ -213,19 +211,6 @@ func skipFlushWhileSkipping(flushFunc, splitFunc bufio.SplitFunc, m *Metadata) b
 		m.FlushState.LastDataChange = stanzatime.Now()
 		m.FlushState.LastDataLength = 0
 		return splitFunc(data, atEOF)
-	}
-}
-
-// keepSkippingWithoutData stops ToLengthWithTruncate from ending the skip when no data is left,
-// because without a boundary the truncated entry continues in the data written next.
-func keepSkippingWithoutData(splitFunc bufio.SplitFunc, skipping *bool) bufio.SplitFunc {
-	return func(data []byte, atEOF bool) (int, []byte, error) {
-		wasSkipping := *skipping
-		advance, token, err := splitFunc(data, atEOF)
-		if wasSkipping && len(data) == 0 {
-			*skipping = true
-		}
-		return advance, token, err
 	}
 }
 

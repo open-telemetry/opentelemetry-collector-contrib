@@ -436,6 +436,41 @@ func TestTokenizationTruncateAcrossPolls(t *testing.T) {
 	}
 }
 
+// TestTokenizationTruncateUnterminatedRemainder tests that a remainder that never gets its newline
+// is not read again in full on every poll.
+func TestTokenizationTruncateUnterminatedRemainder(t *testing.T) {
+	f, sink := testFactory(t, withMaxLogSize(10), withTruncateOnMaxLogSize())
+
+	temp := filetest.OpenTemp(t, t.TempDir())
+	fp, err := f.NewFingerprint(temp)
+	require.NoError(t, err)
+	r, err := f.NewReader(temp, fp)
+	require.NoError(t, err)
+
+	filetest.WriteString(t, temp, strings.Repeat("a", 15))
+	r.ReadToEnd(t.Context())
+	require.Equal(t, strings.Repeat("a", 10), string(sink.NextToken(t)))
+
+	size := int64(15)
+	for range 3 {
+		r, err = f.NewReaderFromMetadata(temp, r.Metadata)
+		require.NoError(t, err)
+		filetest.WriteString(t, temp, "bbbb")
+		size += 4
+		r.ReadToEnd(t.Context())
+		sink.ExpectNoCallsUntil(t, 10*time.Millisecond)
+		// Only the last half of max_log_size bytes, 4-byte aligned, is kept for the next poll.
+		require.LessOrEqual(t, size-r.Offset, int64(8))
+	}
+
+	r, err = f.NewReaderFromMetadata(temp, r.Metadata)
+	require.NoError(t, err)
+	filetest.WriteString(t, temp, "b\nnext\n")
+	r.ReadToEnd(t.Context())
+	require.Equal(t, "next", string(sink.NextToken(t)))
+	sink.ExpectNoCallsUntil(t, 10*time.Millisecond)
+}
+
 // TestTokenizationTruncateEmitCanceled tests that the skip state is not advanced without the offset.
 func TestTokenizationTruncateEmitCanceled(t *testing.T) {
 	f, _ := testFactory(t, withMaxLogSize(10), withTruncateOnMaxLogSize())
