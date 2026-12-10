@@ -128,7 +128,7 @@ type Config struct {
 	// at startup for its version and build flavor.
 	VersionDetection VersionDetectionSettings `mapstructure:"version_detection"`
 
-	// LoadBalance configures whether data sent will be load balanced among configured endpoints
+	// LoadBalance configures whether data sent will be load balanced among endpoints, configured or discovered.
 	// When disabled, data is routed to one host at a time, if connection fails, a new target is selected.
 	LoadBalance LoadBalanceSettings `mapstructure:"loadbalance"`
 }
