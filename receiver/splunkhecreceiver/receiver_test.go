@@ -615,6 +615,45 @@ func Test_handleReq_extendsWriteDeadlineOnProgress(t *testing.T) {
 	}
 }
 
+func TestGzipRequestAfterMalformedBody(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		handle  func(*splunkReceiver, http.ResponseWriter, *http.Request)
+		payload string
+	}{
+		{"raw", (*splunkReceiver).handleRawReq, "test log"},
+		{"event", (*splunkReceiver).handleReq, `{"event":"test log"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.ServerConfig.NetAddr.Endpoint = "localhost:0"
+			rcv, err := newReceiver(receivertest.NewNopSettings(metadata.Type), *cfg)
+			require.NoError(t, err)
+			sink := new(consumertest.LogsSink)
+			rcv.logsConsumer = sink
+
+			bad := httptest.NewRequest(http.MethodPost, "/foo", strings.NewReader("not a gzip stream"))
+			bad.Header.Set("Content-Encoding", "gzip")
+			rec := httptest.NewRecorder()
+			tt.handle(rcv, rec, bad)
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+			require.Empty(t, sink.AllLogs())
+
+			var body bytes.Buffer
+			writer := gzip.NewWriter(&body)
+			_, err = writer.Write([]byte(tt.payload))
+			require.NoError(t, err)
+			require.NoError(t, writer.Close())
+			good := httptest.NewRequest(http.MethodPost, "/foo", &body)
+			good.Header.Set("Content-Encoding", "gzip")
+			rec = httptest.NewRecorder()
+			tt.handle(rcv, rec, good)
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.Len(t, sink.AllLogs(), 1)
+		})
+	}
+}
+
 func Test_handleRawReq_extendsWriteDeadlineOnProgress(t *testing.T) {
 	config := createDefaultConfig().(*Config)
 	config.ServerConfig.NetAddr.Endpoint = "localhost:0"

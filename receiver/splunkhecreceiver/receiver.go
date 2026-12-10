@@ -4,7 +4,6 @@
 package splunkhecreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/splunkhecreceiver"
 
 import (
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/receiver"
@@ -28,6 +28,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/ackextension"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk"
 	translator "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/splunk"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/splunkhecreceiver/internal/metadata"
 )
 
@@ -87,7 +88,7 @@ type splunkReceiver struct {
 	server          *http.Server
 	shutdownWG      sync.WaitGroup
 	obsrecv         *receiverhelper.ObsReport
-	gzipReaderPool  *sync.Pool
+	gzipLeaser      xcompression.ReadLeaser
 	ackExt          ackextension.AckExtension
 }
 
@@ -115,11 +116,15 @@ func newReceiver(settings receiver.Settings, config Config) (*splunkReceiver, er
 	if err != nil {
 		return nil, err
 	}
+	gzipLeaser, err := xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
+	if err != nil {
+		return nil, err
+	}
 	r := &splunkReceiver{
-		settings:       settings,
-		config:         &config,
-		obsrecv:        obsrecv,
-		gzipReaderPool: &sync.Pool{New: func() any { return new(gzip.Reader) }},
+		settings:   settings,
+		config:     &config,
+		obsrecv:    obsrecv,
+		gzipLeaser: gzipLeaser,
 	}
 
 	return r, nil
@@ -274,20 +279,31 @@ func (r *splunkReceiver) handleRawReq(resp http.ResponseWriter, req *http.Reques
 		return
 	}
 
-	bodyReader := req.Body
-	if encoding == gzipEncoding {
-		reader := r.gzipReaderPool.Get().(*gzip.Reader)
-		err := reader.Reset(bodyReader)
-		if err != nil {
-			r.failRequest(resp, http.StatusBadRequest, errGzipReaderRespBody, err)
-			_, _ = io.ReadAll(req.Body)
-			_ = req.Body.Close()
-			return
-		}
-		bodyReader = reader
-		defer r.gzipReaderPool.Put(reader)
+	if err := r.withRequestBody(req.Body, encoding, func(body io.Reader) {
+		r.consumeRawBody(ctx, resp, req, channelID, body, encoding == gzipEncoding)
+	}); err != nil {
+		r.failRequest(resp, http.StatusBadRequest, errGzipReaderRespBody, err)
+		_, _ = io.ReadAll(req.Body)
+		_ = req.Body.Close()
 	}
+}
 
+func (r *splunkReceiver) withRequestBody(body io.Reader, encoding string, consume func(io.Reader)) error {
+	if encoding != gzipEncoding {
+		consume(body)
+		return nil
+	}
+	return r.gzipLeaser.LeaseReader(func(reader xcompression.ResettableReader) error {
+		if err := reader.Reset(body); err != nil {
+			return err
+		}
+		defer func() { _ = reader.Close() }()
+		consume(reader)
+		return nil
+	})
+}
+
+func (r *splunkReceiver) consumeRawBody(ctx context.Context, resp http.ResponseWriter, req *http.Request, channelID string, bodyReader io.Reader, compressed bool) {
 	resourceCustomizer := r.createResourceCustomizer(req)
 	query := req.URL.Query()
 	var timestamp pcommon.Timestamp
@@ -311,7 +327,9 @@ func (r *splunkReceiver) handleRawReq(resp http.ResponseWriter, req *http.Reques
 	r.extendWriteDeadline(resp)
 	consumerErr := r.logsConsumer.ConsumeLogs(ctx, ld)
 
-	_ = bodyReader.Close()
+	if !compressed {
+		_ = req.Body.Close()
+	}
 
 	if consumerErr != nil {
 		r.failRequest(resp, http.StatusInternalServerError, errInternalServerError, consumerErr)
@@ -409,8 +427,6 @@ func (r *splunkReceiver) extendWriteDeadline(resp http.ResponseWriter) {
 }
 
 func (r *splunkReceiver) handleReq(resp http.ResponseWriter, req *http.Request) {
-	ctx := req.Context()
-
 	if req.Method != http.MethodPost {
 		r.failRequest(resp, http.StatusBadRequest, invalidMethodRespBodyPostOnly, errInvalidMethod)
 		return
@@ -430,18 +446,15 @@ func (r *splunkReceiver) handleReq(resp http.ResponseWriter, req *http.Request) 
 		}
 	}
 
-	bodyReader := req.Body
-	if encoding == gzipEncoding {
-		reader := r.gzipReaderPool.Get().(*gzip.Reader)
-		err := reader.Reset(bodyReader)
-		if err != nil {
-			r.failRequest(resp, http.StatusBadRequest, errGzipReaderRespBody, err)
-			return
-		}
-		bodyReader = reader
-		defer r.gzipReaderPool.Put(reader)
+	if err := r.withRequestBody(req.Body, encoding, func(body io.Reader) {
+		r.consumeEventBody(resp, req, channelID, body)
+	}); err != nil {
+		r.failRequest(resp, http.StatusBadRequest, errGzipReaderRespBody, err)
 	}
+}
 
+func (r *splunkReceiver) consumeEventBody(resp http.ResponseWriter, req *http.Request, channelID string, bodyReader io.Reader) {
+	ctx := req.Context()
 	if req.ContentLength == 0 {
 		r.failRequest(resp, http.StatusBadRequest, noDataRespBody, nil)
 		return
