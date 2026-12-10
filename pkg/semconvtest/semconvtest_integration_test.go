@@ -264,10 +264,10 @@ func TestResolveRegistry(t *testing.T) {
 		{
 			name: "weaver version without v prefix is normalized for the floor",
 			opts: []semconvtest.WeaverOption{
-				semconvtest.WithVersion("0.28.0"),
-				semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/1.26.0"),
+				semconvtest.WithVersion("0.29.0"),
+				semconvtest.WithSchemaURL("https://opentelemetry.io/schemas/1.27.0"),
 			},
-			want: "https://github.com/open-telemetry/semantic-conventions.git@v1.26.0[model]",
+			wantErr: "minimum v1.28.0",
 		},
 		{
 			name: "latest weaver uses the newest floor",
