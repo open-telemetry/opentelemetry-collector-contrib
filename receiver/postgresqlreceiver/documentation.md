@@ -426,6 +426,39 @@ The total execution time of SQL statements currently tracked by pg_stat_statemen
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
 
+### postgresql.replication.lsn.delay
+
+The amount of WAL, in bytes, that the primary has generated but the standby has not yet reached at the given stage.
+
+The delay up to the replay stage is reported by `postgresql.replication.data_delay`. A standby that has not reported a position yet has no data point. The monitoring user must have the `pg_monitor` role, otherwise nothing is reported.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| By | Gauge | Int | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| replication_client | The IP address of the client connected to this backend. If this field is "unix", it indicates either that the client is connected via a Unix socket. | Any Str | Recommended | - |
+| postgresql.replication.stage | The point in the replication of WAL that the standby has reached. `sent` means the WAL was sent to the standby, `write` that the standby wrote it, and `flush` that the standby flushed it to disk. | Str: ``sent``, ``write``, ``flush`` | Recommended | - |
+
+### postgresql.replication.xmin.age
+
+The number of transaction IDs assigned since the oldest transaction the standby requires the primary to retain.
+
+Only standbys that use hot standby feedback report a value. A standby without it has no data point. A standby that uses a replication slot holds its xmin in the slot and reports no value here. The monitoring user must have the `pg_monitor` role, otherwise nothing is reported.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {transaction} | Gauge | Int | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| replication_client | The IP address of the client connected to this backend. If this field is "unix", it indicates either that the client is connected via a Unix socket. | Any Str | Recommended | - |
+
 ### postgresql.sequential_scans
 
 The number of sequential scans.

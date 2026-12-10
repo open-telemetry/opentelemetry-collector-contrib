@@ -226,6 +226,11 @@ attributes:
   postgresql.queryid:
     description: Hash code to identify identical normalized queries.
     type: string
+  postgresql.replication.stage:
+    description: The point in the replication of WAL that the standby has reached. `sent` means the WAL was sent to the standby, `write` that the standby wrote it, and `flush` that the standby flushed it to disk.
+    type: string
+    enum: [sent, write, flush]
+    requirement_level: recommended
   postgresql.rolname:
     description: The name of the PostgreSQL role that executed the query.
     type: string
@@ -580,6 +585,26 @@ metrics:
     gauge:
       value_type: int
     unit: By
+  postgresql.replication.lsn.delay:
+    attributes: [replication_client, postgresql.replication.stage]
+    description: The amount of WAL, in bytes, that the primary has generated but the standby has not yet reached at the given stage.
+    extended_documentation: |
+      The delay up to the replay stage is reported by `postgresql.replication.data_delay`. A standby that has not reported a position yet has no data point. The monitoring user must have the `pg_monitor` role, otherwise nothing is reported.
+    stability: development
+    enabled: false
+    unit: By
+    gauge:
+      value_type: int
+  postgresql.replication.xmin.age:
+    attributes: [replication_client]
+    description: The number of transaction IDs assigned since the oldest transaction the standby requires the primary to retain.
+    extended_documentation: |
+      Only standbys that use hot standby feedback report a value. A standby without it has no data point. A standby that uses a replication slot holds its xmin in the slot and reports no value here. The monitoring user must have the `pg_monitor` role, otherwise nothing is reported.
+    stability: development
+    enabled: false
+    unit: "{transaction}"
+    gauge:
+      value_type: int
   postgresql.rollbacks:
     enabled: true
     description: The number of rollbacks.

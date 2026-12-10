@@ -252,6 +252,36 @@ var MapAttributePostgresqlDistanceFunctionName = map[string]AttributePostgresqlD
 	"jaccard":       AttributePostgresqlDistanceFunctionNameJaccard,
 }
 
+// AttributePostgresqlReplicationStage specifies the value postgresql.replication.stage attribute.
+type AttributePostgresqlReplicationStage int
+
+const (
+	_ AttributePostgresqlReplicationStage = iota
+	AttributePostgresqlReplicationStageSent
+	AttributePostgresqlReplicationStageWrite
+	AttributePostgresqlReplicationStageFlush
+)
+
+// String returns the string representation of the AttributePostgresqlReplicationStage.
+func (av AttributePostgresqlReplicationStage) String() string {
+	switch av {
+	case AttributePostgresqlReplicationStageSent:
+		return "sent"
+	case AttributePostgresqlReplicationStageWrite:
+		return "write"
+	case AttributePostgresqlReplicationStageFlush:
+		return "flush"
+	}
+	return ""
+}
+
+// MapAttributePostgresqlReplicationStage is a helper map of string to AttributePostgresqlReplicationStage attribute value.
+var MapAttributePostgresqlReplicationStage = map[string]AttributePostgresqlReplicationStage{
+	"sent":  AttributePostgresqlReplicationStageSent,
+	"write": AttributePostgresqlReplicationStageWrite,
+	"flush": AttributePostgresqlReplicationStageFlush,
+}
+
 // AttributeSource specifies the value source attribute.
 type AttributeSource int
 
@@ -443,6 +473,14 @@ var MetricsInfo = metricsInfo{
 		Name:       "postgresql.replication.data_delay",
 		Attributes: []string{"replication_client"},
 	},
+	PostgresqlReplicationLsnDelay: metricInfo{
+		Name:       "postgresql.replication.lsn.delay",
+		Attributes: []string{"replication_client", "postgresql.replication.stage"},
+	},
+	PostgresqlReplicationXminAge: metricInfo{
+		Name:       "postgresql.replication.xmin.age",
+		Attributes: []string{"replication_client"},
+	},
 	PostgresqlRollbacks: metricInfo{
 		Name:       "postgresql.rollbacks",
 		Attributes: []string{"db.namespace"},
@@ -551,6 +589,8 @@ type metricsInfo struct {
 	PostgresqlQueryConflicts           metricInfo
 	PostgresqlQueryExecutionTime       metricInfo
 	PostgresqlReplicationDataDelay     metricInfo
+	PostgresqlReplicationLsnDelay      metricInfo
+	PostgresqlReplicationXminAge       metricInfo
 	PostgresqlRollbacks                metricInfo
 	PostgresqlRows                     metricInfo
 	PostgresqlSequentialScans          metricInfo
@@ -2484,6 +2524,191 @@ func (m *metricPostgresqlReplicationDataDelay) emit(metrics pmetric.MetricSlice)
 
 func newMetricPostgresqlReplicationDataDelay(cfg PostgresqlReplicationDataDelayMetricConfig) metricPostgresqlReplicationDataDelay {
 	m := metricPostgresqlReplicationDataDelay{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlReplicationLsnDelay struct {
+	data          pmetric.Metric                            // data buffer for generated metric.
+	config        PostgresqlReplicationLsnDelayMetricConfig // metric config provided by user.
+	capacity      int                                       // max observed number of data points added to the metric.
+	aggDataPoints []int64                                   // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                            // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills postgresql.replication.lsn.delay metric with initial data.
+func (m *metricPostgresqlReplicationLsnDelay) init() {
+	m.data.SetName("postgresql.replication.lsn.delay")
+	m.data.SetDescription("The amount of WAL, in bytes, that the primary has generated but the standby has not yet reached at the given stage.")
+	m.data.SetUnit("By")
+	m.data.SetEmptyGauge()
+	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricPostgresqlReplicationLsnDelay) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, replicationClientAttributeValue string, postgresqlReplicationStageAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlReplicationLsnDelayMetricAttributeKeyReplicationClient) {
+		dp.Attributes().PutStr("replication_client", replicationClientAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlReplicationLsnDelayMetricAttributeKeyPostgresqlReplicationStage) {
+		dp.Attributes().PutStr("postgresql.replication.stage", postgresqlReplicationStageAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Gauge().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetIntValue(dpi.IntValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.IntValue() > val {
+				dpi.SetIntValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.IntValue() < val {
+				dpi.SetIntValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetIntValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlReplicationLsnDelay) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlReplicationLsnDelay) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Gauge().DataPoints().At(i).SetIntValue(m.data.Gauge().DataPoints().At(i).IntValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlReplicationLsnDelay(cfg PostgresqlReplicationLsnDelayMetricConfig) metricPostgresqlReplicationLsnDelay {
+	m := metricPostgresqlReplicationLsnDelay{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlReplicationXminAge struct {
+	data          pmetric.Metric                           // data buffer for generated metric.
+	config        PostgresqlReplicationXminAgeMetricConfig // metric config provided by user.
+	capacity      int                                      // max observed number of data points added to the metric.
+	aggDataPoints []int64                                  // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                           // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills postgresql.replication.xmin.age metric with initial data.
+func (m *metricPostgresqlReplicationXminAge) init() {
+	m.data.SetName("postgresql.replication.xmin.age")
+	m.data.SetDescription("The number of transaction IDs assigned since the oldest transaction the standby requires the primary to retain.")
+	m.data.SetUnit("{transaction}")
+	m.data.SetEmptyGauge()
+	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricPostgresqlReplicationXminAge) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, replicationClientAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlReplicationXminAgeMetricAttributeKeyReplicationClient) {
+		dp.Attributes().PutStr("replication_client", replicationClientAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Gauge().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetIntValue(dpi.IntValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.IntValue() > val {
+				dpi.SetIntValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.IntValue() < val {
+				dpi.SetIntValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetIntValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlReplicationXminAge) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlReplicationXminAge) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Gauge().DataPoints().At(i).SetIntValue(m.data.Gauge().DataPoints().At(i).IntValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlReplicationXminAge(cfg PostgresqlReplicationXminAgeMetricConfig) metricPostgresqlReplicationXminAge {
+	m := metricPostgresqlReplicationXminAge{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -4460,6 +4685,8 @@ type MetricsBuilder struct {
 	metricPostgresqlQueryConflicts           metricPostgresqlQueryConflicts
 	metricPostgresqlQueryExecutionTime       metricPostgresqlQueryExecutionTime
 	metricPostgresqlReplicationDataDelay     metricPostgresqlReplicationDataDelay
+	metricPostgresqlReplicationLsnDelay      metricPostgresqlReplicationLsnDelay
+	metricPostgresqlReplicationXminAge       metricPostgresqlReplicationXminAge
 	metricPostgresqlRollbacks                metricPostgresqlRollbacks
 	metricPostgresqlRows                     metricPostgresqlRows
 	metricPostgresqlSequentialScans          metricPostgresqlSequentialScans
@@ -4528,6 +4755,8 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricPostgresqlQueryConflicts:           newMetricPostgresqlQueryConflicts(mbc.Metrics.PostgresqlQueryConflicts),
 		metricPostgresqlQueryExecutionTime:       newMetricPostgresqlQueryExecutionTime(mbc.Metrics.PostgresqlQueryExecutionTime),
 		metricPostgresqlReplicationDataDelay:     newMetricPostgresqlReplicationDataDelay(mbc.Metrics.PostgresqlReplicationDataDelay),
+		metricPostgresqlReplicationLsnDelay:      newMetricPostgresqlReplicationLsnDelay(mbc.Metrics.PostgresqlReplicationLsnDelay),
+		metricPostgresqlReplicationXminAge:       newMetricPostgresqlReplicationXminAge(mbc.Metrics.PostgresqlReplicationXminAge),
 		metricPostgresqlRollbacks:                newMetricPostgresqlRollbacks(mbc.Metrics.PostgresqlRollbacks),
 		metricPostgresqlRows:                     newMetricPostgresqlRows(mbc.Metrics.PostgresqlRows),
 		metricPostgresqlSequentialScans:          newMetricPostgresqlSequentialScans(mbc.Metrics.PostgresqlSequentialScans),
@@ -4703,6 +4932,8 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricPostgresqlQueryConflicts.emit(ils.Metrics())
 	mb.metricPostgresqlQueryExecutionTime.emit(ils.Metrics())
 	mb.metricPostgresqlReplicationDataDelay.emit(ils.Metrics())
+	mb.metricPostgresqlReplicationLsnDelay.emit(ils.Metrics())
+	mb.metricPostgresqlReplicationXminAge.emit(ils.Metrics())
 	mb.metricPostgresqlRollbacks.emit(ils.Metrics())
 	mb.metricPostgresqlRows.emit(ils.Metrics())
 	mb.metricPostgresqlSequentialScans.emit(ils.Metrics())
@@ -4863,6 +5094,16 @@ func (mb *MetricsBuilder) RecordPostgresqlQueryExecutionTimeDataPoint(ts pcommon
 // RecordPostgresqlReplicationDataDelayDataPoint adds a data point to postgresql.replication.data_delay metric.
 func (mb *MetricsBuilder) RecordPostgresqlReplicationDataDelayDataPoint(ts pcommon.Timestamp, val int64, replicationClientAttributeValue string) {
 	mb.metricPostgresqlReplicationDataDelay.recordDataPoint(mb.startTime, ts, val, replicationClientAttributeValue)
+}
+
+// RecordPostgresqlReplicationLsnDelayDataPoint adds a data point to postgresql.replication.lsn.delay metric.
+func (mb *MetricsBuilder) RecordPostgresqlReplicationLsnDelayDataPoint(ts pcommon.Timestamp, val int64, replicationClientAttributeValue string, postgresqlReplicationStageAttributeValue AttributePostgresqlReplicationStage) {
+	mb.metricPostgresqlReplicationLsnDelay.recordDataPoint(mb.startTime, ts, val, replicationClientAttributeValue, postgresqlReplicationStageAttributeValue.String())
+}
+
+// RecordPostgresqlReplicationXminAgeDataPoint adds a data point to postgresql.replication.xmin.age metric.
+func (mb *MetricsBuilder) RecordPostgresqlReplicationXminAgeDataPoint(ts pcommon.Timestamp, val int64, replicationClientAttributeValue string) {
+	mb.metricPostgresqlReplicationXminAge.recordDataPoint(mb.startTime, ts, val, replicationClientAttributeValue)
 }
 
 // RecordPostgresqlRollbacksDataPoint adds a data point to postgresql.rollbacks metric.

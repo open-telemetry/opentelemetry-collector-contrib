@@ -68,6 +68,7 @@ type client interface {
 	getBlocksReadByTable(ctx context.Context, db string) (map[tableIdentifier]tableIOStats, error)
 	getTableCount(ctx context.Context) (int64, error)
 	getReplicationStats(ctx context.Context) ([]replicationStats, error)
+	getReplicationDelayStats(ctx context.Context) ([]replicationDelayStats, error)
 	getLatestWalAgeSeconds(ctx context.Context) (int64, error)
 	getMaxConnections(ctx context.Context) (int64, error)
 	getIndexStats(ctx context.Context, database string) (map[indexIdentifer]indexStat, error)
@@ -1393,6 +1394,55 @@ func (c *postgreSQLClient) getReplicationStats(ctx context.Context) ([]replicati
 	}
 
 	return rs, errors
+}
+
+// replicationDelayStats holds one standby connection of pg_stat_replication. A value is not
+// valid when the standby has not reported the position, or does not use hot standby feedback.
+type replicationDelayStats struct {
+	clientAddr string
+	sentDelay  sql.NullInt64
+	writeDelay sql.NullInt64
+	flushDelay sql.NullInt64
+	xminAge    sql.NullInt64
+}
+
+// getReplicationDelayStats returns, for each standby, how many bytes of WAL it is behind at each
+// stage and the age of the xmin it holds back. The delay is measured from the current WAL
+// position, or from the last position received when the server is itself a standby.
+//
+// A role without pg_monitor (and that is not a superuser) still sees the connections, but state,
+// client_addr and the positions are NULL while backend_xmin is not. The filter on state drops
+// those rows, so the client address is never guessed and a partly hidden connection is not
+// reported.
+func (c *postgreSQLClient) getReplicationDelayStats(ctx context.Context) ([]replicationDelayStats, error) {
+	query := `WITH position AS (
+	SELECT CASE WHEN pg_is_in_recovery() THEN pg_last_wal_receive_lsn() ELSE pg_current_wal_lsn() END AS lsn
+	)
+	SELECT
+	coalesce(cast(client_addr as varchar), 'unix') AS client_addr,
+	pg_wal_lsn_diff(position.lsn, sent_lsn),
+	pg_wal_lsn_diff(position.lsn, write_lsn),
+	pg_wal_lsn_diff(position.lsn, flush_lsn),
+	age(backend_xmin)
+	FROM pg_stat_replication, position
+	WHERE state IS NOT NULL
+	`
+	rows, err := c.client.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("unable to query pg_stat_replication: %w", err)
+	}
+	defer rows.Close()
+	var stats []replicationDelayStats
+	var errs error
+	for rows.Next() {
+		var s replicationDelayStats
+		if err = rows.Scan(&s.clientAddr, &s.sentDelay, &s.writeDelay, &s.flushDelay, &s.xminAge); err != nil {
+			errs = multierr.Append(errs, err)
+			continue
+		}
+		stats = append(stats, s)
+	}
+	return stats, multierr.Append(errs, rows.Err())
 }
 
 func (c *postgreSQLClient) getLatestWalAgeSeconds(ctx context.Context) (int64, error) {

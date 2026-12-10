@@ -7,6 +7,7 @@ import (
 	"container/heap"
 	"context"
 	"crypto/fips140"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math"
@@ -288,6 +289,7 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 	p.collectBGWriterStats(ctx, now, listClient, &errs)
 	p.collectWalAge(ctx, now, listClient, &errs)
 	p.collectReplicationStats(ctx, now, listClient, &errs)
+	p.collectReplicationDelay(ctx, now, listClient, &errs)
 	p.collectMaxConnections(ctx, now, listClient, &errs)
 	p.collectServerScopedLocks(ctx, now, listClient, &errs)
 
@@ -1266,6 +1268,51 @@ func (p *postgreSQLScraper) collectReplicationStats(
 			}
 		}
 	}
+}
+
+func (p *postgreSQLScraper) replicationDelayMetricsEnabled() bool {
+	m := p.config.MetricsBuilderConfig.Metrics
+	return m.PostgresqlReplicationLsnDelay.Enabled ||
+		m.PostgresqlReplicationXminAge.Enabled
+}
+
+func (p *postgreSQLScraper) collectReplicationDelay(
+	ctx context.Context,
+	now pcommon.Timestamp,
+	client client,
+	errs *errsMux,
+) {
+	if !p.replicationDelayMetricsEnabled() {
+		return
+	}
+
+	stats, err := client.getReplicationDelayStats(ctx)
+	if err != nil {
+		errs.addPartial(err)
+		return
+	}
+	for _, s := range stats {
+		p.recordReplicationLsnDelay(now, s.sentDelay, s.clientAddr, metadata.AttributePostgresqlReplicationStageSent)
+		p.recordReplicationLsnDelay(now, s.writeDelay, s.clientAddr, metadata.AttributePostgresqlReplicationStageWrite)
+		p.recordReplicationLsnDelay(now, s.flushDelay, s.clientAddr, metadata.AttributePostgresqlReplicationStageFlush)
+		if s.xminAge.Valid {
+			p.mb.RecordPostgresqlReplicationXminAgeDataPoint(now, s.xminAge.Int64, s.clientAddr)
+		}
+	}
+}
+
+// recordReplicationLsnDelay records one stage of the delay. The delay can be slightly negative when
+// the standby reports a position the primary read just after, so it is not reported below zero.
+func (p *postgreSQLScraper) recordReplicationLsnDelay(
+	now pcommon.Timestamp,
+	delay sql.NullInt64,
+	clientAddr string,
+	stage metadata.AttributePostgresqlReplicationStage,
+) {
+	if !delay.Valid {
+		return
+	}
+	p.mb.RecordPostgresqlReplicationLsnDelayDataPoint(now, max(delay.Int64, 0), clientAddr, stage)
 }
 
 func (p *postgreSQLScraper) walAgeMetricsEnabled() bool {

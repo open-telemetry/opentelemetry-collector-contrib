@@ -85,6 +85,8 @@ func TestMetricsBuilder(t *testing.T) {
 			aggMap["postgresql.query.conflicts"] = mb.metricPostgresqlQueryConflicts.config.AggregationStrategy
 			aggMap["postgresql.query.execution.time"] = mb.metricPostgresqlQueryExecutionTime.config.AggregationStrategy
 			aggMap["postgresql.replication.data_delay"] = mb.metricPostgresqlReplicationDataDelay.config.AggregationStrategy
+			aggMap["postgresql.replication.lsn.delay"] = mb.metricPostgresqlReplicationLsnDelay.config.AggregationStrategy
+			aggMap["postgresql.replication.xmin.age"] = mb.metricPostgresqlReplicationXminAge.config.AggregationStrategy
 			aggMap["postgresql.rollbacks"] = mb.metricPostgresqlRollbacks.config.AggregationStrategy
 			aggMap["postgresql.rows"] = mb.metricPostgresqlRows.config.AggregationStrategy
 			aggMap["postgresql.sequential_scans"] = mb.metricPostgresqlSequentialScans.config.AggregationStrategy
@@ -286,6 +288,24 @@ func TestMetricsBuilder(t *testing.T) {
 				// a different timestamp is a different key: must not merge with the above.
 				mb.RecordPostgresqlReplicationDataDelayDataPoint(ts+1, 3, "replication_client-val-2")
 				assert.Equal(t, 2, mb.metricPostgresqlReplicationDataDelay.data.Gauge().DataPoints().Len())
+			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlReplicationLsnDelayDataPoint(ts, 1, "replication_client-val", AttributePostgresqlReplicationStageSent)
+			if tt.name == "reaggregate_set" {
+				mb.RecordPostgresqlReplicationLsnDelayDataPoint(ts, 3, "replication_client-val-2", AttributePostgresqlReplicationStageWrite)
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordPostgresqlReplicationLsnDelayDataPoint(ts+1, 3, "replication_client-val-2", AttributePostgresqlReplicationStageWrite)
+				assert.Equal(t, 2, mb.metricPostgresqlReplicationLsnDelay.data.Gauge().DataPoints().Len())
+			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlReplicationXminAgeDataPoint(ts, 1, "replication_client-val")
+			if tt.name == "reaggregate_set" {
+				mb.RecordPostgresqlReplicationXminAgeDataPoint(ts, 3, "replication_client-val-2")
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordPostgresqlReplicationXminAgeDataPoint(ts+1, 3, "replication_client-val-2")
+				assert.Equal(t, 2, mb.metricPostgresqlReplicationXminAge.data.Gauge().DataPoints().Len())
 			}
 			defaultMetricsCount++
 			allMetricsCount++
@@ -503,6 +523,8 @@ func TestMetricsBuilder(t *testing.T) {
 				assert.Empty(t, mb.metricPostgresqlQueryConflicts.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlQueryExecutionTime.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlReplicationDataDelay.aggDataPoints)
+				assert.Empty(t, mb.metricPostgresqlReplicationLsnDelay.aggDataPoints)
+				assert.Empty(t, mb.metricPostgresqlReplicationXminAge.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlRollbacks.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlRows.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlSequentialScans.aggDataPoints)
@@ -1473,6 +1495,95 @@ func TestMetricsBuilder(t *testing.T) {
 						assert.Equal(t, ts, dp.Timestamp())
 						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
 						switch aggMap["postgresql.replication.data_delay"] {
+						case "sum":
+							assert.Equal(t, int64(4), dp.IntValue())
+						case "avg":
+							assert.Equal(t, int64(2), dp.IntValue())
+						case "min":
+							assert.Equal(t, int64(1), dp.IntValue())
+						case "max":
+							assert.Equal(t, int64(3), dp.IntValue())
+						}
+						_, ok := dp.Attributes().Get("replication_client")
+						assert.False(t, ok)
+					}
+				case "postgresql.replication.lsn.delay":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["postgresql.replication.lsn.delay"], "Found a duplicate in the metrics slice: postgresql.replication.lsn.delay")
+						validatedMetrics["postgresql.replication.lsn.delay"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, "The amount of WAL, in bytes, that the primary has generated but the standby has not yet reached at the given stage.", mi.Description())
+						assert.Equal(t, "By", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						assert.Equal(t, int64(1), dp.IntValue())
+						replicationClientAttrVal, ok := dp.Attributes().Get("replication_client")
+						assert.True(t, ok)
+						assert.Equal(t, "replication_client-val", replicationClientAttrVal.Str())
+						postgresqlReplicationStageAttrVal, ok := dp.Attributes().Get("postgresql.replication.stage")
+						assert.True(t, ok)
+						assert.Equal(t, "sent", postgresqlReplicationStageAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["postgresql.replication.lsn.delay"], "Found a duplicate in the metrics slice: postgresql.replication.lsn.delay")
+						validatedMetrics["postgresql.replication.lsn.delay"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Gauge().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "The amount of WAL, in bytes, that the primary has generated but the standby has not yet reached at the given stage.", mi.Description())
+						assert.Equal(t, "By", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						switch aggMap["postgresql.replication.lsn.delay"] {
+						case "sum":
+							assert.Equal(t, int64(4), dp.IntValue())
+						case "avg":
+							assert.Equal(t, int64(2), dp.IntValue())
+						case "min":
+							assert.Equal(t, int64(1), dp.IntValue())
+						case "max":
+							assert.Equal(t, int64(3), dp.IntValue())
+						}
+						_, ok := dp.Attributes().Get("replication_client")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("postgresql.replication.stage")
+						assert.False(t, ok)
+					}
+				case "postgresql.replication.xmin.age":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["postgresql.replication.xmin.age"], "Found a duplicate in the metrics slice: postgresql.replication.xmin.age")
+						validatedMetrics["postgresql.replication.xmin.age"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, "The number of transaction IDs assigned since the oldest transaction the standby requires the primary to retain.", mi.Description())
+						assert.Equal(t, "{transaction}", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						assert.Equal(t, int64(1), dp.IntValue())
+						replicationClientAttrVal, ok := dp.Attributes().Get("replication_client")
+						assert.True(t, ok)
+						assert.Equal(t, "replication_client-val", replicationClientAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["postgresql.replication.xmin.age"], "Found a duplicate in the metrics slice: postgresql.replication.xmin.age")
+						validatedMetrics["postgresql.replication.xmin.age"] = true
+						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Gauge().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Gauge().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "The number of transaction IDs assigned since the oldest transaction the standby requires the primary to retain.", mi.Description())
+						assert.Equal(t, "{transaction}", mi.Unit())
+						dp := mi.Gauge().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						switch aggMap["postgresql.replication.xmin.age"] {
 						case "sum":
 							assert.Equal(t, int64(4), dp.IntValue())
 						case "avg":

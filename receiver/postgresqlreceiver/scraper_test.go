@@ -2503,6 +2503,11 @@ func (m *mockClient) getLatestWalAgeSeconds(ctx context.Context) (int64, error) 
 	return args.Get(0).(int64), args.Error(1)
 }
 
+func (m *mockClient) getReplicationDelayStats(ctx context.Context) ([]replicationDelayStats, error) {
+	args := m.Called(ctx)
+	return args.Get(0).([]replicationDelayStats), args.Error(1)
+}
+
 func (m *mockClient) getReplicationStats(ctx context.Context) ([]replicationStats, error) {
 	args := m.Called(ctx)
 	return args.Get(0).([]replicationStats), args.Error(1)
@@ -2934,6 +2939,12 @@ func TestScraperSkipsServerWideQueriesForDisabledMetrics(t *testing.T) {
 			mockMethod: "getReplicationStats",
 		},
 		{
+			// The replication delay metrics are disabled by default, so nothing needs to be turned off.
+			name:           "getReplicationDelayStats skipped when replication delay metrics are disabled",
+			disableMetrics: func(*Config) {},
+			mockMethod:     "getReplicationDelayStats",
+		},
+		{
 			name:           "getLatestWalAgeSeconds skipped when postgresql.wal.age disabled",
 			disableMetrics: func(cfg *Config) { cfg.MetricsBuilderConfig.Metrics.PostgresqlWalAge.Enabled = false },
 			mockMethod:     "getLatestWalAgeSeconds",
@@ -3119,6 +3130,9 @@ var queryGuards = []queryGuard{
 	}},
 	{"replicationMetricsEnabled", (*postgreSQLScraper).replicationMetricsEnabled, []string{
 		"PostgresqlReplicationDataDelay", "PostgresqlWalDelay", "PostgresqlWalLag",
+	}},
+	{"replicationDelayMetricsEnabled", (*postgreSQLScraper).replicationDelayMetricsEnabled, []string{
+		"PostgresqlReplicationLsnDelay", "PostgresqlReplicationXminAge",
 	}},
 }
 
@@ -3612,4 +3626,212 @@ func TestServerEndpointUnresolvedOmitsAttributes(t *testing.T) {
 
 	_, ok = res.Attributes().Get("server.port")
 	assert.False(t, ok)
+}
+
+func newReplicationDelayTestScraper(t *testing.T, enable func(*metadata.MetricsConfig)) *postgreSQLScraper {
+	t.Helper()
+	cfg := createDefaultConfig().(*Config)
+	enable(&cfg.MetricsBuilderConfig.Metrics)
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+	return scraper
+}
+
+func TestCollectReplicationDelay(t *testing.T) {
+	c := new(mockClient)
+	c.On("getReplicationDelayStats", mock.Anything).Return([]replicationDelayStats{
+		{
+			clientAddr: "10.0.0.1",
+			sentDelay:  sql.NullInt64{Int64: 300, Valid: true},
+			writeDelay: sql.NullInt64{Int64: 200, Valid: true},
+			flushDelay: sql.NullInt64{Int64: 100, Valid: true},
+			xminAge:    sql.NullInt64{Int64: 42, Valid: true},
+		},
+		{
+			// A standby that has not reported its positions and does not use hot standby feedback.
+			clientAddr: "10.0.0.2",
+		},
+		{
+			// A delay slightly below zero is reported as zero.
+			clientAddr: "unix",
+			sentDelay:  sql.NullInt64{Int64: -8, Valid: true},
+		},
+	}, nil)
+
+	scraper := newReplicationDelayTestScraper(t, func(m *metadata.MetricsConfig) {
+		m.PostgresqlReplicationLsnDelay.Enabled = true
+		m.PostgresqlReplicationXminAge.Enabled = true
+	})
+
+	var errs errsMux
+	scraper.collectReplicationDelay(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.NoError(t, errs.combine())
+
+	type point struct {
+		client string
+		stage  string
+		value  int64
+	}
+	got := map[string][]point{}
+	sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	for i := 0; i < sms.Len(); i++ {
+		metric := sms.At(i)
+		for j := 0; j < metric.Gauge().DataPoints().Len(); j++ {
+			dp := metric.Gauge().DataPoints().At(j)
+			client, _ := dp.Attributes().Get("replication_client")
+			stage, _ := dp.Attributes().Get("postgresql.replication.stage")
+			got[metric.Name()] = append(got[metric.Name()], point{client.Str(), stage.Str(), dp.IntValue()})
+		}
+	}
+
+	assert.Equal(t, map[string][]point{
+		"postgresql.replication.lsn.delay": {
+			{"10.0.0.1", "sent", 300},
+			{"10.0.0.1", "write", 200},
+			{"10.0.0.1", "flush", 100},
+			{"unix", "sent", 0},
+		},
+		"postgresql.replication.xmin.age": {{"10.0.0.1", "", 42}},
+	}, got)
+}
+
+func TestCollectReplicationDelayOnlyEnabledMetricEmitted(t *testing.T) {
+	stats := []replicationDelayStats{{
+		clientAddr: "10.0.0.1",
+		sentDelay:  sql.NullInt64{Int64: 3, Valid: true},
+		xminAge:    sql.NullInt64{Int64: 7, Valid: true},
+	}}
+
+	tests := []struct {
+		name     string
+		enable   func(*metadata.MetricsConfig)
+		expected string
+		value    int64
+	}{
+		{
+			name:     "only lsn delay",
+			enable:   func(m *metadata.MetricsConfig) { m.PostgresqlReplicationLsnDelay.Enabled = true },
+			expected: "postgresql.replication.lsn.delay",
+			value:    3,
+		},
+		{
+			name:     "only xmin age",
+			enable:   func(m *metadata.MetricsConfig) { m.PostgresqlReplicationXminAge.Enabled = true },
+			expected: "postgresql.replication.xmin.age",
+			value:    7,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := new(mockClient)
+			c.On("getReplicationDelayStats", mock.Anything).Return(stats, nil)
+			scraper := newReplicationDelayTestScraper(t, tc.enable)
+
+			var errs errsMux
+			scraper.collectReplicationDelay(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+			require.NoError(t, errs.combine())
+
+			sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+			require.Equal(t, 1, sms.Len())
+			assert.Equal(t, tc.expected, sms.At(0).Name())
+			assert.Equal(t, tc.value, sms.At(0).Gauge().DataPoints().At(0).IntValue())
+		})
+	}
+}
+
+func TestCollectReplicationDelayNoStandbys(t *testing.T) {
+	c := new(mockClient)
+	c.On("getReplicationDelayStats", mock.Anything).Return([]replicationDelayStats{}, nil)
+	scraper := newReplicationDelayTestScraper(t, func(m *metadata.MetricsConfig) { m.PostgresqlReplicationLsnDelay.Enabled = true })
+
+	var errs errsMux
+	scraper.collectReplicationDelay(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.NoError(t, errs.combine())
+	assert.Equal(t, 0, scraper.mb.Emit().ResourceMetrics().Len())
+}
+
+func TestCollectReplicationDelayError(t *testing.T) {
+	c := new(mockClient)
+	c.On("getReplicationDelayStats", mock.Anything).Return([]replicationDelayStats(nil), errors.New("some error"))
+	scraper := newReplicationDelayTestScraper(t, func(m *metadata.MetricsConfig) { m.PostgresqlReplicationXminAge.Enabled = true })
+
+	var errs errsMux
+	scraper.collectReplicationDelay(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.True(t, scrapererror.IsPartialScrapeError(errs.combine()))
+}
+
+func TestGetReplicationDelayStats(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("FROM pg_stat_replication").WillReturnRows(
+		sqlmock.NewRows([]string{"client_addr", "sent", "write", "flush", "xmin_age"}).
+			AddRow("10.0.0.1", 30, 20, 10, 5).
+			AddRow("unix", nil, nil, nil, nil),
+	)
+
+	stats, err := c.getReplicationDelayStats(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []replicationDelayStats{
+		{
+			clientAddr: "10.0.0.1",
+			sentDelay:  sql.NullInt64{Int64: 30, Valid: true},
+			writeDelay: sql.NullInt64{Int64: 20, Valid: true},
+			flushDelay: sql.NullInt64{Int64: 10, Valid: true},
+			xminAge:    sql.NullInt64{Int64: 5, Valid: true},
+		},
+		{clientAddr: "unix"},
+	}, stats)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestGetReplicationDelayStatsQuery(t *testing.T) {
+	db, mockDB, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	// The position falls back to the last received WAL on a server that is itself a standby,
+	// where pg_current_wal_lsn() raises an error.
+	mockDB.ExpectQuery(`(?s)pg_is_in_recovery\(\).*pg_last_wal_receive_lsn\(\).*pg_current_wal_lsn\(\).*` +
+		`sent_lsn.*write_lsn.*flush_lsn.*age\(backend_xmin\).*FROM pg_stat_replication.*WHERE state IS NOT NULL`).
+		WillReturnRows(sqlmock.NewRows([]string{"client_addr", "sent", "write", "flush", "xmin_age"}))
+
+	stats, err := c.getReplicationDelayStats(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, stats)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestGetReplicationDelayStatsQueryError(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("FROM pg_stat_replication").WillReturnError(errors.New("permission denied"))
+
+	stats, err := c.getReplicationDelayStats(t.Context())
+	require.ErrorContains(t, err, "unable to query pg_stat_replication")
+	require.Nil(t, stats)
+}
+
+func TestGetReplicationDelayStatsScanErrorKeepsValidRows(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("FROM pg_stat_replication").WillReturnRows(
+		sqlmock.NewRows([]string{"client_addr", "sent", "write", "flush", "xmin_age"}).
+			AddRow("bad", "not-a-number", nil, nil, nil).
+			AddRow("good", 1, nil, nil, nil),
+	)
+
+	stats, err := c.getReplicationDelayStats(t.Context())
+	require.Error(t, err)
+	require.Len(t, stats, 1)
+	assert.Equal(t, "good", stats[0].clientAddr)
 }
