@@ -1296,9 +1296,7 @@ func (p *postgreSQLScraper) collectWalAge(
 }
 
 func (p *postgreSQLScraper) replicationSlotMetricsEnabled() bool {
-	m := p.config.MetricsBuilderConfig.Metrics
-	return m.PostgresqlReplicationSlotXminAge.Enabled ||
-		m.PostgresqlReplicationSlotCatalogXminAge.Enabled
+	return p.config.MetricsBuilderConfig.Metrics.PostgresqlReplicationSlotXminAge.Enabled
 }
 
 func (p *postgreSQLScraper) collectReplicationSlots(
@@ -1322,10 +1320,10 @@ func (p *postgreSQLScraper) collectReplicationSlots(
 			slotType = metadata.AttributePostgresqlReplicationSlotTypeLogical
 		}
 		if s.xminAge.Valid {
-			p.mb.RecordPostgresqlReplicationSlotXminAgeDataPoint(now, s.xminAge.Int64, s.name, slotType)
+			p.mb.RecordPostgresqlReplicationSlotXminAgeDataPoint(now, s.xminAge.Int64, s.name, slotType, false)
 		}
 		if s.catalogXminAge.Valid {
-			p.mb.RecordPostgresqlReplicationSlotCatalogXminAgeDataPoint(now, s.catalogXminAge.Int64, s.name, slotType)
+			p.mb.RecordPostgresqlReplicationSlotXminAgeDataPoint(now, s.catalogXminAge.Int64, s.name, slotType, true)
 		}
 	}
 }

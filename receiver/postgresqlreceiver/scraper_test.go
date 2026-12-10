@@ -3132,7 +3132,7 @@ var queryGuards = []queryGuard{
 		"PostgresqlReplicationDataDelay", "PostgresqlWalDelay", "PostgresqlWalLag",
 	}},
 	{"replicationSlotMetricsEnabled", (*postgreSQLScraper).replicationSlotMetricsEnabled, []string{
-		"PostgresqlReplicationSlotCatalogXminAge", "PostgresqlReplicationSlotXminAge",
+		"PostgresqlReplicationSlotXminAge",
 	}},
 }
 
@@ -3641,14 +3641,18 @@ func TestCollectReplicationSlots(t *testing.T) {
 		{
 			name:           "cdc_1",
 			slotType:       "logical",
+			xminAge:        sql.NullInt64{Int64: 5, Valid: true},
 			catalogXminAge: sql.NullInt64{Int64: 7, Valid: true},
+		},
+		{
+			// A slot that holds neither value reports nothing.
+			name:     "idle_1",
+			slotType: "logical",
 		},
 	}, nil)
 
 	cfg := createDefaultConfig().(*Config)
-	m := &cfg.MetricsBuilderConfig.Metrics
-	m.PostgresqlReplicationSlotXminAge.Enabled = true
-	m.PostgresqlReplicationSlotCatalogXminAge.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlReplicationSlotXminAge.Enabled = true
 	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
@@ -3657,9 +3661,10 @@ func TestCollectReplicationSlots(t *testing.T) {
 	require.NoError(t, errs.combine())
 
 	type point struct {
-		slot   string
-		slotTy string
-		value  int64
+		slot    string
+		slotTy  string
+		catalog bool
+		value   int64
 	}
 	got := map[string][]point{}
 	sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
@@ -3669,13 +3674,17 @@ func TestCollectReplicationSlots(t *testing.T) {
 			dp := metric.Gauge().DataPoints().At(j)
 			slot, _ := dp.Attributes().Get("postgresql.replication_slot.name")
 			slotTy, _ := dp.Attributes().Get("postgresql.replication_slot.type")
-			got[metric.Name()] = append(got[metric.Name()], point{slot.Str(), slotTy.Str(), dp.IntValue()})
+			catalog, _ := dp.Attributes().Get("postgresql.replication_slot.catalog")
+			got[metric.Name()] = append(got[metric.Name()], point{slot.Str(), slotTy.Str(), catalog.Bool(), dp.IntValue()})
 		}
 	}
 
 	assert.Equal(t, map[string][]point{
-		"postgresql.replication_slot.xmin_age":         {{"standby_1", "physical", 11}},
-		"postgresql.replication_slot.catalog_xmin_age": {{"cdc_1", "logical", 7}},
+		"postgresql.replication_slot.xmin.age": {
+			{"standby_1", "physical", false, 11},
+			{"cdc_1", "logical", false, 5},
+			{"cdc_1", "logical", true, 7},
+		},
 	}, got)
 }
 
@@ -3713,7 +3722,7 @@ func TestGetReplicationSlotStats(t *testing.T) {
 	require.NoError(t, mockDB.ExpectationsWereMet())
 }
 
-func TestCollectReplicationSlotsOnlyEnabledMetricsEmitted(t *testing.T) {
+func TestCollectReplicationSlotsOneMetricForBothValues(t *testing.T) {
 	c := new(mockClient)
 	c.On("getReplicationSlotStats", mock.Anything).Return([]replicationSlotStats{{
 		name:           "cdc_1",
@@ -3733,8 +3742,18 @@ func TestCollectReplicationSlotsOnlyEnabledMetricsEmitted(t *testing.T) {
 
 	sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
 	require.Equal(t, 1, sms.Len())
-	assert.Equal(t, "postgresql.replication_slot.xmin_age", sms.At(0).Name())
-	assert.Equal(t, int64(1), sms.At(0).Gauge().DataPoints().At(0).IntValue())
+	assert.Equal(t, "postgresql.replication_slot.xmin.age", sms.At(0).Name())
+	dps := sms.At(0).Gauge().DataPoints()
+	require.Equal(t, 2, dps.Len())
+	for i := 0; i < dps.Len(); i++ {
+		catalog, ok := dps.At(i).Attributes().Get("postgresql.replication_slot.catalog")
+		require.True(t, ok)
+		if catalog.Bool() {
+			assert.Equal(t, int64(2), dps.At(i).IntValue())
+		} else {
+			assert.Equal(t, int64(1), dps.At(i).IntValue())
+		}
+	}
 }
 
 func TestCollectReplicationSlotsNoSlots(t *testing.T) {

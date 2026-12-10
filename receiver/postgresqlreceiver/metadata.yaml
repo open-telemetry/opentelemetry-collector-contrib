@@ -226,6 +226,10 @@ attributes:
   postgresql.queryid:
     description: Hash code to identify identical normalized queries.
     type: string
+  postgresql.replication_slot.catalog:
+    description: Whether the value is for the catalog xmin of the replication slot (true) or for its data xmin (false).
+    type: bool
+    requirement_level: recommended
   postgresql.replication_slot.name:
     description: The name of the replication slot.
     type: string
@@ -589,21 +593,11 @@ metrics:
     gauge:
       value_type: int
     unit: By
-  postgresql.replication_slot.catalog_xmin_age:
-    attributes: [postgresql.replication_slot.name, postgresql.replication_slot.type]
-    description: The age of the oldest catalog transaction this replication slot requires the database to retain.
+  postgresql.replication_slot.xmin.age:
+    attributes: [postgresql.replication_slot.name, postgresql.replication_slot.type, postgresql.replication_slot.catalog]
+    description: The number of transactions that have started since the oldest transaction the replication slot requires the database to retain.
     extended_documentation: |
-      Collected from `pg_replication_slots`. Slots that do not hold the value (for example a physical slot has no catalog xmin) report no data point.
-    stability: development
-    enabled: false
-    unit: "{transaction}"
-    gauge:
-      value_type: int
-  postgresql.replication_slot.xmin_age:
-    attributes: [postgresql.replication_slot.name, postgresql.replication_slot.type]
-    description: The age of the oldest transaction this replication slot requires the database to retain.
-    extended_documentation: |
-      Collected from `pg_replication_slots`. Slots that do not hold the value (for example a physical slot has no catalog xmin) report no data point.
+      This is a count of transactions, not a duration. A slot that does not hold a value (for example a physical slot has no catalog xmin) reports no data point for it.
     stability: development
     enabled: false
     unit: "{transaction}"

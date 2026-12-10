@@ -426,28 +426,11 @@ The total execution time of SQL statements currently tracked by pg_stat_statemen
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | Recommended | - |
 
-### postgresql.replication_slot.catalog_xmin_age
+### postgresql.replication_slot.xmin.age
 
-The age of the oldest catalog transaction this replication slot requires the database to retain.
+The number of transactions that have started since the oldest transaction the replication slot requires the database to retain.
 
-Collected from `pg_replication_slots`. Slots that do not hold the value (for example a physical slot has no catalog xmin) report no data point.
-
-| Unit | Metric Type | Value Type | Stability |
-| ---- | ----------- | ---------- | --------- |
-| {transaction} | Gauge | Int | Development |
-
-#### Attributes
-
-| Name | Description | Values | Requirement Level | Semantic Convention |
-| ---- | ----------- | ------ | ----------------- | ------------------- |
-| postgresql.replication_slot.name | The name of the replication slot. | Any Str | Recommended | - |
-| postgresql.replication_slot.type | The type of the replication slot. | Str: ``physical``, ``logical`` | Recommended | - |
-
-### postgresql.replication_slot.xmin_age
-
-The age of the oldest transaction this replication slot requires the database to retain.
-
-Collected from `pg_replication_slots`. Slots that do not hold the value (for example a physical slot has no catalog xmin) report no data point.
+This is a count of transactions, not a duration. A slot that does not hold a value (for example a physical slot has no catalog xmin) reports no data point for it.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
@@ -459,6 +442,7 @@ Collected from `pg_replication_slots`. Slots that do not hold the value (for exa
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | postgresql.replication_slot.name | The name of the replication slot. | Any Str | Recommended | - |
 | postgresql.replication_slot.type | The type of the replication slot. | Str: ``physical``, ``logical`` | Recommended | - |
+| postgresql.replication_slot.catalog | Whether the value is for the catalog xmin of the replication slot (true) or for its data xmin (false). | Any Bool | Recommended | - |
 
 ### postgresql.sequential_scans
 

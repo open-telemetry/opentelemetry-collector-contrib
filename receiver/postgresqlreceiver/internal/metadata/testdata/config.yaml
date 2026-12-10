@@ -63,12 +63,9 @@ all_set:
     postgresql.replication.data_delay:
       enabled: true
       attributes: ["replication_client"]
-    postgresql.replication_slot.catalog_xmin_age:
+    postgresql.replication_slot.xmin.age:
       enabled: true
-      attributes: ["postgresql.replication_slot.name","postgresql.replication_slot.type"]
-    postgresql.replication_slot.xmin_age:
-      enabled: true
-      attributes: ["postgresql.replication_slot.name","postgresql.replication_slot.type"]
+      attributes: ["postgresql.replication_slot.name","postgresql.replication_slot.type","postgresql.replication_slot.catalog"]
     postgresql.rollbacks:
       enabled: true
       attributes: ["db.namespace"]
@@ -223,10 +220,7 @@ reaggregate_set:
     postgresql.replication.data_delay:
       enabled: true
       attributes: []
-    postgresql.replication_slot.catalog_xmin_age:
-      enabled: true
-      attributes: []
-    postgresql.replication_slot.xmin_age:
+    postgresql.replication_slot.xmin.age:
       enabled: true
       attributes: []
     postgresql.rollbacks:
@@ -383,12 +377,9 @@ none_set:
     postgresql.replication.data_delay:
       enabled: false
       attributes: ["replication_client"]
-    postgresql.replication_slot.catalog_xmin_age:
+    postgresql.replication_slot.xmin.age:
       enabled: false
-      attributes: ["postgresql.replication_slot.name","postgresql.replication_slot.type"]
-    postgresql.replication_slot.xmin_age:
-      enabled: false
-      attributes: ["postgresql.replication_slot.name","postgresql.replication_slot.type"]
+      attributes: ["postgresql.replication_slot.name","postgresql.replication_slot.type","postgresql.replication_slot.catalog"]
     postgresql.rollbacks:
       enabled: false
       attributes: ["db.namespace"]
