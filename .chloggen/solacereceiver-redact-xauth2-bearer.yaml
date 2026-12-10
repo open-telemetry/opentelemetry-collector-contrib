@@ -1,6 +1,6 @@
 change_type: bug_fix
 
-component: solacereceiver
+component: receiver/solace
 
 note: Redact the SASL XOAUTH2 bearer token in printed and marshaled configuration
 
