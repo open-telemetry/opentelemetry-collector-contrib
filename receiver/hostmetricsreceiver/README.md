@@ -47,20 +47,20 @@ host_metrics:
 
 The available scrapers are:
 
-| Scraper      | Supported OSs                | Description                                            |
-|--------------| ---------------------------- | ------------------------------------------------------ |
-| [cpu]        | All                          | CPU utilization metrics                                |
-| [disk]       | All                          | Disk I/O metrics                                       |
-| [filesystem] | All                          | File System utilization metrics                        |
-| [hardware]   | Linux                        | Hardware sensor metrics (temperature)          |
-| [load]       | All                          | CPU load metrics                                       |
-| [memory]     | All                          | Memory utilization metrics                             |
-| [network]    | All                          | Network interface I/O metrics & TCP connection metrics |
-| [nfs]        | Linux                        | NFS server and client metrics                          |
-| [paging]     | All                          | Paging/Swap space utilization and I/O metrics          |
-| [processes]  | Linux, Mac, FreeBSD, OpenBSD | Process count metrics                                  |
-| [process]    | Linux, Windows, Mac, FreeBSD | Per process CPU, Memory, and Disk I/O metrics          |
-| [system]     | Linux, Windows, Mac          | Miscellaneous system metrics                           |
+| Scraper      | Supported OSs                                      | Description                                            |
+|--------------|----------------------------------------------------|--------------------------------------------------------|
+| [cpu]        | All                                                | CPU utilization metrics                                |
+| [disk]       | All                                                | Disk I/O metrics                                       |
+| [filesystem] | All                                                | File System utilization metrics                        |
+| [hardware]   | Linux                                              | Hardware sensor metrics (temperature)                  |
+| [load]       | All                                                | CPU load metrics                                       |
+| [memory]     | All                                                | Memory utilization metrics                             |
+| [network]    | All                                                | Network interface I/O metrics & TCP connection metrics |
+| [nfs]        | Linux                                              | NFS server and client metrics                          |
+| [paging]     | All                                                | Paging/Swap space utilization and I/O metrics          |
+| [processes]  | Linux, Mac, FreeBSD, OpenBSD                       | Process count metrics                                  |
+| [process]    | Linux, Windows, Mac, AIX, FreeBSD, Android         | Per process CPU, Memory, and Disk I/O metrics          |
+| [system]     | Linux, Windows, Mac, AIX, FreeBSD, OpenBSD, NetBSD | Miscellaneous system metrics                           |
 
 [cpu]: ./internal/scraper/cpuscraper/documentation.md
 [disk]: ./internal/scraper/diskscraper/documentation.md
