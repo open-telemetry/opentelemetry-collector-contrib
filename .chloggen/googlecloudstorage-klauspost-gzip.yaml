@@ -1,5 +1,0 @@
-change_type: enhancement
-component: exporter/google_cloud_storage
-note: Use `klauspost/compress` for gzip compression, which reduces compression time.
-issues: [53568]
-change_logs: [user]
