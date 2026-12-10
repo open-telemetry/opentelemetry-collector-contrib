@@ -240,7 +240,7 @@ func (*storageExporter) Capabilities() consumer.Capabilities {
 func (s *storageExporter) ConsumeLogs(ctx context.Context, ld plog.Logs) error {
 	buf, err := s.logsMarshaler.MarshalLogs(ld)
 	if err != nil {
-		return fmt.Errorf("failed to marshal logs: %w", err)
+		return consumererror.NewPermanent(fmt.Errorf("failed to marshal logs: %w", err))
 	}
 
 	attributePartition := ""
@@ -257,7 +257,7 @@ func (s *storageExporter) ConsumeLogs(ctx context.Context, ld plog.Logs) error {
 func (s *storageExporter) ConsumeTraces(ctx context.Context, td ptrace.Traces) error {
 	buf, err := s.tracesMarshaler.MarshalTraces(td)
 	if err != nil {
-		return fmt.Errorf("failed to marshal traces: %w", err)
+		return consumererror.NewPermanent(fmt.Errorf("failed to marshal traces: %w", err))
 	}
 
 	attributePartition := ""
@@ -274,7 +274,7 @@ func (s *storageExporter) ConsumeTraces(ctx context.Context, td ptrace.Traces) e
 func (s *storageExporter) ConsumeMetrics(ctx context.Context, md pmetric.Metrics) error {
 	buf, err := s.metricsMarshaler.MarshalMetrics(md)
 	if err != nil {
-		return fmt.Errorf("failed to marshal metrics: %w", err)
+		return consumererror.NewPermanent(fmt.Errorf("failed to marshal metrics: %w", err))
 	}
 
 	attributePartition := ""
@@ -379,22 +379,27 @@ func (s *storageExporter) uploadFile(ctx context.Context, content []byte, attrib
 	)
 
 	writer := s.bucketHandle.Object(filename).NewWriter(ctx)
-	defer func() {
-		err = writer.Close()
-		if err != nil {
-			s.logger.Error(
-				"Failed to close file writer",
-				zap.Error(err),
-				zap.String("filename", filename),
-				zap.String("bucket", s.cfg.Bucket.Name),
-			)
+	_, err = writer.Write(compressedContent)
+	// Close must always be called to release the writer. Small payloads are
+	// buffered, so server-side failures are usually only reported by Close.
+	// If Write already failed, Close reports the same failure.
+	if closeErr := writer.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		s.logger.Error(
+			"Failed to upload file",
+			zap.Error(err),
+			zap.String("filename", filename),
+			zap.String("bucket", s.cfg.Bucket.Name),
+		)
+		err = fmt.Errorf("failed to write to file: %w", err)
+		// A canceled or expired context says nothing about the payload, so
+		// leave it retryable.
+		if !storage.ShouldRetry(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			err = consumererror.NewPermanent(err)
 		}
-	}()
-	if _, err = writer.Write(compressedContent); err != nil {
-		if !storage.ShouldRetry(err) {
-			return consumererror.NewPermanent(fmt.Errorf("failed to write to file: %w", err))
-		}
-		return fmt.Errorf("failed to write to file: %w", err)
+		return err
 	}
 	s.logger.Info(
 		"New file uploaded",
