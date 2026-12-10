@@ -141,6 +141,7 @@ extension/ackextension
 extension/asapauthextension
 internal/aws/proxy
 extension/awsproxy
+extension/awssecretsmanagerextension
 extension/azureauthextension
 extension/cgroupruntimeextension
 extension/datadogextension

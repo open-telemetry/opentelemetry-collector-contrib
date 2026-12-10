@@ -94,6 +94,7 @@ body:
       - extension/ack
       - extension/asapauth
       - extension/awsproxy
+      - extension/awssecretsmanager
       - extension/azureauth
       - extension/basicauth
       - extension/bearertokenauth
