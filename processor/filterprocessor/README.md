@@ -103,14 +103,6 @@ The filter processor also allows configuring an optional field, `error_mode`, wh
 | silent     | The processor ignores errors returned by conditions, does not log them, and continues on to the next condition.                        |
 | propagate  | The processor returns the error up the pipeline.  This will result in the payload being dropped from the collector.                    |
 
-#### Feature Gate
-
-##### `processor.filter.defaultErrorModeIgnore`
-
-The `processor.filter.defaultErrorModeIgnore` [feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md#collector-feature-gates) changes the default `error_mode` of the filter processor from `propagate` to `ignore`.
-This gate is currently in `stable` (always enabled). The default `error_mode` is `ignore` and can no longer be reverted via this gate.
-The gate will be removed in v0.159.0.
-
 ### Basic Config
 
 The basic configuration style allows you to configure OTTL conditions as a flat, OR-ed list, without worrying about extra configurations.
@@ -338,7 +330,7 @@ In addition, the processor defines a few of its own functions:
 `HasAttrKeyOnDatapoint(key)`
 
 Returns `true` if the given key appears in the attribute map of any datapoint on a metric.
-`key` must be a string. You must use the `metrics.metric` context.
+`key` must be a string. You must use the `metric` context.
 
 Examples:
 
@@ -348,9 +340,10 @@ Examples:
 # Drops metrics containing the 'bad.metric' attribute key
 filter/keep_good_metrics:
   error_mode: ignore
-  metrics:
-    metric:
-      - HasAttrKeyOnDatapoint("bad.metric")
+  metric_conditions:
+    - context: metric
+      conditions:
+        - HasAttrKeyOnDatapoint("bad.metric")
 ```
 
 #### HasAttrOnDatapoint
@@ -358,7 +351,7 @@ filter/keep_good_metrics:
 `HasAttrOnDatapoint(key, value)`
 
 Returns `true` if the given key and value appears in the attribute map of any datapoint on a metric.
-`key` and `value` must both be strings. If the value of the attribute on the datapoint is not a string, `value` will be compared to `""`. You must use the `metrics.metric` context.
+`key` and `value` must both be strings. If the value of the attribute on the datapoint is not a string, `value` will be compared to `""`. You must use the `metric` context.
 
 Examples:
 
@@ -368,14 +361,16 @@ Examples:
 # Drops metrics containing the 'bad.metric' attribute key and 'true' value
 filter/keep_good_metrics:
   error_mode: ignore
-  metrics:
-    metric:
-      - HasAttrOnDatapoint("bad.metric", "true")
+  metric_conditions:
+    - context: metric
+      conditions:
+        - HasAttrOnDatapoint("bad.metric", "true")
 ```
 
 ## Legacy Configuration
 
-The following configuration options are deprecated and will be removed in a future release. Please migrate to the new `*_conditions` format.
+The following per-signal configuration options are deprecated. They are still supported, but the processor
+logs a warning at startup when any of them is used. Please migrate to the `*_conditions` options shown below.
 
 | Deprecated Config    | Migrate To                                  |
 |----------------------|---------------------------------------------|

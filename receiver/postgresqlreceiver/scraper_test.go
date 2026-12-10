@@ -22,9 +22,9 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/tj/assert"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confignet"
@@ -711,6 +711,7 @@ var querySampleColumns = []string{
 	querySampleColumnQueryID,
 	querySampleColumnPID,
 	querySampleColumnApplicationName,
+	querySampleColumnBackendType,
 	querySampleColumnQueryStartTimestamp,
 	querySampleColumnState,
 	querySampleColumnQuery,
@@ -790,6 +791,7 @@ func TestScrapeQuerySample(t *testing.T) {
 		querySampleColumnQueryID:              "123131231231",
 		querySampleColumnPID:                  "1450",
 		querySampleColumnApplicationName:      "receiver",
+		querySampleColumnBackendType:          "client backend",
 		querySampleColumnQueryStartTimestamp:  "123445.123",
 		querySampleColumnState:                "idle",
 		querySampleColumnQuery:                "select * from pg_stat_activity where id = 32",
@@ -837,6 +839,7 @@ func TestScrapeQuerySampleSemconv(t *testing.T) {
 		querySampleColumnQueryID:              "123131231231",
 		querySampleColumnPID:                  "1450",
 		querySampleColumnApplicationName:      "receiver",
+		querySampleColumnBackendType:          "client backend",
 		querySampleColumnQueryStartTimestamp:  "123445.123",
 		querySampleColumnState:                "idle",
 		querySampleColumnQuery:                "select * from pg_stat_activity where id = 32",
@@ -931,6 +934,7 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 				"limit":                int64(50),
 				"newestQueryTimestamp": 999999.555,
 				"excludedDatabases":    "",
+				"excludedUsers":        "",
 			},
 		},
 		{
@@ -939,6 +943,7 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 				"limit":                int64(10),
 				"newestQueryTimestamp": float64(0),
 				"excludedDatabases":    "",
+				"excludedUsers":        "",
 			},
 		},
 		{
@@ -947,9 +952,21 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 				"limit":                int64(10),
 				"newestQueryTimestamp": float64(0),
 				"excludedDatabases":    quoteDatabaseList([]string{"rdsadmin", "template0"}),
+				"excludedUsers":        "",
 			},
 			// COALESCE keeps NULL datname rows (background workers) that a bare NOT IN would drop.
 			expectedClause: "AND COALESCE(sa.datname, '') NOT IN ('rdsadmin','template0')",
+		},
+		{
+			name: "renders excluded users filter",
+			params: map[string]any{
+				"limit":                int64(10),
+				"newestQueryTimestamp": float64(0),
+				"excludedDatabases":    "",
+				"excludedUsers":        quoteDatabaseList([]string{"otel_monitor", "o'brien"}),
+			},
+			// COALESCE keeps NULL usename rows (background workers) that a bare NOT IN would drop.
+			expectedClause: "AND COALESCE(sa.usename, '') NOT IN ('otel_monitor','o''brien')",
 		},
 	}
 
@@ -975,6 +992,7 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 			// Narrow match: the template has an unrelated sa.pid NOT IN (...) subquery.
 			if tc.expectedClause == "" {
 				assert.NotContains(t, rendered, "sa.datname, '') NOT IN (", "no database filter should be emitted without excludes")
+				assert.NotContains(t, rendered, "sa.usename, '') NOT IN (", "no user filter should be emitted without excludes")
 			} else {
 				assert.Contains(t, rendered, tc.expectedClause)
 			}
@@ -988,6 +1006,7 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 	tests := []struct {
 		name           string
 		excludes       []string
+		excludedUsers  []string
 		expectedClause string
 	}{
 		{
@@ -999,6 +1018,11 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 			excludes:       []string{"rdsadmin", "azure_maintenance"},
 			expectedClause: "AND datname NOT IN ('rdsadmin','azure_maintenance')",
 		},
+		{
+			name:           "excluded users are filtered server side",
+			excludedUsers:  []string{"otel_monitor", "o'brien"},
+			expectedClause: "AND COALESCE(rolname, '') NOT IN ('otel_monitor','o''brien')",
+		},
 	}
 
 	for _, tc := range tests {
@@ -1007,6 +1031,7 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 			err := tmpl.Execute(&buf, map[string]any{
 				"limit":             int64(10),
 				"excludedDatabases": quoteDatabaseList(tc.excludes),
+				"excludedUsers":     quoteDatabaseList(tc.excludedUsers),
 			})
 			require.NoError(t, err)
 
@@ -1015,6 +1040,7 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 
 			if tc.expectedClause == "" {
 				assert.NotContains(t, rendered, "datname NOT IN (", "no database filter should be emitted without excludes")
+				assert.NotContains(t, rendered, "rolname, '') NOT IN (", "no user filter should be emitted without excludes")
 			} else {
 				assert.Contains(t, rendered, tc.expectedClause)
 			}
@@ -2272,7 +2298,7 @@ func TestStart_VersionDetectionConnectFailure(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
-	assert.Equal(t, "", scraper.dbVersion)
+	assert.Empty(t, scraper.dbVersion)
 	assert.Equal(t, 1, logs.FilterMessage("failed to connect for version detection. db.system.version will not be set").Len())
 }
 
@@ -2292,7 +2318,7 @@ func TestStart_VersionDetectionQueryFailure(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
-	assert.Equal(t, "", scraper.dbVersion)
+	assert.Empty(t, scraper.dbVersion)
 	assert.Equal(t, 1, logs.FilterMessage("failed to detect PostgreSQL version. db.system.version will not be set").Len())
 	factory.AssertExpectations(t)
 	versionClient.AssertExpectations(t)
@@ -2347,7 +2373,7 @@ func (*mockClient) explainQuery(context.Context, string, string, *zap.Logger) (s
 }
 
 // getTopQuery implements client.
-func (*mockClient) getTopQuery(context.Context, int64, []string, *zap.Logger) ([]map[string]any, error) {
+func (*mockClient) getTopQuery(context.Context, int64, []string, []string, *zap.Logger) ([]map[string]any, error) {
 	panic("unimplemented")
 }
 
@@ -2381,7 +2407,7 @@ func (m *recordingClientFactory) getClient(ctx context.Context, database string)
 }
 
 // getQuerySamples implements client.
-func (*mockClient) getQuerySamples(context.Context, int64, float64, []string, *zap.Logger) ([]map[string]any, float64, error) {
+func (*mockClient) getQuerySamples(context.Context, int64, float64, []string, []string, *zap.Logger) ([]map[string]any, float64, error) {
 	panic("this should not be invoked")
 }
 
@@ -3302,7 +3328,7 @@ func TestNewPostgreSQLScraperSemconvServiceInstanceID(t *testing.T) {
 	require.NoError(t, err)
 
 	seed := net.JoinHostPort(hostname, "5432")
-	expected := uuid.NewSHA1(otelNamespaceUUID, []byte(seed)).String()
+	expected := newServiceInstanceID(seed)
 	assert.Equal(t, expected, scraper.serviceInstanceID)
 }
 
@@ -3324,7 +3350,7 @@ func TestNewPostgreSQLScraperSemconvUnixServiceInstanceID(t *testing.T) {
 	require.NoError(t, err)
 
 	seed := strings.Join([]string{"unix", hostname, "/var/run/postgresql/.s.PGSQL.5432"}, "\x00")
-	expected := uuid.NewSHA1(otelNamespaceUUID, []byte(seed)).String()
+	expected := newServiceInstanceID(seed)
 	assert.Equal(t, expected, scraper.serviceInstanceID)
 }
 
@@ -3334,7 +3360,7 @@ func TestSetupSemconvResourceBuilder(t *testing.T) {
 
 	cfg := createDefaultConfig().(*Config)
 	cfg.AddrConfig.Endpoint = "127.0.0.1:5432"
-	serviceInstanceID := uuid.NewSHA1(otelNamespaceUUID, []byte("collector-host:5432")).String()
+	serviceInstanceID := newServiceInstanceID("collector-host:5432")
 	scraper := &postgreSQLScraper{
 		logger:            zap.NewNop(),
 		config:            cfg,

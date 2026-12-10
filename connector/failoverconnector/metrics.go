@@ -17,8 +17,8 @@ type metricsRouter struct {
 	*baseFailoverRouter[consumer.Metrics]
 }
 
-func newMetricsRouter(provider consumerProvider[consumer.Metrics], cfg *Config, logger *zap.Logger) (*metricsRouter, error) {
-	failover, err := newBaseFailoverRouter(provider, cfg, logger)
+func newMetricsRouter(provider consumerProvider[consumer.Metrics], cfg *Config, set connector.Settings) (*metricsRouter, error) {
+	failover, err := newBaseFailoverRouter(provider, cfg, set)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +50,13 @@ func (f *metricsRouter) consumeByHealthyPipeline(ctx context.Context, md pmetric
 			return errNoValidPipeline
 		}
 
-		if err := tc.ConsumeMetrics(ctx, md); err != nil {
+		// Preserve the original data for later attempts.
+		data := md
+		if tc.Capabilities().MutatesData {
+			data = pmetric.NewMetrics()
+			md.CopyTo(data)
+		}
+		if err := tc.ConsumeMetrics(ctx, data); err != nil {
 			if f.shouldFailoverOnError(err) {
 				f.reportConsumerError(idx, err)
 				continue
@@ -67,7 +73,12 @@ func (f *metricsRouter) sampleRetryConsumers(ctx context.Context, md pmetric.Met
 	stableIndex := f.pS.CurrentPipeline()
 	for i := range stableIndex {
 		consumer := f.getConsumerAtIndex(i)
-		err := consumer.ConsumeMetrics(ctx, md)
+		data := md
+		if consumer.Capabilities().MutatesData {
+			data = pmetric.NewMetrics()
+			md.CopyTo(data)
+		}
+		err := consumer.ConsumeMetrics(ctx, data)
 		// if the returned error is not considered as failure
 		// reset the pipeline to healthy
 		if err == nil || !f.shouldFailoverOnError(err) {
@@ -110,7 +121,7 @@ func newMetricsToMetrics(set connector.Settings, cfg component.Config, metrics c
 		return nil, errors.New("consumer is not of type MetricsRouter")
 	}
 
-	failover, err := newMetricsRouter(mr.Consumer, config, set.Logger)
+	failover, err := newMetricsRouter(mr.Consumer, config, set)
 	if err != nil {
 		return nil, err
 	}

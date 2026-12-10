@@ -39,4 +39,10 @@ type DataPoint interface {
 	DocCount() uint64
 	HasMappingHint(elasticsearch.MappingHint) bool
 	Metric() pmetric.Metric
+	Temporality() string
+	Exemplars() pmetric.ExemplarSlice
+}
+
+func (hm HistogramMapping) String() string {
+	return [...]string{"TDigest", "Raw", "Exponential", "AggregateMetricDouble"}[hm]
 }

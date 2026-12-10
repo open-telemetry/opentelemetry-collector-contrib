@@ -4,7 +4,6 @@
 package prometheusreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver"
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,6 +23,7 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/apiserver"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/sharedpromconfig"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/targetallocator"
 )
 
@@ -186,12 +186,7 @@ func copyStaticConfig(dst *PromConfig, src any) {
 }
 
 func reloadPromConfig(dst *PromConfig, src any) error {
-	yamlOut, err := yaml.MarshalWithOptions(
-		src,
-		yaml.CustomMarshaler(func(s commonconfig.Secret) ([]byte, error) {
-			return json.Marshal(string(s))
-		}),
-	)
+	yamlOut, err := yaml.MarshalWithOptions(src, sharedpromconfig.UnredactedYAMLOptions()...)
 	if err != nil {
 		return fmt.Errorf("prometheus receiver: failed to marshal config to yaml: %w", err)
 	}
