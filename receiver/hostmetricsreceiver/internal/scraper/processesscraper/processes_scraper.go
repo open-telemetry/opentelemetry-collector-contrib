@@ -9,7 +9,6 @@ import (
 
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/load"
-	"github.com/shirou/gopsutil/v4/process"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -58,15 +57,8 @@ func newProcessesScraper(_ context.Context, settings scraper.Settings, cfg *Conf
 		settings:     settings,
 		config:       cfg,
 		getMiscStats: load.MiscWithContext,
-		getProcesses: func(ctx context.Context) ([]proc, error) {
-			ps, err := process.ProcessesWithContext(ctx)
-			ret := make([]proc, len(ps))
-			for i := range ps {
-				ret[i] = ps[i]
-			}
-			return ret, err
-		},
-		bootTime: host.BootTimeWithContext,
+		getProcesses: listProcesses,
+		bootTime:     host.BootTimeWithContext,
 	}
 }
 
