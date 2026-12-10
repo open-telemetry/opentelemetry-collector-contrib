@@ -10,6 +10,7 @@ import (
 	"hash/fnv"
 	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -274,10 +275,11 @@ func (p *isolationForestProcessor) processFeatures(features map[string][]float64
 		return 0.0, false, ""
 	}
 
-	// Combine all features into a single feature vector
+	// Combine all features into a single feature vector, in sorted key order so
+	// every sample has the same layout.
 	var combinedFeatures []float64
-	for _, featureVector := range features {
-		combinedFeatures = append(combinedFeatures, featureVector...)
+	for _, name := range slices.Sorted(maps.Keys(features)) {
+		combinedFeatures = append(combinedFeatures, features[name]...)
 	}
 
 	if len(combinedFeatures) == 0 {
