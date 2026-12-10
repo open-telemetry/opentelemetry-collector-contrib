@@ -40,6 +40,26 @@ func createTestResourceLogs() plog.Logs {
 	return rl
 }
 
+func TestUnrollAllocations(t *testing.T) {
+	p := &unrollProcessor{cfg: createDefaultConfig().(*Config)}
+	ctx := t.Context()
+	allocs := func(size int) float64 {
+		return testing.AllocsPerRun(5, func() {
+			logs := plog.NewLogs()
+			body := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetEmptySlice()
+			for i := range size {
+				body.AppendEmpty().SetEmptyMap().PutInt("value", int64(i))
+			}
+			_, err := p.ProcessLogs(ctx, logs)
+			require.NoError(t, err)
+		})
+	}
+
+	// Quadrupling the number of elements should grow allocations roughly linearly.
+	small := allocs(8)
+	require.Less(t, allocs(32), 5*small)
+}
+
 func TestProcessor(t *testing.T) {
 	for _, test := range []struct {
 		name      string
