@@ -195,17 +195,13 @@ type MessageMarking struct {
 	// If true, the messages are marked after the pipeline execution
 	After bool `mapstructure:"after"`
 
-	// If false, only the successfully processed messages are marked. This only applies
-	// to non-permanent errors. It has no impact if After is set to false.
-	// Note: this can block the entire partition in case a message processing returns
-	// a non-permanent error.
+	// OnError allows marking records with retryable failures. It has no effect
+	// if After is false.
 	OnError bool `mapstructure:"on_error"`
 
-	// If false, only the successfully processed messages are marked. This only applies
-	// to permanent errors. It has no impact if After is set to false.
-	// Default value inherits from OnError for backward compatibility.
-	// Note: this can block the entire partition in case a message processing returns
-	// a permanent error.
+	// OnPermanentError allows marking records with permanent failures. Records
+	// with both kinds of failure also require OnError. It has no effect if After
+	// is false and defaults to the value of OnError.
 	OnPermanentError bool `mapstructure:"on_permanent_error"`
 }
 
