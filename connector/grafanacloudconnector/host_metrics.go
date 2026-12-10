@@ -40,11 +40,16 @@ func (h *hostMetrics) count() int {
 	return len(h.hosts)
 }
 
+// metrics builds the host info metric from the hosts recorded so far and
+// clears them in the same critical section, so a host added during a flush
+// is kept for the next one.
 func (h *hostMetrics) metrics() (*pmetric.Metrics, int) {
-	h.mutex.RLock()
-	defer h.mutex.RUnlock()
+	h.mutex.Lock()
+	hosts := h.hosts
+	h.hosts = make(map[string]struct{})
+	h.mutex.Unlock()
 
-	count := len(h.hosts)
+	count := len(hosts)
 	var pm *pmetric.Metrics
 
 	if count > 0 {
@@ -59,7 +64,7 @@ func (h *hostMetrics) metrics() (*pmetric.Metrics, int) {
 
 		dps.EnsureCapacity(count)
 		timestamp := pcommon.NewTimestampFromTime(time.Now())
-		for k := range h.hosts {
+		for k := range hosts {
 			dpCalls := dps.AppendEmpty()
 			dpCalls.SetStartTimestamp(timestamp)
 			dpCalls.SetTimestamp(timestamp)
@@ -69,10 +74,4 @@ func (h *hostMetrics) metrics() (*pmetric.Metrics, int) {
 	}
 
 	return pm, count
-}
-
-func (h *hostMetrics) reset() {
-	h.mutex.Lock()
-	defer h.mutex.Unlock()
-	h.hosts = make(map[string]struct{})
 }

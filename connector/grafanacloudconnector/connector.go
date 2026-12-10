@@ -129,7 +129,6 @@ func (c *connectorImp) flush(ctx context.Context) error {
 
 	metrics, count := c.hostMetrics.metrics()
 	if count > 0 {
-		c.hostMetrics.reset()
 		c.logger.Debug("Flushing metrics", zap.Int("count", count))
 		c.telemetryBuilder.GrafanacloudDatapointCount.Add(ctx, int64(metrics.DataPointCount()))
 		err = c.metricsConsumer.ConsumeMetrics(ctx, *metrics)

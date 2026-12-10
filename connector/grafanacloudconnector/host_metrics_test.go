@@ -44,7 +44,6 @@ func TestHostMetrics(t *testing.T) {
 			}
 
 			metrics, count := hm.metrics()
-			hm.reset()
 			require.Equal(t, tc.expectedHostCount, count)
 			if metrics != nil {
 				require.Equal(t, tc.expectedMetricCount, metrics.MetricCount())
