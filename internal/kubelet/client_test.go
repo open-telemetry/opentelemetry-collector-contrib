@@ -23,7 +23,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configtls"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
 	"k8s.io/client-go/tools/clientcmd"
 
@@ -556,4 +561,51 @@ func TestGetWithContextDeadlineInterruptsStalledRequest(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("server handler was not released after client cancellation")
 	}
+}
+
+func TestClientWithTelemetrySettings(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("hello"))
+	}))
+	defer server.Close()
+
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	spans := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+	set := componenttest.NewNopTelemetrySettings()
+	set.MeterProvider = mp
+	set.TracerProvider = tp
+
+	p, err := NewClientProvider(server.URL, &ClientConfig{
+		APIConfig: k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeNone},
+	}, zap.NewNop(), WithTelemetrySettings(set))
+	require.NoError(t, err)
+	client, err := p.BuildClient()
+	require.NoError(t, err)
+
+	resp, err := client.Get("/pods")
+	require.NoError(t, err)
+	require.Equal(t, []byte("hello"), resp)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &rm))
+	var names []string
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			names = append(names, m.Name)
+		}
+	}
+	assert.Contains(t, names, "http.client.request.duration")
+	assert.Len(t, spans.Ended(), 1)
+}
+
+func TestClientWithoutTelemetrySettings(t *testing.T) {
+	p, err := NewClientProvider("localhost:10255", &ClientConfig{
+		APIConfig: k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeNone},
+	}, zap.NewNop())
+	require.NoError(t, err)
+	client, err := p.BuildClient()
+	require.NoError(t, err)
+	assert.IsType(t, &http.Transport{}, client.(*clientImpl).httpClient.Transport)
 }
