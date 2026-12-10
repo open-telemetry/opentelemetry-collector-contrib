@@ -136,11 +136,17 @@ func (c *Config) Validate() error {
 
 func (i *MetricInfo) validateAttributes() error {
 	tmp := pcommon.NewValueEmpty()
+	seen := make(map[string]struct{}, len(i.Attributes))
 
 	for _, attr := range i.Attributes {
 		if attr.Key == "" {
 			return errors.New("attribute key missing")
 		}
+		// A repeated key makes every count skip, since the collected attributes never reach len(Attributes).
+		if _, ok := seen[attr.Key]; ok {
+			return fmt.Errorf("duplicate attribute key %q", attr.Key)
+		}
+		seen[attr.Key] = struct{}{}
 
 		if err := tmp.FromRaw(attr.DefaultValue); err != nil {
 			return fmt.Errorf("invalid default value specified for attribute %s", attr.Key)

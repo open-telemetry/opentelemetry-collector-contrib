@@ -599,6 +599,17 @@ func TestConfigErrors(t *testing.T) {
 			},
 			expect: fmt.Sprintf("profiles condition: metric %q: 1:9: condition has invalid syntax", defaultMetricNameProfiles),
 		},
+		{
+			name: "duplicate_attribute_key_span",
+			input: &Config{
+				Spans: map[string]MetricInfo{
+					defaultMetricNameSpans: {
+						Attributes: []AttributeConfig{{Key: "env"}, {Key: "env"}},
+					},
+				},
+			},
+			expect: fmt.Sprintf("spans attributes: metric %q: duplicate attribute key \"env\"", defaultMetricNameSpans),
+		},
 	}
 
 	for _, tc := range testCases {
