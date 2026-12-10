@@ -5,10 +5,15 @@ package maxmind // import "github.com/open-telemetry/opentelemetry-collector-con
 
 import (
 	"context"
+	"net/netip"
+	"sync/atomic"
 
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/processor"
+	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/sharedcomponent"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/geoipprocessor/internal/provider"
 )
 
@@ -31,7 +36,50 @@ func (*Factory) CreateDefaultConfig() provider.Config {
 func (*Factory) CreateGeoIPProvider(_ context.Context, set processor.Settings, cfg provider.Config) (provider.GeoIPProvider, error) {
 	maxMindConfig := cfg.(*Config)
 	if maxMindConfig.Download.HasValue() {
-		return newMaxMindDownloadProvider(maxMindConfig.Download.Get(), set), nil
+		downloadCfg := maxMindConfig.Download.Get()
+		sc := downloadProviders.GetOrAdd(downloadCfg, func() component.Component {
+			return &refCountedDownloadProvider{maxMindDownloadProvider: newMaxMindDownloadProvider(downloadCfg, set)}
+		})
+		sc.Unwrap().(*refCountedDownloadProvider).refs.Add(1)
+		return &sharedDownloadProvider{SharedComponent: sc}, nil
 	}
 	return newMaxMindProvider(maxMindConfig)
+}
+
+// downloadProviders the download provider should be shared for all processor instances in a collector.
+// This will avoid downloading a database multiple times.
+// The key is the *DownloadConfig.
+var downloadProviders = sharedcomponent.NewSharedComponents()
+
+// refCountedDownloadProvider counts the sharedDownloadProviders that use a
+// maxMindDownloadProvider.
+// This avoids race conditions during shutdown when the provider is closed
+// while another pipeline is still using it.
+type refCountedDownloadProvider struct {
+	*maxMindDownloadProvider
+	refs atomic.Int32
+}
+
+// sharedDownloadProvider is a provider.GeoIPProvider for a shared
+// maxMindDownloadProvider. Start runs only once.
+// Close shuts down the shared provider only when the last pipeline closes it.
+type sharedDownloadProvider struct {
+	*sharedcomponent.SharedComponent
+	closed atomic.Bool
+}
+
+// Location implements provider.GeoIPProvider. It delegates to the shared maxMindDownloadProvider.
+func (s *sharedDownloadProvider) Location(ctx context.Context, addr netip.Addr) (attribute.Set, error) {
+	return s.Unwrap().(*refCountedDownloadProvider).Location(ctx, addr)
+}
+
+// Close implements provider.GeoIPProvider.
+// It decrements the reference count and shuts down the shared provider
+// only when the last pipeline closes it.
+func (s *sharedDownloadProvider) Close(ctx context.Context) error {
+	// Only the first Close of this pipeline releases its reference.
+	if s.closed.Swap(true) || s.Unwrap().(*refCountedDownloadProvider).refs.Add(-1) > 0 {
+		return nil
+	}
+	return s.Shutdown(ctx)
 }
