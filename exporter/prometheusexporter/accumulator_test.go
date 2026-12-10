@@ -1117,6 +1117,70 @@ func TestAccumulateExponentialHistogramZeroThresholds(t *testing.T) {
 		// Sum
 		require.InDelta(t, 15.0, dp.Sum(), 1e-12)
 	})
+
+	// Bucket index k at scale s covers (2^(k*2^-s), 2^((k+1)*2^-s)].
+	for _, tc := range []struct {
+		name          string
+		scale, posOff int32
+		pos           []uint64
+		zeroThreshold float64
+		wantOff       int32
+		wantPos       []uint64
+		wantZeroCount uint64
+	}{
+		{
+			// Buckets (1, 4] and (4, 16] both end above the threshold 3.
+			name:          "NegativeScale",
+			scale:         -1,
+			posOff:        0,
+			pos:           []uint64{1, 1},
+			zeroThreshold: 3,
+			wantOff:       0,
+			wantPos:       []uint64{1, 1},
+			wantZeroCount: 0,
+		},
+		{
+			// Buckets -4..-1 end at 2^-0.75, 2^-0.5, 2^-0.25 and 1, all within the threshold 1.
+			name:          "PositiveScale",
+			scale:         2,
+			posOff:        -4,
+			pos:           []uint64{1, 1, 1, 1, 1},
+			zeroThreshold: 1,
+			wantOff:       0,
+			wantPos:       []uint64{1},
+			wantZeroCount: 4,
+		},
+	} {
+		t.Run("FilterBucketsAt"+tc.name, func(t *testing.T) {
+			startTs := time.Now().Add(-6 * time.Second)
+			ts1 := time.Now().Add(-5 * time.Second)
+			ts2 := time.Now().Add(-4 * time.Second)
+
+			rm := pmetric.NewResourceMetrics()
+			ilm := rm.ScopeMetrics().AppendEmpty()
+			ilm.Scope().SetName("test")
+
+			var total uint64
+			for _, c := range tc.pos {
+				total += c
+			}
+			appendDeltaNativeWithZeroThreshold(startTs, ts1, tc.scale, tc.posOff, tc.pos, 0, nil, 0, total, 10.0, 0, ilm.Metrics())
+			m2 := appendDeltaNativeWithZeroThreshold(ts1, ts2, tc.scale, 0, nil, 0, nil, 0, 0, 0, tc.zeroThreshold, ilm.Metrics())
+
+			a := newAccumulator(zap.NewNop(), 1*time.Hour).(*lastValueAccumulator)
+			require.Equal(t, 2, a.Accumulate(rm))
+
+			sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), m2.ExponentialHistogram().DataPoints().At(0).Attributes(), pcommon.NewMap())
+			got, ok := a.registeredMetrics.Load(sig)
+			require.True(t, ok)
+			dp := got.(*accumulatedValue).value.ExponentialHistogram().DataPoints().At(0)
+
+			require.Equal(t, tc.wantZeroCount, dp.ZeroCount())
+			require.Equal(t, tc.wantOff, dp.Positive().Offset())
+			require.Equal(t, tc.wantPos, dp.Positive().BucketCounts().AsRaw())
+			require.Equal(t, total, dp.Count())
+		})
+	}
 }
 
 func TestTimeseriesSignatureNotMutating(t *testing.T) {

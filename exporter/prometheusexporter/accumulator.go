@@ -633,9 +633,8 @@ func mergeHistogramExemplars(bounds []float64, older, newer, dest pmetric.Exempl
 
 // calculateBucketUpperBound calculates the upper bound for an exponential histogram bucket
 func calculateBucketUpperBound(scale, offset int32, index int) float64 {
-	// For exponential histograms with base = 2:
-	// Upper bound = 2^(scale + offset + index + 1)
-	return math.Pow(2, float64(scale+offset+int32(index)+1))
+	// Bucket k covers (base^k, base^(k+1)] with base = 2^(2^-scale).
+	return math.Exp2(float64(offset+int32(index)+1) * math.Exp2(-float64(scale)))
 }
 
 // filterBucketsForZeroThreshold filters buckets that fall below the zero threshold
