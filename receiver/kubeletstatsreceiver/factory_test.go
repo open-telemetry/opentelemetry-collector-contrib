@@ -97,7 +97,7 @@ func TestCreateMetricsInstrumentsKubeletRequests(t *testing.T) {
 
 	cfg := createDefaultConfig().(*Config)
 	cfg.TCPAddrConfig.Endpoint = server.URL
-	cfg.ClientConfig.APIConfig.AuthType = k8sconfig.AuthTypeNone
+	cfg.ClientConfig.AuthType = k8sconfig.AuthTypeNone
 	cfg.ControllerConfig.CollectionInterval = 10 * time.Millisecond
 	// Needs pod metadata, so /pods is requested as well.
 	cfg.ExtraMetadataLabels = []kubelet.MetadataLabel{kubelet.MetadataLabelContainerID}
