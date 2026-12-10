@@ -62,6 +62,18 @@ func newFilterSpansProcessor(set processor.Settings, cfg *Config) (*filterSpanPr
 	}
 
 	if cfg.Traces.ResourceConditions != nil || cfg.Traces.SpanConditions != nil || cfg.Traces.SpanEventConditions != nil {
+		var deprecatedKeys []string
+		if cfg.Traces.ResourceConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "traces.resource")
+		}
+		if cfg.Traces.SpanConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "traces.span")
+		}
+		if cfg.Traces.SpanEventConditions != nil {
+			deprecatedKeys = append(deprecatedKeys, "traces.spanevent")
+		}
+		warnDeprecatedConditions(set.Logger, "trace_conditions", deprecatedKeys)
+
 		if cfg.Traces.ResourceConditions != nil {
 			fsp.skipResourceExpr, err = filterottl.NewBoolExprForResource(cfg.Traces.ResourceConditions, cfg.resourceFunctions, cfg.ErrorMode, set.TelemetrySettings)
 			if err != nil {
