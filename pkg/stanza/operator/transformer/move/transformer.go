@@ -33,5 +33,10 @@ func (t *Transformer) Transform(e *entry.Entry) error {
 	if !exist {
 		return fmt.Errorf("move: field does not exist: %s", t.From.String())
 	}
-	return t.To.Set(e, val)
+	if err := t.To.Set(e, val); err != nil {
+		// Put the value back so a failed move does not drop it from the entry.
+		_ = t.From.Set(e, val)
+		return err
+	}
+	return nil
 }

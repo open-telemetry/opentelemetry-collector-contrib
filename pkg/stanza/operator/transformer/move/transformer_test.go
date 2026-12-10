@@ -519,3 +519,25 @@ func TestProcessAndBuild(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedMoveKeepsSourceField(t *testing.T) {
+	cfg := NewConfig()
+	cfg.From = entry.NewBodyField()
+	cfg.To = entry.NewAttributeField()
+	cfg.OutputIDs = []string{"fake"}
+	cfg.OnError = "send"
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+
+	fake := testutil.NewFakeOutput(t)
+	require.NoError(t, op.SetOutputs([]operator.Operator{fake}))
+	e := entry.New()
+	e.Body = "not a map"
+	require.Error(t, op.Process(t.Context(), e))
+	select {
+	case got := <-fake.Received:
+		require.Equal(t, "not a map", got.Body)
+	case <-time.After(time.Second):
+		require.FailNow(t, "Timed out waiting for entry")
+	}
+}
