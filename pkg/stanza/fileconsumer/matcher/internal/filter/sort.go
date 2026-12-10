@@ -38,47 +38,31 @@ func newRegexSortOption(regexKey string, parseFunc parseFunc, compareFunc compar
 }
 
 func (o regexSortOption) apply(items []*item) ([]*item, error) {
-	// Special case where sort.Slice will not run the 'less' func.
-	// We still need to ensure it parses in order to ensure the file should be included.
-	if len(items) == 1 {
-		_, err := o.parseFunc(items[0].captures[o.regexKey])
+	// Parse every item up front so unparsable items are always dropped, regardless of the order sort.Slice compares them in.
+	type parsedItem struct {
+		item  *item
+		value any
+	}
+	parsed := make([]parsedItem, 0, len(items))
+	var errs error
+	for _, it := range items {
+		val, err := o.parseFunc(it.captures[o.regexKey])
 		if err != nil {
-			return []*item{}, err
+			errs = multierr.Append(errs, err)
+			continue
 		}
-		return items, nil
+		parsed = append(parsed, parsedItem{item: it, value: val})
 	}
 
-	sort.Slice(items, func(i, j int) bool {
-		// Parse both values before checking for errors
-		valI, errI := o.parseFunc(items[i].captures[o.regexKey])
-		valJ, errJ := o.parseFunc(items[j].captures[o.regexKey])
-		if errI != nil && errJ != nil {
-			items[i].err = errI
-			items[j].err = errJ
-			return true // Sort i to the top of the slice
-		}
-		if errI != nil {
-			items[i].err = errI
-			return true // Sort i to top of the slice
-		}
-		if errJ != nil {
-			return false // Sort j to top of the slice
-		}
-		return o.compareFunc(valI, valJ)
+	sort.Slice(parsed, func(i, j int) bool {
+		return o.compareFunc(parsed[i].value, parsed[j].value)
 	})
 
-	// If there were errors, they are at the top of the slice.
-	var errs error
-	for i, it := range items {
-		if it.err == nil {
-			// No more errors, return the good items
-			return items[i:], errs
-		}
-		errs = multierr.Append(errs, it.err)
+	result := make([]*item, 0, len(parsed))
+	for _, p := range parsed {
+		result = append(result, p.item)
 	}
-
-	// All items errored, clear the slice
-	return []*item{}, errs
+	return result, errs
 }
 
 func SortNumeric(regexKey string, ascending bool) (Option, error) {
