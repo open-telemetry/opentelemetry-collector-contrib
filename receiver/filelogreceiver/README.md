@@ -80,18 +80,13 @@ adapt paths and permissions for your deployment. Patterns in `include` and `excl
 | `ordering_criteria.sort_by.regex_key` |                                      | Regular expression named capture group defined in `ordering_criteria.regex` to use for sorting.                                                                                                                                                                         |
 | `ordering_criteria.sort_by.sort_type` |                                      | Type of sorting to be performed (e.g., `numeric`, `alphabetical`, `timestamp`, `mtime`)                                                                                                                                                                         |
 | `ordering_criteria.sort_by.location`  |                                      | Relevant if `sort_type` is set to `timestamp`. Time zone used to parse the timestamp; defaults to `UTC`.                                                                                                                                                               |
-| `ordering_criteria.sort_by.layout`    |                                      | Relevant if `sort_type` is set to `timestamp`. Defines the strptime format of the timestamp being sorted.                                                                                                                                                       |
+| `ordering_criteria.sort_by.layout`    |                                      | Required if `sort_type` is set to `timestamp`. Defines the strptime format of the timestamp being sorted.                                                                                                                                                       |
 | `ordering_criteria.sort_by.ascending` |                                      | `true` sorts ascending; the default `false` sorts descending.                                                                                                                                                                                                                                                  |
 | `compression`                         |                                      | Indicate the compression format of input files. If set accordingly, files will be read using a reader that uncompresses the file before scanning its content. Options are  ``, `gzip`, or `auto`. `auto` auto-detects file compression type. Currently, gzip files are the only compressed files auto-detected, based on its headers [See RFC 1952](https://www.rfc-editor.org/rfc/rfc1952#section-2.3). `auto` option is useful when ingesting a mix of compressed and uncompressed files with the same filelogreceiver.              |
-| `polls_to_archive`                    |  `0`                                    | This settings controls the number of poll cycles to store on disk, rather than being discarded. By default, the receiver will purge the record of readers that have existed for 3 generations. Refer [archiving](#archiving) and [polling](../../pkg/stanza/fileconsumer/design.md#polling) for more details. **Note: This feature is experimental.** |
+| `polls_to_archive`                    |  `0`                                    | Number of poll cycles to retain older reader records on disk when `storage` is configured. By default, the receiver discards records after three poll generations. See [Archiving](#archiving). **This feature is experimental.** |
 | `on_truncate`                         | `ignore`                             | Behavior when a file with the same fingerprint is detected but with a smaller size (indicating a copytruncate rotation). Options are `ignore`, `read_whole_file`, or `read_new`. See [handling copytruncate rotation](#handling-copytruncate-rotation) for more details.                                                                              |
 
 Note that _by default_, no logs will be read from a file that is not actively being written to because `start_at` defaults to `end`.
-
-The embedded file input also accepts the operator fields `id` (default `file_input`), `type` (default `file_input`), and
-`output` (default: the next operator, or the receiver output if none). Keep `type: file_input`; use `operators` to
-configure parsing and transformations. An explicit `output` is a list of operator IDs and overrides the default
-connection.
 
 ### Operators
 
@@ -119,7 +114,69 @@ Sorting selects files to read; it does not guarantee ordering of emitted records
 concurrently. A positive `top_n` limits selection per group, or across all matches when `group_by` is unset. Set `top_n:
 0` explicitly to retain all matching files.
 
-For example, to select the two most recently modified files:
+Numeric, alphabetical, and timestamp sorting require `ordering_criteria.regex` and a `regex_key` naming a capture
+group in that expression. When grouping is configured, the first captured group identifies the group. Paths that do
+not match the grouping expression are excluded when filtering is applied.
+
+#### Numeric
+
+Select the file with the highest sequence number. For example, `app-10.log` is selected ahead of `app-2.log`.
+
+```yaml
+receivers:
+  file_log:
+    include: [/var/log/myapp/app-*.log]
+    ordering_criteria:
+      regex: 'app-(?P<sequence>[0-9]+)\.log$'
+      top_n: 1
+      sort_by:
+        - sort_type: numeric
+          regex_key: sequence
+          ascending: false
+```
+
+#### Alphabetical
+
+Select the file whose captured name comes first alphabetically. For example, `app-api.log` is selected ahead of
+`app-worker.log`.
+
+```yaml
+receivers:
+  file_log:
+    include: [/var/log/myapp/app-*.log]
+    ordering_criteria:
+      regex: 'app-(?P<name>[a-z]+)\.log$'
+      top_n: 1
+      sort_by:
+        - sort_type: alphabetical
+          regex_key: name
+          ascending: true
+```
+
+#### Timestamp
+
+Select the file with the latest date in its name. The `layout` must match the captured date in strptime format.
+For example, `app-01-02-2026.log` is selected ahead of `app-12-31-2025.log`.
+
+```yaml
+receivers:
+  file_log:
+    include: [/var/log/myapp/app-*.log]
+    ordering_criteria:
+      regex: 'app-(?P<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\.log$'
+      top_n: 1
+      sort_by:
+        - sort_type: timestamp
+          regex_key: date
+          layout: '%m-%d-%Y'
+          location: UTC
+          ascending: false
+```
+
+#### Modification time
+
+Select the two most recently modified files using the filesystem modification time. This sort type requires the
+`filelog.mtimeSortType` feature gate and needs no regular expression.
 
 ```yaml
 receivers:
@@ -131,12 +188,6 @@ receivers:
         - sort_type: mtime
           ascending: false
 ```
-
-For `timestamp` sorting, use `layout` with strptime directives, such as `%Y-%m-%d`, and `location` with a time zone such
-as `UTC`. Numeric, alphabetical, and timestamp sorting require `ordering_criteria.regex` and a `regex_key` naming a
-capture group in that expression. Modification-time sorting does not require a regular expression. When grouping is
-configured, the first captured group identifies the group; paths that do not match the grouping expression are excluded
-when filtering is applied.
 
 ### Supported encodings
 
@@ -354,7 +405,7 @@ For additional resiliency, see [Fault tolerant log collection example](../../exa
 Here is some of the information the file log receiver stores:
 - The number of files it is currently tracking (`knownFiles`).
 - For each file being tracked:
-  - The [fingerprint](../../pkg/stanza/fileconsumer/design.md#fingerprints) of the file (`Fingerprint.first_bytes`).
+  - The fingerprint of the file (`Fingerprint.first_bytes`).
   - The byte offset from the start of the file, indicating the position in the file from where the
     file log receiver continues reading the file (`Offset`).
   - An arbitrary set of file attributes, such as the name of the file (`FileAttributes`).
@@ -451,25 +502,6 @@ after the initial poll are read from the beginning. Losing checkpoint storage ca
 `start_at: beginning`, or skip their existing contents with `start_at: end`. Persistence does not provide exactly-once
 delivery.
 
-## Compatibility
-
-The receiver reads files through the host operating system and does not connect to a versioned logging service or
-require a particular application version. Compatibility depends on the file format, encoding, filesystem access, and
-rotation behavior. Configure parsers for the format your application writes; changing that format may require changing
-operators. Supported encodings and compression formats are listed in [Configuration](#configuration).
-
-Use a Collector distribution that includes this receiver and any configured storage extension, operators, processors,
-and exporters. The receiver and its Stanza implementation are released together; this document describes the version in
-this checkout. Consult the documentation and release notes for your deployed version when upgrading, including feature
-gate changes and the storage extension's compatibility requirements.
-
-On Windows, file owner and permission attributes are unsupported. `acquire_fs_lock` is Unix-only and `file_cache_advise`
-is Linux-only. Move/create rotation on Windows can fail when an open file cannot be renamed. Validate rotation with the
-actual operating system and logging application.
-
-For network filesystems, verify that reads, modification times, and rotation are visible promptly; the receiver cannot
-compensate for filesystem caching or unavailable mounts.
-
 ## Emitted logs
 
 The receiver emits logs, not application metrics or traces. By default, each newline-delimited record becomes a string
@@ -504,9 +536,6 @@ and the Collector build version as its version.
 - Avoid collecting the Collector's own exported debug logs: this can create a feedback loop. Narrow `include` patterns
   or use `exclude` to keep those files out of the pipeline.
 
-See the [file consumer design](../../pkg/stanza/fileconsumer/design.md) for details of fingerprinting, rotation, and
-checkpoint tracking.
-
 ## Troubleshooting
 
 ### Tracking symlinked files
@@ -514,19 +543,12 @@ If the receiver is being used to track a symlinked file and the symlink target i
 to set the value of the `poll_interval` setting to something lower than the symlink update frequency.
 
 ### Telemetry metrics
-Enabling [Collector metrics](https://opentelemetry.io/docs/collector/internal-telemetry/#configure-internal-metrics)
-will also provide telemetry metrics for the state of the receiver's file consumption.
-The receiver provides these file-consumption instruments in addition to standard receiver telemetry:
 
-| Instrument | Type | Unit | Description |
-| --- | --- | --- | --- |
-| `otelcol_fileconsumer_open_files` | Non-monotonic sum (UpDownCounter) | `1` | Number of open files, including handles retained for rotation tracking. |
-| `otelcol_fileconsumer_reading_files` | Non-monotonic sum (UpDownCounter) | `1` | Number of open files currently being read. This can return to zero between polls. |
-
-These instruments have no file-specific metric attributes. Collector internal telemetry identifies the component through
-its telemetry context; the exported names and labels depend on the configured internal telemetry exporter. Both
-instruments have development stability and are not an ingestion lag or delivery guarantee. Also monitor Collector logs
-for file access, parser, and checkpoint errors, and standard receiver/exporter telemetry for downstream failures.
+When [Collector internal metrics](https://opentelemetry.io/docs/collector/internal-telemetry/#configure-internal-metrics)
+are enabled, use the [file consumer metrics](../../pkg/stanza/fileconsumer/documentation.md#internal-telemetry) to see
+how many files are open and how many are currently being read. The count of files being read can return to zero between
+polls. Check Collector logs for file access, parser, and checkpoint errors, and receiver and exporter metrics for
+downstream failures.
 
 ## Feature Gates
 
