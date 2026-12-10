@@ -50,11 +50,11 @@ func newMetricsReceiver(
 		settings: set,
 		consumer: nextConsumer,
 	}
-	return &firehoseReceiver{
-		settings: set,
-		config:   config,
-		consumer: c,
-	}, nil
+	r, err := newFirehoseReceiver(set, config, c)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 func (c *metricsConsumer) Start(ctx context.Context, host component.Host) error {

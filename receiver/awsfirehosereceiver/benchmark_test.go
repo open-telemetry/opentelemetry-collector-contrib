@@ -6,9 +6,12 @@ package awsfirehosereceiver
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -162,4 +165,44 @@ func makeCloudWatchMetricRecord(rng *rand.Rand, numMetrics, numStreams int) []by
 		fmt.Fprintln(&buf)
 	}
 	return buf.Bytes()
+}
+
+func BenchmarkServeHTTPGzipRecords(b *testing.B) {
+	consumer := firehoseConsumerFunc(func(_ context.Context, next nextRecordFunc, _ map[string]string) (int, error) {
+		for {
+			if _, err := next(); err != nil {
+				if errors.Is(err, io.EOF) {
+					return http.StatusOK, nil
+				}
+				return http.StatusBadRequest, err
+			}
+		}
+	})
+
+	// numRecords is the number of records in the Firehose envelope.
+	for _, numRecords := range []int{10, 100} {
+		// numLogs is the number of CloudWatch log records within a Firehose record.
+		for _, numLogs := range []int{10, 100, 1000} {
+			rng := rand.New(rand.NewPCG(1, 2))
+			records := make([]firehoseRecord, numRecords)
+			for i := range records {
+				records[i] = testFirehoseRecordFromBytes(makeCloudWatchLogRecord(rng, numLogs, 10))
+			}
+			body, err := json.Marshal(testFirehoseRequest(testFirehoseRequestID, records))
+			require.NoError(b, err)
+
+			b.Run(fmt.Sprintf("%drecords_%dlogs", numRecords, numLogs), func(b *testing.B) {
+				r := testFirehoseReceiver(b, &Config{}, consumer)
+
+				b.ReportAllocs()
+				for b.Loop() {
+					recorder := httptest.NewRecorder()
+					r.ServeHTTP(recorder, newTestRequest(body))
+					if recorder.Code != http.StatusOK {
+						b.Fatalf("expected status code 200, got %d", recorder.Code)
+					}
+				}
+			})
+		}
+	}
 }

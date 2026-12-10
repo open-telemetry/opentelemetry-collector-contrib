@@ -49,11 +49,11 @@ func newLogsReceiver(
 		settings: set,
 		consumer: nextConsumer,
 	}
-	return &firehoseReceiver{
-		settings: set,
-		config:   config,
-		consumer: c,
-	}, nil
+	r, err := newFirehoseReceiver(set, config, c)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 // Start sets the consumer's log unmarshaler to either a built-in

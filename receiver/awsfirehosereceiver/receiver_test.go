@@ -16,9 +16,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
@@ -84,7 +86,7 @@ func TestStart(t *testing.T) {
 				ServerConfig: serverConfig,
 			}
 			ctx := t.Context()
-			r := testFirehoseReceiver(cfg, &nopFirehoseConsumer{})
+			r := testFirehoseReceiver(t, cfg, &nopFirehoseConsumer{})
 			got := r.Start(ctx, testCase.host)
 			require.Equal(t, testCase.wantErr, got)
 			if r.server != nil {
@@ -107,7 +109,7 @@ func TestStart(t *testing.T) {
 			ServerConfig: serverConfig,
 		}
 		ctx := t.Context()
-		r := testFirehoseReceiver(cfg, &nopFirehoseConsumer{})
+		r := testFirehoseReceiver(t, cfg, &nopFirehoseConsumer{})
 		got := r.Start(ctx, componenttest.NewNopHost())
 		require.Error(t, got)
 		if r.server != nil {
@@ -253,7 +255,7 @@ func TestFirehoseRequest(t *testing.T) {
 			if consumer == nil {
 				consumer = defaultConsumer
 			}
-			r := testFirehoseReceiver(cfg, consumer)
+			r := testFirehoseReceiver(t, cfg, consumer)
 
 			got := httptest.NewRecorder()
 			r.ServeHTTP(got, request)
@@ -276,7 +278,7 @@ func TestFirehoseRequest(t *testing.T) {
 // so we don't do an exact match.
 func TestFirehoseRequestInvalidJSON(t *testing.T) {
 	consumer := newNopFirehoseConsumer(http.StatusOK, nil)
-	r := testFirehoseReceiver(&Config{}, consumer)
+	r := testFirehoseReceiver(t, &Config{}, consumer)
 
 	got := httptest.NewRecorder()
 	r.ServeHTTP(got, newTestRequest([]byte("{ test: ")))
@@ -289,12 +291,10 @@ func TestFirehoseRequestInvalidJSON(t *testing.T) {
 }
 
 // testFirehoseReceiver is a convenience function for creating a test firehoseReceiver
-func testFirehoseReceiver(config *Config, consumer firehoseConsumer) *firehoseReceiver {
-	return &firehoseReceiver{
-		settings: receivertest.NewNopSettings(metadata.Type),
-		config:   config,
-		consumer: consumer,
-	}
+func testFirehoseReceiver(tb testing.TB, config *Config, consumer firehoseConsumer) *firehoseReceiver {
+	r, err := newFirehoseReceiver(receivertest.NewNopSettings(metadata.Type), config, consumer)
+	require.NoError(tb, err)
+	return r
 }
 
 func newTestRequest(requestBody []byte) *http.Request {
@@ -324,13 +324,13 @@ func testFirehoseRecordFromBytes(data []byte) firehoseRecord {
 	return firehoseRecord{Data: encoded}
 }
 
-func newGzipRecord(t *testing.T, payload []byte) []byte {
-	t.Helper()
+func newGzipRecord(tb testing.TB, payload []byte) []byte {
+	tb.Helper()
 	var compressed bytes.Buffer
 	writer := gzip.NewWriter(&compressed)
 	_, err := writer.Write(payload)
-	require.NoError(t, err)
-	require.NoError(t, writer.Close())
+	require.NoError(tb, err)
+	require.NoError(tb, writer.Close())
 	return compressed.Bytes()
 }
 
@@ -384,4 +384,81 @@ func (pmetricUnmarshalerExtension) Shutdown(context.Context) error {
 
 func (e pmetricUnmarshalerExtension) UnmarshalMetrics([]byte) (pmetric.Metrics, error) {
 	return e.metrics, nil
+}
+
+func TestGunzipRecordIfNeeded(t *testing.T) {
+	r := testFirehoseReceiver(t, &Config{}, &nopFirehoseConsumer{})
+
+	var dst bytes.Buffer
+	plain := []byte("not compressed")
+	got, err := r.gunzipRecordIfNeeded(&dst, plain)
+	require.NoError(t, err)
+	require.Equal(t, plain, got)
+
+	// Requests are served concurrently and share one reader.
+	var wg sync.WaitGroup
+	for i := range 8 {
+		payload := bytes.Repeat([]byte("record "+strconv.Itoa(i)+" "), 200*(i+1))
+		record := newGzipRecord(t, payload)
+		wg.Go(func() {
+			var buf bytes.Buffer
+			decompressed, gunzipErr := r.gunzipRecordIfNeeded(&buf, record)
+			assert.NoError(t, gunzipErr)
+			assert.Equal(t, payload, decompressed)
+		})
+	}
+	wg.Wait()
+
+	large := bytes.Repeat([]byte("large record "), 1000)
+	got, err = r.gunzipRecordIfNeeded(&dst, newGzipRecord(t, large))
+	require.NoError(t, err)
+	require.Equal(t, large, got)
+
+	truncated := newGzipRecord(t, bytes.Repeat([]byte("truncated "), 100))
+	_, err = r.gunzipRecordIfNeeded(&dst, truncated[:len(truncated)/2])
+	require.Error(t, err)
+
+	// A failed or larger record must not affect the next one.
+	small := []byte("small record")
+	got, err = r.gunzipRecordIfNeeded(&dst, newGzipRecord(t, small))
+	require.NoError(t, err)
+	require.Equal(t, small, got)
+}
+
+func TestServeHTTPGzipRecords(t *testing.T) {
+	payloads := [][]byte{
+		bytes.Repeat([]byte("first record "), 1000),
+		[]byte("second"),
+		[]byte("third, not compressed"),
+		bytes.Repeat([]byte("fourth record "), 500),
+	}
+	records := make([]firehoseRecord, len(payloads))
+	for i, payload := range payloads {
+		if i == 2 {
+			records[i] = testFirehoseRecordFromBytes(payload)
+			continue
+		}
+		records[i] = testFirehoseRecordFromBytes(newGzipRecord(t, payload))
+	}
+	body, err := json.Marshal(testFirehoseRequest(testFirehoseRequestID, records))
+	require.NoError(t, err)
+
+	var got [][]byte
+	consumer := firehoseConsumerFunc(func(_ context.Context, next nextRecordFunc, _ map[string]string) (int, error) {
+		for {
+			record, nextErr := next()
+			if errors.Is(nextErr, io.EOF) {
+				return http.StatusOK, nil
+			}
+			if nextErr != nil {
+				return http.StatusBadRequest, nextErr
+			}
+			got = append(got, bytes.Clone(record))
+		}
+	})
+
+	recorder := httptest.NewRecorder()
+	testFirehoseReceiver(t, &Config{}, consumer).ServeHTTP(recorder, newTestRequest(body))
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Equal(t, payloads, got)
 }
