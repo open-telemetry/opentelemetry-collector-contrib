@@ -567,6 +567,25 @@ func TestServiceNoPerOperationStrategiesDeprecatedBehavior(t *testing.T) {
 	}
 }
 
+func TestReloadKeepsDeprecatedBehavior(t *testing.T) {
+	provider, err := NewFileSource(Options{
+		StrategiesFile: "fixtures/service_no_per_operation.json",
+	}, zap.NewNop())
+	require.NoError(t, err)
+	p := provider.(*samplingProvider)
+
+	before, err := p.GetSamplingStrategy(t.Context(), "ServiceB")
+	require.NoError(t, err)
+	require.Nil(t, before.OperationSampling)
+
+	// The first reload tick compares against nullJSON, so it always re-parses the unchanged file.
+	p.reloadSamplingStrategy(p.samplingStrategyLoader("fixtures/service_no_per_operation.json"), string(nullJSON))
+
+	after, err := p.GetSamplingStrategy(t.Context(), "ServiceB")
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
 func TestSamplingStrategyLoader(t *testing.T) {
 	provider := &samplingProvider{logger: zap.NewNop()}
 	// invalid file path

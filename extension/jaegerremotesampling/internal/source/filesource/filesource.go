@@ -74,10 +74,8 @@ func NewFileSource(options Options, logger *zap.Logger) (source.Source, error) {
 		h.logger.Warn("Default operations level strategies will not be included for Ratelimiting service strategies." +
 			"This behavior will be changed in future releases. " +
 			"Cf. https://github.com/jaegertracing/jaeger/issues/5270")
-		h.parseStrategiesDeprecated(strategies)
-	} else {
-		h.parseStrategies(strategies)
 	}
+	h.storeStrategies(strategies)
 
 	if options.ReloadInterval > 0 {
 		h.wg.Add(1)
@@ -196,7 +194,7 @@ func (h *samplingProvider) updateSamplingStrategy(dataBytes []byte) error {
 	if err := json.Unmarshal(dataBytes, &strategies); err != nil {
 		return fmt.Errorf("failed to unmarshal sampling strategies: %w", err)
 	}
-	h.parseStrategies(&strategies)
+	h.storeStrategies(&strategies)
 	h.logger.Info("Updated sampling strategies:" + string(dataBytes))
 	return nil
 }
@@ -213,6 +211,15 @@ func loadStrategies(loadFn strategyLoader) (*strategies, error) {
 		return nil, fmt.Errorf("failed to unmarshal strategies: %w", err)
 	}
 	return strategies, nil
+}
+
+// storeStrategies parses and stores strategies, so startup and reloads apply the same rules.
+func (h *samplingProvider) storeStrategies(strategies *strategies) {
+	if h.options.IncludeDefaultOpStrategies {
+		h.parseStrategies(strategies)
+		return
+	}
+	h.parseStrategiesDeprecated(strategies)
 }
 
 func (h *samplingProvider) parseStrategiesDeprecated(strategies *strategies) {
