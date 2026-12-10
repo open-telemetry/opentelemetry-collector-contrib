@@ -8,6 +8,7 @@ package datadogextension // import "github.com/open-telemetry/opentelemetry-coll
 import (
 	"context"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension/internal/httpserver"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension/internal/metrics"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension/internal/payload"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog/hostmetadata/detectors"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog/agentcomponents"
 	datadogconfig "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog/config"
 )
@@ -404,11 +406,15 @@ func newExtension(
 		hostnameSource = "config"
 		host = source.Source{Kind: source.HostnameKind, Identifier: cfg.Hostname, SourceIdentifier: source.SourceIdentifier{Primary: cfg.Hostname}} //nolint:staticcheck // SA1019: dual-write during Source.Identifier migration (datadog-agent#51116)
 	} else {
-		hostnameSource = "inferred"
 		var err error
 		host, err = hostProvider.Source(context.Background())
 		if err != nil {
 			return nil, err
+		}
+		hostnameSource = "inferred"
+		if cfg.Hostname != "" && host.SourceIdentifier.Primary == cfg.Hostname && hasConfigDetector(cfg.HostnameDetection.Detectors) {
+			// A higher priority detector was unavailable, so the hostname comes from the config detector.
+			hostnameSource = "config"
 		}
 	}
 
@@ -461,9 +467,15 @@ func newExtension(
 
 // configDetectorFirst returns true if the config hostname detector has the highest priority.
 // A nil list means the default detectors, where config comes first.
-func configDetectorFirst(detectors []string) bool {
-	if detectors == nil {
+func configDetectorFirst(names []string) bool {
+	if names == nil {
 		return true
 	}
-	return len(detectors) > 0 && detectors[0] == datadogconfig.HostnameDetectorConfig
+	return len(names) > 0 && names[0] == detectors.Config
+}
+
+// hasConfigDetector returns true if the config hostname detector is used.
+// A nil list means the default detectors, which include config.
+func hasConfigDetector(names []string) bool {
+	return names == nil || slices.Contains(names, detectors.Config)
 }

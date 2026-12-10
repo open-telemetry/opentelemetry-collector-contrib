@@ -124,6 +124,8 @@ exporters:
       detectors: [config, ec2, kubernetes, system]
 ```
 
-By default, all detectors are used in the following order: `config`, `azure`, `ecs`, `ec2`, `gcp`, `kubernetes`, `system`.
+By default, all detectors are used in the following order: `config`, `azure`, `ecs`, `ec2`, `gcp`, `kubernetes`, `system`. The list cannot be empty. The cloud provider detectors (`azure`, `ec2`, `gcp`) are also used, in the same order, to determine the Kubernetes cluster name for the `kubernetes` detector. If none of them is listed, the `kubernetes` detector uses the node name without the cluster name.
+
+If you run several Datadog exporters, or the Datadog exporter and the Datadog extension, in the same Collector or on the same host, set the same `hostname_detection::detectors` list on all of them, so that they detect the same hostname.
 
 Hostname detection is currently required to initialize the Datadog Exporter, unless a hostname is specified manually under `hostname`.

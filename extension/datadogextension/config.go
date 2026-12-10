@@ -59,9 +59,6 @@ func (c *Config) Validate() error {
 	if c.HTTPConfig == nil {
 		return errors.New("http config is required")
 	}
-	if err := c.HostnameDetection.Validate(); err != nil {
-		return err
-	}
 	// Validate deployment_type if set
 	if c.DeploymentType != "" && c.DeploymentType != "gateway" && c.DeploymentType != "daemonset" && c.DeploymentType != "unknown" {
 		return errors.New("deployment_type must be one of: gateway, daemonset, or unknown")

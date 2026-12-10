@@ -181,10 +181,6 @@ func (c *Config) Validate() error {
 		return errors.New("reporter_period must be 5 minutes or higher")
 	}
 
-	if err := c.HostnameDetection.Validate(); err != nil {
-		return err
-	}
-
 	return nil
 }
 

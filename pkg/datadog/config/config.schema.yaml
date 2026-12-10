@@ -142,9 +142,10 @@ $defs:
           one that succeeds is used. Detectors that are not listed are never invoked.
           The cloud provider detectors (azure, ec2, gcp) are also used, in the same
           order, to determine the Kubernetes cluster name for the kubernetes detector.
-          Valid values are 'config', 'azure', 'ecs', 'ec2', 'gcp', 'kubernetes' and
-          'system'. Default is all detectors in the order listed above. It cannot
-          be set to an empty list.
+          If none of them is listed, the kubernetes detector uses the node name without
+          the cluster name. Valid values are 'config', 'azure', 'ecs', 'ec2', 'gcp',
+          'kubernetes' and 'system'. Default is all detectors in the order listed
+          above. It cannot be set to an empty list.
         type: array
         items:
           type: string

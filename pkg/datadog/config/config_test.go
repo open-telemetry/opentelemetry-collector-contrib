@@ -198,41 +198,6 @@ func TestValidate(t *testing.T) {
 			},
 			err: "reporter_period must be 5 minutes or higher",
 		},
-		{
-			name: "valid hostname_detection::detectors",
-			cfg: &Config{
-				API:               APIConfig{Key: "abcdef0"},
-				HostMetadata:      HostMetadataConfig{Enabled: true, ReporterPeriod: 10 * time.Minute},
-				HostnameDetection: HostnameDetectionConfig{Detectors: []string{"config", "ec2", "kubernetes", "system"}},
-			},
-		},
-		{
-			name: "invalid hostname_detection::detectors",
-			cfg: &Config{
-				API:               APIConfig{Key: "abcdef0"},
-				HostMetadata:      HostMetadataConfig{Enabled: true, ReporterPeriod: 10 * time.Minute},
-				HostnameDetection: HostnameDetectionConfig{Detectors: []string{"config", "alibaba"}},
-			},
-			err: `hostname_detection::detectors contains invalid detector "alibaba", valid values are: config, azure, ecs, ec2, gcp, kubernetes, system`,
-		},
-		{
-			name: "empty hostname_detection::detectors",
-			cfg: &Config{
-				API:               APIConfig{Key: "abcdef0"},
-				HostMetadata:      HostMetadataConfig{Enabled: true, ReporterPeriod: 10 * time.Minute},
-				HostnameDetection: HostnameDetectionConfig{Detectors: []string{}},
-			},
-			err: "hostname_detection::detectors must contain at least one detector",
-		},
-		{
-			name: "duplicate hostname_detection::detectors",
-			cfg: &Config{
-				API:               APIConfig{Key: "abcdef0"},
-				HostMetadata:      HostMetadataConfig{Enabled: true, ReporterPeriod: 10 * time.Minute},
-				HostnameDetection: HostnameDetectionConfig{Detectors: []string{"ec2", "system", "ec2"}},
-			},
-			err: `hostname_detection::detectors contains duplicate detector "ec2"`,
-		},
 	}
 	for _, testInstance := range tests {
 		t.Run(testInstance.name, func(t *testing.T) {
@@ -515,9 +480,11 @@ func TestHostnameDetectionDetectorsFromYAML(t *testing.T) {
 		expected []string
 		err      string
 	}{
-		{name: "empty list is rejected", input: []any{}, err: "hostname_detection::detectors must contain at least one detector"},
+		{name: "empty list is rejected", input: []any{}, err: "hostname_detection: detectors: at least one hostname detector is required"},
 		{name: "null keeps defaults", input: nil, expected: DefaultHostnameDetectors()},
 		{name: "custom list", input: []any{"gcp", "system"}, expected: []string{"gcp", "system"}},
+		{name: "invalid detector", input: []any{"config", "alibaba"}, err: `hostname_detection: detectors: invalid hostname detector "alibaba", valid values are: config, azure, ecs, ec2, gcp, kubernetes, system`},
+		{name: "duplicate detector", input: []any{"ec2", "system", "ec2"}, err: `hostname_detection: detectors: duplicate hostname detector "ec2"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

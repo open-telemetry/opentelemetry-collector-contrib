@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog/hostmetadata/detectors"
 )
 
 func TestHost(t *testing.T) {
@@ -24,8 +26,8 @@ func TestHost(t *testing.T) {
 }
 
 func TestDefaultDetectorsMatchesPreviousOrder(t *testing.T) {
-	assert.Equal(t, []string{"config", "azure", "ecs", "ec2", "gcp", "kubernetes", "system"}, DefaultDetectors())
-	assert.Equal(t, []string{"azure", "ec2", "gcp"}, clusterNamePriority(DefaultDetectors()))
+	assert.Equal(t, []string{"config", "azure", "ecs", "ec2", "gcp", "kubernetes", "system"}, detectors.Default())
+	assert.Equal(t, []string{"azure", "ec2", "gcp"}, clusterNamePriority(detectors.Default()))
 }
 
 func TestClusterNamePriority(t *testing.T) {
@@ -34,7 +36,7 @@ func TestClusterNamePriority(t *testing.T) {
 		detectors []string
 		expected  []string
 	}{
-		{name: "default", detectors: DefaultDetectors(), expected: []string{"azure", "ec2", "gcp"}},
+		{name: "default", detectors: detectors.Default(), expected: []string{"azure", "ec2", "gcp"}},
 		{name: "custom order", detectors: []string{"kubernetes", "gcp", "system", "ec2"}, expected: []string{"gcp", "ec2"}},
 		{name: "gcp excluded", detectors: []string{"config", "azure", "ec2", "kubernetes", "system"}, expected: []string{"azure", "ec2"}},
 		{name: "no cloud providers", detectors: []string{"kubernetes", "system"}, expected: nil},
@@ -52,21 +54,14 @@ func TestBuildProviders(t *testing.T) {
 		name            string
 		detectors       []string
 		expectedAliased []string
-		err             string
 	}{
-		{name: "default", detectors: DefaultDetectors(), expectedAliased: []string{"kubernetes"}},
+		{name: "default", detectors: detectors.Default(), expectedAliased: []string{"kubernetes"}},
 		{name: "subset without kubernetes", detectors: []string{"system", "config"}},
 		{name: "kubernetes without cloud providers", detectors: []string{"kubernetes", "system"}, expectedAliased: []string{"kubernetes"}},
-		{name: "unknown detector", detectors: []string{"config", "alibaba"}, err: `unknown hostname detector "alibaba"`},
-		{name: "duplicate detector", detectors: []string{"gcp", "system", "gcp"}, err: `duplicate hostname detector "gcp"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			providers, aliased, err := buildProviders(set, "test-host", tt.detectors)
-			if tt.err != "" {
-				assert.EqualError(t, err, tt.err)
-				return
-			}
 			require.NoError(t, err)
 			assert.ElementsMatch(t, tt.detectors, slices.Collect(maps.Keys(providers)))
 			for _, p := range providers {
@@ -105,11 +100,16 @@ func TestGetSourceProviderWithDetectors(t *testing.T) {
 
 	t.Run("empty list", func(t *testing.T) {
 		_, err := GetSourceProviderWithDetectors(set, "test-host", 31*time.Second, []string{})
-		assert.EqualError(t, err, "at least one hostname detector is required")
+		assert.ErrorIs(t, err, detectors.ErrEmpty)
 	})
 
 	t.Run("invalid detector", func(t *testing.T) {
 		_, err := GetSourceProviderWithDetectors(set, "test-host", 31*time.Second, []string{"invalid"})
-		assert.EqualError(t, err, `unknown hostname detector "invalid"`)
+		assert.ErrorContains(t, err, `invalid hostname detector "invalid"`)
+	})
+
+	t.Run("duplicate detector", func(t *testing.T) {
+		_, err := GetSourceProviderWithDetectors(set, "test-host", 31*time.Second, []string{"system", "system"})
+		assert.EqualError(t, err, `duplicate hostname detector "system"`)
 	})
 }
