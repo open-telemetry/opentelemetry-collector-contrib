@@ -845,6 +845,30 @@ func TestParserFields(t *testing.T) {
 			},
 		},
 		{
+			"ParseFromBodyFieldToBodyWithDropParsedSameKey",
+			func(cfg *ParserConfig) {
+				cfg.ParseFrom = entry.NewBodyField("key")
+				cfg.ParseTo = entry.RootableField{Field: entry.NewBodyField()}
+				cfg.DropField = true
+			},
+			func() *entry.Entry {
+				e := entry.New()
+				e.ObservedTimestamp = now
+				e.Body = map[string]any{
+					"key": keyValue,
+				}
+				return e
+			},
+			func() *entry.Entry {
+				e := entry.New()
+				e.ObservedTimestamp = now
+				e.Body = map[string]any{
+					"key": "value",
+				}
+				return e
+			},
+		},
+		{
 			"ParseFromResourceFieldWithDrop",
 			func(cfg *ParserConfig) {
 				cfg.ParseFrom = entry.NewResourceField("one", "two")
