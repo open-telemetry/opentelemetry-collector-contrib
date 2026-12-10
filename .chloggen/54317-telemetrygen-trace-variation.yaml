@@ -2,7 +2,7 @@ change_type: enhancement
 
 component: cmd/telemetrygen
 
-note: Add flags to add random variation to generated traces: `--span-variation`, `--span-duration-rand`, `--span-name-rand`, and `--error-span-percentage`.
+note: "Add flags to add random variation to generated traces: `--span-variation`, `--span-duration-rand`, `--span-name-rand`, and `--error-span-percentage`."
 
 issues: [54317]
 
