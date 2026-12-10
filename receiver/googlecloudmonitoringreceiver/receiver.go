@@ -93,7 +93,15 @@ func (mr *monitoringReceiver) Scrape(ctx context.Context) (pmetric.Metrics, erro
 	// Iterate over each metric in the configuration to calculate start/end times and construct the filter query.
 	mr.mutex.RLock()
 	defer mr.mutex.RUnlock()
+	remaining := len(mr.metricDescriptors)
 	for metricType, metricDesc := range mr.metricDescriptors {
+		// Once the scrape is cancelled or timed out, count every type not yet scraped as failed instead of calling the API
+		if ctx.Err() != nil {
+			errs.AddPartial(remaining, fmt.Errorf("skipped %d remaining metric types: %w", remaining, ctx.Err()))
+			break
+		}
+		remaining--
+
 		// Set interval and delay times, using defaults if not provided
 		gInterval = mr.config.ControllerConfig.CollectionInterval
 		if gInterval <= 0 {
@@ -141,11 +149,6 @@ func (mr *monitoringReceiver) Scrape(ctx context.Context) (pmetric.Metrics, erro
 
 			// Convert and append the metric directly within the loop
 			mr.convertGCPTimeSeriesToMetrics(metrics, metricDesc, timeSeries)
-		}
-
-		// Stop early once the scrape is cancelled or timed out; every remaining call would fail the same way
-		if ctx.Err() != nil {
-			break
 		}
 	}
 

@@ -6,6 +6,7 @@ package googlecloudmonitoringreceiver
 import (
 	"context"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,9 +31,11 @@ import (
 
 type fakeMetricServer struct {
 	monitoringpb.UnimplementedMetricServiceServer
+	calls atomic.Int32
 }
 
-func (fakeMetricServer) ListTimeSeries(_ context.Context, req *monitoringpb.ListTimeSeriesRequest) (*monitoringpb.ListTimeSeriesResponse, error) {
+func (s *fakeMetricServer) ListTimeSeries(_ context.Context, req *monitoringpb.ListTimeSeriesRequest) (*monitoringpb.ListTimeSeriesResponse, error) {
+	s.calls.Add(1)
 	switch req.Filter {
 	case `metric.type = "custom.googleapis.com/slow"`:
 		return nil, status.Error(codes.DeadlineExceeded, "This query timed out. Please shorten the time interval.")
@@ -51,18 +54,26 @@ func (fakeMetricServer) ListTimeSeries(_ context.Context, req *monitoringpb.List
 	}}}, nil
 }
 
-func newFakeServerReceiver(t *testing.T, metricTypes ...string) *monitoringReceiver {
+// newFakeServerReceiver wires a receiver to fake; afterCall, when set, runs on the client after each call returns.
+func newFakeServerReceiver(t *testing.T, fake *fakeMetricServer, afterCall func(), metricTypes ...string) *monitoringReceiver {
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	srv := grpc.NewServer()
-	monitoringpb.RegisterMetricServiceServer(srv, fakeMetricServer{})
+	monitoringpb.RegisterMetricServiceServer(srv, fake)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 
 	client, err := monitoring.NewMetricClient(t.Context(),
 		option.WithEndpoint(lis.Addr().String()),
 		option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		option.WithGRPCDialOption(grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+			callErr := invoker(ctx, method, req, reply, cc, opts...)
+			if afterCall != nil {
+				afterCall()
+			}
+			return callErr
+		})))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = client.Close() })
 
@@ -75,7 +86,7 @@ func newFakeServerReceiver(t *testing.T, metricTypes ...string) *monitoringRecei
 }
 
 func TestScrape_FailedMetricTypesKeepOthers(t *testing.T) {
-	mr := newFakeServerReceiver(t, "custom.googleapis.com/slow", "custom.googleapis.com/broken", "custom.googleapis.com/ok")
+	mr := newFakeServerReceiver(t, &fakeMetricServer{}, nil, "custom.googleapis.com/slow", "custom.googleapis.com/broken", "custom.googleapis.com/ok")
 
 	metrics, err := mr.Scrape(t.Context())
 
@@ -87,8 +98,9 @@ func TestScrape_FailedMetricTypesKeepOthers(t *testing.T) {
 	assert.Equal(t, 1, metrics.DataPointCount())
 }
 
-func TestScrape_CancelledContextStopsEarly(t *testing.T) {
-	mr := newFakeServerReceiver(t, "custom.googleapis.com/ok", "custom.googleapis.com/other")
+func TestScrape_CancelledContextSkipsAllTypes(t *testing.T) {
+	fake := &fakeMetricServer{}
+	mr := newFakeServerReceiver(t, fake, nil, "custom.googleapis.com/ok", "custom.googleapis.com/other")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
@@ -96,8 +108,23 @@ func TestScrape_CancelledContextStopsEarly(t *testing.T) {
 
 	var partialErr scrapererror.PartialScrapeError
 	require.ErrorAs(t, err, &partialErr)
+	assert.Equal(t, 2, partialErr.Failed)
+	assert.ErrorContains(t, err, "skipped 2 remaining metric types: context canceled")
+	assert.Zero(t, fake.calls.Load())
+}
+
+func TestScrape_CancelledMidScrapeSkipsRemainingTypes(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	// Cancel once the first page is in hand, as when the scrape timeout expires mid-scrape
+	mr := newFakeServerReceiver(t, &fakeMetricServer{}, cancel, "custom.googleapis.com/ok", "custom.googleapis.com/other")
+
+	metrics, err := mr.Scrape(ctx)
+
+	var partialErr scrapererror.PartialScrapeError
+	require.ErrorAs(t, err, &partialErr)
 	assert.Equal(t, 1, partialErr.Failed)
-	assert.ErrorContains(t, err, "context canceled")
+	assert.ErrorContains(t, err, "skipped 1 remaining metric types: context canceled")
+	assert.Equal(t, 1, metrics.DataPointCount())
 }
 
 func TestConvertGCPTimeSeriesToMetrics_DistributionSum(t *testing.T) {
