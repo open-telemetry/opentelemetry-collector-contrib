@@ -10,7 +10,7 @@ component: receiver/udp_log
 note: Keep reading UDP packets after a read error instead of stopping the reader goroutine.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [54285, 54285]
+issues: [54285]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
