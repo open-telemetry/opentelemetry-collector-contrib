@@ -6,12 +6,16 @@ package entry // import "github.com/open-telemetry/opentelemetry-collector-contr
 import (
 	"encoding/json"
 	"maps"
+	"time"
 )
 
 // copyValue will deep copy a value based on its type.
 func copyValue(v any) any {
 	switch value := v.(type) {
-	case string, int, bool, byte, nil:
+	case string, bool, nil,
+		int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64,
+		float32, float64, time.Time:
 		return value
 	case map[string]string:
 		return copyStringMap(value)

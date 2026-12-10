@@ -5,6 +5,7 @@ package entry
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -145,4 +146,22 @@ func TestCopyUnknownValueInalid(t *testing.T) {
 	copiedValue := copyUnknown(unknownValue)
 	var expectedValue any
 	require.Equal(t, expectedValue, copiedValue)
+}
+
+func TestCopyValueKeepsScalarTypes(t *testing.T) {
+	ts := time.Date(2024, 1, 2, 3, 4, 5, 6, time.UTC)
+	values := []any{
+		int64(9007199254740993),
+		int32(7),
+		int8(-1),
+		uint64(18446744073709551615),
+		uint32(5),
+		float32(1.5),
+		float64(2.5),
+		ts,
+	}
+	for _, v := range values {
+		require.Equal(t, v, copyValue(v))
+	}
+	require.Equal(t, map[string]any{"n": int64(2), "t": ts}, copyValue(map[string]any{"n": int64(2), "t": ts}))
 }
