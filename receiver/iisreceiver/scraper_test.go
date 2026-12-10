@@ -120,7 +120,7 @@ func TestScrapeFailure(t *testing.T) {
 	require.EqualError(t, log.Context[0].Interface.(error), expectedError)
 }
 
-func TestScrapeCounterErrorLogLevels(t *testing.T) {
+func TestScrapeWarnsOnlyForNonIgnorableCounterErrors(t *testing.T) {
 	core, logs := observer.New(zap.DebugLevel)
 	settings := receivertest.NewNopSettings(metadata.Type)
 	settings.Logger = zap.New(core)
@@ -139,12 +139,10 @@ func TestScrapeCounterErrorLogLevels(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, metrics.MetricCount())
 	entries := logs.All()
-	require.Len(t, entries, 4)
-	for i := 0; i < len(entries); i += 2 {
-		require.Equal(t, zap.DebugLevel, entries[i].Level)
-		require.Equal(t, transientErr.Error(), entries[i].ContextMap()["error"])
-		require.Equal(t, zap.WarnLevel, entries[i+1].Level)
-		require.Equal(t, scrapeErr.Error(), entries[i+1].ContextMap()["error"])
+	require.Len(t, entries, 2)
+	for _, entry := range entries {
+		require.Equal(t, zap.WarnLevel, entry.Level)
+		require.Equal(t, scrapeErr.Error(), entry.ContextMap()["error"])
 	}
 }
 

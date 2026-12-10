@@ -87,7 +87,7 @@ func (s *sqlServerPCScraper) start(context.Context, component.Host) error {
 
 // scrape collects windows performance counter data from all watchers and then records/emits it using the metricBuilder
 func (s *sqlServerPCScraper) scrape(context.Context) (pmetric.Metrics, error) {
-	recordersByDatabase, compByDB, recompByDB, errs := s.recordersPerDatabase()
+	recordersByDatabase, compByDB, recompByDB, errs := recordersPerDatabase(s.watcherRecorders)
 
 	for dbName, recorders := range recordersByDatabase {
 		s.emitMetricGroup(recorders, dbName, compByDB, recompByDB)
@@ -96,24 +96,22 @@ func (s *sqlServerPCScraper) scrape(context.Context) (pmetric.Metrics, error) {
 	return s.mb.Emit(), errs
 }
 
-// recordersPerDatabase scrapes perf counter values using the scraper's watchers and returns
+// recordersPerDatabase scrapes perf counter values using provided []watcherRecorder and returns
 // a map of database name to curriedRecorder that includes the recorded value in its closure.
 // It also returns per-database SQL Compilations/sec and SQL Re-Compilations/sec values so that
 // the derived sqlserver.recompilation.ratio metric can be computed at emit time.
-func (s *sqlServerPCScraper) recordersPerDatabase() (map[string][]curriedRecorder, map[string]float64, map[string]float64, error) {
+func recordersPerDatabase(watcherRecorders []watcherRecorder) (map[string][]curriedRecorder, map[string]float64, map[string]float64, error) {
 	var errs error
 
 	dbToRecorders := make(map[string][]curriedRecorder)
 	compByDB := make(map[string]float64)
 	recompByDB := make(map[string]float64)
-	for _, wr := range s.watcherRecorders {
+	for _, wr := range watcherRecorders {
 		counterValues, err := wr.watcher.ScrapeData()
 		if err != nil {
-			if winperfcounters.IsIgnorableError(err) {
-				s.logger.Debug("Transient error scraping performance counter", zap.String("counter", wr.counterName), zap.Error(err))
-				continue
+			if !winperfcounters.IsIgnorableError(err) {
+				errs = multierr.Append(errs, err)
 			}
-			errs = multierr.Append(errs, err)
 			continue
 		}
 

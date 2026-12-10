@@ -110,7 +110,9 @@ func (rcvr *iisReceiver) scrapeTotalMetrics(now pcommon.Timestamp) {
 	for _, wr := range rcvr.totalWatcherRecorders {
 		counterValues, err := wr.watcher.ScrapeData()
 		if err != nil {
-			rcvr.logScrapeError(err)
+			if !winperfcounters.IsIgnorableError(err) {
+				rcvr.params.Logger.Warn("some performance counters could not be scraped; ", zap.Error(err))
+			}
 			continue
 		}
 		value := 0.0
@@ -134,7 +136,9 @@ func (rcvr *iisReceiver) scrapeInstanceMetrics(wrs []watcherRecorder, instanceTo
 	for _, wr := range wrs {
 		counterValues, err := wr.watcher.ScrapeData()
 		if err != nil {
-			rcvr.logScrapeError(err)
+			if !winperfcounters.IsIgnorableError(err) {
+				rcvr.params.Logger.Warn("some performance counters could not be scraped; ", zap.Error(err))
+			}
 			continue
 		}
 
@@ -154,14 +158,6 @@ func (rcvr *iisReceiver) scrapeInstanceMetrics(wrs []watcherRecorder, instanceTo
 				})
 		}
 	}
-}
-
-func (rcvr *iisReceiver) logScrapeError(err error) {
-	level := zap.WarnLevel
-	if winperfcounters.IsIgnorableError(err) {
-		level = zap.DebugLevel
-	}
-	rcvr.params.Logger.Log(level, "some performance counters could not be scraped; ", zap.Error(err))
 }
 
 func (rcvr *iisReceiver) scrapeMaxQueueAgeMetrics(appToRecorders map[string][]valRecorder) {

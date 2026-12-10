@@ -337,14 +337,15 @@ func removeItemAt[C CounterValue | RawCounterValue](vals []C, idx int) []C {
 
 func (pc *perfCounter) collectDataForScrape() (bool, error) {
 	if err := pc.query.CollectData(); err != nil {
+		if pc.logger != nil && IsIgnorableError(err) {
+			pc.logger.Debug("Transient error collecting data for performance counter", zap.String("counter", pc.path), zap.Error(err))
+		}
+
 		var pdhErr *win_perf_counters.PdhError
 		if !errors.As(err, &pdhErr) || pdhErr.ErrorCode != win_perf_counters.PDH_NO_DATA {
 			return false, fmt.Errorf("failed to collect data for performance counter '%s': %w", pc.path, err)
 		}
 
-		if pc.logger != nil {
-			pc.logger.Debug("Transient error collecting data for performance counter", zap.String("counter", pc.path), zap.Error(err))
-		}
 		// No data is available for the counter, so no error but also no data
 		return false, nil
 	}

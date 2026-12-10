@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/winperfcounters/internal/third_party/telegraf/win_perf_counters"
 )
@@ -32,7 +34,8 @@ func TestCollectDataForScrapeNegativeDenominator(t *testing.T) {
 		query := &failingCollectQuery{
 			err: &win_perf_counters.PdhError{ErrorCode: win_perf_counters.PDH_CALC_NEGATIVE_DENOMINATOR},
 		}
-		pc := perfCounter{path: "test counter", query: query}
+		core, logs := observer.New(zap.DebugLevel)
+		pc := perfCounter{path: "test counter", query: query, logger: zap.New(core)}
 
 		start := time.Now()
 		hasData, err := pc.collectDataForScrape()
@@ -42,6 +45,10 @@ func TestCollectDataForScrapeNegativeDenominator(t *testing.T) {
 		assert.ErrorContains(t, err, "failed to collect data for performance counter 'test counter'")
 		assert.ErrorIs(t, err, query.err)
 		assert.True(t, IsIgnorableError(err))
+		entries := logs.All()
+		require.Len(t, entries, 1)
+		assert.Equal(t, zap.DebugLevel, entries[0].Level)
+		assert.Equal(t, pc.path, entries[0].ContextMap()["counter"])
 	})
 }
 

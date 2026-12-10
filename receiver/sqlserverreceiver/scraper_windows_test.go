@@ -131,7 +131,6 @@ type mockIgnorableError struct{ error }
 func (mockIgnorableError) IsIgnorable() bool { return true }
 
 func TestRecordersPerDatabaseSkipsIgnorableErrors(t *testing.T) {
-	core, logs := observer.New(zap.DebugLevel)
 	transientErr := mockIgnorableError{errors.New("negative denominator")}
 	scrapeErr := errors.New("counter could not be scraped")
 	transientWatcher := &mockPerfCounterWatcher{}
@@ -141,23 +140,16 @@ func TestRecordersPerDatabaseSkipsIgnorableErrors(t *testing.T) {
 	workingWatcher := &mockPerfCounterWatcher{}
 	workingWatcher.On("ScrapeData").Return([]winperfcounters.CounterValue{{InstanceName: dbInstance, Value: 2}}, nil).Once()
 
-	scraper := &sqlServerPCScraper{
-		logger: zap.New(core),
-		watcherRecorders: []watcherRecorder{
-			{watcher: transientWatcher, counterName: "transient counter"},
-			{watcher: failingWatcher},
-			{watcher: workingWatcher, counterName: sqlCompilationsCounter},
-		},
+	watcherRecorders := []watcherRecorder{
+		{watcher: transientWatcher},
+		{watcher: failingWatcher},
+		{watcher: workingWatcher, counterName: sqlCompilationsCounter},
 	}
 
-	recorders, compilations, _, err := scraper.recordersPerDatabase()
+	recorders, compilations, _, err := recordersPerDatabase(watcherRecorders)
 	require.Equal(t, []error{scrapeErr}, multierr.Errors(err))
 	require.Len(t, recorders[dbInstance], 1)
 	require.Equal(t, float64(2), compilations[dbInstance])
-	entries := logs.All()
-	require.Len(t, entries, 1)
-	require.Equal(t, zap.DebugLevel, entries[0].Level)
-	require.Equal(t, transientErr.Error(), entries[0].ContextMap()["error"])
 }
 
 func TestScrape(t *testing.T) {
