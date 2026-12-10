@@ -4,25 +4,33 @@
 package kubeletstatsreceiver
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/collector/scraper"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	clienttesting "k8s.io/client-go/testing"
+	stats "k8s.io/kubelet/pkg/apis/stats/v1alpha1"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetrictest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver/internal/kubelet"
@@ -61,12 +69,11 @@ var allMetricGroups = map[kubelet.MetricGroup]bool{
 }
 
 func TestScraper(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	options := &scraperOptions{
 		metricGroupsToCollect: allMetricGroups,
 	}
 	r, err := newKubeletScraper(
-		&fakeRestClient{},
+		&fakeRestClient{advanceCPU: true},
 		receivertest.NewNopSettings(metadata.Type),
 		options,
 		metadata.NewDefaultMetricsBuilderConfig(),
@@ -74,6 +81,7 @@ func TestScraper(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	primeScrape(t, r)
 	md, err := r.ScrapeMetrics(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, dataLen, md.DataPointCount())
@@ -92,9 +100,85 @@ func TestScraper(t *testing.T) {
 		pmetrictest.IgnoreMetricsOrder()))
 }
 
-func TestScraperWithCPUUsageScrapeBased(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, true)()
+func TestScraperWithV1K8sConventions(t *testing.T) {
+	v1Metrics := []string{
+		"container.memory.available",
+		"container.memory.rss",
+		"container.memory.usage",
+		"container.memory.working_set",
+	}
+	tests := []struct {
+		name     string
+		dontEmit bool
+	}{
+		{name: "emit_v1"},
+		{name: "emit_v1_dont_emit_v0", dontEmit: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate, true)()
+			defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletStatsDontEmitV0K8sConventionsFeatureGate, tt.dontEmit)()
 
+			r, err := newKubeletScraper(
+				&fakeRestClient{advanceCPU: true},
+				receivertest.NewNopSettings(metadata.Type),
+				&scraperOptions{
+					metricGroupsToCollect: map[kubelet.MetricGroup]bool{
+						kubelet.ContainerMetricGroup: true,
+					},
+				},
+				metadata.NewDefaultMetricsBuilderConfig(),
+				"worker-42",
+			)
+			require.NoError(t, err)
+
+			primeScrape(t, r)
+			md, err := r.ScrapeMetrics(t.Context())
+			require.NoError(t, err)
+			// Legacy and v1 metrics share the same name, so only the v1 version is
+			// emitted and the number of data points stays the same.
+			require.Equal(t, numContainers*containerMetrics, md.DataPointCount())
+
+			found := map[string]int{}
+			rms := md.ResourceMetrics()
+			for i := 0; i < rms.Len(); i++ {
+				sms := rms.At(i).ScopeMetrics()
+				for j := 0; j < sms.Len(); j++ {
+					ms := sms.At(j).Metrics()
+					for k := 0; k < ms.Len(); k++ {
+						m := ms.At(k)
+						if !slices.Contains(v1Metrics, m.Name()) {
+							continue
+						}
+						found[m.Name()]++
+						require.Equal(t, pmetric.MetricTypeSum, m.Type(), m.Name())
+						require.False(t, m.Sum().IsMonotonic(), m.Name())
+						require.Equal(t, pmetric.AggregationTemporalityCumulative, m.Sum().AggregationTemporality(), m.Name())
+					}
+				}
+			}
+			for _, name := range v1Metrics {
+				require.Equal(t, numContainers, found[name], name)
+			}
+
+			expectedFile := filepath.Join("testdata", "scraper", "test_scraper_with_v1_k8s_conventions_expected.yaml")
+
+			// Uncomment to regenerate '*_expected.yaml' files
+			// golden.WriteMetrics(t, expectedFile, md)
+
+			expectedMetrics, err := golden.ReadMetrics(expectedFile)
+			require.NoError(t, err)
+			require.NoError(t, pmetrictest.CompareMetrics(expectedMetrics, md,
+				pmetrictest.IgnoreStartTimestamp(),
+				pmetrictest.IgnoreResourceMetricsOrder(),
+				pmetrictest.IgnoreMetricDataPointsOrder(),
+				pmetrictest.IgnoreTimestamp(),
+				pmetrictest.IgnoreMetricsOrder()))
+		})
+	}
+}
+
+func TestScraperWithCPUUsageScrapeBased(t *testing.T) {
 	options := &scraperOptions{
 		metricGroupsToCollect: allMetricGroups,
 	}
@@ -137,8 +221,6 @@ func TestScraperWithCPUUsageScrapeBased(t *testing.T) {
 }
 
 func TestScraperWithCPUUsageScrapeBasedSecondScrape(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, true)()
-
 	// testdata/stats-summary-second-scrape.json is a copy of testdata/stats-summary.json
 	// with every resource's cpu.time advanced by 2 seconds and its cumulative
 	// usageCoreNanoSeconds advanced by 2 CPU-seconds, so every *.cpu.usage metric should
@@ -186,7 +268,6 @@ func TestScraperWithCPUUsageScrapeBasedSecondScrape(t *testing.T) {
 }
 
 func TestScraperWithSystemContainerMetrics(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	options := &scraperOptions{
 		metricGroupsToCollect: allMetricGroups,
 	}
@@ -197,7 +278,7 @@ func TestScraperWithSystemContainerMetrics(t *testing.T) {
 	metricsConfig.Metrics.K8sNodeSystemContainerMemoryWorkingSet.Enabled = true
 
 	r, err := newKubeletScraper(
-		&fakeRestClient{},
+		&fakeRestClient{advanceCPU: true},
 		receivertest.NewNopSettings(metadata.Type),
 		options,
 		metricsConfig,
@@ -205,6 +286,7 @@ func TestScraperWithSystemContainerMetrics(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	primeScrape(t, r)
 	md, err := r.ScrapeMetrics(t.Context())
 	require.NoError(t, err)
 
@@ -225,7 +307,6 @@ func TestScraperWithSystemContainerMetrics(t *testing.T) {
 }
 
 func TestScraperWithEphemeralStorageMetrics(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	options := &scraperOptions{
 		metricGroupsToCollect: allMetricGroups,
 	}
@@ -233,7 +314,7 @@ func TestScraperWithEphemeralStorageMetrics(t *testing.T) {
 	metricsConfig.Metrics.K8sContainerEphemeralStorageUsage.Enabled = true
 
 	r, err := newKubeletScraper(
-		&fakeRestClient{},
+		&fakeRestClient{advanceCPU: true},
 		receivertest.NewNopSettings(metadata.Type),
 		options,
 		metricsConfig,
@@ -241,6 +322,7 @@ func TestScraperWithEphemeralStorageMetrics(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	primeScrape(t, r)
 	md, err := r.ScrapeMetrics(t.Context())
 	require.NoError(t, err)
 
@@ -261,7 +343,6 @@ func TestScraperWithEphemeralStorageMetrics(t *testing.T) {
 }
 
 func TestScraperWithNodeFilesystemInodeMetrics(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	options := &scraperOptions{
 		metricGroupsToCollect: allMetricGroups,
 	}
@@ -270,7 +351,7 @@ func TestScraperWithNodeFilesystemInodeMetrics(t *testing.T) {
 	metricsConfig.Metrics.K8sNodeFilesystemInodeFree.Enabled = true
 
 	r, err := newKubeletScraper(
-		&fakeRestClient{},
+		&fakeRestClient{advanceCPU: true},
 		receivertest.NewNopSettings(metadata.Type),
 		options,
 		metricsConfig,
@@ -278,6 +359,7 @@ func TestScraperWithNodeFilesystemInodeMetrics(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	primeScrape(t, r)
 	md, err := r.ScrapeMetrics(t.Context())
 	require.NoError(t, err)
 
@@ -297,14 +379,13 @@ func TestScraperWithNodeFilesystemInodeMetrics(t *testing.T) {
 		pmetrictest.IgnoreMetricsOrder()))
 }
 
-func TestScraperWithRlimitMetrics(t *testing.T) {
+func TestScraperWithPodFilesystemInodeMetrics(t *testing.T) {
 	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	options := &scraperOptions{
 		metricGroupsToCollect: allMetricGroups,
 	}
 	metricsConfig := metadata.NewDefaultMetricsBuilderConfig()
-	metricsConfig.Metrics.K8sNodePidUsage.Enabled = true
-	metricsConfig.Metrics.K8sNodePidLimit.Enabled = true
+	metricsConfig.Metrics.K8sPodFilesystemInodeUsed.Enabled = true
 
 	r, err := newKubeletScraper(
 		&fakeRestClient{},
@@ -315,6 +396,43 @@ func TestScraperWithRlimitMetrics(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	md, err := r.ScrapeMetrics(t.Context())
+	require.NoError(t, err)
+
+	require.Equal(t, dataLen+numPods, md.DataPointCount())
+	expectedFile := filepath.Join("testdata", "scraper", "test_scraper_with_pod_filesystem_inode_expected.yaml")
+
+	// Uncomment to regenerate '*_expected.yaml' files
+	// golden.WriteMetrics(t, expectedFile, md)
+
+	expectedMetrics, err := golden.ReadMetrics(expectedFile)
+	require.NoError(t, err)
+	require.NoError(t, pmetrictest.CompareMetrics(expectedMetrics, md,
+		pmetrictest.IgnoreStartTimestamp(),
+		pmetrictest.IgnoreResourceMetricsOrder(),
+		pmetrictest.IgnoreMetricDataPointsOrder(),
+		pmetrictest.IgnoreTimestamp(),
+		pmetrictest.IgnoreMetricsOrder()))
+}
+
+func TestScraperWithRlimitMetrics(t *testing.T) {
+	options := &scraperOptions{
+		metricGroupsToCollect: allMetricGroups,
+	}
+	metricsConfig := metadata.NewDefaultMetricsBuilderConfig()
+	metricsConfig.Metrics.K8sNodePidUsage.Enabled = true
+	metricsConfig.Metrics.K8sNodePidLimit.Enabled = true
+
+	r, err := newKubeletScraper(
+		&fakeRestClient{advanceCPU: true},
+		receivertest.NewNopSettings(metadata.Type),
+		options,
+		metricsConfig,
+		"worker-42",
+	)
+	require.NoError(t, err)
+
+	primeScrape(t, r)
 	md, err := r.ScrapeMetrics(t.Context())
 	require.NoError(t, err)
 
@@ -335,7 +453,6 @@ func TestScraperWithRlimitMetrics(t *testing.T) {
 }
 
 func TestScraperWithInterfacesMetrics(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	options := &scraperOptions{
 		metricGroupsToCollect: allMetricGroups,
 		allNetworkInterfaces: map[kubelet.MetricGroup]bool{
@@ -344,7 +461,7 @@ func TestScraperWithInterfacesMetrics(t *testing.T) {
 		},
 	}
 	r, err := newKubeletScraper(
-		&fakeRestClient{},
+		&fakeRestClient{advanceCPU: true},
 		receivertest.NewNopSettings(metadata.Type),
 		options,
 		metadata.NewDefaultMetricsBuilderConfig(),
@@ -352,6 +469,7 @@ func TestScraperWithInterfacesMetrics(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	primeScrape(t, r)
 	md, err := r.ScrapeMetrics(t.Context())
 	require.NoError(t, err)
 
@@ -372,7 +490,6 @@ func TestScraperWithInterfacesMetrics(t *testing.T) {
 }
 
 func TestScraperWithCPUNodeUtilization(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	watcherStarted := make(chan struct{})
 	// Create the fake client.
 	client := fake.NewClientset()
@@ -396,7 +513,7 @@ func TestScraperWithCPUNodeUtilization(t *testing.T) {
 		k8sAPIClient: client,
 	}
 	r, err := newKubeletScraper(
-		&fakeRestClient{},
+		&fakeRestClient{advanceCPU: true},
 		receivertest.NewNopSettings(metadata.Type),
 		options,
 		metadata.MetricsBuilderConfig{
@@ -531,7 +648,6 @@ func TestScraperWithMemoryNodeUtilization(t *testing.T) {
 }
 
 func TestScraperWithMetadata(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	tests := []struct {
 		name           string
 		metadataLabels []kubelet.MetadataLabel
@@ -569,7 +685,7 @@ func TestScraperWithMetadata(t *testing.T) {
 				metricGroupsToCollect: tt.metricGroups,
 			}
 			r, err := newKubeletScraper(
-				&fakeRestClient{},
+				&fakeRestClient{advanceCPU: true},
 				receivertest.NewNopSettings(metadata.Type),
 				options,
 				metadata.NewDefaultMetricsBuilderConfig(),
@@ -577,6 +693,7 @@ func TestScraperWithMetadata(t *testing.T) {
 			)
 			require.NoError(t, err)
 
+			primeScrape(t, r)
 			md, err := r.ScrapeMetrics(t.Context())
 			require.NoError(t, err)
 
@@ -599,7 +716,6 @@ func TestScraperWithMetadata(t *testing.T) {
 }
 
 func TestScraperWithPercentMetrics(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	options := &scraperOptions{
 		metricGroupsToCollect: map[kubelet.MetricGroup]bool{
 			kubelet.ContainerMetricGroup: true,
@@ -756,7 +872,7 @@ func TestScraperWithPercentMetrics(t *testing.T) {
 		ResourceAttributes: metadata.DefaultResourceAttributesConfig(),
 	}
 	r, err := newKubeletScraper(
-		&fakeRestClient{},
+		&fakeRestClient{advanceCPU: true},
 		receivertest.NewNopSettings(metadata.Type),
 		options,
 		metricsConfig,
@@ -764,6 +880,7 @@ func TestScraperWithPercentMetrics(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	primeScrape(t, r)
 	md, err := r.ScrapeMetrics(t.Context())
 	require.NoError(t, err)
 
@@ -782,7 +899,6 @@ func TestScraperWithPercentMetrics(t *testing.T) {
 }
 
 func TestScraperWithMetricGroups(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletstatsCPUUsageScrapeBasedFeatureGate, false)()
 	tests := []struct {
 		name         string
 		metricGroups map[kubelet.MetricGroup]bool
@@ -833,7 +949,7 @@ func TestScraperWithMetricGroups(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			r, err := newKubeletScraper(
-				&fakeRestClient{},
+				&fakeRestClient{advanceCPU: true},
 				receivertest.NewNopSettings(metadata.Type),
 				&scraperOptions{
 					extraMetadataLabels:   []kubelet.MetadataLabel{kubelet.MetadataLabelContainerID},
@@ -844,6 +960,7 @@ func TestScraperWithMetricGroups(t *testing.T) {
 			)
 			require.NoError(t, err)
 
+			primeScrape(t, r)
 			md, err := r.ScrapeMetrics(t.Context())
 			require.NoError(t, err)
 
@@ -1012,7 +1129,7 @@ func TestClientErrors(t *testing.T) {
 		podsFail              bool
 		extraMetadataLabels   []kubelet.MetadataLabel
 		metricGroupsToCollect map[kubelet.MetricGroup]bool
-		numLogs               int
+		expectedErr           string
 	}{
 		{
 			name:                  "no_errors_without_metadata",
@@ -1020,7 +1137,6 @@ func TestClientErrors(t *testing.T) {
 			podsFail:              false,
 			extraMetadataLabels:   nil,
 			metricGroupsToCollect: allMetricGroups,
-			numLogs:               0,
 		},
 		{
 			name:                  "no_errors_with_metadata",
@@ -1028,7 +1144,6 @@ func TestClientErrors(t *testing.T) {
 			podsFail:              false,
 			extraMetadataLabels:   []kubelet.MetadataLabel{kubelet.MetadataLabelContainerID},
 			metricGroupsToCollect: allMetricGroups,
-			numLogs:               0,
 		},
 		{
 			name:                  "stats_summary_endpoint_error",
@@ -1036,7 +1151,7 @@ func TestClientErrors(t *testing.T) {
 			podsFail:              false,
 			extraMetadataLabels:   nil,
 			metricGroupsToCollect: allMetricGroups,
-			numLogs:               1,
+			expectedErr:           "call to /stats/summary endpoint failed",
 		},
 		{
 			name:                  "pods_endpoint_error",
@@ -1044,7 +1159,7 @@ func TestClientErrors(t *testing.T) {
 			podsFail:              true,
 			extraMetadataLabels:   []kubelet.MetadataLabel{kubelet.MetadataLabelContainerID},
 			metricGroupsToCollect: allMetricGroups,
-			numLogs:               1,
+			expectedErr:           "call to /pods endpoint failed",
 		},
 	}
 	for _, test := range tests {
@@ -1070,12 +1185,13 @@ func TestClientErrors(t *testing.T) {
 			require.NoError(t, err)
 
 			_, err = r.ScrapeMetrics(t.Context())
-			if test.numLogs == 0 {
+			if test.expectedErr == "" {
 				require.NoError(t, err)
 			} else {
-				require.Error(t, err)
+				require.ErrorContains(t, err, test.expectedErr)
 			}
-			require.Equal(t, test.numLogs, observedLogs.Len())
+			// The scraper must not log endpoint errors itself; scraperhelper logs the returned error.
+			require.Equal(t, 0, observedLogs.Len())
 		})
 	}
 }
@@ -1092,6 +1208,52 @@ type fakeRestClient struct {
 	// This allows tests to simulate consecutive scrapes returning different data.
 	statsSummaryFiles     []string
 	statsSummaryCallCount int
+
+	// advanceCPU, when true (and statsSummaryFiles is empty), makes each call to
+	// StatsSummary return the default summary with every CPU sample time and
+	// cumulative usageCoreNanoSeconds advanced by 2s per call, so the scrape-based
+	// CPU usage of every resource is 1 core from the second scrape onwards.
+	advanceCPU bool
+}
+
+// primeScrape performs a scrape whose result is discarded, so that the scrape-based
+// CPU usage calculation has a previous sample to compute the rate against.
+func primeScrape(t *testing.T, r scraper.Metrics) {
+	t.Helper()
+	_, err := r.ScrapeMetrics(t.Context())
+	require.NoError(t, err)
+}
+
+func advancedSummary(n int) ([]byte, error) {
+	data, err := os.ReadFile("testdata/stats-summary.json")
+	if err != nil {
+		return nil, err
+	}
+	var summary stats.Summary
+	if err := json.Unmarshal(data, &summary); err != nil {
+		return nil, err
+	}
+	shift := func(c *stats.CPUStats) {
+		if c == nil {
+			return
+		}
+		c.Time = metav1.NewTime(c.Time.Add(time.Duration(n) * 2 * time.Second))
+		if c.UsageCoreNanoSeconds != nil {
+			v := *c.UsageCoreNanoSeconds + uint64(n)*2_000_000_000
+			c.UsageCoreNanoSeconds = &v
+		}
+	}
+	shift(summary.Node.CPU)
+	for i := range summary.Node.SystemContainers {
+		shift(summary.Node.SystemContainers[i].CPU)
+	}
+	for i := range summary.Pods {
+		shift(summary.Pods[i].CPU)
+		for j := range summary.Pods[i].Containers {
+			shift(summary.Pods[i].Containers[j].CPU)
+		}
+	}
+	return json.Marshal(summary)
 }
 
 func (f *fakeRestClient) StatsSummary() ([]byte, error) {
@@ -1106,7 +1268,11 @@ func (f *fakeRestClient) StatsSummary() ([]byte, error) {
 		}
 		file = f.statsSummaryFiles[idx]
 	}
+	n := f.statsSummaryCallCount
 	f.statsSummaryCallCount++
+	if f.advanceCPU && len(f.statsSummaryFiles) == 0 {
+		return advancedSummary(n)
+	}
 	return os.ReadFile(file)
 }
 
@@ -1115,4 +1281,53 @@ func (f *fakeRestClient) Pods() ([]byte, error) {
 		return nil, errors.New("")
 	}
 	return os.ReadFile("testdata/pods.json")
+}
+
+func TestScraperNodeInfoFollowsNodeUpdates(t *testing.T) {
+	watcherStarted := make(chan struct{})
+	var watcherStartedOnce sync.Once
+	client := fake.NewClientset()
+	client.PrependWatchReactor("*", func(action clienttesting.Action) (handled bool, ret watch.Interface, err error) {
+		w, err := client.Tracker().Watch(action.GetResource(), action.GetNamespace())
+		if err != nil {
+			return false, nil, err
+		}
+		// The informer may re-watch; only signal the first start.
+		watcherStartedOnce.Do(func() { close(watcherStarted) })
+		return true, w, nil
+	})
+
+	const nodeName = "worker-42"
+	ks := &kubeletScraper{
+		logger:       zap.NewNop(),
+		nodeInformer: k8sconfig.NewNodeSharedInformer(client, nodeName, 5*time.Minute),
+		stopCh:       make(chan struct{}),
+		nodeInfo:     &kubelet.NodeInfo{},
+	}
+	require.NoError(t, ks.start(t.Context(), componenttest.NewNopHost()))
+	defer func() { require.NoError(t, ks.shutdown(t.Context())) }()
+
+	select {
+	case <-watcherStarted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("node watcher did not start")
+	}
+	node := getNodeWithCPUCapacity(nodeName, 8)
+	_, err := client.CoreV1().Nodes().Create(t.Context(), node, metav1.CreateOptions{})
+	require.NoError(t, err)
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.InDelta(c, 8.0, ks.node().CPUCapacity, 0)
+	}, 10*time.Second, 100*time.Millisecond, "node add not reflected in node info")
+
+	// Simulate a node resize: capacity changes must be picked up by the update handler.
+	updated := node.DeepCopy()
+	updated.Status.Capacity["cpu"] = resource.MustParse("16")
+	updated.Status.Capacity["memory"] = resource.MustParse("32Gi")
+	_, err = client.CoreV1().Nodes().Update(t.Context(), updated, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		n := ks.node()
+		assert.InDelta(c, 16.0, n.CPUCapacity, 0)
+		assert.InDelta(c, float64(32*1024*1024*1024), n.MemoryCapacity, 0)
+	}, 10*time.Second, 100*time.Millisecond, "node update not reflected in node info")
 }

@@ -395,7 +395,7 @@ Examples:
 The `replace_all_matches` function replaces any matching string value with the replacement string.
 
 `target` is a path expression to a `pcommon.Map` type field. `pattern` is a string following [filepath.Match syntax](https://pkg.go.dev/path/filepath#Match). `replacement` is either a path expression to a string telemetry field or a literal string. `function` is an optional argument that can take in any Converter that accepts a (`replacement`) string and returns a string. An example is a hash function that replaces any matching string with the hash value of `replacement`.
-`replacementFormat` is an optional string argument that specifies the format of the replacement. It must contain exactly one `%s` format specifier as shown in the example below. No other format specifiers are supported.
+`replacementFormat` is an optional string argument that specifies the format of the replacement. It must contain exactly one %#q format specifier as shown in the example below. No other format specifiers are supported.
 
 Each string value in `target` that matches `pattern` will get replaced with `replacement`. Non-string values are ignored.
 
@@ -416,7 +416,7 @@ The `replace_all_patterns` function replaces any segments in a string value or k
 
 If one or more sections of `target` match `regex_pattern` they will get replaced with `replacement`.
 
-The `replacement` string can refer to matched groups using [regexp.Expand syntax](https://pkg.go.dev/regexp#Regexp.Expand). `replacementFormat` is an optional string argument that specifies the format of the replacement. It must contain exactly one `%s` format specifier as shown in the example below. No other format specifiers are supported.
+The `replacement` string can refer to matched groups using [regexp.Expand syntax](https://pkg.go.dev/regexp#Regexp.Expand). `replacementFormat` is an optional string argument that specifies the format of the replacement. It must contain exactly one %#q format specifier as shown in the example below. No other format specifiers are supported.
 
 The `function` is an optional argument that can take in any Converter that accepts a (`replacement`) string and returns a string. An example is a hash function that replaces any matching regex pattern with the hash value of `replacement`.
 
@@ -439,7 +439,7 @@ If using OTTL outside of collector configuration, `$` should not be escaped and 
 The `replace_match` function allows replacing entire strings if they match a glob pattern.
 
 `target` is a path expression to a telemetry field. `pattern` is a string following [filepath.Match syntax](https://pkg.go.dev/path/filepath#Match). `replacement` is either a path expression to a string telemetry field or a literal string.
-`replacementFormat` is an optional string argument that specifies the format of the replacement. It must contain exactly one `%s` format specifier as shown in the example below. No other format specifiers are supported.
+`replacementFormat` is an optional string argument that specifies the format of the replacement. It must contain exactly one %#q format specifier as shown in the example below. No other format specifiers are supported.
 
 If `target` matches `pattern` it will get replaced with `replacement`.
 
@@ -460,7 +460,7 @@ The `replace_pattern` function allows replacing all string sections that match a
 
 If one or more sections of `target` match `regex_pattern` they will get replaced with `replacement`.
 
-The `replacement` string can refer to matched groups using [regexp.Expand syntax](https://pkg.go.dev/regexp#Regexp.Expand). `replacementFormat` is an optional string argument that specifies the format of the replacement. It must contain exactly one `%s` format specifier as shown in the example below. No other format specifiers are supported
+The `replacement` string can refer to matched groups using [regexp.Expand syntax](https://pkg.go.dev/regexp#Regexp.Expand). `replacementFormat` is an optional string argument that specifies the format of the replacement. It must contain exactly one %#q format specifier as shown in the example below. No other format specifiers are supported
 
 The `function` is an optional argument that can take in any Converter that accepts a (`replacement`) string and returns a string. An example is a hash function that replaces a matching regex pattern with the hash value of `replacement`.
 
@@ -1107,7 +1107,7 @@ If either `time` or `format` are nil, an error is returned. The parser used is t
 |`%S` | Second as a zero-padded number | 00, 01, ..., 59 |
 |`%L` | Millisecond as a zero-padded number | 000, 001, ..., 999 |
 |`%f` | Microsecond as a zero-padded number | 000000, ..., 999999 |
-|`%s` | Nanosecond as a zero-padded number | 000000000, ..., 999999999 |
+|%#q | Nanosecond as a zero-padded number | 000000000, ..., 999999999 |
 |`%z` | UTC offset in the form ±HHMM[SS[.ffffff]] or empty | +0000, -0400 |
 |`%Z` | Timezone name or abbreviation or empty | UTC, EST, CST |
 |`%i` | Timezone as +/-HH | -07 |
@@ -1141,6 +1141,10 @@ If `target` is not a string, nil, or is not valid xml, `GetXML` will return an e
 
 `x_path` is a string that specifies an [XPath](https://www.w3.org/TR/1999/REC-xpath-19991116/) expression that
 selects one or more elements. Currently, this converter only supports selecting elements.
+
+`GetXML` will return an error if the result is larger than 16 times the size of `target`.
+For a `target` smaller than 64 KiB, the limit is 1 MiB instead.
+This can only happen when many selected elements are nested inside each other.
 
 Examples:
 
@@ -1356,9 +1360,6 @@ Examples:
 - `IsBool(false)`
 
 
-- `IsBool(pcommon.NewValueBool(false))`
-
-
 - `IsBool(42)`
 
 
@@ -1539,7 +1540,7 @@ The `Keys` Converter returns a slice containing all the keys from the given map.
 The returned type is `pcommon.Slice`.
 
 Examples:
-- 
+
 - `Keys(resource.attributes)`
 - `Keys({"k1":"v1", "k2": "v2"})`
 
@@ -1581,7 +1582,7 @@ Examples:
 - `Log(span.attributes["duration_ms"])`
 
 
-- `Int(Log(span.attributes["duration_ms"])`
+- `Int(Log(span.attributes["duration_ms"]))`
 
 ### IsValidLuhn
 
@@ -1624,7 +1625,7 @@ MD5 is not a FIPS 140-3 approved algorithm. The converter computes the digest ou
 
 `Microseconds(duration)`
 
-The `Microseconds` Converter returns the duration as an integer millisecond count.
+The `Microseconds` Converter returns the duration as an integer microsecond count.
 
 `duration` is a `time.Duration`. If `duration` is another type an error is returned.
 
@@ -1823,19 +1824,23 @@ Examples:
 
 ### ParseJSON
 
-`ParseJSON(target)`
+`ParseJSON(target, Optional[parse_ints])`
 
 The `ParseJSON` Converter returns a `pcommon.Map` or `pcommon.Slice` struct that is a result of parsing the target string as JSON
 
 `target` is a Getter that returns a string. This string should be in json format.
 If `target` is not a string, nil, or cannot be parsed as JSON, `ParseJSON` will return an error.
 
+`parse_ints` is an optional boolean that defaults to `false`. When enabled, integer literals within the signed 64-bit range are
+preserved as `int64`. All the other numbers are converted to `float64`. Decimal and exponent forms such as `1.0` and `1e3` remain
+floats.
+
 Unmarshalling is done using [goccy/go-json](https://github.com/goccy/go-json).
 Each JSON type is converted into a `pdata.Value` using the following map:
 
 ```
 JSON boolean -> bool
-JSON number  -> float64
+JSON number  -> float64 if parse_ints is false, otherwise int64 for integer literals within int64 range and float64 otherwise
 JSON string  -> string
 JSON null    -> nil
 JSON arrays  -> pdata.SliceValue
@@ -1854,6 +1859,9 @@ Examples:
 
 
 - `ParseJSON(log.body)`
+
+
+- `ParseJSON(log.body, parse_ints=true)`
 
 ### ParseKeyValue
 
@@ -1945,7 +1953,7 @@ An element has "extraneous text content" when it contains both text and element 
 3. Elements which contain child elements are converted into a key/value pair where the value is a map.
    e.g. `<foo> <bar>baz</bar> </foo>` becomes `"foo": { "bar": "baz" }`
 4. Sibling elements that share the same tag will be combined into a slice.
-   e.g. `<a> <b>1</b> <c>2</c> <c>3</c> </foo>` becomes `"a": { "b": "1", "c": [ "2", "3" ] }`.
+   e.g. `<a> <b>1</b> <c>2</c> <c>3</c> </a>` becomes `"a": { "b": "1", "c": [ "2", "3" ] }`.
 5. Empty elements are dropped, but they can determine whether a value should be a slice or map.
    e.g. `<a> <b>1</b> <b/> </a>` becomes `"a": { "b": [ "1" ] }` instead of `"a": { "b": "1" }`
 
@@ -1968,7 +1976,7 @@ Parse a Simplified XML document from the body:
 ```json
 {
   "event": {
-    "id": 1,
+    "id": "1",
     "user": "jane",
     "details": {
       "time": "2021-10-01T12:00:00Z",
@@ -2043,7 +2051,7 @@ If `target` is not a string, nil, or cannot be parsed as XML, `ParseXML` will re
 Unmarshalling XML is done using the following rules:
 1. All character data for an XML element is trimmed, joined, and placed into the `content` field.
 2. The tag for an XML element is trimmed, and placed into the `tag` field.
-3. The attributes for an XML element is placed as a `pcommon.Map` into the `attribute` field.
+3. The attributes for an XML element is placed as a `pcommon.Map` into the `attributes` field.
 4. Processing instructions, directives, and comments are ignored and not represented in the resultant map.
 5. All child elements are parsed as above, and placed in a `pcommon.Slice`, which is then placed into the `children` field.
 
@@ -2328,8 +2336,8 @@ attributes:
 Once the `SliceToMap` function has been applied to a value, the converted entries are addressable via their keys:
 
 - `set(resource.attributes["thingsMap"], SliceToMap(resource.attributes["things"], ["name"]))`
-- `set(resource.attributes["element_1"], resource.attributes["thingsMap"]["foo'])`
-- `set(resource.attributes["element_2"], resource.attributes["thingsMap"]["bar'])`
+- `set(resource.attributes["element_1"], resource.attributes["thingsMap"]["foo"])`
+- `set(resource.attributes["element_2"], resource.attributes["thingsMap"]["bar"])`
 
 ### Sort
 
@@ -2421,7 +2429,7 @@ Examples:
 
 `TrimSuffix(target, suffix)`
 
-The `TrimSuffix` function returns the `target` without the provided trailing `suffix` string. If `target` doesn't start with `suffix`, `target` is returned unchanged.
+The `TrimSuffix` function returns the `target` without the provided trailing `suffix` string. If `target` doesn't end with `suffix`, `target` is returned unchanged.
 
 The returned type is `string`.
 
@@ -2513,7 +2521,7 @@ If either `time` or `format` are nil, an error is returned. The parser used is t
 |`%S` | Second as a zero-padded number | 00, 01, ..., 59 |
 |`%L` | Millisecond as a zero-padded number | 000, 001, ..., 999 |
 |`%f` | Microsecond as a zero-padded number | 000000, ..., 999999 |
-|`%s` | Nanosecond as a zero-padded number | 000000000, ..., 999999999 |
+|%#q | Nanosecond as a zero-padded number | 000000000, ..., 999999999 |
 |`%z` | UTC offset in the form ±HHMM[SS[.ffffff]] or empty | +0000, -0400 |
 |`%Z` | Timezone name or abbreviation or empty | UTC, EST, CST |
 |`%i` | Timezone as +/-HH | -07 |
@@ -2586,7 +2594,7 @@ The `ToKeyValueString` Converter takes a `pcommon.Map` and converts it to a `str
 For example, the following map `{"k1":"v1","k2":"v2","k3":"v3"}` will use default delimiters and be converted into the following string:
 
 ```
-`k1=v1 k2=v2 k3=v3`
+k1=v1 k2=v2 k3=v3
 ```
 
 **Note:** Any nested arrays or maps will be represented as a JSON string. It is recommended to [flatten](#flatten) `target` before using this function. 
@@ -2594,15 +2602,15 @@ For example, the following map `{"k1":"v1","k2":"v2","k3":"v3"}` will use defaul
 For example, `{"k1":"v1","k2":{"k3":"v3","k4":["v4","v5"]}}` will be converted to:
 
 ```
-`k1=v1 k2={\"k3\":\"v3\",\"k4\":[\"v4\",\"v5\"]}`
+k1=v1 k2={\"k3\":\"v3\",\"k4\":[\"v4\",\"v5\"]}
 ```
 
 **Note:** If any keys or values contain either delimiter, they will be double quoted. If any double quotes are present in the quoted value, they will be escaped.
 
-For example, `{"k1":"v1","k2":"v=2","k3"="\"v=3\""}` will be converted to:
+For example, `{"k1":"v1","k2":"v=2","k3":"\"v=3\""}` will be converted to:
 
 ```
-`k1=v1 k2="v=2" k3="\"v=3\""`
+k1=v1 k2="v=2" k3="\"v=3\""
 ```
 
 Examples:
@@ -2767,14 +2775,14 @@ Examples:
   "user_agent.original": "curl/7.81.0",
   "os.name": "Other",
   ```
-- `Mozilla/5.0 (X11; Linux x86_64; rv:126.0) Gecko/20100101 Firefox/126.0`
+- `UserAgent("Mozilla/5.0 (X11; Linux x86_64; rv:126.0) Gecko/20100101 Firefox/126.0")`
   ```yaml
   "user_agent.name": "Firefox"
   "user_agent.version": "126.0"
   "user_agent.original": "Mozilla/5.0 (X11; Linux x86_64; rv:126.0) Gecko/20100101 Firefox/126.0",
   "os.name": "Linux",
   ```
-- `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36 Edg/91.0.864.59`
+- `UserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36 Edg/91.0.864.59")`
   ```yaml
   "user_agent.name": "Edge"
   "user_agent.version": "91.0.864"
