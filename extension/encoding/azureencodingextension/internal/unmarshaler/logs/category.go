@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	jsoniter "github.com/json-iterator/go"
@@ -127,9 +128,9 @@ type azureLogRecord interface {
 type azureLogRecordBase struct {
 	Time              string       `json:"time"`          // most Categories use this field for timestamp
 	TimeStamp         string       `json:"timestamp"`     // some Categories use this field for timestamp
-	TimeGenerated     string       `json:"TimeGenerated"` // Log Analytics workspace data export
+	TimeGenerated     any          `json:"TimeGenerated"` // Log Analytics workspace data export, used when it is a string
 	ResourceID        string       `json:"resourceId"`
-	ResourceIDExport  string       `json:"_ResourceId"` // Log Analytics workspace data export
+	ResourceIDExport  any          `json:"_ResourceId"` // Log Analytics workspace data export, used when it is a string
 	TenantID          string       `json:"tenantId"`
 	OperationName     string       `json:"operationName"`
 	OperationVersion  *string      `json:"operationVersion"`
@@ -148,7 +149,7 @@ type azureLogRecordBase struct {
 func (r *azureLogRecordBase) GetResource() logsResourceAttributes {
 	resourceID := r.ResourceID
 	if resourceID == "" {
-		resourceID = r.ResourceIDExport
+		resourceID, _ = r.ResourceIDExport.(string)
 	}
 	return logsResourceAttributes{
 		ResourceID: resourceID,
@@ -166,7 +167,7 @@ func (r *azureLogRecordBase) GetTimestamp(formats ...string) (pcommon.Timestamp,
 		time = r.TimeStamp
 	}
 	if time == "" {
-		time = r.TimeGenerated
+		time, _ = r.TimeGenerated.(string)
 	}
 	if time == "" {
 		return pcommon.Timestamp(0), errNoTimestamp
@@ -231,7 +232,7 @@ type azureLogRecordGeneric struct {
 	azureLogRecordBase
 
 	Message       any             `json:"Message"`
-	SeverityLevel *json.Number    `json:"SeverityLevel"` // Application Insights, 0 (Verbose) to 4 (Critical)
+	SeverityLevel any             `json:"SeverityLevel"` // Application Insights, 0 (Verbose) to 4 (Critical)
 	Properties    json.RawMessage `json:"properties"`
 
 	// top level fields outside the common schema, kept as attributes
@@ -249,7 +250,11 @@ var genericKnownFields = map[string]bool{
 
 var genericColumnsJSON = jsoniter.Config{UseNumber: true}.Froze()
 
+// GetLevel uses `Level` when it is set, and `SeverityLevel` otherwise
 func (r *azureLogRecordGeneric) GetLevel() (plog.SeverityNumber, string, bool) {
+	if r.Level != nil {
+		return r.azureLogRecordBase.GetLevel()
+	}
 	if severity, name, ok := r.appInsightsSeverity(); ok {
 		return severity, name, true
 	}
@@ -257,10 +262,16 @@ func (r *azureLogRecordGeneric) GetLevel() (plog.SeverityNumber, string, bool) {
 }
 
 func (r *azureLogRecordGeneric) appInsightsSeverity() (plog.SeverityNumber, string, bool) {
-	if r.SeverityLevel == nil {
+	var level string
+	switch v := r.SeverityLevel.(type) {
+	case float64:
+		level = strconv.FormatFloat(v, 'f', -1, 64)
+	case string:
+		level = strings.TrimSpace(v)
+	default:
 		return plog.SeverityNumberUnspecified, "", false
 	}
-	switch r.SeverityLevel.String() {
+	switch level {
 	case "0":
 		return plog.SeverityNumberDebug, "Verbose", true
 	case "1":
@@ -287,6 +298,7 @@ func (r *azureLogRecordGeneric) PutCommonAttributes(attrs pcommon.Map, body pcom
 // without overwriting attributes that are already set
 func (r *azureLogRecordGeneric) putColumns(attrs pcommon.Map) {
 	_, _, severityMapped := r.appInsightsSeverity()
+	severityMapped = severityMapped && r.Level == nil
 	_, durationMapped := attrs.Get(attributeAzureOperationDuration)
 	for name, value := range r.columns {
 		lowercaseName := strings.ToLower(name)
@@ -314,6 +326,10 @@ func rawJSONValue(value any) any {
 	case json.Number:
 		if i, err := v.Int64(); err == nil {
 			return i
+		}
+		if !strings.ContainsAny(v.String(), ".eE") {
+			// an integer outside the int64 range, kept as is instead of rounded
+			return v.String()
 		}
 		if f, err := v.Float64(); err == nil {
 			return f
