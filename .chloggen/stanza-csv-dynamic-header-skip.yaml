@@ -10,7 +10,7 @@ component: pkg/stanza
 note: "Forward entries skipped by the `if` expression in `csv_parser` with `header_attribute` and in `syslog_parser` with `allow_skip_pri_header`, instead of returning an error before the expression is checked."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [54143]
+issues: [54143, 54277]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
