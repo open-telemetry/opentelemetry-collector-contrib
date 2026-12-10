@@ -398,3 +398,15 @@ func TestTCPNULTrailerSplitsFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestTCPNULTrailerBuildsWithNopEncoding(t *testing.T) {
+	trailer := syslog.NULTrailer
+	pc := syslog.NewConfigWithID("test_syslog_parser")
+	pc.Protocol = syslog.RFC5424
+	pc.NonTransparentFramingTrailer = &trailer
+	cfg := NewConfigWithTCP(&pc.BaseConfig)
+	cfg.TCP.Encoding = "nop"
+
+	_, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+}

@@ -6,6 +6,7 @@ package syslog // import "github.com/open-telemetry/opentelemetry-collector-cont
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"go.opentelemetry.io/collector/component"
 
@@ -72,7 +73,9 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 
 		// Without this, NUL-terminated frames are only split on newlines and the parser keeps just the last frame of each token.
 		isNULTrailer := syslogParserCfg.NonTransparentFramingTrailer != nil && *syslogParserCfg.NonTransparentFramingTrailer == syslog.NULTrailer
-		if isNULTrailer && tcpInputCfg.SplitConfig.LineStartPattern == "" && tcpInputCfg.SplitConfig.LineEndPattern == "" {
+		// nop encoding does not accept a line_end_pattern, so it keeps its unsplit behavior.
+		isNop := strings.EqualFold(tcpInputCfg.Encoding, "nop")
+		if isNULTrailer && !isNop && tcpInputCfg.SplitConfig.LineStartPattern == "" && tcpInputCfg.SplitConfig.LineEndPattern == "" {
 			tcpInputCfg.SplitConfig.LineEndPattern = "\x00"
 		}
 
