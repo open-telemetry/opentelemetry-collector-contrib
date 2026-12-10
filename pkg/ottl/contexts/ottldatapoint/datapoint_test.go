@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.uber.org/zap/zapcore"
@@ -93,7 +94,7 @@ func Test_newPathGetSetter_Cache(t *testing.T) {
 			cacheGetter := func(*TransformContext) pcommon.Map {
 				return testCache
 			}
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			numberDataPoint := createNumberDataPointTelemetry(tt.valueType)
@@ -525,7 +526,7 @@ func Test_newPathGetSetter_NumberDataPoint(t *testing.T) {
 			cacheGetter := func(*TransformContext) pcommon.Map {
 				return testCache
 			}
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			numberDataPoint := createNumberDataPointTelemetry(tt.valueType)
@@ -973,7 +974,7 @@ func Test_newPathGetSetter_HistogramDataPoint(t *testing.T) {
 			cacheGetter := func(*TransformContext) pcommon.Map {
 				return testCache
 			}
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			histogramDataPoint := createHistogramDataPointTelemetry()
@@ -1505,7 +1506,7 @@ func Test_newPathGetSetter_ExpoHistogramDataPoint(t *testing.T) {
 			cacheGetter := func(*TransformContext) pcommon.Map {
 				return testCache
 			}
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			expoHistogramDataPoint := createExpoHistogramDataPointTelemetry()
@@ -1938,7 +1939,7 @@ func Test_newPathGetSetter_SummaryDataPoint(t *testing.T) {
 			cacheGetter := func(*TransformContext) pcommon.Map {
 				return testCache
 			}
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			summaryDataPoint := createSummaryDataPointTelemetry()
@@ -2120,7 +2121,7 @@ func Test_newPathGetSetter_Metric(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			accessor, err := pathExpressionParser(getCache)(tt.path)
+			accessor, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			metric := createMetricTelemetry()
@@ -2317,7 +2318,7 @@ func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			accessor, err := pathExpressionParser(getCache)(tt.path)
+			accessor, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			got, err := accessor.Get(t.Context(), ctx)
@@ -2330,7 +2331,7 @@ func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 func Test_WithCache(t *testing.T) {
 	cachetest.TestWithCache(t, cachetest.Context[*TransformContext, TransformContextOption]{
 		Name:                 ContextName,
-		PathExpressionParser: pathExpressionParser(getCache),
+		PathExpressionParser: pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings()),
 		NewTransformContext: func(options ...TransformContextOption) *TransformContext {
 			return NewTransformContext(pmetric.NewResourceMetrics(), pmetric.NewScopeMetrics(), pmetric.NewMetric(), pmetric.NewNumberDataPoint(), options...)
 		},

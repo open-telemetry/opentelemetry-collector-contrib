@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -128,7 +129,7 @@ func TestPrometheusExporter_WithTLS(t *testing.T) {
 		ServerConfig:     serverConfig,
 		SendTimestamps:   true,
 		MetricExpiration: 120 * time.Minute,
-		ResourceConstantLabels: resourcetotelemetry.Settings{
+		ResourceConstantLabels: resourcetotelemetry.Config{
 			Included: []string{"*"},
 		},
 	}
@@ -423,7 +424,7 @@ func TestPrometheusExporter_endToEndWithResource(t *testing.T) {
 		ServerConfig:     serverConfig,
 		SendTimestamps:   true,
 		MetricExpiration: 120 * time.Minute,
-		ResourceConstantLabels: resourcetotelemetry.Settings{
+		ResourceConstantLabels: resourcetotelemetry.Config{
 			Included: []string{"*"},
 		},
 	}
@@ -517,7 +518,7 @@ func TestPrometheusExporter_TranslationStrategies(t *testing.T) {
 			config: &Config{},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where_bytes_total Extra ones
 # TYPE this_one_there_where_bytes_total counter
 this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -531,7 +532,7 @@ this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-s
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where_bytes_total Extra ones
 # TYPE this_one_there_where_bytes_total counter
 this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -545,7 +546,7 @@ this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-s
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where Extra ones
 # TYPE this_one_there_where counter
 this_one_there_where{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -562,7 +563,7 @@ this_one_there_where{arch="x86",instance="test-instance",job="test-service",os="
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service","service.instance.id"="test-instance","service.name"="test-service"} 1
 # HELP "this/one/there(where)_bytes_total" Extra ones
 # TYPE "this/one/there(where)_bytes_total" counter
 {"this/one/there(where)_bytes_total",arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -579,7 +580,7 @@ target_info{instance="test-instance",job="test-service"} 1
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where__bytes_total Extra ones
 # TYPE this_one_there_where__bytes_total counter
 this_one_there_where__bytes_total{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -596,7 +597,7 @@ this_one_there_where__bytes_total{arch="x86",instance="test-instance",job="test-
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service","service.instance.id"="test-instance","service.name"="test-service"} 1
 # HELP "this/one/there(where)" Extra ones
 # TYPE "this/one/there(where)" counter
 {"this/one/there(where)",arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -613,7 +614,7 @@ target_info{instance="test-instance",job="test-service"} 1
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where_ Extra ones
 # TYPE this_one_there_where_ counter
 this_one_there_where_{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -851,7 +852,7 @@ func TestPrometheusExporterResourceConstantLabels(t *testing.T) {
 		ServerConfig:           serverConfig,
 		SendTimestamps:         true,
 		MetricExpiration:       120 * time.Minute,
-		ResourceConstantLabels: resourcetotelemetry.Settings{Included: []string{"k8s.pod.*", "selected.attr"}},
+		ResourceConstantLabels: resourcetotelemetry.Config{Included: []string{"k8s.pod.*", "selected.attr"}},
 	}
 
 	factory := NewFactory()
@@ -908,7 +909,7 @@ func TestPrometheusExporterDisableResourceToTelemetryConversion(t *testing.T) {
 				SendTimestamps:   true,
 				MetricExpiration: 120 * time.Minute,
 				//nolint:staticcheck // test deprecated field
-				ResourceToTelemetrySettings: resourcetotelemetry.Settings{
+				ResourceToTelemetrySettings: resourcetotelemetry.Config{
 					Enabled: true,
 				},
 			}
@@ -943,4 +944,40 @@ func TestPrometheusExporterDisableResourceToTelemetryConversion(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPrometheusExporter_OpenMetricsExemplarFilteredAttributes(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.ServerConfig.NetAddr.Endpoint = "localhost:8889"
+	cfg.EnableOpenMetrics = true
+	exp, err := newPrometheusExporter(cfg, exportertest.NewNopSettings(metadata.Type))
+	require.NoError(t, err)
+
+	md := pmetric.NewMetrics()
+	metric := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	metric.SetName("requests")
+	sum := metric.SetEmptySum()
+	sum.SetIsMonotonic(true)
+	sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	dp := sum.DataPoints().AppendEmpty()
+	dp.SetIntValue(5)
+	ex := dp.Exemplars().AppendEmpty()
+	ex.SetIntValue(1)
+	ex.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(1700000000, 0)))
+	ex.FilteredAttributes().PutStr("http.status_code", "200")
+	ex.FilteredAttributes().PutStr("..ignored", "bad")
+
+	require.NoError(t, exp.ConsumeMetrics(t.Context(), md))
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody)
+	req.Header.Set("Accept", "application/openmetrics-text;version=1.0.0")
+	res := httptest.NewRecorder()
+	exp.handler.ServeHTTP(res, req)
+	require.Equal(t, http.StatusOK, res.Code)
+
+	body := res.Body.String()
+	assert.Contains(t, body, `# {http_status_code="200"} 1.0 1.7e+09`)
+	assert.NotContains(t, body, `http.status_code`)
+	assert.NotContains(t, body, `ignored`)
+	assert.True(t, strings.HasSuffix(body, "# EOF\n"))
 }

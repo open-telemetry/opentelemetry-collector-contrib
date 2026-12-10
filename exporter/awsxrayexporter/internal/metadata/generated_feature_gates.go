@@ -10,7 +10,7 @@ var ExporterAwsxrayDontEmitV0DBConventionsFeatureGate = featuregate.GlobalRegist
 	"exporter.awsxray.DontEmitV0DBConventions",
 	featuregate.StageAlpha,
 	featuregate.WithRegisterDescription("When enabled, the AWS X-Ray exporter no longer reads deprecated semconv v1.12.0 database attribute keys. Requires exporter.awsxray.EmitV1DBConventions to also be enabled."),
-	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/46533"),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/22095"),
 	featuregate.WithRegisterFromVersion("v0.147.0"),
 )
 
@@ -18,24 +18,40 @@ var ExporterAwsxrayDontEmitV0HTTPNetworkConventionsFeatureGate = featuregate.Glo
 	"exporter.awsxray.DontEmitV0HTTPNetworkConventions",
 	featuregate.StageAlpha,
 	featuregate.WithRegisterDescription("When enabled, the AWS X-Ray exporter no longer reads deprecated semconv v1.12.0 HTTP and network attribute keys. Requires exporter.awsxray.EmitV1HTTPNetworkConventions to also be enabled."),
-	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/46533"),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/22095"),
 	featuregate.WithRegisterFromVersion("v0.147.0"),
+)
+
+var ExporterAwsxrayDontEmitV0RPCConventionsFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"exporter.awsxray.DontEmitV0RPCConventions",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("When enabled, the AWS X-Ray exporter no longer reads deprecated rpc.service and peer.service for generic RPC spans. Requires exporter.awsxray.EmitV1RPCConventions to also be enabled. Documented AWS SDK conventions remain supported."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/22095"),
+	featuregate.WithRegisterFromVersion("v0.167.0"),
 )
 
 var ExporterAwsxrayEmitV1DBConventionsFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"exporter.awsxray.EmitV1DBConventions",
 	featuregate.StageBeta,
-	featuregate.WithRegisterDescription("When enabled, the AWS X-Ray exporter reads database span attributes using semconv v1.38.0 keys (db.namespace, db.system.name, db.query.text, user.name) instead of the deprecated v1.12.0 keys (db.name, db.system, db.statement, db.user)."),
-	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/46533"),
+	featuregate.WithRegisterDescription("When enabled, the AWS X-Ray exporter reads database span attributes using semconv v1.43.0 keys (db.namespace, db.system.name, db.query.text), preferring them over legacy keys."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/22095"),
 	featuregate.WithRegisterFromVersion("v0.147.0"),
 )
 
 var ExporterAwsxrayEmitV1HTTPNetworkConventionsFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"exporter.awsxray.EmitV1HTTPNetworkConventions",
 	featuregate.StageAlpha,
-	featuregate.WithRegisterDescription("When enabled, the AWS X-Ray exporter reads HTTP and network span attributes using semconv v1.38.0 keys (e.g. http.request.method, server.address, server.port, client.address, messaging.message.body.size) instead of the deprecated v1.12.0 keys."),
-	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/46533"),
+	featuregate.WithRegisterDescription("When enabled, the AWS X-Ray exporter reads HTTP and network span attributes using semconv v1.43.0 keys (e.g. http.request.method, server.address, server.port, client.address, messaging.message.body.size) instead of the deprecated v1.12.0 keys when both are present."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/22095"),
 	featuregate.WithRegisterFromVersion("v0.163.0"),
+)
+
+var ExporterAwsxrayEmitV1RPCConventionsFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"exporter.awsxray.EmitV1RPCConventions",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("When enabled, the AWS X-Ray exporter reads the semconv v1.43.0 release candidate RPC conventions, using rpc.system.name and service.peer.name and extracting service names from fully-qualified rpc.method values. Documented AWS SDK conventions remain supported."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/22095"),
+	featuregate.WithRegisterFromVersion("v0.167.0"),
 )
 
 var ExporterAwsxraySkiptimestampvalidationFeatureGate = featuregate.GlobalRegistry().MustRegister(
