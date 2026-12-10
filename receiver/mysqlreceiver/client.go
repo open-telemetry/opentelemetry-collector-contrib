@@ -231,6 +231,9 @@ type client interface {
 	// getProcedureStatements returns up to limit of the most recently finished statements run inside
 	// routines, newest first. Each row carries timer_end so the caller can skip rows already reported.
 	getProcedureStatements(limit uint64) ([]procedureStatement, error)
+	// getServerUptime returns how long the server has been running, used to tell a restart from
+	// threads disconnecting.
+	getServerUptime() (time.Duration, error)
 	// supportsProcesslist controls whether the performance_schema.processlist JOIN
 	// is included to populate client.port and network.peer.port (MySQL 8.0.22+).
 	// supportsDataLockWaits controls whether mysql.blocking.blocker.details/
@@ -1677,4 +1680,13 @@ func (c *mySQLClient) getProcedureStatements(limit uint64) ([]procedureStatement
 		stmts = append(stmts, st)
 	}
 	return stmts, rows.Err()
+}
+
+func (c *mySQLClient) getServerUptime() (time.Duration, error) {
+	var name string
+	var seconds int64
+	if err := c.client.QueryRow("/* otel-collector-ignore */ SHOW GLOBAL STATUS LIKE 'Uptime'").Scan(&name, &seconds); err != nil {
+		return 0, err
+	}
+	return time.Duration(seconds) * time.Second, nil
 }

@@ -89,6 +89,10 @@ type mySQLScraper struct {
 	// routine itself was reported. It is keyed on timer_end because a statement appears in the history
 	// only when it finishes, which can be after a later-starting statement finished.
 	procedureStatementEnd uint64
+	// procedureUptime and procedureUptimeAt are the last server uptime read and when it was read, used
+	// to detect a restart.
+	procedureUptime   time.Duration
+	procedureUptimeAt time.Time
 
 	// Feature gates regarding resource attributes
 	renameCommands bool
@@ -428,14 +432,12 @@ func (m *mySQLScraper) scrapeProcedureStatements(now pcommon.Timestamp, reported
 		wanted[routineKey{r.schemaName, r.objectType, r.name}] = struct{}{}
 	}
 
-	// A newest row older than the watermark means the watermark belongs to the previous server run:
-	// timers restart from 0 on a restart.
+	if m.serverRestarted() {
+		m.procedureStatementEnd = 0
+	}
 	var newest uint64
 	for _, st := range stmts {
 		newest = max(newest, st.timerEnd)
-	}
-	if newest > 0 && newest < m.procedureStatementEnd {
-		m.procedureStatementEnd = 0
 	}
 
 	type groupKey struct {
@@ -501,6 +503,27 @@ func (m *mySQLScraper) scrapeProcedureStatements(now pcommon.Timestamp, reported
 			g.affected,
 		)
 	}
+}
+
+// uptimeRestartTolerance absorbs the whole-second resolution of Uptime and scheduling jitter.
+const uptimeRestartTolerance = 5 * time.Second
+
+// serverRestarted reports whether the server restarted since the previous call, in which case its
+// timers start again from 0 and the timer_end watermark no longer applies. It compares how far Uptime
+// moved with how much time passed on this host's monotonic clock, so it does not depend on which
+// threads are connected (a disconnecting thread takes its history rows with it) or on wall-clock jumps.
+// When Uptime cannot be read the watermark is kept.
+func (m *mySQLScraper) serverRestarted() bool {
+	uptime, err := m.sqlclient.getServerUptime()
+	if err != nil {
+		m.logger.Warn("Failed to read server uptime, cannot detect a server restart", zap.Error(err))
+		return false
+	}
+	at := time.Now()
+	restarted := !m.procedureUptimeAt.IsZero() &&
+		uptime+uptimeRestartTolerance < m.procedureUptime+at.Sub(m.procedureUptimeAt)
+	m.procedureUptime, m.procedureUptimeAt = uptime, at
+	return restarted
 }
 
 // scrapeProcedureDefinitions emits db.server.procedure_definition for the routines just reported on

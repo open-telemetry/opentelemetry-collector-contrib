@@ -1635,6 +1635,8 @@ type mockClient struct {
 	procedureStatements          []procedureStatement
 	procedureStatementsErr       error
 	statementCalls               int
+	uptime                       time.Duration
+	uptimeErr                    error
 	definitions                  []procedureDefinition
 	definitionsErr               error
 	definitionCalls              [][]topProcedure
