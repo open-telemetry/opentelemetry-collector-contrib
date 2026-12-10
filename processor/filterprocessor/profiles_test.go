@@ -24,7 +24,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pprofiletest"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/condition"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadatatest"
 )
@@ -79,7 +78,7 @@ func TestFilterProfileProcessorWithOTTL(t *testing.T) {
 	tests := []struct {
 		name              string
 		conditions        ProfileFilters
-		contextConditions []condition.ContextConditions
+		contextConditions []ContextConditions
 		filterEverything  bool
 		want              func(pprofile.Profiles)
 		errorMode         ottl.ErrorMode
@@ -144,7 +143,7 @@ func TestFilterProfileProcessorWithOTTL(t *testing.T) {
 		},
 		{
 			name: "with context conditions",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`IsMatch(profile.original_payload_format, ".*legacy")`}},
 			},
 			filterEverything: true,
@@ -193,27 +192,27 @@ func TestFilterProfileProcessorTelemetry(t *testing.T) {
 func Test_ProcessProfiles_DefinedContext(t *testing.T) {
 	tests := []struct {
 		name              string
-		contextConditions []condition.ContextConditions
+		contextConditions []ContextConditions
 		filterEverything  bool
 		want              func(pd pprofile.Profiles)
 	}{
 		{
 			name: "resource: drop by schema_url",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`schema_url == "test_schema_url"`}, Context: "resource"},
 			},
 			want: func(_ pprofile.Profiles) {},
 		},
 		{
 			name: "resource: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`attributes["host.name"] == "localhost"`}, Context: "resource"},
 			},
 			filterEverything: true,
 		},
 		{
 			name: "scope: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`name == "scope1"`}, Context: "scope"},
 			},
 			want: func(pd pprofile.Profiles) {
@@ -227,14 +226,14 @@ func Test_ProcessProfiles_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "scope: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`attributes["lib"] == "awesomelib"`}, Context: "scope"},
 			},
 			want: func(_ pprofile.Profiles) {},
 		},
 		{
 			name: "profile: drop by attributes",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`IsMatch(attributes["total.string"], ".*")`}, Context: "profile"},
 			},
 			want: func(pd pprofile.Profiles) {
@@ -258,7 +257,7 @@ func Test_ProcessProfiles_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "profile: drop by payload format",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`original_payload_format == "legacy"`}, Context: "profile"},
 			},
 			want: func(pd pprofile.Profiles) {
@@ -275,14 +274,14 @@ func Test_ProcessProfiles_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "profile: drop by function",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`IsMatch(original_payload_format, ".*legacy")`}, Context: "profile"},
 			},
 			filterEverything: true,
 		},
 		{
 			name: "inferring mixed condition",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`original_payload_format == "legacy"`}, Context: "profile"},
 				{Conditions: []string{`scope.name == "scope1"`}, Context: "scope"},
 			},
@@ -324,14 +323,14 @@ func Test_ProcessProfiles_DefinedContext(t *testing.T) {
 func Test_ProcessProfiles_InferredContext(t *testing.T) {
 	tests := []struct {
 		name              string
-		contextConditions []condition.ContextConditions
+		contextConditions []ContextConditions
 		filterEverything  bool
 		want              func(pd pprofile.Profiles)
 		input             func() pprofile.Profiles
 	}{
 		{
 			name: "resource: drop by schema_url",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`resource.schema_url == "test_schema_url"`}},
 			},
 			want:  func(_ pprofile.Profiles) {},
@@ -339,7 +338,7 @@ func Test_ProcessProfiles_InferredContext(t *testing.T) {
 		},
 		{
 			name: "resource: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`resource.attributes["host.name"] == "localhost"`}},
 			},
 			filterEverything: true,
@@ -347,7 +346,7 @@ func Test_ProcessProfiles_InferredContext(t *testing.T) {
 		},
 		{
 			name: "scope: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`scope.name == "scope1"`}},
 			},
 			want: func(pd pprofile.Profiles) {
@@ -362,7 +361,7 @@ func Test_ProcessProfiles_InferredContext(t *testing.T) {
 		},
 		{
 			name: "scope: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`scope.attributes["lib"] == "awesomelib"`}},
 			},
 			want:  func(_ pprofile.Profiles) {},
@@ -370,7 +369,7 @@ func Test_ProcessProfiles_InferredContext(t *testing.T) {
 		},
 		{
 			name: "profile: drop by attributes",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`IsMatch(profile.attributes["total.string"], ".*")`}},
 			},
 			want: func(pd pprofile.Profiles) {
@@ -395,7 +394,7 @@ func Test_ProcessProfiles_InferredContext(t *testing.T) {
 		},
 		{
 			name: "profile: drop by payload format",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`profile.original_payload_format == "legacy"`}},
 			},
 			want: func(pd pprofile.Profiles) {
@@ -413,7 +412,7 @@ func Test_ProcessProfiles_InferredContext(t *testing.T) {
 		},
 		{
 			name: "profile: drop by function",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`IsMatch(profile.original_payload_format, ".*legacy")`}},
 			},
 			filterEverything: true,
@@ -421,7 +420,7 @@ func Test_ProcessProfiles_InferredContext(t *testing.T) {
 		},
 		{
 			name: "inferring mixed contexts",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`profile.original_payload_format == "legacy"`,
 					`scope.name == "scope1"`,
@@ -442,7 +441,7 @@ func Test_ProcessProfiles_InferredContext(t *testing.T) {
 		},
 		{
 			name: "zero-record lower-context: resource and profile with no profiles",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`resource.attributes["host.name"] == "localhost"`,
 					`profile.original_payload_format == "legacy"`,
@@ -453,7 +452,7 @@ func Test_ProcessProfiles_InferredContext(t *testing.T) {
 		},
 		{
 			name: "group by context: conditions in same group are respected",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`scope.name == "scope1"`,
 					`scope.name == "scope2"`,
@@ -506,8 +505,8 @@ func Test_ProcessProfiles_ErrorMode(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(fmt.Sprintf("%s:%s", tt.name, errMode), func(t *testing.T) {
 				cfg, _ := NewFactory().CreateDefaultConfig().(*Config)
-				cfg.ProfileConditions = []condition.ContextConditions{
-					{Conditions: []string{`ParseJSON("1")`}, Context: condition.ContextID(tt.name)},
+				cfg.ProfileConditions = []ContextConditions{
+					{Conditions: []string{`ParseJSON("1")`}, Context: ContextID(tt.name)},
 				}
 				cfg.ErrorMode = errMode
 				processor, err := newFilterProfilesProcessor(processortest.NewNopSettings(metadata.Type), cfg)
@@ -530,16 +529,16 @@ func Test_ProcessProfiles_ConditionsErrorMode(t *testing.T) {
 	tests := []struct {
 		name          string
 		errorMode     ottl.ErrorMode
-		conditions    []condition.ContextConditions
+		conditions    []ContextConditions
 		want          func(pd pprofile.Profiles)
 		wantErrorWith string
 	}{
 		{
 			name:      "resource: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("resource")},
-				{Conditions: []string{`not IsMatch(resource.attributes["host.name"], ".*")`}, Context: condition.ContextID("resource")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("resource")},
+				{Conditions: []string{`not IsMatch(resource.attributes["host.name"], ".*")`}, Context: ContextID("resource")},
 			},
 			want: func(pd pprofile.Profiles) {
 				pd.ResourceProfiles().RemoveIf(func(rp pprofile.ResourceProfiles) bool {
@@ -551,16 +550,16 @@ func Test_ProcessProfiles_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "resource: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("resource")},
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("true")`}, Context: condition.ContextID("resource")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("resource")},
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("true")`}, Context: ContextID("resource")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "resource: conditions group error mode with undefined context takes precedence",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError},
 			},
 			want: func(_ pprofile.Profiles) {},
@@ -568,9 +567,9 @@ func Test_ProcessProfiles_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "scope: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`scope.name == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("scope")},
-				{Conditions: []string{`scope.name == "scope1"`}, Context: condition.ContextID("scope")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`scope.name == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("scope")},
+				{Conditions: []string{`scope.name == "scope1"`}, Context: ContextID("scope")},
 			},
 			want: func(pd pprofile.Profiles) {
 				pd.ResourceProfiles().RemoveIf(func(rp pprofile.ResourceProfiles) bool {
@@ -584,18 +583,18 @@ func Test_ProcessProfiles_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "scope: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`scope.name == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("scope")},
-				{Conditions: []string{`scope.name == ParseJSON("true")`}, Context: condition.ContextID("scope")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`scope.name == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("scope")},
+				{Conditions: []string{`scope.name == ParseJSON("true")`}, Context: ContextID("scope")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "profile: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`profile.original_payload_format == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("profile")},
-				{Conditions: []string{`IsMatch(profile.original_payload_format, "non-legacy")`}, Context: condition.ContextID("profile")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`profile.original_payload_format == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("profile")},
+				{Conditions: []string{`IsMatch(profile.original_payload_format, "non-legacy")`}, Context: ContextID("profile")},
 			},
 			want: func(pd pprofile.Profiles) {
 				pd.ResourceProfiles().RemoveIf(func(rp pprofile.ResourceProfiles) bool {
@@ -612,16 +611,16 @@ func Test_ProcessProfiles_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "profile: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`profile.original_payload_format == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("profile")},
-				{Conditions: []string{`profile.original_payload_format == ParseJSON("true")`}, Context: condition.ContextID("profile")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`profile.original_payload_format == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("profile")},
+				{Conditions: []string{`profile.original_payload_format == ParseJSON("true")`}, Context: ContextID("profile")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "flat style propagate error",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
 					Conditions: []string{
 						`resource.attributes["pass"] == ParseJSON("1")`,
@@ -634,7 +633,7 @@ func Test_ProcessProfiles_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "flat style ignore error",
 			errorMode: ottl.IgnoreError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
 					Conditions: []string{
 						`resource.attributes["pass"] == ParseJSON("1")`,
@@ -680,7 +679,7 @@ func Test_ProcessProfiles_ConditionsErrorMode(t *testing.T) {
 func Test_Profiles_NonDefaultFunctions(t *testing.T) {
 	type testCase struct {
 		name             string
-		conditions       []condition.ContextConditions
+		conditions       []ContextConditions
 		wantErrorWith    string
 		profileFunctions map[string]ottl.Factory[*ottlprofile.TransformContext]
 	}
@@ -688,9 +687,9 @@ func Test_Profiles_NonDefaultFunctions(t *testing.T) {
 	tests := []testCase{
 		{
 			name: "profile funcs : statement with added profile func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("profile"),
+					Context:    ContextID("profile"),
 					Conditions: []string{`IsMatch(original_payload_format, TestProfileFunc())`},
 				},
 			},
@@ -701,9 +700,9 @@ func Test_Profiles_NonDefaultFunctions(t *testing.T) {
 		},
 		{
 			name: "profile funcs : statement with missing profile func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("profile"),
+					Context:    ContextID("profile"),
 					Conditions: []string{`IsMatch(original_payload_format, TestProfileFunc())`},
 				},
 			},
