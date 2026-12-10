@@ -10,7 +10,7 @@ component: processor/aws_ecs_attributes
 note: Skip empty `container_id.sources` values and use the next source, as documented.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: []
+issues: [54303]
 
 # (Optional) One or more lines of additional information to render under the main note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
