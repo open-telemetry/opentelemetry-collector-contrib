@@ -247,8 +247,13 @@ func (t *TimeParser) parseEpochTime(value any) (time.Time, error) {
 		if len(secSubsec) != 2 {
 			return time.Time{}, fmt.Errorf("invalid value '%v' for layout '%s'", stamp, t.Layout)
 		}
+		// The part after the dot is a decimal fraction, so ".5" is 500ms for s.ms, not 5ms.
+		frac, digits := secSubsec[1], subsecDigits[t.Layout]
+		if frac == "" || len(frac) > digits {
+			return time.Time{}, fmt.Errorf("invalid value '%v' for layout '%s'", stamp, t.Layout)
+		}
 		sec, secErr := strconv.ParseInt(secSubsec[0], 10, 64)
-		subsec, subsecErr := strconv.ParseInt(secSubsec[1], 10, 64)
+		subsec, subsecErr := strconv.ParseInt(frac+strings.Repeat("0", digits-len(frac)), 10, 64)
 		if secErr != nil || subsecErr != nil {
 			return time.Time{}, fmt.Errorf("invalid value '%v' for layout '%s'", stamp, t.Layout)
 		}
@@ -300,3 +305,5 @@ var toTime = map[string]toTimeFunc{
 	"ns": func(ns int64) time.Time { return time.Unix(0, ns) },
 }
 var subsecToNs = map[string]int64{"s.ms": 1e6, "s.us": 1e3, "s.ns": 1}
+
+var subsecDigits = map[string]int{"s.ms": 3, "s.us": 6, "s.ns": 9}

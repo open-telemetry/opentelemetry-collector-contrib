@@ -381,6 +381,24 @@ func TestTimeEpochs(t *testing.T) {
 			expected: time.Unix(1136214245, 123000000),
 		},
 		{
+			name:     "s.ms-short-fraction-string",
+			sample:   "1136214245.5",
+			layout:   "s.ms",
+			expected: time.Unix(1136214245, 500000000),
+		},
+		{
+			name:     "s.us-short-fraction-string",
+			sample:   "1136214245.05",
+			layout:   "s.us",
+			expected: time.Unix(1136214245, 50000000),
+		},
+		{
+			name:     "s.ns-short-fraction-string",
+			sample:   "1136214245.5",
+			layout:   "s.ns",
+			expected: time.Unix(1136214245, 500000000),
+		},
+		{
 			name:     "s.ms-default-int",
 			sample:   1136214245,
 			layout:   "s.ms",
@@ -458,6 +476,20 @@ func TestTimeErrors(t *testing.T) {
 		buildErr   bool
 		parseErr   bool
 	}{
+		{
+			name:       "fraction-longer-than-layout",
+			sample:     "1136214245.123456",
+			layoutType: "epoch",
+			layout:     "s.ms",
+			parseErr:   true,
+		},
+		{
+			name:       "empty-fraction",
+			sample:     "1136214245.",
+			layoutType: "epoch",
+			layout:     "s.ms",
+			parseErr:   true,
+		},
 		{
 			name:       "bad-layout-type",
 			layoutType: "fake",
