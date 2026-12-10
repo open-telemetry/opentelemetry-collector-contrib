@@ -730,3 +730,32 @@ func testDataExpHistogramWithDifferentOffsets() pmetric.ExponentialHistogramData
 
 	return dataWant
 }
+
+func Test_MergeDataPoints_ExpHistogramZeroThreshold(t *testing.T) {
+	dps := pmetric.NewExponentialHistogramDataPointSlice()
+	// Scale 0: positive bucket 0 holds (1, 2], bucket 1 holds (2, 4].
+	a := dps.AppendEmpty()
+	a.SetCount(2)
+	a.Positive().SetOffset(0)
+	a.Positive().BucketCounts().FromRaw([]uint64{1, 1})
+	b := dps.AppendEmpty()
+	b.SetCount(1)
+	b.SetZeroThreshold(2)
+	b.SetZeroCount(1)
+	// Same on the negative side: bucket 0 holds [-2, -1).
+	a.SetCount(a.Count() + 1)
+	a.Negative().BucketCounts().FromRaw([]uint64{1})
+
+	m := pmetric.NewMetric()
+	m.SetEmptyExponentialHistogram()
+	MergeDataPoints(m, Sum, AggGroups{expHistogram: map[string]pmetric.ExponentialHistogramDataPointSlice{"k": dps}})
+
+	got := m.ExponentialHistogram().DataPoints().At(0)
+	require.Equal(t, uint64(4), got.Count())
+	// b counted a value within [-2, 2] as zero, so the merged zero bucket must cover it.
+	require.InDelta(t, 2.0, got.ZeroThreshold(), 1e-12)
+	require.Equal(t, uint64(3), got.ZeroCount())
+	require.Equal(t, 0, got.Negative().BucketCounts().Len())
+	require.Equal(t, int32(1), got.Positive().Offset())
+	require.Equal(t, []uint64{1}, got.Positive().BucketCounts().AsRaw())
+}

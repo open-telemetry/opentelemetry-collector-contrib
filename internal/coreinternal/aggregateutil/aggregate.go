@@ -300,6 +300,9 @@ func mergeExponentialHistogramDataPoints(dpsMap map[string]pmetric.ExponentialHi
 			} else {
 				dp.RemoveSum()
 			}
+			zeroThreshold := max(dp.ZeroThreshold(), dps.At(i).ZeroThreshold())
+			widenZeroBucket(dp, zeroThreshold)
+			widenZeroBucket(dps.At(i), zeroThreshold)
 			dp.SetZeroCount(dp.ZeroCount() + dps.At(i).ZeroCount())
 			if dp.HasMin() && dp.Min() > dps.At(i).Min() {
 				dp.SetMin(dps.At(i).Min())
@@ -331,6 +334,28 @@ func mergeExponentialHistogramDataPoints(dpsMap map[string]pmetric.ExponentialHi
 			}
 		}
 	}
+}
+
+// widenZeroBucket raises the zero threshold of dp to zeroThreshold and moves
+// the buckets whose upper bound is within it into the zero count.
+func widenZeroBucket(dp pmetric.ExponentialHistogramDataPoint, zeroThreshold float64) {
+	if zeroThreshold <= dp.ZeroThreshold() {
+		return
+	}
+	for _, side := range []pmetric.ExponentialHistogramDataPointBuckets{dp.Positive(), dp.Negative()} {
+		counts := side.BucketCounts()
+		n := 0
+		// Bucket k covers (base^k, base^(k+1)] with base = 2^(2^-scale).
+		for n < counts.Len() && math.Exp2(float64(side.Offset()+int32(n)+1)*math.Exp2(-float64(dp.Scale()))) <= zeroThreshold {
+			dp.SetZeroCount(dp.ZeroCount() + counts.At(n))
+			n++
+		}
+		if n > 0 {
+			counts.FromRaw(counts.AsRaw()[n:])
+			side.SetOffset(side.Offset() + int32(n))
+		}
+	}
+	dp.SetZeroThreshold(zeroThreshold)
 }
 
 func mergeExponentialHistogramBuckets(tgt, src pcommon.UInt64Slice, tgtOff, srcOff int32) {
