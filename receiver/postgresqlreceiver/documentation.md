@@ -327,7 +327,7 @@ metrics:
 
 The age of the oldest transaction ID held by a client backend in the database.
 
-Collected from `pg_stat_activity` for client backends. Only backends that have been assigned a transaction ID (those that wrote data) are counted. Sessions of other roles are hidden unless the monitoring user has the `pg_monitor` role.
+Only client backends that have been assigned a transaction ID (those that wrote data) are counted. Sessions of other roles are hidden unless the monitoring user has the `pg_monitor` role.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
@@ -343,7 +343,7 @@ Collected from `pg_stat_activity` for client backends. Only backends that have b
 
 The age of the oldest xmin held by a client backend in the database, which prevents VACUUM from removing newer dead rows.
 
-Collected from `pg_stat_activity` for client backends. Sessions of other roles are hidden unless the monitoring user has the `pg_monitor` role.
+Only client backends are counted. Sessions of other roles are hidden unless the monitoring user has the `pg_monitor` role.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
