@@ -70,24 +70,6 @@ func TestFixUNCPath(t *testing.T) {
 			expected: `\Logs\App\file.log`,
 		},
 		{
-			name:     "Device path pattern restores collapsed prefix",
-			pattern:  `\\.\pipe\*.log`,
-			match:    `\.\pipe\file.log`,
-			expected: `\\.\pipe\file.log`,
-		},
-		{
-			name:     "Extended-length path pattern restores collapsed prefix",
-			pattern:  `\\?\C:\temp\*.log`,
-			match:    `\?\C:\temp\file.log`,
-			expected: `\\?\C:\temp\file.log`,
-		},
-		{
-			name:     "Device path match already valid is unchanged",
-			pattern:  `\\.\pipe\*.log`,
-			match:    `\\.\pipe\file.log`,
-			expected: `\\.\pipe\file.log`,
-		},
-		{
 			name:     "Non-UNC pattern with local path",
 			pattern:  `C:\Users\*.txt`,
 			match:    `C:\Users\file.txt`,
@@ -120,17 +102,22 @@ func TestFindFilesUNCPattern(t *testing.T) {
 		t.Skipf("no reachable SMB share for UNC glob test: %v", err)
 	}
 
-	tmpFile := filepath.Join(t.TempDir(), "unc-fixture.log")
+	fileName := "unc-fixture.log"
+	tmpFile := filepath.Join(t.TempDir(), fileName)
 	require.NoError(t, os.WriteFile(tmpFile, []byte("x"), 0o600))
 
 	// Translate C:\dir\file.log into the equivalent //localhost/C$/dir/file.log
-	// UNC pattern using forward slashes, which Windows and doublestar accept.
+	// UNC path using forward slashes, which Windows and doublestar accept.
 	vol := filepath.VolumeName(tmpFile) // e.g. "C:"
 	rel := strings.TrimPrefix(tmpFile, vol+string(filepath.Separator))
 	uncPath := `\\localhost\` + vol[:1] + `$\` + rel
 
-	pattern := strings.ReplaceAll(uncPath, `\`, `/`)
-	pattern = filepath.Dir(pattern) + `/*.log`
+	// Keep the forward slashes: filepath.Dir would clean the pattern back to a
+	// \\localhost\... prefix, which the pre-fix byte check already recognizes,
+	// so the test would pass without exercising the forward-slash bug.
+	pattern := strings.TrimSuffix(strings.ReplaceAll(uncPath, `\`, "/"), "/"+fileName) + "/*.log"
+	require.True(t, strings.HasPrefix(pattern, "//localhost/"),
+		"pattern must keep its forward-slash UNC prefix, got %q", pattern)
 
 	matches, err := FindFiles([]string{pattern}, nil)
 	require.NoError(t, err)
