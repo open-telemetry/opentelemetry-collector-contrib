@@ -31,6 +31,9 @@ func (s *spanStats) update(durationNs float64, now time.Time, halfLife time.Dura
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// Decay is based on the time since the previous sample, so compute it
+	// before lastSeen moves to now.
+	alpha := s.decayAlpha(now, halfLife)
 	s.lastSeen = now
 	s.count++
 
@@ -47,7 +50,6 @@ func (s *spanStats) update(durationNs float64, now time.Time, halfLife time.Dura
 	// This makes a same-instant burst behave like a running (Welford) mean
 	// until enough real time has elapsed for the half-life decay to exceed
 	// 1/count, at which point time-based decay takes over as intended.
-	alpha := s.decayAlpha(now, halfLife)
 	if floor := 1 / float64(s.count); floor > alpha {
 		alpha = floor
 	}
