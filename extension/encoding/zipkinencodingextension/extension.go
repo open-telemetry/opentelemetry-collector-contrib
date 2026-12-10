@@ -102,7 +102,7 @@ func (ex *zipkinExtension) UnmarshalTraces(buf []byte) (ptrace.Traces, error) {
 }
 
 func (ex *zipkinExtension) MarshalTraces(td ptrace.Traces) ([]byte, error) {
-	if ex.unmarshaler == nil {
+	if ex.marshaler == nil {
 		return nil, errors.New("unsupported encoding")
 	}
 	return ex.marshaler.MarshalTraces(td)

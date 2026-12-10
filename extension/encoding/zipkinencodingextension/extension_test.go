@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/extension/extensiontest"
+	"go.opentelemetry.io/collector/pdata/ptrace"
 )
 
 func TestExtension_Start(t *testing.T) {
@@ -72,6 +73,17 @@ func TestExtension_Start(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
+		})
+	}
+}
+
+func TestMarshalTracesWithoutMarshaler(t *testing.T) {
+	for _, protocol := range []string{zipkinJSONEncoding, zipkinThriftEncoding} {
+		t.Run(protocol, func(t *testing.T) {
+			ext, err := newExtension(&Config{Protocol: protocol, Version: v1})
+			require.NoError(t, err)
+			_, err = ext.MarshalTraces(ptrace.NewTraces())
+			require.ErrorContains(t, err, "unsupported encoding")
 		})
 	}
 }
