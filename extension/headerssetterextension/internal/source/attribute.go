@@ -20,7 +20,7 @@ type AttributeSource struct {
 func (ts *AttributeSource) Get(ctx context.Context) (string, error) {
 	cl := client.FromContext(ctx)
 	if cl.Auth == nil {
-		return "", nil
+		return ts.DefaultValue, nil
 	}
 	attr := cl.Auth.GetAttribute(ts.Key)
 
@@ -28,7 +28,7 @@ func (ts *AttributeSource) Get(ctx context.Context) (string, error) {
 	case string:
 		return a, nil
 	case nil:
-		return "", nil
+		return ts.DefaultValue, nil
 	default:
 		b, err := json.Marshal(attr)
 		if err != nil {

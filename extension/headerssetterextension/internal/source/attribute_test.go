@@ -77,3 +77,19 @@ func TestAttributeSourceNoAuthData(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Empty(t, val)
 }
+
+func TestAttributeSourceDefaultValue(t *testing.T) {
+	t.Parallel()
+
+	ts := &AttributeSource{Key: "X-Scope-OrgID", DefaultValue: "default-org"}
+
+	cl := client.FromContext(t.Context())
+	cl.Auth = authData{attrs: map[string]any{"Not-Scope-OrgID": "acme"}}
+	val, err := ts.Get(client.NewContext(t.Context(), cl))
+	assert.NoError(t, err)
+	assert.Equal(t, "default-org", val, "attribute missing")
+
+	val, err = ts.Get(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "default-org", val, "no auth data")
+}

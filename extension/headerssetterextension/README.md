@@ -44,7 +44,7 @@ The following settings are available:
     - `value_file`: The header value is read from a file. The file is watched for
       changes and the header value is automatically updated when the file changes.
       This is useful for credentials that are rotated, such as Kubernetes secrets.
-    - `default_value`: (Optional) Value used if no entry for header key specified in `from_context` is present in request metadata.
+    - `default_value`: (Optional) Value used if no entry for header key specified in `from_context` is present in request metadata, or if the attribute specified in `from_attribute` is not present in the request's authentication data.
     - `from_context`: The header value is looked up from the request metadata,
       such as HTTP headers, using the property value as the key (likely a header
       name).
