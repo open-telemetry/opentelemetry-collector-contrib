@@ -1,0 +1,3 @@
+99	42	myuser	192.168.1.80	1234	adventureworks	Sleep					0	idle_blocker	other	other	other	0	0			[]
+100	43	myuser	192.168.1.81	1234	adventureworks	Query	executing				0	other	other	other	other	0	0			[]
+101	44	myuser	192.168.1.82	1234	adventureworks	Query	executing	UPDATE t SET x=1	UPDATE t SET x=1	aaaaaa	17470257762	waiting	other	other	other	0	0.005			[{"thread_id":42,"session_id":99}]
