@@ -823,7 +823,7 @@ func AssertEqualOtelsvcK8sPodTableSize(t *testing.T, tt *componenttest.Telemetry
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_pod_table_size",
 		Description: "Number of lookup entries in the pod metadata cache [Development]",
-		Unit:        "{entry}",
+		Unit:        "1",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},

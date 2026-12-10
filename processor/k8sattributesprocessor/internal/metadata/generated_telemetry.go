@@ -417,7 +417,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.OtelsvcK8sPodTableSize, err = builder.meter.Int64Gauge(
 		"otelcol_otelsvc_k8s_pod_table_size",
 		metric.WithDescription("Number of lookup entries in the pod metadata cache [Development]"),
-		metric.WithUnit("{entry}"),
+		metric.WithUnit("1"),
 	)
 	errs = errors.Join(errs, err)
 	builder.OtelsvcK8sPodUpdated, err = builder.meter.Int64Counter(

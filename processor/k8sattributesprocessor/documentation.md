@@ -341,7 +341,7 @@ Number of lookup entries in the pod metadata cache
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| {entry} | Gauge | Int | Development |
+| 1 | Gauge | Int | Development |
 
 ### otelcol_otelsvc_k8s_pod_updated
 

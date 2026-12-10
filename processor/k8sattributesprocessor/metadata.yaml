@@ -736,7 +736,7 @@ telemetry:
       enabled: true
       description: Number of lookup entries in the pod metadata cache
       stability: development
-      unit: "{entry}"
+      unit: "1"
       gauge:
         value_type: int
     otelsvc_k8s_pod_updated:

@@ -15,11 +15,7 @@ issues: [34143]
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
-subtext: |
-  With Prometheus unit suffixes enabled, the pod-cache gauges lose the `_ratio` suffix.
-  With default underscore escaping, update queries as follows:
-  - `otelcol_k8s_watcher_pod_cache_size_ratio` to `otelcol_k8s_watcher_pod_cache_size`
-  - `otelcol_otelsvc_k8s_pod_table_size_ratio` to `otelcol_otelsvc_k8s_pod_table_size`
+subtext: With default Prometheus underscore escaping and unit suffixes enabled, the pod-cache gauge changes from `otelcol_k8s_watcher_pod_cache_size_ratio` to `otelcol_k8s_watcher_pod_cache_size`.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
