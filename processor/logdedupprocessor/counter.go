@@ -237,18 +237,23 @@ func getScopeKey(scope pcommon.InstrumentationScope) uint64 {
 // If no dedupFields are found in the log record, all fields are hashed.
 func getLogKey(logRecord plog.LogRecord, dedupFields []string) uint64 {
 	if len(dedupFields) > 0 {
-		var opts []xhash.HashOption
+		opts := make([]xhash.HashOption, 0, len(dedupFields))
+		found := false
 
 		for _, field := range dedupFields {
 			parts := splitField(field)
 			if m, ok := getMap(logRecord, parts[0]); ok {
 				if value, ok := getKeyValue(m, parts[1:]); ok {
 					opts = append(opts, xhash.WithString(value.AsString()))
+					found = true
+					continue
 				}
 			}
+			// Keep each field's position so one value under different fields hashes differently.
+			opts = append(opts, xhash.WithValue(pcommon.NewValueEmpty()))
 		}
 
-		if len(opts) > 0 {
+		if found {
 			return xhash.Hash64(opts...)
 		}
 	}

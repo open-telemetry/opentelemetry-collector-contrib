@@ -430,6 +430,18 @@ func Test_getLogKey(t *testing.T) {
 			},
 		},
 		{
+			desc: "getLogKey distinguishes the same value under different include fields",
+			testFunc: func(t *testing.T) {
+				fields := []string{"attributes.a", "attributes.b"}
+				logRecord1 := plog.NewLogRecord()
+				logRecord1.Attributes().PutStr("a", "x")
+				logRecord2 := plog.NewLogRecord()
+				logRecord2.Attributes().PutStr("b", "x")
+
+				require.NotEqual(t, getLogKey(logRecord1, fields), getLogKey(logRecord2, fields))
+			},
+		},
+		{
 			desc: "getLogKey hashes full message if dedup key is body-based and no body was provided",
 			testFunc: func(t *testing.T) {
 				logRecord := plog.NewLogRecord()
