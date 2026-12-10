@@ -16,13 +16,10 @@ resourceLogs:
               - key: azure.category
                 value:
                   stringValue: AppTraces
-              - key: CustomId
-                value:
-                  stringValue: from-properties
               - key: SeverityLevel
                 value:
                   boolValue: true
-              - key: azure.column.CustomId
+              - key: CustomId
                 value:
                   stringValue: "9223372036854775809"
             body:

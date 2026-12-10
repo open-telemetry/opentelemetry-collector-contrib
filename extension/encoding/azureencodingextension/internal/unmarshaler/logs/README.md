@@ -16,7 +16,7 @@ but doesn't have mapping for specific Category in this extension following rules
 * If `properties` field is parsable JSON - all parsed attributes are put as is into Log Attributes (except for `message` - goes to Body, `correlationId` and `duration` - goes to Log Attributes according to map below)
 * If `properties` field couldn't be parsed as JSON - it will be stored into `azure.properties` Log Attribute as string and parsing error will be logged
 * Top level `Message` field goes to Body and `SeverityLevel` (0 to 4, as used by Application Insights) is mapped to `log.SeverityNumber`
-* Other top level fields outside the common schema, like the columns of Azure Monitor table records (e.g. Application Insights `AppTraces`), are put as is into Log Attributes. If such a field has the same name as a key in `properties`, the value from `properties` keeps that name and the field is put into `azure.column.<name>`
+* Other top level fields outside the common schema, like the columns of Azure Monitor table records (e.g. Application Insights `AppTraces`), are put as is into Log Attributes. If such a field has the same name as a key in `properties`, the value from `properties` is kept and a warning is logged
 
 ### Unparsable Azure Resource Log record
 

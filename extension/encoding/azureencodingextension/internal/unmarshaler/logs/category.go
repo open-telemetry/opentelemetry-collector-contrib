@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -76,9 +77,6 @@ const (
 	// Used when we cannot map parse "properties" field or
 	// cannot map parsed "properties" to attributes directly
 	attributesAzureProperties = "azure.properties"
-
-	// Prefix for a table column whose name is already taken by another attribute
-	attributeAzureColumnPrefix = "azure.column."
 
 	// OpenTelemetry attribute name for Azure Result Type,
 	// from `resultType` field in Azure Log Record
@@ -298,11 +296,12 @@ func (r *azureLogRecordGeneric) PutCommonAttributes(attrs pcommon.Map, body pcom
 }
 
 // putColumns puts top level fields outside the common schema into attributes.
-// A field whose name is already taken goes to azure.column.<name> instead
-func (r *azureLogRecordGeneric) putColumns(attrs pcommon.Map) {
+// A field whose name is already taken is dropped and reported in the returned error
+func (r *azureLogRecordGeneric) putColumns(attrs pcommon.Map) error {
 	_, _, severityMapped := r.appInsightsSeverity()
 	severityMapped = severityMapped && r.Level == nil
 	_, durationMapped := attrs.Get(attributeAzureOperationDuration)
+	var dropped []string
 	for name, value := range r.columns {
 		lowercaseName := strings.ToLower(name)
 		if genericKnownFields[lowercaseName] ||
@@ -311,13 +310,16 @@ func (r *azureLogRecordGeneric) putColumns(attrs pcommon.Map) {
 			continue
 		}
 		if _, exists := attrs.Get(name); exists {
-			name = attributeAzureColumnPrefix + name
-			if _, exists = attrs.Get(name); exists {
-				continue
-			}
+			dropped = append(dropped, name)
+			continue
 		}
 		putRawValue(attrs.PutEmpty(name), value)
 	}
+	if len(dropped) > 0 {
+		slices.Sort(dropped)
+		return fmt.Errorf("dropped top level fields with the same name as an existing attribute: %s", strings.Join(dropped, ", "))
+	}
+	return nil
 }
 
 func putRawValue(dest pcommon.Value, value any) {
@@ -358,8 +360,8 @@ func rawJSONValue(value any) any {
 	}
 }
 
-func (r *azureLogRecordGeneric) PutProperties(attrs pcommon.Map, body pcommon.Value) error {
-	defer r.putColumns(attrs)
+func (r *azureLogRecordGeneric) PutProperties(attrs pcommon.Map, body pcommon.Value) (err error) {
+	defer func() { err = errors.Join(err, r.putColumns(attrs)) }()
 
 	var properties map[string]any
 
