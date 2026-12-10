@@ -16,7 +16,6 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/condition"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
 )
 
@@ -88,7 +87,7 @@ func TestDeprecatedConditionsWarning(t *testing.T) {
 			name:   "trace_conditions only",
 			create: newTraces,
 			configure: func(cfg *Config) {
-				cfg.TraceConditions = []condition.ContextConditions{{Conditions: []string{`span.name == "x"`}}}
+				cfg.TraceConditions = []ContextConditions{{Conditions: []string{`span.name == "x"`}}}
 			},
 		},
 		{
@@ -127,7 +126,7 @@ func TestDeprecatedConditionsWarning(t *testing.T) {
 			name:   "metric_conditions only",
 			create: newMetrics,
 			configure: func(cfg *Config) {
-				cfg.MetricConditions = []condition.ContextConditions{{Conditions: []string{`metric.name == "x"`}}}
+				cfg.MetricConditions = []ContextConditions{{Conditions: []string{`metric.name == "x"`}}}
 			},
 		},
 		{
@@ -158,7 +157,7 @@ func TestDeprecatedConditionsWarning(t *testing.T) {
 			name:   "log_conditions only",
 			create: newLogs,
 			configure: func(cfg *Config) {
-				cfg.LogConditions = []condition.ContextConditions{{Conditions: []string{`log.body == "x"`}}}
+				cfg.LogConditions = []ContextConditions{{Conditions: []string{`log.body == "x"`}}}
 			},
 		},
 		{
@@ -189,7 +188,7 @@ func TestDeprecatedConditionsWarning(t *testing.T) {
 			name:   "profile_conditions only",
 			create: newProfiles,
 			configure: func(cfg *Config) {
-				cfg.ProfileConditions = []condition.ContextConditions{{Conditions: []string{`profile.original_payload_format == "x"`}}}
+				cfg.ProfileConditions = []ContextConditions{{Conditions: []string{`profile.original_payload_format == "x"`}}}
 			},
 		},
 	}
