@@ -110,6 +110,25 @@ telemetrygen traces --otlp-insecure --duration inf --rate 0.1
 
 To send traces in secure connection, see [examples/secure-tracing](../../examples/secure-tracing/)
 
+#### Adding variation to the generated traces
+
+By default all generated traces look the same: every trace has the same number of child spans, and every span has the same name, duration, and status. The following flags add random variation:
+
+```console
+--span-variation=4 #Randomize the number of child spans per trace in the range [child-spans-n, child-spans+n]
+--span-duration-rand #Randomize the duration of each span in the range [0, span-duration]
+--span-name-rand #Append a random string to each span name
+--error-span-percentage=10 #Percentage of spans to randomly mark as error, defaults to 0
+```
+
+For example, to generate traces with 5 child spans plus or minus 4, varying durations and names, where roughly 10% of the spans are errors:
+
+```console
+telemetrygen traces --otlp-insecure --traces 10 --child-spans 5 --span-variation 4 --span-duration-rand --span-name-rand --error-span-percentage 10
+```
+
+Each trace always has at least one child span, so `--span-variation` must be smaller than `--child-spans`.
+
 Check `telemetrygen traces --help` for all the options.
 
 ### Logs
