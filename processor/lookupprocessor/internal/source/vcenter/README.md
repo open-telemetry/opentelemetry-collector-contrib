@@ -70,6 +70,8 @@ slow database can be tied to the ESXi host it runs on.
 | `password` | Password of the vCenter user (required) | - |
 | `tls` | TLS settings, see the [configtls](https://github.com/open-telemetry/opentelemetry-collector/tree/main/config/configtls#client-configuration) client configuration | - |
 | `timeout` | Maximum time to wait for a vCenter call such as logging in or loading the inventory. Must be `> 0` | `30s` |
+| `wait_for_metadata` | Make the collector wait at startup until the inventory is loaded. See [Startup and failures](#startup-and-failures) | `false` |
+| `wait_for_metadata_timeout` | How long to wait for the first load when `wait_for_metadata` is set. Must be `> 0` | `30s` |
 | `min_refresh_interval` | Minimum time between two inventory refreshes. A burst of changes causes one refresh. Must be `> 0` | `1m` |
 
 Behind a proxy, set the standard `HTTPS_PROXY` (or `HTTP_PROXY`) environment variable of the collector.
@@ -79,6 +81,11 @@ Behind a proxy, set the standard `HTTPS_PROXY` (or `HTTP_PROXY`) environment var
 The collector does not wait for vCenter. The source connects and loads the inventory in the background, and until
 the first load succeeds lookups find nothing, so telemetry passes through unchanged. If vCenter cannot be reached,
 the source logs a warning and retries with a growing wait of up to 5 minutes.
+
+To make sure no telemetry passes through unenriched, set `wait_for_metadata: true`. The collector then does not start
+until the first load has succeeded, and connecting is retried during that time. If this takes longer than
+`wait_for_metadata_timeout`, the source fails to start and so does the collector. This works like the option of the
+same name of the [k8sattributes processor](../../../../k8sattributesprocessor/README.md).
 
 If a refresh fails, the previous inventory stays in use and the source reconnects and loads the inventory again,
 with the same growing wait. A virtual machine that was deleted disappears with the next successful refresh. A

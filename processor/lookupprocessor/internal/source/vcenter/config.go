@@ -38,6 +38,19 @@ type Config struct {
 	// or loading the inventory. It does not apply to waiting for changes.
 	// Default: 30 seconds
 	Timeout time.Duration `mapstructure:"timeout"`
+
+	// WaitForMetadata makes the collector wait, when it starts, until the inventory
+	// has been loaded for the first time. If that does not happen within
+	// WaitForMetadataTimeout, the source fails to start and so does the collector.
+	// By default the collector starts at once and the inventory is loaded in the
+	// background, so telemetry that arrives earlier is not enriched.
+	// Default: false
+	WaitForMetadata bool `mapstructure:"wait_for_metadata"`
+
+	// WaitForMetadataTimeout is the maximum time to wait for the first load of the
+	// inventory when WaitForMetadata is set. Connecting is retried during this time.
+	// Default: 30 seconds
+	WaitForMetadataTimeout time.Duration `mapstructure:"wait_for_metadata_timeout"`
 }
 
 // Validate checks that the configuration is usable.
@@ -73,6 +86,10 @@ func (c *Config) Validate() error {
 
 	if c.Timeout <= 0 {
 		return errors.New("timeout must be greater than 0")
+	}
+
+	if c.WaitForMetadata && c.WaitForMetadataTimeout <= 0 {
+		return errors.New("wait_for_metadata_timeout must be greater than 0 when wait_for_metadata is set")
 	}
 
 	if _, err := c.TLS.LoadTLSConfig(context.Background()); err != nil {
