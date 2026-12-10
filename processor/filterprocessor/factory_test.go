@@ -6,7 +6,6 @@ package filterprocessor
 import (
 	"context"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,82 +49,94 @@ func TestCreateProcessors(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		configName string
-		succeed    bool
+		configName     string
+		id             string
+		tracesSucceed  bool
+		metricsSucceed bool
+		logsSucceed    bool
 	}{
 		{
-			configName: "config_regexp.yaml",
-			succeed:    true,
-		}, {
-			configName: "config_strict.yaml",
-			succeed:    true,
-		}, {
-			configName: "config_invalid.yaml",
-			succeed:    false,
-		}, {
-			configName: "config_logs_strict.yaml",
-			succeed:    true,
-		}, {
-			configName: "config_logs_regexp.yaml",
-			succeed:    true,
-		}, {
-			configName: "config_logs_record_attributes_strict.yaml",
-			succeed:    true,
-		}, {
-			configName: "config_logs_record_attributes_regexp.yaml",
-			succeed:    true,
-		}, {
-			configName: "config_traces.yaml",
-			succeed:    true,
-		}, {
-			configName: "config_traces_invalid.yaml",
-			succeed:    false,
-		}, {
-			configName: "config_profiles.yaml",
-			succeed:    true,
+			configName:     "config_ottl.yaml",
+			id:             "filter/ottl",
+			tracesSucceed:  true,
+			metricsSucceed: true,
+			logsSucceed:    true,
+		},
+		{
+			configName:     "config_ottl.yaml",
+			id:             "filter/flat_style",
+			tracesSucceed:  true,
+			metricsSucceed: true,
+			logsSucceed:    true,
+		},
+		{
+			configName:     "config_ottl.yaml",
+			id:             "filter/bad_syntax_span",
+			tracesSucceed:  false,
+			metricsSucceed: true,
+			logsSucceed:    true,
+		},
+		{
+			configName:     "config_ottl.yaml",
+			id:             "filter/bad_syntax_metric",
+			tracesSucceed:  true,
+			metricsSucceed: false,
+			logsSucceed:    true,
+		},
+		{
+			configName:     "config_ottl.yaml",
+			id:             "filter/bad_syntax_log",
+			tracesSucceed:  true,
+			metricsSucceed: true,
+			logsSucceed:    false,
+		},
+		{
+			configName:     "config_profiles.yaml",
+			id:             "filter/profiles",
+			tracesSucceed:  true,
+			metricsSucceed: true,
+			logsSucceed:    true,
 		},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.configName, func(t *testing.T) {
+		t.Run(tt.configName+"/"+tt.id, func(t *testing.T) {
 			cm, err := confmaptest.LoadConf(filepath.Join("testdata", tt.configName))
 			require.NoError(t, err)
 
-			for k := range cm.ToStringMap() {
-				// Check if all processor variations that are defined in test config can be actually created
-				factory := NewFactory()
-				cfg := factory.CreateDefaultConfig()
+			factory := NewFactory()
+			cfg := factory.CreateDefaultConfig()
 
-				sub, err := cm.Sub(k)
-				require.NoError(t, err)
-				require.NoError(t, sub.Unmarshal(cfg))
+			sub, err := cm.Sub(tt.id)
+			require.NoError(t, err)
+			require.NoError(t, sub.Unmarshal(cfg))
 
-				tp, tErr := factory.CreateTraces(
-					t.Context(),
-					processortest.NewNopSettings(metadata.Type),
-					cfg, consumertest.NewNop(),
-				)
-				mp, mErr := factory.CreateMetrics(
-					t.Context(),
-					processortest.NewNopSettings(metadata.Type),
-					cfg,
-					consumertest.NewNop(),
-				)
-				if strings.Contains(tt.configName, "traces") {
-					assert.Equal(t, tt.succeed, tp != nil)
-					assert.Equal(t, tt.succeed, tErr == nil)
+			tp, tErr := factory.CreateTraces(
+				t.Context(),
+				processortest.NewNopSettings(metadata.Type),
+				cfg,
+				consumertest.NewNop(),
+			)
+			assert.Equal(t, tt.tracesSucceed, tp != nil)
+			assert.Equal(t, tt.tracesSucceed, tErr == nil)
 
-					assert.NotNil(t, mp)
-					assert.NoError(t, mErr)
-				} else {
-					// Should not break configs with no trace data
-					assert.NotNil(t, tp)
-					assert.NoError(t, tErr)
+			mp, mErr := factory.CreateMetrics(
+				t.Context(),
+				processortest.NewNopSettings(metadata.Type),
+				cfg,
+				consumertest.NewNop(),
+			)
+			assert.Equal(t, tt.metricsSucceed, mp != nil)
+			assert.Equal(t, tt.metricsSucceed, mErr == nil)
 
-					assert.Equal(t, tt.succeed, mp != nil)
-					assert.Equal(t, tt.succeed, mErr == nil)
-				}
-			}
+			lp, lErr := factory.CreateLogs(
+				t.Context(),
+				processortest.NewNopSettings(metadata.Type),
+				cfg,
+				consumertest.NewNop(),
+			)
+			assert.Equal(t, tt.logsSucceed, lp != nil)
+			assert.Equal(t, tt.logsSucceed, lErr == nil)
 		})
 	}
 }
