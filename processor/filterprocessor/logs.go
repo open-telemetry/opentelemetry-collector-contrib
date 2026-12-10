@@ -48,7 +48,7 @@ func newFilterLogsProcessor(set processor.Settings, cfg *Config) (*filterLogProc
 		}
 		var errs error
 		for _, cs := range cfg.LogConditions {
-			consumer, parseErr := pc.ParseContextConditions(cs.toCondition())
+			consumer, parseErr := pc.ParseContextConditions(cs)
 			errs = multierr.Append(errs, parseErr)
 			flp.consumers = append(flp.consumers, consumer)
 		}

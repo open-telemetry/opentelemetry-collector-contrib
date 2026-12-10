@@ -51,7 +51,7 @@ func newFilterMetricProcessor(set processor.Settings, cfg *Config) (*filterMetri
 		}
 		var errs error
 		for _, cs := range cfg.MetricConditions {
-			consumer, parseErr := pc.ParseContextConditions(cs.toCondition())
+			consumer, parseErr := pc.ParseContextConditions(cs)
 			errs = multierr.Append(errs, parseErr)
 			fsp.consumers = append(fsp.consumers, consumer)
 		}

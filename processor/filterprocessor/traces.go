@@ -51,7 +51,7 @@ func newFilterSpansProcessor(set processor.Settings, cfg *Config) (*filterSpanPr
 		}
 		var errs error
 		for _, cs := range cfg.TraceConditions {
-			consumer, parseErr := pc.ParseContextConditions(cs.toCondition())
+			consumer, parseErr := pc.ParseContextConditions(cs)
 			errs = multierr.Append(errs, parseErr)
 			fsp.consumers = append(fsp.consumers, consumer)
 		}
