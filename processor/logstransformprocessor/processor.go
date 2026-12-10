@@ -171,7 +171,6 @@ func (ltp *logsTransformProcessor) converterLoop(ctx context.Context) {
 				// Add item to the first operator of the pipeline manually
 				if err := ltp.firstOperator.Process(ctx, e); err != nil {
 					ltp.set.Logger.Error("processor encountered an issue with the pipeline", zap.Error(err))
-					break
 				}
 			}
 		}
