@@ -10,7 +10,7 @@ component: pkg/stanza
 note: "Keep integer, float and time values unchanged when an entry is copied for an operator with multiple outputs"
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [54309, 54309]
+issues: [54309]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
