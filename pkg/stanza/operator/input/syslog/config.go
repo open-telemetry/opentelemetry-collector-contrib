@@ -70,6 +70,12 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 			tcpInputCfg.SplitFuncBuilder = OctetSplitFuncBuilder
 		}
 
+		// Without this, NUL-terminated frames are only split on newlines and the parser keeps just the last frame of each token.
+		isNULTrailer := syslogParserCfg.NonTransparentFramingTrailer != nil && *syslogParserCfg.NonTransparentFramingTrailer == syslog.NULTrailer
+		if isNULTrailer && tcpInputCfg.SplitConfig.LineStartPattern == "" && tcpInputCfg.SplitConfig.LineEndPattern == "" {
+			tcpInputCfg.SplitConfig.LineEndPattern = "\x00"
+		}
+
 		tcpInput, err := tcpInputCfg.Build(set)
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve tcp config: %w", err)

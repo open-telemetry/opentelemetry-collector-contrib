@@ -367,3 +367,34 @@ func TestCheckFrameLengthOverflow(t *testing.T) {
 	require.NotPanics(t, func() { _, _, _ = split([]byte("9223372036854775787 a"), false) })
 	require.NotPanics(t, func() { _, _, _ = split([]byte("9223372036854775807 a"), false) })
 }
+
+func TestTCPNULTrailerSplitsFrames(t *testing.T) {
+	trailer := syslog.NULTrailer
+	pc := syslog.NewConfigWithID("test_syslog_parser")
+	pc.Protocol = syslog.RFC5424
+	pc.NonTransparentFramingTrailer = &trailer
+	cfg := NewConfigWithTCP(&pc.BaseConfig)
+
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+	fake := testutil.NewFakeOutput(t)
+	p, err := pipeline.NewDirectedPipeline([]operator.Operator{op, fake})
+	require.NoError(t, err)
+	require.NoError(t, p.Start(testutil.NewUnscopedMockPersister()))
+	defer func() { require.NoError(t, p.Stop()) }()
+
+	conn, err := net.Dial("tcp", cfg.TCP.ListenAddress)
+	require.NoError(t, err)
+	_, err = conn.Write([]byte("<86>1 2015-08-05T21:58:59.693Z host app 1 - - first\x00<86>1 2015-08-05T21:58:59.693Z host app 1 - - second\x00"))
+	require.NoError(t, err)
+	require.NoError(t, conn.Close())
+
+	for _, want := range []string{"first", "second"} {
+		select {
+		case e := <-fake.Received:
+			require.Equal(t, want, e.Attributes["message"])
+		case <-time.After(time.Second):
+			require.FailNowf(t, "Timed out waiting for entry", "want %q", want)
+		}
+	}
+}
