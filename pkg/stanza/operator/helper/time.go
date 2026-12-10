@@ -18,8 +18,8 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/stanzaerrors"
 )
 
-// tzAbbrRegex matches 2-5 consecutive uppercase ASCII letters (timezone abbreviations like IST, NZST, PDT)
-var tzAbbrRegex = regexp.MustCompile(`\b([A-Z]{2,5})\b`)
+// tzAbbrRegex matches 2-5 letter words starting with an uppercase ASCII letter (timezone abbreviations like IST, NZST, PDT, ChST)
+var tzAbbrRegex = regexp.MustCompile(`\b([A-Z][A-Za-z]{1,4})\b`)
 
 // StrptimeKey is literally "strptime", and is the default layout type
 const StrptimeKey = "strptime"

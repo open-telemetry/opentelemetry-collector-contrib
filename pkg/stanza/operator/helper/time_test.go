@@ -574,6 +574,8 @@ func TestTimeZoneLocations(t *testing.T) {
 	require.NoError(t, err)
 	auckland, err := time.LoadLocation("Pacific/Auckland")
 	require.NoError(t, err)
+	guam, err := time.LoadLocation("Pacific/Guam")
+	require.NoError(t, err)
 
 	// override with deterministic value
 	timeutils.Now = func() time.Time { return time.Date(2025, 8, 27, 0, 0, 0, 0, time.UTC) }
@@ -621,6 +623,16 @@ func TestTimeZoneLocations(t *testing.T) {
 				"NZST": "Pacific/Auckland",
 			},
 			expected: time.Date(2025, time.July, 16, 10, 0, 0, 0, auckland),
+		},
+		{
+			// ChST is a mixed-case abbreviation (Pacific/Guam)
+			name:     "chst-via-time-zone-locations",
+			sample:   "Wed Aug 20 14:08:48 ChST 2025",
+			location: "Asia/Kolkata",
+			timeZoneLocations: map[string]string{
+				"ChST": "Pacific/Guam",
+			},
+			expected: time.Date(2025, time.August, 20, 14, 8, 48, 0, guam),
 		},
 		{
 			// no time_zone_locations configured — existing single-location behavior unchanged
