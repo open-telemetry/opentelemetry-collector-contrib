@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/proto"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
@@ -27,11 +28,12 @@ func TestRenderCreateTracesTableSQL(t *testing.T) {
 	})
 
 	t.Run("bloom filter indexes for CH < 26.2", func(t *testing.T) {
-		sql, err := renderCreateTracesTableSQL(cfg, false)
+		sql, err := renderCreateTracesTableSQL(cfg, proto.Version{Major: 25, Minor: 8})
 		require.NoError(t, err)
 
 		require.Contains(t, sql, "TYPE bloom_filter")
 		require.NotContains(t, sql, "TYPE text(")
+		require.NotContains(t, sql, "text_index_dictionary_block_size")
 
 		require.Contains(t, sql, "`test_db`.`otel_traces`")
 		require.Contains(t, sql, "PRIMARY KEY (ServiceName, SpanName, toDateTime(Timestamp))")
@@ -51,11 +53,12 @@ func TestRenderCreateTracesTableSQL(t *testing.T) {
 	})
 
 	t.Run("full text search indexes for CH >= 26.2", func(t *testing.T) {
-		sql, err := renderCreateTracesTableSQL(cfg, true)
+		sql, err := renderCreateTracesTableSQL(cfg, proto.Version{Major: 26, Minor: 2})
 		require.NoError(t, err)
 
 		require.Contains(t, sql, "TYPE text(tokenizer = 'array')")
 		require.NotContains(t, sql, "TYPE bloom_filter")
+		require.NotContains(t, sql, "text_index_dictionary_block_size")
 		require.Contains(t, sql, "ScopeAttributes Map(LowCardinality(String), String) CODEC(ZSTD(3)),")
 
 		require.Contains(t, sql, "INDEX idx_trace_id TraceId TYPE text(tokenizer = 'array')")
@@ -74,6 +77,22 @@ func TestRenderCreateTracesTableSQL(t *testing.T) {
 		require.NotContains(t, sql, "__otel_materialized")
 	})
 
+	t.Run("text index dictionary block size for CH >= 26.6", func(t *testing.T) {
+		sql, err := renderCreateTracesTableSQL(cfg, proto.Version{Major: 26, Minor: 6})
+		require.NoError(t, err)
+
+		require.Contains(t, sql, "TYPE text(tokenizer = 'array')")
+		require.Contains(t, sql, "SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, text_index_dictionary_block_size = 8192\n")
+	})
+
+	t.Run("bloom filter indexes for unknown server version", func(t *testing.T) {
+		sql, err := renderCreateTracesTableSQL(cfg, proto.Version{})
+		require.NoError(t, err)
+
+		require.Contains(t, sql, "TYPE bloom_filter")
+		require.NotContains(t, sql, "text_index_dictionary_block_size")
+	})
+
 	t.Run("no TTL when zero", func(t *testing.T) {
 		noTTLCfg := withDefaultConfig(func(c *Config) {
 			c.Endpoint = defaultEndpoint
@@ -81,7 +100,7 @@ func TestRenderCreateTracesTableSQL(t *testing.T) {
 			c.TTL = 0
 		})
 
-		sql, err := renderCreateTracesTableSQL(noTTLCfg, false)
+		sql, err := renderCreateTracesTableSQL(noTTLCfg, proto.Version{})
 		require.NoError(t, err)
 		require.NotContains(t, sql, "TTL ")
 	})
