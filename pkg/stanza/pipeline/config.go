@@ -79,7 +79,7 @@ func dedeplucateIDs(ops []operator.Config) {
 
 		for j := 0; j < len(ops); j++ {
 			if newID == ops[j].ID() {
-				j = 0
+				j = -1 // restart the scan at index 0 after the loop increment
 				typeMap[op.Type()]++
 				newID = fmt.Sprintf("%s%d", op.Type(), typeMap[op.Type()])
 			}

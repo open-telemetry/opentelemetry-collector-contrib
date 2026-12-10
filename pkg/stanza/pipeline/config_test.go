@@ -250,6 +250,27 @@ func TestDeduplicateIDs(t *testing.T) {
 				return ops
 			}(),
 		},
+		{
+			"collision_with_first_op",
+			func() []operator.Config {
+				var ops []operator.Config
+				ops = append(ops,
+					newDummyJSON("json_parser2"),
+					newDummyJSON("json_parser1"),
+					newDummyJSON("json_parser"),
+					newDummyJSON("json_parser"))
+				return ops
+			},
+			func() []operator.Config {
+				var ops []operator.Config
+				ops = append(ops,
+					newDummyJSON("json_parser2"),
+					newDummyJSON("json_parser1"),
+					newDummyJSON("json_parser"),
+					newDummyJSON("json_parser3"))
+				return ops
+			}(),
+		},
 	}
 
 	for _, tc := range cases {
