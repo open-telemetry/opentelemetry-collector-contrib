@@ -43,7 +43,8 @@ type DownloadConfig struct {
 	OnStartupError StartupErrorMode `mapstructure:"on_startup_error"`
 
 	// Dir is the directory where the downloaded database file is
-	// stored. Empty means the OS temp directory (os.TempDir). It must be
+	// stored. It also holds a temporary copy of a zip download, so it needs
+	// space for both. Empty means the OS temp directory (os.TempDir). It must be
 	// writable, e.g. an emptyDir volume on Kubernetes when the root
 	// filesystem is read-only.
 	Dir string `mapstructure:"dir"`
@@ -51,7 +52,8 @@ type DownloadConfig struct {
 	// ClientTimeout bounds one download, including the url_resolver call.
 	ClientTimeout time.Duration `mapstructure:"client_timeout"`
 
-	// MaxSize is the largest accepted download and database, in bytes.
+	// MaxSize is the largest accepted download, decompressed archive, and
+	// database, in bytes.
 	MaxSize int64 `mapstructure:"max_size"`
 
 	// prevent unkeyed literal initialization

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/netip"
 	"os"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/processor"
@@ -69,7 +70,7 @@ func (d *database) close(ctx context.Context) error {
 }
 
 func newMaxMindDownloadProvider(cfg *DownloadConfig, set processor.Settings) *maxMindDownloadProvider {
-	return &maxMindDownloadProvider{cfg: cfg, logger: set.Logger, downloader: newHTTPDownloader(cfg.ClientTimeout, cfg.MaxSize)}
+	return &maxMindDownloadProvider{cfg: cfg, logger: set.Logger, downloader: newHTTPDownloader(cfg.ClientTimeout, cfg.MaxSize, cfg.Dir)}
 }
 
 // Location implements provider.GeoIPProvider. It returns
@@ -115,6 +116,11 @@ func (m *maxMindDownloadProvider) Start(ctx context.Context, host component.Host
 
 	err := m.loadDatabase(ctx, resolver)
 	if err == nil {
+		md := m.db.geoReader.Metadata()
+		m.logger.Info("GeoIP database loaded",
+			zap.String("database_type", md.DatabaseType),
+			zap.Time("build_time", time.Unix(int64(md.BuildEpoch), 0).UTC()),
+		)
 		return nil
 	}
 	if m.cfg.OnStartupError == StartupErrorModeFail {

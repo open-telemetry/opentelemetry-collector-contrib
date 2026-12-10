@@ -5,6 +5,7 @@ package maxmind
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"cmp"
 	"compress/gzip"
@@ -39,6 +40,20 @@ func TestHTTPDownloader(t *testing.T) {
 	badChecksum[len(badChecksum)-8] ^= 0xff // The gzip trailer is CRC-32 then size.
 	badTarHeader := tarBytes(t, dbEntry)
 	badTarHeader[148] ^= 1 // The tar header checksum field is at offset 148.
+	zipDB := zipBytes(t, dbEntry)
+	badZipChecksum := bytes.Clone(zipDB)
+	centralDir := bytes.LastIndex(badZipChecksum, []byte("PK\x01\x02"))
+	require.NotEqual(t, -1, centralDir)
+	badZipChecksum[centralDir+16] ^= 0xff // The CRC-32 is at offset 16 in the central directory header.
+
+	padding := make([]archiveEntry, 256)
+	for i := range padding {
+		padding[i] = archiveEntry{name: "padding"}
+	}
+	largeZip := zipBytes(t, append([]archiveEntry{dbEntry}, padding...)...)
+	wrappedZip := gzipBytes(t, largeZip)
+	zipLimit := int64(max(len(db), len(wrappedZip)))
+	require.Greater(t, int64(len(largeZip)), zipLimit)
 
 	const (
 		etag         = `"799cc79f93ed355009a80109d56f339f"`
@@ -77,6 +92,49 @@ func TestHTTPDownloader(t *testing.T) {
 			body:   tarBytes(t, dbEntry),
 		},
 		{
+			// The .mmdb extension match ignores case.
+			name:   "zip skips other entries",
+			status: http.StatusOK,
+			body:   zipBytes(t, license, appleDouble, archiveEntry{name: "GeoLite2-City.MMDB", body: db}),
+		},
+		{
+			name:    "zip without database",
+			status:  http.StatusOK,
+			body:    zipBytes(t, license),
+			wantErr: errNoMMDBInArchive.Error(),
+		},
+		{
+			name:    "empty zip",
+			status:  http.StatusOK,
+			body:    zipBytes(t),
+			wantErr: errNoMMDBInArchive.Error(),
+		},
+		{
+			name:   "gzip-wrapped zip",
+			status: http.StatusOK,
+			body:   gzipBytes(t, zipDB),
+		},
+		{
+			name:    "gzip-wrapped zip exceeds staging size limit",
+			status:  http.StatusOK,
+			body:    wrappedZip,
+			maxSize: zipLimit,
+			wantErr: errArchiveTooLarge.Error(),
+		},
+		{
+			name:    "zip with bad checksum",
+			status:  http.StatusOK,
+			body:    badZipChecksum,
+			wantErr: "checksum",
+		},
+		{
+			// The index is at the end, so a cut-off zip cannot be read.
+			name:    "truncated zip",
+			status:  http.StatusOK,
+			body:    zipBytes(t, dbEntry)[:100],
+			wantErr: "reading zip",
+		},
+		{
 			name:   "gzip",
 			status: http.StatusOK,
 			body:   gzipBytes(t, db),
@@ -101,6 +159,16 @@ func TestHTTPDownloader(t *testing.T) {
 			wantIfNoneMatch:     etag,
 			wantIfModifiedSince: lastModified,
 			wantErr:             errNotModified.Error(),
+		},
+		{
+			// Some servers ignore If-None-Match.
+			name:            "200 with same ETag is not modified",
+			status:          http.StatusOK,
+			header:          map[string]string{"ETag": etag},
+			body:            tarGz,
+			prev:            dbVersion{etag: etag},
+			wantIfNoneMatch: etag,
+			wantErr:         errNotModified.Error(),
 		},
 		{
 			name:                "conditional GET with new database",
@@ -185,6 +253,22 @@ func TestHTTPDownloader(t *testing.T) {
 			status:  http.StatusOK,
 			body:    gzipBytes(t, make([]byte, 10_000)),
 			maxSize: 1_000,
+			wantErr: errArchiveTooLarge.Error(),
+		},
+		{
+			// The download and the database fit, but the decompressed entry
+			// before the database does not.
+			name:    "tar.gz decompressed archive too large",
+			status:  http.StatusOK,
+			body:    gzipBytes(t, tarBytes(t, archiveEntry{name: "junk", body: make([]byte, 4*len(db))}, dbEntry)),
+			maxSize: int64(2 * len(db)),
+			wantErr: errArchiveTooLarge.Error(),
+		},
+		{
+			name:    "zip database too large",
+			status:  http.StatusOK,
+			body:    zipBytes(t, archiveEntry{name: "db.mmdb", body: make([]byte, 10_000)}),
+			maxSize: 1_000,
 			wantErr: errDatabaseTooLarge.Error(),
 		},
 		{
@@ -231,7 +315,8 @@ func TestHTTPDownloader(t *testing.T) {
 			}
 
 			// Use a smaller size limit when the test case sets one.
-			d := newHTTPDownloader(defaultClientTimeout, cmp.Or(tc.maxSize, defaultMaxDownloadSize))
+			dir := t.TempDir()
+			d := newHTTPDownloader(defaultClientTimeout, cmp.Or(tc.maxSize, defaultMaxDownloadSize), dir)
 
 			// Errors must match and must not leak the URL credentials.
 			var got bytes.Buffer
@@ -246,6 +331,11 @@ func TestHTTPDownloader(t *testing.T) {
 			assert.Equal(t, tc.wantIfNoneMatch, gotReq.Get("If-None-Match"))
 			assert.Equal(t, tc.wantIfModifiedSince, gotReq.Get("If-Modified-Since"))
 			assert.Equal(t, tc.wantVersion, gotVersion)
+
+			// The temporary zip file must be deleted.
+			left, dirErr := os.ReadDir(dir)
+			require.NoError(t, dirErr)
+			assert.Empty(t, left)
 
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
@@ -281,6 +371,20 @@ func tarBytes(tb testing.TB, entries ...archiveEntry) []byte {
 	return buf.Bytes()
 }
 
+func zipBytes(tb testing.TB, entries ...archiveEntry) []byte {
+	tb.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, e := range entries {
+		w, err := zw.Create(e.name)
+		require.NoError(tb, err)
+		_, err = w.Write(e.body)
+		require.NoError(tb, err)
+	}
+	require.NoError(tb, zw.Close())
+	return buf.Bytes()
+}
+
 func gzipBytes(tb testing.TB, b []byte) []byte {
 	tb.Helper()
 	var buf bytes.Buffer
@@ -308,6 +412,7 @@ func BenchmarkHTTPDownloader(b *testing.B) {
 		body []byte
 	}{
 		{name: "tar.gz", body: gzipBytes(b, tarBytes(b, archiveEntry{name: "GeoLite2-City.mmdb", body: db}))},
+		{name: "zip", body: zipBytes(b, archiveEntry{name: "GeoLite2-City.mmdb", body: db})},
 		{name: "raw", body: db},
 		{name: "raw_64MiB", body: make([]byte, 64<<20)},
 	}
@@ -318,7 +423,7 @@ func BenchmarkHTTPDownloader(b *testing.B) {
 			}))
 			defer srv.Close()
 
-			d := newHTTPDownloader(defaultClientTimeout, defaultMaxDownloadSize)
+			d := newHTTPDownloader(defaultClientTimeout, defaultMaxDownloadSize, "")
 			b.ReportAllocs()
 			b.SetBytes(int64(len(bm.body)))
 			for b.Loop() {
@@ -346,7 +451,7 @@ func TestHTTPDownloader_LiveDB(t *testing.T) {
 	}
 
 	// Download the database
-	d := newHTTPDownloader(defaultClientTimeout, defaultMaxDownloadSize)
+	d := newHTTPDownloader(defaultClientTimeout, defaultMaxDownloadSize, "")
 	var buf bytes.Buffer
 	version, err := d.Download(t.Context(), rawURL, dbVersion{}, &buf)
 	require.NoError(t, err)
