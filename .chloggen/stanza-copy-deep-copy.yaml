@@ -15,9 +15,7 @@ issues: [54137]
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
-subtext: |
-  Copying a map into one of its own subfields, such as `body` to `body.backup`, no longer creates a cyclic map that crashes the Collector with a stack overflow.
-  Changing the new field no longer changes the source field.
+subtext:
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
