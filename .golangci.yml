@@ -212,9 +212,6 @@ linters:
         path: ^exporter/awsxrayexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/azuredataexplorerexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/azuremonitorexporter/
       - linters:
           - forcetypeassert
