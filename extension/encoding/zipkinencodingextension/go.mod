@@ -6,12 +6,12 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/zipkin v0.167.0
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/component v1.73.0
+	go.opentelemetry.io/collector/component v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/component/componenttest v0.167.0
-	go.opentelemetry.io/collector/confmap v1.73.0
-	go.opentelemetry.io/collector/extension v1.73.0
+	go.opentelemetry.io/collector/confmap v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/extension v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/extension/extensiontest v0.167.0
-	go.opentelemetry.io/collector/pdata v1.73.0
+	go.opentelemetry.io/collector/pdata v1.73.1-0.20261210221126-e13c5f55ef80
 	go.uber.org/goleak v1.3.0
 )
 
@@ -38,8 +38,8 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/core/xidutils v0.167.0 // indirect
 	github.com/openzipkin/zipkin-go v0.4.3 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
-	go.opentelemetry.io/collector/client v1.73.0 // indirect
-	go.opentelemetry.io/collector/featuregate v1.73.0 // indirect
+	go.opentelemetry.io/collector/client v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/internal/componentalias v0.167.0 // indirect
 	go.opentelemetry.io/collector/pdata/pprofile v0.167.0 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect

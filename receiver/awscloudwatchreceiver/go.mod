@@ -15,15 +15,15 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza v0.167.0
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/component v1.73.0
+	go.opentelemetry.io/collector/component v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/component/componenttest v0.167.0
-	go.opentelemetry.io/collector/config/configoptional v1.73.0
-	go.opentelemetry.io/collector/confmap v1.73.0
-	go.opentelemetry.io/collector/consumer v1.73.0
+	go.opentelemetry.io/collector/config/configoptional v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/confmap v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/consumer v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/consumer/consumertest v0.167.0
 	go.opentelemetry.io/collector/extension/xextension v0.167.0
-	go.opentelemetry.io/collector/pdata v1.73.0
-	go.opentelemetry.io/collector/receiver v1.73.0
+	go.opentelemetry.io/collector/pdata v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/receiver v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/receiver/receivertest v0.167.0
 	go.opentelemetry.io/collector/receiver/xreceiver v0.167.0
 	go.opentelemetry.io/collector/scraper v0.167.0
@@ -98,16 +98,16 @@ require (
 	github.com/valyala/fastjson v1.6.10 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
-	go.opentelemetry.io/collector/config/configauth v1.73.0 // indirect
+	go.opentelemetry.io/collector/config/configauth v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/consumer/consumererror v0.167.0 // indirect
 	go.opentelemetry.io/collector/consumer/xconsumer v0.167.0 // indirect
-	go.opentelemetry.io/collector/extension v1.73.0 // indirect
-	go.opentelemetry.io/collector/extension/extensionauth v1.73.0 // indirect
-	go.opentelemetry.io/collector/featuregate v1.73.0 // indirect
+	go.opentelemetry.io/collector/extension v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/extension/extensionauth v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/internal/componentalias v0.167.0 // indirect
 	go.opentelemetry.io/collector/pdata/pprofile v0.167.0 // indirect
 	go.opentelemetry.io/collector/pdata/xpdata v0.167.0 // indirect
-	go.opentelemetry.io/collector/pipeline v1.73.0 // indirect
+	go.opentelemetry.io/collector/pipeline v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/pipeline/xpipeline v0.167.0 // indirect
 	go.opentelemetry.io/collector/receiver/receiverhelper v0.167.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
