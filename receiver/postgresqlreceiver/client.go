@@ -59,6 +59,7 @@ type client interface {
 	getDatabaseStats(ctx context.Context, databases []string) (map[databaseName]databaseStats, error)
 	getExecutionTimeStats(ctx context.Context, databases []string) (map[databaseName]float64, error)
 	getDatabaseConflicts(ctx context.Context, databases []string) (map[databaseName]databaseConflictStats, error)
+	getDatabaseActivityStats(ctx context.Context, databases []string) (map[databaseName]databaseActivityStats, error)
 	getDatabaseLocks(ctx context.Context) ([]databaseLocks, error)
 	getServerScopedLocks(ctx context.Context) ([]databaseLocks, error)
 	getBGWriterStats(ctx context.Context) (*bgStat, error)
@@ -665,6 +666,49 @@ type databaseConflictStats struct {
 	conflSnapshot   int64
 	conflBufferpin  int64
 	conflDeadlock   int64
+}
+
+// databaseActivityStats holds the oldest transaction ID and xmin over the client backends of a
+// database. A value is not valid when no backend holds one, e.g. none has written data.
+type databaseActivityStats struct {
+	xidAge  sql.NullInt64
+	xminAge sql.NullInt64
+}
+
+func (c *postgreSQLClient) getDatabaseActivityStats(ctx context.Context, databases []string) (map[databaseName]databaseActivityStats, error) {
+	// The receiver's own session and manual VACUUM sessions are left out, as they would otherwise
+	// show up as the oldest.
+	query := filterQueryByDatabases(
+		`SELECT datname,
+	max(age(backend_xid)),
+	max(age(backend_xmin))
+	FROM pg_stat_activity
+	WHERE backend_type = 'client backend'
+	AND datname IS NOT NULL
+	AND pid <> pg_backend_pid()
+	AND query !~* '^vacuum '`,
+		databases,
+		true,
+	)
+
+	rows, err := c.client.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var errs error
+	stats := map[databaseName]databaseActivityStats{}
+	for rows.Next() {
+		var datname string
+		var s databaseActivityStats
+		if err = rows.Scan(&datname, &s.xidAge, &s.xminAge); err != nil {
+			errs = multierr.Append(errs, err)
+			continue
+		}
+		stats[databaseName(datname)] = s
+	}
+	return stats, multierr.Append(errs, rows.Err())
 }
 
 func (c *postgreSQLClient) getDatabaseConflicts(ctx context.Context, databases []string) (map[databaseName]databaseConflictStats, error) {

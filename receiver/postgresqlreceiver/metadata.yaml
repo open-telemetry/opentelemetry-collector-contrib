@@ -366,6 +366,26 @@ events:
       - postgresql.query_plan
 
 metrics:
+  postgresql.backend.xid.age:
+    attributes: [db.namespace]
+    description: The age of the oldest transaction ID held by a client backend in the database.
+    extended_documentation: |
+      Only client backends that have been assigned a transaction ID (those that wrote data) are counted. Sessions of other roles are hidden unless the monitoring user has the `pg_monitor` role.
+    stability: development
+    enabled: false
+    unit: "{transaction}"
+    gauge:
+      value_type: int
+  postgresql.backend.xmin.age:
+    attributes: [db.namespace]
+    description: The age of the oldest xmin held by a client backend in the database, which prevents VACUUM from removing newer dead rows.
+    extended_documentation: |
+      Only client backends are counted. Sessions of other roles are hidden unless the monitoring user has the `pg_monitor` role.
+    stability: development
+    enabled: false
+    unit: "{transaction}"
+    gauge:
+      value_type: int
   postgresql.backends:
     enabled: true
     description: The number of backend processes associated with each database. Counts backends across all connection states (active, idle, idle-in-transaction) and all backend types, including non-client backends such as autovacuum and parallel workers.

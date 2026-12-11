@@ -4,6 +4,8 @@
 package postgresqlreceiver
 
 import (
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"strings"
 	"testing"
@@ -895,4 +897,92 @@ func TestGetIndexStatsRowsErr(t *testing.T) {
 	require.ErrorIs(t, err, iterErr)
 	assert.Len(t, stats, 1)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetDatabaseActivityStats(t *testing.T) {
+	// The query takes the oldest xid and xmin of client backends per database, and leaves out the
+	// receiver's own session and manual VACUUM sessions.
+	const queryPattern = `(?s)SELECT datname,\s+max\(age\(backend_xid\)\),\s+max\(age\(backend_xmin\)\)\s+` +
+		`FROM pg_stat_activity\s+WHERE backend_type = 'client backend'\s+AND datname IS NOT NULL\s+` +
+		`AND pid <> pg_backend_pid\(\)\s+AND query !~\* '\^vacuum '`
+	columns := []string{"datname", "xid_age", "xmin_age"}
+
+	tests := []struct {
+		name        string
+		databases   []string
+		queryEnding string
+		rows        [][]any
+		want        map[databaseName]databaseActivityStats
+	}{
+		{
+			name:        "every database",
+			queryEnding: `\s+GROUP BY datname;`,
+			rows:        [][]any{{"otel", 100, 200}, {"telemetry", nil, 7}, {"idle_db", nil, nil}},
+			want: map[databaseName]databaseActivityStats{
+				"otel":      {xidAge: sql.NullInt64{Int64: 100, Valid: true}, xminAge: sql.NullInt64{Int64: 200, Valid: true}},
+				"telemetry": {xminAge: sql.NullInt64{Int64: 7, Valid: true}},
+				"idle_db":   {},
+			},
+		},
+		{
+			name:        "configured databases filter the query",
+			databases:   []string{"otel", "o'brien"},
+			queryEnding: `\s+AND datname IN \('otel','o''brien'\) GROUP BY datname;`,
+			want:        map[databaseName]databaseActivityStats{},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+			require.NoError(t, err)
+			defer db.Close()
+			client := &postgreSQLClient{client: db, closeFn: func() error { return nil }}
+
+			rows := sqlmock.NewRows(columns)
+			for _, row := range tc.rows {
+				vals := make([]driver.Value, len(row))
+				for i, v := range row {
+					vals[i] = v
+				}
+				rows.AddRow(vals...)
+			}
+			mock.ExpectQuery(queryPattern + tc.queryEnding).WillReturnRows(rows)
+
+			got, err := client.getDatabaseActivityStats(t.Context(), tc.databases)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestGetDatabaseActivityStatsErrors(t *testing.T) {
+	newClient := func(t *testing.T) (*postgreSQLClient, sqlmock.Sqlmock) {
+		db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+		require.NoError(t, err)
+		t.Cleanup(func() { db.Close() })
+		return &postgreSQLClient{client: db, closeFn: func() error { return nil }}, mock
+	}
+
+	t.Run("query fails", func(t *testing.T) {
+		client, mock := newClient(t)
+		mock.ExpectQuery("FROM pg_stat_activity").WillReturnError(errors.New("permission denied"))
+		got, err := client.getDatabaseActivityStats(t.Context(), nil)
+		require.ErrorContains(t, err, "permission denied")
+		assert.Nil(t, got)
+	})
+
+	t.Run("a bad row does not drop valid rows", func(t *testing.T) {
+		client, mock := newClient(t)
+		mock.ExpectQuery("FROM pg_stat_activity").WillReturnRows(
+			sqlmock.NewRows([]string{"datname", "xid_age", "xmin_age"}).
+				AddRow("bad", "not-a-number", 1).
+				AddRow("good", 3, 4),
+		)
+		got, err := client.getDatabaseActivityStats(t.Context(), nil)
+		require.Error(t, err)
+		require.Contains(t, got, databaseName("good"))
+		assert.NotContains(t, got, databaseName("bad"))
+	})
 }
