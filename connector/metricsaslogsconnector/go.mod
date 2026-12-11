@@ -40,7 +40,7 @@ require (
 	go.opentelemetry.io/collector/internal/componentalias v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/internal/fanoutconsumer v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/pdata/xpdata v0.167.0 // indirect
+	go.opentelemetry.io/collector/pdata/xpdata v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/pipeline/xpipeline v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
