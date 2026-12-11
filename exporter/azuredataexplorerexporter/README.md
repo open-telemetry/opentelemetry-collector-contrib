@@ -190,9 +190,11 @@ ExpHistoBuckets(T:(Key:string, ExponentialHistogram:dynamic))
         | mv-expand Side = pack_array(
             bag_pack("Sign", 1, "Offset", H.positive.offset, "Counts", H.positive.bucket_counts),
             bag_pack("Sign", -1, "Offset", H.negative.offset, "Counts", H.negative.bucket_counts))
-        | mv-expand with_itemindex = I Count = Side.Counts to typeof(long)
+        // Drop the payload first, so that it is not copied to every bucket row.
+        | project Key, Scale, ZeroThreshold, TargetScale, MaxZeroThreshold, Sign = toint(Side.Sign), Offset = tolong(Side.Offset), Count = Side.Counts
+        | mv-expand with_itemindex = I Count to typeof(long)
         | where Count > 0
-        | extend Sign = toint(Side.Sign), Index = tolong(Side.Offset) + I
+        | extend Index = Offset + I
         | extend Low = exp2(Index * exp2(-Scale)), HighExponent = (Index + 1) * exp2(-Scale)
         | extend High = iff(HighExponent == 1024, 1.7976931348623157e308, exp2(HighExponent));
     // Use the largest zero threshold. As Prometheus does, if it falls within a non-empty bucket of a data point with a
