@@ -215,9 +215,6 @@ linters:
         path: ^exporter/azuremonitorexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/datasetexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/elasticsearchexporter/
       - linters:
           - forcetypeassert
