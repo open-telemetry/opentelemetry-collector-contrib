@@ -178,6 +178,9 @@ linters:
       - linters:
           - forcetypeassert
         path: _test\.go
+      - linters:
+          - forcetypeassert
+        path: _mock\.go
       # Factories receive their own config type.
       - linters:
           - forcetypeassert
@@ -468,9 +471,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/stefreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/vcenterreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/webhookeventreceiver/
