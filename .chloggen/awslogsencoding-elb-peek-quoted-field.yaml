@@ -1,6 +1,0 @@
-change_type: bug_fix
-component: extension/aws_logs_encoding
-note: Fix ELB access log files being rejected when the syntax detection peek cuts a quoted field.
-issues: [54181]
-subtext:
-change_logs: [user]
