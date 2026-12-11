@@ -352,6 +352,10 @@ attributes:
     description: Status of the request (e.g., running, suspended).
     type: string
     requirement_level: recommended
+  sqlserver.resource_pool.name:
+    description: The name of the SQL Server Resource Governor resource pool.
+    type: string
+    requirement_level: recommended
   sqlserver.row_count:
     description: Number of rows affected or returned by the query.
     type: int
@@ -449,6 +453,10 @@ attributes:
     requirement_level: recommended
   sqlserver.wait_type:
     description: Type of wait encountered by the request. Empty if none.
+    type: string
+    requirement_level: recommended
+  sqlserver.workload_group.name:
+    description: The name of the SQL Server Resource Governor workload group.
     type: string
     requirement_level: recommended
   sqlserver.writes:
@@ -795,6 +803,15 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+  sqlserver.database.file.size:
+    enabled: false
+    description: Size of database files.
+    stability: development
+    unit: By
+    gauge:
+      value_type: int
+    attributes: [file_type]
+    extended_documentation: This metric is only available when the receiver is configured to directly connect to SQL Server. FILESTREAM containers report a size of 0.
   sqlserver.database.full_scan.rate:
     enabled: false
     description: The number of unrestricted full table or index scans.
@@ -849,6 +866,24 @@ metrics:
       value_type: int
     attributes: [tempdb.state]
     extended_documentation: This metric is only available when the receiver is configured to directly connect to SQL Server.
+  sqlserver.database.tempdb.version_store.cleanup.rate:
+    enabled: false
+    description: Rate at which row versions are removed from the snapshot isolation version store in tempdb.
+    stability: development
+    unit: By/s
+    gauge:
+      value_type: double
+    attributes: []
+    extended_documentation: This metric is only available when the receiver is configured to directly connect to SQL Server.
+  sqlserver.database.tempdb.version_store.generation.rate:
+    enabled: false
+    description: Rate at which new row versions are added to the snapshot isolation version store in tempdb.
+    stability: development
+    unit: By/s
+    gauge:
+      value_type: double
+    attributes: []
+    extended_documentation: This metric is only available when the receiver is configured to directly connect to SQL Server.
   sqlserver.database.tempdb.version_store.size:
     enabled: false
     description: TempDB version store size.
@@ -857,6 +892,16 @@ metrics:
     gauge:
       value_type: double
     attributes: []
+  sqlserver.database.transactions.active:
+    enabled: false
+    description: Number of active transactions in the database.
+    stability: development
+    unit: "{transactions}"
+    gauge:
+      value_type: int
+      input_type: string
+    attributes: []
+    extended_documentation: This metric is only available when the receiver is configured to directly connect to SQL Server.
   sqlserver.deadlock.rate:
     enabled: false
     description: Total number of deadlocks.
@@ -1088,6 +1133,7 @@ metrics:
       monotonic: true
       aggregation_temporality: cumulative
       value_type: int
+    attributes: [sqlserver.workload_group.name]
     extended_documentation: This metric is only available when the receiver is configured to directly connect to SQL Server.
   sqlserver.lock.wait.rate:
     enabled: true
@@ -1177,7 +1223,7 @@ metrics:
       aggregation_temporality: cumulative
       monotonic: false
       value_type: double
-    attributes: []
+    attributes: [sqlserver.resource_pool.name]
   sqlserver.os.wait.duration:
     enabled: false
     description: Total wait time for this wait type
@@ -1279,7 +1325,6 @@ metrics:
     unit: "{pages}/s"
     gauge:
       value_type: double
-    extended_documentation: This metric is only available when running on Windows.
   sqlserver.parameterization.rate:
     enabled: false
     description: Rate of auto-parameterization activity, broken down by result.
@@ -1436,6 +1481,15 @@ metrics:
       monotonic: false
       value_type: double
     attributes: []
+  sqlserver.transaction.longest_running_time:
+    enabled: false
+    description: Age of the longest currently-open transaction in the database.
+    stability: development
+    unit: s
+    gauge:
+      value_type: double
+    attributes: []
+    extended_documentation: This metric is only available when the receiver is configured to directly connect to SQL Server.
   sqlserver.transaction.mirror_write.rate:
     enabled: false
     description: Total number of mirror write transactions.
