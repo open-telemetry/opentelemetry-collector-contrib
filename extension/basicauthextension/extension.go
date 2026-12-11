@@ -115,7 +115,7 @@ func (ba *basicAuthServer) Start(ctx context.Context, host component.Host) error
 	rs = append(rs, strings.NewReader(string(ba.htpasswd.Inline)))
 
 	mr := io.MultiReader(rs...)
-	htp, err := ba.parseHtpasswd(mr)
+	htp, err := htpasswd.NewFromReader(mr, htpasswd.DefaultSystems, nil)
 	if err != nil {
 		return fmt.Errorf("read htpasswd content: %w", err)
 	}
@@ -144,48 +144,12 @@ func (ba *basicAuthServer) Dependencies() []component.ID {
 }
 
 func (ba *basicAuthServer) updateHtpasswd(raw string) error {
-	htp, err := ba.parseHtpasswd(strings.NewReader(raw))
+	htp, err := htpasswd.NewFromReader(strings.NewReader(raw), htpasswd.DefaultSystems, nil)
 	if err != nil {
 		return err
 	}
 	ba.matcher.Store(&htpasswdMatcher{htp: htp})
 	return nil
-}
-
-// noPassword is the htpasswd.EncodedPasswd of an entry with an empty password.
-// It matches no password.
-type noPassword struct{}
-
-func (noPassword) MatchesPassword(string) bool {
-	return false
-}
-
-// parseHtpasswd reads htpasswd content from r.
-//
-// htpasswd.AcceptPlain, the last of htpasswd.DefaultSystems, loads an empty
-// password field as the empty plain-text password. An entry like "user:" is
-// what "user:${env:PASSWORD}" expands to when the variable is not set, so such
-// entries, and the equivalent "user:{PLAIN}", are loaded as noPassword instead.
-func (ba *basicAuthServer) parseHtpasswd(r io.Reader) (*htpasswd.File, error) {
-	hasEmpty := false
-	emptyPassword := func(pw string) (htpasswd.EncodedPasswd, error) {
-		if pw != "" && pw != "{PLAIN}" {
-			// Leave it to htpasswd.DefaultSystems.
-			return nil, nil
-		}
-		hasEmpty = true
-		return noPassword{}, nil
-	}
-
-	parsers := append([]htpasswd.PasswdParser{emptyPassword}, htpasswd.DefaultSystems...)
-	htp, err := htpasswd.NewFromReader(r, parsers, nil)
-	if err != nil {
-		return nil, err
-	}
-	if hasEmpty {
-		ba.logger.Warn("htpasswd entries with an empty password match no password; their users cannot authenticate")
-	}
-	return htp, nil
 }
 
 var (
