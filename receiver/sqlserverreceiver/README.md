@@ -165,6 +165,10 @@ The defaults are derived from the number of enabled scrapers so that every scrap
 while keeping the total number of connections bounded. Most deployments do not need to set these; tune them
 only when connecting to an instance with strict connection limits or a large number of enabled scrapers.
 
+Collections on different intervals are queried concurrently, so setting `max_open` below the number of
+enabled scrapers makes them queue for a connection. A collection on a short interval can then be held up by
+a slower one on a longer interval, and will run less often than its `collection_interval` asks for.
+
 The databases reported on over a direct connection can be limited with:
 - `databases` (default = `[]`): Report only on these databases. Empty reports on every database.
 - `exclude_databases` (default = `[]`): Do not report on these databases. A database in both lists is excluded.

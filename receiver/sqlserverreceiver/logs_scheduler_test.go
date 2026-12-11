@@ -81,33 +81,70 @@ func TestResolveCollectionInterval(t *testing.T) {
 	assert.Equal(t, 90*time.Second, cfg.resolveCollectionInterval(90*time.Second))
 }
 
-// With everything enabled and nothing overridden, top query and top procedure
-// take their own 60s default while query samples fall back to the receiver
-// interval -- two distinct cadences, which is what the skip-based
-// implementation produced too.
-func TestDefaultConfigSchedulesTwoCadences(t *testing.T) {
-	cfg := createDefaultConfig().(*Config)
-	cfg.Username = "sa"
-	cfg.Password = "password"
-	cfg.Server = "0.0.0.0"
-	cfg.Port = 1433
-	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
-	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
-	cfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled = true
-	require.NoError(t, cfg.Validate())
-
-	byName := make(map[string]time.Duration)
-	for _, query := range setupLogQueries(cfg) {
-		name, interval, ok := logsCollectionFor(query, cfg)
-		require.True(t, ok, "every enabled log query must own a collection")
-		byName[name] = interval
+// The controller gives every distinct interval its own ticker and emits the
+// collections sharing one in a single batch, so what this receiver has to get
+// right is which collections resolve to the same interval. The batching itself
+// is covered by the controller's own tests.
+func TestEnabledCollectionsGroupByInterval(t *testing.T) {
+	newCfg := func(t *testing.T) *Config {
+		t.Helper()
+		cfg := createDefaultConfig().(*Config)
+		cfg.Username = "sa"
+		cfg.Password = "password"
+		cfg.Server = "0.0.0.0"
+		cfg.Port = 1433
+		cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+		cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+		cfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled = true
+		return cfg
 	}
 
-	assert.Equal(t, map[string]time.Duration{
-		"top_query":     time.Minute,
-		"top_procedure": time.Minute,
-		"query_sample":  10 * time.Second,
-	}, byName)
+	// groupsFor buckets the enabled collections the way the controller does, by
+	// the interval each one resolves to.
+	groupsFor := func(t *testing.T, cfg *Config) map[time.Duration][]string {
+		t.Helper()
+		require.NoError(t, cfg.Validate())
+		groups := make(map[time.Duration][]string)
+		for _, query := range setupLogQueries(cfg) {
+			name, interval, ok := logsCollectionFor(query, cfg)
+			require.True(t, ok, "every enabled log query must own a collection")
+			groups[interval] = append(groups[interval], name)
+		}
+		return groups
+	}
+
+	t.Run("top query and top procedure share their 60s default", func(t *testing.T) {
+		groups := groupsFor(t, newCfg(t))
+
+		require.Len(t, groups, 2, "two distinct intervals means two tickers, not three")
+		assert.ElementsMatch(t, []string{"top_query", "top_procedure"}, groups[time.Minute],
+			"collections that resolve to the same interval are emitted in one batch")
+		assert.Equal(t, []string{"query_sample"}, groups[10*time.Second],
+			"query samples have no default of their own and follow the receiver interval")
+	})
+
+	t.Run("overriding one of them splits the group", func(t *testing.T) {
+		cfg := newCfg(t)
+		cfg.TopProcedureCollection.CollectionInterval = 30 * time.Second
+
+		groups := groupsFor(t, cfg)
+
+		require.Len(t, groups, 3)
+		assert.Equal(t, []string{"top_query"}, groups[time.Minute])
+		assert.Equal(t, []string{"top_procedure"}, groups[30*time.Second])
+		assert.Equal(t, []string{"query_sample"}, groups[10*time.Second])
+	})
+
+	t.Run("a shared override merges collections into one group", func(t *testing.T) {
+		cfg := newCfg(t)
+		cfg.QuerySample.CollectionInterval = time.Minute
+
+		groups := groupsFor(t, cfg)
+
+		require.Len(t, groups, 1, "all three collections on 60s must share a single ticker")
+		assert.ElementsMatch(t, []string{"top_query", "top_procedure", "query_sample"},
+			groups[time.Minute])
+	})
 }
 
 // Every enabled log query must map to a collection, because an unmapped query

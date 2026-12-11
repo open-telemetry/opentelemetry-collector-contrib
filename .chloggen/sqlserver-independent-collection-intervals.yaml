@@ -18,7 +18,10 @@ issues: [49370]
 subtext: |
   `top_query_collection.collection_interval` and `top_procedure_collection.collection_interval` are
   no longer rounded up to a multiple of the receiver-level `collection_interval`, and a value below
-  it now takes effect instead of being ignored.
+  it now takes effect instead of being ignored. Existing configurations can therefore collect more
+  often than before, and put correspondingly more load on the database: with a 10s receiver-level
+  `collection_interval`, `top_query_collection.collection_interval: 5s` changes from every 10s to
+  every 5s.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

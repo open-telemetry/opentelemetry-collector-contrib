@@ -600,12 +600,12 @@ func setupLogsScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.C
 		// Each collection carries its own interval. The controller gives every
 		// distinct interval its own ticker and keeps collections that share one
 		// in a single batch, so the receiver does not schedule anything itself.
-		opts = append(opts, scraperhelper.AddFactoryWithConfigAndInterval(
+		opts = append(opts, scraperhelper.AddFactory(
 			scraper.NewFactory(metadata.Type, nil,
 				scraper.WithLogs(func(context.Context, scraper.Settings, component.Config) (scraper.Logs, error) {
 					return s, nil
 				}, component.StabilityLevelAlpha)),
-			nil, interval))
+			nil, scraperhelper.WithCollectionInterval(interval)))
 	}
 
 	return opts, provider, nil

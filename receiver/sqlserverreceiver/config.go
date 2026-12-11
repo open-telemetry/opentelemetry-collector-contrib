@@ -52,8 +52,8 @@ type TopProcedureCollection struct {
 	MaxProcedureSampleCount uint `mapstructure:"max_procedure_sample_count"`
 	TopProcedureCount       uint `mapstructure:"top_procedure_count"`
 	// CollectionInterval is how often top procedures are collected, and sets the
-	// window the deltas cover. Unset (or zero) inherits the receiver-level
-	// `collection_interval`.
+	// window the deltas cover. It defaults to 1m, so omitting it does not inherit
+	// the receiver-level `collection_interval`; an explicit zero selects that.
 	CollectionInterval time.Duration `mapstructure:"collection_interval"`
 
 	// prevent unkeyed literal initialization
@@ -69,8 +69,9 @@ type TopQueryCollection struct {
 	LookbackTime        time.Duration `mapstructure:"lookback_time"`
 	MaxQuerySampleCount uint          `mapstructure:"max_query_sample_count"`
 	TopQueryCount       uint          `mapstructure:"top_query_count"`
-	// CollectionInterval is how often top queries are collected. Unset (or zero)
-	// inherits the receiver-level `collection_interval`.
+	// CollectionInterval is how often top queries are collected. It defaults to
+	// 1m, so omitting it does not inherit the receiver-level
+	// `collection_interval`; an explicit zero selects that.
 	CollectionInterval time.Duration `mapstructure:"collection_interval"`
 }
 
