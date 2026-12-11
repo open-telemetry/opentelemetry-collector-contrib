@@ -3,6 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/processor/verif
 go 1.26.0
 
 require (
+	github.com/cenkalti/backoff/v5 v5.0.3
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/filestorage v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/canonicaljson v0.167.0
@@ -11,6 +12,7 @@ require (
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0
 	go.opentelemetry.io/collector/config/configopaque v1.73.0
+	go.opentelemetry.io/collector/config/configretry v1.73.0
 	go.opentelemetry.io/collector/confmap v1.73.0
 	go.opentelemetry.io/collector/consumer v1.73.0
 	go.opentelemetry.io/collector/consumer/consumererror v0.167.0
@@ -29,7 +31,6 @@ require (
 )
 
 require (
-	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect

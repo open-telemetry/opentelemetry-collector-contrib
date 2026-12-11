@@ -46,6 +46,24 @@ signing/bao:
       certificate: certificate
       private_key: private_key
 
+# Retry loading key material from OpenBao / Kubernetes while the key source is
+# unavailable at startup. Same settings as the exporterhelper retry_on_failure.
+signing/bao_retry:
+  key_source:
+    type: bao
+    bao:
+      address:     https://bao.example.com
+      secret_path: signing
+      certificate: certificate
+      private_key: private_key
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 10s
+      max_elapsed_time: 2m
+      multiplier: 2
+      randomization_factor: 0.2
+
 # HMAC-SHA256 with key from environment variable (confmap ${env:VAR} expansion).
 signing/hmac:
   algorithm: HMAC-SHA256

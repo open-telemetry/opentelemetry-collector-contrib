@@ -144,6 +144,8 @@ go.opentelemetry.io/collector/component/componenttest v0.167.0 h1:zbx9VWMakBJmkB
 go.opentelemetry.io/collector/component/componenttest v0.167.0/go.mod h1:pxk5ktzUFnRJGvZ3qp3jodFZxEA4GEarO9UepBrl12c=
 go.opentelemetry.io/collector/config/configopaque v1.73.0 h1:zobW8Bk/GbIZ75b7KNfNbhIxnJtHrZStM1/4QSkflIE=
 go.opentelemetry.io/collector/config/configopaque v1.73.0/go.mod h1:DiXH0qr9QvgrI5yG/S0qTjIG1RIv9+esnKJSBv1brrQ=
+go.opentelemetry.io/collector/config/configretry v1.73.0 h1:J2hj+jfOl6jGrhPN/xodhRHVQjySMjhHMcCEdKgF47Y=
+go.opentelemetry.io/collector/config/configretry v1.73.0/go.mod h1:Y2Kdgd0HFBXYbGqUUUWGDLYviRHgl9aJVSyDfFYY7U8=
 go.opentelemetry.io/collector/confmap v1.73.0 h1:xUzv8YPwjf33wO0xe9i1tIOOZbhMBAp8dLR7ufWBFRg=
 go.opentelemetry.io/collector/confmap v1.73.0/go.mod h1:3/ybPd05ehg8TY2XAQCv3zLoFwyNPLu2FdZu4Xc31wk=
 go.opentelemetry.io/collector/consumer v1.73.0 h1:EuChi/z5CHtS8JL1WhHip674AeCQptGvxhMjfj8CNgc=
