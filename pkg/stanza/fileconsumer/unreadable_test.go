@@ -45,7 +45,9 @@ func newObservedManager(t *testing.T, tempDir string) (*Manager, *observer.Obser
 
 func countLogMessages(obs *observer.ObservedLogs, level zapcore.Level, msg string) int {
 	count := 0
-	for _, e := range obs.All() {
+	entries := obs.All()
+	for i := range entries {
+		e := &entries[i]
 		if e.Level == level && e.Message == msg {
 			count++
 		}
@@ -257,7 +259,7 @@ func TestTransientMissingFileLoggedEveryTime(t *testing.T) {
 	_, err = os.Open(missingPath)
 	require.ErrorIs(t, err, fs.ErrNotExist)
 
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		fp, file := operator.makeFingerprint(missingPath)
 		require.Nil(t, fp)
 		require.Nil(t, file)
@@ -270,7 +272,7 @@ func TestTransientMissingFileLoggedEveryTime(t *testing.T) {
 	require.Empty(t, operator.unreadable, "expected unreadable map to stay empty for transient ENOENT")
 
 	// Many distinct transient paths must not consume unreadable-map capacity.
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		fp, file := operator.makeFingerprint(filepath.Join(tempDir, "gone-"+strconv.Itoa(i)+".log"))
 		require.Nil(t, fp)
 		require.Nil(t, file)
@@ -348,7 +350,7 @@ func TestEvictStaleUnreadable(t *testing.T) {
 	t.Parallel()
 
 	m := &Manager{unreadable: make(map[string]struct{})}
-	for i := 0; i < maxUnreadableEntries+10; i++ {
+	for i := range maxUnreadableEntries + 10 {
 		m.unreadable[strconv.Itoa(i)] = struct{}{}
 	}
 	// Entries for paths still matched are retained.

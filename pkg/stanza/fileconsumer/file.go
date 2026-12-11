@@ -171,8 +171,8 @@ func (m *Manager) poll(ctx context.Context) {
 	if m.persister != nil {
 		metadata := m.tracker.GetMetadata()
 		if metadata != nil {
-			if err := checkpoint.Save(ctx, m.persister, metadata); err != nil {
-				m.set.Logger.Error("save offsets", zap.Error(err))
+			if saveErr := checkpoint.Save(ctx, m.persister, metadata); saveErr != nil {
+				m.set.Logger.Error("save offsets", zap.Error(saveErr))
 			}
 		}
 	}
