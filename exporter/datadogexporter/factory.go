@@ -497,7 +497,8 @@ func (f *factory) createTracesExporter(
 			return nil
 		}
 		stop = func(context.Context) error {
-			cancel()
+			cancel()  // first cancel context
+			wg.Wait() // then wait for shutdown
 			f.StopReporter()
 			return nil
 		}
@@ -510,7 +511,8 @@ func (f *factory) createTracesExporter(
 		}
 		pusher = tracex.consumeTraces
 		stop = func(context.Context) error {
-			cancel() // first cancel context
+			cancel()  // first cancel context
+			wg.Wait() // then wait for shutdown
 			f.StopReporter()
 			return nil
 		}
