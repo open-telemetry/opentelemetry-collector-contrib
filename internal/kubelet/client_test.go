@@ -686,6 +686,9 @@ func TestClientWithTelemetrySettings(t *testing.T) {
 			// The HTTP client span ends first and is a child of the caller's span.
 			assert.Equal(t, parent.SpanContext().SpanID(), ended[0].Parent().SpanID())
 			assert.Equal(t, parent.SpanContext().TraceID(), ended[0].SpanContext().TraceID())
+			// kubeConfig auth goes through the API server proxy, so the path is prefixed.
+			assert.True(t, strings.HasPrefix(ended[0].Name(), "GET /"))
+			assert.True(t, strings.HasSuffix(ended[0].Name(), "/pods"))
 		})
 	}
 }

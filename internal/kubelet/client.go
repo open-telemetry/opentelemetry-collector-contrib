@@ -70,6 +70,9 @@ func (o clientProviderOptions) instrument(rt http.RoundTripper) http.RoundTrippe
 	return otelhttp.NewTransport(rt,
 		otelhttp.WithTracerProvider(o.telemetry.TracerProvider),
 		otelhttp.WithMeterProvider(o.telemetry.MeterProvider),
+		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
+			return r.Method + " " + r.URL.Path
+		}),
 	)
 }
 
