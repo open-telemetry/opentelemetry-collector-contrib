@@ -8,8 +8,10 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"io"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"text/template"
 	"time"
@@ -1114,4 +1116,105 @@ func TestIndexIoWaitsQueryColumnOrder(t *testing.T) {
 			"%s columns must appear in DELETE, FETCH, INSERT, UPDATE order to match the scan; got delete=%d fetch=%d insert=%d update=%d",
 			prefix, del, fetch, insert, update)
 	}
+}
+
+// overflowDriver is a minimal sql.Driver that returns one or more rows whose
+// sum_timer_wait column carries a uint64 value exceeding math.MaxInt64.
+// go-sqlmock v1.5.2 panics on such values, so we use a hand-rolled driver.
+type overflowDriver struct{ rows [][]driver.Value }
+
+func (d *overflowDriver) Open(_ string) (driver.Conn, error) {
+	return &overflowConn{rows: d.rows}, nil
+}
+
+type overflowConn struct{ rows [][]driver.Value }
+
+func (c *overflowConn) Prepare(_ string) (driver.Stmt, error) {
+	return &overflowStmt{rows: c.rows}, nil
+}
+func (*overflowConn) Close() error              { return nil }
+func (*overflowConn) Begin() (driver.Tx, error) { return nil, io.ErrUnexpectedEOF }
+
+type overflowStmt struct{ rows [][]driver.Value }
+
+func (*overflowStmt) Close() error                                 { return nil }
+func (*overflowStmt) NumInput() int                                { return -1 }
+func (*overflowStmt) Exec(_ []driver.Value) (driver.Result, error) { return nil, io.ErrUnexpectedEOF }
+
+func (s *overflowStmt) Query(_ []driver.Value) (driver.Rows, error) {
+	return &overflowRows{data: s.rows}, nil
+}
+
+type overflowRows struct {
+	data [][]driver.Value
+	pos  int
+}
+
+func (*overflowRows) Columns() []string {
+	return []string{
+		"schema_name", "digest", "digest_text",
+		"count_star", "sum_timer_wait",
+		"sum_rows_examined", "sum_rows_sent",
+		"query_sample_text",
+	}
+}
+func (*overflowRows) Close() error { return nil }
+func (r *overflowRows) Next(dest []driver.Value) error {
+	if r.pos >= len(r.data) {
+		return io.EOF
+	}
+	copy(dest, r.data[r.pos])
+	r.pos++
+	return nil
+}
+
+var (
+	registerBadRowDriverOnce sync.Once
+	sharedBadRowDriver       *overflowDriver
+)
+
+// TestGetTopQueriesTemplateFloorDivision verifies that the top query SQL templates
+// use FLOOR(sum_timer_wait / 1000) to convert picoseconds to nanoseconds, preventing
+// uint64 overflow when MySQL returns a BIGINT UNSIGNED value exceeding math.MaxInt64.
+// FLOOR() returns a signed BIGINT in MySQL, which always fits in int64 for any
+// BIGINT UNSIGNED divided by 1000.
+func TestGetTopQueriesTemplateFloorDivision(t *testing.T) {
+	for _, tmpl := range []string{topQueryTemplate, topQueryNoSampleTextTemplate} {
+		assert.Contains(t, tmpl, "FLOOR(`sum_timer_wait` / 1000)",
+			"template must use FLOOR(sum_timer_wait / 1000) to prevent uint64 overflow")
+	}
+}
+
+// TestGetTopQueriesSkipsBadRows verifies that when a row fails to scan, the
+// remaining good rows are still returned alongside an error.
+func TestGetTopQueriesSkipsBadRows(t *testing.T) {
+	const driverName = "mysql-bad-row-test"
+	registerBadRowDriverOnce.Do(func() {
+		sharedBadRowDriver = &overflowDriver{}
+		sql.Register(driverName, sharedBadRowDriver)
+	})
+
+	newDB := func(t *testing.T, rows [][]driver.Value) *sql.DB {
+		t.Helper()
+		sharedBadRowDriver.rows = rows
+		db, err := sql.Open(driverName, "")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		return db
+	}
+
+	// "not-a-number" in count_star triggers a scan error, verifying the
+	// skip-bad-row path returns the remaining good rows alongside an error.
+	db := newDB(t, [][]driver.Value{
+		{"db1", "d1", "SELECT 1", int64(5), int64(1000), int64(0), int64(0), "SELECT 1"},
+		{"db2", "d2", "SELECT 2", "not-a-number", int64(500), int64(0), int64(0), "SELECT 2"},
+		{"db3", "d3", "SELECT 3", int64(7), int64(2000), int64(0), int64(0), "SELECT 3"},
+	})
+	c := &mySQLClient{client: db}
+	queries, skipped, err := c.getTopQueries(10, 60, true)
+	require.Error(t, err, "scan error for the bad row should be returned")
+	assert.Equal(t, 1, skipped, "one bad row should be counted as skipped")
+	require.Len(t, queries, 2, "the two good rows must still be returned")
+	assert.Equal(t, "db1", queries[0].schemaName)
+	assert.Equal(t, "db3", queries[1].schemaName)
 }
