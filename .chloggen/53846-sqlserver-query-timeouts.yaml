@@ -16,7 +16,7 @@ issues: [53846]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  New keys: `query_sample_collection.timeout`, `top_query_collection.timeout`, `top_procedure_collection.timeout`, and `query_timeout`. All default to 0s (no limit); set a value to turn a limit on.
+  Each per-query limit is set with `query_timeout`, under `query_sample_collection`, `top_query_collection` and `top_procedure_collection`. The top-level `query_timeout` limits each metric query. All default to 0s (no limit); set a value to turn a limit on.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

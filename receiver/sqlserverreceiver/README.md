@@ -90,19 +90,19 @@ sql_server:
     max_query_sample_count: 1000               # maximum number query we store in cache for top queries.
     top_query_count: 250                       # The maximum number of active queries to report in a single run.
     collection_interval: 60s                   # collection interval for top query collection specifically
-    timeout: 0s                                # maximum duration of one top query run. 0s means no timeout (default).
+    query_timeout: 0s                                # maximum duration of one top query run. 0s means no timeout (default).
   query_sample_collection:                     # this collection exports the currently (relate to the query time) executing queries as logs
     max_rows_per_query: 100                    # the maximum number of samples to return for one single query.
-    timeout: 0s                                # maximum duration of one sample run. 0s means no timeout (default).
+    query_timeout: 0s                                # maximum duration of one sample run. 0s means no timeout (default).
   top_procedure_collection:                    # this collection exports aggregated stored procedure statistics as logs
     max_procedure_sample_count: 1000           # maximum number of procedures to consider as candidates in a single run.
     top_procedure_count: 250                   # The maximum number of procedures to report in a single run.
     collection_interval: 60s                   # collection interval for top procedure collection specifically
-    timeout: 0s                                # maximum duration of one top procedure run. 0s means no timeout (default).
+    query_timeout: 0s                                # maximum duration of one top procedure run. 0s means no timeout (default).
   query_timeout: 0s                            # maximum duration of one run of each metric query. 0s means no timeout (default).
 ```
 
-Defaults: `query_sample_collection.timeout`, `top_query_collection.timeout` and `top_procedure_collection.timeout` are 0s, and `query_timeout` is 0s (no limit).
+Defaults: `query_sample_collection.query_timeout`, `top_query_collection.query_timeout` and `top_procedure_collection.query_timeout` are 0s, and `query_timeout` is 0s (no limit).
 
 A query that reaches its timeout is cancelled on the server and its run fails with `query did not complete: context deadline exceeded`. For query samples, top query and top procedure, the rows read before the deadline are exported with a partial-scrape error, so the logs can be incomplete. For metric queries the rows read before the deadline are dropped, so a timed-out metric query reports no data for that tick. Index physical stats can run for a long time on large databases. If you set `query_timeout`, choose a value longer than that query needs, otherwise its metrics are missing with timeout errors. Query samples run once per `collection_interval`. If a sample run takes longer than the interval, the next run starts on the first collection tick after it ends, so runs never overlap.
 

@@ -134,7 +134,7 @@ func partialSampleRow() sqlquery.StringMap {
 // read before the deadline are exported, and the error marks the sample as partial.
 func TestQuerySampleTimeoutExportsPartialRows(t *testing.T) {
 	scraper := newQuerySamplePacingScraper(t, time.Minute)
-	scraper.config.QuerySample.Timeout = 50 * time.Millisecond
+	scraper.config.QuerySample.QueryTimeout = 50 * time.Millisecond
 	scraper.client = deadlineClient{inner: &sampleRunClient{run: func(ctx context.Context) ([]sqlquery.StringMap, error) {
 		if err := awaitDeadline(ctx); err != nil {
 			return nil, err

@@ -328,7 +328,7 @@ func (s *sqlServerScraperHelper) ScrapeMetrics(ctx context.Context) (pmetric.Met
 // scrapeQuerySamples runs one query sample under the configured timeout and records
 // when the run ended, so that the next run is paced from that point.
 func (s *sqlServerScraperHelper) scrapeQuerySamples(ctx context.Context) (pcommon.Resource, error) {
-	ctx, cancel := queryContext(ctx, s.config.QuerySample.Timeout)
+	ctx, cancel := queryContext(ctx, s.config.QuerySample.QueryTimeout)
 	defer cancel()
 	defer func() { s.lastSampleEnd = time.Now() }()
 	return s.recordDatabaseSampleQuery(ctx)
@@ -346,7 +346,7 @@ func (s *sqlServerScraperHelper) ScrapeLogs(ctx context.Context) (plog.Logs, err
 			s.logger.Debug("Skipping the collection of top queries because the current time has not yet exceeded the last execution time plus the specified collection interval")
 			return plog.NewLogs(), nil
 		}
-		queryCtx, cancel := queryContext(ctx, s.config.TopQueryCollection.Timeout)
+		queryCtx, cancel := queryContext(ctx, s.config.TopQueryCollection.QueryTimeout)
 		resources, err = s.recordDatabaseQueryTextAndPlan(queryCtx)
 		cancel()
 	case getSQLServerQuerySamplesQuery():
@@ -366,7 +366,7 @@ func (s *sqlServerScraperHelper) ScrapeLogs(ctx context.Context) (plog.Logs, err
 			s.logger.Debug("Skipping the collection of top procedures because the current time has not yet exceeded the last execution time plus the specified collection interval")
 			return plog.NewLogs(), nil
 		}
-		queryCtx, cancel := queryContext(ctx, s.config.TopProcedureCollection.Timeout)
+		queryCtx, cancel := queryContext(ctx, s.config.TopProcedureCollection.QueryTimeout)
 		resources, err = s.recordDatabaseTopProcedure(queryCtx)
 		cancel()
 	default:

@@ -23,12 +23,12 @@ sql_server/named:
     max_query_sample_count: 1000
     top_query_count: 200
     collection_interval: 80s
-    timeout: 30s
+    query_timeout: 30s
   query_sample_collection:
     max_rows_per_query: 1450
-    timeout: 2s
+    query_timeout: 2s
   top_procedure_collection:
-    timeout: 45s
+    query_timeout: 45s
   query_timeout: 10s
   databases: [sales, hr]
   exclude_databases: [hr]
