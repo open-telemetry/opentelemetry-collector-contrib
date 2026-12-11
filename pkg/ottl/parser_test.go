@@ -4253,3 +4253,101 @@ func Test_parseValueExpression_mapKeys(t *testing.T) {
 		})
 	}
 }
+
+func errorRecorder(errs *[]error) SequenceObserver {
+	return SequenceObserver{
+		OnError: func(_ context.Context, err error) {
+			*errs = append(*errs, err)
+		},
+	}
+}
+
+func Test_StatementSequence_Execute_Observer(t *testing.T) {
+	testErr := errors.New("test")
+	failing := &Statement[any]{
+		condition:         newAlwaysTrue[any](),
+		function:          Expr[any]{exprFunc: func(context.Context, any) (any, error) { return nil, testErr }},
+		telemetrySettings: componenttest.NewNopTelemetrySettings(),
+	}
+	passing := &Statement[any]{
+		condition:         newAlwaysTrue[any](),
+		function:          Expr[any]{exprFunc: func(context.Context, any) (any, error) { return 1, nil }},
+		telemetrySettings: componenttest.NewNopTelemetrySettings(),
+	}
+	tests := []struct {
+		name       string
+		statements []*Statement[any]
+		errorMode  ErrorMode
+		expected   int
+	}{
+		{name: "ignore with failure", statements: []*Statement[any]{passing, failing}, errorMode: IgnoreError, expected: 1},
+		{name: "silent with failure", statements: []*Statement[any]{failing}, errorMode: SilentError, expected: 1},
+		{name: "ignore with several failures", statements: []*Statement[any]{failing, passing, failing}, errorMode: IgnoreError, expected: 2},
+		{name: "ignore without failure", statements: []*Statement[any]{passing}, errorMode: IgnoreError, expected: 0},
+		{name: "propagate halts at first failure", statements: []*Statement[any]{failing, failing}, errorMode: PropagateError, expected: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []error
+			seq := NewStatementSequence(
+				tt.statements,
+				componenttest.NewNopTelemetrySettings(),
+				WithStatementSequenceErrorMode[any](tt.errorMode),
+				WithStatementSequenceObserver[any](errorRecorder(&got)),
+			)
+			err := seq.Execute(t.Context(), nil)
+			if tt.errorMode == PropagateError {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Len(t, got, tt.expected)
+			for _, e := range got {
+				assert.Equal(t, testErr, e)
+			}
+		})
+	}
+}
+
+func Test_ConditionSequence_Eval_Observer(t *testing.T) {
+	testErr := errors.New("test")
+	failing := &Condition[any]{condition: newErrExpr[any](testErr)}
+	matching := &Condition[any]{condition: newAlwaysTrue[any]()}
+	tests := []struct {
+		name       string
+		conditions []*Condition[any]
+		errorMode  ErrorMode
+		logicOp    LogicOperation
+		expected   int
+	}{
+		{name: "ignore with failure", conditions: []*Condition[any]{failing}, errorMode: IgnoreError, logicOp: Or, expected: 1},
+		{name: "silent with failure", conditions: []*Condition[any]{failing}, errorMode: SilentError, logicOp: Or, expected: 1},
+		{name: "several failures", conditions: []*Condition[any]{failing, failing}, errorMode: IgnoreError, logicOp: Or, expected: 2},
+		{name: "failure then early OR match", conditions: []*Condition[any]{failing, matching, failing}, errorMode: IgnoreError, logicOp: Or, expected: 1},
+		{name: "failure then AND completes", conditions: []*Condition[any]{failing, matching}, errorMode: IgnoreError, logicOp: And, expected: 1},
+		{name: "no failure", conditions: []*Condition[any]{matching}, errorMode: IgnoreError, logicOp: Or, expected: 0},
+		{name: "propagate halts at first failure", conditions: []*Condition[any]{failing, failing}, errorMode: PropagateError, logicOp: Or, expected: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []error
+			seq := NewConditionSequence(
+				tt.conditions,
+				componenttest.NewNopTelemetrySettings(),
+				WithConditionSequenceErrorMode[any](tt.errorMode),
+				WithLogicOperation[any](tt.logicOp),
+				WithConditionSequenceObserver[any](errorRecorder(&got)),
+			)
+			_, err := seq.Eval(t.Context(), nil)
+			if tt.errorMode == PropagateError {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Len(t, got, tt.expected)
+			for _, e := range got {
+				assert.Equal(t, testErr, e)
+			}
+		})
+	}
+}
