@@ -313,7 +313,7 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 				quantileName := fmt.Sprintf("%s_%s", md.Name(), strconv.FormatFloat(dp.Quantile(), 'f', -1, 64))
 				metricQuantile := map[string]any{
 					"qt":         float64ToDimValue(dp.Quantile()),
-					quantileName: sanitizeFloat(dp.Value()).(float64),
+					quantileName: sanitizeFloat(dp.Value()),
 				}
 				customMap := metricQuantile
 				maps.Copy(customMap, dataPoint.Attributes().AsRaw())
@@ -362,7 +362,7 @@ func float64ToDimValue(f float64) string {
 	return strconv.FormatFloat(f, 'g', -1, 64)
 }
 
-func sanitizeFloat(value float64) any {
+func sanitizeFloat(value float64) float64 {
 	if math.IsNaN(value) {
 		return math.NaN()
 	}
