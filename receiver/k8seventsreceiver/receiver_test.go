@@ -103,6 +103,37 @@ func TestDropEventsOlderThanStartupTime(t *testing.T) {
 	assert.Equal(t, 0, sink.LogRecordCount())
 }
 
+func TestKeepEventsOlderThanStartupTimeWithStorage(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.Storage = new(storagetest.NewStorageID("file_storage"))
+	rCfg.makeClient = func(k8sconfig.APIConfig) (k8s.Interface, error) {
+		return fake.NewClientset(), nil
+	}
+	rCfg.makeDynamicClient = func(k8sconfig.APIConfig) (dynamic.Interface, error) {
+		return dynamicfake.NewSimpleDynamicClient(scheme), nil
+	}
+	sink := new(consumertest.LogsSink)
+	r, err := newReceiver(
+		receivertest.NewNopSettings(metadata.Type),
+		rCfg,
+		sink,
+	)
+	require.NoError(t, err)
+	host := storagetest.NewStorageHost().WithInMemoryStorageExtension("file_storage")
+	require.NoError(t, r.Start(t.Context(), host))
+	defer func() { require.NoError(t, r.Shutdown(t.Context())) }()
+
+	recv := r.(*k8seventsReceiver)
+	k8sEvent := getEvent("Normal")
+	k8sEvent.FirstTimestamp = v1.Time{Time: time.Now().Add(-time.Hour)}
+	recv.handleEvent(k8sEvent, apiWatch.Added)
+
+	assert.Equal(t, 1, sink.LogRecordCount())
+}
+
 func TestAllowEvent(t *testing.T) {
 	rCfg := createDefaultConfig().(*Config)
 	r, err := newReceiver(
