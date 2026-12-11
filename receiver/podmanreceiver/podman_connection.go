@@ -98,6 +98,8 @@ func sshConnection(logger *zap.Logger, _url *url.URL, secure bool, key, passphra
 		if err != nil {
 			return nil, err
 		}
+		// The agent is only needed for the SSH handshake below.
+		defer c.Close()
 
 		agentSigners, err := agent.NewClient(c).Signers()
 		if err != nil {
