@@ -173,7 +173,7 @@ func TestAccumulatorActiveSeriesConcurrent(t *testing.T) {
 				wg.Add(1)
 				go func(id int) {
 					defer wg.Done()
-					for i := range 50 {
+					for i := range 500 {
 						rm := pmetric.NewResourceMetrics()
 						m := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
 						m.SetName(fmt.Sprintf("m_%d", i%10))
