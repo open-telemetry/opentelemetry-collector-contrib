@@ -8,8 +8,8 @@ import (
 	"net"
 	"testing"
 	"time"
+	"unicode/utf8"
 
-	"github.com/lightstep/go-expohisto/mapping/logarithm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/metricstestutil"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto/mapping/logarithm"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/statsdreceiver/protocol"
 )
 
@@ -1975,7 +1976,7 @@ func TestStatsDParser_AggregateTimerWithHistogram(t *testing.T) {
 				dp.SetMin(0)
 				dp.SetMax(0)
 				dp.SetZeroCount(4)
-				dp.SetScale(0)
+				dp.SetScale(logarithm.MaxScale)
 				return data
 			}(),
 			mapping: normalMapping,
@@ -2349,6 +2350,82 @@ func TestStatsDParser_IgnoreHost(t *testing.T) {
 	assert.Equal(t, int64(4), value)
 }
 
+func Test_ParseMessageToMetricMultiValue(t *testing.T) {
+	tests := []struct {
+		name       string
+		input      string
+		wantValues []multiValue
+		wantFloat  float64
+		err        error
+	}{
+		{name: "timing", input: "test.metric:1.5:2:3|ms", wantValues: []multiValue{{value: 1.5}, {value: 2}, {value: 3}}},
+		{name: "histogram", input: "test.metric:1:2|h|@0.5|#key:val", wantValues: []multiValue{{value: 1}, {value: 2}}},
+		{name: "distribution", input: "test.metric:4:5|d", wantValues: []multiValue{{value: 4}, {value: 5}}},
+		{name: "counter", input: "test.metric:1:2|c", wantValues: []multiValue{{value: 1}, {value: 2}}},
+		{name: "gauge", input: "test.metric:1:2|g", wantValues: []multiValue{{value: 1}, {value: 2}}},
+		{name: "gauge per-value sign", input: "test.metric:5:+1:-2|g", wantValues: []multiValue{{value: 5}, {value: 1, addition: true}, {value: -2, addition: true}}},
+		{name: "empty entries skipped", input: "test.metric::1::2:|ms", wantValues: []multiValue{{value: 1}, {value: 2}}},
+		{name: "only separators", input: "test.metric:::|ms", err: errEmptyMetricValue},
+		{name: "invalid entry", input: "test.metric:1:abc:2|ms", err: errors.New("parse metric value string: abc")},
+		{name: "single value unchanged", input: "test.metric:7|ms", wantFloat: 7},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseMessageToMetric(tt.input, false, false)
+			if tt.err != nil {
+				assert.Equal(t, tt.err, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantValues, got.values)
+			assert.Equal(t, tt.wantFloat, got.asFloat)
+		})
+	}
+}
+
+func TestStatsDParser_AggregateMultiValue(t *testing.T) {
+	p := &StatsDParser{}
+	require.NoError(t, p.Initialize(false, false, false, false, false, []protocol.TimerHistogramMapping{
+		{StatsdType: "timing", ObserverType: "summary"},
+		{StatsdType: "histogram", ObserverType: "summary"},
+	}, protocol.CounterTypeInt))
+	addr, _ := net.ResolveUDPAddr("udp", "1.2.3.4:5678")
+
+	require.NoError(t, p.Aggregate("statsdTestMetric1:1:2:3|ms|#mykey:myvalue", addr))
+	require.NoError(t, p.Aggregate("statsdTestMetric1:4|ms|#mykey:myvalue", addr))
+	require.NoError(t, p.Aggregate("statsdTestMetric2:10:20|h|@0.5|#mykey:myvalue", addr))
+	assert.EqualError(t, p.Aggregate("statsdTestMetric1:5:NaN|ms|#mykey:myvalue", addr),
+		"discarding metric \"statsdTestMetric1\": invalid NaN value")
+
+	summaries := p.instrumentsByAddress[newNetAddr(addr)].summaries
+	m1 := summaries[testDescription("statsdTestMetric1", "ms", []string{"mykey"}, []string{"myvalue"})]
+	assert.Equal(t, []float64{1, 2, 3, 4}, m1.points)
+	assert.Equal(t, []float64{1, 1, 1, 1}, m1.weights)
+	m2 := summaries[testDescription("statsdTestMetric2", "h", []string{"mykey"}, []string{"myvalue"})]
+	assert.Equal(t, []float64{10, 20}, m2.points)
+	assert.Equal(t, []float64{2, 2}, m2.weights)
+}
+
+func TestStatsDParser_AggregateMultiValueCounterGauge(t *testing.T) {
+	p := &StatsDParser{}
+	require.NoError(t, p.Initialize(false, false, false, false, false, nil, protocol.CounterTypeInt))
+	addr, _ := net.ResolveUDPAddr("udp", "1.2.3.4:5678")
+
+	require.NoError(t, p.Aggregate("counter:1:2:3|c|#mykey:myvalue", addr))
+	require.NoError(t, p.Aggregate("counter:4:5|c|@0.5|#mykey:myvalue", addr))
+	require.NoError(t, p.Aggregate("gauge:5:7|g|#mykey:myvalue", addr))
+	require.NoError(t, p.Aggregate("relgauge:10:+2:-3|g|#mykey:myvalue", addr))
+
+	instruments := p.instrumentsByAddress[newNetAddr(addr)]
+	counter := instruments.counters[testDescription("counter", "c", []string{"mykey"}, []string{"myvalue"})]
+	assert.Equal(t, int64(24), counter.Metrics().At(0).Sum().DataPoints().At(0).IntValue())
+	gauge := instruments.gauges[testDescription("gauge", "g", []string{"mykey"}, []string{"myvalue"})]
+	assert.Equal(t, 7.0, gauge.Metrics().At(0).Gauge().DataPoints().At(0).DoubleValue())
+	relGauge := instruments.gauges[testDescription("relgauge", "g", []string{"mykey"}, []string{"myvalue"})]
+	assert.Equal(t, 9.0, relGauge.Metrics().At(0).Gauge().DataPoints().At(0).DoubleValue())
+}
+
 func TestStatsDParser_DiscardInvalidValues(t *testing.T) {
 	p := &StatsDParser{}
 	assert.NoError(t, p.Initialize(false, false, false, false, false, nil, protocol.CounterTypeInt))
@@ -2384,4 +2461,61 @@ func TestStatsDParser_DiscardInvalidValues(t *testing.T) {
 	gaugeMetrics := scopeMetrics.At(0).Metrics()
 	assert.Equal(t, 1, gaugeMetrics.Len())
 	assert.Equal(t, "test.valid", gaugeMetrics.At(0).Name())
+}
+
+func TestStatsDParser_DiscardInvalidUTF8(t *testing.T) {
+	p := &StatsDParser{}
+	require.NoError(t, p.Initialize(false, true, false, false, false, nil, protocol.CounterTypeInt))
+	addr, err := net.ResolveUDPAddr("udp", "1.2.3.4:5678")
+	require.NoError(t, err)
+
+	invalidPackets := []struct {
+		name   string
+		packet string
+	}{
+		{name: "counter metric name", packet: "bad\xff.counter:1|c"},
+		{name: "gauge metric name", packet: "bad\xff.gauge:42|g"},
+		{name: "histogram metric name", packet: "bad\xff.hist:10|h"},
+		{name: "timer metric name", packet: "bad\xff.timer:15|ms"},
+		{name: "distribution metric name", packet: "bad\xff.dist:5|d"},
+		{name: "tag key", packet: "valid.with_bad_tag_key:1|c|#bad\xffkey:val"},
+		{name: "tag value", packet: "valid.with_bad_tag_val:1|c|#key:bad\xffval"},
+		{name: "simple tag", packet: "valid.with_bad_simple_tag:1|c|#bad\xfftag"},
+		{name: "container id", packet: "valid.with_bad_cid:1|c|c:bad\xffcid"},
+	}
+
+	for _, tc := range invalidPackets {
+		t.Run(tc.name, func(t *testing.T) {
+			aggErr := p.Aggregate(tc.packet, addr)
+			require.Error(t, aggErr)
+			assert.True(t, utf8.ValidString(aggErr.Error()))
+		})
+	}
+
+	require.NoError(t, p.Aggregate("valid.counter:2|c|#env:prod", addr))
+	require.NoError(t, p.Aggregate("valid.gauge:42.5|g", addr))
+	require.NoError(t, p.Aggregate("valid.ütf8:3|c|#règion:日本語", addr))
+
+	batches := p.GetMetrics()
+	require.Len(t, batches, 1)
+	assert.Equal(t, 3, batches[0].Metrics.MetricCount())
+
+	scopeMetrics := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+	var names []string
+	for i := 0; i < scopeMetrics.Len(); i++ {
+		metrics := scopeMetrics.At(i).Metrics()
+		for j := 0; j < metrics.Len(); j++ {
+			m := metrics.At(j)
+			assert.True(t, utf8.ValidString(m.Name()))
+			names = append(names, m.Name())
+		}
+	}
+	assert.ElementsMatch(t, []string{"valid.counter", "valid.gauge", "valid.ütf8"}, names)
+
+	marshaler := &pmetric.ProtoMarshaler{}
+	buf, err := marshaler.MarshalMetrics(batches[0].Metrics)
+	require.NoError(t, err)
+	unmarshaler := &pmetric.ProtoUnmarshaler{}
+	_, err = unmarshaler.UnmarshalMetrics(buf)
+	require.NoError(t, err)
 }

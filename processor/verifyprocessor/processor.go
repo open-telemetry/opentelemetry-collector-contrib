@@ -15,26 +15,24 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
-	"unicode/utf8"
+	"sync/atomic"
 
-	"github.com/gowebpki/jcs"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/consumer/consumererror"
+	"go.opentelemetry.io/collector/extension/xextension/storage"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/processor"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/canonicaljson"
 )
 
 const (
-	jsonMaxDepth      = 128
-	jsonMaxInputBytes = 1 << 21 // 2 MiB
 	// maxFailureDetails caps how many record[r,s,i] indexes appear in a
 	// permanent verification error; remaining failures are summarized as
 	// "and N more" so large batches cannot inflate the error string.
@@ -69,6 +67,17 @@ const (
 	algorithmES256      = "ES256"
 	algorithmEdDSA      = "EdDSA"
 	algorithmHMACSHA256 = "HMAC-SHA256"
+)
+
+// Serialization options are shared by all records and must not be modified.
+// Uses default MaxDepth (128) and MaxInputBytes (2 MiB).
+var (
+	verifySerializeOptions = canonicaljson.SerializeOptions{
+		ExcludePrefixes: []string{attrIntegrityPrefix, attrVerificationPrefix},
+	}
+	stampedVerifySerializeOptions = canonicaljson.SerializeOptions{
+		ExcludePrefixes: []string{attrIntegrityPrefix},
+	}
 )
 
 type verifyFailure struct {
@@ -139,10 +148,13 @@ func recordLogID(lr plog.LogRecord) string {
 }
 
 type verifyProcessor struct {
-	config       *Config
-	logger       *zap.Logger
-	nextConsumer consumer.Logs
-	provider     KeyMaterialProvider
+	config        *Config
+	settings      processor.Settings
+	nextConsumer  consumer.Logs
+	provider      KeyMaterialProvider
+	storageClient storage.Client
+	dlqSeq        atomic.Uint64
+	dlqInstance   string
 }
 
 func newProcessor(ctx context.Context, cfg *Config, nextConsumer consumer.Logs, settings processor.Settings) (*verifyProcessor, error) {
@@ -150,16 +162,17 @@ func newProcessor(ctx context.Context, cfg *Config, nextConsumer consumer.Logs, 
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize key material provider: %w", err)
 	}
-
-	if cfg.DeadLetter.Enabled {
-		settings.Logger.Warn("dead_letter.enabled is set but dead-letter persistence is not yet implemented; verification failures will not be written to storage")
+	instance, err := newDeadLetterInstance()
+	if err != nil {
+		return nil, fmt.Errorf("dead letter instance: %w", err)
 	}
 
 	return &verifyProcessor{
 		config:       cfg,
-		logger:       settings.Logger,
+		settings:     settings,
 		nextConsumer: nextConsumer,
 		provider:     provider,
+		dlqInstance:  instance,
 	}, nil
 }
 
@@ -167,12 +180,28 @@ func (*verifyProcessor) Capabilities() consumer.Capabilities {
 	return consumer.Capabilities{MutatesData: true}
 }
 
-func (*verifyProcessor) Start(_ context.Context, _ component.Host) error {
+func (p *verifyProcessor) Start(ctx context.Context, host component.Host) error {
+	if !p.config.DeadLetter.Enabled {
+		return nil
+	}
+	if p.config.DeadLetter.StorageID == nil {
+		return errDeadLetterNeedsStorage
+	}
+	client, err := getStorageClient(ctx, host, *p.config.DeadLetter.StorageID, p.settings)
+	if err != nil {
+		return fmt.Errorf("dead letter storage: %w", err)
+	}
+	p.storageClient = client
 	return nil
 }
 
-func (*verifyProcessor) Shutdown(_ context.Context) error {
-	return nil
+func (p *verifyProcessor) Shutdown(ctx context.Context) error {
+	if p.storageClient == nil {
+		return nil
+	}
+	client := p.storageClient
+	p.storageClient = nil
+	return client.Close(ctx)
 }
 
 type recordOutcome struct {
@@ -184,6 +213,13 @@ func (p *verifyProcessor) ConsumeLogs(ctx context.Context, ld plog.Logs) error {
 	resourceLogs := ld.ResourceLogs()
 	var failures []logFailure
 	stamp := p.config.FailureMode == failureModeMark || p.config.FailureMode == failureModeDrop
+
+	type verifiedResource struct {
+		rl            plog.ResourceLogs
+		scopeOutcomes [][]recordOutcome
+	}
+	verified := make([]verifiedResource, 0, resourceLogs.Len())
+	var deadLetterErrs deadLetterWriteErrors
 
 	for i := 0; i < resourceLogs.Len(); i++ {
 		rl := resourceLogs.At(i)
@@ -202,7 +238,8 @@ func (p *verifyProcessor) ConsumeLogs(ctx context.Context, ld plog.Logs) error {
 		scopeLogs := rl.ScopeLogs()
 		scopeOutcomes := make([][]recordOutcome, scopeLogs.Len())
 		for j := 0; j < scopeLogs.Len(); j++ {
-			records := scopeLogs.At(j).LogRecords()
+			sl := scopeLogs.At(j)
+			records := sl.LogRecords()
 			outcomes := make([]recordOutcome, records.Len())
 			for k := 0; k < records.Len(); k++ {
 				lr := records.At(k)
@@ -211,31 +248,49 @@ func (p *verifyProcessor) ConsumeLogs(ctx context.Context, ld plog.Logs) error {
 					fail = p.verifyLogRecord(lr, algorithm)
 				}
 				outcomes[k] = recordOutcome{fail: fail, id: recordLogID(lr)}
-				if fail != nil {
-					p.logger.Debug("log record verification failed",
-						zap.String("reason", fail.reason),
-						zap.Error(fail.err),
-					)
-					if p.config.FailureMode != failureModeMark {
-						failures = append(failures, logFailure{
-							logID:    outcomes[k].id,
-							resource: i,
-							scope:    j,
-							record:   k,
-						})
+				if fail == nil {
+					continue
+				}
+				p.settings.Logger.Debug("log record verification failed",
+					zap.String("reason", fail.reason),
+					zap.Error(fail.err),
+				)
+				if err := p.writeDeadLetter(ctx, rl, sl, lr, i, j, k, algorithm, outcomes[k].id, fail); err != nil {
+					if !errors.Is(err, errDeadLetterTooLarge) && p.config.DeadLetter.failOnStorageError() {
+						return fmt.Errorf("dead letter write: %w", err)
 					}
+					deadLetterErrs.add(fail.reason, err)
+				}
+				if p.config.FailureMode != failureModeMark {
+					failures = append(failures, logFailure{
+						logID:    outcomes[k].id,
+						resource: i,
+						scope:    j,
+						record:   k,
+					})
 				}
 			}
 			scopeOutcomes[j] = outcomes
 		}
+		verified = append(verified, verifiedResource{rl: rl, scopeOutcomes: scopeOutcomes})
+	}
 
-		if stamp {
-			p.applyHierarchicalStamps(rl, scopeOutcomes)
+	deadLetterErrs.log(p.settings.Logger)
+	if deadLetterErrs.firstLarge != nil && p.config.DeadLetter.failOnStorageError() {
+		return consumererror.NewPermanent(fmt.Errorf("dead letter write: %d entries too large, first: %w", deadLetterErrs.tooLarge, deadLetterErrs.firstLarge))
+	}
+
+	if stamp {
+		for _, item := range verified {
+			p.applyHierarchicalStamps(item.rl, item.scopeOutcomes)
 		}
+	}
 
-		if p.config.FailureMode == failureModeDrop {
+	if p.config.FailureMode == failureModeDrop {
+		for _, item := range verified {
+			scopeLogs := item.rl.ScopeLogs()
 			for j := 0; j < scopeLogs.Len(); j++ {
-				outcomes := scopeOutcomes[j]
+				outcomes := item.scopeOutcomes[j]
 				recordIdx := 0
 				scopeLogs.At(j).LogRecords().RemoveIf(func(plog.LogRecord) bool {
 					idx := recordIdx
@@ -443,7 +498,7 @@ func (p *verifyProcessor) verifyLogRecord(lr plog.LogRecord, algorithm string) *
 		return &verifyFailure{reason: reasonIntegrityMismatch, err: err}
 	}
 
-	stampedPayload, serErr := p.serializePayload(lr, true)
+	stampedPayload, serErr := serializePayload(lr, true)
 	if serErr != nil {
 		return &verifyFailure{reason: reasonSerializationError, err: serErr}
 	}
@@ -560,145 +615,13 @@ func sha256Sum(b []byte) []byte {
 	return sum[:]
 }
 
-func (p *verifyProcessor) serializeLogRecord(lr plog.LogRecord) ([]byte, error) {
-	return p.serializePayload(lr, false)
+func (*verifyProcessor) serializeLogRecord(lr plog.LogRecord) ([]byte, error) {
+	return serializePayload(lr, false)
 }
 
-func (p *verifyProcessor) serializePayload(lr plog.LogRecord, includeVerification bool) ([]byte, error) {
-	data := make(map[string]any)
-
-	if lr.EventName() != "" {
-		if err := checkUTF8(lr.EventName(), "event name"); err != nil {
-			return nil, err
-		}
-		data["event_name"] = lr.EventName()
+func serializePayload(lr plog.LogRecord, includeVerification bool) ([]byte, error) {
+	if includeVerification {
+		return canonicaljson.SerializeLogRecord(lr, stampedVerifySerializeOptions)
 	}
-
-	if lr.Body().Type() != pcommon.ValueTypeEmpty {
-		body, err := p.valueToInterface(lr.Body(), 0)
-		if err != nil {
-			return nil, fmt.Errorf("log record body: %w", err)
-		}
-		data["body"] = body
-	}
-
-	if lr.Timestamp() != 0 {
-		data["timestamp"] = strconv.FormatInt(lr.Timestamp().AsTime().UnixNano(), 10)
-	}
-
-	if lr.ObservedTimestamp() != 0 {
-		data["observed_timestamp"] = strconv.FormatInt(lr.ObservedTimestamp().AsTime().UnixNano(), 10)
-	}
-
-	if !lr.TraceID().IsEmpty() {
-		data["trace_id"] = lr.TraceID().String()
-	}
-
-	if !lr.SpanID().IsEmpty() {
-		data["span_id"] = lr.SpanID().String()
-	}
-
-	attrs := make(map[string]any)
-	var attrErr error
-	lr.Attributes().Range(func(k string, v pcommon.Value) bool {
-		if strings.HasPrefix(k, attrIntegrityPrefix) {
-			return true
-		}
-		if !includeVerification && strings.HasPrefix(k, attrVerificationPrefix) {
-			return true
-		}
-		if err := checkUTF8(k, "attribute key"); err != nil {
-			attrErr = err
-			return false
-		}
-		val, err := p.valueToInterface(v, 0)
-		if err != nil {
-			attrErr = err
-			return false
-		}
-		attrs[k] = val
-		return true
-	})
-	if attrErr != nil {
-		return nil, attrErr
-	}
-	if len(attrs) > 0 {
-		data["attributes"] = attrs
-	}
-
-	return p.marshalJCS(data)
-}
-
-func (*verifyProcessor) marshalJCS(v any) ([]byte, error) {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > jsonMaxInputBytes {
-		return nil, fmt.Errorf("serialized log record exceeds size limit (%d > %d bytes)", len(raw), jsonMaxInputBytes)
-	}
-	return jcs.Transform(raw)
-}
-
-func (p *verifyProcessor) valueToInterface(v pcommon.Value, depth int) (any, error) {
-	if depth > jsonMaxDepth {
-		return nil, fmt.Errorf("value exceeds nesting depth limit (%d)", jsonMaxDepth)
-	}
-	switch v.Type() {
-	case pcommon.ValueTypeStr:
-		s := v.Str()
-		if err := checkUTF8(s, "string value"); err != nil {
-			return nil, err
-		}
-		return map[string]any{"stringValue": s}, nil
-	case pcommon.ValueTypeInt:
-		return map[string]any{"intValue": strconv.FormatInt(v.Int(), 10)}, nil
-	case pcommon.ValueTypeDouble:
-		return map[string]any{"doubleValue": v.Double()}, nil
-	case pcommon.ValueTypeBool:
-		return map[string]any{"boolValue": v.Bool()}, nil
-	case pcommon.ValueTypeBytes:
-		return map[string]any{"bytesValue": base64.StdEncoding.EncodeToString(v.Bytes().AsRaw())}, nil
-	case pcommon.ValueTypeSlice:
-		slice := make([]any, v.Slice().Len())
-		for i := 0; i < v.Slice().Len(); i++ {
-			val, err := p.valueToInterface(v.Slice().At(i), depth+1)
-			if err != nil {
-				return nil, err
-			}
-			slice[i] = val
-		}
-		return slice, nil
-	case pcommon.ValueTypeMap:
-		m := make(map[string]any)
-		var mapErr error
-		v.Map().Range(func(k string, val pcommon.Value) bool {
-			if err := checkUTF8(k, "map key"); err != nil {
-				mapErr = err
-				return false
-			}
-			converted, err := p.valueToInterface(val, depth+1)
-			if err != nil {
-				mapErr = err
-				return false
-			}
-			m[k] = converted
-			return true
-		})
-		if mapErr != nil {
-			return nil, mapErr
-		}
-		return m, nil
-	case pcommon.ValueTypeEmpty:
-		return nil, nil
-	default:
-		return nil, fmt.Errorf("unsupported value type: %s", v.Type())
-	}
-}
-
-func checkUTF8(s, what string) error {
-	if !utf8.ValidString(s) {
-		return fmt.Errorf("%s contains invalid UTF-8", what)
-	}
-	return nil
+	return canonicaljson.SerializeLogRecord(lr, verifySerializeOptions)
 }

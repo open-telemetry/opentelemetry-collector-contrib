@@ -19,7 +19,7 @@ func TestTransform_OperationName(t *testing.T) {
 	}{
 		// traceloop.span.kind values.
 		{"workflow", "workflow", "invoke_workflow"},
-		{"task", "task", "invoke_agent"},
+		{"task (unmapped)", "task", "task"},
 		{"agent", "agent", "invoke_agent"},
 		{"tool", "tool", "execute_tool"},
 

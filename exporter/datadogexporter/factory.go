@@ -1,7 +1,7 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build !aix && !solaris && !freebsd
+//go:build !solaris && !freebsd
 
 package datadogexporter // import "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/datadogexporter"
 
@@ -82,9 +82,9 @@ type factory struct {
 	gatewayUsage *attributes.GatewayUsage
 }
 
-func (f *factory) SourceProvider(set component.TelemetrySettings, configHostname string, timeout time.Duration) (source.Provider, error) {
+func (f *factory) SourceProvider(set component.TelemetrySettings, configHostname string, timeout time.Duration, detectors []string) (source.Provider, error) {
 	f.onceProvider.Do(func() {
-		f.sourceProvider, f.providerErr = hostmetadata.GetSourceProvider(set, configHostname, timeout)
+		f.sourceProvider, f.providerErr = hostmetadata.GetSourceProviderWithDetectors(set, configHostname, timeout, detectors)
 	})
 	return f.sourceProvider, f.providerErr
 }
@@ -253,7 +253,7 @@ func (f *factory) createMetricsExporter(
 		return nil, err
 	}
 	cfg.LogWarnings(set.Logger)
-	hostProvider, err := f.SourceProvider(set.TelemetrySettings, cfg.Hostname, cfg.HostnameDetectionTimeout)
+	hostProvider, err := f.SourceProvider(set.TelemetrySettings, cfg.Hostname, cfg.HostnameDetectionTimeout, cfg.HostnameDetection.Detectors)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build hostname provider: %w", err)
 	}
@@ -417,7 +417,7 @@ func (f *factory) createMetricsExporter(
 	if err != nil {
 		return nil, err
 	}
-	var rttSettings resourcetotelemetry.Settings
+	var rttSettings resourcetotelemetry.Config
 	if cfg.Metrics.ExporterConfig.ResourceAttributesAsTags {
 		rttSettings.Included = []string{"*"}
 	}
@@ -449,7 +449,7 @@ func (f *factory) createTracesExporter(
 		wg     sync.WaitGroup // waits for agent to exit
 	)
 
-	hostProvider, err := f.SourceProvider(set.TelemetrySettings, cfg.Hostname, cfg.HostnameDetectionTimeout)
+	hostProvider, err := f.SourceProvider(set.TelemetrySettings, cfg.Hostname, cfg.HostnameDetectionTimeout, cfg.HostnameDetection.Detectors)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build hostname provider: %w", err)
 	}
@@ -544,7 +544,9 @@ func (f *factory) createLogsExporter(
 
 	var pusher consumer.ConsumeLogsFunc
 	var logsAgent logsagentpipeline.LogsAgent
-	hostProvider, err := f.SourceProvider(set.TelemetrySettings, cfg.Hostname, cfg.HostnameDetectionTimeout)
+	// explicitly disable since we rely on http.Client timeout logic.
+	timeoutConfig := exporterhelper.TimeoutConfig{Timeout: 0 * time.Second}
+	hostProvider, err := f.SourceProvider(set.TelemetrySettings, cfg.Hostname, cfg.HostnameDetectionTimeout, cfg.HostnameDetection.Detectors)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build hostname provider: %w", err)
 	}
@@ -584,14 +586,17 @@ func (f *factory) createLogsExporter(
 		}
 		logsAgent = la
 		pusher = exp.ConsumeLogs
+		if logsAgent == nil {
+			// A sync sender sends the logs in ConsumeLogs, so exporterhelper bounds each call by the client timeout.
+			timeoutConfig.Timeout = cfg.ClientConfig.Timeout
+		}
 	}
 	return exporterhelper.NewLogs(
 		ctx,
 		set,
 		cfg,
 		pusher,
-		// explicitly disable since we rely on http.Client timeout logic.
-		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0 * time.Second}),
+		exporterhelper.WithTimeout(timeoutConfig),
 		exporterhelper.WithRetry(cfg.BackOffConfig),
 		exporterhelper.WithQueue(cfg.QueueSettings),
 		exporterhelper.WithShutdown(func(shutdownCtx context.Context) error {
