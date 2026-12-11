@@ -13,7 +13,6 @@ import (
 	"github.com/gobwas/glob"
 	"github.com/hashicorp/golang-lru/v2/simplelru"
 	"github.com/jonboulle/clockwork"
-	"github.com/lightstep/go-expohisto/structure"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -28,6 +27,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/connector/spanmetricsconnector/internal/metrics"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/traceutil"
 	utilattri "github.com/open-telemetry/opentelemetry-collector-contrib/internal/pdatautil"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto/structure"
 )
 
 const (
@@ -60,7 +60,7 @@ const (
 
 type dimensionList struct {
 	nameDimensions []utilattri.Dimension
-	globDimensions []glob.Glob
+	globDimensions []glob.Pattern
 }
 
 func (d dimensionList) empty() bool {
@@ -131,7 +131,7 @@ func newDimensions(cfgDims []Dimension) (dimensionList, error) {
 			if err != nil {
 				return dims, err
 			}
-			dims.globDimensions = append(dims.globDimensions, g)
+			dims.globDimensions = append(dims.globDimensions, *g)
 			continue
 		}
 		dim := utilattri.Dimension{Name: cfgDims[i].Name}

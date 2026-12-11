@@ -102,3 +102,15 @@ prometheus_remote_write/resource_constant_labels:
       - "service*"
     excluded:
       - "service.attr1"
+
+prometheus_remote_write/wal_segment_cache_size:
+  endpoint: "localhost:8888"
+  wal:
+    directory: "./wal"
+    segment_cache_size: 10
+
+prometheus_remote_write/negative_wal_segment_cache_size:
+  endpoint: "localhost:8888"
+  wal:
+    directory: "./wal"
+    segment_cache_size: -1
