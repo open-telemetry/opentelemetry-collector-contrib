@@ -967,6 +967,56 @@ func (ms *PostgresqlReplicationDataDelayMetricConfig) Validate() error {
 	return nil
 }
 
+// PostgresqlReplicationSlotXminAgeMetricAttributeKey specifies the key of an attribute for the postgresql.replication_slot.xmin.age metric.
+type PostgresqlReplicationSlotXminAgeMetricAttributeKey string
+
+const (
+	PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotName    PostgresqlReplicationSlotXminAgeMetricAttributeKey = "postgresql.replication_slot.name"
+	PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotType    PostgresqlReplicationSlotXminAgeMetricAttributeKey = "postgresql.replication_slot.type"
+	PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotCatalog PostgresqlReplicationSlotXminAgeMetricAttributeKey = "postgresql.replication_slot.catalog"
+)
+
+// PostgresqlReplicationSlotXminAgeMetricConfig provides config for the postgresql.replication_slot.xmin.age metric.
+type PostgresqlReplicationSlotXminAgeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                               `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlReplicationSlotXminAgeMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlReplicationSlotXminAgeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlReplicationSlotXminAgeMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotName, PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotType, PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotCatalog:
+		default:
+			return fmt.Errorf("metric postgresql.replication_slot.xmin.age doesn't have an attribute %v, valid attributes: [postgresql.replication_slot.name, postgresql.replication_slot.type, postgresql.replication_slot.catalog]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
 // PostgresqlRollbacksMetricAttributeKey specifies the key of an attribute for the postgresql.rollbacks metric.
 type PostgresqlRollbacksMetricAttributeKey string
 
@@ -1981,6 +2031,7 @@ type MetricsConfig struct {
 	PostgresqlQueryConflicts           PostgresqlQueryConflictsMetricConfig           `mapstructure:"postgresql.query.conflicts"`
 	PostgresqlQueryExecutionTime       PostgresqlQueryExecutionTimeMetricConfig       `mapstructure:"postgresql.query.execution.time"`
 	PostgresqlReplicationDataDelay     PostgresqlReplicationDataDelayMetricConfig     `mapstructure:"postgresql.replication.data_delay"`
+	PostgresqlReplicationSlotXminAge   PostgresqlReplicationSlotXminAgeMetricConfig   `mapstructure:"postgresql.replication_slot.xmin.age"`
 	PostgresqlRollbacks                PostgresqlRollbacksMetricConfig                `mapstructure:"postgresql.rollbacks"`
 	PostgresqlRows                     PostgresqlRowsMetricConfig                     `mapstructure:"postgresql.rows"`
 	PostgresqlSequentialScans          PostgresqlSequentialScansMetricConfig          `mapstructure:"postgresql.sequential_scans"`
@@ -2107,6 +2158,11 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategyAvg,
 			EnabledAttributes:   []PostgresqlReplicationDataDelayMetricAttributeKey{PostgresqlReplicationDataDelayMetricAttributeKeyReplicationClient},
+		},
+		PostgresqlReplicationSlotXminAge: PostgresqlReplicationSlotXminAgeMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []PostgresqlReplicationSlotXminAgeMetricAttributeKey{PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotName, PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotType, PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotCatalog},
 		},
 		PostgresqlRollbacks: PostgresqlRollbacksMetricConfig{
 			Enabled:             true,

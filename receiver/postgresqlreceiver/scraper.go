@@ -287,6 +287,7 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 	p.mb.RecordPostgresqlDatabaseCountDataPoint(now, int64(len(databases)))
 	p.collectBGWriterStats(ctx, now, listClient, &errs)
 	p.collectWalAge(ctx, now, listClient, &errs)
+	p.collectReplicationSlots(ctx, now, listClient, &errs)
 	p.collectReplicationStats(ctx, now, listClient, &errs)
 	p.collectMaxConnections(ctx, now, listClient, &errs)
 	p.collectServerScopedLocks(ctx, now, listClient, &errs)
@@ -1292,6 +1293,39 @@ func (p *postgreSQLScraper) collectWalAge(
 		return
 	}
 	p.mb.RecordPostgresqlWalAgeDataPoint(now, walAge)
+}
+
+func (p *postgreSQLScraper) replicationSlotMetricsEnabled() bool {
+	return p.config.MetricsBuilderConfig.Metrics.PostgresqlReplicationSlotXminAge.Enabled
+}
+
+func (p *postgreSQLScraper) collectReplicationSlots(
+	ctx context.Context,
+	now pcommon.Timestamp,
+	client client,
+	errs *errsMux,
+) {
+	if !p.replicationSlotMetricsEnabled() {
+		return
+	}
+
+	slots, err := client.getReplicationSlotStats(ctx)
+	if err != nil {
+		errs.addPartial(err)
+		return
+	}
+	for _, s := range slots {
+		slotType := metadata.AttributePostgresqlReplicationSlotTypePhysical
+		if s.slotType == "logical" {
+			slotType = metadata.AttributePostgresqlReplicationSlotTypeLogical
+		}
+		if s.xminAge.Valid {
+			p.mb.RecordPostgresqlReplicationSlotXminAgeDataPoint(now, s.xminAge.Int64, s.name, slotType, false)
+		}
+		if s.catalogXminAge.Valid {
+			p.mb.RecordPostgresqlReplicationSlotXminAgeDataPoint(now, s.catalogXminAge.Int64, s.name, slotType, true)
+		}
+	}
 }
 
 func (p *postgreSQLScraper) retrieveDatabaseStats(

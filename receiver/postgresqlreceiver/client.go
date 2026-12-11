@@ -69,6 +69,7 @@ type client interface {
 	getTableCount(ctx context.Context) (int64, error)
 	getReplicationStats(ctx context.Context) ([]replicationStats, error)
 	getLatestWalAgeSeconds(ctx context.Context) (int64, error)
+	getReplicationSlotStats(ctx context.Context) ([]replicationSlotStats, error)
 	getMaxConnections(ctx context.Context) (int64, error)
 	getIndexStats(ctx context.Context, database string) (map[indexIdentifer]indexStat, error)
 	getFunctionStats(ctx context.Context, database string) (map[functionIdentifer]functionStat, error)
@@ -1393,6 +1394,41 @@ func (c *postgreSQLClient) getReplicationStats(ctx context.Context) ([]replicati
 	}
 
 	return rs, errors
+}
+
+// replicationSlotStats holds one row of pg_replication_slots. A value is not valid when the
+// slot does not hold it, e.g. a physical slot has no catalog xmin.
+type replicationSlotStats struct {
+	name           string
+	slotType       string
+	xminAge        sql.NullInt64
+	catalogXminAge sql.NullInt64
+}
+
+func (c *postgreSQLClient) getReplicationSlotStats(ctx context.Context) ([]replicationSlotStats, error) {
+	query := `SELECT
+	slot_name,
+	slot_type,
+	age(xmin),
+	age(catalog_xmin)
+	FROM pg_replication_slots
+	`
+	rows, err := c.client.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("unable to query pg_replication_slots: %w", err)
+	}
+	defer rows.Close()
+	var slots []replicationSlotStats
+	var errs error
+	for rows.Next() {
+		var s replicationSlotStats
+		if err = rows.Scan(&s.name, &s.slotType, &s.xminAge, &s.catalogXminAge); err != nil {
+			errs = multierr.Append(errs, err)
+			continue
+		}
+		slots = append(slots, s)
+	}
+	return slots, multierr.Append(errs, rows.Err())
 }
 
 func (c *postgreSQLClient) getLatestWalAgeSeconds(ctx context.Context) (int64, error) {

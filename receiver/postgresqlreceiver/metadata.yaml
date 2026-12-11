@@ -226,6 +226,19 @@ attributes:
   postgresql.queryid:
     description: Hash code to identify identical normalized queries.
     type: string
+  postgresql.replication_slot.catalog:
+    description: Whether the value is for the catalog xmin of the replication slot (true) or for its data xmin (false).
+    type: bool
+    requirement_level: recommended
+  postgresql.replication_slot.name:
+    description: The name of the replication slot.
+    type: string
+    requirement_level: recommended
+  postgresql.replication_slot.type:
+    description: The type of the replication slot.
+    type: string
+    enum: [physical, logical]
+    requirement_level: recommended
   postgresql.rolname:
     description: The name of the PostgreSQL role that executed the query.
     type: string
@@ -580,6 +593,16 @@ metrics:
     gauge:
       value_type: int
     unit: By
+  postgresql.replication_slot.xmin.age:
+    attributes: [postgresql.replication_slot.name, postgresql.replication_slot.type, postgresql.replication_slot.catalog]
+    description: The number of transaction IDs assigned since the oldest transaction the replication slot requires the database to retain.
+    extended_documentation: |
+      This is a count of transaction IDs, not a duration. Read-only transactions do not use a transaction ID and are not counted. A slot that does not hold a value (for example a physical slot has no catalog xmin) reports no data point for it.
+    stability: development
+    enabled: false
+    unit: "{transaction}"
+    gauge:
+      value_type: int
   postgresql.rollbacks:
     enabled: true
     description: The number of rollbacks.

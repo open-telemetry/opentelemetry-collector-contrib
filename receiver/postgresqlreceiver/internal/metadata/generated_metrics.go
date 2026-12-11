@@ -252,6 +252,32 @@ var MapAttributePostgresqlDistanceFunctionName = map[string]AttributePostgresqlD
 	"jaccard":       AttributePostgresqlDistanceFunctionNameJaccard,
 }
 
+// AttributePostgresqlReplicationSlotType specifies the value postgresql.replication_slot.type attribute.
+type AttributePostgresqlReplicationSlotType int
+
+const (
+	_ AttributePostgresqlReplicationSlotType = iota
+	AttributePostgresqlReplicationSlotTypePhysical
+	AttributePostgresqlReplicationSlotTypeLogical
+)
+
+// String returns the string representation of the AttributePostgresqlReplicationSlotType.
+func (av AttributePostgresqlReplicationSlotType) String() string {
+	switch av {
+	case AttributePostgresqlReplicationSlotTypePhysical:
+		return "physical"
+	case AttributePostgresqlReplicationSlotTypeLogical:
+		return "logical"
+	}
+	return ""
+}
+
+// MapAttributePostgresqlReplicationSlotType is a helper map of string to AttributePostgresqlReplicationSlotType attribute value.
+var MapAttributePostgresqlReplicationSlotType = map[string]AttributePostgresqlReplicationSlotType{
+	"physical": AttributePostgresqlReplicationSlotTypePhysical,
+	"logical":  AttributePostgresqlReplicationSlotTypeLogical,
+}
+
 // AttributeSource specifies the value source attribute.
 type AttributeSource int
 
@@ -443,6 +469,10 @@ var MetricsInfo = metricsInfo{
 		Name:       "postgresql.replication.data_delay",
 		Attributes: []string{"replication_client"},
 	},
+	PostgresqlReplicationSlotXminAge: metricInfo{
+		Name:       "postgresql.replication_slot.xmin.age",
+		Attributes: []string{"postgresql.replication_slot.name", "postgresql.replication_slot.type", "postgresql.replication_slot.catalog"},
+	},
 	PostgresqlRollbacks: metricInfo{
 		Name:       "postgresql.rollbacks",
 		Attributes: []string{"db.namespace"},
@@ -551,6 +581,7 @@ type metricsInfo struct {
 	PostgresqlQueryConflicts           metricInfo
 	PostgresqlQueryExecutionTime       metricInfo
 	PostgresqlReplicationDataDelay     metricInfo
+	PostgresqlReplicationSlotXminAge   metricInfo
 	PostgresqlRollbacks                metricInfo
 	PostgresqlRows                     metricInfo
 	PostgresqlSequentialScans          metricInfo
@@ -2484,6 +2515,103 @@ func (m *metricPostgresqlReplicationDataDelay) emit(metrics pmetric.MetricSlice)
 
 func newMetricPostgresqlReplicationDataDelay(cfg PostgresqlReplicationDataDelayMetricConfig) metricPostgresqlReplicationDataDelay {
 	m := metricPostgresqlReplicationDataDelay{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlReplicationSlotXminAge struct {
+	data          pmetric.Metric                               // data buffer for generated metric.
+	config        PostgresqlReplicationSlotXminAgeMetricConfig // metric config provided by user.
+	capacity      int                                          // max observed number of data points added to the metric.
+	aggDataPoints []int64                                      // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int                               // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills postgresql.replication_slot.xmin.age metric with initial data.
+func (m *metricPostgresqlReplicationSlotXminAge) init() {
+	m.data.SetName("postgresql.replication_slot.xmin.age")
+	m.data.SetDescription("The number of transaction IDs assigned since the oldest transaction the replication slot requires the database to retain.")
+	m.data.SetUnit("{transaction}")
+	m.data.SetEmptyGauge()
+	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricPostgresqlReplicationSlotXminAge) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, postgresqlReplicationSlotNameAttributeValue string, postgresqlReplicationSlotTypeAttributeValue string, postgresqlReplicationSlotCatalogAttributeValue bool) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotName) {
+		dp.Attributes().PutStr("postgresql.replication_slot.name", postgresqlReplicationSlotNameAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotType) {
+		dp.Attributes().PutStr("postgresql.replication_slot.type", postgresqlReplicationSlotTypeAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, PostgresqlReplicationSlotXminAgeMetricAttributeKeyPostgresqlReplicationSlotCatalog) {
+		dp.Attributes().PutBool("postgresql.replication_slot.catalog", postgresqlReplicationSlotCatalogAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Gauge().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetIntValue(dpi.IntValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.IntValue() > val {
+				dpi.SetIntValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.IntValue() < val {
+				dpi.SetIntValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetIntValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlReplicationSlotXminAge) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlReplicationSlotXminAge) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Gauge().DataPoints().At(i).SetIntValue(m.data.Gauge().DataPoints().At(i).IntValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlReplicationSlotXminAge(cfg PostgresqlReplicationSlotXminAgeMetricConfig) metricPostgresqlReplicationSlotXminAge {
+	m := metricPostgresqlReplicationSlotXminAge{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -4460,6 +4588,7 @@ type MetricsBuilder struct {
 	metricPostgresqlQueryConflicts           metricPostgresqlQueryConflicts
 	metricPostgresqlQueryExecutionTime       metricPostgresqlQueryExecutionTime
 	metricPostgresqlReplicationDataDelay     metricPostgresqlReplicationDataDelay
+	metricPostgresqlReplicationSlotXminAge   metricPostgresqlReplicationSlotXminAge
 	metricPostgresqlRollbacks                metricPostgresqlRollbacks
 	metricPostgresqlRows                     metricPostgresqlRows
 	metricPostgresqlSequentialScans          metricPostgresqlSequentialScans
@@ -4528,6 +4657,7 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricPostgresqlQueryConflicts:           newMetricPostgresqlQueryConflicts(mbc.Metrics.PostgresqlQueryConflicts),
 		metricPostgresqlQueryExecutionTime:       newMetricPostgresqlQueryExecutionTime(mbc.Metrics.PostgresqlQueryExecutionTime),
 		metricPostgresqlReplicationDataDelay:     newMetricPostgresqlReplicationDataDelay(mbc.Metrics.PostgresqlReplicationDataDelay),
+		metricPostgresqlReplicationSlotXminAge:   newMetricPostgresqlReplicationSlotXminAge(mbc.Metrics.PostgresqlReplicationSlotXminAge),
 		metricPostgresqlRollbacks:                newMetricPostgresqlRollbacks(mbc.Metrics.PostgresqlRollbacks),
 		metricPostgresqlRows:                     newMetricPostgresqlRows(mbc.Metrics.PostgresqlRows),
 		metricPostgresqlSequentialScans:          newMetricPostgresqlSequentialScans(mbc.Metrics.PostgresqlSequentialScans),
@@ -4703,6 +4833,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricPostgresqlQueryConflicts.emit(ils.Metrics())
 	mb.metricPostgresqlQueryExecutionTime.emit(ils.Metrics())
 	mb.metricPostgresqlReplicationDataDelay.emit(ils.Metrics())
+	mb.metricPostgresqlReplicationSlotXminAge.emit(ils.Metrics())
 	mb.metricPostgresqlRollbacks.emit(ils.Metrics())
 	mb.metricPostgresqlRows.emit(ils.Metrics())
 	mb.metricPostgresqlSequentialScans.emit(ils.Metrics())
@@ -4863,6 +4994,11 @@ func (mb *MetricsBuilder) RecordPostgresqlQueryExecutionTimeDataPoint(ts pcommon
 // RecordPostgresqlReplicationDataDelayDataPoint adds a data point to postgresql.replication.data_delay metric.
 func (mb *MetricsBuilder) RecordPostgresqlReplicationDataDelayDataPoint(ts pcommon.Timestamp, val int64, replicationClientAttributeValue string) {
 	mb.metricPostgresqlReplicationDataDelay.recordDataPoint(mb.startTime, ts, val, replicationClientAttributeValue)
+}
+
+// RecordPostgresqlReplicationSlotXminAgeDataPoint adds a data point to postgresql.replication_slot.xmin.age metric.
+func (mb *MetricsBuilder) RecordPostgresqlReplicationSlotXminAgeDataPoint(ts pcommon.Timestamp, val int64, postgresqlReplicationSlotNameAttributeValue string, postgresqlReplicationSlotTypeAttributeValue AttributePostgresqlReplicationSlotType, postgresqlReplicationSlotCatalogAttributeValue bool) {
+	mb.metricPostgresqlReplicationSlotXminAge.recordDataPoint(mb.startTime, ts, val, postgresqlReplicationSlotNameAttributeValue, postgresqlReplicationSlotTypeAttributeValue.String(), postgresqlReplicationSlotCatalogAttributeValue)
 }
 
 // RecordPostgresqlRollbacksDataPoint adds a data point to postgresql.rollbacks metric.
