@@ -14,6 +14,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/vcenterreceiver/internal/metadata"
 )
@@ -107,6 +109,161 @@ func TestBuildVMMetrics_IncompleteVMSkipsWithoutError(t *testing.T) {
 	require.Equal(t, int64(1), groupInfo.poweredOff)
 	require.Equal(t, int64(0), groupInfo.poweredOn)
 	require.Equal(t, int64(0), groupInfo.templates)
+}
+
+func TestRecordHostSystemStats_NoHardwareSummary(t *testing.T) {
+	scraper := newStateMetricsScraper()
+	host := &mo.HostSystem{
+		Summary: types.HostListSummary{
+			QuickStats: types.HostListSummaryQuickStats{
+				OverallCpuUsage:    140,
+				OverallMemoryUsage: 1404,
+			},
+		},
+	}
+
+	require.NotPanics(t, func() {
+		scraper.recordHostSystemStats(pcommon.NewTimestampFromTime(time.Now()), host)
+	})
+
+	metrics := scraper.mb.Emit()
+	require.Equal(t, map[string]float64{"": 140}, metricDataPoints(metrics, "vcenter.host.cpu.usage"))
+	require.Equal(t, map[string]float64{"": 1404}, metricDataPoints(metrics, "vcenter.host.memory.usage"))
+	require.Empty(t, metricDataPoints(metrics, "vcenter.host.cpu.capacity"))
+	require.Empty(t, metricDataPoints(metrics, "vcenter.host.cpu.utilization"))
+	require.Empty(t, metricDataPoints(metrics, "vcenter.host.memory.utilization"))
+}
+
+func TestProcessHosts_NoHardwareSummary(t *testing.T) {
+	crRef := types.ManagedObjectReference{Type: "ClusterComputeResource", Value: "domain-c1"}
+	newHost := func(name string, hardware *types.HostHardwareSummary) *mo.HostSystem {
+		host := &mo.HostSystem{
+			Summary: types.HostListSummary{Hardware: hardware},
+			Vm:      []types.ManagedObjectReference{{Type: "VirtualMachine", Value: "vm-" + name}},
+		}
+		host.Self = types.ManagedObjectReference{Type: "HostSystem", Value: name}
+		host.Name = name
+		host.Parent = &crRef
+		return host
+	}
+
+	scraper := newIncompleteDataScraper()
+	scraper.scrapeData.computesByRef[crRef.Value] = &mo.ComputeResource{}
+	scraper.scrapeData.hostsByRef["host-1"] = newHost("host-1", &types.HostHardwareSummary{MemorySize: 1 << 30, NumCpuCores: 2, CpuMhz: 1000})
+	scraper.scrapeData.hostsByRef["host-2"] = newHost("host-2", nil)
+
+	dcStats := &datacenterStats{HostStats: map[string]map[types.ManagedEntityStatus]int64{}}
+	errs := &scrapererror.ScrapeErrors{}
+	var vmRefToComputeRef map[string]*types.ManagedObjectReference
+	require.NotPanics(t, func() {
+		vmRefToComputeRef = scraper.processHosts(pcommon.NewTimestampFromTime(time.Now()), &mo.Datacenter{}, dcStats, errs)
+	})
+
+	err := errs.Combine()
+	require.ErrorContains(t, err, "no hardware summary found for Host: host-2")
+	require.True(t, scrapererror.IsPartialScrapeError(err))
+	// Only the host with a hardware summary counts towards the Datacenter limits
+	require.Equal(t, int64(2000), dcStats.CPULimit)
+	require.Equal(t, int64(1<<30), dcStats.MemoryLimit)
+	// The VMs of both hosts are still mapped to their ComputeResource
+	require.Equal(t, map[string]*types.ManagedObjectReference{"vm-host-1": &crRef, "vm-host-2": &crRef}, vmRefToComputeRef)
+}
+
+func TestProcessClusters_IncompleteData(t *testing.T) {
+	testCases := []struct {
+		name             string
+		cluster          *mo.ComputeResource
+		wantErr          string
+		wantClusterCount int64
+	}{
+		{
+			name:    "no summary",
+			cluster: &mo.ComputeResource{},
+			wantErr: "no summary found for Cluster: cluster-1",
+		},
+		{
+			name: "no configurationEx",
+			cluster: &mo.ComputeResource{
+				Summary: &types.ClusterComputeResourceSummary{
+					ComputeResourceSummary: types.ComputeResourceSummary{OverallStatus: types.ManagedEntityStatusGreen},
+				},
+			},
+			wantClusterCount: 1,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.cluster.Self = types.ManagedObjectReference{Type: "ClusterComputeResource", Value: "domain-c1"}
+			tc.cluster.Name = "cluster-1"
+
+			scraper := newIncompleteDataScraper()
+			scraper.scrapeData.computesByRef["domain-c1"] = tc.cluster
+
+			dcStats := &datacenterStats{ClusterStatusCounts: map[types.ManagedEntityStatus]int64{}}
+			errs := &scrapererror.ScrapeErrors{}
+			require.NotPanics(t, func() {
+				scraper.processClusters(
+					pcommon.NewTimestampFromTime(time.Now()),
+					&mo.Datacenter{},
+					map[string]*vmGroupInfo{"domain-c1": {}},
+					dcStats,
+					errs,
+				)
+			})
+
+			err := errs.Combine()
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				require.True(t, scrapererror.IsPartialScrapeError(err))
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantClusterCount, dcStats.ClusterStatusCounts[types.ManagedEntityStatusGreen])
+			require.Len(t, metricDataPoints(scraper.mb.Emit(), "vcenter.cluster.cpu.limit"), int(tc.wantClusterCount))
+		})
+	}
+}
+
+func TestBuildResourcePoolMetrics_NoSummary(t *testing.T) {
+	scraper := newIncompleteDataScraper()
+	scraper.scrapeData.computesByRef["domain-c1"] = &mo.ComputeResource{}
+
+	rp := &mo.ResourcePool{Owner: types.ManagedObjectReference{Type: "ClusterComputeResource", Value: "domain-c1"}}
+	rp.Self = types.ManagedObjectReference{Type: "ResourcePool", Value: "resgroup-1"}
+	rp.Name = "pool-1"
+	iPath := "/dc/host/cluster-1/Resources/pool-1"
+	scraper.scrapeData.rPoolIPathsByRef["resgroup-1"] = &iPath
+
+	var err error
+	require.NotPanics(t, func() {
+		err = scraper.buildResourcePoolMetrics(pcommon.NewTimestampFromTime(time.Now()), &mo.Datacenter{}, rp)
+	})
+	require.ErrorContains(t, err, "no summary found for ResourcePool: pool-1")
+}
+
+func TestRecordResourcePoolStats_NoShares(t *testing.T) {
+	scraper := newIncompleteDataScraper()
+	rp := &mo.ResourcePool{Summary: &types.ResourcePoolSummary{}}
+
+	require.NotPanics(t, func() {
+		scraper.recordResourcePoolStats(pcommon.NewTimestampFromTime(time.Now()), rp)
+	})
+
+	metrics := scraper.mb.Emit()
+	require.Empty(t, metricDataPoints(metrics, "vcenter.resource_pool.cpu.shares"))
+	require.Empty(t, metricDataPoints(metrics, "vcenter.resource_pool.memory.shares"))
+}
+
+// newIncompleteDataScraper returns a scraper with the default metrics enabled and no scraped data.
+func newIncompleteDataScraper() *vcenterMetricScraper {
+	cfg := &Config{MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig()}
+	return &vcenterMetricScraper{
+		config:     cfg,
+		logger:     zap.NewNop(),
+		mb:         metadata.NewMetricsBuilder(cfg.MetricsBuilderConfig, receivertest.NewNopSettings(metadata.Type)),
+		scrapeData: newVcenterScrapeData(),
+	}
 }
 
 func TestRecordVMStats_CPUMetricsFollowPowerStateNotUsage(t *testing.T) {

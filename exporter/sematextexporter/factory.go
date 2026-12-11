@@ -42,13 +42,18 @@ func NewFactory() exporter.Factory {
 
 func createDefaultConfig() component.Config {
 	clientConfig := confighttp.NewDefaultClientConfig()
+	// Response bodies are only drained or quoted in error messages, so cap how much is read.
+	clientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{
+		MaxSize:        defaultMaxResponseBodySize,
+		MaxSizeHandler: "truncate",
+	})
 	clientConfig.Timeout = 5 * time.Second
 	clientConfig.Headers = configopaque.MapList{
 		{Name: "User-Agent", Value: "OpenTelemetry -> Sematext"},
 	}
 	cfg := &Config{
 		ClientConfig:  clientConfig,
-		QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings: metadata.NewDefaultSendingQueueConfig(),
 		MetricsConfig: MetricsConfig{
 			MetricsSchema:   common.MetricsSchemaTelegrafPrometheusV2.String(),
 			PayloadMaxLines: 1_000,
@@ -116,3 +121,6 @@ func createLogsExporter(
 		},
 	)
 }
+
+// defaultMaxResponseBodySize is the default limit, in bytes, on how much of a response body is read.
+const defaultMaxResponseBodySize = 1 << 20 // 1 MiB

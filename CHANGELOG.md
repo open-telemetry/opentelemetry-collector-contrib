@@ -7,6 +7,710 @@ If you are looking for developer-facing changes, check out [CHANGELOG-API.md](./
 
 <!-- next version -->
 
+## v1.6.0/v0.167.0
+
+### 🛑 Breaking changes 🛑
+
+- `connector/routing`: Remove the stable connector.routing.defaultErrorModeIgnore feature gate. (#52859)
+  The gate reached its scheduled removal version (v0.166.0). The default `error_mode` remains `ignore`;
+  referencing the gate now results in an error.
+  
+- `exporter/alertmanager`: Enable exporter-level batching by default (#53588)
+- `exporter/awskinesis`: Removing non standard field values for compression types. (#53390)
+  - "flate" is replaced by "deflate"
+  - "noop" is replaced either "", "none"
+  
+- `exporter/awskinesis`: Enable exporter-level batching by default (#53588)
+- `exporter/azure_monitor`: Enable exporter-level batching by default (#53588)
+- `exporter/clickhouse`: Enable exporter-level batching by default (#53588)
+- `exporter/clickhouse`: Upgrade trace table with better compression, text indices (#50878)
+- `exporter/datadog`: Enable exporter-level batching by default (#53588)
+- `exporter/dataset`: Enable exporter-level batching by default (#53588)
+- `exporter/doris`: Enable exporter-level batching by default (#53588)
+- `exporter/googlemanagedprometheus`: Enable exporter-level batching by default (#53588)
+- `exporter/influxdb`: Enable exporter-level batching by default (#53588)
+- `exporter/opensearch`: Enable exporter-level batching by default (#53588)
+- `exporter/prometheus`: Promote the `pkg.prometheus.KeepIdentifyingResourceAttributes` feature gate to beta. (#48890)
+  `service.name`, `service.namespace`, and `service.instance.id` are now preserved as labels on `target_info` by default in addition to `job` and `instance`.
+  To temporarily restore the legacy behavior of stripping these attributes from `target_info`, pass `--feature-gates=-pkg.prometheus.KeepIdentifyingResourceAttributes`.
+  
+- `exporter/prometheus`: Remove the deprecated `add_metric_suffixes` (`Config.AddMetricSuffixes`) configuration option and the stable `exporter.prometheusexporter.DisableAddMetricSuffixes` feature gate. (#53366)
+  Use `translation_strategy` instead of `add_metric_suffixes` (for example, `translation_strategy: UnderscoreEscapingWithoutSuffixes` replaces `add_metric_suffixes: false`), and remove `exporter.prometheusexporter.DisableAddMetricSuffixes` from `--feature-gates`.
+  
+- `exporter/prometheus_remote_write`: Promote the `pkg.prometheus.KeepIdentifyingResourceAttributes` feature gate to beta. (#48890)
+  `service.name`, `service.namespace`, and `service.instance.id` are now preserved as labels on `target_info` by default in addition to `job` and `instance` (and `target_info` is emitted even when a resource only contains identifying attributes).
+  To temporarily restore the legacy behavior of stripping these attributes from `target_info`, pass `--feature-gates=-pkg.prometheus.KeepIdentifyingResourceAttributes`.
+  
+- `exporter/sematext`: Enable exporter-level batching by default (#53588)
+- `exporter/sentry`: Enable exporter-level batching by default (#53588)
+- `exporter/signalfx`: Remove traces support after a period of deprecation (#53988)
+  Traces support is removed after a period of deprecation. Use the OTLP exporter to send traces data instead.
+  
+- `exporter/syslog`: Enable exporter-level batching by default (#53588)
+- `exporter/tinybird`: Enable exporter-level batching by default (#53588)
+- `pkg/coreinternal`: Remove the stable internal.coreinternal.goldendataset.EmitV1NetworkConventions and internal.coreinternal.goldendataset.DontEmitV0NetworkConventions feature gates. (#52581)
+  The gates reached their scheduled removal version (v0.166.0). goldendataset already generates
+  `network.local.address`, `network.peer.address`, and `server.address` unconditionally; referencing
+  either gate now results in an error.
+  
+- `processor/filter`: Remove the deprecated legacy `include`/`exclude` match configuration. Use OTTL conditions instead. (#47233)
+  Removed options are `spans`, `metrics.include`, `metrics.exclude`, `metrics.regexp`, `logs.include` and `logs.exclude`.
+- `processor/resource_detection`: `gcp` detector: report Cloud Functions 2nd gen (Cloud Run functions) as `gcp_cloud_run` instead of `gcp_cloud_functions` (#48159)
+  The upstream `go.opentelemetry.io/contrib/detectors/gcp` detector checks `K_CONFIGURATION` before
+  `FUNCTION_TARGET`, so Cloud Functions 2nd gen (Cloud Run functions) now reports
+  `cloud.platform: gcp_cloud_run` (with `cloud.resource_id` under `//run.googleapis.com/.../services/...`).
+  Cloud Functions 1st gen continues to report `cloud.platform: gcp_cloud_functions`.
+  
+- `processor/resource_detection`: `gcp` detector: report only the machine type in `host.type` on GCE instances (#50604)
+  Previously, `host.type` on GCE reported the full metadata path
+  (`projects/<project-number>/machineTypes/<machine-type>`).
+  It now reports only the machine type (for example, `e2-standard-2`), matching the host semantic conventions.
+  
+- `receiver/k8s_cluster`: Change the default metric reporting interval to 60s (#52726)
+  To change the collection interval back to the previous default, set the configuration:
+  ```
+  receivers:
+    k8s_cluster:
+      collection_interval: 10s
+  ```
+  
+- `receiver/kubelet_stats`: Promote the `receiver.kubeletstats.cpuUsageScrapeBased` feature gate to stable. (#49477)
+  CPU usage is always calculated from consecutive `*.cpu.time` samples and can no longer be read from the kubelet's `UsageNanoCores`. The gate can no longer be disabled.
+- `receiver/prometheus`: Promote `receiver.prometheus.UseTargetUrlForServerAddress` feature gate to beta. (#52565)
+  `server.address`, `server.port`, and `url.scheme` now reflect the actual host, port, and scheme of the scraped target (`__address__` and `__scheme__` after relabeling) rather than values relabeled into `instance`. If the scraped target host is `localhost`, a loopback IP (`127.0.0.1` or `::1`), or an unspecified IP (`0.0.0.0` or `::`), `server.address` is omitted even when `instance` is relabeled to a hostname.
+  To temporarily restore the previous behavior, disable the feature gate with `--feature-gates=-receiver.prometheus.UseTargetUrlForServerAddress`.
+  
+- `receiver/prometheus_remote_write`: Promote `receiver.prometheus_remote_write.disableJobSplit` feature gate to beta. (#53277)
+  The `job` label is now mapped directly to `service.name` without splitting on `/` into `service.namespace` and `service.name`.
+  To temporarily restore the previous behavior, disable the feature gate with `--feature-gates=-receiver.prometheus_remote_write.disableJobSplit`.
+  
+- `receiver/sql_server`: Emit `sqlserver.page.split.rate` on direct SQL connections. (#52425)
+  This metric is enabled by default, so direct-connection users will start receiving it.
+
+### 🚩 Deprecations 🚩
+
+- `extension/asapclient`: Marking this extension as deprecated. (#53668)
+- `processor/isolation_forest`: Rename the 'isolationforest' processor to 'isolation_forest'. The old 'isolationforest' type remains available as a deprecated alias. (#45339)
+
+### 💡 Enhancements 💡
+
+- `cmd/opampsupervisor`: Add `agent.report_raw_config` to enable raw configuration reporting in the Collector's OpAMP extension. (#52348)
+- `cmd/telemetrygen`: Support map values in Resource and Telemetry attributes. (#53561)
+- `connector/metrics_as_logs`: Move to alpha stability (#53986)
+- `exporter/awskinesis`: Add support for additional compression types in the AWS Kinesis exporter. (#53390)
+  The exporter supports `snappy`, `x-snappy-framed`, `zstd`, and `lz4` in addition to `gzip`, `zlib`, and `deflate`.
+- `exporter/awskinesis`: Improve batch compression performance by using pooled compression writers (#53390)
+  In a local AddRecord benchmark with repeated ~4.6 KB payloads, gzip BestSpeed was about 9.7x faster
+  (30.0 µs to 3.1 µs), with allocations dropping from 18 to 4 per record (814 KB to 307 B).
+  
+- `exporter/awss3`: Support zlib, raw DEFLATE, framed Snappy, and LZ4 compression for uploaded objects. (#53568)
+- `exporter/awss3`: Add `s3uploader.compression_settings.level` to configure gzip, zstd, zlib, and deflate compression levels. (#53568)
+- `exporter/awss3`: Reuse gzip and zstd writers to reduce compression time and allocations when preparing uploads. (#53568)
+- `exporter/awsxray`: Fix HTTP and database semantic convention translation behind the EmitV1 gates, and add `exporter.awsxray.EmitV1RPCConventions` and `exporter.awsxray.DontEmitV0RPCConventions` feature gates for the RPC migration. (#22095, #46537)
+- `exporter/azure_blob`: Support zlib, raw DEFLATE, framed Snappy, and LZ4 compression for block blobs. (#53568)
+- `exporter/azure_blob`: Add `compression_settings.level` to configure gzip, zstd, zlib, and deflate compression levels. (#53568)
+- `exporter/azure_blob`: Add `blob_name_format::template_scope`, which can be set to `resource` to evaluate blob name templates per resource entry and upload each entry to its own blob. (#50336)
+- `exporter/azure_blob`: Use shared pooled compression writers for Azure Blob uploads. (#53568)
+- `exporter/clickhouse`: Add `ScopeAttributes` column to the traces table. (#53335)
+  Existing traces tables must add the column manually to enable it. See the README for the `ALTER TABLE` statement.
+- `exporter/clickhouse`: Optimize text index performance using `text_index_dictionary_block_size` setting (#54154)
+- `exporter/datadog`: `datadog.logsagentexporter.UseSyncSender` feature gate (Alpha, disabled by default): send logs synchronously so that errors from the Datadog logs intake are retried and counted instead of being lost. (#47386)
+- `exporter/elasticsearch`: Drop explicit bounds histograms whose bounds are not unique and strictly increasing (#53584)
+- `exporter/elasticsearch`: Add temporality support to sums in OTel mapping mode. (#52674)
+  Delta and cumulative sums with the same name and attributes are now stored as separate time series.
+- `exporter/elasticsearch`: Add exemplar support for metrics in OTel mapping mode, written to a dedicated `exemplars-*` data stream (requires Elasticsearch >= 9.6.0, behind the `exporter.elasticsearch.Exemplars` feature gate) (#52803)
+- `exporter/elasticsearch`: Drop number data points that have no value during validation instead of producing an empty document (#53722)
+  Dropped number data points are counted by the new `otelcol.elasticsearch.datapoints.dropped` internal metric.
+  
+- `exporter/faro`: Limit the amount of the HTTP response body the exporter reads, by default to 1 MiB. (#53913)
+  The limit can be changed or tuned with `response_body.max_size`.
+- `exporter/google_cloud_storage`: Use `klauspost/compress` for gzip compression, which reduces compression time. (#53568)
+- `exporter/google_cloud_storage`: Use the shared `pkg/xcompression` writers for gzip and zstd compression. (#53568)
+- `exporter/googlecloud`: Add `retry_on_failure` configuration support for logs and traces (disabled by default). (#53832)
+  When enabled, built-in client retries for logs and traces are disabled.
+- `exporter/honeycomb_marker`: Limit the amount of the HTTP response body the exporter reads, by default to 1 MiB. (#53914)
+  The limit can be changed or tuned with `response_body.max_size`.
+- `exporter/kafka`: Add opt-in partition-aware batching for keyed telemetry. (#51656)
+  Groups telemetry by destination topic and partition while preserving key affinity, with a bounded LRU cache for topic partition counts.
+- `exporter/prometheus`: Convert exemplar `filtered_attributes` to normalized Prometheus exemplar labels, enforcing `trace_id`/`span_id` precedence and the 128-rune exemplar label limit. (#53376)
+- `exporter/sematext`: Limit the amount of the HTTP response body the exporter reads, by default to 1 MiB. (#53916)
+  The limit can be changed or tuned with `response_body.max_size`.
+- `exporter/sentry`: Use the shared `pkg/xcompression` writer for gzip compression, which reuses writers instead of creating one for every request. (#53568)
+- `exporter/splunk_hec`: Move profiles support to alpha (#53987)
+- `exporter/tencentcloud_logservice`: Replace the TencentCloud SDK based upload path with the official CLS SDK producer. (#46705)
+  Upload failures are no longer returned as errors from ConsumeLogs, they are reported through the exporter log instead. Adds the optional `endpoint` and `is_intranet` settings, and `region` is now optional when `endpoint` is set.
+  
+- `exporter/tinybird`: Limit the amount of the HTTP response body the exporter reads, by default to 1 MiB. (#53918)
+  The limit can be changed or tuned with `response_body.max_size`.
+- `exporter/zipkin`: Limit the amount of the HTTP response body the exporter reads, by default to 1 MiB. (#53919)
+  The limit can be changed or tuned with `response_body.max_size`.
+- `extension/google_client_auth`: Add optional `universe_domain` configuration with `GOOGLE_CLOUD_UNIVERSE_DOMAIN` environment variable fallback and credential universe validation. (#54036)
+  File-based credentials with a non-default `universe_domain` now fail closed at startup unless `universe_domain` or `GOOGLE_CLOUD_UNIVERSE_DOMAIN` is configured to match.
+  
+- `pkg/datadog`: Skip formatting Datadog Agent log messages when their zap level is disabled (#52833)
+- `pkg/ottl`: Add optional `parse_ints` argument to `ParseJSON` to preserve integer values as `int64` instead of `float64` (#52758)
+- `pkg/ottl`: Add read-only `otelcol.telemetry.resource.attributes` and `otelcol.telemetry.resource.schema_url` paths to the `otelcol` context, enabled by the alpha `pkg.ottl.otelcol.enableResourcePaths` feature gate. (#53904)
+- `processor/gen_ai_normalizer`: Add the `spring_ai` built-in source for Spring AI spans exported through the Micrometer tracing bridge. (#46069)
+- `processor/metrics_transform`: Adds an opt-in parameter keep_labels that allows aggregation on similar data points while keeping all the attributes. (#52220)
+- `processor/resource_detection`: The `heroku` detector now uses `go.opentelemetry.io/contrib/detectors/heroku`. (#48159)
+  Attributes are only reported when `HEROKU_APP_ID` or `HEROKU_DYNO_ID` is set, and `cloud.provider`
+  is also set when only `HEROKU_DYNO_ID` is set.
+  
+- `processor/resource_detection`: `docker` detector: add the `processor.resourcedetection.docker.EmitSemconvContainerAttributes` feature gate (#48159)
+  The detector reports two attribute values that do not follow the semantic conventions:
+  `container.name` includes the leading slash returned by the Docker API (`/my-container`), and
+  `container.image.name` reports the image ID (`sha256:<hex>`) rather than the image name.
+  
+  When the gate is enabled, `container.name` is reported without the slash and
+  `container.image.name` reports the image name, with the image ID available from the new
+  `container.image.id` attribute.
+  
+  The gate is alpha and disabled by default.
+  
+- `processor/resource_detection`: Use the upstream `go.opentelemetry.io/contrib/detectors/docker` SDK detector for the `docker` detector. (#48159)
+  `host.name` and `os.type` are no longer reported when no matching container is found, for example outside a container or with `--network=none` and a private cgroup namespace.
+  An invalid `DOCKER_HOST` or TLS environment no longer fails processor startup, and is only an error with `fail_on_missing_metadata`.
+  
+- `processor/resource_detection`: `docker` detector: add `container.image.id` and `container.image.tags` resource attributes (#48159)
+  Both are disabled by default. An image run as `otelcontribcol:latest` reports
+  `container.image.tags: [latest]` and `container.image.id: sha256:<id>`.
+  
+- `processor/resource_detection`: Add the `processor.resource_detection.DetectHostIDByDefault` feature gate to detect `host.id` following the semantic conventions when the processor is not configured. (#52344)
+- `processor/resource_detection`: Use the upstream go-contrib detector for the `lambda` detector, and add the `processor.resourcedetection.lambda.faasMaxMemoryBytes` feature gate to emit `faas.max_memory` as an int in bytes. (#48159)
+  A non-numeric `AWS_LAMBDA_FUNCTION_MEMORY_SIZE` no longer produces `faas.max_memory`.
+- `processor/resource_detection`: Use the upstream `go.opentelemetry.io/contrib/detectors/gcp` SDK detector for the `gcp` detector, add `cloud.resource_id` and Cloud Run Instances support, and add the `processor.resourcedetection.gcp.bmsHostID` feature gate. (#48159)
+  The `gcp` detector now delegates detection (including GCE instance label filtering) to
+  `go.opentelemetry.io/contrib/detectors/gcp`.
+  `cloud.resource_id` is now populated on Cloud Run (services, jobs, worker pools, instances) and Cloud Functions.
+  Enable the `processor.resourcedetection.gcp.bmsHostID` alpha feature gate to report the Bare Metal Solution instance ID as `host.id` instead of `host.name`.
+  Bare Metal Solution detection now also reads `BMS_LOCATION` in addition to `BMS_REGION`.
+  When `fail_on_missing_metadata` is `true`, running outside GCP now returns an error instead of an empty resource.
+  
+- `processor/transform`: Promote traces, metrics, and logs signals from beta to stable. (#53322, #47306)
+- `processor/transform`: Add support for semconv `1.44.0` and `1.45.0` in the `set_semconv_span_name()` function, including the `messaging.system.name` attribute, which is only read when `semconvVersion` is `1.45.0` or later. (#54000)
+- `processor/verify`: Persist verification failures to a storage extension when `dead_letter` is enabled. (#51383)
+  `ttl`, `deduplicate_by_record_id`, `maintain_index`, and `partition_by_stream` are not supported yet. A non-zero `ttl` or any of those flags set to true fails config validation.
+  
+- `receiver/awsxray`: Add feature gates for semconv migration of database attributes (#22095)
+  Adds `receiver.awsxray.DontEmitV0DatabaseConventions` and `receiver.awsxray.EmitV1DatabaseConventions`.
+  
+- `receiver/azure_blob`: Reuse gzip decompression readers when decoding Azure Blob payloads. (#53568)
+- `receiver/file_stats`: Collect the file.atime and file.ctime metrics on AIX. (#19195)
+- `receiver/flink_metrics`: Add the optional `flink.job.restarting.time` metric for the total time a job spends restarting. (#53170)
+- `receiver/fluent_forward`: Add `refuse_over_limit` to close connections over `max_connections` instead of queueing them. (#51519)
+  `refuse_over_limit` defaults to `false`, so over-limit connections still queue by default.
+  
+- `receiver/host_metrics`: Support the system scraper on FreeBSD, OpenBSD and NetBSD. (#54117)
+- `receiver/k8s_objects`: Add `drop_managed_fields` option to remove `metadata.managedFields` from cached and emitted objects. (#52537)
+  Requires the `receiver.k8sobjects.useInformerObserver` feature gate.
+- `receiver/k8s_objects`: Add `watch_sync_period` to periodically re-emit informer-cached objects as `MODIFIED` watch events. (#49183)
+- `receiver/mongodb`: Discover replica set members for query samples when using the `mongodb+srv` scheme and through private endpoints. (#52983)
+  With `scheme: mongodb+srv`, `db.server.query_sample` events are now collected from every replica set member.
+  When members are discovered, query samples from the primary come from its direct member connection, not the configured connection.
+  Members are now discovered with `hello`, so hidden members are no longer discovered.
+  
+- `receiver/mongodb`: Extract W3C trace context from document-valued MongoDB query comments and add it to `db.server.query_sample` log records. (#53572)
+- `receiver/mysql`: Sample idle sessions that block others, and report the lock a blocked session is waiting on. (#53666)
+  `db.server.query_sample` now also samples idle sessions that hold a row lock another session waits on, reported as `mysql.session.status: idle_blocker`.
+  Adds `mysql.blocking.start_time`, `mysql.blocking.lock.mode`, `mysql.blocking.lock.type`, `mysql.blocking.object.schema` and `mysql.blocking.object.name`.
+  
+- `receiver/nats`: Implement core NATS subscriptions, so traces, metrics, and logs are received from per-signal subjects. (#50735)
+  JetStream consumption is not yet implemented; a configured `jetstream` block is rejected at startup until it lands.
+  
+- `receiver/oracledb`: Add `db.server.procedure_definition` event to capture the DDL definition of stored procedures observed in `db.server.top_procedure`. (#52295)
+- `receiver/prometheus`: Add alpha feature gate `receiver.prometheus.EmitServerPortAsInt` to emit the `server.port` resource attribute as an integer instead of a string when a valid numeric port is present. (#53546)
+- `receiver/prometheus_simple`: Log a warning at start naming the `tls` settings that are set while `insecure` stays true, because the target is then scraped over http and they are not used. (#52081)
+- `receiver/sql_server`: Add `sqlserver.transaction.longest_running_time`, `sqlserver.database.tempdb.version_store.cleanup.rate`, and `sqlserver.database.tempdb.version_store.generation.rate` metrics. (#52637)
+  The three new metrics are disabled by default.
+- `receiver/sql_server`: Add `sqlserver.database.file.size` and `sqlserver.database.transactions.active` metrics. (#52492)
+  The two new metrics are disabled by default.
+- `receiver/statsd`: Support DogStatsD multi-value lines such as `name:1:2:3|ms`. (#53348)
+  datadog-go writes these lines when client-side aggregation is enabled but the statsd parser rejects them as parse failures.
+  
+
+### 🧰 Bug fixes 🧰
+
+- `cmd/telemetrygen`: Fix generated logs incorrectly reporting one dropped attribute when all attributes are retained. (#53971)
+- `connector/slow_sql`: Fix slowsql connector discarding resource metadata, emitting empty logs, and corrupting non-string dimensions. (#52865)
+- `exporter/awscloudwatchlogs`: Fix `concurrent map read and map write` crash when many log streams are created at the same time. Also affects `exporter/awsemf`. (#52628)
+- `exporter/awss3`: Fix `resource_attrs_to_s3` uploading data under another resource's bucket or prefix when a request mixes resources or `sending_queue::batch` is enabled. (#52881)
+- `exporter/awsxray`: Fix X-Ray output for current semantic conventions so old and new SDK data translate the same way with the EmitV1 gates enabled. (#22095)
+  Segment names derived from attributes are now sanitized, and segments rejected by PutTraceSegments are logged.
+- `exporter/azure_blob`: Keep append blob separators inside compressed frames so readers can decode consecutive gzip and zstd blocks. (#53568)
+- `exporter/azure_monitor`: Keep exporting the rest of a request's spans after a span that can't be converted, such as a FaaS span. (#53592)
+- `exporter/azure_monitor`: Fix a panic or lost telemetry at shutdown when one exporter is used in pipelines for more than one signal, and wait up to `shutdown_timeout` for buffered telemetry to be sent. (#53592)
+- `exporter/bmc_helix`: Protect rate counter state from concurrent map writes and out-of-order samples (#53061)
+  Serialize previousCounters updates and keep the newest baseline so concurrent ConsumeMetrics cannot fatal on map writes and out-of-order samples cannot move the baseline backward.
+- `exporter/datadog`: Stop setting a unit on `container.cpu.usage` to avoid unit conflicts with Datadog Agent container checks. (#53811)
+  If you ran into a unit conflict, set the unit back to `nanocore` in Metrics Summary.
+- `exporter/file`: Fix data loss in `group_by` mode where reopening a file evicted due to `max_open_files` truncated previously written data, or was overwritten by the evicted writer's in-flight export. (#51740)
+- `exporter/google_cloud_storage`: Fix permanent upload and marshal errors being retried instead of dropped. (#54188)
+- `exporter/prometheus`: Preserve bounded exemplars when accumulating aligned delta classic and exponential histograms. (#53377)
+- `exporter/prometheus_remote_write`: Add `wal.segment_cache_size` (default `2`) to limit how many WAL segment files are kept in memory. It was previously set to `wal.buffer_size`. (#49334)
+- `extension/aws_logs_encoding`: Fix ELB access log files being rejected when the syntax detection peek cuts a quoted field. (#54181)
+- `extension/aws_logs_encoding`: Fix panic when decoding CloudTrail records with a `null` entry in the `resources` array. (#54180)
+- `extension/azure_auth`: Return a generic error to clients when token verification fails, instead of the verifier's internal error. (#54182)
+  Failure reasons are now only logged by the collector, not returned to the client.
+- `extension/google_cloud_logentry_encoding`: Do not fail to decode audit logs that have no `serviceName` or `methodName`. (#53902)
+- `extension/headers_setter`: Fix a collector crash when `from_attribute` is used and the request has no authentication data. (#53652)
+- `extension/health_check`: Apply configured HTTP server settings such as `auth`, `cors`, `response_headers` and `middlewares` to the health check endpoint. (#54236)
+  When `auth` is configured, health check requests must include valid credentials.
+- `pkg/fileconsumer`: Close discarded file handles when newly discovered files have duplicate fingerprints. (#53135)
+- `pkg/ottl`: Improve `replace_all_patterns` key-mode performance for large maps (#51716)
+- `pkg/ottl`: Fix data race in StandardFunctionGetter.Get when instantiating functions concurrently (#53461)
+- `pkg/ottl`: Fix `GetXML` returning wrong output when matched elements are nested in each other. (#54217)
+- `pkg/ottl`: Fix errors from list literals containing maps and map literals containing lists (#52275)
+- `pkg/stanza`: Open remote Windows Event Log subscriptions asynchronously in the background reader goroutine so unreachable remote hosts do not block collector startup. (#51961)
+  If `ignore_channel_errors` is false, non-transient channel errors for remote collection will now stop the collector instead of causing it to fail to start.
+- `pkg/translator/prometheusremotewrite`: Deduplicate `target_info` metrics across resources with the same `job` and `instance` labels in a batch by keeping the resource with the most recent metric timestamp. (#53545)
+- `processor/cumulative_to_delta`: Treat a decrease in exponential histogram `zero_count` as a reset instead of underflowing the delta. (#52319)
+- `processor/drain`: Wait for the periodic snapshot worker before saving the final snapshot and closing storage during shutdown. (#53661)
+- `processor/gen_ai_normalizer`: Avoid reporting generic workflow steps and prompt templates as GenAI operations or agents. (#53595)
+- `processor/logstransform`: Keep processing logs after the context passed to `Start` is cancelled. (#31140)
+- `processor/metric_start_time`: Fix false exponential histogram resets and bucket subtraction when scale decreases or zero threshold increases. (#53271)
+- `processor/unroll`: Reduce allocations when unrolling slice-valued log bodies. (#54218)
+- `receiver/jaeger`: Fix a nil pointer dereference in the Jaeger UDP receiver that crashed the collector when an empty UDP datagram was received (#51973)
+- `receiver/kafka`: Retry mixed permanent and retryable pipeline errors in the franz-go consumer instead of treating them as permanent. (#54075)
+  With `message_marking.after` enabled, records with mixed errors are only marked when both `on_error` and `on_permanent_error` are true.
+- `receiver/kubelet_stats`: Stop logging kubelet `/stats/summary` and `/pods` request failures twice per scrape. (#52264)
+- `receiver/libhoney`: Fix MessagePack batch responses using Go struct field names (`Status`, `ErrorStr`) instead of `status` and `error`, which caused libhoney clients to treat accepted events as failed. (#50378)
+- `receiver/loki`: Enforce `max_request_body_size` during HTTP request decompression and cap upfront buffer preallocation from `Content-Length`. (#53825)
+- `receiver/mysql`: Skip `events_statements_summary_by_digest` rows with empty `digest_text` when collecting top queries, instead of logging `Failed to obfuscate query` and emitting a `db.server.top_query` event with blank query text. (#53469)
+- `receiver/mysql`: Fix `db.server.query_sample` collection failing entirely on MySQL 8.0.11 through 8.0.13. (#53760)
+  `mysql.blocking.blocker.count` and `mysql.blocking.blocker.details` are now populated from MySQL 8.0.14; on 8.0.11 through 8.0.13 they report blocking as not measured.
+  
+- `receiver/sql_query`: Preserve the previous tracking value and report an error when the tracking column is missing or NULL. (#52520)
+  For example, when the database returns the column name in a different letter case than the configured tracking column.
+- `receiver/sql_server`: Fix duplicate `db.server.query_sample` events for sessions using Multiple Active Result Sets (MARS). (#53571)
+- `receiver/syslog`: Fix overflow frame length on syslog receiver. (#54134)
+- `receiver/windows_event_log`: Keep resubscribing with backoff when a subscription is lost or could not be opened, in both polling and event-driven mode. Previously the reader stopped for good when `event_driven_scraping` was enabled. (#51962)
+  A channel not found or access denied error from a remote host is now retried for 5 minutes before the receiver gives up, except at collector start without `ignore_channel_errors`.
+
+### 📡 Telemetry 📡
+
+- `connector/failover`: Add the otelcol_connector_failover_active_level gauge to report the current zero-based priority level, or -1 when all levels have failed. (#51684)
+- `connector/service_graph`: Use span and edge units for the Service Graph connector's internal telemetry counters. (#34143)
+- `exporter/elasticsearch`: Use request and document units for Elasticsearch exporter telemetry counters. (#34143)
+- `exporter/kafka`: Use message and batch units for Kafka exporter telemetry counters. (#34143)
+- `exporter/splunk_hec`: Use descriptive units for Splunk HTTP Event Collector (HEC) Exporter metrics. (#34143)
+- `extension/redis_fleet_tracker`: Use descriptive units for Redis Fleet Tracker Extension metrics. (#34143)
+  With Prometheus unit suffixes enabled, the `otelcol_extension_redis_fleet_tracker_member_count` gauge no longer has a `_ratio` suffix. Update queries from `otelcol_extension_redis_fleet_tracker_member_count_ratio` to `otelcol_extension_redis_fleet_tracker_member_count`.
+- `pkg/stanza`: Use descriptive units for fileconsumer metrics. (#34143)
+- `pkg/stanza`: Use descriptive units for tcp_input metrics. (#34143)
+- `processor/filter`: Use descriptive units for Filter Processor metrics. (#34143)
+- `receiver/apache`: Use descriptive units for Apache Web Server Receiver metrics. (#34143)
+- `receiver/faro`: Use descriptive units for Faro Receiver metrics. (#34143)
+- `receiver/fluent_forward`: Use descriptive units for Fluent Forward Receiver metrics. (#34143)
+- `receiver/googlecloudpubsub`: Use descriptive units for Google Pub/Sub Receiver metrics. (#34143)
+- `receiver/kafka`: Use descriptive units for Kafka Receiver metrics. (#34143)
+  With Prometheus unit suffixes enabled, the Kafka offset-lag gauge is exported as `otelcol_kafka_receiver_offset_lag` instead of `otelcol_kafka_receiver_offset_lag_ratio`.
+- `receiver/kafka`: Add metrics for dropped records due to message marking and paused partitions following unmarked processing errors. (#53709)
+- `receiver/oracledb`: Use descriptive units for Oracle DB Receiver metrics. (#34143)
+- `receiver/postgresql`: Use descriptive units for PostgreSQL Receiver metrics. (#34143)
+
+<!-- previous-version -->
+
+## v1.5.0/v0.166.0
+
+### 🛑 Breaking changes 🛑
+
+- `cmd/opampsupervisor`: Remove the deprecated `reports_remote_config` capability option. (#49763)
+  Supervisor configs that still set `reports_remote_config` fail to load. Use `accepts_remote_config`, which enables both the AcceptsRemoteConfig and ReportsRemoteConfig OpAMP capabilities.
+  
+- `exporter/azure_blob`: Change the type of the `auth.client_secret` and `auth.connection_string` options to `configopaque.String` so they are redacted when the configuration is printed. (#53192)
+- `exporter/elasticsearch`: Default to at-least-once retries on transport errors, client timeouts, bulk HTTP 400, 401, 403, 404, 409, 429, 500, 502, 503, and 504, and document status 429, 500, 502, 503, and 504 (#52551)
+  HTTP client timeouts are always retried. This is not configurable and cannot be reverted.
+  `retry::retry_on_document_status` no longer follows `retry::retry_on_status`.
+  To keep the previous default codes, set `retry::retry_on_status` and `retry::retry_on_document_status` to `[429]`.
+  If you set `retry::retry_on_status` and did not set `retry::retry_on_document_status`, set `retry::retry_on_document_status` to that same list. For example, `retry_on_status: [429, 500]` also needs `retry_on_document_status: [429, 500]`.
+  
+- `exporter/prometheus`: Promote the `exporter.prometheusexporter.DisableAddMetricSuffixes` feature gate to stable. (#35459)
+  The deprecated `add_metric_suffixes` setting is now unconditionally ignored and `translation_strategy` is always used.
+  Remove `-exporter.prometheusexporter.DisableAddMetricSuffixes` from `--feature-gates`; disabling this gate now causes a startup error, and the gate will be removed in v0.167.0.
+  
+- `exporter/prometheus`: Promote the `exporter.prometheus.DisableResourceToTelemetryConversion` feature gate to beta. (#48861)
+  The deprecated `resource_to_telemetry_conversion` configuration section is now disabled by default in favor of `resource_constant_labels`.
+  To temporarily restore the legacy behavior, pass `--feature-gates=-exporter.prometheus.DisableResourceToTelemetryConversion`.
+  
+- `exporter/pulsar`: Change the type of the `auth.oauth2.private_key` option to `configopaque.String` so it is redacted when the configuration is printed. (#53260)
+- `exporter/rabbitmq`: Change the type of the `connection.auth.plain.password` option to `configopaque.String` so it is redacted when the configuration is printed. (#53258)
+- `exporter/sematext`: Change the type of the `metrics.app_token` and `logs.app_token` options to `configopaque.String` so they are redacted when the configuration is printed, and stop including them in validation errors. (#53321)
+- `exporter/signalfx`: Exclude and deprecate metrics produced by the default translation rules that are not used by Splunk Observability Cloud built-in content. (#52847)
+  The following metrics are now excluded by default: `memory.total`, `process.cpu_time_seconds`,
+  `system.disk.operations.total`, `system.network.io.total`, `system.network.packets.total`.
+  They can be re-enabled with `include_metrics`, which logs a deprecation warning naming the replacement.
+  
+- `extension/azure_auth`: Change the type of `service_principal.client_secret` to `configopaque.String` so it is redacted when the configuration is printed. (#53193)
+- `extension/azure_encoding`: Promote the extension.azureencoding.EmitV1LogConventions and extension.azureencoding.DontEmitV0LogConventions feature gates from Beta to Stable. (#52858)
+  The gates can no longer be disabled. The extension now always emits `exception.message`
+  and no longer emits the deprecated `error.message` attribute.
+  
+- `extension/cfgarden_observer`: Change the type of the `cloud_foundry.auth` `password`, `access_token`, `refresh_token` and `client_secret` options to `configopaque.String` so they are redacted when the configuration is printed. (#53197)
+- `extension/db_storage`: Change the type of the `datasource` option to `configopaque.String` so it is redacted when the configuration is printed. (#53200)
+- `extension/headers_setter`: Change the type of the header `value` option to `configopaque.String` so it is redacted when the configuration is printed. (#53263)
+- `extension/oidc`: Replace `ParseSigned` with `ParseSignedCompact` meaning JSON tokens are now rejected where they used to be accepted. (#52688)
+- `extension/solarwindsapmsettings`: Change the type of the `key` option to `configopaque.String` so it is redacted when the configuration is printed. (#53318)
+- `pkg/coreinternal`: Remove the stable internal.coreinternal.goldendataset.EmitV1RPCConventions and internal.coreinternal.goldendataset.DontEmitV0RPCConventions feature gates. (#52580)
+  The gates reached their scheduled removal version (v0.166.0). goldendataset already generates
+  `rpc.method` and `service.peer.name` unconditionally; referencing either gate now results in an error.
+  
+- `pkg/faro`: Promote pkg.translator.faro.EmitV1DeploymentEnvironmentConventions and pkg.translator.faro.DontEmitV0DeploymentEnvironmentConventions feature gates from Beta to Stable. (#52504)
+  The gates can no longer be disabled. The Faro translator now always emits `deployment.environment.name`
+  and no longer emits the deprecated `deployment.environment` attribute.
+  
+- `processor/resource_detection`: The `gcp` detector now emits `gcp.cloud_run.job.task_index` as an integer instead of a string. (#52807)
+- `processor/signing`: Change the type of the inline `private_key` and `hmac_key` options and the OpenBao `token` option to `configopaque.String` so they are redacted when the configuration is printed. (#53320)
+- `processor/verify`: Change the type of the inline `hmac_key` option to `configopaque.String` so it is redacted when the configuration is printed. (#53314)
+- `receiver/aws_s3`: Limit decompressed objects buffered by non-streaming decoders with s3downloader.max_unmarshal_size. (#53137)
+  The default limit is 256 MiB; increase s3downloader.max_unmarshal_size for larger objects. Streaming decoders are not subject to this limit.
+- `receiver/azure_blob`: Change the type of the `connection_string` and `event_hub.endpoint` options to `configopaque.String` so they are redacted when the configuration is printed. (#53196)
+- `receiver/azure_event_hub`: Change the type of the `connection` and blob checkpoint store `connection` options to `configopaque.String` so they are redacted when the configuration is printed. (#53195)
+- `receiver/azure_monitor`: Convert Azure Monitor metric units to UCUM, for example `Bytes` to `By`. (#52325)
+- `receiver/azure_monitor`: Change the type of the `client_secret` option to `configopaque.String` so it is redacted when the configuration is printed. (#53194)
+- `receiver/cloudflare`: Change the type of the `logs.secret` option to `configopaque.String` so it is redacted when the configuration is printed. (#53201)
+- `receiver/github`: Change the type of the webhook `secret` option to `configopaque.String` so it is redacted when the configuration is printed. (#53199)
+- `receiver/gitlab`: Change the type of the webhook `secret` option to `configopaque.String` so it is redacted when the configuration is printed. (#53198)
+- `receiver/huaweicloudcesreceiver`: Change the type of the `proxy_password` option to `configopaque.String` so it is redacted when the configuration is printed. (#53262)
+- `receiver/kafka`: Remove the deprecated `partition_processing.max_buffered_batches` option. (#52922)
+  Use `partition_processing.max_prefetch.batches` instead.
+- `receiver/oracledb`: Change the type of the `datasource` and `password` options to `configopaque.String` so they are redacted when the configuration is printed. (#53261)
+- `receiver/prometheus_remote_write`: Enforce PRW 2.0 HTTP POST method, `snappy` block-format `Content-Encoding` (`415` with `Accept-Encoding` on unsupported encodings, `400` on framed streams), RFC 9110 `Content-Type` parsing with `mode` validation, and RFC 7694 `Accept` headers on `415` responses. (#53273)
+  `compression_algorithms` now defaults to `["snappy"]`, and the `snappy` decoder rejects framed Snappy streams (`400 Bad Request`).
+  Configure `compression_algorithms` explicitly for non-`snappy` encodings, or enable `x-snappy-framed` for framed Snappy streams.
+  
+- `receiver/pulsar`: Change the type of the `auth.oauth2.private_key` option to `configopaque.String` so it is redacted when the configuration is printed. (#53259)
+- `receiver/redfish`: Remove the `insecure` server setting, use `tls::insecure_skip_verify` instead. (#52499)
+- `receiver/redfish`: Change the `temperature.reading` metric value type from int to double to support decimal readings. (#53087)
+- `receiver/snmp`: Change the type of the `community` option to `configopaque.String` so it is redacted when the configuration is printed. (#53319)
+- `receiver/sql_query`: Change the type of the `datasource` option to `configopaque.String` so it is redacted when the configuration is printed. (#53317)
+- `receiver/sql_query`: Update the default scraping interval to 60s (from 10s) (#53345)
+  You can set the collection interval back to 10s with:
+  ```
+  receivers:
+    sql_query:
+      collection_interval: 10s
+  ```
+  
+- `receiver/sql_server`: Change the type of the `datasource` option to `configopaque.String` so it is redacted when the configuration is printed. (#53316)
+- `receiver/ssh_check`: Change the type of the `password` option to `configopaque.String` so it is redacted when the configuration is printed. (#53315)
+- `receiver/webhook_event`: Change the type of the `required_header.value` option to `configopaque.String` so it is redacted when the configuration is printed, and compare it in constant time. (#53313)
+- `receiver/windows_event_log`: Change the type of the `remote.password` option to `configopaque.String` so it is redacted when the configuration is printed. (#53312)
+
+### 🚩 Deprecations 🚩
+
+- `exporter/azure_data_explorer`: Rename `azuredataexplorer` to `azure_data_explorer`. The old name still works as a deprecated alias. (#45339)
+- `exporter/logzio`: Mark component as unmaintained (#53396)
+- `exporter/prometheus`: Deprecate the sending_queue configuration option behind the exporter.prometheus.DisableSendingQueue feature gate. (#52830)
+  The Prometheus exporter is pull-based and does not use a sending queue. Explicit configuration of sending_queue now logs a deprecation warning, and enabling the exporter.prometheus.DisableSendingQueue feature gate rejects sending_queue configuration.
+  
+- `extension/avro_log_encoding`: Mark component as unmaintained (#52914)
+- `extension/basic_auth`: Rename the 'basicauth' extension to 'basic_auth'. The old 'basicauth' type remains available as a deprecated alias. (#45339)
+- `receiver/docker_stats`: Deprecate `container_labels_to_metric_labels` in favor of `container_labels_to_resource_attributes`, which follows the container resource semantic conventions. (#38131)
+- `receiver/named_pipe`: Mark component as unmaintained (#53397)
+- `receiver/solace`: Mark component as unmaintained (#53398)
+
+### 💡 Enhancements 💡
+
+- `cmd/opampsupervisor`: Add an opt-in setting to include the Supervisor instance ID in Collector telemetry (#50760)
+  Set `agent.description.include_supervisor_instance_id` to `true` to add the 
+  Supervisor's `service.instance.id` as `supervisor.service.instance.id`. 
+  The setting defaults to `false`.
+  
+- `connector/datadog`: Support the aix/ppc64 platform. (#53417)
+- `connector/span_metrics`: Add an optional `duration_self_time` histogram metric that reports span self time (exclusive time) (#50029)
+  Disabled by default. When `histogram::self_time` is set to `true`, the connector emits
+  `traces.span.metrics.duration_self_time`, which is the duration of a span minus the merged duration of its
+  direct children. The metric uses the same unit, buckets, and dimensions as the duration metric, and
+  `calls`, `duration`, and `events` are unchanged.
+  
+  Self time is computed from the parent-child tree of each consumed batch, so a batch must hold
+  complete traces. Place `groupbytrace` before the connector in the traces pipeline. Traces that are
+  only partially present in a batch produce no self-time value.
+  
+- `exporter/awskinesis`: Make the HTTP client's idle connection timeout configurable via `idle_conn_timeout`. (#52798)
+- `exporter/awsxray`: Promote the exporter.awsxray.EmitV1DBConventions feature gate to Beta. (#52462)
+  The exporter now reads the newer semconv database attribute keys (db.namespace, db.system.name,
+  db.query.text, user.name) by default and still falls back to the deprecated v1.12.0 keys
+  (db.name, db.system, db.statement, db.user), so no data is lost. exporter.awsxray.DontEmitV0DBConventions
+  stays Alpha and will move to Beta in a later release once producers write the newer keys by default.
+  
+- `exporter/azure_data_explorer`: Export OTLP metric exemplars to a new `Exemplars` column on the metrics table. (#50083)
+  Existing metrics tables need an `Exemplars:dynamic` column (and a mapping entry when `metrics_table_json_mapping` is set) to store exemplars.
+- `exporter/azure_data_explorer`: Support exporting min/max for histogram metrics when available from the SDK. (#49082)
+- `exporter/coralogix`: Report authentication failures as `authentication failed (private key rotated or invalid)` and log once when the drop window opens and closes, instead of reporting every failure as `rate limit exceeded`. (#53104)
+- `exporter/datadog`: Support the aix/ppc64 platform. (#53417)
+  Gohai host metadata is not collected on AIX.
+- `exporter/google_cloud_storage`: Add metrics exporting support to googlecloudstorageexporter. (#53079)
+  Metrics can now be exported to Google Cloud Storage. Unmarshaled metrics default to pmetric.JSONMarshaler, and custom encoding extensions implementing pmetric.Marshaler can be configured.
+  
+- `exporter/googlecloudpubsub`: Scoped project IDs are now accepted in topics. (#48197)
+  This allows project IDs such as `scope:my-cool-project` for inside of a topic
+  such as `projects/scope:my-cool-project/topics/my-cool-topic`.
+  This is used most often Google Cloud Dedicated deployments. Additionally, support for legacy
+  domain scoped projects in the form `google.com:my-cool-project` are also now supported
+  for users with very old projects.
+  
+- `exporter/prometheus_remote_write`: Keep a bounded set of buffers per exporter to serialize and compress requests, instead of a pool shared by all the exporters. (#52820)
+  Each exporter keeps a buffer for every worker that can encode a request at the same time, at most
+  GOMAXPROCS of them, and a request waits for a free buffer to be encoded.
+  
+- `exporter/splunk_hec`: Split and resend a batch that Splunk rejects as too large (HTTP 413) instead of dropping it (#51393)
+  When Splunk rejects a batch with HTTP 413 (request entity too large) - for
+  example when its configured limit is smaller than the exporter's
+  max_content_length - the exporter now splits the rejected logs in half and
+  resends each half, repeating until the batches are accepted. A single log
+  record that is still rejected cannot be split further and is dropped as a
+  permanent error, mirroring Splunk's own behavior of disregarding events larger
+  than its maximum event size. This applies to the logs signal.
+  
+- `exporter/splunk_hec`: Count requests that Splunk accepts but reports as approaching queue or ack capacity (#51393)
+  On a 200 response Splunk may report codes 24 or 25, meaning the data was
+  accepted but the HEC queue or ack channel is approaching its capacity limit.
+  The exporter previously discarded the response body and ignored these signals.
+  It now inspects the body and increments the
+  `otelcol_exporter_splunkhec_approaching_capacity` counter, with a
+  `splunk_response_code` attribute, so operators can alert on the pressure.
+  Each occurrence is also logged at Debug level.
+  The data is not resent (it was accepted, so retrying would duplicate it); the
+  at-capacity codes 26/27 already surface as retryable 429 responses.
+  
+- `extension/datadog`: Support the aix/ppc64 platform. (#53417)
+- `extension/oidc`: Add a provider-level jwks_url option to retrieve JWT verification keys without OpenID Connect discovery, with a five-minute cache lifetime. (#53168)
+- `extension/pebble_tail_storage`: Take all traces due a decision in one call with one iterator and one delete batch. (#52890)
+  Adds `TakeMany`, which the tail sampling processor calls at the decision tick once it supports batch reads (same issue).
+  Trace IDs are visited in key order, so the read is one forward pass over the SSTables and the deletes are committed once
+  per tick instead of once per trace.
+  With one `Take` per trace every `DeleteRange` invalidated Pebble's memtable tombstone cache and the next iterator
+  re-fragmented all of them, which made the tick quadratic in the number of traces it decided.
+  
+- `pkg/stanza`: Pre-validate the tokens read from the file to determine if they are already utf-8, and skip transcoding if so. (#53082)
+  This will reduce CPU usage when reading data from files already encoded in utf-8.
+- `pkg/stanza`: Add `drop_field` functionality to all parser operators. (#50362)
+  This allows all parser operators to delete a field after the data is parsed out of it.
+- `processor/adaptive_tail_sampling`: This adds a config schema generated via schemagen to this component. (#52841)
+- `processor/cardinality_guardian`: This adds a config schema generated via schemagen to this component. (#52844)
+- `processor/drain`: This adds a config schema generated via schemagen to this component. (#52840)
+- `processor/gen_ai_normalizer`: This adds a config schema generated via schemagen to this component. (#52842)
+- `processor/k8s_attributes`: Add support for extracting labels and annotations from HorizontalPodAutoscalers. (#50682)
+- `processor/resource_detection`: Use the upstream `go.opentelemetry.io/contrib/detectors/consul` SDK detector for the `consul` detector. (#48159)
+  An unreadable `token_file` or invalid `address` no longer fails processor startup, and is only an error with `fail_on_missing_metadata`.
+  A missing node name, datacenter or node ID now gives a partial result instead of an error.
+  
+- `processor/resource_detection`: Add optional EC2 host metadata lookup through AWS APIs to the ECS detector when host attributes are enabled. (#52549)
+- `processor/resource_detection`: Use the upstream OpenTelemetry Go SDK detector for the `azure` detector. (#48159)
+  Azure IMDS requests now use api-version `2021-12-13` and bypass any configured HTTP proxy.
+  
+- `processor/resource_detection`: Use the upstream `azureaks` SDK detector for the `aks` detector. (#48159)
+  Metadata requests no longer go through a proxy configured with `HTTP_PROXY`/`HTTPS_PROXY` and time out after 2 seconds.
+  `k8s.cluster.name` is omitted instead of empty when the metadata response has no resource group name.
+  
+- `processor/signing`: Add traces support, signing each span with the same JCS canonicalization and algorithms used for log records. (#52887)
+- `processor/span_pruning`: Add `outlier_analysis.duration_transform` to measure outlier spread on log durations, which better suits common latency distributions. (#50981)
+- `processor/span_pruning`: This adds a config schema generated via schemagen to this component. (#52843)
+- `processor/tail_sampling`: Take all traces due a decision from tail storage in one call when the storage supports it. (#52890)
+  Adds the optional `BatchTailStorage` interface with `TakeMany` in `internal/tailstorageextension`.
+  Storages that do not implement it keep being read with one `Take` per trace.
+  
+- `processor/tail_sampling`: Reduce allocations when splitting incoming batches by trace ID by moving resources, scopes and spans instead of copying them where possible. (#52768)
+- `processor/transform`: Add the `processor.transform.enableProfiles` feature gate, enabled by default, to control profiles support. (#52564)
+- `processor/unroll`: Promote the unroll processor to beta stability. (#52756)
+- `processor/verify`: Load `verifyprocessor` key material from Kubernetes Secrets and OpenBao. (#51383)
+- `receiver/aws_cloudwatch`: Add `logs.delay` to end each logs poll window that long before now, so events that CloudWatch Logs makes visible late are not skipped. (#52886)
+- `receiver/aws_cloudwatch`: Add optional `k8s_leader_elector` support so several collector replicas can share one CloudWatch receiver configuration without duplicating API calls (#51596)
+  Logs collection with `k8s_leader_elector` requires a shared `storage` extension, such as `redis_storage`.
+- `receiver/aws_s3`: Add optional SQS message visibility-timeout renewal with sqs.visibility_timeout_seconds. (#53139)
+- `receiver/aws_s3`: Stream data directly from S3 to reduce memory use during download and decompression. (#53137)
+  Configure a streaming log or metric encoding extension as described in the receiver documentation to decode batches incrementally.
+- `receiver/aws_s3`: Add `s3downloader::decompression` option to decompress objects whose key does not have a `.gz` or `.zst` suffix. (#52718)
+- `receiver/awsxray`: Promote receiver.awsxray.EmitV1HttpConventions and receiver.awsxray.DontEmitV0HttpConventions feature gates from Alpha to Beta. (#52463)
+  The gates are now enabled by default: the X-Ray receiver emits the stable semconv HTTP attributes
+  `http.request.method`, `url.full`, `client.address`, and `http.response.status_code` instead of the
+  deprecated v0 equivalents. The migration remains reversible by disabling the gates.
+  
+- `receiver/azure_monitor`: Log the delay between Azure metric data point timestamps and collection time at debug level. (#51297)
+- `receiver/datadog`: Support traces in the Datadog v1 format, as forwarded by the Datadog Agent to `/api/v0.2/traces` and on a new, opt-in `/v1.0/traces` endpoint. (#52181)
+  Enable the `/v1.0/traces` endpoint with `traces.enable_v1_endpoint`.
+  Setting `disable-convert-traces` on the Datadog Agent is no longer needed to send traces to the receiver as an additional endpoint.
+  
+- `receiver/docker_stats`: Add `container_labels_to_resource_attributes` to record matching container labels as `container.label.<key>` resource attributes. (#38131)
+- `receiver/docker_stats`: Declare Windows a supported platform and document which metrics are unavailable there. (#52645)
+- `receiver/fluent_forward`: Add `max_connections` to configure the connection limit. (#51518)
+  `max_connections` defaults to 100, the previous hardcoded limit.
+  
+- `receiver/k8s_cluster`: Add opt-in collection of `k8s.container` metrics for sidecar, init and ephemeral containers. (#42571)
+- `receiver/kafka`: Add partition data-wait, in-flight record, and processing-stage duration metrics for independent processing. (#53176)
+- `receiver/kubelet_stats`: Promote `k8s.pod.cpu.time` and `k8s.node.cpu.time` to beta stability and align them with Semantic Conventions v1.44.0. (#50728)
+- `receiver/kubelet_stats`: Add `receiver.kubelet_stats.cpuUtilizationRounding` alpha feature gate that removes excessive float64 precision from pod and container CPU utilization metrics. (#47988)
+  When enabled, `k8s.{pod,container}.cpu.node.utilization`, `k8s.{pod,container}.cpu_limit_utilization`
+  and `k8s.{pod,container}.cpu_request_utilization` are computed from integer nanocore values and rounded
+  to the significant digits justified by the inputs.
+  
+- `receiver/kubelet_stats`: Emit `container.memory.usage`, `container.memory.available`, `container.memory.rss` and `container.memory.working_set` as UpDownCounters following the release candidate semantic conventions, behind feature gates. (#50728)
+  Enable with the `receiver.kubelet_stats.EmitV1K8sConventions` and `receiver.kubelet_stats.DontEmitV0K8sConventions` feature gates.
+  
+- `receiver/mysql`: Add `mysql.blocking.blocker.details` and `mysql.blocking.blocker.count` attributes to `db.server.query_sample`, surfacing concurrent InnoDB row-lock blockers for a sampled session. (#51307)
+- `receiver/mysql`: Add `mysql.table.auto_increment.limit`, `mysql.table.auto_increment.usage`, and `mysql.table.auto_increment.utilization` metrics to track how close a table's auto-increment column is to its integer range limit. (#52287)
+- `receiver/prometheus`: Add experimental OpenMetrics 2.0 scraping support behind the `receiver.prometheus.EnableOpenMetrics2` alpha feature gate and add `OpenMetricsText2.0.0` to supported `scrape_protocols`. (#53280)
+- `receiver/prometheus_remote_write`: Adds an alpha feature gate `receiver.prometheus_remote_write.disableJobSplit` to map the `job` label directly to `service.name` without splitting, aligning with the `prometheusreceiver`. (#52626)
+- `receiver/redfish`: Add `tls` server setting to support client certificate authentication (mTLS). (#52499)
+- `receiver/snmp`: Add optional UDP SNMP trap reception as logs. (#32358)
+  Logs support is in development. SNMPv3 informs are not supported.
+- `receiver/sql_server`: Add `sqlserver.workload_group.name` attribute to `sqlserver.lock.wait.count` and `sqlserver.resource_pool.name` attribute to `sqlserver.memory.usage`, so data points reported per Resource Governor workload group/resource pool are distinguishable. (#52680)
+- `receiver/sql_server`: Add `sqlserver.thread_pool.task.count` metric, reporting scheduler task-queueing state. (#52413)
+  This metric is disabled by default.
+- `receiver/sql_server`: Add `sqlserver.wait.start_time` attribute to `db.server.query_sample` event to capture the timestamp when the current wait started. (#52460)
+- `receiver/statsd`: Reduce allocations when parsing metrics (#53285)
+- `receiver/syslog`: Add `allow_rfc3339_timestamp` and `allow_second_fractions` options for parsing RFC 3339 and fractional-second timestamps in RFC 3164 messages. (#49040)
+- `receiver/vcenter`: Add host, datastore and virtual machine state metrics (#47176)
+  The following metrics are added and disabled by default:
+  - `vcenter.host.power.status`
+  - `vcenter.host.connection.status`
+  - `vcenter.host.uptime`
+  - `vcenter.host.alarm.count`
+  - `vcenter.datastore.maintenance.status`
+  - `vcenter.datastore.alarm.count`
+  - `vcenter.vm.power.status`
+  
+- `receiver/webhook_event`: Reject `hmac_signature.secret` values shorter than 14 bytes at startup when the collector runs in FIPS 140-3 mode. (#52511)
+  FIPS 140-3 requires HMAC keys of at least 112 bits. A collector built with the Go FIPS module and run with
+  `GODEBUG=fips140=only` panics on the first signed request when the secret is shorter, and `GODEBUG=fips140=on`
+  marks the process as non-compliant. The receiver now fails configuration validation in FIPS mode instead.
+  Nothing changes outside FIPS mode.
+  
+- `scraper/hardware`: Add hardwarescraper -- adds Linux hardware temperature metrics from hwmon (#41269)
+
+### 🧰 Bug fixes 🧰
+
+- `cmd/opampsupervisor`: Report an interrupted remote configuration application as FAILED with its original hash after a Supervisor restart. (#52300)
+  With automatic_config_rollback enabled, a last working configuration is used on restart if available.
+- `cmd/opampsupervisor`: Regenerate persistent state instead of panicking when the state file is empty, `null`, or `{}` (#52720)
+- `connector/span_metrics`: Start new cumulative `duration` histogram series at zero, as `calls` already does, so `rate()` and `increase()` count a series' first batch of spans. (#52354)
+  On the first cumulative flush of a new explicit or exponential histogram series the connector now reports
+  a zero count, sum and bucket counts. The accumulated values are reported from the next flush on.
+  Series that come back after `metrics_expiration` or `series_expiration` removed them are new series and start at zero again.
+  Exemplars collected before the first flush are no longer attached to the zero point. They are reported
+  with the next data point, which holds the observations they belong to. This also applies to `calls`.
+  A new series is not removed by `series_expiration` before it has reported its accumulated values once.
+  Delta temporality is not affected.
+  
+- `exporter/clickhouse`: Skip metrics with an unset or unsupported type instead of failing, and retrying, the whole metrics request. (#52365)
+- `exporter/datadog`: Apply hostname_detection_timeout to GCP hostname and cluster name detection. (#52791)
+- `exporter/file`: Apply `compression_params.level` when the `exporter.file.nativeCompression` feature gate is disabled; an unset level now uses the zstd default level under the feature gate. (#51516)
+- `exporter/file`: Write `text_encoding` output newline-delimited instead of length-prefixed when native compression is enabled, so the decompressed file is plain text. (#49328)
+  Applies under the `exporter.file.nativeCompression` feature gate to encodings that support stream decoding.
+  Other encodings keep length-prefix framing.
+  
+- `exporter/load_balancing`: Route metrics without `service.name` by a hash of their resource attributes with `routing_key: service`, instead of dropping them. (#52505)
+- `exporter/load_balancing`: Keep routing data while exporters for new backends are created and started. (#8843)
+  Bound each exporter start with a 5s timeout, and leave backends that failed to start out of the hash ring.
+  Shutdown can still block on a hanging exporter. 
+  
+- `exporter/prometheus`: Honor the escaping scheme of the selected scrape format instead of inheriting it from unsupported formats, aligning with the [specification for content negotiation and translation strategy](https://opentelemetry.io/docs/specs/otel/metrics/sdk_exporters/prometheus/#interaction-with-translation-strategy). (#52665)
+  With `NoUTF8EscapingWithSuffixes` or `NoTranslation`, names are now underscore-escaped when the selected format has no escaping parameter.
+  Prometheus scrapes requesting text format 1.0.0 with `escaping=allow-utf-8` preserve UTF-8 names without enabling OpenMetrics.
+  
+- `exporter/prometheus`: Preserve the zero threshold when converting exponential histograms to Prometheus native histograms. (#52834)
+- `exporter/prometheus_remote_write`: Release the encoding buffers and translated time series of a request before it is sent, so that a request waiting for the endpoint or between retries holds only its compressed payload. (#52809)
+- `exporter/prometheus_remote_write`: Sort native histograms by timestamp in ascending order when assembling remote-write v1 and v2 requests. (#52944)
+- `exporter/prometheus_remote_write`: Drop a write-ahead log batch rejected by the remote endpoint when `retry_on_failure` is enabled, instead of re-sending it forever. (#53040)
+- `exporter/prometheus_remote_write`: Drop explicit histogram data points without a sum instead of converting them to NHCB with a zero sum when `convert_explicit_histograms_to_nhcb` is enabled. (#53042)
+- `extension/cfgarden_observer`: Reject a non-positive `refresh_interval`, or a non-positive `cache_sync_interval` when `include_app_labels` is enabled, at config validation instead of panicking at runtime. (#53106)
+- `extension/k8s_leader_elector`: Reject invalid lease timing settings during configuration validation. (#52966)
+- `extension/k8s_observer`: Fix goroutine and ticker leak in EndpointsWatcher on shutdown (#52292)
+- `extension/remotetap`: Serve the UI on the configured endpoint instead of returning 404 on every path. (#52854)
+- `pkg/faro`: Do not set empty `service.version` and `deployment.environment.name` resource attributes when the Faro `meta.app` version or environment is empty. (#53146)
+- `pkg/fileconsumer`: Return an error for a `poll_interval` of zero or less instead of panicking at startup in the `filelog` and `otlp_json_file` receivers. (#53095)
+- `pkg/stanza`: Limit memory used by the TCP input with `one_log_per_packet` enabled to `max_log_size` per connection. (#53022)
+- `pkg/translator/prometheusremotewrite`: Preserve the zero threshold when converting exponential histograms to Prometheus remote-write v1 and v2 native histograms. (#52834)
+- `pkg/translator/prometheusremotewrite`: Align Exponential Histogram NoRecordedValue staleness marker with the specification. (#52939)
+  Exponential histogram staleness markers (`NoRecordedValue`) now leave `Count`, `ZeroCount`, and
+  bucket spans/deltas empty instead of setting `CountInt` to `value.StaleNaN` and populating
+  buckets.
+  
+- `pkg/translator/prometheusremotewrite`: Export `otel_scope_schema_url` and enforce OpenTelemetry specification rules for scope attribute collisions. (#52938)
+- `pkg/translator/prometheusremotewrite`: Attach exemplars to classic histogram _bucket series in FromMetricsV2 to align with the OpenTelemetry specification and FromMetrics. (#52941)
+- `pkg/translator/prometheusremotewrite`: Enforce trace_id and span_id precedence over colliding filtered_attributes on exemplars in FromMetrics. (#52941)
+- `pkg/translator/prometheusremotewrite`: Drop exemplars on Gauges and non-monotonic Sums in FromMetricsV2 to align with the OpenTelemetry specification and FromMetrics. (#52941)
+- `processor/k8s_attributes`: Evict stale cache entries when a Kubernetes object is deleted and recreated with the same name and the informer delivers it as a single update event. (#53160)
+  Previously the entry for the old UID stayed in the Pod, ReplicaSet, Deployment, StatefulSet, DaemonSet, Job,
+  CronJob and HorizontalPodAutoscaler caches until the collector restarted. Old pods still go through the
+  delete grace period.
+  
+- `processor/log_dedup`: Perform the final flush in Shutdown using the context the host supplies, so the export honors any shutdown deadline (#52740)
+- `processor/log_dedup`: Release metadata combinations after each flush so `metadata_cardinality_limit` no longer permanently rejects new combinations and idle combinations no longer hold memory. (#53053)
+- `processor/remotetap`: Run the WebSocket handshake outside FIPS 140-3 strict enforcement so clients can connect when the collector runs with `GODEBUG=fips140=only`. (#53166)
+  RFC 6455 derives the `Sec-WebSocket-Accept` header with SHA-1, which strict mode refuses, so the handshake panicked and clients saw a bad status.
+  
+- `processor/resource_detection`: The `env` detector keeps a literal `+` in `OTEL_RESOURCE_ATTRIBUTES` values instead of decoding it as a space. (#53094)
+- `processor/resource_detection`: Fix the `ibmcloud_vpc` detector returning no attributes on IBM Cloud VPC instances, whose metadata service answers the token request with HTTP 201. (#50895)
+- `processor/span_pruning`: Clamp negative durations of unfinished spans to zero so they no longer hide genuinely slow spans from outlier detection. (#50981)
+- `processor/span_pruning`: Skip traces whose parent links form a cycle to avoid looping forever. (#52022)
+- `processor/transform`: Fix `set_semconv_span_name` handling of `_OTHER` HTTP and RPC methods and of a fully-qualified `rpc.method` combined with a deprecated `rpc.grpc.service`. (#52567)
+  An `_OTHER` `http.request.method` now produces the `HTTP` method in the span name.
+  For `semconvVersion` `1.39.0` and later, an `_OTHER` or missing `rpc.method` now produces `{rpc.system.name}` as the span name, and a fully-qualified `rpc.method` is no longer prefixed with the service.
+  
+- `receiver/aws_cloudwatch`: Fix a crash in the logs receiver when the STS call that looks up the AWS account ID fails (#50961)
+  Logs are still collected without the `cloud.account.id` resource attribute if the lookup fails.
+  
+- `receiver/azure_event_hub`: Retry with backoff instead of failing startup when the Event Hub is misconfigured and distributed consumption is disabled. (#51217)
+- `receiver/azure_monitor`: Avoid invalid metric namespace discovery requests when multiple services are configured. (#50658)
+- `receiver/azure_monitor`: Use the correct Azure cloud endpoint when scraping Azure Monitor with the Batch API. (#53306)
+- `receiver/docker_stats`: Fix container.state.status metric to report all container states including paused and non-running containers. (#52591)
+  Enabling this metric adds a full `ContainerList(All: true)` call per scrape, which may have non-trivial cost on hosts with very high container counts.
+  
+- `receiver/host_metrics`: Include the invalid scraper key and validation reason in configuration errors. (#52963)
+- `receiver/journald`: Do not lose journal entries when the collector shuts down while an entry is being delivered. (#51794)
+- `receiver/k8s_events`: Avoid closing storage client and telemetry on temporary leader election loss (#53088)
+- `receiver/k8s_events`: Restart the watch with backoff when the watch channel closes instead of stopping permanently, keep the persisted resourceVersion unless it expired, and log non-410 watch error events instead of forwarding them as events. (#43928)
+- `receiver/k8s_objects`: Restart the watch with backoff when the watch channel closes instead of stopping permanently, and keep the persisted resourceVersion unless it expired. (#43928)
+  `ERROR` watch events other than 410 Gone are no longer emitted as log records; they are logged by the collector at warn level.
+- `receiver/memcached`: Fix `memcached.operation_hit_ratio` reporting the miss ratio instead of the hit ratio (#49470)
+  The arguments passed to the hit-ratio helper were swapped relative to its
+  parameters, so the metric emitted misses / (hits + misses) rather than
+  hits / (hits + misses).
+  
+- `receiver/mongodb`: `mongodb.flushes.rate` now reads the WiredTiger checkpoint count on MongoDB 7.0 and earlier instead of failing every scrape. (#51193)
+- `receiver/oracledb`: Report errors that occur while reading query results instead of returning partial metrics, and always close the query results. (#49705)
+- `receiver/otlp_json_file`: Prevent a panic when reading invalid profiles JSON and continue processing subsequent records. (#53290)
+- `receiver/prometheus_remote_write`: Fix data race and panic when accessing metrics after ConsumeMetrics (#52819)
+  Calculate dataPointCount prior to ConsumeMetrics to adhere to the consumer ownership contract.
+- `receiver/prometheus_remote_write`: Drop labels with empty values instead of turning them into empty attributes. (#52829)
+  A series that carries a label with an empty value is still accepted: the label is treated as
+  absent, so it no longer becomes an attribute with an empty value.
+  
+- `receiver/prometheus_remote_write`: Reject remote-write 2.0 series and exemplars referencing non-UTF-8 symbols with `400 Bad Request`. (#53274)
+- `receiver/prometheus_remote_write`: Reject metadata-only `TimeSeries` entries with `400 Bad Request` and skip metric translation for sample-less `target_info` and non-histogram series, as well as histogram-less histogram series. (#53274)
+- `receiver/prometheus_remote_write`: Reject remote-write 2.0 requests containing invalid exemplar label references with `400 Bad Request` and attach exemplars to gauge data points. (#50340)
+- `receiver/prometheus_remote_write`: Refuse series whose label set carries an empty label name, and stop emitting attributes with an empty key. (#52864)
+  An empty label name cannot become an attribute key: a series carrying one is refused, and an
+  exemplar label carrying one is dropped.
+  
+- `receiver/prometheus_remote_write`: Forward valid translated metrics when a remote-write 2.0 request contains partially invalid data and do not count exemplars on refused series or dropped native histograms in `X-Prometheus-Remote-Write-Exemplars-Written`. (#50340)
+- `receiver/prometheus_remote_write`: Fail the request with HTTP 400 for native histograms whose first bucket span starts at the minimum int32 offset, which were previously accepted although Prometheus considers them invalid. (#52948)
+- `receiver/prometheus_remote_write`: Report zero items written in response headers on decode and downstream consumer errors, and defer resource cache updates until downstream consumption succeeds. (#50340)
+- `receiver/prometheus_simple`: Re-read the Kubernetes service account token on each scrape when `use_service_account` is enabled, so rotated tokens keep working. (#52601)
+- `receiver/prometheus_simple`: Use the same scrape defaults as the `prometheus` receiver instead of zero values. (#42031)
+  Scrapes now fall back to the Prometheus text format for targets that send no Content-Type,
+  follow redirects, request gzip compression, and enable HTTP/2.
+  
+- `receiver/prometheus_simple`: Reject an `endpoint` that contains a scheme or path at configuration validation instead of failing collector start with "is not a valid hostname". (#52617)
+- `receiver/saphana`: Fix `saphana.backup.latest` reporting a negative age due to reversed `seconds_between` arguments. (#51459)
+- `receiver/sql_server`: Fix `sqlserver.memory.page.count` never recording its `target` data point. (#52699)
+  Caused by a `Target pages` counter name casing mismatch.
+- `receiver/statsd`: Fix `otelcol_receiver_received_statsd_metrics{parse_success="false"}` reporting 1 per 100 parse failures instead of the actual count. (#53344)
+  Pending parse success and failure counts are now also reported on every aggregation interval.
+  Before, counts below 100 waited for the next 100th line and were lost on shutdown.
+  
+- `receiver/statsd`: Fix collector shutdown hanging when the receiver uses the TCP transport. (#53232)
+  The TCP server reported its normal stop as a fatal error, which blocks collector shutdown.
+- `receiver/vcenter`: Report hosts in standby with `power_state` set to `standby` instead of `unknown` (#50933)
+  vSphere reports this power state as `standBy`, which was not matched, so hosts in standby were counted as `unknown`
+  in `vcenter.datacenter.host.count`.
+  
+- `receiver/vcenter`: Reuse the vSphere session when the user cannot validate sessions or the endpoint is an ESXi host, instead of logging in again on every scrape. (#52202)
+
+<!-- previous-version -->
+
 ## v1.4.1/v0.165.1
 
 ### 🧰 Bug fixes 🧰
