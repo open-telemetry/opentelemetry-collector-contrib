@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/netip"
 
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/processor"
 	"go.opentelemetry.io/otel/attribute"
@@ -23,6 +24,9 @@ type Config interface {
 
 // GeoIPProvider defines methods for obtaining the geographical location based on the provided IP address.
 type GeoIPProvider interface {
+	// Start prepares the provider before lookups, for example by downloading a database.
+	// It is called when the processor starts.
+	Start(context.Context, component.Host) error
 	// Location returns a set of attributes representing the geographical location for the given IP address. It requires a context for managing request lifetime.
 	Location(context.Context, netip.Addr) (attribute.Set, error)
 	// Close releases any resources held by the provider. It should be called when the

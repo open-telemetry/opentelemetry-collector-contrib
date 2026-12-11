@@ -10,7 +10,7 @@ import (
 )
 
 // GenerateLocalDB generates *.mmdb databases files given a source directory data. It uses the writer functionality provided by MaxMind-Db/pkg/writer
-func GenerateLocalDB(t *testing.T, sourceData string) string {
+func GenerateLocalDB(t testing.TB, sourceData string) string {
 	tmpDir := t.TempDir()
 
 	w, err := writer.New(sourceData, tmpDir)

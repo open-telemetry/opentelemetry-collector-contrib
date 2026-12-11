@@ -10,6 +10,7 @@ import (
 	"net/netip"
 
 	"github.com/oschwald/geoip2-golang/v2"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/otel/attribute"
 
 	conventions "github.com/open-telemetry/opentelemetry-collector-contrib/processor/geoipprocessor/internal/convention"
@@ -56,6 +57,11 @@ func (g *maxMindProvider) Location(_ context.Context, ipAddress netip.Addr) (att
 	default:
 		return attribute.Set{}, fmt.Errorf("%w type: %s", errUnsupportedDB, g.geoReader.Metadata().DatabaseType)
 	}
+}
+
+// Start implements provider.GeoIPProvider. This is a no-op since database is opened at creation.
+func (*maxMindProvider) Start(context.Context, component.Host) error {
+	return nil
 }
 
 // Close unmaps the geo database file from virtual memory and returns the

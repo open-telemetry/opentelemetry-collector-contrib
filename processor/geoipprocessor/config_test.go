@@ -40,7 +40,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				Context: resource,
 				Providers: map[string]provider.Config{
-					"maxmind": &maxmind.Config{DatabasePath: "/tmp/db"},
+					"maxmind": newMaxMindConfig(),
 				},
 				Attributes:        defaultAttributes,
 				ErrorMode:         ottl.PropagateError,
@@ -52,7 +52,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				Context: record,
 				Providers: map[string]provider.Config{
-					"maxmind": &maxmind.Config{DatabasePath: "/tmp/db"},
+					"maxmind": newMaxMindConfig(),
 				},
 				Attributes:        defaultAttributes,
 				ErrorMode:         ottl.PropagateError,
@@ -76,7 +76,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				Context: resource,
 				Providers: map[string]provider.Config{
-					"maxmind": &maxmind.Config{DatabasePath: "/tmp/db"},
+					"maxmind": newMaxMindConfig(),
 				},
 				Attributes:        []attribute.Key{"client.address", "source.address", "custom.address"},
 				ErrorMode:         ottl.PropagateError,
@@ -88,7 +88,7 @@ func TestLoadConfig(t *testing.T) {
 			expected: &Config{
 				Context: resource,
 				Providers: map[string]provider.Config{
-					"maxmind": &maxmind.Config{DatabasePath: "/tmp/db"},
+					"maxmind": newMaxMindConfig(),
 				},
 				Attributes:        defaultAttributes,
 				ErrorMode:         ottl.IgnoreError,
@@ -127,6 +127,13 @@ func TestLoadConfig(t *testing.T) {
 			assert.Equal(t, tt.expected, cfg)
 		})
 	}
+}
+
+// newMaxMindConfig returns the default maxmind provider config with database_path /tmp/db.
+func newMaxMindConfig() *maxmind.Config {
+	cfg := (&maxmind.Factory{}).CreateDefaultConfig().(*maxmind.Config)
+	cfg.DatabasePath = "/tmp/db"
+	return cfg
 }
 
 func TestLoadConfig_InvalidProviderKey(t *testing.T) {
