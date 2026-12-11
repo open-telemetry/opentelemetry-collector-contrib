@@ -1,5 +1,5 @@
 change_type: bug_fix
 component: pkg/stanza
-note: Exclude files with invalid ordering keys before applying the file limit.
+note: Fix `ordering_criteria` selecting files whose regex capture fails to parse, which could cause `top_n` to pick an invalid file over a valid one.
 issues: [53946]
 change_logs: [user]
