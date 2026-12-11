@@ -748,6 +748,54 @@ The total wait time of the summarized timed events.
 | digest | Digest. | Any Str | Recommended | - |
 | digest_text | Text before digestion. | Any Str | Recommended | - |
 
+### mysql.table.auto_increment.limit
+
+The maximum value the auto_increment column can hold for a given table, based on its declared integer type and signedness. Reported as a double; values above 2^53 (the largest BIGINT UNSIGNED values) may be off by a small amount due to floating-point precision.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Double | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| table | Table name for event or process. | Any Str | Recommended | - |
+| schema | The schema of the object. | Any Str | Recommended | - |
+| mysql.column.name | The name of the table column. | Any Str | Recommended | - |
+
+### mysql.table.auto_increment.usage
+
+The current auto_increment value for a given table. Reported as a double; values above 2^53 (the largest BIGINT UNSIGNED values) may be off by a small amount due to floating-point precision.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Double | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| table | Table name for event or process. | Any Str | Recommended | - |
+| schema | The schema of the object. | Any Str | Recommended | - |
+| mysql.column.name | The name of the table column. | Any Str | Recommended | - |
+
+### mysql.table.auto_increment.utilization
+
+The fraction of the auto_increment column's integer range currently in use for a given table, between 0 and 1.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| 1 | Gauge | Double | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| table | Table name for event or process. | Any Str | Recommended | - |
+| schema | The schema of the object. | Any Str | Recommended | - |
+| mysql.column.name | The name of the table column. | Any Str | Recommended | - |
+
 ### mysql.table.average_row_length
 
 The average row length in bytes for a given table.
@@ -942,8 +990,10 @@ This provides real-time visibility into active queries, helping users monitor da
 | mysql.query_plan | The query plan for the statement, if available. | Any Str | - |
 | mysql.query_plan.hash | This attribute is set to the same value as mysql.events_statements_summary_by_digest.digest (query digest) by design. | Any Str | - |
 | mysql.event_id | The thread associated with the event and the thread current event number when the event starts. | Any Int | - |
+| mysql.wait_event.type | Top-level wait classification derived from the second path segment of the wait event name ('io', 'lock', 'synch'), or 'CPU'/'User sleep'/'other' when not actually waiting. Paired with mysql.wait_event.name. | Any Str | - |
+| mysql.wait_event.name | Detailed wait breakdown -- the wait event name with its category segment stripped (e.g. 'table/sql/handler', 'mutex/innodb/checkpoint_state'), or 'CPU'/'User sleep'/'other' when not actually waiting. Paired with mysql.wait_event.type. Distinct from mysql.wait_type, which reports the raw, unprocessed event name and is unchanged. | Any Str | - |
 | mysql.wait_type | The name of the instrument that produced the event. | Any Str | - |
-| mysql.session.status | Simplified session status, either 'waiting', 'running' or 'other'. | Any Str | - |
+| mysql.session.status | Simplified session status, either 'waiting', 'running', 'idle_blocker' or 'other'. 'idle_blocker' marks a session that is idle itself but holds a row lock another session is waiting on; such sessions are sampled only so the blocker can be identified, and are not executing work. | Any Str | - |
 | mysql.session.id | The unique identifier for the session associated with the event. | Any Int | - |
 | mysql.events_statements_current.timer_wait | Elapsed time the current statement has been executing, in seconds. | Any Double | - |
 | mysql.events_waits_current.timer_wait | Timing information for the event, indicating elapsed time the event waited in seconds. | Any Double | - |
@@ -951,6 +1001,14 @@ This provides real-time visibility into active queries, helping users monitor da
 | client.port | TCP port used by the client. | Any Int | - |
 | network.peer.address | IP address of the peer client. | Any Str | - |
 | network.peer.port | TCP port used by the peer client. | Any Int | - |
+| mysql.client.name | The client driver's self-reported identity at connection time, e.g. "MySQL Connector/J" or "libmysql". Empty if the client reported no connect attributes or the connect-attrs feature is disabled server-side. | Any Str | - |
+| mysql.blocking.blocker.count | The number of concurrent InnoDB row-lock blockers currently holding a lock this session is waiting on. 0 indicates the session is not currently blocked, but also covers engines where blocking isn't measured (MariaDB, MySQL <8.0.14) -- an int can't carry that case separately. Check mysql.blocking.blocker.details to tell the two apart. | Any Int | - |
+| mysql.blocking.blocker.details | A JSON array of {thread_id, session_id} tuples, one per concurrent InnoDB row-lock blocker for this session. Unordered. session_id is null when that blocker could not be resolved (e.g. it disconnected between reads). "[]" when measured and not blocked, empty string when blocking isn't measurable on this engine/version (MariaDB, MySQL <8.0.14). | Any Str | - |
+| mysql.blocking.start_time | UTC timestamp (RFC3339) of when the statement that is waiting on a lock started, which is at or before the lock wait itself began. Empty string when not blocked, when blocking isn't measurable on this engine/version, or when the value could not be resolved to a plausible timestamp. For elapsed wait time, use mysql.events_statements_current.timer_wait on the same event. | Any Str | - |
+| mysql.blocking.lock.mode | The InnoDB mode of the lock this session is waiting to acquire (e.g. X, S, X,REC_NOT_GAP, IX). Empty string when not blocked or when blocking isn't measurable on this engine/version. | Any Str | - |
+| mysql.blocking.lock.type | The kind of lock resource this session is waiting on (RECORD or TABLE). Empty string when not blocked or when blocking isn't measurable on this engine/version. | Any Str | - |
+| mysql.blocking.object.schema | The schema of the table whose lock this session is waiting on. Empty string when not blocked or when blocking isn't measurable on this engine/version. | Any Str | - |
+| mysql.blocking.object.name | The name of the table whose lock this session is waiting on. Empty string when not blocked or when blocking isn't measurable on this engine/version. | Any Str | - |
 
 ### db.server.top_query
 

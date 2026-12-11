@@ -56,6 +56,13 @@ func (rb *ResourceBuilder) SetCloudRegion(val string) {
 	}
 }
 
+// SetCloudResourceID sets provided value as "cloud.resource_id" attribute.
+func (rb *ResourceBuilder) SetCloudResourceID(val string) {
+	if rb.config.CloudResourceID.Enabled {
+		rb.res.Attributes().PutStr("cloud.resource_id", val)
+	}
+}
+
 // SetFaasInstance sets provided value as "faas.instance" attribute.
 func (rb *ResourceBuilder) SetFaasInstance(val string) {
 	if rb.config.FaasInstance.Enabled {
@@ -85,9 +92,9 @@ func (rb *ResourceBuilder) SetGcpCloudRunJobExecution(val string) {
 }
 
 // SetGcpCloudRunJobTaskIndex sets provided value as "gcp.cloud_run.job.task_index" attribute.
-func (rb *ResourceBuilder) SetGcpCloudRunJobTaskIndex(val string) {
+func (rb *ResourceBuilder) SetGcpCloudRunJobTaskIndex(val int64) {
 	if rb.config.GcpCloudRunJobTaskIndex.Enabled {
-		rb.res.Attributes().PutStr("gcp.cloud_run.job.task_index", val)
+		rb.res.Attributes().PutInt("gcp.cloud_run.job.task_index", val)
 	}
 }
 

@@ -59,6 +59,12 @@ func TestCloudTrailLogUnmarshaler_UnmarshalAWSLogs_Valid(t *testing.T) {
 			outputLogsFile: "cloudtrail_log_cw_reordered_expected.yaml",
 			userIDFeature:  true,
 		},
+		{
+			name:           "Valid with null entries in resources",
+			inputLogsFile:  "cloudtrail_log_null_resource.json",
+			outputLogsFile: "cloudtrail_log_null_resource_expected.yaml",
+			userIDFeature:  false,
+		},
 	}
 
 	for _, test := range tests {
@@ -438,7 +444,7 @@ func TestRPCAttributeFeatureGates(t *testing.T) {
 		wantMethod     string
 	}{
 		{
-			name:           "default: only v0 attributes",
+			name:           "neither gate enabled: only v0 attributes",
 			wantSystem:     true,
 			wantService:    true,
 			wantSystemName: false,
@@ -463,14 +469,16 @@ func TestRPCAttributeFeatureGates(t *testing.T) {
 		},
 	}
 
+	origEmitV1 := metadata.ExtensionEncodingAwslogsencodingEmitV1RPCConventionsFeatureGate.IsEnabled()
+	origDontEmitV0 := metadata.ExtensionEncodingAwslogsencodingDontEmitV0RPCConventionsFeatureGate.IsEnabled()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			registry := featuregate.GlobalRegistry()
 			require.NoError(t, registry.Set(metadata.ExtensionEncodingAwslogsencodingEmitV1RPCConventionsFeatureGate.ID(), tt.emitV1))
 			require.NoError(t, registry.Set(metadata.ExtensionEncodingAwslogsencodingDontEmitV0RPCConventionsFeatureGate.ID(), tt.dontEmitV0))
 			t.Cleanup(func() {
-				require.NoError(t, registry.Set(metadata.ExtensionEncodingAwslogsencodingEmitV1RPCConventionsFeatureGate.ID(), true))
-				require.NoError(t, registry.Set(metadata.ExtensionEncodingAwslogsencodingDontEmitV0RPCConventionsFeatureGate.ID(), false))
+				require.NoError(t, registry.Set(metadata.ExtensionEncodingAwslogsencodingEmitV1RPCConventionsFeatureGate.ID(), origEmitV1))
+				require.NoError(t, registry.Set(metadata.ExtensionEncodingAwslogsencodingDontEmitV0RPCConventionsFeatureGate.ID(), origDontEmitV0))
 			})
 
 			u := NewCloudTrailLogUnmarshaler(component.BuildInfo{Version: "test"}, false)

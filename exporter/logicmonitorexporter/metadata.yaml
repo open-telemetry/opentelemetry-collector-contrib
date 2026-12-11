@@ -4,11 +4,10 @@ display_name: LogicMonitor Exporter
 status:
   class: exporter
   stability:
-    alpha: [traces, logs]
+    unmaintained: [traces, logs]
   distributions: [contrib]
   codeowners:
-    active: [bogdandrutu, avadhut123pisal]
-    emeritus: [khyatigandhi6]
+    emeritus: [khyatigandhi6, avadhut123pisal, bogdandrutu]
 
 sending_queue:
   support: default
@@ -18,5 +17,5 @@ tests:
     endpoint: https://company.logicmonitor.com/rest
     api_token:
       access_id: "accessid"
-      access_key: "accesskey"
+      access_key: "access-key-at-least-14-bytes"
   expect_consumer_error: true

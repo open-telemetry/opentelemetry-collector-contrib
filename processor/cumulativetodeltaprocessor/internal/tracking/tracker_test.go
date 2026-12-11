@@ -411,6 +411,106 @@ func TestMetricTracker_ConvertExponentialHistogramResetRecovery(t *testing.T) {
 	assert.InDelta(t, 150.0, out.ExponentialHistogramPoint.Sum, 1e-9)
 }
 
+func TestMetricTracker_ConvertExponentialHistogramNaNSum(t *testing.T) {
+	miExpHist := MetricIdentity{
+		Resource:               pcommon.NewResource(),
+		InstrumentationLibrary: pcommon.NewInstrumentationScope(),
+		MetricType:             pmetric.MetricTypeExponentialHistogram,
+		MetricName:             "exp_hist",
+		Attributes:             pcommon.NewMap(),
+	}
+
+	now := pcommon.NewTimestampFromTime(time.Now())
+	point := func(count uint64, sum float64) MetricPoint {
+		return MetricPoint{
+			Identity: miExpHist,
+			Value: ValuePoint{
+				ObservedTimestamp: now,
+				ExponentialHistogramValue: &ExponentialHistogramPoint{
+					Count: count,
+					Sum:   sum,
+					Scale: 0,
+					Positive: ExponentialBuckets{
+						Offset:       0,
+						BucketCounts: []uint64{count},
+					},
+				},
+			},
+		}
+	}
+
+	m := NewMetricTracker(t.Context(), zap.NewNop(), 0, InitialValueKeep)
+
+	for _, tc := range []struct {
+		name          string
+		count         uint64
+		sum           float64
+		expectedCount uint64
+		expectedSum   float64
+	}{
+		{name: "initial point", count: 10, sum: 1000, expectedCount: 10, expectedSum: 1000},
+		{name: "NaN sum gives a zero delta sum", count: 20, sum: math.NaN(), expectedCount: 10, expectedSum: 0},
+		{name: "next sum is diffed against the sum before the NaN", count: 30, sum: 1200, expectedCount: 10, expectedSum: 200},
+		{name: "following sum is diffed as usual", count: 40, sum: 1300, expectedCount: 10, expectedSum: 100},
+	} {
+		out, valid, _ := m.Convert(point(tc.count, tc.sum))
+		require.True(t, valid, tc.name)
+		assert.Equal(t, tc.expectedCount, out.ExponentialHistogramPoint.Count, tc.name)
+		assert.InDelta(t, tc.expectedSum, out.ExponentialHistogramPoint.Sum, 1e-9, tc.name)
+	}
+}
+
+func TestMetricTracker_ConvertExponentialHistogramResetRecoveryNaNSum(t *testing.T) {
+	miExpHist := MetricIdentity{
+		Resource:               pcommon.NewResource(),
+		InstrumentationLibrary: pcommon.NewInstrumentationScope(),
+		MetricType:             pmetric.MetricTypeExponentialHistogram,
+		MetricName:             "exp_hist",
+		Attributes:             pcommon.NewMap(),
+	}
+
+	now := pcommon.NewTimestampFromTime(time.Now())
+	point := func(count uint64, sum float64) MetricPoint {
+		return MetricPoint{
+			Identity: miExpHist,
+			Value: ValuePoint{
+				ObservedTimestamp: now,
+				ExponentialHistogramValue: &ExponentialHistogramPoint{
+					Count: count,
+					Sum:   sum,
+					Scale: 0,
+					Positive: ExponentialBuckets{
+						Offset:       0,
+						BucketCounts: []uint64{count},
+					},
+				},
+			},
+		}
+	}
+
+	m := NewMetricTracker(t.Context(), zap.NewNop(), 0, InitialValueKeep)
+
+	m.Convert(point(100, 1000))
+	m.Convert(point(150, 1500))
+
+	// Reset frame omits Sum (NaN). It becomes the new baseline as-is.
+	_, valid, reason := m.Convert(point(10, math.NaN()))
+	require.False(t, valid)
+	assert.Equal(t, ReasonReset, reason)
+
+	// The baseline Sum is NaN, so there is nothing to diff against: the Sum delta is zero
+	// rather than the negative value a carried-forward pre-reset Sum would give.
+	out, valid, _ := m.Convert(point(25, 250))
+	require.True(t, valid)
+	assert.Equal(t, uint64(15), out.ExponentialHistogramPoint.Count)
+	assert.InDelta(t, 0.0, out.ExponentialHistogramPoint.Sum, 1e-9)
+
+	// The valid Sum is now the baseline, so the following delta is exact.
+	out, valid, _ = m.Convert(point(40, 400))
+	require.True(t, valid)
+	assert.InDelta(t, 150.0, out.ExponentialHistogramPoint.Sum, 1e-9)
+}
+
 func TestMetricTracker_ConvertHistogramResetRecoveryNaNSum(t *testing.T) {
 	miHist := MetricIdentity{
 		Resource:               pcommon.NewResource(),
@@ -539,6 +639,106 @@ func TestMetricTracker_ConvertExponentialHistogramPositiveBucketResetRecovery(t 
 	require.True(t, valid)
 	assert.Equal(t, uint64(2), out.ExponentialHistogramPoint.Count)
 	assert.InDelta(t, 20.0, out.ExponentialHistogramPoint.Sum, 1e-9)
+}
+
+func TestMetricTracker_ConvertExponentialHistogramZeroCountResetRecovery(t *testing.T) {
+	miExpHist := MetricIdentity{
+		Resource:               pcommon.NewResource(),
+		InstrumentationLibrary: pcommon.NewInstrumentationScope(),
+		MetricType:             pmetric.MetricTypeExponentialHistogram,
+		MetricName:             "exp_hist",
+		Attributes:             pcommon.NewMap(),
+	}
+
+	now := pcommon.NewTimestampFromTime(time.Now())
+	point := func(count, zeroCount uint64, posCounts []uint64) MetricPoint {
+		return MetricPoint{
+			Identity: miExpHist,
+			Value: ValuePoint{
+				ObservedTimestamp: now,
+				ExponentialHistogramValue: &ExponentialHistogramPoint{
+					Count:     count,
+					ZeroCount: zeroCount,
+					Scale:     0,
+					Positive: ExponentialBuckets{
+						Offset:       0,
+						BucketCounts: posCounts,
+					},
+				},
+			},
+		}
+	}
+
+	m := NewMetricTracker(t.Context(), zap.NewNop(), 0, InitialValueKeep)
+
+	// Initial baseline.
+	m.Convert(point(100, 90, []uint64{10}))
+
+	// Reset: count and buckets grow but zero count shrinks; stored as new baseline.
+	_, valid, reason := m.Convert(point(110, 10, []uint64{100}))
+	require.False(t, valid)
+	assert.Equal(t, ReasonReset, reason)
+
+	// Post-reset growth: must be diffed against the reset point, not the pre-reset baseline.
+	out, valid, _ := m.Convert(point(120, 15, []uint64{105}))
+	require.True(t, valid)
+	assert.Equal(t, uint64(10), out.ExponentialHistogramPoint.Count)
+	assert.Equal(t, uint64(5), out.ExponentialHistogramPoint.ZeroCount)
+	assert.Equal(t, []uint64{5}, out.ExponentialHistogramPoint.Positive.BucketCounts)
+}
+
+func TestMetricTracker_ConvertExponentialHistogramZeroCountWithThresholdIncrease(t *testing.T) {
+	miExpHist := MetricIdentity{
+		Resource:               pcommon.NewResource(),
+		InstrumentationLibrary: pcommon.NewInstrumentationScope(),
+		MetricType:             pmetric.MetricTypeExponentialHistogram,
+		MetricName:             "exp_hist",
+		Attributes:             pcommon.NewMap(),
+	}
+
+	now := pcommon.NewTimestampFromTime(time.Now())
+	point := func(count, zeroCount uint64, zeroThreshold float64, offset int32, posCounts []uint64) MetricPoint {
+		return MetricPoint{
+			Identity: miExpHist,
+			Value: ValuePoint{
+				ObservedTimestamp: now,
+				ExponentialHistogramValue: &ExponentialHistogramPoint{
+					Count:         count,
+					ZeroCount:     zeroCount,
+					ZeroThreshold: zeroThreshold,
+					Scale:         0,
+					Positive: ExponentialBuckets{
+						Offset:       offset,
+						BucketCounts: posCounts,
+					},
+				},
+			},
+		}
+	}
+
+	// Baseline has zero count 2 and buckets (1,2]=3, (2,4]=4. Raising the zero threshold
+	// to 2 folds the (1,2] bucket into the zero bucket, so the comparable zero count is 5.
+	baseline := func() MetricPoint { return point(9, 2, 0, 0, []uint64{3, 4}) }
+
+	t.Run("increase after folding is not a reset", func(t *testing.T) {
+		m := NewMetricTracker(t.Context(), zap.NewNop(), 0, InitialValueKeep)
+		m.Convert(baseline())
+
+		out, valid, _ := m.Convert(point(11, 6, 2, 1, []uint64{5}))
+		require.True(t, valid)
+		assert.Equal(t, uint64(2), out.ExponentialHistogramPoint.Count)
+		assert.Equal(t, uint64(1), out.ExponentialHistogramPoint.ZeroCount)
+		assert.Equal(t, []uint64{1}, out.ExponentialHistogramPoint.Positive.BucketCounts)
+	})
+
+	t.Run("decrease below folded zero count is a reset", func(t *testing.T) {
+		m := NewMetricTracker(t.Context(), zap.NewNop(), 0, InitialValueKeep)
+		m.Convert(baseline())
+
+		_, valid, reason := m.Convert(point(10, 4, 2, 1, []uint64{6}))
+		require.False(t, valid)
+		assert.Equal(t, ReasonReset, reason)
+	})
 }
 
 func TestMetricTracker_ConvertExponentialHistogramNegativeBucketResetRecovery(t *testing.T) {
@@ -679,7 +879,7 @@ func Test_metricTracker_sweeper(t *testing.T) {
 		assert.LessOrEqual(t, tr.maxStaleness, time.Since(staleBefore.AsTime()))
 	}
 	cancel()
-	for range sweepEvent { //nolint:revive
+	for range sweepEvent {
 	}
 	assert.True(t, closed.Load(), "Sweeper did not terminate.")
 }

@@ -17,7 +17,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	conventionsv138 "go.opentelemetry.io/otel/semconv/v1.38.0"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/awslogsencodingextension/internal/constants"
@@ -629,6 +629,9 @@ func (u *CloudTrailLogUnmarshaler) setLogAttributes(attrs pcommon.Map, record *C
 	if len(record.Resources) > 0 {
 		resourcesArray := attrs.PutEmptySlice("aws.resources")
 		for _, resource := range record.Resources {
+			if resource == nil {
+				continue
+			}
 			resourceMap := resourcesArray.AppendEmpty().SetEmptyMap()
 			if resource.AccountID != "" {
 				resourceMap.PutStr("account.id", resource.AccountID)

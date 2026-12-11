@@ -31,11 +31,27 @@ type itemRequest struct {
 }
 
 func itemRequestsSortFunc(a, b itemRequest) int {
-	comp := bytes.Compare(a.Action, b.Action)
+	comp := strings.Compare(canonicalJSON(a.Action), canonicalJSON(b.Action))
 	if comp == 0 {
-		return bytes.Compare(a.Document, b.Document)
+		return strings.Compare(canonicalJSON(a.Document), canonicalJSON(b.Document))
 	}
 	return comp
+}
+
+// canonicalJSON re-encodes raw with object keys sorted, so that sorting is not affected by the
+// non-deterministic key order of fields serialized from Go maps, such as dynamic_templates.
+func canonicalJSON(raw json.RawMessage) string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return string(raw)
+	}
+	canonical, err := json.Marshal(v)
+	if err != nil {
+		return string(raw)
+	}
+	return string(canonical)
 }
 
 func assertRecordedItems(t *testing.T, expected []itemRequest, recorder *bulkRecorder, assertOrder bool) { //nolint:unparam
@@ -170,7 +186,11 @@ func (r *bulkRecorder) countItems() (count int) {
 }
 
 func newESTestServer(t *testing.T, bulkHandler bulkHandler) *httptest.Server {
-	return newESTestServerBulkHandlerFunc(t, handleErr(func(w http.ResponseWriter, req *http.Request) error {
+	return newESTestServerWithVersion(t, currentESVersion, bulkHandler)
+}
+
+func newESTestServerWithVersion(t *testing.T, version string, bulkHandler bulkHandler) *httptest.Server {
+	return newESTestServerBulkHandlerFunc(t, version, handleErr(func(w http.ResponseWriter, req *http.Request) error {
 		tsStart := time.Now()
 		var items []itemRequest
 
@@ -208,7 +228,7 @@ func newESTestServer(t *testing.T, bulkHandler bulkHandler) *httptest.Server {
 	}))
 }
 
-func newESTestServerBulkHandlerFunc(t *testing.T, handler http.HandlerFunc) *httptest.Server {
+func newESTestServerBulkHandlerFunc(t *testing.T, version string, handler http.HandlerFunc) *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleErr(func(w http.ResponseWriter, _ *http.Request) error {
 		w.Header().Add("X-Elastic-Product", "Elasticsearch")
@@ -216,7 +236,7 @@ func newESTestServerBulkHandlerFunc(t *testing.T, handler http.HandlerFunc) *htt
 		enc := json.NewEncoder(w)
 		return enc.Encode(map[string]any{
 			"version": map[string]any{
-				"number": currentESVersion,
+				"number": version,
 			},
 		})
 	}))
@@ -355,4 +375,38 @@ func TestGetSuffixTime(t *testing.T) {
 	newOtelLogsIndexWithSpecDataFormat, err := generateIndexWithLogstashFormat(defaultCfg.LogsIndex, &defaultCfg.LogstashFormat, testTime)
 	assert.NoError(t, err)
 	assert.Equal(t, "logstash.02/12/2023", newOtelLogsIndexWithSpecDataFormat)
+}
+
+// bulkIndexSuccessResponse returns a bulk response body containing n successful
+// "create" items for the given index. go-docappender validates that the number
+// of response items matches the number of documents sent, so test mocks must
+// return one item per document.
+func bulkIndexSuccessResponse(n int, index string) string {
+	item := fmt.Sprintf(`{"create":{"_index":%q,"status":201}}`, index)
+	items := make([]string, n)
+	for i := range items {
+		items[i] = item
+	}
+	return fmt.Sprintf(`{"took":1,"errors":false,"items":[%s]}`, strings.Join(items, ","))
+}
+
+// countBulkRequestDocs returns the number of documents in a bulk request body,
+// handling gzip-encoded bodies. Each document is an action line plus a source
+// line, so the number of JSON values is divided by two.
+func countBulkRequestDocs(t *testing.T, r *http.Request) int {
+	t.Helper()
+	body := r.Body
+	if r.Header.Get("Content-Encoding") == "gzip" {
+		gr, err := gzip.NewReader(r.Body)
+		require.NoError(t, err)
+		body = gr
+	}
+	var values int
+	dec := json.NewDecoder(body)
+	for dec.More() {
+		var raw json.RawMessage
+		require.NoError(t, dec.Decode(&raw))
+		values++
+	}
+	return values / 2
 }

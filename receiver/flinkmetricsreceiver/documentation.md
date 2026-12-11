@@ -281,10 +281,29 @@ The number of records a task has.
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | record | The number of records received in, sent out or dropped due to arriving late. | Str: ``in``, ``out``, ``dropped`` | Required | - |
 
+## Optional Metrics
+
+The following metrics are not emitted by default. Each of them can be enabled by applying the following configuration:
+
+```yaml
+metrics:
+  <metric_name>:
+    enabled: true
+```
+
+### flink.job.restarting.time
+
+The total time the job has spent in the RESTARTING state.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| ms | Sum | Int | Cumulative | true | Development |
+
 ## Resource Attributes
 
 | Name | Description | Values | Enabled | Semantic Convention | Stability |
 | ---- | ----------- | ------ | ------- | ------------------- | --------- |
+| flink.job.id | The unique job submission ID (jid) from the Flink REST API. Unique per submission; a resubmitted job receives a new ID. | Any Str | false | - | - |
 | flink.job.name | The job name. | Any Str | true | - | - |
 | flink.resource.type | The flink scope type in which a metric belongs to. | Str: ``jobmanager``, ``taskmanager`` | true | - | - |
 | flink.subtask.index | The subtask index. | Any Str | true | - | - |

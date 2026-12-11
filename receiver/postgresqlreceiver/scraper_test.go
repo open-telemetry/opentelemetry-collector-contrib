@@ -22,9 +22,9 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/tj/assert"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confignet"
@@ -32,6 +32,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -710,6 +711,7 @@ var querySampleColumns = []string{
 	querySampleColumnQueryID,
 	querySampleColumnPID,
 	querySampleColumnApplicationName,
+	querySampleColumnBackendType,
 	querySampleColumnQueryStartTimestamp,
 	querySampleColumnState,
 	querySampleColumnQuery,
@@ -749,6 +751,7 @@ var topQueryColumns = []string{
 	tempBlksWrittenColumnName,
 	"query",
 	queryidColumnName,
+	"userid",
 	"rolname",
 	rowsColumnName,
 	totalExecTimeColumnName,
@@ -788,6 +791,7 @@ func TestScrapeQuerySample(t *testing.T) {
 		querySampleColumnQueryID:              "123131231231",
 		querySampleColumnPID:                  "1450",
 		querySampleColumnApplicationName:      "receiver",
+		querySampleColumnBackendType:          "client backend",
 		querySampleColumnQueryStartTimestamp:  "123445.123",
 		querySampleColumnState:                "idle",
 		querySampleColumnQuery:                "select * from pg_stat_activity where id = 32",
@@ -835,6 +839,7 @@ func TestScrapeQuerySampleSemconv(t *testing.T) {
 		querySampleColumnQueryID:              "123131231231",
 		querySampleColumnPID:                  "1450",
 		querySampleColumnApplicationName:      "receiver",
+		querySampleColumnBackendType:          "client backend",
 		querySampleColumnQueryStartTimestamp:  "123445.123",
 		querySampleColumnState:                "idle",
 		querySampleColumnQuery:                "select * from pg_stat_activity where id = 32",
@@ -929,6 +934,7 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 				"limit":                int64(50),
 				"newestQueryTimestamp": 999999.555,
 				"excludedDatabases":    "",
+				"excludedUsers":        "",
 			},
 		},
 		{
@@ -937,6 +943,7 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 				"limit":                int64(10),
 				"newestQueryTimestamp": float64(0),
 				"excludedDatabases":    "",
+				"excludedUsers":        "",
 			},
 		},
 		{
@@ -945,9 +952,21 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 				"limit":                int64(10),
 				"newestQueryTimestamp": float64(0),
 				"excludedDatabases":    quoteDatabaseList([]string{"rdsadmin", "template0"}),
+				"excludedUsers":        "",
 			},
 			// COALESCE keeps NULL datname rows (background workers) that a bare NOT IN would drop.
 			expectedClause: "AND COALESCE(sa.datname, '') NOT IN ('rdsadmin','template0')",
+		},
+		{
+			name: "renders excluded users filter",
+			params: map[string]any{
+				"limit":                int64(10),
+				"newestQueryTimestamp": float64(0),
+				"excludedDatabases":    "",
+				"excludedUsers":        quoteDatabaseList([]string{"otel_monitor", "o'brien"}),
+			},
+			// COALESCE keeps NULL usename rows (background workers) that a bare NOT IN would drop.
+			expectedClause: "AND COALESCE(sa.usename, '') NOT IN ('otel_monitor','o''brien')",
 		},
 	}
 
@@ -973,6 +992,7 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 			// Narrow match: the template has an unrelated sa.pid NOT IN (...) subquery.
 			if tc.expectedClause == "" {
 				assert.NotContains(t, rendered, "sa.datname, '') NOT IN (", "no database filter should be emitted without excludes")
+				assert.NotContains(t, rendered, "sa.usename, '') NOT IN (", "no user filter should be emitted without excludes")
 			} else {
 				assert.Contains(t, rendered, tc.expectedClause)
 			}
@@ -986,6 +1006,7 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 	tests := []struct {
 		name           string
 		excludes       []string
+		excludedUsers  []string
 		expectedClause string
 	}{
 		{
@@ -997,6 +1018,11 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 			excludes:       []string{"rdsadmin", "azure_maintenance"},
 			expectedClause: "AND datname NOT IN ('rdsadmin','azure_maintenance')",
 		},
+		{
+			name:           "excluded users are filtered server side",
+			excludedUsers:  []string{"otel_monitor", "o'brien"},
+			expectedClause: "AND COALESCE(rolname, '') NOT IN ('otel_monitor','o''brien')",
+		},
 	}
 
 	for _, tc := range tests {
@@ -1005,6 +1031,7 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 			err := tmpl.Execute(&buf, map[string]any{
 				"limit":             int64(10),
 				"excludedDatabases": quoteDatabaseList(tc.excludes),
+				"excludedUsers":     quoteDatabaseList(tc.excludedUsers),
 			})
 			require.NoError(t, err)
 
@@ -1013,6 +1040,7 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 
 			if tc.expectedClause == "" {
 				assert.NotContains(t, rendered, "datname NOT IN (", "no database filter should be emitted without excludes")
+				assert.NotContains(t, rendered, "rolname, '') NOT IN (", "no user filter should be emitted without excludes")
 			} else {
 				assert.Contains(t, rendered, tc.expectedClause)
 			}
@@ -1456,7 +1484,7 @@ func TestScrapeTopQueries(t *testing.T) {
 	queryid := "114514"
 	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, newCache(30), newTTLCache[string](1, time.Second))
 	require.NoError(t, scraperErr)
-	cacheKeyPrefix := "postgres\x00master\x00" + queryid + "\x00"
+	cacheKeyPrefix := "postgres\x0016415\x00" + queryid + "\x00"
 	scraper.cache.Add(cacheKeyPrefix+totalExecTimeColumnName, 10)
 	scraper.cache.Add(cacheKeyPrefix+totalPlanTimeColumnName, 11)
 	scraper.cache.Add(cacheKeyPrefix+callsColumnName, 120)
@@ -1480,6 +1508,7 @@ func TestScrapeTopQueries(t *testing.T) {
 		tempBlksWrittenColumnName:   "1116",
 		"query":                     "select * from pg_stat_activity where id = 32",
 		queryidColumnName:           queryid,
+		"userid":                    "16415",
 		"rolname":                   "master",
 		rowsColumnName:              "30",
 		totalExecTimeColumnName:     "11000",
@@ -1548,6 +1577,7 @@ func TestScrapeTopQueriesDbServerQueryPlanEvent(t *testing.T) {
 			tempBlksWrittenColumnName:   "1116",
 			"query":                     "select * from pg_stat_activity where id = 32",
 			queryidColumnName:           "114514",
+			"userid":                    "16415",
 			"rolname":                   "master",
 			rowsColumnName:              "30",
 			totalExecTimeColumnName:     "11000",
@@ -1583,6 +1613,7 @@ func TestScrapeTopQueriesDbServerQueryPlanEvent(t *testing.T) {
 			tempBlksWrittenColumnName:   "1116",
 			"query":                     "select * from pg_stat_activity where id = 32",
 			queryidColumnName:           "114514",
+			"userid":                    "16415",
 			"rolname":                   "master",
 			rowsColumnName:              "30",
 			totalExecTimeColumnName:     "11000",
@@ -1609,11 +1640,12 @@ func TestScrapeTopQueriesDbServerQueryPlanEvent(t *testing.T) {
 		assert.False(t, hasPlan, "postgresql.query_plan must be removed from db.server.top_query once db.server.query_plan is enabled")
 
 		queryPlan := records.At(byEventName["db.server.query_plan"])
-		assert.Equal(t, 5, queryPlan.Attributes().Len())
+		assert.Equal(t, 6, queryPlan.Attributes().Len())
 		for attribute, want := range map[string]string{
 			"db.system.name":        "postgresql",
 			"postgresql.queryid":    "114514",
 			"db.namespace":          "postgres",
+			"postgresql.userid":     "16415",
 			"postgresql.rolname":    "master",
 			"postgresql.query_plan": `[{"Plan":{"Node Type":"Seq Scan"}}]`,
 		} {
@@ -1637,6 +1669,7 @@ func TestScrapeTopQueriesDbServerQueryPlanEvent(t *testing.T) {
 			tempBlksWrittenColumnName:   "1116",
 			"query":                     "select * from pg_stat_activity where id = 32",
 			queryidColumnName:           "114514",
+			"userid":                    "16415",
 			"rolname":                   "master",
 			rowsColumnName:              "30",
 			totalExecTimeColumnName:     "11000",
@@ -1653,20 +1686,17 @@ func TestScrapeTopQueriesDbServerQueryPlanEvent(t *testing.T) {
 		assert.Equal(t, 0, actualLogs.LogRecordCount())
 	})
 
-	// TestScrapeTopQueriesDbServerQueryPlanEvent covers the collision pg_stat_statements allows:
-	// two roles running the same statement in the same database share (queryid, db.namespace), so
-	// postgresql.rolname has to be part of the join key or the two db.server.query_plan records
-	// become indistinguishable.
+	// Two roles running the same statement in the same database share (queryid, db.namespace).
 	t.Run("two roles sharing a queryid get distinct db.server.query_plan records", func(t *testing.T) {
 		scraper, mock := newScraper(t, true, true)
 
 		rows := sqlmock.NewRows(topQueryColumns).
 			AddRow("100", "postgres", "1111", "1112", "1113", "1114", "1115", "1116",
-				"select * from pg_stat_activity where id = 32", "114514", "roleA", "30", "11000", "12000").
+				"select * from pg_stat_activity where id = 32", "114514", "16415", "roleA", "30", "11000", "12000").
 			AddRow("100", "postgres", "1111", "1112", "1113", "1114", "1115", "1116",
-				"select * from pg_stat_activity where id = 32", "114514", "roleB", "30", "22000", "23000")
+				"select * from pg_stat_activity where id = 32", "114514", "16416", "roleB", "30", "22000", "23000")
 		mock.ExpectQuery(expectedScrapeTopQuery).WillReturnRows(rows)
-		// The plan cache is keyed per role, so each role is explained separately.
+		// Same queryid, different rolname: each role still gets its own EXPLAIN cycle.
 		for range 2 {
 			mock.ExpectQuery(expectedExplain).WillReturnRows(sqlmock.NewRows([]string{"result"}))
 			mock.ExpectQuery("/* otel-collector-ignore */ SELECT COALESCE(array_length(parameter_types, 1), 0) AS param_count FROM pg_prepared_statements WHERE name = 'otel_114514';").
@@ -1688,6 +1718,7 @@ func TestScrapeTopQueriesDbServerQueryPlanEvent(t *testing.T) {
 		require.Len(t, queryPlanRecords, 2, "both roles must produce their own db.server.query_plan record")
 
 		gotRolnames := make(map[string]bool, 2)
+		gotUserids := make(map[string]bool, 2)
 		for _, lr := range queryPlanRecords {
 			queryID, ok := lr.Attributes().Get("postgresql.queryid")
 			require.True(t, ok)
@@ -1695,11 +1726,60 @@ func TestScrapeTopQueriesDbServerQueryPlanEvent(t *testing.T) {
 			namespace, ok := lr.Attributes().Get("db.namespace")
 			require.True(t, ok)
 			assert.Equal(t, "postgres", namespace.Str())
+			userid, ok := lr.Attributes().Get("postgresql.userid")
+			require.True(t, ok)
+			gotUserids[userid.Str()] = true
 			rolname, ok := lr.Attributes().Get("postgresql.rolname")
 			require.True(t, ok, "postgresql.rolname must be present to disambiguate records sharing (queryid, db.namespace)")
 			gotRolnames[rolname.Str()] = true
 		}
 		assert.Equal(t, map[string]bool{"roleA": true, "roleB": true}, gotRolnames)
+		assert.Equal(t, map[string]bool{"16415": true, "16416": true}, gotUserids)
+	})
+
+	// Same queryid and database, both dropped roles (empty rolname): userid still
+	// tells them apart.
+	t.Run("two dropped roles sharing a queryid stay distinct via userid", func(t *testing.T) {
+		scraper, mock := newScraper(t, true, true)
+
+		rows := sqlmock.NewRows(topQueryColumns).
+			AddRow("100", "postgres", "1111", "1112", "1113", "1114", "1115", "1116",
+				"select * from pg_stat_activity where id = 32", "114514", "16415", "", "30", "11000", "12000").
+			AddRow("100", "postgres", "1111", "1112", "1113", "1114", "1115", "1116",
+				"select * from pg_stat_activity where id = 32", "114514", "16416", "", "30", "22000", "23000")
+		mock.ExpectQuery(expectedScrapeTopQuery).WillReturnRows(rows)
+		// Different userid, so each still gets its own EXPLAIN cycle.
+		for range 2 {
+			mock.ExpectQuery(expectedExplain).WillReturnRows(sqlmock.NewRows([]string{"result"}))
+			mock.ExpectQuery("/* otel-collector-ignore */ SELECT COALESCE(array_length(parameter_types, 1), 0) AS param_count FROM pg_prepared_statements WHERE name = 'otel_114514';").
+				WillReturnRows(sqlmock.NewRows([]string{"param_count"}).AddRow("0"))
+			mock.ExpectQuery("EXPLAIN(FORMAT JSON) EXECUTE otel_114514;").WillReturnRows(sqlmock.NewRows([]string{"QUERY PLAN"}).AddRow(`[{"Plan":{"Node Type":"Seq Scan"}}]`))
+			mock.ExpectExec("/* otel-collector-ignore */ DEALLOCATE PREPARE otel_114514").WillReturnResult(sqlmock.NewResult(0, 0))
+		}
+
+		actualLogs, err := scraper.scrapeTopQuery(t.Context(), 31, 32, 33, time.Minute)
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+
+		records := actualLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+		var queryPlanRecords []plog.LogRecord
+		for i := 0; i < records.Len(); i++ {
+			if records.At(i).EventName() == "db.server.query_plan" {
+				queryPlanRecords = append(queryPlanRecords, records.At(i))
+			}
+		}
+		require.Len(t, queryPlanRecords, 2, "both dropped-role rows must produce their own db.server.query_plan record")
+
+		gotUserids := make(map[string]bool, 2)
+		for _, lr := range queryPlanRecords {
+			rolname, ok := lr.Attributes().Get("postgresql.rolname")
+			require.True(t, ok)
+			assert.Empty(t, rolname.Str(), "rolname is empty for a dropped role")
+			userid, ok := lr.Attributes().Get("postgresql.userid")
+			require.True(t, ok, "postgresql.userid must be present to disambiguate records with empty rolname")
+			gotUserids[userid.Str()] = true
+		}
+		assert.Equal(t, map[string]bool{"16415": true, "16416": true}, gotUserids)
 	})
 
 	t.Run("no plan available yields db.server.top_query only", func(t *testing.T) {
@@ -1718,6 +1798,7 @@ func TestScrapeTopQueriesDbServerQueryPlanEvent(t *testing.T) {
 			tempBlksWrittenColumnName:   "1116",
 			"query":                     "GRANT SELECT ON pg_locks TO demo",
 			queryidColumnName:           "114514",
+			"userid":                    "16415",
 			"rolname":                   "master",
 			rowsColumnName:              "30",
 			totalExecTimeColumnName:     "11000",
@@ -2217,7 +2298,7 @@ func TestStart_VersionDetectionConnectFailure(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
-	assert.Equal(t, "", scraper.dbVersion)
+	assert.Empty(t, scraper.dbVersion)
 	assert.Equal(t, 1, logs.FilterMessage("failed to connect for version detection. db.system.version will not be set").Len())
 }
 
@@ -2237,7 +2318,7 @@ func TestStart_VersionDetectionQueryFailure(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
-	assert.Equal(t, "", scraper.dbVersion)
+	assert.Empty(t, scraper.dbVersion)
 	assert.Equal(t, 1, logs.FilterMessage("failed to detect PostgreSQL version. db.system.version will not be set").Len())
 	factory.AssertExpectations(t)
 	versionClient.AssertExpectations(t)
@@ -2292,7 +2373,7 @@ func (*mockClient) explainQuery(context.Context, string, string, *zap.Logger) (s
 }
 
 // getTopQuery implements client.
-func (*mockClient) getTopQuery(context.Context, int64, []string, *zap.Logger) ([]map[string]any, error) {
+func (*mockClient) getTopQuery(context.Context, int64, []string, []string, *zap.Logger) ([]map[string]any, error) {
 	panic("unimplemented")
 }
 
@@ -2326,7 +2407,7 @@ func (m *recordingClientFactory) getClient(ctx context.Context, database string)
 }
 
 // getQuerySamples implements client.
-func (*mockClient) getQuerySamples(context.Context, int64, float64, []string, *zap.Logger) ([]map[string]any, float64, error) {
+func (*mockClient) getQuerySamples(context.Context, int64, float64, []string, []string, *zap.Logger) ([]map[string]any, float64, error) {
 	panic("this should not be invoked")
 }
 
@@ -2897,6 +2978,90 @@ func TestCollectDatabaseLocksError(t *testing.T) {
 	require.Error(t, errs.combine())
 }
 
+func TestCollectTablesSkipsUnavailableSize(t *testing.T) {
+	c := new(mockClient)
+	c.On("getBlocksReadByTable", mock.Anything, "otel").Return(map[tableIdentifier]tableIOStats{}, nil)
+	c.On("getDatabaseTableMetrics", mock.Anything, "otel").Return(map[tableIdentifier]tableStats{
+		tableKey("otel", "public", "kept"):    {database: "otel", schema: "public", table: "kept", live: 10, size: 8192},
+		tableKey("otel", "public", "dropped"): {database: "otel", schema: "public", table: "dropped", live: 11, size: -1},
+	}, nil)
+
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.PostgresqlSequentialScans.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	numTables := scraper.collectTables(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, "otel", &errs)
+	require.NoError(t, errs.combine())
+	assert.Equal(t, int64(2), numTables)
+
+	counts := dataPointCounts(scraper.mb.Emit())
+	assert.Equal(t, 1, counts["postgresql.table.size"], "the dropped table must not report a size")
+	assert.Equal(t, 4, counts["postgresql.rows"], "both tables keep their live and dead row counts")
+	assert.Equal(t, 8, counts["postgresql.operations"])
+	assert.Equal(t, 2, counts["postgresql.table.vacuum.count"])
+	assert.Equal(t, 2, counts["postgresql.sequential_scans"])
+}
+
+func TestCollectIndexesSkipsUnavailableSize(t *testing.T) {
+	c := new(mockClient)
+	c.On("getIndexStats", mock.Anything, "otel").Return(map[indexIdentifer]indexStat{
+		indexKey("otel", "public", "t", "kept_idx"):    {database: "otel", schema: "public", table: "t", index: "kept_idx", size: 16384, scans: 9},
+		indexKey("otel", "public", "t", "dropped_idx"): {database: "otel", schema: "public", table: "t", index: "dropped_idx", size: -1, scans: 3},
+	}, nil)
+
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectIndexes(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, "otel", &errs)
+	require.NoError(t, errs.combine())
+
+	counts := dataPointCounts(scraper.mb.Emit())
+	assert.Equal(t, 1, counts["postgresql.index.size"], "the dropped index must not report a size")
+	assert.Equal(t, 2, counts["postgresql.index.scans"], "both indexes keep their scan count")
+}
+
+func TestCollectIndexesKeepsRowsReadBeforeError(t *testing.T) {
+	c := new(mockClient)
+	c.On("getIndexStats", mock.Anything, "otel").Return(map[indexIdentifer]indexStat{
+		indexKey("otel", "public", "t", "idx_1"): {database: "otel", schema: "public", table: "t", index: "idx_1", size: 16384, scans: 1},
+		indexKey("otel", "public", "t", "idx_2"): {database: "otel", schema: "public", table: "t", index: "idx_2", size: 16384, scans: 2},
+	}, errors.New("connection reset by peer"))
+
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	var errs errsMux
+	scraper.collectIndexes(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, "otel", &errs)
+	require.ErrorContains(t, errs.combine(), "connection reset by peer")
+	require.True(t, scrapererror.IsPartialScrapeError(errs.combine()))
+
+	counts := dataPointCounts(scraper.mb.Emit())
+	assert.Equal(t, 2, counts["postgresql.index.scans"], "indexes read before the error are still reported")
+	assert.Equal(t, 2, counts["postgresql.index.size"])
+}
+
+func dataPointCounts(md pmetric.Metrics) map[string]int {
+	counts := map[string]int{}
+	for _, rm := range md.ResourceMetrics().All() {
+		for _, sm := range rm.ScopeMetrics().All() {
+			for _, m := range sm.Metrics().All() {
+				switch m.Type() {
+				case pmetric.MetricTypeSum:
+					counts[m.Name()] += m.Sum().DataPoints().Len()
+				case pmetric.MetricTypeGauge:
+					counts[m.Name()] += m.Gauge().DataPoints().Len()
+				}
+			}
+		}
+	}
+	return counts
+}
+
 func TestCollectServerScopedLocksError(t *testing.T) {
 	c := new(mockClient)
 	c.On("getServerScopedLocks", mock.Anything).Return([]databaseLocks(nil), errors.New("some error"))
@@ -3163,7 +3328,7 @@ func TestNewPostgreSQLScraperSemconvServiceInstanceID(t *testing.T) {
 	require.NoError(t, err)
 
 	seed := net.JoinHostPort(hostname, "5432")
-	expected := uuid.NewSHA1(otelNamespaceUUID, []byte(seed)).String()
+	expected := newServiceInstanceID(seed)
 	assert.Equal(t, expected, scraper.serviceInstanceID)
 }
 
@@ -3185,7 +3350,7 @@ func TestNewPostgreSQLScraperSemconvUnixServiceInstanceID(t *testing.T) {
 	require.NoError(t, err)
 
 	seed := strings.Join([]string{"unix", hostname, "/var/run/postgresql/.s.PGSQL.5432"}, "\x00")
-	expected := uuid.NewSHA1(otelNamespaceUUID, []byte(seed)).String()
+	expected := newServiceInstanceID(seed)
 	assert.Equal(t, expected, scraper.serviceInstanceID)
 }
 
@@ -3195,7 +3360,7 @@ func TestSetupSemconvResourceBuilder(t *testing.T) {
 
 	cfg := createDefaultConfig().(*Config)
 	cfg.AddrConfig.Endpoint = "127.0.0.1:5432"
-	serviceInstanceID := uuid.NewSHA1(otelNamespaceUUID, []byte("collector-host:5432")).String()
+	serviceInstanceID := newServiceInstanceID("collector-host:5432")
 	scraper := &postgreSQLScraper{
 		logger:            zap.NewNop(),
 		config:            cfg,

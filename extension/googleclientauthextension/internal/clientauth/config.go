@@ -5,6 +5,8 @@ package clientauth // import "github.com/open-telemetry/opentelemetry-collector-
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 
 	"go.opentelemetry.io/collector/component"
 )
@@ -18,6 +20,8 @@ const (
 
 	authorizationHeader      = "authorization"
 	proxyAuthorizationHeader = "proxy-authorization"
+
+	defaultUniverseDomain = "googleapis.com"
 )
 
 var tokenTypes = map[string]struct{}{
@@ -59,6 +63,11 @@ type Config struct {
 	// See https://datatracker.ietf.org/doc/html/rfc6749#section-3.3
 	Scopes []string `mapstructure:"scopes,omitempty"`
 
+	// UniverseDomain specifies the default service domain for a given Cloud universe.
+	// If unspecified, this is determined from the GOOGLE_CLOUD_UNIVERSE_DOMAIN
+	// environment variable, defaulting to "googleapis.com".
+	UniverseDomain string `mapstructure:"universe_domain,omitempty"`
+
 	// TODO: Support impersonation, similar to what exists in the googlecloud collector exporter.
 }
 
@@ -78,7 +87,52 @@ func (cfg *Config) Validate() error {
 		return errors.New("invalid token_header, must be \"authorization\" or \"proxy-authorization\"")
 	}
 
+	if err := validateUniverseDomain(cfg.UniverseDomain); err != nil {
+		return err
+	}
+
 	return nil
+}
+
+func validateUniverseDomain(domain string) error {
+	if domain == "" {
+		return nil
+	}
+	if !isValidDNSName(domain) {
+		return fmt.Errorf("invalid universe_domain %q: must be a valid DNS domain name without scheme, path, port, or whitespace", domain)
+	}
+	return nil
+}
+
+func isValidDNSName(domain string) bool {
+	if domain == "" || len(domain) > 253 {
+		return false
+	}
+	labels := strings.Split(domain, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, label := range labels {
+		if label == "" || len(label) > 63 {
+			return false
+		}
+		for i := range len(label) {
+			c := label[i]
+			isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+			if !isAlphaNum && (c != '-' || i == 0 || i == len(label)-1) {
+				return false
+			}
+		}
+	}
+	// Reject all-numeric TLDs (RFC 3696 Section 2), including IPv4 addresses.
+	tld := labels[len(labels)-1]
+	for i := range len(tld) {
+		c := tld[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+			return true
+		}
+	}
+	return false
 }
 
 func CreateDefaultConfig() component.Config {

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 	remoteapi "github.com/prometheus/client_golang/exp/api/remote"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -88,7 +88,7 @@ func TestLoadConfig(t *testing.T) {
 				ClientConfig:      confighttp.ClientConfig{},
 				HTTP:              clientConfigWithHeaders,
 				//nolint:staticcheck // test deprecated field
-				ResourceToTelemetrySettings: resourcetotelemetry.Settings{Enabled: true},
+				ResourceToTelemetrySettings: resourcetotelemetry.Config{Enabled: true},
 				TargetInfo: TargetInfo{
 					Enabled: true,
 				},
@@ -174,6 +174,10 @@ func TestLoadConfig(t *testing.T) {
 			errorMessage: "max_batch_size_bytes must be greater than 0",
 		},
 		{
+			id:           component.NewIDWithName(metadata.Type, "negative_wal_segment_cache_size"),
+			errorMessage: "wal.segment_cache_size can't be negative",
+		},
+		{
 			id: component.NewIDWithName(metadata.Type, "include_metadata_keys"),
 			expected: &Config{
 				MaxBatchSizeBytes:          3000000,
@@ -215,7 +219,7 @@ func TestLoadConfig(t *testing.T) {
 				cfg := createDefaultConfig().(*Config)
 				cfg.ClientConfig = confighttp.ClientConfig{}
 				cfg.HTTP.Endpoint = "localhost:8888"
-				cfg.ResourceConstantLabels = resourcetotelemetry.Settings{
+				cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 					Included: []string{"service*"},
 					Excluded: []string{"service.attr1"},
 				}
@@ -245,6 +249,20 @@ func TestLoadConfig(t *testing.T) {
 			assert.Equal(t, tt.expected, cfg)
 		})
 	}
+}
+
+func TestWALSegmentCacheSizeConfig(t *testing.T) {
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
+	require.NoError(t, err)
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig()
+
+	sub, err := cm.Sub(component.NewIDWithName(metadata.Type, "wal_segment_cache_size").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+
+	require.True(t, cfg.(*Config).WAL.HasValue())
+	assert.Equal(t, 10, cfg.(*Config).WAL.Get().SegmentCacheSize)
 }
 
 func TestDisabledQueue(t *testing.T) {
@@ -287,6 +305,7 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 		wantEndpoint        string
 		wantTimeout         time.Duration
 		wantExporterTimeout time.Duration
+		checkExporterZero   bool
 		checkDefaults       bool
 	}{
 		{
@@ -300,11 +319,91 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 				},
 			},
 			wantEndpoint: httpEndpoint,
-			// This also ensures that if http.timeout is not set, we fallback to correct defaults
-			wantTimeout: getDefaultHTTPClientConfig().Timeout,
-			// Top-level timeout still configures the exporter helper; http owns the client timeout.
+			// The top-level timeout configures the exporter timeout of each attempt, and http.timeout
+			// follows it when it is not set.
+			wantTimeout:         flatTimeout,
 			wantExporterTimeout: flatTimeout,
 			checkDefaults:       true,
+		},
+		{
+			name:               "gate disabled, http.timeout set without timeout",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+					"timeout":  httpTimeout.String(),
+				},
+			},
+			wantEndpoint: httpEndpoint,
+			wantTimeout:  httpTimeout,
+			// The exporter timeout follows http.timeout when only http.timeout is set.
+			wantExporterTimeout: httpTimeout,
+		},
+		{
+			name:               "gate disabled, timeout and http.timeout both set",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"timeout": flatTimeout.String(),
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+					"timeout":  httpTimeout.String(),
+				},
+			},
+			wantEndpoint:        httpEndpoint,
+			wantTimeout:         httpTimeout,
+			wantExporterTimeout: flatTimeout,
+		},
+		{
+			name:               "gate disabled, neither timeout set",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantEndpoint:        httpEndpoint,
+			wantTimeout:         getDefaultHTTPClientConfig().Timeout,
+			wantExporterTimeout: exporterhelper.NewDefaultTimeoutConfig().Timeout,
+		},
+		{
+			name:               "gate disabled, timeout 0 leaves http.timeout at its default",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"timeout": "0s",
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantEndpoint:        httpEndpoint,
+			wantTimeout:         getDefaultHTTPClientConfig().Timeout,
+			wantExporterTimeout: 0,
+			checkExporterZero:   true,
+		},
+		{
+			name:               "gate disabled, http.timeout 0 leaves timeout at its default",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+					"timeout":  "0s",
+				},
+			},
+			wantEndpoint:        httpEndpoint,
+			wantTimeout:         0,
+			wantExporterTimeout: exporterhelper.NewDefaultTimeoutConfig().Timeout,
+		},
+		{
+			name:               "gate enabled, timeout is not a flat HTTP setting",
+			featureGateEnabled: true,
+			conf: map[string]any{
+				"timeout": flatTimeout.String(),
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantEndpoint:        httpEndpoint,
+			wantTimeout:         flatTimeout,
+			wantExporterTimeout: flatTimeout,
 		},
 		{
 			name:               "gate disabled, http block unset keeps flat",
@@ -356,7 +455,7 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.wantEndpoint, cfg.HTTP.Endpoint)
 			require.Equal(t, tc.wantTimeout, cfg.HTTP.Timeout)
-			if tc.wantExporterTimeout != 0 {
+			if tc.wantExporterTimeout != 0 || tc.checkExporterZero {
 				require.Equal(t, tc.wantExporterTimeout, cfg.TimeoutSettings.Timeout)
 			}
 			if tc.checkDefaults {
@@ -368,7 +467,7 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 
 func TestResourceConstantLabelsValidation(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
-	cfg.ResourceConstantLabels = resourcetotelemetry.Settings{
+	cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 		Included: []string{"service*"},
 	}
 	assert.NoError(t, cfg.Validate())
@@ -383,6 +482,6 @@ func TestResourceConstantLabelsValidation(t *testing.T) {
 	defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewriteDisableResourceToTelemetryConversionFeatureGate, true)()
 	assert.Error(t, cfg.Validate())
 
-	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Settings{}
+	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{}
 	assert.NoError(t, cfg.Validate())
 }

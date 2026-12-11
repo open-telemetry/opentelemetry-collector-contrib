@@ -13,7 +13,6 @@ import (
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
-	"go.opentelemetry.io/collector/pdata/ptrace"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/signalfxexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk"
@@ -40,7 +39,6 @@ func NewFactory() exporter.Factory {
 		createDefaultConfig,
 		exporter.WithMetrics(createMetricsExporter, metadata.MetricsStability),
 		exporter.WithLogs(createLogsExporter, metadata.LogsStability),
-		exporter.WithTraces(createTracesExporter, metadata.TracesStability),
 	)
 }
 
@@ -80,23 +78,6 @@ func createDefaultConfig() component.Config {
 	}
 }
 
-func createTracesExporter(
-	ctx context.Context,
-	set exporter.Settings,
-	eCfg component.Config,
-) (exporter.Traces, error) {
-	return exporterhelper.NewTraces(
-		ctx,
-		set,
-		eCfg,
-		noOpProcessTraces,
-	)
-}
-
-func noOpProcessTraces(_ context.Context, _ ptrace.Traces) error {
-	return nil
-}
-
 func createMetricsExporter(
 	ctx context.Context,
 	set exporter.Settings,
@@ -133,6 +114,8 @@ func createMetricsExporter(
 			Metrics:   batchperresourceattr.NewBatchPerResourceMetrics(splunk.SFxAccessTokenLabel, me),
 		}
 	}
+
+	exp.logDeprecatedMetricsWarnings()
 
 	return &signalfMetadataExporter{
 		Metrics:  me,

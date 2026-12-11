@@ -5,12 +5,16 @@ package redactionprocessor
 
 import (
 	"context"
+	"crypto/fips140"
+	"crypto/sha3"
 	"errors"
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -572,7 +576,7 @@ func TestHMACDifferentKeys(t *testing.T) {
 		AllowedKeys:   []string{"ip_address"},
 		BlockedValues: []string{"(?:[0-9]{1,3}\\.){3}[0-9]{1,3}"},
 		HashFunction:  HMACSHA256,
-		HMACKey:       configopaque.String("key-one"),
+		HMACKey:       configopaque.String("key-one-aaaaaaaaaaaaaaaaaaaaaaaa"), // 32 bytes, the minimum Validate accepts
 		Summary:       "silent",
 	}
 
@@ -580,7 +584,7 @@ func TestHMACDifferentKeys(t *testing.T) {
 		AllowedKeys:   []string{"ip_address"},
 		BlockedValues: []string{"(?:[0-9]{1,3}\\.){3}[0-9]{1,3}"},
 		HashFunction:  HMACSHA256,
-		HMACKey:       configopaque.String("key-two"),
+		HMACKey:       configopaque.String("key-two-bbbbbbbbbbbbbbbbbbbbbbbb"), // 32 bytes, the minimum Validate accepts
 		Summary:       "silent",
 	}
 
@@ -611,6 +615,9 @@ func TestHMACDifferentKeys(t *testing.T) {
 }
 
 func TestRedactSummaryDebugHashMD5(t *testing.T) {
+	if fips140.Enabled() {
+		t.Skip("md5 is rejected by Config.Validate in FIPS 140-3 mode and panics under GODEBUG=fips140=only")
+	}
 	tc := testConfig{
 		config: &Config{
 			AllowedKeys:        []string{"id", "group", "name", "group.id", "member (id)", "token_some", "api_key_some", "email"},
@@ -1682,6 +1689,49 @@ func TestSpanEventRedacted(t *testing.T) {
 	require.Equal(t, "foobar", val.Str())
 }
 
+func TestLogBodyAllowedStringValue(t *testing.T) {
+	for _, summary := range []string{debug, info} {
+		t.Run(summary, func(t *testing.T) {
+			body := pcommon.NewValueStr("user@mycompany.com")
+			tc := testConfig{
+				config: &Config{
+					AllowAllKeys:  true,
+					AllowedValues: []string{`.+@mycompany\.com`},
+					BlockedValues: []string{`[a-z]+@[a-z]+\.com`},
+					Summary:       summary,
+				},
+				logBody: &body,
+			}
+
+			outLogs := runLogsTest(t, tc)
+			outLogBody := outLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Body()
+			outLogAttrs := outLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes()
+			assert.Equal(t, pcommon.ValueTypeStr, outLogBody.Type())
+			assert.Equal(t, "user@mycompany.com", outLogBody.Str())
+
+			val, found := outLogAttrs.Get(redactionBodyAllowedCount)
+			require.True(t, found)
+			assert.Equal(t, int64(1), val.Int())
+
+			// The keys list is a debug-only detail; the count is emitted at
+			// both levels.
+			if summary == debug {
+				val, found = outLogAttrs.Get(redactionBodyAllowedKeys)
+				require.True(t, found)
+				assert.Equal(t, "body", val.Str())
+			} else {
+				_, found = outLogAttrs.Get(redactionBodyAllowedKeys)
+				assert.False(t, found)
+			}
+
+			_, found = outLogAttrs.Get(redactionBodyMaskedKeys)
+			assert.False(t, found)
+			_, found = outLogAttrs.Get(redactionBodyRedactedKeys)
+			assert.False(t, found)
+		})
+	}
+}
+
 func TestLogBodyRedactionDifferentTypes(t *testing.T) {
 	stringBody := pcommon.NewValueStr("placeholder 4111111111111111")
 	tc := testConfig{
@@ -1827,6 +1877,207 @@ func TestLogBodyMaskBlockedKeyPatterns(t *testing.T) {
 	val, found = outLogAttrs.Get(redactionBodyMaskedCount)
 	require.True(t, found)
 	assert.Equal(t, int64(2), val.Int())
+}
+
+// TestLogBodyKeyPathsAreBounded validates that the key paths of a deeply nested
+// log body are only built for the debug summary, and are cut there. A path is
+// held for every level of the walk, so unbounded paths take memory quadratic in
+// the nesting depth.
+func TestLogBodyKeyPathsAreBounded(t *testing.T) {
+	const (
+		depth  = 5000
+		silent = "silent"
+	)
+	newBody := func(rootKey string) pcommon.Value {
+		body := pcommon.NewValueMap()
+		m := body.Map().PutEmptyMap(rootKey)
+		for range depth {
+			m = m.PutEmptyMap("a")
+		}
+		m.PutStr("card", "4111111111111111")
+		s := m.PutEmptySlice("cards")
+		s.AppendEmpty().SetStr("4111111111111111")
+		s.AppendEmpty().SetStr("4111111111111111")
+		return body
+	}
+
+	for _, summary := range []string{debug, info, silent} {
+		for _, rootKey := range []string{"root", strings.Repeat("é", maxBodyKeyPathLen)} {
+			t.Run(fmt.Sprintf("%s/%d", summary, len(rootKey)), func(t *testing.T) {
+				body := newBody(rootKey)
+				outLogs := runLogsTest(t, testConfig{
+					config: &Config{
+						AllowAllKeys:  true,
+						BlockedValues: []string{"4[0-9]{12}(?:[0-9]{3})?"},
+						Summary:       summary,
+					},
+					logBody: &body,
+				})
+				record := outLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+				// The values are masked however deep they are.
+				v, found := record.Body().Map().Get(rootKey)
+				require.True(t, found)
+				for range depth {
+					v, found = v.Map().Get("a")
+					require.True(t, found)
+				}
+				card, found := v.Map().Get("card")
+				require.True(t, found)
+				assert.Equal(t, "****", card.Str())
+
+				count, found := record.Attributes().Get(redactionBodyMaskedCount)
+				assert.Equal(t, summary != silent, found)
+				if found {
+					assert.Equal(t, int64(3), count.Int())
+				}
+
+				keys, found := record.Attributes().Get(redactionBodyMaskedKeys)
+				assert.Equal(t, summary == debug, found)
+				if !found {
+					return
+				}
+				paths := strings.Split(keys.Str(), attrValuesSeparator)
+				require.Len(t, paths, 3)
+				for _, path := range paths {
+					assert.LessOrEqual(t, len(path), maxBodyKeyPathLen)
+					assert.True(t, utf8.ValidString(path))
+					if rootKey == "root" {
+						assert.True(t, strings.HasPrefix(path, "root.a.a.a."))
+					} else {
+						assert.True(t, strings.HasPrefix(rootKey, path))
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestLogBodyDeeplyNestedSliceMemory validates that walking a deeply nested
+// slice body allocates memory linear in its depth, for every summary level.
+func TestLogBodyDeeplyNestedSliceMemory(t *testing.T) {
+	const depth = 20_000
+	for _, summary := range []string{"silent", info, debug} {
+		t.Run(summary, func(t *testing.T) {
+			body := pcommon.NewValueSlice()
+			s := body.Slice()
+			for range depth {
+				s = s.AppendEmpty().SetEmptySlice()
+			}
+			s.AppendEmpty().SetStr("x")
+			processor, err := newRedaction(t.Context(), &Config{Summary: summary}, zaptest.NewLogger(t))
+			require.NoError(t, err)
+
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			processor.processLogBody(t.Context(), body, pcommon.NewMap())
+			runtime.ReadMemStats(&after)
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(16<<20))
+		})
+	}
+}
+
+func TestBodyKeyPath(t *testing.T) {
+	newProcessor := func(summary string) *redaction {
+		processor, err := newRedaction(t.Context(), &Config{AllowAllKeys: true, Summary: summary}, zaptest.NewLogger(t))
+		require.NoError(t, err)
+		return processor
+	}
+
+	// Only the debug summary reports the paths.
+	assert.Equal(t, "parent", newProcessor(info).bodyKeyPath("parent", "child"))
+	assert.Equal(t, "parent", newProcessor("silent").bodyKeyPath("parent", "child"))
+
+	processor := newProcessor(debug)
+	assert.Equal(t, "parent.child", processor.bodyKeyPath("parent", "child"))
+	assert.Equal(t, "parent.[0]", processor.bodyKeyPath("parent", "[0]"))
+
+	// A path that fits is kept whole.
+	fits := strings.Repeat("k", maxBodyKeyPathLen-len("parent."))
+	assert.Equal(t, "parent."+fits, processor.bodyKeyPath("parent", fits))
+
+	// A longer one is cut, and is then shared by everything below it.
+	cut := processor.bodyKeyPath("parent", fits+"k")
+	assert.Equal(t, "parent."+fits, cut)
+	assert.Equal(t, cut, processor.bodyKeyPath(cut, "child"))
+
+	// The cut does not split a UTF-8 sequence.
+	cut = processor.bodyKeyPath("parent", strings.Repeat("€", maxBodyKeyPathLen))
+	assert.LessOrEqual(t, len(cut), maxBodyKeyPathLen)
+	assert.True(t, utf8.ValidString(cut))
+	assert.True(t, strings.HasSuffix(cut, "€"))
+	assert.Equal(t, cut, processor.bodyKeyPath(cut, "child"))
+
+	// A top-level key can be over the limit itself, and is cut as a parent.
+	long := strings.Repeat("é", maxBodyKeyPathLen)
+	assert.Equal(t, long[:maxBodyKeyPathLen], processor.bodyKeyPath(long, "child"))
+}
+
+// TestBlockedKeyPatternMasksMultilineValueWhole validates that a value whose key
+// matches blocked_key_patterns is replaced once, including when it spans lines.
+// A blank line is included because ".*" matches the empty string, so the old
+// pattern inserted an extra mask there as well as one per line.
+func TestBlockedKeyPatternMasksMultilineValueWhole(t *testing.T) {
+	const multiline = "-----BEGIN PRIVATE KEY-----\nsecret\n\n-----END PRIVATE KEY-----"
+
+	t.Run("attributes", func(t *testing.T) {
+		processor := newMultilineMaskProcessor(t, None)
+		attrs := pcommon.NewMap()
+		attrs.PutStr("private_key", multiline)
+		attrs.PutStr("name", "kept")
+		processor.processAttrs(t.Context(), attrs)
+
+		val, found := attrs.Get("private_key")
+		require.True(t, found)
+		assert.Equal(t, "****", val.Str())
+		name, found := attrs.Get("name")
+		require.True(t, found)
+		assert.Equal(t, "kept", name.Str())
+	})
+
+	t.Run("log body", func(t *testing.T) {
+		processor := newMultilineMaskProcessor(t, None)
+		body := pcommon.NewValueMap()
+		body.Map().PutStr("private_key", multiline)
+		nested := body.Map().PutEmptyMap("nested")
+		nested.PutStr("private_key", multiline)
+		nested.PutStr("id", "user123")
+		processor.processLogBody(t.Context(), body, pcommon.NewMap())
+
+		masked, ok := body.Map().Get("private_key")
+		require.True(t, ok)
+		assert.Equal(t, "****", masked.Str())
+		nestedVal, ok := body.Map().Get("nested")
+		require.True(t, ok)
+		masked, ok = nestedVal.Map().Get("private_key")
+		require.True(t, ok)
+		assert.Equal(t, "****", masked.Str())
+		id, ok := nestedVal.Map().Get("id")
+		require.True(t, ok)
+		assert.Equal(t, "user123", id.Str())
+	})
+
+	t.Run("hash", func(t *testing.T) {
+		processor := newMultilineMaskProcessor(t, SHA3)
+		attrs := pcommon.NewMap()
+		attrs.PutStr("private_key", multiline)
+		processor.processAttrs(t.Context(), attrs)
+
+		val, found := attrs.Get("private_key")
+		require.True(t, found)
+		assert.Equal(t, hashString(multiline, sha3.New256()), val.Str())
+	})
+}
+
+func newMultilineMaskProcessor(t *testing.T, hash HashFunction) *redaction {
+	t.Helper()
+	processor, err := newRedaction(t.Context(), &Config{
+		AllowAllKeys:       true,
+		BlockedKeyPatterns: []string{".*private_key.*"},
+		HashFunction:       hash,
+	}, zaptest.NewLogger(t))
+	require.NoError(t, err)
+	return processor
 }
 
 // runTest transforms the test input data and passes it through the processor
@@ -2946,4 +3197,99 @@ func TestDBObfuscationErrorInAttribute(t *testing.T) {
 	val, ok := outSpan.Attributes().Get("db.statement")
 	require.True(t, ok)
 	assert.Equal(t, "SELECT * FROM users WHERE id = ?", val.Str())
+}
+
+func TestMaskingStringIsAppliedToLogs(t *testing.T) {
+	cfg := &Config{
+		AllowAllKeys:  true,
+		MaskingString: "[REDACTED]",
+		BlockedValues: []string{"4[0-9]{12}(?:[0-9]{3})?"},
+	}
+
+	logs := plog.NewLogs()
+	rl := logs.ResourceLogs().AppendEmpty()
+	ils := rl.ScopeLogs().AppendEmpty()
+	logRecord := ils.LogRecords().AppendEmpty()
+	logRecord.Body().SetStr("credit card 4111111111111111")
+	logRecord.Attributes().PutStr("credit.card", "4111111111111111")
+
+	logRecordWithMap := ils.LogRecords().AppendEmpty()
+	lrMap := logRecordWithMap.Body().SetEmptyMap()
+	lrMap.PutStr("cc", "4111111111111111")
+
+	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	require.NoError(t, err)
+	outLogs, err := processor.processLogs(t.Context(), logs)
+	require.NoError(t, err)
+
+	outLog := outLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+	assert.Equal(t, "credit card [REDACTED]", outLog.Body().Str())
+	creditCardAttr, ok := outLog.Attributes().Get("credit.card")
+	assert.True(t, ok)
+	assert.Equal(t, "[REDACTED]", creditCardAttr.AsString())
+
+	outLogWithMap := outLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(1)
+	ccFromBodyMap, ok := outLogWithMap.Body().Map().Get("cc")
+	assert.True(t, ok)
+	assert.Equal(t, "[REDACTED]", ccFromBodyMap.Str())
+}
+
+func TestMaskingStringIsAppliedToSpanAttributesAndEvents(t *testing.T) {
+	cfg := &Config{
+		AllowAllKeys:  true,
+		MaskingString: "[REDACTED]",
+		BlockedValues: []string{"4[0-9]{12}(?:[0-9]{3})?"},
+	}
+
+	inBatch := ptrace.NewTraces()
+	rs := inBatch.ResourceSpans().AppendEmpty()
+	ils := rs.ScopeSpans().AppendEmpty()
+	span := ils.Spans().AppendEmpty()
+	span.SetName("test-span")
+
+	span.Attributes().PutStr("credit.card", "4111111111111111")
+
+	spanEvent := span.Events().AppendEmpty()
+	spanEvent.SetName("test-event")
+	spanEvent.Attributes().PutStr("cc", "4111111111111111")
+
+	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	require.NoError(t, err)
+	outTraces, err := processor.processTraces(t.Context(), inBatch)
+	require.NoError(t, err)
+
+	outTrace := outTraces.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0)
+	creditCardAttr, ok := outTrace.Attributes().Get("credit.card")
+	assert.True(t, ok)
+	assert.Equal(t, "[REDACTED]", creditCardAttr.Str())
+	outSpanEvent := outTrace.Events().At(0)
+	ccFromSpanEvent, ok := outSpanEvent.Attributes().Get("cc")
+	assert.True(t, ok)
+	assert.Equal(t, "[REDACTED]", ccFromSpanEvent.Str())
+}
+
+func TestMaskingStringIsAppliedToMetrics(t *testing.T) {
+	cfg := &Config{
+		AllowAllKeys:  true,
+		MaskingString: "[REDACTED]",
+		BlockedValues: []string{"4[0-9]{12}(?:[0-9]{3})?"},
+	}
+
+	metrics := pmetric.NewMetrics()
+	rm := metrics.ResourceMetrics().AppendEmpty()
+	sm := rm.ScopeMetrics().AppendEmpty()
+	metric := sm.Metrics().AppendEmpty()
+	metric.SetName("request")
+	metric.SetEmptyGauge()
+	dp := metric.Gauge().DataPoints().AppendEmpty()
+	dp.Attributes().PutStr("credit.card", "4111111111111111")
+
+	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	require.NoError(t, err)
+	outMetrics, err := processor.processMetrics(t.Context(), metrics)
+	require.NoError(t, err)
+	outAttrs := outMetrics.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().At(0).Attributes()
+	creditCardAttr, ok := outAttrs.Get("credit.card")
+	assert.True(t, ok)
+	assert.Equal(t, "[REDACTED]", creditCardAttr.Str())
 }

@@ -1,13 +1,14 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build !aix && !freebsd && !solaris
+//go:build !freebsd && !solaris
 
 package datadogextension // import "github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension"
 
 import (
 	"context"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,13 +24,14 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/service"
 	"go.opentelemetry.io/collector/service/hostcapabilities"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension/internal/componentchecker"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension/internal/httpserver"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension/internal/metrics"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension/internal/payload"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog/hostmetadata/detectors"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog/agentcomponents"
 	datadogconfig "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog/config"
 )
@@ -100,9 +102,9 @@ type datadogExtension struct {
 }
 
 var (
-	_ extensioncapabilities.ConfigSnapshotWatcher = (*datadogExtension)(nil)
-	_ extensioncapabilities.PipelineWatcher       = (*datadogExtension)(nil)
-	_ componentstatus.Watcher                     = (*datadogExtension)(nil)
+	_ extensioncapabilities.ConfigSnapshotWatcher  = (*datadogExtension)(nil)
+	_ extensioncapabilities.PipelineWatcher        = (*datadogExtension)(nil)
+	_ extensioncapabilities.ComponentStatusWatcher = (*datadogExtension)(nil)
 )
 
 // NotifyConfigSnapshot implements the extensioncapabilities.ConfigSnapshotWatcher interface, which allows
@@ -208,8 +210,8 @@ func (*datadogExtension) NotReady() error {
 	return nil
 }
 
-// ComponentStatusChanged implements the componentstatus.Watcher interface.
-func (*datadogExtension) ComponentStatusChanged(
+// Changed implements the extensioncapabilities.ComponentStatusWatcher interface.
+func (*datadogExtension) Changed(
 	*componentstatus.InstanceID,
 	*componentstatus.Event,
 ) {
@@ -364,14 +366,17 @@ func (e *datadogExtension) GetSerializer() agentcomponents.SerializerWithForward
 	return e.serializer
 }
 
-// buildAgentConfig constructs the Datadog agent config component from the extension config.
-// Extracted to allow unit testing of option propagation independently of the full extension lifecycle.
-func buildAgentConfig(cfg *Config) coreconfig.Component {
+// buildAgentConfig builds the Agent config component backing this extension's serializer
+// and forwarder. Extracted so option propagation can be unit tested on its own.
+//
+// extraOptions are host-supplied (see WithConfigOptions) and applied last, so they can
+// override anything set below.
+func buildAgentConfig(cfg *Config, extraOptions ...agentcomponents.ConfigOption) coreconfig.Component {
 	ddConfig := &datadogconfig.Config{
 		API:          cfg.API,
 		ClientConfig: cfg.ClientConfig,
 	}
-	return agentcomponents.NewConfigComponent(
+	options := []agentcomponents.ConfigOption{
 		agentcomponents.WithAPIConfig(ddConfig),
 		agentcomponents.WithForwarderConfig(),
 		agentcomponents.WithPayloadsConfig(),
@@ -380,7 +385,8 @@ func buildAgentConfig(cfg *Config) coreconfig.Component {
 		agentcomponents.WithTLSSetting(ddConfig),
 		// logging_frequency required to be set to avoid "divide by zero" error
 		agentcomponents.WithLoggingConfig(),
-	)
+	}
+	return agentcomponents.NewConfigComponent(append(options, extraOptions...)...)
 }
 
 func newExtension(
@@ -389,25 +395,31 @@ func newExtension(
 	set extension.Settings,
 	hostProvider source.Provider,
 	uuidProvider uuidProvider,
+	configOptions ...agentcomponents.ConfigOption,
 ) (*datadogExtension, error) {
 	var host source.Source
 	var hostnameSource string
-	if cfg.Hostname != "" {
-		// Hostname is already known from config; skip the source provider to avoid
-		// unnecessary cloud metadata probes (e.g. GCP metadata server on non-GCP hosts).
+	if cfg.Hostname != "" && configDetectorFirst(cfg.HostnameDetection.Detectors) {
+		// Hostname is already known from config and the config detector has the highest priority;
+		// skip the source provider to avoid unnecessary cloud metadata probes
+		// (e.g. GCP metadata server on non-GCP hosts).
 		hostnameSource = "config"
 		host = source.Source{Kind: source.HostnameKind, Identifier: cfg.Hostname, SourceIdentifier: source.SourceIdentifier{Primary: cfg.Hostname}} //nolint:staticcheck // SA1019: dual-write during Source.Identifier migration (datadog-agent#51116)
 	} else {
-		hostnameSource = "inferred"
 		var err error
 		host, err = hostProvider.Source(context.Background())
 		if err != nil {
 			return nil, err
 		}
+		hostnameSource = "inferred"
+		if cfg.Hostname != "" && host.SourceIdentifier.Primary == cfg.Hostname && hasConfigDetector(cfg.HostnameDetection.Detectors) {
+			// A higher priority detector was unavailable, so the hostname comes from the config detector.
+			hostnameSource = "config"
+		}
 	}
 
 	// Create agent components
-	configComponent := buildAgentConfig(cfg)
+	configComponent := buildAgentConfig(cfg, configOptions...)
 	logComponent := agentcomponents.NewLogComponent(set.TelemetrySettings)
 	serializer := agentcomponents.NewSerializerComponent(configComponent, logComponent, host.SourceIdentifier.Primary)
 
@@ -451,4 +463,19 @@ func newExtension(
 		},
 	}
 	return e, nil
+}
+
+// configDetectorFirst returns true if the config hostname detector has the highest priority.
+// A nil list means the default detectors, where config comes first.
+func configDetectorFirst(names []string) bool {
+	if names == nil {
+		return true
+	}
+	return len(names) > 0 && names[0] == detectors.Config
+}
+
+// hasConfigDetector returns true if the config hostname detector is used.
+// A nil list means the default detectors, which include config.
+func hasConfigDetector(names []string) bool {
+	return names == nil || slices.Contains(names, detectors.Config)
 }

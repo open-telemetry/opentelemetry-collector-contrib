@@ -11,6 +11,7 @@ This document lists every version-gated capability in the MySQL receiver. Versio
 | `supportsProcesslist()` | MySQL 8.0.22+ | `client.port` and `network.peer.port` remain `0`; `information_schema.PROCESSLIST` is **not** used as a fallback (it holds a global mutex, was deprecated in MySQL 8.0, removed in MySQL 9.0, and has already been removed from this receiver) |
 | `supportsInnodbRedoLogStats()` | MySQL 8.0.11+ | InnoDB redo-log LSN and checkpoint-age metrics are not emitted |
 | `requiresBackupAdminForInnodbRedoLogStats()` | MySQL 8.0.11-8.0.29 | MySQL 8.0.30+ does not require `BACKUP_ADMIN` for InnoDB redo-log LSN and checkpoint-age metrics |
+| `supportsDataLockWaits()` | MySQL 8.0.14+; never MariaDB | Blocking is reported as not measured: `mysql.blocking.blocker.details` is an empty string, `mysql.blocking.blocker.count` is `0`, and the lock-detail attributes are empty strings. Idle sessions holding a lock are not sampled. See [Blocking sessions](#blocking-sessions) |
 
 ## InnoDB Redo-Log Metrics
 
@@ -27,6 +28,26 @@ on MySQL 8.0.11 and later:
 On Amazon RDS for MySQL, `BACKUP_ADMIN` is disallowed on MySQL 8.0.36 and later
 minor versions and on MySQL 8.4.3 and later. MySQL 8.0.30 and later versions do
 not require that privilege for these metrics.
+
+## Blocking sessions
+
+The blocking attributes on `db.server.query_sample` are reported from
+`performance_schema.data_lock_waits`, which covers InnoDB row locks only:
+
+| Product / Version | Support | Notes |
+|---|---|---|
+| MySQL 8.0.14+ | Reported | |
+| MySQL 8.0.11-8.0.13 | Not measured | `data_lock_waits` exists, but the query correlates a derived table with the outer thread row, which MySQL supports only from 8.0.14 |
+| MySQL <8.0.11 | Not measured | `data_lock_waits` does not exist |
+| MariaDB (all versions) | Not measured | `data_lock_waits` does not exist |
+
+Where blocking is not measured, the only alternative source is
+`information_schema.INNODB_TRX` / `INNODB_LOCK_WAITS`. Both require the global
+`PROCESS` privilege, and MySQL checks privileges on every referenced table when
+a statement is prepared, so naming them here would fail the whole query-sample
+statement for a monitoring user without `PROCESS` — losing every sample, not
+just the blocking attributes. The receiver reports blocking as not measured
+instead.
 
 ## Timer Wait Tiers (`querySample.tmpl`)
 
@@ -89,3 +110,12 @@ after each restart. The receiver user needs `UPDATE ON performance_schema.setup_
 | MariaDB (all versions) | Tier 1 or 3 | Tier 2 is not used — MariaDB `statement.TIMER_WAIT` is stale during active execution; falls through to integer-second `processlist_time` |
 
 See the Timer Wait Tiers section above for tier definitions.
+
+## `session_connect_attrs` (`mysql.client.name`)
+
+`mysql.client.name` is read from `performance_schema.session_connect_attrs`, which is populated by the
+client driver at connect time. The server-side limit on this table,
+`performance_schema_session_connect_attrs_size`, defaults to a non-zero value on MySQL and MariaDB but
+can be set to `0`, which disables it. When disabled, or when the client sends no connect attributes,
+the row is simply absent — `mysql.client.name` comes through as an empty string either way, with no
+way to distinguish "not reported" from "disabled server-side".

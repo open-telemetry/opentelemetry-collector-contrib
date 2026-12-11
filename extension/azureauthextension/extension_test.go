@@ -19,6 +19,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth"
 )
 
 func TestNewAzureAuthenticator(t *testing.T) {
@@ -194,6 +196,44 @@ func TestGetToken(t *testing.T) {
 	}
 }
 
+func TestGetCredential(t *testing.T) {
+	t.Parallel()
+
+	expires := time.Now().Add(time.Hour)
+	tests := map[string]struct {
+		scopes         []string
+		expectedScopes []string
+		token          azcore.AccessToken
+	}{
+		"uses_configured_scope": {
+			scopes:         []string{"https://sql.custom-cloud.example/.default"},
+			expectedScopes: []string{"https://sql.custom-cloud.example/.default"},
+			token:          azcore.AccessToken{Token: "sql-token", ExpiresOn: expires},
+		},
+		"defaults_to_azure_public_sql_scope": {
+			expectedScopes: []string{defaultDatabaseScope},
+			token:          azcore.AccessToken{Token: "sql-token"},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			credential := &mockTokenCredential{}
+			credential.On("GetToken", mock.Anything, policy.TokenRequestOptions{
+				Scopes: tc.expectedScopes,
+			}).Return(tc.token, nil).Once()
+
+			auth := authenticator{credential: credential, scopes: tc.scopes}
+			got, err := auth.GetCredential(t.Context(), dbauth.Request{})
+			require.NoError(t, err)
+			require.Equal(t, tc.token.Token, got.Secret)
+			require.Equal(t, &tc.token.ExpiresOn, got.NotAfter)
+			credential.AssertExpectations(t)
+		})
+	}
+}
+
 func TestGetTokenForHost(t *testing.T) {
 	t.Parallel()
 
@@ -350,7 +390,7 @@ func TestAuthenticate(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			auth := authenticator{}
+			auth := authenticator{logger: zap.NewNop()}
 			if test.withVerifier {
 				verifier := mockTokenVerifier{}
 				verifier.On("Verify", mock.Anything, mock.Anything).Return(test.verifierErr)
@@ -374,13 +414,15 @@ func TestAuthenticateRejectsReplayedBearerToken(t *testing.T) {
 	verifier.On("Verify", mock.Anything, "token-for-vault").Return(errors.New("audience mismatch"))
 
 	auth := authenticator{
+		logger:   zap.NewNop(),
 		verifier: &verifier,
 	}
 
 	_, err := auth.Authenticate(t.Context(), map[string][]string{
 		"Authorization": {"Bearer token-for-vault"},
 	})
-	require.ErrorContains(t, err, "unauthorized: invalid token")
+	// The verifier's error is logged and is not returned to the client.
+	require.ErrorIs(t, err, errInvalidToken)
 }
 
 func TestRoundTrip(t *testing.T) {

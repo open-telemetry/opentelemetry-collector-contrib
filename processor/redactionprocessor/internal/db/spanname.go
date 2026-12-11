@@ -9,12 +9,13 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	semconv128 "go.opentelemetry.io/otel/semconv/v1.28.0"
-	semconv140 "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 )
 
 // SanitizeSpanName obfuscates the span name if it represents a database statement.
+// dbSystem is the span's database system, read before any attribute is removed or masked.
 // Returns the obfuscated name, whether a change was made, and any error encountered.
-func SanitizeSpanName(span ptrace.Span, obfuscator *Obfuscator) (string, bool, error) {
+func SanitizeSpanName(span ptrace.Span, dbSystem string, obfuscator *Obfuscator) (string, bool, error) {
 	if obfuscator == nil || !obfuscator.HasObfuscators() {
 		return "", false, nil
 	}
@@ -26,7 +27,6 @@ func SanitizeSpanName(span ptrace.Span, obfuscator *Obfuscator) (string, bool, e
 		return "", false, nil
 	}
 
-	dbSystem := GetDBSystem(span.Attributes())
 	if dbSystem == "" {
 		return name, false, nil
 	}
@@ -42,7 +42,7 @@ func SanitizeSpanName(span ptrace.Span, obfuscator *Obfuscator) (string, bool, e
 }
 
 func GetDBSystem(attributes pcommon.Map) string {
-	if system := getStringAttrLower(attributes, string(semconv140.DBSystemNameKey)); system != "" {
+	if system := getStringAttrLower(attributes, string(conventions.DBSystemNameKey)); system != "" {
 		return system
 	}
 	return getStringAttrLower(attributes, string(semconv128.DBSystemKey))
