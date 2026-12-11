@@ -143,8 +143,8 @@ func mapToAdxMetric(res pcommon.Resource, md pmetric.Metric, scopeattrs map[stri
 		logger.Warn("Default collector hostname could not be retrieved", zap.Error(err))
 	}
 	resourceAttrs := res.Attributes().AsRaw()
-	if h := resourceAttrs[hostkey]; h != nil {
-		host = h.(string)
+	if h, ok := res.Attributes().Get(hostkey); ok && h.Type() != pcommon.ValueTypeEmpty {
+		host = h.AsString()
 	}
 	createMetric := func(times time.Time, attr pcommon.Map, value func() float64, name, desc string, mt pmetric.MetricType) *adxMetric {
 		clonedScopedAttributes := maps.Clone(scopeattrs)
