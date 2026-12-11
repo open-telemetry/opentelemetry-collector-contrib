@@ -934,6 +934,7 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 				"limit":                int64(50),
 				"newestQueryTimestamp": 999999.555,
 				"excludedDatabases":    "",
+				"excludedUsers":        "",
 			},
 		},
 		{
@@ -942,6 +943,7 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 				"limit":                int64(10),
 				"newestQueryTimestamp": float64(0),
 				"excludedDatabases":    "",
+				"excludedUsers":        "",
 			},
 		},
 		{
@@ -950,9 +952,21 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 				"limit":                int64(10),
 				"newestQueryTimestamp": float64(0),
 				"excludedDatabases":    quoteDatabaseList([]string{"rdsadmin", "template0"}),
+				"excludedUsers":        "",
 			},
 			// COALESCE keeps NULL datname rows (background workers) that a bare NOT IN would drop.
 			expectedClause: "AND COALESCE(sa.datname, '') NOT IN ('rdsadmin','template0')",
+		},
+		{
+			name: "renders excluded users filter",
+			params: map[string]any{
+				"limit":                int64(10),
+				"newestQueryTimestamp": float64(0),
+				"excludedDatabases":    "",
+				"excludedUsers":        quoteDatabaseList([]string{"otel_monitor", "o'brien"}),
+			},
+			// COALESCE keeps NULL usename rows (background workers) that a bare NOT IN would drop.
+			expectedClause: "AND COALESCE(sa.usename, '') NOT IN ('otel_monitor','o''brien')",
 		},
 	}
 
@@ -978,6 +992,7 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 			// Narrow match: the template has an unrelated sa.pid NOT IN (...) subquery.
 			if tc.expectedClause == "" {
 				assert.NotContains(t, rendered, "sa.datname, '') NOT IN (", "no database filter should be emitted without excludes")
+				assert.NotContains(t, rendered, "sa.usename, '') NOT IN (", "no user filter should be emitted without excludes")
 			} else {
 				assert.Contains(t, rendered, tc.expectedClause)
 			}
@@ -991,6 +1006,7 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 	tests := []struct {
 		name           string
 		excludes       []string
+		excludedUsers  []string
 		expectedClause string
 	}{
 		{
@@ -1002,6 +1018,11 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 			excludes:       []string{"rdsadmin", "azure_maintenance"},
 			expectedClause: "AND datname NOT IN ('rdsadmin','azure_maintenance')",
 		},
+		{
+			name:           "excluded users are filtered server side",
+			excludedUsers:  []string{"otel_monitor", "o'brien"},
+			expectedClause: "AND COALESCE(rolname, '') NOT IN ('otel_monitor','o''brien')",
+		},
 	}
 
 	for _, tc := range tests {
@@ -1010,6 +1031,7 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 			err := tmpl.Execute(&buf, map[string]any{
 				"limit":             int64(10),
 				"excludedDatabases": quoteDatabaseList(tc.excludes),
+				"excludedUsers":     quoteDatabaseList(tc.excludedUsers),
 			})
 			require.NoError(t, err)
 
@@ -1018,6 +1040,7 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 
 			if tc.expectedClause == "" {
 				assert.NotContains(t, rendered, "datname NOT IN (", "no database filter should be emitted without excludes")
+				assert.NotContains(t, rendered, "rolname, '') NOT IN (", "no user filter should be emitted without excludes")
 			} else {
 				assert.Contains(t, rendered, tc.expectedClause)
 			}
@@ -2350,7 +2373,7 @@ func (*mockClient) explainQuery(context.Context, string, string, *zap.Logger) (s
 }
 
 // getTopQuery implements client.
-func (*mockClient) getTopQuery(context.Context, int64, []string, *zap.Logger) ([]map[string]any, error) {
+func (*mockClient) getTopQuery(context.Context, int64, []string, []string, *zap.Logger) ([]map[string]any, error) {
 	panic("unimplemented")
 }
 
@@ -2384,7 +2407,7 @@ func (m *recordingClientFactory) getClient(ctx context.Context, database string)
 }
 
 // getQuerySamples implements client.
-func (*mockClient) getQuerySamples(context.Context, int64, float64, []string, *zap.Logger) ([]map[string]any, float64, error) {
+func (*mockClient) getQuerySamples(context.Context, int64, float64, []string, []string, *zap.Logger) ([]map[string]any, float64, error) {
 	panic("this should not be invoked")
 }
 

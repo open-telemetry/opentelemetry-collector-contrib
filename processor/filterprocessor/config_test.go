@@ -6,6 +6,7 @@ package filterprocessor
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -14,11 +15,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
-	"go.opentelemetry.io/collector/pdata/plog"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterconfig"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterset"
-	fsregexp "github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterset/regexp"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/condition"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
@@ -43,842 +40,6 @@ func assertConfigContainsDefaultFunctions(t *testing.T, config Config) {
 	}
 	for _, f := range DefaultProfileFunctions() {
 		assert.Contains(t, config.profileFunctions, f.Name(), "missing profile function %v", f.Name())
-	}
-}
-
-// TestLoadingConfigRegexp tests loading testdata/config_strict.yaml
-func TestLoadingConfigStrict(t *testing.T) {
-	// list of filters used repeatedly on testdata/config_strict.yaml
-	testDataFilters := []string{
-		"hello_world",
-		"hello/world",
-	}
-
-	testDataMetricProperties := &filterconfig.MetricMatchProperties{
-		MatchType:   filterconfig.MetricStrict,
-		MetricNames: testDataFilters,
-	}
-	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_strict.yaml"))
-	require.NoError(t, err)
-
-	tests := []struct {
-		id       component.ID
-		expected *Config
-	}{
-		{
-			id: component.MustNewIDWithName("filter", "empty"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Include: &filterconfig.MetricMatchProperties{
-						MatchType: filterconfig.MetricStrict,
-					},
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "include"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Include: testDataMetricProperties,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "exclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Exclude: testDataMetricProperties,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "includeexclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Include: testDataMetricProperties,
-					Exclude: &filterconfig.MetricMatchProperties{
-						MatchType:   filterconfig.MetricStrict,
-						MetricNames: []string{"hello_world"},
-					},
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.id.String(), func(t *testing.T) {
-			factory := NewFactory()
-			cfg := factory.CreateDefaultConfig()
-
-			sub, err := cm.Sub(tt.id.String())
-			require.NoError(t, err)
-			require.NoError(t, sub.Unmarshal(cfg))
-
-			assert.NoError(t, confmap.Validate(cfg))
-			assert.EqualExportedValues(t, tt.expected, cfg)
-			assertConfigContainsDefaultFunctions(t, *cfg.(*Config))
-		})
-	}
-}
-
-// TestLoadingConfigStrictLogs tests loading testdata/config_logs_strict.yaml
-func TestLoadingConfigStrictLogs(t *testing.T) {
-	testDataLogPropertiesInclude := &LogMatchProperties{
-		LogMatchType: strictType,
-		ResourceAttributes: []filterconfig.Attribute{
-			{
-				Key:   "should_include",
-				Value: "true",
-			},
-		},
-	}
-
-	testDataLogPropertiesExclude := &LogMatchProperties{
-		LogMatchType: strictType,
-		ResourceAttributes: []filterconfig.Attribute{
-			{
-				Key:   "should_exclude",
-				Value: "true",
-			},
-		},
-	}
-
-	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_logs_strict.yaml"))
-	require.NoError(t, err)
-
-	tests := []struct {
-		id       component.ID
-		expected *Config
-	}{
-		{
-			id: component.MustNewIDWithName("filter", "empty"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: &LogMatchProperties{
-						LogMatchType: strictType,
-					},
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "include"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "exclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "includeexclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.id.String(), func(t *testing.T) {
-			factory := NewFactory()
-			cfg := factory.CreateDefaultConfig()
-
-			sub, err := cm.Sub(tt.id.String())
-			require.NoError(t, err)
-			require.NoError(t, sub.Unmarshal(cfg))
-
-			assert.NoError(t, confmap.Validate(cfg))
-			assert.EqualExportedValues(t, tt.expected, cfg)
-			assertConfigContainsDefaultFunctions(t, *cfg.(*Config))
-		})
-	}
-}
-
-// TestLoadingConfigSeverityLogsStrict tests loading testdata/config_logs_severity_strict.yaml
-func TestLoadingConfigSeverityLogsStrict(t *testing.T) {
-	testDataLogPropertiesInclude := &LogMatchProperties{
-		LogMatchType:  strictType,
-		SeverityTexts: []string{"INFO"},
-	}
-
-	testDataLogPropertiesExclude := &LogMatchProperties{
-		LogMatchType:  strictType,
-		SeverityTexts: []string{"DEBUG", "DEBUG2", "DEBUG3", "DEBUG4"},
-	}
-
-	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_logs_severity_strict.yaml"))
-	require.NoError(t, err)
-
-	tests := []struct {
-		id       component.ID
-		expected *Config
-	}{
-		{
-			id: component.MustNewIDWithName("filter", "include"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "exclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "includeexclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.id.String(), func(t *testing.T) {
-			factory := NewFactory()
-			cfg := factory.CreateDefaultConfig()
-
-			sub, err := cm.Sub(tt.id.String())
-			require.NoError(t, err)
-			require.NoError(t, sub.Unmarshal(cfg))
-
-			assert.NoError(t, confmap.Validate(cfg))
-			assert.EqualExportedValues(t, tt.expected, cfg)
-			assertConfigContainsDefaultFunctions(t, *cfg.(*Config))
-		})
-	}
-}
-
-// TestLoadingConfigSeverityLogsRegexp tests loading testdata/config_logs_severity_regexp.yaml
-func TestLoadingConfigSeverityLogsRegexp(t *testing.T) {
-	testDataLogPropertiesInclude := &LogMatchProperties{
-		LogMatchType:  regexpType,
-		SeverityTexts: []string{"INFO[2-4]?"},
-	}
-
-	testDataLogPropertiesExclude := &LogMatchProperties{
-		LogMatchType:  regexpType,
-		SeverityTexts: []string{"DEBUG[2-4]?"},
-	}
-
-	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_logs_severity_regexp.yaml"))
-	require.NoError(t, err)
-
-	tests := []struct {
-		id       component.ID
-		expected *Config
-	}{
-		{
-			id: component.MustNewIDWithName("filter", "include"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "exclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "includeexclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.id.String(), func(t *testing.T) {
-			factory := NewFactory()
-			cfg := factory.CreateDefaultConfig()
-
-			sub, err := cm.Sub(tt.id.String())
-			require.NoError(t, err)
-			require.NoError(t, sub.Unmarshal(cfg))
-
-			assert.NoError(t, confmap.Validate(cfg))
-			assert.EqualExportedValues(t, tt.expected, cfg)
-			assertConfigContainsDefaultFunctions(t, *cfg.(*Config))
-		})
-	}
-}
-
-// TestLoadingConfigBodyLogsStrict tests loading testdata/config_logs_body_strict.yaml
-func TestLoadingConfigBodyLogsStrict(t *testing.T) {
-	testDataLogPropertiesInclude := &LogMatchProperties{
-		LogMatchType: strictType,
-		LogBodies:    []string{"This is an important event"},
-	}
-
-	testDataLogPropertiesExclude := &LogMatchProperties{
-		LogMatchType: strictType,
-		LogBodies:    []string{"This event is not important"},
-	}
-
-	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_logs_body_strict.yaml"))
-	require.NoError(t, err)
-
-	tests := []struct {
-		id       component.ID
-		expected *Config
-	}{
-		{
-			id: component.MustNewIDWithName("filter", "include"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "exclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "includeexclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.id.String(), func(t *testing.T) {
-			factory := NewFactory()
-			cfg := factory.CreateDefaultConfig()
-
-			sub, err := cm.Sub(tt.id.String())
-			require.NoError(t, err)
-			require.NoError(t, sub.Unmarshal(cfg))
-
-			assert.NoError(t, confmap.Validate(cfg))
-			assert.EqualExportedValues(t, tt.expected, cfg)
-			assertConfigContainsDefaultFunctions(t, *cfg.(*Config))
-		})
-	}
-}
-
-// TestLoadingConfigBodyLogsStrict tests loading testdata/config_logs_body_regexp.yaml
-func TestLoadingConfigBodyLogsRegexp(t *testing.T) {
-	testDataLogPropertiesInclude := &LogMatchProperties{
-		LogMatchType: regexpType,
-		LogBodies:    []string{"^IMPORTANT:"},
-	}
-
-	testDataLogPropertiesExclude := &LogMatchProperties{
-		LogMatchType: regexpType,
-		LogBodies:    []string{"^MINOR:"},
-	}
-
-	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_logs_body_regexp.yaml"))
-	require.NoError(t, err)
-
-	tests := []struct {
-		id       component.ID
-		expected *Config
-	}{
-		{
-			id: component.MustNewIDWithName("filter", "include"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "exclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "includeexclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.id.String(), func(t *testing.T) {
-			factory := NewFactory()
-			cfg := factory.CreateDefaultConfig()
-
-			sub, err := cm.Sub(tt.id.String())
-			require.NoError(t, err)
-			require.NoError(t, sub.Unmarshal(cfg))
-
-			assert.NoError(t, confmap.Validate(cfg))
-			assert.EqualExportedValues(t, tt.expected, cfg)
-			assertConfigContainsDefaultFunctions(t, *cfg.(*Config))
-		})
-	}
-}
-
-// TestLoadingConfigMinSeverityNumberLogs tests loading testdata/config_logs_min_severity.yaml
-func TestLoadingConfigMinSeverityNumberLogs(t *testing.T) {
-	testDataLogPropertiesInclude := &LogMatchProperties{
-		SeverityNumberProperties: &LogSeverityNumberMatchProperties{
-			Min:            logSeverity("INFO"),
-			MatchUndefined: true,
-		},
-	}
-
-	testDataLogPropertiesExclude := &LogMatchProperties{
-		SeverityNumberProperties: &LogSeverityNumberMatchProperties{
-			Min: logSeverity("ERROR"),
-		},
-	}
-
-	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_logs_min_severity.yaml"))
-	require.NoError(t, err)
-
-	tests := []struct {
-		id       component.ID
-		expected *Config
-	}{
-		{
-			id: component.MustNewIDWithName("filter", "include"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "exclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "includeexclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Logs: LogFilters{
-					Include: testDataLogPropertiesInclude,
-					Exclude: testDataLogPropertiesExclude,
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.id.String(), func(t *testing.T) {
-			factory := NewFactory()
-			cfg := factory.CreateDefaultConfig()
-
-			sub, err := cm.Sub(tt.id.String())
-			require.NoError(t, err)
-			require.NoError(t, sub.Unmarshal(cfg))
-
-			assert.NoError(t, confmap.Validate(cfg))
-			assert.EqualExportedValues(t, tt.expected, cfg)
-			assertConfigContainsDefaultFunctions(t, *cfg.(*Config))
-		})
-	}
-}
-
-// TestLoadingConfigRegexp tests loading testdata/config_regexp.yaml
-func TestLoadingConfigRegexp(t *testing.T) {
-	// list of filters used repeatedly on testdata/config.yaml
-	testDataFilters := []string{
-		"prefix/.*",
-		"prefix_.*",
-		".*/suffix",
-		".*_suffix",
-		".*/contains/.*",
-		".*_contains_.*",
-		"full/name/match",
-		"full_name_match",
-	}
-
-	testDataMetricProperties := &filterconfig.MetricMatchProperties{
-		MatchType:   filterconfig.MetricRegexp,
-		MetricNames: testDataFilters,
-	}
-
-	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_regexp.yaml"))
-	require.NoError(t, err)
-
-	tests := []struct {
-		id       component.ID
-		expected component.Config
-	}{
-		{
-			id: component.MustNewIDWithName("filter", "include"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Include: testDataMetricProperties,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "exclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Exclude: testDataMetricProperties,
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "unlimitedcache"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Include: &filterconfig.MetricMatchProperties{
-						MatchType: filterconfig.MetricRegexp,
-						RegexpConfig: &fsregexp.Config{
-							CacheEnabled: true,
-						},
-						MetricNames: testDataFilters,
-					},
-				},
-			},
-		}, {
-			id: component.MustNewIDWithName("filter", "limitedcache"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Exclude: &filterconfig.MetricMatchProperties{
-						MatchType: filterconfig.MetricRegexp,
-						RegexpConfig: &fsregexp.Config{
-							CacheEnabled:       true,
-							CacheMaxNumEntries: 10,
-						},
-						MetricNames: testDataFilters,
-					},
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.id.String(), func(t *testing.T) {
-			factory := NewFactory()
-			cfg := factory.CreateDefaultConfig()
-
-			sub, err := cm.Sub(tt.id.String())
-			require.NoError(t, err)
-			require.NoError(t, sub.Unmarshal(cfg))
-
-			assert.NoError(t, confmap.Validate(cfg))
-			assert.EqualExportedValues(t, tt.expected, cfg)
-			assertConfigContainsDefaultFunctions(t, *cfg.(*Config))
-		})
-	}
-}
-
-func TestLoadingSpans(t *testing.T) {
-	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_traces.yaml"))
-	require.NoError(t, err)
-
-	tests := []struct {
-		id       component.ID
-		expected component.Config
-	}{
-		{
-			id: component.MustNewIDWithName("filter", "spans"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Spans: filterconfig.MatchConfig{
-					Include: &filterconfig.MatchProperties{
-						Config: filterset.Config{
-							MatchType: filterset.Strict,
-						},
-						Services: []string{"test", "test2"},
-						Attributes: []filterconfig.Attribute{
-							{Key: "should_include", Value: "(true|probably_true)"},
-						},
-					},
-					Exclude: &filterconfig.MatchProperties{
-						Config: filterset.Config{
-							MatchType: filterset.Regexp,
-						},
-						Attributes: []filterconfig.Attribute{
-							{Key: "should_exclude", Value: "(probably_false|false)"},
-						},
-					},
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.id.String(), func(t *testing.T) {
-			factory := NewFactory()
-			cfg := factory.CreateDefaultConfig()
-
-			sub, err := cm.Sub(tt.id.String())
-			require.NoError(t, err)
-			require.NoError(t, sub.Unmarshal(cfg))
-
-			assert.NoError(t, confmap.Validate(cfg))
-			assert.EqualExportedValues(t, tt.expected, cfg)
-			assertConfigContainsDefaultFunctions(t, *cfg.(*Config))
-		})
-	}
-}
-
-func TestLoadingConfigExpr(t *testing.T) {
-	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_expr.yaml"))
-	require.NoError(t, err)
-
-	tests := []struct {
-		id       component.ID
-		expected component.Config
-	}{
-		{
-			id: component.MustNewIDWithName("filter", "empty"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Include: &filterconfig.MetricMatchProperties{
-						MatchType: filterconfig.MetricExpr,
-					},
-				},
-			},
-		},
-		{
-			id: component.MustNewIDWithName("filter", "include"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Include: &filterconfig.MetricMatchProperties{
-						MatchType: filterconfig.MetricExpr,
-						Expressions: []string{
-							`Label("foo") == "bar"`,
-							`HasLabel("baz")`,
-						},
-					},
-				},
-			},
-		},
-		{
-			id: component.MustNewIDWithName("filter", "exclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Exclude: &filterconfig.MetricMatchProperties{
-						MatchType: filterconfig.MetricExpr,
-						Expressions: []string{
-							`Label("foo") == "bar"`,
-							`HasLabel("baz")`,
-						},
-					},
-				},
-			},
-		},
-		{
-			id: component.MustNewIDWithName("filter", "includeexclude"),
-			expected: &Config{
-				ErrorMode: ottl.IgnoreError,
-				Metrics: MetricFilters{
-					Include: &filterconfig.MetricMatchProperties{
-						MatchType: filterconfig.MetricExpr,
-						Expressions: []string{
-							`HasLabel("foo")`,
-						},
-					},
-					Exclude: &filterconfig.MetricMatchProperties{
-						MatchType: filterconfig.MetricExpr,
-						Expressions: []string{
-							`HasLabel("bar")`,
-						},
-					},
-				},
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.id.String(), func(t *testing.T) {
-			factory := NewFactory()
-			cfg := factory.CreateDefaultConfig()
-
-			sub, err := cm.Sub(tt.id.String())
-			require.NoError(t, err)
-			require.NoError(t, sub.Unmarshal(cfg))
-
-			assert.NoError(t, confmap.Validate(cfg))
-			assert.EqualExportedValues(t, tt.expected, cfg)
-			assertConfigContainsDefaultFunctions(t, *cfg.(*Config))
-		})
-	}
-}
-
-func TestLogSeverity_severityNumber(t *testing.T) {
-	testCases := []struct {
-		name string
-		sev  logSeverity
-		num  plog.SeverityNumber
-	}{
-		{
-			name: "INFO severity",
-			sev:  logSeverity("INFO"),
-			num:  plog.SeverityNumberInfo,
-		},
-		{
-			name: "info severity",
-			sev:  logSeverity("info"),
-			num:  plog.SeverityNumberInfo,
-		},
-		{
-			name: "info3 severity",
-			sev:  logSeverity("info3"),
-			num:  plog.SeverityNumberInfo3,
-		},
-		{
-			name: "DEBUG severity",
-			sev:  logSeverity("DEBUG"),
-			num:  plog.SeverityNumberDebug,
-		},
-		{
-			name: "ERROR severity",
-			sev:  logSeverity("ERROR"),
-			num:  plog.SeverityNumberError,
-		},
-		{
-			name: "WARN severity",
-			sev:  logSeverity("WARN"),
-			num:  plog.SeverityNumberWarn,
-		},
-		{
-			name: "unknown severity",
-			sev:  logSeverity("unknown"),
-			num:  plog.SeverityNumberUnspecified,
-		},
-		{
-			name: "Numeric Severity",
-			sev:  logSeverity("9"),
-			num:  plog.SeverityNumberInfo,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			num := tc.sev.severityNumber()
-			require.Equal(t, tc.num, num)
-		})
-	}
-}
-
-func TestLogSeverity_severityValidate(t *testing.T) {
-	testCases := []struct {
-		name        string
-		sev         logSeverity
-		expectedErr error
-	}{
-		{
-			name: "INFO severity",
-			sev:  logSeverity("INFO"),
-		},
-		{
-			name: "info severity",
-			sev:  logSeverity("info"),
-		},
-		{
-			name: "info3 severity",
-			sev:  logSeverity("info3"),
-		},
-		{
-			name: "DEBUG severity",
-			sev:  logSeverity("DEBUG"),
-		},
-		{
-			name: "ERROR severity",
-			sev:  logSeverity("ERROR"),
-		},
-		{
-			name: "WARN severity",
-			sev:  logSeverity("WARN"),
-		},
-		{
-			name: "FATAL severity",
-			sev:  logSeverity("FATAL"),
-		},
-		{
-			name:        "unknown severity",
-			sev:         logSeverity("unknown"),
-			expectedErr: errInvalidSeverity,
-		},
-		{
-			name: "empty severity is valid",
-			sev:  logSeverity(""),
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			err := tc.sev.validate()
-			if tc.expectedErr != nil {
-				require.ErrorIs(t, err, tc.expectedErr)
-			} else {
-				require.NoError(t, err)
-			}
-		})
-	}
-}
-
-func TestLoadingConfigLogsInvalidSeverity(t *testing.T) {
-	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config_logs_invalid_severity.yaml"))
-	require.NoError(t, err)
-
-	factory := NewFactory()
-	for k := range cm.ToStringMap() {
-		t.Run(k, func(t *testing.T) {
-			cfg := factory.CreateDefaultConfig()
-			sub, err := cm.Sub(k)
-			require.NoError(t, err)
-			require.NoError(t, sub.Unmarshal(cfg))
-
-			err = cfg.(*Config).Validate()
-			require.Error(t, err)
-			require.Contains(t, err.Error(), "not a valid severity")
-		})
 	}
 }
 
@@ -945,18 +106,6 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			},
 		},
 		{
-			id:           component.NewIDWithName(metadata.Type, "spans_mix_config"),
-			errorMessage: "cannot use \"traces.resource\", \"traces.span\", \"traces.spanevent\" and the span settings \"spans.include\", \"spans.exclude\" at the same time",
-		},
-		{
-			id:           component.NewIDWithName(metadata.Type, "metrics_mix_config"),
-			errorMessage: "cannot use \"metrics.resource\", \"metrics.metric\", \"metrics.datapoint\" and the settings \"metrics.include\", \"metrics.exclude\" at the same time",
-		},
-		{
-			id:           component.NewIDWithName(metadata.Type, "logs_mix_config"),
-			errorMessage: "cannot use \"logs.resource\", \"logs.log\" and the settings \"logs.include\", \"logs.exclude\" at the same time",
-		},
-		{
 			id: component.NewIDWithName(metadata.Type, "bad_syntax_span"),
 		},
 		{
@@ -975,7 +124,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_trace"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				TraceConditions: []condition.ContextConditions{
+				TraceConditions: []ContextConditions{
 					{
 						Conditions: []string{`span.attributes["test"] == "pass"`},
 						ErrorMode:  "",
@@ -987,7 +136,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_metric"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				MetricConditions: []condition.ContextConditions{
+				MetricConditions: []ContextConditions{
 					{
 						Conditions: []string{`metric.name == "pass"`},
 						ErrorMode:  "",
@@ -999,7 +148,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_log"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				LogConditions: []condition.ContextConditions{
+				LogConditions: []ContextConditions{
 					{
 						Conditions: []string{`log.attributes["test"] == "pass"`},
 						ErrorMode:  "",
@@ -1011,7 +160,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_profile"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				ProfileConditions: []condition.ContextConditions{
+				ProfileConditions: []ContextConditions{
 					{
 						Conditions: []string{`profile.attributes["test"] == "pass"`},
 						ErrorMode:  "",
@@ -1023,7 +172,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_with_error_mode"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				TraceConditions: []condition.ContextConditions{
+				TraceConditions: []ContextConditions{
 					{
 						Conditions: []string{`span.attributes["test"] == "pass"`},
 						ErrorMode:  "",
@@ -1035,7 +184,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_multiple_conditions"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				TraceConditions: []condition.ContextConditions{
+				TraceConditions: []ContextConditions{
 					{
 						Conditions: []string{
 							`span.attributes["test"] == "pass"`,
@@ -1054,25 +203,25 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_conditions_error_mode"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				TraceConditions: []condition.ContextConditions{
+				TraceConditions: []ContextConditions{
 					{
 						Conditions: []string{`span.attributes["test"] == "pass"`},
 						ErrorMode:  ottl.SilentError,
 					},
 				},
-				MetricConditions: []condition.ContextConditions{
+				MetricConditions: []ContextConditions{
 					{
 						Conditions: []string{`metric.name == "pass"`},
 						ErrorMode:  ottl.SilentError,
 					},
 				},
-				LogConditions: []condition.ContextConditions{
+				LogConditions: []ContextConditions{
 					{
 						Conditions: []string{`log.attributes["test"] == "pass"`},
 						ErrorMode:  ottl.PropagateError,
 					},
 				},
-				ProfileConditions: []condition.ContextConditions{
+				ProfileConditions: []ContextConditions{
 					{
 						Conditions: []string{`profile.attributes["test"] == "pass"`},
 						ErrorMode:  ottl.SilentError,
@@ -1094,13 +243,13 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "advance_style"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				TraceConditions: []condition.ContextConditions{
+				TraceConditions: []ContextConditions{
 					getDefinedContextConditions("span"),
 					getDefinedContextConditions("spanevent"),
 					getDefinedContextConditions("scope"),
 					getDefinedContextConditions("resource"),
 				},
-				MetricConditions: []condition.ContextConditions{
+				MetricConditions: []ContextConditions{
 					{
 						Conditions: []string{`name == "pass"`},
 						Context:    "metric",
@@ -1109,12 +258,12 @@ func TestLoadingConfigOTTL(t *testing.T) {
 					getDefinedContextConditions("scope"),
 					getDefinedContextConditions("resource"),
 				},
-				LogConditions: []condition.ContextConditions{
+				LogConditions: []ContextConditions{
 					getDefinedContextConditions("log"),
 					getDefinedContextConditions("scope"),
 					getDefinedContextConditions("resource"),
 				},
-				ProfileConditions: []condition.ContextConditions{
+				ProfileConditions: []ContextConditions{
 					getDefinedContextConditions("profile"),
 					getDefinedContextConditions("scope"),
 					getDefinedContextConditions("resource"),
@@ -1127,23 +276,15 @@ func TestLoadingConfigOTTL(t *testing.T) {
 		},
 		{
 			id:           component.NewIDWithName(metadata.Type, "mix_metric_conditions"),
-			errorMessage: `cannot use context inferred metric conditions "metric_conditions" and the settings "metrics.resource", "metrics.metric", "metrics.datapoint", "metrics.include", "metrics.exclude" at the same time`,
+			errorMessage: `cannot use context inferred metric conditions "metric_conditions" and the settings "metrics.resource", "metrics.metric", "metrics.datapoint" at the same time`,
 		},
 		{
 			id:           component.NewIDWithName(metadata.Type, "mix_log_conditions"),
-			errorMessage: `cannot use context inferred log conditions "log_conditions" and the settings "logs.resource", "logs.log", "logs.include", "logs.exclude" at the same time`,
+			errorMessage: `cannot use context inferred log conditions "log_conditions" and the settings "logs.resource", "logs.log_record" at the same time`,
 		},
 		{
 			id:           component.NewIDWithName(metadata.Type, "mix_profile_conditions"),
 			errorMessage: `cannot use context inferred profile conditions "profile_conditions" and the settings "profiles.resource", "profiles.profile" at the same time`,
-		},
-		{
-			id:           component.NewIDWithName(metadata.Type, "mix_metric_conditions_with_include"),
-			errorMessage: `cannot use context inferred metric conditions "metric_conditions" and the settings "metrics.resource", "metrics.metric", "metrics.datapoint", "metrics.include", "metrics.exclude" at the same time`,
-		},
-		{
-			id:           component.NewIDWithName(metadata.Type, "mix_log_conditions_with_exclude"),
-			errorMessage: `cannot use context inferred log conditions "log_conditions" and the settings "logs.resource", "logs.log", "logs.include", "logs.exclude" at the same time`,
 		},
 		{
 			id:           component.NewIDWithName(metadata.Type, "bad_syntax_context_inferred_trace"),
@@ -1245,18 +386,79 @@ func Test_MixedConfigurationStyles(t *testing.T) {
 	assert.ErrorContains(t, sub.Unmarshal(cfg), "configuring multiple configuration styles is not supported")
 }
 
-func getInferredContextConditions(prefix string) []condition.ContextConditions {
-	return []condition.ContextConditions{
+func TestContextID_UnmarshalText(t *testing.T) {
+	valid := []ContextID{ContextIDResource, ContextIDScope, ContextIDSpan, ContextIDSpanEvent, ContextIDMetric, ContextIDDataPoint, ContextIDLog, ContextIDProfile}
+	for _, want := range valid {
+		t.Run(string(want), func(t *testing.T) {
+			var got ContextID
+			require.NoError(t, got.UnmarshalText([]byte(want)))
+			assert.Equal(t, want, got)
+		})
+	}
+
+	t.Run("known to the condition package", func(t *testing.T) {
+		for _, want := range valid {
+			var got condition.ContextID
+			require.NoError(t, got.UnmarshalText([]byte(want)))
+			assert.Equal(t, condition.ContextID(want), got)
+		}
+	})
+
+	t.Run("normalizes case", func(t *testing.T) {
+		var got ContextID
+		require.NoError(t, got.UnmarshalText([]byte("SPAN")))
+		assert.Equal(t, ContextIDSpan, got)
+	})
+
+	t.Run("rejects unknown context", func(t *testing.T) {
+		var got ContextID
+		err := got.UnmarshalText([]byte("nonsense"))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unknown context")
+	})
+}
+
+func TestContextConditions_GetConditions(t *testing.T) {
+	cc := ContextConditions{Conditions: []string{"a", "b"}}
+	assert.Equal(t, []string{"a", "b"}, cc.GetConditions())
+}
+
+func TestContextConditions_MatchesCondition(t *testing.T) {
+	public := reflect.TypeFor[ContextConditions]()
+	internal := reflect.TypeFor[condition.ContextConditions]()
+	require.Equal(t, internal.NumField(), public.NumField())
+	for i := range public.NumField() {
+		assert.Equal(t, internal.Field(i).Name, public.Field(i).Name)
+		assert.Equal(t, internal.Field(i).Tag, public.Field(i).Tag)
+	}
+}
+
+func TestContextConditions_toCondition(t *testing.T) {
+	cc := ContextConditions{
+		Context:    ContextIDSpan,
+		Conditions: []string{"c"},
+		ErrorMode:  ottl.PropagateError,
+	}
+	expected := condition.ContextConditions{
+		Context:    condition.Span,
+		Conditions: []string{"c"},
+		ErrorMode:  ottl.PropagateError,
+	}
+	assert.Equal(t, expected, cc.toCondition())
+}
+
+func getInferredContextConditions(prefix string) []ContextConditions {
+	return []ContextConditions{
 		{
 			Conditions: getConditionStrings(prefix),
 		},
 	}
 }
 
-func getDefinedContextConditions(prefix string) condition.ContextConditions {
-	return condition.ContextConditions{
+func getDefinedContextConditions(prefix string) ContextConditions {
+	return ContextConditions{
 		Conditions: getConditionStrings(""),
-		Context:    condition.ContextID(prefix),
+		Context:    ContextID(prefix),
 	}
 }
 

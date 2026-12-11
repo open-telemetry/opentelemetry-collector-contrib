@@ -186,11 +186,12 @@ func (h *Histogram[N]) Count() uint64 {
 }
 
 // Scale implements aggregation.Histogram.
+//
+// A histogram with no positive or negative values reports the maximum
+// scale, as the SDK specification requires for single measurements, so
+// merging it into another histogram does not lower that histogram's
+// resolution.
 func (h *Histogram[N]) Scale() int32 {
-	if h.count == h.zeroCount {
-		// all zeros! scale doesn't matter, use zero.
-		return 0
-	}
 	return h.mapping.Scale()
 }
 
