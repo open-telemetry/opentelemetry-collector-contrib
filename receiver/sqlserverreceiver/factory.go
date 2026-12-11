@@ -128,6 +128,14 @@ func setupQueries(cfg *Config) []string {
 		queries = append(queries, getSQLServerTempDBFileQuery())
 	}
 
+	if cfg.MetricsBuilderConfig.Metrics.SqlserverDatabaseFileSize.Enabled {
+		queries = append(queries, getSQLServerDatabaseSizeQuery())
+	}
+
+	if cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionLongestRunningTime.Enabled {
+		queries = append(queries, getSQLServerLongestRunningTransactionQuery())
+	}
+
 	return queries
 }
 
@@ -642,6 +650,7 @@ func isPerfCounterQueryEnabled(metrics *metadata.MetricsConfig) bool {
 		metrics.SqlserverDatabaseExecutionErrors.Enabled ||
 		metrics.SqlserverDatabaseFullScanRate.Enabled ||
 		metrics.SqlserverDatabaseTempdbVersionStoreSize.Enabled ||
+		metrics.SqlserverDatabaseTransactionsActive.Enabled ||
 		metrics.SqlserverDeadlockRate.Enabled ||
 		metrics.SqlserverErrorRate.Enabled ||
 		metrics.SqlserverExtentOperationRate.Enabled ||
@@ -688,6 +697,8 @@ func isPerfCounterQueryEnabled(metrics *metadata.MetricsConfig) bool {
 		metrics.SqlserverTaskRate.Enabled ||
 		metrics.SqlserverTransactionDelay.Enabled ||
 		metrics.SqlserverTransactionMirrorWriteRate.Enabled ||
+		metrics.SqlserverDatabaseTempdbVersionStoreCleanupRate.Enabled ||
+		metrics.SqlserverDatabaseTempdbVersionStoreGenerationRate.Enabled ||
 		metrics.SqlserverUserConnectionCount.Enabled ||
 		metrics.SqlserverWorktableCacheHitRatio.Enabled
 }

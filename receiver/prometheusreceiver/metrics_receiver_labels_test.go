@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
 )
 
@@ -635,8 +637,6 @@ func verifyHonorLabelsTrue(t *testing.T, td *testData, rms []pmetric.ResourceMet
 	td.attributes.CopyTo(expectedResourceAttributes)
 	expectedResourceAttributes.PutStr("service.name", "honor_labels_test")
 	expectedResourceAttributes.PutStr("service.instance.id", "hostname:8080")
-	expectedResourceAttributes.PutStr("server.port", "8080")
-	expectedResourceAttributes.PutStr("server.address", "hostname")
 
 	expectedScrapeConfigAttributes := td.attributes
 
@@ -754,8 +754,6 @@ func verifyRelabelJobInstance(t *testing.T, td *testData, rms []pmetric.Resource
 	wantAttributes := td.attributes
 	wantAttributes.PutStr("service.name", "not-target1")
 	wantAttributes.PutStr("service.instance.id", "relabeled-instance")
-	wantAttributes.PutStr("server.port", "")
-	wantAttributes.PutStr("server.address", "relabeled-instance")
 
 	metrics1 := rms[0].ScopeMetrics().At(0).Metrics()
 	ts1 := metrics1.At(0).Gauge().DataPoints().At(0).Timestamp()
@@ -988,11 +986,6 @@ func verifyScopeInfoMetricIgnored(t *testing.T, td *testData, rms []pmetric.Reso
 }
 
 func TestUseTargetURLForServerAddressWithRelabeling(t *testing.T) {
-	require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), true))
-	t.Cleanup(func() {
-		require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), false))
-	})
-
 	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(targetRelabelJobInstance))
@@ -1022,39 +1015,191 @@ scrape_configs:
         replacement: https
 `, tlsURL.Host)
 
-	pCfg, err := promcfg.Load(yamlCfg, promslog.NewNopLogger())
+	tests := []struct {
+		name           string
+		enabled        bool
+		wantAttributes map[string]any
+	}{
+		{
+			name:    "feature gate enabled (default)",
+			enabled: true,
+			wantAttributes: map[string]any{
+				"service.name":        "target1",
+				"service.instance.id": "logical-instance-1",
+				"server.port":         tlsURL.Port(),
+				"url.scheme":          "https",
+			},
+		},
+		{
+			name:    "feature gate disabled",
+			enabled: false,
+			wantAttributes: map[string]any{
+				"service.name":        "target1",
+				"service.instance.id": "logical-instance-1",
+				"server.address":      "logical-instance-1",
+				"server.port":         "",
+				"url.scheme":          "http",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prev := metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.IsEnabled()
+			require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), tt.enabled))
+			t.Cleanup(func() {
+				require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), prev))
+			})
+
+			pCfg, err := promcfg.Load(yamlCfg, promslog.NewNopLogger())
+			require.NoError(t, err)
+
+			cms := newSignalingSink(1)
+			set := receivertest.NewNopSettings(metadata.Type)
+			_ = newTestReceiverSettingsConsumer(t, &Config{
+				PrometheusConfig: (*PromConfig)(pCfg),
+				skipOffsetting:   true,
+			}, set, cms)
+
+			cms.Wait(t, 10*time.Second)
+
+			var validRM pmetric.ResourceMetrics
+			require.Eventually(t, func() bool {
+				for _, md := range cms.AllMetrics() {
+					rms := md.ResourceMetrics()
+					for i := 0; i < rms.Len(); i++ {
+						if isValidScrape(rms.At(i)) {
+							validRM = rms.At(i)
+							return true
+						}
+					}
+				}
+				return false
+			}, 10*time.Second, 20*time.Millisecond)
+
+			attrs := validRM.Resource().Attributes()
+			require.Equal(t, tt.wantAttributes, attrs.AsRaw())
+		})
+	}
+}
+
+func TestEmitServerPortAsInt(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(targetRelabelJobInstance))
+	}))
+	t.Cleanup(srv.Close)
+
+	srvURL, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	wantPort, err := strconv.ParseInt(srvURL.Port(), 10, 64)
 	require.NoError(t, err)
 
-	cms := newSignalingSink(1)
-	set := receivertest.NewNopSettings(metadata.Type)
-	_ = newTestReceiverSettingsConsumer(t, &Config{
-		PrometheusConfig: (*PromConfig)(pCfg),
-		skipOffsetting:   true,
-	}, set, cms)
+	tests := []struct {
+		name           string
+		useTargetURL   bool
+		relabelConfigs string
+		wantAttrs      map[string]any
+		wantPortExists bool
+		wantPort       int64
+	}{
+		{
+			name:         "legacy instance path emits numeric server.port as int",
+			useTargetURL: false,
+			wantAttrs: map[string]any{
+				"service.name":        "target1",
+				"service.instance.id": srvURL.Host,
+				"server.port":         wantPort,
+				"url.scheme":          "http",
+			},
+			wantPortExists: true,
+			wantPort:       wantPort,
+		},
+		{
+			name:         "legacy instance path omits server.port when instance has no port",
+			useTargetURL: false,
+			relabelConfigs: `
+    relabel_configs:
+      - action: replace
+        regex: (.*)
+        target_label: instance
+        replacement: logical-instance-1`,
+			wantAttrs: map[string]any{
+				"service.name":        "target1",
+				"service.instance.id": "logical-instance-1",
+				"server.address":      "logical-instance-1",
+				"url.scheme":          "http",
+			},
+			wantPortExists: false,
+		},
+		{
+			name:         "target URL path emits scraped server.port as int even when instance is relabeled",
+			useTargetURL: true,
+			relabelConfigs: `
+    relabel_configs:
+      - action: replace
+        regex: (.*)
+        target_label: instance
+        replacement: logical-instance-1`,
+			wantAttrs: map[string]any{
+				"service.name":        "target1",
+				"service.instance.id": "logical-instance-1",
+				"server.port":         wantPort,
+				"url.scheme":          "http",
+			},
+			wantPortExists: true,
+			wantPort:       wantPort,
+		},
+	}
 
-	cms.Wait(t, 10*time.Second)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, tt.useTargetURL))
 
-	var validRM pmetric.ResourceMetrics
-	require.Eventually(t, func() bool {
-		for _, md := range cms.AllMetrics() {
-			rms := md.ResourceMetrics()
-			for i := 0; i < rms.Len(); i++ {
-				if isValidScrape(rms.At(i)) {
-					validRM = rms.At(i)
-					return true
+			yamlCfg := fmt.Sprintf(`
+scrape_configs:
+  - job_name: target1
+    scrape_interval: 100ms
+    static_configs:
+      - targets: [%q]%s
+`, srvURL.Host, tt.relabelConfigs)
+
+			pCfg, err := promcfg.Load(yamlCfg, promslog.NewNopLogger())
+			require.NoError(t, err)
+
+			cms := newSignalingSink(1)
+			set := receivertest.NewNopSettings(metadata.Type)
+			_ = newTestReceiverSettingsConsumer(t, &Config{
+				PrometheusConfig: (*PromConfig)(pCfg),
+				skipOffsetting:   true,
+			}, set, cms)
+
+			cms.Wait(t, 10*time.Second)
+
+			var validRM pmetric.ResourceMetrics
+			require.Eventually(t, func() bool {
+				for _, md := range cms.AllMetrics() {
+					rms := md.ResourceMetrics()
+					for i := 0; i < rms.Len(); i++ {
+						if isValidScrape(rms.At(i)) {
+							validRM = rms.At(i)
+							return true
+						}
+					}
 				}
-			}
-		}
-		return false
-	}, 10*time.Second, 20*time.Millisecond)
+				return false
+			}, 10*time.Second, 20*time.Millisecond)
 
-	attrs := validRM.Resource().Attributes()
-	require.Equal(t, map[string]any{
-		"service.name":        "target1",
-		"service.instance.id": "logical-instance-1",
-		"server.port":         tlsURL.Port(),
-		"url.scheme":          "https",
-	}, attrs.AsRaw())
-	_, hasServerAddress := attrs.Get("server.address")
-	require.False(t, hasServerAddress, "loopback scrape target address should omit server.address")
+			attrs := validRM.Resource().Attributes()
+			require.Equal(t, tt.wantAttrs, attrs.AsRaw())
+
+			portVal, ok := attrs.Get("server.port")
+			require.Equal(t, tt.wantPortExists, ok)
+			if tt.wantPortExists {
+				require.Equal(t, pcommon.ValueTypeInt, portVal.Type())
+				require.Equal(t, tt.wantPort, portVal.Int())
+			}
+		})
+	}
 }

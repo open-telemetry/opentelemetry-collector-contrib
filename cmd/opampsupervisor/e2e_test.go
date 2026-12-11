@@ -168,6 +168,15 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 	var isAgentConnected atomic.Bool
 	var didShutdown atomic.Bool
 	connectedChan := make(chan bool)
+	// done is closed on shutdown. connectedChan is never closed, because a connection
+	// callback can still be sending on it while the server shuts down.
+	done := make(chan struct{})
+	notifyConnected := func(connected bool) {
+		select {
+		case connectedChan <- connected:
+		case <-done:
+		}
+	}
 	s := server.New(newTestLogger(t))
 	onConnectedFunc := callbacks.OnConnected
 	callbacks.OnConnected = func(ctx context.Context, conn types.Connection) {
@@ -179,7 +188,7 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 		}
 		agentConn.Store(conn)
 		isAgentConnected.Store(true)
-		connectedChan <- true
+		notifyConnected(true)
 	}
 	onConnectionCloseFunc := callbacks.OnConnectionClose
 	callbacks.OnConnectionClose = func(conn types.Connection) {
@@ -187,7 +196,7 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 			return
 		}
 		isAgentConnected.Store(false)
-		connectedChan <- false
+		notifyConnected(false)
 		if onConnectionCloseFunc != nil {
 			onConnectionCloseFunc(conn)
 		}
@@ -210,12 +219,7 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 			err := s.Stop(t.Context())
 			assert.NoError(t, err)
 			httpSrv.Close()
-			// Ensure that the connectedChan is drained and closed.
-			select {
-			case <-connectedChan:
-			default:
-			}
-			close(connectedChan)
+			close(done)
 		}
 		didShutdown.Store(true)
 	}
@@ -3808,7 +3812,6 @@ func TestSupervisorFallbackDisablesAfterFirstConnect(t *testing.T) {
 
 	// Simulate the backend going down. Fallback should not be reapplied.
 	server.shutdown()
-	waitForSupervisorConnection(server.supervisorConnected, false)
 
 	require.Eventually(t, func() bool {
 		return healthCheckOK(localPort)

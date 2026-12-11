@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lightstep/go-expohisto/structure"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto/structure"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/statsdreceiver/protocol"
 )
 
@@ -261,6 +261,14 @@ func TestBuildSummaryMetricSampled(t *testing.T) {
 	}
 
 	for _, test := range []testCase{
+		{
+			points:      []float64{8, 2, 4},
+			weights:     []float64{1.5, 2.5, 1},
+			count:       5,
+			sum:         21,
+			percentiles: []float64{75, 25, 60, 50},
+			values:      []float64{8, 2, 4, 2},
+		},
 		{
 			points:      []float64{1, 2, 3},
 			weights:     []float64{100, 1, 100},
