@@ -67,6 +67,7 @@ func testFactory(t *testing.T, opts ...testFactoryOpt) (*Factory, *emittest.Sink
 		EmitFunc:             sink.Callback,
 		Attributes:           cfg.attributes,
 		Compression:          cfg.compression,
+		BoundaryConsumesData: cfg.splitCfg.LineStartPattern == "",
 	}, sink
 }
 
@@ -111,9 +112,9 @@ func withMaxLogSize(size int) testFactoryOpt {
 	}
 }
 
-func withTruncateOnMaxLogSize(truncate bool) testFactoryOpt {
+func withTruncateOnMaxLogSize() testFactoryOpt {
 	return func(c *testFactoryCfg) {
-		c.truncateOnMaxLogSize = truncate
+		c.truncateOnMaxLogSize = true
 	}
 }
 
