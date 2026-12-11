@@ -1,5 +1,0 @@
-change_type: enhancement
-component: exporter/azure_blob
-note: Use shared pooled compression writers for Azure Blob uploads.
-issues: [53568]
-change_logs: [user]

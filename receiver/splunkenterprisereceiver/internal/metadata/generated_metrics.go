@@ -68,7 +68,7 @@ var MetricsInfo = metricsInfo{
 	},
 	SplunkHealth: metricInfo{
 		Name:       "splunk.health",
-		Attributes: []string{"splunk.feature", "splunk.feature.health", "splunk.splunkd.build", "splunk.splunkd.version"},
+		Attributes: []string{"splunk.feature", "splunk.splunkd.build", "splunk.splunkd.version"},
 	},
 	SplunkIndexerAvgRate: metricInfo{
 		Name:       "splunk.indexer.avg.rate",
@@ -1191,15 +1191,15 @@ type metricSplunkHealth struct {
 // init fills splunk.health metric with initial data.
 func (m *metricSplunkHealth) init() {
 	m.data.SetName("splunk.health")
-	m.data.SetDescription("The status ('red', 'yellow', or 'green') of the Splunk server. Health of 'red' produces a 0 while all other colors produce a 1.")
-	m.data.SetUnit("{status}")
+	m.data.SetDescription("Gauge value containing the health status of a Splunk feature.")
+	m.data.SetUnit("1")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
 	m.dpIndex = make(map[uint64]int, m.capacity)
 }
 
-func (m *metricSplunkHealth) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, splunkFeatureAttributeValue string, splunkFeatureHealthAttributeValue string, splunkSplunkdBuildAttributeValue string, splunkSplunkdVersionAttributeValue string) {
+func (m *metricSplunkHealth) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, splunkFeatureAttributeValue string, splunkSplunkdBuildAttributeValue string, splunkSplunkdVersionAttributeValue string) {
 	if !m.config.Enabled {
 		return
 	}
@@ -1209,9 +1209,6 @@ func (m *metricSplunkHealth) recordDataPoint(start pcommon.Timestamp, ts pcommon
 	dp.SetTimestamp(ts)
 	if slices.Contains(m.config.EnabledAttributes, SplunkHealthMetricAttributeKeySplunkFeature) {
 		dp.Attributes().PutStr("splunk.feature", splunkFeatureAttributeValue)
-	}
-	if slices.Contains(m.config.EnabledAttributes, SplunkHealthMetricAttributeKeySplunkFeatureHealth) {
-		dp.Attributes().PutStr("splunk.feature.health", splunkFeatureHealthAttributeValue)
 	}
 	if slices.Contains(m.config.EnabledAttributes, SplunkHealthMetricAttributeKeySplunkSplunkdBuild) {
 		dp.Attributes().PutStr("splunk.splunkd.build", splunkSplunkdBuildAttributeValue)
@@ -5587,8 +5584,8 @@ func (mb *MetricsBuilder) RecordSplunkDataIndexesExtendedTotalSizeDataPoint(ts p
 }
 
 // RecordSplunkHealthDataPoint adds a data point to splunk.health metric.
-func (mb *MetricsBuilder) RecordSplunkHealthDataPoint(ts pcommon.Timestamp, val int64, splunkFeatureAttributeValue string, splunkFeatureHealthAttributeValue string, splunkSplunkdBuildAttributeValue string, splunkSplunkdVersionAttributeValue string) {
-	mb.metricSplunkHealth.recordDataPoint(mb.startTime, ts, val, splunkFeatureAttributeValue, splunkFeatureHealthAttributeValue, splunkSplunkdBuildAttributeValue, splunkSplunkdVersionAttributeValue)
+func (mb *MetricsBuilder) RecordSplunkHealthDataPoint(ts pcommon.Timestamp, val int64, splunkFeatureAttributeValue string, splunkSplunkdBuildAttributeValue string, splunkSplunkdVersionAttributeValue string) {
+	mb.metricSplunkHealth.recordDataPoint(mb.startTime, ts, val, splunkFeatureAttributeValue, splunkSplunkdBuildAttributeValue, splunkSplunkdVersionAttributeValue)
 }
 
 // RecordSplunkIndexerAvgRateDataPoint adds a data point to splunk.indexer.avg.rate metric.
