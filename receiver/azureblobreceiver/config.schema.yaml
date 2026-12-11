@@ -18,7 +18,8 @@ $defs:
       encoding:
         description: Encoding of log blobs in this container (default = "otlp_json").
           Either one of the built-in values "otlp_json" or "otlp_proto", or the ID
-          of an encoding extension that implements plog.Unmarshaler.
+          of an encoding extension that implements encoding.LogsDecoderExtension or
+          plog.Unmarshaler.
         type: string
   service_principal_config:
     type: object
