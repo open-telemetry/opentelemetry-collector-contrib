@@ -125,6 +125,21 @@ through the docker event listener example: `cache_sync_interval: "20m"`
 
 default: `60m`
 
+## Security considerations
+
+The observer exposes container metadata, such as container labels, image, command, and exposed ports, which is
+set by whoever can create containers on the Docker daemon being observed. The
+[receiver creator](../../../receiver/receivercreator/README.md#security-considerations) can use these values in rules
+and in the configuration of the receivers it starts.
+
+Steps to consider when configuring this observer:
+
+- Make sure that access to the Docker daemon (socket or TCP endpoint) is limited to trusted users, and that the
+  Collector only has the access it needs to the `endpoint` configured.
+- Use `excluded_images` to skip containers that should not be discovered.
+- Prefer receiver creator rules that select containers narrowly (for example by image) and avoid using label values in
+  sensitive receiver settings such as paths, URLs, or credentials.
+
 ## Endpoint Variables
 
 The following endpoint variables are exposed to the receiver creator to be used in discovery rules:

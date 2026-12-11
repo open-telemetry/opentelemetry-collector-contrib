@@ -126,13 +126,15 @@ properties:
     x-optional: true
     $ref: go.opentelemetry.io/collector/exporter/exporterhelper.queue_batch_config
   tls_allow_insecure_connection:
-    description: 'Configure whether the Pulsar client accept untrusted TLS certificate from broker (default: false)'
+    description: 'Configure whether the Pulsar client accept untrusted TLS certificate
+      from broker (default: false)'
     type: boolean
   tls_trust_certs_file_path:
     description: Set the path to the trusted TLS certificate file
     type: string
   topic:
-    description: The name of the pulsar topic to export to (default otlp_spans for traces, otlp_metrics for metrics)
+    description: The name of the pulsar topic to export to (default otlp_spans for
+      traces, otlp_metrics for metrics)
     type: string
 allOf:
   - $ref: go.opentelemetry.io/collector/exporter/exporterhelper.timeout_config

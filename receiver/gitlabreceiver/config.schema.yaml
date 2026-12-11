@@ -16,7 +16,9 @@ $defs:
       health_path:
         type: string
       include_user_attributes:
-        description: 'IncludeUserAttributes controls whether user information (commit author, pipeline actor) is included Default: false (user information is excluded by default for privacy)'
+        description: 'IncludeUserAttributes controls whether user information (commit
+          author, pipeline actor) is included Default: false (user information is
+          excluded by default for privacy)'
         type: boolean
       path:
         type: string
