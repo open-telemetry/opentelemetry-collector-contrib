@@ -275,9 +275,6 @@ linters:
         path: ^extension/encoding/awslogsencodingextension/
       - linters:
           - forcetypeassert
-        path: ^extension/googleclientauthextension/
-      - linters:
-          - forcetypeassert
         path: ^extension/healthcheckextension/
       - linters:
           - forcetypeassert
@@ -410,9 +407,6 @@ linters:
         path: ^receiver/azuremonitorreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/ciscoosreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/datadogreceiver/
       - linters:
           - forcetypeassert
@@ -473,12 +467,6 @@ linters:
         path: ^receiver/prometheusremotewritereceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/purefareceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/purefbreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/receivercreator/
       - linters:
           - forcetypeassert
@@ -510,12 +498,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/webhookeventreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/windowseventlogreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/zookeeperreceiver/
       - linters:
           - forcetypeassert
         path: ^testbed/
