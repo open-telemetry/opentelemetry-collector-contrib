@@ -7,7 +7,7 @@
 | Distributions | [contrib] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aexporter%2Felasticsearch%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aexporter%2Felasticsearch) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aexporter%2Felasticsearch%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aexporter%2Felasticsearch) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=exporter_elasticsearch)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=exporter_elasticsearch&displayType=list) |
-| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@JaredTan95](https://www.github.com/JaredTan95), [@blakerouse](https://www.github.com/blakerouse), [@carsonip](https://www.github.com/carsonip), [@lahsivjar](https://www.github.com/lahsivjar) |
+| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@JaredTan95](https://www.github.com/JaredTan95), [@blakerouse](https://www.github.com/blakerouse), [@carsonip](https://www.github.com/carsonip), [@lahsivjar](https://www.github.com/lahsivjar), [@osullivandonal](https://www.github.com/osullivandonal) |
 
 [development]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#development
 [beta]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#beta
@@ -27,7 +27,7 @@ Exactly one of the following settings is required:
 - `endpoint` (no default): The target Elasticsearch URL to which data will be sent
   (e.g. `https://elasticsearch:9200`)
 - `endpoints` (no default): A list of Elasticsearch URLs to which data will be sent,
-  attempted in round-robin order
+  attempted in round-robin order by default (see [Load balancing](#load-balancing))
 - `cloudid` (no default): The [Elastic Cloud ID](https://www.elastic.co/guide/en/cloud/current/ec-cloud-id.html)
   of the Elastic Cloud Cluster to which data will be sent (e.g. `foo:YmFyLmNsb3VkLmVzLmlvJGFiYzEyMyRkZWY0NTY=`)
 
@@ -504,6 +504,34 @@ Settings related to node discovery are:
 
 Node discovery can be disabled by setting `discover.interval` to 0.
 
+### Load balancing
+
+When multiple endpoints are available, the exporter distributes requests across them.
+Endpoints are either configured in `endpoints`, or found by [node discovery](#elasticsearch-node-discovery),
+which can return multiple nodes even when only a single endpoint is configured.
+
+- `loadbalance`:
+  - `enabled` (default=true): If `true`, requests are sent to the available endpoints in round-robin order.
+    If `false`, all requests are sent to a single endpoint. Before node discovery runs, this is the first one in `endpoints`;
+    after discovery, it is one of the discovered nodes.
+
+When `loadbalance::enabled` is `false`:
+
+- The exporter switches to the next available endpoint after a connection-level failure.
+- After switching, the exporter keeps sending to the new endpoint. It does not switch back when the previous endpoint recovers; a recovered endpoint is used again only after the current one fails.
+- The request that hit the failed endpoint is retried on the next endpoint only if `retry::enabled` is `true`.
+- The setting has no effect when only one endpoint is available.
+
+```yaml
+exporters:
+  elasticsearch:
+    endpoints:
+      - https://primary.example.com:9200
+      - https://secondary.example.com:9200
+    loadbalance:
+      enabled: false
+```
+
 ### Elasticsearch version detection
 
 On startup, the Elasticsearch Exporter queries each configured endpoint for its
@@ -560,7 +588,7 @@ Metrics support is currently in development.
 The metric types supported are:
 
 - Gauge
-- Sum
+- Sum (Both Delta and Cumulative temporality supported)
 - Histogram (Both Delta and Cumulative temporality supported)
 - Exponential histogram (Both Delta and Cumulative temporality supported)
 - Summary
@@ -590,11 +618,31 @@ is only used in OTel mapping mode.
 
 ### Temporality
 
-In OTel mapping mode, metric documents for histograms and exponential histograms contain a `temporality` field,
+In OTel mapping mode, metric documents for sums, histograms and exponential histograms contain a `temporality` field,
 set to `delta` or `cumulative`. This matches the ES OTLP endpoint. This field is only written when the temporality is known.
 
 `temporality` is a time series dimension: cumulative and delta series with the same name and attributes are stored as **separate**
 time series. This allows aggregations to apply the correct semantics (sum for delta, and subtraction for cumulative).
+
+### Exemplars
+
+In OTel mapping mode, metric [exemplars](https://opentelemetry.io/docs/specs/otel/metrics/data-model/#exemplars) are sent to Elasticsearch when connected to Elasticsearch 9.6.0 or later.
+Each exemplar is written as its own document to a dedicated `exemplars-<dataset>-<namespace>` data stream (separate from
+the `metrics-*` stream), matching the Elasticsearch OTLP endpoint. The exemplar document carries the parent series
+dimensions (`resource.*`, `scope.*`, `attributes.*`, `unit`,`metric_name`, `temporality`) plus the exemplar's `value`,
+`trace_id`, `span_id`, and `filtered_attributes`.
+
+Exemplars are attached to gauge, sum, histogram, exponential histogram datapoints, summary has no exemplars.
+
+This feature is behind the feature gate `exporter.elasticsearch.Exemplars` (alpha, disabled by default). To enable:
+
+```sh 
+--feature-gates=exporter.elasticsearch.Exemplars
+```
+
+Support is detected automatically via [version detection](#elasticsearch-version-detection):
+when the feature gate is disabled, or the version detection is disabled (`version_detection.enabled: false`), or the
+connected Elasticsearch is older than 9.6.0, exemplars are dropped. Exemplars are only sent in OTel mapping mode.
 
 ### Metrics dynamic templates
 
@@ -935,3 +983,41 @@ warnings above. To resolve this, you can either:
 - Apply a `cumulativetodelta` processor.
 
 For more details, see [Metrics data ingestion](https://www.elastic.co/docs/reference/opentelemetry/compatibility/limitations#metrics-data-ingestion).
+
+### "histogram <metric-name> bounds are not sorted or are not unique, ignoring"
+
+Symptom: `elasticsearchexporter` logs a warning under `validation errors` similar to:
+
+```
+warn    elasticsearchexporter/exporter.go:387  validation errors
+{
+  "otelcol.component.id": "elasticsearch/otel",
+  "otelcol.component.kind": "exporter",
+  "otelcol.signal": "metrics",
+  "error": "histogram \"<metric-name>\" bounds are not sorted or are not unique, ignoring"
+}
+```
+
+Explicit-bounds histograms must have strictly increasing (sorted and unique)
+`explicitBounds`. Data points that violate this are dropped, matching the
+behavior of the Elasticsearch OTLP endpoint. Check the source that produced the
+metric.
+
+### "invalid number data point <metric-name>, wrong ValueType Empty"
+
+Symptom: `elasticsearchexporter` logs a warning under `validation errors` similar to:
+
+```
+warn    elasticsearchexporter/exporter.go:...  validation errors
+{
+ "otelcol.component.id": "elasticsearch",
+ "otelcol.component.kind": "exporter",
+ "otelcol.signal": "metrics",
+ "error": "invalid number data point \"<metric-name>\", wrong ValueType Empty"
+}
+```
+
+Number (gauge/sum) data points without a value are dropped during validation,
+matching the behavior of the Elasticsearch OTLP endpoint. Dropped data points
+are counted by the `otelcol.elasticsearch.datapoints.dropped` internal metric
+(with `error.type=number_value_missing`). Check the source that produced the metric.

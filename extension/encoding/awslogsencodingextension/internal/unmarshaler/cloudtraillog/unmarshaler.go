@@ -629,6 +629,9 @@ func (u *CloudTrailLogUnmarshaler) setLogAttributes(attrs pcommon.Map, record *C
 	if len(record.Resources) > 0 {
 		resourcesArray := attrs.PutEmptySlice("aws.resources")
 		for _, resource := range record.Resources {
+			if resource == nil {
+				continue
+			}
 			resourceMap := resourcesArray.AppendEmpty().SetEmptyMap()
 			if resource.AccountID != "" {
 				resourceMap.PutStr("account.id", resource.AccountID)
