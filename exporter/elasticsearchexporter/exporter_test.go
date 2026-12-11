@@ -1436,6 +1436,51 @@ func TestExporterLogsSuppressConflictErrorsKeepsDocumentRetry(t *testing.T) {
 	}
 }
 
+func TestNormalizeExportResult(t *testing.T) {
+	retryableErr := errors.New("retryable")
+	permErr := consumererror.NewPermanent(errors.New("permanent"))
+	permErr2 := consumererror.NewPermanent(errors.New("permanent 2"))
+	plainErr := errors.New("plain")
+
+	for _, tc := range []struct {
+		name          string
+		err           error
+		wantPermanent bool
+		wantTarget    error
+	}{
+		{
+			name:          "wrapped mixed join drops permanent error",
+			err:           fmt.Errorf("queue failed: %w", errors.Join(permErr, retryableErr)),
+			wantPermanent: false,
+			wantTarget:    retryableErr,
+		},
+		{
+			name:          "nested wrapped mixed join drops permanent errors",
+			err:           fmt.Errorf("outer: %w", errors.Join(permErr, fmt.Errorf("inner: %w", errors.Join(permErr2, retryableErr)))),
+			wantPermanent: false,
+			wantTarget:    retryableErr,
+		},
+		{
+			name:          "permanent wrapper around join stays permanent",
+			err:           consumererror.NewPermanent(errors.Join(plainErr, retryableErr)),
+			wantPermanent: true,
+			wantTarget:    plainErr,
+		},
+		{
+			name:          "wrapped permanent-only join stays permanent",
+			err:           fmt.Errorf("queue failed: %w", errors.Join(permErr, permErr2)),
+			wantPermanent: true,
+			wantTarget:    permErr,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := normalizeExportResult(tc.err)
+			require.ErrorIs(t, got, tc.wantTarget)
+			assert.Equal(t, tc.wantPermanent, consumererror.IsPermanent(got), "%v", got)
+		})
+	}
+}
+
 func TestExporterMetrics(t *testing.T) {
 	t.Run("publish with success", func(t *testing.T) {
 		rec := newBulkRecorder()

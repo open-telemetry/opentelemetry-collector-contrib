@@ -806,16 +806,44 @@ func (sessions *sessionList) Flush(ctx context.Context) error {
 // joinExportErrors returns only retryable errors if there are any.
 // A permanent error anywhere in the result would make the whole export look permanent.
 func joinExportErrors(errs ...error) error {
-	var retryable []error
-	for _, err := range errs {
-		if err != nil && !consumererror.IsPermanent(err) {
-			retryable = append(retryable, err)
-		}
+	return normalizeExportResult(errors.Join(errs...))
+}
+
+// normalizeExportResult drops permanent errors whenever a joined result (even
+// if wrapped) also contains a retryable error.
+func normalizeExportResult(err error) error {
+	if err == nil || !consumererror.IsPermanent(err) {
+		return err
 	}
-	if len(retryable) > 0 {
+	switch retryable := collectRetryableErrors(err); len(retryable) {
+	case 0:
+		return err
+	case 1:
+		return retryable[0]
+	default:
 		return errors.Join(retryable...)
 	}
-	return errors.Join(errs...)
+}
+
+func collectRetryableErrors(err error) []error {
+	if err == nil {
+		return nil
+	}
+	if !consumererror.IsPermanent(err) {
+		return []error{err}
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var retryable []error
+		for _, sub := range joined.Unwrap() {
+			retryable = append(retryable, collectRetryableErrors(sub)...)
+		}
+		return retryable
+	}
+	// Stop if inner is not permanent, which means err itself is the permanent wrapper.
+	if inner := errors.Unwrap(err); inner != nil && consumererror.IsPermanent(inner) {
+		return collectRetryableErrors(inner)
+	}
+	return nil
 }
 
 // End ends all sessions.

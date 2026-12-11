@@ -271,6 +271,10 @@ func (s *syncBulkIndexerSession) Flush(ctx context.Context) error {
 		retryableDocs += failedDocs
 		if err != nil || s.bi.Items() == 0 {
 			if retryableDocs > 0 && (err == nil || consumererror.IsPermanent(err)) {
+				if err != nil {
+					// Format as text so the permanent error is not wrapped and the result stays retryable.
+					return fmt.Errorf("failed to index documents with retryable status: %d (%s)", retryableDocs, err.Error())
+				}
 				return fmt.Errorf("failed to index documents with retryable status: %d", retryableDocs)
 			}
 			return err

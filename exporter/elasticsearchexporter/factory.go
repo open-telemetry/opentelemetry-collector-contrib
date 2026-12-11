@@ -235,15 +235,6 @@ func createProfilesExporter(
 	return profilesExporter{exp}, nil
 }
 
-// The queue can split one input into multiple exports and join their errors.
-// Apply retry precedence again after the queue returns that result.
-func normalizeExportResult(err error) error {
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		return joinExportErrors(joined.Unwrap()...)
-	}
-	return err
-}
-
 // batchingEnabled preserves the signal the Collector uses to detect double batching.
 func batchingEnabled(exp component.Component) bool {
 	reporter, ok := exp.(interface{ ExporterHelperBatchingEnabled() bool })
