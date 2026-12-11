@@ -115,4 +115,17 @@ With the feature gate enabled:
 
 This is due to a bug with underlying hostname detection blocking the `health_check` extension from responding to liveness/readiness probes on startup. To fix, either set `hostname_detection_timeout` to be less than the pod/daemonset `livenessProbe: failureThreshold * periodSeconds` so that the timeout for hostname detection on startup takes less time than the control plane waits before restarting the pod, or leave `hostname_detection_timeout` at the default `25s` value and double-check the `livenessProbe` and `readinessProbe` settings and ensure that the control plane will in fact wait long enough for startup to complete before restarting the pod.
 
+You can also make hostname detection faster by listing only the detectors that can succeed in your environment under `hostname_detection::detectors`. Detectors that are not listed are never invoked. For example, on an EKS cluster:
+
+```yaml
+exporters:
+  datadog:
+    hostname_detection:
+      detectors: [config, ec2, kubernetes, system]
+```
+
+By default, all detectors are used in the following order: `config`, `azure`, `ecs`, `ec2`, `gcp`, `kubernetes`, `system`. The list cannot be empty. The cloud provider detectors (`azure`, `ec2`, `gcp`) are also used, in the same order, to determine the Kubernetes cluster name for the `kubernetes` detector. If none of them is listed, the `kubernetes` detector uses the node name without the cluster name.
+
+If you run several Datadog exporters, or the Datadog exporter and the Datadog extension, in the same Collector or on the same host, set the same `hostname_detection::detectors` list on all of them, so that they detect the same hostname.
+
 Hostname detection is currently required to initialize the Datadog Exporter, unless a hostname is specified manually under `hostname`.
