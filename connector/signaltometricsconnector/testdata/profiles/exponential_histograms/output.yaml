@@ -21,6 +21,7 @@ resourceMetrics:
                   min: 0
                   negative: {}
                   positive: {}
+                  scale: 20
                   sum: 0
                   timeUnixNano: "1000000"
                   zeroCount: "3"
@@ -38,6 +39,7 @@ resourceMetrics:
                   min: 0
                   negative: {}
                   positive: {}
+                  scale: 20
                   sum: 0
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "1000000"
@@ -64,6 +66,7 @@ resourceMetrics:
                   min: 0
                   negative: {}
                   positive: {}
+                  scale: 20
                   sum: 0
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "1000000"
