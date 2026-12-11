@@ -10,7 +10,7 @@ component: connector/datadog
 note: "Replace invalid UTF-8 in computed APM stats so that a single span with invalid UTF-8 no longer causes stats for all services to be dropped."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: []
+issues: [54368]
 
 # (Optional) One or more lines of additional information to render under the main note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
