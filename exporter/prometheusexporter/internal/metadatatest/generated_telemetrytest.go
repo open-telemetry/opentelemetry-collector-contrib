@@ -24,7 +24,7 @@ func NewSettings(tt *componenttest.Telemetry) exporter.Settings {
 func AssertEqualExporterPrometheusActiveSeries(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol.exporter.prometheus.active_series",
-		Description: "Number of active time series currently retained in the accumulator. [Development]",
+		Description: "Number of active OpenTelemetry time series currently retained in the accumulator. [Development]",
 		Unit:        "{timeseries}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
@@ -40,7 +40,7 @@ func AssertEqualExporterPrometheusActiveSeries(t *testing.T, tt *componenttest.T
 func AssertEqualExporterPrometheusScrapeDroppedSeries(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol.exporter.prometheus.scrape.dropped_series",
-		Description: "Number of time series dropped during /metrics scrapes due to conversion or gather errors. [Development]",
+		Description: "Number of OpenTelemetry time series dropped during /metrics scrapes due to conversion or gather errors. [Development]",
 		Unit:        "{timeseries}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,

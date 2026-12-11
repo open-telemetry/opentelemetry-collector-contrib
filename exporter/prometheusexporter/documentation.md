@@ -33,7 +33,9 @@ The following telemetry is emitted by this component.
 
 ### otelcol.exporter.prometheus.active_series
 
-Number of active time series currently retained in the accumulator.
+Number of active OpenTelemetry time series currently retained in the accumulator.
+
+Counts entries in the accumulator (one per unique combination of metric name, type, scope, datapoint attributes, `job`, and `instance`). A classic histogram or summary counts as 1 entry even though it expands into multiple Prometheus float series (`_bucket`, `_sum`, `_count`, or `quantile`) on scrape. Does not include `target_info` series, which are generated on scrape.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
@@ -41,7 +43,9 @@ Number of active time series currently retained in the accumulator.
 
 ### otelcol.exporter.prometheus.scrape.dropped_series
 
-Number of time series dropped during /metrics scrapes due to conversion or gather errors.
+Number of OpenTelemetry time series dropped during /metrics scrapes due to conversion or gather errors.
+
+Counts each dropped accumulated OpenTelemetry time series (where a classic histogram or summary counts as 1) and each dropped `target_info` series. For gather errors returned as a `prometheus.MultiError`, counts one per underlying error.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |

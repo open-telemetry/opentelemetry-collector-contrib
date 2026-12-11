@@ -87,13 +87,13 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	var err, errs error
 	builder.ExporterPrometheusActiveSeries, err = builder.meter.Int64ObservableUpDownCounter(
 		"otelcol.exporter.prometheus.active_series",
-		metric.WithDescription("Number of active time series currently retained in the accumulator. [Development]"),
+		metric.WithDescription("Number of active OpenTelemetry time series currently retained in the accumulator. [Development]"),
 		metric.WithUnit("{timeseries}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ExporterPrometheusScrapeDroppedSeries, err = builder.meter.Int64Counter(
 		"otelcol.exporter.prometheus.scrape.dropped_series",
-		metric.WithDescription("Number of time series dropped during /metrics scrapes due to conversion or gather errors. [Development]"),
+		metric.WithDescription("Number of OpenTelemetry time series dropped during /metrics scrapes due to conversion or gather errors. [Development]"),
 		metric.WithUnit("{timeseries}"),
 	)
 	errs = errors.Join(errs, err)
