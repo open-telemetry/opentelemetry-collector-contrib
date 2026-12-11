@@ -6,8 +6,11 @@ require (
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl v1.6.0
 	github.com/stretchr/testify v1.12.1
+	github.com/vmware/govmomi v0.56.2
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0
+	go.opentelemetry.io/collector/config/configopaque v1.73.0
+	go.opentelemetry.io/collector/config/configtls v1.73.0
 	go.opentelemetry.io/collector/confmap v1.73.0
 	go.opentelemetry.io/collector/consumer v1.73.0
 	go.opentelemetry.io/collector/consumer/consumertest v0.167.0
@@ -21,8 +24,12 @@ require (
 )
 
 require (
+	github.com/foxboron/go-tpm-keyfiles v0.0.0-20260902202739-8c9c2d1005f4 // indirect
+	github.com/google/go-tpm v0.9.9-0.20260124013517-8f8f42cba0de // indirect
+	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
+	golang.org/x/crypto v0.58.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 

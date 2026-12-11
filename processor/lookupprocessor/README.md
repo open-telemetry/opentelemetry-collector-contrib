@@ -35,7 +35,7 @@ processors:
 
 | Field | Description | Default |
 | ----- | ----------- | ------- |
-| `source.type` | The source type identifier (`noop`, `yaml`, `dns`) | `noop` |
+| `source.type` | The source type identifier (`noop`, `yaml`, `csv`, `dns`, `vcenter`) | `noop` |
 | `lookups` | List of lookup rules (required, at least one) | - |
 
 ### Lookup Configuration
@@ -153,6 +153,7 @@ Lookups are evaluated per record. When writing to resource attributes, later rec
 - [yaml](internal/source/yaml/README.md) - Key-value mappings from YAML files (optional periodic reload)
 - [csv](internal/source/csv/README.md) - Key-value mappings from CSV files, with or without a header (optional periodic reload)
 - [dns](internal/source/dns/README.md) - DNS lookups with caching
+- [vcenter](internal/source/vcenter/README.md) - vSphere placement (ESXi host, cluster, datacenter) of virtual machines from vCenter
 
 ## Caching
 
