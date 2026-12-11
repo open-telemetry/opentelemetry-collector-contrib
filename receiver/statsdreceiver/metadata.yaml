@@ -38,3 +38,11 @@ telemetry:
       sum:
         value_type: int
         monotonic: true
+    receiver_statsd_rate_limited_metrics:
+      enabled: true
+      description: Number of statsd metrics exceeding the per-client rate limit.
+      stability: development
+      unit: "1"
+      sum:
+        value_type: int
+        monotonic: true
