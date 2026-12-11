@@ -40,6 +40,8 @@ The following are the configuration options:
 
 To configure the extension as a server authenticator, one of `htpasswd.file`, `htpasswd.inline`, or `htpasswd.secret_provider` has to be set. If both file and inline are configured, `htpasswd.inline` credentials take precedence.
 
+An htpasswd entry with an empty password, such as `user:` (what `user:${env:PASSWORD}` expands to when the variable is not set), matches no password, so that user cannot authenticate. A warning is logged when such entries are loaded.
+
 To configure the extension as a client authenticator, `client_auth` has to be set with either inline credentials, file-based credentials, or `secret_provider`.
 
 Only one credential source is allowed per mode: `secret_provider` cannot be combined with inline or file options.

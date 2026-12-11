@@ -22,7 +22,10 @@ import (
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/configopaque"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var credentials = [][]string{
@@ -181,6 +184,93 @@ func TestBasicAuth_HtpasswdInlinePrecedence(t *testing.T) {
 
 	_, err = ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + auth}})
 	assert.ErrorIs(t, errInvalidCredentials, err)
+}
+
+func TestBasicAuth_EmptyPassword(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name     string
+		file     string
+		inline   string
+		accepted []string
+		rejected []string
+	}{
+		{
+			// What "${env:USERNAME}:${env:PASSWORD}" expands to when the variables are not set.
+			name:     "empty username and password",
+			inline:   ":\n",
+			rejected: []string{":", ":{PLAIN}"},
+		},
+		{
+			name:     "empty password",
+			inline:   "username:",
+			rejected: []string{"username:", "username:{PLAIN}"},
+		},
+		{
+			name:     "blank password",
+			inline:   "username: \n",
+			rejected: []string{"username:", "username: "},
+		},
+		{
+			name:     "empty plain password",
+			inline:   "username:{PLAIN}",
+			rejected: []string{"username:", "username:{PLAIN}"},
+		},
+		{
+			name:     "among valid entries",
+			inline:   "other:password\nusername:\nhashed:{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g=\n",
+			accepted: []string{"other:password", "hashed:password"},
+			rejected: []string{"username:", "other:", "hashed:"},
+		},
+		{
+			name:     "file",
+			file:     "other:password\nusername:\n",
+			accepted: []string{"other:password"},
+			rejected: []string{"username:"},
+		},
+		{
+			name:     "inline overrides file",
+			file:     "username:\n",
+			inline:   "username:frominline",
+			accepted: []string{"username:frominline"},
+			rejected: []string{"username:"},
+		},
+		{
+			// The inline entry still takes precedence, it does not fall back to the file.
+			name:     "file overridden by inline",
+			file:     "username:fromfile\n",
+			inline:   "username:",
+			rejected: []string{"username:", "username:fromfile"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			settings := &HtpasswdSettings{Inline: configopaque.String(tt.inline)}
+			if tt.file != "" {
+				settings.File = filepath.Join(t.TempDir(), ".htpasswd")
+				require.NoError(t, os.WriteFile(settings.File, []byte(tt.file), 0o600))
+			}
+			ext, err := newServerAuthExtension(&Config{Htpasswd: settings})
+			require.NoError(t, err)
+			core, logs := observer.New(zap.WarnLevel)
+			ext.logger = zap.New(core)
+			require.NoError(t, ext.Start(t.Context(), componenttest.NewNopHost()))
+			assert.Equal(t, 1, logs.FilterMessageSnippet("empty password").Len())
+
+			for _, creds := range tt.accepted {
+				auth := base64.StdEncoding.EncodeToString([]byte(creds))
+				_, err = ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + auth}})
+				assert.NoError(t, err, creds)
+			}
+			for _, creds := range tt.rejected {
+				auth := base64.StdEncoding.EncodeToString([]byte(creds))
+				_, err = ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + auth}})
+				assert.ErrorIs(t, err, errInvalidCredentials, creds)
+			}
+		})
+	}
 }
 
 func TestBasicAuth_SupportedHeaders(t *testing.T) {
@@ -442,6 +532,48 @@ func TestServerAuth_SecretProvider(t *testing.T) {
 
 	_, err = ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + auth}})
 	assert.Error(t, err)
+}
+
+func TestServerAuth_SecretProviderEmptyPassword(t *testing.T) {
+	t.Parallel()
+
+	mock := &mockSecretProvider{}
+	mock.setSecret("testuser:")
+
+	providerID := component.MustNewID("testprovider")
+	host := newMockHost(map[component.ID]component.Component{
+		providerID: mock,
+	})
+
+	ext := &basicAuthServer{
+		htpasswd: &HtpasswdSettings{
+			SecretProvider: &SecretProviderConfig{
+				ID: providerID,
+			},
+		},
+		logger: zaptest.NewLogger(t),
+	}
+
+	require.NoError(t, ext.Start(t.Context(), host))
+	defer func() { require.NoError(t, ext.Shutdown(t.Context())) }()
+
+	empty := base64.StdEncoding.EncodeToString([]byte("testuser:"))
+	_, err := ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + empty}})
+	assert.ErrorIs(t, err, errInvalidCredentials)
+
+	mock.rotate("testuser:{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g=")
+
+	auth := base64.StdEncoding.EncodeToString([]byte("testuser:password"))
+	_, err = ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + auth}})
+	assert.NoError(t, err)
+
+	// A refresh to an empty password disables the user.
+	mock.rotate("testuser:")
+
+	_, err = ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + empty}})
+	assert.ErrorIs(t, err, errInvalidCredentials)
+	_, err = ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + auth}})
+	assert.ErrorIs(t, err, errInvalidCredentials)
 }
 
 func TestSecretProvider_ExtensionNotFound(t *testing.T) {
