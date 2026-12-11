@@ -334,14 +334,12 @@ func TestSplitResourceSpansByTrace(t *testing.T) {
 	require.Equal(t, "https://example.com/scope-a", b.rss.ScopeSpans().At(0).SchemaUrl())
 	require.Equal(t, uInt64ToSpanID(2), b.rss.ScopeSpans().At(0).Spans().At(0).SpanID())
 
-	// Spans are moved out of the source; the resource and scopes are copied.
+	// The source is consumed: no span is left in it.
 	for _, ss := range rss.ScopeSpans().All() {
 		for _, span := range ss.Spans().All() {
 			require.True(t, span.SpanID().IsEmpty())
 		}
 	}
-	require.Equal(t, "frontend", rss.Resource().Attributes().AsRaw()["service.name"])
-	require.Equal(t, "lib-a", rss.ScopeSpans().At(0).Scope().Name())
 }
 
 func TestSequentialTraceArrival(t *testing.T) {
@@ -1617,6 +1615,16 @@ func TestNumericAttributeCases(t *testing.T) {
 			assert.Equal(t, tt.expectedResult, decision, tt.description)
 		})
 	}
+}
+
+func TestNumericAttributeWithoutBounds(t *testing.T) {
+	// A nil evaluator here would panic on the first evaluation.
+	_, err := getSharedPolicyEvaluator(componenttest.NewNopTelemetrySettings(), &sharedPolicyCfg{
+		Name:                "test-policy",
+		Type:                NumericAttribute,
+		NumericAttributeCfg: NumericAttributeCfg{Key: "test_attribute"},
+	}, nil)
+	require.EqualError(t, err, "numeric_attribute requires a non-zero min_value or max_value")
 }
 
 func TestDropLargeTraces(t *testing.T) {

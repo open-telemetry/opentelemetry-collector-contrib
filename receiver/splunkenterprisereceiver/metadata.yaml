@@ -26,10 +26,6 @@ attributes:
     description: The Feature name from the Splunk Health Introspection Endpoint
     type: string
     requirement_level: recommended
-  splunk.feature.health:
-    description: The Health (in color form) of a Splunk Feature from the Splunk Health Introspection Endpoint
-    type: string
-    requirement_level: recommended
   splunk.host:
     description: The name of the splunk host
     type: string
@@ -177,12 +173,20 @@ metrics:
   #`services/server/health/splunkd/details`
   splunk.health:
     enabled: true
-    description: The status ('red', 'yellow', or 'green') of the Splunk server. Health of 'red' produces a 0 while all other colors produce a 1.
+    description: Gauge value containing the health status of a Splunk feature.
+    extended_documentation: |
+      Gauge values map to feature health as follows:
+      1 - Green
+      2 - Yellow
+      3 - Red
+
+      Each data point represents one feature. Health status is encoded in the gauge value and is not emitted as an attribute.
+      Nested subfeatures are included when enable_health_feature_recursion is enabled.
     stability: development
-    unit: "{status}"
+    unit: "1"
     gauge:
       value_type: int
-    attributes: [splunk.feature, splunk.feature.health, splunk.splunkd.build, splunk.splunkd.version]
+    attributes: [splunk.feature, splunk.splunkd.build, splunk.splunkd.version]
   splunk.indexer.avg.rate:
     enabled: false
     description: Gauge tracking the average rate of indexed data. **Note:** Search is best run against a Cluster Manager.

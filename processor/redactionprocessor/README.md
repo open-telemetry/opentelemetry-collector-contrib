@@ -244,6 +244,11 @@ above, not into the body map:
 | `redaction.body.allowed.count` | ✓ | ✓ | Number of body map keys allowed through |
 | `redaction.body.ignored.count` | ✓ | ✓ | Number of body map keys ignored |
 
+A key nested in the body is listed by its path from the top of the body, such
+as `nested.credit_card` or `slice.[0]`. Paths are cut at 1024 bytes, so all
+values nested below that point are listed under the same, truncated path. The
+counts are not affected.
+
 ### Example
 
 Given this configuration:

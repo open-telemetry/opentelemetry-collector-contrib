@@ -467,7 +467,6 @@ type SplunkHealthMetricAttributeKey string
 
 const (
 	SplunkHealthMetricAttributeKeySplunkFeature        SplunkHealthMetricAttributeKey = "splunk.feature"
-	SplunkHealthMetricAttributeKeySplunkFeatureHealth  SplunkHealthMetricAttributeKey = "splunk.feature.health"
 	SplunkHealthMetricAttributeKeySplunkSplunkdBuild   SplunkHealthMetricAttributeKey = "splunk.splunkd.build"
 	SplunkHealthMetricAttributeKeySplunkSplunkdVersion SplunkHealthMetricAttributeKey = "splunk.splunkd.version"
 )
@@ -498,9 +497,9 @@ func (ms *SplunkHealthMetricConfig) Unmarshal(parser *confmap.Conf) error {
 func (ms *SplunkHealthMetricConfig) Validate() error {
 	for _, val := range ms.EnabledAttributes {
 		switch val {
-		case SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkFeatureHealth, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion:
+		case SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion:
 		default:
-			return fmt.Errorf("metric splunk.health doesn't have an attribute %v, valid attributes: [splunk.feature, splunk.feature.health, splunk.splunkd.build, splunk.splunkd.version]", val)
+			return fmt.Errorf("metric splunk.health doesn't have an attribute %v, valid attributes: [splunk.feature, splunk.splunkd.build, splunk.splunkd.version]", val)
 		}
 	}
 
@@ -2672,7 +2671,7 @@ func DefaultMetricsConfig() MetricsConfig {
 		SplunkHealth: SplunkHealthMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategyAvg,
-			EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkFeatureHealth, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
+			EnabledAttributes:   []SplunkHealthMetricAttributeKey{SplunkHealthMetricAttributeKeySplunkFeature, SplunkHealthMetricAttributeKeySplunkSplunkdBuild, SplunkHealthMetricAttributeKeySplunkSplunkdVersion},
 		},
 		SplunkIndexerAvgRate: SplunkIndexerAvgRateMetricConfig{
 			Enabled:             false,
