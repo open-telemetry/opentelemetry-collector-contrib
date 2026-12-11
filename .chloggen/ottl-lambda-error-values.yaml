@@ -9,7 +9,7 @@ component: pkg/ottl
 note: "Fix lambda function error messages printing pointer addresses instead of the item value."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [0]
+issues: [54350]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
