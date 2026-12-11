@@ -15,6 +15,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xspanlink/ottlspanlink"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/logs"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/metrics"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/profiles"
@@ -51,6 +52,11 @@ func DefaultSpanEventFunctions() []ottl.Factory[*ottlspanevent.TransformContext]
 	return slices.Collect(maps.Values(defaultSpanEventFunctionsMap()))
 }
 
+// DefaultSpanLinkFunctions returns the default OTTL functions available in the spanlink context.
+func DefaultSpanLinkFunctions() []ottl.Factory[*ottlspanlink.TransformContext] {
+	return slices.Collect(maps.Values(defaultSpanLinkFunctionsMap()))
+}
+
 func defaultLogFunctionsMap() map[string]ottl.Factory[*ottllog.TransformContext] {
 	return logs.LogFunctions()
 }
@@ -73,6 +79,10 @@ func defaultSpanFunctionsMap() map[string]ottl.Factory[*ottlspan.TransformContex
 
 func defaultSpanEventFunctionsMap() map[string]ottl.Factory[*ottlspanevent.TransformContext] {
 	return traces.SpanEventFunctions()
+}
+
+func defaultSpanLinkFunctionsMap() map[string]ottl.Factory[*ottlspanlink.TransformContext] {
+	return traces.SpanLinkFunctions()
 }
 
 func defaultProfileFunctionsMap() map[string]ottl.Factory[*ottlprofile.TransformContext] {

@@ -24,6 +24,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlmetric"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xspanlink/ottlspanlink"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/factoryoptions"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/logs"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/metadata"
@@ -104,6 +105,18 @@ func WithSpanEventFunctions(spanEventFunctions []ottl.Factory[*ottlspanevent.Tra
 	}
 }
 
+// WithSpanLinkFunctions will override the default OTTL spanlink context functions with the provided spanLinkFunctions in the resulting processor.
+// Subsequent uses of WithSpanLinkFunctions will merge the provided spanLinkFunctions with the previously registered functions.
+func WithSpanLinkFunctions(spanLinkFunctions []ottl.Factory[*ottlspanlink.TransformContext]) FactoryOption {
+	return func(options *factoryoptions.Options) {
+		if !options.DefaultSpanLinkFunctionsOverridden {
+			options.SpanLinkFunctions = map[string]ottl.Factory[*ottlspanlink.TransformContext]{}
+			options.DefaultSpanLinkFunctionsOverridden = true
+		}
+		options.SpanLinkFunctions = factoryoptions.MergeFunctionsToMap(options.SpanLinkFunctions, spanLinkFunctions)
+	}
+}
+
 // WithSpanFunctions will override the default OTTL span context functions with the provided spanFunctions in the resulting processor.
 // Subsequent uses of WithSpanFunctions will merge the provided spanFunctions with the previously registered functions.
 func WithSpanFunctions(spanFunctions []ottl.Factory[*ottlspan.TransformContext]) FactoryOption {
@@ -130,6 +143,7 @@ func NewFactoryWithOptions(options ...FactoryOption) processor.Factory {
 			LogFunctions:       defaultLogFunctionsMap(),
 			MetricFunctions:    defaultMetricFunctionsMap(),
 			SpanEventFunctions: defaultSpanEventFunctionsMap(),
+			SpanLinkFunctions:  defaultSpanLinkFunctionsMap(),
 			SpanFunctions:      defaultSpanFunctionsMap(),
 			ProfileFunctions:   defaultProfileFunctionsMap(),
 		},
@@ -172,6 +186,7 @@ func (f *transformProcessorFactory) createDefaultConfig() component.Config {
 		logFunctions:       f.LogFunctions,
 		metricFunctions:    f.MetricFunctions,
 		spanEventFunctions: f.SpanEventFunctions,
+		spanLinkFunctions:  f.SpanLinkFunctions,
 		spanFunctions:      f.SpanFunctions,
 		profileFunctions:   f.ProfileFunctions,
 	}
@@ -209,14 +224,15 @@ func (f *transformProcessorFactory) createTracesProcessor(
 	nextConsumer consumer.Traces,
 ) (processor.Traces, error) {
 	oCfg := cfg.(*Config)
-	if f.DefaultSpanEventFunctionsOverridden || f.DefaultSpanFunctionsOverridden {
+	if f.DefaultSpanEventFunctionsOverridden || f.DefaultSpanLinkFunctionsOverridden || f.DefaultSpanFunctionsOverridden {
 		set.Logger.Debug("non-default OTTL trace functions have been registered in the \"transform\" processor",
 			zap.Bool("span", f.DefaultSpanFunctionsOverridden),
 			zap.Bool("spanevent", f.DefaultSpanEventFunctionsOverridden),
+			zap.Bool("spanlink", f.DefaultSpanLinkFunctionsOverridden),
 		)
 	}
 	f.logCommonContextFunctionsOverridden(set.Logger)
-	proc, err := traces.NewProcessor(toCommonContextStatements(oCfg.TraceStatements), oCfg.ErrorMode, set.TelemetrySettings, f.SpanFunctions, f.SpanEventFunctions, f.ResourceFunctions, f.ScopeFunctions)
+	proc, err := traces.NewProcessor(toCommonContextStatements(oCfg.TraceStatements), oCfg.ErrorMode, set.TelemetrySettings, f.SpanFunctions, f.SpanEventFunctions, f.SpanLinkFunctions, f.ResourceFunctions, f.ScopeFunctions)
 	if err != nil {
 		return nil, fmt.Errorf("invalid config for \"transform\" processor %w", err)
 	}

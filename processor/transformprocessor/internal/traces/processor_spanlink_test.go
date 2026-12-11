@@ -41,7 +41,7 @@ func constructSpanLinkTraces() ptrace.Traces {
 }
 
 func newSpanLinkProcessor(cs common.ContextStatements) (*Processor, error) {
-	return NewProcessor([]common.ContextStatements{cs}, ottl.IgnoreError, componenttest.NewNopTelemetrySettings(), DefaultSpanFunctions, DefaultSpanEventFunctions, nil, nil)
+	return NewProcessor([]common.ContextStatements{cs}, ottl.IgnoreError, componenttest.NewNopTelemetrySettings(), DefaultSpanFunctions, DefaultSpanEventFunctions, SpanLinkFunctions(), nil, nil)
 }
 
 func Test_ProcessTraces_SpanLinkContext(t *testing.T) {

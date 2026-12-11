@@ -170,7 +170,7 @@ func WithSpanEventParser(functions map[string]ottl.Factory[*ottlspanevent.Transf
 	}
 }
 
-// WithSpanLinkParser registers the experimental spanlink context. The functions available in it are not configurable.
+// WithSpanLinkParser registers the experimental spanlink context with the given functions.
 func WithSpanLinkParser(functions map[string]ottl.Factory[*ottlspanlink.TransformContext]) TraceParserCollectionOption {
 	return func(pc *ottl.ParserCollection[TracesConsumer]) error {
 		parser, err := ottlspanlink.NewParser(functions, pc.Settings(), ottlspanlink.EnablePathContextNames())
