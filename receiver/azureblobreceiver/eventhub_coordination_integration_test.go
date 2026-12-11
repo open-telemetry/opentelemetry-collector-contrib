@@ -35,7 +35,7 @@ func TestEventHubCoordinationIntegration(t *testing.T) {
 	storage := os.Getenv("AZUREBLOB_TEST_STORAGE_CONNECTION_STRING")
 	group := os.Getenv("AZUREBLOB_TEST_CONSUMER_GROUP")
 	if connection == "" || storage == "" || group == "" {
-		t.Skip("requires a dedicated Event Hub consumer group and Azure Blob test credentials; see README")
+		t.Skip("requires a dedicated Event Hub consumer group and Azure Blob test credentials; see CONTRIBUTING.md")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
