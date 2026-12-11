@@ -161,6 +161,9 @@ func (s *redaction) processResourceSpan(ctx context.Context, rs ptrace.ResourceS
 		for k := 0; k < ils.Spans().Len(); k++ {
 			span := ils.Spans().At(k)
 			spanAttrs := span.Attributes()
+			// Read the database system before processAttrs can remove or mask it,
+			// so the span name is sanitized with the same system as the attributes.
+			dbSystem := db.GetDBSystem(spanAttrs)
 
 			// Attributes can also be part of span
 			s.processAttrs(ctx, spanAttrs)
@@ -168,7 +171,7 @@ func (s *redaction) processResourceSpan(ctx context.Context, rs ptrace.ResourceS
 			// Attributes can also be part of span events
 			s.processSpanEvents(ctx, span.Events())
 
-			s.sanitizeSpanName(span)
+			s.sanitizeSpanName(span, dbSystem)
 		}
 	}
 }
@@ -575,7 +578,7 @@ func (s *redaction) shouldRedactKey(k string) bool {
 	return false
 }
 
-func (s *redaction) sanitizeSpanName(span ptrace.Span) {
+func (s *redaction) sanitizeSpanName(span ptrace.Span, dbSystem string) {
 	name := span.Name()
 
 	if s.shouldAllowValue(name) {
@@ -590,7 +593,7 @@ func (s *redaction) sanitizeSpanName(span ptrace.Span) {
 	}
 
 	if s.shouldSanitizeSpanNameForDB() {
-		if sanitized, ok, err := db.SanitizeSpanName(span, s.dbObfuscator); err != nil {
+		if sanitized, ok, err := db.SanitizeSpanName(span, dbSystem, s.dbObfuscator); err != nil {
 			s.logger.Error("failed to obfuscate span name", zap.Error(err))
 		} else if ok {
 			applySpanName(span, name, sanitized)
