@@ -3,7 +3,7 @@
 | Status        |           |
 | ------------- |-----------|
 | Stability     | [beta]: traces, metrics, logs   |
-| Unsupported Platforms | aix, freebsd, solaris |
+| Unsupported Platforms | freebsd, solaris |
 | Distributions | [contrib] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aexporter%2Fdatadog%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aexporter%2Fdatadog) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aexporter%2Fdatadog%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aexporter%2Fdatadog) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=exporter_datadog)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=exporter_datadog&displayType=list) |
@@ -97,8 +97,35 @@ processors:
           - set(attributes["datadog.log.source"], "otel")
 ```
 
+### Report logs delivery errors
+
+By default, the exporter hands logs to a pipeline that sends them in the background, so errors from the Datadog logs intake do not reach the Collector: they are not retried according to `retry_on_failure` and are not counted in `otelcol_exporter_send_failed_log_records`.
+
+To send logs from the exporter itself instead, enable the alpha feature gate `datadog.logsagentexporter.UseSyncSender`:
+
+```
+--feature-gates=+datadog.logsagentexporter.UseSyncSender
+```
+
+With the feature gate enabled:
+- Errors from the logs intake are returned to the Collector and counted in `otelcol_exporter_send_failed_log_records`. Errors that retrying cannot fix, such as a 403 response, drop the logs. For the other errors, the log records that failed are retried according to `retry_on_failure`.
+- Each request is limited by the `timeout` option.
+
 ### My Collector K8s pod is getting rebooted on startup when I don't manually set a hostname under `exporters::datadog::hostname`
 
 This is due to a bug with underlying hostname detection blocking the `health_check` extension from responding to liveness/readiness probes on startup. To fix, either set `hostname_detection_timeout` to be less than the pod/daemonset `livenessProbe: failureThreshold * periodSeconds` so that the timeout for hostname detection on startup takes less time than the control plane waits before restarting the pod, or leave `hostname_detection_timeout` at the default `25s` value and double-check the `livenessProbe` and `readinessProbe` settings and ensure that the control plane will in fact wait long enough for startup to complete before restarting the pod.
+
+You can also make hostname detection faster by listing only the detectors that can succeed in your environment under `hostname_detection::detectors`. Detectors that are not listed are never invoked. For example, on an EKS cluster:
+
+```yaml
+exporters:
+  datadog:
+    hostname_detection:
+      detectors: [config, ec2, kubernetes, system]
+```
+
+By default, all detectors are used in the following order: `config`, `azure`, `ecs`, `ec2`, `gcp`, `kubernetes`, `system`. The list cannot be empty. The cloud provider detectors (`azure`, `ec2`, `gcp`) are also used, in the same order, to determine the Kubernetes cluster name for the `kubernetes` detector. If none of them is listed, the `kubernetes` detector uses the node name without the cluster name.
+
+If you run several Datadog exporters, or the Datadog exporter and the Datadog extension, in the same Collector or on the same host, set the same `hostname_detection::detectors` list on all of them, so that they detect the same hostname.
 
 Hostname detection is currently required to initialize the Datadog Exporter, unless a hostname is specified manually under `hostname`.
