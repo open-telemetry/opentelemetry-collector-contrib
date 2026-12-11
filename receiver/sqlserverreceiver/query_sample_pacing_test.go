@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/sqlquery"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver/internal/metadata"
@@ -110,16 +111,35 @@ func TestQuerySampleFailedRunStillPacesNextRun(t *testing.T) {
 	assert.Equal(t, 1, client.callCount(), "run right after a failed run must be skipped")
 }
 
-// When the deadline cancels the query, the driver stops reading without an error.
-// The rows read so far must be dropped, not emitted as a complete sample.
-func TestQuerySampleTimeoutCancelsRunAndDropsPartialRows(t *testing.T) {
+// partialSampleRow is a sample row with the statement and fields the sample recorder reads.
+func partialSampleRow() sqlquery.StringMap {
+	return sqlquery.StringMap{
+		"session_id":          "51",
+		"statement_text":      "SELECT 1",
+		"command":             "SELECT",
+		"client_port":         "1433",
+		"db_name":             "master",
+		"query_hash":          "0x01",
+		"query_plan_hash":     "0x02",
+		"blocking_session_id": "0",
+		"request_status":      "running",
+		"session_status":      "running",
+		"total_elapsed_time":  "1",
+		"cpu_time":            "1",
+		"logical_reads":       "0",
+	}
+}
+
+// When the deadline cancels the query, the driver stops reading without an error. The rows
+// read before the deadline are exported, and the error marks the sample as partial.
+func TestQuerySampleTimeoutExportsPartialRows(t *testing.T) {
 	scraper := newQuerySamplePacingScraper(t, time.Minute)
 	scraper.config.QuerySample.Timeout = 50 * time.Millisecond
 	scraper.client = deadlineClient{inner: &sampleRunClient{run: func(ctx context.Context) ([]sqlquery.StringMap, error) {
 		if err := awaitDeadline(ctx); err != nil {
 			return nil, err
 		}
-		return []sqlquery.StringMap{{"session_id": "51"}}, nil
+		return []sqlquery.StringMap{partialSampleRow()}, nil
 	}}}
 
 	start := time.Now()
@@ -127,8 +147,8 @@ func TestQuerySampleTimeoutCancelsRunAndDropsPartialRows(t *testing.T) {
 	elapsed := time.Since(start)
 
 	require.Error(t, err)
-	assert.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.Equal(t, 0, logs.LogRecordCount(), "partial rows must not be emitted")
+	assert.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
+	assert.Equal(t, 1, logs.LogRecordCount(), "rows read before the deadline must be exported")
 	assert.Less(t, elapsed, 5*time.Second, "run must stop at the timeout")
 	assert.False(t, scraper.lastSampleEnd.IsZero())
 }

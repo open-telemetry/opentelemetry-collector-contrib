@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/sqlquery"
@@ -115,14 +116,15 @@ func TestDeadlineClient(t *testing.T) {
 		assert.Equal(t, want, rows)
 	})
 
-	t.Run("drops partial rows when the deadline ends the query", func(t *testing.T) {
+	t.Run("returns the rows read before the deadline with a partial scrape error", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 		defer cancel()
 		client := deadlineClient{inner: blockingRunClient()}
 
 		rows, err := client.QueryRows(ctx)
-		require.ErrorIs(t, err, context.DeadlineExceeded)
-		assert.Nil(t, rows)
+		require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
+		assert.ErrorContains(t, err, "query did not complete")
+		assert.Equal(t, []sqlquery.StringMap{{"session_id": "51"}}, rows)
 	})
 }
 
@@ -139,7 +141,7 @@ func TestQueryTimeoutCancelsMetricScrape(t *testing.T) {
 
 	start := time.Now()
 	_, err := s.ScrapeMetrics(t.Context())
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
 	assert.Less(t, time.Since(start), 5*time.Second)
 
 	client.run = func(context.Context) ([]sqlquery.StringMap, error) { return nil, nil }
@@ -154,7 +156,7 @@ func TestQueryTimeoutCancelsTopQuery(t *testing.T) {
 	s := newTimeoutTestScraper(t, getSQLServerQueryTextAndPlanQuery(), cfg, blockingRunClient())
 
 	logs, err := s.ScrapeLogs(t.Context())
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
 	assert.Equal(t, 0, logs.LogRecordCount())
 }
 
@@ -164,7 +166,7 @@ func TestQueryTimeoutCancelsTopProcedure(t *testing.T) {
 	s := newTimeoutTestScraper(t, getSQLServerTopProcedureQuery(), cfg, blockingRunClient())
 
 	logs, err := s.ScrapeLogs(t.Context())
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
 	assert.Equal(t, 0, logs.LogRecordCount())
 }
 
@@ -173,11 +175,18 @@ func TestQueryTimeoutCancelsTopProcedure(t *testing.T) {
 func TestQueryTimeoutCancelsQuerySample(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.QuerySample.Timeout = 50 * time.Millisecond
-	s := newTimeoutTestScraper(t, getSQLServerQuerySamplesQuery(), cfg, blockingRunClient())
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+	client := &sampleRunClient{run: func(ctx context.Context) ([]sqlquery.StringMap, error) {
+		if err := awaitDeadline(ctx); err != nil {
+			return nil, err
+		}
+		return []sqlquery.StringMap{partialSampleRow()}, nil
+	}}
+	s := newTimeoutTestScraper(t, getSQLServerQuerySamplesQuery(), cfg, client)
 
 	logs, err := s.ScrapeLogs(t.Context())
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.Equal(t, 0, logs.LogRecordCount())
+	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
+	assert.Equal(t, 1, logs.LogRecordCount(), "rows read before the deadline must be exported")
 }
 
 // A timed-out top query run must still pace the next run, so the next logs tick does not
@@ -189,7 +198,7 @@ func TestTimedOutTopQueryPacesNextRun(t *testing.T) {
 	s := newTimeoutTestScraper(t, getSQLServerQueryTextAndPlanQuery(), cfg, client)
 
 	_, err := s.ScrapeLogs(t.Context())
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
 	runs := client.callCount()
 
 	_, err = s.ScrapeLogs(t.Context())
@@ -205,7 +214,7 @@ func TestTimedOutTopProcedurePacesNextRun(t *testing.T) {
 	s := newTimeoutTestScraper(t, getSQLServerTopProcedureQuery(), cfg, client)
 
 	_, err := s.ScrapeLogs(t.Context())
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
 	runs := client.callCount()
 
 	_, err = s.ScrapeLogs(t.Context())

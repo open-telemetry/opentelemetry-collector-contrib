@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -74,7 +75,9 @@ type deadlineClient struct {
 func (c deadlineClient) QueryRows(ctx context.Context, args ...any) ([]sqlquery.StringMap, error) {
 	rows, err := c.inner.QueryRows(ctx, args...)
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, fmt.Errorf("query did not complete: %w", ctxErr)
+		// The rows read before the deadline are returned with a partial-scrape error. Log
+		// queries export them; metric queries return the error before using them.
+		return rows, scrapererror.NewPartialScrapeError(fmt.Errorf("query did not complete: %w", ctxErr), 1)
 	}
 	return rows, err
 }
@@ -2226,13 +2229,19 @@ func (s *sqlServerScraperHelper) recordDatabaseQueryTextAndPlan(ctx context.Cont
 			sql.Named("maxSampleCount", s.config.TopQueryCollection.MaxQuerySampleCount),
 		}, s.databaseFilter.args()...)...,
 	)
+	var partialErr error
 	if err != nil {
-		if !errors.Is(err, sqlquery.ErrNullValueWarning) {
-			// A failed or timed-out run still paces the next one, so it is not retried on every tick.
+		switch {
+		case scrapererror.IsPartialScrapeError(err):
+			// The rows read before the deadline are exported, and the error marks the set as partial.
+			partialErr = err
+		case !errors.Is(err, sqlquery.ErrNullValueWarning):
+			// A failed run still paces the next one, so it is not retried on every tick.
 			s.lastExecutionTimestamp = time.Now()
 			return resources, fmt.Errorf("sqlServerScraperHelper failed getting rows: %w", err)
+		default:
+			s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 		}
-		s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 	}
 	var errs []error
 
@@ -2397,7 +2406,7 @@ func (s *sqlServerScraperHelper) recordDatabaseQueryTextAndPlan(ctx context.Cont
 			queryPlanHashVal,
 		)
 	}
-	return resources, errors.Join(errs...)
+	return resources, errors.Join(partialErr, errors.Join(errs...))
 }
 
 func (s *sqlServerScraperHelper) retrieveValue(
@@ -2669,12 +2678,18 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 		append([]any{sql.Named("top", s.config.QuerySample.MaxRowsPerQuery)}, s.databaseFilter.args()...)...,
 	)
 	resources := pcommon.NewResource()
+	var partialErr error
 	if err != nil {
-		if !errors.Is(err, sqlquery.ErrNullValueWarning) {
+		switch {
+		case scrapererror.IsPartialScrapeError(err):
+			// The rows read before the deadline are exported, and the error marks the set as partial.
+			partialErr = err
+		case !errors.Is(err, sqlquery.ErrNullValueWarning):
 			return resources, fmt.Errorf("sqlServerScraperHelper failed getting log rows: %w", err)
+		default:
+			// in case the sql returned rows contains null value, we just log a warning and continue
+			s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 		}
-		// in case the sql returned rows contains null value, we just log a warning and continue
-		s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 	}
 
 	activeSessionIDs := make(map[int64]struct{})
@@ -2854,7 +2869,7 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 			resourcesAdded = true
 		}
 	}
-	return resources, errors.Join(errs...)
+	return resources, errors.Join(partialErr, errors.Join(errs...))
 }
 
 func (s *sqlServerScraperHelper) recordCPUMemoryMetrics(ctx context.Context) error {
@@ -3200,13 +3215,19 @@ func (s *sqlServerScraperHelper) recordDatabaseTopProcedure(ctx context.Context)
 			sql.Named("lookbackTime", -s.procedureLookbackSeconds()),
 			sql.Named("maxSampleCount", s.config.TopProcedureCollection.MaxProcedureSampleCount),
 		}, s.databaseFilter.args()...)...)
+	var partialErr error
 	if err != nil {
-		if !errors.Is(err, sqlquery.ErrNullValueWarning) {
-			// A failed or timed-out run still paces the next one, so it is not retried on every tick.
+		switch {
+		case scrapererror.IsPartialScrapeError(err):
+			// The rows read before the deadline are exported, and the error marks the set as partial.
+			partialErr = err
+		case !errors.Is(err, sqlquery.ErrNullValueWarning):
+			// A failed run still paces the next one, so it is not retried on every tick.
 			s.lastExecutionTimestamp = time.Now()
 			return pcommon.NewResource(), fmt.Errorf("sqlServerScraperHelper failed getting rows: %w", err)
+		default:
+			s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 		}
-		s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 	}
 
 	var errs []error
@@ -3325,5 +3346,5 @@ func (s *sqlServerScraperHelper) recordDatabaseTopProcedure(ctx context.Context)
 	if !resourcesAdded {
 		resources = pcommon.NewResource()
 	}
-	return resources, errors.Join(errs...)
+	return resources, errors.Join(partialErr, errors.Join(errs...))
 }
