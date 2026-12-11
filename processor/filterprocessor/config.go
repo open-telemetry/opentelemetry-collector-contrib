@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap"
@@ -43,10 +44,14 @@ type Config struct {
 	// Deprecated: use ProfileConditions instead.
 	Profiles ProfileFilters `mapstructure:"profiles"`
 
-	MetricConditions  []condition.ContextConditions `mapstructure:"metric_conditions"`
-	LogConditions     []condition.ContextConditions `mapstructure:"log_conditions"`
-	TraceConditions   []condition.ContextConditions `mapstructure:"trace_conditions"`
-	ProfileConditions []condition.ContextConditions `mapstructure:"profile_conditions"`
+	// MetricConditions configures the OTTL conditions used to drop metric data.
+	MetricConditions []ContextConditions `mapstructure:"metric_conditions"`
+	// LogConditions configures the OTTL conditions used to drop log data.
+	LogConditions []ContextConditions `mapstructure:"log_conditions"`
+	// TraceConditions configures the OTTL conditions used to drop trace data.
+	TraceConditions []ContextConditions `mapstructure:"trace_conditions"`
+	// ProfileConditions configures the OTTL conditions used to drop profile data.
+	ProfileConditions []ContextConditions `mapstructure:"profile_conditions"`
 
 	resourceFunctions  map[string]ottl.Factory[*ottlresource.TransformContext]
 	dataPointFunctions map[string]ottl.Factory[*ottldatapoint.TransformContext]
@@ -57,74 +62,156 @@ type Config struct {
 	profileFunctions   map[string]ottl.Factory[*ottlprofile.TransformContext]
 }
 
-// MetricFilters filters by OTTL conditions
+// MetricFilters filters by OTTL conditions.
+//
+// Deprecated: use Config.MetricConditions instead.
 type MetricFilters struct {
 	// ResourceConditions is a list of OTTL conditions for an ottlresource context.
 	// If any condition resolves to true, the whole resource will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.MetricConditions instead.
 	ResourceConditions []string `mapstructure:"resource"`
 
 	// MetricConditions is a list of OTTL conditions for an ottlmetric context.
 	// If any condition resolves to true, the metric will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.MetricConditions instead.
 	MetricConditions []string `mapstructure:"metric"`
 
 	// DataPointConditions is a list of OTTL conditions for an ottldatapoint context.
 	// If any condition resolves to true, the datapoint will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.MetricConditions instead.
 	DataPointConditions []string `mapstructure:"datapoint"`
 }
 
-// TraceFilters filters by OTTL conditions
+// TraceFilters filters by OTTL conditions.
+//
+// Deprecated: use Config.TraceConditions instead.
 type TraceFilters struct {
 	// ResourceConditions is a list of OTTL conditions for an ottlresource context.
 	// If any condition resolves to true, the whole resource will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.TraceConditions instead.
 	ResourceConditions []string `mapstructure:"resource"`
 
 	// SpanConditions is a list of OTTL conditions for an ottlspan context.
 	// If any condition resolves to true, the span will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.TraceConditions instead.
 	SpanConditions []string `mapstructure:"span"`
 
 	// SpanEventConditions is a list of OTTL conditions for an ottlspanevent context.
 	// If any condition resolves to true, the span event will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.TraceConditions instead.
 	SpanEventConditions []string `mapstructure:"spanevent"`
 }
 
-// LogFilters filters by OTTL conditions
+// LogFilters filters by OTTL conditions.
+//
+// Deprecated: use Config.LogConditions instead.
 type LogFilters struct {
 	// ResourceConditions is a list of OTTL conditions for an ottlresource context.
 	// If any condition resolves to true, the whole resource will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.LogConditions instead.
 	ResourceConditions []string `mapstructure:"resource"`
 
 	// LogConditions is a list of OTTL conditions for an ottllog context.
 	// If any condition resolves to true, the log event will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.LogConditions instead.
 	LogConditions []string `mapstructure:"log_record"`
 }
 
-// ProfileFilters filters by OTTL conditions
+// ProfileFilters filters by OTTL conditions.
+//
+// Deprecated: use Config.ProfileConditions instead.
 type ProfileFilters struct {
 	_ struct{} // prevent unkeyed literals
 
 	// ResourceConditions is a list of OTTL conditions for an ottlresource context.
 	// If any condition resolves to true, the whole resource will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.ProfileConditions instead.
 	ResourceConditions []string `mapstructure:"resource"`
 
 	// ProfileConditions is a list of OTTL conditions for an ottlprofile context.
 	// If any condition resolves to true, the profile will be dropped.
-	// Supports `and`, `or`, and `()`
+	// Supports `and`, `or`, and `()`.
+	//
+	// Deprecated: use Config.ProfileConditions instead.
 	ProfileConditions []string `mapstructure:"profile"`
+}
+
+var _ ottl.ConditionsGetter = (*ContextConditions)(nil)
+
+// ContextID is the name of the OTTL context a group of conditions runs against.
+type ContextID string
+
+// The OTTL contexts that can be set on [ContextConditions.Context].
+const (
+	ContextIDResource  ContextID = "resource"
+	ContextIDScope     ContextID = "scope"
+	ContextIDSpan      ContextID = "span"
+	ContextIDSpanEvent ContextID = "spanevent"
+	ContextIDMetric    ContextID = "metric"
+	ContextIDDataPoint ContextID = "datapoint"
+	ContextIDLog       ContextID = "log"
+	ContextIDProfile   ContextID = "profile"
+)
+
+// UnmarshalText sets the ContextID from its case-insensitive name and rejects unknown contexts.
+func (c *ContextID) UnmarshalText(text []byte) error {
+	str := ContextID(strings.ToLower(string(text)))
+	switch str {
+	case ContextIDResource, ContextIDScope, ContextIDSpan, ContextIDSpanEvent, ContextIDMetric, ContextIDDataPoint, ContextIDLog, ContextIDProfile:
+		*c = str
+		return nil
+	default:
+		return fmt.Errorf("unknown context %v", str)
+	}
+}
+
+// ContextConditions is a group of OTTL conditions evaluated against the same context.
+// Telemetry for which any of the conditions is true is dropped.
+type ContextConditions struct {
+	// Context is the OTTL context the conditions run against. When empty, it is inferred from the conditions.
+	Context ContextID `mapstructure:"context"`
+	// Conditions are the OTTL conditions to evaluate. Multiple conditions are combined with a logical OR.
+	Conditions []string `mapstructure:"conditions"`
+	// ErrorMode determines how the processor reacts to errors that occur while processing
+	// this group of conditions. When provided, it overrides the default Config ErrorMode.
+	ErrorMode ottl.ErrorMode `mapstructure:"error_mode"`
+}
+
+// GetConditions returns the group's OTTL conditions.
+func (c ContextConditions) GetConditions() []string {
+	return c.Conditions
+}
+
+func (c ContextConditions) toCondition() condition.ContextConditions {
+	return condition.ContextConditions{
+		Context:    condition.ContextID(c.Context),
+		Conditions: c.Conditions,
+		ErrorMode:  c.ErrorMode,
+	}
 }
 
 // Unmarshal is used internally by mapstructure to parse the filterprocessor configuration (Config),
 // adding support to structured and flat configuration styles.
-// When the flat configuration style is used, all conditions are grouped into a common.ContextConditions
-// object, with empty [common.ContextConditions.Context] value.
+// When the flat configuration style is used, all conditions are grouped into a ContextConditions
+// object, with empty [ContextConditions.Context] value.
 // On the other hand, structured configurations are parsed following the mapstructure Config format.
 //
 // Example of flat configuration:
@@ -145,7 +232,7 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 		return nil
 	}
 
-	contextConditionsFields := map[string]*[]condition.ContextConditions{
+	contextConditionsFields := map[string]*[]ContextConditions{
 		"trace_conditions":   &cfg.TraceConditions,
 		"metric_conditions":  &cfg.MetricConditions,
 		"log_conditions":     &cfg.LogConditions,
@@ -298,7 +385,7 @@ func (cfg *Config) validateInferredContextConfig() error {
 			return err
 		}
 		for _, cs := range cfg.TraceConditions {
-			_, err = pc.ParseContextConditions(cs)
+			_, err = pc.ParseContextConditions(cs.toCondition())
 			if err != nil {
 				errs = multierr.Append(errs, err)
 			}
@@ -311,7 +398,7 @@ func (cfg *Config) validateInferredContextConfig() error {
 			return err
 		}
 		for _, cs := range cfg.MetricConditions {
-			_, err = pc.ParseContextConditions(cs)
+			_, err = pc.ParseContextConditions(cs.toCondition())
 			if err != nil {
 				errs = multierr.Append(errs, err)
 			}
@@ -324,7 +411,7 @@ func (cfg *Config) validateInferredContextConfig() error {
 			return err
 		}
 		for _, cs := range cfg.LogConditions {
-			_, err = pc.ParseContextConditions(cs)
+			_, err = pc.ParseContextConditions(cs.toCondition())
 			if err != nil {
 				errs = multierr.Append(errs, err)
 			}
@@ -337,7 +424,7 @@ func (cfg *Config) validateInferredContextConfig() error {
 			return err
 		}
 		for _, cs := range cfg.ProfileConditions {
-			_, err = pc.ParseContextConditions(cs)
+			_, err = pc.ParseContextConditions(cs.toCondition())
 			if err != nil {
 				errs = multierr.Append(errs, err)
 			}

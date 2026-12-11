@@ -51,6 +51,125 @@ type metricFamily struct {
 	mf       *dto.MetricFamily
 }
 
+type attrPair struct {
+	rawKey    string
+	labelName string
+	value     string
+}
+
+type labelBuilder struct {
+	keys   []string
+	values []string
+	index  map[string]int
+}
+
+func newLabelBuilder(capacity int) labelBuilder {
+	return labelBuilder{
+		keys:   make([]string, 0, capacity),
+		values: make([]string, 0, capacity),
+		index:  make(map[string]int, capacity),
+	}
+}
+
+func (b *labelBuilder) set(key, value string) {
+	if idx, exists := b.index[key]; exists {
+		b.values[idx] = value
+		return
+	}
+	b.index[key] = len(b.keys)
+	b.keys = append(b.keys, key)
+	b.values = append(b.values, value)
+}
+
+func (b *labelBuilder) setIfAbsent(key, value string) {
+	if _, exists := b.index[key]; exists {
+		return
+	}
+	b.index[key] = len(b.keys)
+	b.keys = append(b.keys, key)
+	b.values = append(b.values, value)
+}
+
+func appendNormalizedAttrs(
+	pairs []attrPair,
+	attrs pcommon.Map,
+	labelNamer otlptranslator.LabelNamer,
+	prefix string,
+	skipRaw, skipNormalized func(string) bool,
+) ([]attrPair, error) {
+	var multiErrs error
+	for k, v := range attrs.All() {
+		if skipRaw != nil && skipRaw(k) {
+			continue
+		}
+		rawKey := k
+		if prefix != "" {
+			rawKey = prefix + k
+		}
+		labelName, err := labelNamer.Build(rawKey)
+		if err != nil {
+			multiErrs = multierr.Append(multiErrs, err)
+			continue
+		}
+		if skipNormalized != nil && skipNormalized(labelName) {
+			continue
+		}
+		pairs = append(pairs, attrPair{rawKey: rawKey, labelName: labelName, value: v.AsString()})
+	}
+	return pairs, multiErrs
+}
+
+func (b *labelBuilder) addSortedPairs(pairs []attrPair) {
+	if len(pairs) > 1 {
+		slices.SortStableFunc(pairs, func(a, b attrPair) int {
+			return cmp.Compare(a.rawKey, b.rawKey)
+		})
+	}
+	for _, p := range pairs {
+		if idx, exists := b.index[p.labelName]; exists {
+			b.values[idx] += ";" + p.value
+			continue
+		}
+		b.index[p.labelName] = len(b.keys)
+		b.keys = append(b.keys, p.labelName)
+		b.values = append(b.values, p.value)
+	}
+}
+
+// addMerged normalizes attrs in lexicographical order of original keys,
+// concatenating values of colliding normalized labels with ";".
+func (b *labelBuilder) addMerged(
+	attrs pcommon.Map,
+	labelNamer otlptranslator.LabelNamer,
+	prefix string,
+	skipRaw, skipNormalized func(string) bool,
+) error {
+	if attrs.Len() == 0 {
+		return nil
+	}
+	pairs, err := appendNormalizedAttrs(make([]attrPair, 0, attrs.Len()), attrs, labelNamer, prefix, skipRaw, skipNormalized)
+	b.addSortedPairs(pairs)
+	return err
+}
+
+func filterConstLabels(constLabels prometheus.Labels, variableLabels map[string]int) prometheus.Labels {
+	if len(constLabels) == 0 || len(variableLabels) == 0 {
+		return constLabels
+	}
+	for k := range constLabels {
+		if _, exists := variableLabels[k]; exists {
+			filtered := make(prometheus.Labels, len(constLabels)-1)
+			for ck, cv := range constLabels {
+				if _, dup := variableLabels[ck]; !dup {
+					filtered[ck] = cv
+				}
+			}
+			return filtered
+		}
+	}
+	return constLabels
+}
+
 func newCollector(config *Config, logger *zap.Logger) *collector {
 	labelNamer := configureLabelNamer(config)
 
@@ -365,8 +484,15 @@ func (c *collector) getMetricMetadata(metric pmetric.Metric, mType *dto.MetricTy
 		return nil, nil, err
 	}
 
-	keys := make([]string, 0, attributes.Len()+scopeAttributes.Len()+5) // +2 for job and instance labels, +3 for scope name, version and schema url
-	values := make([]string, 0, attributes.Len()+scopeAttributes.Len()+5)
+	capacity := attributes.Len() + 2 // +2 for job and instance labels
+	if !c.withoutScopeInfo {
+		capacity += scopeAttributes.Len() + 3 // +3 for scope name, version and schema url
+	}
+
+	// Fast path: stream labels directly into slices and rely on prometheus.NewDesc's
+	// duplicate label check to detect collisions without extra allocations or sorting.
+	keys := make([]string, 0, capacity)
+	values := make([]string, 0, capacity)
 
 	var multiErrs error
 	for k, v := range attributes.All() {
@@ -381,24 +507,20 @@ func (c *collector) getMetricMetadata(metric pmetric.Metric, mType *dto.MetricTy
 
 	if !c.withoutScopeInfo {
 		for k, v := range scopeAttributes.All() {
-			if isReservedScopeAttribute(k) {
-				continue
-			}
 			labelName, err := c.labelNamer.Build("otel_scope_" + k)
 			if err != nil {
 				multiErrs = multierr.Append(multiErrs, err)
+				continue
+			}
+			if isReservedScopeLabel(labelName) {
 				continue
 			}
 			keys = append(keys, labelName)
 			values = append(values, v.AsString())
 		}
 
-		keys = append(keys, "otel_scope_name")
-		values = append(values, scopeName)
-		keys = append(keys, "otel_scope_version")
-		values = append(values, scopeVersion)
-		keys = append(keys, "otel_scope_schema_url")
-		values = append(values, scopeSchemaURL)
+		keys = append(keys, "otel_scope_name", "otel_scope_version", "otel_scope_schema_url")
+		values = append(values, scopeName, scopeVersion, scopeSchemaURL)
 	}
 
 	if job, ok := extractJob(resourceAttrs); ok {
@@ -412,12 +534,77 @@ func (c *collector) getMetricMetadata(metric pmetric.Metric, mType *dto.MetricTy
 	if multiErrs != nil {
 		return nil, nil, multiErrs
 	}
-	return prometheus.NewDesc(name, help, keys, c.constLabels), values, nil
+
+	desc := prometheus.NewDesc(name, help, keys, c.constLabels)
+	if desc.Err() == nil {
+		return desc, values, nil
+	}
+
+	return c.buildDeduplicatedDesc(name, help, capacity, attributes, resourceAttrs, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes)
 }
 
-func isReservedScopeAttribute(k string) bool {
+func (c *collector) buildDeduplicatedDesc(
+	name, help string,
+	capacity int,
+	attributes, resourceAttrs pcommon.Map,
+	scopeName, scopeVersion, scopeSchemaURL string,
+	scopeAttributes pcommon.Map,
+) (*prometheus.Desc, []string, error) {
+	pairs := make([]attrPair, 0, capacity)
+
+	var multiErrs error
+	var err error
+	pairs, err = appendNormalizedAttrs(pairs, attributes, c.labelNamer, "", nil, nil)
+	multiErrs = multierr.Append(multiErrs, err)
+
+	if !c.withoutScopeInfo {
+		pairs, err = appendNormalizedAttrs(pairs, scopeAttributes, c.labelNamer, "otel_scope_", nil, isReservedScopeLabel)
+		multiErrs = multierr.Append(multiErrs, err)
+
+		for _, scopeLabel := range [3]attrPair{
+			{rawKey: "otel_scope_name", labelName: "otel_scope_name", value: scopeName},
+			{rawKey: "otel_scope_version", labelName: "otel_scope_version", value: scopeVersion},
+			{rawKey: "otel_scope_schema_url", labelName: "otel_scope_schema_url", value: scopeSchemaURL},
+		} {
+			if scopeLabel.value != "" {
+				pairs = append(pairs, scopeLabel)
+			}
+		}
+	}
+
+	labels := newLabelBuilder(capacity)
+	labels.addSortedPairs(pairs)
+	if !c.withoutScopeInfo {
+		labels.setIfAbsent("otel_scope_name", "")
+		labels.setIfAbsent("otel_scope_version", "")
+		labels.setIfAbsent("otel_scope_schema_url", "")
+	}
+
+	if job, ok := extractJob(resourceAttrs); ok {
+		labels.set(model.JobLabel, job)
+	}
+	if instance, ok := extractInstance(resourceAttrs); ok {
+		labels.set(model.InstanceLabel, instance)
+	}
+	if multiErrs != nil {
+		return nil, nil, multiErrs
+	}
+	constLabels := filterConstLabels(c.constLabels, labels.index)
+	return prometheus.NewDesc(name, help, labels.keys, constLabels), labels.values, nil
+}
+
+func isReservedScopeLabel(labelName string) bool {
+	switch labelName {
+	case "otel_scope_name", "otel_scope_version", "otel_scope_schema_url":
+		return true
+	default:
+		return false
+	}
+}
+
+func isIdentifyingResourceAttribute(k string) bool {
 	switch k {
-	case "name", "version", "schema_url":
+	case string(conventions.ServiceNameKey), string(conventions.ServiceNamespaceKey), string(conventions.ServiceInstanceIDKey):
 		return true
 	default:
 		return false
@@ -611,50 +798,25 @@ func (c *collector) createTargetInfoMetrics(resourceAttrs []pcommon.Map) ([]prom
 		}
 	}
 
+	var skipRaw func(string) bool
+	if !prometheustranslator.KeepIdentifyingResourceAttributesGate.IsEnabled() {
+		skipRaw = isIdentifyingResourceAttribute
+	}
+
 	metrics := make([]prometheus.Metric, 0, len(deduplicatedResourceAttrs))
 	for _, rAttributes := range deduplicatedResourceAttrs {
-		// map ensures no duplicate label name
-		labels := make(map[string]string, rAttributes.Len()+2) // +2 for job and instance labels.
-
-		// Use resource attributes as labels for the target info metric.
-		attributes := pcommon.NewMap()
-		rAttributes.CopyTo(attributes)
-		if !prometheustranslator.KeepIdentifyingResourceAttributesGate.IsEnabled() {
-			attributes.RemoveIf(func(k string, _ pcommon.Value) bool {
-				switch k {
-				case string(conventions.ServiceNameKey), string(conventions.ServiceNamespaceKey), string(conventions.ServiceInstanceIDKey):
-					// Remove resource attributes used for job + instance
-					return true
-				default:
-					return false
-				}
-			})
-		}
-
-		var multiErrs error
-		for k, v := range attributes.All() {
-			finalKey, err := c.labelNamer.Build(k)
-			if err != nil {
-				multiErrs = multierr.Append(multiErrs, err)
-				continue
-			}
-			if existingVal, ok := labels[finalKey]; ok {
-				labels[finalKey] = existingVal + ";" + v.AsString()
-			} else {
-				labels[finalKey] = v.AsString()
-			}
-		}
-		if multiErrs != nil {
-			return nil, multiErrs
+		labels := newLabelBuilder(rAttributes.Len() + 2) // +2 for job and instance labels.
+		if err := labels.addMerged(rAttributes, c.labelNamer, "", skipRaw, nil); err != nil {
+			return nil, err
 		}
 
 		// Map service.name + service.namespace to job
 		if job, ok := extractJob(rAttributes); ok {
-			labels[model.JobLabel] = job
+			labels.set(model.JobLabel, job)
 		}
 		// Map service.instance.id to instance
 		if instance, ok := extractInstance(rAttributes); ok {
-			labels[model.InstanceLabel] = instance
+			labels.set(model.InstanceLabel, instance)
 		}
 
 		name := prometheustranslator.TargetInfoMetricName
@@ -662,18 +824,11 @@ func (c *collector) createTargetInfoMetrics(resourceAttrs []pcommon.Map) ([]prom
 			name = c.namespace + "_" + name
 		}
 
-		keys := make([]string, 0, len(labels))
-		values := make([]string, 0, len(labels))
-		for key, value := range labels {
-			keys = append(keys, key)
-			values = append(values, value)
-		}
-
 		metric, err := prometheus.NewConstMetric(
-			prometheus.NewDesc(name, "Target metadata", keys, nil),
+			prometheus.NewDesc(name, "Target metadata", labels.keys, nil),
 			prometheus.GaugeValue,
 			1,
-			values...,
+			labels.values...,
 		)
 		if err != nil {
 			lastErr = err

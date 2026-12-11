@@ -24,9 +24,9 @@ Total cumulative CPU time (sum of all cores) spent by the container/pod/node sin
 
 Total CPU usage (sum of all cores per second) averaged over the sample window
 
-| Unit | Metric Type | Value Type | Stability |
-| ---- | ----------- | ---------- | --------- |
-| {cpu} | Gauge | Double | Development |
+| Unit | Metric Type | Value Type | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | --------- | ------------------- |
+| {cpu} | Gauge | Double | Beta | [container.cpu.usage](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containercpuusage) |
 
 ### container.filesystem.available
 
@@ -144,9 +144,9 @@ Total cumulative CPU time (sum of all cores) spent by the container/pod/node sin
 
 Total CPU usage (sum of all cores per second) averaged over the sample window
 
-| Unit | Metric Type | Value Type | Stability |
-| ---- | ----------- | ---------- | --------- |
-| {cpu} | Gauge | Double | Development |
+| Unit | Metric Type | Value Type | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | --------- | ------------------- |
+| {cpu} | Gauge | Double | Beta | [k8s.node.cpu.usage](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodecpuusage) |
 
 ### k8s.node.filesystem.available
 
@@ -262,9 +262,9 @@ Total cumulative CPU time (sum of all cores) spent by the container/pod/node sin
 
 Total CPU usage (sum of all cores per second) averaged over the sample window
 
-| Unit | Metric Type | Value Type | Stability |
-| ---- | ----------- | ---------- | --------- |
-| {cpu} | Gauge | Double | Development |
+| Unit | Metric Type | Value Type | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | --------- | ------------------- |
+| {cpu} | Gauge | Double | Beta | [k8s.pod.cpu.usage](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodcpuusage) |
 
 ### k8s.pod.filesystem.available
 
@@ -623,6 +623,14 @@ Pod cpu utilization as a ratio of the pod's total container requests. If any con
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Development |
+
+### k8s.pod.filesystem.inode.used
+
+Number of inodes used by the pod's ephemeral storage. Derived from the Kubelet Summary API (PodStats.EphemeralStorage.InodesUsed), which sums the inodes used by the pod's container root filesystems, logs and local volumes.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| {inode} | Sum | Int | Cumulative | false | Development |
 
 ### k8s.pod.memory.node.utilization
 
