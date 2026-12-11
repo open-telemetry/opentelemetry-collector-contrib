@@ -4,6 +4,7 @@
 package kubelet
 
 import (
+	"context"
 	"errors"
 	"os"
 	"testing"
@@ -17,11 +18,11 @@ type testRestClient struct {
 	invalidJSON bool
 }
 
-func (testRestClient) StatsSummary() ([]byte, error) {
+func (testRestClient) StatsSummary(context.Context) ([]byte, error) {
 	return []byte{}, nil
 }
 
-func (f testRestClient) Pods() ([]byte, error) {
+func (f testRestClient) Pods(context.Context) ([]byte, error) {
 	if f.fail {
 		return []byte{}, errors.New("failed")
 	}
@@ -57,7 +58,7 @@ func TestPods(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			metadataProvider := NewMetadataProvider(tt.client)
-			podsMetadata, err := metadataProvider.Pods()
+			podsMetadata, err := metadataProvider.Pods(t.Context())
 			if tt.wantError == "" {
 				require.NoError(t, err)
 				require.NotEmpty(t, podsMetadata.Items)

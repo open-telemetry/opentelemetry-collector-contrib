@@ -8,6 +8,10 @@
 package kubeletstatsreceiver
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +24,11 @@ import (
 	"go.opentelemetry.io/collector/pipeline"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
-	"go.uber.org/zap"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig"
 	kube "github.com/open-telemetry/opentelemetry-collector-contrib/internal/kubelet"
@@ -62,6 +70,77 @@ func TestCreateMetrics(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.NotNil(t, metricsReceiver)
+}
+
+func TestCreateMetricsInstrumentsKubeletRequests(t *testing.T) {
+	summary, err := os.ReadFile("testdata/stats-summary.json")
+	require.NoError(t, err)
+	pods, err := os.ReadFile("testdata/pods.json")
+	require.NoError(t, err)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/stats/summary":
+			_, _ = w.Write(summary)
+		case "/pods":
+			_, _ = w.Write(pods)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	reader := sdkmetric.NewManualReader()
+	spans := tracetest.NewSpanRecorder()
+	set := receivertest.NewNopSettings(metadata.Type)
+	set.MeterProvider = sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	set.TracerProvider = sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.TCPAddrConfig.Endpoint = server.URL
+	cfg.ClientConfig.AuthType = k8sconfig.AuthTypeNone
+	cfg.ControllerConfig.CollectionInterval = 10 * time.Millisecond
+	// Needs pod metadata, so /pods is requested as well.
+	cfg.ExtraMetadataLabels = []kubelet.MetadataLabel{kubelet.MetadataLabelContainerID}
+
+	sink := new(consumertest.MetricsSink)
+	rcvr, err := NewFactory().CreateMetrics(t.Context(), set, cfg, sink)
+	require.NoError(t, err)
+	require.NoError(t, rcvr.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { require.NoError(t, rcvr.Shutdown(t.Context())) }()
+
+	// Each kubelet request must produce a client span parented to the
+	// scrape span created by scraperhelper.
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		scrapeSpans := map[trace.SpanID]bool{}
+		var clientSpans []sdktrace.ReadOnlySpan
+		for _, s := range spans.Ended() {
+			if strings.HasSuffix(s.Name(), "/ScrapeMetrics") {
+				scrapeSpans[s.SpanContext().SpanID()] = true
+			}
+			if s.SpanKind() == trace.SpanKindClient {
+				clientSpans = append(clientSpans, s)
+			}
+		}
+		require.NotEmpty(c, scrapeSpans)
+		var parented int
+		for _, s := range clientSpans {
+			if scrapeSpans[s.Parent().SpanID()] {
+				parented++
+			}
+		}
+		// One /stats/summary and one /pods request per scrape.
+		assert.GreaterOrEqual(c, parented, 2)
+	}, 5*time.Second, 10*time.Millisecond)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &rm))
+	var names []string
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			names = append(names, m.Name)
+		}
+	}
+	assert.Contains(t, names, "http.client.request.duration")
 }
 
 func TestFactoryInvalidExtraMetadataLabels(t *testing.T) {
@@ -106,7 +185,7 @@ func TestRestClientErr(t *testing.T) {
 			},
 		},
 	}
-	_, err := restClient(zap.NewNop(), cfg)
+	_, err := restClient(componenttest.NewNopTelemetrySettings(), cfg)
 	require.Error(t, err)
 }
 

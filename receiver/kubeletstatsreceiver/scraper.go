@@ -103,8 +103,8 @@ func newKubeletScraper(
 	)
 }
 
-func (r *kubeletScraper) scrape(context.Context) (pmetric.Metrics, error) {
-	summary, err := r.statsProvider.StatsSummary()
+func (r *kubeletScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
+	summary, err := r.statsProvider.StatsSummary(ctx)
 	if err != nil {
 		return pmetric.Metrics{}, fmt.Errorf("call to /stats/summary endpoint failed: %w", err)
 	}
@@ -113,7 +113,7 @@ func (r *kubeletScraper) scrape(context.Context) (pmetric.Metrics, error) {
 	var podsErr error
 	// fetch metadata only when extra metadata labels are needed
 	if len(r.extraMetadataLabels) > 0 || r.needsResources {
-		podsMetadata, podsErr = r.metadataProvider.Pods()
+		podsMetadata, podsErr = r.metadataProvider.Pods(ctx)
 		if podsErr != nil {
 			// Keep going without pod metadata: metrics that don't depend on it
 			// are still emitted and the failure is reported as a partial error.

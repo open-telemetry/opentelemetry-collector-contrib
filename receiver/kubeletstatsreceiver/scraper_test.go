@@ -4,6 +4,7 @@
 package kubeletstatsreceiver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -1264,7 +1265,7 @@ func advancedSummary(n int) ([]byte, error) {
 	return json.Marshal(summary)
 }
 
-func (f *fakeRestClient) StatsSummary() ([]byte, error) {
+func (f *fakeRestClient) StatsSummary(context.Context) ([]byte, error) {
 	if f.statsSummaryFail {
 		return nil, errors.New("")
 	}
@@ -1284,7 +1285,7 @@ func (f *fakeRestClient) StatsSummary() ([]byte, error) {
 	return os.ReadFile(file)
 }
 
-func (f *fakeRestClient) Pods() ([]byte, error) {
+func (f *fakeRestClient) Pods(context.Context) ([]byte, error) {
 	if f.podsFail {
 		return nil, errors.New("")
 	}
