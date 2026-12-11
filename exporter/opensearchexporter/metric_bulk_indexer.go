@@ -18,15 +18,16 @@ import (
 )
 
 type metricBulkIndexer struct {
-	bulkAction  string
-	pipeline    string
-	model       mappingModel
-	errs        []error
-	bulkIndexer opensearchutil.BulkIndexer
+	bulkAction          string
+	pipeline            string
+	documentIDAttribute string
+	model               mappingModel
+	errs                []error
+	bulkIndexer         opensearchutil.BulkIndexer
 }
 
-func newMetricBulkIndexer(bulkAction string, model mappingModel, pipeline string) *metricBulkIndexer {
-	return &metricBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, model: model, errs: nil, bulkIndexer: nil}
+func newMetricBulkIndexer(bulkAction string, model mappingModel, pipeline string, documentIDAttribute string) *metricBulkIndexer {
+	return &metricBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, documentIDAttribute: documentIDAttribute, model: model, errs: nil, bulkIndexer: nil}
 }
 
 func (mbi *metricBulkIndexer) start(client *opensearchapi.Client) error {
@@ -83,8 +84,9 @@ func (mbi *metricBulkIndexer) submit(ctx context.Context, md pmetric.Metrics, ir
 			for k := 0; k < metrics.Len(); k++ {
 				metric := metrics.At(k)
 				for _, dp := range metricDataPoints(metric) {
+					docID := extractDocumentID(dp.Attributes(), mbi.documentIDAttribute)
 					indexName := ir.resolveIndexName(cfg.MetricsIndex, cfg.MetricsIndexFallback, dp.Attributes(), keys, scopeAttrs, resourceAttrs, timeSuffix)
-					mbi.processItem(ctx, indexName, resource, rm.SchemaUrl(), sm.Scope(), sm.SchemaUrl(), metric, dp)
+					mbi.processItem(ctx, indexName, docID, resource, rm.SchemaUrl(), sm.Scope(), sm.SchemaUrl(), metric, dp)
 				}
 			}
 		}
@@ -127,6 +129,7 @@ func metricDataPoints(metric pmetric.Metric) []metricDataPoint {
 func (mbi *metricBulkIndexer) processItem(
 	ctx context.Context,
 	indexName string,
+	docID string,
 	resource pcommon.Resource,
 	resourceSchemaURL string,
 	scope pcommon.InstrumentationScope,
@@ -143,7 +146,7 @@ func (mbi *metricBulkIndexer) processItem(
 			// selective ACKing in the bulk response.
 			mbi.processItemFailure(resp, itemErr, makeMetric(resource, resourceSchemaURL, scope, scopeSchemaURL, metric, dp))
 		}
-		bi := mbi.newBulkIndexerItem(payload, indexName)
+		bi := mbi.newBulkIndexerItem(payload, indexName, docID)
 		bi.OnFailure = ItemFailureHandler
 		err = mbi.bulkIndexer.Add(ctx, bi)
 		if err != nil {
@@ -257,8 +260,17 @@ func isRetryableError(err error) bool {
 	return errors.As(err, &netErr)
 }
 
-func (mbi *metricBulkIndexer) newBulkIndexerItem(document []byte, indexName string) opensearchutil.BulkIndexerItem {
-	body := bytes.NewReader(document)
-	item := opensearchutil.BulkIndexerItem{Action: mbi.bulkAction, Index: indexName, Body: body}
-	return item
+func (mbi *metricBulkIndexer) newBulkIndexerItem(document []byte, indexName string, docID string) opensearchutil.BulkIndexerItem {
+	action := mbi.bulkAction
+	var body *bytes.Reader
+	switch action {
+	case "upsert":
+		action = "update"
+		body = wrapUpdateBody(document, true)
+	case "update":
+		body = wrapUpdateBody(document, false)
+	default:
+		body = bytes.NewReader(document)
+	}
+	return opensearchutil.BulkIndexerItem{Action: action, Index: indexName, DocumentID: docID, Body: body}
 }

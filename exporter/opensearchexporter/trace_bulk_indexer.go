@@ -19,15 +19,16 @@ import (
 )
 
 type traceBulkIndexer struct {
-	bulkAction  string
-	pipeline    string
-	model       mappingModel
-	errs        []error
-	bulkIndexer opensearchutil.BulkIndexer
+	bulkAction          string
+	pipeline            string
+	documentIDAttribute string
+	model               mappingModel
+	errs                []error
+	bulkIndexer         opensearchutil.BulkIndexer
 }
 
-func newTraceBulkIndexer(bulkAction string, model mappingModel, pipeline string) *traceBulkIndexer {
-	return &traceBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, model: model, errs: nil, bulkIndexer: nil}
+func newTraceBulkIndexer(bulkAction string, model mappingModel, pipeline string, documentIDAttribute string) *traceBulkIndexer {
+	return &traceBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, documentIDAttribute: documentIDAttribute, model: model, errs: nil, bulkIndexer: nil}
 }
 
 func (tbi *traceBulkIndexer) joinedError() error {
@@ -79,14 +80,15 @@ func (tbi *traceBulkIndexer) submit(ctx context.Context, td ptrace.Traces, ir *i
 
 			for k := 0; k < spans.Len(); k++ {
 				span := spans.At(k)
+				docID := extractDocumentID(span.Attributes(), tbi.documentIDAttribute)
 				indexName := ir.resolveIndexName(cfg.TracesIndex, cfg.TracesIndexFallback, span.Attributes(), keys, scopeAttrs, resourceAttrs, timeSuffix)
-				tbi.processItem(ctx, indexName, resource, il.SchemaUrl(), scopeSpan.Scope(), scopeSpan.SchemaUrl(), span)
+				tbi.processItem(ctx, indexName, docID, resource, il.SchemaUrl(), scopeSpan.Scope(), scopeSpan.SchemaUrl(), span)
 			}
 		}
 	}
 }
 
-func (tbi *traceBulkIndexer) processItem(ctx context.Context, indexName string, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, span ptrace.Span) {
+func (tbi *traceBulkIndexer) processItem(ctx context.Context, indexName string, docID string, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, span ptrace.Span) {
 	payload, err := tbi.model.encodeTrace(resource, scope, scopeSchemaURL, span)
 	if err != nil {
 		tbi.appendPermanentError(err)
@@ -96,7 +98,7 @@ func (tbi *traceBulkIndexer) processItem(ctx context.Context, indexName string, 
 			// selective ACKing in the bulk response.
 			tbi.processItemFailure(resp, itemErr, makeTrace(resource, resourceSchemaURL, scope, scopeSchemaURL, span))
 		}
-		bi := tbi.newBulkIndexerItem(payload, indexName)
+		bi := tbi.newBulkIndexerItem(payload, indexName, docID)
 		bi.OnFailure = ItemFailureHandler
 		err = tbi.bulkIndexer.Add(ctx, bi)
 		if err != nil {
@@ -154,10 +156,19 @@ func shouldRetryEvent(status int) bool {
 	return slices.Contains(retryOnStatus, status)
 }
 
-func (tbi *traceBulkIndexer) newBulkIndexerItem(document []byte, indexName string) opensearchutil.BulkIndexerItem {
-	body := bytes.NewReader(document)
-	item := opensearchutil.BulkIndexerItem{Action: tbi.bulkAction, Index: indexName, Body: body}
-	return item
+func (tbi *traceBulkIndexer) newBulkIndexerItem(document []byte, indexName string, docID string) opensearchutil.BulkIndexerItem {
+	action := tbi.bulkAction
+	var body *bytes.Reader
+	switch action {
+	case "upsert":
+		action = "update"
+		body = wrapUpdateBody(document, true)
+	case "update":
+		body = wrapUpdateBody(document, false)
+	default:
+		body = bytes.NewReader(document)
+	}
+	return opensearchutil.BulkIndexerItem{Action: action, Index: indexName, DocumentID: docID, Body: body}
 }
 
 func newOpenSearchBulkIndexer(client *opensearchapi.Client, onIndexerError func(context.Context, error), pipeline string) (opensearchutil.BulkIndexer, error) {

@@ -344,8 +344,28 @@ Supports standard TLS settings as part of HTTP settings. See [TLS Configuration/
 
 ### Bulk Indexer Options
 
-- `bulk_action` (optional): the [action](https://opensearch.org/docs/2.9/api-reference/document-apis/bulk/) for ingesting data. Only `create` and `index` are allowed here.
+- `bulk_action` (optional, default=`create`): the [action](https://opensearch.org/docs/latest/api-reference/document-apis/bulk/) for ingesting data. Supported values:
+  - `create`: creates a new document, fails if a document with the same ID already exists.
+  - `index`: creates a new document or replaces an existing one.
+  - `update`: performs a [partial update](https://opensearch.org/docs/latest/api-reference/document-apis/update-document/) on an existing document. Requires `document_id_attribute` to be set. The exporter wraps each document as `{"doc": <document>}` on the wire.
+  - `upsert`: like `update`, but creates the document if it does not exist (uses `doc_as_upsert`). Requires `document_id_attribute` to be set. The exporter wraps each document as `{"doc": <document>, "doc_as_upsert": true}` on the wire.
+- `document_id_attribute` (optional): the name of a resource, scope, or record-level attribute whose value is used as the OpenSearch `_id` for each document. When set, the exporter reads the attribute value from each log record, span, or metric data point and passes it as the document ID in the bulk request. The attribute is looked up on the record's own attributes only. If the attribute is missing or empty on a given record, the document is indexed without an explicit `_id` (OpenSearch auto-generates one). This field is required when `bulk_action` is `update` or `upsert`.
 - `pipeline` (optional): the ID of an [ingest pipeline](https://opensearch.org/docs/latest/ingest-pipelines/) to apply when indexing documents. When set, all documents sent via the bulk API will be processed by the specified pipeline before being indexed. The ingest pipeline must exist in the cluster and there must be at least one node with the `ingest` node role assigned.
+
+#### Upsert example
+
+The following configuration writes log records to OpenSearch using the `upsert` action. Each log record must carry an attribute named `my.document.id` whose value becomes the OpenSearch document `_id`. If a document with that ID already exists it is partially updated; otherwise a new document is created.
+
+```yaml
+exporters:
+  opensearch/upsert:
+    http:
+      endpoint: https://opensearch.example.com:9200
+    bulk_action: upsert
+    document_id_attribute: "my.document.id"
+    sending_queue:
+      batch:
+```
 
 ## Example
 
