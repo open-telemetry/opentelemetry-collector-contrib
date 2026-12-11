@@ -113,6 +113,7 @@ func createDefaultConfig() component.Config {
 		VersionDetection: VersionDetectionSettings{
 			Enabled: true,
 		},
+		LoadBalance: LoadBalanceSettings{Enabled: true},
 	}
 }
 
