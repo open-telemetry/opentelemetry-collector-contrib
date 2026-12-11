@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -33,15 +34,17 @@ func TestPartitionCheckpointsOnlySuccessfulEvents(t *testing.T) {
 				return nil
 			}
 			blobs := &processorTestBlobs{
-				read: func(_ context.Context, _, name string) (*bytes.Buffer, error) {
-					return bytes.NewBufferString(name), op("read-" + name)
+				read: func(_ context.Context, _, name string) (*blobDownload, error) {
+					return &blobDownload{ReadCloser: io.NopCloser(bytes.NewBufferString(name))}, op("read-" + name)
 				},
 				delete: func(_ context.Context, _, name string) error { return op("delete-" + name) },
 			}
 			handler := getEventHubEventHandler(t, blobs)
 			handler.checkpointStore = &unusedCheckpointStore{}
 			consumer := &mockLogsDataConsumer{}
-			consumer.On("consumeLogs", mock.Anything, mock.Anything).Return(func(_ context.Context, data []byte) error {
+			consumer.On("consumeLogs", mock.Anything, mock.Anything).Return(func(_ context.Context, reader io.Reader) error {
+				data, err := io.ReadAll(reader)
+				require.NoError(t, err)
 				return op("consume-" + string(data))
 			})
 			handler.setLogsDataConsumer(consumer)
@@ -134,14 +137,16 @@ func TestPartitionCheckpointsWholeNotification(t *testing.T) {
 	defer cancel()
 	var consumed []string
 	blobs := &processorTestBlobs{
-		read: func(_ context.Context, _, name string) (*bytes.Buffer, error) {
-			return bytes.NewBufferString(name), nil
+		read: func(_ context.Context, _, name string) (*blobDownload, error) {
+			return &blobDownload{ReadCloser: io.NopCloser(bytes.NewBufferString(name))}, nil
 		},
 		delete: func(context.Context, string, string) error { return nil },
 	}
 	handler := getEventHubEventHandler(t, blobs)
 	consumer := &mockLogsDataConsumer{}
-	consumer.On("consumeLogs", mock.Anything, mock.Anything).Return(func(_ context.Context, data []byte) error {
+	consumer.On("consumeLogs", mock.Anything, mock.Anything).Return(func(_ context.Context, reader io.Reader) error {
+		data, err := io.ReadAll(reader)
+		require.NoError(t, err)
 		consumed = append(consumed, string(data))
 		return nil
 	})
@@ -174,11 +179,11 @@ func TestEventArrayReplayAfterPartialFailure(t *testing.T) {
 	remaining := map[string]bool{"a": true, "b": true, "c": true}
 	var consumed []string
 	blobs := &processorTestBlobs{
-		read: func(_ context.Context, _, name string) (*bytes.Buffer, error) {
+		read: func(_ context.Context, _, name string) (*blobDownload, error) {
 			if !remaining[name] {
 				return nil, missing
 			}
-			return bytes.NewBufferString(name), nil
+			return &blobDownload{ReadCloser: io.NopCloser(bytes.NewBufferString(name))}, nil
 		},
 		delete: func(_ context.Context, _, name string) error {
 			delete(remaining, name)
@@ -189,7 +194,9 @@ func TestEventArrayReplayAfterPartialFailure(t *testing.T) {
 	handler.checkpointStore = &unusedCheckpointStore{}
 	failure := errors.New("downstream unavailable")
 	consumer := &mockLogsDataConsumer{}
-	consumer.On("consumeLogs", mock.Anything, mock.Anything).Return(func(_ context.Context, data []byte) error {
+	consumer.On("consumeLogs", mock.Anything, mock.Anything).Return(func(_ context.Context, reader io.Reader) error {
+		data, err := io.ReadAll(reader)
+		require.NoError(t, err)
 		if string(data) == "b" && failure != nil {
 			return failure
 		}
@@ -215,7 +222,7 @@ func TestMissingBlobPolicy(t *testing.T) {
 		for _, ignore := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/ignore=%v", code, ignore), func(t *testing.T) {
 				failure := &azcore.ResponseError{StatusCode: http.StatusNotFound, ErrorCode: string(code)}
-				blobs := &processorTestBlobs{read: func(context.Context, string, string) (*bytes.Buffer, error) { return nil, failure }}
+				blobs := &processorTestBlobs{read: func(context.Context, string, string) (*blobDownload, error) { return nil, failure }}
 				handler := getEventHubEventHandler(t, blobs)
 				handler.ignoreMissingBlobs = ignore
 				handler.setLogsDataConsumer(newMockLogsDataConsumer())
@@ -237,7 +244,9 @@ func TestDeleteFailurePolicy(t *testing.T) {
 				t.Run(fmt.Sprintf("coordinated=%v/ignore=%v/%s", coordinated, ignore, code), func(t *testing.T) {
 					failure := &azcore.ResponseError{ErrorCode: string(code)}
 					blobs := &processorTestBlobs{
-						read:   func(context.Context, string, string) (*bytes.Buffer, error) { return bytes.NewBufferString("a"), nil },
+						read: func(context.Context, string, string) (*blobDownload, error) {
+							return &blobDownload{ReadCloser: io.NopCloser(bytes.NewBufferString("a"))}, nil
+						},
 						delete: func(context.Context, string, string) error { return failure },
 					}
 					handler := getEventHubEventHandler(t, blobs)
@@ -322,11 +331,11 @@ func blobNotification(sequence int64, names ...string) *azeventhubs.ReceivedEven
 }
 
 type processorTestBlobs struct {
-	read   func(context.Context, string, string) (*bytes.Buffer, error)
+	read   func(context.Context, string, string) (*blobDownload, error)
 	delete func(context.Context, string, string) error
 }
 
-func (b *processorTestBlobs) readBlob(ctx context.Context, container, name string) (*bytes.Buffer, error) {
+func (b *processorTestBlobs) readBlob(ctx context.Context, container, name string) (*blobDownload, error) {
 	return b.read(ctx, container, name)
 }
 
@@ -336,6 +345,10 @@ func (b *processorTestBlobs) deleteBlob(ctx context.Context, container, name str
 
 func (*processorTestBlobs) listBlobs(context.Context, string) ([]string, error) {
 	panic("unexpected polling")
+}
+
+func (*processorTestBlobs) markDecodeFailed(context.Context, string, string, *blobDownload) error {
+	panic("unexpected decode failure marker in Event Hub mode")
 }
 
 type processorTestPartition struct {
