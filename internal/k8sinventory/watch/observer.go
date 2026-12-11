@@ -206,6 +206,9 @@ func (o *Observer) startWatch(ctx context.Context, resource dynamic.ResourceInte
 		flushCheckpoint()
 	}
 
+	// Each namespace owns its starting version; restarting one watch must not
+	// mutate the configuration shared by the other watch goroutines.
+	configVersion := o.config.ResourceVersion
 	restartDelay := o.watchRestartBackoff.DelayWithReset(clock.RealClock{}, watchRestartResetInterval)
 	_ = restartDelay.Until(cancelCtx, true, true, func(newCtx context.Context) (bool, error) {
 		var resourceVersion string
@@ -216,7 +219,7 @@ func (o *Observer) startWatch(ctx context.Context, resource dynamic.ResourceInte
 			initialListRV = ""
 		} else {
 			var err error
-			resourceVersion, err = o.getResourceVersionWithRetry(newCtx, resource, namespace, stopperChan)
+			resourceVersion, err = o.getResourceVersionWithRetry(newCtx, resource, namespace, configVersion, stopperChan)
 			if err != nil {
 				o.logger.Error("could not retrieve a resourceVersion",
 					zap.String("resource", o.config.Gvr.String()),
@@ -232,8 +235,8 @@ func (o *Observer) startWatch(ctx context.Context, resource dynamic.ResourceInte
 		}
 
 		// need to restart with a fresh resource version
-		// Clear the config resourceVersion
-		o.config.ResourceVersion = ""
+		// Clear only this watch's configured resourceVersion.
+		configVersion = ""
 
 		// Delete the persisted resourceVersion so we don't reuse the stale/expired value
 		// This handles 410 Gone errors where the persisted resourceVersion is too old
@@ -251,7 +254,7 @@ func (o *Observer) startWatch(ctx context.Context, resource dynamic.ResourceInte
 
 // getResourceVersionWithRetry retries getResourceVersion using an exponential
 // backoff until it succeeds, the context is cancelled, or the stopper is signaled.
-func (o *Observer) getResourceVersionWithRetry(ctx context.Context, resource dynamic.ResourceInterface, namespace string, stopperChan chan struct{}) (string, error) {
+func (o *Observer) getResourceVersionWithRetry(ctx context.Context, resource dynamic.ResourceInterface, namespace, configVersion string, stopperChan chan struct{}) (string, error) {
 	backoff := o.resourceVersionRetryBackoff
 	for {
 		select {
@@ -262,7 +265,7 @@ func (o *Observer) getResourceVersionWithRetry(ctx context.Context, resource dyn
 		default:
 		}
 
-		resourceVersion, err := o.getResourceVersion(ctx, resource, namespace)
+		resourceVersion, err := o.getResourceVersion(ctx, resource, namespace, configVersion)
 		if err == nil {
 			return resourceVersion, nil
 		}
@@ -479,7 +482,7 @@ func (o *Observer) fetchListResourceVersion(ctx context.Context, resource dynami
 // 1. Persisted resourceVersion (if checkpointer is not nil)
 // 2. Config resourceVersion (if checkpointer is nil)
 // 3. List resourceVersion (if no persisted/config version available)
-func (o *Observer) getResourceVersion(ctx context.Context, resource dynamic.ResourceInterface, namespace string) (string, error) {
+func (o *Observer) getResourceVersion(ctx context.Context, resource dynamic.ResourceInterface, namespace, configVersion string) (string, error) {
 	// Priority 1: Check for persisted resourceVersion if checkpointer is available
 	if o.checkpointer != nil {
 		persistedVersion, err := o.checkpointer.GetCheckpoint(ctx, namespace, o.config.Gvr.Resource)
@@ -529,7 +532,6 @@ func (o *Observer) getResourceVersion(ctx context.Context, resource dynamic.Reso
 	}
 
 	// Priority 2: No checkpointer - check config resourceVersion
-	configVersion := o.config.ResourceVersion
 	if configVersion != "" && configVersion != "0" {
 		return configVersion, nil
 	}

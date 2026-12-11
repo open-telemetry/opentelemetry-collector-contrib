@@ -481,6 +481,7 @@ func TestResourceVersionRetryStopsPromptly(t *testing.T) {
 			t.Context(),
 			fakeClient.Resource(gvr),
 			"",
+			obs.config.ResourceVersion,
 			stopperChan,
 		)
 		retryDone <- err
@@ -1370,7 +1371,7 @@ func TestGetResourceVersion(t *testing.T) {
 				require.NoError(t, err)
 
 				resource := mockClient.Resource(cfg.Gvr)
-				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default")
+				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default", obs.config.ResourceVersion)
 				require.NoError(t, err)
 				assert.Equal(t, tt.expectedVersion, version)
 
@@ -1425,7 +1426,7 @@ func TestGetResourceVersion(t *testing.T) {
 				require.NoError(t, err)
 
 				resource := mockClient.Resource(cfg.Gvr)
-				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default")
+				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default", obs.config.ResourceVersion)
 				require.NoError(t, err)
 				assert.Equal(t, tt.expectedVersion, version)
 			})
@@ -1473,10 +1474,65 @@ func TestGetResourceVersion(t *testing.T) {
 				require.NoError(t, err)
 
 				resource := mockClient.Resource(cfg.Gvr)
-				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default")
+				version, err := obs.getResourceVersion(t.Context(), resource.Namespace("default"), "default", obs.config.ResourceVersion)
 				require.NoError(t, err)
 				assert.Equal(t, tt.expectedVersion, version)
 			})
 		}
 	})
+}
+
+func TestObserverConcurrentNamespaceRestarts(t *testing.T) {
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+	client := fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "PodList"})
+	versions := map[string]string{"first": "21", "second": "31"}
+	client.PrependReactor("list", "pods", func(action k8s_testing.Action) (bool, runtime.Object, error) {
+		list := &unstructured.UnstructuredList{}
+		list.SetResourceVersion(versions[action.GetNamespace()])
+		return true, list, nil
+	})
+	type watchCall struct {
+		namespace string
+		version   string
+		watcher   *apiWatch.RaceFreeFakeWatcher
+	}
+	calls := make(chan watchCall, 4)
+	client.PrependWatchReactor("pods", func(action k8s_testing.Action) (bool, apiWatch.Interface, error) {
+		watcher := apiWatch.NewRaceFreeFake()
+		calls <- watchCall{action.GetNamespace(), action.(k8s_testing.WatchAction).GetWatchRestrictions().ResourceVersion, watcher}
+		return true, watcher, nil
+	})
+	obs, err := New(client, Config{Config: k8sinventory.Config{Gvr: gvr, Namespaces: []string{"first", "second"}, ResourceVersion: "17"}}, zap.NewNop(), nil, nil)
+	require.NoError(t, err)
+	setRetryBackoffs(obs, 0)
+	var wg sync.WaitGroup
+	stop, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		close(stop)
+		wg.Wait()
+	})
+	nextCall := func() watchCall {
+		t.Helper()
+		select {
+		case call := <-calls:
+			return call
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for watch")
+			return watchCall{}
+		}
+	}
+	initial := []watchCall{nextCall(), nextCall()}
+	for _, call := range initial {
+		assert.Equal(t, "17", call.version)
+	}
+	for _, call := range initial {
+		call.watcher.Error(&v1.Status{Status: v1.StatusFailure, Reason: v1.StatusReasonExpired, Code: http.StatusGone})
+	}
+	restarted := []watchCall{nextCall(), nextCall()}
+	assert.NotEqual(t, restarted[0].namespace, restarted[1].namespace)
+	for _, call := range restarted {
+		assert.Equal(t, versions[call.namespace], call.version)
+	}
+	assert.Equal(t, "17", obs.config.ResourceVersion, "watch restarts must not mutate shared configuration")
 }
