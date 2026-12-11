@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"sync"
+	"syscall"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -26,7 +27,7 @@ import (
 
 const (
 	// maxUnreadableEntries limits the number of paths tracked in the unreadable map
-	// to prevent memory issues when many files have permission errors.
+	// to prevent memory issues when many files have persistent open errors.
 	maxUnreadableEntries = 10000
 )
 
@@ -147,6 +148,9 @@ func (m *Manager) poll(ctx context.Context) {
 	}
 	m.set.Logger.Debug("matched files", zap.Strings("paths", matches))
 
+	// Keep the full match list: matches is resliced while batching below.
+	matchedPaths := matches
+
 	for len(matches) > m.maxBatchFiles {
 		m.consume(ctx, matches[:m.maxBatchFiles])
 
@@ -167,13 +171,37 @@ func (m *Manager) poll(ctx context.Context) {
 	if m.persister != nil {
 		metadata := m.tracker.GetMetadata()
 		if metadata != nil {
-			if err := checkpoint.Save(ctx, m.persister, metadata); err != nil {
-				m.set.Logger.Error("save offsets", zap.Error(err))
+			if saveErr := checkpoint.Save(ctx, m.persister, metadata); saveErr != nil {
+				m.set.Logger.Error("save offsets", zap.Error(saveErr))
 			}
 		}
 	}
 	// rotate at end of every poll()
+	if err == nil {
+		// Drop unreadable entries for paths that no longer match so rotated
+		// files cannot fill the map and re-enable repeated error logging.
+		m.evictStaleUnreadable(matchedPaths)
+	}
 	m.tracker.EndPoll(ctx)
+}
+
+// evictStaleUnreadable removes unreadable entries for paths absent from the
+// current poll's matches. Entries for paths that still match are kept,
+// preserving log-once behavior and the recovery notification for files that
+// remain visible to the include patterns.
+func (m *Manager) evictStaleUnreadable(matched []string) {
+	if len(m.unreadable) == 0 {
+		return
+	}
+	matchedSet := make(map[string]struct{}, len(matched))
+	for _, path := range matched {
+		matchedSet[path] = struct{}{}
+	}
+	for path := range m.unreadable {
+		if _, ok := matchedSet[path]; !ok {
+			delete(m.unreadable, path)
+		}
+	}
 }
 
 func (m *Manager) consume(ctx context.Context, paths []string) {
@@ -256,7 +284,7 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 }
 
 // makeFingerprint opens `path` and computes a fingerprint for the file
-// and contains logic to only log file permission errors once per file per startup
+// and contains logic to only log persistent open errors once per file per startup
 func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.File) {
 	// Normalize the path to handle Windows UNC paths correctly
 	normalizedPath, wasCorrupted := normalizePath(path)
@@ -265,8 +293,8 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 	}
 	file, err := openFile(normalizedPath)
 	if err != nil {
-		// If a file is unreadable due to permissions error, store path in map and log error once (unless in debug mode)
-		if errors.Is(err, fs.ErrPermission) {
+		// If a file cannot be opened due to a persistent error, store path in map and log error once (unless in debug mode)
+		if isPersistentOpenError(err, normalizedPath) {
 			_, seen := m.unreadable[path]
 			if !seen {
 				// Limit map size to prevent unbounded growth
@@ -276,7 +304,7 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 				m.set.Logger.Error("Failed to open file - unreadable", zap.Error(err), zap.String("original_path", path), zap.String("normalized_path", normalizedPath))
 			}
 		} else {
-			// For non-permission errors, always log
+			// For other errors, always log
 			m.set.Logger.Error("Failed to open file", zap.Error(err), zap.String("original_path", path), zap.String("normalized_path", normalizedPath))
 		}
 		return nil, nil
@@ -304,6 +332,25 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 		return nil, nil
 	}
 	return fp, file
+}
+
+// isPersistentOpenError reports whether an open failure is expected to repeat
+// on every poll until the underlying problem is fixed: a permission error, a
+// symlink loop, or a dangling symlink. A missing regular file - for example
+// one deleted between matching and opening - is transient and keeps being
+// logged on every occurrence.
+func isPersistentOpenError(err error, path string) bool {
+	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.ELOOP) {
+		return true
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		// os.Lstat does not follow symlinks, so it still succeeds for a
+		// dangling symlink whose target is missing. A regular file that
+		// vanished makes Lstat fail as well, which stays transient.
+		info, lerr := os.Lstat(path)
+		return lerr == nil && info.Mode()&os.ModeSymlink != 0
+	}
+	return false
 }
 
 // stampLastObserved populates LastObservedPath and LastObservedMtime on the
