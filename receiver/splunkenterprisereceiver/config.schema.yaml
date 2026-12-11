@@ -41,6 +41,10 @@ properties:
     type: boolean
   cluster_master:
     $ref: go.opentelemetry.io/collector/config/confighttp.client_config
+  enable_health_feature_recursion:
+    description: 'Enable recursive reading of Splunk subfeatures for the `splunk.health`
+      metric. Default: false.'
+    type: boolean
   indexer:
     $ref: go.opentelemetry.io/collector/config/confighttp.client_config
   search_head:

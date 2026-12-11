@@ -92,6 +92,9 @@ func TestMetricsBuilder(t *testing.T) {
 			defaultMetricsCount++
 			allMetricsCount++
 			mb.RecordFlinkJobRestartCountDataPoint(ts, "1")
+
+			allMetricsCount++
+			mb.RecordFlinkJobRestartingTimeDataPoint(ts, "1")
 			defaultMetricsCount++
 			allMetricsCount++
 			mb.RecordFlinkJvmClassLoaderClassesLoadedDataPoint(ts, "1")
@@ -281,6 +284,20 @@ func TestMetricsBuilder(t *testing.T) {
 					assert.Equal(t, 1, mi.Sum().DataPoints().Len())
 					assert.Equal(t, "The total number of restarts since this job was submitted, including full restarts and fine-grained restarts.", mi.Description())
 					assert.Equal(t, "{restarts}", mi.Unit())
+					assert.True(t, mi.Sum().IsMonotonic())
+					assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+					dp := mi.Sum().DataPoints().At(0)
+					assert.Equal(t, start, dp.StartTimestamp())
+					assert.Equal(t, ts, dp.Timestamp())
+					assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+					assert.Equal(t, int64(1), dp.IntValue())
+				case "flink.job.restarting.time":
+					assert.False(t, validatedMetrics["flink.job.restarting.time"], "Found a duplicate in the metrics slice: flink.job.restarting.time")
+					validatedMetrics["flink.job.restarting.time"] = true
+					assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+					assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+					assert.Equal(t, "The total time the job has spent in the RESTARTING state.", mi.Description())
+					assert.Equal(t, "ms", mi.Unit())
 					assert.True(t, mi.Sum().IsMonotonic())
 					assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
 					dp := mi.Sum().DataPoints().At(0)
