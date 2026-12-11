@@ -175,6 +175,8 @@ func getPrometheusConfig(cfg *Config, logger *zap.Logger) (*prometheusreceiver.C
 	scrapeConfig.Scheme = scheme
 	scrapeConfig.MetricsPath = cfg.MetricsPath
 	scrapeConfig.Params = cfg.Params
+	scrapeConfig.BodySizeLimit = cfg.BodySizeLimit
+	scrapeConfig.SampleLimit = cfg.SampleLimit
 	// Match the prometheus receiver, which sets this in PromConfig.Validate.
 	scrapeConfig.ScrapeFallbackProtocol = config.PrometheusText0_0_4
 	scrapeConfig.ServiceDiscoveryConfigs = discovery.Configs{

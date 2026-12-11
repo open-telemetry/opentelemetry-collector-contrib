@@ -1,6 +1,10 @@
 description: Config defines configuration for simple prometheus receiver.
 type: object
 properties:
+  body_size_limit:
+    description: BodySizeLimit is the maximum uncompressed size of a scrape response
+      body. A larger body fails the scrape. 0 means no limit.
+    x-customType: github.com/alecthomas/units.base_2_bytes
   collection_interval:
     description: CollectionInterval is the interval at which metrics should be collected
     type: string
@@ -19,6 +23,11 @@ properties:
   params:
     description: Params the parameters to the metrics endpoint.
     x-customType: net/url.values
+  sample_limit:
+    description: SampleLimit is the maximum number of samples accepted per scrape.
+      A scrape with more samples fails. 0 means no limit.
+    type: integer
+    x-customType: uint
   use_service_account:
     description: Whether or not to use pod service account to authenticate.
     type: boolean

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alecthomas/units"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
@@ -119,6 +120,16 @@ func TestLoadConfig(t *testing.T) {
 				MetricsPath:        "/metrics",
 			},
 		},
+		{
+			id: component.NewIDWithName(metadata.Type, "limits"),
+			expected: &Config{
+				ClientConfig:       clientConfigTLS,
+				CollectionInterval: 30 * time.Second,
+				MetricsPath:        "/metrics",
+				BodySizeLimit:      10 * units.MiB,
+				SampleLimit:        5000,
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -203,6 +214,18 @@ func TestValidate(t *testing.T) {
 				cfg.ClientConfig.Headers = configopaque.MapList{{Name: "user-agent", Value: "custom"}}
 			},
 			wantErr: `headers: header "user-agent" is reserved and cannot be set`,
+		},
+		{
+			name: "body_size_limit and sample_limit",
+			mutate: func(cfg *Config) {
+				cfg.BodySizeLimit = units.MiB
+				cfg.SampleLimit = 1000
+			},
+		},
+		{
+			name:    "negative body_size_limit",
+			mutate:  func(cfg *Config) { cfg.BodySizeLimit = -1 },
+			wantErr: "body_size_limit must not be negative",
 		},
 		{
 			name:   "proxy_url without credentials",
