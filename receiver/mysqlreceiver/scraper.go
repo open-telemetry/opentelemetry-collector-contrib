@@ -335,7 +335,8 @@ func (m *mySQLScraper) scrapeTopProcedures(now pcommon.Timestamp, errs *scrapere
 		count, elapsed, cpu, errCount, affected, examined, sent, tmpDisk, sortMerge int64
 	}
 	candidates := make([]candidate, 0, len(procedures))
-	for _, p := range procedures {
+	for i := range procedures {
+		p := procedures[i]
 		// A routine is keyed by its type as well: a procedure and a function may share a name.
 		key := p.objectType + "." + p.name
 		diff := func(column string, val int64) int64 {
@@ -367,7 +368,8 @@ func (m *mySQLScraper) scrapeTopProcedures(now pcommon.Timestamp, errs *scrapere
 
 	const nanosPerSecond = 1_000_000_000.0
 	var reported []topProcedure
-	for _, c := range candidates {
+	for i := range candidates {
+		c := &candidates[i]
 		// Idle routines, and the seeding scrape that only primes the delta cache, report nothing.
 		if c.count == 0 && c.elapsed == 0 && c.errCount == 0 {
 			continue
@@ -428,7 +430,8 @@ func (m *mySQLScraper) scrapeProcedureStatements(now pcommon.Timestamp, reported
 	}
 
 	wanted := make(map[routineKey]struct{}, len(reported))
-	for _, r := range reported {
+	for i := range reported {
+		r := &reported[i]
 		wanted[routineKey{r.schemaName, r.objectType, r.name}] = struct{}{}
 	}
 
@@ -460,8 +463,8 @@ func (m *mySQLScraper) scrapeProcedureStatements(now pcommon.Timestamp, reported
 			m.logger.Error("Failed to obfuscate procedure statement", zap.String("procedure", st.name), zap.Error(obfErr))
 			continue
 		}
-		if max := int(m.config.TopProcedureCollection.DefinitionMaxLength); len([]rune(text)) > max {
-			text = string([]rune(text)[:max])
+		if maxLen := int(m.config.TopProcedureCollection.DefinitionMaxLength); len([]rune(text)) > maxLen {
+			text = string([]rune(text)[:maxLen])
 		}
 		gk := groupKey{rk, text}
 		g, ok := groups[gk]
@@ -552,8 +555,8 @@ func (m *mySQLScraper) scrapeProcedureDefinitions(now pcommon.Timestamp, reporte
 			m.logger.Error("Failed to obfuscate procedure definition", zap.String("procedure", d.name), zap.Error(obfErr))
 			continue
 		}
-		if max := int(m.config.TopProcedureCollection.DefinitionMaxLength); len([]rune(body)) > max {
-			body = string([]rune(body)[:max])
+		if maxLen := int(m.config.TopProcedureCollection.DefinitionMaxLength); len([]rune(body)) > maxLen {
+			body = string([]rune(body)[:maxLen])
 		}
 		m.lb.RecordDbServerProcedureDefinitionEvent(
 			context.Background(),

@@ -1357,7 +1357,8 @@ func (c *mySQLClient) getProcedureDefinitions(routines []topProcedure) ([]proced
 	q.WriteString("SELECT `ROUTINE_SCHEMA`, `ROUTINE_NAME`, LOWER(`ROUTINE_TYPE`), COALESCE(`ROUTINE_DEFINITION`, '') " +
 		"FROM information_schema.ROUTINES WHERE (`ROUTINE_SCHEMA`, `ROUTINE_NAME`, `ROUTINE_TYPE`) IN (")
 	args := make([]any, 0, len(routines)*3)
-	for i, r := range routines {
+	for i := range routines {
+		r := &routines[i]
 		if i > 0 {
 			q.WriteString(",")
 		}
