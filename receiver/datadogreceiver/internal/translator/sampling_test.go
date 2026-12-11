@@ -287,6 +287,12 @@ func TestToTracesSamplingThreshold(t *testing.T) {
 			want: map[uint64]string{1: "ot=rv:123456789abcde,vendor=x", 2: "ot=rv:123456789abcde,vendor=x"},
 		},
 		{
+			name: "an upstream tracestate is kept on a chunk without a priority, which gets no Datadog rate",
+			chunks: []*pb.TraceChunk{chunk(int32(ddsampler.PriorityNone),
+				&pb.Span{Metrics: map[string]float64{"_dd.agent_psr": 0.5}, Meta: map[string]string{"tracestate": "ot=rv:123456789abcde,vendor=x"}}, &pb.Span{})},
+			want: map[uint64]string{1: "ot=rv:123456789abcde,vendor=x", 2: "ot=rv:123456789abcde,vendor=x"},
+		},
+		{
 			name: "an upstream tracestate that is not valid is dropped, and the Datadog rate applies",
 			chunks: []*pb.TraceChunk{chunk(keep,
 				&pb.Span{Metrics: map[string]float64{"_dd.agent_psr": 0.5}, Meta: map[string]string{"tracestate": "vendor=x,ot=th:zz"}}, &pb.Span{})},

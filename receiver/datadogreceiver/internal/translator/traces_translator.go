@@ -330,10 +330,7 @@ func ToTraces(logger *zap.Logger, payload *pb.TracerPayload, req *http.Request, 
 
 	for _, traceChunk := range payload.GetChunks() {
 		samplingPriority, hasSamplingPriority := traceChunkSamplingPriority(traceChunk)
-		var traceState string
-		if hasSamplingPriority {
-			traceState = chunkTraceState(logger, traceChunk, samplingPriority)
-		}
+		traceState := chunkTraceState(logger, traceChunk, samplingPriority)
 		for _, span := range traceChunk.GetSpans() {
 			// Restore base service name as the service name.
 			// Without this, internal spans such as postgresql queries have a service.name set to postgresql
