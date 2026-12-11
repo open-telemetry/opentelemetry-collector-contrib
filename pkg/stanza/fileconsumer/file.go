@@ -263,6 +263,19 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 	if wasCorrupted {
 		m.set.Logger.Debug("Detected and repaired corrupted UNC path", zap.String("original_path", path), zap.String("normalized_path", normalizedPath))
 	}
+	// Skip FIFOs, sockets, and device files. Opening a FIFO for reading
+	// blocks until a writer connects, which would stall the poller
+	// goroutine and prevent graceful shutdown; sockets and devices are
+	// not regular log files either. Other non-regular files (e.g.
+	// directories or Windows reparse points) are left to the regular
+	// open path. os.Stat follows symlinks, so symlinks to regular files
+	// are still read. Note that os.ModeDevice also covers character
+	// devices, which additionally carry os.ModeCharDevice.
+	if info, err := os.Stat(normalizedPath); err == nil && info.Mode()&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice) != 0 {
+		m.set.Logger.Debug("Skipping special file", zap.String("path", path))
+		return nil, nil
+	}
+
 	file, err := openFile(normalizedPath)
 	if err != nil {
 		// If a file is unreadable due to permissions error, store path in map and log error once (unless in debug mode)
