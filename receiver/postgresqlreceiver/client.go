@@ -833,6 +833,8 @@ type tableStats struct {
 func (c *postgreSQLClient) getDatabaseTableMetrics(ctx context.Context, db string) (map[tableIdentifier]tableStats, error) {
 	// explicitly ignore the relations which have an active `AccessExclusiveLock`
 	// this is to prevent the current query's `AccessShareLock` from getting stalled
+	// pg_total_relation_size also takes an `AccessShareLock` on the table's indexes
+	// and its TOAST table's indexes, so a lock on any of them excludes the table
 	// table_size is -1 when the table is dropped after its stats row is read, as the
 	// size function then returns NULL; the scraper skips the size for that row only
 	query := `SELECT
@@ -849,11 +851,13 @@ func (c *postgreSQLClient) getDatabaseTableMetrics(ctx context.Context, db strin
     s.vacuum_count
 FROM pg_stat_user_tables s
 LEFT JOIN (
-    SELECT DISTINCT relation
-    FROM pg_locks
-    WHERE locktype = 'relation'
-      AND mode = 'AccessExclusiveLock'
-      AND granted = true
+    SELECT DISTINCT coalesce(t.oid, i.indrelid, l.relation) AS relation
+    FROM pg_locks l
+    LEFT JOIN pg_index i ON i.indexrelid = l.relation
+    LEFT JOIN pg_class t ON t.reltoastrelid = i.indrelid
+    WHERE l.locktype = 'relation'
+      AND l.mode = 'AccessExclusiveLock'
+      AND l.granted = true
 ) l ON s.relid = l.relation
 WHERE l.relation IS NULL;`
 

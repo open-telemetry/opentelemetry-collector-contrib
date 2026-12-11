@@ -237,13 +237,11 @@ func TestGetDatabaseTableMetricsIgnoresAccessExclusiveLocks(t *testing.T) {
 	require.NoError(t, err)
 	defer lockDB.Close()
 
-	tx, err := lockDB.Begin()
+	_, err = lockDB.Exec("CREATE TABLE toasted (body text)")
 	require.NoError(t, err)
-	defer func() {
-		_ = tx.Rollback()
-	}()
-
-	_, err = tx.Exec("LOCK TABLE table1 IN ACCESS EXCLUSIVE MODE")
+	var toastIndex string
+	err = lockDB.QueryRow(`SELECT indexrelid::regclass::text FROM pg_index
+		WHERE indrelid = (SELECT reltoastrelid FROM pg_class WHERE relname = 'toasted')`).Scan(&toastIndex)
 	require.NoError(t, err)
 
 	clientDB, err := getDB(t.Context(), postgreSQLConfig{
@@ -263,13 +261,36 @@ func TestGetDatabaseTableMetricsIgnoresAccessExclusiveLocks(t *testing.T) {
 		require.NoError(t, client.Close())
 	}()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
+	// pg_total_relation_size locks the table, its indexes, and its TOAST table's
+	// indexes, so a lock on any of them must exclude the table from the query.
+	for _, tc := range []struct {
+		name        string
+		lock        string
+		lockedTable string
+	}{
+		{name: "table", lock: "LOCK TABLE table1 IN ACCESS EXCLUSIVE MODE", lockedTable: "table1"},
+		{name: "index", lock: "REINDEX INDEX table1_pkey", lockedTable: "table1"},
+		{name: "toast_index", lock: "REINDEX INDEX " + toastIndex, lockedTable: "toasted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tx, err := lockDB.Begin()
+			require.NoError(t, err)
+			defer func() {
+				_ = tx.Rollback()
+			}()
 
-	tableMetrics, err := client.getDatabaseTableMetrics(ctx, "otel")
-	require.NoError(t, err)
-	require.NotContains(t, tableMetrics, tableKey("otel", "public", "table1"))
-	require.Contains(t, tableMetrics, tableKey("otel", "public", "table2"))
+			_, err = tx.Exec(tc.lock)
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+
+			tableMetrics, err := client.getDatabaseTableMetrics(ctx, "otel")
+			require.NoError(t, err)
+			require.NotContains(t, tableMetrics, tableKey("otel", "public", tc.lockedTable))
+			require.Contains(t, tableMetrics, tableKey("otel", "public", "table2"))
+		})
+	}
 }
 
 func TestGetIndexStatsIgnoresAccessExclusiveLocks(t *testing.T) {
