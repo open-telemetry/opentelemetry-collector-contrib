@@ -56,7 +56,7 @@ The OpenSearch exporter supports dynamic index names for logs, traces and metric
   - The value is looked up from item attributes (log/span/metric data point), scope attributes, and resource attributes (in that precedence order)
   - If the key is missing, the fallback value is used
   - Generated index names must adhere to [OpenSearch index naming restrictions](https://docs.opensearch.org/latest/api-reference/index-apis/create-index/#index-naming-restrictions)
-  - A substituted attribute value that is empty, starts with `.`, or contains `..` is skipped as if the key were missing, so the next attribute in the precedence order (then the fallback) is used. This keeps a value from resolving to a system index (e.g. `.kibana`) or a different index via a `..` segment. Other values are substituted as-is; a value OpenSearch rejects (uppercase, spaces, forbidden characters) surfaces as an indexing error rather than being silently rerouted. The configured fallback value is trusted and is not validated.
+  - A substituted attribute value is skipped as if the key were missing, so the next attribute in the precedence order (then the fallback) is used, when it is not a valid index name segment. A value is skipped if it is empty, longer than 255 bytes, not lowercase, starts with `.`, contains `..`, or contains any of `\`, `/`, `*`, `?`, `"`, `<`, `>`, `|`, `,`, `#`, `:`, `{`, `}` or a space. A value at the start of the index name (including right after the leading `<` of a [date math](https://docs.opensearch.org/latest/api-reference/common-parameters/) pattern) is also skipped if it starts with `_`, `-` or `+`. The configured fallback value is trusted and is not validated.
 
 **Time Suffix Format:**
 
