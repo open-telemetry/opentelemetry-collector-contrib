@@ -6,6 +6,8 @@ package receivercreator // import "github.com/open-telemetry/opentelemetry-colle
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
@@ -102,6 +104,43 @@ func expandConfig(cfg userConfigMap, env observer.EndpointEnv) (userConfigMap, e
 	return expanded.(map[string]any), nil
 }
 
+// expandError reports a config value whose expression could not be evaluated, together
+// with its location in the config. The location is collected while expandAny unwinds and
+// is rendered only once, so reporting a failure stays linear in the nesting depth of the
+// config.
+type expandError struct {
+	// path holds the map keys and slice indexes leading to the failing value, innermost first.
+	path []string
+	err  error
+}
+
+func (e *expandError) Error() string {
+	sb := &strings.Builder{}
+	sb.WriteString("failed evaluating config expression")
+	if len(e.path) > 0 {
+		sb.WriteString(" at ")
+		for _, elem := range slices.Backward(e.path) {
+			sb.WriteString(elem)
+		}
+	}
+	sb.WriteString(": ")
+	sb.WriteString(e.err.Error())
+	return sb.String()
+}
+
+func (e *expandError) Unwrap() error {
+	return e.err
+}
+
+// expandErrorAt records that err occurred below the config element elem.
+func expandErrorAt(err error, elem string) error {
+	var expandErr *expandError
+	if errors.As(err, &expandErr) {
+		expandErr.path = append(expandErr.path, elem)
+	}
+	return err
+}
+
 // expandAny recursively expands any expressions in backticks inside values of input using
 // env as variables available within the expression, returning a copy of input
 func expandAny(input any, env observer.EndpointEnv) (any, error) {
@@ -109,7 +148,7 @@ func expandAny(input any, env observer.EndpointEnv) (any, error) {
 	case string:
 		res, err := evalBackticksInConfigValue(v, env)
 		if err != nil {
-			return nil, fmt.Errorf("failed evaluating config expression for %v: %w", v, err)
+			return nil, &expandError{err: err}
 		}
 		return res, nil
 	case []string, []any:
@@ -124,10 +163,10 @@ func expandAny(input any, env observer.EndpointEnv) (any, error) {
 			vSlice = v.([]any)
 		}
 		expandedSlice := make([]any, 0, len(vSlice))
-		for _, val := range vSlice {
+		for i, val := range vSlice {
 			expanded, err := expandAny(val, env)
 			if err != nil {
-				return nil, fmt.Errorf("failed evaluating config expression for %v: %w", val, err)
+				return nil, expandErrorAt(err, "["+strconv.Itoa(i)+"]")
 			}
 			expandedSlice = append(expandedSlice, expanded)
 		}
@@ -137,7 +176,7 @@ func expandAny(input any, env observer.EndpointEnv) (any, error) {
 		for key, val := range v {
 			expandedVal, err := expandAny(val, env)
 			if err != nil {
-				return nil, fmt.Errorf("failed evaluating config expression for {%q: %v}: %w", key, val, err)
+				return nil, expandErrorAt(err, "["+strconv.Quote(key)+"]")
 			}
 			expandedMap[key] = expandedVal
 		}
