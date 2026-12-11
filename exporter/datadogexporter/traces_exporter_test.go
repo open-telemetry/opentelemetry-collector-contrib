@@ -8,12 +8,14 @@ package datadogexporter
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -329,6 +331,43 @@ func TestTraceExporterShutdownFlushesTraces(t *testing.T) {
 	default:
 		t.Fatal("Shutdown returned before the trace agent flushed")
 	}
+}
+
+func TestTraceExporterShutdownRespectsContext(t *testing.T) {
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	server := testutil.DatadogServerMock(func() (string, http.HandlerFunc) {
+		return testutil.TraceEndpoint, func(http.ResponseWriter, *http.Request) { <-release }
+	})
+	defer server.Close()
+	defer unblock()
+	cfg := &datadogconfig.Config{
+		API: datadogconfig.APIConfig{
+			Key: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		},
+		TagsConfig: datadogconfig.TagsConfig{
+			Hostname: "test-host",
+		},
+		Metrics: datadogconfig.MetricsConfig{
+			TCPAddrConfig: confignet.TCPAddrConfig{Endpoint: server.URL},
+		},
+		Traces: datadogconfig.TracesExporterConfig{
+			TCPAddrConfig: confignet.TCPAddrConfig{Endpoint: server.URL},
+		},
+	}
+
+	params := exportertest.NewNopSettings(metadata.Type)
+	f := NewFactory()
+	exp, err := f.CreateTraces(t.Context(), params, cfg)
+	require.NoError(t, err)
+	require.NoError(t, exp.ConsumeTraces(t.Context(), simpleTraces(nil, nil, ptrace.SpanKindInternal)))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, exp.Shutdown(ctx), context.DeadlineExceeded)
+
+	unblock()
+	require.NoError(t, exp.Shutdown(t.Context()))
 }
 
 func TestNewTracesExporter(t *testing.T) {
