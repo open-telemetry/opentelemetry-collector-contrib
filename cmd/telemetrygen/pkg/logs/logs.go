@@ -24,6 +24,14 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/telemetrygen/internal/log"
 )
 
+// logStartConfig logs the configuration with header values redacted, since
+// they commonly carry credentials.
+func logStartConfig(logger *zap.Logger, cfg *Config) {
+	loggedCfg := *cfg
+	loggedCfg.Headers = cfg.Headers.Redacted()
+	logger.Info("starting the logs generator with configuration", zap.Any("config", &loggedCfg))
+}
+
 // Start starts the log telemetry generator
 func Start(cfg *Config) error {
 	logger, err := log.CreateLogger(cfg.SkipSettingGRPCLogger)
@@ -31,7 +39,7 @@ func Start(cfg *Config) error {
 		return err
 	}
 
-	logger.Info("starting the logs generator with configuration", zap.Any("config", cfg))
+	logStartConfig(logger, cfg)
 
 	if err := run(cfg, exporterFactory(cfg, logger), logger); err != nil {
 		return err

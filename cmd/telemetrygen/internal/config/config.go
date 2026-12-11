@@ -39,6 +39,23 @@ func (*KeyValue) String() string {
 	return ""
 }
 
+// RedactedValue is the placeholder logged in place of a sensitive value.
+const RedactedValue = "[REDACTED]"
+
+// Redacted returns a copy of the KeyValue with every value replaced by
+// RedactedValue. Keys are preserved. It is meant for logging only and never
+// alters the receiver.
+func (v KeyValue) Redacted() KeyValue {
+	if v == nil {
+		return nil
+	}
+	out := make(KeyValue, len(v))
+	for k := range v {
+		out[k] = RedactedValue
+	}
+	return out
+}
+
 func parseValue(val string) (any, error) {
 	if val == "true" {
 		return true, nil
