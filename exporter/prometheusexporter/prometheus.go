@@ -51,6 +51,9 @@ func countGatherErrors(err error) int64 {
 }
 
 func newScrapeHandler(gatherer prometheus.Gatherer, opts promhttp.HandlerOpts, telemetry *metadata.TelemetryBuilder) http.Handler {
+	if telemetry == nil {
+		return promhttp.HandlerFor(gatherer, opts)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 

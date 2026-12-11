@@ -244,6 +244,23 @@ func TestTelemetryScrapeDroppedSeries_GatherFailure(t *testing.T) {
 	}, metricdatatest.IgnoreTimestamp())
 }
 
+func TestNewScrapeHandlerNilTelemetry(t *testing.T) {
+	opts := promhttp.HandlerOpts{
+		ErrorHandling: promhttp.ContinueOnError,
+		ErrorLog:      newPromLogger(zap.NewNop()),
+	}
+
+	okHandler := newScrapeHandler(prometheus.NewRegistry(), opts, nil)
+	res := httptest.NewRecorder()
+	okHandler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
+	require.Equal(t, http.StatusOK, res.Code)
+
+	errHandler := newScrapeHandler(&failingGatherer{err: errors.New("gather failed")}, opts, nil)
+	res = httptest.NewRecorder()
+	errHandler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
+	require.Equal(t, http.StatusInternalServerError, res.Code)
+}
+
 func TestTelemetryScrapeDroppedSeries_Conversion(t *testing.T) {
 	exp, testTel := newTestTelemetryExporter(t, &Config{})
 
