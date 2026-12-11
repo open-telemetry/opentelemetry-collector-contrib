@@ -181,7 +181,7 @@ func dbSpanName(span ptrace.Span) string {
 			operationName = operation.AsString()
 		}
 
-		target := databaseTarget(span)
+		target := databaseTarget(span, system.AsString())
 
 		if operationName != "" && target != "" {
 			return operationName + " " + target
@@ -197,10 +197,14 @@ func dbSpanName(span ptrace.Span) string {
 	return ""
 }
 
-func databaseTarget(span ptrace.Span) string {
+func databaseTarget(span ptrace.Span, dbSystem string) string {
 	dbNamespace := ""
-	if namespace, ok := attributeValue(span, conventions.DBNamespaceKey, "db.name"); ok {
-		dbNamespace = namespace.AsString()
+	// https://opentelemetry.io/docs/specs/semconv/db/redis/
+	// db.namespace SHOULD NOT be used in Redis span names since it is a numeric database index.
+	if dbSystem != conventions.DBSystemNameRedis.Value.AsString() {
+		if namespace, ok := attributeValue(span, conventions.DBNamespaceKey, "db.name"); ok {
+			dbNamespace = namespace.AsString()
+		}
 	}
 
 	if collection, ok := span.Attributes().Get(string(conventions.DBCollectionNameKey)); ok {
