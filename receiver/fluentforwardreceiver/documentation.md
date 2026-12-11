@@ -45,3 +45,11 @@ Number of log records generated from Fluent forward input
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
 | {record} | Sum | Int | false | Development |
+
+### otelcol_fluent_refused_connections
+
+Number of connections refused because the max_connections limit was reached
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {connection} | Sum | Int | true | Development |
