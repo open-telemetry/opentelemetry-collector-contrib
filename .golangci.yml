@@ -181,11 +181,8 @@ linters:
       # Factories receive their own config type.
       - linters:
           - forcetypeassert
-        source: \.\(\*Config\)
+        source: \.\(\*([A-Za-z0-9_]+\.)?Config\)
       # Existing violations; remove entries as fixed.
-      - linters:
-          - forcetypeassert
-        path: ^cmd/golden/
       - linters:
           - forcetypeassert
         path: ^cmd/opampsupervisor/
