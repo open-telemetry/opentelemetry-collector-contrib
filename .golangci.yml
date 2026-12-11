@@ -174,7 +174,6 @@ linters:
           - forbidigo
         path: testdata/
         text: confighttp
-
       - linters:
           - forcetypeassert
         path: _test\.go
@@ -522,8 +521,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^testbed/
-    # Log a warning if an exclusion rule is unused.
-    warn-unused: true
 
   # all available settings of specific linters
   settings:
