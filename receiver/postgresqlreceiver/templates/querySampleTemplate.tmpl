@@ -13,6 +13,7 @@ SELECT
     COALESCE(sa.query_id::TEXT, '') AS query_id,
     COALESCE(sa.pid::TEXT, '') AS pid,
     COALESCE(sa.application_name::TEXT, '') AS application_name,
+    COALESCE(sa.backend_type, '') AS backend_type,
     EXTRACT(EPOCH FROM sa.query_start) AS _query_start_timestamp,
     sa.state,
     sa.query,
@@ -59,6 +60,10 @@ WHERE
     {{- if .excludedDatabases }}
     {{/* COALESCE: datname is NULL for background workers, and a bare NOT IN would drop them */}}
     AND COALESCE(sa.datname, '') NOT IN ({{ .excludedDatabases }})
+    {{- end }}
+    {{- if .excludedUsers }}
+    {{/* COALESCE: usename is NULL for background workers, and a bare NOT IN would drop them */}}
+    AND COALESCE(sa.usename, '') NOT IN ({{ .excludedUsers }})
     {{- end }}
     AND NOT (
     {{/* we only want query that is either still running that was started before our newestQueryTimestamp or idle but start after the newestQueryTimestamp */}}

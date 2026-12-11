@@ -670,6 +670,46 @@ func newSliceContextWithMapArr(arrSize int) *ottllog.TransformContext {
 	return ottllog.NewTransformContext(rl, sl, lr)
 }
 
+func BenchmarkLiterals(b *testing.B) {
+	settings := componenttest.NewNopTelemetrySettings()
+	parser, err := ottllog.NewParser(ottlfuncs.StandardFuncs[*ottllog.TransformContext](), settings, ottllog.EnablePathContextNames())
+	if err != nil {
+		b.Fatalf("failed to create log parser: %v", err)
+	}
+
+	scenarios := []struct {
+		name      string
+		statement string
+	}{
+		{"map", `set(log.attributes["literal"], {"tags": log.attributes["tags"], "env": resource.attributes["deployment.environment"], "k": "v"})`},
+		{"nested_map", `set(log.attributes["literal"], {"a": {"b": {"tags": log.attributes["tags"], "k": "v"}, "k": "v"}, "k": "v"})`},
+		{"list", `set(log.attributes["literal"], [log.attributes["tags"], resource.attributes["deployment.environment"], "v"])`},
+		{"list_of_maps", `set(log.attributes["literal"], [{"tags": log.attributes["tags"]}, {"env": resource.attributes["deployment.environment"]}, "v"])`},
+	}
+
+	for _, scenario := range scenarios {
+		parsed, err := parser.ParseStatements([]string{scenario.statement})
+		if err != nil {
+			b.Fatalf("failed to parse statement: %v", err)
+		}
+		sequence := ottllog.NewStatementSequence(parsed, settings)
+
+		b.Run(scenario.name, func(b *testing.B) {
+			ctx := b.Context()
+			tCtx := newBenchmarkLogContext(0)
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				if err := sequence.Execute(ctx, tCtx); err != nil {
+					b.Fatalf("execute failed: %v", err)
+				}
+			}
+			tCtx.Close()
+		})
+	}
+}
+
 func BenchmarkStringifyAll(b *testing.B) {
 	settings := componenttest.NewNopTelemetrySettings()
 	parser, err := ottllog.NewParser(ottlfuncs.StandardFuncs[*ottllog.TransformContext](), settings, ottllog.EnablePathContextNames())
@@ -805,5 +845,56 @@ func BenchmarkDataPointPMapAccess(b *testing.B) {
 		if err := sequence.Execute(ctx, tCtx); err != nil {
 			b.Fatalf("failed to execute datapoint statements: %v", err)
 		}
+	}
+}
+
+// Recommended CLI invocation:
+//
+//	go test -run '^$' -bench '^BenchmarkDataPointPMapInsertAndReplaceKey$' -benchtime 500ms -count 6 -cpu 2 -timeout 999m -benchmem | tee bench.txt
+func BenchmarkDataPointPMapInsertAndReplaceKey(b *testing.B) {
+	settings := componenttest.NewNopTelemetrySettings()
+	parser, err := ottldatapoint.NewParser(ottlfuncs.StandardFuncs[*ottldatapoint.TransformContext](), settings, ottldatapoint.EnablePathContextNames())
+	if err != nil {
+		b.Fatalf("failed to create datapoint parser: %v", err)
+	}
+
+	statements := []string{
+		`replace_all_patterns(datapoint.attributes, "key", "^nonexistent_", "")`,
+		`set(datapoint.attributes["exported_job"], datapoint.attributes["label_0"])`,
+		`delete_key(datapoint.attributes, "exported_job")`,
+		`merge_maps(datapoint.attributes, resource.attributes, "insert")`,
+		`delete_key(datapoint.attributes, "service.name")`,
+	}
+	parsed, err := parser.ParseStatements(statements)
+	if err != nil {
+		b.Fatalf("failed to parse datapoint statements: %v", err)
+	}
+	sequence := ottldatapoint.NewStatementSequence(parsed, settings)
+
+	for _, attrCount := range []int{10, 50} {
+		b.Run(fmt.Sprintf("attrs=%d", attrCount), func(b *testing.B) {
+			metrics := pmetric.NewMetrics()
+			rm := metrics.ResourceMetrics().AppendEmpty()
+			rm.Resource().Attributes().PutStr("service.name", "benchmark-service")
+			sm := rm.ScopeMetrics().AppendEmpty()
+			metric := sm.Metrics().AppendEmpty()
+			dp := metric.SetEmptySum().DataPoints().AppendEmpty()
+			dp.Attributes().EnsureCapacity(attrCount + 2)
+			for i := range attrCount {
+				dp.Attributes().PutStr(fmt.Sprintf("label_%d", i), fmt.Sprintf("value_%d", i))
+			}
+
+			tCtx := ottldatapoint.NewTransformContext(rm, sm, metric, dp)
+			b.Cleanup(tCtx.Close)
+
+			ctx := b.Context()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				if err := sequence.Execute(ctx, tCtx); err != nil {
+					b.Fatalf("failed to execute datapoint statements: %v", err)
+				}
+			}
+		})
 	}
 }

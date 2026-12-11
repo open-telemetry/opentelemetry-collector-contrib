@@ -6,6 +6,7 @@ package postgresqlreceiver // import "github.com/open-telemetry/opentelemetry-co
 import (
 	"container/heap"
 	"context"
+	"crypto/fips140"
 	"errors"
 	"fmt"
 	"math"
@@ -47,6 +48,18 @@ const (
 // as recommended by the semantic conventions for service.instance.id.
 // See: https://opentelemetry.io/docs/specs/semconv/registry/attributes/service/
 var otelNamespaceUUID = uuid.MustParse("4d63009a-8d0f-11ee-aad7-4c796ed8e320")
+
+// newServiceInstanceID derives the UUID v5 service.instance.id from the seed.
+func newServiceInstanceID(seed string) string {
+	// UUID v5 is defined over SHA-1, which FIPS 140-3 does not approve for new uses.
+	// The hash only derives a stable identifier and is not a security function, so it
+	// runs outside strict enforcement (GODEBUG=fips140=only) instead of panicking there.
+	var id uuid.UUID
+	fips140.WithoutEnforcement(func() {
+		id = uuid.NewSHA1(otelNamespaceUUID, []byte(seed))
+	})
+	return id.String()
+}
 
 type postgreSQLScraper struct {
 	logger        *zap.Logger
@@ -122,7 +135,7 @@ func newPostgreSQLScraper(
 	}
 	var serviceInstanceID string
 	if useOTelSemconv {
-		serviceInstanceID = uuid.NewSHA1(otelNamespaceUUID, []byte(resolveServiceInstanceSeed(config, settings.Logger))).String()
+		serviceInstanceID = newServiceInstanceID(resolveServiceInstanceSeed(config, settings.Logger))
 	} else {
 		serviceInstanceID = getInstanceID(config.AddrConfig.Endpoint, settings.Logger)
 	}
@@ -389,7 +402,7 @@ func attrFloat64(atts map[string]any, key string) float64 {
 func (p *postgreSQLScraper) collectQuerySamples(ctx context.Context, dbClient client, limit int64, mux *errsMux, logger *zap.Logger) {
 	timestamp := pcommon.NewTimestampFromTime(time.Now())
 
-	attributes, newestQueryTimestamp, err := dbClient.getQuerySamples(ctx, limit, p.newestQueryTimestamp, p.excludedDatabases, logger)
+	attributes, newestQueryTimestamp, err := dbClient.getQuerySamples(ctx, limit, p.newestQueryTimestamp, p.excludedDatabases, p.config.ExcludeUsers, logger)
 	p.newestQueryTimestamp = newestQueryTimestamp
 	if err != nil {
 		mux.addPartial(err)
@@ -414,6 +427,7 @@ func (p *postgreSQLScraper) collectQuerySamples(ctx context.Context, dbClient cl
 			attrInt64(atts, dbAttributePrefix+querySampleColumnPID),
 			attrString(atts, dbAttributePrefix+querySampleColumnBackendStart),
 			attrString(atts, dbAttributePrefix+querySampleColumnApplicationName),
+			attrString(atts, dbAttributePrefix+querySampleColumnBackendType),
 			attrString(atts, string(conventions.NetworkPeerAddressKey)),
 			attrInt64(atts, string(conventions.NetworkPeerPortKey)),
 			attrString(atts, dbAttributePrefix+querySampleColumnClientHostname),
@@ -447,7 +461,7 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 
 	p.ensureDBVersion(ctx, defaultDbClient)
 
-	rows, err := defaultDbClient.getTopQuery(ctx, limit, p.excludedDatabases, logger)
+	rows, err := defaultDbClient.getTopQuery(ctx, limit, p.excludedDatabases, p.config.ExcludeUsers, logger)
 	if err != nil {
 		logger.Error("failed to get top query", zap.Error(err))
 		mux.addPartial(err)

@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // FlinkJobCheckpointCountMetricConfig provides config for the flink.job.checkpoint.count metric.
@@ -97,6 +97,26 @@ type FlinkJobRestartCountMetricConfig struct {
 }
 
 func (ms *FlinkJobRestartCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// FlinkJobRestartingTimeMetricConfig provides config for the flink.job.restarting.time metric.
+type FlinkJobRestartingTimeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *FlinkJobRestartingTimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	if parser == nil {
 		return nil
 	}
@@ -657,6 +677,7 @@ type MetricsConfig struct {
 	FlinkJobLastCheckpointSize        FlinkJobLastCheckpointSizeMetricConfig        `mapstructure:"flink.job.last_checkpoint.size"`
 	FlinkJobLastCheckpointTime        FlinkJobLastCheckpointTimeMetricConfig        `mapstructure:"flink.job.last_checkpoint.time"`
 	FlinkJobRestartCount              FlinkJobRestartCountMetricConfig              `mapstructure:"flink.job.restart.count"`
+	FlinkJobRestartingTime            FlinkJobRestartingTimeMetricConfig            `mapstructure:"flink.job.restarting.time"`
 	FlinkJvmClassLoaderClassesLoaded  FlinkJvmClassLoaderClassesLoadedMetricConfig  `mapstructure:"flink.jvm.class_loader.classes_loaded"`
 	FlinkJvmCPULoad                   FlinkJvmCPULoadMetricConfig                   `mapstructure:"flink.jvm.cpu.load"`
 	FlinkJvmCPUTime                   FlinkJvmCPUTimeMetricConfig                   `mapstructure:"flink.jvm.cpu.time"`
@@ -699,6 +720,9 @@ func DefaultMetricsConfig() MetricsConfig {
 		},
 		FlinkJobRestartCount: FlinkJobRestartCountMetricConfig{
 			Enabled: true,
+		},
+		FlinkJobRestartingTime: FlinkJobRestartingTimeMetricConfig{
+			Enabled: false,
 		},
 		FlinkJvmClassLoaderClassesLoaded: FlinkJvmClassLoaderClassesLoadedMetricConfig{
 			Enabled: true,
@@ -784,11 +808,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }
@@ -807,6 +831,7 @@ func (rac *ResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
 
 // ResourceAttributesConfig provides config for flink_metrics resource attributes.
 type ResourceAttributesConfig struct {
+	FlinkJobID         ResourceAttributeConfig `mapstructure:"flink.job.id"`
 	FlinkJobName       ResourceAttributeConfig `mapstructure:"flink.job.name"`
 	FlinkResourceType  ResourceAttributeConfig `mapstructure:"flink.resource.type"`
 	FlinkSubtaskIndex  ResourceAttributeConfig `mapstructure:"flink.subtask.index"`
@@ -817,6 +842,9 @@ type ResourceAttributesConfig struct {
 
 func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 	return ResourceAttributesConfig{
+		FlinkJobID: ResourceAttributeConfig{
+			Enabled: false,
+		},
 		FlinkJobName: ResourceAttributeConfig{
 			Enabled: true,
 		},

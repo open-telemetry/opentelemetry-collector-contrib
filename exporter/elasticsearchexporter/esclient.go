@@ -10,7 +10,6 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
-	"net/http/httptrace"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -57,47 +56,24 @@ func countRetriesInterceptor() elastictransport.InterceptorFunc {
 	}
 }
 
-// connSetupTimeoutError is a context.DeadlineExceeded from before GotConn.
-// Unwrap preserves the transport error.
-//
-// These are safe to retry without risking duplicates because no request body has been sent.
-type connSetupTimeoutError struct {
-	err error
-}
-
-func (e *connSetupTimeoutError) Error() string { return e.err.Error() }
-func (e *connSetupTimeoutError) Unwrap() error { return e.err }
-
 // timeoutInterceptor enforces the per-attempt timeout on a child context.
 // Canceling that context must not cancel req, or elastictransport's retry backoff stops.
-// A context.DeadlineExceeded before GotConn, with the caller's context still active, is wrapped for retry.
 func timeoutInterceptor(perRequestTimeout time.Duration) elastictransport.InterceptorFunc {
 	return func(next elastictransport.RoundTripFunc) elastictransport.RoundTripFunc {
 		return func(req *http.Request) (*http.Response, error) {
-			var gotConn atomic.Bool
+			if perRequestTimeout <= 0 {
+				return next(req)
+			}
 			// ctx is not reused across retries.
 			// Therefore, timeoutInterceptor would not result in nesting of WithTimeout.
-			ctx := httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
-				GotConn: func(httptrace.GotConnInfo) { gotConn.Store(true) },
-			})
-			var cancel context.CancelFunc
-			if perRequestTimeout > 0 {
-				ctx, cancel = context.WithTimeout(ctx, perRequestTimeout)
-			}
+			ctx, cancel := context.WithTimeout(req.Context(), perRequestTimeout)
 			res, err := next(req.WithContext(ctx))
 			if err != nil {
-				if cancel != nil {
-					cancel()
-				}
-				if errors.Is(err, context.DeadlineExceeded) && !gotConn.Load() && req.Context().Err() == nil {
-					err = &connSetupTimeoutError{err: err}
-				}
+				cancel()
 				return res, err
 			}
-			if cancel != nil {
-				// Cancel the context once the body is read/discarded.
-				res.Body = &cancelOnCloseBody{ReadCloser: res.Body, cancel: cancel}
-			}
+			// Cancel the context once the body is read/discarded.
+			res.Body = &cancelOnCloseBody{ReadCloser: res.Body, cancel: cancel}
 			return res, nil
 		}
 	}
@@ -226,6 +202,17 @@ func (e *esClient) Perform(req *http.Request) (*http.Response, error) {
 	return res, nil
 }
 
+func (e *esClient) Close(ctx context.Context) error {
+	c, ok := e.transport.(elastictransport.Closeable)
+	if !ok {
+		return nil
+	}
+	if err := c.Close(ctx); err != nil && !errors.Is(err, elastictransport.ErrAlreadyClosed) {
+		return err
+	}
+	return nil
+}
+
 func (e *esClient) doProductCheck(f func() error) error {
 	if e.productCheckSuccess.Load() {
 		return nil
@@ -269,6 +256,12 @@ func newElasticsearchClient(
 	maxRetries := defaultMaxRetries
 	if config.Retry.MaxRetries != 0 {
 		maxRetries = config.Retry.MaxRetries
+	}
+
+	var selector elastictransport.Selector
+
+	if !config.LoadBalance.Enabled {
+		selector = &singleSelector{}
 	}
 
 	// Convert addresses to URLs
@@ -322,6 +315,7 @@ func newElasticsearchClient(
 			timeoutInterceptor(httpClient.Timeout),
 			countRetriesInterceptor(),
 		},
+		Selector: selector,
 	}
 
 	tp, err := elastictransport.New(tpConfig)
@@ -353,16 +347,10 @@ func addrsToURLs(addrs []string) ([]*url.URL, error) {
 	return urls, nil
 }
 
-// retryOnError retries connSetupTimeoutError. Other context.DeadlineExceeded
-// errors and context.Canceled are not retried.
+// retryOnError retries transport errors, including context.DeadlineExceeded.
+// Cancellation is never retried.
 func retryOnError(_ *http.Request, err error) bool {
-	if errors.Is(err, context.Canceled) {
-		return false
-	}
-	if _, ok := errors.AsType[*connSetupTimeoutError](err); ok {
-		return true
-	}
-	return !errors.Is(err, context.DeadlineExceeded)
+	return !errors.Is(err, context.Canceled)
 }
 
 // createElasticsearchBackoffFunc creates an exponential backoff with equal jitter.
@@ -387,4 +375,19 @@ func httpRecoverableErrorStatus(statusCode int) bool {
 	// state, we will still wait until we get an actual 200 OK before changing
 	// our state back).
 	return statusCode >= 300 && statusCode != http.StatusConflict
+}
+
+var _ elastictransport.Selector = &singleSelector{}
+
+// singleSelector always returns the same connection from the pool
+// until the connection fails in which case the next conn is selected
+type singleSelector struct{}
+
+func (*singleSelector) Select(conn []*elastictransport.Connection) (*elastictransport.Connection, error) {
+	// Select receives a slice of live connections
+	// we always return the first element from the live list until it is marked dead
+	// dead connection are automatically removed from the live list
+	connection := conn[0]
+
+	return connection, nil
 }

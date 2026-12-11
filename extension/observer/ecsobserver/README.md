@@ -6,8 +6,8 @@
 | Distributions | [contrib] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aextension%2Fobserver%2Fecsobserver%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aextension%2Fobserver%2Fecsobserver) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aextension%2Fobserver%2Fecsobserver%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aextension%2Fobserver%2Fecsobserver) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=extension_ecsobserver)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=extension_ecsobserver&displayType=list) |
-| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@dmitryax](https://www.github.com/dmitryax) |
-| Emeritus      | [@rmfitzpatrick](https://www.github.com/rmfitzpatrick) |
+| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@pjanotti](https://www.github.com/pjanotti) |
+| Emeritus      | [@rmfitzpatrick](https://www.github.com/rmfitzpatrick), [@dmitryax](https://www.github.com/dmitryax) |
 
 [beta]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#beta
 [contrib]: https://github.com/open-telemetry/opentelemetry-collector-releases/tree/main/distributions/otelcol-contrib
@@ -171,6 +171,20 @@ ecs:DescribeServices
 ecs:DescribeTasks
 ecs:DescribeTaskDefinition
 ```
+
+### Security considerations
+
+The extension selects targets and sets target attributes, such as the metrics path and job name, from information
+that is controlled by whoever can register ECS tasks, services, and task definitions, for example Docker labels and
+tags. Steps to consider:
+
+- Limit the IAM permissions to register or update ECS task definitions, services, and tags to trusted principals.
+- Use the filters (service name, task definition, and Docker label) to select only the workloads that are expected
+  to be scraped.
+- Grant the Collector's task role only the read permissions listed above.
+- If the discovered targets are consumed by the
+  [receiver creator](../../../receiver/receivercreator/README.md#security-considerations), avoid using label or tag
+  values in sensitive receiver settings such as paths, URLs, or credentials.
 
 ## Design
 

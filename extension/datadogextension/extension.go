@@ -1,13 +1,14 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build !aix && !freebsd && !solaris
+//go:build !freebsd && !solaris
 
 package datadogextension // import "github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension"
 
 import (
 	"context"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension/internal/httpserver"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension/internal/metrics"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/datadogextension/internal/payload"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog/hostmetadata/detectors"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog/agentcomponents"
 	datadogconfig "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog/config"
 )
@@ -100,9 +102,9 @@ type datadogExtension struct {
 }
 
 var (
-	_ extensioncapabilities.ConfigSnapshotWatcher = (*datadogExtension)(nil)
-	_ extensioncapabilities.PipelineWatcher       = (*datadogExtension)(nil)
-	_ componentstatus.Watcher                     = (*datadogExtension)(nil)
+	_ extensioncapabilities.ConfigSnapshotWatcher  = (*datadogExtension)(nil)
+	_ extensioncapabilities.PipelineWatcher        = (*datadogExtension)(nil)
+	_ extensioncapabilities.ComponentStatusWatcher = (*datadogExtension)(nil)
 )
 
 // NotifyConfigSnapshot implements the extensioncapabilities.ConfigSnapshotWatcher interface, which allows
@@ -208,8 +210,8 @@ func (*datadogExtension) NotReady() error {
 	return nil
 }
 
-// ComponentStatusChanged implements the componentstatus.Watcher interface.
-func (*datadogExtension) ComponentStatusChanged(
+// Changed implements the extensioncapabilities.ComponentStatusWatcher interface.
+func (*datadogExtension) Changed(
 	*componentstatus.InstanceID,
 	*componentstatus.Event,
 ) {
@@ -397,17 +399,22 @@ func newExtension(
 ) (*datadogExtension, error) {
 	var host source.Source
 	var hostnameSource string
-	if cfg.Hostname != "" {
-		// Hostname is already known from config; skip the source provider to avoid
-		// unnecessary cloud metadata probes (e.g. GCP metadata server on non-GCP hosts).
+	if cfg.Hostname != "" && configDetectorFirst(cfg.HostnameDetection.Detectors) {
+		// Hostname is already known from config and the config detector has the highest priority;
+		// skip the source provider to avoid unnecessary cloud metadata probes
+		// (e.g. GCP metadata server on non-GCP hosts).
 		hostnameSource = "config"
 		host = source.Source{Kind: source.HostnameKind, Identifier: cfg.Hostname, SourceIdentifier: source.SourceIdentifier{Primary: cfg.Hostname}} //nolint:staticcheck // SA1019: dual-write during Source.Identifier migration (datadog-agent#51116)
 	} else {
-		hostnameSource = "inferred"
 		var err error
 		host, err = hostProvider.Source(context.Background())
 		if err != nil {
 			return nil, err
+		}
+		hostnameSource = "inferred"
+		if cfg.Hostname != "" && host.SourceIdentifier.Primary == cfg.Hostname && hasConfigDetector(cfg.HostnameDetection.Detectors) {
+			// A higher priority detector was unavailable, so the hostname comes from the config detector.
+			hostnameSource = "config"
 		}
 	}
 
@@ -456,4 +463,19 @@ func newExtension(
 		},
 	}
 	return e, nil
+}
+
+// configDetectorFirst returns true if the config hostname detector has the highest priority.
+// A nil list means the default detectors, where config comes first.
+func configDetectorFirst(names []string) bool {
+	if names == nil {
+		return true
+	}
+	return len(names) > 0 && names[0] == detectors.Config
+}
+
+// hasConfigDetector returns true if the config hostname detector is used.
+// A nil list means the default detectors, which include config.
+func hasConfigDetector(names []string) bool {
+	return names == nil || slices.Contains(names, detectors.Config)
 }

@@ -58,19 +58,6 @@ func (c *Config) Unmarshal(conf *confmap.Conf) error {
 		return err
 	}
 
-	// max_buffered_batches is deprecated; copy it into max_prefetch.batches.
-	pp, err := conf.Sub("partition_processing")
-	if err != nil {
-		return err
-	}
-	if pp.IsSet("max_buffered_batches") {
-		if pp.IsSet("max_prefetch::batches") {
-			return errors.New("partition_processing.max_buffered_batches and partition_processing.max_prefetch.batches are mutually exclusive")
-		}
-		c.PartitionProcessing.maxBufferedBatchesSet = true
-		c.PartitionProcessing.MaxPrefetch.Batches = c.PartitionProcessing.MaxBufferedBatches
-	}
-
 	// Check if deprecated fields have been explicitly set
 	// give them  precedence
 	var zeroConfig Config
@@ -208,17 +195,13 @@ type MessageMarking struct {
 	// If true, the messages are marked after the pipeline execution
 	After bool `mapstructure:"after"`
 
-	// If false, only the successfully processed messages are marked. This only applies
-	// to non-permanent errors. It has no impact if After is set to false.
-	// Note: this can block the entire partition in case a message processing returns
-	// a non-permanent error.
+	// OnError allows marking records with retryable failures. It has no effect
+	// if After is false.
 	OnError bool `mapstructure:"on_error"`
 
-	// If false, only the successfully processed messages are marked. This only applies
-	// to permanent errors. It has no impact if After is set to false.
-	// Default value inherits from OnError for backward compatibility.
-	// Note: this can block the entire partition in case a message processing returns
-	// a permanent error.
+	// OnPermanentError allows marking records with permanent failures. Records
+	// with both kinds of failure also require OnError. It has no effect if After
+	// is false and defaults to the value of OnError.
 	OnPermanentError bool `mapstructure:"on_permanent_error"`
 }
 
@@ -228,16 +211,6 @@ type PartitionProcessing struct {
 	// Independent enables independent partition workers. Records stay ordered
 	// within a partition unless MaxInFlight.Records is above 1.
 	Independent bool `mapstructure:"independent"`
-
-	// MaxBufferedBatches bounds the number of fetched batches waiting for each
-	// partition worker.
-	//
-	// Deprecated [v0.164.0]: use partition_processing.max_prefetch.batches instead. Will be removed in v0.166.0.
-	MaxBufferedBatches int `mapstructure:"max_buffered_batches"`
-
-	// maxBufferedBatchesSet records whether max_buffered_batches appeared in the
-	// config, so the deprecation warning fires even when its value is 0.
-	maxBufferedBatchesSet bool
 
 	// MaxPrefetch limits the fetched batches waiting for each independent
 	// partition worker.

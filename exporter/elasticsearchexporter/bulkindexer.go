@@ -92,6 +92,12 @@ func bulkIndexerConfig(client elastictransport.Interface, config *Config, requir
 			maxDocRetries = config.Retry.MaxRetries
 		}
 	}
+	// go-docappender treats an empty RetryOnDocumentStatus as [429] and retries
+	// while MaxDocumentRetries is greater than zero. An empty list disables
+	// document retries.
+	if len(config.Retry.RetryOnDocumentStatus) == 0 {
+		maxDocRetries = 0
+	}
 	var compressionLevel int
 	if config.ClientConfig.Compression == configcompression.TypeGzip {
 		compressionLevel = int(config.ClientConfig.CompressionParams.Level)
@@ -413,24 +419,25 @@ func flushBulkIndexer(
 		}
 
 		// Log failed docs
-		fields = append(fields,
+		// Build a fresh slice per document so fields do not accumulate across docs.
+		docFields := slices.Concat(fields, []zap.Field{
 			zap.String("index", resp.Index),
 			zap.String("error.type", resp.Error.Type),
 			zap.String("error.reason", resp.Error.Reason),
 			zap.Int("http.response.status_code", resp.Status),
-		)
+		})
 
 		if getErrorHintFunc != nil {
 			if hint := getErrorHintFunc(resp.Index, resp.Error.Type); hint != "" {
-				fields = append(fields, zap.String("hint", hint))
+				docFields = append(docFields, zap.String("hint", hint))
 			}
 		}
-		logger.Error("failed to index document", fields...)
+		logger.Error("failed to index document", docFields...)
 
 		if resp.Input != "" {
-			fields = append(fields, zap.String("input", resp.Input))
+			docFields = append(docFields, zap.String("input", resp.Input))
 		}
-		failedDocsInputLogger.Debug("failed to index document; input may contain sensitive data", fields...)
+		failedDocsInputLogger.Debug("failed to index document; input may contain sensitive data", docFields...)
 	}
 	addIndexedAndFailureStoreDocs := func(index string, indexed int64, failureStore docappender.FailureStoreDocsStat) {
 		addDocsProcessed(indexed, index,
@@ -530,6 +537,8 @@ type bulkIndexers struct {
 	profilingExecutables bulkIndexer // For profiling-executables
 
 	telemetryBuilder *metadata.TelemetryBuilder
+
+	client elastictransport.Interface
 }
 
 func (b *bulkIndexers) start(
@@ -547,7 +556,8 @@ func (b *bulkIndexers) start(
 		runtime.GOARCH,
 	)
 
-	esClient, err := newElasticsearchClient(ctx, cfg, host, set.TelemetrySettings, userAgent)
+	var err error
+	b.client, err = newElasticsearchClient(ctx, cfg, host, set.TelemetrySettings, userAgent)
 	if err != nil {
 		return err
 	}
@@ -557,7 +567,7 @@ func (b *bulkIndexers) start(
 		modeSpecificErrorHintFunc := func(index, errorType string) string {
 			return getErrorHint(mode, index, errorType)
 		}
-		bi := newBulkIndexer(esClient, cfg, requireDataStream, b.telemetryBuilder, set.Logger, modeSpecificErrorHintFunc)
+		bi := newBulkIndexer(b.client, cfg, requireDataStream, b.telemetryBuilder, set.Logger, modeSpecificErrorHintFunc)
 		b.modes[mode] = &wgTrackingBulkIndexer{bulkIndexer: bi, wg: &b.wg}
 	}
 
@@ -565,16 +575,16 @@ func (b *bulkIndexers) start(
 		return getErrorHint(MappingNone, index, errorType)
 	}
 
-	profilingEvents := newBulkIndexer(esClient, cfg, true, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
+	profilingEvents := newBulkIndexer(b.client, cfg, true, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
 	b.profilingEvents = &wgTrackingBulkIndexer{bulkIndexer: profilingEvents, wg: &b.wg}
 
-	profilingStackTraces := newBulkIndexer(esClient, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
+	profilingStackTraces := newBulkIndexer(b.client, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
 	b.profilingStackTraces = &wgTrackingBulkIndexer{bulkIndexer: profilingStackTraces, wg: &b.wg}
 
-	profilingStackFrames := newBulkIndexer(esClient, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
+	profilingStackFrames := newBulkIndexer(b.client, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
 	b.profilingStackFrames = &wgTrackingBulkIndexer{bulkIndexer: profilingStackFrames, wg: &b.wg}
 
-	profilingExecutables := newBulkIndexer(esClient, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
+	profilingExecutables := newBulkIndexer(b.client, cfg, false, b.telemetryBuilder, set.Logger, mappingModeNoneErrorHintFunc)
 	b.profilingExecutables = &wgTrackingBulkIndexer{bulkIndexer: profilingExecutables, wg: &b.wg}
 	return nil
 }
@@ -614,12 +624,21 @@ func (b *bulkIndexers) shutdown(ctx context.Context) error {
 		b.wg.Wait()
 		close(doneCh)
 	}()
+
+	// The transport rejects new attempts once closed, so wait for in-flight requests first.
+	var err error
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		err = ctx.Err()
 	case <-doneCh:
 	}
-	return nil
+
+	if c, ok := b.client.(elastictransport.Closeable); ok {
+		if closeErr := c.Close(ctx); closeErr != nil && !errors.Is(closeErr, ctx.Err()) {
+			err = errors.Join(err, closeErr)
+		}
+	}
+	return err
 }
 
 type wgTrackingBulkIndexer struct {

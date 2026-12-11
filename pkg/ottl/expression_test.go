@@ -6,6 +6,8 @@ package ottl
 import (
 	"context"
 	"errors"
+	"math"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/internal/metadata"
 )
 
 func hello() (ExprFunc[any], error) {
@@ -753,11 +758,11 @@ func Test_newGetter(t *testing.T) {
 				Map: &mapValue{
 					Values: []mapItem{
 						{
-							Key:   new("stringAttr"),
+							Key:   &mapKey{String: new("stringAttr")},
 							Value: &value{String: new("value")},
 						},
 						{
-							Key: new("intAttr"),
+							Key: &mapKey{String: new("intAttr")},
 							Value: &value{
 								Literal: &mathExprLiteral{
 									Int: new(int64(3)),
@@ -765,7 +770,7 @@ func Test_newGetter(t *testing.T) {
 							},
 						},
 						{
-							Key: new("floatAttr"),
+							Key: &mapKey{String: new("floatAttr")},
 							Value: &value{
 								Literal: &mathExprLiteral{
 									Float: new(2.5),
@@ -773,19 +778,19 @@ func Test_newGetter(t *testing.T) {
 							},
 						},
 						{
-							Key:   new("boolAttr"),
+							Key:   &mapKey{String: new("boolAttr")},
 							Value: &value{Bool: (*boolean)(new(true))},
 						},
 						{
-							Key:   new("byteAttr"),
+							Key:   &mapKey{String: new("byteAttr")},
 							Value: &value{Bytes: (*byteSlice)(&[]byte{1, 2, 3, 4, 5, 6, 7, 8})},
 						},
 						{
-							Key:   new("enumAttr"),
+							Key:   &mapKey{String: new("enumAttr")},
 							Value: &value{Enum: (*enumSymbol)(new("TEST_ENUM_ONE"))},
 						},
 						{
-							Key: new("pathAttr"),
+							Key: &mapKey{String: new("pathAttr")},
 							Value: &value{
 								Literal: &mathExprLiteral{
 									Path: &path{
@@ -799,17 +804,17 @@ func Test_newGetter(t *testing.T) {
 							},
 						},
 						{
-							Key: new("mapAttr"),
+							Key: &mapKey{String: new("mapAttr")},
 							Value: &value{
 								Map: &mapValue{
 									Values: []mapItem{
 										{
-											Key: new("foo"),
+											Key: &mapKey{String: new("foo")},
 											Value: &value{
 												Map: &mapValue{
 													Values: []mapItem{
 														{
-															Key:   new("test"),
+															Key:   &mapKey{String: new("test")},
 															Value: &value{String: new("value")},
 														},
 													},
@@ -817,7 +822,7 @@ func Test_newGetter(t *testing.T) {
 											},
 										},
 										{
-											Key: new("listAttr"),
+											Key: &mapKey{String: new("listAttr")},
 											Value: &value{
 												List: &list{
 													Values: []value{
@@ -833,7 +838,7 @@ func Test_newGetter(t *testing.T) {
 															Map: &mapValue{
 																Values: []mapItem{
 																	{
-																		Key:   new("stringAttr"),
+																		Key:   &mapKey{String: new("stringAttr")},
 																		Value: &value{String: new("value")},
 																	},
 																},
@@ -944,7 +949,7 @@ func Test_newGetter(t *testing.T) {
 		for name, val := range map[string]value{
 			"bare":    lambdaValue,
 			"in list": {List: &list{Values: []value{lambdaValue}}},
-			"in map":  {Map: &mapValue{Values: []mapItem{{Key: new("key"), Value: &lambdaValue}}}},
+			"in map":  {Map: &mapValue{Values: []mapItem{{Key: &mapKey{String: new("key")}, Value: &lambdaValue}}}},
 		} {
 			t.Run(name, func(t *testing.T) {
 				_, err := p.newParseContext().newGetter(val)
@@ -1457,6 +1462,71 @@ func Test_FunctionGetter(t *testing.T) {
 	}
 }
 
+func Test_StandardFunctionGetter_concurrent(t *testing.T) {
+	fact := NewFactory(
+		"echo",
+		&stringGetterArguments{},
+		func(_ FunctionContext, oArgs Arguments) (ExprFunc[any], error) {
+			args := oArgs.(*stringGetterArguments)
+			return func(ctx context.Context, tCtx any) (any, error) {
+				return args.StringGetterArg.Get(ctx, tCtx)
+			}, nil
+		},
+	)
+	getter := StandardFunctionGetter[any]{
+		FCtx: FunctionContext{Set: componenttest.NewNopTelemetrySettings()},
+		Fact: fact,
+	}
+	type funcArgs struct {
+		Input StringGetter[any]
+	}
+	keys := []string{"key_one", "key_two", "key_three", "key_four"}
+	var wg sync.WaitGroup
+	for _, key := range keys {
+		wg.Go(func() {
+			for range 2000 {
+				input := StandardStringGetter[any]{
+					Getter: func(context.Context, any) (any, error) {
+						return key, nil
+					},
+				}
+				expr, err := getter.Get(&funcArgs{Input: input})
+				assert.NoError(t, err)
+				got, err := expr.Eval(t.Context(), nil)
+				assert.NoError(t, err)
+				assert.Equal(t, key, got)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func BenchmarkStandardStringLikeGetter(b *testing.B) {
+	benchmarks := []struct {
+		name string
+		val  any
+	}{
+		{name: "string", val: "hello"},
+		{name: "int64", val: int64(1234567)},
+		{name: "bool", val: true},
+		{name: "float64", val: 1.5},
+	}
+
+	for _, bm := range benchmarks {
+		getter := StandardStringLikeGetter[any]{
+			Getter: func(context.Context, any) (any, error) {
+				return bm.val, nil
+			},
+		}
+		b.Run(bm.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_, _, _ = getter.Get(b.Context(), nil)
+			}
+		})
+	}
+}
+
 //nolint:errorlint
 func Test_StandardStringGetter_WrappedError(t *testing.T) {
 	getter := StandardStringGetter[any]{
@@ -1506,6 +1576,56 @@ func Test_StandardStringLikeGetter(t *testing.T) {
 				},
 			},
 			want:  "1",
+			valid: true,
+		},
+		{
+			name: "bool type false",
+			getter: StandardStringLikeGetter[any]{
+				Getter: func(context.Context, any) (any, error) {
+					return false, nil
+				},
+			},
+			want:  "false",
+			valid: true,
+		},
+		{
+			name: "int64 type zero",
+			getter: StandardStringLikeGetter[any]{
+				Getter: func(context.Context, any) (any, error) {
+					return int64(0), nil
+				},
+			},
+			want:  "0",
+			valid: true,
+		},
+		{
+			name: "int64 type negative",
+			getter: StandardStringLikeGetter[any]{
+				Getter: func(context.Context, any) (any, error) {
+					return int64(-42), nil
+				},
+			},
+			want:  "-42",
+			valid: true,
+		},
+		{
+			name: "int64 type max",
+			getter: StandardStringLikeGetter[any]{
+				Getter: func(context.Context, any) (any, error) {
+					return int64(math.MaxInt64), nil
+				},
+			},
+			want:  "9223372036854775807",
+			valid: true,
+		},
+		{
+			name: "int64 type min",
+			getter: StandardStringLikeGetter[any]{
+				Getter: func(context.Context, any) (any, error) {
+					return int64(math.MinInt64), nil
+				},
+			},
+			want:  "-9223372036854775808",
 			valid: true,
 		},
 		{
@@ -2787,6 +2907,167 @@ func Test_StandardPSliceGetter(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_StandardPSliceGetter_AnySliceWithPdataElements(t *testing.T) {
+	newMap := func() pcommon.Map {
+		m := pcommon.NewMap()
+		m.PutStr("a", "1")
+		return m
+	}
+	newSlice := func() pcommon.Slice {
+		s := pcommon.NewSlice()
+		s.AppendEmpty().SetStr("x")
+		return s
+	}
+	wantMapSlice := func() pcommon.Slice {
+		s := pcommon.NewSlice()
+		newMap().CopyTo(s.AppendEmpty().SetEmptyMap())
+		return s
+	}
+
+	tests := []struct {
+		name    string
+		input   func() []any
+		want    func() pcommon.Slice
+		wantErr string
+	}{
+		{
+			name:  "pcommon.Map element",
+			input: func() []any { return []any{newMap()} },
+			want:  wantMapSlice,
+		},
+		{
+			name:  "pcommon.Slice element",
+			input: func() []any { return []any{newSlice()} },
+			want: func() pcommon.Slice {
+				s := pcommon.NewSlice()
+				newSlice().CopyTo(s.AppendEmpty().SetEmptySlice())
+				return s
+			},
+		},
+		{
+			name: "pcommon.Value elements",
+			input: func() []any {
+				vm := pcommon.NewValueMap()
+				newMap().CopyTo(vm.Map())
+				vs := pcommon.NewValueSlice()
+				newSlice().CopyTo(vs.Slice())
+				return []any{vm, vs, pcommon.NewValueStr("s"), pcommon.NewValueInt(2)}
+			},
+			want: func() pcommon.Slice {
+				s := pcommon.NewSlice()
+				newMap().CopyTo(s.AppendEmpty().SetEmptyMap())
+				newSlice().CopyTo(s.AppendEmpty().SetEmptySlice())
+				s.AppendEmpty().SetStr("s")
+				s.AppendEmpty().SetInt(2)
+				return s
+			},
+		},
+		{
+			name:  "nested []any with a map",
+			input: func() []any { return []any{[]any{newMap()}} },
+			want: func() pcommon.Slice {
+				s := pcommon.NewSlice()
+				wantMapSlice().CopyTo(s.AppendEmpty().SetEmptySlice())
+				return s
+			},
+		},
+		{
+			name:  "map[string]any containing pdata",
+			input: func() []any { return []any{map[string]any{"m": newMap(), "l": []any{newMap()}}} },
+			want: func() pcommon.Slice {
+				s := pcommon.NewSlice()
+				m := s.AppendEmpty().SetEmptyMap()
+				newMap().CopyTo(m.PutEmpty("m").SetEmptyMap())
+				wantMapSlice().CopyTo(m.PutEmpty("l").SetEmptySlice())
+				return s
+			},
+		},
+		{
+			name:  "mixed scalars and maps",
+			input: func() []any { return []any{"s", int64(1), newMap(), 1.5, true, nil} },
+			want: func() pcommon.Slice {
+				s := pcommon.NewSlice()
+				s.AppendEmpty().SetStr("s")
+				s.AppendEmpty().SetInt(1)
+				newMap().CopyTo(s.AppendEmpty().SetEmptyMap())
+				s.AppendEmpty().SetDouble(1.5)
+				s.AppendEmpty().SetBool(true)
+				s.AppendEmpty()
+				return s
+			},
+		},
+		{
+			name:    "invalid element type",
+			input:   func() []any { return []any{newMap(), make(chan int)} },
+			wantErr: "Invalid value type chan int",
+		},
+		{
+			name:    "invalid nested element type",
+			input:   func() []any { return []any{[]any{make(chan int)}} },
+			wantErr: "Invalid value type chan int",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			getter := StandardPSliceGetter[any]{
+				Getter: func(context.Context, any) (any, error) { return tt.input(), nil },
+			}
+			got, err := getter.Get(t.Context(), nil)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			// Compare raw values because keys copied from a map[string]any have no stable order.
+			assert.Equal(t, tt.want().AsRaw(), got.AsRaw())
+		})
+	}
+}
+
+func Test_StandardPSliceGetter_AnySliceDoesNotAliasSource(t *testing.T) {
+	srcMap := pcommon.NewMap()
+	srcMap.PutStr("a", "1")
+	srcSlice := pcommon.NewSlice()
+	srcSlice.AppendEmpty().SetStr("x")
+	srcValMap := pcommon.NewValueMap()
+	srcValMap.Map().PutStr("a", "1")
+	srcValSlice := pcommon.NewValueSlice()
+	srcValSlice.Slice().AppendEmpty().SetStr("x")
+	nestedMap := pcommon.NewMap()
+	nestedMap.PutStr("a", "1")
+
+	getter := StandardPSliceGetter[any]{
+		Getter: func(context.Context, any) (any, error) {
+			return []any{srcMap, srcSlice, srcValMap, srcValSlice, []any{nestedMap}}, nil
+		},
+	}
+	got, err := getter.Get(t.Context(), nil)
+	require.NoError(t, err)
+	require.Equal(t, 5, got.Len())
+
+	// mutate the result
+	got.At(0).Map().PutStr("a", "changed")
+	got.At(1).Slice().At(0).SetStr("changed")
+	got.At(2).Map().PutStr("a", "changed")
+	got.At(3).Slice().At(0).SetStr("changed")
+	got.At(4).Slice().At(0).Map().PutStr("a", "changed")
+
+	// the source is untouched
+	v, _ := srcMap.Get("a")
+	assert.Equal(t, "1", v.Str())
+	assert.Equal(t, "x", srcSlice.At(0).Str())
+	v, _ = srcValMap.Map().Get("a")
+	assert.Equal(t, "1", v.Str())
+	assert.Equal(t, "x", srcValSlice.Slice().At(0).Str())
+	v, _ = nestedMap.Get("a")
+	assert.Equal(t, "1", v.Str())
+
+	// and mutating the source does not leak into the result
+	srcMap.PutStr("b", "2")
+	_, ok := got.At(0).Map().Get("b")
+	assert.False(t, ok)
 }
 
 func Test_StandardPSliceGetter_WrappedError(t *testing.T) {
@@ -4084,4 +4365,202 @@ func Test_StandardPMapGetSetter(t *testing.T) {
 
 	require.NoError(t, gs.Set(t.Context(), nil, want))
 	assert.Equal(t, want, got)
+}
+
+func Test_mapGetter_Get_nestedSlices(t *testing.T) {
+	srcMap := pcommon.NewMap()
+	srcMap.PutStr("m", "v")
+	srcSlice := pcommon.NewSlice()
+	srcSlice.AppendEmpty().SetStr("s")
+	srcValue := pcommon.NewValueMap()
+	srcValue.Map().PutInt("n", 1)
+
+	getter, err := newMapGetter([]mapEntry[any]{
+		{key: newLiteral[any, any]("k"), value: newLiteral[any, any]([]any{
+			srcMap,
+			srcSlice,
+			srcValue,
+			[]any{map[string]any{"in": "ner"}},
+			[]any{[]string{"a", "b"}},
+			"str",
+		})},
+		{key: newLiteral[any, any]("typed"), value: newLiteral[any, any]([]string{"x", "y"})},
+		{key: newLiteral[any, any]("slice"), value: newLiteral[any, any](srcSlice)},
+		{key: newLiteral[any, any]("dyn"), value: &exprGetter[any]{expr: Expr[any]{exprFunc: func(context.Context, any) (any, error) { return "x", nil }}}},
+	})
+	require.NoError(t, err)
+
+	got, err := getter.Get(t.Context(), nil)
+	require.NoError(t, err)
+	result, ok := got.(pcommon.Map)
+	require.True(t, ok)
+
+	assert.Equal(t, map[string]any{
+		"k": []any{
+			map[string]any{"m": "v"},
+			[]any{"s"},
+			map[string]any{"n": int64(1)},
+			[]any{map[string]any{"in": "ner"}},
+			[]any{[]any{"a", "b"}},
+			"str",
+		},
+		"typed": []any{"x", "y"},
+		"slice": []any{"s"},
+		"dyn":   "x",
+	}, result.AsRaw())
+
+	// Mutating the result must not affect the sources.
+	k, _ := result.Get("k")
+	k.Slice().At(0).Map().PutStr("m", "changed")
+	k.Slice().At(1).Slice().At(0).SetStr("changed")
+	k.Slice().At(2).Map().PutInt("n", 99)
+	assert.Equal(t, map[string]any{"m": "v"}, srcMap.AsRaw())
+	assert.Equal(t, []any{"s"}, srcSlice.AsRaw())
+	assert.Equal(t, map[string]any{"n": int64(1)}, srcValue.Map().AsRaw())
+}
+
+func Test_newGetter_dynamic_map_keys(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlEnableDynamicMapKeysFeatureGate, true))
+	keyName := func() (ExprFunc[any], error) {
+		return func(context.Context, any) (any, error) {
+			return "converted", nil
+		}, nil
+	}
+	p, err := NewParser[any](
+		CreateFactoryMap(
+			createFactory("KeyName", &struct{}{}, keyName),
+			createFactory("PMap", &struct{}{}, pmap),
+		),
+		testParsePath[any],
+		componenttest.NewNopTelemetrySettings(),
+		WithEnumParser[any](testParseEnum),
+	)
+	require.NoError(t, err)
+
+	strVal := pcommon.NewValueStr("fromValue")
+	intVal := pcommon.NewValueInt(1)
+	var nilStr *string
+
+	tests := []struct {
+		name    string
+		expr    string
+		tCtx    any
+		want    map[string]any
+		wantErr string
+	}{
+		{
+			name: "string literal keys",
+			expr: `{"a": 1, "b": "x"}`,
+			want: map[string]any{"a": int64(1), "b": "x"},
+		},
+		{
+			name: "converter key",
+			expr: `{KeyName(): 1}`,
+			want: map[string]any{"converted": int64(1)},
+		},
+		{
+			name: "path key",
+			expr: `{name: 1}`,
+			tCtx: "pathKey",
+			want: map[string]any{"pathKey": int64(1)},
+		},
+		{
+			name: "path key as nested map key",
+			expr: `{"a": {name: 1}}`,
+			tCtx: "pathKey",
+			want: map[string]any{"a": map[string]any{"pathKey": int64(1)}},
+		},
+		{
+			name: "pcommon string value key",
+			expr: `{name: 1}`,
+			tCtx: strVal,
+			want: map[string]any{"fromValue": int64(1)},
+		},
+		{
+			name: "string pointer key",
+			expr: `{name: 1}`,
+			tCtx: new("ptr"),
+			want: map[string]any{"ptr": int64(1)},
+		},
+		{
+			name:    "int key errors",
+			expr:    `{name: 1}`,
+			tCtx:    int64(1),
+			wantErr: "map key must evaluate to a string, got int64",
+		},
+		{
+			name:    "pcommon int value key errors",
+			expr:    `{name: 1}`,
+			tCtx:    intVal,
+			wantErr: "map key must evaluate to a string, got Int",
+		},
+		{
+			name:    "map key errors",
+			expr:    `{PMap(): 1}`,
+			wantErr: "map key must evaluate to a string, got pcommon.Map",
+		},
+		{
+			name:    "nil key errors",
+			expr:    `{name: 1}`,
+			tCtx:    nil,
+			wantErr: errNilMapKeyExpressionResult.Error(),
+		},
+		{
+			name:    "nil string pointer key errors",
+			expr:    `{name: 1}`,
+			tCtx:    nilStr,
+			wantErr: errNilMapKeyExpressionResult.Error(),
+		},
+		{
+			name: "duplicate keys last wins",
+			expr: `{"a": 1, KeyName(): 2, "converted": 3, "a": 4}`,
+			want: map[string]any{"a": int64(4), "converted": int64(3)},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := p.ParseValueExpression(tt.expr)
+			require.NoError(t, err)
+
+			got, err := parsed.Eval(t.Context(), tt.tCtx)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			m, ok := got.(pcommon.Map)
+			require.True(t, ok)
+			assert.Equal(t, tt.want, m.AsRaw())
+		})
+	}
+
+	t.Run("literal folding", func(t *testing.T) {
+		pc := p.newParseContext()
+		g, err := pc.newGetter(value{Map: &mapValue{Values: []mapItem{
+			{Key: &mapKey{String: new("a")}, Value: &value{String: new("b")}},
+		}}})
+		require.NoError(t, err)
+		assert.True(t, isLiteralGetter(g))
+
+		g, err = pc.newGetter(value{Map: &mapValue{Values: []mapItem{
+			{Key: &mapKey{Path: &path{Fields: []field{{Name: "name"}}}}, Value: &value{String: new("b")}},
+		}}})
+		require.NoError(t, err)
+		assert.False(t, isLiteralGetter(g))
+	})
+
+	t.Run("insertion order is deterministic", func(t *testing.T) {
+		parsed, err := p.ParseValueExpression(`{"a": 1, "b": 2, "c": 3, KeyName(): 4, "e": 5}`)
+		require.NoError(t, err)
+		for range 20 {
+			got, err := parsed.Eval(t.Context(), nil)
+			require.NoError(t, err)
+			var keys []string
+			for k := range got.(pcommon.Map).All() {
+				keys = append(keys, k)
+			}
+			assert.Equal(t, []string{"a", "b", "c", "converted", "e"}, keys)
+		}
+	})
 }
