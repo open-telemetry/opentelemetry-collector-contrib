@@ -112,7 +112,7 @@ func (ba *basicAuthServer) Start(ctx context.Context, host component.Host) error
 
 	// Ensure that the inline content is read the last.
 	// This way the inline content will override the content from file.
-	rs = append(rs, strings.NewReader(ba.htpasswd.Inline))
+	rs = append(rs, strings.NewReader(string(ba.htpasswd.Inline)))
 
 	mr := io.MultiReader(rs...)
 	htp, err := htpasswd.NewFromReader(mr, htpasswd.DefaultSystems, nil)
