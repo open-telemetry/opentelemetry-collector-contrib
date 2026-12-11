@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lightstep/go-expohisto/structure"
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/telemetrygen/internal/config"
 	types "github.com/open-telemetry/opentelemetry-collector-contrib/cmd/telemetrygen/pkg"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto/structure"
 )
 
 type worker struct {
@@ -285,7 +285,7 @@ func (w *worker) flushBuffer(exporter sdkmetric.Exporter) {
 	w.metricBuffer = w.metricBuffer[:0]
 }
 
-// expoHistToSDKExponentialDataPoint copies `lightstep/go-expohisto` structure.Histogram to
+// expoHistToSDKExponentialDataPoint copies `pkg/expohisto` structure.Histogram to
 // metricdata.ExponentialHistogramDataPoint
 func expoHistToSDKExponentialDataPoint(agg *structure.Histogram[float64], dp *metricdata.ExponentialHistogramDataPoint[int64]) {
 	dp.Count = agg.Count()

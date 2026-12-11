@@ -61,6 +61,10 @@ WHERE
     {{/* COALESCE: datname is NULL for background workers, and a bare NOT IN would drop them */}}
     AND COALESCE(sa.datname, '') NOT IN ({{ .excludedDatabases }})
     {{- end }}
+    {{- if .excludedUsers }}
+    {{/* COALESCE: usename is NULL for background workers, and a bare NOT IN would drop them */}}
+    AND COALESCE(sa.usename, '') NOT IN ({{ .excludedUsers }})
+    {{- end }}
     AND NOT (
     {{/* we only want query that is either still running that was started before our newestQueryTimestamp or idle but start after the newestQueryTimestamp */}}
       sa.query_start < TO_TIMESTAMP({{ .newestQueryTimestamp }})

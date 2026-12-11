@@ -1,87 +1,120 @@
 $defs:
+  context_conditions:
+    description: ContextConditions is a group of OTTL conditions evaluated against
+      the same context. Telemetry for which any of the conditions is true is dropped.
+    type: object
+    properties:
+      conditions:
+        description: Conditions are the OTTL conditions to evaluate. Multiple conditions
+          are combined with a logical OR.
+        type: array
+        items:
+          type: string
+      context:
+        description: Context is the OTTL context the conditions run against. When
+          empty, it is inferred from the conditions.
+        $ref: context_id
+      error_mode:
+        description: ErrorMode determines how the processor reacts to errors that
+          occur while processing this group of conditions. When provided, it overrides
+          the default Config ErrorMode.
+        $ref: /pkg/ottl.error_mode
+  context_id:
+    description: ContextID is the name of the OTTL context a group of conditions runs
+      against.
+    type: string
   log_filters:
-    description: LogFilters filters by OTTL conditions
+    description: 'LogFilters filters by OTTL conditions. Deprecated: use Config.LogConditions
+      instead.'
     type: object
     properties:
       log_record:
-        description: LogConditions is a list of OTTL conditions for an ottllog context.
+        description: 'LogConditions is a list of OTTL conditions for an ottllog context.
           If any condition resolves to true, the log event will be dropped. Supports
-          `and`, `or`, and `()`
+          `and`, `or`, and `()`. Deprecated: use Config.LogConditions instead.'
         type: array
         items:
           type: string
       resource:
-        description: ResourceConditions is a list of OTTL conditions for an ottlresource
+        description: 'ResourceConditions is a list of OTTL conditions for an ottlresource
           context. If any condition resolves to true, the whole resource will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.LogConditions instead.'
         type: array
         items:
           type: string
   metric_filters:
-    description: MetricFilters filters by OTTL conditions
+    description: 'MetricFilters filters by OTTL conditions. Deprecated: use Config.MetricConditions
+      instead.'
     type: object
     properties:
       datapoint:
-        description: DataPointConditions is a list of OTTL conditions for an ottldatapoint
+        description: 'DataPointConditions is a list of OTTL conditions for an ottldatapoint
           context. If any condition resolves to true, the datapoint will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.MetricConditions
+          instead.'
         type: array
         items:
           type: string
       metric:
-        description: MetricConditions is a list of OTTL conditions for an ottlmetric
+        description: 'MetricConditions is a list of OTTL conditions for an ottlmetric
           context. If any condition resolves to true, the metric will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.MetricConditions
+          instead.'
         type: array
         items:
           type: string
       resource:
-        description: ResourceConditions is a list of OTTL conditions for an ottlresource
+        description: 'ResourceConditions is a list of OTTL conditions for an ottlresource
           context. If any condition resolves to true, the whole resource will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.MetricConditions
+          instead.'
         type: array
         items:
           type: string
   profile_filters:
-    description: ProfileFilters filters by OTTL conditions
+    description: 'ProfileFilters filters by OTTL conditions. Deprecated: use Config.ProfileConditions
+      instead.'
     type: object
     properties:
       profile:
-        description: ProfileConditions is a list of OTTL conditions for an ottlprofile
+        description: 'ProfileConditions is a list of OTTL conditions for an ottlprofile
           context. If any condition resolves to true, the profile will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.ProfileConditions
+          instead.'
         type: array
         items:
           type: string
       resource:
-        description: ResourceConditions is a list of OTTL conditions for an ottlresource
+        description: 'ResourceConditions is a list of OTTL conditions for an ottlresource
           context. If any condition resolves to true, the whole resource will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.ProfileConditions
+          instead.'
         type: array
         items:
           type: string
   trace_filters:
-    description: TraceFilters filters by OTTL conditions
+    description: 'TraceFilters filters by OTTL conditions. Deprecated: use Config.TraceConditions
+      instead.'
     type: object
     properties:
       resource:
-        description: ResourceConditions is a list of OTTL conditions for an ottlresource
+        description: 'ResourceConditions is a list of OTTL conditions for an ottlresource
           context. If any condition resolves to true, the whole resource will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.TraceConditions instead.'
         type: array
         items:
           type: string
       span:
-        description: SpanConditions is a list of OTTL conditions for an ottlspan context.
-          If any condition resolves to true, the span will be dropped. Supports `and`,
-          `or`, and `()`
+        description: 'SpanConditions is a list of OTTL conditions for an ottlspan
+          context. If any condition resolves to true, the span will be dropped. Supports
+          `and`, `or`, and `()`. Deprecated: use Config.TraceConditions instead.'
         type: array
         items:
           type: string
       spanevent:
-        description: SpanEventConditions is a list of OTTL conditions for an ottlspanevent
+        description: 'SpanEventConditions is a list of OTTL conditions for an ottlspanevent
           context. If any condition resolves to true, the span event will be dropped.
-          Supports `and`, `or`, and `()`
+          Supports `and`, `or`, and `()`. Deprecated: use Config.TraceConditions instead.'
         type: array
         items:
           type: string
@@ -97,30 +130,37 @@ properties:
       being dropped from the collector. The default value is `ignore`.
     $ref: /pkg/ottl.error_mode
   log_conditions:
+    description: LogConditions configures the OTTL conditions used to drop log data.
     type: array
     items:
-      $ref: ./internal/condition.context_conditions
+      $ref: context_conditions
   logs:
     description: 'Deprecated: use LogConditions instead.'
     $ref: log_filters
   metric_conditions:
+    description: MetricConditions configures the OTTL conditions used to drop metric
+      data.
     type: array
     items:
-      $ref: ./internal/condition.context_conditions
+      $ref: context_conditions
   metrics:
     description: 'Deprecated: use MetricConditions instead.'
     $ref: metric_filters
   profile_conditions:
+    description: ProfileConditions configures the OTTL conditions used to drop profile
+      data.
     type: array
     items:
-      $ref: ./internal/condition.context_conditions
+      $ref: context_conditions
   profiles:
     description: 'Deprecated: use ProfileConditions instead.'
     $ref: profile_filters
   trace_conditions:
+    description: TraceConditions configures the OTTL conditions used to drop trace
+      data.
     type: array
     items:
-      $ref: ./internal/condition.context_conditions
+      $ref: context_conditions
   traces:
     description: 'Deprecated: use TraceConditions instead.'
     $ref: trace_filters
