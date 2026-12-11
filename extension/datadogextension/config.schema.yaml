@@ -35,5 +35,16 @@ properties:
       values: "", "kubernetes", "bare-metal", "docker", "ecs-fargate", "eks-fargate".
       Defaults to "" (unset) if not configured.'
     type: string
+  remote_config:
+    description: RemoteConfig configures SDK Remote Configuration.
+    x-pointer: true
+    $ref: /pkg/datadog/remoteconfig.config
+  sdk_endpoint:
+    description: SDKEndpoint overrides the SDK HTTP listener address.
+    type: string
+  sdk_http:
+    description: SDKHTTP configures the SDK-facing HTTP listener.
+    x-pointer: true
+    $ref: go.opentelemetry.io/collector/config/confighttp.server_config
 allOf:
   - $ref: go.opentelemetry.io/collector/config/confighttp.client_config

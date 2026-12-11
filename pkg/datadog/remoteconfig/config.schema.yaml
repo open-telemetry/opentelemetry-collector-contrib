@@ -1,0 +1,19 @@
+$defs:
+  config:
+    description: Config configures SDK Remote Configuration.
+    type: object
+    properties:
+      cache_directory:
+        description: CacheDirectory is an absolute, per-instance cache path.
+        type: string
+      enabled:
+        description: Enabled starts SDK Remote Configuration.
+        type: boolean
+      refresh_interval:
+        description: RefreshInterval overrides polling; zero follows the backend.
+        type: string
+        format: duration
+      request_timeout:
+        description: RequestTimeout limits SDK-facing engine calls.
+        type: string
+        format: duration
