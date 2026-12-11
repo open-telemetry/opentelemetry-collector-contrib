@@ -23,6 +23,9 @@ properties:
     description: If Hostname is empty extension will use available system APIs and
       cloud provider endpoints.
     type: string
+  hostname_detection:
+    description: HostnameDetection defines the hostname detection configuration.
+    $ref: /pkg/datadog/config.hostname_detection_config
   http:
     description: HTTPConfig is v2 config for the http metadata service.
     x-pointer: true

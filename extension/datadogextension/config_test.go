@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configtls"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.uber.org/zap"
@@ -441,4 +442,35 @@ func TestConfig_GatewayTopologyFields(t *testing.T) {
 		cfg.GatewayDestination = "otelcol-gateway"
 		assert.NoError(t, cfg.Validate())
 	})
+}
+
+func TestConfig_HostnameDetection(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    any
+		expected []string
+		err      string
+	}{
+		{name: "default", input: nil, expected: datadogconfig.DefaultHostnameDetectors()},
+		{name: "custom list", input: []any{"ec2", "kubernetes", "system"}, expected: []string{"ec2", "kubernetes", "system"}},
+		{name: "empty list", input: []any{}, err: "hostname_detection: detectors: at least one hostname detector is required"},
+		{name: "invalid detector", input: []any{"ec2", "alibaba"}, err: `hostname_detection: detectors: invalid hostname detector "alibaba"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := NewFactory().CreateDefaultConfig().(*Config)
+			cm := confmap.NewFromStringMap(map[string]any{
+				"api":                map[string]any{"key": "1234567890abcdef1234567890abcdef"},
+				"hostname_detection": map[string]any{"detectors": tt.input},
+			})
+			require.NoError(t, cm.Unmarshal(cfg))
+			err := confmap.Validate(cfg)
+			if tt.err != "" {
+				assert.ErrorContains(t, err, tt.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, cfg.HostnameDetection.Detectors)
+		})
+	}
 }
