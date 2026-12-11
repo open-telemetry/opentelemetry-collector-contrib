@@ -5,6 +5,7 @@ package sqlqueryreceiver // import "github.com/open-telemetry/opentelemetry-coll
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -17,8 +18,8 @@ import (
 type Config struct {
 	Config sqlquery.Config `mapstructure:",squash"`
 	// DBAuth references an extension that supplies database credentials when
-	// opening PostgreSQL connections. It cannot be combined with a datasource
-	// string or a static password.
+	// opening PostgreSQL, SQL Server or Azure SQL connections. It cannot be
+	// combined with a datasource string or a static password.
 	DBAuth configdbauth.ID `mapstructure:"db_auth,omitempty"`
 	// The maximumn number of open connections to the sql server. <= 0 means unlimited
 	MaxOpenConn int `mapstructure:"max_open_conn"`
@@ -34,8 +35,10 @@ func (cfg *Config) Validate() error {
 	if cfg.DBAuth.IsEmpty() {
 		return nil
 	}
-	if cfg.Config.Driver != sqlquery.DriverPostgres {
-		return errors.New("'db_auth' is currently supported only with the 'postgres' driver")
+	switch cfg.Config.Driver {
+	case sqlquery.DriverPostgres, sqlquery.DriverSQLServer, sqlquery.DriverAzureSQL:
+	default:
+		return errors.New("'db_auth' is currently supported only with the 'postgres', 'sqlserver' and 'azuresql' drivers")
 	}
 	if cfg.Config.DataSource != "" {
 		return errors.New("'db_auth' cannot be set when 'datasource' is specified")
@@ -43,8 +46,15 @@ func (cfg *Config) Validate() error {
 	if cfg.Config.Password != "" {
 		return errors.New("set either 'db_auth' or 'password', not both")
 	}
-	if cfg.Config.Username == "" {
-		return errors.New("'username' must be set when 'db_auth' is configured")
+	if cfg.Config.Driver == sqlquery.DriverPostgres && cfg.Config.Username == "" {
+		return errors.New("'username' must be set when 'db_auth' is configured with the 'postgres' driver")
+	}
+	if cfg.Config.Driver != sqlquery.DriverPostgres {
+		for key := range cfg.Config.AdditionalParams {
+			if strings.EqualFold(key, "fedauth") {
+				return errors.New("'fedauth' in 'additional_params' cannot be combined with 'db_auth'; the token comes from the 'db_auth' extension")
+			}
+		}
 	}
 	return nil
 }
