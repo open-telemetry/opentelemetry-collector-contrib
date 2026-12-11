@@ -5,6 +5,7 @@ package receivercreator // import "github.com/open-telemetry/opentelemetry-colle
 
 import (
 	"fmt"
+	"sort"
 	"sync"
 
 	"go.opentelemetry.io/collector/component"
@@ -152,7 +153,7 @@ func (obs *observerHandler) startReceiver(template receiverTemplate, env observe
 		zap.String("name", template.receiverConfig.id.String()),
 		zap.String("endpoint", e.Target),
 		zap.String("endpoint_id", string(e.ID)),
-		zap.Any("config", template.receiverConfig.config))
+		zap.Strings("config_keys", configKeys(template.receiverConfig.config)))
 	resolvedConfig, err := expandConfig(template.receiverConfig.config, env)
 	if err != nil {
 		obs.params.Logger.Error("unable to resolve template config", zap.String("receiver", template.receiverConfig.id.String()), zap.Error(err))
@@ -215,8 +216,8 @@ func (obs *observerHandler) startReceiver(template receiverTemplate, env observe
 		zap.String("endpoint_id", string(e.ID)),
 	)
 
-	// TODO: we should consider about applying sensitive data redaction
-	obs.params.Logger.Debug("starting receiver with resolved config", zap.Any("config", resolvedConfig))
+	// Only the field names are logged: the values may contain credentials.
+	obs.params.Logger.Debug("starting receiver with resolved config", zap.Strings("config_keys", configKeys(resolvedConfig)))
 
 	var receiver component.Component
 	if receiver, err = obs.runner.start(
@@ -232,6 +233,17 @@ func (obs *observerHandler) startReceiver(template receiverTemplate, env observe
 		return
 	}
 	obs.receiversByEndpointID.Put(e.ID, receiver)
+}
+
+// configKeys returns the sorted top-level keys of a receiver config map. It is
+// used for logging so that config values, which may hold credentials, are never emitted.
+func configKeys(cfg map[string]any) []string {
+	keys := make([]string, 0, len(cfg))
+	for k := range cfg {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func filterConsumerSignals(consumer *enhancingConsumer, signals receiverSignals) {
