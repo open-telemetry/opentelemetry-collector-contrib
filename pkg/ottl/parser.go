@@ -476,12 +476,15 @@ func newParser[G any]() *participle.Parser[G] {
 
 // SequenceObserver is notified of events happening while a StatementSequence or a ConditionSequence runs.
 // Every callback is optional: a nil callback is never called. New callbacks may be added in the future,
-// so always use keyed fields when creating a SequenceObserver.
+// so it must be created with keyed fields.
 // Callbacks are called synchronously, so they must be fast and safe for concurrent use.
 type SequenceObserver struct {
 	// OnError is called each time a statement or condition returns an error, regardless of the ErrorMode.
 	// The error is the one returned by the statement or condition, before it is wrapped by the sequence.
 	OnError func(ctx context.Context, err error)
+
+	// prevent unkeyed literal initialization
+	_ struct{}
 }
 
 // StatementSequence represents a list of statements that will be executed sequentially for a TransformContext
