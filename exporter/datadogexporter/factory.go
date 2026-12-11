@@ -496,10 +496,11 @@ func (f *factory) createTracesExporter(
 			}
 			return nil
 		}
-		stop = func(context.Context) error {
-			cancel()
+		stop = func(shutdownCtx context.Context) error {
+			cancel()                                      // first cancel context
+			err := traceagent.WaitForStopped(shutdownCtx) // then wait for shutdown
 			f.StopReporter()
-			return nil
+			return err
 		}
 	} else {
 		tracex, err2 := newTracesExporter(ctx, set, cfg, &f.onceMetadata, hostProvider, traceagent, metadataReporter, f.gatewayUsage)
@@ -509,10 +510,11 @@ func (f *factory) createTracesExporter(
 			return nil, err2
 		}
 		pusher = tracex.consumeTraces
-		stop = func(context.Context) error {
-			cancel() // first cancel context
+		stop = func(shutdownCtx context.Context) error {
+			cancel()                                      // first cancel context
+			err := traceagent.WaitForStopped(shutdownCtx) // then wait for shutdown
 			f.StopReporter()
-			return nil
+			return err
 		}
 	}
 
