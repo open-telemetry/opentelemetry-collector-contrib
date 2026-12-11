@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/winperfcounters/internal/third_party/telegraf/win_perf_counters"
 )
 
 func TestCounterPath(t *testing.T) {
@@ -96,6 +98,23 @@ func TestNewPerfCounter_InvalidPath(t *testing.T) {
 	if assert.Error(t, err) {
 		assert.Regexp(t, "^Unable to parse the counter path", err.Error())
 	}
+}
+
+func TestPdhEnumObjectsRefresh(t *testing.T) {
+	// Enumerating objects with a nil buffer is expected to return
+	// PDH_MORE_DATA while refreshing PDH's per-process object cache.
+	ret := win_perf_counters.PdhEnumObjects("", win_perf_counters.PERF_DETAIL_WIZARD)
+	assert.Equal(t, uint32(win_perf_counters.PDH_MORE_DATA), ret)
+}
+
+func TestNewPerfCounter_NoObjectStillFails(t *testing.T) {
+	// A counter object that does not exist must still fail after the PDH
+	// cache refresh and retry, with PDH_CSTATUS_NO_OBJECT.
+	_, err := newPerfCounter(`\DefinitelyNotARealObject\DefinitelyNotARealCounter`, false)
+	require.Error(t, err)
+	var pdhErr *win_perf_counters.PdhError
+	require.ErrorAs(t, err, &pdhErr)
+	assert.Equal(t, uint32(win_perf_counters.PDH_CSTATUS_NO_OBJECT), pdhErr.ErrorCode)
 }
 
 func TestNewPerfCounter(t *testing.T) {
