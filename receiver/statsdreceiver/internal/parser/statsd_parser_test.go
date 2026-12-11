@@ -2519,3 +2519,74 @@ func TestStatsDParser_DiscardInvalidUTF8(t *testing.T) {
 	_, err = unmarshaler.UnmarshalMetrics(buf)
 	require.NoError(t, err)
 }
+
+func Test_AggregateMultiValueTaggedMetrics(t *testing.T) {
+	addr := &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 8125}
+
+	t.Run("counter with tags and sample rate", func(t *testing.T) {
+		p := &StatsDParser{}
+		require.NoError(t, p.Initialize(true, false, true, false, false, nil, protocol.CounterTypeInt))
+
+		// (2 + 4 + 6) / 0.5 = 24, then + (1 + 3) / 0.5 = 8 => 32
+		require.NoError(t, p.Aggregate("req.count:2:4:6|c|@0.5|#env:prod,service:api", addr))
+		require.NoError(t, p.Aggregate("req.count:1:3|c|@0.5|#env:prod,service:api", addr))
+
+		batches := p.GetMetrics()
+		require.Len(t, batches, 1)
+		sm := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+		require.Equal(t, 1, sm.Len())
+		dp := sm.At(0).Metrics().At(0).Sum().DataPoints().At(0)
+		assert.Equal(t, int64(32), dp.IntValue())
+		envVal, ok := dp.Attributes().Get("env")
+		require.True(t, ok)
+		assert.Equal(t, "prod", envVal.Str())
+	})
+
+	t.Run("gauge mixing absolute and relative values", func(t *testing.T) {
+		p := &StatsDParser{}
+		require.NoError(t, p.Initialize(true, false, true, false, false, nil, protocol.CounterTypeInt))
+
+		// 10 overwritten by 20, then +5 -3 => 22
+		require.NoError(t, p.Aggregate("cpu.usage:10:20:+5:-3|g|#host:web1", addr))
+		// Pure relative deltas on a fresh gauge: +5 +10 -2 => 13
+		require.NoError(t, p.Aggregate("mem.delta:+5:+10:-2|g|#host:web1", addr))
+
+		batches := p.GetMetrics()
+		require.Len(t, batches, 1)
+		sm := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+		require.Equal(t, 2, sm.Len())
+
+		vals := map[string]float64{}
+		for i := 0; i < sm.Len(); i++ {
+			m := sm.At(i).Metrics().At(0)
+			vals[m.Name()] = m.Gauge().DataPoints().At(0).DoubleValue()
+		}
+		assert.Equal(t, 22.0, vals["cpu.usage"])
+		assert.Equal(t, 13.0, vals["mem.delta"])
+	})
+
+	t.Run("histogram and summary multi-value with tags", func(t *testing.T) {
+		p := &StatsDParser{}
+		mappings := []protocol.TimerHistogramMapping{
+			{StatsdType: protocol.HistogramTypeName, ObserverType: protocol.HistogramObserver},
+			{StatsdType: protocol.TimingTypeName, ObserverType: protocol.SummaryObserver},
+		}
+		require.NoError(t, p.Initialize(true, false, true, false, false, mappings, protocol.CounterTypeInt))
+
+		require.NoError(t, p.Aggregate("latency.hist:10:20:30|h|#route:/items", addr))
+		require.NoError(t, p.Aggregate("latency.timer:5:15:25|ms|#route:/items", addr))
+
+		batches := p.GetMetrics()
+		require.Len(t, batches, 1)
+		sm := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+		require.Equal(t, 2, sm.Len())
+	})
+
+	t.Run("invalid value aborts entire multi-value line atomically", func(t *testing.T) {
+		p := &StatsDParser{}
+		require.NoError(t, p.Initialize(true, false, true, false, false, nil, protocol.CounterTypeInt))
+
+		require.Error(t, p.Aggregate("bad.counter:1:NaN:3|c|#env:prod", addr))
+		assert.Empty(t, p.GetMetrics())
+	})
+}

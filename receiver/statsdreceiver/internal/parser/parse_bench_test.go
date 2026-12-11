@@ -4,9 +4,12 @@
 package parser
 
 import (
+	"net"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/statsdreceiver/protocol"
 )
 
 var benchTags = []string{
@@ -42,6 +45,36 @@ func BenchmarkParseMessageToMetric(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				if _, err := parseMessageToMetric(line, true, false); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkAggregateMultiValue(b *testing.B) {
+	addr := &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 8125}
+	tagSuffix := "|#" + strings.Join(benchTags, ",")
+
+	cases := []struct {
+		name string
+		line string
+	}{
+		{"counter_8vals_20tags", "http.server.request.count:1:2:3:4:5:6:7:8|c" + tagSuffix},
+		{"gauge_8vals_20tags", "system.cpu.utilization:10:20:30:40:50:60:70:80|g" + tagSuffix},
+		{"histogram_8vals_20tags", "http.server.duration:12:15:20:25:30:40:50:60|h" + tagSuffix},
+	}
+
+	for _, tc := range cases {
+		b.Run(tc.name, func(b *testing.B) {
+			p := &StatsDParser{}
+			if err := p.Initialize(true, false, true, false, false, nil, protocol.CounterTypeInt); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				if err := p.Aggregate(tc.line, addr); err != nil {
 					b.Fatal(err)
 				}
 			}
