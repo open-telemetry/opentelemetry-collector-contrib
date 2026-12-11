@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: exporter/otelarrow
+note: "Enforce `metadata_cardinality_limit` on batched traffic by aligning `sending_queue.batch.partition.metadata_keys` with exporter `metadata_keys`."
+issues: [54265]
+subtext: |
+  Deployments using `sending_queue.batch` that previously sent all partitions on a single stream without hitting `metadata_cardinality_limit` may now drop data with cardinality errors once partitioning takes effect.

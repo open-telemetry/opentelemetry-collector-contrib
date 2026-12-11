@@ -5,6 +5,8 @@ package otelarrowexporter // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	arrowpb "github.com/open-telemetry/otel-arrow/go/api/experimental/arrow/v1"
@@ -23,6 +25,31 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow/compression/zstd"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow/netstats"
 )
+
+func queueSettingsWithMetadataKeys(cfg *Config) configoptional.Optional[exporterhelper.QueueBatchConfig] {
+	if len(cfg.MetadataKeys) == 0 || !cfg.QueueSettings.HasValue() {
+		return cfg.QueueSettings
+	}
+	queueCfg := *cfg.QueueSettings.Get()
+	if !queueCfg.Batch.HasValue() {
+		return cfg.QueueSettings
+	}
+	batchCfg := *queueCfg.Batch.Get()
+	seen := make(map[string]struct{}, len(batchCfg.Partition.MetadataKeys))
+	for _, k := range batchCfg.Partition.MetadataKeys {
+		seen[strings.ToLower(k)] = struct{}{}
+	}
+	partitionKeys := slices.Clone(batchCfg.Partition.MetadataKeys)
+	for _, k := range cfg.MetadataKeys {
+		if _, ok := seen[strings.ToLower(k)]; !ok {
+			seen[strings.ToLower(k)] = struct{}{}
+			partitionKeys = append(partitionKeys, k)
+		}
+	}
+	batchCfg.Partition.MetadataKeys = partitionKeys
+	queueCfg.Batch = configoptional.Some(batchCfg)
+	return configoptional.Some(queueCfg)
+}
 
 // NewFactory creates a factory for OTLP exporter.
 func NewFactory() exporter.Factory {
@@ -91,7 +118,7 @@ func helperOptions(e exp) []exporterhelper.Option {
 		exporterhelper.WithCapabilities(consumer.Capabilities{MutatesData: false}),
 		exporterhelper.WithTimeout(cfg.TimeoutSettings),
 		exporterhelper.WithRetry(cfg.RetryConfig),
-		exporterhelper.WithQueue(cfg.QueueSettings),
+		exporterhelper.WithQueue(queueSettingsWithMetadataKeys(cfg)),
 		exporterhelper.WithStart(e.start),
 		exporterhelper.WithShutdown(e.shutdown),
 	}

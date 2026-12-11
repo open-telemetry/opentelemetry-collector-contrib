@@ -209,3 +209,77 @@ func TestMetadataExporterCardinalityLimit(t *testing.T) {
 
 	require.Len(t, rcv.spanCountByMetadata, cardLimit)
 }
+
+func TestSendTracesWithMetadataQueueBatching(t *testing.T) {
+	ln, err := net.Listen("tcp", "localhost:")
+	require.NoError(t, err, "Failed to find an available address to run the gRPC server: %v", err)
+	rcv, err := otelArrowTracesReceiverOnGRPCServer(ln, false)
+	rcv.hasMetadata = true
+	rcv.spanCountByMetadata = make(map[string]int)
+
+	rcv.start()
+	require.NoError(t, err, "Failed to start mock OTLP receiver")
+	defer rcv.srv.GracefulStop()
+
+	factory := NewFactory()
+	cfg := createDefaultConfig().(*Config)
+	cfg.ClientConfig = configgrpc.ClientConfig{
+		Endpoint: ln.Addr().String(),
+		TLS: configtls.ClientConfig{
+			Insecure: true,
+		},
+	}
+	cfg.Arrow.MaxStreamLifetime = 100 * time.Second
+	// Keep QueueSettings and Batch enabled with a short flush timeout for fast testing.
+	batch := cfg.QueueSettings.Get().Batch.Get()
+	batch.FlushTimeout = 20 * time.Millisecond
+	batch.MinSize = 100
+
+	cfg.MetadataCardinalityLimit = 10
+	cfg.MetadataKeys = []string{"key1", "key2"}
+	set := exportertest.NewNopSettings(metadata.Type)
+	set.BuildInfo.Description = "Collector"
+	set.BuildInfo.Version = "1.2.3test"
+	exp, err := factory.CreateTraces(t.Context(), set, cfg)
+	require.NoError(t, err)
+	require.NotNil(t, exp)
+	defer func() {
+		assert.NoError(t, exp.Shutdown(t.Context()))
+	}()
+
+	require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+
+	callCtxs := []context.Context{
+		client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{
+				"key1": {"first"},
+				"key2": {"second"},
+			}),
+		}),
+		client.NewContext(t.Context(), client.Info{
+			Metadata: client.NewMetadata(map[string][]string{
+				"key1": {"third"},
+				"key2": {"fourth"},
+			}),
+		}),
+	}
+
+	const spansPerRequest = 10
+	for _, ctx := range callCtxs {
+		require.NoError(t, exp.ConsumeTraces(ctx, testdata.GenerateTraces(spansPerRequest)))
+	}
+
+	assert.Eventually(t, func() bool {
+		return rcv.totalItems.Load() == int32(len(callCtxs)*spansPerRequest)
+	}, 2*time.Second, 10*time.Millisecond)
+
+	rcv.mux.Lock()
+	defer rcv.mux.Unlock()
+
+	assert.Len(t, rcv.spanCountByMetadata, len(callCtxs))
+	for _, ctx := range callCtxs {
+		md := client.FromContext(ctx).Metadata
+		key := fmt.Sprintf("%s|%s", md.Get("key1"), md.Get("key2"))
+		require.Equal(t, spansPerRequest, rcv.spanCountByMetadata[key])
+	}
+}
