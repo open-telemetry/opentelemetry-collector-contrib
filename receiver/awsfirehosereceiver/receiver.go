@@ -52,7 +52,7 @@ type firehoseConsumer interface {
 
 // nextRecordFunc is a function provided to consumers for obtaining the
 // next record to consume. The function returns (nil, io.EOF) when there
-// are no more records.
+// are no more records. The returned slice is only valid until the next call.
 type nextRecordFunc func() ([]byte, error)
 
 // firehoseReceiver
