@@ -588,9 +588,8 @@ var canonicalLeaf = regexp.MustCompile(`"(?:[^"\\]|\\.)*":?|true|false|-?\d[-+.0
 //
 // Only the accept cases are run. The reject cases are lone surrogates,
 // non-finite numbers and duplicate members, which never reach jcs.Transform
-// on this path: TestSerializeLogRecord_BodyInvalidUTF8Rejected and float64
-// special values tests cover the first two, and a pcommon.Map cannot hold a
-// duplicate member.
+// on this path: TestSerializeLogRecord_BodyInvalidUTF8Rejected, the float64
+// special values tests and TestRepeatedKeysAreRefused cover them.
 func TestRFC8785Vectors(t *testing.T) {
 	vectors, err := jcsvectors.Canonical()
 	require.NoError(t, err)

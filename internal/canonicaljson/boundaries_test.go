@@ -163,7 +163,8 @@ func TestKeysAndEventNameAreUTF8Checked(t *testing.T) {
 func logRecordFromJSON(t *testing.T, body, attrs string) plog.LogRecord {
 	t.Helper()
 	ld, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs([]byte(
-		`{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":` + body + `,"attributes":[` + attrs + `]}]}]}]}`))
+		`{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":` + body + `,"attributes":[` + attrs + `]}]}]}]}`,
+	))
 	require.NoError(t, err)
 	return ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
 }

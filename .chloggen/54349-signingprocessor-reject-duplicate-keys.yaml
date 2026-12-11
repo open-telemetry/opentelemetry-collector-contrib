@@ -1,0 +1,9 @@
+change_type: bug_fix
+
+component: processor/signing
+
+note: Refuse to sign records and spans with a repeated attribute key or map key.
+
+issues: [54349]
+
+change_logs: [user]

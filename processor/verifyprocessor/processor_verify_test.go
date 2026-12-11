@@ -907,7 +907,6 @@ func TestRepeatedKeyFailsVerification(t *testing.T) {
 	}
 
 	hmacKey := []byte("repeated-key")
-	p := newVerifyProc(t, &Config{FailureMode: failureModeStrict, VerificationProfile: "default"}, &staticProvider{hmacKey: hmacKey})
 	unmarshal := func(t *testing.T, body, attrs string) plog.Logs {
 		t.Helper()
 		ld, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs([]byte(`{"resourceLogs":[{"resource":{"attributes":[` +
@@ -917,29 +916,55 @@ func TestRepeatedKeyFailsVerification(t *testing.T) {
 		return ld
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			signed := unmarshal(t, tt.body, tt.attrs)
-			lr := signed.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
-			payload, err := p.serializeLogRecord(lr)
-			require.NoError(t, err)
-			sig := hmacSign(t, hmacKey, payload)
-			lr.Attributes().PutStr(attrIntegrityValue, sig)
-			require.NoError(t, p.ConsumeLogs(t.Context(), signed))
+	for _, mode := range []string{failureModeStrict, failureModeMark, failureModeDrop} {
+		for _, tt := range tests {
+			t.Run(mode+"/"+tt.name, func(t *testing.T) {
+				sink := &consumertest.LogsSink{}
+				p := newVerifyProc(t, &Config{FailureMode: mode, VerificationProfile: "default"}, &staticProvider{hmacKey: hmacKey})
+				p.nextConsumer = sink
 
-			tampered := unmarshal(t, tt.tamperBody, tt.tamperAttr)
-			lr = tampered.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
-			lr.Attributes().PutStr(attrIntegrityValue, sig)
+				signed := unmarshal(t, tt.body, tt.attrs)
+				lr := signed.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+				payload, err := p.serializeLogRecord(lr)
+				require.NoError(t, err)
+				sig := hmacSign(t, hmacKey, payload)
+				lr.Attributes().PutStr(attrIntegrityValue, sig)
+				require.NoError(t, p.ConsumeLogs(t.Context(), signed))
+				require.Equal(t, 1, sink.LogRecordCount())
+				sink.Reset()
 
-			fail := p.verifyLogRecord(lr, algorithmHMACSHA256)
-			require.NotNil(t, fail)
-			assert.Equal(t, reasonSerializationError, fail.reason)
-			require.EqualError(t, fail.err, tt.wantErr)
+				tampered := unmarshal(t, tt.tamperBody, tt.tamperAttr)
+				lr = tampered.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+				lr.Attributes().PutStr(attrIntegrityValue, sig)
 
-			err = p.ConsumeLogs(t.Context(), tampered)
-			require.Error(t, err)
-			assert.True(t, consumererror.IsPermanent(err))
-			assert.Contains(t, err.Error(), "verification failed for 1 log record(s)")
-		})
+				fail := p.verifyLogRecord(lr, algorithmHMACSHA256)
+				require.NotNil(t, fail)
+				assert.Equal(t, reasonSerializationError, fail.reason)
+				require.EqualError(t, fail.err, tt.wantErr)
+
+				err = p.ConsumeLogs(t.Context(), tampered)
+				switch mode {
+				case failureModeMark:
+					require.NoError(t, err)
+					assert.Equal(t, 1, sink.LogRecordCount())
+					attrs := tampered.ResourceLogs().At(0).Resource().Attributes()
+					requireStatus(t, attrs, statusFailed)
+					reason, ok := attrs.Get(attrVerificationReason)
+					require.True(t, ok)
+					assert.Equal(t, reasonSerializationError, reason.Str())
+				case failureModeDrop:
+					require.Error(t, err)
+					assert.True(t, consumererror.IsPermanent(err))
+					assert.Contains(t, err.Error(), "verification failed for 1 log record(s)")
+					assert.Equal(t, 0, tampered.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().Len())
+					assert.Equal(t, 0, sink.LogRecordCount())
+				default:
+					require.Error(t, err)
+					assert.True(t, consumererror.IsPermanent(err))
+					assert.Contains(t, err.Error(), "verification failed for 1 log record(s)")
+					assert.Equal(t, 0, sink.LogRecordCount())
+				}
+			})
+		}
 	}
 }
