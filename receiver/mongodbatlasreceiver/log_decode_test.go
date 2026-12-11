@@ -12,8 +12,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.uber.org/zap/zaptest"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/mongodbatlasreceiver/internal/model"
 )
 
@@ -28,7 +30,7 @@ func TestDecode4_2(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, gzipWriter.Close())
 
-	entries, err := decodeLogs(zaptest.NewLogger(t), "4.2", zippedBuffer)
+	entries, err := decodeLogs(newTestGzipLeaser(t), zaptest.NewLogger(t), "4.2", zippedBuffer)
 	require.NoError(t, err)
 
 	require.Equal(t, []model.LogEntry{
@@ -76,7 +78,7 @@ func TestDecode4_2InvalidLog(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, gzipWriter.Close())
 
-	entries, err := decodeLogs(zaptest.NewLogger(t), "4.2", zippedBuffer)
+	entries, err := decodeLogs(newTestGzipLeaser(t), zaptest.NewLogger(t), "4.2", zippedBuffer)
 	require.NoError(t, err)
 
 	require.Equal(t, []model.LogEntry{
@@ -104,7 +106,7 @@ func TestDecode4_2InvalidLog(t *testing.T) {
 }
 
 func TestDecode4_2NotGzip(t *testing.T) {
-	entries, err := decodeLogs(zaptest.NewLogger(t), "4.2", bytes.NewBuffer([]byte("Not compressed log")))
+	entries, err := decodeLogs(newTestGzipLeaser(t), zaptest.NewLogger(t), "4.2", bytes.NewBuffer([]byte("Not compressed log")))
 	require.ErrorContains(t, err, "gzip: invalid header")
 	require.Nil(t, entries)
 }
@@ -120,7 +122,7 @@ func TestDecode5_0(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, gzipWriter.Close())
 
-	entries, err := decodeLogs(zaptest.NewLogger(t), "5.0", zippedBuffer)
+	entries, err := decodeLogs(newTestGzipLeaser(t), zaptest.NewLogger(t), "5.0", zippedBuffer)
 	require.NoError(t, err)
 
 	require.Equal(t, []model.LogEntry{
@@ -186,7 +188,7 @@ func TestDecode5_0InvalidLog(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, gzipWriter.Close())
 
-	entries, err := decodeLogs(zaptest.NewLogger(t), "5.0", zippedBuffer)
+	entries, err := decodeLogs(newTestGzipLeaser(t), zaptest.NewLogger(t), "5.0", zippedBuffer)
 	assert.NoError(t, err)
 
 	assert.Equal(t, []model.LogEntry{
@@ -225,7 +227,7 @@ func TestDecode5_0InvalidLog(t *testing.T) {
 }
 
 func TestDecode5_0NotGzip(t *testing.T) {
-	entries, err := decodeLogs(zaptest.NewLogger(t), "5.0", bytes.NewBuffer([]byte("Not compressed log")))
+	entries, err := decodeLogs(newTestGzipLeaser(t), zaptest.NewLogger(t), "5.0", bytes.NewBuffer([]byte("Not compressed log")))
 	require.ErrorContains(t, err, "gzip: invalid header")
 	require.Nil(t, entries)
 }
@@ -241,7 +243,7 @@ func TestDecodeAudit4_2(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, gzipWriter.Close())
 
-	entries, err := decodeAuditJSON(zaptest.NewLogger(t), zippedBuffer)
+	entries, err := decodeAuditLogs(newTestGzipLeaser(t), zaptest.NewLogger(t), zippedBuffer)
 	require.NoError(t, err)
 
 	require.Equal(t, []model.AuditLog{
@@ -394,7 +396,7 @@ func TestDecodeAudit4_2InvalidLog(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, gzipWriter.Close())
 
-	entries, err := decodeAuditJSON(zaptest.NewLogger(t), zippedBuffer)
+	entries, err := decodeAuditLogs(newTestGzipLeaser(t), zaptest.NewLogger(t), zippedBuffer)
 	assert.NoError(t, err)
 
 	require.Equal(t, []model.AuditLog{
@@ -502,7 +504,7 @@ func TestDecodeAudit5_0(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, gzipWriter.Close())
 
-	entries, err := decodeAuditJSON(zaptest.NewLogger(t), zippedBuffer)
+	entries, err := decodeAuditLogs(newTestGzipLeaser(t), zaptest.NewLogger(t), zippedBuffer)
 	require.NoError(t, err)
 
 	require.Equal(t, []model.AuditLog{
@@ -603,7 +605,7 @@ func TestDecodeAudit5_0InvalidLog(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, gzipWriter.Close())
 
-	entries, err := decodeAuditJSON(zaptest.NewLogger(t), zippedBuffer)
+	entries, err := decodeAuditLogs(newTestGzipLeaser(t), zaptest.NewLogger(t), zippedBuffer)
 	assert.NoError(t, err)
 
 	require.Equal(t, []model.AuditLog{
@@ -663,7 +665,58 @@ func TestDecodeAudit5_0InvalidLog(t *testing.T) {
 }
 
 func TestDecodeAuditNotGzip(t *testing.T) {
-	entries, err := decodeAuditJSON(zaptest.NewLogger(t), bytes.NewBuffer([]byte("Not compressed log")))
+	entries, err := decodeAuditLogs(newTestGzipLeaser(t), zaptest.NewLogger(t), bytes.NewBuffer([]byte("Not compressed log")))
 	require.ErrorContains(t, err, "gzip: invalid header")
 	require.Nil(t, entries)
+}
+
+func TestDecodeLogsLeaserReusableAfterMalformedInput(t *testing.T) {
+	leaser := newTestGzipLeaser(t)
+	logger := zaptest.NewLogger(t)
+	badEntries, err := decodeLogs(leaser, logger, "4.2", bytes.NewBufferString("Not compressed log"))
+	require.ErrorContains(t, err, "gzip: invalid header")
+	require.Empty(t, badEntries)
+
+	b, err := os.ReadFile(filepath.Join("testdata", "logs", "sample-payloads", "4.2.log"))
+	require.NoError(t, err)
+
+	zippedBuffer := &bytes.Buffer{}
+	gzipWriter := gzip.NewWriter(zippedBuffer)
+
+	_, err = gzipWriter.Write(b)
+	require.NoError(t, err)
+	require.NoError(t, gzipWriter.Close())
+
+	entries, err := decodeLogs(leaser, logger, "4.2", zippedBuffer)
+	require.NoError(t, err)
+	require.Len(t, entries, 3)
+}
+
+func TestDecodeAuditLogsLeaserReusableAfterMalformedInput(t *testing.T) {
+	leaser := newTestGzipLeaser(t)
+	logger := zaptest.NewLogger(t)
+	badEntries, err := decodeAuditLogs(leaser, logger, bytes.NewBufferString("Not compressed log"))
+	require.ErrorContains(t, err, "gzip: invalid header")
+	require.Empty(t, badEntries)
+
+	b, err := os.ReadFile(filepath.Join("testdata", "logs", "sample-payloads", "4.2_audit.log"))
+	require.NoError(t, err)
+
+	zippedBuffer := &bytes.Buffer{}
+	gzipWriter := gzip.NewWriter(zippedBuffer)
+
+	_, err = gzipWriter.Write(b)
+	require.NoError(t, err)
+	require.NoError(t, gzipWriter.Close())
+
+	entries, err := decodeAuditLogs(leaser, logger, zippedBuffer)
+	require.NoError(t, err)
+	require.Len(t, entries, 3)
+}
+
+func newTestGzipLeaser(t *testing.T) xcompression.ReadLeaser {
+	t.Helper()
+	leaser, err := xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
+	require.NoError(t, err)
+	return leaser
 }

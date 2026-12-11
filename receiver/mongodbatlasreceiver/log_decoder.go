@@ -5,35 +5,41 @@ package mongodbatlasreceiver // import "github.com/open-telemetry/opentelemetry-
 
 import (
 	"bufio"
-	"compress/gzip"
 	"encoding/json"
 	"io"
 	"regexp"
 
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/mongodbatlasreceiver/internal/model"
 )
 
-func decodeLogs(logger *zap.Logger, clusterMajorVersion string, r io.Reader) ([]model.LogEntry, error) {
-	switch clusterMajorVersion {
-	case mongoDBMajorVersion4_2:
-		// 4.2 clusters use a console log format
-		return decode4_2(logger.Named("console_decoder"), r)
-	default:
-		// All other versions use JSON logging
-		return decodeJSON(logger.Named("json_decoder"), r)
-	}
+func decodeGzip[T any](leaser xcompression.ReadLeaser, source io.Reader, decode func(io.Reader) ([]T, error)) ([]T, error) {
+	var entries []T
+	err := leaser.LeaseReader(func(reader xcompression.ResettableReader) error {
+		if resetErr := reader.Reset(source); resetErr != nil {
+			return resetErr
+		}
+		defer reader.Close()
+		var decodeErr error
+		entries, decodeErr = decode(reader)
+		return decodeErr
+	})
+	return entries, err
+}
+
+func decodeLogs(leaser xcompression.ReadLeaser, logger *zap.Logger, clusterMajorVersion string, r io.Reader) ([]model.LogEntry, error) {
+	return decodeGzip(leaser, r, func(reader io.Reader) ([]model.LogEntry, error) {
+		if clusterMajorVersion == mongoDBMajorVersion4_2 {
+			return decode4_2(logger.Named("console_decoder"), reader)
+		}
+		return decodeJSON(logger.Named("json_decoder"), reader)
+	})
 }
 
 func decodeJSON(logger *zap.Logger, r io.Reader) ([]model.LogEntry, error) {
-	// Pass this into a gzip reader for decoding
-	gzipReader, err := gzip.NewReader(r)
-	if err != nil {
-		return nil, err
-	}
-
-	scanner := bufio.NewScanner(gzipReader)
+	scanner := bufio.NewScanner(r)
 	var entries []model.LogEntry
 	for {
 		if !scanner.Scan() {
@@ -56,13 +62,7 @@ func decodeJSON(logger *zap.Logger, r io.Reader) ([]model.LogEntry, error) {
 var mongo4_2LogRegex = regexp.MustCompile(`^(?P<timestamp>\S+)\s+(?P<severity>\w+)\s+(?P<component>[\w-]+)\s+\[(?P<context>\S+)\]\s+(?P<message>.*)$`)
 
 func decode4_2(logger *zap.Logger, r io.Reader) ([]model.LogEntry, error) {
-	// Pass this into a gzip reader for decoding
-	gzipReader, err := gzip.NewReader(r)
-	if err != nil {
-		return nil, err
-	}
-
-	scanner := bufio.NewScanner(gzipReader)
+	scanner := bufio.NewScanner(r)
 	var entries []model.LogEntry
 	for {
 		if !scanner.Scan() {
@@ -92,14 +92,14 @@ func decode4_2(logger *zap.Logger, r io.Reader) ([]model.LogEntry, error) {
 	}
 }
 
-func decodeAuditJSON(logger *zap.Logger, r io.Reader) ([]model.AuditLog, error) {
-	// Pass this into a gzip reader for decoding
-	gzipReader, err := gzip.NewReader(r)
-	if err != nil {
-		return nil, err
-	}
+func decodeAuditLogs(leaser xcompression.ReadLeaser, logger *zap.Logger, r io.Reader) ([]model.AuditLog, error) {
+	return decodeGzip(leaser, r, func(reader io.Reader) ([]model.AuditLog, error) {
+		return decodeAuditJSON(logger, reader)
+	})
+}
 
-	scanner := bufio.NewScanner(gzipReader)
+func decodeAuditJSON(logger *zap.Logger, r io.Reader) ([]model.AuditLog, error) {
+	scanner := bufio.NewScanner(r)
 	var entries []model.AuditLog
 	for {
 		if !scanner.Scan() {
