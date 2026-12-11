@@ -4,6 +4,6 @@ component: processor/verify
 
 note: Reject records with a repeated attribute key or map key, so a prepended duplicate can no longer pass verification.
 
-issues: [54349]
+issues: [54349,54339]
 
 change_logs: [user]
