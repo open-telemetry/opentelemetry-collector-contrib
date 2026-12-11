@@ -5,7 +5,6 @@ package common // import "github.com/open-telemetry/opentelemetry-collector-cont
 
 import (
 	"context"
-	"fmt"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -22,7 +21,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xspanlink/ottlspanlink"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/ottlfuncs"
 	xottlfuncs "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/xottl/ottlfuncs"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/metadata"
 )
 
 type TracesConsumer interface {
@@ -252,11 +250,6 @@ func convertSpanEventStatements(pc *ottl.ParserCollection[TracesConsumer], state
 }
 
 func convertSpanLinkStatements(pc *ottl.ParserCollection[TracesConsumer], statements ottl.StatementsGetter, parsedStatements []*ottl.Statement[*ottlspanlink.TransformContext]) (TracesConsumer, error) {
-	gate := metadata.ProcessorTransformEnableExperimentalFunctionsFeatureGate
-	if !gate.IsEnabled() {
-		return nil, fmt.Errorf("the spanlink context is experimental and requires the `%s` feature gate to be enabled", gate.ID())
-	}
-	pc.Settings().Logger.Warn("transform processor configuration uses the experimental spanlink context that is not covered by stability guarantees; its name, behavior, and fields may change or be removed")
 	contextStatements, err := toContextStatements(statements)
 	if err != nil {
 		return nil, err

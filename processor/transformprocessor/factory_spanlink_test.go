@@ -18,10 +18,12 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/metadata"
 )
 
+// experimentalContextsGateID is the pkg/ottl feature gate that experimental contexts require.
+const experimentalContextsGateID = "pkg.ottl.contexts.enableExperimental"
+
 func TestFactoryCreateSpanLinkProcessor(t *testing.T) {
-	gate := metadata.ProcessorTransformEnableExperimentalFunctionsFeatureGate
-	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), true))
-	t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), false)) })
+	require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, true))
+	t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, false)) })
 
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig().(*Config)
@@ -47,9 +49,8 @@ func TestFactoryCreateSpanLinkProcessor(t *testing.T) {
 }
 
 func Test_FactoryWithFunctions_CreateTraces_SpanLink(t *testing.T) {
-	gate := metadata.ProcessorTransformEnableExperimentalFunctionsFeatureGate
-	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), true))
-	t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), false)) })
+	require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, true))
+	t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, false)) })
 
 	tests := []struct {
 		name           string
@@ -102,4 +103,16 @@ func Test_FactoryWithFunctions_CreateTraces_SpanLink(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestConfigValidate_SpanLinkRequiresExperimentalContextsGate(t *testing.T) {
+	require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, false))
+
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	cfg.TraceStatements = []ContextStatements{{
+		Context:    ContextID("spanlink"),
+		Conditions: []string{`span.name == "operation"`},
+		Statements: []string{`set(attributes["checked"], true)`},
+	}}
+	require.ErrorContains(t, cfg.Validate(), experimentalContextsGateID)
 }

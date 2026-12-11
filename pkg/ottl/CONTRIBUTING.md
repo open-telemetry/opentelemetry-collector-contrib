@@ -68,6 +68,10 @@ An experimental function may be promoted once it meets the [promotion criteria](
 4. Move its documentation to the [standard functions README](./ottlfuncs/README.md) and remove the experimental note.
 5. Run `make update-ottl-signatures` from `pkg/ottl` and commit the updated golden file.
 
+## New Contexts
+
+New contexts start out experimental and live in an `x`-prefixed module under `contexts/`. A new context must pass `ottl.WithExperimentalContext[K](ContextName)` from its `NewParser`, so that every parser it creates rejects statements, conditions and value expressions unless the `pkg.ottl.contexts.enableExperimental` feature gate is enabled. Tests that parse with the context must enable that gate, for example with `testutil.SetFeatureGateForTest(t, metadata.PkgOttlContextsEnableExperimentalFeatureGate, true)`.
+
 ## New Values
 
 When adding new values to the grammar you must:

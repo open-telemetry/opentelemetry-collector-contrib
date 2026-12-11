@@ -97,6 +97,10 @@ The `pkg.ottl.enableDynamicMapKeys` feature gate controls whether the keys of [m
 
 The `pkg.ottl.otelcol.enableResourcePaths` feature gate controls whether OTTL statements and conditions may read the Collector's own telemetry resource through the [`otelcol.telemetry.resource` paths](contexts/ottlotelcol/README.md#paths). This gate is `alpha` and disabled by default; when disabled, statements and conditions that use `otelcol.telemetry.resource.*` paths fail to parse. The `otelcol.client` and `otelcol.grpc` paths are not affected.
 
+### `pkg.ottl.contexts.enableExperimental`
+
+The `pkg.ottl.contexts.enableExperimental` feature gate controls whether OTTL statements, conditions and value expressions may use experimental contexts, such as the [`spanlink` context](contexts/xspanlink/ottlspanlink/README.md). This gate is `alpha` and disabled by default; when disabled, parsing anything with an experimental context fails. Experimental functions are controlled by `pkg.ottl.functions.enableExperimental` instead.
+
 ## Benchmarks
 
 OTTL's performance under a realistic end-to-end pipeline is measured continuously through the

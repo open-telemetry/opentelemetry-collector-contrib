@@ -14,15 +14,15 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/common"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/metadata"
 )
 
+// experimentalContextsGateID is the pkg/ottl feature gate that experimental contexts require.
+const experimentalContextsGateID = "pkg.ottl.contexts.enableExperimental"
+
 func setExperimentalGate(t *testing.T, enabled bool) {
-	gate := metadata.ProcessorTransformEnableExperimentalFunctionsFeatureGate
-	original := gate.IsEnabled()
-	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), enabled))
+	require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, enabled))
 	t.Cleanup(func() {
-		require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), original))
+		require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, false))
 	})
 }
 
@@ -123,7 +123,7 @@ func Test_ProcessTraces_SpanLinkContextGate(t *testing.T) {
 
 	setExperimentalGate(t, false)
 	_, err := newSpanLinkProcessor(cs)
-	require.ErrorContains(t, err, metadata.ProcessorTransformEnableExperimentalFunctionsFeatureGate.ID())
+	require.ErrorContains(t, err, experimentalContextsGateID)
 
 	setExperimentalGate(t, true)
 	_, err = newSpanLinkProcessor(cs)
