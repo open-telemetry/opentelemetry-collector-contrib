@@ -867,3 +867,79 @@ func TestRetryWithVerificationAttrsReportsRetryError(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, reasonIntegrityMismatch, reason.Str())
 }
+
+func TestRepeatedKeyFailsVerification(t *testing.T) {
+	const (
+		viewer = `{"key":"role","value":{"stringValue":"viewer"}}`
+		admin  = `{"key":"role","value":{"stringValue":"admin"}}`
+		text   = `{"stringValue":"role granted"}`
+	)
+	kvlist := func(entries string) string {
+		return `{"kvlistValue":{"values":[` + entries + `]}}`
+	}
+	actor := func(entries string) string {
+		return `{"key":"actor","value":` + kvlist(entries) + `}`
+	}
+	tests := []struct {
+		name                   string
+		body, attrs            string
+		tamperBody, tamperAttr string
+		wantErr                string
+	}{
+		{
+			name: "attribute",
+			body: text, attrs: viewer,
+			tamperBody: text, tamperAttr: admin + "," + viewer,
+			wantErr: `duplicate attribute key "role"`,
+		},
+		{
+			name: "nested map",
+			body: text, attrs: actor(viewer),
+			tamperBody: text, tamperAttr: actor(admin + "," + viewer),
+			wantErr: `duplicate map key "role"`,
+		},
+		{
+			name: "map body",
+			body: kvlist(viewer), attrs: viewer,
+			tamperBody: kvlist(admin + "," + viewer), tamperAttr: viewer,
+			wantErr: `log record body: duplicate map key "role"`,
+		},
+	}
+
+	hmacKey := []byte("repeated-key")
+	p := newVerifyProc(t, &Config{FailureMode: failureModeStrict, VerificationProfile: "default"}, &staticProvider{hmacKey: hmacKey})
+	unmarshal := func(t *testing.T, body, attrs string) plog.Logs {
+		t.Helper()
+		ld, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs([]byte(`{"resourceLogs":[{"resource":{"attributes":[` +
+			`{"key":"` + attrIntegrityAlgorithm + `","value":{"stringValue":"` + algorithmHMACSHA256 + `"}}]},` +
+			`"scopeLogs":[{"logRecords":[{"body":` + body + `,"attributes":[` + attrs + `]}]}]}]}`))
+		require.NoError(t, err)
+		return ld
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			signed := unmarshal(t, tt.body, tt.attrs)
+			lr := signed.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+			payload, err := p.serializeLogRecord(lr)
+			require.NoError(t, err)
+			sig := hmacSign(t, hmacKey, payload)
+			lr.Attributes().PutStr(attrIntegrityValue, sig)
+			require.NoError(t, p.ConsumeLogs(t.Context(), signed))
+
+			tampered := unmarshal(t, tt.tamperBody, tt.tamperAttr)
+			lr = tampered.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+			lr.Attributes().PutStr(attrIntegrityValue, sig)
+
+			fail := p.verifyLogRecord(lr, algorithmHMACSHA256)
+			require.NotNil(t, fail)
+			assert.Equal(t, reasonSerializationError, fail.reason)
+			require.EqualError(t, fail.err, tt.wantErr)
+
+			err = p.ConsumeLogs(t.Context(), tampered)
+			require.Error(t, err)
+			assert.True(t, consumererror.IsPermanent(err))
+			assert.Contains(t, err.Error(), "verification failed for 1 log record(s)")
+		})
+	}
+}

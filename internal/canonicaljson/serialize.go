@@ -71,6 +71,7 @@ func (opts SerializeOptions) withDefaults() SerializeOptions {
 //   - Nesting depth exceeds MaxDepth
 //   - Serialized size exceeds MaxInputBytes
 //   - Invalid UTF-8 is encountered
+//   - An attribute key or a map key is repeated
 //   - JCS transformation fails
 func SerializeLogRecord(lr plog.LogRecord, opts SerializeOptions) ([]byte, error) {
 	opts = opts.withDefaults()
@@ -231,6 +232,10 @@ func putAttributes(data map[string]any, attributes pcommon.Map, opts SerializeOp
 		}
 
 		if err := checkUTF8(k, "attribute key"); err != nil {
+			attrErr = err
+			return false
+		}
+		if err := checkDuplicateKey(attrs, k, "attribute key"); err != nil {
 			attrErr = err
 			return false
 		}

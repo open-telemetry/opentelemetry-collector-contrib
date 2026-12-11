@@ -191,6 +191,11 @@ identical canonical JSON.
 Serialization fails with a hard error if the total pre-JCS JSON size exceeds
 2 MiB or the attribute nesting depth exceeds 128 levels.
 
+Serialization also fails if an attribute key or a map key is repeated, in the
+record attributes, in a nested map or in a map body. The signed payload holds
+one entry per key, so a record with a repeated key fails verification with
+`serialization_error`, whichever entry was signed.
+
 > **Note on certificate expiry:** The verifier does not reject expired certificates.
 > Signatures made by an expired certificate still verify successfully, which is
 > intentional for long-term audit log verification. Expiry enforcement, if needed,

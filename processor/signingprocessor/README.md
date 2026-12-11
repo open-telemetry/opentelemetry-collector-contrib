@@ -200,6 +200,11 @@ Serialization fails when one of these strings is not valid UTF-8:
 `json.Marshal` replaces each invalid byte with U+FFFD.
 Then two records that differ only in those bytes share one signature.
 
+Serialization fails when an attribute key or a map key is repeated, in the
+attributes of a log record, span, span event or span link, in a nested map, or
+in a map body. A JSON object holds one entry for each key.
+Then the signature does not cover the other entries of a repeated key.
+
 ## Example configuration
 
 When the pipeline signal is traces, the same processor signs each span.

@@ -50,6 +50,10 @@ func valueToInterface(v pcommon.Value, depth, maxDepth int) (any, error) {
 				mapErr = err
 				return false
 			}
+			if err := checkDuplicateKey(m, k, "map key"); err != nil {
+				mapErr = err
+				return false
+			}
 			converted, err := valueToInterface(val, depth+1, maxDepth)
 			if err != nil {
 				mapErr = err
