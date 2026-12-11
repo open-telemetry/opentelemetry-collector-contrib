@@ -181,7 +181,7 @@ linters:
       # Factories receive their own config type.
       - linters:
           - forcetypeassert
-        source: ([A-Za-z0-9_]*[cC]fg|[A-Za-z0-9_]*[cC]onfig|Config\(\))\.\(\*?([A-Za-z0-9_]+\.)?[A-Za-z0-9_]*Config\)
+        source: \.\(\*?([A-Za-z0-9_]+\.)?Config\)|([A-Za-z0-9_]*([cC]fg|[cC]onf|[cC]onfig)|Config\(\))\.\(\*?([A-Za-z0-9_]+\.)?[A-Za-z0-9_]*Config\)
       # Existing violations; remove entries as fixed.
       - linters:
           - forcetypeassert
