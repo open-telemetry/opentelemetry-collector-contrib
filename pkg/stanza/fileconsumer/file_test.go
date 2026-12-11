@@ -1639,7 +1639,6 @@ func TestReadGzipCompressedLogsFromEnd(t *testing.T) {
 
 func TestArchive(t *testing.T) {
 	t.Parallel()
-	persister := testutil.NewUnscopedMockPersister()
 
 	tempDir := t.TempDir()
 	cfg := NewConfig().includeDir(tempDir)
@@ -1652,13 +1651,11 @@ func TestArchive(t *testing.T) {
 	require.NoError(t, temp.Close())
 
 	operator, sink := testManager(t, cfg)
-	operator.persister = persister
-	operator.instantiateTracker(t.Context(), persister)
 	operator.poll(t.Context())
 
 	archiveFile := func(path string) {
 		require.NoError(t, os.Remove(path))
-		// Allow one poll to close the reader and three more to move its metadata into the archive.
+		// Poll until the closed reader ages out of the three known-files generations into the archive
 		for range 4 {
 			operator.poll(t.Context())
 		}
