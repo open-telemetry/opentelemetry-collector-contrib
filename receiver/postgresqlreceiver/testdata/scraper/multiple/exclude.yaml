@@ -108,7 +108,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{event}"
           - description: Configured maximum number of client connections allowed
             gauge:
               dataPoints:
@@ -173,7 +173,7 @@ resourceMetrics:
                 - asInt: "3"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{process}"
           - description: The number of commits.
             name: postgresql.commits
             sum:
@@ -183,7 +183,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{commit}"
           - description: The database disk usage.
             name: postgresql.db_size
             sum:
@@ -202,7 +202,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{rollback}"
           - description: Number of user tables in a database.
             name: postgresql.table.count
             sum:
@@ -239,7 +239,7 @@ resourceMetrics:
                 - asInt: "4"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{process}"
           - description: The number of commits.
             name: postgresql.commits
             sum:
@@ -249,7 +249,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{commit}"
           - description: The database disk usage.
             name: postgresql.db_size
             sum:
@@ -268,7 +268,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{rollback}"
           - description: Number of user tables in a database.
             name: postgresql.table.count
             sum:
@@ -362,7 +362,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{block}"
           - description: The number of db row operations.
             name: postgresql.operations
             sum:
@@ -397,7 +397,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of rows in the database.
             name: postgresql.rows
             sum:
@@ -417,7 +417,7 @@ resourceMetrics:
                         stringValue: live
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{row}"
           - description: Total disk space used by a table, including its indexes and TOAST data.
             name: postgresql.table.size
             sum:
@@ -521,7 +521,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{block}"
           - description: The number of db row operations.
             name: postgresql.operations
             sum:
@@ -556,7 +556,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of rows in the database.
             name: postgresql.rows
             sum:
@@ -576,7 +576,7 @@ resourceMetrics:
                         stringValue: live
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{row}"
           - description: Total disk space used by a table, including its indexes and TOAST data.
             name: postgresql.table.size
             sum:
@@ -680,7 +680,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{block}"
           - description: The number of db row operations.
             name: postgresql.operations
             sum:
@@ -715,7 +715,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of rows in the database.
             name: postgresql.rows
             sum:
@@ -735,7 +735,7 @@ resourceMetrics:
                         stringValue: live
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{row}"
           - description: Total disk space used by a table, including its indexes and TOAST data.
             name: postgresql.table.size
             sum:
@@ -839,7 +839,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{block}"
           - description: The number of db row operations.
             name: postgresql.operations
             sum:
@@ -874,7 +874,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of rows in the database.
             name: postgresql.rows
             sum:
@@ -894,7 +894,7 @@ resourceMetrics:
                         stringValue: live
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{row}"
           - description: Total disk space used by a table, including its indexes and TOAST data.
             name: postgresql.table.size
             sum:

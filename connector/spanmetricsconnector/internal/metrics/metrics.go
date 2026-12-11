@@ -8,9 +8,10 @@ import (
 	"sort"
 	"time"
 
-	"github.com/lightstep/go-expohisto/structure"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto/structure"
 )
 
 // https://github.com/open-telemetry/opentelemetry-go/blob/3ae002c3caf3e44387f0554dfcbbde2c5aab7909/sdk/metric/internal/aggregate/limit.go#L11C36-L11C50
@@ -317,7 +318,7 @@ func (m *exponentialHistogramMetrics) BuildMetrics(
 	m.zeroed, m.pending = m.pending, m.zeroed
 }
 
-// expoHistToExponentialDataPoint copies `lightstep/go-expohisto` structure.Histogram to
+// expoHistToExponentialDataPoint copies `pkg/expohisto` structure.Histogram to
 // pmetric.ExponentialHistogramDataPoint
 func expoHistToExponentialDataPoint(agg *structure.Histogram[float64], dp pmetric.ExponentialHistogramDataPoint) {
 	dp.SetCount(agg.Count())
