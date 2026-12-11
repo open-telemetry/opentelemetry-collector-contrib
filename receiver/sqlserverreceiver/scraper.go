@@ -66,8 +66,9 @@ func queryContext(ctx context.Context, timeout time.Duration) (context.Context, 
 }
 
 // deadlineClient reports a query that ended because its context was done. The driver
-// stops reading rows at that point without returning an error, so the rows read so far
-// may be incomplete and are dropped.
+// stops reading rows at that point without returning an error, so this client adds a
+// partial-scrape error. The rows read before the deadline are returned with that error:
+// log queries export them, and metric queries return the error before using them.
 type deadlineClient struct {
 	inner sqlquery.DbClient
 }
