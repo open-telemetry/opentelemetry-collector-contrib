@@ -65,6 +65,32 @@ env:
 
 This spec-determined value would then be available via the `${env:K8S_NODE_NAME}` usage in the observer configuration.
 
+## Security considerations
+
+The endpoints produced by this observer carry data that is set by whoever can create or edit the corresponding
+Kubernetes resources, and the [receiver creator](../../../receiver/receivercreator/README.md#security-considerations)
+can use that data when creating receivers:
+
+| Endpoint type                      | Data set by resource authors                                                                                        |
+|------------------------------------|---------------------------------------------------------------------------------------------------------------------|
+| `pod`, `port`, `pod.container`     | Pod labels and annotations, container names, images, and declared ports                                             |
+| `k8s.service`                      | Service labels, annotations, name, and namespace                                                                    |
+| `k8s.ingress`                      | Ingress labels and annotations, and the `host` and `path` of each rule, which are used to build the endpoint target |
+| `k8s.node`                         | Node labels and annotations. Node addresses are reported by the kubelet.                                            |
+
+Steps to consider when configuring this observer:
+
+- Limit who can create and update pods, services, and ingresses (and who can change their labels and annotations) in the
+  namespaces being observed, using Kubernetes RBAC.
+- Use the `namespaces` setting to observe only the namespaces whose workloads are expected to be discovered, and
+  `node` to limit pods and nodes to the node where the Collector runs.
+- Enable `observe_ingresses`, `observe_services`, and `observe_nodes` only when they are needed.
+- When using receiver creator rules for `k8s.ingress` endpoints, keep in mind that the ingress `host` and `path` come
+  from the ingress resource. Consider restricting the rule, for example by namespace or label, to ingresses managed by
+  trusted users.
+- If annotation-based [hints](../../../receiver/receivercreator/README.md#generate-receiver-configurations-from-provided-hints)
+  are enabled in the receiver creator, see the guidance on who should be allowed to set the hint annotations.
+
 ## Compatibility
 
 ### Kubernetes Versions
