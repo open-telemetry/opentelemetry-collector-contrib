@@ -221,6 +221,10 @@ type Supervisor struct {
 	// at least once.
 	initialOpampConnSuccess atomic.Bool
 
+	// usingStartupFallback indicates whether the Collector is currently running
+	// with the startup fallback configuration.
+	usingStartupFallback atomic.Bool
+
 	// extensions hosts configured supervisor extensions. nil when none are configured.
 	extensions *extensions.Extensions
 
@@ -1076,6 +1080,15 @@ func (*Supervisor) getHeadersFromSettings(protoHeaders *protobufs.Headers) http.
 
 func (s *Supervisor) onConnect(ctx context.Context) {
 	s.telemetrySettings.Logger.Info("Connected to the OpAMP server.")
+
+	if s.keepStartupFallback() {
+		// Keep running the startup fallback config until the server sends a
+		// non-empty remote config, see composeMergedConfig.
+		s.initialOpampConnSuccess.Store(true)
+		s.telemetrySettings.Logger.Info("Keeping startup fallback configuration until a remote configuration is received.")
+		return
+	}
+
 	s.metrics.SetCollectorFallbackStatus(ctx, false)
 
 	if s.initialOpampConnSuccess.Load() {
@@ -1557,9 +1570,11 @@ func (s *Supervisor) loadAndWriteInitialMergedConfig() error {
 		if err != nil {
 			return fmt.Errorf("could not switch to fallback config: %w", err)
 		}
+		s.usingStartupFallback.Store(true)
 		s.metrics.SetCollectorFallbackStatus(s.runCtx, true)
 		return nil
 	}
+	s.usingStartupFallback.Store(false)
 
 	// load the last received remote config
 	s.loadRemoteConfig()
@@ -1727,8 +1742,32 @@ func (s *Supervisor) hasPersistedRemoteConfig() bool {
 	if !s.config.Capabilities.AcceptsRemoteConfig {
 		return false
 	}
+	if s.config.Agent.KeepStartupFallbackUntilRemoteConfig {
+		// An empty remote config does not replace the startup fallback, so it
+		// must not prevent the fallback from being used on the next start.
+		remoteConfig, err := s.loadPersistedRemoteConfig(lastRecvRemoteConfigFile)
+		return err == nil && hasRemoteConfigContent(remoteConfig)
+	}
 	_, err := os.Stat(filepath.Join(s.config.Storage.Directory, lastRecvRemoteConfigFile))
 	return err == nil
+}
+
+// hasRemoteConfigContent returns true if the remote config contains at least one
+// config file with a non-blank body. Some OpAMP servers send a config map with a
+// single empty entry when no configuration is assigned to the agent.
+func hasRemoteConfigContent(remoteConfig *protobufs.AgentRemoteConfig) bool {
+	for _, cfg := range remoteConfig.GetConfig().GetConfigMap() {
+		if len(bytes.TrimSpace(cfg.GetBody())) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// keepStartupFallback returns true if the startup fallback configuration is
+// active and must be kept until a non-empty remote configuration is received.
+func (s *Supervisor) keepStartupFallback() bool {
+	return s.config.Agent.KeepStartupFallbackUntilRemoteConfig && s.usingStartupFallback.Load()
 }
 
 // loadLastReceivedOwnTelemetryConfig loads the last received own telemetry config from file if the capability is supported.
@@ -1893,11 +1932,23 @@ func (s *Supervisor) setupOwnTelemetry(_ context.Context, settings *protobufs.Co
 // 2) the own metrics config section
 // 3) the local override config that is hard-coded in the Supervisor.
 func (s *Supervisor) composeMergedConfig(incomingConfig *protobufs.AgentRemoteConfig) (configChanged bool, err error) {
+	hasIncomingConfigMap := len(incomingConfig.GetConfig().GetConfigMap()) != 0
+
+	if s.keepStartupFallback() {
+		if !hasRemoteConfigContent(incomingConfig) {
+			// No usable remote config yet: recompose the fallback config so that
+			// updates to the OpAMP extension and own telemetry sections are applied.
+			return s.composeFallbackConfig()
+		}
+		s.telemetrySettings.Logger.Info("Received remote configuration, leaving startup fallback configuration.")
+		s.usingStartupFallback.Store(false)
+		s.metrics.SetCollectorFallbackStatus(s.runCtx, false)
+	}
+
 	conf := confmap.New()
 
 	configFiles := s.addSpecialConfigFiles()
 
-	hasIncomingConfigMap := len(incomingConfig.GetConfig().GetConfigMap()) != 0
 	if s.config.Capabilities.AcceptsRemoteConfig && !hasIncomingConfigMap {
 		// Add noop pipeline
 		var noopConfig []byte
