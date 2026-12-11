@@ -181,7 +181,7 @@ linters:
       # Factories receive their own config type.
       - linters:
           - forcetypeassert
-        source: \.\(\*([A-Za-z0-9_]+\.)?Config\)
+        source: ([A-Za-z0-9_]*[cC]fg|[A-Za-z0-9_]*[cC]onfig|Config\(\))\.\(\*?([A-Za-z0-9_]+\.)?[A-Za-z0-9_]*Config\)
       # Existing violations; remove entries as fixed.
       - linters:
           - forcetypeassert
@@ -329,9 +329,6 @@ linters:
         path: ^internal/otelarrow/
       - linters:
           - forcetypeassert
-        path: ^pkg/datadog/
-      - linters:
-          - forcetypeassert
         path: ^pkg/ottl/
       - linters:
           - forcetypeassert
@@ -374,9 +371,6 @@ linters:
         path: ^processor/remotetapprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/resourcedetectionprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/schemaprocessor/
       - linters:
           - forcetypeassert
@@ -413,9 +407,6 @@ linters:
         path: ^receiver/faroreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/filelogreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/filestatsreceiver/
       - linters:
           - forcetypeassert
@@ -429,9 +420,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/jaegerreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/journaldreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/k8sclusterreceiver/
@@ -450,9 +438,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/mysqlreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/namedpipereceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/natsreceiver/
@@ -483,15 +468,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/stefreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/syslogreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/tcplogreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/udplogreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/vcenterreceiver/
