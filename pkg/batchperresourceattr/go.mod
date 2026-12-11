@@ -6,10 +6,10 @@ require (
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/client v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/consumer v1.73.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/consumer/consumertest v0.167.0
-	go.opentelemetry.io/collector/consumer/xconsumer v0.167.0
+	go.opentelemetry.io/collector/consumer/consumertest v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/consumer/xconsumer v0.167.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/pdata v1.73.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/pdata/pprofile v0.167.0
+	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261210221126-e13c5f55ef80
 	go.uber.org/goleak v1.3.0
 	go.uber.org/multierr v1.11.0
 )
