@@ -134,8 +134,7 @@ func (e *expandError) Unwrap() error {
 
 // expandErrorAt records that err occurred below the config element elem.
 func expandErrorAt(err error, elem string) error {
-	var expandErr *expandError
-	if errors.As(err, &expandErr) {
+	if expandErr, ok := errors.AsType[*expandError](err); ok {
 		expandErr.path = append(expandErr.path, elem)
 	}
 	return err
