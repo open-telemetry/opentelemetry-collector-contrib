@@ -15,10 +15,12 @@ import (
 
 	"go.mongodb.org/atlas/mongodbatlas"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/consumer"
 	rcvr "go.opentelemetry.io/collector/receiver"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/mongodbatlasreceiver/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/mongodbatlasreceiver/internal/model"
 )
@@ -26,6 +28,7 @@ import (
 const mongoDBMajorVersion4_2 = "4.2"
 
 type logsReceiver struct {
+	gzipLeaser  xcompression.ReadLeaser
 	log         *zap.Logger
 	cfg         *Config
 	client      *internal.MongoDBAtlasClient
@@ -54,7 +57,13 @@ func newMongoDBAtlasLogsReceiver(settings rcvr.Settings, cfg *Config, consumer c
 		p.ProjectConfig.populateIncludesAndExcludes()
 	}
 
+	gzipLeaser, err := xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
+	if err != nil {
+		return nil, err
+	}
+
 	return &logsReceiver{
+		gzipLeaser:  gzipLeaser,
 		log:         settings.Logger,
 		cfg:         cfg,
 		client:      client,
@@ -225,7 +234,7 @@ func (s *logsReceiver) getHostLogs(groupID, hostname, logName, clusterMajorVersi
 		return nil, err
 	}
 
-	return decodeLogs(s.log, clusterMajorVersion, buf)
+	return decodeLogs(s.gzipLeaser, s.log, clusterMajorVersion, buf)
 }
 
 func (s *logsReceiver) getHostAuditLogs(groupID, hostname, logName string) ([]model.AuditLog, error) {
@@ -235,7 +244,7 @@ func (s *logsReceiver) getHostAuditLogs(groupID, hostname, logName string) ([]mo
 		return nil, err
 	}
 
-	return decodeAuditJSON(s.log, buf)
+	return decodeAuditLogs(s.gzipLeaser, s.log, buf)
 }
 
 func (s *logsReceiver) collectLogs(pc projectContext, hostname, logName string, clusterInfo clusterInfo) {

@@ -10,10 +10,12 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.mongodb.org/atlas v0.38.0
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componentstatus v0.167.0
+	go.opentelemetry.io/collector/config/configcompression v1.73.0
 	go.opentelemetry.io/collector/config/configopaque v1.73.0
 	go.opentelemetry.io/collector/config/configretry v1.73.0
 	go.opentelemetry.io/collector/config/configtls v1.73.0
@@ -43,6 +45,8 @@ require (
 	go.opentelemetry.io/collector/scraper/scraperhelper v0.167.0
 	go.opentelemetry.io/collector/strmatch v0.167.0
 )
+
+require github.com/pierrec/lz4 v2.6.1+incompatible // indirect
 
 require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
@@ -84,7 +88,6 @@ require (
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/collector/client v1.73.0 // indirect
 	go.opentelemetry.io/collector/config/configauth v1.73.0 // indirect
-	go.opentelemetry.io/collector/config/configcompression v1.73.0 // indirect
 	go.opentelemetry.io/collector/config/configmiddleware v1.73.0 // indirect
 	go.opentelemetry.io/collector/consumer/consumererror v0.167.0 // indirect
 	go.opentelemetry.io/collector/consumer/xconsumer v0.167.0 // indirect
@@ -133,3 +136,5 @@ replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden => ../../pkg/golden
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/semconvtest => ../../pkg/semconvtest
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression => ../../pkg/xcompression
