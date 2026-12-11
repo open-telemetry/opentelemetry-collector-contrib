@@ -967,6 +967,103 @@ func (ms *PostgresqlReplicationDataDelayMetricConfig) Validate() error {
 	return nil
 }
 
+// PostgresqlReplicationLsnDelayMetricAttributeKey specifies the key of an attribute for the postgresql.replication.lsn.delay metric.
+type PostgresqlReplicationLsnDelayMetricAttributeKey string
+
+const (
+	PostgresqlReplicationLsnDelayMetricAttributeKeyReplicationClient          PostgresqlReplicationLsnDelayMetricAttributeKey = "replication_client"
+	PostgresqlReplicationLsnDelayMetricAttributeKeyPostgresqlReplicationStage PostgresqlReplicationLsnDelayMetricAttributeKey = "postgresql.replication.stage"
+)
+
+// PostgresqlReplicationLsnDelayMetricConfig provides config for the postgresql.replication.lsn.delay metric.
+type PostgresqlReplicationLsnDelayMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                            `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlReplicationLsnDelayMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlReplicationLsnDelayMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlReplicationLsnDelayMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlReplicationLsnDelayMetricAttributeKeyReplicationClient, PostgresqlReplicationLsnDelayMetricAttributeKeyPostgresqlReplicationStage:
+		default:
+			return fmt.Errorf("metric postgresql.replication.lsn.delay doesn't have an attribute %v, valid attributes: [replication_client, postgresql.replication.stage]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// PostgresqlReplicationXminAgeMetricAttributeKey specifies the key of an attribute for the postgresql.replication.xmin.age metric.
+type PostgresqlReplicationXminAgeMetricAttributeKey string
+
+const (
+	PostgresqlReplicationXminAgeMetricAttributeKeyReplicationClient PostgresqlReplicationXminAgeMetricAttributeKey = "replication_client"
+)
+
+// PostgresqlReplicationXminAgeMetricConfig provides config for the postgresql.replication.xmin.age metric.
+type PostgresqlReplicationXminAgeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                           `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlReplicationXminAgeMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlReplicationXminAgeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlReplicationXminAgeMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlReplicationXminAgeMetricAttributeKeyReplicationClient:
+		default:
+			return fmt.Errorf("metric postgresql.replication.xmin.age doesn't have an attribute %v, valid attributes: [replication_client]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
 // PostgresqlRollbacksMetricAttributeKey specifies the key of an attribute for the postgresql.rollbacks metric.
 type PostgresqlRollbacksMetricAttributeKey string
 
@@ -1981,6 +2078,8 @@ type MetricsConfig struct {
 	PostgresqlQueryConflicts           PostgresqlQueryConflictsMetricConfig           `mapstructure:"postgresql.query.conflicts"`
 	PostgresqlQueryExecutionTime       PostgresqlQueryExecutionTimeMetricConfig       `mapstructure:"postgresql.query.execution.time"`
 	PostgresqlReplicationDataDelay     PostgresqlReplicationDataDelayMetricConfig     `mapstructure:"postgresql.replication.data_delay"`
+	PostgresqlReplicationLsnDelay      PostgresqlReplicationLsnDelayMetricConfig      `mapstructure:"postgresql.replication.lsn.delay"`
+	PostgresqlReplicationXminAge       PostgresqlReplicationXminAgeMetricConfig       `mapstructure:"postgresql.replication.xmin.age"`
 	PostgresqlRollbacks                PostgresqlRollbacksMetricConfig                `mapstructure:"postgresql.rollbacks"`
 	PostgresqlRows                     PostgresqlRowsMetricConfig                     `mapstructure:"postgresql.rows"`
 	PostgresqlSequentialScans          PostgresqlSequentialScansMetricConfig          `mapstructure:"postgresql.sequential_scans"`
@@ -2107,6 +2206,16 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategyAvg,
 			EnabledAttributes:   []PostgresqlReplicationDataDelayMetricAttributeKey{PostgresqlReplicationDataDelayMetricAttributeKeyReplicationClient},
+		},
+		PostgresqlReplicationLsnDelay: PostgresqlReplicationLsnDelayMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []PostgresqlReplicationLsnDelayMetricAttributeKey{PostgresqlReplicationLsnDelayMetricAttributeKeyReplicationClient, PostgresqlReplicationLsnDelayMetricAttributeKeyPostgresqlReplicationStage},
+		},
+		PostgresqlReplicationXminAge: PostgresqlReplicationXminAgeMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []PostgresqlReplicationXminAgeMetricAttributeKey{PostgresqlReplicationXminAgeMetricAttributeKeyReplicationClient},
 		},
 		PostgresqlRollbacks: PostgresqlRollbacksMetricConfig{
 			Enabled:             true,
