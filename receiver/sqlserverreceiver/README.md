@@ -108,6 +108,8 @@ A query that reaches its timeout is cancelled on the server and its run fails wi
 
 The following settings are optional:
 - `collection_interval` (default = `10s`): The interval at which metrics should be emitted by this receiver.
+- `timeout` (optional, default = `0s`): The maximum duration of one whole scrape of this receiver, covering all of its metric queries in that collection tick. `0s` means no limit. When the limit is reached, the query running at that moment is cancelled, and any metric query that has not started yet fails straight away. One slow query can therefore cause the rest of that tick to fail. To limit one metric query without affecting the others, use `query_timeout`.
+- `query_timeout` (optional, default = `0s`): The maximum duration of one metric query. `0s` means no limit. When the limit is reached, that query is cancelled on the server and its partial rows are dropped. The other metric queries in the same tick are not affected.
 - `instance_name` (optional): The instance name identifies the specific SQL Server instance being monitored.
   It is only used when collecting Windows performance counters, where it selects the
   `MSSQL$<instance_name>` counter objects and sets the `sqlserver.instance.name` and
