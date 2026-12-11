@@ -125,6 +125,7 @@ func divideAndSubPolicyRates(subs []AndSubPolicyCfg, numShards uint32) []AndSubP
 	out := slices.Clone(subs)
 	for i := range out {
 		divideSharedPolicyRates(&out[i].sharedPolicyCfg, numShards)
+		divideSharedPolicyRates(&out[i].NotCfg.SubPolicy.sharedPolicyCfg, numShards)
 	}
 	return out
 }
