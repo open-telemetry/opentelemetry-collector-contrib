@@ -5,7 +5,6 @@ package awsfirehosereceiver // import "github.com/open-telemetry/opentelemetry-c
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -21,8 +20,11 @@ import (
 	jsoniter "github.com/json-iterator/go"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/receiver"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
 
 const (
@@ -50,7 +52,7 @@ type firehoseConsumer interface {
 
 // nextRecordFunc is a function provided to consumers for obtaining the
 // next record to consume. The function returns (nil, io.EOF) when there
-// are no more records.
+// are no more records. The returned slice is only valid until the next call.
 type nextRecordFunc func() ([]byte, error)
 
 // firehoseReceiver
@@ -68,6 +70,21 @@ type firehoseReceiver struct {
 	// consumer is the firehoseConsumer to use to process/send
 	// the records in each request.
 	consumer firehoseConsumer
+	// reader decompresses gzip-compressed records.
+	reader xcompression.Reader
+}
+
+func newFirehoseReceiver(set receiver.Settings, config *Config, consumer firehoseConsumer) (*firehoseReceiver, error) {
+	reader, err := xcompression.NewReaderFactory().NewReader(configcompression.TypeGzip, configcompression.CompressionParams{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gzip reader: %w", err)
+	}
+	return &firehoseReceiver{
+		settings: set,
+		config:   config,
+		consumer: consumer,
+		reader:   reader,
+	}, nil
 }
 
 // The firehoseRequest is the format of the received request body.
@@ -204,6 +221,7 @@ func (fmr *firehoseReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	var recordIndex int
 	var recordBuf []byte
+	var decompressed bytes.Buffer
 	nextRecord := func() ([]byte, error) {
 		if recordIndex == len(fr.Records) {
 			return nil, io.EOF
@@ -217,11 +235,11 @@ func (fmr *firehoseReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return nil, fmt.Errorf("unable to base64 decode the record at index %d: %w", recordIndex-1, decodeErr)
 		}
 
-		recordBuf, decodeErr = gunzipRecordIfNeeded(recordBuf)
+		out, decodeErr := fmr.gunzipRecordIfNeeded(&decompressed, recordBuf)
 		if decodeErr != nil {
 			return nil, fmt.Errorf("unable to decompress the record at index %d: %w", recordIndex-1, decodeErr)
 		}
-		return recordBuf, nil
+		return out, nil
 	}
 
 	statusCode, err := fmr.consumer.Consume(ctx, nextRecord, commonAttributes)
@@ -282,23 +300,18 @@ func (fmr *firehoseReceiver) sendResponse(w http.ResponseWriter, requestID strin
 	}
 }
 
-func gunzipRecordIfNeeded(record []byte) ([]byte, error) {
+// gunzipRecordIfNeeded decompresses a gzip record into dst, which is reset first.
+func (fmr *firehoseReceiver) gunzipRecordIfNeeded(dst *bytes.Buffer, record []byte) ([]byte, error) {
 	if len(record) < 2 || record[0] != 0x1f || record[1] != 0x8b {
 		return record, nil
 	}
 
-	reader, err := gzip.NewReader(bytes.NewReader(record))
-	if err != nil {
-		return nil, err
-	}
-	defer reader.Close()
-
-	decompressed, err := io.ReadAll(reader)
-	if err != nil {
+	dst.Reset()
+	if _, err := fmr.reader.DecompressBytes(dst, record); err != nil {
 		return nil, err
 	}
 
-	return decompressed, nil
+	return dst.Bytes(), nil
 }
 
 // loadEncodingExtension tries to load an available extension for the given encoding.
