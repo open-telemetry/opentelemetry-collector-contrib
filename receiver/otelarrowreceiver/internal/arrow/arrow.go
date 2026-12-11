@@ -751,7 +751,23 @@ func (r *receiverStream) flushSender(serverStream anyStreamServer, recvWG *sync.
 	recvWG.Wait()
 
 	// wait for all responses to be sent
-	r.inFlightWG.Wait()
+	inFlightDone := make(chan struct{})
+	go func() {
+		r.inFlightWG.Wait()
+		close(inFlightDone)
+	}()
+
+	// keep sending so in-flight requests can reply while pendingCh is full
+	for flushing := true; flushing; {
+		select {
+		case resp := <-pendingCh:
+			if err := r.sendOne(serverStream, resp); err != nil {
+				return err
+			}
+		case <-inFlightDone:
+			flushing = false
+		}
+	}
 
 	for {
 		select {

@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -277,6 +278,40 @@ func TestUploadFile(t *testing.T) {
 		require.NoError(t, errStart)
 		err := gcsExporter.uploadFile(t.Context(), []byte("test content"), "")
 		require.NoError(t, err)
+	})
+
+	t.Run("invalid object name is a permanent error", func(t *testing.T) {
+		err := gcsExporter.uploadFile(t.Context(), []byte("test content"), "poison-\xff")
+		require.Error(t, err)
+		require.True(t, consumererror.IsPermanent(err), "expected permanent error, got: %v", err)
+	})
+
+	t.Run("canceled context is not a permanent error", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := gcsExporter.uploadFile(ctx, []byte("test content"), "")
+		require.Error(t, err)
+		require.False(t, consumererror.IsPermanent(err), "context errors must stay retryable, got: %v", err)
+	})
+
+	t.Run("server rejection (403) reported on close is a permanent error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/upload/") {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"name": uploadBucketName})
+		}))
+		defer server.Close()
+		t.Setenv("STORAGE_EMULATOR_HOST", server.Listener.Addr().String())
+		missing := newTestGCSExporter(t, &Config{
+			Bucket:   bucketConfig{Name: uploadBucketName},
+			Encoding: &id,
+		})
+		require.NoError(t, missing.Start(t.Context(), mHost))
+		err := missing.uploadFile(t.Context(), []byte("test content"), "")
+		require.Error(t, err)
+		require.True(t, consumererror.IsPermanent(err), "expected permanent error, got: %v", err)
 	})
 }
 
@@ -607,6 +642,8 @@ func TestConsumeLogs(t *testing.T) {
 
 			if tt.expectsConsumeErr != "" {
 				require.ErrorContains(t, err, tt.expectsConsumeErr)
+				// Marshal errors depend only on the data, so retrying cannot help.
+				require.True(t, consumererror.IsPermanent(err), "expected permanent error, got: %v", err)
 			} else {
 				require.NoError(t, err)
 			}
