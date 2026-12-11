@@ -77,7 +77,7 @@ func TestSort(t *testing.T) {
 			},
 			regex:           `(?P<num>[a-z0-9]{2}).*log`,
 			values:          []string{"bb.log", "66.log", "aa.log", "zz.log", "44.log"},
-			expectApplyErr:  "strconv.Atoi: parsing \"zz\": invalid syntax; strconv.Atoi: parsing \"aa\": invalid syntax; strconv.Atoi: parsing \"bb\": invalid syntax",
+			expectApplyErr:  "strconv.Atoi: parsing \"bb\": invalid syntax; strconv.Atoi: parsing \"aa\": invalid syntax; strconv.Atoi: parsing \"zz\": invalid syntax",
 			expectAscending: []string{"44.log", "66.log"},
 		},
 		{
@@ -111,7 +111,7 @@ func TestSort(t *testing.T) {
 			},
 			regex:           `(?P<time>[0-9a-z]+).*log`,
 			values:          []string{"2023020xyz611.log", "2023020612.log", "2023asdf020610.log", "2023020609.log"},
-			expectApplyErr:  "parsing time \"2023asdf020610\" as \"%Y%m%d%H\": cannot parse \"asdf020610\" as \"%m\"; parsing time \"2023020xyz611\" as \"%Y%m%d%H\": cannot parse \"xyz611\" as \"%H\"",
+			expectApplyErr:  "parsing time \"2023020xyz611\" as \"%Y%m%d%H\": cannot parse \"xyz611\" as \"%H\"; parsing time \"2023asdf020610\" as \"%Y%m%d%H\": cannot parse \"asdf020610\" as \"%m\"",
 			expectAscending: []string{"2023020609.log", "2023020612.log"},
 		},
 		{
@@ -146,7 +146,7 @@ func TestSort(t *testing.T) {
 			},
 			regex:           `(?P<num>[a-z0-9]{2}).*log`,
 			values:          []string{"bb.log", "aa.log", "zz.log"},
-			expectApplyErr:  "strconv.Atoi: parsing \"zz\": invalid syntax; strconv.Atoi: parsing \"aa\": invalid syntax; strconv.Atoi: parsing \"bb\": invalid syntax",
+			expectApplyErr:  "strconv.Atoi: parsing \"bb\": invalid syntax; strconv.Atoi: parsing \"aa\": invalid syntax; strconv.Atoi: parsing \"zz\": invalid syntax",
 			expectAscending: []string{},
 		},
 	}
@@ -255,4 +255,12 @@ func TestMTimeFilter(t *testing.T) {
 			require.Equal(t, tc.expect, relativeResult)
 		})
 	}
+}
+
+func TestSortSkipsInvalidFirstKeyBeforeTopN(t *testing.T) {
+	order, err := SortNumeric("num", true)
+	require.NoError(t, err)
+	files, err := Filter([]string{"bad.log", "2.log"}, regexp.MustCompile(`^(?P<num>[^.]+)\.log$`), order, TopNOption(1))
+	require.ErrorContains(t, err, "bad")
+	require.Equal(t, []string{"2.log"}, files)
 }

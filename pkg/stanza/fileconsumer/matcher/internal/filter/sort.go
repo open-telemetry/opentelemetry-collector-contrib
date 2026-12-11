@@ -38,47 +38,27 @@ func newRegexSortOption(regexKey string, parseFunc parseFunc, compareFunc compar
 }
 
 func (o regexSortOption) apply(items []*item) ([]*item, error) {
-	// Special case where sort.Slice will not run the 'less' func.
-	// We still need to ensure it parses in order to ensure the file should be included.
-	if len(items) == 1 {
-		_, err := o.parseFunc(items[0].captures[o.regexKey])
-		if err != nil {
-			return []*item{}, err
-		}
-		return items, nil
+	type parsedItem struct {
+		item *item
+		key  any
 	}
-
-	sort.Slice(items, func(i, j int) bool {
-		// Parse both values before checking for errors
-		valI, errI := o.parseFunc(items[i].captures[o.regexKey])
-		valJ, errJ := o.parseFunc(items[j].captures[o.regexKey])
-		if errI != nil && errJ != nil {
-			items[i].err = errI
-			items[j].err = errJ
-			return true // Sort i to the top of the slice
-		}
-		if errI != nil {
-			items[i].err = errI
-			return true // Sort i to top of the slice
-		}
-		if errJ != nil {
-			return false // Sort j to top of the slice
-		}
-		return o.compareFunc(valI, valJ)
-	})
-
-	// If there were errors, they are at the top of the slice.
+	parsed := make([]parsedItem, 0, len(items))
 	var errs error
-	for i, it := range items {
-		if it.err == nil {
-			// No more errors, return the good items
-			return items[i:], errs
+	for _, it := range items {
+		key, err := o.parseFunc(it.captures[o.regexKey])
+		if err != nil {
+			errs = multierr.Append(errs, err)
+			continue
 		}
-		errs = multierr.Append(errs, it.err)
+		parsed = append(parsed, parsedItem{item: it, key: key})
 	}
-
-	// All items errored, clear the slice
-	return []*item{}, errs
+	sort.SliceStable(parsed, func(i, j int) bool {
+		return o.compareFunc(parsed[i].key, parsed[j].key)
+	})
+	for i, entry := range parsed {
+		items[i] = entry.item
+	}
+	return items[:len(parsed)], errs
 }
 
 func SortNumeric(regexKey string, ascending bool) (Option, error) {
@@ -139,7 +119,6 @@ func SortTemporal(regexKey string, ascending bool, layout, location string) (Opt
 
 type TopNOption int
 
-//nolint:unparam
 func (t TopNOption) apply(items []*item) ([]*item, error) {
 	if len(items) <= int(t) {
 		return items, nil
