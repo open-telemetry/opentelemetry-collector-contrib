@@ -475,11 +475,13 @@ func newParser[G any]() *participle.Parser[G] {
 }
 
 // SequenceObserver is notified of events happening while a StatementSequence or a ConditionSequence runs.
-// Its methods are called synchronously, so implementations must be fast and safe for concurrent use.
-type SequenceObserver interface {
+// Every callback is optional: a nil callback is never called. New callbacks may be added in the future,
+// so always use keyed fields when creating a SequenceObserver.
+// Callbacks are called synchronously, so they must be fast and safe for concurrent use.
+type SequenceObserver struct {
 	// OnError is called each time a statement or condition returns an error, regardless of the ErrorMode.
 	// The error is the one returned by the statement or condition, before it is wrapped by the sequence.
-	OnError(ctx context.Context, err error)
+	OnError func(ctx context.Context, err error)
 }
 
 // StatementSequence represents a list of statements that will be executed sequentially for a TransformContext
@@ -534,7 +536,7 @@ func (s *StatementSequence[K]) Execute(ctx context.Context, tCtx K) error {
 	for _, statement := range s.statements {
 		_, _, err := statement.Execute(ctx, tCtx)
 		if err != nil {
-			if s.observer != nil {
+			if s.observer.OnError != nil {
 				s.observer.OnError(ctx, err)
 			}
 			if s.errorMode == PropagateError {
@@ -618,7 +620,7 @@ func (c *ConditionSequence[K]) Eval(ctx context.Context, tCtx K) (bool, error) {
 			c.telemetrySettings.Logger.Debug("condition evaluation result", zap.String("condition", condition.origText), zap.Bool("match", match), newTransformContextField(tCtx))
 		}
 		if err != nil {
-			if c.observer != nil {
+			if c.observer.OnError != nil {
 				c.observer.OnError(ctx, err)
 			}
 			if c.errorMode == PropagateError {

@@ -4254,12 +4254,12 @@ func Test_parseValueExpression_mapKeys(t *testing.T) {
 	}
 }
 
-type errorRecorder struct {
-	errs *[]error
-}
-
-func (r *errorRecorder) OnError(_ context.Context, err error) {
-	*r.errs = append(*r.errs, err)
+func errorRecorder(errs *[]error) SequenceObserver {
+	return SequenceObserver{
+		OnError: func(_ context.Context, err error) {
+			*errs = append(*errs, err)
+		},
+	}
 }
 
 func Test_StatementSequence_Execute_Observer(t *testing.T) {
@@ -4293,7 +4293,7 @@ func Test_StatementSequence_Execute_Observer(t *testing.T) {
 				tt.statements,
 				componenttest.NewNopTelemetrySettings(),
 				WithStatementSequenceErrorMode[any](tt.errorMode),
-				WithStatementSequenceObserver[any](&errorRecorder{errs: &got}),
+				WithStatementSequenceObserver[any](errorRecorder(&got)),
 			)
 			err := seq.Execute(t.Context(), nil)
 			if tt.errorMode == PropagateError {
@@ -4336,7 +4336,7 @@ func Test_ConditionSequence_Eval_Observer(t *testing.T) {
 				componenttest.NewNopTelemetrySettings(),
 				WithConditionSequenceErrorMode[any](tt.errorMode),
 				WithLogicOperation[any](tt.logicOp),
-				WithConditionSequenceObserver[any](&errorRecorder{errs: &got}),
+				WithConditionSequenceObserver[any](errorRecorder(&got)),
 			)
 			_, err := seq.Eval(t.Context(), nil)
 			if tt.errorMode == PropagateError {

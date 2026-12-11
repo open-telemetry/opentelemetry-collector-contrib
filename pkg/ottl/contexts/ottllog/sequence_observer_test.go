@@ -15,14 +15,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 )
 
-type countingObserver struct {
-	count int
-}
-
-func (o *countingObserver) OnError(context.Context, error) {
-	o.count++
-}
-
 func TestSequenceObserver(t *testing.T) {
 	fail := func(ottl.FunctionContext, ottl.Arguments) (ottl.ExprFunc[*TransformContext], error) {
 		return func(context.Context, *TransformContext) (any, error) { return nil, errors.New("test") }, nil
@@ -40,7 +32,8 @@ func TestSequenceObserver(t *testing.T) {
 	t.Run("statements", func(t *testing.T) {
 		statements, err := parser.ParseStatements([]string{"fail()"})
 		require.NoError(t, err)
-		observer := &countingObserver{}
+		count := 0
+		observer := ottl.SequenceObserver{OnError: func(context.Context, error) { count++ }}
 		seq := NewStatementSequence(
 			statements,
 			componenttest.NewNopTelemetrySettings(),
@@ -48,13 +41,14 @@ func TestSequenceObserver(t *testing.T) {
 			StatementSequenceOption(ottl.WithStatementSequenceObserver[*TransformContext](observer)),
 		)
 		require.NoError(t, seq.Execute(t.Context(), nil))
-		assert.Equal(t, 1, observer.count)
+		assert.Equal(t, 1, count)
 	})
 
 	t.Run("conditions", func(t *testing.T) {
 		conditions, err := parser.ParseConditions([]string{"Fail()"})
 		require.NoError(t, err)
-		observer := &countingObserver{}
+		count := 0
+		observer := ottl.SequenceObserver{OnError: func(context.Context, error) { count++ }}
 		seq := NewConditionSequence(
 			conditions,
 			componenttest.NewNopTelemetrySettings(),
@@ -63,6 +57,6 @@ func TestSequenceObserver(t *testing.T) {
 		)
 		_, err = seq.Eval(t.Context(), nil)
 		require.NoError(t, err)
-		assert.Equal(t, 1, observer.count)
+		assert.Equal(t, 1, count)
 	})
 }

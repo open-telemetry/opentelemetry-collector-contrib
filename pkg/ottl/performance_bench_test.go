@@ -30,9 +30,7 @@ var (
 	conditionSequenceResult   bool
 )
 
-type noopObserver struct{}
-
-func (noopObserver) OnError(context.Context, error) {}
+var noopObserver = ottl.SequenceObserver{OnError: func(context.Context, error) {}}
 
 func BenchmarkParserParseStatements(b *testing.B) {
 	settings := componenttest.NewNopTelemetrySettings()
@@ -120,12 +118,12 @@ func BenchmarkParserParseStatements(b *testing.B) {
 }
 
 func BenchmarkStatementSequenceExecuteLogs(b *testing.B) {
-	benchmarkStatementSequenceExecuteLogs(b, nil)
+	benchmarkStatementSequenceExecuteLogs(b, ottl.SequenceObserver{})
 }
 
 // BenchmarkStatementSequenceExecuteLogsWithObserver measures the overhead of setting a SequenceObserver.
 func BenchmarkStatementSequenceExecuteLogsWithObserver(b *testing.B) {
-	benchmarkStatementSequenceExecuteLogs(b, noopObserver{})
+	benchmarkStatementSequenceExecuteLogs(b, noopObserver)
 }
 
 func benchmarkStatementSequenceExecuteLogs(b *testing.B, observer ottl.SequenceObserver) {
@@ -175,12 +173,12 @@ func benchmarkStatementSequenceExecuteLogs(b *testing.B, observer ottl.SequenceO
 }
 
 func BenchmarkStatementSequenceExecuteSpans(b *testing.B) {
-	benchmarkStatementSequenceExecuteSpans(b, nil)
+	benchmarkStatementSequenceExecuteSpans(b, ottl.SequenceObserver{})
 }
 
 // BenchmarkStatementSequenceExecuteSpansWithObserver measures the overhead of setting a SequenceObserver.
 func BenchmarkStatementSequenceExecuteSpansWithObserver(b *testing.B) {
-	benchmarkStatementSequenceExecuteSpans(b, noopObserver{})
+	benchmarkStatementSequenceExecuteSpans(b, noopObserver)
 }
 
 func benchmarkStatementSequenceExecuteSpans(b *testing.B, observer ottl.SequenceObserver) {
@@ -229,12 +227,12 @@ func benchmarkStatementSequenceExecuteSpans(b *testing.B, observer ottl.Sequence
 }
 
 func BenchmarkStatementSequenceExecuteMetrics(b *testing.B) {
-	benchmarkStatementSequenceExecuteMetrics(b, nil)
+	benchmarkStatementSequenceExecuteMetrics(b, ottl.SequenceObserver{})
 }
 
 // BenchmarkStatementSequenceExecuteMetricsWithObserver measures the overhead of setting a SequenceObserver.
 func BenchmarkStatementSequenceExecuteMetricsWithObserver(b *testing.B) {
-	benchmarkStatementSequenceExecuteMetrics(b, noopObserver{})
+	benchmarkStatementSequenceExecuteMetrics(b, noopObserver)
 }
 
 func benchmarkStatementSequenceExecuteMetrics(b *testing.B, observer ottl.SequenceObserver) {
@@ -284,12 +282,12 @@ func benchmarkStatementSequenceExecuteMetrics(b *testing.B, observer ottl.Sequen
 }
 
 func BenchmarkConditionSequenceEvalLogs(b *testing.B) {
-	benchmarkConditionSequenceEvalLogs(b, nil)
+	benchmarkConditionSequenceEvalLogs(b, ottl.SequenceObserver{})
 }
 
 // BenchmarkConditionSequenceEvalLogsWithObserver measures the overhead of setting a SequenceObserver.
 func BenchmarkConditionSequenceEvalLogsWithObserver(b *testing.B) {
-	benchmarkConditionSequenceEvalLogs(b, noopObserver{})
+	benchmarkConditionSequenceEvalLogs(b, noopObserver)
 }
 
 func benchmarkConditionSequenceEvalLogs(b *testing.B, observer ottl.SequenceObserver) {
@@ -340,12 +338,12 @@ func benchmarkConditionSequenceEvalLogs(b *testing.B, observer ottl.SequenceObse
 }
 
 func BenchmarkConditionSequenceEvalMetrics(b *testing.B) {
-	benchmarkConditionSequenceEvalMetrics(b, nil)
+	benchmarkConditionSequenceEvalMetrics(b, ottl.SequenceObserver{})
 }
 
 // BenchmarkConditionSequenceEvalMetricsWithObserver measures the overhead of setting a SequenceObserver.
 func BenchmarkConditionSequenceEvalMetricsWithObserver(b *testing.B) {
-	benchmarkConditionSequenceEvalMetrics(b, noopObserver{})
+	benchmarkConditionSequenceEvalMetrics(b, noopObserver)
 }
 
 func benchmarkConditionSequenceEvalMetrics(b *testing.B, observer ottl.SequenceObserver) {
