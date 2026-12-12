@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configtls"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.uber.org/zap"
@@ -158,6 +159,89 @@ func containerConfig(host, port string) *Config {
 	cfg.LogsBuilderConfig.ResourceAttributes.DbSystemName.Enabled = true
 	cfg.LogsBuilderConfig.ResourceAttributes.DbSystemVersion.Enabled = true
 	return cfg
+}
+
+func TestIntegrationExplainProcedure(t *testing.T) {
+	ctx := t.Context()
+	ctr, err := testcontainers.Run(ctx, "mysql:8.0.33",
+		testcontainers.WithEnv(map[string]string{
+			"MYSQL_ROOT_PASSWORD": "otel",
+			"MYSQL_DATABASE":      "otel",
+		}),
+		testcontainers.WithExposedPorts(mysqlPort),
+		testcontainers.WithWaitStrategy(wait.ForListeningPort(mysqlPort).WithStartupTimeout(2*time.Minute)),
+	)
+	testcontainers.CleanupContainer(t, ctr)
+	require.NoError(t, err)
+	host, err := ctr.Host(ctx)
+	require.NoError(t, err)
+	port, err := ctr.MappedPort(ctx, mysqlPort)
+	require.NoError(t, err)
+
+	cfg := containerConfig(host, port.Port())
+	admin, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, admin.Close()) })
+	adminDB := admin.(*mySQLClient).client
+
+	const statement = "UPDATE plan_target SET value = 'updated' WHERE id = 1"
+	for _, query := range []string{
+		"CREATE TABLE otel.plan_target (id INT PRIMARY KEY, value VARCHAR(10))",
+		"INSERT INTO otel.plan_target VALUES (1, 'original')",
+		"CREATE USER 'monitor'@'%' IDENTIFIED BY 'otel'",
+		"CREATE USER 'plan_definer'@'%' ACCOUNT LOCK",
+		"GRANT SELECT ON otel.plan_target TO 'monitor'@'%'",
+		"GRANT SELECT, UPDATE ON otel.plan_target TO 'plan_definer'@'%'",
+		`CREATE DEFINER = 'plan_definer'@'%' PROCEDURE otel.explain_plan(IN statement_text LONGTEXT)
+			SQL SECURITY DEFINER
+			BEGIN
+				IF CAST(statement_text AS BINARY) = 'UPDATE plan_target SET value = ''updated'' WHERE id = 1' THEN
+					SET @otel_explain = CONCAT('EXPLAIN FORMAT=JSON ', statement_text);
+					PREPARE otel_explain FROM @otel_explain;
+					EXECUTE otel_explain;
+					DEALLOCATE PREPARE otel_explain;
+				END IF;
+			END`,
+		"GRANT EXECUTE ON PROCEDURE otel.explain_plan TO 'plan_definer'@'%'",
+		"GRANT EXECUTE ON PROCEDURE otel.explain_plan TO 'monitor'@'%'",
+	} {
+		_, err = adminDB.ExecContext(ctx, query)
+		require.NoError(t, err)
+	}
+
+	cfg.Username = "monitor"
+	direct, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, direct.Close()) })
+
+	logger := zap.NewNop()
+	const digest = "UPDATE plan_target SET value = ? WHERE id = ?"
+	require.Empty(t, direct.explainQuery(digest, statement, "otel", "digest", logger))
+	_, err = direct.(*mySQLClient).client.ExecContext(ctx, "UPDATE otel.plan_target SET value = 'updated' WHERE id = 1")
+	require.ErrorContains(t, err, "UPDATE command denied")
+
+	require.NoError(t, cfg.Unmarshal(confmap.NewFromStringMap(map[string]any{
+		"explain_procedure": "explain_plan",
+		"database":          "otel",
+	})))
+	withProcedure, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, withProcedure.Close()) })
+
+	for _, schema := range []string{"otel", ""} {
+		plan := withProcedure.explainQuery(digest, statement, schema, "digest", logger)
+		require.Contains(t, plan, `"query_block"`)
+		require.Contains(t, plan, `"table_name": "plan_target"`)
+	}
+
+	// The procedure returns no rows for statements it does not approve.
+	core, logs := observer.New(zapcore.WarnLevel)
+	require.Empty(t, withProcedure.explainQuery(digest, "UPDATE plan_target SET value = 'other' WHERE id = 1", "otel", "digest", zap.New(core)))
+	require.Empty(t, logs.All())
+
+	var value string
+	require.NoError(t, adminDB.QueryRowContext(ctx, "SELECT value FROM otel.plan_target WHERE id = 1").Scan(&value))
+	require.Equal(t, "original", value)
 }
 
 // runWorkloadSetup creates a minimal table in the otel schema so that

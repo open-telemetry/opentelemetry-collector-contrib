@@ -215,6 +215,8 @@ type client interface {
 
 type mySQLClient struct {
 	client                         *sql.DB
+	database                       string
+	explainProcedure               string
 	statementEventsDigestTextLimit int
 	statementEventsLimit           int
 	statementEventsTimeLimit       time.Duration
@@ -1392,15 +1394,33 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 	}
 	defer conn.Close()
 
-	if schema != "" {
-		if _, err = conn.ExecContext(ctx, fmt.Sprintf("/* otel-collector-ignore */ USE %#q;", strings.ReplaceAll(schema, "`", "``"))); err != nil {
+	statement := strings.TrimSpace(sampleStatement)
+	query := "EXPLAIN FORMAT=json " + statement
+	var args []any
+	procedureSchema := schema
+	if procedureSchema == "" {
+		procedureSchema = c.database
+	}
+	if c.explainProcedure != "" && procedureSchema != "" {
+		// MySQL uses the procedure's database to resolve unqualified names in the sample.
+		// #nosec G202 - The identifiers are escaped and the sampled SQL is a bound argument.
+		query = "/* otel-collector-ignore */ CALL " + quoteIdentifier(procedureSchema) + "." + quoteIdentifier(c.explainProcedure) + "(?)"
+		args = []any{statement}
+	} else if schema != "" {
+		if _, err = conn.ExecContext(ctx, "/* otel-collector-ignore */ USE "+quoteIdentifier(schema)+";"); err != nil {
 			logger.Warn(fmt.Sprintf("unable to use schema: %s", schema), zap.String("digest", digest), zap.Error(err))
 			return ""
 		}
 	}
 
 	var plan string
-	if err = conn.QueryRowContext(ctx, "EXPLAIN FORMAT=json "+strings.TrimSpace(sampleStatement)).Scan(&plan); err != nil {
+	err = conn.QueryRowContext(ctx, query, args...).Scan(&plan)
+	// Only a custom procedure can return no rows, e.g. for statements it does not allow.
+	if errors.Is(err, sql.ErrNoRows) {
+		logger.Debug("explain procedure returned no plan", zap.String("digest", digest))
+		return ""
+	}
+	if err != nil {
 		logger.Warn("unable to execute explain statement", zap.String("digest", digest), zap.Error(err))
 		return ""
 	}
@@ -1408,6 +1428,10 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 		logger.Warn("explain query returned empty plan", zap.String("digest", digest))
 	}
 	return plan
+}
+
+func quoteIdentifier(name string) string {
+	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 }
 
 // This function filters out queries that are unsupported by 'EXPLAIN'
