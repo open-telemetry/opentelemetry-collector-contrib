@@ -34,6 +34,10 @@ The following settings can be optionally configured:
 
 - `event_hub:`
   - `endpoint:` (no default): Azure Event Hub endpoint triggering on the `Blob Create` event. If not specified, the receiver uses polling mode.
+  - `consumer_group:` (default = `$Default`): Existing Event Hub consumer group.
+  - `blob_checkpoint_store:` (optional): Enables shared partition ownership and persistent checkpoints.
+    - `container_name:` (required when enabled): Existing checkpoint container in the receiver's storage account. Must differ from the logs and traces containers.
+  - `ignore_missing_blobs:` (default = `false`): Skip events for deleted blobs in coordinated mode. See [coordinated Event Hub consumers](#coordinated-event-hub-consumers) for the risk of skipping data that was never ingested.
 - `auth` (default = connection_string): Specifies the used authentication method. Supported values are `connection_string`, `service_principal`, `default`.
 - `cloud` (default = "AzureCloud"): Defines which Azure Cloud to use when using the `service_principal` authentication method. Value is either `AzureCloud` or `AzureUSGovernment`.
 - `logs:`
@@ -85,6 +89,20 @@ receivers:
     storage_account_url: https://accountName.blob.core.windows.net
     event_hub:
       endpoint: Endpoint=sb://oteldata.servicebus.windows.net/;SharedAccessKeyName=otelhubbpollicy;SharedAccessKey=mPJVubIK5dJ6mLfZo1ucsdkLysLSQ6N7kddvsIcmoEs=;EntityPath=otellhub
+```
+
+Sharing Event Hub partitions across Collector instances:
+
+```yaml
+receivers:
+  azure_blob:
+    auth: default
+    storage_account_url: https://accountName.blob.core.windows.net
+    event_hub:
+      endpoint: ${env:EVENT_HUB_CONNECTION_STRING}
+      consumer_group: otel-ingestion
+      blob_checkpoint_store:
+        container_name: otel-checkpoints
 ```
 
 Using polling mode (no Event Hub):
@@ -145,4 +163,21 @@ in their Azure Blob metadata. Later polls skip marked blobs, including after Col
 This requires permission to write blob metadata. To reprocess a marked blob, fix its contents or
 the encoding configuration, then remove the marker or set it to `false`. Download and downstream
 errors remain retryable. Event Hub mode does not use this marker; retaining a failed blob does not
-trigger a new notification.
+trigger a new notification. Coordinated Event Hub consumers retry from their last checkpoint as
+described in [coordinated Event Hub consumers](#coordinated-event-hub-consumers).
+
+### Coordinated Event Hub consumers
+
+Enable `event_hub.blob_checkpoint_store` to share Event Hub partitions across Collector instances
+and resume after restarts. Use the same Event Hub, checkpoint container, signal settings, and
+dedicated consumer group on all instances. Create the group and container first, and grant the
+receiver's storage identity access to the container with `Storage Blob Data Contributor`.
+Keep checkpoint data intact and limit Event Grid notifications
+to source containers. Active instances take over partitions when another instance stops; instances
+beyond the partition count remain idle.
+
+Processing resumes from the last saved checkpoint, or the earliest retained event if none exists.
+The receiver saves progress after the pipeline accepts the data and the source blobs are deleted.
+Failures block later events on the affected partition until resolved, and retries can duplicate
+data. Missing blobs also block processing. Set `event_hub.ignore_missing_blobs: true` only if
+skipping deleted blobs is acceptable: it can skip data that was never ingested.
