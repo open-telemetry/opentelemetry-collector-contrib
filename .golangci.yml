@@ -178,14 +178,14 @@ linters:
       - linters:
           - forcetypeassert
         path: _test\.go
+      - linters:
+          - forcetypeassert
+        path: _mock\.go
       # Factories receive their own config type.
       - linters:
           - forcetypeassert
-        source: \.\(\*Config\)
+        source: \.\(\*?([A-Za-z0-9_]+\.)?Config\)|([A-Za-z0-9_]*([cC]fg|[cC]onf|[cC]onfig)|Config\(\))\.\(\*?([A-Za-z0-9_]+\.)?[A-Za-z0-9_]*Config\)
       # Existing violations; remove entries as fixed.
-      - linters:
-          - forcetypeassert
-        path: ^cmd/golden/
       - linters:
           - forcetypeassert
         path: ^cmd/opampsupervisor/
@@ -212,13 +212,7 @@ linters:
         path: ^exporter/awsxrayexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/azuredataexplorerexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/azuremonitorexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/datasetexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/elasticsearchexporter/
@@ -278,9 +272,6 @@ linters:
         path: ^extension/encoding/awslogsencodingextension/
       - linters:
           - forcetypeassert
-        path: ^extension/googleclientauthextension/
-      - linters:
-          - forcetypeassert
         path: ^extension/healthcheckextension/
       - linters:
           - forcetypeassert
@@ -335,9 +326,6 @@ linters:
         path: ^internal/otelarrow/
       - linters:
           - forcetypeassert
-        path: ^pkg/datadog/
-      - linters:
-          - forcetypeassert
         path: ^pkg/ottl/
       - linters:
           - forcetypeassert
@@ -380,9 +368,6 @@ linters:
         path: ^processor/remotetapprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/resourcedetectionprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/schemaprocessor/
       - linters:
           - forcetypeassert
@@ -413,16 +398,10 @@ linters:
         path: ^receiver/azuremonitorreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/ciscoosreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/datadogreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/faroreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/filelogreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/filestatsreceiver/
@@ -438,9 +417,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/jaegerreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/journaldreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/k8sclusterreceiver/
@@ -461,9 +437,6 @@ linters:
         path: ^receiver/mysqlreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/namedpipereceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/natsreceiver/
       - linters:
           - forcetypeassert
@@ -474,12 +447,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/prometheusremotewritereceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/purefareceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/purefbreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/receivercreator/
@@ -500,25 +467,7 @@ linters:
         path: ^receiver/stefreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/syslogreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/tcplogreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/udplogreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/vcenterreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/webhookeventreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/windowseventlogreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/zookeeperreceiver/
       - linters:
           - forcetypeassert
         path: ^testbed/
