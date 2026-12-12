@@ -32,33 +32,14 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/tlscheckreceiver/internal/metadata"
 )
 
+const defaultDialTimeout = 10 * time.Second
+
 var errMissingTargets = errors.New(`No targets specified`)
 
 type scraper struct {
 	cfg                *Config
 	settings           receiver.Settings
-	getConnectionState func(endpoint string) (tls.ConnectionState, error)
-}
-
-// listens to the error channel and combines errors sent from different go routines,
-// returning the combined error list should context timeout or a nil error value is
-// sent in the channel signifying the end of a scrape cycle
-func errorListener(ctx context.Context, eQueue <-chan error, eOut chan<- *scrapererror.ScrapeErrors) {
-	errs := &scrapererror.ScrapeErrors{}
-
-	for {
-		select {
-		case <-ctx.Done():
-			eOut <- errs
-			return
-		case err, ok := <-eQueue:
-			if !ok {
-				eOut <- errs
-				return
-			}
-			errs.AddPartial(1, err)
-		}
-	}
+	getConnectionState func(context.Context, string) (tls.ConnectionState, error)
 }
 
 func validatePort(port string) error {
@@ -121,13 +102,15 @@ func resolveFileFormat(format FileFormat, filePath string) FileFormat {
 	}
 }
 
-func getConnectionState(endpoint string) (tls.ConnectionState, error) {
-	conn, err := tls.Dial("tcp", endpoint, &tls.Config{InsecureSkipVerify: true})
+func getConnectionState(ctx context.Context, endpoint string) (tls.ConnectionState, error) {
+	dialer := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true}}
+	conn, err := dialer.DialContext(ctx, "tcp", endpoint)
 	if err != nil {
 		return tls.ConnectionState{}, err
 	}
 	defer conn.Close()
-	return conn.ConnectionState(), nil
+	// DialContext returns a *tls.Conn on success.
+	return conn.(*tls.Conn).ConnectionState(), nil
 }
 
 // extractCertsMetrics records the tlscheck.time_left metric for one or more certificates from a single target
@@ -179,7 +162,7 @@ func (s *scraper) extractCertsMetrics(target string, certs []*x509.Certificate, 
 	mux.Unlock()
 }
 
-func (s *scraper) scrapeEndpoint(target *CertificateTarget, metrics *pmetric.Metrics, wg *sync.WaitGroup, mux *sync.Mutex, errs chan error) {
+func (s *scraper) scrapeEndpoint(ctx context.Context, target *CertificateTarget, metrics *pmetric.Metrics, wg *sync.WaitGroup, mux *sync.Mutex, errs chan error) {
 	endpoint := target.TCPAddrConfig.Endpoint
 	defer wg.Done()
 	if err := validateEndpoint(endpoint); err != nil {
@@ -188,7 +171,13 @@ func (s *scraper) scrapeEndpoint(target *CertificateTarget, metrics *pmetric.Met
 		return
 	}
 
-	state, err := s.getConnectionState(endpoint)
+	timeout := target.TCPAddrConfig.DialerConfig.Timeout
+	if timeout <= 0 {
+		timeout = defaultDialTimeout
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	state, err := s.getConnectionState(dialCtx, endpoint)
 	if err != nil {
 		s.settings.Logger.Error("TCP connection error encountered", zap.String("endpoint", endpoint), zap.Error(err))
 		errs <- err
@@ -400,18 +389,12 @@ func (s *scraper) scrapePKCS12(target *CertificateTarget, metrics *pmetric.Metri
 }
 
 func (s *scraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
-	var errs *scrapererror.ScrapeErrors
-
-	errOut := make(chan *scrapererror.ScrapeErrors)
-	errChan := make(chan error, len(s.cfg.Targets))
-	go func() {
-		errorListener(ctx, errChan, errOut)
-	}()
-
 	if s.cfg == nil || len(s.cfg.Targets) == 0 {
 		return pmetric.NewMetrics(), errMissingTargets
 	}
 
+	// Each target sends at most one error. Collect those errors after all targets finish.
+	errChan := make(chan error, len(s.cfg.Targets))
 	var wg sync.WaitGroup
 	wg.Add(len(s.cfg.Targets))
 	var mux sync.Mutex
@@ -422,17 +405,20 @@ func (s *scraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 		if target.FilePath != "" {
 			go s.scrapeFile(target, &metrics, &wg, &mux, errChan)
 		} else {
-			go s.scrapeEndpoint(target, &metrics, &wg, &mux, errChan)
+			go s.scrapeEndpoint(ctx, target, &metrics, &wg, &mux, errChan)
 		}
 	}
 
 	wg.Wait()
 	close(errChan)
-	errs = <-errOut
+	var errs scrapererror.ScrapeErrors
+	for err := range errChan {
+		errs.AddPartial(1, err)
+	}
 	return metrics, errs.Combine()
 }
 
-func newScraper(cfg *Config, settings receiver.Settings, getConnectionState func(endpoint string) (tls.ConnectionState, error)) *scraper {
+func newScraper(cfg *Config, settings receiver.Settings, getConnectionState func(context.Context, string) (tls.ConnectionState, error)) *scraper {
 	return &scraper{
 		cfg:                cfg,
 		settings:           settings,
