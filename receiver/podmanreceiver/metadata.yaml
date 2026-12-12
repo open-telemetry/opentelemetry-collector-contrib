@@ -67,7 +67,7 @@ metrics:
     enabled: true
     description: "Percent of CPU used by the container."
     stability: development
-    unit: "1"
+    unit: "%"
     gauge:
       value_type: double
   container.cpu.usage.percpu:
@@ -104,7 +104,7 @@ metrics:
     enabled: true
     description: "Percentage of memory used."
     stability: development
-    unit: "1"
+    unit: "%"
     gauge:
       value_type: double
   container.memory.usage.limit:
