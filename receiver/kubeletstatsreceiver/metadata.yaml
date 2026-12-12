@@ -375,6 +375,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.node.memory.available@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.memory.available@v1:
+    enabled: false
+    description: "Node memory available."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodememoryavailable
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.node.memory.major_page_faults:
     enabled: true
     description: "Node memory major_page_faults"
@@ -399,6 +416,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.node.memory.rss@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.memory.rss@v1:
+    enabled: false
+    description: "Node memory RSS."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodememoryrss
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.node.memory.usage:
     enabled: true
     description: "Node memory usage"
@@ -407,6 +441,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.node.memory.usage@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.memory.usage@v1:
+    enabled: false
+    description: "Memory usage of the Node."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodememoryusage
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.node.memory.working_set:
     enabled: true
     description: "Node memory working_set"
@@ -414,6 +465,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: k8s.node.memory.working_set@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.memory.working_set@v1:
+    enabled: false
+    description: "Node memory working set."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodememoryworking_set
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   k8s.node.network.errors:
     enabled: true
@@ -599,6 +667,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.pod.memory.available@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.memory.available@v1:
+    enabled: false
+    description: "Pod memory available."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodmemoryavailable
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.pod.memory.major_page_faults:
     enabled: true
     description: "Pod memory major_page_faults"
@@ -633,6 +718,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.pod.memory.rss@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.memory.rss@v1:
+    enabled: false
+    description: "Pod memory RSS."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodmemoryrss
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.pod.memory.usage:
     enabled: true
     description: "Pod memory usage"
@@ -641,6 +743,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.pod.memory.usage@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.memory.usage@v1:
+    enabled: false
+    description: "Memory usage of the Pod."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodmemoryusage
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.pod.memory.working_set:
     enabled: true
     description: "Pod memory working_set"
@@ -648,6 +767,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: k8s.pod.memory.working_set@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.memory.working_set@v1:
+    enabled: false
+    description: "Pod memory working set."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodmemoryworking_set
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   k8s.pod.memory_limit_utilization:
     enabled: false

@@ -50,14 +50,28 @@ var semconvCompliantMetrics = map[kubelet.MetricGroup][]string{
 	},
 }
 
-// semconvV1CompliantMetrics lists the container metrics that match a
+// semconvV1CompliantMetrics lists the metrics that match a
 // release_candidate (or stable) definition only when the
 // receiver.kubelet_stats.EmitV1K8sConventions feature gate is enabled.
-var semconvV1CompliantMetrics = []string{
-	"container.memory.available",
-	"container.memory.rss",
-	"container.memory.usage",
-	"container.memory.working_set",
+var semconvV1CompliantMetrics = map[kubelet.MetricGroup][]string{
+	kubelet.ContainerMetricGroup: {
+		"container.memory.available",
+		"container.memory.rss",
+		"container.memory.usage",
+		"container.memory.working_set",
+	},
+	kubelet.NodeMetricGroup: {
+		"k8s.node.memory.available",
+		"k8s.node.memory.rss",
+		"k8s.node.memory.usage",
+		"k8s.node.memory.working_set",
+	},
+	kubelet.PodMetricGroup: {
+		"k8s.pod.memory.available",
+		"k8s.pod.memory.rss",
+		"k8s.pod.memory.usage",
+		"k8s.pod.memory.working_set",
+	},
 }
 
 // TestSemconvCompliance checks the container, pod and node metrics, and the
@@ -71,7 +85,9 @@ func TestSemconvCompliance(t *testing.T) {
 func TestSemconvComplianceV1(t *testing.T) {
 	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate, true)()
 	compliant := maps.Clone(semconvCompliantMetrics)
-	compliant[kubelet.ContainerMetricGroup] = slices.Concat(compliant[kubelet.ContainerMetricGroup], semconvV1CompliantMetrics)
+	for group, metrics := range semconvV1CompliantMetrics {
+		compliant[group] = slices.Concat(compliant[group], metrics)
+	}
 	testSemconvCompliance(t, compliant)
 }
 
