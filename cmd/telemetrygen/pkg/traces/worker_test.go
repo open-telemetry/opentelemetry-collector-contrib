@@ -6,6 +6,7 @@ package traces
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"testing"
 	"time"
 
@@ -371,6 +372,173 @@ func TestSpansWithMultipleAttrs(t *testing.T) {
 	}
 }
 
+func TestSpanVariation(t *testing.T) {
+	// prepare
+	syncer := &mockSyncer{}
+
+	tracerProvider := sdktrace.NewTracerProvider()
+	sp := sdktrace.NewSimpleSpanProcessor(syncer)
+	tracerProvider.RegisterSpanProcessor(sp)
+	otel.SetTracerProvider(tracerProvider)
+
+	numTraces := 20
+	cfg := &Config{
+		Config: config.Config{
+			WorkerCount: 1,
+		},
+		NumTraces:        numTraces,
+		NumChildSpans:    5,
+		NumSpanVariation: 4,
+	}
+
+	// test
+	require.NoError(t, run(cfg, zap.NewNop()))
+
+	// verify
+	traces := map[trace.TraceID][]sdktrace.ReadOnlySpan{}
+	for _, span := range syncer.spans {
+		traceID := span.SpanContext().TraceID()
+		traces[traceID] = append(traces[traceID], span)
+	}
+	require.Len(t, traces, numTraces)
+
+	distinctNumSpans := map[int]bool{}
+	for _, traceSpans := range traces {
+		// each trace has 1 parent span plus at least 1 and at most child-spans + span-variation child spans
+		assert.GreaterOrEqual(t, len(traceSpans), 2, "each trace should have at least one child span")
+		assert.LessOrEqual(t, len(traceSpans), cfg.NumChildSpans+cfg.NumSpanVariation+1, "each trace should have at most 1 + child-spans + span-variation spans")
+		distinctNumSpans[len(traceSpans)] = true
+	}
+	assert.Greater(t, len(distinctNumSpans), 1, "the number of spans per trace should vary between traces")
+}
+
+func TestSpanDurationVariation(t *testing.T) {
+	// prepare
+	syncer := &mockSyncer{}
+
+	tracerProvider := sdktrace.NewTracerProvider()
+	sp := sdktrace.NewSimpleSpanProcessor(syncer)
+	tracerProvider.RegisterSpanProcessor(sp)
+	otel.SetTracerProvider(tracerProvider)
+
+	targetDuration := 1 * time.Second
+	cfg := &Config{
+		Config: config.Config{
+			WorkerCount: 1,
+		},
+		NumTraces:             10,
+		SpanDuration:          targetDuration,
+		SpanDurationVariation: true,
+	}
+
+	// test
+	require.NoError(t, run(cfg, zap.NewNop()))
+
+	// verify
+	durations := map[time.Duration]bool{}
+	for _, span := range syncer.spans {
+		spanDuration := span.EndTime().Sub(span.StartTime())
+		assert.GreaterOrEqual(t, spanDuration, time.Duration(0), "span duration should not be negative")
+		assert.LessOrEqual(t, spanDuration, targetDuration, "span duration should not exceed the configured span duration")
+		durations[spanDuration] = true
+	}
+	assert.Greater(t, len(durations), 1, "span durations should vary between spans")
+}
+
+func TestSpanNameRandomization(t *testing.T) {
+	// prepare
+	syncer := &mockSyncer{}
+
+	tracerProvider := sdktrace.NewTracerProvider()
+	sp := sdktrace.NewSimpleSpanProcessor(syncer)
+	tracerProvider.RegisterSpanProcessor(sp)
+	otel.SetTracerProvider(tracerProvider)
+
+	cfg := &Config{
+		Config: config.Config{
+			WorkerCount: 1,
+		},
+		NumTraces:             5,
+		NumChildSpans:         2,
+		SpanNameRandomization: true,
+	}
+
+	// test
+	require.NoError(t, run(cfg, zap.NewNop()))
+
+	// verify
+	parentNameRe := regexp.MustCompile(`^lets-go-[A-Za-z0-9+/]{6}$`)
+	childNameRe := regexp.MustCompile(`^okey-dokey-\d+-[A-Za-z0-9+/]{6}$`)
+	names := map[string]bool{}
+	for _, span := range syncer.spans {
+		name := span.Name()
+		assert.True(t, parentNameRe.MatchString(name) || childNameRe.MatchString(name),
+			"span name %q should be a parent or child name with a 6 character random suffix", name)
+		names[name] = true
+	}
+	assert.Len(t, names, len(syncer.spans), "all span names should be unique")
+}
+
+func TestErrorSpanPercentage(t *testing.T) {
+	t.Run("all spans are errors at 100 percent", func(t *testing.T) {
+		// prepare
+		syncer := &mockSyncer{}
+
+		tracerProvider := sdktrace.NewTracerProvider()
+		sp := sdktrace.NewSimpleSpanProcessor(syncer)
+		tracerProvider.RegisterSpanProcessor(sp)
+		otel.SetTracerProvider(tracerProvider)
+
+		cfg := &Config{
+			Config: config.Config{
+				WorkerCount: 1,
+			},
+			NumTraces:           5,
+			ErrorSpanPercentage: 100,
+		}
+
+		// test
+		require.NoError(t, run(cfg, zap.NewNop()))
+
+		// verify
+		require.NotEmpty(t, syncer.spans)
+		for _, span := range syncer.spans {
+			assert.Equal(t, codes.Error, span.Status().Code, "all spans should be marked as error")
+		}
+	})
+
+	t.Run("some spans are errors at 50 percent", func(t *testing.T) {
+		// prepare
+		syncer := &mockSyncer{}
+
+		tracerProvider := sdktrace.NewTracerProvider()
+		sp := sdktrace.NewSimpleSpanProcessor(syncer)
+		tracerProvider.RegisterSpanProcessor(sp)
+		otel.SetTracerProvider(tracerProvider)
+
+		cfg := &Config{
+			Config: config.Config{
+				WorkerCount: 1,
+			},
+			NumTraces:           100,
+			ErrorSpanPercentage: 50,
+		}
+
+		// test
+		require.NoError(t, run(cfg, zap.NewNop()))
+
+		// verify
+		numErrorSpans := 0
+		for _, span := range syncer.spans {
+			if span.Status().Code == codes.Error {
+				numErrorSpans++
+			}
+		}
+		assert.Positive(t, numErrorSpans, "there should be at least one error span")
+		assert.Less(t, numErrorSpans, len(syncer.spans), "there should be at least one non-error span")
+	})
+}
+
 func TestValidate(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -385,6 +553,41 @@ func TestValidate(t *testing.T) {
 				},
 			},
 			wantErrMessage: "either `traces` or `duration` must be greater than 0",
+		},
+		{
+			name: "Span variation greater than child spans",
+			cfg: &Config{
+				Config: config.Config{
+					WorkerCount: 1,
+				},
+				NumTraces:        1,
+				NumChildSpans:    2,
+				NumSpanVariation: 3,
+			},
+			wantErrMessage: "`span-variation` must be between 0 and `child-spans`-1 so that each trace has at least one child span",
+		},
+		{
+			name: "Span variation equal to child spans",
+			cfg: &Config{
+				Config: config.Config{
+					WorkerCount: 1,
+				},
+				NumTraces:        1,
+				NumChildSpans:    2,
+				NumSpanVariation: 2,
+			},
+			wantErrMessage: "`span-variation` must be between 0 and `child-spans`-1 so that each trace has at least one child span",
+		},
+		{
+			name: "Error span percentage out of range",
+			cfg: &Config{
+				Config: config.Config{
+					WorkerCount: 1,
+				},
+				NumTraces:           1,
+				ErrorSpanPercentage: 101,
+			},
+			wantErrMessage: "`error-span-percentage` must be between 0 and 100",
 		},
 	}
 	for _, tt := range tests {

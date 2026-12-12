@@ -148,20 +148,24 @@ func run(c *Config, logger *zap.Logger) error {
 	for i := 0; i < c.WorkerCount; i++ {
 		wg.Add(1)
 		w := worker{
-			numTraces:        c.NumTraces,
-			numChildSpans:    int(math.Max(1, float64(c.NumChildSpans))),
-			propagateContext: c.PropagateContext,
-			statusCode:       statusCode,
-			limitPerSecond:   limit,
-			totalDuration:    c.TotalDuration,
-			running:          running,
-			wg:               &wg,
-			logger:           logger.With(zap.Int("worker", i)),
-			loadSize:         c.LoadSize,
-			spanDuration:     c.SpanDuration,
-			allowFailures:    c.AllowExportFailures,
-			numSpanLinks:     c.NumSpanLinks,
-			spanContexts:     make([]trace.SpanContext, 0),
+			numTraces:             c.NumTraces,
+			numChildSpans:         int(math.Max(1, float64(c.NumChildSpans))),
+			propagateContext:      c.PropagateContext,
+			statusCode:            statusCode,
+			limitPerSecond:        limit,
+			totalDuration:         c.TotalDuration,
+			running:               running,
+			wg:                    &wg,
+			logger:                logger.With(zap.Int("worker", i)),
+			loadSize:              c.LoadSize,
+			spanDuration:          c.SpanDuration,
+			allowFailures:         c.AllowExportFailures,
+			numSpanLinks:          c.NumSpanLinks,
+			numSpanVariation:      c.NumSpanVariation,
+			spanDurationVariation: c.SpanDurationVariation,
+			spanNameRandomization: c.SpanNameRandomization,
+			errorSpanPercentage:   c.ErrorSpanPercentage,
+			spanContexts:          make([]trace.SpanContext, 0),
 		}
 
 		go w.simulateTraces(telemetryAttributes)

@@ -5,6 +5,7 @@ package traces // import "github.com/open-telemetry/opentelemetry-collector-cont
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"math/rand/v2"
 	"strconv"
@@ -26,21 +27,25 @@ import (
 )
 
 type worker struct {
-	running          *atomic.Bool          // pointer to shared flag that indicates it's time to stop the test
-	numTraces        int                   // how many traces the worker has to generate (only when duration==0)
-	numChildSpans    int                   // how many child spans the worker has to generate per trace
-	propagateContext bool                  // whether the worker needs to propagate the trace context via HTTP headers
-	statusCode       codes.Code            // the status code set for the child and parent spans
-	totalDuration    types.DurationWithInf // how long to run the test for (overrides `numTraces`)
-	limitPerSecond   rate.Limit            // how many spans per second to generate
-	wg               *sync.WaitGroup       // notify when done
-	loadSize         int                   // desired minimum size in MB of string data for each generated trace
-	spanDuration     time.Duration         // duration of generated spans
-	numSpanLinks     int                   // number of span links to generate per span
-	logger           *zap.Logger
-	allowFailures    bool                // whether to continue on export failures
-	spanContexts     []trace.SpanContext // collection of span contexts for linking
-	spanContextsMu   sync.RWMutex        // mutex for spanContexts slice
+	running               *atomic.Bool          // pointer to shared flag that indicates it's time to stop the test
+	numTraces             int                   // how many traces the worker has to generate (only when duration==0)
+	numChildSpans         int                   // how many child spans the worker has to generate per trace
+	propagateContext      bool                  // whether the worker needs to propagate the trace context via HTTP headers
+	statusCode            codes.Code            // the status code set for the child and parent spans
+	totalDuration         types.DurationWithInf // how long to run the test for (overrides `numTraces`)
+	limitPerSecond        rate.Limit            // how many spans per second to generate
+	wg                    *sync.WaitGroup       // notify when done
+	loadSize              int                   // desired minimum size in MB of string data for each generated trace
+	spanDuration          time.Duration         // duration of generated spans
+	numSpanLinks          int                   // number of span links to generate per span
+	numSpanVariation      int                   // maximum variation of the number of child spans per trace
+	spanDurationVariation bool                  // whether to randomize the duration of each generated span
+	spanNameRandomization bool                  // whether to append a random string to each generated span name
+	errorSpanPercentage   int                   // percentage of spans to randomly mark as error
+	logger                *zap.Logger
+	allowFailures         bool                // whether to continue on export failures
+	spanContexts          []trace.SpanContext // collection of span contexts for linking
+	spanContextsMu        sync.RWMutex        // mutex for spanContexts slice
 }
 
 const (
@@ -95,6 +100,51 @@ func (w *worker) generateSpanLinks() []trace.Link {
 	return links
 }
 
+// numChildSpansForTrace returns the number of child spans to generate for a single
+// trace. When span variation is enabled, the number is randomly chosen from the range
+// [max(1, numChildSpans-numSpanVariation), numChildSpans+numSpanVariation], so that
+// each trace gets at least one child span.
+func (w *worker) numChildSpansForTrace() int {
+	if w.numSpanVariation <= 0 {
+		return w.numChildSpans
+	}
+	return max(1, w.numChildSpans+rand.IntN(2*w.numSpanVariation+1)-w.numSpanVariation)
+}
+
+// nextSpanDuration returns the duration for the next generated span. When duration
+// variation is enabled, the duration is randomly chosen from the range
+// [0, spanDuration].
+func (w *worker) nextSpanDuration() time.Duration {
+	if !w.spanDurationVariation || w.spanDuration <= 0 {
+		return w.spanDuration
+	}
+	return time.Duration(rand.Int64N(int64(w.spanDuration) + 1))
+}
+
+// spanName returns the name for the next generated span, appending a random
+// suffix when span name randomization is enabled.
+func (w *worker) spanName(base string) string {
+	if !w.spanNameRandomization {
+		return base
+	}
+	// 4 random bytes encode to 6 base64 characters
+	b := make([]byte, 4)
+	for i := range b {
+		b[i] = byte(rand.IntN(256))
+	}
+	return base + "-" + base64.RawStdEncoding.EncodeToString(b)
+}
+
+// statusCodeForSpan returns the status code to set on the next generated span. When
+// an error span percentage is configured, that percentage of spans is randomly
+// marked as error instead.
+func (w *worker) statusCodeForSpan() codes.Code {
+	if w.errorSpanPercentage > 0 && rand.IntN(100) < w.errorSpanPercentage {
+		return codes.Error
+	}
+	return w.statusCode
+}
+
 func (w *worker) simulateTraces(telemetryAttributes []attribute.KeyValue) {
 	tracer := otel.Tracer("telemetrygen")
 	limiter := rate.NewLimiter(w.limitPerSecond, 1)
@@ -102,7 +152,7 @@ func (w *worker) simulateTraces(telemetryAttributes []attribute.KeyValue) {
 
 	for w.running.Load() {
 		spanStart := time.Now()
-		spanEnd := spanStart.Add(w.spanDuration)
+		spanEnd := spanStart.Add(w.nextSpanDuration())
 
 		if err := limiter.Wait(context.Background()); err != nil {
 			w.logger.Fatal("limiter waited failed, retry", zap.Error(err))
@@ -111,7 +161,7 @@ func (w *worker) simulateTraces(telemetryAttributes []attribute.KeyValue) {
 		// Generate span links for the parent span
 		parentLinks := w.generateSpanLinks()
 
-		ctx, sp := tracer.Start(context.Background(), "lets-go", trace.WithAttributes(
+		ctx, sp := tracer.Start(context.Background(), w.spanName("lets-go"), trace.WithAttributes(
 			conventions.NetworkPeerAddress(fakeIP),
 			conventions.ServicePeerName("telemetrygen-server"),
 		),
@@ -136,9 +186,12 @@ func (w *worker) simulateTraces(telemetryAttributes []attribute.KeyValue) {
 			// simulates getting a request from a client
 			childCtx = otel.GetTextMapPropagator().Extract(childCtx, header)
 		}
-		var endTimestamp trace.SpanEventOption
+		// the parent span ends when the last child span ends, or at its own
+		// end timestamp if the trace has no child spans
+		endTimestamp := trace.WithTimestamp(spanEnd)
 
-		for j := 0; j < w.numChildSpans; j++ {
+		numChildSpans := w.numChildSpansForTrace()
+		for j := range numChildSpans {
 			if err := limiter.Wait(context.Background()); err != nil {
 				w.logger.Fatal("limiter waited failed, retry", zap.Error(err))
 			}
@@ -146,7 +199,7 @@ func (w *worker) simulateTraces(telemetryAttributes []attribute.KeyValue) {
 			// Generate span links for child spans
 			childLinks := w.generateSpanLinks()
 
-			_, child := tracer.Start(childCtx, "okey-dokey-"+strconv.Itoa(j), trace.WithAttributes(
+			_, child := tracer.Start(childCtx, w.spanName("okey-dokey-"+strconv.Itoa(j)), trace.WithAttributes(
 				conventions.NetworkPeerAddress(fakeIP),
 				conventions.ServicePeerName("telemetrygen-client"),
 			),
@@ -160,14 +213,14 @@ func (w *worker) simulateTraces(telemetryAttributes []attribute.KeyValue) {
 			w.addSpanContext(child.SpanContext())
 
 			endTimestamp = trace.WithTimestamp(spanEnd)
-			child.SetStatus(w.statusCode, "")
+			child.SetStatus(w.statusCodeForSpan(), "")
 			child.End(endTimestamp)
 
 			// Reset the start and end for next span
 			spanStart = spanEnd
-			spanEnd = spanStart.Add(w.spanDuration)
+			spanEnd = spanStart.Add(w.nextSpanDuration())
 		}
-		sp.SetStatus(w.statusCode, "")
+		sp.SetStatus(w.statusCodeForSpan(), "")
 		sp.End(endTimestamp)
 
 		i++
