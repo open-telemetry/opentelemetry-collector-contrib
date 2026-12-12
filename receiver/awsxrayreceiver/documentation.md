@@ -10,7 +10,7 @@ This component has the following feature gates:
 | ------------ | ----- | ----------- | ------------ | ---------- | --------- |
 | `receiver.awsxray.DontEmitV0DatabaseConventions` | alpha | When enabled, the receiver no longer emits deprecated database semconv attributes (db.connection_string, db.name, db.system, db.statement, db.user). | v0.167.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/22095) |
 | `receiver.awsxray.DontEmitV0HttpConventions` | beta | When enabled, semconv legacy HTTP attributes are disabled. | v0.158.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45085) |
-| `receiver.awsxray.EmitV1DatabaseConventions` | alpha | When enabled, the receiver emits new database semconv attributes (db.namespace, db.system.name, db.query.text) alongside or instead of deprecated equivalents. | v0.167.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/22095) |
+| `receiver.awsxray.EmitV1DatabaseConventions` | alpha | When enabled, the receiver emits new database semconv attributes (db.namespace, db.system.name, db.query.text, user.name, server.address, server.port) alongside or instead of deprecated equivalents. | v0.167.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/22095) |
 | `receiver.awsxray.EmitV1HttpConventions` | beta | When enabled, semconv stable HTTP attributes are enabled. | v0.158.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45085) |
 
 For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.

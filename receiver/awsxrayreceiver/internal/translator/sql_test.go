@@ -53,6 +53,9 @@ func TestAddSQLToSpanDatabaseConventions(t *testing.T) {
 				"db.namespace":         "ebdb",
 				"db.system.name":       "postgresql",
 				"db.query.text":        "SELECT * FROM users",
+				"server.address":       "db.example.com",
+				"server.port":          int64(5432),
+				"user.name":            "db-user",
 			},
 		},
 		{
@@ -63,6 +66,9 @@ func TestAddSQLToSpanDatabaseConventions(t *testing.T) {
 				"db.namespace":   "ebdb",
 				"db.system.name": "postgresql",
 				"db.query.text":  "SELECT * FROM users",
+				"server.address": "db.example.com",
+				"server.port":    int64(5432),
+				"user.name":      "db-user",
 			},
 		},
 	}
@@ -80,6 +86,32 @@ func TestAddSQLToSpanDatabaseConventions(t *testing.T) {
 			attrs := pcommon.NewMap()
 			require.NoError(t, addSQLToSpan(sql, attrs))
 			require.Equal(t, tt.want, attrs.AsRaw())
+		})
+	}
+}
+
+func TestSplitHostPort(t *testing.T) {
+	tests := []struct {
+		dbURL    string
+		wantHost string
+		wantPort int
+		wantOK   bool
+	}{
+		{dbURL: "jdbc:postgresql://db.example.com:5432", wantHost: "db.example.com", wantPort: 5432, wantOK: true},
+		{dbURL: "jdbc:mysql://db.example.com", wantHost: "db.example.com", wantOK: true},
+		{dbURL: "jdbc:postgresql://[2001:db8::1]:5432", wantHost: "2001:db8::1", wantPort: 5432, wantOK: true},
+		{dbURL: "jdbc:postgresql://user:secret@db.example.com:5432", wantHost: "db.example.com", wantPort: 5432, wantOK: true},
+		{dbURL: "jdbc:mysql://host1:3306,host2:3306"},
+		{dbURL: "jdbc:mysql://db.example.com:notaport"},
+		{dbURL: "jdbc:sqlite:"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.dbURL, func(t *testing.T) {
+			host, port, ok := splitHostPort(tt.dbURL)
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.wantHost, host)
+			assert.Equal(t, tt.wantPort, port)
 		})
 	}
 }

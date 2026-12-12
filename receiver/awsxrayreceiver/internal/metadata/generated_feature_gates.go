@@ -25,7 +25,7 @@ var ReceiverAwsxrayDontEmitV0HTTPConventionsFeatureGate = featuregate.GlobalRegi
 var ReceiverAwsxrayEmitV1DatabaseConventionsFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"receiver.awsxray.EmitV1DatabaseConventions",
 	featuregate.StageAlpha,
-	featuregate.WithRegisterDescription("When enabled, the receiver emits new database semconv attributes (db.namespace, db.system.name, db.query.text) alongside or instead of deprecated equivalents."),
+	featuregate.WithRegisterDescription("When enabled, the receiver emits new database semconv attributes (db.namespace, db.system.name, db.query.text, user.name, server.address, server.port) alongside or instead of deprecated equivalents."),
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/22095"),
 	featuregate.WithRegisterFromVersion("v0.167.0"),
 )
