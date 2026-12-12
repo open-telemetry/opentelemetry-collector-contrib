@@ -14,7 +14,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "4.2"
+                - asDouble: "2.1"
                   attributes:
                     - key: log.required
                       value:
@@ -48,7 +48,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "4.2"
+                - asDouble: "2.1"
                   attributes:
                     - key: log.required
                       value:
@@ -57,7 +57,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678390948397882000"
-                - asDouble: "4"
+                - asDouble: "2"
                   attributes:
                     - key: log.required
                       value:
@@ -79,7 +79,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "4.2"
+                - asDouble: "2.1"
                   attributes:
                     - key: log.required
                       value:
@@ -88,7 +88,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678390948397884000"
-                - asDouble: "4"
+                - asDouble: "2"
                   attributes:
                     - key: log.required
                       value:
@@ -106,7 +106,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "4.2"
+                - asDouble: "2.1"
                   attributes:
                     - key: log.required
                       value:
@@ -115,7 +115,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678390948397886000"
-                - asDouble: "4"
+                - asDouble: "2"
                   attributes:
                     - key: log.required
                       value:

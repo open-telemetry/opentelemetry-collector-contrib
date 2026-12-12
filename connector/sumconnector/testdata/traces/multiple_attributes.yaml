@@ -14,7 +14,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "6"
+                - asDouble: "3"
                   attributes:
                     - key: span.required
                       value:
@@ -23,7 +23,7 @@ resourceMetrics:
                       value:
                         stringValue: notbar
                   timeUnixNano: "1678392127926637000"
-                - asDouble: "4.2"
+                - asDouble: "2.1"
                   attributes:
                     - key: span.required
                       value:
@@ -38,7 +38,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "14.6"
+                - asDouble: "7.3"
                   attributes:
                     - key: event.required
                       value:
@@ -47,7 +47,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678392127926637000"
-                - asDouble: "16.6"
+                - asDouble: "8.3"
                   attributes:
                     - key: event.required
                       value:
@@ -73,7 +73,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "4.2"
+                - asDouble: "2.1"
                   attributes:
                     - key: span.required
                       value:
@@ -82,7 +82,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678392127926647000"
-                - asDouble: "6"
+                - asDouble: "3"
                   attributes:
                     - key: span.required
                       value:
@@ -97,7 +97,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "14.2"
+                - asDouble: "7.1"
                   attributes:
                     - key: event.required
                       value:
@@ -106,7 +106,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678392127926647000"
-                - asDouble: "16.2"
+                - asDouble: "8.1"
                   attributes:
                     - key: event.required
                       value:
@@ -129,7 +129,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "4.2"
+                - asDouble: "2.1"
                   attributes:
                     - key: span.required
                       value:
@@ -138,7 +138,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678392127926654000"
-                - asDouble: "6"
+                - asDouble: "3"
                   attributes:
                     - key: span.required
                       value:
@@ -153,7 +153,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "14"
+                - asDouble: "7"
                   attributes:
                     - key: event.required
                       value:
@@ -162,7 +162,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678392127926654000"
-                - asDouble: "16"
+                - asDouble: "8"
                   attributes:
                     - key: event.required
                       value:
@@ -181,7 +181,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "4.2"
+                - asDouble: "2.1"
                   attributes:
                     - key: span.required
                       value:
@@ -190,7 +190,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678392127926661000"
-                - asDouble: "6"
+                - asDouble: "3"
                   attributes:
                     - key: span.required
                       value:
@@ -205,7 +205,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 1
               dataPoints:
-                - asDouble: "14"
+                - asDouble: "7"
                   attributes:
                     - key: event.required
                       value:
@@ -214,7 +214,7 @@ resourceMetrics:
                       value:
                         stringValue: bar
                   timeUnixNano: "1678392127926661000"
-                - asDouble: "16"
+                - asDouble: "8"
                   attributes:
                     - key: event.required
                       value:
