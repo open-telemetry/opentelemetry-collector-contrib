@@ -6,6 +6,7 @@ package oidcauthextension
 import (
 	"context"
 	"crypto/rsa"
+	"crypto/tls"
 	"encoding/json"
 	"encoding/pem"
 	"net/http"
@@ -391,6 +392,42 @@ func TestJWKSURLUsesIssuerCA(t *testing.T) {
 			} else {
 				require.Error(t, err)
 			}
+		})
+	}
+}
+
+func TestJWKSURLTrustsEveryCertificateInIssuerCAFile(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		signer  int
+		wantErr bool
+	}{
+		{name: "signer is the first of three", signer: 0},
+		{name: "signer is the second of three", signer: 1},
+		{name: "signer is the last of three", signer: 2},
+		{name: "signer is not in the file", signer: signerNotInBundle, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			caPath, serverCert := newCABundle(t, 3, tc.signer)
+			key, err := createPrivateKey()
+			require.NoError(t, err)
+			body := jwksResponse(t, key, "key")
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+			server.TLS = &tls.Config{Certificates: []tls.Certificate{serverCert}}
+			server.StartTLS()
+			t.Cleanup(server.Close)
+
+			cfg := ProviderCfg{IssuerURL: "https://issuer.example.com", Audience: "collector", JWKSURL: server.URL, IssuerCAPath: caPath}
+			auth := startJWKSAuthenticator(t, cfg)
+			token := jwksToken(t, key, "key", jwksClaims(cfg.IssuerURL))
+			_, err = auth.Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer " + token}})
+			if tc.wantErr {
+				require.ErrorContains(t, err, "certificate signed by unknown authority")
+				return
+			}
+			require.NoError(t, err)
 		})
 	}
 }
