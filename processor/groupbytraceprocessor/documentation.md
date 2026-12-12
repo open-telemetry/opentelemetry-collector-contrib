@@ -8,11 +8,11 @@ The following telemetry is emitted by this component.
 
 ### otelcol_processor_groupbytrace_conf_num_traces
 
-Maximum number of traces to hold in the internal storage
+Configured limit for buffered groups (trace IDs in trace mode and trace ID and service pairs in service mode)
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {group} | Gauge | Int | Development |
 
 ### otelcol_processor_groupbytrace_event_latency
 
@@ -36,15 +36,15 @@ Number of events currently in the queue
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {event} | Gauge | Int | Development |
 
 ### otelcol_processor_groupbytrace_num_traces_in_memory
 
-Number of traces currently in the in-memory storage
+Number of groups currently buffered (trace IDs in trace mode and trace ID and service pairs in service mode)
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {group} | Gauge | Int | Development |
 
 ### otelcol_processor_groupbytrace_spans_released
 
@@ -52,20 +52,20 @@ Spans released to the next consumer
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {span} | Sum | Int | true | Development |
 
 ### otelcol_processor_groupbytrace_traces_evicted
 
-Traces evicted from the internal buffer
+Number of buffered groups evicted (trace IDs in trace mode and trace ID and service pairs in service mode)
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {group} | Sum | Int | true | Development |
 
 ### otelcol_processor_groupbytrace_traces_released
 
-Traces released to the next consumer
+Number of releases to the next consumer (one per trace in trace mode and one per emitted service call in service mode)
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {release} | Sum | Int | true | Development |
