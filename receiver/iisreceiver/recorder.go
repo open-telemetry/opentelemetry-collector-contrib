@@ -27,10 +27,13 @@ func buildTotalPerfCounterRecordersFromConfig(metricsConfig metadata.MetricsConf
 
 	return []perfCounterRecorderConf{
 		{
-			object:   "Process",
+			// W3SVC_W3WP(_Total)\Active Threads Count reports threads belonging
+			// to IIS worker processes (w3wp) only, unlike
+			// Process(_Total)\Thread Count which counts threads host-wide.
+			object:   "W3SVC_W3WP",
 			instance: "_Total",
 			recorders: map[string]recordFunc{
-				"Thread Count": func(mb *metadata.MetricsBuilder, ts pcommon.Timestamp, val float64) {
+				"Active Threads Count": func(mb *metadata.MetricsBuilder, ts pcommon.Timestamp, val float64) {
 					mb.RecordIisThreadActiveDataPoint(ts, int64(val))
 				},
 			},
