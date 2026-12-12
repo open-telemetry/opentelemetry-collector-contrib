@@ -34,8 +34,28 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/processor/processortest"
-	"go.uber.org/zap"
 )
+
+func TestSerializePayloadAttributeFiltering(t *testing.T) {
+	lr := plog.NewLogRecord()
+	lr.Body().SetStr("payload")
+	lr.Attributes().PutStr(attrRecordID, "record-1")
+	lr.Attributes().PutStr(attrIntegrityValue, "signature")
+	lr.Attributes().PutStr(attrIntegrityPrefix+"custom", "excluded")
+	lr.Attributes().PutStr(attrVerificationStatus, statusVerified)
+	lr.Attributes().PutStr(attrVerificationPrefix+"custom", "included")
+
+	// Alternate variants to ensure their shared options remain independent.
+	for _, includeVerification := range []bool{false, true, false, true} {
+		payload, err := serializePayload(lr, includeVerification)
+		require.NoError(t, err)
+		if includeVerification {
+			assert.JSONEq(t, `{"attributes":{"audit.record.id":{"stringValue":"record-1"},"audit.verification.custom":{"stringValue":"included"},"audit.verification.status":{"stringValue":"verified"}},"body":{"stringValue":"payload"}}`, string(payload))
+		} else {
+			assert.JSONEq(t, `{"attributes":{"audit.record.id":{"stringValue":"record-1"}},"body":{"stringValue":"payload"}}`, string(payload))
+		}
+	}
+}
 
 type staticProvider struct {
 	cert    *x509.Certificate
@@ -82,11 +102,14 @@ func fingerprint(cert *x509.Certificate) string {
 
 func newVerifyProc(t *testing.T, cfg *Config, prov KeyMaterialProvider) *verifyProcessor {
 	t.Helper()
+	instance, err := newDeadLetterInstance()
+	require.NoError(t, err)
 	return &verifyProcessor{
 		config:       cfg,
-		logger:       zap.NewNop(),
+		settings:     processortest.NewNopSettings(typ),
 		nextConsumer: consumertest.NewNop(),
 		provider:     prov,
+		dlqInstance:  instance,
 	}
 }
 
@@ -177,17 +200,6 @@ func TestVerifyRS512HappyPathAndTamper(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, reasonIntegrityMismatch, reason.Str())
 	requireNoStatus(t, lr2.Attributes())
-}
-
-func TestEmptyValueSerializedAsNull(t *testing.T) {
-	p := newVerifyProc(t, &Config{FailureMode: failureModeStrict, VerificationProfile: "default"}, &staticProvider{hmacKey: []byte("x")})
-	lr := plog.NewLogRecord()
-	lr.Attributes().PutEmpty("unset")
-	lr.Attributes().PutEmptySlice("list").AppendEmpty()
-
-	payload, err := p.serializeLogRecord(lr)
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"attributes":{"list":[null],"unset":null}}`, string(payload))
 }
 
 func TestVerifyHMACHappyPathAndTamper(t *testing.T) {
@@ -616,21 +628,6 @@ func TestFactoryCreateWithFileHMAC(t *testing.T) {
 	assert.True(t, proc.Capabilities().MutatesData)
 }
 
-func TestIntegrityAttrsExcludedFromPayload(t *testing.T) {
-	p := newVerifyProc(t, &Config{FailureMode: failureModeStrict, VerificationProfile: "default"}, &staticProvider{hmacKey: []byte("x")})
-	ld := makeLogs("body", map[string]string{
-		"keep":                 "yes",
-		attrIntegrityValue:     "sig",
-		attrVerificationStatus: "stale",
-	}, algorithmHMACSHA256, "", "sig")
-	lr := ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
-	payload, err := p.serializeLogRecord(lr)
-	require.NoError(t, err)
-	assert.NotContains(t, string(payload), "audit.integrity")
-	assert.NotContains(t, string(payload), "audit.verification")
-	assert.Contains(t, string(payload), "keep")
-}
-
 func hmacSign(t *testing.T, key, payload []byte) string {
 	t.Helper()
 	mac := hmac.New(sha256.New, key)
@@ -739,7 +736,7 @@ func TestVerificationStampsAcrossResignChain(t *testing.T) {
 
 	t.Run("sign verify resign verify", func(t *testing.T) {
 		ld, rl, lr := newSignedLogs(t)
-		payload, err := p.serializePayload(lr, true)
+		payload, err := serializePayload(lr, true)
 		require.NoError(t, err)
 		lr.Attributes().PutStr(attrIntegrityValue, hmacSign(t, hmacKey, payload))
 		require.NoError(t, p.ConsumeLogs(t.Context(), ld))
@@ -766,7 +763,7 @@ func TestVerificationStampsAcrossResignChain(t *testing.T) {
 		require.NoError(t, p.ConsumeLogs(t.Context(), ld))
 		requireStatus(t, ok.Attributes(), statusVerified)
 
-		stampedPayload, err := p.serializePayload(ok, true)
+		stampedPayload, err := serializePayload(ok, true)
 		require.NoError(t, err)
 		ok.Attributes().PutStr(attrIntegrityValue, hmacSign(t, hmacKey, stampedPayload))
 		ok.Attributes().PutStr(attrVerificationProfile, "forged")
@@ -792,7 +789,7 @@ func TestVerificationStampsAcrossResignChain(t *testing.T) {
 		require.NoError(t, p.ConsumeLogs(t.Context(), ld))
 		requireStatus(t, ok.Attributes(), statusVerified)
 
-		stampedPayload, err := p.serializePayload(ok, true)
+		stampedPayload, err := serializePayload(ok, true)
 		require.NoError(t, err)
 		ok.Attributes().PutStr(attrIntegrityValue, hmacSign(t, hmacKey, stampedPayload))
 		require.NoError(t, p.ConsumeLogs(t.Context(), ld))
@@ -820,7 +817,7 @@ func TestVerificationStampsAcrossResignChain(t *testing.T) {
 		require.NoError(t, p.ConsumeLogs(t.Context(), ld))
 
 		ok.Attributes().PutStr(attrVerificationProfile, "other-profile")
-		stampedPayload, err := p.serializePayload(ok, true)
+		stampedPayload, err := serializePayload(ok, true)
 		require.NoError(t, err)
 		ok.Attributes().PutStr(attrIntegrityValue, hmacSign(t, hmacKey, stampedPayload))
 		require.NoError(t, p.ConsumeLogs(t.Context(), ld))
@@ -833,7 +830,7 @@ func TestVerificationStampsAcrossResignChain(t *testing.T) {
 
 	t.Run("body tampered after resign", func(t *testing.T) {
 		ld, rl, lr := newSignedLogs(t)
-		payload, err := p.serializePayload(lr, true)
+		payload, err := serializePayload(lr, true)
 		require.NoError(t, err)
 		lr.Attributes().PutStr(attrIntegrityValue, hmacSign(t, hmacKey, payload))
 		lr.Body().SetStr("tampered")

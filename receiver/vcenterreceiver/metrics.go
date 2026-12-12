@@ -248,8 +248,12 @@ func (v *vcenterMetricScraper) recordResourcePoolStats(
 		v.mb.RecordVcenterResourcePoolMemoryGrantedDataPoint(ts, s.QuickStats.SharedMemory, metadata.AttributeMemoryGrantedTypeShared)
 	}
 
-	v.mb.RecordVcenterResourcePoolCPUSharesDataPoint(ts, int64(s.Config.CpuAllocation.Shares.Shares))
-	v.mb.RecordVcenterResourcePoolMemorySharesDataPoint(ts, int64(s.Config.MemoryAllocation.Shares.Shares))
+	if cpuShares := s.Config.CpuAllocation.Shares; cpuShares != nil {
+		v.mb.RecordVcenterResourcePoolCPUSharesDataPoint(ts, int64(cpuShares.Shares))
+	}
+	if memShares := s.Config.MemoryAllocation.Shares; memShares != nil {
+		v.mb.RecordVcenterResourcePoolMemorySharesDataPoint(ts, int64(memShares.Shares))
+	}
 }
 
 // recordClusterStats records stat metrics for a vSphere Host
@@ -291,9 +295,16 @@ func (v *vcenterMetricScraper) recordHostSystemStats(
 	z := s.QuickStats
 
 	v.mb.RecordVcenterHostMemoryUsageDataPoint(ts, int64(z.OverallMemoryUsage))
+	v.mb.RecordVcenterHostCPUUsageDataPoint(ts, int64(z.OverallCpuUsage))
+
+	// The hardware summary is only reported by vSphere if it is known, and the
+	// capacity and utilization metrics cannot be calculated without it.
+	if h == nil {
+		return
+	}
+
 	memUtilization := 100 * float64(z.OverallMemoryUsage) / float64(h.MemorySize>>20)
 	v.mb.RecordVcenterHostMemoryUtilizationDataPoint(ts, memUtilization)
-	v.mb.RecordVcenterHostCPUUsageDataPoint(ts, int64(z.OverallCpuUsage))
 
 	cpuCapacity := float64(int32(h.NumCpuCores) * h.CpuMhz)
 	v.mb.RecordVcenterHostCPUCapacityDataPoint(ts, int64(cpuCapacity))
