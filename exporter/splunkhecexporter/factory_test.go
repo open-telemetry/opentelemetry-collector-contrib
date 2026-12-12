@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 	"go.opentelemetry.io/collector/exporter/xexporter"
+	"go.opentelemetry.io/collector/featuregate"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/splunkhecexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk"
@@ -55,6 +56,41 @@ func TestCreateLogs(t *testing.T) {
 	params := exportertest.NewNopSettings(metadata.Type)
 	_, err := createLogsExporter(t.Context(), params, cfg)
 	assert.NoError(t, err)
+}
+
+func TestCreateExporters_RequestTypeFeatureGate(t *testing.T) {
+	gate := metadata.ExporterSplunkhecUseRequestTypeFeatureGate
+	previous := gate.IsEnabled()
+	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), true))
+	t.Cleanup(func() {
+		require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), previous))
+	})
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.ClientConfig.Endpoint = "https://example.com:8088/services/collector"
+	cfg.Token = "1234-1234"
+
+	factory := NewFactory()
+	set := exportertest.NewNopSettings(metadata.Type)
+	traces, err := factory.CreateTraces(t.Context(), set, cfg)
+	require.NoError(t, err)
+	require.NoError(t, traces.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, traces.Shutdown(t.Context()))
+
+	metrics, err := factory.CreateMetrics(t.Context(), set, cfg)
+	require.NoError(t, err)
+	require.NoError(t, metrics.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, metrics.Shutdown(t.Context()))
+
+	logs, err := factory.CreateLogs(t.Context(), set, cfg)
+	require.NoError(t, err)
+	require.NoError(t, logs.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, logs.Shutdown(t.Context()))
+
+	profiles, err := factory.(xexporter.Factory).CreateProfiles(t.Context(), set, cfg)
+	require.NoError(t, err)
+	require.NoError(t, profiles.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, profiles.Shutdown(t.Context()))
 }
 
 func TestCreateInstanceViaFactory(t *testing.T) {
