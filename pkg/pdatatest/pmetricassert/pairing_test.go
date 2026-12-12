@@ -6,6 +6,7 @@ package pmetricassert
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
@@ -348,6 +349,11 @@ func TestPairItems_KeepsSatisfiedPairsInAnyOrder(t *testing.T) {
 			satisfied:       map[[2]int]bool{{0, 0}: true},
 			wantDifferences: 2,
 		},
+		"two satisfied candidates for the same item": {
+			candidates:      [][]int{{1, 2}, {1, 2}, {0, 2}},
+			satisfied:       map[[2]int]bool{{1, 2}: true, {2, 2}: true},
+			wantDifferences: 2,
+		},
 	}
 
 	for name, tt := range tests {
@@ -451,5 +457,82 @@ func TestPairer_StaysLinearWithoutContention(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// bestPairing tries every pairing and returns the most items that can be paired and, for that many, the fewest differing pairs.
+func bestPairing(states [][]uint8, nActual int) (paired, differing int) {
+	used := make([]bool, nActual)
+	paired = -1
+	var try func(e, pairedSoFar, differingSoFar int)
+	try = func(e, pairedSoFar, differingSoFar int) {
+		if e == len(states) {
+			if pairedSoFar > paired || (pairedSoFar == paired && differingSoFar < differing) {
+				paired, differing = pairedSoFar, differingSoFar
+			}
+			return
+		}
+		try(e+1, pairedSoFar, differingSoFar)
+		for a := range nActual {
+			if used[a] || states[e][a] == pairNoCandidate {
+				continue
+			}
+			used[a] = true
+			try(e+1, pairedSoFar+1, differingSoFar+cost(states[e][a]))
+			used[a] = false
+		}
+	}
+	try(0, 0, 0)
+	return paired, differing
+}
+
+func TestPairItems_MatchesExhaustiveSearchInAnyOrder(t *testing.T) {
+	differs := errors.New("differs")
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 2000 {
+		nExpected, nActual := 1+rng.IntN(4), 1+rng.IntN(4)
+		states := make([][]uint8, nExpected)
+		unique := make([]bool, nExpected)
+		for e := range states {
+			states[e] = make([]uint8, nActual)
+			unique[e] = rng.IntN(3) == 0
+			for a := range states[e] {
+				states[e][a] = pairNoCandidate
+				if !unique[e] && rng.IntN(2) == 0 {
+					states[e][a] = pairDiffers + uint8(rng.IntN(2))
+				}
+			}
+			if unique[e] && rng.IntN(5) > 0 {
+				states[e][rng.IntN(nActual)] = pairDiffers + uint8(rng.IntN(2))
+			}
+		}
+		wantPaired, wantDiffering := bestPairing(states, nActual)
+
+		order := rng.Perm(nExpected)
+		pairs, diffs := pairItems(nExpected, nActual,
+			func(e int) bool { return unique[order[e]] },
+			func(e, a int) bool { return states[order[e]][a] != pairNoCandidate },
+			func(e, a int) error {
+				if states[order[e]][a] == pairDiffers {
+					return differs
+				}
+				return nil
+			})
+
+		paired, differing := 0, 0
+		taken := map[int]bool{}
+		for e, a := range pairs {
+			if a >= 0 {
+				require.False(t, taken[a], "actual item %d is paired twice: %v", a, states)
+				require.NotEqual(t, pairNoCandidate, states[order[e]][a], "%v", states)
+				taken[a] = true
+				paired++
+			}
+			if diffs[e] != nil {
+				differing++
+			}
+		}
+		require.Equal(t, wantPaired, paired, "states %v in order %v", states, order)
+		require.Equal(t, wantDiffering, differing, "states %v in order %v", states, order)
 	}
 }

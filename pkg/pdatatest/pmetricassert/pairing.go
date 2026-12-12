@@ -3,6 +3,8 @@
 
 package pmetricassert // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetricassert"
 
+import "math"
+
 // anyActual marks an expected item that several actual items could satisfy.
 const anyActual = -2
 
@@ -12,6 +14,11 @@ const (
 	pairDiffers
 	pairSatisfied
 )
+
+type candidate struct {
+	actual int
+	state  uint8
+}
 
 // pairer assigns each expected item to at most one actual item, and no actual item twice.
 type pairer struct {
@@ -27,10 +34,16 @@ type pairer struct {
 	lastState  []uint8
 	lastDiff   []error
 	// Rows exist only for items that had to move another pair aside.
-	state     [][]uint8
-	seen      []int
-	round     int
-	downgrade bool
+	state [][]uint8
+	seen  []int
+	round int
+	// Filled only for items that take part in placing a leftover item.
+	candidates [][]candidate
+	placed     []bool
+	// Working space for place, reused so that many leftover items stay linear in memory.
+	dist, from, via []int
+	queue, reached  []int
+	queued          []bool
 }
 
 // pairItems returns, per expected item, the index of its actual item (or -1) and what differs between the two.
@@ -63,6 +76,8 @@ func newPairer(nExpected, nActual int, unique func(e int) bool, identifies func(
 		lastDiff:   make([]error, nExpected),
 		state:      make([][]uint8, nExpected),
 		seen:       make([]int, nActual),
+		candidates: make([][]candidate, nExpected),
+		placed:     make([]bool, nExpected),
 	}
 	for e := range p.actualOf {
 		p.actualOf[e], p.lastActual[e] = -1, -1
@@ -91,17 +106,14 @@ func newPairer(nExpected, nActual int, unique func(e int) bool, identifies func(
 }
 
 func (p *pairer) run() {
-	// Each pass is less strict: satisfied pairs only, then a leftover item may differ, then moved pairs may get worse.
-	for _, pass := range []struct {
-		need      uint8
-		downgrade bool
-	}{{pairSatisfied, false}, {pairDiffers, false}, {pairDiffers, true}} {
-		p.downgrade = pass.downgrade
-		for e := range p.actualOf {
-			if p.actualOf[e] < 0 {
-				p.round++
-				p.assign(e, pass.need)
-			}
+	// Satisfied pairs first: when every item gets one, nothing else is evaluated.
+	for e := range p.actualOf {
+		p.round++
+		p.placed[e] = p.assign(e)
+	}
+	for e := range p.actualOf {
+		if !p.placed[e] {
+			p.place(e)
 		}
 	}
 }
@@ -132,44 +144,125 @@ func (p *pairer) pair(e, a int, state uint8) {
 	p.actualOf[e], p.expectedOf[a], p.pairState[e] = a, e, state
 }
 
-// assign pairs e with an actual item of at least the needed state, moving earlier pairs aside if that frees one.
-func (p *pairer) assign(e int, need uint8) bool {
-	first, end := 0, len(p.expectedOf)
-	if p.only[e] != anyActual {
-		first, end = max(p.only[e], 0), p.only[e]+1
+func (p *pairer) span(e int) (first, end int) {
+	if p.only[e] == anyActual {
+		return 0, len(p.expectedOf)
 	}
+	return max(p.only[e], 0), p.only[e] + 1
+}
+
+// assign pairs e with an actual item that satisfies it, moving earlier satisfied pairs aside if that frees one.
+func (p *pairer) assign(e int) bool {
+	first, end := p.span(e)
 	for a := first; a < end; a++ {
-		if p.expectedOf[a] >= 0 || p.seen[a] == p.round {
-			continue
-		}
-		if state := p.eval(e, a); state >= need {
-			p.pair(e, a, state)
+		if p.expectedOf[a] < 0 && p.seen[a] != p.round && p.eval(e, a) == pairSatisfied {
+			p.pair(e, a, pairSatisfied)
 			return true
 		}
 	}
 	for a := first; a < end; a++ {
-		if p.expectedOf[a] < 0 || p.seen[a] == p.round {
-			continue
-		}
-		state := p.eval(e, a)
-		if state < need {
+		if p.expectedOf[a] < 0 || p.seen[a] == p.round || p.eval(e, a) != pairSatisfied {
 			continue
 		}
 		if p.state[e] == nil {
 			p.state[e] = make([]uint8, len(p.expectedOf))
-			p.state[e][a] = state
+			p.state[e][a] = pairSatisfied
 		}
 		p.seen[a] = p.round
-		// A moved pair must stay as good as it was, until the last pass.
-		owner := p.expectedOf[a]
-		needOwner := p.pairState[owner]
-		if p.downgrade {
-			needOwner = pairDiffers
-		}
-		if p.assign(owner, needOwner) {
-			p.pair(e, a, state)
+		if p.assign(p.expectedOf[a]) {
+			p.pair(e, a, pairSatisfied)
 			return true
 		}
 	}
 	return false
+}
+
+func (p *pairer) candidatesOf(e int) []candidate {
+	if p.candidates[e] == nil {
+		p.candidates[e] = []candidate{}
+		first, end := p.span(e)
+		for a := first; a < end; a++ {
+			if state := p.eval(e, a); state != pairNoCandidate {
+				p.candidates[e] = append(p.candidates[e], candidate{a, state})
+			}
+		}
+	}
+	return p.candidates[e]
+}
+
+func cost(state uint8) int {
+	if state == pairSatisfied {
+		return 0
+	}
+	return 1
+}
+
+// place gives a leftover item the cheapest chain of moves: a differing pair costs 1, an unpaired item more than all pairs together.
+func (p *pairer) place(start int) {
+	n := len(p.actualOf)
+	unpairedCost := n + 1
+	if p.dist == nil {
+		p.dist, p.from, p.via, p.queued = make([]int, n), make([]int, n), make([]int, n), make([]bool, n)
+		for e := range p.dist {
+			p.dist[e] = math.MaxInt
+		}
+	}
+
+	p.dist[start] = 0
+	p.queue, p.reached = append(p.queue[:0], start), append(p.reached[:0], start)
+	bestCost, endItem, endActual := math.MaxInt, -1, -1
+	for head := 0; head < len(p.queue); head++ {
+		e := p.queue[head]
+		p.queued[e] = false
+		reach := func(next, d, column int) {
+			if d >= p.dist[next] {
+				return
+			}
+			if p.dist[next] == math.MaxInt {
+				p.reached = append(p.reached, next)
+			}
+			p.dist[next], p.from[next], p.via[next] = d, e, column
+			if !p.queued[next] {
+				p.queue, p.queued[next] = append(p.queue, next), true
+			}
+		}
+		if p.dist[e]+unpairedCost < bestCost {
+			bestCost, endItem, endActual = p.dist[e]+unpairedCost, e, -1
+		}
+		for _, c := range p.candidatesOf(e) {
+			owner := p.expectedOf[c.actual]
+			switch {
+			case owner < 0:
+				if p.dist[e]+cost(c.state) < bestCost {
+					bestCost, endItem, endActual = p.dist[e]+cost(c.state), e, c.actual
+				}
+			case owner != e:
+				reach(owner, p.dist[e]+cost(c.state)-cost(p.pairState[owner]), c.actual)
+			}
+		}
+	}
+
+	e, a := endItem, endActual
+	for {
+		previous, column := p.from[e], p.via[e]
+		if a < 0 {
+			p.actualOf[e] = -1
+		} else {
+			state := pairDiffers
+			for _, c := range p.candidatesOf(e) {
+				if c.actual == a {
+					state = c.state
+				}
+			}
+			p.pair(e, a, state)
+		}
+		if e == start {
+			break
+		}
+		e, a = previous, column
+	}
+	p.placed[start] = true
+	for _, item := range p.reached {
+		p.dist[item] = math.MaxInt
+	}
 }
