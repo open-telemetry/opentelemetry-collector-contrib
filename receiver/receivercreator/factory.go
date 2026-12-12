@@ -55,6 +55,13 @@ func createDefaultConfig() component.Config {
 			observer.K8sIngressType: map[string]string{
 				string(conventions.K8SNamespaceNameKey): "`namespace`",
 			},
+			observer.K8sEndpointSliceType: map[string]string{
+				string(conventions.K8SServiceNameKey):   "`service.name`",
+				string(conventions.K8SServiceUIDKey):    "`service.uid`",
+				string(conventions.K8SNamespaceNameKey): "`namespace`",
+				string(conventions.K8SPodNameKey):       "`pod.name`",
+				string(conventions.K8SPodUIDKey):        "`pod.uid`",
+			},
 			observer.PortType: map[string]string{
 				string(conventions.K8SPodNameKey):         "`pod.name`",
 				string(conventions.K8SPodUIDKey):          "`pod.uid`",

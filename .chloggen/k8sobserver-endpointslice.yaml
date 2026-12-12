@@ -1,0 +1,6 @@
+change_type: enhancement
+component: extension/k8s_observer
+note: Add opt-in `observe_endpointslices` and a `k8s.endpointslice` endpoint type that exposes one endpoint per ready Service backend address and port.
+issues: [53725]
+subtext:
+change_logs: [user, api]

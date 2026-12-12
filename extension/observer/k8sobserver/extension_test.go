@@ -4,12 +4,16 @@
 package k8sobserver
 
 import (
+	"context"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/extension/extensiontest"
 	"k8s.io/client-go/tools/cache"
 	framework "k8s.io/client-go/tools/cache/testing"
@@ -43,6 +47,7 @@ func TestNewExtension(t *testing.T) {
 func TestExtensionObserveServices(t *testing.T) {
 	factory := NewFactory()
 	config := factory.CreateDefaultConfig().(*Config)
+	config.ObserveServices = true
 	config.ObservePods = false // avoid causing data race when multiple test cases running in the same process using podListerWatcher
 	mockServiceHost(t, config)
 
@@ -219,6 +224,7 @@ func TestExtensionInitNamespacedListWatchers(t *testing.T) {
 	config.ObservePods = true
 	config.ObserveIngresses = true
 	config.ObserveServices = true
+	config.ObserveEndpointSlices = true
 
 	mockServiceHost(t, config)
 
@@ -235,6 +241,39 @@ func TestExtensionInitNamespacedListWatchers(t *testing.T) {
 	require.Len(t, obs.podListerWatchers, 2)
 	require.Len(t, obs.ingressListerWatchers, 2)
 	require.Len(t, obs.serviceListerWatchers, 2)
+	require.Len(t, obs.endpointSliceListerWatchers, 2)
+}
+
+func TestExtensionEndpointSliceWatchersConfig(t *testing.T) {
+	t.Run("disabled flag creates no endpointslice or service watchers", func(t *testing.T) {
+		factory := NewFactory()
+		config := factory.CreateDefaultConfig().(*Config)
+		config.ObservePods = true
+		config.ObserveServices = false
+		config.ObserveEndpointSlices = false
+		mockServiceHost(t, config)
+
+		ext, err := newObserver(config, extensiontest.NewNopSettings(factory.Type()))
+		require.NoError(t, err)
+		obs := ext.(*k8sObserver)
+		assert.Nil(t, obs.endpointSliceListerWatchers)
+		assert.Nil(t, obs.serviceListerWatchers)
+	})
+
+	t.Run("enabled endpointslice without observe_services still creates service watcher", func(t *testing.T) {
+		factory := NewFactory()
+		config := factory.CreateDefaultConfig().(*Config)
+		config.ObservePods = false
+		config.ObserveServices = false
+		config.ObserveEndpointSlices = true
+		mockServiceHost(t, config)
+
+		ext, err := newObserver(config, extensiontest.NewNopSettings(factory.Type()))
+		require.NoError(t, err)
+		obs := ext.(*k8sObserver)
+		require.Len(t, obs.endpointSliceListerWatchers, 1)
+		require.Len(t, obs.serviceListerWatchers, 1)
+	})
 }
 
 func TestExtensionObserveNodes(t *testing.T) {
@@ -419,4 +458,97 @@ func TestExtensionObserveIngresses(t *testing.T) {
 	}, sink.removed[0])
 
 	require.NoError(t, ext.Shutdown(t.Context()))
+}
+
+func snapshotSink(sink *endpointSink) (added, changed, removed []observer.Endpoint) {
+	sink.Lock()
+	defer sink.Unlock()
+	return slices.Clone(sink.added), slices.Clone(sink.changed), slices.Clone(sink.removed)
+}
+
+func startObserverWithCleanup(t *testing.T, ext extension.Extension) func() {
+	t.Helper()
+	require.NoError(t, ext.Start(t.Context(), componenttest.NewNopHost()))
+	var once sync.Once
+	shutdown := func() {
+		once.Do(func() {
+			assert.NoError(t, ext.Shutdown(context.WithoutCancel(t.Context())))
+		})
+	}
+	t.Cleanup(shutdown)
+	return shutdown
+}
+
+func TestExtensionObserveEndpointSlices(t *testing.T) {
+	factory := NewFactory()
+	config := factory.CreateDefaultConfig().(*Config)
+	config.ObservePods = false
+	config.ObserveServices = false
+	config.ObserveEndpointSlices = true
+	mockServiceHost(t, config)
+
+	set := extensiontest.NewNopSettings(factory.Type())
+	set.ID = component.NewID(metadata.Type)
+	ext, err := newObserver(config, set)
+	require.NoError(t, err)
+	require.NotNil(t, ext)
+
+	obs := ext.(*k8sObserver)
+	sliceListerWatcher := framework.NewFakeControllerSource()
+	serviceListerWatcher := framework.NewFakeControllerSource()
+	obs.endpointSliceListerWatchers = []cache.ListerWatcher{sliceListerWatcher}
+	obs.serviceListerWatchers = []cache.ListerWatcher{serviceListerWatcher}
+
+	sliceListerWatcher.Add(endpointSlice1)
+	serviceListerWatcher.Add(serviceWithClusterIP)
+
+	shutdown := startObserverWithCleanup(t, ext)
+
+	sink := &endpointSink{}
+	obs.ListAndWatch(sink)
+
+	const expectedID = observer.EndpointID("k8s_observer/default/service-1/10.0.0.1:8080/TCP/http")
+
+	requireSink(t, sink, func() bool {
+		return len(sink.added) == 1
+	})
+
+	added, _, _ := snapshotSink(sink)
+	require.Len(t, added, 1)
+
+	assert.Equal(t, expectedID, added[0].ID)
+	assert.Equal(t, "10.0.0.1:8080", added[0].Target)
+	assert.Equal(t, observer.K8sEndpointSliceType, added[0].Details.Type())
+
+	// Annotating the Service after the EndpointSlice has already appeared must trigger OnChange.
+	annotatedService := serviceWithClusterIP.DeepCopy()
+	annotatedService.Annotations = map[string]string{"annotation_1": "value_1"}
+	serviceListerWatcher.Modify(annotatedService)
+
+	requireSink(t, sink, func() bool {
+		return len(sink.changed) == 1
+	})
+
+	_, changed, _ := snapshotSink(sink)
+	require.Len(t, changed, 1)
+	assert.Equal(t, map[string]string{"annotation_1": "value_1"}, changed[0].Details.(*observer.K8sEndpointSlice).Service.Annotations)
+
+	sliceListerWatcher.Delete(endpointSlice1)
+
+	requireSink(t, sink, func() bool {
+		return len(sink.removed) == 1
+	})
+
+	// Stop the observer before asserting the complete notification history so no late k8s.service
+	// emissions can slip past.
+	shutdown()
+
+	added, changed, removed := snapshotSink(sink)
+	require.Len(t, added, 1)
+	require.Len(t, changed, 1)
+	require.Len(t, removed, 1)
+	for _, ep := range []observer.Endpoint{added[0], changed[0], removed[0]} {
+		assert.Equal(t, expectedID, ep.ID)
+		assert.Equal(t, observer.K8sEndpointSliceType, ep.Details.Type())
+	}
 }

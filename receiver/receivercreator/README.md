@@ -164,6 +164,16 @@ None
 |--------------------|-------------------|
 | k8s.namespace.name | \`namespace\`     |
 
+`type == "k8s.endpointslice"`
+
+| Resource Attribute | Default       |
+|--------------------|---------------|
+| k8s.namespace.name | \`namespace\` |
+| k8s.pod.name       | \`pod.name\`  |
+| k8s.pod.uid        | \`pod.uid\`   |
+| k8s.service.name   | \`service.name\` |
+| k8s.service.uid    | \`service.uid\` |
+
 See `redis/2` in [examples](#examples).
 
 
@@ -284,6 +294,32 @@ targeting it will have different variables available.
 | host           | Host is the FQDN that map to backends                                                 | String                        |
 | path           | Path that map requests to backends                                                    | String                        |
 
+### Kubernetes EndpointSlice
+
+| Variable             | Description                                                                                       | Data Type                     |
+|----------------------|---------------------------------------------------------------------------------------------------|-------------------------------|
+| type                 | `"k8s.endpointslice"`                                                                             | String                        |
+| id                   | ID of source endpoint                                                                             | String                        |
+| endpoint             | Backend target address and port (`host:port`, with IPv6 bracketed)                                | String                        |
+| host                 | Backend host or IP address derived from `endpoint`                                                | String                        |
+| namespace            | The namespace of the EndpointSlice                                                                | String                        |
+| port                 | Numeric backend port                                                                              | Integer                       |
+| port_name            | The name of the backend port                                                                      | String                        |
+| protocol             | The IP protocol for the port (`TCP`, `UDP`, or `SCTP`)                                            | String                        |
+| node_name            | The name of the node hosting this endpoint, or empty string if unknown                            | String                        |
+| pod.name             | The name of the backing pod, or empty string if not backed by a pod                               | String                        |
+| pod.uid              | The unique ID of the backing pod, or empty string if not backed by a pod                          | String                        |
+| pod.namespace        | The namespace of the backing pod, or empty string if not backed by a pod                          | String                        |
+| service.name         | The name of the associated Kubernetes service                                                     | String                        |
+| service.namespace    | The namespace of the associated Kubernetes service                                                | String                        |
+| service.uid          | The unique ID of the associated Kubernetes service                                                | String                        |
+| service.labels       | The map of labels set on the associated service                                                   | Map with String key and value |
+| service.annotations  | The map of annotations set on the associated service                                              | Map with String key and value |
+| service.cluster_ip   | The cluster IP assigned to the associated service                                                 | String                        |
+| service.service_type | The type of the associated Kubernetes service: ClusterIP, NodePort, LoadBalancer, ExternalName    | String                        |
+
+Note: `k8s.endpointslice` emits one endpoint per eligible backend address and port. Backends whose EndpointSlice `conditions.ready` is `false` or `conditions.terminating` is `true` are skipped (unset conditions count as ready and not terminating); these conditions are not rule variables. For multi-port Services, filter by `port_name` or `port` (and `protocol`) in your rule to avoid creating a receiver for every port.
+
 ### Kubernetes Node
 
 | Variable              | Description                                                          | Data Type                     |
@@ -334,6 +370,7 @@ extensions:
     observe_nodes: true
     observe_services: true
     observe_ingresses: true
+    observe_endpointslices: true
   host_observer:
 
 receivers:
@@ -423,6 +460,16 @@ receivers:
         config:
           targets:
           - endpoint: '`scheme`://`endpoint`:`port``"prometheus.io/path" in annotations ? annotations["prometheus.io/path"] : "/health"`'
+            method: GET
+          collection_interval: 10s
+      http_check/endpointslice:
+        # Probe each eligible backend of matching Services via EndpointSlice discovery.
+        # One endpoint is emitted per backend address and port, so filter on the port:
+        # without a port filter every port of the Service gets its own receiver.
+        rule: type == "k8s.endpointslice" && protocol == "TCP" && service.labels["app"] == "my-app" && port_name == "http"
+        config:
+          targets:
+          - endpoint: 'http://`endpoint``"health-path" in service.annotations ? service.annotations["health-path"] : "/health"`'
             method: GET
           collection_interval: 10s
  receiver_creator/5:

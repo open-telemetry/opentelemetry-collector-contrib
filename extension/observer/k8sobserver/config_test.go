@@ -40,12 +40,21 @@ func TestLoadConfig(t *testing.T) {
 		{
 			id: component.NewIDWithName(metadata.Type, "observe-all"),
 			expected: &Config{
-				Node:             "",
-				APIConfig:        k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeNone},
-				ObservePods:      true,
-				ObserveNodes:     true,
-				ObserveServices:  true,
-				ObserveIngresses: true,
+				Node:                  "",
+				APIConfig:             k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeNone},
+				ObservePods:           true,
+				ObserveNodes:          true,
+				ObserveServices:       true,
+				ObserveIngresses:      true,
+				ObserveEndpointSlices: true,
+			},
+		},
+		{
+			id: component.NewIDWithName(metadata.Type, "observe-endpointslices-only"),
+			expected: &Config{
+				APIConfig:             k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ObservePods:           false,
+				ObserveEndpointSlices: true,
 			},
 		},
 		{
@@ -54,7 +63,7 @@ func TestLoadConfig(t *testing.T) {
 		},
 		{
 			id:          component.NewIDWithName(metadata.Type, "invalid_no_observing"),
-			expectedErr: "one of observe_pods, observe_nodes, observe_services and observe_ingresses must be true",
+			expectedErr: "one of observe_pods, observe_nodes, observe_services, observe_ingresses and observe_endpointslices must be true",
 		},
 	}
 	for _, tt := range tests {

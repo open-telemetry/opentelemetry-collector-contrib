@@ -137,6 +137,107 @@ func TestEndpointEnv(t *testing.T) {
 			},
 		},
 		{
+			name: "EndpointSlice",
+			endpoint: Endpoint{
+				ID:     EndpointID("endpointslice_id"),
+				Target: "10.0.0.1:8080",
+				Details: &K8sEndpointSlice{
+					Namespace: "service-namespace",
+					Service: K8sService{
+						Name: "service_name",
+						UID:  "service-uid",
+						Labels: map[string]string{
+							"label_key": "label_val",
+						},
+						Annotations: map[string]string{
+							"annotation_1": "value_1",
+						},
+						Namespace:   "service-namespace",
+						ServiceType: "ClusterIP",
+						ClusterIP:   "10.96.0.1",
+					},
+					PodName:      "pod-1",
+					PodUID:       "pod-uid-1",
+					PodNamespace: "service-namespace",
+					NodeName:     "node-1",
+					PortName:     "metrics",
+					Port:         8080,
+					Protocol:     "TCP",
+				},
+			},
+			want: EndpointEnv{
+				"type":      "k8s.endpointslice",
+				"endpoint":  "10.0.0.1:8080",
+				"id":        "endpointslice_id",
+				"host":      "10.0.0.1",
+				"namespace": "service-namespace",
+				"service": EndpointEnv{
+					"name": "service_name",
+					"uid":  "service-uid",
+					"labels": map[string]string{
+						"label_key": "label_val",
+					},
+					"annotations": map[string]string{
+						"annotation_1": "value_1",
+					},
+					"namespace":    "service-namespace",
+					"cluster_ip":   "10.96.0.1",
+					"service_type": "ClusterIP",
+				},
+				"pod": EndpointEnv{
+					"name":      "pod-1",
+					"uid":       "pod-uid-1",
+					"namespace": "service-namespace",
+				},
+				"node_name": "node-1",
+				"port_name": "metrics",
+				"port":      uint16(8080),
+				"protocol":  "TCP",
+			},
+		},
+		{
+			name: "EndpointSlice IPv6",
+			endpoint: Endpoint{
+				ID:     EndpointID("endpointslice_ipv6_id"),
+				Target: "[fd00::1]:9090",
+				Details: &K8sEndpointSlice{
+					Namespace: "service-namespace",
+					Service: K8sService{
+						Name:      "service_name",
+						Namespace: "service-namespace",
+					},
+					PortName: "http",
+					Port:     9090,
+					Protocol: "TCP",
+				},
+			},
+			want: EndpointEnv{
+				"type":      "k8s.endpointslice",
+				"endpoint":  "[fd00::1]:9090",
+				"id":        "endpointslice_ipv6_id",
+				"host":      "fd00::1",
+				"namespace": "service-namespace",
+				"service": EndpointEnv{
+					"name":         "service_name",
+					"uid":          "",
+					"labels":       map[string]string(nil),
+					"annotations":  map[string]string(nil),
+					"namespace":    "service-namespace",
+					"cluster_ip":   "",
+					"service_type": "",
+				},
+				"pod": EndpointEnv{
+					"name":      "",
+					"uid":       "",
+					"namespace": "",
+				},
+				"node_name": "",
+				"port_name": "http",
+				"port":      uint16(9090),
+				"protocol":  "TCP",
+			},
+		},
+		{
 			name: "Host port",
 			endpoint: Endpoint{
 				ID:     EndpointID("port_id"),
