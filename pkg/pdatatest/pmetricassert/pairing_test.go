@@ -5,6 +5,7 @@ package pmetricassert
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -13,6 +14,8 @@ import (
 )
 
 const pairingHeader = "version: 1\nsignal: metrics\n"
+
+func notUnique(int) bool { return false }
 
 func twoSeriesMetrics(values ...int64) pmetric.Metrics {
 	m := pmetric.NewMetrics()
@@ -190,11 +193,38 @@ func TestPairItems(t *testing.T) {
 	differs := errors.New("differs")
 	tests := map[string]struct {
 		candidates [][]int
+		unique     []int
 		differing  map[[2]int]bool
 		nActual    int
 		want       []int
 		wantDiffs  []bool
 	}{
+		"a unique item takes its item back from a loose one": {
+			candidates: [][]int{{0, 1}, {0}},
+			unique:     []int{1},
+			nActual:    2,
+			want:       []int{1, 0},
+		},
+		"two unique items with the same identity": {
+			candidates: [][]int{{0}, {0}},
+			unique:     []int{0, 1},
+			nActual:    1,
+			want:       []int{0, -1},
+		},
+		"a unique item without a candidate": {
+			candidates: [][]int{{}, {0}},
+			unique:     []int{0, 1},
+			nActual:    1,
+			want:       []int{-1, 0},
+		},
+		"a unique item that differs is still paired": {
+			candidates: [][]int{{0}},
+			unique:     []int{0},
+			differing:  map[[2]int]bool{{0, 0}: true},
+			nActual:    1,
+			want:       []int{0},
+			wantDiffs:  []bool{true},
+		},
 		"each takes its only candidate": {
 			candidates: [][]int{{1}, {0}},
 			nActual:    2,
@@ -233,6 +263,13 @@ func TestPairItems(t *testing.T) {
 			want:       []int{0},
 			wantDiffs:  []bool{true},
 		},
+		"a satisfied pair gives way only when nothing else works": {
+			candidates: [][]int{{0, 2}, {1}, {0, 1}},
+			differing:  map[[2]int]bool{{0, 2}: true, {2, 0}: true, {2, 1}: true},
+			nActual:    3,
+			want:       []int{2, 1, 0},
+			wantDiffs:  []bool{true, false, true},
+		},
 		"satisfied pairs are kept when a leftover item takes a differing candidate": {
 			candidates: [][]int{{0, 1}, {0}},
 			differing:  map[[2]int]bool{{1, 0}: true},
@@ -251,7 +288,8 @@ func TestPairItems(t *testing.T) {
 				}
 				return nil
 			}
-			pairs, diffs := pairItems(len(tt.candidates), tt.nActual, identifies, mismatch)
+			unique := func(e int) bool { return slices.Contains(tt.unique, e) }
+			pairs, diffs := pairItems(len(tt.candidates), tt.nActual, unique, identifies, mismatch)
 			require.Equal(t, tt.want, pairs)
 			for e, diff := range diffs {
 				if e < len(tt.wantDiffs) && tt.wantDiffs[e] {
@@ -266,37 +304,123 @@ func TestPairItems(t *testing.T) {
 
 func TestPairItems_KeepsSatisfiedPairsInAnyOrder(t *testing.T) {
 	differs := errors.New("differs")
-	candidates := [][]int{{0, 2}, {1, 2}, {0, 1}}
-	differing := map[[2]int]bool{{0, 2}: true, {2, 0}: true, {2, 1}: true}
+	tests := map[string]struct {
+		candidates      [][]int
+		satisfied       map[[2]int]bool
+		wantDifferences int
+	}{
+		"a satisfied pair moves to another satisfying item": {
+			candidates:      [][]int{{0, 2}, {1, 2}, {0, 1}},
+			satisfied:       map[[2]int]bool{{0, 0}: true, {1, 1}: true, {1, 2}: true},
+			wantDifferences: 1,
+		},
+		"a differing pair moves instead of a satisfied one": {
+			candidates:      [][]int{{0, 1}, {1, 2}, {0, 1}},
+			satisfied:       map[[2]int]bool{{0, 0}: true},
+			wantDifferences: 2,
+		},
+	}
 
-	for _, order := range [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
-		pairs, diffs := pairItems(3, 3,
-			func(e, a int) bool { return slices.Contains(candidates[order[e]], a) },
-			func(e, a int) error {
-				if differing[[2]int{order[e], a}] {
-					return differs
+	for name, tt := range tests {
+		for _, order := range [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+			t.Run(fmt.Sprintf("%s/%v", name, order), func(t *testing.T) {
+				pairs, diffs := pairItems(3, 3, notUnique,
+					func(e, a int) bool { return slices.Contains(tt.candidates[order[e]], a) },
+					func(e, a int) error {
+						if tt.satisfied[[2]int{order[e], a}] {
+							return nil
+						}
+						return differs
+					})
+
+				differences := 0
+				for _, diff := range diffs {
+					if diff != nil {
+						differences++
+					}
 				}
-				return nil
+				require.NotContains(t, pairs, -1)
+				require.Equal(t, tt.wantDifferences, differences)
 			})
-
-		differences := 0
-		for _, diff := range diffs {
-			if diff != nil {
-				differences++
-			}
 		}
-		require.NotContains(t, pairs, -1, "order %v", order)
-		require.Equal(t, 1, differences, "order %v", order)
 	}
 }
 
-func TestPairer_CachesNothingWithoutContention(t *testing.T) {
+func TestPairer_StaysLinearWithoutContention(t *testing.T) {
 	const n = 100
-	p := newPairer(n, n, func(e, a int) bool { return e == a }, func(int, int) error { return nil })
-	p.run()
+	differs := errors.New("differs")
+	tests := map[string]struct {
+		unique         func(e int) bool
+		identifies     func(e, a int) bool
+		mismatch       func(e, a int) error
+		wantActual     func(e int) int
+		wantDiffering  bool
+		wantCompared   int
+		wantIdentified int
+	}{
+		"aligned": {
+			unique:       notUnique,
+			identifies:   func(e, a int) bool { return e == a },
+			mismatch:     func(int, int) error { return nil },
+			wantActual:   func(e int) int { return e },
+			wantCompared: n,
+		},
+		"shared identity, values in reverse order": {
+			unique:     notUnique,
+			identifies: func(int, int) bool { return true },
+			mismatch: func(e, a int) error {
+				if a == n-1-e {
+					return nil
+				}
+				return differs
+			},
+			wantActual:   func(e int) int { return n - 1 - e },
+			wantCompared: n * (n + 1) / 2,
+		},
+		"unique identity, every value differs": {
+			unique:         func(int) bool { return true },
+			identifies:     func(e, a int) bool { return e == a },
+			mismatch:       func(int, int) error { return differs },
+			wantActual:     func(e int) int { return e },
+			wantDiffering:  true,
+			wantCompared:   n,
+			wantIdentified: n,
+		},
+	}
 
-	for e := range n {
-		require.Equal(t, e, p.actualOf[e])
-		require.Nil(t, p.state[e], "expected item %d", e)
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			compared := 0
+			mismatch := func(e, a int) error {
+				compared++
+				return tt.mismatch(e, a)
+			}
+			identified := 0
+			identifies := func(e, a int) bool {
+				identified++
+				return tt.identifies(e, a)
+			}
+			p := newPairer(n, n, tt.unique, identifies, mismatch)
+			p.run()
+			for e := range n {
+				require.Equal(t, tt.wantActual(e), p.actualOf[e], "expected item %d", e)
+				require.Nil(t, p.state[e], "expected item %d", e)
+			}
+
+			compared, identified = 0, 0
+			pairs, diffs := pairItems(n, n, tt.unique, identifies, mismatch)
+			require.Equal(t, tt.wantCompared, compared)
+			if tt.wantIdentified > 0 {
+				require.Equal(t, tt.wantIdentified, identified)
+			}
+			for e := range n {
+				require.Equal(t, tt.wantActual(e), pairs[e])
+				if tt.wantDiffering {
+					require.ErrorIs(t, diffs[e], differs)
+				} else {
+					require.NoError(t, diffs[e])
+				}
+			}
+		})
 	}
 }

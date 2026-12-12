@@ -36,6 +36,9 @@ func compareDocument(expected *document, actual *snapshot) error {
 	}
 	matched := make([]bool, len(actual.Resources))
 	pairs, diffs := pairItems(len(expected.Resources), len(actual.Resources),
+		func(e int) bool {
+			return plainAttributes(expected.Resources[e].Attributes, expected.Resources[e].AttributeMode)
+		},
 		func(e, a int) bool {
 			return compareAttributes(expected.Resources[e].Attributes, actual.Resources[a].Attributes, expected.Resources[e].AttributeMode) == nil
 		},
@@ -70,6 +73,7 @@ func compareResource(expected resourceAssertion, actual resourceSnapshot) error 
 	}
 	matched := make([]bool, len(actual.Scopes))
 	pairs, diffs := pairItems(len(expected.Scopes), len(actual.Scopes),
+		func(e int) bool { return expected.Scopes[e].Version.op == matchExact },
 		func(e, a int) bool {
 			return expected.Scopes[e].Name == actual.Scopes[a].Name &&
 				matchVersion(expected.Scopes[e].Version, actual.Scopes[a].Version) == nil
@@ -202,6 +206,7 @@ func compareDatapoints(expected []datapointAssertion, mode collectionMode, actua
 	var missing, unexpected []string
 	var valErrs []error
 	pairs, diffs := pairItems(len(expected), len(actual),
+		func(e int) bool { return plainAttributes(expected[e].Attributes, expected[e].AttributeMode) },
 		func(e, a int) bool {
 			return compareAttributes(expected[e].Attributes, actual[a].Attributes, expected[e].AttributeMode) == nil
 		},
@@ -345,6 +350,22 @@ func compareValueConstraints(constraints []numericValueConstraint, actual datapo
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// plainAttributes reports whether an expected attribute map can match only one actual item: exact, with no operators.
+func plainAttributes(expected map[string]any, mode attributeMode) bool {
+	if mode != attributeModeExact {
+		return false
+	}
+	for key := range expected {
+		if strings.HasSuffix(key, "/exists") || strings.HasSuffix(key, "/regex") {
+			return false
+		}
+		if _, _, numeric := cutNumericAttributeKey(key); numeric {
+			return false
+		}
+	}
+	return true
 }
 
 func compareAttributes(expected, actual map[string]any, mode attributeMode) error {
