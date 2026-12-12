@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -18,8 +19,8 @@ import (
 	"text/template"
 	"time"
 
-	// registers the mysql driver
-	_ "github.com/go-sql-driver/mysql"
+	// also registers the mysql driver
+	"github.com/go-sql-driver/mysql"
 	"github.com/hashicorp/go-version"
 	"go.opentelemetry.io/collector/component"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
@@ -105,6 +106,18 @@ func (v dbVersion) supportsQuerySampleText() bool {
 		return false
 	}
 	return v.product == dbProductMySQL && !v.version.LessThan(minMySQLQuerySampleTextVersion)
+}
+
+// supportsStatementDigest reports whether the server has the STATEMENT_DIGEST()
+// function, introduced in MySQL 8.0.4. Absent on MySQL <8.0.4 and all MariaDB
+// versions.
+var minMySQLStatementDigestVersion = version.Must(version.NewVersion("8.0.4"))
+
+func (v dbVersion) supportsStatementDigest() bool {
+	if !v.isValid() {
+		return false
+	}
+	return v.product == dbProductMySQL && !v.version.LessThan(minMySQLStatementDigestVersion)
 }
 
 // supportsReplicaStatus reports whether the server uses SHOW REPLICA STATUS
@@ -1399,8 +1412,34 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 		}
 	}
 
+	// The sample is the client's own text, but EXPLAIN parses it with this
+	// connection's sql_mode. A client running with ANSI_QUOTES (the Medoo PHP
+	// library sets it on its connections) puts identifiers in double quotes,
+	// which are strings here, so the same text can be a syntax error or a
+	// different query.
 	var plan string
-	if err = conn.QueryRowContext(ctx, "EXPLAIN FORMAT=json "+strings.TrimSpace(sampleStatement)).Scan(&plan); err != nil {
+	statement := strings.TrimSpace(sampleStatement)
+	switch {
+	case !strings.Contains(statement, `"`):
+		plan, err = explain(ctx, conn, statement)
+	case digest != "" && c.dbVersion.supportsStatementDigest():
+		plan, err = explainWithMatchingDigest(ctx, conn, statement, digest)
+	default:
+		// Without STATEMENT_DIGEST, retry a syntax error once with ANSI_QUOTES.
+		plan, err = explain(ctx, conn, statement)
+		if isMySQLError(err, erParseError) {
+			plan, err = withANSIQuotes(ctx, conn, func() (string, error) { return explain(ctx, conn, statement) })
+		}
+	}
+	if errors.Is(err, errDigestMismatch) {
+		logger.Debug("statement doesn't match its digest with or without ANSI_QUOTES, skipping explain", zap.String("digest", digest))
+		return ""
+	}
+	if errors.Is(err, errDigestAmbiguous) {
+		logger.Debug("statement's digest may be cut and matches with and without ANSI_QUOTES, skipping explain", zap.String("digest", digest))
+		return ""
+	}
+	if err != nil {
 		logger.Warn("unable to execute explain statement", zap.String("digest", digest), zap.Error(err))
 		return ""
 	}
@@ -1408,6 +1447,120 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 		logger.Warn("explain query returned empty plan", zap.String("digest", digest))
 	}
 	return plan
+}
+
+const (
+	erParseError                      = 1064 // ER_PARSE_ERROR
+	erParseErrorInDigestFn            = 3676 // ER_PARSE_ERROR_IN_DIGEST_FN
+	erUndisclosedParseErrorInDigestFn = 3677 // ER_UNDISCLOSED_PARSE_ERROR_IN_DIGEST_FN
+)
+
+// errDigestMismatch means the statement doesn't produce its recorded digest with
+// the session's sql_mode or with ANSI_QUOTES added, so EXPLAIN would describe a
+// different query from the one the client ran.
+var errDigestMismatch = errors.New("statement doesn't match its digest")
+
+// errDigestAmbiguous means the statement produces its recorded digest with and
+// without ANSI_QUOTES, and the digest may be cut before the double quotes that
+// the two read differently, so it doesn't tell which one the client used.
+var errDigestAmbiguous = errors.New("statement's digest doesn't tell its sql_mode")
+
+// isMySQLError reports whether err is the MySQL server error with the given number.
+func isMySQLError(err error, number uint16) bool {
+	var mysqlErr *mysql.MySQLError
+	return errors.As(err, &mysqlErr) && mysqlErr.Number == number
+}
+
+func explain(ctx context.Context, conn *sql.Conn, statement string) (string, error) {
+	var plan string
+	err := conn.QueryRowContext(ctx, "EXPLAIN FORMAT=json "+statement).Scan(&plan)
+	return plan, err
+}
+
+// explainWithMatchingDigest explains statement with the sql_mode in which it
+// produces its recorded digest, i.e. is parsed as it was for the client: the
+// session's own sql_mode, or with ANSI_QUOTES added. If neither matches, it
+// returns errDigestMismatch.
+//
+// A digest covers a long statement only up to max_digest_length bytes of
+// tokens, and if every double quote is past that point, both sql_modes produce
+// it. So a match in the session's sql_mode is trusted when the digest has room
+// left: then appending a ";" token changes it, and the whole statement is in
+// it. Otherwise the digest must also differ with ANSI_QUOTES, or this returns
+// errDigestAmbiguous. A digest full to the last byte but not cut looks cut too,
+// which costs the plan of such a statement whose double quotes are all in
+// strings or comments.
+func explainWithMatchingDigest(ctx context.Context, conn *sql.Conn, statement, digest string) (string, error) {
+	matches := func() (bool, error) {
+		got, err := statementDigest(ctx, conn, statement)
+		return got != "" && strings.EqualFold(got, digest), err
+	}
+
+	sessionMatch, err := matches()
+	if err != nil {
+		return "", err
+	}
+	if !sessionMatch {
+		return withANSIQuotes(ctx, conn, func() (string, error) {
+			ansiMatch, matchErr := matches()
+			switch {
+			case matchErr != nil:
+				return "", matchErr
+			case !ansiMatch:
+				return "", errDigestMismatch
+			}
+			return explain(ctx, conn, statement)
+		})
+	}
+
+	// The newline ends a trailing "--" or "#" comment. A statement that already
+	// ends in ";" can't be parsed with another one, so it may be cut too.
+	probe, err := statementDigest(ctx, conn, statement+"\n;")
+	if err != nil {
+		return "", err
+	}
+	if probe == "" || strings.EqualFold(probe, digest) {
+		ansiMatch, err := withANSIQuotes(ctx, conn, matches)
+		if err != nil {
+			return "", err
+		}
+		if ansiMatch {
+			return "", errDigestAmbiguous
+		}
+	}
+	return explain(ctx, conn, statement)
+}
+
+// statementDigest returns STATEMENT_DIGEST of statement in conn's sql_mode, or
+// "" if the server can't parse it.
+func statementDigest(ctx context.Context, conn *sql.Conn, statement string) (string, error) {
+	var digest string
+	err := conn.QueryRowContext(ctx, "/* otel-collector-ignore */ SELECT STATEMENT_DIGEST(?)", statement).Scan(&digest)
+	if isMySQLError(err, erParseErrorInDigestFn) || isMySQLError(err, erUndisclosedParseErrorInDigestFn) {
+		return "", nil
+	}
+	return digest, err
+}
+
+// withANSIQuotes runs fn with ANSI_QUOTES added to the session's sql_mode, then
+// restores it. conn goes back to the pool afterwards, so if the restore fails,
+// conn is discarded instead of being reused with ANSI_QUOTES on.
+func withANSIQuotes[T any](ctx context.Context, conn *sql.Conn, fn func() (T, error)) (T, error) {
+	var sqlMode string
+	var zero T
+	if err := conn.QueryRowContext(ctx, "/* otel-collector-ignore */ SELECT @@SESSION.sql_mode").Scan(&sqlMode); err != nil {
+		return zero, err
+	}
+	if _, err := conn.ExecContext(ctx, "/* otel-collector-ignore */ SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',ANSI_QUOTES')"); err != nil {
+		return zero, err
+	}
+	defer func() {
+		if _, err := conn.ExecContext(ctx, "/* otel-collector-ignore */ SET SESSION sql_mode = ?", sqlMode); err != nil {
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+	}()
+
+	return fn()
 }
 
 // This function filters out queries that are unsupported by 'EXPLAIN'
