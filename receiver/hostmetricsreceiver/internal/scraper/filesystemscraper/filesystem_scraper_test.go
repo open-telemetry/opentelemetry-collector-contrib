@@ -394,6 +394,81 @@ func TestScrape(t *testing.T) {
 				return nil, errors.New("usage should not be called for empty partitions")
 			},
 		},
+		{
+			name: "Skip autofs partitions",
+			config: Config{
+				MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+				IncludeVirtualFS:     true,
+			},
+			partitionsFunc: func(context.Context, bool) ([]disk.PartitionStat, error) {
+				return []disk.PartitionStat{
+					{
+						Device:     "systemd-1",
+						Mountpoint: "mount_point_a",
+						Fstype:     "autofs",
+					},
+				}, nil
+			},
+			usageFunc: func(context.Context, string) (*disk.UsageStat, error) {
+				return nil, errors.New("usage should not be called for autofs partitions")
+			},
+		},
+		{
+			name: "Skip autofs partitions selected by an include filter",
+			config: Config{
+				MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+				IncludeVirtualFS:     true,
+				IncludeFSTypes:       FSTypeMatchConfig{Config: filterset.Config{MatchType: filterset.Strict}, FSTypes: []string{"autofs"}},
+			},
+			partitionsFunc: func(context.Context, bool) ([]disk.PartitionStat, error) {
+				return []disk.PartitionStat{
+					{
+						Device:     "systemd-1",
+						Mountpoint: "mount_point_a",
+						Fstype:     "autofs",
+					},
+				}, nil
+			},
+			usageFunc: func(context.Context, string) (*disk.UsageStat, error) {
+				return nil, errors.New("usage should not be called for autofs partitions")
+			},
+		},
+		{
+			name: "Report the filesystem mounted over an autofs partition once",
+			config: Config{
+				MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+				IncludeVirtualFS:     true,
+			},
+			partitionsFunc: func(context.Context, bool) ([]disk.PartitionStat, error) {
+				return []disk.PartitionStat{
+					{
+						Device:     "systemd-1",
+						Mountpoint: "mount_point_a",
+						Fstype:     "autofs",
+					},
+					{
+						Device:     "device_a",
+						Mountpoint: "mount_point_a",
+						Fstype:     "fs_type_a",
+					},
+				}, nil
+			},
+			usageFunc: func(context.Context, string) (*disk.UsageStat, error) {
+				return &disk.UsageStat{
+					Fstype: "fs_type_a",
+				}, nil
+			},
+			expectMetrics:            true,
+			expectedDeviceDataPoints: 1,
+			expectedDeviceAttributes: []map[string]pcommon.Value{
+				{
+					"device":     pcommon.NewValueStr("device_a"),
+					"mountpoint": pcommon.NewValueStr("mount_point_a"),
+					"type":       pcommon.NewValueStr("fs_type_a"),
+					"mode":       pcommon.NewValueStr("unknown"),
+				},
+			},
+		},
 	}
 
 	for _, test := range testCases {
