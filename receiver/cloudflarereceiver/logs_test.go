@@ -844,6 +844,32 @@ func TestMaxRequestBodySizeGzip(t *testing.T) {
 	}
 }
 
+func TestMalformedGzipDoesNotPoisonLeaser(t *testing.T) {
+	consumer := &consumertest.LogsSink{}
+	r := newReceiver(t, &Config{
+		Logs: LogsConfig{
+			Endpoint:           "localhost:0",
+			MaxRequestBodySize: 1024,
+			TimestampField:     "EdgeStartTimestamp",
+		},
+	}, consumer)
+
+	request := func(body []byte) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
+		req.Header.Add("Content-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		r.handleRequest(rec, req)
+		return rec
+	}
+
+	require.Equal(t, http.StatusUnprocessableEntity, request([]byte("not a gzip stream")).Code)
+	require.Equal(t, 0, consumer.LogRecordCount())
+
+	validPayload := `{"ClientIP":"127.0.0.1","EdgeStartTimestamp":"2023-03-03T05:29:05Z"}`
+	require.Equal(t, http.StatusOK, request([]byte(gzippedMessage(validPayload))).Code)
+	require.Equal(t, 1, consumer.LogRecordCount())
+}
+
 // TestMaxRequestBodySizeServer sends requests through the real HTTP server.
 // The confighttp middleware applies its own body limit before handleRequest
 // runs, so tests that call handleRequest directly do not see that limit.

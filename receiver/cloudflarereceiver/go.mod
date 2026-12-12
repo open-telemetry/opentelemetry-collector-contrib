@@ -7,6 +7,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/component/componentstatus v0.167.1-0.20261210221126-e13c5f55ef80
@@ -28,6 +29,8 @@ require (
 	go.uber.org/multierr v1.11.0
 	go.uber.org/zap v1.28.0
 )
+
+require github.com/pierrec/lz4 v2.6.1+incompatible // indirect
 
 require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
@@ -58,7 +61,7 @@ require (
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/collector/client v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/config/configauth v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/config/configcompression v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/config/configcompression v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/config/configmiddleware v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/consumer/xconsumer v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/extension/extensionauth v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
@@ -101,3 +104,5 @@ retract (
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden => ../../pkg/golden
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal => ../../internal/coreinternal
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression => ../../pkg/xcompression
