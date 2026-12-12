@@ -146,11 +146,11 @@ components:
         - apache
         - apache_spark
         - aws_cloudwatch
+        - aws_firehose
         - aws_lambda
         - aws_s3
         - awscontainerinsightreceiver
         - awsecscontainermetrics
-        - awsfirehose
         - awsxray
         - azure_blob
         - azure_event_hub
