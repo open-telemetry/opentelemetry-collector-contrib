@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -371,4 +373,22 @@ func TestGetAttributes(t *testing.T) {
 			assert.Equal(t, tt.expectedTelemetryAttributes, tt.cfg.GetTelemetryAttributes())
 		})
 	}
+}
+
+func TestBatchTimeout(t *testing.T) {
+	cfg := &Config{}
+	cfg.SetDefaults()
+	assert.Equal(t, DefaultBatchTimeout, cfg.BatchTimeout)
+
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	cfg.CommonFlags(fs)
+	require.NoError(t, fs.Parse([]string{"--batch-timeout=250ms"}))
+	assert.Equal(t, 250*time.Millisecond, cfg.EffectiveBatchTimeout())
+	require.NoError(t, cfg.ValidateBatch())
+
+	// A Config built in code without BatchTimeout keeps working.
+	assert.Equal(t, DefaultBatchTimeout, (&Config{}).EffectiveBatchTimeout())
+
+	cfg.BatchTimeout = -time.Second
+	assert.ErrorContains(t, cfg.ValidateBatch(), "batch timeout must not be negative")
 }
