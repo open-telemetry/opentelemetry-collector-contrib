@@ -1223,6 +1223,52 @@ func TestMaxBatchingStartAtEnd(t *testing.T) {
 	}
 }
 
+// TestMaxBatchingStartAtEndUnreachedFile verifies that with start_at: end, a file
+// that existed at startup but was not reached by the first poll because of
+// max_batches still starts at end when a later poll reaches it.
+func TestMaxBatchingStartAtEndUnreachedFile(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "end"
+	cfg.MaxConcurrentFiles = 4 // 2 files per batch
+	cfg.MaxBatches = 1
+	operator, sink := testManager(t, cfg)
+
+	// Matched paths are sorted, so the first poll does not reach c.log.
+	names := []string{"a.log", "b.log", "c.log"}
+	files := make(map[string]*os.File, len(names))
+	for _, name := range names {
+		files[name] = filetest.OpenFile(t, filepath.Join(tempDir, name))
+		filetest.WriteString(t, files[name], "existing "+name+"\n")
+	}
+
+	operator.poll(t.Context())
+	sink.ExpectNoCalls(t)
+
+	// Remove a.log and b.log so the next poll reaches c.log, and add d.log,
+	// which did not exist at startup.
+	for _, name := range []string{"a.log", "b.log"} {
+		require.NoError(t, files[name].Close())
+		require.NoError(t, os.Remove(files[name].Name()))
+	}
+	fileD := filetest.OpenFile(t, filepath.Join(tempDir, "d.log"))
+	filetest.WriteString(t, fileD, "new d.log\n")
+
+	// c.log starts at end, so its startup content is not read. d.log is read from the beginning.
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("new d.log"))
+	sink.ExpectNoCalls(t)
+	require.Empty(t, operator.startAtEndPaths, "c.log should be removed once a poll reaches it")
+
+	// Lines appended to c.log after it is reached are read.
+	filetest.WriteString(t, files["c.log"], "more c.log\n")
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("more c.log"))
+	sink.ExpectNoCalls(t)
+}
+
 // TestMaxBatchingEndOfPoll verifies that a poll stopped early by max_batches still
 // persists offsets and ages known files out of the tracker.
 func TestMaxBatchingEndOfPoll(t *testing.T) {
