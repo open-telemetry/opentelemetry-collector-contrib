@@ -4,6 +4,7 @@
 package memoryscraper
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,4 +27,15 @@ func TestCreateMetrics(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.NotNil(t, scraper)
+}
+
+func TestCreateMetricsDisablesLinuxOnlyMetricsOffLinux(t *testing.T) {
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.SystemMemoryLinuxShared.Enabled = true
+
+	_, err := factory.CreateMetrics(t.Context(), scrapertest.NewNopSettings(metadata.Type), cfg)
+
+	assert.NoError(t, err)
+	assert.Equal(t, runtime.GOOS == "linux", cfg.MetricsBuilderConfig.Metrics.SystemMemoryLinuxShared.Enabled)
 }
