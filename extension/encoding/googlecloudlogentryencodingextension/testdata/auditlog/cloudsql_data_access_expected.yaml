@@ -1,0 +1,102 @@
+resourceLogs:
+  - resource:
+      attributes:
+        - key: gcp.project
+          value:
+            stringValue: example-project
+        - key: cloud.resource_id
+          value:
+            stringValue: cloudaudit.googleapis.com%2Fdata_access
+        - key: gcp.resource_type
+          value:
+            stringValue: cloudsql_database
+        - key: gcp.label.project_id
+          value:
+            stringValue: example-project
+        - key: gcp.label.region
+          value:
+            stringValue: europe
+        - key: gcp.label.database_id
+          value:
+            stringValue: example-project:example-instance
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: log.record.uid
+                value:
+                  stringValue: cloudsql-example-1
+              - key: gcp.audit.service.name
+                value:
+                  stringValue: cloudsql.googleapis.com
+              - key: gcp.audit.method.name
+                value:
+                  stringValue: cloudsql.instances.query
+              - key: gcp.audit.resource.name
+                value:
+                  stringValue: instances/example-instance
+              - key: gcp.audit.request.payload
+                value:
+                  kvlistValue:
+                    values:
+                      - key: msgType
+                        value:
+                          stringValue: activity
+                      - key: user
+                        value:
+                          stringValue: example-user
+                      - key: cmd
+                        value:
+                          stringValue: update
+                      - key: auditId
+                        value:
+                          stringValue: example-sa@example-project.iam.gserviceaccount.com
+                      - key: ip
+                        value:
+                          stringValue: cloudsqlproxy~10.0.0.1
+                      - key: date
+                        value:
+                          stringValue: "2025-08-15T12:56:17.261620Z"
+                      - key: privUser
+                        value:
+                          stringValue: example-user
+                      - key: '@type'
+                        value:
+                          stringValue: type.googleapis.com/google.cloud.sql.audit.v1.MysqlAuditEntry
+                      - key: objects
+                        value:
+                          arrayValue:
+                            values:
+                              - kvlistValue:
+                                  values:
+                                    - key: objType
+                                      value:
+                                        stringValue: TABLE
+                                    - key: db
+                                      value:
+                                        stringValue: example-db
+                                    - key: name
+                                      value:
+                                        stringValue: example_table
+                      - key: query
+                        value:
+                          stringValue: UPDATE `example_table` SET `example_table`.`example_column`
+                            = 'value' WHERE `example_table`.`id` = 1
+                      - key: status
+                        value:
+                          stringValue: successful
+                      - key: threadId
+                        value:
+                          stringValue: "1"
+                      - key: queryId
+                        value:
+                          stringValue: "1"
+            body: {}
+            observedTimeUnixNano: "1755262578095662412"
+            severityNumber: 9
+            severityText: INFO
+            timeUnixNano: "1755262577261620203"
+        scope:
+          attributes:
+            - key: encoding.format
+              value:
+                stringValue: gcp.auditlog

@@ -37,6 +37,13 @@ resourceLogs:
               - key: user.email
                 value:
                   stringValue: system@google.com
+              - key: gcp.audit.request.payload
+                value:
+                  kvlistValue:
+                    values:
+                      - key: '@type'
+                        value:
+                          stringValue: type.googleapis.com/compute.instances.repair.recreateInstance
               - key: gcp.label.compute.googleapis.com/root_trigger_id
                 value:
                   stringValue: ZONE:2000/PROJECT:8560181848/FLOW:1158713090673680788

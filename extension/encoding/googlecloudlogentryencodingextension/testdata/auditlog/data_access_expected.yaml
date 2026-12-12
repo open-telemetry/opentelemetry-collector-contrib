@@ -66,6 +66,16 @@ resourceLogs:
               - key: user_agent.original
                 value:
                   stringValue: google-api-go-client/0.5 cluster-autoscaler,gzip(gfe)
+              - key: gcp.audit.request.payload
+                value:
+                  kvlistValue:
+                    values:
+                      - key: name
+                        value:
+                          stringValue: projects/elastic-observability/locations/us-central1-c/clusters/edge-oblt
+                      - key: '@type'
+                        value:
+                          stringValue: type.googleapis.com/google.container.v1alpha1.GetClusterRequest
             body: {}
             observedTimeUnixNano: "1755262578095662412"
             severityNumber: 9

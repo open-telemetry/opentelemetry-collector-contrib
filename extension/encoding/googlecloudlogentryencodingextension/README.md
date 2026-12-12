@@ -231,8 +231,8 @@ See the struct of the Cloud Audit Log payload in [AuditLog](https://cloud.google
 | `requestMetadata.destinationAttributes.labels`                             | `gcp.audit.destination.label.<label_key>`                           |
 | `requestMetadata.destinationAttributes.principal`                          | `gcp.audit.destination.principal`                                   |
 | `requestMetadata.destinationAttributes.regionCode`                         | `gcp.audit.destination.region_code`                                 |
-| `request`                                                                  | _Currently not supported_                                           |
-| `response`                                                                 | _Currently not supported_                                           |
+| `request`                                                                  | `gcp.audit.request.payload`                                         |
+| `response`                                                                 | `gcp.audit.response.payload`                                        |
 | `metadata`                                                                 | _Currently not supported_                                           |
 | `serviceData`                                                              | [GCP Deprecated field]<br>_Currently not supported_                 |
 

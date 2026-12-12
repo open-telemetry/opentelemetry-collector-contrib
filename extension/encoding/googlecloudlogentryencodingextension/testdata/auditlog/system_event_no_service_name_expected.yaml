@@ -31,6 +31,13 @@ resourceLogs:
               - key: user.email
                 value:
                   stringValue: system@google.com
+              - key: gcp.audit.request.payload
+                value:
+                  kvlistValue:
+                    values:
+                      - key: '@type'
+                        value:
+                          stringValue: type.googleapis.com/ScheduledSnapshots
             body: {}
             observedTimeUnixNano: "1795755122376337972"
             severityNumber: 9

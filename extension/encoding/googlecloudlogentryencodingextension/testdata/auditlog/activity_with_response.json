@@ -1,0 +1,41 @@
+{
+    "protoPayload": {
+        "@type": "type.googleapis.com/google.cloud.audit.AuditLog",
+        "authenticationInfo": {
+            "principalEmail": "user@example.com"
+        },
+        "requestMetadata": {
+            "callerIp": "203.0.113.1",
+            "callerSuppliedUserAgent": "google-cloud-sdk gcloud/1.0.0"
+        },
+        "serviceName": "compute.googleapis.com",
+        "methodName": "v1.compute.instances.insert",
+        "resourceName": "projects/example-project/zones/europe-west1-b/instances/example-instance",
+        "request": {
+            "@type": "type.googleapis.com/compute.instances.insert",
+            "name": "example-instance",
+            "machineType": "projects/example-project/zones/europe-west1-b/machineTypes/e2-small"
+        },
+        "response": {
+            "@type": "type.googleapis.com/operation",
+            "id": "1",
+            "name": "operation-example",
+            "operationType": "insert",
+            "status": "RUNNING",
+            "targetLink": "https://www.googleapis.com/compute/v1/projects/example-project/zones/europe-west1-b/instances/example-instance"
+        }
+    },
+    "insertId": "activity-example-1",
+    "resource": {
+        "type": "gce_instance",
+        "labels": {
+            "project_id": "example-project",
+            "instance_id": "1",
+            "zone": "europe-west1-b"
+        }
+    },
+    "timestamp": "2025-08-15T12:56:17.261620203Z",
+    "severity": "NOTICE",
+    "logName": "projects/example-project/logs/cloudaudit.googleapis.com%2Factivity",
+    "receiveTimestamp": "2025-08-15T12:56:18.095662412Z"
+}
