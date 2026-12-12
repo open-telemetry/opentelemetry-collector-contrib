@@ -869,3 +869,104 @@ func TestRetryWithVerificationAttrsReportsRetryError(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, reasonIntegrityMismatch, reason.Str())
 }
+
+func TestRepeatedKeyFailsVerification(t *testing.T) {
+	const (
+		viewer = `{"key":"role","value":{"stringValue":"viewer"}}`
+		admin  = `{"key":"role","value":{"stringValue":"admin"}}`
+		text   = `{"stringValue":"role granted"}`
+	)
+	kvlist := func(entries string) string {
+		return `{"kvlistValue":{"values":[` + entries + `]}}`
+	}
+	actor := func(entries string) string {
+		return `{"key":"actor","value":` + kvlist(entries) + `}`
+	}
+	tests := []struct {
+		name                   string
+		body, attrs            string
+		tamperBody, tamperAttr string
+		wantErr                string
+	}{
+		{
+			name: "attribute",
+			body: text, attrs: viewer,
+			tamperBody: text, tamperAttr: admin + "," + viewer,
+			wantErr: `duplicate attribute key "role"`,
+		},
+		{
+			name: "nested map",
+			body: text, attrs: actor(viewer),
+			tamperBody: text, tamperAttr: actor(admin + "," + viewer),
+			wantErr: `duplicate map key "role"`,
+		},
+		{
+			name: "map body",
+			body: kvlist(viewer), attrs: viewer,
+			tamperBody: kvlist(admin + "," + viewer), tamperAttr: viewer,
+			wantErr: `log record body: duplicate map key "role"`,
+		},
+	}
+
+	hmacKey := []byte("repeated-key")
+	unmarshal := func(t *testing.T, body, attrs string) plog.Logs {
+		t.Helper()
+		ld, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs([]byte(`{"resourceLogs":[{"resource":{"attributes":[` +
+			`{"key":"` + attrIntegrityAlgorithm + `","value":{"stringValue":"` + algorithmHMACSHA256 + `"}}]},` +
+			`"scopeLogs":[{"logRecords":[{"body":` + body + `,"attributes":[` + attrs + `]}]}]}]}`))
+		require.NoError(t, err)
+		return ld
+	}
+
+	for _, mode := range []string{failureModeStrict, failureModeMark, failureModeDrop} {
+		for _, tt := range tests {
+			t.Run(mode+"/"+tt.name, func(t *testing.T) {
+				sink := &consumertest.LogsSink{}
+				p := newVerifyProc(t, &Config{FailureMode: mode, VerificationProfile: "default"}, &staticProvider{hmacKey: hmacKey})
+				p.nextConsumer = sink
+
+				signed := unmarshal(t, tt.body, tt.attrs)
+				lr := signed.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+				payload, err := p.serializeLogRecord(lr)
+				require.NoError(t, err)
+				sig := hmacSign(t, hmacKey, payload)
+				lr.Attributes().PutStr(attrIntegrityValue, sig)
+				require.NoError(t, p.ConsumeLogs(t.Context(), signed))
+				require.Equal(t, 1, sink.LogRecordCount())
+				sink.Reset()
+
+				tampered := unmarshal(t, tt.tamperBody, tt.tamperAttr)
+				lr = tampered.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+				lr.Attributes().PutStr(attrIntegrityValue, sig)
+
+				fail := p.verifyLogRecord(lr, algorithmHMACSHA256)
+				require.NotNil(t, fail)
+				assert.Equal(t, reasonSerializationError, fail.reason)
+				require.EqualError(t, fail.err, tt.wantErr)
+
+				err = p.ConsumeLogs(t.Context(), tampered)
+				switch mode {
+				case failureModeMark:
+					require.NoError(t, err)
+					assert.Equal(t, 1, sink.LogRecordCount())
+					attrs := tampered.ResourceLogs().At(0).Resource().Attributes()
+					requireStatus(t, attrs, statusFailed)
+					reason, ok := attrs.Get(attrVerificationReason)
+					require.True(t, ok)
+					assert.Equal(t, reasonSerializationError, reason.Str())
+				case failureModeDrop:
+					require.Error(t, err)
+					assert.True(t, consumererror.IsPermanent(err))
+					assert.Contains(t, err.Error(), "verification failed for 1 log record(s)")
+					assert.Equal(t, 0, tampered.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().Len())
+					assert.Equal(t, 0, sink.LogRecordCount())
+				default:
+					require.Error(t, err)
+					assert.True(t, consumererror.IsPermanent(err))
+					assert.Contains(t, err.Error(), "verification failed for 1 log record(s)")
+					assert.Equal(t, 0, sink.LogRecordCount())
+				}
+			})
+		}
+	}
+}
