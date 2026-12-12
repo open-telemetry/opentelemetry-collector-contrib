@@ -83,7 +83,7 @@ func Test_createMetricsExporter(t *testing.T) {
 			"resource_constant_labels_case",
 			func() component.Config {
 				cfg := createDefaultConfig().(*Config)
-				cfg.ResourceConstantLabels = resourcetotelemetry.Settings{
+				cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 					Included: []string{"service*"},
 				}
 				return cfg
@@ -119,7 +119,7 @@ func Test_createMetricsExporter_disableResourceToTelemetryConversion(t *testing.
 
 	cfg := createDefaultConfig().(*Config)
 	//nolint:staticcheck // test deprecated field
-	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Settings{Enabled: true}
+	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{Enabled: true}
 
 	exp, err := createMetricsExporter(t.Context(), exportertest.NewNopSettings(metadata.Type), cfg)
 	assert.NoError(t, err)

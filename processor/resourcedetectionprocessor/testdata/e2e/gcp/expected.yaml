@@ -36,7 +36,7 @@ resourceMetrics:
             stringValue: test-instance
         - key: host.type
           value:
-            stringValue: projects/123456789/machineTypes/e2-standard-2
+            stringValue: e2-standard-2
     schemaUrl: https://opentelemetry.io/schemas/1.9.0
     scopeMetrics:
       - metrics:

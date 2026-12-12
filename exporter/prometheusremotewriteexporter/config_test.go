@@ -89,7 +89,7 @@ func TestLoadConfig(t *testing.T) {
 				HTTP:              clientConfigWithHeaders,
 				topLevelHTTPKeys:  []string{"endpoint", "headers", "tls", "write_buffer_size"},
 				//nolint:staticcheck // test deprecated field
-				ResourceToTelemetrySettings: resourcetotelemetry.Settings{Enabled: true},
+				ResourceToTelemetrySettings: resourcetotelemetry.Config{Enabled: true},
 				TargetInfo: TargetInfo{
 					Enabled: true,
 				},
@@ -176,6 +176,10 @@ func TestLoadConfig(t *testing.T) {
 			errorMessage: "max_batch_size_bytes must be greater than 0",
 		},
 		{
+			id:           component.NewIDWithName(metadata.Type, "negative_wal_segment_cache_size"),
+			errorMessage: "wal.segment_cache_size can't be negative",
+		},
+		{
 			id: component.NewIDWithName(metadata.Type, "include_metadata_keys"),
 			expected: &Config{
 				MaxBatchSizeBytes:          3000000,
@@ -219,7 +223,7 @@ func TestLoadConfig(t *testing.T) {
 				cfg.ClientConfig = confighttp.ClientConfig{}
 				cfg.HTTP.Endpoint = "localhost:8888"
 				cfg.topLevelHTTPKeys = []string{"endpoint"}
-				cfg.ResourceConstantLabels = resourcetotelemetry.Settings{
+				cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 					Included: []string{"service*"},
 					Excluded: []string{"service.attr1"},
 				}
@@ -249,6 +253,20 @@ func TestLoadConfig(t *testing.T) {
 			assert.Equal(t, tt.expected, cfg)
 		})
 	}
+}
+
+func TestWALSegmentCacheSizeConfig(t *testing.T) {
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
+	require.NoError(t, err)
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig()
+
+	sub, err := cm.Sub(component.NewIDWithName(metadata.Type, "wal_segment_cache_size").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+
+	require.True(t, cfg.(*Config).WAL.HasValue())
+	assert.Equal(t, 10, cfg.(*Config).WAL.Get().SegmentCacheSize)
 }
 
 func TestDisabledQueue(t *testing.T) {
@@ -515,7 +533,7 @@ func TestMixedHTTPSettingsRejected(t *testing.T) {
 
 func TestResourceConstantLabelsValidation(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
-	cfg.ResourceConstantLabels = resourcetotelemetry.Settings{
+	cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 		Included: []string{"service*"},
 	}
 	assert.NoError(t, cfg.Validate())
@@ -530,6 +548,6 @@ func TestResourceConstantLabelsValidation(t *testing.T) {
 	defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewriteDisableResourceToTelemetryConversionFeatureGate, true)()
 	assert.Error(t, cfg.Validate())
 
-	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Settings{}
+	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{}
 	assert.NoError(t, cfg.Validate())
 }
