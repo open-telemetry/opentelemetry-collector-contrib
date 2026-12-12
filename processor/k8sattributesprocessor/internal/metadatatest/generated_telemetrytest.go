@@ -41,7 +41,7 @@ func AssertEqualK8sWatcherCronjobAdded(t *testing.T, tt *componenttest.Telemetry
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.cronjob.added",
 		Description: "Number of cronjob add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -57,7 +57,7 @@ func AssertEqualK8sWatcherCronjobDeleted(t *testing.T, tt *componenttest.Telemet
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.cronjob.deleted",
 		Description: "Number of cronjob delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -73,7 +73,7 @@ func AssertEqualK8sWatcherCronjobUpdated(t *testing.T, tt *componenttest.Telemet
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.cronjob.updated",
 		Description: "Number of cronjob update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -89,7 +89,7 @@ func AssertEqualK8sWatcherDaemonsetAdded(t *testing.T, tt *componenttest.Telemet
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.daemonset.added",
 		Description: "Number of daemonset add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -105,7 +105,7 @@ func AssertEqualK8sWatcherDaemonsetDeleted(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.daemonset.deleted",
 		Description: "Number of daemonset delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -121,7 +121,7 @@ func AssertEqualK8sWatcherDaemonsetUpdated(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.daemonset.updated",
 		Description: "Number of daemonset update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -137,7 +137,7 @@ func AssertEqualK8sWatcherDeploymentAdded(t *testing.T, tt *componenttest.Teleme
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.deployment.added",
 		Description: "Number of deployment add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -153,7 +153,7 @@ func AssertEqualK8sWatcherDeploymentDeleted(t *testing.T, tt *componenttest.Tele
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.deployment.deleted",
 		Description: "Number of deployment delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -169,7 +169,7 @@ func AssertEqualK8sWatcherDeploymentUpdated(t *testing.T, tt *componenttest.Tele
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.deployment.updated",
 		Description: "Number of deployment update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -185,7 +185,7 @@ func AssertEqualK8sWatcherHpaAdded(t *testing.T, tt *componenttest.Telemetry, dp
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.hpa.added",
 		Description: "Number of horizontalpodautoscaler add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -201,7 +201,7 @@ func AssertEqualK8sWatcherHpaDeleted(t *testing.T, tt *componenttest.Telemetry, 
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.hpa.deleted",
 		Description: "Number of horizontalpodautoscaler delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -217,7 +217,7 @@ func AssertEqualK8sWatcherHpaUpdated(t *testing.T, tt *componenttest.Telemetry, 
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.hpa.updated",
 		Description: "Number of horizontalpodautoscaler update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -233,7 +233,7 @@ func AssertEqualK8sWatcherJobAdded(t *testing.T, tt *componenttest.Telemetry, dp
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.job.added",
 		Description: "Number of job add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -249,7 +249,7 @@ func AssertEqualK8sWatcherJobDeleted(t *testing.T, tt *componenttest.Telemetry, 
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.job.deleted",
 		Description: "Number of job delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -265,7 +265,7 @@ func AssertEqualK8sWatcherJobUpdated(t *testing.T, tt *componenttest.Telemetry, 
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.job.updated",
 		Description: "Number of job update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -281,7 +281,7 @@ func AssertEqualK8sWatcherNamespaceAdded(t *testing.T, tt *componenttest.Telemet
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.namespace.added",
 		Description: "Number of namespace add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -297,7 +297,7 @@ func AssertEqualK8sWatcherNamespaceDeleted(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.namespace.deleted",
 		Description: "Number of namespace delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -313,7 +313,7 @@ func AssertEqualK8sWatcherNamespaceUpdated(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.namespace.updated",
 		Description: "Number of namespace update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -329,7 +329,7 @@ func AssertEqualK8sWatcherNodeAdded(t *testing.T, tt *componenttest.Telemetry, d
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.node.added",
 		Description: "Number of node add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -345,7 +345,7 @@ func AssertEqualK8sWatcherNodeDeleted(t *testing.T, tt *componenttest.Telemetry,
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.node.deleted",
 		Description: "Number of node delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -361,7 +361,7 @@ func AssertEqualK8sWatcherNodeUpdated(t *testing.T, tt *componenttest.Telemetry,
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.node.updated",
 		Description: "Number of node update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -377,7 +377,7 @@ func AssertEqualK8sWatcherPodAdded(t *testing.T, tt *componenttest.Telemetry, dp
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.pod.added",
 		Description: "Number of pod add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -393,7 +393,7 @@ func AssertEqualK8sWatcherPodDeleted(t *testing.T, tt *componenttest.Telemetry, 
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.pod.deleted",
 		Description: "Number of pod delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -409,7 +409,7 @@ func AssertEqualK8sWatcherPodUpdated(t *testing.T, tt *componenttest.Telemetry, 
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.pod.updated",
 		Description: "Number of pod update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -424,8 +424,8 @@ func AssertEqualK8sWatcherPodUpdated(t *testing.T, tt *componenttest.Telemetry, 
 func AssertEqualK8sWatcherPodCacheSize(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.pod_cache.size",
-		Description: "Size of cache table containing pod info [Development]",
-		Unit:        "1",
+		Description: "Number of lookup entries in the pod metadata cache [Development]",
+		Unit:        "{entry}",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
 		},
@@ -439,7 +439,7 @@ func AssertEqualK8sWatcherReplicasetAdded(t *testing.T, tt *componenttest.Teleme
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.replicaset.added",
 		Description: "Number of ReplicaSet add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -455,7 +455,7 @@ func AssertEqualK8sWatcherReplicasetDeleted(t *testing.T, tt *componenttest.Tele
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.replicaset.deleted",
 		Description: "Number of ReplicaSet delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -471,7 +471,7 @@ func AssertEqualK8sWatcherReplicasetUpdated(t *testing.T, tt *componenttest.Tele
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.replicaset.updated",
 		Description: "Number of ReplicaSet update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -487,7 +487,7 @@ func AssertEqualK8sWatcherStatefulsetAdded(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.statefulset.added",
 		Description: "Number of statefulset add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -503,7 +503,7 @@ func AssertEqualK8sWatcherStatefulsetDeleted(t *testing.T, tt *componenttest.Tel
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.statefulset.deleted",
 		Description: "Number of statefulset delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -519,7 +519,7 @@ func AssertEqualK8sWatcherStatefulsetUpdated(t *testing.T, tt *componenttest.Tel
 	want := metricdata.Metrics{
 		Name:        "otelcol.k8s.watcher.statefulset.updated",
 		Description: "Number of statefulset update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -535,7 +535,7 @@ func AssertEqualOtelsvcK8sDaemonsetAdded(t *testing.T, tt *componenttest.Telemet
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_daemonset_added",
 		Description: "Number of daemonset add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -551,7 +551,7 @@ func AssertEqualOtelsvcK8sDaemonsetDeleted(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_daemonset_deleted",
 		Description: "Number of daemonset delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -567,7 +567,7 @@ func AssertEqualOtelsvcK8sDaemonsetUpdated(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_daemonset_updated",
 		Description: "Number of daemonset update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -583,7 +583,7 @@ func AssertEqualOtelsvcK8sDeploymentAdded(t *testing.T, tt *componenttest.Teleme
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_deployment_added",
 		Description: "Number of deployment add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -599,7 +599,7 @@ func AssertEqualOtelsvcK8sDeploymentDeleted(t *testing.T, tt *componenttest.Tele
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_deployment_deleted",
 		Description: "Number of deployment delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -615,7 +615,7 @@ func AssertEqualOtelsvcK8sDeploymentUpdated(t *testing.T, tt *componenttest.Tele
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_deployment_updated",
 		Description: "Number of deployment update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -631,7 +631,7 @@ func AssertEqualOtelsvcK8sIPLookupMiss(t *testing.T, tt *componenttest.Telemetry
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_ip_lookup_miss",
 		Description: "[DEPRECATED] Number of times pod by IP lookup failed [Deprecated]",
-		Unit:        "1",
+		Unit:        "{miss}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -647,7 +647,7 @@ func AssertEqualOtelsvcK8sJobAdded(t *testing.T, tt *componenttest.Telemetry, dp
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_job_added",
 		Description: "Number of job add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -663,7 +663,7 @@ func AssertEqualOtelsvcK8sJobDeleted(t *testing.T, tt *componenttest.Telemetry, 
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_job_deleted",
 		Description: "Number of job delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -679,7 +679,7 @@ func AssertEqualOtelsvcK8sJobUpdated(t *testing.T, tt *componenttest.Telemetry, 
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_job_updated",
 		Description: "Number of job update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -695,7 +695,7 @@ func AssertEqualOtelsvcK8sNamespaceAdded(t *testing.T, tt *componenttest.Telemet
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_namespace_added",
 		Description: "Number of namespace add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -711,7 +711,7 @@ func AssertEqualOtelsvcK8sNamespaceDeleted(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_namespace_deleted",
 		Description: "Number of namespace delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -727,7 +727,7 @@ func AssertEqualOtelsvcK8sNamespaceUpdated(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_namespace_updated",
 		Description: "Number of namespace update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -743,7 +743,7 @@ func AssertEqualOtelsvcK8sNodeAdded(t *testing.T, tt *componenttest.Telemetry, d
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_node_added",
 		Description: "Number of node add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -759,7 +759,7 @@ func AssertEqualOtelsvcK8sNodeDeleted(t *testing.T, tt *componenttest.Telemetry,
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_node_deleted",
 		Description: "Number of node delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -775,7 +775,7 @@ func AssertEqualOtelsvcK8sNodeUpdated(t *testing.T, tt *componenttest.Telemetry,
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_node_updated",
 		Description: "Number of node update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -791,7 +791,7 @@ func AssertEqualOtelsvcK8sPodAdded(t *testing.T, tt *componenttest.Telemetry, dp
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_pod_added",
 		Description: "Number of pod add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -807,7 +807,7 @@ func AssertEqualOtelsvcK8sPodDeleted(t *testing.T, tt *componenttest.Telemetry, 
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_pod_deleted",
 		Description: "Number of pod delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -822,7 +822,7 @@ func AssertEqualOtelsvcK8sPodDeleted(t *testing.T, tt *componenttest.Telemetry, 
 func AssertEqualOtelsvcK8sPodTableSize(t *testing.T, tt *componenttest.Telemetry, dps []metricdata.DataPoint[int64], opts ...metricdatatest.Option) {
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_pod_table_size",
-		Description: "Size of table containing pod info [Development]",
+		Description: "Number of lookup entries in the pod metadata cache [Development]",
 		Unit:        "1",
 		Data: metricdata.Gauge[int64]{
 			DataPoints: dps,
@@ -837,7 +837,7 @@ func AssertEqualOtelsvcK8sPodUpdated(t *testing.T, tt *componenttest.Telemetry, 
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_pod_updated",
 		Description: "Number of pod update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -853,7 +853,7 @@ func AssertEqualOtelsvcK8sReplicasetAdded(t *testing.T, tt *componenttest.Teleme
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_replicaset_added",
 		Description: "Number of ReplicaSet add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -869,7 +869,7 @@ func AssertEqualOtelsvcK8sReplicasetDeleted(t *testing.T, tt *componenttest.Tele
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_replicaset_deleted",
 		Description: "Number of ReplicaSet delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -885,7 +885,7 @@ func AssertEqualOtelsvcK8sReplicasetUpdated(t *testing.T, tt *componenttest.Tele
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_replicaset_updated",
 		Description: "Number of ReplicaSet update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -901,7 +901,7 @@ func AssertEqualOtelsvcK8sStatefulsetAdded(t *testing.T, tt *componenttest.Telem
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_statefulset_added",
 		Description: "Number of statefulset add events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -917,7 +917,7 @@ func AssertEqualOtelsvcK8sStatefulsetDeleted(t *testing.T, tt *componenttest.Tel
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_statefulset_deleted",
 		Description: "Number of statefulset delete events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -933,7 +933,7 @@ func AssertEqualOtelsvcK8sStatefulsetUpdated(t *testing.T, tt *componenttest.Tel
 	want := metricdata.Metrics{
 		Name:        "otelcol_otelsvc_k8s_statefulset_updated",
 		Description: "Number of statefulset update events received [Development]",
-		Unit:        "1",
+		Unit:        "{event}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
