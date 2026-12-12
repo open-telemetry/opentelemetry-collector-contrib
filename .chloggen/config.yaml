@@ -229,6 +229,7 @@ components:
     - processor/oracleclouddetector
     - processor/partitioning
     - processor/probabilistic_sampler
+    - processor/prometheus_relabel
     - processor/redaction
     - processor/remotetap
     - processor/resource

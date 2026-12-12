@@ -239,6 +239,7 @@ processor/metricsgenerationprocessor
 processor/metricstarttimeprocessor
 processor/metricstransformprocessor
 processor/partitioningprocessor
+processor/prometheusrelabelprocessor
 processor/redactionprocessor
 processor/remotetapprocessor
 processor/resourceprocessor
