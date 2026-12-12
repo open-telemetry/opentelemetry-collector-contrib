@@ -4,6 +4,7 @@
 package sampling // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/sampling"
 
 import (
+	"errors"
 	"io"
 	"regexp"
 	"strconv"
@@ -90,6 +91,11 @@ const (
 	// 31 times, but this is checked in code.
 )
 
+// ErrDuplicateKey is returned when a W3C tracestate contains more than
+// one list-member with the same key. W3C Trace Context permits only one
+// entry per key.
+var ErrDuplicateKey = errors.New("duplicate tracestate key")
+
 var (
 	w3cTracestateRe = regexp.MustCompile(w3cTracestateRegexp)
 
@@ -115,7 +121,15 @@ func NewW3CTraceState(input string) (w3c W3CTraceState, _ error) {
 		return w3c, strconv.ErrSyntax
 	}
 
+	// W3C Trace Context permits only one list-member per key; the
+	// left-most entry is authoritative. Reject duplicates instead of
+	// silently overwriting earlier values.
+	seen := make(map[string]struct{}, hardMaxNumPairs)
 	err := w3cSyntax.scanKeyValues(input, func(key, value string) error {
+		if _, dup := seen[key]; dup {
+			return ErrDuplicateKey
+		}
+		seen[key] = struct{}{}
 		if len(key) > hardMaxKeyLength {
 			return ErrTraceStateSize
 		}
