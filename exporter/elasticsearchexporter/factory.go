@@ -130,13 +130,34 @@ func createLogsExporter(
 		return nil, err
 	}
 
-	qbs := xexporterhelper.NewLogsQueueBatchSettings()
+	exactBatchSizing := metadata.ExporterElasticsearchExactBatchSizingFeatureGate.IsEnabled()
+
+	var qbs xexporterhelper.QueueBatchSettings
+	if exactBatchSizing {
+		if err := validateRequestQueue(cf); err != nil {
+			return nil, err
+		}
+		// Use uninitialized qbs. The reference counter and the encoding
+		// that NewLogsQueueBatchSettings sets only accept the pdata requests
+		// of exporterhelper, and panic on any other request.
+	} else {
+		qbs = xexporterhelper.NewLogsQueueBatchSettings()
+	}
 	if len(cf.MetadataKeys) > 0 {
 		partitioner := metadataKeysPartitioner{keys: cf.MetadataKeys}
 		qbs.Partitioner = partitioner
 		qbs.MergeCtx = partitioner.MergeCtx
 	}
 
+	if exactBatchSizing {
+		return xexporterhelper.NewLogsRequest(
+			ctx,
+			set,
+			exporter.logsToRequest,
+			exporter.pushRequest,
+			exporterhelperOptions(cf, exporter.Start, exporter.Shutdown, qbs)...,
+		)
+	}
 	return exporterhelper.NewLogs(
 		ctx,
 		set,
@@ -187,13 +208,34 @@ func createTracesExporter(ctx context.Context,
 		return nil, err
 	}
 
-	qbs := xexporterhelper.NewTracesQueueBatchSettings()
+	exactBatchSizing := metadata.ExporterElasticsearchExactBatchSizingFeatureGate.IsEnabled()
+
+	var qbs xexporterhelper.QueueBatchSettings
+	if exactBatchSizing {
+		if err := validateRequestQueue(cf); err != nil {
+			return nil, err
+		}
+		// Use uninitialized qbs. The reference counter and the encoding
+		// that NewTracesQueueBatchSettings sets only accept the pdata requests
+		// of exporterhelper, and panic on any other request.
+	} else {
+		qbs = xexporterhelper.NewTracesQueueBatchSettings()
+	}
 	if len(cf.MetadataKeys) > 0 {
 		partitioner := metadataKeysPartitioner{keys: cf.MetadataKeys}
 		qbs.Partitioner = partitioner
 		qbs.MergeCtx = partitioner.MergeCtx
 	}
 
+	if exactBatchSizing {
+		return xexporterhelper.NewTracesRequest(
+			ctx,
+			set,
+			exporter.tracesToRequest,
+			exporter.pushRequest,
+			exporterhelperOptions(cf, exporter.Start, exporter.Shutdown, qbs)...,
+		)
+	}
 	return exporterhelper.NewTraces(
 		ctx,
 		set,

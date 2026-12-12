@@ -60,6 +60,10 @@ import (
 )
 
 func TestExporterLogs(t *testing.T) {
+	forEachGateState(t, testExporterLogs)
+}
+
+func testExporterLogs(t *testing.T) {
 	t.Run("publish with success", func(t *testing.T) {
 		rec := newBulkRecorder()
 		server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
@@ -3240,6 +3244,10 @@ func mapToDistinct(m map[string]any) attribute.Distinct {
 }
 
 func TestExporterTraces(t *testing.T) {
+	forEachGateState(t, testExporterTraces)
+}
+
+func testExporterTraces(t *testing.T) {
 	t.Run("publish with success", func(t *testing.T) {
 		rec := newBulkRecorder()
 		server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
@@ -3885,6 +3893,10 @@ func TestExporterTraces(t *testing.T) {
 }
 
 func TestExporter_DynamicMappingMode(t *testing.T) {
+	forEachGateState(t, testExporterDynamicMappingMode)
+}
+
+func testExporterDynamicMappingMode(t *testing.T) {
 	otelContext := client.NewContext(t.Context(), client.Info{
 		Metadata: client.NewMetadata(map[string][]string{"X-Elastic-Mapping-Mode": {"otel"}}),
 	})
@@ -4178,6 +4190,10 @@ func TestExporterAuth(t *testing.T) {
 }
 
 func TestExporterBatcher(t *testing.T) {
+	forEachGateState(t, testExporterBatcher)
+}
+
+func testExporterBatcher(t *testing.T) {
 	var requests []*http.Request
 	testauthID := component.NewID(component.MustNewType("authtest"))
 	exporter := newUnstartedTestLogsExporter(t, "http://testing.invalid", func(cfg *Config) {
@@ -4222,6 +4238,10 @@ func TestExporterBatcher(t *testing.T) {
 }
 
 func TestExporterSendingQueueContextPropogation(t *testing.T) {
+	forEachGateState(t, testExporterSendingQueueContextPropogation)
+}
+
+func testExporterSendingQueueContextPropogation(t *testing.T) {
 	testCtxKey := component.NewID(component.MustNewType("testctxkey"))
 	metadata := client.NewMetadata(map[string][]string{
 		"key_1": {"val_1"},
@@ -4492,6 +4512,10 @@ func newPartitioningTestHost(t *testing.T, authID component.ID) (component.Host,
 // with the same values are batched together, and each bulk request is sent
 // with the client metadata of its partition.
 func TestExporterPartitioning(t *testing.T) {
+	forEachGateState(t, testExporterPartitioning)
+}
+
+func testExporterPartitioning(t *testing.T) {
 	const (
 		docsPerTenant = 4
 		tenantA       = "tenant-a"

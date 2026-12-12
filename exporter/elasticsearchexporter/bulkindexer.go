@@ -47,6 +47,11 @@ type bulkIndexerSession interface {
 	// Add adds a document to the bulk indexing session.
 	Add(ctx context.Context, index, docID, pipeline string, document io.WriterTo, dynamicTemplates map[string]string, action string) error
 
+	// AddBuffer adds documents that are already encoded as bulk request
+	// entries, i.e. an action line followed by a document line for every
+	// document, to the bulk indexing session.
+	AddBuffer(ctx context.Context, buf docappender.BulkIndexerBuffer) error
+
 	// End must be called on the session object once it is no longer
 	// needed, in order to release any associated resources.
 	//
@@ -243,6 +248,18 @@ func (s *syncBulkIndexerSession) Add(ctx context.Context, index, docID, pipeline
 	if s.s.maxFlushBytes > 0 && int64(s.bi.UncompressedLen()) >= s.s.maxFlushBytes {
 		return s.Flush(ctx)
 	}
+	return nil
+}
+
+// AddBuffer adds already encoded items to the sync bulk indexer session.
+//
+// Unlike Add, it never flushes the session: the caller is expected to have
+// limited the size of the buffer already.
+func (s *syncBulkIndexerSession) AddBuffer(ctx context.Context, buf docappender.BulkIndexerBuffer) error {
+	if err := s.bi.AddBuffer(buf); err != nil {
+		return err
+	}
+	s.s.telemetryBuilder.ElasticsearchDocsReceived.Add(ctx, int64(buf.ItemCount()), s.docsReceivedAttr)
 	return nil
 }
 
@@ -563,7 +580,7 @@ func (b *bulkIndexers) start(
 	}
 
 	for _, mode := range allowedMappingModes {
-		requireDataStream := mode == MappingOTel || mode == MappingECS
+		requireDataStream := requireDataStream(mode)
 		modeSpecificErrorHintFunc := func(index, errorType string) string {
 			return getErrorHint(mode, index, errorType)
 		}
@@ -641,6 +658,12 @@ func (b *bulkIndexers) shutdown(ctx context.Context) error {
 	return err
 }
 
+// requireDataStream returns whether documents encoded with the given mapping
+// mode must only be indexed into data streams.
+func requireDataStream(mode MappingMode) bool {
+	return mode == MappingOTel || mode == MappingECS
+}
+
 type wgTrackingBulkIndexer struct {
 	bulkIndexer
 	wg *sync.WaitGroup
@@ -668,6 +691,10 @@ type errBulkIndexerSession struct {
 
 func (s errBulkIndexerSession) Add(context.Context, string, string, string, io.WriterTo, map[string]string, string) error {
 	return fmt.Errorf("creating bulk indexer session failed, cannot add item: %w", s.err)
+}
+
+func (s errBulkIndexerSession) AddBuffer(context.Context, docappender.BulkIndexerBuffer) error {
+	return fmt.Errorf("creating bulk indexer session failed, cannot add items: %w", s.err)
 }
 
 func (errBulkIndexerSession) End() {}
