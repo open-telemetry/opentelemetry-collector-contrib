@@ -41,7 +41,7 @@ $defs:
     type: object
     properties:
       bearer:
-        type: string
+        $ref: go.opentelemetry.io/collector/config/configopaque.string
       username:
         type: string
 description: Config defines configuration for Solace receiver.
