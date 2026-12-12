@@ -9,10 +9,12 @@ import (
 	"crypto/sha3"
 	"errors"
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1875,6 +1877,140 @@ func TestLogBodyMaskBlockedKeyPatterns(t *testing.T) {
 	val, found = outLogAttrs.Get(redactionBodyMaskedCount)
 	require.True(t, found)
 	assert.Equal(t, int64(2), val.Int())
+}
+
+// TestLogBodyKeyPathsAreBounded validates that the key paths of a deeply nested
+// log body are only built for the debug summary, and are cut there. A path is
+// held for every level of the walk, so unbounded paths take memory quadratic in
+// the nesting depth.
+func TestLogBodyKeyPathsAreBounded(t *testing.T) {
+	const (
+		depth  = 5000
+		silent = "silent"
+	)
+	newBody := func(rootKey string) pcommon.Value {
+		body := pcommon.NewValueMap()
+		m := body.Map().PutEmptyMap(rootKey)
+		for range depth {
+			m = m.PutEmptyMap("a")
+		}
+		m.PutStr("card", "4111111111111111")
+		s := m.PutEmptySlice("cards")
+		s.AppendEmpty().SetStr("4111111111111111")
+		s.AppendEmpty().SetStr("4111111111111111")
+		return body
+	}
+
+	for _, summary := range []string{debug, info, silent} {
+		for _, rootKey := range []string{"root", strings.Repeat("é", maxBodyKeyPathLen)} {
+			t.Run(fmt.Sprintf("%s/%d", summary, len(rootKey)), func(t *testing.T) {
+				body := newBody(rootKey)
+				outLogs := runLogsTest(t, testConfig{
+					config: &Config{
+						AllowAllKeys:  true,
+						BlockedValues: []string{"4[0-9]{12}(?:[0-9]{3})?"},
+						Summary:       summary,
+					},
+					logBody: &body,
+				})
+				record := outLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+				// The values are masked however deep they are.
+				v, found := record.Body().Map().Get(rootKey)
+				require.True(t, found)
+				for range depth {
+					v, found = v.Map().Get("a")
+					require.True(t, found)
+				}
+				card, found := v.Map().Get("card")
+				require.True(t, found)
+				assert.Equal(t, "****", card.Str())
+
+				count, found := record.Attributes().Get(redactionBodyMaskedCount)
+				assert.Equal(t, summary != silent, found)
+				if found {
+					assert.Equal(t, int64(3), count.Int())
+				}
+
+				keys, found := record.Attributes().Get(redactionBodyMaskedKeys)
+				assert.Equal(t, summary == debug, found)
+				if !found {
+					return
+				}
+				paths := strings.Split(keys.Str(), attrValuesSeparator)
+				require.Len(t, paths, 3)
+				for _, path := range paths {
+					assert.LessOrEqual(t, len(path), maxBodyKeyPathLen)
+					assert.True(t, utf8.ValidString(path))
+					if rootKey == "root" {
+						assert.True(t, strings.HasPrefix(path, "root.a.a.a."))
+					} else {
+						assert.True(t, strings.HasPrefix(rootKey, path))
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestLogBodyDeeplyNestedSliceMemory validates that walking a deeply nested
+// slice body allocates memory linear in its depth, for every summary level.
+func TestLogBodyDeeplyNestedSliceMemory(t *testing.T) {
+	const depth = 20_000
+	for _, summary := range []string{"silent", info, debug} {
+		t.Run(summary, func(t *testing.T) {
+			body := pcommon.NewValueSlice()
+			s := body.Slice()
+			for range depth {
+				s = s.AppendEmpty().SetEmptySlice()
+			}
+			s.AppendEmpty().SetStr("x")
+			processor, err := newRedaction(t.Context(), &Config{Summary: summary}, zaptest.NewLogger(t))
+			require.NoError(t, err)
+
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			processor.processLogBody(t.Context(), body, pcommon.NewMap())
+			runtime.ReadMemStats(&after)
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(16<<20))
+		})
+	}
+}
+
+func TestBodyKeyPath(t *testing.T) {
+	newProcessor := func(summary string) *redaction {
+		processor, err := newRedaction(t.Context(), &Config{AllowAllKeys: true, Summary: summary}, zaptest.NewLogger(t))
+		require.NoError(t, err)
+		return processor
+	}
+
+	// Only the debug summary reports the paths.
+	assert.Equal(t, "parent", newProcessor(info).bodyKeyPath("parent", "child"))
+	assert.Equal(t, "parent", newProcessor("silent").bodyKeyPath("parent", "child"))
+
+	processor := newProcessor(debug)
+	assert.Equal(t, "parent.child", processor.bodyKeyPath("parent", "child"))
+	assert.Equal(t, "parent.[0]", processor.bodyKeyPath("parent", "[0]"))
+
+	// A path that fits is kept whole.
+	fits := strings.Repeat("k", maxBodyKeyPathLen-len("parent."))
+	assert.Equal(t, "parent."+fits, processor.bodyKeyPath("parent", fits))
+
+	// A longer one is cut, and is then shared by everything below it.
+	cut := processor.bodyKeyPath("parent", fits+"k")
+	assert.Equal(t, "parent."+fits, cut)
+	assert.Equal(t, cut, processor.bodyKeyPath(cut, "child"))
+
+	// The cut does not split a UTF-8 sequence.
+	cut = processor.bodyKeyPath("parent", strings.Repeat("€", maxBodyKeyPathLen))
+	assert.LessOrEqual(t, len(cut), maxBodyKeyPathLen)
+	assert.True(t, utf8.ValidString(cut))
+	assert.True(t, strings.HasSuffix(cut, "€"))
+	assert.Equal(t, cut, processor.bodyKeyPath(cut, "child"))
+
+	// A top-level key can be over the limit itself, and is cut as a parent.
+	long := strings.Repeat("é", maxBodyKeyPathLen)
+	assert.Equal(t, long[:maxBodyKeyPathLen], processor.bodyKeyPath(long, "child"))
 }
 
 // TestBlockedKeyPatternMasksMultilineValueWhole validates that a value whose key

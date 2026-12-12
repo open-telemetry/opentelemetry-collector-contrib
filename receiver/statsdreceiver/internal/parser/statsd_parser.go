@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
@@ -501,6 +502,10 @@ func (p *StatsDParser) aggregateMetric(parsedMetric statsDMetric, instrument *in
 }
 
 func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool) (statsDMetric, error) {
+	if !utf8.ValidString(line) {
+		return statsDMetric{}, fmt.Errorf("invalid UTF-8 in metric line: %q", line)
+	}
+
 	result := statsDMetric{}
 
 	nameValue, rest, foundName := strings.Cut(line, "|")
