@@ -62,6 +62,119 @@ func TestNumberTemporality(t *testing.T) {
 	}
 }
 
+func TestDynamicTemplate(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		build    func() (pmetric.Metric, DataPoint)
+		expected string
+	}{
+		{
+			name: "Monotonic sum returns counter_double for delta temporality",
+			build: func() (pmetric.Metric, DataPoint) {
+				m := pmetric.NewMetric()
+				m.SetName("test_delta")
+				m.SetEmptySum().SetIsMonotonic(true)
+				m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+				dp := m.Sum().DataPoints().AppendEmpty()
+				dp.SetDoubleValue(10)
+
+				return m, NewNumber(m, dp)
+			},
+			expected: "counter_double",
+		},
+		{
+			name: "Monotonic sum returns counter_double for cumulative temporality",
+			build: func() (pmetric.Metric, DataPoint) {
+				m := pmetric.NewMetric()
+				m.SetName("test_cumulative")
+				m.SetEmptySum().SetIsMonotonic(true)
+				m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				dp := m.Sum().DataPoints().AppendEmpty()
+				dp.SetDoubleValue(10)
+
+				return m, NewNumber(m, dp)
+			},
+			expected: "counter_double",
+		},
+		{
+			name: "Monotonic sum returns counter_long for delta temporality",
+			build: func() (pmetric.Metric, DataPoint) {
+				m := pmetric.NewMetric()
+				m.SetName("test_delta")
+				m.SetEmptySum().SetIsMonotonic(true)
+				m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+				dp := m.Sum().DataPoints().AppendEmpty()
+				dp.SetIntValue(10)
+
+				return m, NewNumber(m, dp)
+			},
+			expected: "counter_long",
+		},
+		{
+			name: "Monotonic sum returns counter_long for cumulative temporality",
+			build: func() (pmetric.Metric, DataPoint) {
+				m := pmetric.NewMetric()
+				m.SetName("test_cumulative")
+				m.SetEmptySum().SetIsMonotonic(true)
+				m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				dp := m.Sum().DataPoints().AppendEmpty()
+				dp.SetIntValue(10)
+
+				return m, NewNumber(m, dp)
+			},
+			expected: "counter_long",
+		},
+		{
+			name: "Nonmonotonic sum returns gauge_double for delta temporality",
+			build: func() (pmetric.Metric, DataPoint) {
+				m := pmetric.NewMetric()
+				m.SetName("test_cumulative")
+				m.SetEmptySum().SetIsMonotonic(false)
+				m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+				dp := m.Sum().DataPoints().AppendEmpty()
+				dp.SetDoubleValue(10)
+
+				return m, NewNumber(m, dp)
+			},
+			expected: "gauge_double",
+		},
+		{
+			name: "Gauge returns gauge_double for double gauge",
+			build: func() (pmetric.Metric, DataPoint) {
+				m := pmetric.NewMetric()
+				m.SetName("test_gauge")
+				m.SetEmptyGauge()
+				dp := m.Gauge().DataPoints().AppendEmpty()
+				dp.SetDoubleValue(10)
+
+				return m, NewNumber(m, dp)
+			},
+			expected: "gauge_double",
+		},
+		{
+			name: "Gauge returns gauge_long for integer gauge",
+			build: func() (pmetric.Metric, DataPoint) {
+				m := pmetric.NewMetric()
+				m.SetName("test_gauge")
+				m.SetEmptyGauge()
+				dp := m.Gauge().DataPoints().AppendEmpty()
+				dp.SetIntValue(10)
+
+				return m, NewNumber(m, dp)
+			},
+			expected: "gauge_long",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, n := tc.build()
+
+			actual := n.DynamicTemplate(m, DynamicTemplateModeOTel)
+
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
 func TestNumberExemplars(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
