@@ -5,7 +5,9 @@ package logs // import "github.com/open-telemetry/opentelemetry-collector-contri
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -52,6 +54,9 @@ func (s *Sender) SendLogs(ctx context.Context, payload []model.LogInput) error {
 			}
 			return ingestResponse.Error
 		}
+		if isTransportFailure(err) {
+			return err
+		}
 		return consumererror.NewPermanent(err)
 	}
 	return nil
@@ -69,4 +74,8 @@ func isPermanentClientFailure(code int) bool {
 	default:
 		return true
 	}
+}
+
+func isTransportFailure(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
