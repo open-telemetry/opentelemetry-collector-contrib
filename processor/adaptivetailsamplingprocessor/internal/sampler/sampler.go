@@ -42,9 +42,19 @@ func (AlwaysSample) Start() error { return nil }
 // Stop implements Sampler.
 func (AlwaysSample) Stop() error { return nil }
 
-// Deterministic returns a fixed sample rate computed from a percentage.
+// ProbabilitySampler is implemented by samplers that keep a fixed fraction of
+// traces which is not necessarily expressible as an integer 1-in-N rate (for
+// example 75%). When a sampler implements it, the processor derives the
+// sampling threshold from Probability instead of from GetSampleRate.
+type ProbabilitySampler interface {
+	// Probability returns the keep probability in (0, 1].
+	Probability() float64
+}
+
+// Deterministic keeps a fixed percentage of traces.
 type Deterministic struct {
-	rate int
+	rate        int
+	probability float64
 }
 
 // NewDeterministic constructs a deterministic sampler from a target percentage in (0, 100].
@@ -53,11 +63,16 @@ func NewDeterministic(percentage float64) (Sampler, error) {
 		return nil, errors.New("probabilistic sampler: sampling_percentage must be in (0, 100]")
 	}
 	rate := max(int(100.0/percentage), 1)
-	return &Deterministic{rate: rate}, nil
+	return &Deterministic{rate: rate, probability: percentage / 100}, nil
 }
 
-// GetSampleRate implements Sampler.
+// GetSampleRate implements Sampler. The returned rate is the integer part of
+// 100/percentage, so it is only exact for percentages that divide 100 evenly;
+// Probability carries the exact configured value.
 func (d *Deterministic) GetSampleRate(string, int) int { return d.rate }
+
+// Probability implements ProbabilitySampler.
+func (d *Deterministic) Probability() float64 { return d.probability }
 
 // Start implements Sampler.
 func (*Deterministic) Start() error { return nil }
