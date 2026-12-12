@@ -325,6 +325,10 @@ In addition, the processor defines a few of its own functions:
 - [HasAttrKeyOnDatapoint](#HasAttrKeyOnDatapoint)
 - [HasAttrOnDatapoint](#HasAttrOnDatapoint)
 
+**Experimental functions**
+
+There are currently no experimental functions. See [Function stability](#function-stability).
+
 #### HasAttrKeyOnDatapoint
 
 `HasAttrKeyOnDatapoint(key)`
@@ -367,6 +371,29 @@ filter/keep_good_metrics:
         - HasAttrOnDatapoint("bad.metric", "true")
 ```
 
+## Function stability
+
+The filter processor's own functions listed above under [OTTL Functions](#ottl-functions), apart from experimental functions, are **frozen**.
+No frozen function will be removed and no existing signature or behavior will change in a backward-incompatible way without a major version bump.
+The OTTL functions follow [OTTL's function stability policy](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/pkg/ottl/ottlfuncs#function-stability).
+
+New functions are introduced as experimental functions first. While a function is experimental it is **not covered by
+the stability guarantee**: its name, arguments, and behavior may change in a backward-incompatible way, and the
+function may be removed entirely, in any minor release. Conditions that use an experimental function
+only parse when the [`processor.filter.enableExperimentalFunctions`](#processorfilterenableexperimentalfunctions)
+feature gate is enabled, and the processor logs a warning for each use.
+
+An experimental function may be promoted to the frozen set in a minor release when all of the following hold:
+
+1. It has been available as an experimental function for at least two minor releases.
+2. It has complete tests and complete documentation in this README.
+3. Its name, arguments, and behavior are settled: there are no open issues or pull requests proposing changes to them.
+4. There is demonstrated user demand for the function.
+5. It has sign-off from the filter processor code owners.
+
+The signature a function has at promotion is the signature it keeps, so any change to it must be made while the
+function is still experimental.
+
 ## Legacy Configuration
 
 The following per-signal configuration options are deprecated. They are still supported, but the processor
@@ -384,6 +411,14 @@ logs a warning at startup when any of them is used. Please migrate to the `*_con
 | `logs.log_record`    | `log_conditions` with `log.` prefix         |
 | `profiles.resource`  | `profile_conditions` with `resource.` prefix|
 | `profiles.profile`   | `profile_conditions` with `profile.` prefix |
+
+## Feature Gates
+
+### `processor.filter.enableExperimentalFunctions`
+
+The `processor.filter.enableExperimentalFunctions` feature gate allows conditions to use the processor's [experimental functions](#function-stability). When disabled (the default), using an experimental function fails at startup.
+
+Run collector: `./otelcol --config config.yaml --feature-gates=processor.filter.enableExperimentalFunctions`
 
 ## Troubleshooting
 
