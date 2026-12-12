@@ -136,6 +136,34 @@ that were compressed but written without a compression suffix:
 When `decompression` is set, every object without a `.gz` or `.zst` suffix must be compressed with the configured
 algorithm. An object that fails to decompress is handled the same as any other object that fails to be processed.
 
+### Client metadata
+
+For each object read, the receiver sets the following keys in the `client.Info.Metadata` of the
+context passed to the next consumer:
+
+| Key             | Value                         |
+|-----------------|-------------------------------|
+| `aws.s3.bucket` | Name of the bucket            |
+| `aws.s3.key`    | Key of the object             |
+
+The object's user-defined S3 metadata is added alongside these under its original key, without a
+prefix. If an object's user metadata uses `aws.s3.bucket` or `aws.s3.key`, the receiver's value
+replaces it.
+
+These metadata items can be used in downstream components, for example using the `attributes`
+processor's `from_context` action:
+
+```yaml
+processors:
+  attributes:
+    actions:
+      - key: s3.bucket
+        from_context: metadata.aws.s3.bucket
+        action: insert
+      - key: item.category
+        from_context: metadata.shop-item-cat
+        action: insert
+```
 
 ### Example Configuration
 
