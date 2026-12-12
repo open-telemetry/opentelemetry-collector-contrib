@@ -1537,6 +1537,9 @@ func removeUnnecessaryPodData(pod *api_v1.Pod, rules ExtractionRules) *api_v1.Po
 
 	if len(rules.Annotations) > 0 {
 		transformedPod.Annotations = maps.Clone(pod.Annotations)
+	} else if _, ok := pod.Annotations[ignoreAnnotation]; ok {
+		// keep ignore annotation so podFromAPI can honor opt-out even without annotation extraction rules
+		transformedPod.Annotations = map[string]string{ignoreAnnotation: pod.Annotations[ignoreAnnotation]}
 	}
 
 	if rules.IncludesOwnerMetadata() {
