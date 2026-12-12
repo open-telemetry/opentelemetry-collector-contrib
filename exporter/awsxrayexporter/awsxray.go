@@ -73,6 +73,14 @@ func newTracesExporterWithClient(ctx context.Context, cfg *Config, set exporter.
 				}
 				if output != nil {
 					logger.Debug("response: " + fmt.Sprintf("%+v", output))
+					// X-Ray accepts the request but can still reject individual segments
+					// (e.g. InvalidName); surface them instead of dropping data silently.
+					for _, unprocessed := range output.UnprocessedTraceSegments {
+						logger.Warn("X-Ray rejected trace segment",
+							zap.String("id", aws.ToString(unprocessed.Id)),
+							zap.String("errorCode", aws.ToString(unprocessed.ErrorCode)),
+							zap.String("message", aws.ToString(unprocessed.Message)))
+					}
 				}
 				if err != nil {
 					break
@@ -88,6 +96,10 @@ func newTracesExporterWithClient(ctx context.Context, cfg *Config, set exporter.
 			if metadata.ExporterAwsxrayDontEmitV0DBConventionsFeatureGate.IsEnabled() &&
 				!metadata.ExporterAwsxrayEmitV1DBConventionsFeatureGate.IsEnabled() {
 				return errors.New("feature gate exporter.awsxray.DontEmitV0DBConventions requires exporter.awsxray.EmitV1DBConventions to also be enabled")
+			}
+			if metadata.ExporterAwsxrayDontEmitV0RPCConventionsFeatureGate.IsEnabled() &&
+				!metadata.ExporterAwsxrayEmitV1RPCConventionsFeatureGate.IsEnabled() {
+				return errors.New("feature gate exporter.awsxray.DontEmitV0RPCConventions requires exporter.awsxray.EmitV1RPCConventions to also be enabled")
 			}
 			sender.Start(ctx)
 			return nil

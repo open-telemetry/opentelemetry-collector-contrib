@@ -6,12 +6,15 @@ package kubelet
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.uber.org/zap"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	stats "k8s.io/kubelet/pkg/apis/stats/v1alpha1"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver/internal/metadata"
 )
@@ -219,6 +222,48 @@ func TestRlimit(t *testing.T) {
 	limitMetrics := metrics["k8s.node.pid.limit"]
 	require.Len(t, limitMetrics, 1)
 	require.Equal(t, int64(32768), limitMetrics[0].Sum().DataPoints().At(0).IntValue())
+}
+
+func TestPodFilesystemInodeUsed(t *testing.T) {
+	used := uint64(42)
+	zero := uint64(0)
+	startTime := metav1.NewTime(time.Now().Add(-time.Hour))
+	summary := &stats.Summary{Pods: []stats.PodStats{
+		{PodRef: stats.PodReference{Name: "with-inodes", UID: "uid-1"}, StartTime: startTime, EphemeralStorage: &stats.FsStats{InodesUsed: &used}},
+		{PodRef: stats.PodReference{Name: "zero-inodes", UID: "uid-4"}, StartTime: startTime, EphemeralStorage: &stats.FsStats{InodesUsed: &zero}},
+		{PodRef: stats.PodReference{Name: "nil-inodes", UID: "uid-2"}, StartTime: startTime, EphemeralStorage: &stats.FsStats{}},
+		{PodRef: stats.PodReference{Name: "nil-ephemeral-storage", UID: "uid-3"}, StartTime: startTime},
+	}}
+
+	cfg := metadata.NewDefaultMetricsBuilderConfig()
+	cfg.Metrics.K8sPodFilesystemInodeUsed.Enabled = true
+	mbs := &metadata.MetricsBuilders{
+		PodMetricsBuilder: metadata.NewMetricsBuilder(cfg, receivertest.NewNopSettings(metadata.Type)),
+	}
+
+	mds := MetricsData(zap.NewNop(), summary, Metadata{}, map[MetricGroup]bool{PodMetricGroup: true}, map[MetricGroup]bool{}, mbs, NewCPUUsageCalculator())
+	requireMetricsOk(t, mds)
+
+	// Only pods reporting InodesUsed emit the metric, including a zero value.
+	got := map[string]int64{}
+	for _, md := range mds {
+		for i := 0; i < md.ResourceMetrics().Len(); i++ {
+			rm := md.ResourceMetrics().At(i)
+			podName, ok := rm.Resource().Attributes().Get("k8s.pod.name")
+			require.True(t, ok)
+			for j := 0; j < rm.ScopeMetrics().Len(); j++ {
+				ms := rm.ScopeMetrics().At(j).Metrics()
+				for k := 0; k < ms.Len(); k++ {
+					if m := ms.At(k); m.Name() == "k8s.pod.filesystem.inode.used" {
+						require.False(t, m.Sum().IsMonotonic())
+						require.Equal(t, 1, m.Sum().DataPoints().Len())
+						got[podName.Str()] = m.Sum().DataPoints().At(0).IntValue()
+					}
+				}
+			}
+		}
+	}
+	require.Equal(t, map[string]int64{"with-inodes": 42, "zero-inodes": 0}, got)
 }
 
 func requireContains(t *testing.T, metrics map[string][]pmetric.Metric, metricName string) {

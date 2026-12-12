@@ -69,7 +69,7 @@ func anySliceValueMatch[K any](tCtx K, source pcommon.Slice, lambda *xottl.Lambd
 	for i, v := range source.All() {
 		match, err := funcutil.EvaluateBiPredicate(tCtx, lambda, int64(i), v)
 		if err != nil {
-			return false, fmt.Errorf("error while evaluating lambda function on slice item (%d, %v): %w", i, v, err)
+			return false, fmt.Errorf("error while evaluating lambda function on slice item (%d, %s): %w", i, v.AsString(), err)
 		}
 		if match {
 			return true, nil
@@ -82,7 +82,7 @@ func anyMapValueMatch[K any](tCtx K, source pcommon.Map, lambda *xottl.LambdaAct
 	for k, v := range source.All() {
 		match, err := funcutil.EvaluateBiPredicate(tCtx, lambda, k, v)
 		if err != nil {
-			return false, fmt.Errorf("error while evaluating lambda function on map item (%s, %v): %w", k, v, err)
+			return false, fmt.Errorf("error while evaluating lambda function on map item (%s, %s): %w", k, v.AsString(), err)
 		}
 		if match {
 			return true, nil
