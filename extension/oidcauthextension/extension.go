@@ -336,7 +336,7 @@ func (e *oidcExtension) processProviderConfig(ctx context.Context, p ProviderCfg
 		for _, alg := range allSupportedAlgorithms {
 			vCfg.SupportedSigningAlgs = append(vCfg.SupportedSigningAlgs, string(alg))
 		}
-		keySet := newExpiringRemoteKeySet(oidcContext, p.JWKSURL)
+		keySet := newExpiringRemoteKeySet(pc.client, p.JWKSURL)
 		pc.verifier = oidc.NewVerifier(p.IssuerURL, keySet, vCfg)
 		e.providerContainers[p.IssuerURL] = &pc
 		return nil
