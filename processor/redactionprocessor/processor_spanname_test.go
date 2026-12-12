@@ -213,6 +213,40 @@ func TestDBSpanNameUntouchedWhenDBSystemMissing(t *testing.T) {
 	assert.Equal(t, "SELECT count(*) FROM orders WHERE customer_id = 42", result)
 }
 
+func TestDBSpanNameSanitizedWhenDBSystemNotAllowed(t *testing.T) {
+	config := &Config{
+		AllowedKeys: []string{"db.query.text"},
+		DBSanitizer: db.DBSanitizerConfig{
+			SQLConfig: db.SQLConfig{
+				Enabled:    true,
+				Attributes: []string{"db.query.text"},
+			},
+		},
+	}
+
+	const query = "SELECT * FROM users WHERE id = 123"
+	inBatch := ptrace.NewTraces()
+	span := inBatch.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	span.SetName(query)
+	span.SetKind(ptrace.SpanKindClient)
+	span.Attributes().PutStr("db.system.name", mysqlSystem)
+	span.Attributes().PutStr("db.query.text", query)
+
+	processor, err := newRedaction(t.Context(), config, zaptest.NewLogger(t))
+	require.NoError(t, err)
+
+	outTraces, err := processor.processTraces(t.Context(), inBatch)
+	require.NoError(t, err)
+
+	outSpan := outTraces.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0)
+	assert.Equal(t, "SELECT * FROM users WHERE id = ?", outSpan.Name())
+	_, ok := outSpan.Attributes().Get("db.system.name")
+	assert.False(t, ok)
+	queryText, ok := outSpan.Attributes().Get("db.query.text")
+	require.True(t, ok)
+	assert.Equal(t, "SELECT * FROM users WHERE id = ?", queryText.Str())
+}
+
 func TestSpanNameURLAndDBSanitizationCombined(t *testing.T) {
 	config := &Config{
 		AllowAllKeys: true,
