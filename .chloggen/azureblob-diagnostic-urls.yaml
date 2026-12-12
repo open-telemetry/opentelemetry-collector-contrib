@@ -1,4 +1,4 @@
 change_type: bug_fix
 component: exporter/azure_blob
 note: Omit URL query strings from successful export logs and connection string upload errors.
-issues: []
+issues: [54372]
