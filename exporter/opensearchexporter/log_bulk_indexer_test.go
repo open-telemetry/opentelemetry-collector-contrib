@@ -71,7 +71,7 @@ func TestNewLogBulkIndexerWithPipeline(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			lbi := newLogBulkIndexer("create", nil, tt.pipeline)
+			lbi := newLogBulkIndexer("create", nil, tt.pipeline, "")
 			if lbi.pipeline != tt.pipeline {
 				t.Errorf("expected pipeline %q, got %q", tt.pipeline, lbi.pipeline)
 			}
@@ -86,7 +86,7 @@ func TestNewBulkIndexerItem(t *testing.T) {
 	lbi := &logBulkIndexer{bulkAction: "index"}
 	payload := []byte(`{"test": "data"}`)
 	indexName := "test-index"
-	item := lbi.newBulkIndexerItem(payload, indexName)
+	item := lbi.newBulkIndexerItem(payload, indexName, "")
 
 	if item.Action != "index" {
 		t.Errorf("expected action 'index', got %s", item.Action)

@@ -99,7 +99,7 @@ func (l *logExporter) Start(ctx context.Context, host component.Host) error {
 }
 
 func (l *logExporter) pushLogData(ctx context.Context, ld plog.Logs) error {
-	indexer := newLogBulkIndexer(l.bulkAction, l.model, l.config.Pipeline)
+	indexer := newLogBulkIndexer(l.bulkAction, l.model, l.config.Pipeline, l.config.DocumentIDAttribute)
 	startErr := indexer.start(l.client)
 	if startErr != nil {
 		return startErr

@@ -166,3 +166,26 @@ opensearch/metrics_index_time_format_invalid:
   metrics_index: "otel-metrics-%{service.name}"
   metrics_index_fallback: "default-service"
   metrics_index_time_format: "invalid_format!"
+
+opensearch/upsert:
+  http:
+    endpoint: https://opensearch.example.com:9200
+  bulk_action: "upsert"
+  document_id_attribute: "my.document.id"
+
+opensearch/update:
+  http:
+    endpoint: https://opensearch.example.com:9200
+  bulk_action: "update"
+  document_id_attribute: "my.document.id"
+
+opensearch/update_without_document_id:
+  http:
+    endpoint: https://opensearch.example.com:9200
+  bulk_action: "update"
+
+opensearch/document_id_with_create:
+  http:
+    endpoint: https://opensearch.example.com:9200
+  bulk_action: "create"
+  document_id_attribute: "my.document.id"
