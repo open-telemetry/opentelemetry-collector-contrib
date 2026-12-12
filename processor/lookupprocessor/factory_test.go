@@ -40,6 +40,12 @@ func TestNewFactory(t *testing.T) {
 	assert.Equal(t, "noop", cfg.(*Config).Source.Type)
 }
 
+func TestDefaultSourcesIncludeJSON(t *testing.T) {
+	sources := defaultSources()
+	require.Contains(t, sources, "json")
+	assert.Equal(t, "json", sources["json"].Type())
+}
+
 func TestNewFactoryWithOptions(t *testing.T) {
 	mockFactory := lookupsource.NewSourceFactory(
 		"mock",
