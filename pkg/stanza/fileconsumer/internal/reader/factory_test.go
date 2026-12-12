@@ -177,6 +177,22 @@ func TestStartAt(t *testing.T) {
 	assert.Equal(t, int64(len(content)), r.Offset)
 }
 
+func TestNewReaderAtEnd(t *testing.T) {
+	tempDir := t.TempDir()
+	temp := filetest.OpenTemp(t, tempDir)
+	content := "some text\n"
+	_, err := temp.WriteString(content)
+	require.NoError(t, err)
+
+	// The reader starts at end even though the factory reads from the beginning.
+	f, _ := testFactory(t)
+	fp, err := f.NewFingerprint(temp)
+	require.NoError(t, err)
+	r, err := f.NewReaderAtEnd(temp, fp)
+	require.NoError(t, err)
+	assert.Equal(t, int64(len(content)), r.Offset)
+}
+
 // TestNewReaderFromMetadataConcurrentAccess tests that FileAttributes map
 // is not mutated in place, which would cause data races when the metadata
 // is accessed concurrently (e.g., by test assertions or persistence).

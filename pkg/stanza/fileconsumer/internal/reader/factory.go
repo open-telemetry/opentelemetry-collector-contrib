@@ -82,6 +82,21 @@ func (f *Factory) NewReader(file *os.File, fp *fingerprint.Fingerprint) (*Reader
 	return f.NewReaderFromMetadata(file, m)
 }
 
+// NewReaderAtEnd is like NewReader, but the reader starts at the end of the file
+// even when FromBeginning is set.
+func (f *Factory) NewReaderAtEnd(file *os.File, fp *fingerprint.Fingerprint) (*Reader, error) {
+	r, err := f.NewReader(file, fp)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat: %w", err)
+	}
+	r.Offset = info.Size()
+	return r, nil
+}
+
 func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, err error) {
 	r = &Reader{
 		Metadata:          m,

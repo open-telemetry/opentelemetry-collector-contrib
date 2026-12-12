@@ -55,6 +55,12 @@ type Manager struct {
 	telemetryBuilder *metadata.TelemetryBuilder
 
 	unreadable map[string]struct{}
+
+	// startAtEndPaths holds the paths that the first poll did not reach because
+	// max_batches stopped it early while start_at is end. A new file found at one
+	// of these paths starts at the end, as it would have in the first poll.
+	// A path is removed once a poll reaches it.
+	startAtEndPaths map[string]struct{}
 }
 
 func (m *Manager) Start(persister operator.Persister) error {
@@ -154,6 +160,16 @@ func (m *Manager) poll(ctx context.Context) {
 		if m.maxBatches != 0 {
 			batchesProcessed++
 			if batchesProcessed >= m.maxBatches {
+				if !m.readerFactory.FromBeginning {
+					// This is the first poll and start_at is end, so files it did not
+					// reach must also start at end when a later poll reaches them.
+					m.startAtEndPaths = make(map[string]struct{}, len(matches)-m.maxBatchFiles)
+					for _, path := range matches[m.maxBatchFiles:] {
+						normalizedPath, _ := normalizePath(path)
+						m.startAtEndPaths[normalizedPath] = struct{}{}
+					}
+				}
+				m.finishPoll(ctx)
 				return
 			}
 		}
@@ -161,7 +177,12 @@ func (m *Manager) poll(ctx context.Context) {
 		matches = matches[m.maxBatchFiles:]
 	}
 	m.consume(ctx, matches)
+	m.finishPoll(ctx)
+}
 
+// finishPoll performs the bookkeeping that must happen at the end of every poll
+// cycle, including cycles that stop early because max_batches was reached.
+func (m *Manager) finishPoll(ctx context.Context) {
 	// Any new files that appear should be consumed entirely
 	m.readerFactory.FromBeginning = true
 	if m.persister != nil {
@@ -253,6 +274,14 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 		m.tracker.AddUnmatched(file, fp)
 	}
 	m.handleUnmatchedFiles(ctx)
+
+	// A poll has now reached these paths, so they no longer need to start at end.
+	if len(m.startAtEndPaths) > 0 {
+		for _, path := range paths {
+			normalizedPath, _ := normalizePath(path)
+			delete(m.startAtEndPaths, normalizedPath)
+		}
+	}
 }
 
 // makeFingerprint opens `path` and computes a fingerprint for the file
@@ -469,7 +498,11 @@ func (m *Manager) handleUnmatchedFiles(ctx context.Context) {
 			if m.tracker.Name() != tracker.NoStateTracker {
 				m.set.Logger.Info("Started watching file", zap.String("path", file.Name()))
 			}
-			reader, err = m.readerFactory.NewReader(file, fp)
+			if _, ok := m.startAtEndPaths[file.Name()]; ok {
+				reader, err = m.readerFactory.NewReaderAtEnd(file, fp)
+			} else {
+				reader, err = m.readerFactory.NewReader(file, fp)
+			}
 		}
 
 		if err != nil {
