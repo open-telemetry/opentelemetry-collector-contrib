@@ -82,7 +82,7 @@ func TestLogDeprecatedMetricsWarnings(t *testing.T) {
 			},
 		},
 		{
-			name: "all deprecated metrics",
+			name: "former translation outputs are included",
 			includeMetrics: []dpfilters.MetricFilter{
 				{MetricName: "memory.total"},
 				{MetricNames: []string{
@@ -91,13 +91,6 @@ func TestLogDeprecatedMetricsWarnings(t *testing.T) {
 					"system.network.io.total",
 					"system.network.packets.total",
 				}},
-			},
-			wantWarnings: []string{
-				`The metric "memory.total" has been deprecated and will be removed in a future release. Please use "system.memory.limit" (disabled by default in the hostmetrics receiver) instead.`,
-				`The metric "process.cpu_time_seconds" has been deprecated and will be removed in a future release. Please use "process.cpu.time" summed across the "user" and "system" states instead.`,
-				`The metric "system.disk.operations.total" has been deprecated and will be removed in a future release. Please use "system.disk.operations" summed across "device" instead.`,
-				`The metric "system.network.io.total" has been deprecated and will be removed in a future release. Please use "system.network.io" summed across "device" instead.`,
-				`The metric "system.network.packets.total" has been deprecated and will be removed in a future release. Please use "system.network.packets" (excluded by default) summed across "device" instead.`,
 			},
 		},
 	}
@@ -207,12 +200,6 @@ func TestDefaultTranslationRules(t *testing.T) {
 	require.Len(t, dps, 1)
 	require.Equal(t, 40.0, *dps[0].Value.DoubleValue)
 
-	// system.disk.operations.total new metric calculation
-	dps, ok = metrics["system.disk.operations.total"]
-	require.True(t, ok, "system.disk.operations.total metrics not found")
-	require.Len(t, dps, 4)
-	require.Len(t, dps[0].Dimensions, 2)
-
 	// system.disk.io.total new metric calculation
 	dps, ok = metrics["system.disk.io.total"]
 	require.True(t, ok, "system.disk.io.total metrics not found")
@@ -237,20 +224,6 @@ func TestDefaultTranslationRules(t *testing.T) {
 
 	require.NotContains(t, metrics, "disk_ops.total")
 
-	// system.network.io.total new metric calculation
-	dps, ok = metrics["system.network.io.total"]
-	require.True(t, ok, "system.network.io.total metrics not found")
-	require.Len(t, dps, 2)
-	require.Len(t, dps[0].Dimensions, 4)
-
-	// system.network.packets.total new metric calculation
-	dps, ok = metrics["system.network.packets.total"]
-	require.True(t, ok, "system.network.packets.total metrics not found")
-	require.Len(t, dps, 1)
-	require.Len(t, dps[0].Dimensions, 4)
-	require.Equal(t, int64(350), *dps[0].Value.IntValue)
-	requireDimension(t, dps[0].Dimensions, "direction", "receive")
-
 	// network.total new metric calculation
 	dps, ok = metrics["network.total"]
 	require.True(t, ok, "network.total metrics not found")
@@ -259,7 +232,7 @@ func TestDefaultTranslationRules(t *testing.T) {
 	require.Equal(t, int64(10e9), *dps[0].Value.IntValue)
 }
 
-func TestDefaultTranslationRules_MemoryTotalIncludesInactive(t *testing.T) {
+func TestDefaultTranslationRules_MemoryUtilizationIncludesInactive(t *testing.T) {
 	rules := defaultTranslationRules
 	require.NotNil(t, rules, "rules are nil")
 	tr, err := translation.NewMetricTranslator(rules, 1, make(chan struct{}))
@@ -295,27 +268,12 @@ func TestDefaultTranslationRules_MemoryTotalIncludesInactive(t *testing.T) {
 		metrics[pt.Metric] = append(metrics[pt.Metric], pt)
 	}
 
-	total, ok := metrics["memory.total"]
-	require.True(t, ok, "memory.total metric not found")
-	require.Len(t, total, 1)
-	require.EqualValues(t, 10, *total[0].Value.IntValue)
+	require.NotContains(t, metrics, "sf_temp.memory.total")
 
 	util, ok := metrics["memory.utilization"]
 	require.True(t, ok, "memory.utilization metric not found")
 	require.Len(t, util, 1)
 	require.Equal(t, 60.0, *util[0].Value.DoubleValue)
-}
-
-func requireDimension(t *testing.T, dims []*sfxpb.Dimension, key, val string) {
-	var found bool
-	for _, dim := range dims {
-		if dim.Key != key {
-			continue
-		}
-		found = true
-		require.Equal(t, val, dim.Value)
-	}
-	require.True(t, found, `missing dimension: %s`, key)
 }
 
 func requireNoDimension(t *testing.T, dims []*sfxpb.Dimension, key string) {
@@ -704,7 +662,7 @@ func TestDefaultExcludesTranslated(t *testing.T) {
 	require.NoError(t, err)
 
 	md := getMetrics(metrics)
-	require.Equal(t, 7, md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().Len())
+	require.Equal(t, 12, md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().Len())
 	dps := converter.MetricsToSignalFxV2(md)
 
 	require.Empty(t, dps)
@@ -776,27 +734,67 @@ func TestIncludeExcludeTranslatedCPUMetric(t *testing.T) {
 	}
 }
 
-func TestIncludeExcludeDeprecatedTranslatedMetrics(t *testing.T) {
-	deprecated := []string{
+func TestRemovedDefaultTranslations(t *testing.T) {
+	removed := []string{
 		"memory.total",
 		"process.cpu_time_seconds",
 		"system.disk.operations.total",
 		"system.network.io.total",
 		"system.network.packets.total",
 	}
+	receivedDirectly := make([]map[string]string, 0, len(removed))
+	for _, name := range removed {
+		receivedDirectly = append(receivedDirectly, map[string]string{name: ""})
+	}
+	sourceMetrics := []map[string]string{
+		{"system.memory.usage": "", "state": "used"},
+		{"system.memory.usage": "", "state": "free"},
+		{"process.cpu.time": "", "state": "user"},
+		{"system.disk.operations": "", "device": "sda", "direction": "read"},
+		{"system.disk.io": "", "device": "sda", "direction": "read"},
+		{"system.network.io": "", "device": "eth0", "direction": "receive"},
+		{"system.network.packets": "", "device": "eth0", "direction": "receive"},
+	}
+	defaultOutput := []string{
+		"system.memory.usage",
+		"system.memory.usage",
+		"memory.utilization",
+		"process.cpu.time",
+		"system.disk.operations",
+		"system.disk.io",
+		"system.disk.io.total",
+		"system.network.io",
+		"network.total",
+	}
 
 	tests := []struct {
-		name           string
-		includeMetrics []dpfilters.MetricFilter
-		wantDeprecated bool
+		name            string
+		inputMetrics    []map[string]string
+		includeMetrics  []dpfilters.MetricFilter
+		wantMetricNames []string
 	}{
 		{
-			name: "default excludes",
+			name:            "default configuration",
+			inputMetrics:    sourceMetrics,
+			wantMetricNames: defaultOutput,
 		},
 		{
-			name:           "include overrides excludes",
-			includeMetrics: []dpfilters.MetricFilter{{MetricNames: deprecated}},
-			wantDeprecated: true,
+			name:            "explicit includes do not restore retired translations",
+			inputMetrics:    sourceMetrics,
+			includeMetrics:  []dpfilters.MetricFilter{{MetricNames: removed}},
+			wantMetricNames: defaultOutput,
+		},
+		{
+			name:            "explicit includes allow retired names received directly",
+			inputMetrics:    receivedDirectly,
+			includeMetrics:  []dpfilters.MetricFilter{{MetricNames: removed}},
+			wantMetricNames: removed,
+		},
+		{
+			name:            "explicit includes allow the source packet metric",
+			inputMetrics:    sourceMetrics,
+			includeMetrics:  []dpfilters.MetricFilter{{MetricName: "system.network.packets"}},
+			wantMetricNames: append([]string{"system.network.packets"}, defaultOutput...),
 		},
 	}
 
@@ -810,27 +808,18 @@ func TestIncludeExcludeDeprecatedTranslatedMetrics(t *testing.T) {
 			converter, err := translation.NewMetricsConverter(zap.NewNop(), testGetTranslator(t), cfg.ExcludeMetrics, cfg.IncludeMetrics, "", false, true)
 			require.NoError(t, err)
 
-			metrics := []map[string]string{
-				{"system.memory.usage": "", "state": "used"},
-				{"system.memory.usage": "", "state": "free"},
-				{"process.cpu.time": "", "state": "user"},
-				{"system.disk.operations": "", "device": "sda"},
-				{"system.network.io": "", "device": "eth0"},
-				{"system.network.packets": "", "device": "eth0"},
+			md := getMetrics(tt.inputMetrics)
+			for _, metric := range md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().All() {
+				// Use nonzero samples so memory utilization has a denominator.
+				metric.Sum().DataPoints().At(0).SetIntValue(5)
 			}
-			dps := converter.MetricsToSignalFxV2(getMetrics(metrics))
+			dps := converter.MetricsToSignalFxV2(md)
 			metricNames := make([]string, 0, len(dps))
 			for _, dp := range dps {
 				metricNames = append(metricNames, dp.Metric)
 			}
 
-			for _, name := range deprecated {
-				if tt.wantDeprecated {
-					assert.Contains(t, metricNames, name)
-				} else {
-					assert.NotContains(t, metricNames, name)
-				}
-			}
+			require.ElementsMatch(t, tt.wantMetricNames, metricNames)
 		})
 	}
 }

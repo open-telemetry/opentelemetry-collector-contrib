@@ -19,7 +19,7 @@ exclude_metrics:
   - vmpage_io.memory.in
   - vmpage_io.memory.out
 
-# Deprecated metrics computed by the default translation rules.
+# Former translation outputs still excluded when received directly.
 - metric_names:
   - memory.total
   - process.cpu_time_seconds
