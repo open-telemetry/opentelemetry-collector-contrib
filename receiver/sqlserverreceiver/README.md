@@ -92,14 +92,27 @@ sql_server:
     collection_interval: 60s                   # collection interval for top query collection specifically
   query_sample_collection:                     # this collection exports the currently (relate to the query time) executing queries as logs
     max_rows_per_query: 100                    # the maximum number of samples to return for one single query.
+    collection_interval: 10s                   # collection interval for query sample collection specifically
   top_procedure_collection:                    # this collection exports aggregated stored procedure statistics as logs
     max_procedure_sample_count: 1000           # maximum number of procedures to consider as candidates in a single run.
     top_procedure_count: 250                   # The maximum number of procedures to report in a single run.
     collection_interval: 60s                   # collection interval for top procedure collection specifically
 ```
 
+Each of `top_query_collection`, `query_sample_collection` and `top_procedure_collection` is
+collected on its own schedule. A collection that sets its own `collection_interval` is collected at
+exactly that interval. `top_query_collection` and `top_procedure_collection` default to `60s`, so
+leaving them unset gives `60s` rather than the receiver-level value; `query_sample_collection` has
+no default of its own and so falls back to the receiver-level `collection_interval`. Setting any of
+them to `0` also selects the receiver-level `collection_interval`.
+Collections that end up on the same interval are collected together, and only a collection on a
+different interval is scheduled separately. The `db.server.query_plan` and
+`db.server.procedure_definition` events are derived from the top query and top procedure rows, so
+they are emitted by those collections and have no interval of their own.
+
 The following settings are optional:
-- `collection_interval` (default = `10s`): The interval at which metrics should be emitted by this receiver.
+- `collection_interval` (default = `10s`): The interval at which metrics should be emitted by this
+  receiver, and the default interval for any collection that does not set its own.
 - `instance_name` (optional): The instance name identifies the specific SQL Server instance being monitored.
   It is only used when collecting Windows performance counters, where it selects the
   `MSSQL$<instance_name>` counter objects and sets the `sqlserver.instance.name` and
@@ -114,13 +127,10 @@ The following settings are optional:
   - `top_procedure_count` (default = `250`): How many of those candidates to report, chosen by the
     elapsed time each procedure accrued since the previous run. Must not exceed
     `max_procedure_sample_count`.
-  - `collection_interval` (default = `60s`): The interval at which top procedures should be
-    emitted by this receiver, independently of the global `collection_interval`. As with
-    `top_query_collection.collection_interval`, this only guarantees the event is collected at most
-    once per interval: the scraper still runs on the global interval and skips the collection until
-    this much time has passed since the last one, so a value below the global interval has no
-    effect. It also sets the window the reported deltas cover, so raising it rolls the counters up
-    over a longer period. Candidates are also bounded to procedures that actually ran within that
+  - `collection_interval` (default = `60s`): The interval at which top procedures are collected,
+    independently of the global `collection_interval`. Set it to `0` to use the global
+    `collection_interval` instead. It also sets the window the reported deltas cover, so raising it rolls
+    the counters up over a longer period. Candidates are also bounded to procedures that ran within that
     same window (derived automatically from the time since the last successful scrape, with no
     separate setting to tune), so a procedure is only sampled if it executed recently, not merely
     because it has a large lifetime total.
@@ -154,6 +164,10 @@ with the `connection_pool` options (all optional):
 The defaults are derived from the number of enabled scrapers so that every scraper can query concurrently
 while keeping the total number of connections bounded. Most deployments do not need to set these; tune them
 only when connecting to an instance with strict connection limits or a large number of enabled scrapers.
+
+Collections on different intervals are queried concurrently, so setting `max_open` below the number of
+enabled scrapers makes them queue for a connection. A collection on a short interval can then be held up by
+a slower one on a longer interval, and will run less often than its `collection_interval` asks for.
 
 The databases reported on over a direct connection can be limited with:
 - `databases` (default = `[]`): Report only on these databases. Empty reports on every database.
@@ -189,13 +203,12 @@ Top-Query collection specific options (only useful when top-query collection are
   - Queries that were finished execution outside the lookback window are not included in the collection. Increasing the lookback window (in seconds) will be useful for capturing long-running queries.
 - `max_query_sample_count` (optional, example = `5000`, default = `1000`): The maximum number of records to fetch in a single run.
 - `top_query_count`: (optional, example = `100`, default = `250`): The maximum number of active queries to report (to the next consumer) in a single run.
-- `collection_interval`: (optional, default = `60s`): The interval at which top queries should be emitted by this receiver.
-  - This value can only guarantee that the top queries are collected at most once in this interval.
-    - For instance, you have global `collection_interval` as `10s` and `top_query_collection.collection_interval` as `60s`.
-      - In this case, the default receiver scraper will still try to run in every 10 seconds.
-      - However, the top queries collection will only run after 60 seconds have passed since the last collection.
-    - For instance, you have global `collection_interval` as `10s` and `top_query_collection.collection_interval` as `5s`.
-      - In this case, `top_query_collection.collection_internal` will make no effects to the collection
+- `collection_interval`: (optional, default = `60s`): The interval at which top queries are collected.
+  - Each collection runs on its own ticker, so this interval is honoured exactly and is independent
+    of the global `collection_interval`. It may be shorter or longer than the global value, and it
+    does not have to be a multiple of it.
+  - Leaving it unset gives the `60s` default, not the global `collection_interval`. Set it to `0`
+    to use the global `collection_interval` instead.
 
 By default, `db.server.top_query` carries the query's execution plan in its `sqlserver.query_plan`
 attribute. Execution plans can be large, so an oversized plan can push its record past a
@@ -218,6 +231,10 @@ dropping the row. This event collects nothing unless `db.server.top_procedure` i
 
 Query sample collection related options (only useful when query sample is enabled)
 - `max_rows_per_query`: (optional, default = `100`) use this to limit rows returned by the sampling query.
+- `collection_interval`: (optional, default = the global `collection_interval`) The interval at which
+  query samples are collected. Because each collection runs on its own ticker, this may be shorter
+  than the global `collection_interval` to sample active queries more frequently than the other
+  events are collected.
 Example:
 
 ```yaml

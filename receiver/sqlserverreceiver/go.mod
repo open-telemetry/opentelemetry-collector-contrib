@@ -153,3 +153,5 @@ replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/commo
 replace github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth => ../../extension/dbauth
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/config/configdbauth => ../../config/configdbauth
+
+replace go.opentelemetry.io/collector/scraper/scraperhelper => /Users/sambalam/Splunk/repos/opentelemetry-collector/scraper/scraperhelper
