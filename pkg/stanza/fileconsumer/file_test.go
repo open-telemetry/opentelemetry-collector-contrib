@@ -1659,6 +1659,7 @@ func TestArchive(t *testing.T) {
 		for range 4 {
 			operator.poll(t.Context())
 		}
+		require.Equal(t, 0, operator.tracker.TotalReaders())
 	}
 
 	sink.ExpectCall(t, []byte("testlog1"), map[string]any{
