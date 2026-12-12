@@ -280,3 +280,82 @@ func TestYAMLSourceReloadKeepsLastGoodOnError(t *testing.T) {
 		return lookupErr != nil || !ok || v != "closed_store"
 	}, 200*time.Millisecond, 20*time.Millisecond)
 }
+
+func TestParse(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    map[string]any
+		wantErr string
+	}{
+		{
+			name:    "empty",
+			content: "",
+			want:    nil,
+		},
+		{
+			name:    "null document",
+			content: "~\n",
+			want:    nil,
+		},
+		{
+			name:    "scalars and nested maps",
+			content: "a: 1\nb: x\n123: y\nc:\n  d: true\n",
+			want:    map[string]any{"a": 1, "b": "x", "123": "y", "c": map[string]any{"d": true}},
+		},
+		{
+			name:    "deeply nested maps",
+			content: "a:\n  b:\n    c:\n      d: 1\n",
+			want:    map[string]any{"a": map[string]any{"b": map[string]any{"c": map[string]any{"d": 1}}}},
+		},
+		{
+			name:    "list value",
+			content: "a: [1, x, true]\n",
+			want:    map[string]any{"a": []any{1, "x", true}},
+		},
+		{
+			name:    "maps in a list",
+			content: "a:\n  - name: x\n    port: 80\n  - name: y\n",
+			want: map[string]any{"a": []any{
+				map[string]any{"name": "x", "port": 80},
+				map[string]any{"name": "y"},
+			}},
+		},
+		{
+			name:    "anchors and merge keys",
+			content: "base: &b {x: 1}\nother: *b\n<<: {m: 2}\n",
+			want:    map[string]any{"base": map[string]any{"x": 1}, "other": map[string]any{"x": 1}, "m": 2},
+		},
+		{
+			name:    "duplicate key",
+			content: "a: 1\nb: 2\na: 3\n",
+			wantErr: `mapping key "a" already defined at line 1`,
+		},
+		{
+			name:    "not a map",
+			content: "- a\n- b\n",
+			wantErr: "cannot construct !!seq into map[string]interface {}",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parse([]byte(tt.content))
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestParseReportsAllDuplicateKeys(t *testing.T) {
+	content := "a: 1\nb: 2\na: 3\nc: 4\nb: 5\na: 6\n"
+	_, err := parse([]byte(content))
+	require.EqualError(t, err, `duplicate lookup entries:
+   line 3: mapping key "a" already defined at line 1
+   line 5: mapping key "b" already defined at line 2
+   line 6: mapping key "a" already defined at line 1`)
+}
