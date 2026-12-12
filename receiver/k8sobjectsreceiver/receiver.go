@@ -120,6 +120,7 @@ func getObserverFunc(kr *k8sobjectsreceiver) func(ctx context.Context, reg *info
 						Config:           obsConf,
 						Interval:         object.Interval,
 						CacheSyncTimeout: kr.config.CacheSyncTimeout,
+						OnSyncTimeout:    kr.syncTimeoutHandler(),
 					},
 					kr.setting.Logger,
 					func(objects *unstructured.UnstructuredList) {
@@ -156,6 +157,7 @@ func getObserverFunc(kr *k8sobjectsreceiver) func(ctx context.Context, reg *info
 						Exclude:             object.exclude,
 						CacheSyncTimeout:    kr.config.CacheSyncTimeout,
 						StorageClient:       kr.storageClient,
+						OnSyncTimeout:       kr.syncTimeoutHandler(),
 					},
 					kr.setting.Logger,
 					func(data *apiWatch.Event) {
@@ -444,6 +446,17 @@ func (kr *k8sobjectsreceiver) startObserver(ctx context.Context, obs k8sinventor
 	})
 
 	return stopChan, nil
+}
+
+// syncTimeoutHandler lets ignore/silent error_mode keep waiting for cache sync in the
+// background instead of failing the start. It returns nil for propagate.
+func (kr *k8sobjectsreceiver) syncTimeoutHandler() func(error) {
+	if kr.config.ErrorMode == PropagateError {
+		return nil
+	}
+	return func(err error) {
+		_ = kr.handleError(err, "informer cache not synced, still waiting")
+	}
 }
 
 // dropManagedFields is an informer transform that removes metadata.managedFields.
