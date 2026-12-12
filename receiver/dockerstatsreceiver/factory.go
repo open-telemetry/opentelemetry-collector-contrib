@@ -30,7 +30,6 @@ func createDefaultConfig() component.Config {
 	scs.CollectionInterval = 10 * time.Second
 	scs.Timeout = 5 * time.Second
 	config := *docker.NewDefaultConfig()
-	config.DockerAPIVersion = defaultDockerAPIVersion
 	config.Timeout = scs.Timeout
 	return &Config{
 		ControllerConfig:     scs,
