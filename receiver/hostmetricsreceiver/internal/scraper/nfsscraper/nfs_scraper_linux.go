@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -47,7 +48,7 @@ var nfsV3Procedures = []string{
 	"COMMIT",
 }
 
-// from linux/fs/nfs/nfs4xdr.c:nfs4_procedures v6.12
+// from linux/include/linux/nfs4.h (NFSPROC4_CLNT_*) v6.15
 // note that these are technically NFSv4 operations, part of a COMPOUND RPC procedure
 // note that this array starts at element 1, with a NULL at element 0
 var nfsV4Procedures = []string{
@@ -95,8 +96,8 @@ var nfsV4Procedures = []string{
 	"SEQUENCE",
 	"GET_LEASE_TIME",
 	"RECLAIM_COMPLETE",
-	"GETDEVICEINFO",
 	"LAYOUTGET",
+	"GETDEVICEINFO",
 	"LAYOUTCOMMIT",
 	"LAYOUTRETURN",
 	"SECINFO_NO_NAME",
@@ -112,15 +113,19 @@ var nfsV4Procedures = []string{
 	"CLONE",
 	"COPY",
 	"OFFLOAD_CANCEL",
-	"COPY_NOTIFY",
 	"LOOKUPP",
 	"LAYOUTERROR",
+	"COPY_NOTIFY",
 	"GETXATTR",
 	"SETXATTR",
 	"LISTXATTRS",
 	"REMOVEXATTR",
 	"READ_PLUS",
+	"OFFLOAD_STATUS",
 }
+
+// from linux/include/linux/nfs4.h (NFSPROC4_CLNT_*) v6.16+: ZERO_RANGE inserted at index 57
+var nfsV4Procedures616 = slices.Insert(slices.Clone(nfsV4Procedures), 57, "ZERO_RANGE")
 
 // from linux/fs/nfsd/nfs3proc.c:nfsd_procedures3 v6.12
 var nfsdV3Procedures = []string{
@@ -436,9 +441,16 @@ func parseNfsStats(f io.Reader) (*nfsStats, error) {
 		case "proc4":
 			parse = func(values []uint64) error {
 				var err error
+				// Linux 6.16 inserted ZERO_RANGE mid-enum, shifting positions 57+ and
+				// bringing the proc4 counter count to 71. Use the 6.16+ table when
+				// values[0] (the reported counter count) is at least 71.
+				names := nfsV4Procedures
+				if len(values) > 0 && values[0] >= uint64(len(nfsV4Procedures616)) {
+					names = nfsV4Procedures616
+				}
 				// Linux kernel calls NFSv4 client operations procedures, but they're actually
 				// operations of compound procedures, per RFC7530
-				nfsStats.nfsV4OperationStats, err = parseNfsCallStats(4, nfsV4Procedures, values)
+				nfsStats.nfsV4OperationStats, err = parseNfsCallStats(4, names, values)
 				return err
 			}
 		}
