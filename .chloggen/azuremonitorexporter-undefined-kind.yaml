@@ -1,0 +1,5 @@
+change_type: bug_fix
+component: exporter/azure_monitor
+note: Export spans with undefined kinds as `InProc` dependencies.
+issues: [0]
+change_logs: [user]
