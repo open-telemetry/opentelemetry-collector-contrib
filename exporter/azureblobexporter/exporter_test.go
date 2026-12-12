@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -32,7 +33,9 @@ import (
 	"go.opentelemetry.io/collector/exporter/exportertest"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pipeline"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/azureblobexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/testdata"
@@ -345,6 +348,53 @@ func (_m *mockAzBlobClient) UploadStream(ctx context.Context, containerName, blo
 func (_m *mockAzBlobClient) AppendBlock(ctx context.Context, containerName, blobName string, data []byte, o *appendblob.AppendBlockOptions) error {
 	args := _m.Called(ctx, containerName, blobName, data, o)
 	return args.Error(0)
+}
+
+func TestExportAccountURL(t *testing.T) {
+	const account = "https://example.invalid/account/"
+	for _, query := range []string{"", "?first=one&second=two"} {
+		core, logs := observer.New(zap.DebugLevel)
+		client := getMockAzBlobClient()
+		client.url = account + query
+		e := &azureBlobExporter{config: &Config{}, client: client, logger: zap.New(core)}
+		require.NoError(t, e.consumeData(t.Context(), "blob", nil, pipeline.SignalLogs))
+		require.Equal(t, 1, logs.Len())
+		assert.Equal(t, account, logs.All()[0].ContextMap()["account"])
+		assert.Equal(t, account+query, client.URL())
+	}
+}
+
+func TestConnectionStringUploadError(t *testing.T) {
+	const endpoint = "https://example.invalid/logs/blob"
+	const query = "?first=one&second=two"
+	for _, appendEnabled := range []bool{false, true} {
+		client := &mockAzBlobClient{}
+		requestErr := &url.Error{Op: "Put", URL: endpoint + query, Err: context.DeadlineExceeded}
+		cfg := &Config{
+			Auth:       Authentication{Type: ConnectionString},
+			Container:  TelemetryConfig{Logs: "logs"},
+			AppendBlob: AppendBlob{Enabled: appendEnabled},
+		}
+		if appendEnabled {
+			err := fmt.Errorf("failed to append block: %w", consumererror.NewPermanent(requestErr))
+			client.On("AppendBlock", mock.Anything, "logs", "blob", mock.Anything, mock.Anything).Return(err)
+		} else {
+			client.On("UploadStream", mock.Anything, "logs", "blob", mock.Anything, mock.Anything).Return(azblob.UploadStreamResponse{}, requestErr)
+		}
+
+		e := &azureBlobExporter{config: cfg, client: client}
+		err := e.consumeData(t.Context(), "blob", nil, pipeline.SignalLogs)
+		require.ErrorContains(t, err, "failed to upload data")
+		assert.Contains(t, err.Error(), `Put "https://example.invalid/logs/blob": context deadline exceeded`)
+		assert.NotContains(t, err.Error(), "?")
+		if appendEnabled {
+			assert.Contains(t, err.Error(), "failed to append block")
+		}
+		assert.ErrorIs(t, err, requestErr)
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Equal(t, appendEnabled, consumererror.IsPermanent(err))
+		assert.Equal(t, endpoint+query, requestErr.URL)
+	}
 }
 
 func TestExporterAppendBlob(t *testing.T) {

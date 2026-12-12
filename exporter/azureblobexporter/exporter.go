@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -526,16 +527,47 @@ func (e *azureBlobExporter) consumeData(ctx context.Context, blobName string, da
 	}
 
 	if err != nil {
+		if e.config.Auth.Type == ConnectionString {
+			err = sanitizeUploadError(err)
+		}
 		return fmt.Errorf("failed to upload data: %w", err)
 	}
 
+	account, _, _ := strings.Cut(e.client.URL(), "?")
 	e.logger.Debug("Successfully exported data to Azure Blob Storage",
-		zap.String("account", e.client.URL()),
+		zap.String("account", account),
 		zap.String("container", containerName),
 		zap.String("blob", blobName),
 		zap.Int("size", len(data)))
 
 	return nil
+}
+
+type uploadError struct {
+	message string
+	cause   error
+}
+
+func (e *uploadError) Error() string { return e.message }
+func (e *uploadError) Unwrap() error { return e.cause }
+
+func sanitizeUploadError(err error) error {
+	var requestErr *url.Error
+	if !errors.As(err, &requestErr) {
+		return err
+	}
+	endpoint, _, found := strings.Cut(requestErr.URL, "?")
+	if !found {
+		return err
+	}
+
+	// Keep the operation context and original error chain without changing the SDK error.
+	cleaned := *requestErr
+	cleaned.URL = endpoint
+	return &uploadError{
+		message: strings.ReplaceAll(err.Error(), requestErr.Error(), cleaned.Error()),
+		cause:   err,
+	}
 }
 
 func (e *azureBlobExporter) compressContent(raw []byte) ([]byte, error) {
