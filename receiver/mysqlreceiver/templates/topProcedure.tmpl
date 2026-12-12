@@ -1,0 +1,23 @@
+SELECT
+    COALESCE(`object_schema`, ''),
+    `object_name`,
+    LOWER(`object_type`),
+    `count_star`,
+    FLOOR(`sum_timer_wait` / 1000),
+{{- if .supportsCPUTime }}
+    FLOOR(`sum_cpu_time` / 1000),
+{{- else }}
+    0,
+{{- end }}
+    `sum_errors`,
+    FLOOR(`max_timer_wait` / 1000),
+    `sum_rows_affected`,
+    `sum_rows_examined`,
+    `sum_rows_sent`,
+    `sum_created_tmp_disk_tables`,
+    `sum_sort_merge_passes`
+FROM performance_schema.events_statements_summary_by_program
+WHERE `object_type` IN ('PROCEDURE', 'FUNCTION')
+    AND `object_name` IS NOT NULL
+ORDER BY `sum_timer_wait` DESC
+LIMIT {{ .topNValue }}
