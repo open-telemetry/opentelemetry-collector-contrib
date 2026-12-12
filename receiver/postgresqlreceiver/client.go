@@ -69,6 +69,7 @@ type client interface {
 	getTableCount(ctx context.Context) (int64, error)
 	getReplicationStats(ctx context.Context) ([]replicationStats, error)
 	getLatestWalAgeSeconds(ctx context.Context) (int64, error)
+	getArchiverStats(ctx context.Context) (*archiverStats, error)
 	getMaxConnections(ctx context.Context) (int64, error)
 	getIndexStats(ctx context.Context, database string) (map[indexIdentifer]indexStat, error)
 	getFunctionStats(ctx context.Context, database string) (map[functionIdentifer]functionStat, error)
@@ -1393,6 +1394,25 @@ func (c *postgreSQLClient) getReplicationStats(ctx context.Context) ([]replicati
 	}
 
 	return rs, errors
+}
+
+// archiverStats holds the cumulative counters of pg_stat_archiver.
+type archiverStats struct {
+	archivedCount int64
+	failedCount   int64
+}
+
+func (c *postgreSQLClient) getArchiverStats(ctx context.Context) (*archiverStats, error) {
+	query := `SELECT
+	archived_count,
+	failed_count
+	FROM pg_stat_archiver;
+	`
+	var s archiverStats
+	if err := c.client.QueryRowContext(ctx, query).Scan(&s.archivedCount, &s.failedCount); err != nil {
+		return nil, fmt.Errorf("unable to query pg_stat_archiver: %w", err)
+	}
+	return &s, nil
 }
 
 func (c *postgreSQLClient) getLatestWalAgeSeconds(ctx context.Context) (int64, error) {

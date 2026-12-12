@@ -323,6 +323,26 @@ metrics:
     enabled: true
 ```
 
+### postgresql.archiver.archived
+
+The number of WAL files that have been successfully archived.
+
+The counter resets when the archiver statistics are reset.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| {file} | Sum | Int | Cumulative | true | Development |
+
+### postgresql.archiver.failed
+
+The number of failed attempts to archive WAL files.
+
+The counter resets when the archiver statistics are reset.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| {attempt} | Sum | Int | Cumulative | true | Development |
+
 ### postgresql.blks_hit
 
 Number of times disk blocks were found already in the buffer cache.

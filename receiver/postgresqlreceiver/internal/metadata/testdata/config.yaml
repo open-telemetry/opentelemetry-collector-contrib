@@ -1,6 +1,10 @@
 default:
 all_set:
   metrics:
+    postgresql.archiver.archived:
+      enabled: true
+    postgresql.archiver.failed:
+      enabled: true
     postgresql.backends:
       enabled: true
       attributes: ["db.namespace"]
@@ -155,6 +159,10 @@ all_set:
       enabled: true
 reaggregate_set:
   metrics:
+    postgresql.archiver.archived:
+      enabled: true
+    postgresql.archiver.failed:
+      enabled: true
     postgresql.backends:
       enabled: true
       attributes: []
@@ -309,6 +317,10 @@ reaggregate_set:
       enabled: true
 none_set:
   metrics:
+    postgresql.archiver.archived:
+      enabled: false
+    postgresql.archiver.failed:
+      enabled: false
     postgresql.backends:
       enabled: false
       attributes: ["db.namespace"]

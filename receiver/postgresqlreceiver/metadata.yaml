@@ -366,6 +366,28 @@ events:
       - postgresql.query_plan
 
 metrics:
+  postgresql.archiver.archived:
+    description: The number of WAL files that have been successfully archived.
+    extended_documentation: |
+      The counter resets when the archiver statistics are reset.
+    stability: development
+    enabled: false
+    unit: "{file}"
+    sum:
+      aggregation_temporality: cumulative
+      monotonic: true
+      value_type: int
+  postgresql.archiver.failed:
+    description: The number of failed attempts to archive WAL files.
+    extended_documentation: |
+      The counter resets when the archiver statistics are reset.
+    stability: development
+    enabled: false
+    unit: "{attempt}"
+    sum:
+      aggregation_temporality: cumulative
+      monotonic: true
+      value_type: int
   postgresql.backends:
     enabled: true
     description: The number of backend processes associated with each database. Counts backends across all connection states (active, idle, idle-in-transaction) and all backend types, including non-client backends such as autovacuum and parallel workers.
