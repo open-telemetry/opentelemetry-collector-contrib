@@ -18,32 +18,15 @@ type pairer struct {
 	diffs      map[[2]int]error
 	actualOf   []int
 	expectedOf []int
+	seen       []int
+	round      int
+	needMoved  uint8
 }
 
 // pairItems returns, per expected item, the index of its actual item (or -1) and what differs between the two.
 func pairItems(nExpected, nActual int, identifies func(e, a int) bool, mismatch func(e, a int) error) ([]int, []error) {
-	p := &pairer{
-		identifies: identifies,
-		mismatch:   mismatch,
-		state:      make([][]uint8, nExpected),
-		diffs:      map[[2]int]error{},
-		actualOf:   make([]int, nExpected),
-		expectedOf: make([]int, nActual),
-	}
-	for e := range p.actualOf {
-		p.actualOf[e] = -1
-	}
-	for a := range p.expectedOf {
-		p.expectedOf[a] = -1
-	}
-	// Pairs without a mismatch are assigned first; leftover items then take any candidate.
-	for _, need := range []uint8{pairSatisfied, pairDiffers} {
-		for e := range nExpected {
-			if p.actualOf[e] < 0 {
-				p.assign(e, need, make([]bool, nActual))
-			}
-		}
-	}
+	p := newPairer(nExpected, nActual, identifies, mismatch)
+	p.run()
 	diffs := make([]error, nExpected)
 	for e, a := range p.actualOf {
 		diffs[e] = p.diffs[[2]int{e, a}]
@@ -51,37 +34,74 @@ func pairItems(nExpected, nActual int, identifies func(e, a int) bool, mismatch 
 	return p.actualOf, diffs
 }
 
-func (p *pairer) eval(e, a int) uint8 {
-	if p.state[e] == nil {
-		p.state[e] = make([]uint8, len(p.expectedOf))
+func newPairer(nExpected, nActual int, identifies func(e, a int) bool, mismatch func(e, a int) error) *pairer {
+	p := &pairer{
+		identifies: identifies,
+		mismatch:   mismatch,
+		state:      make([][]uint8, nExpected),
+		diffs:      map[[2]int]error{},
+		actualOf:   make([]int, nExpected),
+		expectedOf: make([]int, nActual),
+		seen:       make([]int, nActual),
 	}
-	if p.state[e][a] == pairUnknown {
-		p.state[e][a] = pairNoCandidate
-		if p.identifies(e, a) {
-			p.state[e][a] = pairSatisfied
-			if err := p.mismatch(e, a); err != nil {
-				p.state[e][a] = pairDiffers
-				p.diffs[[2]int{e, a}] = err
+	for e := range p.actualOf {
+		p.actualOf[e] = -1
+	}
+	for a := range p.expectedOf {
+		p.expectedOf[a] = -1
+	}
+	return p
+}
+
+func (p *pairer) run() {
+	// Each pass is less strict: satisfied pairs only, then a leftover item may differ, then moved pairs may too.
+	for _, pass := range [][2]uint8{{pairSatisfied, pairSatisfied}, {pairDiffers, pairSatisfied}, {pairDiffers, pairDiffers}} {
+		for e := range p.actualOf {
+			if p.actualOf[e] < 0 {
+				p.round++
+				p.needMoved = pass[1]
+				p.assign(e, pass[0])
 			}
 		}
 	}
-	return p.state[e][a]
+}
+
+func (p *pairer) eval(e, a int) uint8 {
+	if a < len(p.state[e]) && p.state[e][a] != pairUnknown {
+		return p.state[e][a]
+	}
+	state := pairNoCandidate
+	if p.identifies(e, a) {
+		state = pairSatisfied
+		if err := p.mismatch(e, a); err != nil {
+			state = pairDiffers
+			p.diffs[[2]int{e, a}] = err
+		}
+	}
+	if a < len(p.state[e]) {
+		p.state[e][a] = state
+	}
+	return state
 }
 
 // assign pairs e with an actual item of at least the needed state, moving earlier pairs aside if that frees one.
-func (p *pairer) assign(e int, need uint8, seen []bool) bool {
+func (p *pairer) assign(e int, need uint8) bool {
 	for a := range p.expectedOf {
-		if p.expectedOf[a] < 0 && !seen[a] && p.eval(e, a) >= need {
+		if p.expectedOf[a] < 0 && p.seen[a] != p.round && p.eval(e, a) >= need {
 			p.actualOf[e], p.expectedOf[a] = a, e
 			return true
 		}
 	}
+	// Results are cached only from here on, so a comparison without contention stays linear in memory.
+	if p.state[e] == nil {
+		p.state[e] = make([]uint8, len(p.expectedOf))
+	}
 	for a := range p.expectedOf {
-		if p.expectedOf[a] < 0 || seen[a] || p.eval(e, a) < need {
+		if p.expectedOf[a] < 0 || p.seen[a] == p.round || p.eval(e, a) < need {
 			continue
 		}
-		seen[a] = true
-		if p.assign(p.expectedOf[a], need, seen) {
+		p.seen[a] = p.round
+		if p.assign(p.expectedOf[a], p.needMoved) {
 			p.actualOf[e], p.expectedOf[a] = a, e
 			return true
 		}

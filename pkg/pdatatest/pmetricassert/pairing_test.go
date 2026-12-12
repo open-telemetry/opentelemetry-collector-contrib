@@ -263,3 +263,40 @@ func TestPairItems(t *testing.T) {
 		})
 	}
 }
+
+func TestPairItems_KeepsSatisfiedPairsInAnyOrder(t *testing.T) {
+	differs := errors.New("differs")
+	candidates := [][]int{{0, 2}, {1, 2}, {0, 1}}
+	differing := map[[2]int]bool{{0, 2}: true, {2, 0}: true, {2, 1}: true}
+
+	for _, order := range [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+		pairs, diffs := pairItems(3, 3,
+			func(e, a int) bool { return slices.Contains(candidates[order[e]], a) },
+			func(e, a int) error {
+				if differing[[2]int{order[e], a}] {
+					return differs
+				}
+				return nil
+			})
+
+		differences := 0
+		for _, diff := range diffs {
+			if diff != nil {
+				differences++
+			}
+		}
+		require.NotContains(t, pairs, -1, "order %v", order)
+		require.Equal(t, 1, differences, "order %v", order)
+	}
+}
+
+func TestPairer_CachesNothingWithoutContention(t *testing.T) {
+	const n = 100
+	p := newPairer(n, n, func(e, a int) bool { return e == a }, func(int, int) error { return nil })
+	p.run()
+
+	for e := range n {
+		require.Equal(t, e, p.actualOf[e])
+		require.Nil(t, p.state[e], "expected item %d", e)
+	}
+}
