@@ -1,0 +1,5 @@
+change_type: enhancement
+component: receiver/statsd
+note: Reduce redundant map lookups and tag allocations when aggregating multi-value StatsD metric lines.
+issues: [54341]
+subtext: Batch multi-value aggregation per line so counters, gauges, histograms, and summaries perform a single instrument lookup and avoid allocating redundant metric/attribute maps for overwritten values.

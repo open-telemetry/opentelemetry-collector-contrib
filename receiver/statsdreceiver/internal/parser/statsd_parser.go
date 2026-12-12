@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -371,12 +372,7 @@ func (p *StatsDParser) Aggregate(line string, addr net.Addr) error {
 			return err
 		}
 	}
-	instrument := p.instrumentsFor(addr)
-	for _, v := range parsedMetric.values {
-		parsedMetric.asFloat = v.value
-		parsedMetric.addition = v.addition
-		p.aggregateMetric(parsedMetric, instrument)
-	}
+	p.aggregateMultiValueMetric(parsedMetric, p.instrumentsFor(addr))
 	return nil
 }
 
@@ -405,6 +401,156 @@ func validateValue(name string, v float64) error {
 		return fmt.Errorf("discarding metric %q: invalid infinite value", name)
 	}
 	return nil
+}
+
+func (p *StatsDParser) aggregateMultiValueMetric(parsedMetric statsDMetric, instrument *instruments) {
+	desc := parsedMetric.description
+	switch desc.metricType {
+	case GaugeType:
+		// Any non-relative value overwrites earlier values in the same line;
+		// only the last non-relative value (if any) and subsequent relative deltas matter.
+		startIdx := 0
+		hasAbsolute := false
+		for i, v := range slices.Backward(parsedMetric.values) {
+			if !v.addition {
+				startIdx = i
+				hasAbsolute = true
+				break
+			}
+		}
+		if hasAbsolute {
+			val := parsedMetric.values[startIdx].value
+			for _, v := range parsedMetric.values[startIdx+1:] {
+				val += v.value
+			}
+			parsedMetric.asFloat = val
+			parsedMetric.addition = false
+			instrument.gauges[desc] = buildGaugeMetric(parsedMetric, timeNowFunc())
+			return
+		}
+		var delta float64
+		for _, v := range parsedMetric.values {
+			delta += v.value
+		}
+		parsedMetric.asFloat = delta
+		parsedMetric.addition = true
+		if existing, ok := instrument.gauges[desc]; !ok {
+			instrument.gauges[desc] = buildGaugeMetric(parsedMetric, timeNowFunc())
+		} else {
+			point := existing.Metrics().At(0).Gauge().DataPoints().At(0)
+			point.SetDoubleValue(point.DoubleValue() + delta)
+		}
+
+	case CounterType:
+		invSampleRate := 1.0
+		if 0 < parsedMetric.sampleRate && parsedMetric.sampleRate < 1 {
+			invSampleRate = 1.0 / parsedMetric.sampleRate
+		}
+		if p.counterType == protocol.CounterTypeStochasticInt {
+			var totalRounded int64
+			for _, v := range parsedMetric.values {
+				totalRounded += stochasticRound(v.value * invSampleRate)
+			}
+			if existing, ok := instrument.counters[desc]; !ok {
+				parsedMetric.asFloat = 0
+				ilm := buildCounterMetric(parsedMetric, p.isMonotonicCounter, p.counterType)
+				ilm.Metrics().At(0).Sum().DataPoints().At(0).SetIntValue(totalRounded)
+				instrument.counters[desc] = ilm
+			} else {
+				point := existing.Metrics().At(0).Sum().DataPoints().At(0)
+				point.SetIntValue(point.IntValue() + totalRounded)
+			}
+			return
+		}
+		var total float64
+		for _, v := range parsedMetric.values {
+			total += v.value * invSampleRate
+		}
+		if existing, ok := instrument.counters[desc]; !ok {
+			parsedMetric.asFloat = total
+			parsedMetric.sampleRate = 0 // already scaled by invSampleRate
+			instrument.counters[desc] = buildCounterMetric(parsedMetric, p.isMonotonicCounter, p.counterType)
+		} else {
+			point := existing.Metrics().At(0).Sum().DataPoints().At(0)
+			aggregateCounterValue(point, total, p.counterType)
+		}
+
+	case TimingType, HistogramType, DistributionType:
+		category := p.observerCategoryFor(desc.metricType)
+		count := 1.0
+		if 0 < parsedMetric.sampleRate && parsedMetric.sampleRate < 1 {
+			count /= parsedMetric.sampleRate
+		}
+		switch category.method {
+		case protocol.GaugeObserver:
+			now := timeNowFunc()
+			for _, v := range parsedMetric.values {
+				parsedMetric.asFloat = v.value
+				parsedMetric.addition = v.addition
+				instrument.timersAndDistributions = append(instrument.timersAndDistributions, buildGaugeMetric(parsedMetric, now))
+			}
+		case protocol.SummaryObserver:
+			n := len(parsedMetric.values)
+			existing, ok := instrument.summaries[desc]
+			if !ok {
+				existing = summaryMetric{
+					points:      make([]float64, 0, n),
+					weights:     make([]float64, 0, n),
+					percentiles: category.summaryPercentiles,
+				}
+			} else {
+				existing.percentiles = category.summaryPercentiles
+			}
+			for _, v := range parsedMetric.values {
+				existing.points = append(existing.points, v.value)
+				existing.weights = append(existing.weights, count)
+			}
+			instrument.summaries[desc] = existing
+		case protocol.HistogramObserver:
+			var agg *histogramStructure
+			var eb *explicitBucket
+			if existing, ok := instrument.histograms[desc]; ok {
+				if existing.explicitBucket != nil {
+					eb = existing.explicitBucket
+				} else {
+					agg = existing.agg
+				}
+			} else {
+				var matchedConfig *explicitBucketConfig
+				if category.explicitBucketConfigs != nil {
+					for _, config := range category.explicitBucketConfigs {
+						if config.re.MatchString(desc.name) {
+							matchedConfig = &config
+							break
+						}
+					}
+				}
+				hm := histogramMetric{}
+				if matchedConfig != nil {
+					eb = new(explicitBucket)
+					eb.Init(matchedConfig.buckets)
+					hm.explicitBucket = eb
+				} else {
+					agg = new(histogramStructure)
+					agg.Init(category.histogramConfig)
+					hm.agg = agg
+				}
+				instrument.histograms[desc] = hm
+			}
+			weight := uint64(count)
+			if eb != nil {
+				for _, v := range parsedMetric.values {
+					eb.UpdateByIncr(v.value, weight)
+				}
+			} else {
+				for _, v := range parsedMetric.values {
+					agg.UpdateByIncr(v.value, weight)
+				}
+			}
+		case protocol.DisableObserver:
+			// No action.
+		}
+	}
 }
 
 func (p *StatsDParser) aggregateMetric(parsedMetric statsDMetric, instrument *instruments) {
