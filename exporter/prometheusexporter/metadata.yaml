@@ -39,3 +39,34 @@ tests:
       top:
         # See https://github.com/census-instrumentation/opencensus-go/issues/1191 for more information.
         - "go.opencensus.io/stats/view.(*worker).start"
+
+attributes:
+  stage:
+    description: The scrape stage where time series were dropped.
+    type: string
+    enum: [conversion, gather]
+
+telemetry:
+  metrics:
+    exporter.prometheus.active_series:
+      prefix: otelcol.
+      enabled: true
+      description: Number of active OpenTelemetry time series currently retained in the accumulator.
+      extended_documentation: Counts entries in the accumulator (one per unique combination of metric name, type, scope, datapoint attributes, `job`, and `instance`). A classic histogram or summary counts as 1 entry even though it expands into multiple Prometheus float series (`_bucket`, `_sum`, `_count`, or `quantile`) on scrape. Does not include `target_info` series, which are generated on scrape.
+      stability: development
+      unit: "{timeseries}"
+      sum:
+        value_type: int
+        monotonic: false
+        async: true
+    exporter.prometheus.scrape.dropped_series:
+      prefix: otelcol.
+      enabled: true
+      description: Number of OpenTelemetry time series dropped during /metrics scrapes due to conversion or gather errors.
+      extended_documentation: Counts each dropped accumulated OpenTelemetry time series (where a classic histogram or summary counts as 1) and each dropped `target_info` series. For gather errors returned as a `prometheus.MultiError`, counts one per underlying error.
+      stability: development
+      unit: "{timeseries}"
+      attributes: [stage]
+      sum:
+        value_type: int
+        monotonic: true

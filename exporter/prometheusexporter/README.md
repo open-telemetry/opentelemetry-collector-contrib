@@ -135,6 +135,7 @@ sum by (k8s_namespace_name) (app_ads_ad_requests_total)
 ## Self-Observability
 
 - **Pipeline ingestion (`service.telemetry.metrics.level: normal`, default)**: `exporterhelper` emits `otelcol_exporter_sent_metric_points`, `otelcol_exporter_send_failed_metric_points`, and `otelcol_exporter_in_flight_requests`. `otelcol_exporter_sent_metric_points` counts all datapoints passed to the exporter (not scraped by Prometheus), including per-datapoint ingestion drops, which are not counted in `otelcol_exporter_send_failed_metric_points`.
+- **Component internal telemetry (`service.telemetry.metrics.level: normal`, default)**: Emits active accumulated series (`otelcol.exporter.prometheus.active_series`) and scrape-time dropped series (`otelcol.exporter.prometheus.scrape.dropped_series`). See [Internal Telemetry](./documentation.md#internal-telemetry) for metric definitions and attributes.
 - **`/metrics` scrapes (`service.telemetry.metrics.level: detailed`)**: `confighttp` (`otelhttp`) emits `http.server.request.duration`, `http.server.request.body.size`, and `http.server.response.body.size` (with HTTP status codes), plus server trace spans when internal tracing is enabled. HTTP scrape metrics are dropped below `detailed` level; enable them with:
 
 ```yaml
@@ -144,7 +145,7 @@ service:
       level: detailed
 ```
 
-- **Logs and scraper metrics**: Conversion failures, metric-family conflicts, misaligned delta histogram warnings, and scrape gather/encode errors are logged by the Collector; no component-specific metrics are currently defined in [documentation.md](./documentation.md) for active or dropped series. Prometheus also records target scrape health via `up`, `scrape_duration_seconds`, and `scrape_samples_scraped`.
+- **Logs and scraper metrics**: Conversion failures, metric-family conflicts, misaligned delta histogram warnings, and scrape gather/encode errors are logged by the Collector. Prometheus also records target scrape health via `up`, `scrape_duration_seconds`, and `scrape_samples_scraped`.
 
 ## Compatibility
 
@@ -192,3 +193,4 @@ Current Prometheus exporter benchmark results are published on the [Collector Be
 | Baseline, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-baseline-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-baseline-10k-ram-mib) |
 | Native histograms, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-nativehistogram-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-nativehistogram-10k-ram-mib) |
 | `target_info` enabled, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-withtargetinfo-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-withtargetinfo-10k-ram-mib) |
+
