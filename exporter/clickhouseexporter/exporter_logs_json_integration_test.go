@@ -126,3 +126,25 @@ func verifyExportLogsJSON(t *testing.T, exporter *logsJSONExporter, mapBody, tes
 
 	require.Equal(t, expectedLog, actualLog)
 }
+
+func testLogsJSONExporterComplexAttributesAsStrings(t *testing.T, endpoint string) {
+	exporter := newTestLogsJSONExporter(t, endpoint, false, func(config *Config) {
+		config.ConnectionParams["output_format_native_write_json_as_string"] = "1"
+		config.LogsTableName = "otel_logs_json_complex_attributes_as_strings"
+		config.JSONComplexAttributesAsStrings = true
+	})
+	tableName := fmt.Sprintf("%q.%q", exporter.cfg.database(), exporter.cfg.LogsTableName)
+	require.NoError(t, exporter.db.Exec(t.Context(), "TRUNCATE "+tableName))
+
+	logs := simpleLogs(1, false)
+	rl := logs.ResourceLogs().At(0)
+	putComplexAttributes(rl.Resource().Attributes())
+	sl := rl.ScopeLogs().At(0)
+	putComplexAttributes(sl.Scope().Attributes())
+	putComplexAttributes(sl.LogRecords().At(0).Attributes())
+	require.NoError(t, exporter.pushLogsData(t.Context(), logs))
+
+	verifyComplexAttributesJSON(t, exporter.db, tableName, "ResourceAttributes", "service.name")
+	verifyComplexAttributesJSON(t, exporter.db, tableName, "ScopeAttributes", "lib")
+	verifyComplexAttributesJSON(t, exporter.db, tableName, "LogAttributes", "service.namespace")
+}

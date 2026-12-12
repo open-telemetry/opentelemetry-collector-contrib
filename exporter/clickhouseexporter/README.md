@@ -589,6 +589,25 @@ DDL can be found in the `internal/sqltemplates` package.
 All `Map` columns have been replaced with `JSON`.
 ClickHouse v25+ is recommended for reliable JSON support.
 
+By default, a map attribute value, or an array holding maps, is stored as nested paths under the attribute key.
+Set `json_complex_attributes_as_strings: true` to store each such value as its JSON string instead,
+so every attribute is a single path, as in the `Map` columns. Scalars and arrays of scalars keep their types,
+and the `*AttributesKeys` columns list attribute keys instead of nested paths.
+
+```yaml
+exporters:
+  clickhouse:
+    json: true
+    json_complex_attributes_as_strings: true
+```
+
+The fields inside a stored value can be queried with the `JSONExtract*` functions:
+
+```sql
+SELECT JSONExtractString(SpanAttributes.`gen_ai.tool.call.arguments`::String, 'command')
+FROM otel_traces
+```
+
 ## Contributing
 
 Before contributing, review the contribution guidelines in [CONTRIBUTING.md](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md).

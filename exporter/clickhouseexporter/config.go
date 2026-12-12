@@ -78,6 +78,9 @@ type Config struct {
 	// ClickHouse v25+ is recommended for reliable JSON support.
 	// You may also need to add `enable_json_type=1` to your endpoint or connection_params.
 	JSON bool `mapstructure:"json"`
+	// JSONComplexAttributesAsStrings stores map attribute values, and array attribute values holding maps or arrays,
+	// as JSON strings, so each attribute is a single path in the JSON column. Only applies when JSON is true.
+	JSONComplexAttributesAsStrings bool `mapstructure:"json_complex_attributes_as_strings"`
 	// MetricsTables defines the table names for metric types.
 	MetricsTables MetricTablesConfig `mapstructure:"metrics_tables"`
 }
