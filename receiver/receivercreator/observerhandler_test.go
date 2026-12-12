@@ -16,6 +16,8 @@ import (
 	"go.opentelemetry.io/collector/otelcol"
 	"go.opentelemetry.io/collector/otelcol/otelcoltest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
+	zapobserver "go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/receivercreator/internal/metadata"
@@ -358,6 +360,46 @@ func TestOnAddForLogsWithHints(t *testing.T) {
 			require.Equal(t, test.expectedReceiverConfig, actualConfig)
 		})
 	}
+}
+
+func TestOnAddWithInvalidHintsKeepsHandlingOtherEndpoints(t *testing.T) {
+	invalidHintsEndpoint := observer.Endpoint{
+		ID:     "namespace/pod-3-UID/web(80)",
+		Target: "1.2.3.5:80",
+		Details: &observer.Port{
+			Name: "web", Pod: observer.Pod{
+				Name:      "pod-3",
+				Namespace: "default",
+				UID:       "pod-3-UID",
+				Annotations: map[string]string{
+					otelMetricsHints + "/enabled": "true",
+					otelMetricsHints + "/scraper": "with_endpoint",
+					otelMetricsHints + "/config":  "int_field: [unclosed",
+				},
+			},
+			Port: 80,
+		},
+	}
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.Discovery.Enabled = true
+
+	handler, mr := newObserverHandler(t, cfg, consumertest.NewNop(), consumertest.NewNop(), nil, nil)
+	core, logs := zapobserver.New(zap.ErrorLevel)
+	handler.params.Logger = zap.New(core)
+	handler.OnAdd([]observer.Endpoint{
+		invalidHintsEndpoint,
+		podContainerEndpointWithHints,
+	})
+
+	require.NoError(t, mr.lastError)
+	assert.Equal(t, 1, handler.receiversByEndpointID.Size())
+	assert.Empty(t, handler.receiversByEndpointID.Get(invalidHintsEndpoint.ID))
+	assert.Len(t, handler.receiversByEndpointID.Get(podContainerEndpointWithHints.ID), 1)
+
+	errorLogs := logs.FilterMessage("could not extract configurations from K8s hints' annotations").All()
+	require.Len(t, errorLogs, 1)
+	assert.Equal(t, string(invalidHintsEndpoint.ID), errorLogs[0].ContextMap()["endpoint"])
 }
 
 func TestOnAddForTraces(t *testing.T) {
