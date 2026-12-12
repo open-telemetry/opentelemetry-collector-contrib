@@ -443,7 +443,7 @@ metrics:
     enabled: true
     description: The number of data pages in the InnoDB buffer pool.
     stability: development
-    unit: "1"
+    unit: "{page}"
     sum:
       value_type: int
       monotonic: false
@@ -463,7 +463,7 @@ metrics:
     enabled: true
     description: The number of operations on the InnoDB buffer pool.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
@@ -474,7 +474,7 @@ metrics:
     enabled: true
     description: The number of requests to flush pages from the InnoDB buffer pool.
     stability: development
-    unit: "1"
+    unit: "{request}"
     sum:
       value_type: int
       input_type: string
@@ -484,7 +484,7 @@ metrics:
     enabled: true
     description: The number of pages in the InnoDB buffer pool.
     stability: development
-    unit: "1"
+    unit: "{page}"
     sum:
       value_type: int
       input_type: string
@@ -516,7 +516,7 @@ metrics:
     enabled: false
     description: The number of times each type of command has been executed.
     stability: development
-    unit: "1"
+    unit: "{command}"
     sum:
       value_type: int
       input_type: string
@@ -527,7 +527,7 @@ metrics:
     enabled: false
     description: The number of connection attempts (successful or not) to the MySQL server.
     stability: development
-    unit: "1"
+    unit: "{connection}"
     sum:
       value_type: int
       input_type: string
@@ -537,7 +537,7 @@ metrics:
     enabled: false
     description: Errors that occur during the client connection process.
     stability: development
-    unit: "1"
+    unit: "{error}"
     sum:
       value_type: int
       input_type: string
@@ -559,7 +559,7 @@ metrics:
     enabled: false
     description: The number of currently open files.
     stability: development
-    unit: "1"
+    unit: "{file}"
     gauge:
       value_type: int
       input_type: string
@@ -568,7 +568,7 @@ metrics:
     enabled: true
     description: The number of requests to various MySQL handlers.
     stability: development
-    unit: "1"
+    unit: "{request}"
     sum:
       value_type: int
       input_type: string
@@ -579,7 +579,7 @@ metrics:
     enabled: true
     description: The total count of I/O wait events for an index.
     stability: development
-    unit: "1"
+    unit: "{event}"
     sum:
       value_type: int
       monotonic: true
@@ -617,7 +617,7 @@ metrics:
     enabled: false
     description: The number of pending InnoDB data file operations.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
@@ -689,7 +689,7 @@ metrics:
     enabled: false
     description: The number of joins that perform table scans.
     stability: development
-    unit: "1"
+    unit: "{join}"
     sum:
       value_type: int
       input_type: string
@@ -700,7 +700,7 @@ metrics:
     enabled: true
     description: The number of MySQL locks.
     stability: development
-    unit: "1"
+    unit: "{lock}"
     sum:
       value_type: int
       input_type: string
@@ -711,7 +711,7 @@ metrics:
     enabled: true
     description: The number of InnoDB log operations.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
@@ -722,7 +722,7 @@ metrics:
     enabled: false
     description: Maximum number of connections used simultaneously since the server started.
     stability: development
-    unit: "1"
+    unit: "{connection}"
     sum:
       value_type: int
       input_type: string
@@ -771,7 +771,7 @@ metrics:
     description: The number of mysqlx connections.
     extended_documentation: This metric is specific for MySQL working as Document Store (X-Plugin). [more docs](https://dev.mysql.com/doc/refman/8.0/en/document-store.html)
     stability: development
-    unit: "1"
+    unit: "{connection}"
     sum:
       value_type: int
       input_type: string
@@ -781,7 +781,7 @@ metrics:
   mysql.mysqlx_worker_threads:
     enabled: false
     description: The number of worker threads available.
-    unit: "1"
+    unit: "{thread}"
     extended_documentation: This metric is specific for MySQL working as Document Store (X-Plugin). [more docs](https://dev.mysql.com/doc/refman/8.0/en/document-store.html)
     stability: development
     sum:
@@ -794,7 +794,7 @@ metrics:
     enabled: true
     description: The number of opened resources.
     stability: development
-    unit: "1"
+    unit: "{resource}"
     sum:
       value_type: int
       input_type: string
@@ -805,7 +805,7 @@ metrics:
     enabled: true
     description: The number of InnoDB operations.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
@@ -816,7 +816,7 @@ metrics:
     enabled: true
     description: The number of InnoDB page operations.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
@@ -838,7 +838,7 @@ metrics:
     enabled: true
     description: The number of times each type of prepared statement command has been issued.
     stability: development
-    unit: "1"
+    unit: "{command}"
     sum:
       value_type: int
       input_type: string
@@ -849,7 +849,7 @@ metrics:
     enabled: false
     description: The number of statements executed by the server. This includes only statements sent to the server by clients.
     stability: development
-    unit: "1"
+    unit: "{statement}"
     sum:
       value_type: int
       input_type: string
@@ -859,7 +859,7 @@ metrics:
     enabled: false
     description: The number of statements executed by the server.
     stability: development
-    unit: "1"
+    unit: "{statement}"
     sum:
       value_type: int
       input_type: string
@@ -879,7 +879,7 @@ metrics:
     enabled: false
     description: The number of slow queries.
     stability: development
-    unit: "1"
+    unit: "{statement}"
     sum:
       value_type: int
       input_type: string
@@ -936,7 +936,7 @@ metrics:
     enabled: true
     description: The number of InnoDB row operations.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
@@ -1028,7 +1028,7 @@ metrics:
     enabled: true
     description: The total count of I/O wait events for a table.
     stability: development
-    unit: "1"
+    unit: "{event}"
     sum:
       value_type: int
       monotonic: true
@@ -1048,7 +1048,7 @@ metrics:
     enabled: false
     description: The total table lock wait read events.
     stability: development
-    unit: "1"
+    unit: "{event}"
     sum:
       value_type: int
       monotonic: false
@@ -1068,7 +1068,7 @@ metrics:
     enabled: false
     description: The total table lock wait write events.
     stability: development
-    unit: "1"
+    unit: "{event}"
     sum:
       value_type: int
       monotonic: false
@@ -1088,7 +1088,7 @@ metrics:
     enabled: false
     description: The number of currently open tables.
     stability: development
-    unit: "1"
+    unit: "{table}"
     gauge:
       value_type: int
       input_type: string
@@ -1097,7 +1097,7 @@ metrics:
     enabled: false
     description: The number of rows for a given table.
     stability: development
-    unit: "1"
+    unit: "{row}"
     sum:
       value_type: int
       monotonic: false
@@ -1117,7 +1117,7 @@ metrics:
     enabled: false
     description: The number of hits, misses or overflows for open tables cache lookups.
     stability: development
-    unit: "1"
+    unit: "{event}"
     sum:
       value_type: int
       input_type: string
@@ -1128,7 +1128,7 @@ metrics:
     enabled: false
     description: The number of threads that have taken more than slow_launch_time seconds to create.
     stability: development
-    unit: "1"
+    unit: "{thread}"
     sum:
       value_type: int
       input_type: string
@@ -1139,7 +1139,7 @@ metrics:
     enabled: true
     description: The state of MySQL threads.
     stability: development
-    unit: "1"
+    unit: "{thread}"
     sum:
       value_type: int
       input_type: string
@@ -1150,7 +1150,7 @@ metrics:
     enabled: true
     description: The number of created temporary resources.
     stability: development
-    unit: "1"
+    unit: "{resource}"
     sum:
       value_type: int
       input_type: string

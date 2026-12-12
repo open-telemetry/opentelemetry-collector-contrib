@@ -34,7 +34,7 @@ resourceMetrics:
                         stringValue: clean
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
-            unit: "1"
+            unit: "{page}"
           - description: The configured size of the InnoDB buffer pool.
             name: mysql.buffer_pool.limit
             sum:
@@ -99,7 +99,7 @@ resourceMetrics:
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of requests to flush pages from the InnoDB buffer pool.
             name: mysql.buffer_pool.page_flushes
             sum:
@@ -109,7 +109,7 @@ resourceMetrics:
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
               isMonotonic: true
-            unit: "1"
+            unit: "{request}"
           - description: The number of pages in the InnoDB buffer pool.
             name: mysql.buffer_pool.pages
             sum:
@@ -143,7 +143,7 @@ resourceMetrics:
                         stringValue: total
                   startTimeUnixNano: "1674545255370693000"
                   timeUnixNano: "1674545265375344000"
-            unit: "1"
+            unit: "{page}"
           - description: The number of bytes in the InnoDB buffer pool.
             name: mysql.buffer_pool.usage
             sum:
@@ -317,7 +317,7 @@ resourceMetrics:
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
               isMonotonic: true
-            unit: "1"
+            unit: "{request}"
           - description: The number of MySQL locks.
             name: mysql.locks
             sum:
@@ -338,7 +338,7 @@ resourceMetrics:
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
               isMonotonic: true
-            unit: "1"
+            unit: "{lock}"
           - description: The number of InnoDB log operations.
             name: mysql.log_operations
             sum:
@@ -366,7 +366,7 @@ resourceMetrics:
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of opened resources.
             name: mysql.opened_resources
             sum:
@@ -394,7 +394,7 @@ resourceMetrics:
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
               isMonotonic: true
-            unit: "1"
+            unit: "{resource}"
           - description: The number of InnoDB operations.
             name: mysql.operations
             sum:
@@ -422,7 +422,7 @@ resourceMetrics:
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of InnoDB page operations.
             name: mysql.page_operations
             sum:
@@ -450,7 +450,7 @@ resourceMetrics:
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
               isMonotonic: true
-            unit: "1"
+            unit: "{operation}"
           - description: The number of times each type of prepared statement command has been issued.
             name: mysql.prepared_statements
             sum:
@@ -499,7 +499,7 @@ resourceMetrics:
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
               isMonotonic: true
-            unit: "1"
+            unit: "{command}"
           - description: The number of InnoDB row locks.
             name: mysql.row_locks
             sum:
@@ -589,7 +589,7 @@ resourceMetrics:
                         stringValue: cached
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
-            unit: "1"
+            unit: "{thread}"
           - description: The number of created temporary resources.
             name: mysql.tmp_resources
             sum:
@@ -617,7 +617,7 @@ resourceMetrics:
                   startTimeUnixNano: "1739268134589730000"
                   timeUnixNano: "1739268193591792000"
               isMonotonic: true
-            unit: "1"
+            unit: "{resource}"
           - description: The number of seconds that the server has been up.
             name: mysql.uptime
             sum:
