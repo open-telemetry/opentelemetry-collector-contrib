@@ -14,7 +14,8 @@ import (
 
 // Config is the configuration of an operator
 type Config struct {
-	Builder
+	// The builder owns the operator's configuration keys at this level.
+	Builder `mapstructure:",remain"`
 }
 
 // NewConfig wraps the builder interface in a concrete struct

@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: pkg/stanza
+note: Report Stanza operator settings at the operator level in effective configuration snapshots.
+issues: [54199]
+subtext: Effective configuration no longer nests operator settings under `operators[*].builder`.
+change_logs: [user]
