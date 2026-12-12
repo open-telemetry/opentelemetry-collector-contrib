@@ -25,5 +25,9 @@ WHERE
   {{- if .excludedDatabases }}
   AND datname NOT IN ({{ .excludedDatabases }})
   {{- end }}
+  {{- if .excludedUsers }}
+  {{/* COALESCE: rolname is NULL when the role was dropped, and a bare NOT IN would drop those rows */}}
+  AND COALESCE(rolname, '') NOT IN ({{ .excludedUsers }})
+  {{- end }}
 ORDER BY calls DESC
 LIMIT {{ .limit }};
