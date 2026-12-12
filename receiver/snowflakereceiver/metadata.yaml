@@ -136,7 +136,7 @@ metrics:
   snowflake.database.query.count:
     description: Total query count for database over the last 24 hour window.
     stability: development
-    unit: "1"
+    unit: "{query}"
     gauge:
       value_type: int
     enabled: true
@@ -146,7 +146,7 @@ metrics:
   snowflake.logins.total:
     description: Total login attempts for account over the last 24 hour window.
     stability: development
-    unit: "1"
+    unit: "{attempt}"
     gauge:
       value_type: int
     enabled: false
@@ -165,7 +165,7 @@ metrics:
   snowflake.query.blocked:
     description: Blocked query count for warehouse over the last 24 hour window.
     stability: development
-    unit: "1"
+    unit: "{query}"
     gauge:
       value_type: double
     enabled: true
@@ -221,7 +221,7 @@ metrics:
   snowflake.query.executed:
     description: Executed query count for warehouse over the last 24 hour window.
     stability: development
-    unit: "1"
+    unit: "{query}"
     gauge:
       value_type: double
     enabled: true
@@ -237,7 +237,7 @@ metrics:
   snowflake.query.partitions_scanned.avg:
     description: Number of partitions scanned during query so far over the last 24 hour window.
     stability: development
-    unit: "1"
+    unit: "{partition}"
     gauge:
       value_type: double
     enabled: false
@@ -245,7 +245,7 @@ metrics:
   snowflake.query.queued_overload:
     description: Overloaded query count for warehouse over the last 24 hour window.
     stability: development
-    unit: "1"
+    unit: "{query}"
     gauge:
       value_type: double
     enabled: true
@@ -253,7 +253,7 @@ metrics:
   snowflake.query.queued_provision:
     description: Number of compute resources queued for provisioning over the last 24 hour window.
     stability: development
-    unit: "1"
+    unit: "{query}"
     gauge:
       value_type: double
     enabled: true
@@ -327,7 +327,7 @@ metrics:
   snowflake.session_id.count:
     description: Distinct session id's associated with snowflake username over the last 24 hour window.
     stability: development
-    unit: "1"
+    unit: "{session}"
     gauge:
       value_type: int
     enabled: false
