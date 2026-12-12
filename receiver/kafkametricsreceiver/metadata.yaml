@@ -67,7 +67,7 @@ metrics:
     enabled: true
     description: Current approximate lag of consumer group at partition of topic
     stability: development
-    unit: "1"
+    unit: "{record}"
     gauge:
       value_type: int
     attributes: [group, topic, partition]
@@ -75,7 +75,7 @@ metrics:
     enabled: true
     description: Current approximate sum of consumer group lag across all partitions of topic
     stability: development
-    unit: "1"
+    unit: "{record}"
     gauge:
       value_type: int
     attributes: [group, topic]
@@ -180,7 +180,7 @@ metrics:
     enabled: false
     description: replication factor of a topic.
     stability: development
-    unit: "1"
+    unit: "{replica}"
     gauge:
       value_type: int
     attributes: [topic]

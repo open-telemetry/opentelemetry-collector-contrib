@@ -275,7 +275,7 @@ type metricKafkaConsumerGroupLag struct {
 func (m *metricKafkaConsumerGroupLag) init() {
 	m.data.SetName("kafka.consumer_group.lag")
 	m.data.SetDescription("Current approximate lag of consumer group at partition of topic")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{record}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -372,7 +372,7 @@ type metricKafkaConsumerGroupLagSum struct {
 func (m *metricKafkaConsumerGroupLagSum) init() {
 	m.data.SetName("kafka.consumer_group.lag_sum")
 	m.data.SetDescription("Current approximate sum of consumer group lag across all partitions of topic")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{record}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -1496,7 +1496,7 @@ type metricKafkaTopicReplicationFactor struct {
 func (m *metricKafkaTopicReplicationFactor) init() {
 	m.data.SetName("kafka.topic.replication_factor")
 	m.data.SetDescription("replication factor of a topic.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{replica}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
