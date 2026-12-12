@@ -1,0 +1,265 @@
+// Copyright The OpenTelemetry Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package pmetricassert
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/pdata/pmetric"
+)
+
+const pairingHeader = "version: 1\nsignal: metrics\n"
+
+func twoSeriesMetrics(values ...int64) pmetric.Metrics {
+	m := pmetric.NewMetrics()
+	sm := m.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+	sm.Scope().SetName("scope")
+	metric := sm.Metrics().AppendEmpty()
+	metric.SetName("m")
+	gauge := metric.SetEmptyGauge()
+	for i, b := range []string{"1", "2"} {
+		dp := gauge.DataPoints().AppendEmpty()
+		dp.Attributes().PutStr("a", "1")
+		dp.Attributes().PutStr("b", b)
+		dp.SetIntValue(values[i])
+	}
+	return m
+}
+
+func twoResourcesMetrics() pmetric.Metrics {
+	m := pmetric.NewMetrics()
+	for _, b := range []string{"1", "2"} {
+		rm := m.ResourceMetrics().AppendEmpty()
+		rm.Resource().Attributes().PutStr("a", "1")
+		rm.Resource().Attributes().PutStr("b", b)
+		sm := rm.ScopeMetrics().AppendEmpty()
+		sm.Scope().SetName("scope-" + b)
+		metric := sm.Metrics().AppendEmpty()
+		metric.SetName("m")
+		metric.SetEmptyGauge().DataPoints().AppendEmpty().SetIntValue(1)
+	}
+	return m
+}
+
+func twoScopeVersionsMetrics() pmetric.Metrics {
+	m := pmetric.NewMetrics()
+	rm := m.ResourceMetrics().AppendEmpty()
+	for _, version := range []string{"v1", "v2"} {
+		sm := rm.ScopeMetrics().AppendEmpty()
+		sm.Scope().SetName("scope")
+		sm.Scope().SetVersion(version)
+		metric := sm.Metrics().AppendEmpty()
+		metric.SetName("m")
+		metric.SetEmptyGauge().DataPoints().AppendEmpty().SetIntValue(1)
+	}
+	return m
+}
+
+func TestAssertMetrics_EntryOrderDoesNotMatter(t *testing.T) {
+	datapointsPrefix := `resources:
+  - scopes:
+      - name: scope
+        metrics:
+          - name: m
+            type: gauge
+            datapoints:
+`
+	scopeMetrics := `        metrics:
+          - name: m
+            type: gauge
+`
+	tests := map[string]struct {
+		actual  pmetric.Metrics
+		prefix  string
+		entries [2]string
+	}{
+		"datapoints: loose and exact attributes": {
+			actual: twoSeriesMetrics(5, 7),
+			prefix: datapointsPrefix,
+			entries: [2]string{
+				"              - attributes/include:\n                  a: \"1\"\n",
+				"              - attributes:\n                  a: \"1\"\n                  b: \"1\"\n",
+			},
+		},
+		"datapoints: same loose attributes, different values": {
+			actual: twoSeriesMetrics(5, 7),
+			prefix: datapointsPrefix,
+			entries: [2]string{
+				"              - attributes/include:\n                  a: \"1\"\n                int_value: 7\n",
+				"              - attributes/include:\n                  a: \"1\"\n                int_value: 5\n",
+			},
+		},
+		"resources: loose and exact attributes": {
+			actual: twoResourcesMetrics(),
+			prefix: "resources:\n",
+			entries: [2]string{
+				"  - attributes/include:\n      a: \"1\"\n    scopes/include: []\n",
+				"  - attributes:\n      a: \"1\"\n      b: \"1\"\n    scopes/include: []\n",
+			},
+		},
+		"resources: same loose attributes, different scopes": {
+			actual: twoResourcesMetrics(),
+			prefix: "resources:\n",
+			entries: [2]string{
+				"  - attributes/include:\n      a: \"1\"\n    scopes:\n      - name: scope-2\n" + scopeMetrics,
+				"  - attributes/include:\n      a: \"1\"\n    scopes:\n      - name: scope-1\n" + scopeMetrics,
+			},
+		},
+		"scopes: any version and exact version": {
+			actual: twoScopeVersionsMetrics(),
+			prefix: "resources:\n  - scopes:\n",
+			entries: [2]string{
+				"      - name: scope\n        version/exists: true\n" + scopeMetrics,
+				"      - name: scope\n        version: v1\n" + scopeMetrics,
+			},
+		},
+	}
+
+	for name, tt := range tests {
+		for _, order := range [][2]int{{0, 1}, {1, 0}} {
+			t.Run(name+"/"+string(rune('a'+order[0]))+string(rune('a'+order[1])), func(t *testing.T) {
+				body := pairingHeader + tt.prefix + tt.entries[order[0]] + tt.entries[order[1]]
+				require.NoError(t, AssertMetrics(writeAssertionYAML(t, body), tt.actual))
+			})
+		}
+	}
+}
+
+func TestAssertMetrics_PairingReportsTheDifferenceNotAMissingItem(t *testing.T) {
+	body := pairingHeader + `resources:
+  - scopes:
+      - name: scope
+        metrics:
+          - name: m
+            type: gauge
+            datapoints:
+              - attributes/include:
+                  a: "1"
+                int_value: 5
+              - attributes:
+                  a: "1"
+                  b: "1"
+                int_value: 9
+`
+	err := AssertMetrics(writeAssertionYAML(t, body), twoSeriesMetrics(5, 5))
+	require.ErrorContains(t, err, "int_value mismatch: expected 9, got 5")
+	require.NotContains(t, err.Error(), "missing datapoint")
+	require.NotContains(t, err.Error(), "unexpected datapoint")
+}
+
+func TestAssertMetrics_OneEntryPairsWithOneItem(t *testing.T) {
+	loose := "              - attributes/include:\n                  a: \"1\"\n"
+	prefix := pairingHeader + `resources:
+  - scopes:
+      - name: scope
+        metrics:
+          - name: m
+            type: gauge
+`
+	tests := map[string]struct {
+		datapoints string
+		wantErr    string
+	}{
+		"exact list, one entry for two series": {
+			datapoints: "            datapoints:\n" + loose,
+			wantErr:    `unexpected datapoint with attributes [["a","1"],["b","2"]]`,
+		},
+		"include list, three entries for two series": {
+			datapoints: "            datapoints/include:\n" + loose + loose + loose,
+			wantErr:    `missing datapoint with attributes [["a","1"]]`,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := AssertMetrics(writeAssertionYAML(t, prefix+tt.datapoints), twoSeriesMetrics(5, 7))
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+
+	t.Run("include list, two entries for two series", func(t *testing.T) {
+		body := prefix + "            datapoints/include:\n" + loose + loose
+		require.NoError(t, AssertMetrics(writeAssertionYAML(t, body), twoSeriesMetrics(5, 7)))
+	})
+}
+
+func TestPairItems(t *testing.T) {
+	differs := errors.New("differs")
+	tests := map[string]struct {
+		candidates [][]int
+		differing  map[[2]int]bool
+		nActual    int
+		want       []int
+		wantDiffs  []bool
+	}{
+		"each takes its only candidate": {
+			candidates: [][]int{{1}, {0}},
+			nActual:    2,
+			want:       []int{1, 0},
+		},
+		"an earlier pair moves aside": {
+			candidates: [][]int{{0, 1}, {0}},
+			nActual:    2,
+			want:       []int{1, 0},
+		},
+		"a chain of pairs moves aside": {
+			candidates: [][]int{{0, 1}, {1, 2}, {0}},
+			nActual:    3,
+			want:       []int{1, 2, 0},
+		},
+		"no candidate leaves the item unpaired": {
+			candidates: [][]int{{0}, {}},
+			nActual:    1,
+			want:       []int{0, -1},
+		},
+		"two items compete for one candidate": {
+			candidates: [][]int{{0}, {0}},
+			nActual:    1,
+			want:       []int{0, -1},
+		},
+		"a pair without a mismatch is preferred": {
+			candidates: [][]int{{0, 1}},
+			differing:  map[[2]int]bool{{0, 0}: true},
+			nActual:    2,
+			want:       []int{1},
+		},
+		"a differing candidate is still paired": {
+			candidates: [][]int{{0}},
+			differing:  map[[2]int]bool{{0, 0}: true},
+			nActual:    1,
+			want:       []int{0},
+			wantDiffs:  []bool{true},
+		},
+		"satisfied pairs are kept when a leftover item takes a differing candidate": {
+			candidates: [][]int{{0, 1}, {0}},
+			differing:  map[[2]int]bool{{1, 0}: true},
+			nActual:    2,
+			want:       []int{1, 0},
+			wantDiffs:  []bool{false, true},
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			identifies := func(e, a int) bool { return slices.Contains(tt.candidates[e], a) }
+			mismatch := func(e, a int) error {
+				if tt.differing[[2]int{e, a}] {
+					return differs
+				}
+				return nil
+			}
+			pairs, diffs := pairItems(len(tt.candidates), tt.nActual, identifies, mismatch)
+			require.Equal(t, tt.want, pairs)
+			for e, diff := range diffs {
+				if e < len(tt.wantDiffs) && tt.wantDiffs[e] {
+					require.ErrorIs(t, diff, differs, "expected item %d", e)
+				} else {
+					require.NoError(t, diff, "expected item %d", e)
+				}
+			}
+		})
+	}
+}
