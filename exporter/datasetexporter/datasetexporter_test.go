@@ -13,6 +13,7 @@ func fillAttributes(attr pcommon.Map, allTypes bool, valueSuffix string) {
 		attr.PutBool("bool", true)
 		attr.PutEmpty("empty")
 		attr.PutInt("int", 3)
+		attr.PutEmptyBytes("bytes").FromRaw([]byte("a"))
 	}
 
 	// map

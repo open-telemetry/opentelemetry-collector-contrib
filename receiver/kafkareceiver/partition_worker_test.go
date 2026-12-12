@@ -704,9 +704,54 @@ func TestProcessPartitionBatchSkipConsume(t *testing.T) {
 	})
 }
 
+func TestProcessPartitionBatchMixedErrorBackoff(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		rewind bool
+	}{
+		{name: "retry in the same call"},
+		{name: "rewind after backoff expires", rewind: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			consumer, kafkaClient, partitionConsumer, telemetry := newMaxInFlightConsumer(t, 1)
+			consumer.config.MessageMarking.OnPermanentError = true
+			if !tc.rewind {
+				consumer.config.ErrorBackOff.MaxElapsedTime = 0
+			}
+			mixed := consumererror.NewDownstream(errors.Join(
+				consumererror.NewPermanent(errors.New("first destination rejected the record")),
+				errors.New("second destination is unavailable"),
+			))
+			attempts := 0
+			consumer.consumeMessage = func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error {
+				attempts++
+				if attempts == 1 {
+					return mixed
+				}
+				return nil
+			}
+
+			batch := offsetBatch(1)
+			result := consumer.processPartitionBatch(partitionConsumer, batch)
+			if tc.rewind {
+				require.Equal(t, 1, attempts)
+				require.Same(t, batch.Records[0], result.rewindRecord)
+				require.Empty(t, kafkaClient.MarkedOffsets()[batch.Topic])
+				result = consumer.processPartitionBatch(partitionConsumer, batch)
+			}
+			require.Nil(t, result.rewindRecord)
+			require.False(t, result.terminal)
+			require.Equal(t, 2, attempts)
+			requireMarked(t, kafkaClient, 1)
+			requireNoDropped(t, telemetry)
+		})
+	}
+}
+
 func TestProcessPartitionBatchSkippedBehindHole(t *testing.T) {
 	const topic = "test"
 	permanent := consumererror.NewPermanent(errors.New("refused"))
+	mixed := consumererror.NewDownstream(errors.Join(permanent, errors.New("unavailable")))
 
 	newConsumer := func(t *testing.T) (*franzConsumer, *kgo.Client, *pc, *componenttest.Telemetry, chan error) {
 		consumer, kafkaClient, partitionConsumer, telemetry := newMaxInFlightConsumer(t, 2)
@@ -737,7 +782,7 @@ func TestProcessPartitionBatchSkippedBehindHole(t *testing.T) {
 			defer w.mu.Unlock()
 			return len(w.entries) == 3 && w.entries[1].done && w.entries[2].done
 		}, 10*time.Second, time.Millisecond, "offsets 1 and 2 did not finish behind the hole")
-		release <- errors.New("boom")
+		release <- mixed
 		select {
 		case result := <-done:
 			return result
