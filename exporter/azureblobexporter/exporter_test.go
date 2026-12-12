@@ -558,6 +558,33 @@ func TestGenerateBlobNameWithMultipleTimeParserRanges(t *testing.T) {
 	assert.NotContains(t, blobName, "2006")
 }
 
+func TestParseTimeInBlobNameRanges(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2025, time.May, 12, 0, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		name   string
+		layout string
+		ranges []string
+		want   string
+	}{
+		{"shorter month", "January/2006/logs", []string{"0-7", "8-12"}, "May/2025/logs"},
+		{"reverse order", "January/2006/logs", []string{"8-12", "0-7"}, "May/2025/logs"},
+		{"longer day", "2/2006/logs", []string{"0-1", "2-6"}, "12/2025/logs"},
+		{"overlap", "January/2006", []string{"4-12", "0-7", "1-3"}, "May/2025"},
+		{"equal starts", "January/2006", []string{"0-3", "0-7"}, "Mayuary/2006"},
+		{"clipped end", "日/2006", []string{"4-20"}, "日/2025"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := &azureBlobExporter{config: &Config{BlobNameFormat: BlobNameFormat{
+				TimeParserEnabled: true,
+				TimeParserRanges:  tt.ranges,
+			}}}
+			assert.Equal(t, tt.want, e.parseTimeInBlobName(now, tt.layout))
+		})
+	}
+}
+
 func TestGenerateBlobNameWithInvalidTimeParserRange(t *testing.T) {
 	t.Parallel()
 
