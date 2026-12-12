@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.uber.org/zap"
 )
 
 // indexResolver handles dynamic index name resolution for logs and traces
@@ -17,15 +18,17 @@ type indexResolver struct {
 	defaultPrefix      string
 	defaultDataset     string
 	defaultNamespace   string
+	logger             *zap.Logger
 }
 
 // newIndexResolver creates a new index resolver instance
-func newIndexResolver(defaultPrefix, defaultDataset, defaultNamespace string) *indexResolver {
+func newIndexResolver(defaultPrefix, defaultDataset, defaultNamespace string, logger *zap.Logger) *indexResolver {
 	return &indexResolver{
 		placeholderPattern: regexp.MustCompile(`%\{([^}]+)\}`),
 		defaultPrefix:      defaultPrefix,
 		defaultDataset:     defaultDataset,
 		defaultNamespace:   defaultNamespace,
+		logger:             logger,
 	}
 }
 
@@ -106,7 +109,7 @@ func (r *indexResolver) resolveIndexName(indexPattern, fallback string, itemAttr
 	for _, m := range r.placeholderPattern.FindAllStringSubmatchIndex(indexPattern, -1) {
 		indexName.WriteString(indexPattern[last:m[0]])
 		atStart := isIndexNameStart(indexName.String())
-		indexName.WriteString(resolvePlaceholder(indexPattern[m[2]:m[3]], fallback, atStart, itemAttributes, scopeAttributes, resourceAttributes))
+		indexName.WriteString(r.resolvePlaceholder(indexPattern[m[2]:m[3]], fallback, atStart, itemAttributes, scopeAttributes, resourceAttributes))
 		last = m[1]
 	}
 	indexName.WriteString(indexPattern[last:])
@@ -116,10 +119,22 @@ func (r *indexResolver) resolveIndexName(indexPattern, fallback string, itemAttr
 
 // resolvePlaceholder returns the first valid value for key from the item, scope and
 // resource attributes (in that precedence order), or the fallback if none is valid.
-func resolvePlaceholder(key, fallback string, atStart bool, attrSets ...map[string]string) string {
-	for _, attrs := range attrSets {
-		if val, ok := attrs[key]; ok && isValidIndexSegment(val, atStart) {
+// Each value that is present but invalid is logged at debug level.
+func (r *indexResolver) resolvePlaceholder(key, fallback string, atStart bool, itemAttrs, scopeAttrs, resourceAttrs map[string]string) string {
+	levels := [...]struct {
+		name  string
+		attrs map[string]string
+	}{{"item", itemAttrs}, {"scope", scopeAttrs}, {"resource", resourceAttrs}}
+	for _, level := range levels {
+		val, ok := level.attrs[key]
+		if !ok {
+			continue
+		}
+		if isValidIndexSegment(val, atStart) {
 			return val
+		}
+		if ce := r.logger.Check(zap.DebugLevel, "Skipping attribute value that is not a valid index name segment"); ce != nil {
+			ce.Write(zap.String("key", key), zap.String("value", val), zap.String("level", level.name))
 		}
 	}
 	if fallback != "" {
@@ -153,11 +168,9 @@ const (
 	invalidIndexStartChars = "_-+"
 )
 
-// isValidIndexSegment reports whether an attribute value can be substituted into
-// an index name. A value is rejected if it is empty, longer than 255 bytes, not
-// lowercase, contains a character OpenSearch forbids in index names or a date-math
-// delimiter (`{`, `}`), starts with `.`, or contains `..`. When the value begins
-// the index name (atStart), it must also not start with `_`, `-` or `+`.
+// isValidIndexSegment reports whether val passes OpenSearch's index name rules,
+// plus `{`/`}`, which delimit date math. atStart reports whether val begins the
+// index name, where the leading-character rules also apply.
 func isValidIndexSegment(val string, atStart bool) bool {
 	if val == "" || len(val) > maxIndexNameBytes {
 		return false

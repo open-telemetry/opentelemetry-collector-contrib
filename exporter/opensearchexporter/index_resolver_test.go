@@ -8,11 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestIndexResolver_ResolveIndex(t *testing.T) {
-	resolver := newIndexResolver("ss4o_logs", "default", "namespace")
+	resolver := newIndexResolver("ss4o_logs", "default", "namespace", zap.NewNop())
 	ts := time.Date(2025, 6, 7, 0, 0, 0, 0, time.UTC)
 
 	tests := []struct {
@@ -397,6 +401,28 @@ func TestIsValidIndexSegment(t *testing.T) {
 	for _, tt := range tests {
 		if got := isValidIndexSegment(tt.val, tt.atStart); got != tt.valid {
 			t.Errorf("isValidIndexSegment(%q, %t) = %t, want %t", tt.val, tt.atStart, got, tt.valid)
+		}
+	}
+}
+
+func TestIndexResolver_LogsSkippedValues(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	resolver := newIndexResolver("ss4o_logs", "default", "namespace", zap.New(core))
+
+	itemMap := pcommon.NewMap()
+	itemMap.PutStr("tenant", "<item>")
+	index := resolver.resolveIndexName("%{tenant}", "fallback", itemMap, []string{"tenant"},
+		map[string]string{"tenant": "Scope"}, map[string]string{"tenant": "resource-tenant"}, "")
+	assert.Equal(t, "resource-tenant", index)
+
+	entries := logs.All()
+	if assert.Len(t, entries, 2) {
+		for i, want := range []map[string]any{
+			{"key": "tenant", "value": "<item>", "level": "item"},
+			{"key": "tenant", "value": "Scope", "level": "scope"},
+		} {
+			assert.Equal(t, zapcore.DebugLevel, entries[i].Level)
+			assert.Equal(t, want, entries[i].ContextMap())
 		}
 	}
 }

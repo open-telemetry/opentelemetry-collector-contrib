@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,9 +40,13 @@ type dynamicIndexCase struct {
 	expected string
 }
 
-// dynamicIndexCases returns the cases for one signal. fb is the configured
-// fallback and today the UTC date OpenSearch uses to evaluate `{now/d}`.
-func dynamicIndexCases(signal, fb, today string) []dynamicIndexCase {
+// dateToken stands for the UTC date in expected index names. It is replaced at
+// assertion time because OpenSearch evaluates `{now/d}` when each document is
+// indexed, which may fall on either side of midnight UTC.
+const dateToken = "{date}"
+
+// dynamicIndexCases returns the cases for one signal. fb is the configured fallback.
+func dynamicIndexCases(signal, fb string) []dynamicIndexCase {
 	return []dynamicIndexCase{
 		{
 			name:          "valid value is substituted",
@@ -53,7 +58,7 @@ func dynamicIndexCases(signal, fb, today string) []dynamicIndexCase {
 			name:          "valid value in date math pattern is substituted",
 			pattern:       "<%{tenant}-{now/d}>",
 			resourceAttrs: map[string]string{"tenant": "team-b-" + signal},
-			expected:      "team-b-" + signal + "-" + today,
+			expected:      "team-b-" + signal + "-" + dateToken,
 		},
 		{
 			name:          "angle-bracketed value falls back",
@@ -71,13 +76,13 @@ func dynamicIndexCases(signal, fb, today string) []dynamicIndexCase {
 			name:          "escaped dot in date math pattern falls back",
 			pattern:       "<%{tenant}-{now/d}>",
 			resourceAttrs: map[string]string{"tenant": `\.probe-escape-` + signal},
-			expected:      fb + "-" + today,
+			expected:      fb + "-" + dateToken,
 		},
 		{
 			name:          "braces in date math pattern fall back",
 			pattern:       "<%{tenant}-{now/d}>",
 			resourceAttrs: map[string]string{"tenant": "{now{'.probe-format-" + signal + "'}}"},
-			expected:      fb + "-" + today,
+			expected:      fb + "-" + dateToken,
 		},
 		{
 			name:          "leading dot falls back",
@@ -115,14 +120,14 @@ func dynamicIndexCases(signal, fb, today string) []dynamicIndexCase {
 			pattern:       "%{tenant}",
 			timeFormat:    "yyyy.MM.dd",
 			resourceAttrs: map[string]string{"tenant": "team-d-" + signal},
-			expected:      "team-d-" + signal + "-" + today,
+			expected:      "team-d-" + signal + "-" + dateToken,
 		},
 		{
 			name:          "invalid value with time suffix falls back",
 			pattern:       "%{tenant}",
 			timeFormat:    "yyyy.MM.dd",
 			resourceAttrs: map[string]string{"tenant": "<.probe-suffix-" + signal + ">"},
-			expected:      fb + "-" + today,
+			expected:      fb + "-" + dateToken,
 		},
 		{
 			name:      "valid scope name is substituted",
@@ -155,7 +160,6 @@ func dynamicIndexCases(signal, fb, today string) []dynamicIndexCase {
 
 func TestIntegration_DynamicIndex_InvalidValuesUseFallback(t *testing.T) {
 	endpoint := setupOpenSearch(t)
-	today := time.Now().UTC().Format("2006.01.02")
 
 	signals := []struct {
 		name   string
@@ -167,17 +171,29 @@ func TestIntegration_DynamicIndex_InvalidValuesUseFallback(t *testing.T) {
 	}
 
 	for _, sig := range signals {
-		for _, tc := range dynamicIndexCases(sig.name, "fallback-"+sig.name, today) {
+		for _, tc := range dynamicIndexCases(sig.name, "fallback-"+sig.name) {
 			t.Run(sig.name+"/"+tc.name, func(t *testing.T) {
 				fallback := "fallback-" + sig.name
 				if tc.noFallback {
 					fallback = ""
 				}
-				before := countDocs(endpoint, tc.expected)
+				dayBefore := time.Now().UTC().Format("2006.01.02")
+				before := countDocs(endpoint, strings.ReplaceAll(tc.expected, dateToken, dayBefore))
 				sig.export(t, endpoint, tc.pattern, fallback, tc)
+				dayAfter := time.Now().UTC().Format("2006.01.02")
+
+				// The document lands in the index for the day it was indexed on.
+				candidates := []string{strings.ReplaceAll(tc.expected, dateToken, dayBefore)}
+				if dayAfter != dayBefore {
+					candidates = append(candidates, strings.ReplaceAll(tc.expected, dateToken, dayAfter))
+				}
 				assert.Eventually(t, func() bool {
-					return countDocs(endpoint, tc.expected) > before
-				}, 15*time.Second, 500*time.Millisecond, "no document indexed into %q", tc.expected)
+					total := 0
+					for _, index := range candidates {
+						total += countDocs(endpoint, index)
+					}
+					return total > before
+				}, 15*time.Second, 500*time.Millisecond, "no document indexed into any of %q", candidates)
 			})
 		}
 	}
