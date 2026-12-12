@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -56,6 +57,40 @@ const (
 	versionQueryTimeout = 5 * time.Second
 )
 
+// queryContext bounds ctx by timeout. A zero timeout leaves ctx unbounded.
+func queryContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
+// deadlineClient reports a query that ended because its context was done. The driver
+// stops reading rows at that point without returning an error, so this client adds a
+// partial-scrape error. The rows read before the deadline are returned with that error:
+// log queries export them, and metric queries return the error before using them.
+type deadlineClient struct {
+	inner sqlquery.DbClient
+}
+
+func (c deadlineClient) QueryRows(ctx context.Context, args ...any) ([]sqlquery.StringMap, error) {
+	rows, err := c.inner.QueryRows(ctx, args...)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		// The rows read before the deadline are returned with a partial-scrape error. Log
+		// queries export them; metric queries return the error before using them.
+		return rows, scrapererror.NewPartialScrapeError(fmt.Errorf("query did not complete: %w", ctxErr), 1)
+	}
+	return rows, err
+}
+
+// withDeadlineCheck wraps every client the scraper creates, so each query reports
+// a context that ended before it completed.
+func withDeadlineCheck(next sqlquery.ClientProviderFunc) sqlquery.ClientProviderFunc {
+	return func(db sqlquery.Db, query string, logger *zap.Logger, telemetry sqlquery.TelemetryConfig) sqlquery.DbClient {
+		return deadlineClient{inner: next(db, query, logger, telemetry)}
+	}
+}
+
 type performanceCounterKey struct {
 	object   string
 	counter  string
@@ -83,6 +118,7 @@ type sqlServerScraperHelper struct {
 	cache                     *lru.Cache[string, int64]
 	performanceCounterSamples map[performanceCounterKey]performanceCounterSample
 	lastExecutionTimestamp    time.Time
+	lastSampleEnd             time.Time
 	now                       func() time.Time
 	obfuscator                *obfuscator
 	serviceInstanceID         string
@@ -132,7 +168,7 @@ func newSQLServerScraper(id component.ID,
 		logger:                    params.Logger,
 		telemetry:                 telemetry,
 		dbProviderFunc:            dbProviderFunc,
-		clientProviderFunc:        clientProviderFunc,
+		clientProviderFunc:        withDeadlineCheck(clientProviderFunc),
 		mb:                        metadata.NewMetricsBuilder(cfg.MetricsBuilderConfig, params),
 		lb:                        metadata.NewLogsBuilder(cfg.LogsBuilderConfig, params),
 		cache:                     cache,
@@ -240,6 +276,9 @@ func (s *sqlServerScraperHelper) ensureInstanceInfo(ctx context.Context) {
 }
 
 func (s *sqlServerScraperHelper) ScrapeMetrics(ctx context.Context) (pmetric.Metrics, error) {
+	ctx, cancel := queryContext(ctx, s.config.QueryTimeout)
+	defer cancel()
+
 	s.ensureInstanceInfo(ctx)
 
 	var err error
@@ -278,10 +317,21 @@ func (s *sqlServerScraperHelper) ScrapeMetrics(ctx context.Context) (pmetric.Met
 	}
 
 	if err != nil {
+		// Reset the builder so that records from this failed run are not emitted with the next one.
+		_ = s.mb.Emit()
 		return pmetric.Metrics{}, err
 	}
 
 	return s.mb.Emit(), nil
+}
+
+// scrapeQuerySamples runs one query sample under the configured timeout and records
+// when the run ended, so that the next run is paced from that point.
+func (s *sqlServerScraperHelper) scrapeQuerySamples(ctx context.Context) (pcommon.Resource, error) {
+	ctx, cancel := queryContext(ctx, s.config.QuerySample.QueryTimeout)
+	defer cancel()
+	defer func() { s.lastSampleEnd = time.Now() }()
+	return s.recordDatabaseSampleQuery(ctx)
 }
 
 func (s *sqlServerScraperHelper) ScrapeLogs(ctx context.Context) (plog.Logs, error) {
@@ -296,16 +346,29 @@ func (s *sqlServerScraperHelper) ScrapeLogs(ctx context.Context) (plog.Logs, err
 			s.logger.Debug("Skipping the collection of top queries because the current time has not yet exceeded the last execution time plus the specified collection interval")
 			return plog.NewLogs(), nil
 		}
-		resources, err = s.recordDatabaseQueryTextAndPlan(ctx)
+		queryCtx, cancel := queryContext(ctx, s.config.TopQueryCollection.QueryTimeout)
+		resources, err = s.recordDatabaseQueryTextAndPlan(queryCtx)
+		cancel()
 	case getSQLServerQuerySamplesQuery():
 		isQuerySample = true
-		resources, err = s.recordDatabaseSampleQuery(ctx)
+		// A run that is slower than the interval leaves a tick waiting, and the loop would
+		// start the next run straight away. Skip such a tick: the next run starts on the
+		// first tick at least a tenth of the interval after the previous run ended. The
+		// margin is small so that a run which finishes just after a tick keeps the
+		// normal cadence instead of waiting for the tick after that.
+		if time.Since(s.lastSampleEnd) < s.config.ControllerConfig.CollectionInterval/10 {
+			s.logger.Debug("Skipping the collection of query samples because the previous run ended too recently")
+			return plog.NewLogs(), nil
+		}
+		resources, err = s.scrapeQuerySamples(ctx)
 	case getSQLServerTopProcedureQuery():
 		if int(math.Ceil(time.Since(s.lastExecutionTimestamp).Seconds())) < int(s.config.TopProcedureCollection.CollectionInterval.Seconds()) {
 			s.logger.Debug("Skipping the collection of top procedures because the current time has not yet exceeded the last execution time plus the specified collection interval")
 			return plog.NewLogs(), nil
 		}
-		resources, err = s.recordDatabaseTopProcedure(ctx)
+		queryCtx, cancel := queryContext(ctx, s.config.TopProcedureCollection.QueryTimeout)
+		resources, err = s.recordDatabaseTopProcedure(queryCtx)
+		cancel()
 	default:
 		return plog.Logs{}, fmt.Errorf("Attempted to get logs from unsupported query: %s", s.sqlQuery)
 	}
@@ -2167,11 +2230,19 @@ func (s *sqlServerScraperHelper) recordDatabaseQueryTextAndPlan(ctx context.Cont
 			sql.Named("maxSampleCount", s.config.TopQueryCollection.MaxQuerySampleCount),
 		}, s.databaseFilter.args()...)...,
 	)
+	var partialErr error
 	if err != nil {
-		if !errors.Is(err, sqlquery.ErrNullValueWarning) {
+		switch {
+		case scrapererror.IsPartialScrapeError(err):
+			// The rows read before the deadline are exported, and the error marks the set as partial.
+			partialErr = err
+		case !errors.Is(err, sqlquery.ErrNullValueWarning):
+			// A failed run still paces the next one, so it is not retried on every tick.
+			s.lastExecutionTimestamp = time.Now()
 			return resources, fmt.Errorf("sqlServerScraperHelper failed getting rows: %w", err)
+		default:
+			s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 		}
-		s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 	}
 	var errs []error
 
@@ -2336,7 +2407,7 @@ func (s *sqlServerScraperHelper) recordDatabaseQueryTextAndPlan(ctx context.Cont
 			queryPlanHashVal,
 		)
 	}
-	return resources, errors.Join(errs...)
+	return resources, errors.Join(partialErr, errors.Join(errs...))
 }
 
 func (s *sqlServerScraperHelper) retrieveValue(
@@ -2608,12 +2679,18 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 		append([]any{sql.Named("top", s.config.QuerySample.MaxRowsPerQuery)}, s.databaseFilter.args()...)...,
 	)
 	resources := pcommon.NewResource()
+	var partialErr error
 	if err != nil {
-		if !errors.Is(err, sqlquery.ErrNullValueWarning) {
+		switch {
+		case scrapererror.IsPartialScrapeError(err):
+			// The rows read before the deadline are exported, and the error marks the set as partial.
+			partialErr = err
+		case !errors.Is(err, sqlquery.ErrNullValueWarning):
 			return resources, fmt.Errorf("sqlServerScraperHelper failed getting log rows: %w", err)
+		default:
+			// in case the sql returned rows contains null value, we just log a warning and continue
+			s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 		}
-		// in case the sql returned rows contains null value, we just log a warning and continue
-		s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 	}
 
 	activeSessionIDs := make(map[int64]struct{})
@@ -2793,7 +2870,7 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 			resourcesAdded = true
 		}
 	}
-	return resources, errors.Join(errs...)
+	return resources, errors.Join(partialErr, errors.Join(errs...))
 }
 
 func (s *sqlServerScraperHelper) recordCPUMemoryMetrics(ctx context.Context) error {
@@ -3139,11 +3216,19 @@ func (s *sqlServerScraperHelper) recordDatabaseTopProcedure(ctx context.Context)
 			sql.Named("lookbackTime", -s.procedureLookbackSeconds()),
 			sql.Named("maxSampleCount", s.config.TopProcedureCollection.MaxProcedureSampleCount),
 		}, s.databaseFilter.args()...)...)
+	var partialErr error
 	if err != nil {
-		if !errors.Is(err, sqlquery.ErrNullValueWarning) {
+		switch {
+		case scrapererror.IsPartialScrapeError(err):
+			// The rows read before the deadline are exported, and the error marks the set as partial.
+			partialErr = err
+		case !errors.Is(err, sqlquery.ErrNullValueWarning):
+			// A failed run still paces the next one, so it is not retried on every tick.
+			s.lastExecutionTimestamp = time.Now()
 			return pcommon.NewResource(), fmt.Errorf("sqlServerScraperHelper failed getting rows: %w", err)
+		default:
+			s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 		}
-		s.logger.Warn("problems encountered getting log rows", zap.Error(err))
 	}
 
 	var errs []error
@@ -3262,5 +3347,5 @@ func (s *sqlServerScraperHelper) recordDatabaseTopProcedure(ctx context.Context)
 	if !resourcesAdded {
 		resources = pcommon.NewResource()
 	}
-	return resources, errors.Join(errs...)
+	return resources, errors.Join(partialErr, errors.Join(errs...))
 }
