@@ -24,6 +24,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xspanlink/ottlspanlink"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/common"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/metadata"
 )
@@ -65,6 +66,7 @@ type Config struct {
 	logFunctions       map[string]ottl.Factory[*ottllog.TransformContext]
 	metricFunctions    map[string]ottl.Factory[*ottlmetric.TransformContext]
 	spanEventFunctions map[string]ottl.Factory[*ottlspanevent.TransformContext]
+	spanLinkFunctions  map[string]ottl.Factory[*ottlspanlink.TransformContext]
 	spanFunctions      map[string]ottl.Factory[*ottlspan.TransformContext]
 	profileFunctions   map[string]ottl.Factory[*ottlprofile.TransformContext]
 }
@@ -87,6 +89,7 @@ const (
 	ContextIDScope     ContextID = "scope"
 	ContextIDSpan      ContextID = "span"
 	ContextIDSpanEvent ContextID = "spanevent"
+	ContextIDSpanLink  ContextID = "spanlink"
 	ContextIDMetric    ContextID = "metric"
 	ContextIDDataPoint ContextID = "datapoint"
 	ContextIDExemplar  ContextID = "exemplar"
@@ -98,7 +101,7 @@ const (
 func (c *ContextID) UnmarshalText(text []byte) error {
 	str := ContextID(strings.ToLower(string(text)))
 	switch str {
-	case ContextIDResource, ContextIDScope, ContextIDSpan, ContextIDSpanEvent, ContextIDMetric, ContextIDDataPoint, ContextIDExemplar, ContextIDLog, ContextIDProfile:
+	case ContextIDResource, ContextIDScope, ContextIDSpan, ContextIDSpanEvent, ContextIDSpanLink, ContextIDMetric, ContextIDDataPoint, ContextIDExemplar, ContextIDLog, ContextIDProfile:
 		*c = str
 		return nil
 	default:
@@ -237,7 +240,7 @@ func (c *Config) Validate() error {
 	var errors error
 
 	if len(c.TraceStatements) > 0 {
-		pc, err := common.NewTraceParserCollection(component.TelemetrySettings{Logger: zap.NewNop()}, common.WithSpanParser(c.spanFunctions), common.WithSpanEventParser(c.spanEventFunctions), common.WithTraceCommonParsers(c.resourceFunctions, c.scopeFunctions))
+		pc, err := common.NewTraceParserCollection(component.TelemetrySettings{Logger: zap.NewNop()}, common.WithSpanParser(c.spanFunctions), common.WithSpanEventParser(c.spanEventFunctions), common.WithSpanLinkParser(c.spanLinkFunctions), common.WithTraceCommonParsers(c.resourceFunctions, c.scopeFunctions))
 		if err != nil {
 			return err
 		}

@@ -4253,3 +4253,66 @@ func Test_parseValueExpression_mapKeys(t *testing.T) {
 		})
 	}
 }
+
+func Test_Parser_experimentalContextFeatureGate(t *testing.T) {
+	type mockSetArguments[K any] struct {
+		Target Setter[K]
+		Value  Getter[K]
+	}
+	set := NewFactory("set", &mockSetArguments[any]{}, func(_ FunctionContext, _ Arguments) (ExprFunc[any], error) {
+		return func(context.Context, any) (any, error) { return nil, nil }, nil
+	})
+
+	newParser := func(t *testing.T, opts ...Option[any]) (Parser[any], *observer.ObservedLogs) {
+		core, logs := observer.New(zap.WarnLevel)
+		settings := componenttest.NewNopTelemetrySettings()
+		settings.Logger = zap.New(core)
+		p, err := NewParser(
+			CreateFactoryMap[any](set),
+			testParsePath[any],
+			settings,
+			append([]Option[any]{WithEnumParser[any](testParseEnum)}, opts...)...,
+		)
+		require.NoError(t, err)
+		return p, logs
+	}
+
+	parsers := map[string]func(p *Parser[any]) error{
+		"ParseStatements":       func(p *Parser[any]) error { _, err := p.ParseStatements([]string{`set(name, "a")`}); return err },
+		"ParseStatement":        func(p *Parser[any]) error { _, err := p.ParseStatement(`set(name, "a")`); return err },
+		"ParseConditions":       func(p *Parser[any]) error { _, err := p.ParseConditions([]string{`name == "a"`}); return err },
+		"ParseCondition":        func(p *Parser[any]) error { _, err := p.ParseCondition(`name == "a"`); return err },
+		"ParseValueExpressions": func(p *Parser[any]) error { _, err := p.ParseValueExpressions([]string{`"a"`}); return err },
+		"ParseValueExpression":  func(p *Parser[any]) error { _, err := p.ParseValueExpression(`"a"`); return err },
+	}
+
+	for name, parse := range parsers {
+		t.Run(name+" disabled", func(t *testing.T) {
+			defer testutil.SetFeatureGateForTest(t, metadata.PkgOttlContextsEnableExperimentalFeatureGate, false)()
+			p, logs := newParser(t, WithExperimentalContext[any]("exp"))
+			err := parse(&p)
+			require.Error(t, err)
+			assert.ErrorContains(t, err, fmt.Sprintf(
+				"context %q is experimental and requires the %#q feature gate to be enabled",
+				"exp",
+				metadata.PkgOttlContextsEnableExperimentalFeatureGate.ID(),
+			))
+			assert.Zero(t, logs.Len())
+		})
+		t.Run(name+" enabled", func(t *testing.T) {
+			defer testutil.SetFeatureGateForTest(t, metadata.PkgOttlContextsEnableExperimentalFeatureGate, true)()
+			p, logs := newParser(t, WithExperimentalContext[any]("exp"))
+			require.NoError(t, parse(&p))
+			warns := logs.FilterLevelExact(zap.WarnLevel).All()
+			require.Len(t, warns, 1)
+			assert.Contains(t, warns[0].Message, "experimental context")
+			assert.Equal(t, "exp", warns[0].ContextMap()["context"])
+		})
+		t.Run(name+" non-experimental context ignores gate", func(t *testing.T) {
+			defer testutil.SetFeatureGateForTest(t, metadata.PkgOttlContextsEnableExperimentalFeatureGate, false)()
+			p, logs := newParser(t)
+			require.NoError(t, parse(&p))
+			assert.Zero(t, logs.Len())
+		})
+	}
+}
