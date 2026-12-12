@@ -4,13 +4,41 @@
 package batch_test
 
 import (
+	"bytes"
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/config/configcompression"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/awskinesisexporter/internal/batch"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
+
+func TestCompressedRecordSizeError(t *testing.T) {
+	t.Parallel()
+
+	raw := bytes.Repeat([]byte("private record contents"), 1000)
+	writer, err := xcompression.NewWriterFactory().NewWriter(
+		configcompression.TypeGzip,
+		configcompression.CompressionParams{Level: configcompression.DefaultCompressionLevel},
+	)
+	require.NoError(t, err)
+	var encoded bytes.Buffer
+	_, err = writer.CompressBytes(&encoded, raw)
+	require.NoError(t, err)
+	require.Less(t, encoded.Len(), len(raw))
+
+	limit := encoded.Len() - 1
+	b := batch.New(batch.WithCompressionWriter(writer), batch.WithMaxRecordSize(limit))
+	err = b.AddRecord(raw, "private-partition-key")
+	require.ErrorIs(t, err, batch.ErrRecordLength)
+	assert.True(t, consumererror.IsPermanent(err))
+	assert.EqualError(t, err, fmt.Sprintf("%s: encoded_size=%d bytes, max_record_size=%d bytes", batch.ErrRecordLength, encoded.Len(), limit))
+}
 
 func TestBatchingMessages(t *testing.T) {
 	t.Parallel()
