@@ -1,0 +1,81 @@
+resourceLogs:
+  - resource:
+      attributes:
+        - key: cloud.provider
+          value:
+            stringValue: azure
+        - key: cloudevents.event_source
+          value:
+            stringValue: azure.resource.log
+        - key: cloud.resource_id
+          value:
+            stringValue: /subscriptions/aaaa0a0a-bb1b-cc2c-dd3d-eeeeee4e4e4e/resourcegroups/rg-001/providers/microsoft.insights/components/appi1
+        - key: azure.tenant.id
+          value:
+            stringValue: 00000000-0000-0000-0000-000000000001
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: azure.category
+                value:
+                  stringValue: AppTraces
+              - key: azure.operation.name
+                value:
+                  stringValue: POST /process
+              - key: Category
+                value:
+                  stringValue: Worker
+              - key: RequestId
+                value:
+                  stringValue: "42"
+              - key: AppRoleInstance
+                value:
+                  stringValue: worker-0
+              - key: OperationId
+                value:
+                  stringValue: 2ad25f23760aebd3dcc3791d6ecf140e
+              - key: AppVersion
+                value:
+                  stringValue: 1.0.0
+              - key: AppRoleName
+                value:
+                  stringValue: worker
+              - key: _BilledSize
+                value:
+                  intValue: "512"
+              - key: ParentId
+                value:
+                  stringValue: d5096a85972c6cb3
+              - key: SDKVersion
+                value:
+                  stringValue: dotnetiso:1.0.0
+              - key: ItemCount
+                value:
+                  intValue: "1"
+            body:
+              stringValue: Processed request 42
+            severityNumber: 9
+            severityText: Information
+            timeUnixNano: "1796859067123456700"
+          - attributes:
+              - key: azure.category
+                value:
+                  stringValue: AppEvents
+              - key: OrderId
+                value:
+                  stringValue: "7"
+              - key: AppRoleName
+                value:
+                  stringValue: worker
+              - key: Name
+                value:
+                  stringValue: OrderPlaced
+            body: {}
+            timeUnixNano: "1796859068000000000"
+        scope:
+          attributes:
+            - key: encoding.format
+              value:
+                stringValue: azure.generic
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension
+          version: test-version

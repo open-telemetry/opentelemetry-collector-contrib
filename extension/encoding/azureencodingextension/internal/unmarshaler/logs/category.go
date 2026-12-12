@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 
 	jsoniter "github.com/json-iterator/go"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -108,7 +111,7 @@ const (
 	attributeAzureRequestDuration = "azure.request.duration"
 )
 
-var errNoTimestamp = errors.New("no valid time fields are set on Log record ('time' or 'timestamp')")
+var errNoTimestamp = errors.New("no valid time fields are set on Log record ('time', 'timestamp' or 'TimeGenerated')")
 
 // azureLogRecord is a common interface for all category-specific structures
 type azureLogRecord interface {
@@ -124,9 +127,11 @@ type azureLogRecord interface {
 // This schema are applicable to most Resource Logs and
 // can be extended with additional fields for specific Log Categories
 type azureLogRecordBase struct {
-	Time              string       `json:"time"`      // most Categories use this field for timestamp
-	TimeStamp         string       `json:"timestamp"` // some Categories use this field for timestamp
+	Time              string       `json:"time"`          // most Categories use this field for timestamp
+	TimeStamp         string       `json:"timestamp"`     // some Categories use this field for timestamp
+	TimeGenerated     any          `json:"TimeGenerated"` // Log Analytics workspace data export, used when it is a string
 	ResourceID        string       `json:"resourceId"`
+	ResourceIDExport  any          `json:"_ResourceId"` // Log Analytics workspace data export, used when it is a string
 	TenantID          string       `json:"tenantId"`
 	OperationName     string       `json:"operationName"`
 	OperationVersion  *string      `json:"operationVersion"`
@@ -143,24 +148,30 @@ type azureLogRecordBase struct {
 // GetResource returns resource attributes for the parsed Log Record
 // As for now it includes ResourceID, TenantID and Location
 func (r *azureLogRecordBase) GetResource() logsResourceAttributes {
+	resourceID := r.ResourceID
+	if resourceID == "" {
+		resourceID, _ = r.ResourceIDExport.(string)
+	}
 	return logsResourceAttributes{
-		ResourceID: r.ResourceID,
+		ResourceID: resourceID,
 		TenantID:   r.TenantID,
 		Location:   r.Location,
 	}
 }
 
-// GetTimestamp tries to parse timestamp from either `time` or `timestamp` fields
+// GetTimestamp tries to parse timestamp from `time`, `timestamp` or `TimeGenerated` fields
 // using provided list of time formats.
-// If both fields are empty (undefined), or parsing failed - return an error
+// If all fields are empty (undefined), or parsing failed - return an error
 func (r *azureLogRecordBase) GetTimestamp(formats ...string) (pcommon.Timestamp, error) {
-	if r.Time == "" && r.TimeStamp == "" {
-		return pcommon.Timestamp(0), errNoTimestamp
-	}
-
 	time := r.Time
 	if time == "" {
 		time = r.TimeStamp
+	}
+	if time == "" {
+		time, _ = r.TimeGenerated.(string)
+	}
+	if time == "" {
+		return pcommon.Timestamp(0), errNoTimestamp
 	}
 
 	nanos, err := unmarshaler.AsTimestamp(time, formats...)
@@ -216,13 +227,142 @@ func (*azureLogRecordBase) PutProperties(_ pcommon.Map, _ pcommon.Value) error {
 // as-is to the attributes.
 // Identity is not handled for unknown categories - each known category handles
 // its own identity structure with a typed struct.
+// It also covers Azure Monitor table records, like the Application Insights tables
+// (AppTraces, AppEvents, ...), which carry their columns at the top level.
 type azureLogRecordGeneric struct {
 	azureLogRecordBase
 
-	Properties json.RawMessage `json:"properties"`
+	Message       any             `json:"Message"`
+	SeverityLevel any             `json:"SeverityLevel"` // Application Insights, 0 (Verbose) to 4 (Critical)
+	Properties    json.RawMessage `json:"properties"`
+
+	// top level fields outside the common schema, kept as attributes
+	columns map[string]any
 }
 
-func (r *azureLogRecordGeneric) PutProperties(attrs pcommon.Map, body pcommon.Value) error {
+// genericKnownFields are the lowercased top level fields that are mapped elsewhere
+var genericKnownFields = map[string]bool{
+	"time": true, "timestamp": true, "timegenerated": true, "resourceid": true, "_resourceid": true,
+	"tenantid": true, "operationname": true, "operationversion": true, "resulttype": true,
+	"resultsignature": true, "resultdescription": true, "calleripaddress": true, "correlationid": true,
+	"level": true, "location": true, "category": true, "type": true, "identity": true,
+	"message": true, "properties": true,
+}
+
+var genericColumnsJSON = jsoniter.Config{UseNumber: true}.Froze()
+
+// GetLevel uses `Level` when it is set, and `SeverityLevel` otherwise
+func (r *azureLogRecordGeneric) GetLevel() (plog.SeverityNumber, string, bool) {
+	if r.Level != nil {
+		return r.azureLogRecordBase.GetLevel()
+	}
+	if severity, name, ok := r.appInsightsSeverity(); ok {
+		return severity, name, true
+	}
+	return r.azureLogRecordBase.GetLevel()
+}
+
+func (r *azureLogRecordGeneric) appInsightsSeverity() (plog.SeverityNumber, string, bool) {
+	var level string
+	switch v := r.SeverityLevel.(type) {
+	case float64:
+		level = strconv.FormatFloat(v, 'f', -1, 64)
+	case string:
+		level = strings.TrimSpace(v)
+	default:
+		return plog.SeverityNumberUnspecified, "", false
+	}
+	switch level {
+	case "0":
+		return plog.SeverityNumberDebug, "Verbose", true
+	case "1":
+		return plog.SeverityNumberInfo, "Information", true
+	case "2":
+		return plog.SeverityNumberWarn, "Warning", true
+	case "3":
+		return plog.SeverityNumberError, "Error", true
+	case "4":
+		return plog.SeverityNumberFatal, "Critical", true
+	default:
+		return plog.SeverityNumberUnspecified, "", false
+	}
+}
+
+func (r *azureLogRecordGeneric) PutCommonAttributes(attrs pcommon.Map, body pcommon.Value) {
+	r.azureLogRecordBase.PutCommonAttributes(attrs, body)
+	if r.Message != nil {
+		putRawValue(body, r.Message)
+	}
+}
+
+// putColumns puts top level fields outside the common schema into attributes.
+// A field whose name is already taken is dropped and reported in the returned error
+func (r *azureLogRecordGeneric) putColumns(attrs pcommon.Map) error {
+	_, _, severityMapped := r.appInsightsSeverity()
+	severityMapped = severityMapped && r.Level == nil
+	_, durationMapped := attrs.Get(attributeAzureOperationDuration)
+	var dropped []string
+	for name, value := range r.columns {
+		lowercaseName := strings.ToLower(name)
+		if genericKnownFields[lowercaseName] ||
+			(lowercaseName == "severitylevel" && severityMapped) ||
+			(lowercaseName == "durationms" && durationMapped) {
+			continue
+		}
+		if _, exists := attrs.Get(name); exists {
+			dropped = append(dropped, name)
+			continue
+		}
+		putRawValue(attrs.PutEmpty(name), value)
+	}
+	if len(dropped) > 0 {
+		slices.Sort(dropped)
+		return fmt.Errorf("dropped top level fields with the same name as an existing attribute: %s", strings.Join(dropped, ", "))
+	}
+	return nil
+}
+
+func putRawValue(dest pcommon.Value, value any) {
+	if err := dest.FromRaw(rawJSONValue(value)); err != nil {
+		dest.SetStr(fmt.Sprintf("%v", value))
+	}
+}
+
+// rawJSONValue converts json.Number values, which pcommon.Value.FromRaw does not accept
+func rawJSONValue(value any) any {
+	switch v := value.(type) {
+	case json.Number:
+		if i, err := v.Int64(); err == nil {
+			return i
+		}
+		if !strings.ContainsAny(v.String(), ".eE") {
+			// an integer outside the int64 range, kept as is instead of rounded
+			return v.String()
+		}
+		if f, err := v.Float64(); err == nil {
+			return f
+		}
+		return v.String()
+	case map[string]any:
+		converted := make(map[string]any, len(v))
+		for key, item := range v {
+			converted[key] = rawJSONValue(item)
+		}
+		return converted
+	case []any:
+		converted := make([]any, len(v))
+		for i, item := range v {
+			converted[i] = rawJSONValue(item)
+		}
+		return converted
+	default:
+		return v
+	}
+}
+
+func (r *azureLogRecordGeneric) PutProperties(attrs pcommon.Map, body pcommon.Value) (err error) {
+	defer func() { err = errors.Join(err, r.putColumns(attrs)) }()
+
 	var properties map[string]any
 
 	if len(r.Properties) == 0 {
@@ -350,6 +490,11 @@ func processLogRecord(logCategory string, record []byte) (azureLogRecord, error)
 	// see https://github.com/goccy/go-json/issues/470
 	if err := jsoniter.ConfigFastest.Unmarshal(record, parsed); err != nil {
 		return nil, fmt.Errorf("JSON parse failed: %w", err)
+	}
+	if generic, ok := parsed.(*azureLogRecordGeneric); ok {
+		if err := genericColumnsJSON.Unmarshal(record, &generic.columns); err != nil {
+			return nil, fmt.Errorf("JSON parse failed: %w", err)
+		}
 	}
 
 	return parsed, nil
