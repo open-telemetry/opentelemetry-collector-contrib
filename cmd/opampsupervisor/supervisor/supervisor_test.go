@@ -301,6 +301,10 @@ func TestSupervisorStartRestoresRemoteConfigStatus(t *testing.T) {
 					Status:               protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED,
 				}
 			}
+			useLocal := tt.rollback && !tt.lastWorking && want.GetStatus() == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED
+			if useLocal {
+				cfg.Agent.ConfigFiles = []string{"testdata/local_config1.yaml"}
+			}
 			for restart := range 2 {
 				endpoint, messages := newConfigStatusTestServer(t)
 				cfg.Server.Endpoint = endpoint
@@ -340,10 +344,14 @@ func TestSupervisorStartRestoresRemoteConfigStatus(t *testing.T) {
 					if !tt.noRemote && !tt.empty {
 						data, readErr := os.ReadFile(s.agentConfigFilePath())
 						require.NoError(t, readErr)
-						if tt.rollback && tt.lastWorking {
+						switch {
+						case useLocal:
+							require.Contains(t, string(data), "journald:")
+							require.NotContains(t, string(data), "nop/H1")
+						case tt.rollback && tt.lastWorking:
 							require.Contains(t, string(data), "nop/working")
 							require.NotContains(t, string(data), "nop/H1")
-						} else {
+						default:
 							require.Contains(t, string(data), "nop/H1")
 						}
 					}
@@ -5299,4 +5307,54 @@ service:
 		gotConfig := strings.ReplaceAll(cfgState.mergedConfig, "\r\n", "\n")
 		require.Equal(t, expectedMergedConfigMulti, gotConfig)
 	})
+}
+
+func TestRestoreLocalConfigAfterFirstRemoteConfigFails(t *testing.T) {
+	s := newComposeMergedConfigTestSupervisor(t, "", false)
+	s.config.Agent.AutomaticConfigRollback = true
+	var err error
+	s.persistentState, err = loadOrCreatePersistentState(s.persistentStateFilePath(), "", zap.NewNop())
+	require.NoError(t, err)
+	var reportedStatus *protobufs.RemoteConfigStatus
+	s.opampClient = &mockOpAMPClient{
+		setRemoteConfigStatusFunc: func(status *protobufs.RemoteConfigStatus) error {
+			reportedStatus = status
+			return nil
+		},
+	}
+
+	require.NoError(t, s.loadAndWriteInitialMergedConfig())
+	localConfig, err := os.ReadFile(s.agentConfigFilePath())
+	require.NoError(t, err)
+	require.NotEmpty(t, localConfig)
+
+	candidate := &protobufs.AgentRemoteConfig{
+		ConfigHash: []byte("first-remote-config"),
+		Config: &protobufs.AgentConfigMap{
+			ConfigMap: map[string]*protobufs.AgentConfigObject{
+				"": {Body: []byte("receivers:\n  nop/remote: {}\n")},
+			},
+		},
+	}
+	require.True(t, s.processRemoteConfigMessage(t.Context(), candidate))
+	require.NoError(t, s.writeAgentConfig())
+	candidateConfig, err := os.ReadFile(s.agentConfigFilePath())
+	require.NoError(t, err)
+	require.NotEqual(t, localConfig, candidateConfig)
+
+	const failed = protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED
+	require.False(t, s.reportActiveConfigStatus(failed, "collector exited"))
+	require.True(t, s.restoreLastWorkingRemoteConfig())
+	require.Len(t, s.hasNewConfig, 1)
+	restoredConfig, err := os.ReadFile(s.agentConfigFilePath())
+	require.NoError(t, err)
+	require.Equal(t, localConfig, restoredConfig)
+	require.Equal(t, string(localConfig), s.cfgState.Load().(*configState).mergedConfig)
+	require.Nil(t, s.remoteConfig.Load())
+	require.False(t, s.restoreLastWorkingRemoteConfig(), "do not restore the same local config again")
+
+	s.reportActiveConfigStatus(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED, "")
+	require.Equal(t, failed, reportedStatus.GetStatus())
+	require.Equal(t, candidate.ConfigHash, reportedStatus.GetLastRemoteConfigHash())
+	require.Equal(t, failed, s.persistentState.GetLastRemoteConfigStatus().GetStatus())
 }

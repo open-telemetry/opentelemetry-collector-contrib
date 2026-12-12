@@ -1643,7 +1643,7 @@ func (s *Supervisor) remoteConfigForStartup(lastReceivedRemoteConfig *protobufs.
 
 	lastWorkingRemoteConfig := s.lastWorkingRemoteConfig.Load()
 	if lastWorkingRemoteConfig == nil {
-		return lastReceivedRemoteConfig
+		return nil
 	}
 
 	s.usingLastWorkingRemoteConfig.Store(true)
@@ -1669,8 +1669,8 @@ func (s *Supervisor) restoreLastWorkingRemoteConfig() bool {
 }
 
 // composeWithLastWorkingRemoteConfig composes the Collector configuration
-// with the last working remote config if it is available and automatic
-// rollback is enabled.
+// with the last working remote config, or with the local configuration
+// when the active remote config is the first one to fail.
 func (s *Supervisor) composeWithLastWorkingRemoteConfig() (bool, error) {
 	if !s.config.Agent.AutomaticConfigRollback {
 		return false, nil
@@ -1683,22 +1683,24 @@ func (s *Supervisor) composeWithLastWorkingRemoteConfig() (bool, error) {
 		return false, nil
 	}
 
-	lastWorkingRemoteConfig := s.lastWorkingRemoteConfig.Load()
-	if lastWorkingRemoteConfig == nil {
+	rollbackRemoteConfig := s.lastWorkingRemoteConfig.Load()
+	if rollbackRemoteConfig == nil && s.remoteConfig.Load() == nil {
 		return false, nil
 	}
+	if rollbackRemoteConfig != nil {
+		rollbackRemoteConfig = proto.Clone(rollbackRemoteConfig).(*protobufs.AgentRemoteConfig)
+	}
 
-	clonedConfig := proto.Clone(lastWorkingRemoteConfig).(*protobufs.AgentRemoteConfig)
-	if _, err := s.composeMergedConfig(clonedConfig); err != nil {
-		return false, fmt.Errorf("compose last working remote config: %w", err)
+	if _, err := s.composeMergedConfig(rollbackRemoteConfig); err != nil {
+		return false, fmt.Errorf("compose rollback config: %w", err)
 	}
 
 	if err := s.writeAgentConfig(); err != nil {
-		return false, fmt.Errorf("write last working remote config: %w", err)
+		return false, fmt.Errorf("write rollback config: %w", err)
 	}
 
-	s.remoteConfig.Store(clonedConfig)
-	s.usingLastWorkingRemoteConfig.Store(true)
+	s.remoteConfig.Store(rollbackRemoteConfig)
+	s.usingLastWorkingRemoteConfig.Store(rollbackRemoteConfig != nil)
 
 	return true, nil
 }
@@ -2566,6 +2568,11 @@ func (s *Supervisor) saveAndReportConfigStatus(status protobufs.RemoteConfigStat
 		return
 	}
 	remoteConfig := s.remoteConfig.Load()
+	// Preserve the failed remote config status when running the local config.
+	if s.config.Agent.AutomaticConfigRollback && remoteConfig == nil &&
+		s.persistentState.GetLastRemoteConfigStatus().GetStatus() == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED {
+		return
+	}
 	rcs := &protobufs.RemoteConfigStatus{
 		LastRemoteConfigHash: remoteConfig.GetConfigHash(),
 		Status:               status,
