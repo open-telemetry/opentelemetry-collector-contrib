@@ -35,18 +35,24 @@ func compareDocument(expected *document, actual *snapshot) error {
 		errs = append(errs, err)
 	}
 	matched := make([]bool, len(actual.Resources))
+	pairs, diffs := pairItems(len(expected.Resources), len(actual.Resources),
+		func(e int) bool {
+			return plainAttributes(expected.Resources[e].Attributes, expected.Resources[e].AttributeMode)
+		},
+		func(e, a int) bool {
+			return compareAttributes(expected.Resources[e].Attributes, actual.Resources[a].Attributes, expected.Resources[e].AttributeMode) == nil
+		},
+		func(e, a int) error { return compareResource(expected.Resources[e], actual.Resources[a]) })
 
-	for _, er := range expected.Resources {
-		idx := findMatchingAttributes(er.Attributes, er.AttributeMode, matched, len(actual.Resources), func(i int) map[string]any {
-			return actual.Resources[i].Attributes
-		})
+	for e, er := range expected.Resources {
+		idx := pairs[e]
 		if idx < 0 {
 			errs = append(errs, fmt.Errorf("missing expected resource: %v", er.Attributes))
 			continue
 		}
 		matched[idx] = true
-		if err := compareResource(er, actual.Resources[idx]); err != nil {
-			errs = append(errs, fmt.Errorf("resource %v: %w", er.Attributes, err))
+		if diffs[e] != nil {
+			errs = append(errs, fmt.Errorf("resource %v: %w", er.Attributes, diffs[e]))
 		}
 	}
 	// Under /include, actual resources with no expected counterpart are allowed.
@@ -66,16 +72,23 @@ func compareResource(expected resourceAssertion, actual resourceSnapshot) error 
 		errs = append(errs, err)
 	}
 	matched := make([]bool, len(actual.Scopes))
+	pairs, diffs := pairItems(len(expected.Scopes), len(actual.Scopes),
+		func(e int) bool { return expected.Scopes[e].Version.op == matchExact },
+		func(e, a int) bool {
+			return expected.Scopes[e].Name == actual.Scopes[a].Name &&
+				matchVersion(expected.Scopes[e].Version, actual.Scopes[a].Version) == nil
+		},
+		func(e, a int) error { return compareScope(expected.Scopes[e], actual.Scopes[a]) })
 
-	for _, es := range expected.Scopes {
-		idx := findMatchingScope(es, matched, actual.Scopes)
+	for e, es := range expected.Scopes {
+		idx := pairs[e]
 		if idx < 0 {
 			errs = append(errs, fmt.Errorf("missing expected scope %s", scopeIdentityString(es)))
 			continue
 		}
 		matched[idx] = true
-		if err := compareScope(es, actual.Scopes[idx]); err != nil {
-			errs = append(errs, fmt.Errorf("scope %s: %w", scopeIdentityString(es), err))
+		if diffs[e] != nil {
+			errs = append(errs, fmt.Errorf("scope %s: %w", scopeIdentityString(es), diffs[e]))
 		}
 	}
 	if expected.ScopesMatch.mode == collectionModeExact {
@@ -86,22 +99,6 @@ func compareResource(expected resourceAssertion, actual resourceSnapshot) error 
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// findMatchingScope returns the first unmatched index whose scope satisfies the
-// expected name and version matcher, or -1 if none do.
-func findMatchingScope(expected scopeAssertion, matched []bool, actual []scopeSnapshot) int {
-	for i := range actual {
-		if matched[i] {
-			continue
-		}
-
-		if expected.Name == actual[i].Name &&
-			matchVersion(expected.Version, actual[i].Version) == nil {
-			return i
-		}
-	}
-	return -1
 }
 
 func matchVersion(m versionMatcher, actual string) error {
@@ -208,20 +205,24 @@ func compareDatapoints(expected []datapointAssertion, mode collectionMode, actua
 	matched := make([]bool, len(actual))
 	var missing, unexpected []string
 	var valErrs []error
+	pairs, diffs := pairItems(len(expected), len(actual),
+		func(e int) bool { return plainAttributes(expected[e].Attributes, expected[e].AttributeMode) },
+		func(e, a int) bool {
+			return compareAttributes(expected[e].Attributes, actual[a].Attributes, expected[e].AttributeMode) == nil
+		},
+		func(e, a int) error { return compareDatapointValues(expected[e], actual[a]) })
 
 	for i := range expected {
 		edp := &expected[i]
-		idx := findMatchingAttributes(edp.Attributes, edp.AttributeMode, matched, len(actual), func(k int) map[string]any {
-			return actual[k].Attributes
-		})
+		idx := pairs[i]
 		if idx < 0 {
 			missing = append(missing, canonKey(edp.Attributes))
 			continue
 		}
 		matched[idx] = true
 
-		if err := compareDatapointValues(*edp, actual[idx]); err != nil {
-			valErrs = append(valErrs, fmt.Errorf("datapoint %s: %w", canonKey(edp.Attributes), err))
+		if diffs[i] != nil {
+			valErrs = append(valErrs, fmt.Errorf("datapoint %s: %w", canonKey(edp.Attributes), diffs[i]))
 		}
 	}
 	if mode == collectionModeExact {
@@ -351,18 +352,20 @@ func compareValueConstraints(constraints []numericValueConstraint, actual datapo
 	return errors.Join(errs...)
 }
 
-// findMatchingAttributes returns the first unmatched index whose attributes
-// satisfy the expected attribute map, or -1 if none do.
-func findMatchingAttributes(expected map[string]any, mode attributeMode, matched []bool, n int, attrsAt func(int) map[string]any) int {
-	for i := range n {
-		if matched[i] {
-			continue
+// plainAttributes reports whether an expected attribute map can match only one actual item: exact, with no operators.
+func plainAttributes(expected map[string]any, mode attributeMode) bool {
+	if mode != attributeModeExact {
+		return false
+	}
+	for key := range expected {
+		if strings.HasSuffix(key, "/exists") || strings.HasSuffix(key, "/regex") {
+			return false
 		}
-		if compareAttributes(expected, attrsAt(i), mode) == nil {
-			return i
+		if _, _, numeric := cutNumericAttributeKey(key); numeric {
+			return false
 		}
 	}
-	return -1
+	return true
 }
 
 func compareAttributes(expected, actual map[string]any, mode attributeMode) error {
