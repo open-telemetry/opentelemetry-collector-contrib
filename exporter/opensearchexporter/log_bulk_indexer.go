@@ -25,7 +25,7 @@ type logBulkIndexer struct {
 	bulkIndexer         opensearchutil.BulkIndexer
 }
 
-func newLogBulkIndexer(bulkAction string, model mappingModel, pipeline string, documentIDAttribute string) *logBulkIndexer {
+func newLogBulkIndexer(bulkAction string, model mappingModel, pipeline, documentIDAttribute string) *logBulkIndexer {
 	return &logBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, documentIDAttribute: documentIDAttribute, model: model, errs: nil, bulkIndexer: nil}
 }
 
@@ -86,7 +86,7 @@ func (lbi *logBulkIndexer) submit(ctx context.Context, ld plog.Logs, ir *indexRe
 	}
 }
 
-func (lbi *logBulkIndexer) processItem(ctx context.Context, indexName string, docID string, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, logRecord plog.LogRecord) {
+func (lbi *logBulkIndexer) processItem(ctx context.Context, indexName, docID string, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, logRecord plog.LogRecord) {
 	payload, err := lbi.model.encodeLog(resource, scope, scopeSchemaURL, logRecord)
 	if err != nil {
 		lbi.appendPermanentError(err)
@@ -135,7 +135,7 @@ func (lbi *logBulkIndexer) processItemFailure(resp opensearchapi.BulkRespItem, i
 	}
 }
 
-func (lbi *logBulkIndexer) newBulkIndexerItem(document []byte, indexName string, docID string) opensearchutil.BulkIndexerItem {
+func (lbi *logBulkIndexer) newBulkIndexerItem(document []byte, indexName, docID string) opensearchutil.BulkIndexerItem {
 	action := lbi.bulkAction
 	var body *bytes.Reader
 	switch action {

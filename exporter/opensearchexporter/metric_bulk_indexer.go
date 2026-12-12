@@ -26,7 +26,7 @@ type metricBulkIndexer struct {
 	bulkIndexer         opensearchutil.BulkIndexer
 }
 
-func newMetricBulkIndexer(bulkAction string, model mappingModel, pipeline string, documentIDAttribute string) *metricBulkIndexer {
+func newMetricBulkIndexer(bulkAction string, model mappingModel, pipeline, documentIDAttribute string) *metricBulkIndexer {
 	return &metricBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, documentIDAttribute: documentIDAttribute, model: model, errs: nil, bulkIndexer: nil}
 }
 
@@ -260,7 +260,7 @@ func isRetryableError(err error) bool {
 	return errors.As(err, &netErr)
 }
 
-func (mbi *metricBulkIndexer) newBulkIndexerItem(document []byte, indexName string, docID string) opensearchutil.BulkIndexerItem {
+func (mbi *metricBulkIndexer) newBulkIndexerItem(document []byte, indexName, docID string) opensearchutil.BulkIndexerItem {
 	action := mbi.bulkAction
 	var body *bytes.Reader
 	switch action {

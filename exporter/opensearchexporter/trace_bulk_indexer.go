@@ -27,7 +27,7 @@ type traceBulkIndexer struct {
 	bulkIndexer         opensearchutil.BulkIndexer
 }
 
-func newTraceBulkIndexer(bulkAction string, model mappingModel, pipeline string, documentIDAttribute string) *traceBulkIndexer {
+func newTraceBulkIndexer(bulkAction string, model mappingModel, pipeline, documentIDAttribute string) *traceBulkIndexer {
 	return &traceBulkIndexer{bulkAction: bulkAction, pipeline: pipeline, documentIDAttribute: documentIDAttribute, model: model, errs: nil, bulkIndexer: nil}
 }
 
@@ -88,7 +88,7 @@ func (tbi *traceBulkIndexer) submit(ctx context.Context, td ptrace.Traces, ir *i
 	}
 }
 
-func (tbi *traceBulkIndexer) processItem(ctx context.Context, indexName string, docID string, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, span ptrace.Span) {
+func (tbi *traceBulkIndexer) processItem(ctx context.Context, indexName, docID string, resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, span ptrace.Span) {
 	payload, err := tbi.model.encodeTrace(resource, scope, scopeSchemaURL, span)
 	if err != nil {
 		tbi.appendPermanentError(err)
@@ -156,7 +156,7 @@ func shouldRetryEvent(status int) bool {
 	return slices.Contains(retryOnStatus, status)
 }
 
-func (tbi *traceBulkIndexer) newBulkIndexerItem(document []byte, indexName string, docID string) opensearchutil.BulkIndexerItem {
+func (tbi *traceBulkIndexer) newBulkIndexerItem(document []byte, indexName, docID string) opensearchutil.BulkIndexerItem {
 	action := tbi.bulkAction
 	var body *bytes.Reader
 	switch action {
