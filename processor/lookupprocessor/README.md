@@ -149,10 +149,10 @@ Lookups are evaluated per record. When writing to resource attributes, later rec
 
 ## Built-in Sources
 
-- [noop](internal/source/noop/README.md) - No-operation source for testing
-- [yaml](internal/source/yaml/README.md) - Key-value mappings from YAML files (optional periodic reload)
-- [csv](internal/source/csv/README.md) - Key-value mappings from CSV files, with or without a header (optional periodic reload)
-- [dns](internal/source/dns/README.md) - DNS lookups with caching
+- [noop](source/noop/README.md) - No-operation source for testing
+- [yaml](source/yaml/README.md) - Key-value mappings from YAML files (optional periodic reload)
+- [csv](source/csv/README.md) - Key-value mappings from CSV files, with or without a header (optional periodic reload)
+- [dns](source/dns/README.md) - DNS lookups with caching
 
 ## Caching
 
@@ -225,6 +225,20 @@ import (
 
 factories.Processors[lookupprocessor.Type] = lookupprocessor.NewFactoryWithOptions(
     lookupprocessor.WithSources(httplookup.NewFactory()),
+)
+```
+
+The built-in sources are public packages under `source/`, so a subset of them can be registered alongside custom sources:
+
+```go
+import (
+    "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor"
+    "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/yaml"
+    "github.com/example/httplookup"
+)
+
+factories.Processors[lookupprocessor.Type] = lookupprocessor.NewFactoryWithOptions(
+    lookupprocessor.WithSources(yaml.NewFactory(), httplookup.NewFactory()),
 )
 ```
 
