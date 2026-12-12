@@ -64,10 +64,19 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 			}
 		}
 	}
-	if cleanURL, err := url.Parse(cfg.AuthAPI); err != nil {
-		cfg.AuthAPI = cleanURL.String()
-	} else {
-		return err
+	if cfg.AuthAPI != "" {
+		// "host:port" parses with "host" as the scheme, so look for "://" instead.
+		if !strings.Contains(cfg.AuthAPI, "://") {
+			cfg.AuthAPI = "https://" + cfg.AuthAPI
+		}
+		cleanURL, err := url.Parse(cfg.AuthAPI)
+		if err != nil {
+			return fmt.Errorf("invalid auth_api: %w", err)
+		}
+		if cleanURL.Scheme != "http" && cleanURL.Scheme != "https" {
+			return fmt.Errorf("invalid auth_api: scheme must be http or https, got %q", cleanURL.Scheme)
+		}
+		cfg.AuthAPI = strings.TrimRight(cleanURL.String(), "/")
 	}
 
 	return nil
