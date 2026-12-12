@@ -60,6 +60,9 @@ type franzConsumer struct {
 	started        chan struct{}
 	consumerClosed chan struct{}
 	closing        chan struct{}
+	// leaving is set once Shutdown drained the partitions and closes the
+	// client, so the revoke of that close does not drain again.
+	leaving atomic.Bool
 
 	client      *kgo.Client
 	obsrecv     *receiverhelper.ObsReport
@@ -194,11 +197,13 @@ func (c *franzConsumer) storeAssignmentSnapshot() {
 	assignments := make([]*pc, 0, len(c.assignments))
 	for _, partitionAssignment := range c.assignments {
 		// A cancelled context means the partition was lost, revoked, or hit a
-		// terminal error, so it must not be reported.
+		// terminal error, and a draining one is being revoked, so neither must
+		// be reported.
 		// Keep a terminally paused partition even though its worker cancelled
 		// the context. It is still assigned, and partition_paused reports 1
 		// for it until it is revoked.
-		if partitionAssignment.ctx.Err() == nil || partitionAssignment.paused.Load() {
+		stopping := partitionAssignment.ctx.Err() != nil || partitionAssignment.isDraining()
+		if !stopping || partitionAssignment.paused.Load() {
 			assignments = append(assignments, partitionAssignment)
 		}
 	}
@@ -457,6 +462,9 @@ func (c *franzConsumer) sendControl(control partitionControl) bool {
 		c.interruptPoll()
 	case <-control.pc.ctx.Done():
 		return false
+	case <-control.pc.draining:
+		// The revoke blocks the poll loop, and the partition is moving anyway.
+		return false
 	case <-c.closing:
 		return false
 	}
@@ -464,6 +472,8 @@ func (c *franzConsumer) sendControl(control partitionControl) bool {
 	case applied := <-control.applied:
 		return applied
 	case <-control.pc.ctx.Done():
+		return false
+	case <-control.pc.draining:
 		return false
 	case <-c.closing:
 		return false
@@ -513,7 +523,9 @@ func (c *franzConsumer) processControlLocked(control partitionControl) {
 	c.mu.RLock()
 	current := c.assignments[control.tp]
 	c.mu.RUnlock()
-	if current != control.pc || control.pc.ctx.Err() != nil {
+	// A draining partition is being revoked, so moving its fetch offset would
+	// restart a cursor for a partition this client no longer owns.
+	if current != control.pc || control.pc.ctx.Err() != nil || control.pc.isDraining() {
 		return
 	}
 
@@ -570,7 +582,7 @@ func (c *franzConsumer) Shutdown(ctx context.Context) error {
 	// Report Stopping at shutdown start.
 	c.stoppingOnce.Do(func() { c.reportStatus(componentstatus.StatusStopping) })
 
-	if !c.triggerShutdown() {
+	if !c.triggerShutdown(ctx) {
 		// Idempotent: never fail if not started.
 		// We still want to ensure Stopped is eventually emitted (consumeLoop defer handles it).
 		// However, if the loop was never started, emit Stopped here too.
@@ -588,7 +600,7 @@ func (c *franzConsumer) Shutdown(ctx context.Context) error {
 }
 
 // If it returns false, the caller should return immediately.
-func (c *franzConsumer) triggerShutdown() bool {
+func (c *franzConsumer) triggerShutdown(ctx context.Context) bool {
 	c.mu.Lock()
 	select {
 	case <-c.started:
@@ -611,6 +623,10 @@ func (c *franzConsumer) triggerShutdown() bool {
 		// Shutdown will deadlock when `franzConsumer` inevitably calls the
 		// lost/assigned callback.
 		if client != nil {
+			if c.config.PartitionProcessing.Independent {
+				c.drainBeforeClose(ctx)
+			}
+			c.leaving.Store(true)
 			client.Close()
 		}
 	}
@@ -647,6 +663,7 @@ func (c *franzConsumer) assigned(ctx context.Context, cl *kgo.Client, assigned m
 					attribute.String("topic", topic),
 					attribute.Int64("partition", int64(partition)),
 				),
+				draining: make(chan struct{}),
 			}
 			partitionConsumer.ctx, partitionConsumer.cancel = context.WithCancelCause(ctx)
 			tp := topicPartition{topic: topic, partition: partition}
@@ -680,6 +697,10 @@ func (c *franzConsumer) lost(ctx context.Context, _ *kgo.Client,
 	lost map[string][]int32, fatal bool,
 ) {
 	independent := c.config.PartitionProcessing.Independent
+	// A graceful revoke drains in independent mode, see
+	// drainPartitionConsumers. The revoke of Shutdown's close does not, because
+	// Shutdown drained before closing.
+	drain := !fatal && independent && !c.leaving.Load()
 
 	c.mu.Lock()
 	stopping := make(map[topicPartition]*pc)
@@ -697,9 +718,15 @@ func (c *franzConsumer) lost(ctx context.Context, _ *kgo.Client,
 			if !ok {
 				continue
 			}
-			pc.cancelContext(errors.New(
-				"stopping processing: partition reassigned or lost",
-			))
+			if drain {
+				// The worker starts no new calls, and the started ones may
+				// finish before the cancel after the drain below.
+				pc.startDrain()
+			} else {
+				pc.cancelContext(errors.New(
+					"stopping processing: partition reassigned or lost",
+				))
+			}
 			// A terminal pause ends with the assignment. The next owner
 			// starts unpaused, see assigned.
 			pc.paused.Store(false)
@@ -735,6 +762,10 @@ func (c *franzConsumer) lost(ctx context.Context, _ *kgo.Client,
 		return
 	}
 
+	if drain && len(stopping) > 0 {
+		c.drainPartitionConsumers(ctx, stopping)
+	}
+
 	for _, pc := range stopping {
 		pc.wg.Wait()
 	}
@@ -752,10 +783,39 @@ func (c *franzConsumer) lost(ctx context.Context, _ *kgo.Client,
 	}
 }
 
+// drainBeforeClose drains every assigned partition while the client is still
+// in the group. Close stops heartbeating before its final revoke, so a drain
+// in that revoke could outlive the session and get its commit rejected. The
+// revoke then cancels what is left and commits.
+func (c *franzConsumer) drainBeforeClose(ctx context.Context) {
+	c.mu.Lock()
+	stopping := make(map[topicPartition]*pc, len(c.assignments))
+	for tp, pc := range c.assignments {
+		pc.startDrain()
+		stopping[tp] = pc
+	}
+	c.storeAssignmentSnapshot()
+	c.mu.Unlock()
+	c.waitForPartitionConsumers(ctx, stopping)
+}
+
+// drainPartitionConsumers lets revoked workers finish the calls they started,
+// then cancels the calls still running. The finished calls mark their offsets,
+// so the commit in lost() covers them and the next owner does not consume them
+// again. The cancelled ones are consumed again by the next owner.
+func (c *franzConsumer) drainPartitionConsumers(ctx context.Context, stopping map[topicPartition]*pc) {
+	c.waitForPartitionConsumers(ctx, stopping)
+	for _, pc := range stopping {
+		pc.cancelContext(errors.New(
+			"stopping processing: partition reassigned or lost",
+		))
+	}
+}
+
 // waitForPartitionConsumers waits outside the assignment lock so assignment
-// state remains available while workers react to cancellation. The timeout
-// prevents a downstream consumer that ignores cancellation from blocking the
-// Kafka group callback indefinitely.
+// state remains available while workers stop. The session timeout keeps a
+// downstream consumer that does not return from blocking the Kafka group
+// callback or Shutdown indefinitely.
 func (c *franzConsumer) waitForPartitionConsumers(ctx context.Context, stopping map[topicPartition]*pc) {
 	workersDone := make(chan struct{})
 	go func() {
@@ -770,11 +830,13 @@ func (c *franzConsumer) waitForPartitionConsumers(ctx context.Context, stopping 
 	select {
 	case <-workersDone:
 	case <-ctx.Done():
+		c.settings.Logger.Warn("stopped waiting for partition workers",
+			zap.Int("partitions", len(stopping)),
+			zap.Error(context.Cause(ctx)))
 	case <-timer.C:
-		c.settings.Logger.Warn(
-			"partition workers did not stop before fatal loss timeout",
-			zap.Duration("timeout", c.config.ConsumerConfig.SessionTimeout),
-		)
+		c.settings.Logger.Warn("partition workers did not stop before the session timeout",
+			zap.Int("partitions", len(stopping)),
+			zap.Duration("timeout", c.config.ConsumerConfig.SessionTimeout))
 	}
 }
 
@@ -893,9 +955,20 @@ func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool,
 					zap.Error(err),
 					zap.Duration("delay", backOffDelay),
 				)
+				// On a drain, stop retrying a record that is not marked: it goes
+				// to the next owner instead of holding the drain. Marking
+				// before Consume may have marked it already, and the revoke
+				// commits past it, so that record keeps retrying until the drain
+				// ends.
+				var draining <-chan struct{}
+				if c.config.MessageMarking.After {
+					draining = pc.draining
+				}
 				select {
 				case <-pc.ctx.Done():
 					return !c.config.MessageMarking.After, context.Cause(pc.ctx)
+				case <-draining:
+					return false, err
 				case <-time.After(backOffDelay):
 					continue
 				}
