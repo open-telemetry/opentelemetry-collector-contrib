@@ -278,7 +278,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: container.cpu.shares
-            unit: "1"
+            unit: "{share}"
           - description: Number of periods with throttling active.
             name: container.cpu.throttling_data.periods
             sum:
