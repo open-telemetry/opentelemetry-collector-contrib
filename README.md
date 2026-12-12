@@ -71,7 +71,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 - [Bogdan Drutu](https://github.com/bogdandrutu), Snowflake
 - [Braydon Kains](https://github.com/braydonk), Google
 - [Christos Markou](https://github.com/ChrsMark), Elastic
-- [Dmitrii Anoshin](https://github.com/dmitryax), Splunk
+- [Dmitry Anoshin](https://github.com/dmitryax), ResolveAI
 - [Edmo Vamerlatti Costa](https://github.com/edmocosta), Elastic
 - [Evan Bradley](https://github.com/evan-bradley), Dynatrace
 - [Pablo Baeyens](https://github.com/mx-psi), DataDog

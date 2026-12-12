@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"github.com/lightstep/go-expohisto/structure"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto/structure"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/statsdreceiver/protocol"
 )
 
@@ -501,6 +502,10 @@ func (p *StatsDParser) aggregateMetric(parsedMetric statsDMetric, instrument *in
 }
 
 func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool) (statsDMetric, error) {
+	if !utf8.ValidString(line) {
+		return statsDMetric{}, fmt.Errorf("invalid UTF-8 in metric line: %q", line)
+	}
+
 	result := statsDMetric{}
 
 	nameValue, rest, foundName := strings.Cut(line, "|")
