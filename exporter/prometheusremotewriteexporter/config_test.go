@@ -87,6 +87,7 @@ func TestLoadConfig(t *testing.T) {
 				ExternalLabels:    map[string]string{"key1": "value1", "key2": "value2"},
 				ClientConfig:      confighttp.ClientConfig{},
 				HTTP:              clientConfigWithHeaders,
+				topLevelHTTPKeys:  []string{"endpoint", "headers", "tls", "write_buffer_size"},
 				//nolint:staticcheck // test deprecated field
 				ResourceToTelemetrySettings: resourcetotelemetry.Config{Enabled: true},
 				TargetInfo: TargetInfo{
@@ -125,6 +126,7 @@ func TestLoadConfig(t *testing.T) {
 					cc.Timeout = 5 * time.Second
 					return cc
 				}(),
+				topLevelHTTPKeys:    []string{"endpoint"},
 				RemoteWriteProtoMsg: remoteapi.WriteV2MessageType,
 				TargetInfo: TargetInfo{
 					Enabled: true,
@@ -207,6 +209,7 @@ func TestLoadConfig(t *testing.T) {
 					cc.Timeout = 5 * time.Second
 					return cc
 				}(),
+				topLevelHTTPKeys:    []string{"endpoint"},
 				RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
 				TargetInfo: TargetInfo{
 					Enabled: true,
@@ -219,6 +222,7 @@ func TestLoadConfig(t *testing.T) {
 				cfg := createDefaultConfig().(*Config)
 				cfg.ClientConfig = confighttp.ClientConfig{}
 				cfg.HTTP.Endpoint = "localhost:8888"
+				cfg.topLevelHTTPKeys = []string{"endpoint"}
 				cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 					Included: []string{"service*"},
 					Excluded: []string{"service.attr1"},
@@ -291,7 +295,7 @@ func TestDisabledTargetInfo(t *testing.T) {
 	assert.False(t, cfg.(*Config).TargetInfo.Enabled)
 }
 
-func TestHTTPOverridesFlatConfig(t *testing.T) {
+func TestHTTPConfig(t *testing.T) {
 	flatEndpoint := "http://flat.example.com"
 	httpEndpoint := "http://http.example.com"
 	flatTimeout := 15 * time.Second
@@ -309,11 +313,10 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 		checkDefaults       bool
 	}{
 		{
-			name:               "gate disabled, http block set overrides flat",
+			name:               "gate disabled, timeout set without http.timeout",
 			featureGateEnabled: false,
 			conf: map[string]any{
-				"endpoint": flatEndpoint,
-				"timeout":  flatTimeout.String(),
+				"timeout": flatTimeout.String(),
 				"http": map[string]any{
 					"endpoint": httpEndpoint,
 				},
@@ -429,6 +432,14 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 			checkDefaults: true,
 		},
 		{
+			name:               "gate enabled, flat-only settings rejected",
+			featureGateEnabled: true,
+			conf: map[string]any{
+				"endpoint": flatEndpoint,
+			},
+			wantErr: "top-level HTTP client settings are not allowed",
+		},
+		{
 			name:               "gate enabled, flat settings rejected even when http is set",
 			featureGateEnabled: true,
 			conf: map[string]any{
@@ -461,6 +472,61 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 			if tc.checkDefaults {
 				require.Equal(t, getDefaultHTTPClientConfig().WriteBufferSize, cfg.HTTP.WriteBufferSize)
 			}
+		})
+	}
+}
+
+func TestMixedHTTPSettingsRejected(t *testing.T) {
+	t.Parallel()
+
+	const endpoint = "https://example.com/api/v1/write"
+	headers := map[string]any{"Authorization": "Bearer example"}
+	tests := []struct {
+		name     string
+		conf     map[string]any
+		wantKeys string
+	}{
+		{
+			name: "top-level endpoint with nested headers",
+			conf: map[string]any{
+				"endpoint": endpoint,
+				"http":     map[string]any{"headers": headers},
+			},
+			wantKeys: "endpoint",
+		},
+		{
+			name: "top-level headers with nested endpoint",
+			conf: map[string]any{
+				"headers": headers,
+				"http":    map[string]any{"endpoint": endpoint},
+			},
+			wantKeys: "headers",
+		},
+		{
+			name: "top-level keepalive and dialer middleware",
+			conf: map[string]any{
+				"http":              map[string]any{"endpoint": endpoint},
+				"dialer_middleware": map[string]any{"id": "example"},
+				"keepalive":         map[string]any{"idle_conn_timeout": "30s"},
+			},
+			wantKeys: "dialer_middleware, keepalive",
+		},
+		{
+			name: "empty http block with explicitly disabled HTTP/2",
+			conf: map[string]any{
+				"http":                map[string]any{},
+				"force_attempt_http2": false,
+			},
+			wantKeys: "force_attempt_http2",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := NewFactory().CreateDefaultConfig()
+			err := confmap.NewFromStringMap(tt.conf).Unmarshal(cfg)
+			require.ErrorContains(t, err, "cannot combine the 'http' block with top-level HTTP client settings")
+			require.ErrorContains(t, err, "Move "+tt.wantKeys+" under the 'http' block")
 		})
 	}
 }

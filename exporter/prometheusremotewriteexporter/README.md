@@ -31,15 +31,13 @@ how this exporter works.
 The following settings are required:
 
 - `http.endpoint` (no default): The remote write URL to send remote write samples.
-  For backward compatibility, a top-level `endpoint` is still accepted, but prefer
-  configuring it under the `http` block.
 
-By default, TLS is enabled and must be configured under `http.tls:` (or top-level `tls:` for backward compatibility):
+By default, TLS is enabled and must be configured under `http.tls`:
 
 - `insecure` (default = `false`): whether to enable client transport security for
   the exporter's connection.
 
-As a result, the following parameters are also required under `http.tls:` (or top-level `tls:`):
+As a result, the following parameters are also required under `http.tls`:
 
 - `cert_file` (no default): path to the TLS cert to use for TLS required connections. Should
   only be used if `insecure` is set to false.
@@ -49,7 +47,7 @@ As a result, the following parameters are also required under `http.tls:` (or to
 The following settings can be optionally configured:
 
 - `external_labels`: map of labels names and values to be attached to each metric data point
-- `http.headers` (or top-level `headers` for backward compatibility): additional headers attached to each HTTP request.
+- `http.headers`: additional headers attached to each HTTP request.
   - *Note the following headers cannot be changed: `Content-Encoding`, `Content-Type`, `X-Prometheus-Remote-Write-Version`, and `User-Agent`.*
 - `namespace`: prefix attached to each exported metric name.
 - `add_metric_suffixes`: If set to false, type and unit suffixes will not be added to metrics. Default: true. **Deprecated**: Use `translation_strategy` instead.
@@ -126,7 +124,8 @@ exporters:
 
 Several helper files are leveraged to provide additional capabilities automatically:
 
-- [HTTP settings](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/confighttp/README.md), note that the exporter only supports `snappy` compression type as it's [required](https://prometheus.io/docs/specs/remote_write_spec/#protocol) by the Prometheus remote write protocol. Prefer configuring these under an `http` block (for example `http.endpoint`, `http.tls`, `http.headers`, `http.timeout`). Top-level HTTP client settings remain supported for backward compatibility. The top-level `timeout` is the exporter `timeout` setting (see below); `http.timeout` takes the same value unless it is set explicitly, and the other way round. When both are present, the `http` block takes precedence. See [#46209](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/46209).
+- Configure [HTTP settings](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/confighttp/README.md) under the `http` block. The exporter supports only `snappy` compression, as [required](https://prometheus.io/docs/specs/remote_write_spec/#protocol) by the Prometheus Remote Write protocol.
+  - Legacy top-level HTTP client settings such as `endpoint`, `tls`, and `headers` still work when the `http` block is absent and log a deprecation warning at startup. If you use `http`, move all HTTP client settings into that block. The exporter's top-level `timeout` can be used with either form.
 - [TLS and mTLS settings](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md)
 - [Retry and timeout settings](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md), note that the exporter doesn't support `sending_queue` but provides `remote_write_queue`.
   - `timeout` (default = `5s`) is the time to wait for each attempt to send a request, including the first one. It does not limit the time spent retrying. The timeout of the HTTP client, `http.timeout`, takes the same value when it is not set explicitly (and `timeout` takes the value of `http.timeout` when only `http.timeout` is set); when both are set, the smaller one is what bounds an attempt. A `timeout` of `0` disables the per-attempt timeout of the exporter, which leaves only `http.timeout`.
@@ -153,9 +152,7 @@ Enabling this feature gate, with `num_consumers` higher than 1 requires the targ
 
 #### removeTopLevelHTTPSettings
 
-This exporter has feature gate: `exporter.prometheusremotewritexporter.removeTopLevelHTTPSettings`.
-
-When enabled, top-level (flat) HTTP client settings such as `endpoint`, `tls`, `headers`, and `proxy_url` are rejected. Configure those settings under the `http` block instead (for example `http.endpoint`). The nested `http` block is available without enabling this gate; the gate is only for forcing migration off the legacy flat settings. See [#46209](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/46209).
+The `exporter.prometheusremotewritexporter.removeTopLevelHTTPSettings` feature gate is Alpha and disabled by default. Enabling it rejects all legacy top-level HTTP client settings. See [#46209](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/46209).
 
 ## Metric names and labels normalization
 
