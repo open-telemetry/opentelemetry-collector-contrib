@@ -304,33 +304,30 @@ func constructLogs(attributes map[string]string, timestamp, observedTimestamp ti
 }
 
 func TestExportMarkers_Error(t *testing.T) {
-	tests := []struct {
-		name         string
-		config       Config
-		responseCode int
-		errorMessage string
-	}{
-		{
-			name: "unauthorized greater than 400",
-			config: Config{
-				APIKey: "test-apikey",
-				Markers: []Marker{
-					{
-						Type:        "test-type",
-						MessageKey:  "message",
-						URLKey:      "https://api.testhost.io",
-						DatasetSlug: "test-dataset",
-						Rules: Rules{
-							LogConditions: []string{
-								`body == "test"`,
-							},
-						},
+	config := Config{
+		APIKey: "test-apikey",
+		Markers: []Marker{
+			{
+				Type:        "test-type",
+				MessageKey:  "message",
+				URLKey:      "https://api.testhost.io",
+				DatasetSlug: "test-dataset",
+				Rules: Rules{
+					LogConditions: []string{
+						`body == "test"`,
 					},
 				},
 			},
-			responseCode: http.StatusUnauthorized,
-			errorMessage: "marker creation failed with 401",
 		},
+	}
+	tests := []struct {
+		name         string
+		responseCode int
+		errorMessage string
+	}{
+		{"unauthorized", http.StatusUnauthorized, "marker creation failed with 401"},
+		{"redirect without a location", http.StatusFound, "marker creation failed with 302"},
+		{"not modified", http.StatusNotModified, "marker creation failed with 304"},
 	}
 
 	for _, tt := range tests {
@@ -340,11 +337,11 @@ func TestExportMarkers_Error(t *testing.T) {
 			}))
 			defer markerServer.Close()
 
-			config := tt.config
-			config.APIURL = markerServer.URL
+			cfg := config
+			cfg.APIURL = markerServer.URL
 
 			f := NewFactory()
-			exp, err := f.CreateLogs(t.Context(), exportertest.NewNopSettings(metadata.Type), &config)
+			exp, err := f.CreateLogs(t.Context(), exportertest.NewNopSettings(metadata.Type), &cfg)
 			require.NoError(t, err)
 
 			err = exp.Start(t.Context(), componenttest.NewNopHost())
