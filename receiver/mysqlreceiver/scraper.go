@@ -1395,6 +1395,7 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 			sample.blockingLockType,
 			sample.blockingObjectSchema,
 			sample.blockingObjectName,
+			sample.statementEventID,
 		)
 
 		// The plan describes the statement rather than this execution of it, so it carries neither the

@@ -232,7 +232,7 @@
         WHEN requested_lock.thread_id IS NOT NULL
         THEN COALESCE(statement.timer_start, 0)
         ELSE 0
-    END AS blocking_statement_timer_start
+    END AS blocking_statement_timer_start,
     {{- else}}
     -- Lock wait detail shares blocker_details' PROCESS dependency on
     -- MySQL <8.0.14 and MariaDB, so it reports the same "not measured"
@@ -241,8 +241,17 @@
     '' AS blocking_lock_type,
     '' AS blocking_object_schema,
     '' AS blocking_object_name,
-    0 AS blocking_statement_timer_start
+    0 AS blocking_statement_timer_start,
     {{- end}}
+    -- statement.EVENT_ID is an internal counter scoped to this thread that
+    -- increases monotonically and changes only when a new statement begins --
+    -- unlike activity_event_id above, which follows the current wait rather
+    -- than the statement. Paired with internal_thread_id, forms a compact,
+    -- stable per-execution key for deduplicating a statement's rows across
+    -- scrape cycles. Present unconditionally since Performance Schema
+    -- statement instrumentation was introduced (MySQL 5.6+, MariaDB), so no
+    -- version gate.
+    COALESCE(statement.EVENT_ID, 0) AS statement_event_id
 FROM
     performance_schema.threads AS thread
     LEFT JOIN performance_schema.events_statements_current AS statement ON statement.thread_id = thread.thread_id
