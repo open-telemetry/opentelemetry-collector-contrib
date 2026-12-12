@@ -45,7 +45,7 @@ The following settings are optional:
   - `exclude_service_attributes` (default = `false`): Excludes `service.name`, `service.instance.id`, and `service.namespace`. Equivalent to listing them in `resource_constant_labels.excluded`.
 - `enable_open_metrics` (default = `false`): If `true`, allows `/metrics` scrapes to negotiate [OpenMetrics](https://prometheus.io/docs/specs/om/open_metrics_spec/) text (`0.0.1`, `1.0.0`) in addition to Prometheus protobuf and text formats.
 - `without_scope_info` (default = `false`): If `true`, omits `otel_scope_name`, `otel_scope_version`, `otel_scope_schema_url`, and `otel_scope_<attribute>` labels.
-- `sending_queue` **[Deprecated]**: The Prometheus exporter is pull-based and does not use a sending queue. Can be disabled and rejected via the `exporter.prometheus.DisableSendingQueue` feature gate.
+- `sending_queue` **[Deprecated]**: The Prometheus exporter is pull-based and does not use a sending queue. Disabled and rejected by default via the `exporter.prometheus.DisableSendingQueue` feature gate.
 - `translation_strategy` (default = `UnderscoreEscapingWithSuffixes`): Controls OTLP-to-Prometheus metric and label name translation:
   - `UnderscoreEscapingWithSuffixes`: Escapes unsupported characters to `_` and appends type and unit suffixes.
   - `UnderscoreEscapingWithoutSuffixes`: Escapes unsupported characters to `_` without appending suffixes.
