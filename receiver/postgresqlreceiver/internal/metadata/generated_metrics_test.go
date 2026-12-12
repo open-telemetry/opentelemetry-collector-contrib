@@ -74,6 +74,7 @@ func TestMetricsBuilder(t *testing.T) {
 			aggMap["postgresql.blks_hit"] = mb.metricPostgresqlBlksHit.config.AggregationStrategy
 			aggMap["postgresql.blks_read"] = mb.metricPostgresqlBlksRead.config.AggregationStrategy
 			aggMap["postgresql.blocks_read"] = mb.metricPostgresqlBlocksRead.config.AggregationStrategy
+			aggMap["postgresql.checksum.failures"] = mb.metricPostgresqlChecksumFailures.config.AggregationStrategy
 			aggMap["postgresql.commits"] = mb.metricPostgresqlCommits.config.AggregationStrategy
 			aggMap["postgresql.database.locks"] = mb.metricPostgresqlDatabaseLocks.config.AggregationStrategy
 			aggMap["postgresql.db_size"] = mb.metricPostgresqlDbSize.config.AggregationStrategy
@@ -88,6 +89,11 @@ func TestMetricsBuilder(t *testing.T) {
 			aggMap["postgresql.rollbacks"] = mb.metricPostgresqlRollbacks.config.AggregationStrategy
 			aggMap["postgresql.rows"] = mb.metricPostgresqlRows.config.AggregationStrategy
 			aggMap["postgresql.sequential_scans"] = mb.metricPostgresqlSequentialScans.config.AggregationStrategy
+			aggMap["postgresql.session.active.time"] = mb.metricPostgresqlSessionActiveTime.config.AggregationStrategy
+			aggMap["postgresql.session.count"] = mb.metricPostgresqlSessionCount.config.AggregationStrategy
+			aggMap["postgresql.session.idle_in_transaction.time"] = mb.metricPostgresqlSessionIdleInTransactionTime.config.AggregationStrategy
+			aggMap["postgresql.session.terminated"] = mb.metricPostgresqlSessionTerminated.config.AggregationStrategy
+			aggMap["postgresql.session.time"] = mb.metricPostgresqlSessionTime.config.AggregationStrategy
 			aggMap["postgresql.table.count"] = mb.metricPostgresqlTableCount.config.AggregationStrategy
 			aggMap["postgresql.table.size"] = mb.metricPostgresqlTableSize.config.AggregationStrategy
 			aggMap["postgresql.table.vacuum.count"] = mb.metricPostgresqlTableVacuumCount.config.AggregationStrategy
@@ -181,6 +187,15 @@ func TestMetricsBuilder(t *testing.T) {
 				// a different timestamp is a different key: must not merge with the above.
 				mb.RecordPostgresqlBlocksReadDataPoint(ts+1, 3, AttributeSourceHeapHit, "db.namespace-val-2", "db.collection.name-val-2")
 				assert.Equal(t, 2, mb.metricPostgresqlBlocksRead.data.Sum().DataPoints().Len())
+			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlChecksumFailuresDataPoint(ts, 1, "db.namespace-val")
+			if tt.name == "reaggregate_set" {
+				mb.RecordPostgresqlChecksumFailuresDataPoint(ts, 3, "db.namespace-val-2")
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordPostgresqlChecksumFailuresDataPoint(ts+1, 3, "db.namespace-val-2")
+				assert.Equal(t, 2, mb.metricPostgresqlChecksumFailures.data.Sum().DataPoints().Len())
 			}
 			defaultMetricsCount++
 			allMetricsCount++
@@ -313,6 +328,51 @@ func TestMetricsBuilder(t *testing.T) {
 				// a different timestamp is a different key: must not merge with the above.
 				mb.RecordPostgresqlSequentialScansDataPoint(ts+1, 3, "db.namespace-val-2", "db.collection.name-val-2")
 				assert.Equal(t, 2, mb.metricPostgresqlSequentialScans.data.Sum().DataPoints().Len())
+			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlSessionActiveTimeDataPoint(ts, 1, "db.namespace-val")
+			if tt.name == "reaggregate_set" {
+				mb.RecordPostgresqlSessionActiveTimeDataPoint(ts, 3, "db.namespace-val-2")
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordPostgresqlSessionActiveTimeDataPoint(ts+1, 3, "db.namespace-val-2")
+				assert.Equal(t, 2, mb.metricPostgresqlSessionActiveTime.data.Sum().DataPoints().Len())
+			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlSessionCountDataPoint(ts, 1, "db.namespace-val")
+			if tt.name == "reaggregate_set" {
+				mb.RecordPostgresqlSessionCountDataPoint(ts, 3, "db.namespace-val-2")
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordPostgresqlSessionCountDataPoint(ts+1, 3, "db.namespace-val-2")
+				assert.Equal(t, 2, mb.metricPostgresqlSessionCount.data.Sum().DataPoints().Len())
+			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlSessionIdleInTransactionTimeDataPoint(ts, 1, "db.namespace-val")
+			if tt.name == "reaggregate_set" {
+				mb.RecordPostgresqlSessionIdleInTransactionTimeDataPoint(ts, 3, "db.namespace-val-2")
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordPostgresqlSessionIdleInTransactionTimeDataPoint(ts+1, 3, "db.namespace-val-2")
+				assert.Equal(t, 2, mb.metricPostgresqlSessionIdleInTransactionTime.data.Sum().DataPoints().Len())
+			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlSessionTerminatedDataPoint(ts, 1, "db.namespace-val", AttributePostgresqlSessionTerminationReasonAbandoned)
+			if tt.name == "reaggregate_set" {
+				mb.RecordPostgresqlSessionTerminatedDataPoint(ts, 3, "db.namespace-val-2", AttributePostgresqlSessionTerminationReasonFatal)
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordPostgresqlSessionTerminatedDataPoint(ts+1, 3, "db.namespace-val-2", AttributePostgresqlSessionTerminationReasonFatal)
+				assert.Equal(t, 2, mb.metricPostgresqlSessionTerminated.data.Sum().DataPoints().Len())
+			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlSessionTimeDataPoint(ts, 1, "db.namespace-val")
+			if tt.name == "reaggregate_set" {
+				mb.RecordPostgresqlSessionTimeDataPoint(ts, 3, "db.namespace-val-2")
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordPostgresqlSessionTimeDataPoint(ts+1, 3, "db.namespace-val-2")
+				assert.Equal(t, 2, mb.metricPostgresqlSessionTime.data.Sum().DataPoints().Len())
 			}
 			defaultMetricsCount++
 			allMetricsCount++
@@ -492,6 +552,7 @@ func TestMetricsBuilder(t *testing.T) {
 				assert.Empty(t, mb.metricPostgresqlBlksHit.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlBlksRead.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlBlocksRead.aggDataPoints)
+				assert.Empty(t, mb.metricPostgresqlChecksumFailures.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlCommits.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlDatabaseLocks.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlDbSize.aggDataPoints)
@@ -506,6 +567,11 @@ func TestMetricsBuilder(t *testing.T) {
 				assert.Empty(t, mb.metricPostgresqlRollbacks.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlRows.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlSequentialScans.aggDataPoints)
+				assert.Empty(t, mb.metricPostgresqlSessionActiveTime.aggDataPoints)
+				assert.Empty(t, mb.metricPostgresqlSessionCount.aggDataPoints)
+				assert.Empty(t, mb.metricPostgresqlSessionIdleInTransactionTime.aggDataPoints)
+				assert.Empty(t, mb.metricPostgresqlSessionTerminated.aggDataPoints)
+				assert.Empty(t, mb.metricPostgresqlSessionTime.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlTableCount.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlTableSize.aggDataPoints)
 				assert.Empty(t, mb.metricPostgresqlTableVacuumCount.aggDataPoints)
@@ -908,6 +974,52 @@ func TestMetricsBuilder(t *testing.T) {
 						_, ok = dp.Attributes().Get("db.namespace")
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("db.collection.name")
+						assert.False(t, ok)
+					}
+				case "postgresql.checksum.failures":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["postgresql.checksum.failures"], "Found a duplicate in the metrics slice: postgresql.checksum.failures")
+						validatedMetrics["postgresql.checksum.failures"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+						assert.Equal(t, "The number of data page checksum failures detected in the database.", mi.Description())
+						assert.Equal(t, "{failure}", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						assert.Equal(t, int64(1), dp.IntValue())
+						dbNamespaceAttrVal, ok := dp.Attributes().Get("db.namespace")
+						assert.True(t, ok)
+						assert.Equal(t, "db.namespace-val", dbNamespaceAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["postgresql.checksum.failures"], "Found a duplicate in the metrics slice: postgresql.checksum.failures")
+						validatedMetrics["postgresql.checksum.failures"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "The number of data page checksum failures detected in the database.", mi.Description())
+						assert.Equal(t, "{failure}", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						switch aggMap["postgresql.checksum.failures"] {
+						case "sum":
+							assert.Equal(t, int64(4), dp.IntValue())
+						case "avg":
+							assert.Equal(t, int64(2), dp.IntValue())
+						case "min":
+							assert.Equal(t, int64(1), dp.IntValue())
+						case "max":
+							assert.Equal(t, int64(3), dp.IntValue())
+						}
+						_, ok := dp.Attributes().Get("db.namespace")
 						assert.False(t, ok)
 					}
 				case "postgresql.commits":
@@ -1636,6 +1748,241 @@ func TestMetricsBuilder(t *testing.T) {
 						_, ok := dp.Attributes().Get("db.namespace")
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("db.collection.name")
+						assert.False(t, ok)
+					}
+				case "postgresql.session.active.time":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["postgresql.session.active.time"], "Found a duplicate in the metrics slice: postgresql.session.active.time")
+						validatedMetrics["postgresql.session.active.time"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+						assert.Equal(t, "The time sessions spent executing SQL statements in the database.", mi.Description())
+						assert.Equal(t, "s", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dp.ValueType())
+						assert.InDelta(t, float64(1), dp.DoubleValue(), 0.01)
+						dbNamespaceAttrVal, ok := dp.Attributes().Get("db.namespace")
+						assert.True(t, ok)
+						assert.Equal(t, "db.namespace-val", dbNamespaceAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["postgresql.session.active.time"], "Found a duplicate in the metrics slice: postgresql.session.active.time")
+						validatedMetrics["postgresql.session.active.time"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "The time sessions spent executing SQL statements in the database.", mi.Description())
+						assert.Equal(t, "s", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dp.ValueType())
+						switch aggMap["postgresql.session.active.time"] {
+						case "sum":
+							assert.InDelta(t, float64(4), dp.DoubleValue(), 0.01)
+						case "avg":
+							assert.InDelta(t, float64(2), dp.DoubleValue(), 0.01)
+						case "min":
+							assert.InDelta(t, float64(1), dp.DoubleValue(), 0.01)
+						case "max":
+							assert.InDelta(t, float64(3), dp.DoubleValue(), 0.01)
+						}
+						_, ok := dp.Attributes().Get("db.namespace")
+						assert.False(t, ok)
+					}
+				case "postgresql.session.count":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["postgresql.session.count"], "Found a duplicate in the metrics slice: postgresql.session.count")
+						validatedMetrics["postgresql.session.count"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+						assert.Equal(t, "The number of sessions established to the database.", mi.Description())
+						assert.Equal(t, "{session}", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						assert.Equal(t, int64(1), dp.IntValue())
+						dbNamespaceAttrVal, ok := dp.Attributes().Get("db.namespace")
+						assert.True(t, ok)
+						assert.Equal(t, "db.namespace-val", dbNamespaceAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["postgresql.session.count"], "Found a duplicate in the metrics slice: postgresql.session.count")
+						validatedMetrics["postgresql.session.count"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "The number of sessions established to the database.", mi.Description())
+						assert.Equal(t, "{session}", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						switch aggMap["postgresql.session.count"] {
+						case "sum":
+							assert.Equal(t, int64(4), dp.IntValue())
+						case "avg":
+							assert.Equal(t, int64(2), dp.IntValue())
+						case "min":
+							assert.Equal(t, int64(1), dp.IntValue())
+						case "max":
+							assert.Equal(t, int64(3), dp.IntValue())
+						}
+						_, ok := dp.Attributes().Get("db.namespace")
+						assert.False(t, ok)
+					}
+				case "postgresql.session.idle_in_transaction.time":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["postgresql.session.idle_in_transaction.time"], "Found a duplicate in the metrics slice: postgresql.session.idle_in_transaction.time")
+						validatedMetrics["postgresql.session.idle_in_transaction.time"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+						assert.Equal(t, "The time sessions spent idle in a transaction in the database.", mi.Description())
+						assert.Equal(t, "s", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dp.ValueType())
+						assert.InDelta(t, float64(1), dp.DoubleValue(), 0.01)
+						dbNamespaceAttrVal, ok := dp.Attributes().Get("db.namespace")
+						assert.True(t, ok)
+						assert.Equal(t, "db.namespace-val", dbNamespaceAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["postgresql.session.idle_in_transaction.time"], "Found a duplicate in the metrics slice: postgresql.session.idle_in_transaction.time")
+						validatedMetrics["postgresql.session.idle_in_transaction.time"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "The time sessions spent idle in a transaction in the database.", mi.Description())
+						assert.Equal(t, "s", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dp.ValueType())
+						switch aggMap["postgresql.session.idle_in_transaction.time"] {
+						case "sum":
+							assert.InDelta(t, float64(4), dp.DoubleValue(), 0.01)
+						case "avg":
+							assert.InDelta(t, float64(2), dp.DoubleValue(), 0.01)
+						case "min":
+							assert.InDelta(t, float64(1), dp.DoubleValue(), 0.01)
+						case "max":
+							assert.InDelta(t, float64(3), dp.DoubleValue(), 0.01)
+						}
+						_, ok := dp.Attributes().Get("db.namespace")
+						assert.False(t, ok)
+					}
+				case "postgresql.session.terminated":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["postgresql.session.terminated"], "Found a duplicate in the metrics slice: postgresql.session.terminated")
+						validatedMetrics["postgresql.session.terminated"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+						assert.Equal(t, "The number of sessions that ended for the given reason.", mi.Description())
+						assert.Equal(t, "{session}", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						assert.Equal(t, int64(1), dp.IntValue())
+						dbNamespaceAttrVal, ok := dp.Attributes().Get("db.namespace")
+						assert.True(t, ok)
+						assert.Equal(t, "db.namespace-val", dbNamespaceAttrVal.Str())
+						postgresqlSessionTerminationReasonAttrVal, ok := dp.Attributes().Get("postgresql.session.termination_reason")
+						assert.True(t, ok)
+						assert.Equal(t, "abandoned", postgresqlSessionTerminationReasonAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["postgresql.session.terminated"], "Found a duplicate in the metrics slice: postgresql.session.terminated")
+						validatedMetrics["postgresql.session.terminated"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "The number of sessions that ended for the given reason.", mi.Description())
+						assert.Equal(t, "{session}", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						switch aggMap["postgresql.session.terminated"] {
+						case "sum":
+							assert.Equal(t, int64(4), dp.IntValue())
+						case "avg":
+							assert.Equal(t, int64(2), dp.IntValue())
+						case "min":
+							assert.Equal(t, int64(1), dp.IntValue())
+						case "max":
+							assert.Equal(t, int64(3), dp.IntValue())
+						}
+						_, ok := dp.Attributes().Get("db.namespace")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("postgresql.session.termination_reason")
+						assert.False(t, ok)
+					}
+				case "postgresql.session.time":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["postgresql.session.time"], "Found a duplicate in the metrics slice: postgresql.session.time")
+						validatedMetrics["postgresql.session.time"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+						assert.Equal(t, "The total time sessions spent connected to the database, including idle time.", mi.Description())
+						assert.Equal(t, "s", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dp.ValueType())
+						assert.InDelta(t, float64(1), dp.DoubleValue(), 0.01)
+						dbNamespaceAttrVal, ok := dp.Attributes().Get("db.namespace")
+						assert.True(t, ok)
+						assert.Equal(t, "db.namespace-val", dbNamespaceAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["postgresql.session.time"], "Found a duplicate in the metrics slice: postgresql.session.time")
+						validatedMetrics["postgresql.session.time"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "The total time sessions spent connected to the database, including idle time.", mi.Description())
+						assert.Equal(t, "s", mi.Unit())
+						assert.True(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dp.ValueType())
+						switch aggMap["postgresql.session.time"] {
+						case "sum":
+							assert.InDelta(t, float64(4), dp.DoubleValue(), 0.01)
+						case "avg":
+							assert.InDelta(t, float64(2), dp.DoubleValue(), 0.01)
+						case "min":
+							assert.InDelta(t, float64(1), dp.DoubleValue(), 0.01)
+						case "max":
+							assert.InDelta(t, float64(3), dp.DoubleValue(), 0.01)
+						}
+						_, ok := dp.Attributes().Get("db.namespace")
 						assert.False(t, ok)
 					}
 				case "postgresql.table.count":

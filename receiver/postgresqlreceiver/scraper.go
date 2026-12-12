@@ -222,6 +222,7 @@ type dbRetrieval struct {
 	dbSizeMap        map[databaseName]int64
 	dbStats          map[databaseName]databaseStats
 	dbConflictStats  map[databaseName]databaseConflictStats
+	sessionStats     map[databaseName]databaseSessionStats
 	executionTimeMap map[databaseName]float64
 }
 
@@ -733,6 +734,18 @@ func (p *postgreSQLScraper) executionTimeMetricsEnabled() bool {
 	return p.config.MetricsBuilderConfig.Metrics.PostgresqlQueryExecutionTime.Enabled
 }
 
+// The session and checksum counters come from their own query because the columns depend on the
+// server version, so it only runs when one of those metrics is enabled.
+func (p *postgreSQLScraper) sessionStatsMetricsEnabled() bool {
+	m := p.config.MetricsBuilderConfig.Metrics
+	return m.PostgresqlSessionCount.Enabled ||
+		m.PostgresqlSessionTerminated.Enabled ||
+		m.PostgresqlSessionTime.Enabled ||
+		m.PostgresqlSessionActiveTime.Enabled ||
+		m.PostgresqlSessionIdleInTransactionTime.Enabled ||
+		m.PostgresqlChecksumFailures.Enabled
+}
+
 func (p *postgreSQLScraper) retrieveDBMetrics(
 	ctx context.Context,
 	listClient client,
@@ -760,6 +773,11 @@ func (p *postgreSQLScraper) retrieveDBMetrics(
 	if p.databaseConflictsMetricsEnabled() {
 		wg.Add(1)
 		go p.retrieveDatabaseConflicts(ctx, wg, listClient, databases, r, errs)
+	}
+
+	if p.sessionStatsMetricsEnabled() {
+		wg.Add(1)
+		go p.retrieveDatabaseSessionStats(ctx, wg, listClient, databases, r, errs)
 	}
 
 	if p.executionTimeMetricsEnabled() {
@@ -792,6 +810,9 @@ func (p *postgreSQLScraper) recordDatabase(now pcommon.Timestamp, db string, r *
 		p.mb.RecordPostgresqlTupDeletedDataPoint(now, stats.tupDeleted, db)
 		p.mb.RecordPostgresqlBlksHitDataPoint(now, stats.blksHit, db)
 		p.mb.RecordPostgresqlBlksReadDataPoint(now, stats.blksRead, db)
+	}
+	if sessionStats, ok := r.sessionStats[dbName]; ok {
+		p.recordSessionStats(now, db, sessionStats)
 	}
 	if executionTime, ok := r.executionTimeMap[dbName]; ok {
 		p.mb.RecordPostgresqlQueryExecutionTimeDataPoint(now, executionTime, db)
@@ -1312,6 +1333,53 @@ func (p *postgreSQLScraper) retrieveDatabaseStats(
 	r.Lock()
 	r.dbStats = dbStats
 	r.Unlock()
+}
+
+func (p *postgreSQLScraper) retrieveDatabaseSessionStats(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+	client client,
+	databases []string,
+	r *dbRetrieval,
+	errs *errsMux,
+) {
+	defer wg.Done()
+	sessionStats, err := client.getDatabaseSessionStats(ctx, databases)
+	if err != nil {
+		p.logger.Error("Errors encountered while fetching database session statistics", zap.Error(err))
+		errs.addPartial(err)
+		return
+	}
+	r.Lock()
+	r.sessionStats = sessionStats
+	r.Unlock()
+}
+
+func (p *postgreSQLScraper) recordSessionStats(now pcommon.Timestamp, db string, s databaseSessionStats) {
+	if s.sessions.Valid {
+		p.mb.RecordPostgresqlSessionCountDataPoint(now, s.sessions.Int64, db)
+	}
+	if s.sessionsAbandoned.Valid {
+		p.mb.RecordPostgresqlSessionTerminatedDataPoint(now, s.sessionsAbandoned.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonAbandoned)
+	}
+	if s.sessionsFatal.Valid {
+		p.mb.RecordPostgresqlSessionTerminatedDataPoint(now, s.sessionsFatal.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonFatal)
+	}
+	if s.sessionsKilled.Valid {
+		p.mb.RecordPostgresqlSessionTerminatedDataPoint(now, s.sessionsKilled.Int64, db, metadata.AttributePostgresqlSessionTerminationReasonKilled)
+	}
+	if s.sessionTime.Valid {
+		p.mb.RecordPostgresqlSessionTimeDataPoint(now, s.sessionTime.Float64, db)
+	}
+	if s.activeTime.Valid {
+		p.mb.RecordPostgresqlSessionActiveTimeDataPoint(now, s.activeTime.Float64, db)
+	}
+	if s.idleInTransaction.Valid {
+		p.mb.RecordPostgresqlSessionIdleInTransactionTimeDataPoint(now, s.idleInTransaction.Float64, db)
+	}
+	if s.checksumFailures.Valid {
+		p.mb.RecordPostgresqlChecksumFailuresDataPoint(now, s.checksumFailures.Int64, db)
+	}
 }
 
 func (p *postgreSQLScraper) retrieveDatabaseConflicts(

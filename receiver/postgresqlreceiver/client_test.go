@@ -4,6 +4,8 @@
 package postgresqlreceiver
 
 import (
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"strings"
 	"testing"
@@ -895,4 +897,157 @@ func TestGetIndexStatsRowsErr(t *testing.T) {
 	require.ErrorIs(t, err, iterErr)
 	assert.Len(t, stats, 1)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetDatabaseSessionStats(t *testing.T) {
+	const (
+		nulls = "NULL::bigint, NULL::bigint, NULL::bigint, NULL::bigint, NULL::float8, NULL::float8, NULL::float8"
+		sess  = "sessions, sessions_abandoned, sessions_fatal, sessions_killed, session_time / 1000.0, active_time / 1000.0, idle_in_transaction_time / 1000.0"
+		from  = " FROM pg_stat_database WHERE datname IS NOT NULL"
+	)
+	columns := []string{"datname", "sessions", "sessions_abandoned", "sessions_fatal", "sessions_killed", "session_time", "active_time", "idle_in_transaction_time", "checksum_failures"}
+
+	tests := []struct {
+		name          string
+		serverVersion string
+		databases     []string
+		expectedSQL   string
+		rows          [][]any
+		want          map[databaseName]databaseSessionStats
+	}{
+		{
+			name:          "PostgreSQL 16 selects every column",
+			serverVersion: "16.2 (Debian 16.2-1.pgdg120+2)",
+			expectedSQL:   "SELECT datname, " + sess + ", checksum_failures" + from + ";",
+			rows:          [][]any{{"otel", 10, 1, 2, 3, 12.5, 4.5, 0.25, 6}},
+			want: map[databaseName]databaseSessionStats{"otel": {
+				sessions:          sql.NullInt64{Int64: 10, Valid: true},
+				sessionsAbandoned: sql.NullInt64{Int64: 1, Valid: true},
+				sessionsFatal:     sql.NullInt64{Int64: 2, Valid: true},
+				sessionsKilled:    sql.NullInt64{Int64: 3, Valid: true},
+				sessionTime:       sql.NullFloat64{Float64: 12.5, Valid: true},
+				activeTime:        sql.NullFloat64{Float64: 4.5, Valid: true},
+				idleInTransaction: sql.NullFloat64{Float64: 0.25, Valid: true},
+				checksumFailures:  sql.NullInt64{Int64: 6, Valid: true},
+			}},
+		},
+		{
+			name:          "PostgreSQL 14 is the first version with session columns",
+			serverVersion: "14.0",
+			expectedSQL:   "SELECT datname, " + sess + ", checksum_failures" + from + ";",
+			rows:          [][]any{{"otel", 1, 0, 0, 0, 1.0, 1.0, 0.0, nil}},
+			want: map[databaseName]databaseSessionStats{"otel": {
+				sessions:          sql.NullInt64{Int64: 1, Valid: true},
+				sessionsAbandoned: sql.NullInt64{Valid: true},
+				sessionsFatal:     sql.NullInt64{Valid: true},
+				sessionsKilled:    sql.NullInt64{Valid: true},
+				sessionTime:       sql.NullFloat64{Float64: 1, Valid: true},
+				activeTime:        sql.NullFloat64{Float64: 1, Valid: true},
+				idleInTransaction: sql.NullFloat64{Valid: true},
+			}},
+		},
+		{
+			name:          "PostgreSQL 13 has checksums but no session columns",
+			serverVersion: "13.23",
+			expectedSQL:   "SELECT datname, " + nulls + ", checksum_failures" + from + ";",
+			rows:          [][]any{{"otel", nil, nil, nil, nil, nil, nil, nil, 4}},
+			want: map[databaseName]databaseSessionStats{"otel": {
+				checksumFailures: sql.NullInt64{Int64: 4, Valid: true},
+			}},
+		},
+		{
+			name:          "PostgreSQL 11 has neither",
+			serverVersion: "11.5",
+			expectedSQL:   "SELECT datname, " + nulls + ", NULL::bigint" + from + ";",
+			rows:          [][]any{{"otel", nil, nil, nil, nil, nil, nil, nil, nil}},
+			want:          map[databaseName]databaseSessionStats{"otel": {}},
+		},
+		{
+			name:          "configured databases filter the query",
+			serverVersion: "16.2",
+			databases:     []string{"otel", "o'brien"},
+			expectedSQL:   "SELECT datname, " + sess + ", checksum_failures" + from + " AND datname IN ('otel','o''brien');",
+			rows:          nil,
+			want:          map[databaseName]databaseSessionStats{},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+			require.NoError(t, err)
+			defer db.Close()
+			client := &postgreSQLClient{client: db, closeFn: func() error { return nil }}
+
+			mock.ExpectQuery("SHOW server_version;").
+				WillReturnRows(sqlmock.NewRows([]string{"server_version"}).AddRow(tc.serverVersion))
+			rows := sqlmock.NewRows(columns)
+			for _, row := range tc.rows {
+				vals := make([]driver.Value, len(row))
+				for i, v := range row {
+					vals[i] = v
+				}
+				rows.AddRow(vals...)
+			}
+			mock.ExpectQuery(tc.expectedSQL).WillReturnRows(rows)
+
+			got, err := client.getDatabaseSessionStats(t.Context(), tc.databases)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestGetDatabaseSessionStatsErrors(t *testing.T) {
+	newClient := func(t *testing.T) (*postgreSQLClient, sqlmock.Sqlmock) {
+		db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+		require.NoError(t, err)
+		t.Cleanup(func() { db.Close() })
+		return &postgreSQLClient{client: db, closeFn: func() error { return nil }}, mock
+	}
+
+	t.Run("version lookup fails", func(t *testing.T) {
+		client, mock := newClient(t)
+		mock.ExpectQuery("SHOW server_version;").WillReturnError(errors.New("boom"))
+		got, err := client.getDatabaseSessionStats(t.Context(), nil)
+		require.Error(t, err)
+		assert.Nil(t, got)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("unparsable version runs no stats query", func(t *testing.T) {
+		client, mock := newClient(t)
+		mock.ExpectQuery("SHOW server_version;").
+			WillReturnRows(sqlmock.NewRows([]string{"server_version"}).AddRow("not-a-version"))
+		got, err := client.getDatabaseSessionStats(t.Context(), nil)
+		require.Error(t, err)
+		assert.Nil(t, got)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("stats query fails", func(t *testing.T) {
+		client, mock := newClient(t)
+		mock.ExpectQuery("SHOW server_version;").
+			WillReturnRows(sqlmock.NewRows([]string{"server_version"}).AddRow("16.2"))
+		mock.ExpectQuery("FROM pg_stat_database").WillReturnError(errors.New("permission denied"))
+		got, err := client.getDatabaseSessionStats(t.Context(), nil)
+		require.ErrorContains(t, err, "permission denied")
+		assert.Nil(t, got)
+	})
+
+	t.Run("a bad row does not drop valid rows", func(t *testing.T) {
+		client, mock := newClient(t)
+		mock.ExpectQuery("SHOW server_version;").
+			WillReturnRows(sqlmock.NewRows([]string{"server_version"}).AddRow("16.2"))
+		mock.ExpectQuery("FROM pg_stat_database").WillReturnRows(
+			sqlmock.NewRows([]string{"datname", "sessions", "a", "b", "c", "d", "e", "f", "g"}).
+				AddRow("bad", "not-a-number", 0, 0, 0, 0.0, 0.0, 0.0, 0).
+				AddRow("good", 1, 0, 0, 0, 0.0, 0.0, 0.0, 0),
+		)
+		got, err := client.getDatabaseSessionStats(t.Context(), nil)
+		require.Error(t, err)
+		require.Contains(t, got, databaseName("good"))
+		assert.NotContains(t, got, databaseName("bad"))
+	})
 }

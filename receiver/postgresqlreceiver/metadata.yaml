@@ -232,6 +232,13 @@ attributes:
   postgresql.rows:
     description: Total number of rows retrieved or affected by the statement, reported in delta value.
     type: int
+  postgresql.session.termination_reason:
+    description: The reason a database session ended. `abandoned` means the connection to the client was lost, `fatal` means a fatal error ended the session and `killed` means an operator ended it.
+    type: string
+    enum:
+      - abandoned
+      - fatal
+      - killed
   postgresql.shared_blks_dirtied:
     description: Total number of shared blocks dirtied by the statement, reported in delta value.
     type: int
@@ -457,6 +464,18 @@ metrics:
       monotonic: true
       aggregation_temporality: cumulative
     attributes: [source, db.namespace, db.collection.name]
+  postgresql.checksum.failures:
+    attributes: [db.namespace]
+    description: The number of data page checksum failures detected in the database.
+    extended_documentation: |
+      Reported only when data checksums are enabled for the cluster (PostgreSQL 12 or later).
+    stability: development
+    enabled: false
+    unit: "{failure}"
+    sum:
+      aggregation_temporality: cumulative
+      monotonic: true
+      value_type: int
   postgresql.commits:
     enabled: true
     description: The number of commits.
@@ -610,6 +629,66 @@ metrics:
       monotonic: true
       aggregation_temporality: cumulative
     attributes: [db.namespace, db.collection.name]
+  postgresql.session.active.time:
+    attributes: [db.namespace]
+    description: The time sessions spent executing SQL statements in the database.
+    extended_documentation: |
+      Requires PostgreSQL 14 or later. Statistics are updated when the state of a session changes.
+    stability: development
+    enabled: false
+    unit: s
+    sum:
+      aggregation_temporality: cumulative
+      monotonic: true
+      value_type: double
+  postgresql.session.count:
+    attributes: [db.namespace]
+    description: The number of sessions established to the database.
+    extended_documentation: |
+      Requires PostgreSQL 14 or later.
+    stability: development
+    enabled: false
+    unit: "{session}"
+    sum:
+      aggregation_temporality: cumulative
+      monotonic: true
+      value_type: int
+  postgresql.session.idle_in_transaction.time:
+    attributes: [db.namespace]
+    description: The time sessions spent idle in a transaction in the database.
+    extended_documentation: |
+      Requires PostgreSQL 14 or later. Statistics are updated when the state of a session changes.
+    stability: development
+    enabled: false
+    unit: s
+    sum:
+      aggregation_temporality: cumulative
+      monotonic: true
+      value_type: double
+  postgresql.session.terminated:
+    attributes: [db.namespace, postgresql.session.termination_reason]
+    description: The number of sessions that ended for the given reason.
+    extended_documentation: |
+      Requires PostgreSQL 14 or later.
+    stability: development
+    enabled: false
+    unit: "{session}"
+    sum:
+      aggregation_temporality: cumulative
+      monotonic: true
+      value_type: int
+  postgresql.session.time:
+    attributes: [db.namespace]
+    description: The total time sessions spent connected to the database, including idle time.
+    extended_documentation: |
+      Requires PostgreSQL 14 or later. Statistics are updated when the state of a session changes.
+    stability: development
+    enabled: false
+    unit: s
+    sum:
+      aggregation_temporality: cumulative
+      monotonic: true
+      value_type: double
   postgresql.table.count:
     description: Number of user tables in a database.
     stability: development

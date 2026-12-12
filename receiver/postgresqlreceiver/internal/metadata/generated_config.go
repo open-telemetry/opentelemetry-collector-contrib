@@ -388,6 +388,54 @@ func (ms *PostgresqlBlocksReadMetricConfig) Validate() error {
 	return nil
 }
 
+// PostgresqlChecksumFailuresMetricAttributeKey specifies the key of an attribute for the postgresql.checksum.failures metric.
+type PostgresqlChecksumFailuresMetricAttributeKey string
+
+const (
+	PostgresqlChecksumFailuresMetricAttributeKeyDbNamespace PostgresqlChecksumFailuresMetricAttributeKey = "db.namespace"
+)
+
+// PostgresqlChecksumFailuresMetricConfig provides config for the postgresql.checksum.failures metric.
+type PostgresqlChecksumFailuresMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                         `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlChecksumFailuresMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlChecksumFailuresMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlChecksumFailuresMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlChecksumFailuresMetricAttributeKeyDbNamespace:
+		default:
+			return fmt.Errorf("metric postgresql.checksum.failures doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
 // PostgresqlCommitsMetricAttributeKey specifies the key of an attribute for the postgresql.commits metric.
 type PostgresqlCommitsMetricAttributeKey string
 
@@ -1102,6 +1150,247 @@ func (ms *PostgresqlSequentialScansMetricConfig) Validate() error {
 		case PostgresqlSequentialScansMetricAttributeKeyDbNamespace, PostgresqlSequentialScansMetricAttributeKeyDbCollectionName:
 		default:
 			return fmt.Errorf("metric postgresql.sequential_scans doesn't have an attribute %v, valid attributes: [db.namespace, db.collection.name]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// PostgresqlSessionActiveTimeMetricAttributeKey specifies the key of an attribute for the postgresql.session.active.time metric.
+type PostgresqlSessionActiveTimeMetricAttributeKey string
+
+const (
+	PostgresqlSessionActiveTimeMetricAttributeKeyDbNamespace PostgresqlSessionActiveTimeMetricAttributeKey = "db.namespace"
+)
+
+// PostgresqlSessionActiveTimeMetricConfig provides config for the postgresql.session.active.time metric.
+type PostgresqlSessionActiveTimeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                          `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlSessionActiveTimeMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlSessionActiveTimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlSessionActiveTimeMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlSessionActiveTimeMetricAttributeKeyDbNamespace:
+		default:
+			return fmt.Errorf("metric postgresql.session.active.time doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// PostgresqlSessionCountMetricAttributeKey specifies the key of an attribute for the postgresql.session.count metric.
+type PostgresqlSessionCountMetricAttributeKey string
+
+const (
+	PostgresqlSessionCountMetricAttributeKeyDbNamespace PostgresqlSessionCountMetricAttributeKey = "db.namespace"
+)
+
+// PostgresqlSessionCountMetricConfig provides config for the postgresql.session.count metric.
+type PostgresqlSessionCountMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                     `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlSessionCountMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlSessionCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlSessionCountMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlSessionCountMetricAttributeKeyDbNamespace:
+		default:
+			return fmt.Errorf("metric postgresql.session.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// PostgresqlSessionIdleInTransactionTimeMetricAttributeKey specifies the key of an attribute for the postgresql.session.idle_in_transaction.time metric.
+type PostgresqlSessionIdleInTransactionTimeMetricAttributeKey string
+
+const (
+	PostgresqlSessionIdleInTransactionTimeMetricAttributeKeyDbNamespace PostgresqlSessionIdleInTransactionTimeMetricAttributeKey = "db.namespace"
+)
+
+// PostgresqlSessionIdleInTransactionTimeMetricConfig provides config for the postgresql.session.idle_in_transaction.time metric.
+type PostgresqlSessionIdleInTransactionTimeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                                     `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlSessionIdleInTransactionTimeMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlSessionIdleInTransactionTimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlSessionIdleInTransactionTimeMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlSessionIdleInTransactionTimeMetricAttributeKeyDbNamespace:
+		default:
+			return fmt.Errorf("metric postgresql.session.idle_in_transaction.time doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// PostgresqlSessionTerminatedMetricAttributeKey specifies the key of an attribute for the postgresql.session.terminated metric.
+type PostgresqlSessionTerminatedMetricAttributeKey string
+
+const (
+	PostgresqlSessionTerminatedMetricAttributeKeyDbNamespace                        PostgresqlSessionTerminatedMetricAttributeKey = "db.namespace"
+	PostgresqlSessionTerminatedMetricAttributeKeyPostgresqlSessionTerminationReason PostgresqlSessionTerminatedMetricAttributeKey = "postgresql.session.termination_reason"
+)
+
+// PostgresqlSessionTerminatedMetricConfig provides config for the postgresql.session.terminated metric.
+type PostgresqlSessionTerminatedMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                          `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlSessionTerminatedMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlSessionTerminatedMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlSessionTerminatedMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlSessionTerminatedMetricAttributeKeyDbNamespace, PostgresqlSessionTerminatedMetricAttributeKeyPostgresqlSessionTerminationReason:
+		default:
+			return fmt.Errorf("metric postgresql.session.terminated doesn't have an attribute %v, valid attributes: [db.namespace, postgresql.session.termination_reason]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// PostgresqlSessionTimeMetricAttributeKey specifies the key of an attribute for the postgresql.session.time metric.
+type PostgresqlSessionTimeMetricAttributeKey string
+
+const (
+	PostgresqlSessionTimeMetricAttributeKeyDbNamespace PostgresqlSessionTimeMetricAttributeKey = "db.namespace"
+)
+
+// PostgresqlSessionTimeMetricConfig provides config for the postgresql.session.time metric.
+type PostgresqlSessionTimeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                    `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []PostgresqlSessionTimeMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *PostgresqlSessionTimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *PostgresqlSessionTimeMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case PostgresqlSessionTimeMetricAttributeKeyDbNamespace:
+		default:
+			return fmt.Errorf("metric postgresql.session.time doesn't have an attribute %v, valid attributes: [db.namespace]", val)
 		}
 	}
 
@@ -1959,49 +2248,55 @@ func (ms *PostgresqlWalLagMetricConfig) Validate() error {
 
 // MetricsConfig provides config for postgresql metrics.
 type MetricsConfig struct {
-	PostgresqlBackends                 PostgresqlBackendsMetricConfig                 `mapstructure:"postgresql.backends"`
-	PostgresqlBgwriterBuffersAllocated PostgresqlBgwriterBuffersAllocatedMetricConfig `mapstructure:"postgresql.bgwriter.buffers.allocated"`
-	PostgresqlBgwriterBuffersWrites    PostgresqlBgwriterBuffersWritesMetricConfig    `mapstructure:"postgresql.bgwriter.buffers.writes"`
-	PostgresqlBgwriterCheckpointCount  PostgresqlBgwriterCheckpointCountMetricConfig  `mapstructure:"postgresql.bgwriter.checkpoint.count"`
-	PostgresqlBgwriterDuration         PostgresqlBgwriterDurationMetricConfig         `mapstructure:"postgresql.bgwriter.duration"`
-	PostgresqlBgwriterMaxwritten       PostgresqlBgwriterMaxwrittenMetricConfig       `mapstructure:"postgresql.bgwriter.maxwritten"`
-	PostgresqlBlksHit                  PostgresqlBlksHitMetricConfig                  `mapstructure:"postgresql.blks_hit"`
-	PostgresqlBlksRead                 PostgresqlBlksReadMetricConfig                 `mapstructure:"postgresql.blks_read"`
-	PostgresqlBlocksRead               PostgresqlBlocksReadMetricConfig               `mapstructure:"postgresql.blocks_read"`
-	PostgresqlCommits                  PostgresqlCommitsMetricConfig                  `mapstructure:"postgresql.commits"`
-	PostgresqlConnectionMax            PostgresqlConnectionMaxMetricConfig            `mapstructure:"postgresql.connection.max"`
-	PostgresqlDatabaseCount            PostgresqlDatabaseCountMetricConfig            `mapstructure:"postgresql.database.count"`
-	PostgresqlDatabaseLocks            PostgresqlDatabaseLocksMetricConfig            `mapstructure:"postgresql.database.locks"`
-	PostgresqlDbSize                   PostgresqlDbSizeMetricConfig                   `mapstructure:"postgresql.db_size"`
-	PostgresqlDeadlocks                PostgresqlDeadlocksMetricConfig                `mapstructure:"postgresql.deadlocks"`
-	PostgresqlFunctionCalls            PostgresqlFunctionCallsMetricConfig            `mapstructure:"postgresql.function.calls"`
-	PostgresqlIndexScans               PostgresqlIndexScansMetricConfig               `mapstructure:"postgresql.index.scans"`
-	PostgresqlIndexSize                PostgresqlIndexSizeMetricConfig                `mapstructure:"postgresql.index.size"`
-	PostgresqlOperations               PostgresqlOperationsMetricConfig               `mapstructure:"postgresql.operations"`
-	PostgresqlQueryConflicts           PostgresqlQueryConflictsMetricConfig           `mapstructure:"postgresql.query.conflicts"`
-	PostgresqlQueryExecutionTime       PostgresqlQueryExecutionTimeMetricConfig       `mapstructure:"postgresql.query.execution.time"`
-	PostgresqlReplicationDataDelay     PostgresqlReplicationDataDelayMetricConfig     `mapstructure:"postgresql.replication.data_delay"`
-	PostgresqlRollbacks                PostgresqlRollbacksMetricConfig                `mapstructure:"postgresql.rollbacks"`
-	PostgresqlRows                     PostgresqlRowsMetricConfig                     `mapstructure:"postgresql.rows"`
-	PostgresqlSequentialScans          PostgresqlSequentialScansMetricConfig          `mapstructure:"postgresql.sequential_scans"`
-	PostgresqlTableCount               PostgresqlTableCountMetricConfig               `mapstructure:"postgresql.table.count"`
-	PostgresqlTableSize                PostgresqlTableSizeMetricConfig                `mapstructure:"postgresql.table.size"`
-	PostgresqlTableVacuumCount         PostgresqlTableVacuumCountMetricConfig         `mapstructure:"postgresql.table.vacuum.count"`
-	PostgresqlTempIo                   PostgresqlTempIoMetricConfig                   `mapstructure:"postgresql.temp.io"`
-	PostgresqlTempFiles                PostgresqlTempFilesMetricConfig                `mapstructure:"postgresql.temp_files"`
-	PostgresqlTupDeleted               PostgresqlTupDeletedMetricConfig               `mapstructure:"postgresql.tup_deleted"`
-	PostgresqlTupFetched               PostgresqlTupFetchedMetricConfig               `mapstructure:"postgresql.tup_fetched"`
-	PostgresqlTupInserted              PostgresqlTupInsertedMetricConfig              `mapstructure:"postgresql.tup_inserted"`
-	PostgresqlTupReturned              PostgresqlTupReturnedMetricConfig              `mapstructure:"postgresql.tup_returned"`
-	PostgresqlTupUpdated               PostgresqlTupUpdatedMetricConfig               `mapstructure:"postgresql.tup_updated"`
-	PostgresqlVectorInsertDuration     PostgresqlVectorInsertDurationMetricConfig     `mapstructure:"postgresql.vector.insert.duration"`
-	PostgresqlVectorInsertRows         PostgresqlVectorInsertRowsMetricConfig         `mapstructure:"postgresql.vector.insert.rows"`
-	PostgresqlVectorSearchCalls        PostgresqlVectorSearchCallsMetricConfig        `mapstructure:"postgresql.vector.search.calls"`
-	PostgresqlVectorSearchDuration     PostgresqlVectorSearchDurationMetricConfig     `mapstructure:"postgresql.vector.search.duration"`
-	PostgresqlVectorSearchRowsReturned PostgresqlVectorSearchRowsReturnedMetricConfig `mapstructure:"postgresql.vector.search.rows_returned"`
-	PostgresqlWalAge                   PostgresqlWalAgeMetricConfig                   `mapstructure:"postgresql.wal.age"`
-	PostgresqlWalDelay                 PostgresqlWalDelayMetricConfig                 `mapstructure:"postgresql.wal.delay"`
-	PostgresqlWalLag                   PostgresqlWalLagMetricConfig                   `mapstructure:"postgresql.wal.lag"`
+	PostgresqlBackends                     PostgresqlBackendsMetricConfig                     `mapstructure:"postgresql.backends"`
+	PostgresqlBgwriterBuffersAllocated     PostgresqlBgwriterBuffersAllocatedMetricConfig     `mapstructure:"postgresql.bgwriter.buffers.allocated"`
+	PostgresqlBgwriterBuffersWrites        PostgresqlBgwriterBuffersWritesMetricConfig        `mapstructure:"postgresql.bgwriter.buffers.writes"`
+	PostgresqlBgwriterCheckpointCount      PostgresqlBgwriterCheckpointCountMetricConfig      `mapstructure:"postgresql.bgwriter.checkpoint.count"`
+	PostgresqlBgwriterDuration             PostgresqlBgwriterDurationMetricConfig             `mapstructure:"postgresql.bgwriter.duration"`
+	PostgresqlBgwriterMaxwritten           PostgresqlBgwriterMaxwrittenMetricConfig           `mapstructure:"postgresql.bgwriter.maxwritten"`
+	PostgresqlBlksHit                      PostgresqlBlksHitMetricConfig                      `mapstructure:"postgresql.blks_hit"`
+	PostgresqlBlksRead                     PostgresqlBlksReadMetricConfig                     `mapstructure:"postgresql.blks_read"`
+	PostgresqlBlocksRead                   PostgresqlBlocksReadMetricConfig                   `mapstructure:"postgresql.blocks_read"`
+	PostgresqlChecksumFailures             PostgresqlChecksumFailuresMetricConfig             `mapstructure:"postgresql.checksum.failures"`
+	PostgresqlCommits                      PostgresqlCommitsMetricConfig                      `mapstructure:"postgresql.commits"`
+	PostgresqlConnectionMax                PostgresqlConnectionMaxMetricConfig                `mapstructure:"postgresql.connection.max"`
+	PostgresqlDatabaseCount                PostgresqlDatabaseCountMetricConfig                `mapstructure:"postgresql.database.count"`
+	PostgresqlDatabaseLocks                PostgresqlDatabaseLocksMetricConfig                `mapstructure:"postgresql.database.locks"`
+	PostgresqlDbSize                       PostgresqlDbSizeMetricConfig                       `mapstructure:"postgresql.db_size"`
+	PostgresqlDeadlocks                    PostgresqlDeadlocksMetricConfig                    `mapstructure:"postgresql.deadlocks"`
+	PostgresqlFunctionCalls                PostgresqlFunctionCallsMetricConfig                `mapstructure:"postgresql.function.calls"`
+	PostgresqlIndexScans                   PostgresqlIndexScansMetricConfig                   `mapstructure:"postgresql.index.scans"`
+	PostgresqlIndexSize                    PostgresqlIndexSizeMetricConfig                    `mapstructure:"postgresql.index.size"`
+	PostgresqlOperations                   PostgresqlOperationsMetricConfig                   `mapstructure:"postgresql.operations"`
+	PostgresqlQueryConflicts               PostgresqlQueryConflictsMetricConfig               `mapstructure:"postgresql.query.conflicts"`
+	PostgresqlQueryExecutionTime           PostgresqlQueryExecutionTimeMetricConfig           `mapstructure:"postgresql.query.execution.time"`
+	PostgresqlReplicationDataDelay         PostgresqlReplicationDataDelayMetricConfig         `mapstructure:"postgresql.replication.data_delay"`
+	PostgresqlRollbacks                    PostgresqlRollbacksMetricConfig                    `mapstructure:"postgresql.rollbacks"`
+	PostgresqlRows                         PostgresqlRowsMetricConfig                         `mapstructure:"postgresql.rows"`
+	PostgresqlSequentialScans              PostgresqlSequentialScansMetricConfig              `mapstructure:"postgresql.sequential_scans"`
+	PostgresqlSessionActiveTime            PostgresqlSessionActiveTimeMetricConfig            `mapstructure:"postgresql.session.active.time"`
+	PostgresqlSessionCount                 PostgresqlSessionCountMetricConfig                 `mapstructure:"postgresql.session.count"`
+	PostgresqlSessionIdleInTransactionTime PostgresqlSessionIdleInTransactionTimeMetricConfig `mapstructure:"postgresql.session.idle_in_transaction.time"`
+	PostgresqlSessionTerminated            PostgresqlSessionTerminatedMetricConfig            `mapstructure:"postgresql.session.terminated"`
+	PostgresqlSessionTime                  PostgresqlSessionTimeMetricConfig                  `mapstructure:"postgresql.session.time"`
+	PostgresqlTableCount                   PostgresqlTableCountMetricConfig                   `mapstructure:"postgresql.table.count"`
+	PostgresqlTableSize                    PostgresqlTableSizeMetricConfig                    `mapstructure:"postgresql.table.size"`
+	PostgresqlTableVacuumCount             PostgresqlTableVacuumCountMetricConfig             `mapstructure:"postgresql.table.vacuum.count"`
+	PostgresqlTempIo                       PostgresqlTempIoMetricConfig                       `mapstructure:"postgresql.temp.io"`
+	PostgresqlTempFiles                    PostgresqlTempFilesMetricConfig                    `mapstructure:"postgresql.temp_files"`
+	PostgresqlTupDeleted                   PostgresqlTupDeletedMetricConfig                   `mapstructure:"postgresql.tup_deleted"`
+	PostgresqlTupFetched                   PostgresqlTupFetchedMetricConfig                   `mapstructure:"postgresql.tup_fetched"`
+	PostgresqlTupInserted                  PostgresqlTupInsertedMetricConfig                  `mapstructure:"postgresql.tup_inserted"`
+	PostgresqlTupReturned                  PostgresqlTupReturnedMetricConfig                  `mapstructure:"postgresql.tup_returned"`
+	PostgresqlTupUpdated                   PostgresqlTupUpdatedMetricConfig                   `mapstructure:"postgresql.tup_updated"`
+	PostgresqlVectorInsertDuration         PostgresqlVectorInsertDurationMetricConfig         `mapstructure:"postgresql.vector.insert.duration"`
+	PostgresqlVectorInsertRows             PostgresqlVectorInsertRowsMetricConfig             `mapstructure:"postgresql.vector.insert.rows"`
+	PostgresqlVectorSearchCalls            PostgresqlVectorSearchCallsMetricConfig            `mapstructure:"postgresql.vector.search.calls"`
+	PostgresqlVectorSearchDuration         PostgresqlVectorSearchDurationMetricConfig         `mapstructure:"postgresql.vector.search.duration"`
+	PostgresqlVectorSearchRowsReturned     PostgresqlVectorSearchRowsReturnedMetricConfig     `mapstructure:"postgresql.vector.search.rows_returned"`
+	PostgresqlWalAge                       PostgresqlWalAgeMetricConfig                       `mapstructure:"postgresql.wal.age"`
+	PostgresqlWalDelay                     PostgresqlWalDelayMetricConfig                     `mapstructure:"postgresql.wal.delay"`
+	PostgresqlWalLag                       PostgresqlWalLagMetricConfig                       `mapstructure:"postgresql.wal.lag"`
 }
 
 func DefaultMetricsConfig() MetricsConfig {
@@ -2046,6 +2341,11 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []PostgresqlBlocksReadMetricAttributeKey{PostgresqlBlocksReadMetricAttributeKeySource, PostgresqlBlocksReadMetricAttributeKeyDbNamespace, PostgresqlBlocksReadMetricAttributeKeyDbCollectionName},
+		},
+		PostgresqlChecksumFailures: PostgresqlChecksumFailuresMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []PostgresqlChecksumFailuresMetricAttributeKey{PostgresqlChecksumFailuresMetricAttributeKeyDbNamespace},
 		},
 		PostgresqlCommits: PostgresqlCommitsMetricConfig{
 			Enabled:             true,
@@ -2122,6 +2422,31 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             false,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []PostgresqlSequentialScansMetricAttributeKey{PostgresqlSequentialScansMetricAttributeKeyDbNamespace, PostgresqlSequentialScansMetricAttributeKeyDbCollectionName},
+		},
+		PostgresqlSessionActiveTime: PostgresqlSessionActiveTimeMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []PostgresqlSessionActiveTimeMetricAttributeKey{PostgresqlSessionActiveTimeMetricAttributeKeyDbNamespace},
+		},
+		PostgresqlSessionCount: PostgresqlSessionCountMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []PostgresqlSessionCountMetricAttributeKey{PostgresqlSessionCountMetricAttributeKeyDbNamespace},
+		},
+		PostgresqlSessionIdleInTransactionTime: PostgresqlSessionIdleInTransactionTimeMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []PostgresqlSessionIdleInTransactionTimeMetricAttributeKey{PostgresqlSessionIdleInTransactionTimeMetricAttributeKeyDbNamespace},
+		},
+		PostgresqlSessionTerminated: PostgresqlSessionTerminatedMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []PostgresqlSessionTerminatedMetricAttributeKey{PostgresqlSessionTerminatedMetricAttributeKeyDbNamespace, PostgresqlSessionTerminatedMetricAttributeKeyPostgresqlSessionTerminationReason},
+		},
+		PostgresqlSessionTime: PostgresqlSessionTimeMetricConfig{
+			Enabled:             false,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []PostgresqlSessionTimeMetricAttributeKey{PostgresqlSessionTimeMetricAttributeKeyDbNamespace},
 		},
 		PostgresqlTableCount: PostgresqlTableCountMetricConfig{
 			Enabled:             true,
