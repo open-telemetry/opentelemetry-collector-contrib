@@ -78,10 +78,12 @@ func newPairer(nExpected, nActual int, unique func(e int) bool, identifies func(
 			continue
 		}
 		p.only[e] = -1
-		for a := range claimed {
-			if !claimed[a] && identifies(e, a) {
-				p.only[e], claimed[a] = a, true
-				break
+		// Unclaimed items are tried first; a claimed one means two expected items share an identity.
+		for _, taken := range []bool{false, true} {
+			for a := 0; a < nActual && p.only[e] < 0; a++ {
+				if claimed[a] == taken && identifies(e, a) {
+					p.only[e], claimed[a] = a, true
+				}
 			}
 		}
 	}

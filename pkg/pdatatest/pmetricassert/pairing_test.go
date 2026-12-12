@@ -154,6 +154,28 @@ func TestAssertMetrics_PairingReportsTheDifferenceNotAMissingItem(t *testing.T) 
 	require.NotContains(t, err.Error(), "unexpected datapoint")
 }
 
+func TestAssertMetrics_DuplicateEntriesReportTheSameInAnyOrder(t *testing.T) {
+	prefix := pairingHeader + `resources:
+  - scopes:
+      - name: scope
+        metrics:
+          - name: m
+            type: gauge
+            datapoints/include:
+`
+	entry := func(value string) string {
+		return "              - attributes:\n                  a: \"1\"\n                  b: \"1\"\n                int_value: " + value + "\n"
+	}
+	for _, values := range [][2]string{{"9", "5"}, {"5", "9"}} {
+		t.Run(values[0]+" then "+values[1], func(t *testing.T) {
+			body := prefix + entry(values[0]) + entry(values[1])
+			err := AssertMetrics(writeAssertionYAML(t, body), twoSeriesMetrics(5, 7))
+			require.ErrorContains(t, err, `missing datapoint with attributes [["a","1"],["b","1"]]`)
+			require.NotContains(t, err.Error(), "int_value mismatch")
+		})
+	}
+}
+
 func TestAssertMetrics_OneEntryPairsWithOneItem(t *testing.T) {
 	loose := "              - attributes/include:\n                  a: \"1\"\n"
 	prefix := pairingHeader + `resources:
@@ -210,6 +232,13 @@ func TestPairItems(t *testing.T) {
 			unique:     []int{0, 1},
 			nActual:    1,
 			want:       []int{0, -1},
+		},
+		"of two unique items with the same identity, the satisfied one is paired": {
+			candidates: [][]int{{0}, {0}},
+			unique:     []int{0, 1},
+			differing:  map[[2]int]bool{{0, 0}: true},
+			nActual:    1,
+			want:       []int{-1, 0},
 		},
 		"a unique item without a candidate": {
 			candidates: [][]int{{}, {0}},
