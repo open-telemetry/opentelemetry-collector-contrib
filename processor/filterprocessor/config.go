@@ -24,6 +24,12 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/condition"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
+)
+
+var (
+	errProfileConditionsGateDisabled = errors.New("'profile_conditions' requires the 'processor.filter.enableProfiles' feature gate to be enabled")
+	errProfilesConfigGateDisabled    = errors.New("'profiles' requires the 'processor.filter.enableProfiles' feature gate to be enabled")
 )
 
 // Config defines configuration for Resource processor.
@@ -348,14 +354,20 @@ func (cfg *Config) validateExplicitContextConfig() error {
 		errs = multierr.Append(errs, err)
 	}
 
-	if cfg.Profiles.ResourceConditions != nil {
-		_, err := filterottl.NewBoolExprForResource(cfg.Profiles.ResourceConditions, cfg.resourceFunctions, ottl.PropagateError, component.TelemetrySettings{Logger: zap.NewNop()})
-		errs = multierr.Append(errs, err)
-	}
+	if cfg.Profiles.ResourceConditions != nil || cfg.Profiles.ProfileConditions != nil {
+		if !metadata.ProcessorFilterEnableProfilesFeatureGate.IsEnabled() {
+			errs = multierr.Append(errs, errProfilesConfigGateDisabled)
+		} else {
+			if cfg.Profiles.ResourceConditions != nil {
+				_, err := filterottl.NewBoolExprForResource(cfg.Profiles.ResourceConditions, cfg.resourceFunctions, ottl.PropagateError, component.TelemetrySettings{Logger: zap.NewNop()})
+				errs = multierr.Append(errs, err)
+			}
 
-	if cfg.Profiles.ProfileConditions != nil {
-		_, err := filterottl.NewBoolExprForProfile(cfg.Profiles.ProfileConditions, cfg.profileFunctions, ottl.PropagateError, component.TelemetrySettings{Logger: zap.NewNop()})
-		errs = multierr.Append(errs, err)
+			if cfg.Profiles.ProfileConditions != nil {
+				_, err := filterottl.NewBoolExprForProfile(cfg.Profiles.ProfileConditions, cfg.profileFunctions, ottl.PropagateError, component.TelemetrySettings{Logger: zap.NewNop()})
+				errs = multierr.Append(errs, err)
+			}
+		}
 	}
 
 	return errs
@@ -419,14 +431,18 @@ func (cfg *Config) validateInferredContextConfig() error {
 	}
 
 	if len(cfg.ProfileConditions) > 0 {
-		pc, err := cfg.newProfileParserCollection(component.TelemetrySettings{Logger: zap.NewNop()})
-		if err != nil {
-			return err
-		}
-		for _, cs := range cfg.ProfileConditions {
-			_, err = pc.ParseContextConditions(cs.toCondition())
+		if !metadata.ProcessorFilterEnableProfilesFeatureGate.IsEnabled() {
+			errs = multierr.Append(errs, errProfileConditionsGateDisabled)
+		} else {
+			pc, err := cfg.newProfileParserCollection(component.TelemetrySettings{Logger: zap.NewNop()})
 			if err != nil {
-				errs = multierr.Append(errs, err)
+				return err
+			}
+			for _, cs := range cfg.ProfileConditions {
+				_, err = pc.ParseContextConditions(cs.toCondition())
+				if err != nil {
+					errs = multierr.Append(errs, err)
+				}
 			}
 		}
 	}

@@ -5,6 +5,7 @@ package filterprocessor // import "github.com/open-telemetry/opentelemetry-colle
 
 import (
 	"context"
+	"errors"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
@@ -22,113 +23,91 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlresource"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/factoryoptions"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
 )
 
-var processorCapabilities = consumer.Capabilities{MutatesData: true}
+var (
+	processorCapabilities   = consumer.Capabilities{MutatesData: true}
+	errProfilesGateDisabled = errors.New("the profiles signal requires the 'processor.filter.enableProfiles' feature gate to be enabled")
+)
 
 type filterProcessorFactory struct {
-	resourceFunctions                   map[string]ottl.Factory[*ottlresource.TransformContext]
-	dataPointFunctions                  map[string]ottl.Factory[*ottldatapoint.TransformContext]
-	logFunctions                        map[string]ottl.Factory[*ottllog.TransformContext]
-	metricFunctions                     map[string]ottl.Factory[*ottlmetric.TransformContext]
-	spanEventFunctions                  map[string]ottl.Factory[*ottlspanevent.TransformContext]
-	spanFunctions                       map[string]ottl.Factory[*ottlspan.TransformContext]
-	profileFunctions                    map[string]ottl.Factory[*ottlprofile.TransformContext]
-	defaultResourceFunctionsOverridden  bool
-	defaultDataPointFunctionsOverridden bool
-	defaultLogFunctionsOverridden       bool
-	defaultMetricFunctionsOverridden    bool
-	defaultSpanEventFunctionsOverridden bool
-	defaultSpanFunctionsOverridden      bool
-	defaultProfileFunctionsOverridden   bool
+	factoryoptions.Options
 }
 
-// FactoryOption applies changes to filterProcessorFactory.
-type FactoryOption func(factory *filterProcessorFactory)
+// FactoryOption configures the OTTL functions registered by NewFactoryWithOptions.
+type FactoryOption func(options *factoryoptions.Options)
 
 // WithResourceFunctions will override the default OTTL resource context functions with the provided resourceFunctions in resulting processor.
 // Subsequent uses of WithResourceFunctions will merge the provided resourceFunctions with the previously registered functions.
 func WithResourceFunctions(resourceFunctions []ottl.Factory[*ottlresource.TransformContext]) FactoryOption {
-	return func(factory *filterProcessorFactory) {
-		if !factory.defaultResourceFunctionsOverridden {
-			factory.resourceFunctions = map[string]ottl.Factory[*ottlresource.TransformContext]{}
-			factory.defaultResourceFunctionsOverridden = true
+	return func(options *factoryoptions.Options) {
+		if !options.DefaultResourceFunctionsOverridden {
+			options.ResourceFunctions = map[string]ottl.Factory[*ottlresource.TransformContext]{}
+			options.DefaultResourceFunctionsOverridden = true
 		}
-		factory.resourceFunctions = mergeFunctionsToMap(factory.resourceFunctions, resourceFunctions)
+		options.ResourceFunctions = factoryoptions.MergeFunctionsToMap(options.ResourceFunctions, resourceFunctions)
 	}
 }
 
 // WithDataPointFunctions will override the default OTTL datapoint context functions with the provided dataPointFunctions in resulting processor.
 // Subsequent uses of WithDataPointFunctions will merge the provided dataPointFunctions with the previously registered functions.
 func WithDataPointFunctions(dataPointFunctions []ottl.Factory[*ottldatapoint.TransformContext]) FactoryOption {
-	return func(factory *filterProcessorFactory) {
-		if !factory.defaultDataPointFunctionsOverridden {
-			factory.dataPointFunctions = map[string]ottl.Factory[*ottldatapoint.TransformContext]{}
-			factory.defaultDataPointFunctionsOverridden = true
+	return func(options *factoryoptions.Options) {
+		if !options.DefaultDataPointFunctionsOverridden {
+			options.DataPointFunctions = map[string]ottl.Factory[*ottldatapoint.TransformContext]{}
+			options.DefaultDataPointFunctionsOverridden = true
 		}
-		factory.dataPointFunctions = mergeFunctionsToMap(factory.dataPointFunctions, dataPointFunctions)
+		options.DataPointFunctions = factoryoptions.MergeFunctionsToMap(options.DataPointFunctions, dataPointFunctions)
 	}
 }
 
 // WithLogFunctions will override the default OTTL log context functions with the provided logFunctions in the resulting processor.
 // Subsequent uses of WithLogFunctions will merge the provided logFunctions with the previously registered functions.
 func WithLogFunctions(logFunctions []ottl.Factory[*ottllog.TransformContext]) FactoryOption {
-	return func(factory *filterProcessorFactory) {
-		if !factory.defaultLogFunctionsOverridden {
-			factory.logFunctions = map[string]ottl.Factory[*ottllog.TransformContext]{}
-			factory.defaultLogFunctionsOverridden = true
+	return func(options *factoryoptions.Options) {
+		if !options.DefaultLogFunctionsOverridden {
+			options.LogFunctions = map[string]ottl.Factory[*ottllog.TransformContext]{}
+			options.DefaultLogFunctionsOverridden = true
 		}
-		factory.logFunctions = mergeFunctionsToMap(factory.logFunctions, logFunctions)
+		options.LogFunctions = factoryoptions.MergeFunctionsToMap(options.LogFunctions, logFunctions)
 	}
 }
 
 // WithMetricFunctions will override the default OTTL metric context functions with the provided metricFunctions in the resulting processor.
 // Subsequent uses of WithMetricFunctions will merge the provided metricFunctions with the previously registered functions.
 func WithMetricFunctions(metricFunctions []ottl.Factory[*ottlmetric.TransformContext]) FactoryOption {
-	return func(factory *filterProcessorFactory) {
-		if !factory.defaultMetricFunctionsOverridden {
-			factory.metricFunctions = map[string]ottl.Factory[*ottlmetric.TransformContext]{}
-			factory.defaultMetricFunctionsOverridden = true
+	return func(options *factoryoptions.Options) {
+		if !options.DefaultMetricFunctionsOverridden {
+			options.MetricFunctions = map[string]ottl.Factory[*ottlmetric.TransformContext]{}
+			options.DefaultMetricFunctionsOverridden = true
 		}
-		factory.metricFunctions = mergeFunctionsToMap(factory.metricFunctions, metricFunctions)
+		options.MetricFunctions = factoryoptions.MergeFunctionsToMap(options.MetricFunctions, metricFunctions)
 	}
 }
 
 // WithSpanEventFunctions will override the default OTTL spanevent context functions with the provided spanEventFunctions in the resulting processor.
 // Subsequent uses of WithSpanEventFunctions will merge the provided spanEventFunctions with the previously registered functions.
 func WithSpanEventFunctions(spanEventFunctions []ottl.Factory[*ottlspanevent.TransformContext]) FactoryOption {
-	return func(factory *filterProcessorFactory) {
-		if !factory.defaultSpanEventFunctionsOverridden {
-			factory.spanEventFunctions = map[string]ottl.Factory[*ottlspanevent.TransformContext]{}
-			factory.defaultSpanEventFunctionsOverridden = true
+	return func(options *factoryoptions.Options) {
+		if !options.DefaultSpanEventFunctionsOverridden {
+			options.SpanEventFunctions = map[string]ottl.Factory[*ottlspanevent.TransformContext]{}
+			options.DefaultSpanEventFunctionsOverridden = true
 		}
-		factory.spanEventFunctions = mergeFunctionsToMap(factory.spanEventFunctions, spanEventFunctions)
+		options.SpanEventFunctions = factoryoptions.MergeFunctionsToMap(options.SpanEventFunctions, spanEventFunctions)
 	}
 }
 
 // WithSpanFunctions will override the default OTTL span context functions with the provided spanFunctions in the resulting processor.
 // Subsequent uses of WithSpanFunctions will merge the provided spanFunctions with the previously registered functions.
 func WithSpanFunctions(spanFunctions []ottl.Factory[*ottlspan.TransformContext]) FactoryOption {
-	return func(factory *filterProcessorFactory) {
-		if !factory.defaultSpanFunctionsOverridden {
-			factory.spanFunctions = map[string]ottl.Factory[*ottlspan.TransformContext]{}
-			factory.defaultSpanFunctionsOverridden = true
+	return func(options *factoryoptions.Options) {
+		if !options.DefaultSpanFunctionsOverridden {
+			options.SpanFunctions = map[string]ottl.Factory[*ottlspan.TransformContext]{}
+			options.DefaultSpanFunctionsOverridden = true
 		}
-		factory.spanFunctions = mergeFunctionsToMap(factory.spanFunctions, spanFunctions)
-	}
-}
-
-// WithProfileFunctions will override the default OTTL profile context functions with the provided profileFunctions in the resulting processor.
-// Subsequent uses of WithProfileFunctions will merge the provided profileFunctions with the previously registered functions.
-func WithProfileFunctions(profileFunctions []ottl.Factory[*ottlprofile.TransformContext]) FactoryOption {
-	return func(factory *filterProcessorFactory) {
-		if !factory.defaultProfileFunctionsOverridden {
-			factory.profileFunctions = map[string]ottl.Factory[*ottlprofile.TransformContext]{}
-			factory.defaultProfileFunctionsOverridden = true
-		}
-		factory.profileFunctions = mergeFunctionsToMap(factory.profileFunctions, profileFunctions)
+		options.SpanFunctions = factoryoptions.MergeFunctionsToMap(options.SpanFunctions, spanFunctions)
 	}
 }
 
@@ -140,16 +119,18 @@ func NewFactory() processor.Factory {
 // NewFactoryWithOptions can receive FactoryOption like With*Functions to register non-default OTTL functions in the resulting processor.
 func NewFactoryWithOptions(options ...FactoryOption) processor.Factory {
 	f := &filterProcessorFactory{
-		resourceFunctions:  defaultResourceFunctionsMap(),
-		dataPointFunctions: defaultDataPointFunctionsMap(),
-		logFunctions:       defaultLogFunctionsMap(),
-		metricFunctions:    defaultMetricFunctionsMap(),
-		spanEventFunctions: defaultSpanEventFunctionsMap(),
-		spanFunctions:      defaultSpanFunctionsMap(),
-		profileFunctions:   defaultProfileFunctionsMap(),
+		Options: factoryoptions.Options{
+			ResourceFunctions:  defaultResourceFunctionsMap(),
+			DataPointFunctions: defaultDataPointFunctionsMap(),
+			LogFunctions:       defaultLogFunctionsMap(),
+			MetricFunctions:    defaultMetricFunctionsMap(),
+			SpanEventFunctions: defaultSpanEventFunctionsMap(),
+			SpanFunctions:      defaultSpanFunctionsMap(),
+			ProfileFunctions:   defaultProfileFunctionsMap(),
+		},
 	}
 	for _, o := range options {
-		o(f)
+		o(&f.Options)
 	}
 
 	return xprocessor.NewFactory(
@@ -165,13 +146,13 @@ func NewFactoryWithOptions(options ...FactoryOption) processor.Factory {
 func (f *filterProcessorFactory) createDefaultConfig() component.Config {
 	return &Config{
 		ErrorMode:          ottl.IgnoreError,
-		resourceFunctions:  f.resourceFunctions,
-		dataPointFunctions: f.dataPointFunctions,
-		logFunctions:       f.logFunctions,
-		metricFunctions:    f.metricFunctions,
-		spanEventFunctions: f.spanEventFunctions,
-		spanFunctions:      f.spanFunctions,
-		profileFunctions:   f.profileFunctions,
+		resourceFunctions:  f.ResourceFunctions,
+		dataPointFunctions: f.DataPointFunctions,
+		logFunctions:       f.LogFunctions,
+		metricFunctions:    f.MetricFunctions,
+		spanEventFunctions: f.SpanEventFunctions,
+		spanFunctions:      f.SpanFunctions,
+		profileFunctions:   f.ProfileFunctions,
 	}
 }
 
@@ -181,11 +162,11 @@ func (f *filterProcessorFactory) createMetricsProcessor(
 	cfg component.Config,
 	nextConsumer consumer.Metrics,
 ) (processor.Metrics, error) {
-	if f.defaultResourceFunctionsOverridden || f.defaultDataPointFunctionsOverridden || f.defaultMetricFunctionsOverridden {
+	if f.DefaultResourceFunctionsOverridden || f.DefaultDataPointFunctionsOverridden || f.DefaultMetricFunctionsOverridden {
 		set.Logger.Debug("non-default OTTL metric functions have been registered in the \"filter\" processor",
-			zap.Bool("resource", f.defaultResourceFunctionsOverridden),
-			zap.Bool("metric", f.defaultMetricFunctionsOverridden),
-			zap.Bool("datapoint", f.defaultDataPointFunctionsOverridden),
+			zap.Bool("resource", f.DefaultResourceFunctionsOverridden),
+			zap.Bool("metric", f.DefaultMetricFunctionsOverridden),
+			zap.Bool("datapoint", f.DefaultDataPointFunctionsOverridden),
 		)
 	}
 	fp, err := newFilterMetricProcessor(set, cfg.(*Config))
@@ -208,10 +189,10 @@ func (f *filterProcessorFactory) createLogsProcessor(
 	cfg component.Config,
 	nextConsumer consumer.Logs,
 ) (processor.Logs, error) {
-	if f.defaultResourceFunctionsOverridden || f.defaultLogFunctionsOverridden {
+	if f.DefaultResourceFunctionsOverridden || f.DefaultLogFunctionsOverridden {
 		set.Logger.Debug("non-default OTTL log functions have been registered in the \"filter\" processor",
-			zap.Bool("resource", f.defaultResourceFunctionsOverridden),
-			zap.Bool("log", f.defaultLogFunctionsOverridden),
+			zap.Bool("resource", f.DefaultResourceFunctionsOverridden),
+			zap.Bool("log", f.DefaultLogFunctionsOverridden),
 		)
 	}
 	fp, err := newFilterLogsProcessor(set, cfg.(*Config))
@@ -234,11 +215,11 @@ func (f *filterProcessorFactory) createTracesProcessor(
 	cfg component.Config,
 	nextConsumer consumer.Traces,
 ) (processor.Traces, error) {
-	if f.defaultResourceFunctionsOverridden || f.defaultSpanEventFunctionsOverridden || f.defaultSpanFunctionsOverridden {
+	if f.DefaultResourceFunctionsOverridden || f.DefaultSpanEventFunctionsOverridden || f.DefaultSpanFunctionsOverridden {
 		set.Logger.Debug("non-default OTTL trace functions have been registered in the \"filter\" processor",
-			zap.Bool("resource", f.defaultResourceFunctionsOverridden),
-			zap.Bool("span", f.defaultSpanFunctionsOverridden),
-			zap.Bool("spanevent", f.defaultSpanEventFunctionsOverridden),
+			zap.Bool("resource", f.DefaultResourceFunctionsOverridden),
+			zap.Bool("span", f.DefaultSpanFunctionsOverridden),
+			zap.Bool("spanevent", f.DefaultSpanEventFunctionsOverridden),
 		)
 	}
 	fp, err := newFilterSpansProcessor(set, cfg.(*Config))
@@ -261,10 +242,13 @@ func (f *filterProcessorFactory) createProfilesProcessor(
 	cfg component.Config,
 	nextConsumer xconsumer.Profiles,
 ) (xprocessor.Profiles, error) {
-	if f.defaultResourceFunctionsOverridden || f.defaultProfileFunctionsOverridden {
+	if !metadata.ProcessorFilterEnableProfilesFeatureGate.IsEnabled() {
+		return nil, errProfilesGateDisabled
+	}
+	if f.DefaultResourceFunctionsOverridden || f.DefaultProfileFunctionsOverridden {
 		set.Logger.Debug("non-default OTTL profile functions have been registered in the \"filter\" processor",
-			zap.Bool("resource", f.defaultResourceFunctionsOverridden),
-			zap.Bool("profile", f.defaultProfileFunctionsOverridden),
+			zap.Bool("resource", f.DefaultResourceFunctionsOverridden),
+			zap.Bool("profile", f.DefaultProfileFunctionsOverridden),
 		)
 	}
 	fp, err := newFilterProfilesProcessor(set, cfg.(*Config))

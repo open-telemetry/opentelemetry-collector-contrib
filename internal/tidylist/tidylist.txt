@@ -226,6 +226,7 @@ processor/cumulativetodeltaprocessor
 processor/deltatorateprocessor
 processor/drainprocessor
 processor/filterprocessor
+processor/filterprocessor/xfilterprocessor
 processor/genainormalizerprocessor
 processor/geoipprocessor
 processor/groupbyattrsprocessor
