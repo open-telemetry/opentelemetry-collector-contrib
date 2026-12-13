@@ -145,19 +145,17 @@ const (
 
 // Formatting options for GetFormattedCounterValue().
 const (
-	PDH_FMT_RAW          = 0x00000010
-	PDH_FMT_ANSI         = 0x00000020
-	PDH_FMT_UNICODE      = 0x00000040
-	PDH_FMT_LONG         = 0x00000100 // Return data as a long int.
-	PDH_FMT_DOUBLE       = 0x00000200 // Return data as a double precision floating point real.
-	PDH_FMT_LARGE        = 0x00000400 // Return data as a 64 bit integer.
-	PDH_FMT_NOSCALE      = 0x00001000 // can be OR-ed: Do not apply the counter's default scaling factor.
-	PDH_FMT_1000         = 0x00002000 // can be OR-ed: multiply the actual value by 1,000.
-	PDH_FMT_NODATA       = 0x00004000 // can be OR-ed: unknown what this is for, MSDN says nothing.
-	PDH_FMT_NOCAP100     = 0x00008000 // can be OR-ed: do not cap values > 100.
-	PERF_DETAIL_COSTLY   = 0x00010000
-	PERF_DETAIL_STANDARD = 0x0000FFFF
-	PERF_DETAIL_WIZARD   = PERF_DETAIL_COSTLY | PERF_DETAIL_STANDARD
+	PDH_FMT_RAW        = 0x00000010
+	PDH_FMT_ANSI       = 0x00000020
+	PDH_FMT_UNICODE    = 0x00000040
+	PDH_FMT_LONG       = 0x00000100 // Return data as a long int.
+	PDH_FMT_DOUBLE     = 0x00000200 // Return data as a double precision floating point real.
+	PDH_FMT_LARGE      = 0x00000400 // Return data as a 64 bit integer.
+	PDH_FMT_NOSCALE    = 0x00001000 // can be OR-ed: Do not apply the counter's default scaling factor.
+	PDH_FMT_1000       = 0x00002000 // can be OR-ed: multiply the actual value by 1,000.
+	PDH_FMT_NODATA     = 0x00004000 // can be OR-ed: unknown what this is for, MSDN says nothing.
+	PDH_FMT_NOCAP100   = 0x00008000 // can be OR-ed: do not cap values > 100.
+	PERF_DETAIL_WIZARD = 400
 )
 
 type (
@@ -482,28 +480,24 @@ func PdhValidatePath(path string) uint32 {
 }
 
 // PdhEnumObjects enumerates the performance counter objects known to the PDH
-// service. Passing a nil buffer with a zero size causes PDH to refresh its
-// per-process cache of registered counter objects and return PDH_MORE_DATA,
-// which allows counter objects installed after process startup (for example
-// by enabling a Windows feature such as IIS) to become visible to subsequent
-// PdhAddCounter calls in the same process.
+// service on the local computer. Passing a nil buffer with a zero size causes
+// PDH to refresh its per-process cache of registered counter objects and
+// return PDH_MORE_DATA, which allows counter objects installed after process
+// startup (for example by enabling a Windows feature such as IIS) to become
+// visible to subsequent PdhAddCounter calls in the same process.
 //
-// szObjectList optionally restricts enumeration to a single object; pass an
-// empty string to enumerate all objects. dwDetailLevel should be one of the
-// PERF_DETAIL_* constants. The return value is typically PDH_MORE_DATA when
-// the buffer is too small, and callers should not treat it as fatal.
-func PdhEnumObjects(szObjectList string, dwDetailLevel uint32) uint32 {
-	var pszObjectList *uint16
-	if szObjectList != "" {
-		pszObjectList, _ = syscall.UTF16PtrFromString(szObjectList)
-	}
+// dwDetailLevel should be one of the PERF_DETAIL_* constants. The return
+// value is typically PDH_MORE_DATA when the buffer is too small, and callers
+// should not treat it as fatal.
+func PdhEnumObjects(dwDetailLevel uint32) uint32 {
 	var size uint32
 	ret, _, _ := pdh_EnumObjectsW.Call(
-		0, // local computer
-		uintptr(unsafe.Pointer(pszObjectList)),
-		uintptr(dwDetailLevel),
+		0, // szDataSource: local data source
+		0, // szMachineName: local computer
+		0, // mszObjectList: nil output buffer
 		uintptr(unsafe.Pointer(&size)),
-		0, // nil buffer: forces PDH to report the required size and refresh its cache
+		uintptr(dwDetailLevel),
+		1, // bRefresh: TRUE
 	)
 
 	return uint32(ret)

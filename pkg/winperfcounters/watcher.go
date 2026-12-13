@@ -133,7 +133,7 @@ func initQuery(counterPath string, collectOnStartup bool) (*win_perf_counters.Pe
 		// objects with a nil buffer forces PDH to refresh that cache; retry once.
 		var pdhErr *win_perf_counters.PdhError
 		if errors.As(err, &pdhErr) && pdhErr.ErrorCode == win_perf_counters.PDH_CSTATUS_NO_OBJECT {
-			_ = win_perf_counters.PdhEnumObjects("", win_perf_counters.PERF_DETAIL_WIZARD)
+			_ = win_perf_counters.PdhEnumObjects(win_perf_counters.PERF_DETAIL_WIZARD)
 			handle, err = query.AddEnglishCounterToQuery(counterPath)
 		}
 	}

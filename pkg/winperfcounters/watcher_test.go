@@ -141,7 +141,7 @@ func TestNewPerfCounter_InvalidPath(t *testing.T) {
 func TestPdhEnumObjectsRefresh(t *testing.T) {
 	// Enumerating objects with a nil buffer is expected to return
 	// PDH_MORE_DATA while refreshing PDH's per-process object cache.
-	ret := win_perf_counters.PdhEnumObjects("", win_perf_counters.PERF_DETAIL_WIZARD)
+	ret := win_perf_counters.PdhEnumObjects(win_perf_counters.PERF_DETAIL_WIZARD)
 	assert.Equal(t, uint32(win_perf_counters.PDH_MORE_DATA), ret)
 }
 
