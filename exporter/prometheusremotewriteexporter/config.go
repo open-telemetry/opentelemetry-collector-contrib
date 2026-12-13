@@ -43,7 +43,11 @@ type Config struct {
 	ClientConfig confighttp.ClientConfig `mapstructure:",squash"`
 
 	// HTTP defines the HTTP client configuration in a nested block.
-	// This field takes precedence over the squashed ClientConfig when set.
+	// Top-level HTTP client settings (the deprecated squashed ClientConfig)
+	// cannot be combined with this block; configuration fails when both are
+	// set. The top-level timeout is exempt: it is the exporter timeout.
+	// While the remove-top-level feature gate is disabled, flat-only HTTP
+	// settings remain accepted but are deprecated.
 	HTTP confighttp.ClientConfig `mapstructure:"http"`
 
 	// maximum size in bytes of time series batch sent to remote storage
