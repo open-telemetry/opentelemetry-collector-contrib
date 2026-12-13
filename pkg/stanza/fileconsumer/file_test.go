@@ -1310,13 +1310,13 @@ func TestResumedReadPreservesBOM(t *testing.T) {
 		require.NoError(t, operator.Stop())
 	}()
 
-	operator.poll(t.Context())
+	// Let the background poller deliver the first record.
 	sink.ExpectToken(t, []byte("a"))
 
 	// The resumed read starts at a nonzero offset, so the U+FEFF is data,
 	// not a file-start marker, and must be preserved.
 	filetest.WriteString(t, temp, "\ufeffb\n")
-	operator.poll(t.Context())
+
 	sink.ExpectToken(t, []byte("\ufeffb"))
 	sink.ExpectNoCalls(t)
 }
