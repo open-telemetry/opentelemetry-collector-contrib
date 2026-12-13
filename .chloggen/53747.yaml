@@ -4,13 +4,13 @@
 # your pull request title with `[chore]` or use the "Skip Changelog" label.
 #
 # One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix'
-change_type: bug_fix
+change_type: breaking
 
 # The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
 component: exporter/prometheus_remote_write
 
 # A brief description of the change. Surround your text with quotes (") if it needs to start with a backtick (`).
-note: Reject configurations that set both the deprecated top-level HTTP client settings and the `http` block instead of silently dropping the flat settings.
+note: "Reject configurations that combine the deprecated top-level HTTP client settings with the `http` block. These configurations previously started successfully but now fail configuration validation; move the settings under `http` or remove the `http` block."
 
 # One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [53747]

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/textproto"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -154,32 +155,56 @@ var reservedRemoteWriteHeaders = map[string]struct{}{
 
 var _ component.Config = (*Config)(nil)
 
-var topLevelHTTPClientKeys = []string{
-	"endpoint",
-	"proxy_url",
-	"tls",
-	"headers",
-	"auth",
-	"compression",
-	"compression_params",
-	"read_buffer_size",
-	"write_buffer_size",
-	"max_idle_conns",
-	"max_idle_conns_per_host",
-	"max_conns_per_host",
-	"idle_conn_timeout",
-	"disable_keep_alives",
-	"http2_read_idle_timeout",
-	"http2_ping_timeout",
-	"cookies",
-	"middlewares",
-	"force_attempt_http2",
+// topLevelHTTPClientKeys is the sorted set of top-level configuration keys
+// of confighttp.ClientConfig, excluding "timeout" which is also the exporter
+// timeout setting and remains supported alongside the 'http' block. It is
+// derived via reflection so it cannot drift from the ClientConfig structure.
+var topLevelHTTPClientKeys = httpClientConfigKeys()
+
+func httpClientConfigKeys() []string {
+	var keys []string
+	collectMapstructureKeys(reflect.TypeOf(confighttp.ClientConfig{}), &keys)
+	slices.Sort(keys)
+	return keys
 }
 
-func hasTopLevelHTTPClientSettings(conf *confmap.Conf) bool {
-	return slices.ContainsFunc(topLevelHTTPClientKeys, func(key string) bool {
-		return conf.IsSet(key)
-	})
+// collectMapstructureKeys appends the mapstructure key of every exported
+// field of t to keys, recursing into squashed embedded structs. Only direct
+// keys are collected: nested settings such as "tls" stay a single key.
+func collectMapstructureKeys(t reflect.Type, keys *[]string) {
+	for i := range t.NumField() {
+		field := t.Field(i)
+		if !field.IsExported() {
+			continue
+		}
+		name, opts, _ := strings.Cut(field.Tag.Get("mapstructure"), ",")
+		if slices.Contains(strings.Split(opts, ","), "squash") {
+			ft := field.Type
+			for ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			if ft.Kind() == reflect.Struct {
+				collectMapstructureKeys(ft, keys)
+			}
+			continue
+		}
+		if name == "" || name == "-" || name == "timeout" {
+			continue
+		}
+		*keys = append(*keys, name)
+	}
+}
+
+// setTopLevelHTTPClientKeys returns the sorted top-level HTTP client keys
+// that are explicitly set in conf.
+func setTopLevelHTTPClientKeys(conf *confmap.Conf) []string {
+	var keys []string
+	for _, key := range topLevelHTTPClientKeys {
+		if conf.IsSet(key) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 // Unmarshal unmarshals the configuration and handles HTTP config precedence.
@@ -206,21 +231,18 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 		cfg.TimeoutSettings.Timeout = cfg.HTTP.Timeout
 	}
 
+	flatHTTPKeys := setTopLevelHTTPClientKeys(conf)
 	if metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate.IsEnabled() {
 		// When the remove-top-level gate is enabled, reject deprecated flat HTTP client keys.
-		if hasTopLevelHTTPClientSettings(conf) {
+		if len(flatHTTPKeys) > 0 {
 			return fmt.Errorf("top-level HTTP client settings are not allowed when feature gate %s is enabled; move them under the 'http' block",
 				metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate.ID())
 		}
-	} else if conf.IsSet("http") && hasTopLevelHTTPClientSettings(conf) {
-		keys := make([]string, 0, len(topLevelHTTPClientKeys))
-		for _, key := range topLevelHTTPClientKeys {
-			if conf.IsSet(key) {
-				keys = append(keys, key)
-			}
+	} else if conf.IsSet("http") {
+		if len(flatHTTPKeys) > 0 {
+			return fmt.Errorf("top-level HTTP client settings (%s) cannot be combined with the 'http' block; move them under 'http' or remove the 'http' block",
+				strings.Join(flatHTTPKeys, ", "))
 		}
-		return fmt.Errorf("top-level HTTP client settings (%s) cannot be combined with the 'http' block; move them under 'http' or remove the 'http' block",
-			strings.Join(keys, ", "))
 	}
 
 	return nil

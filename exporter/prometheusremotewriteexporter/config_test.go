@@ -329,6 +329,20 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 			wantErr: "top-level HTTP client settings (headers) cannot be combined with the 'http' block",
 		},
 		{
+			name:               "gate disabled, timeout syncs to http block without flat settings",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"timeout": flatTimeout.String(),
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantEndpoint:        httpEndpoint,
+			wantTimeout:         flatTimeout,
+			wantExporterTimeout: flatTimeout,
+			checkDefaults:       true,
+		},
+		{
 			name:               "gate disabled, http.timeout set without timeout",
 			featureGateEnabled: false,
 			conf: map[string]any{
@@ -432,6 +446,39 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 			checkDefaults: true,
 		},
 		{
+			name:               "gate disabled, conflicting keys reported in deterministic order",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"tls": map[string]any{
+					"insecure": true,
+				},
+				"endpoint": flatEndpoint,
+				"headers": map[string]any{
+					"X-Test": "value",
+				},
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantErr: "top-level HTTP client settings (endpoint, headers, tls) cannot be combined with the 'http' block",
+		},
+		{
+			name:               "gate disabled, newly derived keys rejected with http block",
+			featureGateEnabled: false,
+			conf: map[string]any{
+				"keepalive": map[string]any{
+					"max_idle_conns": 10,
+				},
+				"response_body": map[string]any{
+					"max_size": 1048576,
+				},
+				"http": map[string]any{
+					"endpoint": httpEndpoint,
+				},
+			},
+			wantErr: "top-level HTTP client settings (keepalive, response_body) cannot be combined with the 'http' block",
+		},
+		{
 			name:               "gate enabled, flat settings rejected even when http is set",
 			featureGateEnabled: true,
 			conf: map[string]any{
@@ -466,6 +513,35 @@ func TestHTTPOverridesFlatConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTopLevelHTTPClientKeys verifies that the flat HTTP client keys are
+// derived from confighttp.ClientConfig itself, so newly added HTTP client
+// settings are covered without maintaining a separate list. The top-level
+// timeout is excluded because it is also the exporter timeout setting.
+func TestTopLevelHTTPClientKeys(t *testing.T) {
+	want := []string{
+		"auth",
+		"compression",
+		"compression_params",
+		"cookies",
+		"dialer_middleware",
+		"endpoint",
+		"force_attempt_http2",
+		"headers",
+		"http2_ping_timeout",
+		"http2_read_idle_timeout",
+		"keepalive",
+		"max_conns_per_host",
+		"middlewares",
+		"proxy_url",
+		"read_buffer_size",
+		"response_body",
+		"tls",
+		"write_buffer_size",
+	}
+	require.Equal(t, want, topLevelHTTPClientKeys)
+	require.NotContains(t, topLevelHTTPClientKeys, "timeout")
 }
 
 func TestResourceConstantLabelsValidation(t *testing.T) {
