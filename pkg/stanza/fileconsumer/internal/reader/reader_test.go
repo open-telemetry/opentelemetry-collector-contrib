@@ -22,6 +22,7 @@ import (
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/unicode"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/textutils"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/attrs"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/emit"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/fingerprint"
@@ -815,4 +816,85 @@ func TestGzipCancelledDuringEmit(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestBOMHandling verifies that a leading BOM is stripped only for the first
+// token read at file offset zero with a decoded text encoding. Resumed reads
+// at nonzero offsets and raw encodings must preserve the original bytes.
+func TestBOMHandling(t *testing.T) {
+	t.Parallel()
+
+	t.Run("leading BOM stripped at offset zero", func(t *testing.T) {
+		t.Parallel()
+
+		f, sink := testFactory(t, withEncoding(unicode.UTF8))
+		temp := filetest.OpenTemp(t, t.TempDir())
+		filetest.WriteString(t, temp, "\ufefffirst\nsecond\n")
+
+		fp, err := f.NewFingerprint(temp)
+		require.NoError(t, err)
+		r, err := f.NewReader(filetest.OpenFile(t, temp.Name()), fp)
+		require.NoError(t, err)
+
+		r.ReadToEnd(t.Context())
+		sink.ExpectTokens(t, []byte("first"), []byte("second"))
+		assert.Equal(t, int64(len("\ufefffirst\nsecond\n")), r.Offset)
+	})
+
+	t.Run("resumed read at nonzero offset preserves BOM", func(t *testing.T) {
+		t.Parallel()
+
+		f, sink := testFactory(t, withEncoding(unicode.UTF8))
+		temp := filetest.OpenTemp(t, t.TempDir())
+		filetest.WriteString(t, temp, "a\n")
+
+		fp, err := f.NewFingerprint(temp)
+		require.NoError(t, err)
+		r, err := f.NewReader(filetest.OpenFile(t, temp.Name()), fp)
+		require.NoError(t, err)
+
+		r.ReadToEnd(t.Context())
+		sink.ExpectToken(t, []byte("a"))
+		md := r.Close()
+
+		filetest.WriteString(t, temp, "\ufeffb\n")
+		r, err = f.NewReaderFromMetadata(filetest.OpenFile(t, temp.Name()), md)
+		require.NoError(t, err)
+
+		r.ReadToEnd(t.Context())
+		sink.ExpectToken(t, []byte("\ufeffb"))
+		sink.ExpectNoCalls(t)
+		assert.Equal(t, int64(len("a\n\ufeffb\n")), r.Offset)
+	})
+
+	t.Run("raw encodings preserve BOM bytes", func(t *testing.T) {
+		t.Parallel()
+
+		for name, enc := range map[string]encoding.Encoding{
+			"utf-8-raw": textutils.UTF8Raw,
+			"nop":       encoding.Nop,
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				f, sink := testFactory(t, withEncoding(enc))
+				temp := filetest.OpenTemp(t, t.TempDir())
+				filetest.WriteString(t, temp, "\ufefffirst\nsecond\n")
+
+				fp, err := f.NewFingerprint(temp)
+				require.NoError(t, err)
+				r, err := f.NewReader(filetest.OpenFile(t, temp.Name()), fp)
+				require.NoError(t, err)
+
+				r.ReadToEnd(t.Context())
+				if enc == encoding.Nop {
+					// nop does not split lines; the whole file is one token.
+					sink.ExpectToken(t, []byte("\ufefffirst\nsecond"))
+				} else {
+					sink.ExpectTokens(t, []byte("\ufefffirst"), []byte("second"))
+				}
+				sink.ExpectNoCalls(t)
+			})
+		}
+	})
 }

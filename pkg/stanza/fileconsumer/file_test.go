@@ -1027,6 +1027,60 @@ func TestEncodings(t *testing.T) {
 			"big5",
 			[][]byte{{230, 138, 152}},
 		},
+		{
+			"UTF8BOM",
+			[]byte("\xef\xbb\xbffirst\nsecond\n"),
+			"utf-8",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			"UTF8BOMRawPreserved",
+			[]byte("\xef\xbb\xbffirst\nsecond\n"),
+			"utf-8-raw",
+			[][]byte{[]byte("\xef\xbb\xbffirst"), []byte("second")},
+		},
+		{
+			// nop encoding does not split lines; the whole file is one token.
+			"UTF8BOMNopPreserved",
+			[]byte("\xef\xbb\xbffirst\nsecond\n"),
+			"nop",
+			[][]byte{[]byte("\xef\xbb\xbffirst\nsecond\n")},
+		},
+		{
+			"UTF8MidFileBOMPreserved",
+			[]byte("first\n\xef\xbb\xbfsecond\n"),
+			"utf-8",
+			[][]byte{[]byte("first"), []byte("\xef\xbb\xbfsecond")},
+		},
+		{
+			// UTF-16LE BOM (FF FE) followed by "first\nsecond\n"
+			"UTF16LEBOM",
+			[]byte{0xff, 0xfe, 0x66, 0x00, 0x69, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x0a, 0x00, 0x73, 0x00, 0x65, 0x00, 0x63, 0x00, 0x6f, 0x00, 0x6e, 0x00, 0x64, 0x00, 0x0a, 0x00},
+			"utf-16le",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			// Same bytes as UTF16LEBOM; "utf-16" is configured as UTF-16LE.
+			"UTF16BOM",
+			[]byte{0xff, 0xfe, 0x66, 0x00, 0x69, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x0a, 0x00, 0x73, 0x00, 0x65, 0x00, 0x63, 0x00, 0x6f, 0x00, 0x6e, 0x00, 0x64, 0x00, 0x0a, 0x00},
+			"utf-16",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			// UTF-16BE BOM (FE FF) followed by "first\nsecond\n"
+			"UTF16BEBOM",
+			[]byte{0xfe, 0xff, 0x00, 0x66, 0x00, 0x69, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x0a, 0x00, 0x73, 0x00, 0x65, 0x00, 0x63, 0x00, 0x6f, 0x00, 0x6e, 0x00, 0x64, 0x00, 0x0a},
+			"utf-16be",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			// UTF-16LE BOM, then "a\n", then a mid-file U+FEFF (FF FE) before "b\n".
+			// Only the leading BOM is stripped; the mid-file one is preserved.
+			"UTF16LEMidFileBOMPreserved",
+			[]byte{0xff, 0xfe, 0x61, 0x00, 0x0a, 0x00, 0xff, 0xfe, 0x62, 0x00, 0x0a, 0x00},
+			"utf-16le",
+			[][]byte{[]byte("a"), []byte("\ufeffb")},
+		},
 	}
 
 	for _, tc := range cases {
@@ -1209,6 +1263,62 @@ func TestReadExistingLogsWithHeader(t *testing.T) {
 		"header_value":    "headerValue",
 		attrs.LogFileName: filepath.Base(temp.Name()),
 	})
+}
+
+// TestReadExistingLogsWithHeaderAndBOM tests that a leading BOM does not
+// prevent an anchored header pattern from matching the first line.
+func TestReadExistingLogsWithHeaderAndBOM(t *testing.T) {
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	cfg.Encoding = "utf-8"
+	cfg = cfg.withHeader("^#", "(?P<header_key>[A-z]+): (?P<header_value>[A-z]+)")
+
+	operator, sink := testManager(t, cfg)
+
+	temp := filetest.OpenTemp(t, tempDir)
+	filetest.WriteString(t, temp, "\ufeff#headerField: headerValue\ntestlog\n")
+
+	require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
+	defer func() {
+		require.NoError(t, operator.Stop())
+	}()
+
+	sink.ExpectCall(t, []byte("testlog"), map[string]any{
+		"header_key":      "headerField",
+		"header_value":    "headerValue",
+		attrs.LogFileName: filepath.Base(temp.Name()),
+	})
+}
+
+// TestResumedReadPreservesBOM verifies that a BOM appended mid-file is
+// preserved when a later poll resumes reading from a nonzero offset.
+func TestResumedReadPreservesBOM(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	cfg.Encoding = "utf-8"
+	operator, sink := testManager(t, cfg)
+
+	temp := filetest.OpenTemp(t, tempDir)
+	filetest.WriteString(t, temp, "a\n")
+
+	require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
+	defer func() {
+		require.NoError(t, operator.Stop())
+	}()
+
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("a"))
+
+	// The resumed read starts at a nonzero offset, so the U+FEFF is data,
+	// not a file-start marker, and must be preserved.
+	filetest.WriteString(t, temp, "\ufeffb\n")
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("\ufeffb"))
+	sink.ExpectNoCalls(t)
 }
 
 func TestDeleteAfterRead_SkipPartials(t *testing.T) {
