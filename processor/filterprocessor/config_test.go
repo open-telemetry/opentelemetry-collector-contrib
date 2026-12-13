@@ -6,6 +6,7 @@ package filterprocessor
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -123,7 +124,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_trace"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				TraceConditions: []condition.ContextConditions{
+				TraceConditions: []ContextConditions{
 					{
 						Conditions: []string{`span.attributes["test"] == "pass"`},
 						ErrorMode:  "",
@@ -135,7 +136,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_metric"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				MetricConditions: []condition.ContextConditions{
+				MetricConditions: []ContextConditions{
 					{
 						Conditions: []string{`metric.name == "pass"`},
 						ErrorMode:  "",
@@ -147,7 +148,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_log"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				LogConditions: []condition.ContextConditions{
+				LogConditions: []ContextConditions{
 					{
 						Conditions: []string{`log.attributes["test"] == "pass"`},
 						ErrorMode:  "",
@@ -159,7 +160,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_profile"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				ProfileConditions: []condition.ContextConditions{
+				ProfileConditions: []ContextConditions{
 					{
 						Conditions: []string{`profile.attributes["test"] == "pass"`},
 						ErrorMode:  "",
@@ -171,7 +172,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_with_error_mode"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				TraceConditions: []condition.ContextConditions{
+				TraceConditions: []ContextConditions{
 					{
 						Conditions: []string{`span.attributes["test"] == "pass"`},
 						ErrorMode:  "",
@@ -183,7 +184,7 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_inferred_multiple_conditions"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				TraceConditions: []condition.ContextConditions{
+				TraceConditions: []ContextConditions{
 					{
 						Conditions: []string{
 							`span.attributes["test"] == "pass"`,
@@ -202,25 +203,25 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "context_conditions_error_mode"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				TraceConditions: []condition.ContextConditions{
+				TraceConditions: []ContextConditions{
 					{
 						Conditions: []string{`span.attributes["test"] == "pass"`},
 						ErrorMode:  ottl.SilentError,
 					},
 				},
-				MetricConditions: []condition.ContextConditions{
+				MetricConditions: []ContextConditions{
 					{
 						Conditions: []string{`metric.name == "pass"`},
 						ErrorMode:  ottl.SilentError,
 					},
 				},
-				LogConditions: []condition.ContextConditions{
+				LogConditions: []ContextConditions{
 					{
 						Conditions: []string{`log.attributes["test"] == "pass"`},
 						ErrorMode:  ottl.PropagateError,
 					},
 				},
-				ProfileConditions: []condition.ContextConditions{
+				ProfileConditions: []ContextConditions{
 					{
 						Conditions: []string{`profile.attributes["test"] == "pass"`},
 						ErrorMode:  ottl.SilentError,
@@ -242,13 +243,13 @@ func TestLoadingConfigOTTL(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "advance_style"),
 			expected: &Config{
 				ErrorMode: ottl.IgnoreError,
-				TraceConditions: []condition.ContextConditions{
+				TraceConditions: []ContextConditions{
 					getDefinedContextConditions("span"),
 					getDefinedContextConditions("spanevent"),
 					getDefinedContextConditions("scope"),
 					getDefinedContextConditions("resource"),
 				},
-				MetricConditions: []condition.ContextConditions{
+				MetricConditions: []ContextConditions{
 					{
 						Conditions: []string{`name == "pass"`},
 						Context:    "metric",
@@ -257,12 +258,12 @@ func TestLoadingConfigOTTL(t *testing.T) {
 					getDefinedContextConditions("scope"),
 					getDefinedContextConditions("resource"),
 				},
-				LogConditions: []condition.ContextConditions{
+				LogConditions: []ContextConditions{
 					getDefinedContextConditions("log"),
 					getDefinedContextConditions("scope"),
 					getDefinedContextConditions("resource"),
 				},
-				ProfileConditions: []condition.ContextConditions{
+				ProfileConditions: []ContextConditions{
 					getDefinedContextConditions("profile"),
 					getDefinedContextConditions("scope"),
 					getDefinedContextConditions("resource"),
@@ -385,18 +386,79 @@ func Test_MixedConfigurationStyles(t *testing.T) {
 	assert.ErrorContains(t, sub.Unmarshal(cfg), "configuring multiple configuration styles is not supported")
 }
 
-func getInferredContextConditions(prefix string) []condition.ContextConditions {
-	return []condition.ContextConditions{
+func TestContextID_UnmarshalText(t *testing.T) {
+	valid := []ContextID{ContextIDResource, ContextIDScope, ContextIDSpan, ContextIDSpanEvent, ContextIDMetric, ContextIDDataPoint, ContextIDLog, ContextIDProfile}
+	for _, want := range valid {
+		t.Run(string(want), func(t *testing.T) {
+			var got ContextID
+			require.NoError(t, got.UnmarshalText([]byte(want)))
+			assert.Equal(t, want, got)
+		})
+	}
+
+	t.Run("known to the condition package", func(t *testing.T) {
+		for _, want := range valid {
+			var got condition.ContextID
+			require.NoError(t, got.UnmarshalText([]byte(want)))
+			assert.Equal(t, condition.ContextID(want), got)
+		}
+	})
+
+	t.Run("normalizes case", func(t *testing.T) {
+		var got ContextID
+		require.NoError(t, got.UnmarshalText([]byte("SPAN")))
+		assert.Equal(t, ContextIDSpan, got)
+	})
+
+	t.Run("rejects unknown context", func(t *testing.T) {
+		var got ContextID
+		err := got.UnmarshalText([]byte("nonsense"))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unknown context")
+	})
+}
+
+func TestContextConditions_GetConditions(t *testing.T) {
+	cc := ContextConditions{Conditions: []string{"a", "b"}}
+	assert.Equal(t, []string{"a", "b"}, cc.GetConditions())
+}
+
+func TestContextConditions_MatchesCondition(t *testing.T) {
+	public := reflect.TypeFor[ContextConditions]()
+	internal := reflect.TypeFor[condition.ContextConditions]()
+	require.Equal(t, internal.NumField(), public.NumField())
+	for i := range public.NumField() {
+		assert.Equal(t, internal.Field(i).Name, public.Field(i).Name)
+		assert.Equal(t, internal.Field(i).Tag, public.Field(i).Tag)
+	}
+}
+
+func TestContextConditions_toCondition(t *testing.T) {
+	cc := ContextConditions{
+		Context:    ContextIDSpan,
+		Conditions: []string{"c"},
+		ErrorMode:  ottl.PropagateError,
+	}
+	expected := condition.ContextConditions{
+		Context:    condition.Span,
+		Conditions: []string{"c"},
+		ErrorMode:  ottl.PropagateError,
+	}
+	assert.Equal(t, expected, cc.toCondition())
+}
+
+func getInferredContextConditions(prefix string) []ContextConditions {
+	return []ContextConditions{
 		{
 			Conditions: getConditionStrings(prefix),
 		},
 	}
 }
 
-func getDefinedContextConditions(prefix string) condition.ContextConditions {
-	return condition.ContextConditions{
+func getDefinedContextConditions(prefix string) ContextConditions {
+	return ContextConditions{
 		Conditions: getConditionStrings(""),
-		Context:    condition.ContextID(prefix),
+		Context:    ContextID(prefix),
 	}
 }
 

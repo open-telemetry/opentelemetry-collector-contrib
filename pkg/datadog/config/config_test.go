@@ -436,6 +436,20 @@ func TestUnmarshal(t *testing.T) {
 			}),
 			err: "\"metrics::sums::initial_cumulative_monotonic_value\" can only be configured when \"metrics::sums::cumulative_monotonic_mode\" is set to \"to_delta\"",
 		},
+
+		{
+			name: "custom hostname_detection::detectors",
+			configMap: confmap.NewFromStringMap(map[string]any{
+				"hostname_detection": map[string]any{
+					"detectors": []any{"kubernetes", "ec2", "system"},
+				},
+			}),
+			cfg: func() *Config {
+				cfg := CreateDefaultConfig().(*Config)
+				cfg.HostnameDetection.Detectors = []string{"kubernetes", "ec2", "system"}
+				return cfg
+			}(),
+		},
 		{
 			name:      "unmarshall confighttp client configs",
 			configMap: confmap.NewFromStringMap(httpConfigs),
@@ -455,6 +469,38 @@ func TestUnmarshal(t *testing.T) {
 			} else {
 				assert.Equal(t, testInstance.cfg, cfg)
 			}
+		})
+	}
+}
+
+func TestHostnameDetectionDetectorsFromYAML(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    any
+		expected []string
+		err      string
+	}{
+		{name: "empty list is rejected", input: []any{}, err: "hostname_detection: detectors: at least one hostname detector is required"},
+		{name: "null keeps defaults", input: nil, expected: DefaultHostnameDetectors()},
+		{name: "custom list", input: []any{"gcp", "system"}, expected: []string{"gcp", "system"}},
+		{name: "invalid detector", input: []any{"config", "alibaba"}, err: `hostname_detection: detectors: invalid hostname detector "alibaba", valid values are: config, azure, ecs, ec2, gcp, kubernetes, system`},
+		{name: "duplicate detector", input: []any{"ec2", "system", "ec2"}, err: `hostname_detection: detectors: duplicate hostname detector "ec2"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := CreateDefaultConfig().(*Config)
+			cm := confmap.NewFromStringMap(map[string]any{
+				"api":                map[string]any{"key": "abcdef0"},
+				"hostname_detection": map[string]any{"detectors": tt.input},
+			})
+			require.NoError(t, cm.Unmarshal(cfg))
+			err := confmap.Validate(cfg)
+			if tt.err != "" {
+				assert.ErrorContains(t, err, tt.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, cfg.HostnameDetection.Detectors)
 		})
 	}
 }
@@ -530,6 +576,7 @@ func TestCreateDefaultConfig(t *testing.T) {
 			ReporterPeriod: 30 * time.Minute,
 		},
 		HostnameDetectionTimeout: 25 * time.Second,
+		HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 		OnlyMetadata:             false,
 		OrchestratorExplorer: OrchestratorExplorerConfig{
 			TCPAddrConfig: confignet.TCPAddrConfig{
@@ -636,6 +683,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 30 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OnlyMetadata:             false,
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{
@@ -711,6 +759,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 30 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{
 						Endpoint: "https://orchestrator.datadoghq.eu/api/v2/orchmanif",
@@ -783,6 +832,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 30 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{
 						Endpoint: "https://orchestrator.datadoghq.test/api/v2/orchmanif",
@@ -849,6 +899,7 @@ func TestLoadConfig(t *testing.T) {
 					ReporterPeriod: 10 * time.Minute,
 				},
 				HostnameDetectionTimeout: 25 * time.Second,
+				HostnameDetection:        HostnameDetectionConfig{Detectors: DefaultHostnameDetectors()},
 				OnlyMetadata:             false,
 				OrchestratorExplorer: OrchestratorExplorerConfig{
 					TCPAddrConfig: confignet.TCPAddrConfig{
