@@ -67,7 +67,7 @@ func TestLoadConfig(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "3"),
 			expected: func() component.Config {
 				cfg := createDefaultConfig().(*Config)
-				cfg.ResourceConstantLabels = resourcetotelemetry.Settings{
+				cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 					Included: []string{"service.name", "k8s.pod.name"},
 				}
 				return cfg
@@ -92,7 +92,7 @@ func TestLoadConfig(t *testing.T) {
 
 func TestConfigValidate(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
-	cfg.ResourceConstantLabels = resourcetotelemetry.Settings{Included: []string{"foo"}}
+	cfg.ResourceConstantLabels = resourcetotelemetry.Config{Included: []string{"foo"}}
 	require.NoError(t, cfg.Validate())
 
 	invalidCfg := createDefaultConfig().(*Config)
@@ -100,16 +100,16 @@ func TestConfigValidate(t *testing.T) {
 	require.ErrorContains(t, invalidCfg.Validate(), "enabled and exclude_service_attributes are not supported under resource_constant_labels")
 
 	cfg = createDefaultConfig().(*Config)
-	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Settings{Included: []string{"*"}}
+	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{Included: []string{"*"}}
 	require.ErrorContains(t, cfg.Validate(), "resource_to_telemetry_conversion is disabled by the exporter.prometheus.DisableResourceToTelemetryConversion feature gate")
 
 	defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate, false)()
 	require.NoError(t, cfg.Validate())
 
-	cfg.ResourceConstantLabels = resourcetotelemetry.Settings{Included: []string{"foo"}}
+	cfg.ResourceConstantLabels = resourcetotelemetry.Config{Included: []string{"foo"}}
 	require.ErrorContains(t, cfg.Validate(), "cannot configure both resource_to_telemetry_conversion and resource_constant_labels")
 
-	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Settings{}
+	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{}
 	require.NoError(t, cfg.Validate())
 }
 

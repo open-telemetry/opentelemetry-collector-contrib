@@ -42,10 +42,10 @@ type Config struct {
 	// ResourceToTelemetrySettings defines configuration for converting resource attributes to metric labels.
 	//
 	// Deprecated: Use ResourceConstantLabels instead.
-	ResourceToTelemetrySettings resourcetotelemetry.Settings `mapstructure:"resource_to_telemetry_conversion"`
+	ResourceToTelemetrySettings resourcetotelemetry.Config `mapstructure:"resource_to_telemetry_conversion"`
 
 	// ResourceConstantLabels controls which resource attributes are added as constant labels on Prometheus metrics.
-	ResourceConstantLabels resourcetotelemetry.Settings `mapstructure:"resource_constant_labels"`
+	ResourceConstantLabels resourcetotelemetry.Config `mapstructure:"resource_constant_labels"`
 
 	// EnableOpenMetrics enables the use of the OpenMetrics encoding option for the prometheus exporter.
 	EnableOpenMetrics bool `mapstructure:"enable_open_metrics"`

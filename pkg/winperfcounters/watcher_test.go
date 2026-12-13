@@ -7,10 +7,50 @@ package winperfcounters // import "github.com/open-telemetry/opentelemetry-colle
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/winperfcounters/internal/third_party/telegraf/win_perf_counters"
 )
+
+type failingCollectQuery struct {
+	win_perf_counters.PerformanceQuery
+	err   error
+	calls int
+}
+
+func (q *failingCollectQuery) CollectData() error {
+	q.calls++
+	return q.err
+}
+
+func TestCollectDataForScrapeNegativeDenominator(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		query := &failingCollectQuery{
+			err: &win_perf_counters.PdhError{ErrorCode: win_perf_counters.PDH_CALC_NEGATIVE_DENOMINATOR},
+		}
+		core, logs := observer.New(zap.DebugLevel)
+		pc := perfCounter{path: "test counter", query: query, logger: zap.New(core)}
+
+		start := time.Now()
+		hasData, err := pc.collectDataForScrape()
+		assert.Zero(t, time.Since(start))
+		assert.Equal(t, 1, query.calls)
+		assert.False(t, hasData)
+		assert.ErrorContains(t, err, "failed to collect data for performance counter 'test counter'")
+		assert.ErrorIs(t, err, query.err)
+		assert.True(t, IsIgnorableError(err))
+		entries := logs.All()
+		require.Len(t, entries, 1)
+		assert.Equal(t, zap.DebugLevel, entries[0].Level)
+		assert.Equal(t, pc.path, entries[0].ContextMap()["counter"])
+	})
+}
 
 func TestCounterPath(t *testing.T) {
 	testCases := []struct {
