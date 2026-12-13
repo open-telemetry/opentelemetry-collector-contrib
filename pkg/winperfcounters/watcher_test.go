@@ -6,6 +6,8 @@
 package winperfcounters // import "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/winperfcounters"
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -612,4 +614,358 @@ func TestWatcherOptions(t *testing.T) {
 
 	WithIncludeAggregationInstance()(pc)
 	assert.True(t, pc.includeAggregationInstance)
+}
+
+// fakePerformanceQuery implements win_perf_counters.PerformanceQuery with
+// scripted AddEnglishCounterToQuery results so the refresh-and-retry logic
+// can be tested without a real PDH query.
+type fakePerformanceQuery struct {
+	addErrs      []error
+	addCalls     int
+	collectErr   error
+	openErr      error
+	closed       bool
+	collectCalls int
+}
+
+func (f *fakePerformanceQuery) Open() error { return f.openErr }
+
+func (f *fakePerformanceQuery) Close() error {
+	f.closed = true
+	return nil
+}
+
+func (f *fakePerformanceQuery) AddEnglishCounterToQuery(string) (win_perf_counters.PDH_HCOUNTER, error) {
+	f.addCalls++
+	if f.addCalls <= len(f.addErrs) {
+		return 0, f.addErrs[f.addCalls-1]
+	}
+	return win_perf_counters.PDH_HCOUNTER(1), nil
+}
+
+func (f *fakePerformanceQuery) AddCounterToQuery(string) (win_perf_counters.PDH_HCOUNTER, error) {
+	return 0, nil
+}
+
+func (f *fakePerformanceQuery) GetCounterPath(win_perf_counters.PDH_HCOUNTER) (string, error) {
+	return "", nil
+}
+
+func (f *fakePerformanceQuery) GetFormattedCounterValueDouble(win_perf_counters.PDH_HCOUNTER) (float64, error) {
+	return 0, nil
+}
+
+func (f *fakePerformanceQuery) GetFormattedCounterArrayDouble(win_perf_counters.PDH_HCOUNTER) ([]win_perf_counters.CounterValue, error) {
+	return nil, nil
+}
+
+func (f *fakePerformanceQuery) GetRawCounterValue(win_perf_counters.PDH_HCOUNTER) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakePerformanceQuery) GetRawCounterArray(win_perf_counters.PDH_HCOUNTER) ([]win_perf_counters.RawCounterValue, error) {
+	return nil, nil
+}
+
+func (f *fakePerformanceQuery) CollectData() error {
+	f.collectCalls++
+	return f.collectErr
+}
+
+func (f *fakePerformanceQuery) CollectDataWithTime() (time.Time, error) {
+	return time.Now(), f.collectErr
+}
+
+func (f *fakePerformanceQuery) IsVistaOrNewer() bool { return true }
+
+func pdhError(code uint32) error {
+	return &win_perf_counters.PdhError{ErrorCode: code}
+}
+
+func newTestRefresher(now *time.Time, enumCalls *atomic.Int32) *pdhRefresher {
+	return newPdhRefresher(
+		func() time.Time { return *now },
+		func() uint32 {
+			enumCalls.Add(1)
+			return win_perf_counters.PDH_MORE_DATA
+		},
+	)
+}
+
+func TestInitQueryRefreshesAndRetriesOnNoObject(t *testing.T) {
+	now := time.Now()
+	var enumCalls atomic.Int32
+	refresher := newTestRefresher(&now, &enumCalls)
+	query := &fakePerformanceQuery{addErrs: []error{pdhError(win_perf_counters.PDH_CSTATUS_NO_OBJECT)}}
+	deps := queryDeps{
+		newQuery: func() win_perf_counters.PerformanceQuery { return query },
+		refresh:  refresher.refresh,
+	}
+
+	q, handle, err := deps.initQuery(`\Test\Counter`, false)
+	require.NoError(t, err)
+	require.NotNil(t, q)
+	require.NotNil(t, handle)
+	assert.Equal(t, 2, query.addCalls, "counter add must be retried exactly once")
+	assert.Equal(t, int32(1), enumCalls.Load(), "object cache must be refreshed exactly once")
+	assert.False(t, query.closed)
+}
+
+func TestInitQueryRetryFailurePropagatesAndCloses(t *testing.T) {
+	now := time.Now()
+	var enumCalls atomic.Int32
+	refresher := newTestRefresher(&now, &enumCalls)
+	query := &fakePerformanceQuery{addErrs: []error{
+		pdhError(win_perf_counters.PDH_CSTATUS_NO_OBJECT),
+		pdhError(win_perf_counters.PDH_CSTATUS_NO_OBJECT),
+	}}
+	deps := queryDeps{
+		newQuery: func() win_perf_counters.PerformanceQuery { return query },
+		refresh:  refresher.refresh,
+	}
+
+	_, _, err := deps.initQuery(`\Test\Counter`, false)
+	require.Error(t, err)
+	var pdhErr *win_perf_counters.PdhError
+	require.ErrorAs(t, err, &pdhErr)
+	assert.Equal(t, uint32(win_perf_counters.PDH_CSTATUS_NO_OBJECT), pdhErr.ErrorCode)
+	assert.Equal(t, 2, query.addCalls)
+	assert.Equal(t, int32(1), enumCalls.Load())
+	assert.True(t, query.closed, "failed query must be closed")
+}
+
+func TestInitQueryNoRefreshOnOtherError(t *testing.T) {
+	now := time.Now()
+	var enumCalls atomic.Int32
+	refresher := newTestRefresher(&now, &enumCalls)
+	query := &fakePerformanceQuery{addErrs: []error{pdhError(win_perf_counters.PDH_INVALID_HANDLE)}}
+	deps := queryDeps{
+		newQuery: func() win_perf_counters.PerformanceQuery { return query },
+		refresh:  refresher.refresh,
+	}
+
+	_, _, err := deps.initQuery(`\Test\Counter`, false)
+	require.Error(t, err)
+	assert.Equal(t, 1, query.addCalls, "non-NO_OBJECT errors must not be retried")
+	assert.Equal(t, int32(0), enumCalls.Load(), "non-NO_OBJECT errors must not refresh")
+	assert.True(t, query.closed)
+}
+
+func TestInitQueryNoRefreshOnSuccess(t *testing.T) {
+	now := time.Now()
+	var enumCalls atomic.Int32
+	refresher := newTestRefresher(&now, &enumCalls)
+	query := &fakePerformanceQuery{}
+	deps := queryDeps{
+		newQuery: func() win_perf_counters.PerformanceQuery { return query },
+		refresh:  refresher.refresh,
+	}
+
+	_, _, err := deps.initQuery(`\Test\Counter`, false)
+	require.NoError(t, err)
+	assert.Equal(t, 1, query.addCalls)
+	assert.Equal(t, int32(0), enumCalls.Load())
+	assert.False(t, query.closed)
+}
+
+func TestInitQueryRetriesWhenRefreshSkippedByCooldown(t *testing.T) {
+	now := time.Now()
+	var enumCalls atomic.Int32
+	refresher := newTestRefresher(&now, &enumCalls)
+	// Another caller recently refreshed the cache.
+	refresher.refresh()
+	require.Equal(t, int32(1), enumCalls.Load())
+
+	query := &fakePerformanceQuery{addErrs: []error{pdhError(win_perf_counters.PDH_CSTATUS_NO_OBJECT)}}
+	deps := queryDeps{
+		newQuery: func() win_perf_counters.PerformanceQuery { return query },
+		refresh:  refresher.refresh,
+	}
+
+	_, _, err := deps.initQuery(`\Test\Counter`, false)
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), enumCalls.Load(), "cooldown must skip a redundant refresh")
+	assert.Equal(t, 2, query.addCalls, "the add must still be retried after a skipped refresh")
+}
+
+func TestInitQueryPreservesCollectDataBehavior(t *testing.T) {
+	now := time.Now()
+	var enumCalls atomic.Int32
+	refresher := newTestRefresher(&now, &enumCalls)
+
+	t.Run("no data tolerated", func(t *testing.T) {
+		query := &fakePerformanceQuery{collectErr: pdhError(win_perf_counters.PDH_NO_DATA)}
+		deps := queryDeps{
+			newQuery: func() win_perf_counters.PerformanceQuery { return query },
+			refresh:  refresher.refresh,
+		}
+		_, _, err := deps.initQuery(`\Test\Counter`, true)
+		require.NoError(t, err)
+		assert.Equal(t, 1, query.collectCalls)
+	})
+
+	t.Run("other collect error fails and closes", func(t *testing.T) {
+		query := &fakePerformanceQuery{collectErr: pdhError(win_perf_counters.PDH_INVALID_HANDLE)}
+		deps := queryDeps{
+			newQuery: func() win_perf_counters.PerformanceQuery { return query },
+			refresh:  refresher.refresh,
+		}
+		_, _, err := deps.initQuery(`\Test\Counter`, true)
+		require.Error(t, err)
+		assert.True(t, query.closed)
+	})
+}
+
+func TestInitQueryConcurrentRefreshBurst(t *testing.T) {
+	now := time.Now()
+	var enumCalls atomic.Int32
+	refresher := newTestRefresher(&now, &enumCalls)
+	deps := queryDeps{
+		newQuery: func() win_perf_counters.PerformanceQuery {
+			return &fakePerformanceQuery{addErrs: []error{pdhError(win_perf_counters.PDH_CSTATUS_NO_OBJECT)}}
+		},
+		refresh: refresher.refresh,
+	}
+
+	const callers = 30
+	var wg sync.WaitGroup
+	errs := make([]error, callers)
+	for i := range callers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, errs[i] = deps.initQuery(`\Test\Counter`, false)
+		}()
+	}
+	wg.Wait()
+
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	assert.Equal(t, int32(1), enumCalls.Load(), "a concurrent burst must trigger at most one OS-wide refresh")
+}
+
+func TestPdhRefresherCooldown(t *testing.T) {
+	now := time.Now()
+	var enumCalls atomic.Int32
+	refresher := newTestRefresher(&now, &enumCalls)
+
+	refresher.refresh()
+	assert.Equal(t, int32(1), enumCalls.Load(), "first call refreshes")
+
+	refresher.refresh()
+	assert.Equal(t, int32(1), enumCalls.Load(), "immediate second call is skipped")
+
+	now = now.Add(pdhRefreshCooldown)
+	refresher.refresh()
+	assert.Equal(t, int32(2), enumCalls.Load(), "refresh available again after cooldown")
+}
+
+func TestPdhRefresherConcurrent(t *testing.T) {
+	now := time.Now()
+	var enumCalls atomic.Int32
+	refresher := newTestRefresher(&now, &enumCalls)
+
+	const callers = 30
+	var wg sync.WaitGroup
+	for range callers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			refresher.refresh()
+		}()
+	}
+	wg.Wait()
+
+	assert.Equal(t, int32(1), enumCalls.Load())
+}
+
+func TestPdhRefresherTracksFailedAttempts(t *testing.T) {
+	now := time.Now()
+	var enumCalls atomic.Int32
+	refresher := newPdhRefresher(
+		func() time.Time { return now },
+		func() uint32 {
+			enumCalls.Add(1)
+			return win_perf_counters.PDH_INVALID_HANDLE
+		},
+	)
+
+	refresher.refresh()
+	assert.Equal(t, int32(1), enumCalls.Load())
+
+	refresher.refresh()
+	assert.Equal(t, int32(1), enumCalls.Load(), "a failed refresh attempt still counts for the cooldown")
+}
+
+func TestExpandWildCardPathRefreshAndRetry(t *testing.T) {
+	var expandCalls, refreshCalls int
+	expand := func(string) ([]string, error) {
+		expandCalls++
+		if expandCalls == 1 {
+			return nil, pdhError(win_perf_counters.PDH_CSTATUS_NO_OBJECT)
+		}
+		return []string{`\HTTP Service Request Queues(*)\MaxQueueItemAge`}, nil
+	}
+	refresh := func() { refreshCalls++ }
+
+	paths, err := expandWildCardPath(`\Test(*)\Counter`, expand, refresh)
+	require.NoError(t, err)
+	assert.Equal(t, []string{`\HTTP Service Request Queues(*)\MaxQueueItemAge`}, paths)
+	assert.Equal(t, 2, expandCalls, "expansion must be retried exactly once")
+	assert.Equal(t, 1, refreshCalls)
+}
+
+func TestExpandWildCardPathPersistentError(t *testing.T) {
+	var expandCalls, refreshCalls int
+	expand := func(string) ([]string, error) {
+		expandCalls++
+		return nil, pdhError(win_perf_counters.PDH_CSTATUS_NO_OBJECT)
+	}
+	refresh := func() { refreshCalls++ }
+
+	_, err := expandWildCardPath(`\Test(*)\Counter`, expand, refresh)
+	require.Error(t, err)
+	var pdhErr *win_perf_counters.PdhError
+	require.ErrorAs(t, err, &pdhErr)
+	assert.Equal(t, uint32(win_perf_counters.PDH_CSTATUS_NO_OBJECT), pdhErr.ErrorCode)
+	assert.Equal(t, 2, expandCalls)
+	assert.Equal(t, 1, refreshCalls)
+}
+
+func TestExpandWildCardPathNoRefreshOnOtherError(t *testing.T) {
+	var expandCalls, refreshCalls int
+	expand := func(string) ([]string, error) {
+		expandCalls++
+		return nil, pdhError(win_perf_counters.PDH_INVALID_HANDLE)
+	}
+	refresh := func() { refreshCalls++ }
+
+	_, err := expandWildCardPath(`\Test(*)\Counter`, expand, refresh)
+	require.Error(t, err)
+	assert.Equal(t, 1, expandCalls)
+	assert.Equal(t, 0, refreshCalls)
+}
+
+func TestExpandWildCardPathRetriesWhenRefreshSkippedByCooldown(t *testing.T) {
+	now := time.Now()
+	var enumCalls atomic.Int32
+	refresher := newTestRefresher(&now, &enumCalls)
+	refresher.refresh()
+	require.Equal(t, int32(1), enumCalls.Load())
+
+	var expandCalls int
+	expand := func(string) ([]string, error) {
+		expandCalls++
+		if expandCalls == 1 {
+			return nil, pdhError(win_perf_counters.PDH_CSTATUS_NO_OBJECT)
+		}
+		return []string{`\A\B`}, nil
+	}
+
+	paths, err := expandWildCardPath(`\Test(*)\Counter`, expand, refresher.refresh)
+	require.NoError(t, err)
+	assert.Equal(t, []string{`\A\B`}, paths)
+	assert.Equal(t, 2, expandCalls)
+	assert.Equal(t, int32(1), enumCalls.Load(), "cooldown must skip the redundant refresh")
 }
