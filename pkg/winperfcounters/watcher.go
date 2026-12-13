@@ -116,8 +116,26 @@ func newPerfCounter(counterPath string, collectOnStartup bool, opts ...WatcherOp
 	return counter, nil
 }
 
-func initQuery(counterPath string, collectOnStartup bool) (*win_perf_counters.PerformanceQueryImpl, *win_perf_counters.PDH_HCOUNTER, error) {
-	query := &win_perf_counters.PerformanceQueryImpl{}
+func initQuery(counterPath string, collectOnStartup bool) (win_perf_counters.PerformanceQuery, *win_perf_counters.PDH_HCOUNTER, error) {
+	return defaultQueryDeps.initQuery(counterPath, collectOnStartup)
+}
+
+// queryDeps abstracts the PDH operations used while initializing a counter
+// query so tests can exercise the refresh-and-retry logic deterministically.
+type queryDeps struct {
+	newQuery func() win_perf_counters.PerformanceQuery
+	refresh  func()
+}
+
+var defaultQueryDeps = queryDeps{
+	newQuery: func() win_perf_counters.PerformanceQuery {
+		return &win_perf_counters.PerformanceQueryImpl{}
+	},
+	refresh: sharedPdhRefresher.refresh,
+}
+
+func (d queryDeps) initQuery(counterPath string, collectOnStartup bool) (win_perf_counters.PerformanceQuery, *win_perf_counters.PDH_HCOUNTER, error) {
+	query := d.newQuery()
 	err := query.Open()
 	if err != nil {
 		return nil, nil, err
@@ -125,17 +143,16 @@ func initQuery(counterPath string, collectOnStartup bool) (*win_perf_counters.Pe
 
 	var handle win_perf_counters.PDH_HCOUNTER
 	handle, err = query.AddEnglishCounterToQuery(counterPath)
-	if err != nil {
+	if err != nil && isPdhNoObjectError(err) {
 		// PDH caches the list of registered counter objects per process. When a
 		// Windows feature or service registers new objects after PDH was first
 		// used in this process (e.g. IIS installed while the Collector runs),
-		// adding a counter for them fails with PDH_CSTATUS_NO_OBJECT. Enumerating
-		// objects with a nil buffer forces PDH to refresh that cache; retry once.
-		var pdhErr *win_perf_counters.PdhError
-		if errors.As(err, &pdhErr) && pdhErr.ErrorCode == win_perf_counters.PDH_CSTATUS_NO_OBJECT {
-			_ = win_perf_counters.PdhEnumObjects(win_perf_counters.PERF_DETAIL_WIZARD)
-			handle, err = query.AddEnglishCounterToQuery(counterPath)
-		}
+		// adding a counter for them fails with PDH_CSTATUS_NO_OBJECT. Refreshing
+		// the object cache and retrying once recovers such counters. The refresh
+		// is coordinated process-wide and may be skipped by the cooldown; the
+		// retry still runs because a recent refresh may have resolved the object.
+		d.refresh()
+		handle, err = query.AddEnglishCounterToQuery(counterPath)
 	}
 	if err != nil {
 		_ = query.Close()
@@ -274,7 +291,27 @@ func IsIgnorableError(err error) bool {
 
 // ExpandWildCardPath examines the local computer and returns those counter paths that match the given counter path which contains wildcard characters.
 func ExpandWildCardPath(counterPath string) ([]string, error) {
-	return win_perf_counters.ExpandWildCardPath(counterPath)
+	return expandWildCardPath(counterPath, win_perf_counters.ExpandWildCardPath, sharedPdhRefresher.refresh)
+}
+
+// expandWildCardPath retries the expansion once after a PDH object cache
+// refresh when it fails with PDH_CSTATUS_NO_OBJECT, mirroring the recovery
+// applied to counter queries in initQuery. Other errors are returned
+// unchanged and do not trigger a refresh.
+func expandWildCardPath(counterPath string, expand func(string) ([]string, error), refresh func()) ([]string, error) {
+	paths, err := expand(counterPath)
+	if err != nil && isPdhNoObjectError(err) {
+		refresh()
+		return expand(counterPath)
+	}
+	return paths, err
+}
+
+// isPdhNoObjectError reports whether err is a PDH_CSTATUS_NO_OBJECT failure,
+// which indicates the counter object is missing from PDH's cached object list.
+func isPdhNoObjectError(err error) bool {
+	var pdhErr *win_perf_counters.PdhError
+	return errors.As(err, &pdhErr) && pdhErr.ErrorCode == win_perf_counters.PDH_CSTATUS_NO_OBJECT
 }
 
 func getInstanceName(ctr any) string {
