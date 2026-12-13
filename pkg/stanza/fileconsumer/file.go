@@ -263,6 +263,14 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 	if wasCorrupted {
 		m.set.Logger.Debug("Detected and repaired corrupted UNC path", zap.String("original_path", path), zap.String("normalized_path", normalizedPath))
 	}
+	// Skip FIFOs, sockets, and devices before opening. Opening a FIFO with no
+	// writer blocks the poller. os.Stat follows symlinks, so links to regular
+	// files are still read.
+	if info, err := os.Stat(normalizedPath); err == nil && info.Mode()&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice) != 0 {
+		m.set.Logger.Debug("Skipping special file", zap.String("path", path))
+		return nil, nil
+	}
+
 	file, err := openFile(normalizedPath)
 	if err != nil {
 		// If a file is unreadable due to permissions error, store path in map and log error once (unless in debug mode)
