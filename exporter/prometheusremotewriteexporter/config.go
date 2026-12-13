@@ -172,7 +172,7 @@ var topLevelHTTPClientKeys = httpClientConfigKeys()
 
 func httpClientConfigKeys() []string {
 	var keys []string
-	collectMapstructureKeys(reflect.TypeOf(confighttp.ClientConfig{}), &keys)
+	collectMapstructureKeys(reflect.TypeFor[confighttp.ClientConfig](), &keys)
 	slices.Sort(keys)
 	return keys
 }
@@ -181,8 +181,7 @@ func httpClientConfigKeys() []string {
 // field of t to keys, recursing into squashed embedded structs. Only direct
 // keys are collected: nested settings such as "tls" stay a single key.
 func collectMapstructureKeys(t reflect.Type, keys *[]string) {
-	for i := range t.NumField() {
-		field := t.Field(i)
+	for field := range t.Fields() {
 		if !field.IsExported() {
 			continue
 		}
@@ -241,18 +240,19 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 	}
 
 	flatHTTPKeys := setTopLevelHTTPClientKeys(conf)
-	if metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate.IsEnabled() {
+	switch {
+	case metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate.IsEnabled():
 		// When the remove-top-level gate is enabled, reject deprecated flat HTTP client keys.
 		if len(flatHTTPKeys) > 0 {
 			return fmt.Errorf("top-level HTTP client settings are not allowed when feature gate %s is enabled; move them under the 'http' block",
 				metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate.ID())
 		}
-	} else if conf.IsSet("http") {
+	case conf.IsSet("http"):
 		if len(flatHTTPKeys) > 0 {
 			return fmt.Errorf("top-level HTTP client settings (%s) cannot be combined with the 'http' block; move them under 'http' or remove the 'http' block",
 				strings.Join(flatHTTPKeys, ", "))
 		}
-	} else {
+	default:
 		// Flat-only HTTP settings remain accepted while the gate is disabled
 		// but are deprecated; record them so startup can warn once.
 		cfg.flatHTTPClientKeys = flatHTTPKeys
