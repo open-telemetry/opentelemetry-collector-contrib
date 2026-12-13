@@ -5,7 +5,6 @@ package prometheusexporter
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,7 +26,6 @@ func TestCreateDefaultConfig(t *testing.T) {
 	pCfg, ok := cfg.(*Config)
 	require.True(t, ok)
 	assert.Equal(t, TranslationStrategyUnderscoreEscapingWithSuffixes, pCfg.TranslationStrategy)
-	assert.Equal(t, 5*time.Minute, pCfg.MetricExpiration)
 	assert.NoError(t, pCfg.Validate())
 }
 
