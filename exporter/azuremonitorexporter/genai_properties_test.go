@@ -63,6 +63,23 @@ func TestSpanToEnvelopesKeepsGenAIContent(t *testing.T) {
 	assert.Len(t, data.Properties["other"], 8192)
 }
 
+func TestSpanEventToEnvelopesKeepsGenAIContent(t *testing.T) {
+	long := strings.Repeat("m", 20000)
+	span := getSpan("chat", ptrace.SpanKindClient, map[string]any{})
+	event := span.Events().AppendEmpty()
+	event.SetName("gen_ai.client.inference.operation.details")
+	event.Attributes().PutStr("gen_ai.output.messages", long)
+	event.Attributes().PutStr("other", long)
+
+	envelopes, err := spanToEnvelopes(defaultResource, defaultInstrumentationLibrary, span, true, httpStatusCodeSuccessConfig{}, nil, zap.NewNop())
+	require.NoError(t, err)
+	require.Len(t, envelopes, 2)
+
+	data := envelopes[1].Data.(*contracts.Data).BaseData.(*contracts.MessageData)
+	assert.Equal(t, long, data.Properties["gen_ai.output.messages"])
+	assert.Len(t, data.Properties["other"], 8192)
+}
+
 func TestLogRecordToEnvelopeKeepsGenAIContent(t *testing.T) {
 	long := strings.Repeat("m", 20000)
 	resource, scope, logRecord := getTestLogRecord(1)

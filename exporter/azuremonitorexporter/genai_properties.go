@@ -11,7 +11,7 @@ import (
 // genAIContentPropertyMaxLength is the length GenAI content properties are
 // truncated to. Application Insights stores them in the AppGenAIContent table,
 // and the Azure Monitor SDK exporters cap them at 256 KiB instead of the
-// 8192 characters used for other properties.
+// 8192 bytes used for other properties.
 const genAIContentPropertyMaxLength = 256 * 1024
 
 // genAIContentAttributes are the GenAI content attributes that keep the larger limit.
@@ -26,7 +26,7 @@ var genAIContentAttributes = []string{
 }
 
 // sanitizeKeepingGenAIContent runs sanitizeFunc, which truncates every value in
-// properties to 8192 characters, while holding the GenAI content properties
+// properties to 8192 bytes, while holding the GenAI content properties
 // back. Those are truncated to genAIContentPropertyMaxLength instead.
 func sanitizeKeepingGenAIContent(properties map[string]string, sanitizeFunc func() []string) []string {
 	held := map[string]string{}
