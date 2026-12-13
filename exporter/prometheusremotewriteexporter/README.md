@@ -59,6 +59,7 @@ The following settings can be optionally configured:
   - **Note**: Keys that collide with headers required by the remote write protocol (`Content-Encoding`, `Content-Type`, `User-Agent`, `X-Prometheus-Remote-Write-Version`) are rejected: configuration validation fails (case-insensitive) if any such key is listed.
   - **Note**: When WAL is enabled, then this setting has no effect. The WAL persists only the raw protobuf bytes of each write request; the originating `client.Info` context is not serialized to disk so initial metadata are lost.
 - `remote_write_queue`: fine tuning for queueing and sending of the outgoing remote writes.
+  - **Note**: This queue is in memory only: it has no `storage` option (unlike the `sending_queue` of other exporters) and its content is lost when the Collector restarts. To keep data across restarts, use the `wal` setting. Keys that are not listed here are rejected when the configuration is loaded.
   - `enabled`: enable the sending queue (default: `true`)
   - `queue_size`: number of OTLP metrics that can be queued. Ignored if `enabled` is `false` (default: `10000`)
   - `num_consumers`: minimum number of workers to use to fan out the outgoing requests. (default: `5` or default: `1` if `EnableMultipleWorkersFeatureGate` is enabled).
