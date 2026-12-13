@@ -643,27 +643,27 @@ func (f *fakePerformanceQuery) AddEnglishCounterToQuery(string) (win_perf_counte
 	return win_perf_counters.PDH_HCOUNTER(1), nil
 }
 
-func (f *fakePerformanceQuery) AddCounterToQuery(string) (win_perf_counters.PDH_HCOUNTER, error) {
+func (*fakePerformanceQuery) AddCounterToQuery(string) (win_perf_counters.PDH_HCOUNTER, error) {
 	return 0, nil
 }
 
-func (f *fakePerformanceQuery) GetCounterPath(win_perf_counters.PDH_HCOUNTER) (string, error) {
+func (*fakePerformanceQuery) GetCounterPath(win_perf_counters.PDH_HCOUNTER) (string, error) {
 	return "", nil
 }
 
-func (f *fakePerformanceQuery) GetFormattedCounterValueDouble(win_perf_counters.PDH_HCOUNTER) (float64, error) {
+func (*fakePerformanceQuery) GetFormattedCounterValueDouble(win_perf_counters.PDH_HCOUNTER) (float64, error) {
 	return 0, nil
 }
 
-func (f *fakePerformanceQuery) GetFormattedCounterArrayDouble(win_perf_counters.PDH_HCOUNTER) ([]win_perf_counters.CounterValue, error) {
+func (*fakePerformanceQuery) GetFormattedCounterArrayDouble(win_perf_counters.PDH_HCOUNTER) ([]win_perf_counters.CounterValue, error) {
 	return nil, nil
 }
 
-func (f *fakePerformanceQuery) GetRawCounterValue(win_perf_counters.PDH_HCOUNTER) (int64, error) {
+func (*fakePerformanceQuery) GetRawCounterValue(win_perf_counters.PDH_HCOUNTER) (int64, error) {
 	return 0, nil
 }
 
-func (f *fakePerformanceQuery) GetRawCounterArray(win_perf_counters.PDH_HCOUNTER) ([]win_perf_counters.RawCounterValue, error) {
+func (*fakePerformanceQuery) GetRawCounterArray(win_perf_counters.PDH_HCOUNTER) ([]win_perf_counters.RawCounterValue, error) {
 	return nil, nil
 }
 
@@ -676,7 +676,7 @@ func (f *fakePerformanceQuery) CollectDataWithTime() (time.Time, error) {
 	return time.Now(), f.collectErr
 }
 
-func (f *fakePerformanceQuery) IsVistaOrNewer() bool { return true }
+func (*fakePerformanceQuery) IsVistaOrNewer() bool { return true }
 
 func pdhError(code uint32) error {
 	return &win_perf_counters.PdhError{ErrorCode: code}
@@ -831,11 +831,9 @@ func TestInitQueryConcurrentRefreshBurst(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, callers)
 	for i := range callers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, _, errs[i] = deps.initQuery(`\Test\Counter`, false)
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -869,11 +867,9 @@ func TestPdhRefresherConcurrent(t *testing.T) {
 	const callers = 30
 	var wg sync.WaitGroup
 	for range callers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			refresher.refresh()
-		}()
+		})
 	}
 	wg.Wait()
 
