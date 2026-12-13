@@ -82,11 +82,12 @@ func TestLoadConfig(t *testing.T) {
 					QueueSize:    2000,
 					NumConsumers: 10,
 				},
-				AddMetricSuffixes: false,
-				Namespace:         "test-space",
-				ExternalLabels:    map[string]string{"key1": "value1", "key2": "value2"},
-				ClientConfig:      confighttp.ClientConfig{},
-				HTTP:              clientConfigWithHeaders,
+				AddMetricSuffixes:  false,
+				Namespace:          "test-space",
+				ExternalLabels:     map[string]string{"key1": "value1", "key2": "value2"},
+				ClientConfig:       confighttp.ClientConfig{},
+				HTTP:               clientConfigWithHeaders,
+				flatHTTPClientKeys: []string{"endpoint", "headers", "tls", "write_buffer_size"},
 				//nolint:staticcheck // test deprecated field
 				ResourceToTelemetrySettings: resourcetotelemetry.Settings{Enabled: true},
 				TargetInfo: TargetInfo{
@@ -126,6 +127,7 @@ func TestLoadConfig(t *testing.T) {
 					return cc
 				}(),
 				RemoteWriteProtoMsg: remoteapi.WriteV2MessageType,
+				flatHTTPClientKeys:  []string{"endpoint"},
 				TargetInfo: TargetInfo{
 					Enabled: true,
 				},
@@ -204,6 +206,7 @@ func TestLoadConfig(t *testing.T) {
 					return cc
 				}(),
 				RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
+				flatHTTPClientKeys:  []string{"endpoint"},
 				TargetInfo: TargetInfo{
 					Enabled: true,
 				},
@@ -215,6 +218,7 @@ func TestLoadConfig(t *testing.T) {
 				cfg := createDefaultConfig().(*Config)
 				cfg.ClientConfig = confighttp.ClientConfig{}
 				cfg.HTTP.Endpoint = "localhost:8888"
+				cfg.flatHTTPClientKeys = []string{"endpoint"}
 				cfg.ResourceConstantLabels = resourcetotelemetry.Settings{
 					Included: []string{"service*"},
 					Excluded: []string{"service.attr1"},

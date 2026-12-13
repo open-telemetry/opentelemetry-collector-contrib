@@ -97,6 +97,11 @@ type Config struct {
 
 	// KeepClassicHistograms also emits the classic series alongside NHCB; no effect unless convert_explicit_histograms_to_nhcb is set.
 	KeepClassicHistograms bool `mapstructure:"keep_classic_histograms"`
+
+	// flatHTTPClientKeys records the explicitly configured deprecated
+	// top-level HTTP client settings so startup can warn once. It is
+	// populated by Unmarshal and is never decoded from configuration.
+	flatHTTPClientKeys []string
 }
 
 type translationStrategy string
@@ -243,6 +248,10 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 			return fmt.Errorf("top-level HTTP client settings (%s) cannot be combined with the 'http' block; move them under 'http' or remove the 'http' block",
 				strings.Join(flatHTTPKeys, ", "))
 		}
+	} else {
+		// Flat-only HTTP settings remain accepted while the gate is disabled
+		// but are deprecated; record them so startup can warn once.
+		cfg.flatHTTPClientKeys = flatHTTPKeys
 	}
 
 	return nil

@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/xexporter"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusremotewriteexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/resourcetotelemetry"
@@ -45,6 +46,11 @@ func createMetricsExporter(ctx context.Context, set exporter.Settings,
 
 	if !prwCfg.AddMetricSuffixes {
 		set.Logger.Warn("`add_metric_suffixes` is deprecated. Please use `translation_strategy: UnderscoreEscapingWithoutSuffixes` instead.")
+	}
+
+	if len(prwCfg.flatHTTPClientKeys) > 0 {
+		set.Logger.Warn("Top-level HTTP client settings are deprecated; move them under the 'http' block",
+			zap.Strings("settings", prwCfg.flatHTTPClientKeys))
 	}
 
 	prwe, err := newPRWExporter(prwCfg, set)
