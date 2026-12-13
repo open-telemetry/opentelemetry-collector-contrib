@@ -34,6 +34,7 @@ The following settings can be optionally configured and have default values:
   - traces (default `traces`): container to store traces. default value is `traces`.
 - blob_name_format: the final blob name will be blob_name
   - template_enabled (default `false`): enables Go template parsing for blob name formats. If parsing fails, it will not throw an error but will log a warning and continue formatting the blob name using other rules.
+  - template_scope (default `request`): what each blob name template is evaluated against when `template_enabled` is `true`. `request` evaluates it once against the whole export request and uploads the request to a single blob. `resource` evaluates it once per resource entry and uploads each resource entry to the blob its name resolves to. See [Blob Name Templates](#blob-name-templates).
   - metrics_format (default `2006/01/02/metrics_15_04_05.json`): blob name format. The date format follows constants in Golang, refer [here](https://go.dev/src/time/format.go).
   - logs_format (default `2006/01/02/logs_15_04_05.json`): blob name format.
   - traces_format (default `2006/01/02/traces_15_04_05.json`): blob name format.
@@ -43,7 +44,8 @@ The following settings can be optionally configured and have default values:
   - serial_num_before_extension (default `false`): places the serial number before the file extension if there is one. e.g `blob_name_{serial_num}.json` instead of `blob_name.json_{serial_num}`
   - time_parser_enabled (default `true`): controls whether the exporter interprets the format string as a Go time layout. When `false`, values such as `2006` or `15_04_05` are treated as literal text.
   - time_parser_ranges (default `nil`): limits time formatting to specific parts of the blob name. When not set (nil), the entire blob name is time-formatted if `time_parser_enabled` is `true`. Provide a list of character ranges like `["0-10", "15-25"]` to only apply time formatting within those positions. For example, if your blob name is `prefix/2006/01/02/file.json` and you set `time_parser_ranges: ["7-17"]`, only the `2006/01/02` portion will be replaced with actual date values, while `prefix/` and `/file.json` remain unchanged. This is helpful when your blob name contains patterns like `2006` that you want to keep as literal text.
-- compression (default `""`): sets the algorithm used to process the payload before uploading to Azure Blob Storage. Valid values are `gzip`, `zstd`, or no value set (uncompressed). The appropriate extension (`.gz` or `.zst`) is automatically appended to the blob name.
+- `compression` selects the algorithm for uploaded data. See [Compression](#compression).
+- `compression_settings.level` sets the compression level for `gzip`, `zstd`, `zlib`, or `deflate`.
 - format (default `json`): `json` or `proto`. which present otel json or otel protobuf format, the file extension will be `json` or `pb`.
 - encodings (default using encoding specified in `format`, which is `json`): if specified, uses the encoding extension to encode telemetry data. Overrides format.
   - logs (default `nil`): encoding component id.
@@ -58,9 +60,31 @@ The following settings can be optionally configured and have default values:
   - `max_interval` (default = 30s): Is the upper bound on backoff; ignored if `enabled` is `false`
   - `max_elapsed_time` (default = 120s): Is the maximum amount of time spent trying to send a batch; ignored if `enabled` is `false`
 
+### Compression
+
+The exporter appends the suffix for the selected compression format to the generated blob name.
+
+| `compression` | Format | Blob suffix |
+| --- | --- | --- |
+| `none` or unset | Uncompressed | None |
+| `gzip` | Gzip | `.gz` |
+| `zstd` | Zstandard | `.zst` |
+| `zlib` | Zlib | `.zlib` |
+| `deflate` | Raw DEFLATE | `.deflate` |
+| `snappy` or `x-snappy-framed` | Framed Snappy | `.snappy` |
+| `lz4` | LZ4 frame | `.lz4` |
+
+The exporter passes the configured level to the codec. If you omit the level, it uses `0`.
+For `gzip`, `zlib`, and `deflate`, level `0` stores the payload without compressing it inside
+the selected format. Set `-1` for the codec default, `-2` for Huffman-only compression, or
+a level from `1` through `9` to trade speed for compression. For `zstd`, level `0` selects
+the fastest encoder setting, and level `3` selects the codec default.
+
 ### Blob Name Templates
 
 When `template_enabled` is `true`, you can use Go templates in `metrics_format`, `logs_format`, and `traces_format` to create dynamic blob names based on telemetry data. The root object for the template is the telemetry data itself (`pmetric.Metrics`, `plog.Logs`, or `ptrace.Traces`).
+
+With `template_scope: resource`, each template is evaluated against a single resource entry, which is always at index `0`; reading any other resource index fails the template. The root object provides only `ResourceLogs`, `ResourceMetrics` or `ResourceSpans` (with `Len` and `At`) and `.LogRecordCount`, `.MetricCount`, `.DataPointCount` or `.SpanCount`, which count only that resource entry; the template functions below work in both scopes. Resource entries whose names resolve to the same blob are grouped and uploaded together, one upload per blob. A name is resolved once per export request, so time-based segments (`time_parser_enabled`) use the same time for every blob from that request; only the random serial number (`serial_num_enabled`) is chosen separately for each blob. Grouping is per resource entry, not per individual log record, metric, or span. Scope- and record-level values (for example `getScopeLogAttr` or `getLogRecord`) are read from the first scope and record of each resource entry, so every record in a resource entry is written to that blob. If rendering fails for any resource entry, the whole request is uploaded once using the default (non-template) name format. Blobs are uploaded sequentially within an export request; `sending_queue::num_consumers` controls concurrency between requests. If some uploads fail, only the resource entries that failed are returned for retry; entries that uploaded successfully are not re-sent. If the request is canceled mid-way, entries that had not yet started uploading are also returned for retry. Templates are evaluated against the resource entries without copying them; entries are only copied when a request is split across more than one blob.
 
 The following template functions are available:
 
@@ -109,7 +133,9 @@ exporter:
     append_blob:
       enabled: true
       separator: "\n"
-    compression: gzip  # or "zstd" or leave unset for no compression
+    compression: gzip
+    compression_settings:
+      level: 1
 ```
 
 ### Append Blob
@@ -119,3 +145,8 @@ When `append_blob` is enabled:
 - New data will be appended to existing blobs rather than creating new ones
 - The configured separator will be inserted between data blocks
 - If the blob doesn't exist, it will be created automatically
+
+Append blobs support `gzip` and `zstd` compression. Each append is compressed as a separate
+frame that includes the configured separator. Use a reader that supports concatenated frames.
+Use a new blob name when switching from an existing compressed append blob that contains
+uncompressed separators between frames.

@@ -85,6 +85,27 @@ resourceLogs:
               - key: mysql.client.name
                 value:
                   stringValue: ""
+              - key: mysql.blocking.blocker.count
+                value:
+                  intValue: "0"
+              - key: mysql.blocking.blocker.details
+                value:
+                  stringValue: ""
+              - key: mysql.blocking.start_time
+                value:
+                  stringValue: ""
+              - key: mysql.blocking.lock.mode
+                value:
+                  stringValue: ""
+              - key: mysql.blocking.lock.type
+                value:
+                  stringValue: ""
+              - key: mysql.blocking.object.schema
+                value:
+                  stringValue: ""
+              - key: mysql.blocking.object.name
+                value:
+                  stringValue: ""
             body: {}
             eventName: db.server.query_sample
             spanId: "2222222222222222"

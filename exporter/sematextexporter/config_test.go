@@ -32,8 +32,8 @@ func TestLoadConfig(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join("testdata", "config.yaml"))
 	require.NoError(t, err)
 
-	contentStr := strings.ReplaceAll(string(content), "<METRICS_APP_TOKEN>", metricsAppToken)
-	contentStr = strings.ReplaceAll(contentStr, "<LOGS_APP_TOKEN>", logsAppToken)
+	contentStr := strings.ReplaceAll(string(content), "<METRICS_APP_TOKEN>", string(metricsAppToken))
+	contentStr = strings.ReplaceAll(contentStr, "<LOGS_APP_TOKEN>", string(logsAppToken))
 
 	tmpConfigPath := filepath.Join("testdata", "config_tmp.yaml")
 	err = os.WriteFile(tmpConfigPath, []byte(contentStr), 0o600)
@@ -43,12 +43,14 @@ func TestLoadConfig(t *testing.T) {
 	require.NoError(t, err)
 
 	defaultClientConfig := confighttp.NewDefaultClientConfig()
+	defaultClientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{MaxSize: defaultMaxResponseBodySize, MaxSizeHandler: "truncate"})
 	defaultClientConfig.Timeout = 5 * time.Second
 	defaultClientConfig.Headers = configopaque.MapList{
 		{Name: "User-Agent", Value: "OpenTelemetry -> Sematext"},
 	}
 
 	overrideClientConfig := confighttp.NewDefaultClientConfig()
+	overrideClientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{MaxSize: defaultMaxResponseBodySize, MaxSizeHandler: "truncate"})
 	overrideClientConfig.Timeout = 500 * time.Millisecond
 	overrideClientConfig.Headers = configopaque.MapList{
 		{Name: "User-Agent", Value: "OpenTelemetry -> Sematext"},
@@ -62,7 +64,7 @@ func TestLoadConfig(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "default-config"),
 			expected: &Config{
 				ClientConfig:  defaultClientConfig,
-				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings: metadata.NewDefaultSendingQueueConfig(),
 				MetricsConfig: MetricsConfig{
 					MetricsEndpoint: usMetricsEndpoint,
 					AppToken:        metricsAppToken,
@@ -81,12 +83,12 @@ func TestLoadConfig(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "override-config"),
 			expected: &Config{
 				ClientConfig: overrideClientConfig,
-				QueueSettings: configoptional.Some(func() exporterhelper.QueueBatchConfig {
-					queue := exporterhelper.NewDefaultQueueConfig()
-					queue.NumConsumers = 3
-					queue.QueueSize = 10
+				QueueSettings: func() configoptional.Optional[exporterhelper.QueueBatchConfig] {
+					queue := metadata.NewDefaultSendingQueueConfig()
+					queue.Get().NumConsumers = 3
+					queue.Get().QueueSize = 10
 					return queue
-				}()),
+				}(),
 				MetricsConfig: MetricsConfig{
 					MetricsEndpoint: usMetricsEndpoint,
 					AppToken:        metricsAppToken,
@@ -240,4 +242,21 @@ func TestConfigValidation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidateDoesNotLeakAppToken(t *testing.T) {
+	const secret = "not-a-uuid-secret-token"
+	cfg := &Config{
+		Region:        usRegion,
+		MetricsConfig: MetricsConfig{AppToken: secret},
+		LogsConfig:    LogsConfig{AppToken: secret},
+	}
+	err := cfg.Validate()
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), secret)
+
+	cfg.MetricsConfig.AppToken = metricsAppToken
+	err = cfg.Validate()
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), secret)
 }

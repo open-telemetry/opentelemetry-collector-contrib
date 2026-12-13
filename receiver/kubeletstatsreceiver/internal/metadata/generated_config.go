@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // ContainerCPUTimeMetricConfig provides config for the container.cpu.time metric.
@@ -129,6 +129,26 @@ func (ms *ContainerMemoryAvailableMetricConfig) Unmarshal(parser *confmap.Conf) 
 	return nil
 }
 
+// ContainerMemoryAvailableV1MetricConfig provides config for the container.memory.available@v1 metric.
+type ContainerMemoryAvailableV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *ContainerMemoryAvailableV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // ContainerMemoryMajorPageFaultsMetricConfig provides config for the container.memory.major_page_faults metric.
 type ContainerMemoryMajorPageFaultsMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -189,6 +209,26 @@ func (ms *ContainerMemoryRssMetricConfig) Unmarshal(parser *confmap.Conf) error 
 	return nil
 }
 
+// ContainerMemoryRssV1MetricConfig provides config for the container.memory.rss@v1 metric.
+type ContainerMemoryRssV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *ContainerMemoryRssV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // ContainerMemoryUsageMetricConfig provides config for the container.memory.usage metric.
 type ContainerMemoryUsageMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -209,6 +249,26 @@ func (ms *ContainerMemoryUsageMetricConfig) Unmarshal(parser *confmap.Conf) erro
 	return nil
 }
 
+// ContainerMemoryUsageV1MetricConfig provides config for the container.memory.usage@v1 metric.
+type ContainerMemoryUsageV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *ContainerMemoryUsageV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // ContainerMemoryWorkingSetMetricConfig provides config for the container.memory.working_set metric.
 type ContainerMemoryWorkingSetMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -216,6 +276,26 @@ type ContainerMemoryWorkingSetMetricConfig struct {
 }
 
 func (ms *ContainerMemoryWorkingSetMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// ContainerMemoryWorkingSetV1MetricConfig provides config for the container.memory.working_set@v1 metric.
+type ContainerMemoryWorkingSetV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *ContainerMemoryWorkingSetV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
 	if parser == nil {
 		return nil
 	}
@@ -1055,6 +1135,26 @@ func (ms *K8sPodFilesystemCapacityMetricConfig) Unmarshal(parser *confmap.Conf) 
 	return nil
 }
 
+// K8sPodFilesystemInodeUsedMetricConfig provides config for the k8s.pod.filesystem.inode.used metric.
+type K8sPodFilesystemInodeUsedMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *K8sPodFilesystemInodeUsedMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // K8sPodFilesystemUsageMetricConfig provides config for the k8s.pod.filesystem.usage metric.
 type K8sPodFilesystemUsageMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -1501,11 +1601,15 @@ type MetricsConfig struct {
 	ContainerFilesystemCapacity            ContainerFilesystemCapacityMetricConfig            `mapstructure:"container.filesystem.capacity"`
 	ContainerFilesystemUsage               ContainerFilesystemUsageMetricConfig               `mapstructure:"container.filesystem.usage"`
 	ContainerMemoryAvailable               ContainerMemoryAvailableMetricConfig               `mapstructure:"container.memory.available"`
+	ContainerMemoryAvailableV1             ContainerMemoryAvailableV1MetricConfig             `mapstructure:"container.memory.available@v1"`
 	ContainerMemoryMajorPageFaults         ContainerMemoryMajorPageFaultsMetricConfig         `mapstructure:"container.memory.major_page_faults"`
 	ContainerMemoryPageFaults              ContainerMemoryPageFaultsMetricConfig              `mapstructure:"container.memory.page_faults"`
 	ContainerMemoryRss                     ContainerMemoryRssMetricConfig                     `mapstructure:"container.memory.rss"`
+	ContainerMemoryRssV1                   ContainerMemoryRssV1MetricConfig                   `mapstructure:"container.memory.rss@v1"`
 	ContainerMemoryUsage                   ContainerMemoryUsageMetricConfig                   `mapstructure:"container.memory.usage"`
+	ContainerMemoryUsageV1                 ContainerMemoryUsageV1MetricConfig                 `mapstructure:"container.memory.usage@v1"`
 	ContainerMemoryWorkingSet              ContainerMemoryWorkingSetMetricConfig              `mapstructure:"container.memory.working_set"`
+	ContainerMemoryWorkingSetV1            ContainerMemoryWorkingSetV1MetricConfig            `mapstructure:"container.memory.working_set@v1"`
 	ContainerUptime                        ContainerUptimeMetricConfig                        `mapstructure:"container.uptime"`
 	K8sContainerCPUNodeUtilization         K8sContainerCPUNodeUtilizationMetricConfig         `mapstructure:"k8s.container.cpu.node.utilization"`
 	K8sContainerCPULimitUtilization        K8sContainerCPULimitUtilizationMetricConfig        `mapstructure:"k8s.container.cpu_limit_utilization"`
@@ -1543,6 +1647,7 @@ type MetricsConfig struct {
 	K8sPodCPURequestUtilization            K8sPodCPURequestUtilizationMetricConfig            `mapstructure:"k8s.pod.cpu_request_utilization"`
 	K8sPodFilesystemAvailable              K8sPodFilesystemAvailableMetricConfig              `mapstructure:"k8s.pod.filesystem.available"`
 	K8sPodFilesystemCapacity               K8sPodFilesystemCapacityMetricConfig               `mapstructure:"k8s.pod.filesystem.capacity"`
+	K8sPodFilesystemInodeUsed              K8sPodFilesystemInodeUsedMetricConfig              `mapstructure:"k8s.pod.filesystem.inode.used"`
 	K8sPodFilesystemUsage                  K8sPodFilesystemUsageMetricConfig                  `mapstructure:"k8s.pod.filesystem.usage"`
 	K8sPodMemoryAvailable                  K8sPodMemoryAvailableMetricConfig                  `mapstructure:"k8s.pod.memory.available"`
 	K8sPodMemoryMajorPageFaults            K8sPodMemoryMajorPageFaultsMetricConfig            `mapstructure:"k8s.pod.memory.major_page_faults"`
@@ -1584,6 +1689,9 @@ func DefaultMetricsConfig() MetricsConfig {
 		ContainerMemoryAvailable: ContainerMemoryAvailableMetricConfig{
 			Enabled: true,
 		},
+		ContainerMemoryAvailableV1: ContainerMemoryAvailableV1MetricConfig{
+			Enabled: false,
+		},
 		ContainerMemoryMajorPageFaults: ContainerMemoryMajorPageFaultsMetricConfig{
 			Enabled: true,
 		},
@@ -1593,11 +1701,20 @@ func DefaultMetricsConfig() MetricsConfig {
 		ContainerMemoryRss: ContainerMemoryRssMetricConfig{
 			Enabled: true,
 		},
+		ContainerMemoryRssV1: ContainerMemoryRssV1MetricConfig{
+			Enabled: false,
+		},
 		ContainerMemoryUsage: ContainerMemoryUsageMetricConfig{
 			Enabled: true,
 		},
+		ContainerMemoryUsageV1: ContainerMemoryUsageV1MetricConfig{
+			Enabled: false,
+		},
 		ContainerMemoryWorkingSet: ContainerMemoryWorkingSetMetricConfig{
 			Enabled: true,
+		},
+		ContainerMemoryWorkingSetV1: ContainerMemoryWorkingSetV1MetricConfig{
+			Enabled: false,
 		},
 		ContainerUptime: ContainerUptimeMetricConfig{
 			Enabled: false,
@@ -1716,6 +1833,9 @@ func DefaultMetricsConfig() MetricsConfig {
 		K8sPodFilesystemCapacity: K8sPodFilesystemCapacityMetricConfig{
 			Enabled: true,
 		},
+		K8sPodFilesystemInodeUsed: K8sPodFilesystemInodeUsedMetricConfig{
+			Enabled: false,
+		},
 		K8sPodFilesystemUsage: K8sPodFilesystemUsageMetricConfig{
 			Enabled: true,
 		},
@@ -1785,11 +1905,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }

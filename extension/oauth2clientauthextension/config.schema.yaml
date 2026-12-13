@@ -1,22 +1,36 @@
-description: Config stores the configuration for OAuth2 Client Credentials (2-legged OAuth2 flow) setup.
+description: Config stores the configuration for OAuth2 Client Credentials (2-legged
+  OAuth2 flow) setup.
 type: object
 properties:
   audience:
-    description: 'Audience specifies the "aud" claim of the signed JWT. With GrantType "urn:ietf:params:oauth:grant-type:jwt-bearer" it is optional and defaults to TokenURL. With TokenEndpointAuthMethod "private_key_jwt" it is required: servers that implement RFC 10070 expect the authorization server''s issuer identifier, older servers may expect the token endpoint URL.'
+    description: 'Audience specifies the "aud" claim of the signed JWT. With GrantType
+      "urn:ietf:params:oauth:grant-type:jwt-bearer" it is optional and defaults to
+      TokenURL. With TokenEndpointAuthMethod "private_key_jwt" it is required: servers
+      that implement RFC 10070 expect the authorization server''s issuer identifier,
+      older servers may expect the token endpoint URL.'
     type: string
   claims:
-    description: Claims is a map of claims to be added to the JWT token. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or TokenEndpointAuthMethod is set to "private_key_jwt". With "private_key_jwt", the iss, sub, aud, exp, iat and jti claims are set by the extension and must not be set here.
+    description: Claims is a map of claims to be added to the JWT token. Only used
+      if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or TokenEndpointAuthMethod
+      is set to "private_key_jwt". With "private_key_jwt", the iss, sub, aud, exp,
+      iat and jti claims are set by the extension and must not be set here.
     type: object
     additionalProperties:
       x-customType: any
   client_certificate_key:
-    description: ClientCertificateKey is the application's PEM encoded RSA private key. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or TokenEndpointAuthMethod is set to "private_key_jwt".
+    description: ClientCertificateKey is the application's PEM encoded RSA private
+      key. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer"
+      or TokenEndpointAuthMethod is set to "private_key_jwt".
     $ref: go.opentelemetry.io/collector/config/configopaque.string
   client_certificate_key_file:
-    description: ClientCertificateKeyFile is the file path to read the application's private key from. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or TokenEndpointAuthMethod is set to "private_key_jwt".
+    description: ClientCertificateKeyFile is the file path to read the application's
+      private key from. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer"
+      or TokenEndpointAuthMethod is set to "private_key_jwt".
     type: string
   client_certificate_key_id:
-    description: ClientCertificateKeyID is the Key ID to include in the jwt. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or TokenEndpointAuthMethod is set to "private_key_jwt".
+    description: ClientCertificateKeyID is the Key ID to include in the jwt. Only
+      used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or
+      TokenEndpointAuthMethod is set to "private_key_jwt".
     type: string
   client_id:
     description: ClientID is the application's ID. See https://datatracker.ietf.org/doc/html/rfc6749#section-2.2
@@ -28,20 +42,28 @@ properties:
     description: ClientSecret is the application's secret. See https://datatracker.ietf.org/doc/html/rfc6749#section-2.3.1
     $ref: go.opentelemetry.io/collector/config/configopaque.string
   client_secret_file:
-    description: ClientSecretFile is the file pathg to read the application's secret from.
+    description: ClientSecretFile is the file pathg to read the application's secret
+      from.
     type: string
   endpoint_params:
-    description: EndpointParams specifies additional parameters for requests to the token endpoint.
+    description: EndpointParams specifies additional parameters for requests to the
+      token endpoint.
     x-customType: net/url.values
   expiry_buffer:
-    description: ExpiryBuffer specifies the time buffer before token expiry to refresh it.
+    description: ExpiryBuffer specifies the time buffer before token expiry to refresh
+      it.
     type: string
     format: duration
   grant_type:
-    description: GrantType is the OAuth2 grant type to use. It can be one of "client_credentials" or "urn:ietf:params:oauth:grant-type:jwt-bearer" (RFC 7523). Default value is "client_credentials"
+    description: GrantType is the OAuth2 grant type to use. It can be one of "client_credentials"
+      or "urn:ietf:params:oauth:grant-type:jwt-bearer" (RFC 7523). Default value is
+      "client_credentials"
     type: string
   iss:
-    description: Iss is the OAuth client identifier used when communicating with the configured OAuth provider. Default value is client_id. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer". Must not be set when TokenEndpointAuthMethod is "private_key_jwt".
+    description: Iss is the OAuth client identifier used when communicating with the
+      configured OAuth provider. Default value is client_id. Only used if GrantType
+      is set to "urn:ietf:params:oauth:grant-type:jwt-bearer". Must not be set when
+      TokenEndpointAuthMethod is "private_key_jwt".
     type: string
   scopes:
     description: Scope specifies optional requested permissions. See https://datatracker.ietf.org/doc/html/rfc6749#section-3.3
@@ -49,18 +71,28 @@ properties:
     items:
       type: string
   signature_algorithm:
-    description: SignatureAlgorithm is the RSA algorithm used to sign JWT token. Only used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or TokenEndpointAuthMethod is set to "private_key_jwt". Default value is RS256 and valid values RS256, RS384, RS512
+    description: SignatureAlgorithm is the RSA algorithm used to sign JWT token. Only
+      used if GrantType is set to "urn:ietf:params:oauth:grant-type:jwt-bearer" or
+      TokenEndpointAuthMethod is set to "private_key_jwt". Default value is RS256
+      and valid values RS256, RS384, RS512
     type: string
   timeout:
-    description: Timeout parameter configures `http.Client.Timeout` for the underneath client to authorization server while fetching and refreshing tokens.
+    description: Timeout parameter configures `http.Client.Timeout` for the underneath
+      client to authorization server while fetching and refreshing tokens.
     type: string
     format: duration
   tls:
-    description: TLS struct exposes TLS client configuration for the underneath client to authorization server.
+    description: TLS struct exposes TLS client configuration for the underneath client
+      to authorization server.
     $ref: go.opentelemetry.io/collector/config/configtls.client_config
   token_endpoint_auth_method:
-    description: TokenEndpointAuthMethod is the method used to authenticate the client at the token endpoint when GrantType is "client_credentials". It can be one of "client_secret_basic", "client_secret_post" or "private_key_jwt" (RFC 7523 section 2.2). If empty, the client secret is sent and the placement (header or body) is auto-detected.
+    description: TokenEndpointAuthMethod is the method used to authenticate the client
+      at the token endpoint when GrantType is "client_credentials". It can be one
+      of "client_secret_basic", "client_secret_post" or "private_key_jwt" (RFC 7523
+      section 2.2). If empty, the client secret is sent and the placement (header
+      or body) is auto-detected.
     type: string
   token_url:
-    description: TokenURL is the resource server's token endpoint URL. This is a constant specific to each server. See https://datatracker.ietf.org/doc/html/rfc6749#section-3.2
+    description: TokenURL is the resource server's token endpoint URL. This is a constant
+      specific to each server. See https://datatracker.ietf.org/doc/html/rfc6749#section-3.2
     type: string

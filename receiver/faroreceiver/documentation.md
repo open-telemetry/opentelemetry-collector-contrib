@@ -12,7 +12,7 @@ Number of Faro events ingested.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {event} | Sum | Int | true | Development |
 
 ### otelcol_faro.exception.ingested
 
@@ -20,7 +20,7 @@ Number of Faro exceptions ingested.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {exception} | Sum | Int | true | Development |
 
 ### otelcol_faro.log.ingested
 
@@ -28,7 +28,7 @@ Number of Faro logs ingested.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {log} | Sum | Int | true | Development |
 
 ### otelcol_faro.measurement.ingested
 
@@ -36,4 +36,4 @@ Number of Faro measurements ingested.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {measurement} | Sum | Int | true | Development |
