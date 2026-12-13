@@ -117,11 +117,7 @@ func newPostgreSQLScraper(
 	cache *lru.Cache[string, float64],
 	queryPlanCache *expirable.LRU[string, string],
 ) (*postgreSQLScraper, error) {
-	excludedDatabases := config.ExcludeDatabases
-	excludes := make(map[string]struct{}, len(excludedDatabases))
-	for _, db := range excludedDatabases {
-		excludes[db] = struct{}{}
-	}
+	excludedDatabases, excludes := buildExclusions(config)
 	separateSchemaAttr := metadata.ReceiverPostgresqlSeparateSchemaAttrFeatureGate.IsEnabled()
 	useOTelSemconv := metadata.ReceiverPostgresqlUseOTelSemconvFeatureGate.IsEnabled()
 
@@ -170,7 +166,28 @@ var semconvModeMetricAttributeNames = [...]string{
 	string(metadata.PostgresqlIndexScansMetricAttributeKeyPostgresqlIndexName),
 }
 
-// isExcluded reports whether the database is listed in exclude_databases.
+// buildExclusions merges exclude_databases with systemDatabases (when
+// exclude_system_databases is set) into a deduplicated slice, preserving
+// order, and a membership map. It never mutates config.ExcludeDatabases.
+func buildExclusions(config *Config) ([]string, map[string]struct{}) {
+	candidates := config.ExcludeDatabases
+	if config.ExcludeSystemDatabases {
+		candidates = append(slices.Clone(candidates), systemDatabases...)
+	}
+	excludedDatabases := make([]string, 0, len(candidates))
+	excludes := make(map[string]struct{}, len(candidates))
+	for _, db := range candidates {
+		if _, seen := excludes[db]; seen {
+			continue
+		}
+		excludes[db] = struct{}{}
+		excludedDatabases = append(excludedDatabases, db)
+	}
+	return excludedDatabases, excludes
+}
+
+// isExcluded reports whether the database is listed in exclude_databases or,
+// when exclude_system_databases is set, is a managed-service system database.
 func (p *postgreSQLScraper) isExcluded(database string) bool {
 	_, excluded := p.excludes[database]
 	return excluded

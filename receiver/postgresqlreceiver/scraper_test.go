@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"text/template"
@@ -1016,6 +1017,89 @@ func TestScraperExcludeDatabase(t *testing.T) {
 	runTest(false, "exclude.yaml")
 }
 
+func TestBuildExclusions(t *testing.T) {
+	tests := []struct {
+		name          string
+		exclude       []string
+		excludeSystem bool
+		expected      []string
+	}{
+		{name: "system only", excludeSystem: true, expected: systemDatabases},
+		{name: "disabled and empty", expected: []string{}},
+		{name: "disabled keeps user list", exclude: []string{"foo"}, expected: []string{"foo"}},
+		{
+			name:          "union keeps user order and drops duplicates",
+			exclude:       []string{"foo", "rdsadmin", "foo"},
+			excludeSystem: true,
+			expected:      []string{"foo", "rdsadmin", "azure_maintenance", "cloudsqladmin", "alloydbadmin", "alloydbmetadata"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.ExcludeDatabases = slices.Clone(tc.exclude)
+			cfg.ExcludeSystemDatabases = tc.excludeSystem
+
+			list, set := buildExclusions(cfg)
+			assert.Equal(t, tc.expected, list)
+			assert.Len(t, set, len(tc.expected))
+			for _, db := range tc.expected {
+				assert.Contains(t, set, db)
+			}
+			// The user's config is never mutated.
+			assert.Equal(t, tc.exclude, cfg.ExcludeDatabases)
+		})
+	}
+}
+
+func TestScraperSkipsSystemDatabases(t *testing.T) {
+	// Mocks only know "otel": any stats call or connection that includes
+	// rdsadmin fails the test.
+	factory := new(mockClientFactory)
+	factory.initMocks([]string{"otel"})
+
+	cfg := createDefaultConfig().(*Config)
+	// Exclusion wins even over an explicit databases entry.
+	cfg.Databases = []string{"otel", "rdsadmin"}
+
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	_, err = scraper.scrape(t.Context())
+	require.NoError(t, err)
+
+	factory.AssertCalled(t, "getClient", mock.Anything, "otel")
+	factory.AssertNotCalled(t, "getClient", mock.Anything, "rdsadmin")
+}
+
+func TestScrapeTopQueriesNoFilterWhenSystemExclusionDisabled(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Databases = []string{}
+	cfg.ExcludeSystemDatabases = false
+	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+
+	// Capture the SQL the receiver sends so the absence of a filter can be asserted.
+	var rendered string
+	matcher := sqlmock.QueryMatcherFunc(func(_, actual string) error {
+		rendered = actual
+		return nil
+	})
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(matcher))
+	require.NoError(t, err)
+	defer db.Close()
+
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, mockSimpleClientFactory{db: db}, newCache(30), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	mock.ExpectQuery("").WillReturnRows(sqlmock.NewRows(topQueryColumns))
+	_, err = scraper.scrapeTopQuery(t.Context(), 31, 32, 33, time.Minute)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	assert.Contains(t, rendered, "pg_stat_statements")
+	assert.NotContains(t, rendered, "datname NOT IN (")
+}
+
 func TestMutualExclusionOfFeatureGates(t *testing.T) {
 	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverPostgresqlSeparateSchemaAttrFeatureGate, true)()
 	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverPostgresqlUseOTelSemconvFeatureGate, true)()
@@ -1631,7 +1715,8 @@ func TestScrapeTopQueriesHonorsExcludeDatabases(t *testing.T) {
 			require.NoError(t, err)
 
 			// The server filters this row out; return it anyway to exercise the EXPLAIN guard.
-			mock.ExpectQuery(`AND datname NOT IN \('rdsadmin'\)`).
+			// rdsadmin is also a system database; the merged list must not repeat it.
+			mock.ExpectQuery(`AND datname NOT IN \('rdsadmin','azure_maintenance','cloudsqladmin','alloydbadmin','alloydbmetadata'\)`).
 				WillReturnRows(newSQLMockRows(topQueryColumns, map[string]any{
 					callsColumnName:             "123",
 					"datname":                   "rdsadmin",
@@ -1780,7 +1865,7 @@ func TestScrapeQuerySamplesHonorsExcludeDatabases(t *testing.T) {
 	require.NoError(t, err)
 
 	// Exclusion happens server side only, so the clause is the assertion.
-	mock.ExpectQuery(`AND COALESCE\(sa\.datname, ''\) NOT IN \('rdsadmin'\)`).
+	mock.ExpectQuery(`AND COALESCE\(sa\.datname, ''\) NOT IN \('rdsadmin','azure_maintenance','cloudsqladmin','alloydbadmin','alloydbmetadata'\)`).
 		WillReturnRows(sqlmock.NewRows(querySampleColumns))
 
 	_, err = scraper.scrapeQuerySamples(t.Context(), 30)

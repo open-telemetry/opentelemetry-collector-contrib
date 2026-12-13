@@ -58,6 +58,8 @@ func createDefaultConfig() component.Config {
 	return &Config{
 		ControllerConfig: cfg,
 		ConnectDatabase:  "postgres",
+		// Managed-service internal databases reject every connection; skip them unless asked.
+		ExcludeSystemDatabases: true,
 		AddrConfig: confignet.AddrConfig{
 			Endpoint:  "localhost:5432",
 			Transport: confignet.TransportTypeTCP,

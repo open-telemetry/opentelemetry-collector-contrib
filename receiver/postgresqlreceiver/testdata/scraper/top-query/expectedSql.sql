@@ -22,5 +22,6 @@ WHERE
   datname IS NOT NULL
   AND query != '<insufficient privilege>'
   AND query NOT LIKE '/* otel-collector-ignore */%'
+  AND datname NOT IN ('rdsadmin','azure_maintenance','cloudsqladmin','alloydbadmin','alloydbmetadata')
 ORDER BY calls DESC
 LIMIT 31;
