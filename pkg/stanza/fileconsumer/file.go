@@ -148,6 +148,9 @@ func (m *Manager) poll(ctx context.Context) {
 	}
 	m.set.Logger.Debug("matched files", zap.Strings("paths", matches))
 
+	// Keep the full match list: matches is resliced while batching below.
+	matchedPaths := matches
+
 	for len(matches) > m.maxBatchFiles {
 		m.consume(ctx, matches[:m.maxBatchFiles])
 
@@ -155,6 +158,10 @@ func (m *Manager) poll(ctx context.Context) {
 		if m.maxBatches != 0 {
 			batchesProcessed++
 			if batchesProcessed >= m.maxBatches {
+				// Evict stale unreadable entries even when the poll ends
+				// early so rotated files cannot fill the map and re-enable
+				// repeated error logging.
+				m.evictStaleUnreadable(matchedPaths, err == nil)
 				return
 			}
 		}
@@ -174,7 +181,37 @@ func (m *Manager) poll(ctx context.Context) {
 		}
 	}
 	// rotate at end of every poll()
+	// Drop unreadable entries for paths that no longer match so rotated
+	// files cannot fill the map and re-enable repeated error logging.
+	m.evictStaleUnreadable(matchedPaths, err == nil)
 	m.tracker.EndPoll(ctx)
+}
+
+// evictStaleUnreadable removes unreadable entries for paths absent from the
+// current poll's matches. Entries for paths that still match are kept,
+// preserving log-once behavior and the recovery notification for files that
+// remain visible to the include patterns. When glob matching reported an
+// error its results may be partial, so unmatched paths are only evicted after
+// verifying they no longer exist on disk.
+func (m *Manager) evictStaleUnreadable(matched []string, matchesComplete bool) {
+	if len(m.unreadable) == 0 {
+		return
+	}
+	matchedSet := make(map[string]struct{}, len(matched))
+	for _, path := range matched {
+		matchedSet[path] = struct{}{}
+	}
+	for path := range m.unreadable {
+		if _, ok := matchedSet[path]; ok {
+			continue
+		}
+		if !matchesComplete {
+			if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+		}
+		delete(m.unreadable, path)
+	}
 }
 
 func (m *Manager) consume(ctx context.Context, paths []string) {
