@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/pdata/pcommon"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/adapter"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/entry"
 )
 
@@ -567,6 +569,41 @@ func TestParseBodyWithUserData(t *testing.T) {
 			"SubjectLogonId":  "0xa8bb72",
 		},
 	}, body["user_data"])
+}
+
+func TestConvertBodyWithUserData(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "xmlSampleUserData.xml"))
+	require.NoError(t, err)
+
+	event, err := unmarshalEventXML(data)
+	require.NoError(t, err)
+
+	ent := entry.New()
+	ent.Body = formattedBody(event.toEventXML(), EventDataFormatMap)
+
+	logs := adapter.ConvertEntries([]*entry.Entry{ent}, "", "")
+	logRecord := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+	userDataVal, ok := logRecord.Body().Map().Get("user_data")
+	require.True(t, ok)
+	require.Equal(t, pcommon.ValueTypeMap, userDataVal.Type())
+
+	userDataMap := userDataVal.Map()
+	nameVal, ok := userDataMap.Get("name")
+	require.True(t, ok)
+	require.Equal(t, "LogFileCleared", nameVal.Str())
+
+	dataVal, ok := userDataMap.Get("data")
+	require.True(t, ok)
+	require.Equal(t, pcommon.ValueTypeMap, dataVal.Type())
+	require.Equal(t, map[string]any{
+		"SubjectUserSid":        "S-1-5-21-1148437859-4135665037-1195073887-1000",
+		"SubjectUserName":       "test_user",
+		"SubjectDomainName":     "TEST",
+		"SubjectLogonId":        "0xa8bb72",
+		"ClientProcessId":       "4536",
+		"ClientProcessStartKey": "17732923532772643",
+	}, dataVal.Map().AsRaw())
 }
 
 // TestUnmarshalSystemEventWithRenderingInfo uses a real captured System channel event

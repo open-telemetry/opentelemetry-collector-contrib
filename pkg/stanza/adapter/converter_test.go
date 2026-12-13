@@ -603,13 +603,49 @@ func TestConvertUnknownBody(t *testing.T) {
 	require.Equal(t, fmt.Sprintf("%v", unknownType), anyToBody(unknownType).Str())
 }
 
+func TestConvertStringMapBody(t *testing.T) {
+	t.Run("non-empty", func(t *testing.T) {
+		body := map[string]string{
+			"Id":        "{00000000-0000-0000-0000-000000000000}",
+			"Operation": "Start IWbemServices::ExecQuery - ROOT\\StandardCimv2 : SELECT * FROM MSFT_NetAdapterStatisticsSettingData",
+			"User":      "NT AUTHORITY\\NETWORK SERVICE",
+		}
+
+		val := anyToBody(body)
+		require.Equal(t, pcommon.ValueTypeMap, val.Type())
+
+		result := val.Map()
+		require.Equal(t, len(body), result.Len())
+		for k, expected := range body {
+			v, ok := result.Get(k)
+			require.True(t, ok)
+			require.Equal(t, pcommon.ValueTypeStr, v.Type())
+			require.Equal(t, expected, v.Str())
+		}
+	})
+
+	t.Run("empty", func(t *testing.T) {
+		val := anyToBody(map[string]string{})
+		require.Equal(t, pcommon.ValueTypeMap, val.Type())
+		require.Equal(t, 0, val.Map().Len())
+	})
+
+	t.Run("nil", func(t *testing.T) {
+		var nilMap map[string]string
+		val := anyToBody(nilMap)
+		require.Equal(t, pcommon.ValueTypeMap, val.Type())
+		require.Equal(t, 0, val.Map().Len())
+	})
+}
+
 func TestConvertNestedMapBody(t *testing.T) {
 	unknownType := map[string]int{"0": 0, "1": 1}
 
 	structuredBody := map[string]any{
-		"array":   []any{0, 1},
-		"map":     map[string]any{"0": 0, "1": "one"},
-		"unknown": unknownType,
+		"array":      []any{0, 1},
+		"map":        map[string]any{"0": 0, "1": "one"},
+		"string_map": map[string]string{"0": "zero", "1": "one"},
+		"unknown":    unknownType,
 	}
 
 	result := anyToBody(structuredBody).Map()
@@ -624,6 +660,14 @@ func TestConvertNestedMapBody(t *testing.T) {
 	v, _ := m.Get("0")
 	require.Equal(t, int64(0), v.Int())
 	v, _ = m.Get("1")
+	require.Equal(t, "one", v.Str())
+
+	stringMapAttVal, _ := result.Get("string_map")
+	require.Equal(t, pcommon.ValueTypeMap, stringMapAttVal.Type())
+	sm := stringMapAttVal.Map()
+	v, _ = sm.Get("0")
+	require.Equal(t, "zero", v.Str())
+	v, _ = sm.Get("1")
 	require.Equal(t, "one", v.Str())
 
 	unknownAttVal, _ := result.Get("unknown")
