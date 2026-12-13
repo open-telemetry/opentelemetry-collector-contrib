@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -30,6 +31,10 @@ import (
 )
 
 const gzipExtension = ".gz"
+
+// utf8BOM is the UTF-8 encoding of U+FEFF. Text decoders emit it for a leading
+// byte order mark, so it is also the prefix to strip from decoded tokens.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 type Metadata struct {
 	Fingerprint      *fingerprint.Fingerprint
@@ -194,6 +199,7 @@ func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
 		default:
 		}
 
+		tokenStart := s.Pos()
 		ok := s.Scan()
 		if !ok {
 			if err := s.Error(); err != nil {
@@ -213,6 +219,13 @@ func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
 			r.set.Logger.Error("failed to decode header token", zap.Error(err))
 			r.Offset = s.Pos() // move past the bad token or we may be stuck
 			continue
+		}
+
+		// A byte order mark is only meaningful at the start of the file;
+		// decoders surface it as a leading U+FEFF. Strip it so anchored
+		// header patterns match the first token.
+		if r.bomIsSignificant(tokenStart) {
+			token = strings.TrimPrefix(token, "\ufeff")
 		}
 
 		err = r.headerReader.Process(ctx, token, r.FileAttributes)
@@ -314,6 +327,12 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 			r.Offset = s.Pos() // move past the bad token or we may be stuck
 			continue
 		}
+		// A byte order mark is only meaningful at the start of the file. Decoders
+		// surface it as a leading U+FEFF, which is stripped here so the first
+		// record matches the rest. Raw encodings keep the original bytes.
+		if r.bomIsSignificant(tokenOffsets[numTokensBatched]) {
+			tokenBodies[numTokensBatched] = bytes.TrimPrefix(tokenBodies[numTokensBatched], utf8BOM)
+		}
 		numTokensBatched++
 
 		if r.maxBatchSize > 0 && numTokensBatched >= r.maxBatchSize {
@@ -327,6 +346,14 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 			r.Offset, tokenOffsets[0] = s.Pos(), s.Pos()
 		}
 	}
+}
+
+// bomIsSignificant reports whether a decoded token read at the given file
+// offset should have a leading U+FEFF stripped. A BOM is only meaningful at
+// the start of the file, and only for encodings whose decoders surface it as
+// U+FEFF; raw encodings (nop, utf-8-raw) pass bytes through unchanged.
+func (r *Reader) bomIsSignificant(offset int64) bool {
+	return offset == 0 && r.encoding != encoding.Nop && r.encoding != textutils.UTF8Raw
 }
 
 // emitBatch emits the batched tokens and reports whether the offset and record number may be
