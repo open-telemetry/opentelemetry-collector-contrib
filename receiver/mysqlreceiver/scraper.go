@@ -1158,11 +1158,17 @@ func (m *mySQLScraper) recordReplicaOpenTempTables(now pcommon.Timestamp, global
 }
 
 func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
-	queries, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.TopQueryCollection.LookbackTime, m.detectedVersion.supportsQuerySampleText())
+	queries, skipped, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.TopQueryCollection.LookbackTime, m.detectedVersion.supportsQuerySampleText())
 	if err != nil {
-		m.logger.Error("Failed to fetch top queries", zap.Error(err))
-		errs.AddPartial(1, err)
-		return
+		if len(queries) == 0 {
+			m.logger.Error("Failed to fetch top queries", zap.Error(err))
+			errs.AddPartial(1, err)
+			return
+		}
+		m.logger.Warn("some top query rows were skipped",
+			zap.Int("skipped_rows", skipped),
+			zap.Error(err))
+		errs.AddPartial(skipped, err)
 	}
 
 	// Drop rows without digest_text before diffing and ranking. MySQL aggregates statements that
@@ -1176,29 +1182,29 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 			zap.Int("count", droppedQueries))
 	}
 
-	sumTimerWaitInPicoSecondsDiff := make([]int64, len(queries))
+	sumTimerWaitNsDiff := make([]int64, len(queries))
 	for i, q := range queries {
-		if cached, diff := m.cacheAndDiff(q.schemaName, q.digest, "sum_timer_wait", q.sumTimerWaitInPicoSeconds); cached && diff > 0 {
-			sumTimerWaitInPicoSecondsDiff[i] = diff
+		if cached, diff := m.cacheAndDiff(q.schemaName, q.digest, "sum_timer_wait", q.sumTimerWaitNs); cached && diff > 0 {
+			sumTimerWaitNsDiff[i] = diff
 		}
 	}
 
-	// sort the rows based on the sumTimerWaitInPicoSecondsDiff in descending order,
+	// sort the rows based on the sumTimerWaitNsDiff in descending order,
 	// only report first T(T=topQueryCount) rows.
-	queries = sortTopQueries(queries, sumTimerWaitInPicoSecondsDiff, m.config.TopQueryCollection.TopQueryCount)
+	queries = sortTopQueries(queries, sumTimerWaitNsDiff, m.config.TopQueryCollection.TopQueryCount)
 
 	// sort the totalElapsedTimeDiffs in descending order as well
-	sort.Slice(sumTimerWaitInPicoSecondsDiff, func(i, j int) bool { return sumTimerWaitInPicoSecondsDiff[i] > sumTimerWaitInPicoSecondsDiff[j] })
+	sort.Slice(sumTimerWaitNsDiff, func(i, j int) bool { return sumTimerWaitNsDiff[i] > sumTimerWaitNsDiff[j] })
 
 	m.lastExecutionTimestamp = now.AsTime()
 
 	for i, q := range queries {
 		// skip the rest queries due to desc order
-		if sumTimerWaitInPicoSecondsDiff[i] == 0 {
+		if sumTimerWaitNsDiff[i] == 0 {
 			break
 		}
 
-		sumTimerWaitVal := float64(sumTimerWaitInPicoSecondsDiff[i]) / 1_000_000_000_000.0 // convert to seconds
+		sumTimerWaitVal := float64(sumTimerWaitNsDiff[i]) / 1_000_000_000.0 // convert nanoseconds to seconds
 
 		cached, countStarVal := m.cacheAndDiff(q.schemaName, q.digest, "count_star", q.countStar)
 		if !cached {
