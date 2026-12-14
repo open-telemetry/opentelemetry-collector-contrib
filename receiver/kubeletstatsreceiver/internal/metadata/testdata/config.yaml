@@ -64,15 +64,23 @@ all_set:
       enabled: true
     k8s.node.memory.available:
       enabled: true
+    k8s.node.memory.available@v1:
+      enabled: true
     k8s.node.memory.major_page_faults:
       enabled: true
     k8s.node.memory.page_faults:
       enabled: true
     k8s.node.memory.rss:
       enabled: true
+    k8s.node.memory.rss@v1:
+      enabled: true
     k8s.node.memory.usage:
       enabled: true
+    k8s.node.memory.usage@v1:
+      enabled: true
     k8s.node.memory.working_set:
+      enabled: true
+    k8s.node.memory.working_set@v1:
       enabled: true
     k8s.node.network.errors:
       enabled: true
@@ -108,9 +116,13 @@ all_set:
       enabled: true
     k8s.pod.filesystem.capacity:
       enabled: true
+    k8s.pod.filesystem.inode.used:
+      enabled: true
     k8s.pod.filesystem.usage:
       enabled: true
     k8s.pod.memory.available:
+      enabled: true
+    k8s.pod.memory.available@v1:
       enabled: true
     k8s.pod.memory.major_page_faults:
       enabled: true
@@ -120,9 +132,15 @@ all_set:
       enabled: true
     k8s.pod.memory.rss:
       enabled: true
+    k8s.pod.memory.rss@v1:
+      enabled: true
     k8s.pod.memory.usage:
       enabled: true
+    k8s.pod.memory.usage@v1:
+      enabled: true
     k8s.pod.memory.working_set:
+      enabled: true
+    k8s.pod.memory.working_set@v1:
       enabled: true
     k8s.pod.memory_limit_utilization:
       enabled: true
@@ -234,15 +252,23 @@ reaggregate_set:
       enabled: true
     k8s.node.memory.available:
       enabled: true
+    k8s.node.memory.available@v1:
+      enabled: true
     k8s.node.memory.major_page_faults:
       enabled: true
     k8s.node.memory.page_faults:
       enabled: true
     k8s.node.memory.rss:
       enabled: true
+    k8s.node.memory.rss@v1:
+      enabled: true
     k8s.node.memory.usage:
       enabled: true
+    k8s.node.memory.usage@v1:
+      enabled: true
     k8s.node.memory.working_set:
+      enabled: true
+    k8s.node.memory.working_set@v1:
       enabled: true
     k8s.node.network.errors:
       enabled: true
@@ -278,9 +304,13 @@ reaggregate_set:
       enabled: true
     k8s.pod.filesystem.capacity:
       enabled: true
+    k8s.pod.filesystem.inode.used:
+      enabled: true
     k8s.pod.filesystem.usage:
       enabled: true
     k8s.pod.memory.available:
+      enabled: true
+    k8s.pod.memory.available@v1:
       enabled: true
     k8s.pod.memory.major_page_faults:
       enabled: true
@@ -290,9 +320,15 @@ reaggregate_set:
       enabled: true
     k8s.pod.memory.rss:
       enabled: true
+    k8s.pod.memory.rss@v1:
+      enabled: true
     k8s.pod.memory.usage:
       enabled: true
+    k8s.pod.memory.usage@v1:
+      enabled: true
     k8s.pod.memory.working_set:
+      enabled: true
+    k8s.pod.memory.working_set@v1:
       enabled: true
     k8s.pod.memory_limit_utilization:
       enabled: true
@@ -404,15 +440,23 @@ none_set:
       enabled: false
     k8s.node.memory.available:
       enabled: false
+    k8s.node.memory.available@v1:
+      enabled: false
     k8s.node.memory.major_page_faults:
       enabled: false
     k8s.node.memory.page_faults:
       enabled: false
     k8s.node.memory.rss:
       enabled: false
+    k8s.node.memory.rss@v1:
+      enabled: false
     k8s.node.memory.usage:
       enabled: false
+    k8s.node.memory.usage@v1:
+      enabled: false
     k8s.node.memory.working_set:
+      enabled: false
+    k8s.node.memory.working_set@v1:
       enabled: false
     k8s.node.network.errors:
       enabled: false
@@ -448,9 +492,13 @@ none_set:
       enabled: false
     k8s.pod.filesystem.capacity:
       enabled: false
+    k8s.pod.filesystem.inode.used:
+      enabled: false
     k8s.pod.filesystem.usage:
       enabled: false
     k8s.pod.memory.available:
+      enabled: false
+    k8s.pod.memory.available@v1:
       enabled: false
     k8s.pod.memory.major_page_faults:
       enabled: false
@@ -460,9 +508,15 @@ none_set:
       enabled: false
     k8s.pod.memory.rss:
       enabled: false
+    k8s.pod.memory.rss@v1:
+      enabled: false
     k8s.pod.memory.usage:
       enabled: false
+    k8s.pod.memory.usage@v1:
+      enabled: false
     k8s.pod.memory.working_set:
+      enabled: false
+    k8s.pod.memory.working_set@v1:
       enabled: false
     k8s.pod.memory_limit_utilization:
       enabled: false
