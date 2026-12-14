@@ -13,8 +13,9 @@ import (
 )
 
 // SanitizeSpanName obfuscates the span name if it represents a database statement.
+// dbSystem is the span's database system, read before any attribute is removed or masked.
 // Returns the obfuscated name, whether a change was made, and any error encountered.
-func SanitizeSpanName(span ptrace.Span, obfuscator *Obfuscator) (string, bool, error) {
+func SanitizeSpanName(span ptrace.Span, dbSystem string, obfuscator *Obfuscator) (string, bool, error) {
 	if obfuscator == nil || !obfuscator.HasObfuscators() {
 		return "", false, nil
 	}
@@ -26,7 +27,6 @@ func SanitizeSpanName(span ptrace.Span, obfuscator *Obfuscator) (string, bool, e
 		return "", false, nil
 	}
 
-	dbSystem := GetDBSystem(span.Attributes())
 	if dbSystem == "" {
 		return name, false, nil
 	}
