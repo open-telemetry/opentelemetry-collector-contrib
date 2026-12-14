@@ -10,8 +10,8 @@ github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee h1:W5t00kpgFd
 github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee/go.mod h1:yWuevngMOJpCy52FWWMvUC8ws7m/LJsjYzDa0/r8luk=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-go.opentelemetry.io/collector/client v1.73.0 h1:Sw0WRjxSz+M0AN3yZDELN6AMNYTg3lj3COfncUqw3w4=
-go.opentelemetry.io/collector/client v1.73.0/go.mod h1:+ZOhbQZXovJIrrNGa3d4qOSZMJm02bAfUqtJkfbjAEI=
+go.opentelemetry.io/collector/client v1.73.1-0.20261210221126-e13c5f55ef80 h1:Fyzr8zP1qwpkW7KbQpuAeotJgZeRSJYSZM+tckH/l1M=
+go.opentelemetry.io/collector/client v1.73.1-0.20261210221126-e13c5f55ef80/go.mod h1:+ZOhbQZXovJIrrNGa3d4qOSZMJm02bAfUqtJkfbjAEI=
 go.opentelemetry.io/collector/consumer v1.73.0 h1:EuChi/z5CHtS8JL1WhHip674AeCQptGvxhMjfj8CNgc=
 go.opentelemetry.io/collector/consumer v1.73.0/go.mod h1:C944r1vARzYqiwIZwRBUTTgrQ/t5HeD+yu5BnWfGzfM=
 go.opentelemetry.io/collector/featuregate v1.73.0 h1:bWcLFafHukeQREP8pxl7vYyC/SdbVmfEfo5d3Y9VS1k=

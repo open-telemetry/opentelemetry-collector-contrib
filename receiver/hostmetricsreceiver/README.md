@@ -272,6 +272,16 @@ receivers:
     root_path: /hostfs
 ```
 
+Setting `root_path` configures the receiver to read the `proc`, `sys`, `dev`, `etc`, `run`, and `var` directories under `root_path` instead of the default system paths.
+
+You can override specific paths with [gopsutil](https://github.com/shirou/gopsutil#usage) environment variables:
+
+- `HOST_PROC`, `HOST_SYS`, `HOST_DEV`, `HOST_ETC`, `HOST_RUN`, `HOST_VAR`: Each variable sets the path for one system directory from the Collector's environment. For example, setting `HOST_PROC` replaces `<root_path>/proc` without affecting the other five directories. These variables also work when `root_path` is not set.
+- `HOST_PROC_MOUNTINFO`: Only the `filesystem` scraper uses this variable to override which mount table it reads.
+  - When set to a non-empty value, the scraper uses every `mountpoint` in the mount table as listed without prepending `root_path`. That applies to reading usage, reporting the `mountpoint` attribute, and matching filters.
+  - Point it to a mount table whose paths are reachable from the Collector container. For example, set it to `/proc/self/mountinfo` to include the container's own mounts while `root_path` is set.
+  - Do not point it at the host's `<root_path>/proc/1/mountinfo`, since the scraper skips the `root_path` prefix when this variable is set to a non-empty value and already reads that table when it is unset or empty.
+
 ## Resource attributes
 
 Currently, the host_metrics receiver does not set any Resource attributes on the exported metrics. However, if you want to set Resource attributes, you can provide them via environment variables via the [resource_detection](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/resourcedetectionprocessor#environment-variable) processor. For example, you can add the following resource attributes to adhere to [Resource Semantic Conventions](https://opentelemetry.io/docs/reference/specification/resource/semantic_conventions/):
