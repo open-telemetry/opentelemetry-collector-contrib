@@ -12,6 +12,7 @@ Available Converters:
 
 - [All](#all)
 - [Any](#any)
+- [Eval](#eval)
 - [Filter](#filter)
 - [Find](#find)
 - [MapEach](#mapeach)
@@ -87,6 +88,33 @@ Check whether any map key matches:
 Use in a condition:
 
 - `set(log.attributes["has_prod"], true) where Any(log.attributes["tags"], (_, v) => v == "prod")`
+
+### Eval
+
+> [!IMPORTANT]
+> This function is experimental and may change in future releases. It requires the [`pkg.ottl.functions.enableExperimental`](../../documentation.md#feature-gates) and [`ottl.functions.enableLambda`](../../documentation.md#feature-gates) feature gates to be enabled.
+
+`Eval(expression, params)`
+
+The `Eval` converter evaluates `expression` and returns its result.
+
+`expression` is a lambda expression with exactly as many parameters as `params` has elements.
+It can return a value of any type.
+
+`params` is a list of OTTL expressions that are evaluated and bound to the parameters of `expression`,
+making them available anywhere in the lambda body. Use it to compute a value once and reuse it multiple times.
+`expression` can still access context paths and the parameters of enclosing lambdas without passing them as `params`.
+Use `_` as a parameter name to ignore unused parameters.
+
+Examples:
+
+Reuse a computed value:
+
+- `Eval((name) => name == "prod-a" or name == "prod-b", [Concat([attributes["env"], attributes["zone"]], "-")])`
+
+Use a computed value in the result of another function:
+
+- `Eval((name) => When(() => name == "prod-a", name, "other"), [Concat([attributes["env"], attributes["zone"]], "-")])`
 
 ### Filter
 
