@@ -1056,7 +1056,7 @@ This metric is only available when the receiver is configured to directly connec
 
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
-| workload_group.name | The name of the SQL Server Resource Governor workload group. | Str: ``default``, ``internal`` | Recommended | - |
+| sqlserver.workload_group.name | The name of the SQL Server Resource Governor workload group. | Any Str | Recommended | - |
 
 ### sqlserver.lock.wait_time.total
 
@@ -1154,7 +1154,7 @@ This metric is only available when the receiver is configured to directly connec
 
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
-| workload_group.name | The name of the SQL Server Resource Governor workload group. | Str: ``default``, ``internal`` | Recommended | - |
+| sqlserver.resource_pool.name | The name of the SQL Server Resource Governor resource pool. | Any Str | Recommended | - |
 
 ### sqlserver.os.disk.size
 

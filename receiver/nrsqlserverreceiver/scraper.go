@@ -586,7 +586,7 @@ func (s *sqlServerScraperHelper) setupResourceBuilder(rb *metadata.ResourceBuild
 	hostName := s.config.Server
 
 	if s.config.DataSource != "" {
-		config, err := parseDataSource(s.config.DataSource)
+		config, err := parseDataSource(string(s.config.DataSource))
 		if err != nil {
 			s.logger.Warn("Failed to parse datasource for host.name attribute, using fallback", zap.Error(err))
 		} else {
@@ -1457,8 +1457,7 @@ func (s *sqlServerScraperHelper) recordDatabasePerfCounterMetrics(ctx context.Co
 				err = fmt.Errorf("failed to parse valueKey for row %d: %w in %s", i, err, lockWaitCount)
 				errs = append(errs, err)
 			} else {
-				wgAttr := metadata.MapAttributeWorkloadGroupName[row[instanceKey]]
-				s.mb.RecordSqlserverLockWaitCountDataPoint(now, val.(int64), wgAttr)
+				s.mb.RecordSqlserverLockWaitCountDataPoint(now, val.(int64), row[instanceKey])
 			}
 		case lockWaits:
 			val, err := retrieveFloat(row, valueKey)
@@ -1652,8 +1651,7 @@ func (s *sqlServerScraperHelper) recordDatabasePerfCounterMetrics(ctx context.Co
 				err = fmt.Errorf("failed to parse valueKey for row %d: %w in %s", i, err, usedMemory)
 				errs = append(errs, err)
 			} else {
-				wgAttr := metadata.MapAttributeWorkloadGroupName[row[instanceKey]]
-				s.mb.RecordSqlserverMemoryUsageDataPoint(now, val.(float64), wgAttr)
+				s.mb.RecordSqlserverMemoryUsageDataPoint(now, val.(float64), row[instanceKey])
 			}
 		case versionStoreSize:
 			val, err := retrieveFloat(row, valueKey)

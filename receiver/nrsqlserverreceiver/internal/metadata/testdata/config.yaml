@@ -157,7 +157,7 @@ all_set:
       enabled: true
     sqlserver.lock.wait.count:
       enabled: true
-      attributes: ["workload_group.name"]
+      attributes: ["sqlserver.workload_group.name"]
     sqlserver.lock.wait.rate:
       enabled: true
     sqlserver.lock.wait_time.avg:
@@ -181,7 +181,7 @@ all_set:
       attributes: ["page.pool"]
     sqlserver.memory.usage:
       enabled: true
-      attributes: ["workload_group.name"]
+      attributes: ["sqlserver.resource_pool.name"]
     sqlserver.os.disk.size:
       enabled: true
     sqlserver.os.memory.usage:
@@ -873,7 +873,7 @@ none_set:
       enabled: false
     sqlserver.lock.wait.count:
       enabled: false
-      attributes: ["workload_group.name"]
+      attributes: ["sqlserver.workload_group.name"]
     sqlserver.lock.wait.rate:
       enabled: false
     sqlserver.lock.wait_time.avg:
@@ -897,7 +897,7 @@ none_set:
       attributes: ["page.pool"]
     sqlserver.memory.usage:
       enabled: false
-      attributes: ["workload_group.name"]
+      attributes: ["sqlserver.resource_pool.name"]
     sqlserver.os.disk.size:
       enabled: false
     sqlserver.os.memory.usage:

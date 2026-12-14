@@ -1220,32 +1220,6 @@ var MapAttributeWorkerState = map[string]AttributeWorkerState{
 	"waiting_for_cpu":       AttributeWorkerStateWaitingForCPU,
 }
 
-// AttributeWorkloadGroupName specifies the value workload_group.name attribute.
-type AttributeWorkloadGroupName int
-
-const (
-	_ AttributeWorkloadGroupName = iota
-	AttributeWorkloadGroupNameDefault
-	AttributeWorkloadGroupNameInternal
-)
-
-// String returns the string representation of the AttributeWorkloadGroupName.
-func (av AttributeWorkloadGroupName) String() string {
-	switch av {
-	case AttributeWorkloadGroupNameDefault:
-		return "default"
-	case AttributeWorkloadGroupNameInternal:
-		return "internal"
-	}
-	return ""
-}
-
-// MapAttributeWorkloadGroupName is a helper map of string to AttributeWorkloadGroupName attribute value.
-var MapAttributeWorkloadGroupName = map[string]AttributeWorkloadGroupName{
-	"default":  AttributeWorkloadGroupNameDefault,
-	"internal": AttributeWorkloadGroupNameInternal,
-}
-
 var MetricsInfo = metricsInfo{
 	SqlserverAccessScanRate: metricInfo{
 		Name:       "sqlserver.access.scan.rate",
@@ -1471,7 +1445,7 @@ var MetricsInfo = metricsInfo{
 	},
 	SqlserverLockWaitCount: metricInfo{
 		Name:       "sqlserver.lock.wait.count",
-		Attributes: []string{"workload_group.name"},
+		Attributes: []string{"sqlserver.workload_group.name"},
 	},
 	SqlserverLockWaitRate: metricInfo{
 		Name: "sqlserver.lock.wait.rate",
@@ -1505,7 +1479,7 @@ var MetricsInfo = metricsInfo{
 	},
 	SqlserverMemoryUsage: metricInfo{
 		Name:       "sqlserver.memory.usage",
-		Attributes: []string{"workload_group.name"},
+		Attributes: []string{"sqlserver.resource_pool.name"},
 	},
 	SqlserverOsDiskSize: metricInfo{
 		Name: "sqlserver.os.disk.size",
@@ -6322,7 +6296,7 @@ func (m *metricSqlserverLockWaitCount) init() {
 	m.dpIndex = make(map[uint64]int, m.capacity)
 }
 
-func (m *metricSqlserverLockWaitCount) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, workloadGroupNameAttributeValue string) {
+func (m *metricSqlserverLockWaitCount) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, sqlserverWorkloadGroupNameAttributeValue string) {
 	if !m.config.Enabled {
 		return
 	}
@@ -6330,8 +6304,8 @@ func (m *metricSqlserverLockWaitCount) recordDataPoint(start pcommon.Timestamp, 
 	dp := pmetric.NewNumberDataPoint()
 	dp.SetStartTimestamp(start)
 	dp.SetTimestamp(ts)
-	if slices.Contains(m.config.EnabledAttributes, SqlserverLockWaitCountMetricAttributeKeyWorkloadGroupName) {
-		dp.Attributes().PutStr("workload_group.name", workloadGroupNameAttributeValue)
+	if slices.Contains(m.config.EnabledAttributes, SqlserverLockWaitCountMetricAttributeKeySqlserverWorkloadGroupName) {
+		dp.Attributes().PutStr("sqlserver.workload_group.name", sqlserverWorkloadGroupNameAttributeValue)
 	}
 
 	var s string
@@ -6992,7 +6966,7 @@ func (m *metricSqlserverMemoryUsage) init() {
 	m.dpIndex = make(map[uint64]int, m.capacity)
 }
 
-func (m *metricSqlserverMemoryUsage) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64, workloadGroupNameAttributeValue string) {
+func (m *metricSqlserverMemoryUsage) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64, sqlserverResourcePoolNameAttributeValue string) {
 	if !m.config.Enabled {
 		return
 	}
@@ -7000,8 +6974,8 @@ func (m *metricSqlserverMemoryUsage) recordDataPoint(start pcommon.Timestamp, ts
 	dp := pmetric.NewNumberDataPoint()
 	dp.SetStartTimestamp(start)
 	dp.SetTimestamp(ts)
-	if slices.Contains(m.config.EnabledAttributes, SqlserverMemoryUsageMetricAttributeKeyWorkloadGroupName) {
-		dp.Attributes().PutStr("workload_group.name", workloadGroupNameAttributeValue)
+	if slices.Contains(m.config.EnabledAttributes, SqlserverMemoryUsageMetricAttributeKeySqlserverResourcePoolName) {
+		dp.Attributes().PutStr("sqlserver.resource_pool.name", sqlserverResourcePoolNameAttributeValue)
 	}
 
 	var s string
@@ -11921,8 +11895,8 @@ func (mb *MetricsBuilder) RecordSqlserverLockTimeoutRateDataPoint(ts pcommon.Tim
 }
 
 // RecordSqlserverLockWaitCountDataPoint adds a data point to sqlserver.lock.wait.count metric.
-func (mb *MetricsBuilder) RecordSqlserverLockWaitCountDataPoint(ts pcommon.Timestamp, val int64, workloadGroupNameAttributeValue AttributeWorkloadGroupName) {
-	mb.metricSqlserverLockWaitCount.recordDataPoint(mb.startTime, ts, val, workloadGroupNameAttributeValue.String())
+func (mb *MetricsBuilder) RecordSqlserverLockWaitCountDataPoint(ts pcommon.Timestamp, val int64, sqlserverWorkloadGroupNameAttributeValue string) {
+	mb.metricSqlserverLockWaitCount.recordDataPoint(mb.startTime, ts, val, sqlserverWorkloadGroupNameAttributeValue)
 }
 
 // RecordSqlserverLockWaitRateDataPoint adds a data point to sqlserver.lock.wait.rate metric.
@@ -11971,8 +11945,8 @@ func (mb *MetricsBuilder) RecordSqlserverMemoryPageCountDataPoint(ts pcommon.Tim
 }
 
 // RecordSqlserverMemoryUsageDataPoint adds a data point to sqlserver.memory.usage metric.
-func (mb *MetricsBuilder) RecordSqlserverMemoryUsageDataPoint(ts pcommon.Timestamp, val float64, workloadGroupNameAttributeValue AttributeWorkloadGroupName) {
-	mb.metricSqlserverMemoryUsage.recordDataPoint(mb.startTime, ts, val, workloadGroupNameAttributeValue.String())
+func (mb *MetricsBuilder) RecordSqlserverMemoryUsageDataPoint(ts pcommon.Timestamp, val float64, sqlserverResourcePoolNameAttributeValue string) {
+	mb.metricSqlserverMemoryUsage.recordDataPoint(mb.startTime, ts, val, sqlserverResourcePoolNameAttributeValue)
 }
 
 // RecordSqlserverOsDiskSizeDataPoint adds a data point to sqlserver.os.disk.size metric.

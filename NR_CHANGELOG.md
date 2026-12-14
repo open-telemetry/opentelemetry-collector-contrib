@@ -5,11 +5,59 @@ including confirmation of which breaking changes from [CHANGELOG.md](./CHANGELOG
 
 <!-- next version -->
 
+## v0.166.0
+
+Synced with upstream contrib v0.166.0. All `nr` modules now use collector v1.72.0 / v0.166.0.
+Other upstream v0.166.0 items for these receivers were already ported in v0.165.2 (below).
+
+### 🛑 Breaking changes 🛑
+
+- `receiver/nrsqlserver` (upstream [#52681](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52681)):
+  the `workload_group.name` attribute is replaced by `sqlserver.workload_group.name` on
+  `sqlserver.lock.wait.count`, and by `sqlserver.resource_pool.name` on `sqlserver.memory.usage`
+  (memory is reported per resource pool). Both take any group or pool name, not only `default` and
+  `internal`. Dashboards, alerts and queries that read `workload_group.name` must use the new names.
+  Ported.
+
+- `receiver/nrsqlserver` (upstream [#53316](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/53316))
+  and `internal/nrsqlquery` (upstream [#53317](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/53317)):
+  the `datasource` option is now `configopaque.String`, so it is redacted when the configuration is
+  printed. YAML configurations are unaffected; only Go code that sets or reads `Config.DataSource`
+  must convert the type. Ported.
+
+### 💡 Enhancements 💡
+
+- `receiver/nrsqlserver`: added `query_timeout` to cancel a slow query on the server. Set it under
+  `query_sample_collection`, `top_query_collection` and `top_procedure_collection`, and at the top
+  level for metric queries. All default to `0s` (no limit). Query samples now run at most once per
+  `collection_interval`, measured from the end of the previous run, so a slow sample no longer runs
+  back to back with the next one.
+
+- `receiver/nrsqlserver`: `db.query.text.normalized.hash` on `db.server.top_query` and
+  `db.server.query_sample` records is now always set, whether or not `collect_full_query_text` is
+  enabled. It was empty when the option was off.
+
 ### 🧰 Bug fixes 🧰
 
-- `receiver/nrmysql`: a `sum_timer_wait` digest exceeding the `int64` maximum caused the whole Top
-  SQL collection cycle to fail and drop all top queries. The SQL query now divides `sum_timer_wait`
-  by 1000 (picoseconds → nanoseconds) before scanning, keeping every value within range.
+- `receiver/nrmysql`: a `sum_timer_wait` digest above the `int64` maximum made the whole top query
+  collection fail and drop every top query. The query now divides `sum_timer_wait` by 1000
+  (picoseconds to nanoseconds) before scanning, so every value fits.
+
+Already matched, no fork change needed:
+
+- `receiver/nrsqlserver`: `sqlserver.thread_pool.task.count` and the `sqlserver.wait.start_time`
+  attribute (upstream [#52413](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52413),
+  [#52460](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52460)), and the
+  `Target pages` fix (upstream [#52699](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52699)).
+- `receiver/nroracledb`: `datasource` and `password` as `configopaque.String` (upstream #53261) and the
+  query result error and close handling (upstream [#49705](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49705)).
+- `receiver/nrmysql`: the `mysql.table.auto_increment.*` metrics and blocker attributes (upstream
+  [#52287](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52287),
+  [#51307](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/51307)).
+
+Deliberate divergence from upstream:
+
+- `receiver/nroracledb` keeps `oracledb.pga_memory` as a gauge.
 
 ## v0.165.2
 
@@ -38,10 +86,6 @@ attribute renames made to match upstream.
   `Config.DataSource` or `Config.Password` must convert the type. Ported.
 
 ### 💡 Enhancements 💡
-
-- `receiver/nrsqlserver`: `db.query.text.normalized.hash` on `db.server.top_query` and
-  `db.server.query_sample` records is now always computed from the statement text, so it is set whether or not
-  `collect_full_query_text` is enabled.
 
 - `receiver/nrsqlserver` (upstream [#50294](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/50294)):
   `db_auth` takes the component ID of an extension that supplies database credentials, such as
