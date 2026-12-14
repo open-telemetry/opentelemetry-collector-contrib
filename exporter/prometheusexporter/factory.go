@@ -74,6 +74,7 @@ func createMetricsExporter(
 		opts...,
 	)
 	if err != nil {
+		_ = prometheus.Shutdown(ctx)
 		return nil, err
 	}
 

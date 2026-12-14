@@ -27,6 +27,36 @@ sending_queue:
             metadata_keys: []  # default
 ```
 
+## Internal Telemetry
+
+The following telemetry is emitted by this component.
+
+### otelcol.exporter.prometheus.active_series
+
+Number of active OpenTelemetry time series currently retained in the accumulator.
+
+Counts entries in the accumulator (one per unique combination of metric name, type, scope, datapoint attributes, `job`, and `instance`). A classic histogram or summary counts as 1 entry even though it expands into multiple Prometheus float series (`_bucket`, `_sum`, `_count`, or `quantile`) on scrape. Does not include `target_info` series, which are generated on scrape.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {timeseries} | Sum | Int | false | Development |
+
+### otelcol.exporter.prometheus.scrape.dropped_series
+
+Number of OpenTelemetry time series dropped during /metrics scrapes due to conversion or gather errors.
+
+Counts each dropped accumulated OpenTelemetry time series (where a classic histogram or summary counts as 1) and each dropped `target_info` series. For gather errors returned as a `prometheus.MultiError`, counts one per underlying error.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {timeseries} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| stage | The scrape stage where time series were dropped. | Str: ``conversion``, ``gather`` | - |
+
 ## Feature Gates
 
 This component has the following feature gates:
