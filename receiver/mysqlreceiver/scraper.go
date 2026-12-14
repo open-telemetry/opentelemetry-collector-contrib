@@ -40,6 +40,10 @@ const (
 	defaultServiceName                  = "unknown_service:mysql"
 	innodbRedoLogCurrentLSNStatusKey    = "Innodb_redo_log_current_lsn"
 	innodbRedoLogCheckpointLSNStatusKey = "Innodb_redo_log_checkpoint_lsn"
+	// sessionStatusIdleBlocker is the mysql.session.status value querySample.tmpl
+	// reports for a session that is idle itself but holds a row lock another
+	// session waits on.
+	sessionStatusIdleBlocker = "idle_blocker"
 )
 
 // otelUUIDv5Namespace is the UUID v5 namespace for deriving service.instance.id,
@@ -1154,11 +1158,17 @@ func (m *mySQLScraper) recordReplicaOpenTempTables(now pcommon.Timestamp, global
 }
 
 func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
-	queries, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.TopQueryCollection.LookbackTime, m.detectedVersion.supportsQuerySampleText())
+	queries, skipped, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.TopQueryCollection.LookbackTime, m.detectedVersion.supportsQuerySampleText())
 	if err != nil {
-		m.logger.Error("Failed to fetch top queries", zap.Error(err))
-		errs.AddPartial(1, err)
-		return
+		if len(queries) == 0 {
+			m.logger.Error("Failed to fetch top queries", zap.Error(err))
+			errs.AddPartial(1, err)
+			return
+		}
+		m.logger.Warn("some top query rows were skipped",
+			zap.Int("skipped_rows", skipped),
+			zap.Error(err))
+		errs.AddPartial(skipped, err)
 	}
 
 	// Drop rows without digest_text before diffing and ranking. MySQL aggregates statements that
@@ -1172,29 +1182,29 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 			zap.Int("count", droppedQueries))
 	}
 
-	sumTimerWaitInPicoSecondsDiff := make([]int64, len(queries))
+	sumTimerWaitNsDiff := make([]int64, len(queries))
 	for i, q := range queries {
-		if cached, diff := m.cacheAndDiff(q.schemaName, q.digest, "sum_timer_wait", q.sumTimerWaitInPicoSeconds); cached && diff > 0 {
-			sumTimerWaitInPicoSecondsDiff[i] = diff
+		if cached, diff := m.cacheAndDiff(q.schemaName, q.digest, "sum_timer_wait", q.sumTimerWaitNs); cached && diff > 0 {
+			sumTimerWaitNsDiff[i] = diff
 		}
 	}
 
-	// sort the rows based on the sumTimerWaitInPicoSecondsDiff in descending order,
+	// sort the rows based on the sumTimerWaitNsDiff in descending order,
 	// only report first T(T=topQueryCount) rows.
-	queries = sortTopQueries(queries, sumTimerWaitInPicoSecondsDiff, m.config.TopQueryCollection.TopQueryCount)
+	queries = sortTopQueries(queries, sumTimerWaitNsDiff, m.config.TopQueryCollection.TopQueryCount)
 
 	// sort the totalElapsedTimeDiffs in descending order as well
-	sort.Slice(sumTimerWaitInPicoSecondsDiff, func(i, j int) bool { return sumTimerWaitInPicoSecondsDiff[i] > sumTimerWaitInPicoSecondsDiff[j] })
+	sort.Slice(sumTimerWaitNsDiff, func(i, j int) bool { return sumTimerWaitNsDiff[i] > sumTimerWaitNsDiff[j] })
 
 	m.lastExecutionTimestamp = now.AsTime()
 
 	for i, q := range queries {
 		// skip the rest queries due to desc order
-		if sumTimerWaitInPicoSecondsDiff[i] == 0 {
+		if sumTimerWaitNsDiff[i] == 0 {
 			break
 		}
 
-		sumTimerWaitVal := float64(sumTimerWaitInPicoSecondsDiff[i]) / 1_000_000_000_000.0 // convert to seconds
+		sumTimerWaitVal := float64(sumTimerWaitNsDiff[i]) / 1_000_000_000.0 // convert nanoseconds to seconds
 
 		cached, countStarVal := m.cacheAndDiff(q.schemaName, q.digest, "count_star", q.countStar)
 		if !cached {
@@ -1272,6 +1282,20 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 
 	droppedSamples := 0
 
+	// The boot time anchors every lock wait in this batch, so it is resolved
+	// once per scrape, and only when a sample actually carries one -- engines
+	// where blocking isn't measured never pay for the lookup. A failure leaves
+	// mysql.blocking.start_time empty rather than failing the whole scrape.
+	var serverBootTime time.Time
+	if anyLockWaitSampled(samples) {
+		bootTime, bootErr := m.sqlclient.getServerBootTime()
+		if bootErr != nil {
+			m.logger.Warn("Failed to resolve server boot time; mysql.blocking.start_time will be empty", zap.Error(bootErr))
+		} else {
+			serverBootTime = bootTime
+		}
+	}
+
 	// Sessions running the same statement share a plan, and db.server.query_plan identifies a plan by
 	// database and plan hash, so one record per key covers every sample that references it. Scoped to
 	// this scrape so each emitted batch carries the plans its samples point at.
@@ -1282,7 +1306,18 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 
 	for i := range samples {
 		sample := &samples[i]
-		if sample.digestText == "" {
+		// An idle blocker is kept even with no statement text. Its last command
+		// can be one that performance_schema records with a NULL SQL_TEXT --
+		// COM_STMT_CLOSE, COM_INIT_DB, COM_PING, COM_RESET_CONNECTION -- and
+		// COM_STMT_CLOSE in particular ends every prepared statement, so it is
+		// the normal case for application drivers rather than an edge case.
+		// These rows are sampled solely so waiters' blocker ids resolve to a
+		// session, and session id, user and client identify the blocker even
+		// when its text is unavailable; dropping them puts back the
+		// "(unknown session)" the blocker branch in querySample.tmpl exists to
+		// remove. Every other text-less row is still dropped, as it carries no
+		// activity worth reporting.
+		if sample.digestText == "" && sample.sessionStatus != sessionStatusIdleBlocker {
 			droppedSamples++
 			continue
 		}
@@ -1292,9 +1327,15 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 		networkPeerAddress := clientAddress
 		networkPeerPort := clientPort
 
-		obfuscatedQuery, obfErr := m.obfuscator.obfuscateSQLString(sample.digestText)
-		if obfErr != nil {
-			m.logger.Error("Failed to obfuscate query", zap.Error(obfErr))
+		// Skipped for a text-less idle blocker: there is nothing to obfuscate,
+		// and the obfuscator reports empty input as an error.
+		var obfuscatedQuery string
+		if sample.digestText != "" {
+			var obfErr error
+			obfuscatedQuery, obfErr = m.obfuscator.obfuscateSQLString(sample.digestText)
+			if obfErr != nil {
+				m.logger.Error("Failed to obfuscate query", zap.Error(obfErr))
+			}
 		}
 
 		// Use context.Background() as the default (not the scraper ctx) so that log
@@ -1325,6 +1366,7 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 		}
 
 		blockerDetailsJSON, blockerCount := m.deriveBlockingCount(sample.blockerDetails)
+		blockingStartTime := deriveBlockingStartTime(serverBootTime, now.AsTime(), sample.blockingStatementTimerStart)
 
 		m.lb.RecordDbServerQuerySampleEvent(
 			recordCtx,
@@ -1354,6 +1396,11 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 			sample.clientName,
 			blockerCount,
 			blockerDetailsJSON,
+			blockingStartTime,
+			sample.blockingLockMode,
+			sample.blockingLockType,
+			sample.blockingObjectSchema,
+			sample.blockingObjectName,
 		)
 
 		// The plan describes the statement rather than this execution of it, so it carries neither the
@@ -1420,6 +1467,49 @@ func createCacheKey(dbName, digestTextHash string) string {
 func getDigestTextHash(digestText string) string {
 	sum := sha256.Sum256([]byte(digestText))
 	return hex.EncodeToString(sum[:])
+}
+
+// blockingStartTimeSkewAllowance is how far past the scrape time a derived
+// blocking start time may land before it is treated as implausible rather than
+// as clock skew between the collector and the database.
+const blockingStartTimeSkewAllowance = time.Minute
+
+// anyLockWaitSampled reports whether any sample in the batch is waiting on a
+// lock, i.e. whether resolving the server boot time is worth a round trip.
+func anyLockWaitSampled(samples []querySample) bool {
+	for i := range samples {
+		if samples[i].blockingStatementTimerStart > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// deriveBlockingStartTime converts the picosecond Performance Schema timer at
+// which a waiting statement started into an absolute RFC3339 UTC timestamp,
+// relative to the scrape time. Returns an empty string when the session isn't
+// waiting on a lock, blocking isn't measurable on this engine/version, the boot
+// time couldn't be resolved, or the result isn't a plausible timestamp -- all of
+// which mysql.blocking.start_time documents as empty.
+func deriveBlockingStartTime(serverBootTime, scrapeTime time.Time, statementTimerStart uint64) string {
+	if statementTimerStart == 0 || serverBootTime.IsZero() {
+		return ""
+	}
+	// Picoseconds to nanoseconds; the sub-nanosecond remainder is irrelevant at
+	// the whole-second resolution consumers correlate on.
+	elapsed := time.Duration(statementTimerStart/1000) * time.Nanosecond
+	startTime := serverBootTime.Add(elapsed)
+	// A statement cannot have started after the scrape read it. This happens
+	// when the anchor and the timer disagree -- a clock step larger than
+	// serverBootTimeDriftTolerance moved the anchor, or the picosecond timer
+	// wrapped, which a BIGINT UNSIGNED does after roughly 213 days of uptime.
+	// Reporting nothing beats reporting a timestamp consumers would key events
+	// on. The scrape time is the collector's, so allow for modest skew against
+	// the server clock rather than comparing exactly.
+	if startTime.After(scrapeTime.Add(blockingStartTimeSkewAllowance)) {
+		return ""
+	}
+	return startTime.Format(time.RFC3339)
 }
 
 // blockerJSONEntry is one element of the raw blockers JSON produced by

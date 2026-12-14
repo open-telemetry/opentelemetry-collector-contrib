@@ -71,6 +71,7 @@ The following settings can be optionally configured:
 - `wal`: Write-Ahead-Log settings for the exporter.
   - `directory` (default = ``): The directory to store the WAL in.
   - `buffer_size` (default = `300`): Count of elements to be read from the WAL before truncating.
+  - `segment_cache_size` (default = `2`): Number of WAL segment files (up to 20 MB each) kept in memory. The minimum effective value is `1`; `0` uses the default, because the WAL cannot run without a segment cache.
   - `truncate_frequency` (default = `1m`): Frequency for how often the WAL should be truncated. 
   - `lag_record_frequency` (default = `15s`): Frequency for how often the exporter will record the lag of the WAL. 
   - When the remote endpoint rejects the content of a batch read from the WAL (HTTP `400`, `409`, `413` or `422`), the batch is dropped so it does not block the batches behind it, and `otelcol_exporter_prometheusremotewrite_wal_send_failed_batches` is incremented. Any other failure keeps the batch in the WAL to be sent again.
@@ -100,6 +101,7 @@ exporters:
     wal: # Enabling the Write-Ahead-Log for the exporter.
       directory: ./prom_rw # The directory to store the WAL in
       buffer_size: 100 # Optional count of elements to be read from the WAL before truncating; default of 300
+      segment_cache_size: 2 # Optional number of WAL segment files kept in memory; default of 2
       truncate_frequency: 45s # Optional frequency for how often the WAL should be truncated. It is a time.ParseDuration; default of 1m
     resource_to_telemetry_conversion:
       enabled: true # Convert resource attributes to metric labels
@@ -161,12 +163,9 @@ OpenTelemetry metric names and attributes are normalized to be compliant with Pr
 
 ## Setting resource attributes as metric labels
 
-By default, resource attributes are added to a special metric called `target_info`. Enable the alpha feature gate
-`pkg.prometheus.KeepIdentifyingResourceAttributes` with
-`--feature-gates=pkg.prometheus.KeepIdentifyingResourceAttributes` to also preserve
-`service.name`, `service.namespace`, and `service.instance.id` on `target_info`.
-These attributes continue to populate `job` and `instance`.
+By default, resource attributes (including `service.name`, `service.namespace`, and `service.instance.id`, which also populate `job` and `instance`) are added to a special metric called `target_info`.
 Label names follow the configured translation strategy.
+To temporarily restore the previous behavior of stripping `service.name`, `service.namespace`, and `service.instance.id` from `target_info`, disable the beta feature gate with `--feature-gates=-pkg.prometheus.KeepIdentifyingResourceAttributes`.
 
 To select and group by metrics by resource attributes, you [need to do join on `target_info`](https://prometheus.io/docs/prometheus/latest/querying/operators/#many-to-one-and-one-to-many-vector-matches). For example, to select metrics with `k8s_namespace_name` attribute equal to `my-namespace`:
 

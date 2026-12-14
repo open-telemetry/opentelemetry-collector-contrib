@@ -188,3 +188,32 @@ func TestValidate_SecretProviderMutualExclusion(t *testing.T) {
 		})
 	}
 }
+
+func TestCredentialsAreMasked(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		cfg  *Config
+		key  string
+	}{
+		{
+			name: "htpasswd_inline",
+			cfg:  &Config{Htpasswd: &HtpasswdSettings{Inline: "username:password"}},
+			key:  "htpasswd::inline",
+		},
+		{
+			name: "client_auth_password",
+			cfg:  &Config{ClientAuth: &ClientAuthSettings{Username: "username", Password: "password"}},
+			key:  "client_auth::password",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			conf := confmap.New()
+			require.NoError(t, conf.Marshal(tt.cfg))
+			assert.Equal(t, "[REDACTED]", conf.Get(tt.key))
+		})
+	}
+}

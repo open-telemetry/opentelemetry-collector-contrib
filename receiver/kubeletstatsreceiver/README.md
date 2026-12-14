@@ -12,7 +12,7 @@ and sends it down the metric pipeline for further processing.
 | Warnings      | [Other](#warnings) |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Areceiver%2Fkubeletstats%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Areceiver%2Fkubeletstats) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Areceiver%2Fkubeletstats%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Areceiver%2Fkubeletstats) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=receiver_kubeletstats)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=receiver_kubeletstats&displayType=list) |
-| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@TylerHelmuth](https://www.github.com/TylerHelmuth), [@ChrsMark](https://www.github.com/ChrsMark), [@jinja2](https://www.github.com/jinja2), [@PlateauGao](https://www.github.com/PlateauGao) |
+| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@TylerHelmuth](https://www.github.com/TylerHelmuth), [@ChrsMark](https://www.github.com/ChrsMark), [@jinja2](https://www.github.com/jinja2), [@PlateauGao](https://www.github.com/PlateauGao), [@dashpole](https://www.github.com/dashpole) |
 | Emeritus      | [@dmitryax](https://www.github.com/dmitryax) |
 
 [beta]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#beta
@@ -450,11 +450,11 @@ otherwise the Collector fails to start because no version of the migrated metric
 
 This follows the migration pattern described by the respective Collector [RFC](https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/rfcs/semconv-feature-gates.md#proposed-mechanism).
 
-The metric names are unchanged. The breaking changes between the 2 schemas are the following:
-- `container.memory.available`: Gauge -> non-monotonic cumulative Sum (UpDownCounter)
-- `container.memory.rss`: Gauge -> non-monotonic cumulative Sum (UpDownCounter)
-- `container.memory.usage`: Gauge -> non-monotonic cumulative Sum (UpDownCounter)
-- `container.memory.working_set`: Gauge -> non-monotonic cumulative Sum (UpDownCounter)
+The following metrics change from Gauge to non-monotonic cumulative Sum (UpDownCounter).
+
+- `container.memory.{available,rss,usage,working_set}`
+- `k8s.pod.memory.{available,rss,usage,working_set}`
+- `k8s.node.memory.{available,rss,usage,working_set}`
 
 The list of migrated metrics will grow as more metrics reach release candidate status in the semantic conventions.
 

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -276,6 +278,40 @@ func TestUploadFile(t *testing.T) {
 		require.NoError(t, errStart)
 		err := gcsExporter.uploadFile(t.Context(), []byte("test content"), "")
 		require.NoError(t, err)
+	})
+
+	t.Run("invalid object name is a permanent error", func(t *testing.T) {
+		err := gcsExporter.uploadFile(t.Context(), []byte("test content"), "poison-\xff")
+		require.Error(t, err)
+		require.True(t, consumererror.IsPermanent(err), "expected permanent error, got: %v", err)
+	})
+
+	t.Run("canceled context is not a permanent error", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := gcsExporter.uploadFile(ctx, []byte("test content"), "")
+		require.Error(t, err)
+		require.False(t, consumererror.IsPermanent(err), "context errors must stay retryable, got: %v", err)
+	})
+
+	t.Run("server rejection (403) reported on close is a permanent error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/upload/") {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"name": uploadBucketName})
+		}))
+		defer server.Close()
+		t.Setenv("STORAGE_EMULATOR_HOST", server.Listener.Addr().String())
+		missing := newTestGCSExporter(t, &Config{
+			Bucket:   bucketConfig{Name: uploadBucketName},
+			Encoding: &id,
+		})
+		require.NoError(t, missing.Start(t.Context(), mHost))
+		err := missing.uploadFile(t.Context(), []byte("test content"), "")
+		require.Error(t, err)
+		require.True(t, consumererror.IsPermanent(err), "expected permanent error, got: %v", err)
 	})
 }
 
@@ -606,6 +642,8 @@ func TestConsumeLogs(t *testing.T) {
 
 			if tt.expectsConsumeErr != "" {
 				require.ErrorContains(t, err, tt.expectsConsumeErr)
+				// Marshal errors depend only on the data, so retrying cannot help.
+				require.True(t, consumererror.IsPermanent(err), "expected permanent error, got: %v", err)
 			} else {
 				require.NoError(t, err)
 			}
@@ -707,6 +745,25 @@ func TestCompression(t *testing.T) {
 
 // decompressData decompresses data based on the compression type and returns the decompressed data
 // along with a closer function that should be deferred (or nil if no special closing needed)
+func TestZstdCompressionUsesDefaultLevel(t *testing.T) {
+	payload := bytes.NewBuffer(nil)
+	for i := range 2000 {
+		fmt.Fprintf(payload, "request %d served by host-%d in %dms\n", i, i%7, i%250)
+	}
+
+	expected := bytes.NewBuffer(nil)
+	encoder, err := zstd.NewWriter(expected)
+	require.NoError(t, err)
+	_, err = encoder.Write(payload.Bytes())
+	require.NoError(t, err)
+	require.NoError(t, encoder.Close())
+
+	exporter := newTestGCSExporter(t, &Config{Bucket: bucketConfig{Compression: configcompression.TypeZstd}})
+	compressed, err := exporter.compressContent(payload.Bytes())
+	require.NoError(t, err)
+	assert.Equal(t, expected.Bytes(), compressed)
+}
+
 func decompressData(t *testing.T, compressedData []byte, compression configcompression.Type) ([]byte, func()) {
 	switch compression {
 	case configcompression.TypeGzip:

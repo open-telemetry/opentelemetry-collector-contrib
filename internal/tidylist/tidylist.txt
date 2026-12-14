@@ -9,6 +9,7 @@ extension/basicauthextension
 extension/bearertokenauthextension
 extension/oauth2clientauthextension
 cmd/opampsupervisor
+pkg/expohisto
 cmd/telemetrygen
 internal/common
 cmd/telemetrygen/internal/e2etest
@@ -197,13 +198,13 @@ internal/aws/containerinsight
 internal/aws/k8s
 internal/aws/xray/testdata/sampleapp
 internal/aws/xray/testdata/sampleserver
+internal/canonicaljson
 internal/collectd
 internal/kubelet
 pkg/semconvtest
 processor/k8sattributesprocessor
 processor/probabilisticsamplerprocessor
 processor/resourcedetectionprocessor
-pkg/expohisto
 processor/transformprocessor
 receiver/dockerstatsreceiver
 pkg/stanza
