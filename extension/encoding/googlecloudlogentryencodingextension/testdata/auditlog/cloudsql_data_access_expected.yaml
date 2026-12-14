@@ -38,7 +38,7 @@ resourceLogs:
                 value:
                   kvlistValue:
                     values:
-                      - key: msgType
+                      - key: msg_type
                         value:
                           stringValue: activity
                       - key: user
@@ -47,7 +47,7 @@ resourceLogs:
                       - key: cmd
                         value:
                           stringValue: update
-                      - key: auditId
+                      - key: audit_id
                         value:
                           stringValue: example-sa@example-project.iam.gserviceaccount.com
                       - key: ip
@@ -56,7 +56,7 @@ resourceLogs:
                       - key: date
                         value:
                           stringValue: "2025-08-15T12:56:17.261620Z"
-                      - key: privUser
+                      - key: priv_user
                         value:
                           stringValue: example-user
                       - key: '@type'
@@ -68,7 +68,7 @@ resourceLogs:
                             values:
                               - kvlistValue:
                                   values:
-                                    - key: objType
+                                    - key: obj_type
                                       value:
                                         stringValue: TABLE
                                     - key: db
@@ -84,10 +84,10 @@ resourceLogs:
                       - key: status
                         value:
                           stringValue: successful
-                      - key: threadId
+                      - key: thread_id
                         value:
                           stringValue: "1"
-                      - key: queryId
+                      - key: query_id
                         value:
                           stringValue: "1"
             body: {}

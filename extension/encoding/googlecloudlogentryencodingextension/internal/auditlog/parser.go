@@ -382,6 +382,31 @@ func handleRequestMetadata(metadata *requestMetadata, attr pcommon.Map) error {
 	return nil
 }
 
+// snakeCaseMapKeys returns a copy of the map with all keys, including those of
+// nested maps and maps inside slices, converted to snake case.
+func snakeCaseMapKeys(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[shared.ToSnakeCase(k, "@")] = snakeCaseNestedKeys(v)
+	}
+	return out
+}
+
+func snakeCaseNestedKeys(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		return snakeCaseMapKeys(t)
+	case []any:
+		out := make([]any, len(t))
+		for i, e := range t {
+			out[i] = snakeCaseNestedKeys(e)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
 func ParsePayloadIntoAttributes(payload []byte, attr pcommon.Map) error {
 	var log auditLog
 	if err := gojson.Unmarshal(payload, &log); err != nil {
@@ -413,12 +438,12 @@ func ParsePayloadIntoAttributes(payload []byte, attr pcommon.Map) error {
 	handlePolicyViolationInfo(log.PolicyViolationInfo, attr)
 
 	if log.Request != nil {
-		if err := attr.PutEmptyMap(gcpAuditRequestPayload).FromRaw(log.Request); err != nil {
+		if err := attr.PutEmptyMap(gcpAuditRequestPayload).FromRaw(snakeCaseMapKeys(log.Request)); err != nil {
 			return fmt.Errorf("failed to add request: %w", err)
 		}
 	}
 	if log.Response != nil {
-		if err := attr.PutEmptyMap(gcpAuditResponsePayload).FromRaw(log.Response); err != nil {
+		if err := attr.PutEmptyMap(gcpAuditResponsePayload).FromRaw(snakeCaseMapKeys(log.Response)); err != nil {
 			return fmt.Errorf("failed to add response: %w", err)
 		}
 	}

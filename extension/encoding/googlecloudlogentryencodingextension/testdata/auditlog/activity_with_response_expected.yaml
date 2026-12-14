@@ -53,20 +53,20 @@ resourceLogs:
                       - key: name
                         value:
                           stringValue: example-instance
-                      - key: machineType
+                      - key: machine_type
                         value:
                           stringValue: projects/example-project/zones/europe-west1-b/machineTypes/e2-small
               - key: gcp.audit.response.payload
                 value:
                   kvlistValue:
                     values:
-                      - key: operationType
+                      - key: operation_type
                         value:
                           stringValue: insert
                       - key: status
                         value:
                           stringValue: RUNNING
-                      - key: targetLink
+                      - key: target_link
                         value:
                           stringValue: https://www.googleapis.com/compute/v1/projects/example-project/zones/europe-west1-b/instances/example-instance
                       - key: '@type'
