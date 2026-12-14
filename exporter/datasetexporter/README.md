@@ -69,7 +69,7 @@ Make sure to provide the appropriate server host value in the `serverHost` attri
     - `export_separator` (default = '.'): The separator to add between keys when flattening nested structures (maps, arrays).
     - `export_distinguishing_suffix` (default = '_'): A suffix string to resolve naming collisions when flattening.
 - `server_host`:
-  - `server_host` (default = ''): Specifies the server host to be used for the events.
+  - `server_host` (default = ''): Specifies the server host to be used for the events. Required when `use_hostname` is false.
   - `use_hostname` (default = true): Determines whether the `hostname` of the node should be used as the server host for the events. When set to `true`, the node's `hostname` is automatically used.
 - `retry_on_failure`: See [retry_on_failure](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md)
 - `sending_queue`: See [sending_queue](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md)

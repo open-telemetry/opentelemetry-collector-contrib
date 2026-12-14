@@ -277,3 +277,18 @@ func TestConfigValidateServerHostFromConfMap(t *testing.T) {
 		})
 	}
 }
+
+// Seam: contrib validation and dataset-go reject the same server host setup.
+func TestServerHostRequiredWhenUseHostnameFalse(t *testing.T) {
+	config := NewFactory().CreateDefaultConfig().(*Config)
+	config.DatasetURL = "https://example.com"
+	config.APIKey = "secret"
+	config.ServerHostSettings.UseHostName = false
+	config.ServerHostSettings.ServerHost = ""
+
+	assert.EqualError(t, config.Validate(),
+		"server_host.server_host is required when server_host.use_hostname is false")
+
+	_, err := newDatasetExporter("logs", config, exportertest.NewNopSettings(metadata.Type))
+	assert.ErrorContains(t, err, "ServerHost has to be set")
+}
