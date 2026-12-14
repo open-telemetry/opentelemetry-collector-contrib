@@ -44,6 +44,9 @@ and allows you to configure a list of conditions for the processor to evaluate. 
 - OTTL conditions. This option will meet most user's needs. See [Basic Config](#basic-config) for more details.
 - Objects, which allows users to apply configuration options to a specific list of conditions. See [Advanced Config](#advanced-config) for more details.
 
+> [!NOTE]
+> Support for the `profile` signal (the `profile_conditions` and `profiles` configuration options and the `profile` context) is in development and is controlled by the [`processor.filter.enableProfiles`](#processorfilterenableprofiles) feature gate, which is enabled by default.
+
 The OTTL allows the use of `and`, `or`, and `()` in conditions.
 See [OTTL Boolean Expressions](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/pkg/ottl/LANGUAGE.md#boolean-expressions) for more details.
 
@@ -384,6 +387,14 @@ logs a warning at startup when any of them is used. Please migrate to the `*_con
 | `logs.log_record`    | `log_conditions` with `log.` prefix         |
 | `profiles.resource`  | `profile_conditions` with `resource.` prefix|
 | `profiles.profile`   | `profile_conditions` with `profile.` prefix |
+
+## Feature Gates
+
+### `processor.filter.enableProfiles`
+
+The `processor.filter.enableProfiles` [feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md#collector-feature-gates) enables support for the `profile` signal and is enabled by default. While it is disabled, configuring `profile_conditions` or `profiles` fails validation and the processor can't be used in a profiles pipeline.
+
+To disable it, run the collector with `--feature-gates=-processor.filter.enableProfiles`.
 
 ## Troubleshooting
 
