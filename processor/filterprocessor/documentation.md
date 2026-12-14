@@ -44,6 +44,7 @@ This component has the following feature gates:
 
 | Feature Gate | Stage | Description | From Version | To Version | Reference |
 | ------------ | ----- | ----------- | ------------ | ---------- | --------- |
+| `processor.filter.enableExperimentalFunctions` | alpha | Allow the filter processor's experimental functions to be used in conditions. When disabled, experimental functions are rejected. | v0.168.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52995) |
 | `processor.filter.enableProfiles` | beta | Enables support for the profiles signal, including the `profile_conditions` and `profiles` configuration options. | v0.168.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52994) |
 
 For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.

@@ -6,6 +6,14 @@ import (
 	"go.opentelemetry.io/collector/featuregate"
 )
 
+var ProcessorFilterEnableExperimentalFunctionsFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"processor.filter.enableExperimentalFunctions",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("Allow the filter processor's experimental functions to be used in conditions. When disabled, experimental functions are rejected."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52995"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
+)
+
 var ProcessorFilterEnableProfilesFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"processor.filter.enableProfiles",
 	featuregate.StageBeta,
