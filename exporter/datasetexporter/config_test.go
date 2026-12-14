@@ -213,3 +213,14 @@ func TestNewDatasetExporterValidatesDatasetGoConfig(t *testing.T) {
 		})
 	}
 }
+
+// Config.String is logged at startup, so it must never contain the API key.
+func TestConfigStringDoesNotLeakAPIKey(t *testing.T) {
+	config := NewFactory().CreateDefaultConfig().(*Config)
+	config.DatasetURL = "https://example.com"
+	config.APIKey = "super-secret-key"
+
+	s := config.String()
+	assert.NotContains(t, s, "super-secret-key")
+	assert.Contains(t, s, "[REDACTED]")
+}
