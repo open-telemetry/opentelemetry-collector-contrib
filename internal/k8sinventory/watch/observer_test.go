@@ -563,6 +563,69 @@ func TestObserverBypassesPersistedResourceVersionAfter410(t *testing.T) {
 	assert.Equal(t, "200", <-watchResourceVersions)
 }
 
+// Some API servers (e.g. GKE for events) answer a watch from an expired
+// resourceVersion with an empty 200 response instead of a 410.
+func TestObserverRelistsAfterVeryShortEmptyWatch(t *testing.T) {
+	scheme := runtime.NewScheme()
+	gvrToListKind := map[schema.GroupVersionResource]string{
+		{Group: "", Version: "v1", Resource: "pods"}: "PodList",
+	}
+	fakeClient := fake.NewSimpleDynamicClientWithCustomListKinds(scheme, gvrToListKind)
+	listCalls := 0
+	fakeClient.PrependReactor("list", "pods", func(_ k8s_testing.Action) (bool, runtime.Object, error) {
+		listCalls++
+		if listCalls == 1 {
+			return true, podListWithResourceVersion("100"), nil
+		}
+		return true, podListWithResourceVersion("200"), nil
+	})
+
+	watchResourceVersions := make(chan string, 10)
+	fakeClient.PrependWatchReactor("pods", func(action k8s_testing.Action) (bool, apiWatch.Interface, error) {
+		resourceVersion := action.(k8s_testing.WatchAction).GetWatchRestrictions().ResourceVersion
+		watchResourceVersions <- resourceVersion
+		if resourceVersion == "100" {
+			return true, apiWatch.NewEmptyWatch(), nil
+		}
+		watcher := apiWatch.NewFakeWithChanSize(1, false)
+		go watcher.Add(generatePod("pod-after-relist", "default", nil, "201"))
+		return true, watcher, nil
+	})
+
+	cfg := Config{
+		Config: k8sinventory.Config{
+			Gvr:        schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"},
+			Namespaces: []string{"default"},
+		},
+	}
+
+	receivedEventsChan := make(chan *apiWatch.Event, 1)
+	obs, err := New(mockDynamicClient{client: fakeClient}, cfg, zap.NewNop(), nil, func(event *apiWatch.Event) {
+		receivedEventsChan <- event
+	})
+	require.NoError(t, err)
+	setRetryBackoffs(obs, 10*time.Millisecond)
+
+	wg := sync.WaitGroup{}
+	stopChan, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+
+	select {
+	case event := <-receivedEventsChan:
+		assert.Equal(t, apiWatch.Added, event.Type)
+	case <-time.After(5 * time.Second):
+		close(stopChan)
+		wg.Wait()
+		t.Fatal("timeout waiting for event after a very short empty watch")
+	}
+
+	close(stopChan)
+	wg.Wait()
+
+	assert.Equal(t, "100", <-watchResourceVersions)
+	assert.Equal(t, "200", <-watchResourceVersions)
+}
+
 func TestObserverNonStatusWatchErrorDoesNotPanic(t *testing.T) {
 	cfg := Config{Config: k8sinventory.Config{Gvr: schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}}}
 	receivedEventsChan := make(chan *apiWatch.Event, 1)

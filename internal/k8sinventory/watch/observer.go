@@ -41,6 +41,8 @@ const (
 	watchRestartResetInterval = 2 * time.Minute
 	watchRestartFactor        = 2
 	watchRestartJitter        = 1.0
+	// a watch closed this fast with no events is treated like a 410, as client-go's reflector does
+	veryShortWatchDuration = time.Second
 )
 
 type Config struct {
@@ -383,7 +385,20 @@ func (o *Observer) sendInitialState(ctx context.Context, resource dynamic.Resour
 // setLatestRV is called with each new resourceVersion to update the in-memory value
 // that the periodic checkpoint flush will persist.
 func (o *Observer) doWatch(ctx context.Context, resourceVersion, _ string, watchFunc func(ctx context.Context, options metav1.ListOptions) (apiWatch.Interface, error), stopperChan chan struct{}, setLatestRV func(string)) (done, expired bool) {
-	watcher, err := watch.NewRetryWatcherWithContext(ctx, resourceVersion, &cache.ListWatch{WatchFuncWithContext: watchFunc})
+	veryShortWatch := make(chan struct{}, 1)
+	detectingWatchFunc := func(watchCtx context.Context, options metav1.ListOptions) (apiWatch.Interface, error) {
+		w, err := watchFunc(watchCtx, options)
+		if err != nil || w == nil {
+			return w, err
+		}
+		return newVeryShortWatchDetector(w, func() {
+			select {
+			case veryShortWatch <- struct{}{}:
+			default:
+			}
+		}), nil
+	}
+	watcher, err := watch.NewRetryWatcherWithContext(ctx, resourceVersion, &cache.ListWatch{WatchFuncWithContext: detectingWatchFunc})
 	if err != nil {
 		o.logger.Error("error in watching object",
 			zap.String("resource", o.config.Gvr.String()),
@@ -442,11 +457,52 @@ func (o *Observer) doWatch(ctx context.Context, resourceVersion, _ string, watch
 				}
 			}
 
+		case <-veryShortWatch:
+			// Some API servers (e.g. GKE for events) answer an expired resourceVersion
+			// with an empty watch instead of a 410; RetryWatcher would retry it forever.
+			o.logger.Warn("watch closed in less than a second with no events, grabbing new resource version",
+				zap.String("resource", o.config.Gvr.String()),
+				zap.String("resourceVersion", resourceVersion))
+			return false, true
+
 		case <-stopperChan:
 			watcher.Stop()
 			return true, false
 		}
 	}
+}
+
+// newVeryShortWatchDetector proxies w and calls onVeryShortWatch, before closing
+// the result channel, when w closes within veryShortWatchDuration without events.
+func newVeryShortWatchDetector(w apiWatch.Interface, onVeryShortWatch func()) apiWatch.Interface {
+	result := make(chan apiWatch.Event)
+	proxy := apiWatch.NewProxyWatcher(result)
+	start := time.Now()
+	go func() {
+		defer close(result)
+		defer w.Stop()
+		eventCount := 0
+		for {
+			select {
+			case event, ok := <-w.ResultChan():
+				if !ok {
+					if eventCount == 0 && time.Since(start) < veryShortWatchDuration {
+						onVeryShortWatch()
+					}
+					return
+				}
+				eventCount++
+				select {
+				case result <- event:
+				case <-proxy.StopChan():
+					return
+				}
+			case <-proxy.StopChan():
+				return
+			}
+		}
+	}()
+	return proxy
 }
 
 // fetchListResourceVersion performs a List operation and returns the latest resourceVersion.
