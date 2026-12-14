@@ -23,7 +23,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlresource"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
 )
 
@@ -676,53 +675,6 @@ func Test_FactoryWithFunctions_CreateProfiles(t *testing.T) {
 				WithResourceFunctions([]ottl.Factory[*ottlresource.TransformContext]{createTestFuncFactory[*ottlresource.TransformContext]("TestResourceFunc")}),
 			},
 		},
-		{
-			name: "with profile functions : statement with added profile func",
-			conditions: ProfileFilters{
-				ProfileConditions: []string{
-					`TestProfileFunc() and IsBool(true)`,
-				},
-			},
-			factoryOptions: []FactoryOption{
-				WithProfileFunctions(DefaultProfileFunctions()),
-				WithProfileFunctions([]ottl.Factory[*ottlprofile.TransformContext]{createTestFuncFactory[*ottlprofile.TransformContext]("TestProfileFunc")}),
-			},
-		},
-		{
-			name: "with profile functions : statement with missing profile func",
-			conditions: ProfileFilters{
-				ProfileConditions: []string{
-					`TestProfileFunc() and IsBool(true)`,
-				},
-			},
-			wantErrorWith: `undefined function "TestProfileFunc"`,
-			factoryOptions: []FactoryOption{
-				WithProfileFunctions(DefaultProfileFunctions()),
-			},
-		},
-		{
-			name: "with profile functions : only custom functions",
-			conditions: ProfileFilters{
-				ProfileConditions: []string{
-					`TestProfileFunc()`,
-				},
-			},
-			factoryOptions: []FactoryOption{
-				WithProfileFunctions([]ottl.Factory[*ottlprofile.TransformContext]{createTestFuncFactory[*ottlprofile.TransformContext]("TestProfileFunc")}),
-			},
-		},
-		{
-			name: "with profile functions : missing default functions",
-			conditions: ProfileFilters{
-				ProfileConditions: []string{
-					`TestProfileFunc() and IsBool(true)`,
-				},
-			},
-			wantErrorWith: `undefined function "IsBool"`,
-			factoryOptions: []FactoryOption{
-				WithProfileFunctions([]ottl.Factory[*ottlprofile.TransformContext]{createTestFuncFactory[*ottlprofile.TransformContext]("TestProfileFunc")}),
-			},
-		},
 	}
 
 	for _, tt := range tests {
@@ -741,4 +693,13 @@ func Test_FactoryWithFunctions_CreateProfiles(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestFactoryCreateProfiles_GateDisabled(t *testing.T) {
+	disableProfilesFeatureGate(t)
+
+	factory := NewFactory().(xprocessor.Factory)
+	pp, err := factory.CreateProfiles(t.Context(), processortest.NewNopSettings(metadata.Type), factory.CreateDefaultConfig(), consumertest.NewNop())
+	assert.ErrorIs(t, err, errProfilesGateDisabled)
+	assert.Nil(t, pp)
 }
