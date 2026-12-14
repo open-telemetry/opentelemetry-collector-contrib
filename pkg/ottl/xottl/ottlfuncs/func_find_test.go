@@ -220,7 +220,7 @@ func Test_find_error(t *testing.T) {
 		require.NoError(t, err)
 		_, err = exprFunc(t.Context(), nil)
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "error while evaluating lambda function on map item (a,")
+		assert.ErrorContains(t, err, "error while evaluating lambda function on map item (a, 1)")
 		assert.ErrorContains(t, err, "lambda expression must return a value of type bool")
 	})
 
@@ -240,7 +240,7 @@ func Test_find_error(t *testing.T) {
 		require.NoError(t, err)
 		_, err = exprFunc(t.Context(), nil)
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "error while evaluating lambda function on slice item (0,")
+		assert.ErrorContains(t, err, "error while evaluating lambda function on slice item (0, 1)")
 		assert.ErrorContains(t, err, "lambda expression must return a value of type bool")
 	})
 
@@ -263,7 +263,7 @@ func Test_find_error(t *testing.T) {
 		require.NoError(t, err)
 		_, err = exprFunc(t.Context(), nil)
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "error while evaluating lambda function on map item (a,")
+		assert.ErrorContains(t, err, "error while evaluating lambda function on map item (a, b)")
 		assert.ErrorContains(t, err, "eval failed")
 	})
 
@@ -286,7 +286,7 @@ func Test_find_error(t *testing.T) {
 		require.NoError(t, err)
 		_, err = exprFunc(t.Context(), nil)
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "error while evaluating lambda function on slice item (0,")
+		assert.ErrorContains(t, err, "error while evaluating lambda function on slice item (0, b)")
 		assert.ErrorContains(t, err, "eval failed")
 	})
 }
@@ -311,7 +311,7 @@ func Test_find_mapper_error(t *testing.T) {
 	require.NoError(t, err)
 	_, err = exprFunc(t.Context(), nil)
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "error while evaluating mapper lambda function on item (target,")
+	assert.ErrorContains(t, err, "error while evaluating mapper lambda function on item (target, found)")
 	assert.ErrorContains(t, err, "mapper failed")
 }
 

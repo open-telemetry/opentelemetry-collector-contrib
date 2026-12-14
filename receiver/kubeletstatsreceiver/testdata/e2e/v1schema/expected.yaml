@@ -1,10 +1,6 @@
 version: 1
 signal: metrics
-# container.memory.* keep their names in v1 but change from gauge to a
-# non-monotonic cumulative sum. Per the semconv feature gate RFC, when the name
-# is shared the v1 type wins, so v0 (gauge) must not be emitted.
-# Only the four migrated container memory metrics are asserted; the rest of
-# the container metric set is covered by the all-groups case.
+# With both gates enabled, the migrated memory metrics are emitted as v1 sums.
 resources/include:
     - attributes/include:
         k8s.namespace.name: default
@@ -30,6 +26,60 @@ resources/include:
               temporality: cumulative
               monotonic: false
             - name: container.memory.working_set
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+    - attributes:
+        k8s.namespace.name: default
+        k8s.pod.name: kubeletstats-e2e-workload
+        k8s.pod.uid/exists: true
+      scopes/include:
+        - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
+          version/exists: true
+          metrics/include:
+            - name: k8s.pod.memory.available
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.pod.memory.rss
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.pod.memory.usage
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.pod.memory.working_set
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+    - attributes:
+        k8s.node.name/exists: true
+      scopes/include:
+        - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
+          version/exists: true
+          metrics/include:
+            - name: k8s.node.memory.available
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.node.memory.rss
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.node.memory.usage
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.node.memory.working_set
               type: sum
               unit: By
               temporality: cumulative
