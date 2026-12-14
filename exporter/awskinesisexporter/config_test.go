@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/confmap"
@@ -36,12 +37,15 @@ func TestLoadConfig(t *testing.T) {
 		{
 			id: component.NewIDWithName(metadata.Type, "default"),
 			expected: &Config{
-				QueueSettings:   configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings:   metadata.NewDefaultSendingQueueConfig(),
 				BackOffConfig:   configretry.NewDefaultBackOffConfig(),
 				TimeoutSettings: exporterhelper.NewDefaultTimeoutConfig(),
 				Encoding: Encoding{
 					Name:        "otlp",
 					Compression: "none",
+					CompressionParams: configcompression.CompressionParams{
+						Level: configcompression.DefaultCompressionLevel,
+					},
 				},
 				AWS: AWSConfig{
 					Region: "us-west-2",
@@ -63,10 +67,13 @@ func TestLoadConfig(t *testing.T) {
 					Multiplier:          backoff.DefaultMultiplier,
 				},
 				TimeoutSettings: exporterhelper.NewDefaultTimeoutConfig(),
-				QueueSettings:   configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings:   metadata.NewDefaultSendingQueueConfig(),
 				Encoding: Encoding{
 					Name:        "otlp-proto",
 					Compression: "none",
+					CompressionParams: configcompression.CompressionParams{
+						Level: configcompression.DefaultCompressionLevel,
+					},
 				},
 				AWS: AWSConfig{
 					StreamName:      "test-stream",
@@ -82,12 +89,15 @@ func TestLoadConfig(t *testing.T) {
 		{
 			id: component.NewIDWithName(metadata.Type, "custom_timeout"),
 			expected: &Config{
-				QueueSettings:   configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings:   metadata.NewDefaultSendingQueueConfig(),
 				BackOffConfig:   configretry.NewDefaultBackOffConfig(),
 				TimeoutSettings: exporterhelper.NewDefaultTimeoutConfig(),
 				Encoding: Encoding{
 					Name:        "otlp",
 					Compression: "none",
+					CompressionParams: configcompression.CompressionParams{
+						Level: configcompression.DefaultCompressionLevel,
+					},
 				},
 				AWS: AWSConfig{
 					StreamName: "test-stream",

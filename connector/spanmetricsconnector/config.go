@@ -243,7 +243,7 @@ func validateDimensions(dimensions []Dimension) error {
 		labelNames[key] = struct{}{}
 	}
 
-	globs := make(map[string]glob.Glob)
+	globs := make(map[string]glob.Pattern)
 	for _, d := range dimensions {
 		switch {
 		case d.Name != "" && d.Glob != "":
@@ -263,7 +263,7 @@ func validateDimensions(dimensions []Dimension) error {
 			if err != nil {
 				return fmt.Errorf("invalid dimension glob %q: %w", d.Glob, err)
 			}
-			globs[d.Glob] = compiledGlob
+			globs[d.Glob] = *compiledGlob
 		}
 	}
 

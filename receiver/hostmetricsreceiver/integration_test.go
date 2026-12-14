@@ -67,6 +67,7 @@ func Test_ProcessScrape(t *testing.T) {
 		),
 		scraperinttest.WithExpectedFile(expectedFile),
 		scraperinttest.WithCompareOptions(
+			pmetrictest.IgnoreResourceAttributeValue("process.executable.path"),
 			pmetrictest.IgnoreResourceAttributeValue("process.owner"),
 			pmetrictest.IgnoreResourceAttributeValue("process.parent_pid"),
 			pmetrictest.IgnoreResourceAttributeValue("process.pid"),
