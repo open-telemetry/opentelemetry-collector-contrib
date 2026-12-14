@@ -145,7 +145,7 @@ service:
       level: detailed
 ```
 
-- **Logs and scraper metrics**: Conversion failures, metric-family conflicts, misaligned delta histogram warnings, and scrape gather/encode errors are logged by the Collector. Prometheus also records target scrape health via `up`, `scrape_duration_seconds`, and `scrape_samples_scraped`.
+- **Logs and scraper metrics**: Conversion failures, metric-family conflicts, misaligned delta histograms, unsupported temporality drops, and scrape gather/encode errors are logged at `debug` level without raw label values. Prometheus also records target scrape health via `up`, `scrape_duration_seconds`, and `scrape_samples_scraped`.
 
 ## Compatibility
 
