@@ -346,6 +346,12 @@ func (m *Manager) newReader(ctx context.Context, file *os.File, fp *fingerprint.
 		}
 		// Close old reader and adjust offset if needed.
 		md := oldReader.Close()
+		// Refresh the fingerprint with the value computed for this poll.
+		// The stored fingerprint may be shorter than fp when the file was
+		// smaller than fingerprint_size and has since grown; keeping the
+		// stale fingerprint until ReadToEnd would let a second path to the
+		// same file slip past GetCurrentFile's exact-match deduplication.
+		md.Fingerprint = fp
 		if info, err := file.Stat(); err == nil && md.Offset > info.Size() {
 			// Stored offset exceeds current file size
 			switch m.onTruncate {
@@ -378,6 +384,9 @@ func (m *Manager) newReader(ctx context.Context, file *os.File, fp *fingerprint.
 
 	// Check for closed files for match
 	if oldMetadata := m.tracker.GetClosedFile(fp); oldMetadata != nil {
+		// Refresh the fingerprint with the value computed for this poll;
+		// see the note in the open-reader branch above.
+		oldMetadata.Fingerprint = fp
 		// Check if stored offset exceeds current file size
 		if info, statErr := file.Stat(); statErr == nil && oldMetadata.Offset > info.Size() {
 			// Stored offset exceeds current file size

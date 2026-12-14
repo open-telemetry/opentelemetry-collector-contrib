@@ -380,6 +380,181 @@ func TestSymlinkedFiles(t *testing.T) {
 	}
 }
 
+// TestGrowingFileDuplicateHardlink verifies that a second path resolving to
+// the same underlying file (hardlink) keeps being deduplicated when the file
+// is smaller than fingerprint_size and grows between polls. Fingerprint
+// deduplication alone cannot catch this because the fingerprint of a small
+// file changes as it grows.
+func TestGrowingFileDuplicateHardlink(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := growingFileDuplicateConfig(tempDir)
+	operator, sink := testManager(t, cfg)
+
+	appPath := filepath.Join(tempDir, "app.log")
+	linkPath := filepath.Join(tempDir, "zzz-link.log")
+	require.NoError(t, os.WriteFile(appPath, []byte("line-1\n"), 0o600))
+	require.NoError(t, os.Link(appPath, linkPath))
+
+	require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
+	defer func() {
+		require.NoError(t, operator.Stop())
+	}()
+
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("line-1"))
+	sink.ExpectNoCalls(t)
+
+	// Grow the file while still below fingerprint_size; the second path to
+	// the same file must remain deduplicated and each line emitted once.
+	appendFileLine(t, appPath, "line-2\n")
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("line-2"))
+	sink.ExpectNoCalls(t)
+
+	// Extra idle polls followed by another append guard against the
+	// duplicate path becoming its own tracked reader over time.
+	for range 5 {
+		operator.poll(t.Context())
+	}
+	appendFileLine(t, appPath, "line-3\n")
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("line-3"))
+	sink.ExpectNoCalls(t)
+}
+
+// appendFileLine appends s to the file at path, simulating an actively
+// written log file.
+func appendFileLine(t *testing.T, path, s string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	require.NoError(t, err)
+	_, err = f.WriteString(s)
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+}
+
+// growingFileDuplicateConfig returns a config for duplicate-path tests: a
+// single include dir, beginning-of-file reads, and a disabled background
+// poller so tests drive polls manually.
+func growingFileDuplicateConfig(tempDir string) *Config {
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	cfg.FlushPeriod = time.Nanosecond
+	cfg.PollInterval = time.Hour
+	return cfg
+}
+
+// TestGrowingFileDuplicateSymlink verifies the same deduplication guarantee
+// as TestGrowingFileDuplicateHardlink for a symlinked second path.
+func TestGrowingFileDuplicateSymlink(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := growingFileDuplicateConfig(tempDir)
+	operator, sink := testManager(t, cfg)
+
+	appPath := filepath.Join(tempDir, "app.log")
+	linkPath := filepath.Join(tempDir, "zzz-link.log")
+	require.NoError(t, os.WriteFile(appPath, []byte("line-1\n"), 0o600))
+	if err := os.Symlink(appPath, linkPath); err != nil {
+		t.Skipf("symlinks not supported in this environment: %v", err)
+	}
+
+	require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
+	defer func() {
+		require.NoError(t, operator.Stop())
+	}()
+
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("line-1"))
+	sink.ExpectNoCalls(t)
+
+	appendFileLine(t, appPath, "line-2\n")
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("line-2"))
+	sink.ExpectNoCalls(t)
+}
+
+// TestGrowingFileDuplicateStartAtEnd verifies deduplication when
+// start_at is "end": existing content is skipped but appended lines must
+// still be emitted exactly once across duplicate paths.
+func TestGrowingFileDuplicateStartAtEnd(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := growingFileDuplicateConfig(tempDir)
+	cfg.StartAt = "end"
+	operator, sink := testManager(t, cfg)
+
+	appPath := filepath.Join(tempDir, "app.log")
+	linkPath := filepath.Join(tempDir, "zzz-link.log")
+	require.NoError(t, os.WriteFile(appPath, []byte("line-1\n"), 0o600))
+	require.NoError(t, os.Link(appPath, linkPath))
+
+	require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
+	defer func() {
+		require.NoError(t, operator.Stop())
+	}()
+
+	// start_at=end skips the pre-existing line entirely.
+	operator.poll(t.Context())
+	sink.ExpectNoCalls(t)
+
+	appendFileLine(t, appPath, "line-2\n")
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("line-2"))
+	sink.ExpectNoCalls(t)
+}
+
+// TestCopyTruncateDuplicateInode verifies that a copy/truncate rotation
+// copy on a different inode is not ingested twice while its content still
+// matches the tracked file's fingerprint. The poll that must deduplicate
+// the copy runs while both paths exist and before the original is
+// truncated - the window described in #54007.
+func TestCopyTruncateDuplicateInode(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := growingFileDuplicateConfig(tempDir)
+	operator, sink := testManager(t, cfg)
+
+	appPath := filepath.Join(tempDir, "app.log")
+	backupPath := filepath.Join(tempDir, "backup.log")
+	require.NoError(t, os.WriteFile(appPath, []byte("line-1\n"), 0o600))
+
+	require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
+	defer func() {
+		require.NoError(t, operator.Stop())
+	}()
+
+	// First poll tracks app.log with the short "line-1\n" fingerprint.
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("line-1"))
+	sink.ExpectNoCalls(t)
+
+	// Grow the file (still below fingerprint_size) and copy its complete
+	// contents to a different inode before truncating the original.
+	appendFileLine(t, appPath, "line-2\n")
+	content, err := os.ReadFile(appPath)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(backupPath, content, 0o600))
+
+	// Both paths are matched in this poll: app.log resumes its reader and
+	// backup.log must be deduplicated against the refreshed fingerprint,
+	// so only the newly appended line is emitted - exactly once.
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("line-2"))
+	sink.ExpectNoCalls(t)
+
+	// Rotate the original only after the deduplication poll.
+	require.NoError(t, os.WriteFile(appPath, []byte("line-3\n"), 0o600))
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("line-3"))
+	sink.ExpectNoCalls(t)
+}
+
 // StartAtEndNewFile tests that when `start_at` is configured to `end`,
 // a file created after the operator has been started is read from the
 // beginning
@@ -1684,10 +1859,10 @@ func TestArchive(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 
 	temp = filetest.OpenTempWithPattern(t, tempDir, "file.log")
-	filetest.WriteString(t, temp, "testlog1\n")
-	filetest.WriteString(t, temp, "testlog2\n")
-	filetest.WriteString(t, temp, "testlog3\n")
-	filetest.WriteString(t, temp, "testlog4\n")
+	// Write the file in a single call so the poller cannot observe a partially
+	// written file: an intermediate size would not prefix-match the stored
+	// fingerprint and the file would be ingested from the beginning.
+	filetest.WriteString(t, temp, "testlog1\ntestlog2\ntestlog3\ntestlog4\n")
 
 	log3 := emit.Token{Body: []byte("testlog3"), Attributes: map[string]any{attrs.LogFileName: filepath.Base(temp.Name())}}
 	log4 := emit.Token{Body: []byte("testlog4"), Attributes: map[string]any{attrs.LogFileName: filepath.Base(temp.Name())}}
