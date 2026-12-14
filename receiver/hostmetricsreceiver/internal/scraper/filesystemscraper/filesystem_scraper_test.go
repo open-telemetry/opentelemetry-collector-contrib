@@ -594,7 +594,11 @@ func TestScrape_InodesUsage(t *testing.T) {
 	dps := m.Sum().DataPoints()
 	require.Equal(t, 2, dps.Len())
 	assert.Equal(t, int64(7), dps.At(0).IntValue())
+	internal.AssertSumMetricHasAttributeValue(t, m, 0, "state",
+		pcommon.NewValueStr(metadata.AttributeStateUsed.String()))
 	assert.Equal(t, int64(3), dps.At(1).IntValue())
+	internal.AssertSumMetricHasAttributeValue(t, m, 1, "state",
+		pcommon.NewValueStr(metadata.AttributeStateFree.String()))
 }
 
 func TestTranslateMountpoint(t *testing.T) {
