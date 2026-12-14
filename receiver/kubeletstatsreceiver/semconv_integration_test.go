@@ -13,6 +13,7 @@ package kubeletstatsreceiver
 // main branch of the registry do not affect the result.
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
@@ -34,13 +35,22 @@ const semconvRegistry = "https://github.com/open-telemetry/semantic-conventions.
 // in a released version of the semantic conventions. Metrics that still need
 // a migration (type change, rename) are intentionally left out and must be
 // added here once they are promoted.
-var semconvCompliantMetrics = []string{
-	"container.cpu.time",
-	"k8s.node.cpu.time",
-	"k8s.pod.cpu.time",
+var semconvCompliantMetrics = map[kubelet.MetricGroup][]string{
+	kubelet.ContainerMetricGroup: {
+		"container.cpu.time",
+		"container.cpu.usage",
+	},
+	kubelet.NodeMetricGroup: {
+		"k8s.node.cpu.time",
+		"k8s.node.cpu.usage",
+	},
+	kubelet.PodMetricGroup: {
+		"k8s.pod.cpu.time",
+		"k8s.pod.cpu.usage",
+	},
 }
 
-// semconvV1CompliantMetrics lists the receiver metrics that match a
+// semconvV1CompliantMetrics lists the container metrics that match a
 // release_candidate (or stable) definition only when the
 // receiver.kubelet_stats.EmitV1K8sConventions feature gate is enabled.
 var semconvV1CompliantMetrics = []string{
@@ -60,18 +70,16 @@ func TestSemconvCompliance(t *testing.T) {
 // receiver.kubelet_stats.EmitV1K8sConventions feature gate enabled.
 func TestSemconvComplianceV1(t *testing.T) {
 	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverKubeletStatsEmitV1K8sConventionsFeatureGate, true)()
-	testSemconvCompliance(t, slices.Concat(semconvCompliantMetrics, semconvV1CompliantMetrics))
+	compliant := maps.Clone(semconvCompliantMetrics)
+	compliant[kubelet.ContainerMetricGroup] = slices.Concat(compliant[kubelet.ContainerMetricGroup], semconvV1CompliantMetrics)
+	testSemconvCompliance(t, compliant)
 }
 
-func testSemconvCompliance(t *testing.T, compliant []string) {
-	for name, group := range map[string]kubelet.MetricGroup{
-		"container": kubelet.ContainerMetricGroup,
-		"pod":       kubelet.PodMetricGroup,
-		"node":      kubelet.NodeMetricGroup,
-	} {
-		t.Run(name, func(t *testing.T) {
+func testSemconvCompliance(t *testing.T, compliant map[kubelet.MetricGroup][]string) {
+	for group, expected := range compliant {
+		t.Run(string(group), func(t *testing.T) {
 			r, err := newKubeletScraper(
-				&fakeRestClient{},
+				&fakeRestClient{advanceCPU: true},
 				receivertest.NewNopSettings(metadata.Type),
 				&scraperOptions{
 					metricGroupsToCollect: map[kubelet.MetricGroup]bool{group: true},
@@ -85,11 +93,12 @@ func testSemconvCompliance(t *testing.T, compliant []string) {
 			)
 			require.NoError(t, err)
 
+			primeScrape(t, r)
 			md, err := r.ScrapeMetrics(t.Context())
 			require.NoError(t, err)
 
-			keepSemconvCompliantMetrics(md, compliant)
-			require.Positive(t, md.MetricCount(), "expected at least one semconv-compliant metric")
+			emitted := keepSemconvCompliantMetrics(md, expected)
+			require.ElementsMatch(t, expected, slices.Collect(maps.Keys(emitted)), "expected every semconv-compliant metric to be emitted")
 
 			semconvtest.TestMetrics(t, md, semconvtest.WithRegistry(semconvRegistry))
 		})
@@ -97,15 +106,23 @@ func testSemconvCompliance(t *testing.T, compliant []string) {
 }
 
 // keepSemconvCompliantMetrics drops every metric that is not listed in
-// compliant, along with the scopes and resources left empty.
-func keepSemconvCompliantMetrics(md pmetric.Metrics, compliant []string) {
+// compliant, along with the scopes and resources left empty, and returns
+// the names of the remaining metrics.
+func keepSemconvCompliantMetrics(md pmetric.Metrics, compliant []string) map[string]struct{} {
+	kept := make(map[string]struct{})
 	md.ResourceMetrics().RemoveIf(func(rm pmetric.ResourceMetrics) bool {
 		rm.ScopeMetrics().RemoveIf(func(sm pmetric.ScopeMetrics) bool {
 			sm.Metrics().RemoveIf(func(m pmetric.Metric) bool {
-				return !slices.Contains(compliant, m.Name())
+				name := m.Name()
+				if !slices.Contains(compliant, name) {
+					return true
+				}
+				kept[name] = struct{}{}
+				return false
 			})
 			return sm.Metrics().Len() == 0
 		})
 		return rm.ScopeMetrics().Len() == 0
 	})
+	return kept
 }
