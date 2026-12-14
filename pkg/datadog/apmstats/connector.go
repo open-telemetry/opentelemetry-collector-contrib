@@ -223,6 +223,10 @@ func (c *traceToMetricConnector) run(ctx context.Context) {
 
 			c.logger.Debug("Received stats payload", zap.Any("stats", stats))
 
+			// Invalid UTF-8 in any span-derived field would make marshaling of the
+			// entire payload fail, dropping stats for all services.
+			sanitizeUTF8(stats.ProtoReflect())
+
 			mx, err = c.translator.StatsToMetrics(stats)
 			if err != nil {
 				c.logger.Error("Failed to convert stats to metrics", zap.Error(err))

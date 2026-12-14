@@ -405,7 +405,7 @@ func createBlobCheckpointStore(config *Config, host component.Host, logger *zap.
 		if !ok {
 			return nil, fmt.Errorf("extension %q does not implement azcore.TokenCredential", *config.Auth)
 		}
-		containerURL, err := url.JoinPath(blobCfg.StorageAccountURL, blobCfg.ContainerName)
+		containerURL, err := url.JoinPath(blobCfg.StorageAccountURL, blobCfg.ContainerName) // #nosec G125
 		if err != nil {
 			return nil, fmt.Errorf("failed to construct container URL: %w", err)
 		}

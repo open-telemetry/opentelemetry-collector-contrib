@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 
@@ -377,7 +378,7 @@ func Test_newPathGetSetter(t *testing.T) {
 			cacheGetter := func(tCtx *TransformContext) pcommon.Map {
 				return tCtx.cache
 			}
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			resource := createTelemetry()
@@ -446,7 +447,7 @@ func createTelemetry() pcommon.Resource {
 func Test_WithCache(t *testing.T) {
 	cachetest.TestWithCache(t, cachetest.Context[*TransformContext, TransformContextOption]{
 		Name:                 ContextName,
-		PathExpressionParser: pathExpressionParser(getCache),
+		PathExpressionParser: pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings()),
 		NewTransformContext: func(options ...TransformContextOption) *TransformContext {
 			return NewTransformContext(pcommon.NewResource(), pmetric.NewResourceMetrics(), options...)
 		},
