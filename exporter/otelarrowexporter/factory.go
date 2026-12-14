@@ -72,7 +72,8 @@ func createDefaultConfig() component.Config {
 			// destination.
 			BalancerName: "round_robin",
 		},
-		Arrow: ArrowConfig{
+		Arrow: configoptional.Some(ArrowConfig{
+			DowngradeEnabled:     true,
 			StreamRestartBackOff: arrow.NewDefaultStreamRestartConfig(),
 			NumStreams:           arrow.DefaultNumStreams,
 			MaxStreamLifetime:    arrow.DefaultMaxStreamLifetime,
@@ -82,7 +83,7 @@ func createDefaultConfig() component.Config {
 
 			// Note the default payload compression is
 			PayloadCompression: arrow.DefaultPayloadCompression,
-		},
+		}),
 	}
 }
 
