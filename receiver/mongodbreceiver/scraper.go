@@ -97,6 +97,9 @@ type mongodbScraper struct {
 	// When there are any, query samples come only from them, so an election cannot make the main
 	// client, which follows the primary, report a node that a member client already reports.
 	members []*member
+	// memberConnection is set on a scraper created for one discovered member: its client connects
+	// directly to that member, whatever its role.
+	memberConnection bool
 	// discoverMembers is set on the scraper that collects query samples, the only one that uses
 	// member clients.
 	discoverMembers       bool
@@ -148,7 +151,7 @@ func (s *mongodbScraper) resolveServerAddress(serverStatus bson.M) (string, int6
 }
 
 func (s *mongodbScraper) start(ctx context.Context, _ component.Host) error {
-	c, err := newClient(ctx, s.config, s.logger, false)
+	c, err := newClient(ctx, s.config, s.logger, s.memberConnection)
 	if err != nil {
 		return fmt.Errorf("create mongo client: %w", err)
 	}
@@ -928,7 +931,7 @@ func (s *mongodbScraper) collectReplicaSetStatus(ctx context.Context, now pcommo
 		return
 	}
 
-	if s.config.MetricsBuilderConfig.Metrics.MongodbReplicaSetMemberCount.Enabled {
+	if s.config.MetricsBuilderConfig.Metrics.MongodbReplicaSetMemberCount.Enabled && s.reportsReplicaSetMemberCount(members) {
 		s.recordReplicaSetMemberCount(now, members)
 	}
 

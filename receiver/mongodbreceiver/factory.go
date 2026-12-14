@@ -47,6 +47,7 @@ func createDefaultConfig() component.Config {
 	return &Config{
 		ControllerConfig: scraperhelper.NewDefaultControllerConfig(),
 		Timeout:          time.Minute,
+		ClusterDiscovery: ClusterDiscovery{RefreshInterval: time.Minute},
 		Hosts: []confignet.TCPAddrConfig{
 			{
 				Endpoint: defaultEndpoint,
@@ -76,6 +77,9 @@ func createMetricsReceiver(
 	consumer consumer.Metrics,
 ) (receiver.Metrics, error) {
 	cfg := rConf.(*Config)
+	if cfg.ClusterDiscovery.Enabled {
+		return createClusterMetricsReceiver(params, cfg, consumer)
+	}
 	ms := newMongodbScraper(params, cfg)
 
 	s, err := scraper.NewMetrics(

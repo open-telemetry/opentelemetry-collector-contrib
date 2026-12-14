@@ -89,6 +89,9 @@ The following settings are optional:
 - `timeout`: (default = `1m`) The timeout of running commands against mongo.
 - `tls`: TLS control. [By default, insecure settings are rejected and certificate verification is on](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md).
 - `direct_connection`: If true, the receiver connects only to the configured host and does not discover other replica set members. Use it when you configure one receiver per member; it cannot be combined with the `mongodb+srv` scheme.
+- `cluster_discovery`: (experimental) Collect metrics from every replica set member. See [Per-member metrics](#per-member-metrics-cluster_discovery).
+  - `enabled`: (default = `false`)
+  - `refresh_interval`: (default = `1m`) How often the member list is read again.
 - `query_sample_collection`: Additional configuration for query sample collection (`db.server.query_sample` event):
   - `max_rows_per_query`: (default = `100`) The maximum number of eligible query samples to emit per `$currentOp` query. Must be greater than `0`.
 
@@ -111,8 +114,9 @@ When no members are discovered (a standalone server, a `mongos`, or a node that 
 set configuration), query samples come from the configured host.
 
 Metrics and `db.server.top_query` events always come from the configured host. With a replica set
-connection, that is the current primary. To collect them from every member, configure one receiver per
-member with `direct_connection: true`.
+connection, that is the current primary. To collect metrics from every member, enable
+[`cluster_discovery`](#per-member-metrics-cluster_discovery), or configure one receiver per member with
+`direct_connection: true`.
 
 Members are discovered only at start; restart the collector to pick up members added to or removed from
 the set. If discovery fails at start, for example because no member is reachable, the receiver logs a
@@ -124,6 +128,31 @@ to reach a member. The receiver logs a warning when collection from a
 member starts failing and an info message when it recovers.
 
 Sharded clusters are not discovered: with a `mongos` host, only the configured host is scraped.
+
+### Per-member metrics (`cluster_discovery`)
+
+With `cluster_discovery` enabled (experimental), the receiver uses the configured hosts only to list the
+data-bearing members, as described above, and scrapes the metrics of each member over its own direct
+connection, so every member reports its own metrics under its own `server.address` and `server.port`
+whichever member is primary. An election changes no connection.
+
+The member list is read again every `refresh_interval`: members added to the set are scraped from the
+next refresh, removed members are dropped, and the current members are kept when the list cannot be
+read. When `timeout` is not set, each member's scrapes are bounded by `collection_interval`, so a
+member that stops answering does not block its later scrapes. Only metrics are collected per member;
+logs and events keep the behavior described above.
+
+```yaml
+receivers:
+  mongodb:
+    hosts:
+      - endpoint: mongo1.example.com:27017
+    replica_set: rs0
+    collection_interval: 10s
+    cluster_discovery:
+      enabled: true
+      refresh_interval: 1m
+```
 
 ### Top Query Collection
 
@@ -380,7 +409,8 @@ emitted when the scraped member is the primary, which is the only member with an
 every other member's replication progress.
 
 `mongodb.replica_set.member.count` describes the whole replica set, so every scraped member reports
-the same value. Do not sum it across members.
+the same value. Do not sum it across members. With `cluster_discovery`, only the primary reports it,
+or every member while no member is primary.
 
 Details about the metrics produced by this receiver can be found in [metadata.yaml](./metadata.yaml)
 

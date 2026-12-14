@@ -41,6 +41,16 @@ type Config struct {
 	ReplicaSet              string                    `mapstructure:"replica_set,omitempty"`
 	Timeout                 time.Duration             `mapstructure:"timeout"`
 	DirectConnection        bool                      `mapstructure:"direct_connection"`
+	// ClusterDiscovery, when enabled, discovers the replica set members through the configured
+	// hosts and scrapes every member over its own direct connection.
+	ClusterDiscovery ClusterDiscovery `mapstructure:"cluster_discovery"`
+}
+
+// ClusterDiscovery configures per-member monitoring of a replica set.
+type ClusterDiscovery struct {
+	Enabled bool `mapstructure:"enabled"`
+	// RefreshInterval is how often the member list is read again.
+	RefreshInterval time.Duration `mapstructure:"refresh_interval"`
 }
 
 type QuerySampleCollection struct {
@@ -113,6 +123,9 @@ func (c *Config) Validate() error {
 		if c.TopQueryCollection.QueryPlanCacheTTL <= 0 {
 			err = multierr.Append(err, errors.New("top_query_collection.query_plan_cache_ttl must be greater than 0"))
 		}
+	}
+	if c.ClusterDiscovery.Enabled && c.ClusterDiscovery.RefreshInterval <= 0 {
+		err = multierr.Append(err, errors.New("cluster_discovery.refresh_interval must be greater than 0"))
 	}
 
 	return err

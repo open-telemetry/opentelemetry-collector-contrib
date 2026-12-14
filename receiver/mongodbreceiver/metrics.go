@@ -950,6 +950,23 @@ func (s *mongodbScraper) recordReplicaSetHeadroom(now pcommon.Timestamp, lags []
 }
 
 // replicaSetSelf returns the member the replica set status was read from.
+// reportsReplicaSetMemberCount reports whether this scraper records mongodb.replica_set.member.count.
+// A scraper for one discovered member shares the replica set with the scrapers of the other
+// members, and every member returns the same member list, so only the primary records the
+// count. While no member is primary (an election, or the primary is down), every member records
+// it, so the count is not lost when it matters most. A scraper not created by cluster discovery
+// always records it.
+func (s *mongodbScraper) reportsReplicaSetMemberCount(members bson.A) bool {
+	if !s.memberConnection {
+		return true
+	}
+	if _, ok := replicaSetMemberInState(members, metadata.AttributeMongodbReplicaStatePrimary); !ok {
+		return true
+	}
+	self, ok := replicaSetSelf(members)
+	return ok && replicaSetMemberStates[getInt64Value(self, replicaSetMemberStateKey)] == metadata.AttributeMongodbReplicaStatePrimary
+}
+
 func replicaSetSelf(members bson.A) (any, bool) {
 	for _, member := range members {
 		if getValue[bool](member, replicaSetMemberSelfKey) {
