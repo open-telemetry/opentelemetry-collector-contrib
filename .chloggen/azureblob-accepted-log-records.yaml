@@ -1,0 +1,4 @@
+change_type: telemetry
+component: receiver/azure_blob
+note: Report the actual number of accepted log records in `otelcol_receiver_accepted_log_records` instead of counting one record per blob.
+issues: [53642]

@@ -445,21 +445,22 @@ func peekAndGetSyntax(bufReader *bufio.Reader) (logSyntaxType, error) {
 		}
 	}
 
-	fields, err := extractFields(string(peekedData))
-	if err != nil {
-		return "", fmt.Errorf("failed to parse log line: %w", err)
-	}
-	if len(fields) == 0 {
+	// Only the first field is needed to determine the syntax. It is never
+	// quoted, so do not tokenize the whole peeked data: the peek may cut a
+	// quoted field in the middle, which would make parsing fail.
+	firstField, _, _ := strings.Cut(string(peekedData), " ")
+	firstField = strings.TrimSpace(firstField)
+	if firstField == "" {
 		return "", fmt.Errorf("invalid first ELB access log line part: %s", string(peekedData))
 	}
 
 	// Check for control message
-	if fields[0] == EnableControlMessage {
+	if firstField == EnableControlMessage {
 		return controlMessage, nil
 	}
 
 	// Determine syntax
-	syntax, err := findLogSyntaxByField(fields[0])
+	syntax, err := findLogSyntaxByField(firstField)
 	if err != nil {
 		return "", fmt.Errorf("unable to determine log syntax: %w", err)
 	}

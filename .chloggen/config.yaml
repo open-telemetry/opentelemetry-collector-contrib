@@ -217,7 +217,7 @@ components:
     - processor/ibmcloudclassicdetector
     - processor/ibmcloudvpcdetector
     - processor/interval
-    - processor/isolationforest
+    - processor/isolation_forest
     - processor/k8s_attributes
     - processor/log_dedup
     - processor/logstransform

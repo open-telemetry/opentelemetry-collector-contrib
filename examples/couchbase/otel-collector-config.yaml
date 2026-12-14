@@ -27,15 +27,12 @@ receivers:
 processors:
   filter/couchbase:
     # Filter out prometheus scraping meta-metrics.
-    metrics:
-      exclude:
-        match_type: strict
-        metric_names:
-          - scrape_samples_post_metric_relabeling
-          - scrape_series_added
-          - scrape_duration_seconds
-          - scrape_samples_scraped
-          - up
+    metric_conditions:
+      - metric.name == "scrape_samples_post_metric_relabeling"
+      - metric.name == "scrape_series_added"
+      - metric.name == "scrape_duration_seconds"
+      - metric.name == "scrape_samples_scraped"
+      - metric.name == "up"
 
   metricstransform/couchbase:
     transforms:
