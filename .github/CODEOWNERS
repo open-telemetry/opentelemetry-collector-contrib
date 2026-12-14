@@ -143,6 +143,7 @@ extension/sumologicextension/                                    @open-telemetry
 extension/tailstorage/pebbletailstorageextension/                @open-telemetry/collector-contrib-approvers @carsonip @jmacd @lahsivjar
 internal/aws/                                                    @open-telemetry/collector-contrib-approvers @Aneurysm9 @mxiamxia
 internal/canonicaljson/                                          @open-telemetry/collector-contrib-approvers @hilmarf @jmacd @MJarmo
+internal/clusterscraper/                                         @open-telemetry/collector-contrib-approvers @splunk-shanu
 internal/collectd/                                               @open-telemetry/collector-contrib-approvers @atoulme
 internal/common/                                                 @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
 internal/coreinternal/                                           @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
