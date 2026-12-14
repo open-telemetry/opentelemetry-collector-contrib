@@ -46,10 +46,6 @@ func DefaultSpanEventFunctions() []ottl.Factory[*ottlspanevent.TransformContext]
 	return slices.Collect(maps.Values(defaultSpanEventFunctionsMap()))
 }
 
-func DefaultProfileFunctions() []ottl.Factory[*ottlprofile.TransformContext] {
-	return slices.Collect(maps.Values(defaultProfileFunctionsMap()))
-}
-
 func defaultResourceFunctionsMap() map[string]ottl.Factory[*ottlresource.TransformContext] {
 	return filterottl.StandardResourceFuncs()
 }
@@ -76,13 +72,6 @@ func defaultSpanEventFunctionsMap() map[string]ottl.Factory[*ottlspanevent.Trans
 
 func defaultProfileFunctionsMap() map[string]ottl.Factory[*ottlprofile.TransformContext] {
 	return filterottl.StandardProfileFuncs()
-}
-
-func mergeFunctionsToMap[K any](functionMap map[string]ottl.Factory[K], functions []ottl.Factory[K]) map[string]ottl.Factory[K] {
-	for _, f := range functions {
-		functionMap[f.Name()] = f
-	}
-	return functionMap
 }
 
 // newExperimentalFactory rejects f unless the processor.filter.enableExperimentalFunctions feature gate is enabled.

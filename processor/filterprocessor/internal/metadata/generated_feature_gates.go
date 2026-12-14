@@ -13,3 +13,11 @@ var ProcessorFilterEnableExperimentalFunctionsFeatureGate = featuregate.GlobalRe
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52995"),
 	featuregate.WithRegisterFromVersion("v0.168.0"),
 )
+
+var ProcessorFilterEnableProfilesFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"processor.filter.enableProfiles",
+	featuregate.StageBeta,
+	featuregate.WithRegisterDescription("Enables support for the profiles signal, including the `profile_conditions` and `profiles` configuration options."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52994"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
+)

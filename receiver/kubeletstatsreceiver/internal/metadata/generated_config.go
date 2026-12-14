@@ -657,6 +657,26 @@ func (ms *K8sNodeMemoryAvailableMetricConfig) Unmarshal(parser *confmap.Conf) er
 	return nil
 }
 
+// K8sNodeMemoryAvailableV1MetricConfig provides config for the k8s.node.memory.available@v1 metric.
+type K8sNodeMemoryAvailableV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *K8sNodeMemoryAvailableV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // K8sNodeMemoryMajorPageFaultsMetricConfig provides config for the k8s.node.memory.major_page_faults metric.
 type K8sNodeMemoryMajorPageFaultsMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -717,6 +737,26 @@ func (ms *K8sNodeMemoryRssMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	return nil
 }
 
+// K8sNodeMemoryRssV1MetricConfig provides config for the k8s.node.memory.rss@v1 metric.
+type K8sNodeMemoryRssV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *K8sNodeMemoryRssV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // K8sNodeMemoryUsageMetricConfig provides config for the k8s.node.memory.usage metric.
 type K8sNodeMemoryUsageMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -737,6 +777,26 @@ func (ms *K8sNodeMemoryUsageMetricConfig) Unmarshal(parser *confmap.Conf) error 
 	return nil
 }
 
+// K8sNodeMemoryUsageV1MetricConfig provides config for the k8s.node.memory.usage@v1 metric.
+type K8sNodeMemoryUsageV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *K8sNodeMemoryUsageV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // K8sNodeMemoryWorkingSetMetricConfig provides config for the k8s.node.memory.working_set metric.
 type K8sNodeMemoryWorkingSetMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -744,6 +804,26 @@ type K8sNodeMemoryWorkingSetMetricConfig struct {
 }
 
 func (ms *K8sNodeMemoryWorkingSetMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// K8sNodeMemoryWorkingSetV1MetricConfig provides config for the k8s.node.memory.working_set@v1 metric.
+type K8sNodeMemoryWorkingSetV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *K8sNodeMemoryWorkingSetV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
 	if parser == nil {
 		return nil
 	}
@@ -1195,6 +1275,26 @@ func (ms *K8sPodMemoryAvailableMetricConfig) Unmarshal(parser *confmap.Conf) err
 	return nil
 }
 
+// K8sPodMemoryAvailableV1MetricConfig provides config for the k8s.pod.memory.available@v1 metric.
+type K8sPodMemoryAvailableV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *K8sPodMemoryAvailableV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // K8sPodMemoryMajorPageFaultsMetricConfig provides config for the k8s.pod.memory.major_page_faults metric.
 type K8sPodMemoryMajorPageFaultsMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -1275,6 +1375,26 @@ func (ms *K8sPodMemoryRssMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	return nil
 }
 
+// K8sPodMemoryRssV1MetricConfig provides config for the k8s.pod.memory.rss@v1 metric.
+type K8sPodMemoryRssV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *K8sPodMemoryRssV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // K8sPodMemoryUsageMetricConfig provides config for the k8s.pod.memory.usage metric.
 type K8sPodMemoryUsageMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -1295,6 +1415,26 @@ func (ms *K8sPodMemoryUsageMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	return nil
 }
 
+// K8sPodMemoryUsageV1MetricConfig provides config for the k8s.pod.memory.usage@v1 metric.
+type K8sPodMemoryUsageV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *K8sPodMemoryUsageV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // K8sPodMemoryWorkingSetMetricConfig provides config for the k8s.pod.memory.working_set metric.
 type K8sPodMemoryWorkingSetMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -1302,6 +1442,26 @@ type K8sPodMemoryWorkingSetMetricConfig struct {
 }
 
 func (ms *K8sPodMemoryWorkingSetMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// K8sPodMemoryWorkingSetV1MetricConfig provides config for the k8s.pod.memory.working_set@v1 metric.
+type K8sPodMemoryWorkingSetV1MetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *K8sPodMemoryWorkingSetV1MetricConfig) Unmarshal(parser *confmap.Conf) error {
 	if parser == nil {
 		return nil
 	}
@@ -1626,11 +1786,15 @@ type MetricsConfig struct {
 	K8sNodeFilesystemInodeFree             K8sNodeFilesystemInodeFreeMetricConfig             `mapstructure:"k8s.node.filesystem.inode.free"`
 	K8sNodeFilesystemUsage                 K8sNodeFilesystemUsageMetricConfig                 `mapstructure:"k8s.node.filesystem.usage"`
 	K8sNodeMemoryAvailable                 K8sNodeMemoryAvailableMetricConfig                 `mapstructure:"k8s.node.memory.available"`
+	K8sNodeMemoryAvailableV1               K8sNodeMemoryAvailableV1MetricConfig               `mapstructure:"k8s.node.memory.available@v1"`
 	K8sNodeMemoryMajorPageFaults           K8sNodeMemoryMajorPageFaultsMetricConfig           `mapstructure:"k8s.node.memory.major_page_faults"`
 	K8sNodeMemoryPageFaults                K8sNodeMemoryPageFaultsMetricConfig                `mapstructure:"k8s.node.memory.page_faults"`
 	K8sNodeMemoryRss                       K8sNodeMemoryRssMetricConfig                       `mapstructure:"k8s.node.memory.rss"`
+	K8sNodeMemoryRssV1                     K8sNodeMemoryRssV1MetricConfig                     `mapstructure:"k8s.node.memory.rss@v1"`
 	K8sNodeMemoryUsage                     K8sNodeMemoryUsageMetricConfig                     `mapstructure:"k8s.node.memory.usage"`
+	K8sNodeMemoryUsageV1                   K8sNodeMemoryUsageV1MetricConfig                   `mapstructure:"k8s.node.memory.usage@v1"`
 	K8sNodeMemoryWorkingSet                K8sNodeMemoryWorkingSetMetricConfig                `mapstructure:"k8s.node.memory.working_set"`
+	K8sNodeMemoryWorkingSetV1              K8sNodeMemoryWorkingSetV1MetricConfig              `mapstructure:"k8s.node.memory.working_set@v1"`
 	K8sNodeNetworkErrors                   K8sNodeNetworkErrorsMetricConfig                   `mapstructure:"k8s.node.network.errors"`
 	K8sNodeNetworkIo                       K8sNodeNetworkIoMetricConfig                       `mapstructure:"k8s.node.network.io"`
 	K8sNodePidLimit                        K8sNodePidLimitMetricConfig                        `mapstructure:"k8s.node.pid.limit"`
@@ -1650,12 +1814,16 @@ type MetricsConfig struct {
 	K8sPodFilesystemInodeUsed              K8sPodFilesystemInodeUsedMetricConfig              `mapstructure:"k8s.pod.filesystem.inode.used"`
 	K8sPodFilesystemUsage                  K8sPodFilesystemUsageMetricConfig                  `mapstructure:"k8s.pod.filesystem.usage"`
 	K8sPodMemoryAvailable                  K8sPodMemoryAvailableMetricConfig                  `mapstructure:"k8s.pod.memory.available"`
+	K8sPodMemoryAvailableV1                K8sPodMemoryAvailableV1MetricConfig                `mapstructure:"k8s.pod.memory.available@v1"`
 	K8sPodMemoryMajorPageFaults            K8sPodMemoryMajorPageFaultsMetricConfig            `mapstructure:"k8s.pod.memory.major_page_faults"`
 	K8sPodMemoryNodeUtilization            K8sPodMemoryNodeUtilizationMetricConfig            `mapstructure:"k8s.pod.memory.node.utilization"`
 	K8sPodMemoryPageFaults                 K8sPodMemoryPageFaultsMetricConfig                 `mapstructure:"k8s.pod.memory.page_faults"`
 	K8sPodMemoryRss                        K8sPodMemoryRssMetricConfig                        `mapstructure:"k8s.pod.memory.rss"`
+	K8sPodMemoryRssV1                      K8sPodMemoryRssV1MetricConfig                      `mapstructure:"k8s.pod.memory.rss@v1"`
 	K8sPodMemoryUsage                      K8sPodMemoryUsageMetricConfig                      `mapstructure:"k8s.pod.memory.usage"`
+	K8sPodMemoryUsageV1                    K8sPodMemoryUsageV1MetricConfig                    `mapstructure:"k8s.pod.memory.usage@v1"`
 	K8sPodMemoryWorkingSet                 K8sPodMemoryWorkingSetMetricConfig                 `mapstructure:"k8s.pod.memory.working_set"`
+	K8sPodMemoryWorkingSetV1               K8sPodMemoryWorkingSetV1MetricConfig               `mapstructure:"k8s.pod.memory.working_set@v1"`
 	K8sPodMemoryLimitUtilization           K8sPodMemoryLimitUtilizationMetricConfig           `mapstructure:"k8s.pod.memory_limit_utilization"`
 	K8sPodMemoryRequestUtilization         K8sPodMemoryRequestUtilizationMetricConfig         `mapstructure:"k8s.pod.memory_request_utilization"`
 	K8sPodNetworkErrors                    K8sPodNetworkErrorsMetricConfig                    `mapstructure:"k8s.pod.network.errors"`
@@ -1766,6 +1934,9 @@ func DefaultMetricsConfig() MetricsConfig {
 		K8sNodeMemoryAvailable: K8sNodeMemoryAvailableMetricConfig{
 			Enabled: true,
 		},
+		K8sNodeMemoryAvailableV1: K8sNodeMemoryAvailableV1MetricConfig{
+			Enabled: false,
+		},
 		K8sNodeMemoryMajorPageFaults: K8sNodeMemoryMajorPageFaultsMetricConfig{
 			Enabled: true,
 		},
@@ -1775,11 +1946,20 @@ func DefaultMetricsConfig() MetricsConfig {
 		K8sNodeMemoryRss: K8sNodeMemoryRssMetricConfig{
 			Enabled: true,
 		},
+		K8sNodeMemoryRssV1: K8sNodeMemoryRssV1MetricConfig{
+			Enabled: false,
+		},
 		K8sNodeMemoryUsage: K8sNodeMemoryUsageMetricConfig{
 			Enabled: true,
 		},
+		K8sNodeMemoryUsageV1: K8sNodeMemoryUsageV1MetricConfig{
+			Enabled: false,
+		},
 		K8sNodeMemoryWorkingSet: K8sNodeMemoryWorkingSetMetricConfig{
 			Enabled: true,
+		},
+		K8sNodeMemoryWorkingSetV1: K8sNodeMemoryWorkingSetV1MetricConfig{
+			Enabled: false,
 		},
 		K8sNodeNetworkErrors: K8sNodeNetworkErrorsMetricConfig{
 			Enabled:             true,
@@ -1842,6 +2022,9 @@ func DefaultMetricsConfig() MetricsConfig {
 		K8sPodMemoryAvailable: K8sPodMemoryAvailableMetricConfig{
 			Enabled: true,
 		},
+		K8sPodMemoryAvailableV1: K8sPodMemoryAvailableV1MetricConfig{
+			Enabled: false,
+		},
 		K8sPodMemoryMajorPageFaults: K8sPodMemoryMajorPageFaultsMetricConfig{
 			Enabled: true,
 		},
@@ -1854,11 +2037,20 @@ func DefaultMetricsConfig() MetricsConfig {
 		K8sPodMemoryRss: K8sPodMemoryRssMetricConfig{
 			Enabled: true,
 		},
+		K8sPodMemoryRssV1: K8sPodMemoryRssV1MetricConfig{
+			Enabled: false,
+		},
 		K8sPodMemoryUsage: K8sPodMemoryUsageMetricConfig{
 			Enabled: true,
 		},
+		K8sPodMemoryUsageV1: K8sPodMemoryUsageV1MetricConfig{
+			Enabled: false,
+		},
 		K8sPodMemoryWorkingSet: K8sPodMemoryWorkingSetMetricConfig{
 			Enabled: true,
+		},
+		K8sPodMemoryWorkingSetV1: K8sPodMemoryWorkingSetV1MetricConfig{
+			Enabled: false,
 		},
 		K8sPodMemoryLimitUtilization: K8sPodMemoryLimitUtilizationMetricConfig{
 			Enabled: false,

@@ -200,7 +200,7 @@ type client interface {
 	// deprecated SHOW SLAVE STATUS is used.
 	getReplicaStatusStats(supportsReplicaStatus bool) ([]replicaStatusStats, error)
 	// supportsSampleText controls top-query template selection (MySQL 8+ vs fallback).
-	getTopQueries(topN, lookback uint64, supportsSampleText bool) ([]topQuery, error)
+	getTopQueries(topN, lookback uint64, supportsSampleText bool) ([]topQuery, int, error)
 	// supportsProcesslist controls whether the performance_schema.processlist JOIN
 	// is included to populate client.port and network.peer.port (MySQL 8.0.22+).
 	// supportsDataLockWaits controls whether mysql.blocking.blocker.details/
@@ -447,12 +447,12 @@ type querySample struct {
 }
 
 type topQuery struct {
-	schemaName                string
-	digest                    string
-	digestText                string
-	countStar                 int64
-	sumTimerWaitInPicoSeconds int64
-	querySampleText           string
+	schemaName      string
+	digest          string
+	digestText      string
+	countStar       int64
+	sumTimerWaitNs  int64
+	querySampleText string
 	// sumRowsExamined and sumRowsSent are raw cumulative counters from
 	// events_statements_summary_by_digest, diffed the same way as countStar.
 	sumRowsExamined int64
@@ -1154,7 +1154,7 @@ var topQueryTemplate string
 //go:embed templates/topQueryNoSampleText.tmpl
 var topQueryNoSampleTextTemplate string
 
-func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSampleText bool) ([]topQuery, error) {
+func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSampleText bool) ([]topQuery, int, error) {
 	// Select the appropriate template based on version support.
 	// MySQL <8 and all MariaDB versions lack query_sample_text in
 	// events_statements_summary_by_digest, so we use the fallback template,
@@ -1166,7 +1166,7 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 
 	tmpl, tmplErr := template.New("topQuery").Option("missingkey=error").Parse(tmplSrc)
 	if tmplErr != nil {
-		return nil, fmt.Errorf("failed to parse top query template: %w", tmplErr)
+		return nil, 0, fmt.Errorf("failed to parse top query template: %w", tmplErr)
 	}
 	buf := bytes.Buffer{}
 
@@ -1174,18 +1174,22 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 		"topNValue":    topNValue,
 		"lookbackTime": lookbackTime,
 	}); tmplErr != nil {
-		return nil, fmt.Errorf("failed to execute template: %w", tmplErr)
+		return nil, 0, fmt.Errorf("failed to execute template: %w", tmplErr)
 	}
 
 	rows, err := c.client.Query(buf.String())
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	defer rows.Close()
 
 	// scanRow is defined once outside the loop to avoid re-evaluating
 	// supportsSampleText on every iteration.
+	//
+	// sum_timer_wait is fetched as FLOOR(sum_timer_wait / 1000) in SQL, converting
+	// picoseconds to nanoseconds and ensuring the value fits in int64 (MySQL FLOOR
+	// returns a signed BIGINT for any BIGINT UNSIGNED input divided by 1000).
 	scanRow := func(tq *topQuery) error {
 		if supportsSampleText {
 			return rows.Scan(
@@ -1193,7 +1197,7 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 				&tq.digest,
 				&tq.digestText,
 				&tq.countStar,
-				&tq.sumTimerWaitInPicoSeconds,
+				&tq.sumTimerWaitNs,
 				&tq.sumRowsExamined,
 				&tq.sumRowsSent,
 				&tq.querySampleText,
@@ -1205,26 +1209,28 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 			&tq.digest,
 			&tq.digestText,
 			&tq.countStar,
-			&tq.sumTimerWaitInPicoSeconds,
+			&tq.sumTimerWaitNs,
 			&tq.sumRowsExamined,
 			&tq.sumRowsSent,
 		)
 	}
 
 	var topQueries []topQuery
+	var scanErrs []error
 	for rows.Next() {
 		var tq topQuery
 		if err := scanRow(&tq); err != nil {
-			return nil, err
+			scanErrs = append(scanErrs, err)
+			continue
 		}
 		topQueries = append(topQueries, tq)
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
-	return topQueries, nil
+	return topQueries, len(scanErrs), errors.Join(scanErrs...)
 }
 
 // getServerBootTime returns the UTC time the server started, cached within
