@@ -355,7 +355,7 @@ linters:
       - linters:
           - forbidigo
         path: ^receiver/azureblobreceiver/
-        text: (ReadFrom)
+        text: (ReadAll|ReadFrom)
       - linters:
           - forbidigo
         path: ^receiver/azurefunctionsreceiver/
