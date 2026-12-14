@@ -180,6 +180,14 @@ Node memory available
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.node.memory.available@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.node.memory.major_page_faults
 
 Node memory major_page_faults
@@ -204,6 +212,14 @@ Node memory rss
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.node.memory.rss@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.node.memory.usage
 
 Node memory usage
@@ -212,6 +228,14 @@ Node memory usage
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.node.memory.usage@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.node.memory.working_set
 
 Node memory working_set
@@ -219,6 +243,14 @@ Node memory working_set
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
+
+#### Migration
+
+- Target Metric: `k8s.node.memory.working_set@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
 
 ### k8s.node.network.errors
 
@@ -298,6 +330,14 @@ Pod memory available
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.pod.memory.available@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.pod.memory.major_page_faults
 
 Pod memory major_page_faults
@@ -322,6 +362,14 @@ Pod memory rss
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.pod.memory.rss@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.pod.memory.usage
 
 Pod memory usage
@@ -330,6 +378,14 @@ Pod memory usage
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.pod.memory.usage@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.pod.memory.working_set
 
 Pod memory working_set
@@ -337,6 +393,14 @@ Pod memory working_set
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
+
+#### Migration
+
+- Target Metric: `k8s.pod.memory.working_set@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
 
 ### k8s.pod.network.errors
 
@@ -544,6 +608,46 @@ Number of free inodes in the node's root filesystem.
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | {inode} | Sum | Int | Cumulative | false | Development |
 
+### k8s.node.memory.available@v1
+
+Node memory available.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.memory.available@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodememoryavailable) |
+
+Emitted Name: `k8s.node.memory.available`
+
+### k8s.node.memory.rss@v1
+
+Node memory RSS.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.memory.rss@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodememoryrss) |
+
+Emitted Name: `k8s.node.memory.rss`
+
+### k8s.node.memory.usage@v1
+
+Memory usage of the Node.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.memory.usage@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodememoryusage) |
+
+Emitted Name: `k8s.node.memory.usage`
+
+### k8s.node.memory.working_set@v1
+
+Node memory working set.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.memory.working_set@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodememoryworking_set) |
+
+Emitted Name: `k8s.node.memory.working_set`
+
 ### k8s.node.pid.limit
 
 Total number of processes/threads allowed by the operating system on the node. Derived from the Kubelet Summary API (NodeStats.Rlimit.MaxPID), representing the system-wide task limit (the lower of kernel.pid_max and kernel.threads-max).
@@ -632,6 +736,16 @@ Number of inodes used by the pod's ephemeral storage. Derived from the Kubelet S
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | {inode} | Sum | Int | Cumulative | false | Development |
 
+### k8s.pod.memory.available@v1
+
+Pod memory available.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.memory.available@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodmemoryavailable) |
+
+Emitted Name: `k8s.pod.memory.available`
+
 ### k8s.pod.memory.node.utilization
 
 Pod memory utilization as a ratio of the node's capacity
@@ -639,6 +753,36 @@ Pod memory utilization as a ratio of the node's capacity
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Deprecated |
+
+### k8s.pod.memory.rss@v1
+
+Pod memory RSS.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.memory.rss@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodmemoryrss) |
+
+Emitted Name: `k8s.pod.memory.rss`
+
+### k8s.pod.memory.usage@v1
+
+Memory usage of the Pod.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.memory.usage@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodmemoryusage) |
+
+Emitted Name: `k8s.pod.memory.usage`
+
+### k8s.pod.memory.working_set@v1
+
+Pod memory working set.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.memory.working_set@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodmemoryworking_set) |
+
+Emitted Name: `k8s.pod.memory.working_set`
 
 ### k8s.pod.memory_limit_utilization
 
