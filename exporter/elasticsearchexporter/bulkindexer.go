@@ -123,7 +123,7 @@ func getQueryParamsFromEndpoint(config *Config, logger *zap.Logger) (queryParams
 	if len(endpoints) != 0 {
 		// we check the query params set on the first endpoint only
 		// this is enough to replicate to all requests
-		parsedURL, err := url.Parse(endpoints[0])
+		parsedURL, err := parseEndpoint(endpoints[0])
 		if err != nil {
 			logger.Warn("Failed to parse URL from endpoint", zap.Error(err))
 		}

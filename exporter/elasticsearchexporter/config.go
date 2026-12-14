@@ -305,6 +305,7 @@ func (m MappingMode) String() string {
 var (
 	errConfigEndpointRequired = errors.New("exactly one of [endpoint, endpoints, cloudid] must be specified")
 	errConfigEmptyEndpoint    = errors.New("endpoint must not be empty")
+	errConfigEndpointNotURL   = errors.New("endpoint is not a valid URL")
 )
 
 const defaultElasticsearchEnvName = "ELASTICSEARCH_URL"
@@ -337,7 +338,7 @@ func (cfg *Config) Validate() error {
 	}
 	for _, endpoint := range endpoints {
 		if err := validateEndpoint(endpoint); err != nil {
-			return fmt.Errorf("invalid endpoint %q: %w", endpoint, err)
+			return fmt.Errorf("invalid endpoint %q: %w", redactEndpoint(endpoint), err)
 		}
 	}
 
@@ -441,7 +442,7 @@ func validateEndpoint(endpoint string) error {
 		return errConfigEmptyEndpoint
 	}
 
-	u, err := url.Parse(endpoint)
+	u, err := parseEndpoint(endpoint)
 	if err != nil {
 		return err
 	}
@@ -451,6 +452,36 @@ func validateEndpoint(endpoint string) error {
 		return fmt.Errorf(`invalid scheme %q, expected "http" or "https"`, u.Scheme)
 	}
 	return nil
+}
+
+// redactEndpoint returns endpoint with any credentials embedded in it masked,
+// so that it can be included in logs and error messages.
+//
+// This deliberately does not rely on url.URL.Redacted: the endpoint may not be
+// a valid URL, and url.Parse does not recognize the userinfo of every endpoint
+// it accepts (e.g. when the password contains an unescaped "/").
+func redactEndpoint(endpoint string) string {
+	at := strings.LastIndexByte(endpoint, '@')
+	if at < 0 {
+		return endpoint
+	}
+	// Keep the scheme, if there is one, and everything after the credentials.
+	scheme, _, ok := strings.Cut(endpoint[:at], "://")
+	if !ok || strings.ContainsAny(scheme, ":/") {
+		return "xxxxx" + endpoint[at:]
+	}
+	return scheme + "://xxxxx" + endpoint[at:]
+}
+
+// parseEndpoint parses endpoint like url.Parse. Errors returned by url.Parse
+// quote their input, in whole and in part, so the error for an endpoint that
+// may have credentials embedded in it is replaced by one that does not.
+func parseEndpoint(endpoint string) (*url.URL, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil && redactEndpoint(endpoint) != endpoint {
+		return nil, errConfigEndpointNotURL
+	}
+	return u, err
 }
 
 // Based on "addrFromCloudID" in go-elasticsearch.
