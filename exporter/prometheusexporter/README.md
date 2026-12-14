@@ -36,7 +36,7 @@ The following settings are optional:
 - `const_labels` (no default): Key/value pairs added as constant labels to every exported metric except `target_info`.
 - `namespace` (no default): Prefix prepended to exported metric names (including `target_info`, as `<namespace>_target_info`).
 - `send_timestamps` (default = `false`): If `true`, includes the underlying datapoint timestamp in the scrape response (does not apply to `target_info`).
-- `metric_expiration` (default = `5m`): How long metrics and metric family metadata remain exposed without updates before expiring from memory.
+- `metric_expiration` (default = `5m`): How long metrics and metric family metadata remain exposed without updates before expiring from memory. Must be greater than `0`.
 - `resource_constant_labels`: Copies matching resource attributes onto exported metrics as constant labels. Takes precedence over `resource_to_telemetry_conversion` and cannot be configured alongside it. Does not support `enabled` or `exclude_service_attributes`.
   - `included`: Wildcard patterns (`*`, `?`, such as `service*` or `k8s.pod.*`) of resource attribute keys to include. When empty and `excluded` is set, all non-excluded resource attributes are included.
   - `excluded`: Wildcard patterns (`*`, `?`) of resource attribute keys to exclude, overriding `included`.
