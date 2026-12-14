@@ -193,7 +193,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: ./.github/workflows/build-and-test-arm.yml
+    uses: $/.github/workflows/build-and-test-arm.yml
     with:
       matrix: ${{ needs.ci-scope.outputs.matrix }}
 
@@ -203,7 +203,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: ./.github/workflows/build-and-test-windows.yml
+    uses: $/.github/workflows/build-and-test-windows.yml
     with:
       matrix: ${{ needs.ci-scope.outputs.matrix }}
 

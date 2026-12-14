@@ -30,6 +30,6 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: ./.github/workflows/build-and-test-windows.yml
+    uses: $/.github/workflows/build-and-test-windows.yml
     with:
       matrix: ${{ needs.full-matrix.outputs.matrix }}
