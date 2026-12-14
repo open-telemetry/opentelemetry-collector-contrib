@@ -268,7 +268,7 @@ func (kr *k8sobjectsreceiver) Start(ctx context.Context, host component.Host) er
 				cctx, cancel := context.WithCancel(ctx)
 				var registry *informer.FactoryRegistry
 				if metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.IsEnabled() {
-					registry = informer.NewFactoryRegistry(kr.client, 0, kr.registryOpts...)
+					registry = informer.NewFactoryRegistry(kr.client, kr.config.WatchSyncPeriod, kr.registryOpts...)
 				}
 				kr.mu.Lock()
 				if kr.stopped {
@@ -300,7 +300,7 @@ func (kr *k8sobjectsreceiver) Start(ctx context.Context, host component.Host) er
 		cctx, cancel := context.WithCancel(ctx)
 		var registry *informer.FactoryRegistry
 		if metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.IsEnabled() {
-			registry = informer.NewFactoryRegistry(kr.client, 0, kr.registryOpts...)
+			registry = informer.NewFactoryRegistry(kr.client, kr.config.WatchSyncPeriod, kr.registryOpts...)
 		}
 		kr.mu.Lock()
 		kr.cancel = cancel

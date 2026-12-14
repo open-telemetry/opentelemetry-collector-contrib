@@ -911,6 +911,51 @@ func TestCacheSyncTimeoutFailsStart(t *testing.T) {
 	assert.Contains(t, err.Error(), "pods")
 }
 
+func TestWatchSyncPeriodReemitsUnchangedObjects(t *testing.T) {
+	enableInformerObserver(t)
+
+	mockClient := newMockDynamicClient()
+	mockClient.createPods(generatePod("pod1", "default", map[string]any{"environment": "production"}, "1"))
+
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = mockClient.getMockDynamicClient
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.ErrorMode = PropagateError
+	rCfg.WatchSyncPeriod = time.Second
+	rCfg.Objects = []*K8sObjectsConfig{
+		{Name: "pods", Mode: k8sinventory.WatchMode, Namespaces: []string{"default"}},
+	}
+	require.NoError(t, rCfg.Validate())
+
+	sink := new(consumertest.LogsSink)
+	r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, sink)
+	require.NoError(t, err)
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { assert.NoError(t, r.Shutdown(t.Context())) })
+
+	// include_initial_state is false and the pod never changes, so every record is a resync.
+	require.Eventually(t, func() bool {
+		return sink.LogRecordCount() >= 2
+	}, 10*time.Second, 50*time.Millisecond, "expected the unchanged pod to be re-emitted on every resync")
+
+	for _, logs := range sink.AllLogs() {
+		records := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+		for i := 0; i < records.Len(); i++ {
+			body := records.At(i).Body().Map()
+			eventType, ok := body.Get("type")
+			require.True(t, ok)
+			assert.Equal(t, string(apiWatch.Modified), eventType.Str())
+			object, ok := body.Get("object")
+			require.True(t, ok)
+			metadataVal, ok := object.Map().Get("metadata")
+			require.True(t, ok)
+			rv, ok := metadataVal.Map().Get("resourceVersion")
+			require.True(t, ok)
+			assert.Equal(t, "1", rv.Str())
+		}
+	}
+}
+
 func TestSharedInformerFactoryDedupesListAndWatch(t *testing.T) {
 	enableInformerObserver(t)
 

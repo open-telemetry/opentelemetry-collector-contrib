@@ -4,10 +4,13 @@
 package elasticsearchexporter
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -4241,37 +4244,22 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		batchCfg.MinSize = 100 // big enough to accommodate all requests
 		batchCfg.MaxSize = 1000
 	}
-	setupTestHost := func(t *testing.T) (component.Host, *bulkRecorder) {
+	// assertMetadataPropagated asserts that every bulk request was sent with
+	// the expected client metadata in its context.
+	assertMetadataPropagated := func(t *testing.T, partitions *partitionRecorder, expected client.Metadata) {
 		t.Helper()
 
-		rec := newBulkRecorder()
-		server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
-			rec.Record(docs)
-			return itemsAllOK(docs)
-		})
-		esURL, err := url.Parse(server.URL)
-		require.NoError(t, err)
-		return &mockHost{
-			extensions: map[component.ID]component.Component{
-				testCtxKey: newMockAuthClient(func(req *http.Request) (*http.Response, error) {
-					if req.URL.Path != "/" {
-						info := client.FromContext(req.Context())
-						for k := range metadata.Keys() {
-							assert.Equal(t, metadata.Get(k), info.Metadata.Get(k))
-						}
-					}
-					req.Clone(req.Context())
-					req.URL.Host = esURL.Host
-					req.URL.Scheme = esURL.Scheme
-					req.Host = ""
-					return http.DefaultTransport.RoundTrip(req)
-				}),
-			},
-		}, rec
+		bulks := partitions.Bulks()
+		require.NotEmpty(t, bulks)
+		for _, bulk := range bulks {
+			for k := range expected.Keys() {
+				assert.Equal(t, expected.Get(k), bulk.metadata.Get(k))
+			}
+		}
 	}
 
 	t.Run("metrics", func(t *testing.T) {
-		testHost, rec := setupTestHost(t)
+		testHost, partitions, rec := newPartitioningTestHost(t, testCtxKey)
 		exporter := newUnstartedTestMetricsExporter(t, "https://ignored", configSetupFn)
 		require.NoError(t, exporter.Start(t.Context(), testHost))
 		defer func() {
@@ -4293,10 +4281,11 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		sendMetrics("foo.bar.1")
 		sendMetrics("foo.bar.2")
 		rec.WaitItems(1) // both metric should be within a single doc grouped together
+		assertMetadataPropagated(t, partitions, metadata)
 	})
 
 	t.Run("logs", func(t *testing.T) {
-		testHost, rec := setupTestHost(t)
+		testHost, partitions, rec := newPartitioningTestHost(t, testCtxKey)
 		exporter := newUnstartedTestLogsExporter(t, "https://ignored", configSetupFn)
 		require.NoError(t, exporter.Start(t.Context(), testHost))
 		defer func() {
@@ -4317,10 +4306,11 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		sendLogs("log.1")
 		sendLogs("log.2")
 		rec.WaitItems(2) // 2 log documents are expected
+		assertMetadataPropagated(t, partitions, metadata)
 	})
 
 	t.Run("traces", func(t *testing.T) {
-		testHost, rec := setupTestHost(t)
+		testHost, partitions, rec := newPartitioningTestHost(t, testCtxKey)
 		exporter := newUnstartedTestTracesExporter(t, "https://ignored", configSetupFn)
 		require.NoError(t, exporter.Start(t.Context(), testHost))
 		defer func() {
@@ -4341,10 +4331,11 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		sendTraces("span.1")
 		sendTraces("span.2")
 		rec.WaitItems(2) // 2 span documents are expected
+		assertMetadataPropagated(t, partitions, metadata)
 	})
 
 	t.Run("profiles/ecs", func(t *testing.T) {
-		testHost, rec := setupTestHost(t)
+		testHost, partitions, rec := newPartitioningTestHost(t, testCtxKey)
 		exporter := newUnstartedTestProfilesExporter(t, "https://ignored", configSetupFn, func(cfg *Config) {
 			cfg.MetadataKeys = append(cfg.MetadataKeys, "x-elastic-mapping-mode")
 		})
@@ -4367,10 +4358,11 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		sendProfiles()
 		sendProfiles()
 		rec.WaitItems(5) // 5 profile documents: StackTrace + Event + UnsymbolizedLeafFrame + UnsymbolizedExecutable (call 1) + Event (call 2)
+		assertMetadataPropagated(t, partitions, ecsMetadata)
 	})
 
 	t.Run("profiles/otel", func(t *testing.T) {
-		testHost, rec := setupTestHost(t)
+		testHost, partitions, rec := newPartitioningTestHost(t, testCtxKey)
 		exporter := newUnstartedTestProfilesExporter(t, "https://ignored", configSetupFn, func(cfg *Config) {
 			cfg.MetadataKeys = append(cfg.MetadataKeys, "x-elastic-mapping-mode")
 		})
@@ -4393,7 +4385,286 @@ func TestExporterSendingQueueContextPropogation(t *testing.T) {
 		sendProfiles()
 		sendProfiles()
 		rec.WaitItems(4) // 4 profile documents: StackTrace + Event + Host (call 1) + Event (call 2); StackTrace and Host deduped by LRU
+		assertMetadataPropagated(t, partitions, otelMetadata)
 	})
+}
+
+// partitionedBulk is a bulk request as seen by the HTTP client transport,
+// together with the client metadata of the context it was sent with.
+type partitionedBulk struct {
+	metadata client.Metadata
+	items    []itemRequest
+}
+
+// partitionRecorder records every bulk request sent by the exporter together
+// with the client metadata found in the request context. It is installed as
+// an auth extension, so that it observes the same context as a real
+// authenticator would.
+type partitionRecorder struct {
+	mu    sync.Mutex
+	bulks []partitionedBulk
+}
+
+// record records a bulk request with the given body. It is called from the
+// HTTP client transport, so it returns an error instead of failing the test.
+func (r *partitionRecorder) record(req *http.Request, body []byte) error {
+	var reader io.Reader = bytes.NewReader(body)
+	if req.Header.Get("Content-Encoding") == "gzip" {
+		gzipReader, err := gzip.NewReader(reader)
+		if err != nil {
+			return fmt.Errorf("failed to decompress bulk request: %w", err)
+		}
+		defer gzipReader.Close()
+		reader = gzipReader
+	}
+
+	var items []itemRequest
+	dec := json.NewDecoder(reader)
+	for dec.More() {
+		var action, doc json.RawMessage
+		if err := dec.Decode(&action); err != nil {
+			return fmt.Errorf("failed to decode bulk action: %w", err)
+		}
+		if err := dec.Decode(&doc); err != nil {
+			return fmt.Errorf("failed to decode bulk document: %w", err)
+		}
+		items = append(items, itemRequest{Action: action, Document: doc})
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.bulks = append(r.bulks, partitionedBulk{
+		metadata: client.FromContext(req.Context()).Metadata,
+		items:    items,
+	})
+	return nil
+}
+
+func (r *partitionRecorder) Bulks() []partitionedBulk {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.bulks)
+}
+
+// newPartitioningTestHost returns a host with an auth extension registered
+// under authID. The extension records all bulk requests in the returned
+// partitionRecorder and forwards them to a test Elasticsearch server. The
+// returned bulkRecorder can be used to wait for documents to be indexed.
+func newPartitioningTestHost(t *testing.T, authID component.ID) (component.Host, *partitionRecorder, *bulkRecorder) {
+	t.Helper()
+
+	rec := newBulkRecorder()
+	server := newESTestServer(t, func(docs []itemRequest) ([]itemResponse, error) {
+		rec.Record(docs)
+		return itemsAllOK(docs)
+	})
+	esURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
+
+	partitions := &partitionRecorder{}
+	host := &mockHost{
+		extensions: map[component.ID]component.Component{
+			authID: newMockAuthClient(func(req *http.Request) (*http.Response, error) {
+				out := req.Clone(req.Context())
+				out.URL.Host = esURL.Host
+				out.URL.Scheme = esURL.Scheme
+				out.Host = ""
+				if req.URL.Path == "/_bulk" {
+					body, err := io.ReadAll(req.Body)
+					if err != nil {
+						return nil, err
+					}
+					if err := partitions.record(req, body); err != nil {
+						return nil, err
+					}
+					out.Body = io.NopCloser(bytes.NewReader(body))
+				}
+				return http.DefaultTransport.RoundTrip(out)
+			}),
+		},
+	}
+	return host, partitions, rec
+}
+
+// TestExporterPartitioning verifies that requests are partitioned by the
+// configured metadata keys: documents received with different values of a
+// partitioning key must never be sent in the same bulk request, documents
+// with the same values are batched together, and each bulk request is sent
+// with the client metadata of its partition.
+func TestExporterPartitioning(t *testing.T) {
+	const (
+		docsPerTenant = 4
+		tenantA       = "tenant-a"
+		tenantB       = "tenant-b"
+	)
+	tenants := []string{tenantA, tenantB}
+	authID := component.NewID(component.MustNewType("partitiontest"))
+
+	// docTenant returns the value of the "tenant" resource attribute of an
+	// encoded document, and the mapping mode that the document was encoded with.
+	docTenant := func(doc []byte) (tenant, mappingMode string) {
+		if v := gjson.GetBytes(doc, "resource.attributes.tenant"); v.Exists() {
+			return v.Str, "otel"
+		}
+		return gjson.GetBytes(doc, "tenant").Str, "ecs"
+	}
+
+	type signal struct {
+		name string
+		// start creates and starts an exporter, and returns a function that
+		// sends a single document that belongs to the given tenant.
+		start func(t *testing.T, host component.Host, cfgFn func(*Config)) func(ctx context.Context, tenant string)
+	}
+	signals := []signal{{
+		name: "logs",
+		start: func(t *testing.T, host component.Host, cfgFn func(*Config)) func(context.Context, string) {
+			exporter := newUnstartedTestLogsExporter(t, "https://ignored", cfgFn)
+			require.NoError(t, exporter.Start(t.Context(), host))
+			t.Cleanup(func() {
+				require.NoError(t, exporter.Shutdown(context.WithoutCancel(t.Context())))
+			})
+			return func(ctx context.Context, tenant string) {
+				logs := plog.NewLogs()
+				resourceLogs := logs.ResourceLogs().AppendEmpty()
+				resourceLogs.Resource().Attributes().PutStr("tenant", tenant)
+				resourceLogs.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr("log of " + tenant)
+				mustSendLogsWithCtx(ctx, t, exporter, logs)
+			}
+		},
+	}, {
+		name: "traces",
+		start: func(t *testing.T, host component.Host, cfgFn func(*Config)) func(context.Context, string) {
+			exporter := newUnstartedTestTracesExporter(t, "https://ignored", cfgFn)
+			require.NoError(t, exporter.Start(t.Context(), host))
+			t.Cleanup(func() {
+				require.NoError(t, exporter.Shutdown(context.WithoutCancel(t.Context())))
+			})
+			return func(ctx context.Context, tenant string) {
+				traces := ptrace.NewTraces()
+				resourceSpans := traces.ResourceSpans().AppendEmpty()
+				resourceSpans.Resource().Attributes().PutStr("tenant", tenant)
+				resourceSpans.ScopeSpans().AppendEmpty().Spans().AppendEmpty().SetName("span of " + tenant)
+				mustSendTracesWithCtx(ctx, t, exporter, traces)
+			}
+		},
+	}}
+
+	testcases := []struct {
+		name         string
+		metadataKeys []string
+		// mappingModes holds the value of the X-Elastic-Mapping-Mode client
+		// metadata sent by each tenant. No value is sent if empty.
+		mappingModes map[string]string
+		// minSize is the minimum batch size in documents. A batch is flushed
+		// as soon as it has this many documents.
+		minSize int64
+		// expectedBulksPerTenant is the number of bulk requests that each
+		// tenant's documents are expected to be sent in.
+		expectedBulksPerTenant int
+		// expectedMappingModes holds the mapping mode that each tenant's
+		// documents are expected to be encoded with.
+		expectedMappingModes map[string]string
+	}{{
+		// All documents of a tenant are merged into a single bulk request.
+		name:                   "batched",
+		metadataKeys:           []string{"tenant"},
+		minSize:                docsPerTenant,
+		expectedBulksPerTenant: 1,
+		expectedMappingModes:   map[string]string{tenantA: "otel", tenantB: "otel"},
+	}, {
+		// Every document is flushed on its own, without any merging.
+		name:                   "not_batched",
+		metadataKeys:           []string{"tenant"},
+		minSize:                1,
+		expectedBulksPerTenant: docsPerTenant,
+		expectedMappingModes:   map[string]string{tenantA: "otel", tenantB: "otel"},
+	}, {
+		// The mapping mode is one of the partitioning keys, so it is kept
+		// when the contexts of batched requests are merged.
+		name:                   "batched_with_mapping_mode_in_metadata_keys",
+		metadataKeys:           []string{"tenant", "x-elastic-mapping-mode"},
+		mappingModes:           map[string]string{tenantA: "ecs", tenantB: "otel"},
+		minSize:                docsPerTenant,
+		expectedBulksPerTenant: 1,
+		expectedMappingModes:   map[string]string{tenantA: "ecs", tenantB: "otel"},
+	}, {
+		// The mapping mode is not one of the partitioning keys. The context
+		// of a request that is not merged with other requests is not changed,
+		// so the mapping mode is still honored. Merged requests are not
+		// covered here: only the partitioning keys are guaranteed to be
+		// propagated when requests are batched together.
+		name:                   "not_batched_with_mapping_mode_not_in_metadata_keys",
+		metadataKeys:           []string{"tenant"},
+		mappingModes:           map[string]string{tenantA: "ecs", tenantB: "otel"},
+		minSize:                1,
+		expectedBulksPerTenant: docsPerTenant,
+		expectedMappingModes:   map[string]string{tenantA: "ecs", tenantB: "otel"},
+	}}
+
+	for _, sig := range signals {
+		t.Run(sig.name, func(t *testing.T) {
+			for _, tc := range testcases {
+				t.Run(tc.name, func(t *testing.T) {
+					host, partitions, rec := newPartitioningTestHost(t, authID)
+					send := sig.start(t, host, func(cfg *Config) {
+						cfg.MetadataKeys = tc.metadataKeys
+						cfg.ClientConfig.Auth = configoptional.Some(configauth.Config{AuthenticatorID: authID})
+						cfg.Mapping.AllowedModes = []string{"ecs", "otel"}
+
+						cfg.QueueBatchConfig.Get().WaitForResult = false
+						cfg.QueueBatchConfig.Get().BlockOnOverflow = true
+						cfg.QueueBatchConfig.Get().QueueSize = 100 // big enough to accommodate all requests
+						batchCfg := cfg.QueueBatchConfig.Get().Batch.GetOrInsertDefault()
+						batchCfg.Sizer = exporterhelper.RequestSizerTypeItems
+						batchCfg.MinSize = tc.minSize
+						batchCfg.MaxSize = 1000
+						// Batches must be flushed only when they reach the minimum
+						// size, so that the number of bulk requests is deterministic.
+						batchCfg.FlushTimeout = time.Hour
+					})
+
+					// Interleave the tenants, so that documents of different tenants
+					// would end up in the same batch if they were not partitioned.
+					for range docsPerTenant {
+						for _, tenant := range tenants {
+							md := map[string][]string{"tenant": {tenant}}
+							if mode := tc.mappingModes[tenant]; mode != "" {
+								md["X-Elastic-Mapping-Mode"] = []string{mode}
+							}
+							ctx := client.NewContext(t.Context(), client.Info{Metadata: client.NewMetadata(md)})
+							send(ctx, tenant)
+						}
+					}
+					rec.WaitItems(docsPerTenant * len(tenants))
+
+					docsByTenant := make(map[string]int)
+					bulksByTenant := make(map[string]int)
+					for _, bulk := range partitions.Bulks() {
+						// The bulk request must be sent with the client metadata of its partition.
+						require.Len(t, bulk.metadata.Get("tenant"), 1)
+						tenant := bulk.metadata.Get("tenant")[0]
+						bulksByTenant[tenant]++
+
+						// The bulk request must only contain documents of its partition.
+						require.NotEmpty(t, bulk.items)
+						for _, item := range bulk.items {
+							itemTenant, mappingMode := docTenant(item.Document)
+							assert.Equal(t, tenant, itemTenant, "document of another tenant in bulk request: %s", item.Document)
+							assert.Equal(t, tc.expectedMappingModes[tenant], mappingMode, "unexpected mapping mode: %s", item.Document)
+							docsByTenant[itemTenant]++
+						}
+					}
+
+					for _, tenant := range tenants {
+						assert.Equal(t, docsPerTenant, docsByTenant[tenant], "documents of %s", tenant)
+						assert.Equal(t, tc.expectedBulksPerTenant, bulksByTenant[tenant], "bulk requests of %s", tenant)
+					}
+					assert.Len(t, docsByTenant, len(tenants))
+					assert.Len(t, bulksByTenant, len(tenants))
+				})
+			}
+		})
+	}
 }
 
 func newTestTracesExporter(t *testing.T, url string, fns ...func(*Config)) exporter.Traces {

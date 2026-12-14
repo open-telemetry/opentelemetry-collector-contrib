@@ -238,7 +238,7 @@ processors:
 
 ### GCP Metadata
 
-Uses the [Google Cloud Client Libraries for Go](https://github.com/googleapis/google-cloud-go)
+Uses [go.opentelemetry.io/contrib/detectors/gcp](https://pkg.go.dev/go.opentelemetry.io/contrib/detectors/gcp)
 to read resource information from the [metadata server](https://cloud.google.com/compute/docs/storing-retrieving-metadata) and environment variables to detect which GCP platform the
 application is running on, and detect the appropriate attributes for that platform. Regardless
 of the GCP platform the application is running on, use the gcp detector:
@@ -252,6 +252,10 @@ is enabled (the default). This requires the runtime identity to have the
 `compute.instances.get` permission (covered by `roles/compute.viewer`); without it, the
 attribute is skipped and the failure is logged. To avoid the API call entirely, disable
 the attribute with `resource_attributes: { host.type: { enabled: false } }`.
+
+On Bare Metal Solution (BMS), the instance ID is reported as `host.name` by default. Enable
+the `processor.resourcedetection.gcp.bmsHostID` feature gate to report it as `host.id`
+instead, matching the upstream Go SDK detector.
 
 Example:
 
@@ -269,6 +273,8 @@ processors:
         - ^label.*$
 ```
 
+> **Note**: When [`fail_on_missing_metadata`](#using-the-fail_on_missing_metadata-parameter) is `true`, this detector returns an error if the collector is not running on GCP or required GCP metadata cannot be retrieved; fallible attributes (GKE `host.name`, GKE `host.type`, and GCE instance labels) remain best-effort. When `false` (default), failures are logged and an empty or partial resource is returned.
+
 The list of the populated resource attributes can be found at [GCP Detector Resource Attributes](./internal/gcp/documentation.md).
 
 #### GCE Metadata
@@ -280,7 +286,7 @@ The list of the populated resource attributes can be found at [GCP Detector Reso
     * cloud.availability_zone (e.g. us-central1-c)
     * host.id (instance id)
     * host.name (instance name)
-    * host.type (machine type)
+    * host.type (machine type, e.g. e2-standard-2)
     * (optional) gcp.gce.instance.hostname
     * (optional) gcp.gce.instance.name
 
@@ -302,6 +308,7 @@ The list of the populated resource attributes can be found at [GCP Detector Reso
     * cloud.platform ("gcp_cloud_run")
     * cloud.account.id (project id)
     * cloud.region (e.g. "us-central1")
+    * cloud.resource_id (e.g. "//run.googleapis.com/projects/my-project/locations/us-central1/services/my-service")
     * faas.instance (instance id)
     * faas.name (service name)
     * faas.version (service revision)
@@ -312,10 +319,11 @@ The list of the populated resource attributes can be found at [GCP Detector Reso
     * cloud.platform ("gcp_cloud_run")
     * cloud.account.id (project id)
     * cloud.region (e.g. "us-central1")
+    * cloud.resource_id (e.g. "//run.googleapis.com/projects/my-project/locations/us-central1/jobs/my-job")
     * faas.instance (instance id)
     * faas.name (service name)
     * gcp.cloud_run.job.execution ("my-service-ajg89")
-    * gcp.cloud_run.job.task_index ("0")
+    * gcp.cloud_run.job.task_index (0)
 
 #### Cloud Run Worker Pools Metadata
 
@@ -323,16 +331,30 @@ The list of the populated resource attributes can be found at [GCP Detector Reso
     * cloud.platform ("gcp_cloud_run")
     * cloud.account.id (project id)
     * cloud.region (e.g. "us-central1")
+    * cloud.resource_id (e.g. "//run.googleapis.com/projects/my-project/locations/us-central1/workerPools/my-worker-pool")
     * faas.instance (instance id)
     * faas.name (worker pool name)
     * faas.version (worker pool revision)
 
+#### Cloud Run Instances Metadata
+
+    * cloud.provider ("gcp")
+    * cloud.platform ("gcp_cloud_run")
+    * cloud.account.id (project id)
+    * cloud.region (e.g. "us-central1")
+    * cloud.resource_id (e.g. "//run.googleapis.com/projects/my-project/locations/us-central1/instances/my-instance")
+    * faas.instance (instance id)
+    * faas.name (instance name)
+
 #### Google Cloud Functions Metadata
+
+Cloud Functions 1st gen reports the attributes below. Cloud Functions 2nd gen (Cloud Run functions) sets `K_CONFIGURATION` and is reported as [Google Cloud Run Services Metadata](#google-cloud-run-services-metadata).
 
     * cloud.provider ("gcp")
     * cloud.platform ("gcp_cloud_functions")
     * cloud.account.id (project id)
     * cloud.region (e.g. "us-central1")
+    * cloud.resource_id (e.g. "//cloudfunctions.googleapis.com/projects/my-project/locations/us-central1/functions/my-function")
     * faas.instance (instance id)
     * faas.name (function name)
     * faas.version (function version)
@@ -347,6 +369,14 @@ The list of the populated resource attributes can be found at [GCP Detector Reso
     * faas.instance (instance id)
     * faas.name (service name)
     * faas.version (service version)
+
+#### Bare Metal Solution Metadata
+
+    * cloud.provider ("gcp")
+    * cloud.platform ("gcp_bare_metal_solution")
+    * cloud.account.id (project id)
+    * cloud.region (e.g. "us-central1")
+    * host.name (instance id; reported as `host.id` when `processor.resourcedetection.gcp.bmsHostID` is enabled)
 
 ### AWS EC2
 
@@ -1511,6 +1541,62 @@ For the latest benchmark results, see the [GitHub Actions workflow runs](https:/
 ## Internal Telemetry
 
 The processor emits internal telemetry to observe resource detection. For the complete list of metrics and their attributes, see the [Internal Telemetry documentation](./documentation.md#internal-telemetry).
+
+## Detecting `host.id`
+
+The [`host.id` semantic convention](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/resource/host.md)
+defines a priority order for its value. To follow this order, use either the default detection or a
+manual configuration.
+
+> **Note**: `k8s_api` requires the `K8S_NODE_NAME` environment variable and the permissions listed in [K8S API Metadata](#k8s-api-metadata).
+
+> **Note**: `eks` requires the `K8S_NODE_NAME` environment variable set as described in [Node Name Env Variable](#node-name-env-variable).
+
+> **Note**: Both configurations detect the host the Collector runs on, so do not use them in gateways. In a gateway,
+> telemetry from other hosts that has no `host.id` would get the gateway's own `host.id`.
+
+Known limitations:
+
+* Outside of a cloud, the cloud detectors wait for their metadata endpoints, which can delay startup
+  by up to `timeout`.
+* The `system` detector is not included, as it reads the container's machine ID when running in a container. Therefore,
+  `host.id` is not detected outside of a cloud or Kubernetes.
+
+### Default detection
+
+When the `processor.resource_detection.DetectHostIDByDefault` feature gate is enabled and the processor is not
+configured (`resource_detection:` without any settings), it detects `host.id` following the [`host.id` semantic convention](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/resource/host.md)
+priority order instead of only running the `env` detector:
+
+* It runs the `env`, `eks`, `ec2`, `azure`, `gcp` and `k8s_api` detectors, in this order, skipping
+  detectors that are not compiled into the binary. The first detector to set an attribute wins.
+* If `OTEL_RESOURCE_ATTRIBUTES` contains `host.id`, only the `env` detector runs.
+* These detectors (except for `env`) only emit `host.id`, `cloud.provider` and `cloud.platform` attributes.
+* The detected attributes do not override existing ones, as with `override: false`.
+
+Configuring any setting disables default detection. To customize the processor or the detectors, start from the
+[manual configuration](#manual-configuration) below.
+
+### Manual configuration
+
+Unlike default detection, this configuration also emits the other resource attributes the detectors enable by default.
+
+```yaml
+processors:
+  resource_detection:
+    detectors: [env, eks, ec2, azure, gcp, k8s_api]
+    override: false  # do not overwrite incoming host.id
+    fail_on_missing_metadata: false  # return no attributes instead of failing outside the detector's platform
+    eks:
+      node_from_env_var: K8S_NODE_NAME
+      resource_attributes:
+        host.id:
+          enabled: true
+    k8s_api:
+      resource_attributes:
+        host.id:
+          enabled: true
+```
 
 ## Ordering
 
