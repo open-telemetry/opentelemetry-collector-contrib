@@ -48,6 +48,8 @@ Only one credential source is allowed per mode: `secret_provider` cannot be comb
 
 If both `htpasswd` and `client_auth` are configured, the extension will throw an error.
 
+The content of `htpasswd.file`, `htpasswd.inline` and the `htpasswd.secret_provider` value uses the [htpasswd file format](https://httpd.apache.org/docs/2.4/programs/htpasswd.html) of Apache httpd.
+
 ### Secret Provider
 
 The `secret_provider` option delegates credential management to a separate extension that implements the `SecretProvider` interface (`GetSecret` + `OnChange`). This allows credentials to be fetched from external systems and automatically rotated without restarting the collector.
