@@ -3317,7 +3317,7 @@ func (s *sqlServerScraperHelper) recordDatabaseQueryTextAndPlan(ctx context.Cont
 
 		databaseNameVal := row[databaseName]
 
-		var fullQueryTextVal, dbSQLCommentsVal, nrServiceGUIDVal, dbQueryTextNormalizedHashVal string
+		var fullQueryTextVal, dbSQLCommentsVal, nrServiceGUIDVal string
 		if s.config.TopQueryCollection.CollectFullQueryText {
 			rawFullText := row[fullQueryText]
 			if rawFullText != "" {
@@ -3331,10 +3331,13 @@ func (s *sqlServerScraperHelper) recordDatabaseQueryTextAndPlan(ctx context.Cont
 					s.logger.Error(fmt.Sprintf("failed to obfuscate full SQL text: %v", err))
 				} else {
 					fullQueryTextVal = obfuscated
-					_, dbQueryTextNormalizedHashVal = sqlnormalizer.NormalizeSQLAndHash(obfuscated)
 				}
 			}
 		}
+		// db.query.text.normalized.hash is built from the statement text only, so every record gets one whether or
+		// not collect_full_query_text is on. The full text above is used for db.query.full_text and the comment
+		// tags, never for the hash.
+		dbQueryTextNormalizedHashVal := s.statementTextHash(row[queryText])
 
 		var cached bool
 
@@ -3738,7 +3741,7 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 			continue
 		}
 
-		var fullQueryTextVal, dbSQLCommentsVal, nrServiceGUIDVal, dbQueryTextNormalizedHashVal string
+		var fullQueryTextVal, dbSQLCommentsVal, nrServiceGUIDVal string
 		if s.config.QuerySample.CollectFullQueryText {
 			rawFullText := row[fullQueryTextCol]
 			if rawFullText != "" {
@@ -3752,10 +3755,13 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 					s.logger.Error(fmt.Sprintf("failed to obfuscate full SQL text: %v", err))
 				} else {
 					fullQueryTextVal = obfuscated
-					_, dbQueryTextNormalizedHashVal = sqlnormalizer.NormalizeSQLAndHash(obfuscated)
 				}
 			}
 		}
+		// db.query.text.normalized.hash is built from the statement text only, so every record gets one whether or
+		// not collect_full_query_text is on. The full text above is used for db.query.full_text and the comment
+		// tags, never for the hash.
+		dbQueryTextNormalizedHashVal := s.statementTextHash(row[statementText])
 
 		networkPeerAddressVal := row[clientAddress]
 		networkPeerPortVal := s.retrieveValue(row, clientPort, &errs, retrieveInt).(int64)
@@ -3850,4 +3856,39 @@ func (s *sqlServerScraperHelper) recordDatabaseSampleQuery(ctx context.Context) 
 		}
 	}
 	return resources, errors.Join(partialErr, errors.Join(errs...))
+}
+
+// statementTextHash returns db.query.text.normalized.hash for one statement, as an MD5 string.
+//
+// Steps:
+//  1. Obfuscate the raw statement with the same settings as the full query text. This replaces literals with
+//     placeholders and replaces any comment with "?". It does not use the db.query.text obfuscation, because that
+//     strips aliases (AS x) and APM keeps them, so the hashes would differ for every query with an alias.
+//  2. Normalize and hash the result (normalizedQueryTextHash). That step uppercases, removes whitespace, drops
+//     every "?" and takes the MD5, so a leading comment such as an APM tag does not change the hash.
+//
+// The statement is the SUBSTRING of the batch between the statement offsets, so a statement that is one of
+// several in a batch is hashed on its own. APM hashes the whole SQL string it sent, so such a statement can
+// differ from APM. It returns an empty string when the statement is empty or cannot be obfuscated (the failure
+// is logged).
+func (s *sqlServerScraperHelper) statementTextHash(rawStatement string) string {
+	if strings.TrimSpace(rawStatement) == "" {
+		return ""
+	}
+	obfuscated, err := s.obfuscator.obfuscateFullSQLString(rawStatement, 0, 0)
+	if err != nil {
+		s.logger.Warn("failed to obfuscate SQL statement for the normalized hash", zap.Error(err))
+		return ""
+	}
+	return normalizedQueryTextHash(obfuscated)
+}
+
+// normalizedQueryTextHash returns the MD5 hash of the normalized, already obfuscated SQL text.
+// It returns an empty string when the text is empty or normalizes to nothing.
+func normalizedQueryTextHash(obfuscatedSQL string) string {
+	if obfuscatedSQL == "" {
+		return ""
+	}
+	_, hash := sqlnormalizer.NormalizeSQLAndHash(obfuscatedSQL)
+	return hash
 }

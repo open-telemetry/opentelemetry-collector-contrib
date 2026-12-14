@@ -39,6 +39,10 @@ attribute renames made to match upstream.
 
 ### 💡 Enhancements 💡
 
+- `receiver/nrsqlserver`: `db.query.text.normalized.hash` on `db.server.top_query` and
+  `db.server.query_sample` records is now always computed from the statement text, so it is set whether or not
+  `collect_full_query_text` is enabled.
+
 - `receiver/nrsqlserver` (upstream [#50294](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/50294)):
   `db_auth` takes the component ID of an extension that supplies database credentials, such as
   Microsoft Entra / managed identity for Azure SQL, and is mutually exclusive with `password`.

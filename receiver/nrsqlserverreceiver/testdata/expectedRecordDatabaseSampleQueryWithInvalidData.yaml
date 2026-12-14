@@ -57,7 +57,7 @@ resourceLogs:
                   intValue: "0"
               - key: db.query.text.normalized.hash
                 value:
-                  stringValue: ""
+                  stringValue: 7a50c85bd86696ef3ce23b5ba21baf77
               - key: sqlserver.client.app.name
                 value:
                   stringValue: SSMS

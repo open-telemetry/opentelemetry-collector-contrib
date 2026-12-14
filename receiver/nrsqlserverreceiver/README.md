@@ -114,8 +114,9 @@ Setting them at the top level of the receiver config is not supported.
 
 - `collect_full_query_text` (default = `false`): Collect the full SQL batch text (`st.text`) in
   addition to the statement-level substring already captured in `db.query.text`. When enabled,
-  `db.query.full_text` and `db.query.text.normalized.hash` are populated on that collection's log
-  records.
+  `db.query.full_text` is populated on that collection's log records. It does not affect
+  `db.query.text.normalized.hash`, which is always computed from the statement text with the same
+  obfuscation as the full text. 
 - `allowed_comment_keys` (default = empty): Keys to extract from the SQL comments preceding the
   statement into `db.query.comment_tags.*`. Only keys listed here are extracted; all other comment
   content is discarded. Requires `collect_full_query_text` to be enabled on the same collection.
@@ -125,8 +126,7 @@ For a statement that does not start at offset 0, the text is the 65,536 characte
 statement end, plus the first 16,384 characters of the batch when the window starts after the batch start. The
 comment tags come from the block comments in the head and in the window, and the last block comment in the window
 appears as a `?` placeholder at the start of `db.query.full_text`. A tag comment outside both, or a last block
-comment more than 65,536 characters before the statement, is not read. The normalized hash does not depend on that
-comment. A statement at offset 0 returns the whole batch, because its normalized hash covers the whole batch. When
+comment more than 65,536 characters before the statement, is not read. A statement at offset 0 returns the whole batch. When
 `collect_full_query_text` is `false`, the query returns no batch text to the receiver; SQL Server still reads it to
 derive the statement text and the procedure name.
 

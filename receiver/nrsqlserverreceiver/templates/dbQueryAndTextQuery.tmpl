@@ -83,7 +83,7 @@ FROM qstats AS qs
 		-- win_start: -1 returns the whole batch text. Otherwise it is the 0-based character
 		-- where the returned window begins, so the text is cut to
 		-- [statement start - @windowChars, statement end]. A statement at offset 0 keeps the
-		-- whole text, because its normalized hash covers the whole batch.
+		-- whole text. The normalized hash does not use this text; it comes from the statement text.
 		CROSS APPLY (
 			SELECT CASE
 				WHEN stats.statement_start_offset > 0

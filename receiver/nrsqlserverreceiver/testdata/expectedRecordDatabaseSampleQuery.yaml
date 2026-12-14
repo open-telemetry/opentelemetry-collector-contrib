@@ -165,7 +165,7 @@ resourceLogs:
                   stringValue: ""
               - key: db.query.text.normalized.hash
                 value:
-                  stringValue: ""
+                  stringValue: 37ba4071b796fbafbb1b918254ff9c4c
             body: {}
             eventName: db.server.query_sample
             spanId: a7ad6a7169203331

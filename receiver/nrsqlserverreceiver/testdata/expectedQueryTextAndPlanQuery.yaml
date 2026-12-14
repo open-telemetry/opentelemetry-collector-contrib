@@ -96,7 +96,7 @@ resourceLogs:
                   stringValue: ""
               - key: db.query.text.normalized.hash
                 value:
-                  stringValue: ""
+                  stringValue: 43a31a15560ffdca4309587af2c45092
             body: {}
             eventName: db.server.top_query
             timeUnixNano: "1787579311340943000"
