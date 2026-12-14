@@ -10,6 +10,7 @@ import (
 )
 
 func FuzzParseRequest(f *testing.F) {
+	parser := newTestRequestParser(f)
 	f.Fuzz(func(t *testing.T, data []byte, headerType uint8) {
 		req, err := http.NewRequest(http.MethodPost, "http://example.com", bytes.NewReader(data))
 		if err != nil {
@@ -21,8 +22,8 @@ func FuzzParseRequest(f *testing.F) {
 		case 1:
 			req.Header.Add("Content-Encoding", "gzip")
 		case 2:
-			req.Header.Add("Content-Encoding", "deflat")
+			req.Header.Add("Content-Encoding", "deflate")
 		}
-		_, _ = ParseRequest(req, DefaultMaxRequestBodySize)
+		_, _ = parser.ParseRequest(req, DefaultMaxRequestBodySize)
 	})
 }
