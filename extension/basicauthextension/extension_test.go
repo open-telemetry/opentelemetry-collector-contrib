@@ -10,15 +10,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tg123/go-htpasswd"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
@@ -99,6 +102,46 @@ func TestBasicAuth_InvalidCredentials(t *testing.T) {
 	require.NoError(t, ext.Start(t.Context(), componenttest.NewNopHost()))
 	_, err = ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic dXNlcm5hbWU6cGFzc3dvcmR4eHg="}})
 	assert.Equal(t, errInvalidCredentials, err)
+}
+
+type countingPasswd struct {
+	calls int
+}
+
+func (c *countingPasswd) MatchesPassword(string) bool {
+	c.calls++
+	return true
+}
+
+func TestBasicAuth_UnknownUser(t *testing.T) {
+	t.Parallel()
+
+	entry := &countingPasswd{}
+	parse := func(string) (htpasswd.EncodedPasswd, error) { return entry, nil }
+	htp, err := htpasswd.NewFromReader(strings.NewReader("username:password"), []htpasswd.PasswdParser{parse}, nil)
+	require.NoError(t, err)
+	m := &htpasswdMatcher{htp: htp, users: []string{"username"}, seed: maphash.MakeSeed()}
+
+	assert.False(t, m.verify("unknown", "password"))
+	assert.Equal(t, 1, entry.calls, "an unknown username must be checked against a known one")
+	assert.True(t, m.verify("username", "password"))
+	assert.Equal(t, 2, entry.calls)
+}
+
+func TestNewHtpasswdMatcher(t *testing.T) {
+	t.Parallel()
+
+	m, err := newHtpasswdMatcher("bob:bob\n\nmalformed\n  alice:old  \nalice:new\ncarol:{SHA}bad\n")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"bob", "alice", "alice"}, m.users)
+	assert.True(t, m.verify("alice", "new"))
+	assert.False(t, m.verify("alice", "old"))
+	assert.False(t, m.verify("carol", "bad"))
+
+	m, err = newHtpasswdMatcher("")
+	require.NoError(t, err)
+	assert.Empty(t, m.users)
+	assert.False(t, m.verify("unknown", "password"))
 }
 
 func TestBasicAuth_NoHeader(t *testing.T) {
