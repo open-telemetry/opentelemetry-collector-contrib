@@ -492,6 +492,7 @@ linters:
           - forbidigo
         path: ^scraper/zookeeperscraper/
         text: (NewScanner)
+      - linters:
           - forcetypeassert
         path: _test\.go
       # Factories receive their own config type.
