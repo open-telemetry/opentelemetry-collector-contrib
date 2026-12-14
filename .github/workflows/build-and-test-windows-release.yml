@@ -3,7 +3,7 @@ name: build-and-test-windows-release
 on:
   push:
     branches:
-      - "releases/**"
+      - "release/**"
 
 permissions:
   contents: read
