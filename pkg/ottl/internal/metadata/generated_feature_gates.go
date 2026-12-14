@@ -14,6 +14,14 @@ var OttlFunctionsEnableLambdaFeatureGate = featuregate.GlobalRegistry().MustRegi
 	featuregate.WithRegisterFromVersion("v0.155.0"),
 )
 
+var PkgOttlContextsEnableExperimentalFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"pkg.ottl.contexts.enableExperimental",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("Allow OTTL statements and conditions to use experimental contexts. When disabled, experimental contexts are rejected."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/26660"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
+)
+
 var PkgOttlEnableDynamicMapKeysFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"pkg.ottl.enableDynamicMapKeys",
 	featuregate.StageAlpha,

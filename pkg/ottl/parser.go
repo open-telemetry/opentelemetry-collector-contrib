@@ -85,6 +85,8 @@ type Parser[K any] struct {
 	enumParser        EnumParser
 	telemetrySettings component.TelemetrySettings
 	pathContextNames  map[string]struct{}
+	// experimentalContext is the name of the context when it is experimental, and empty otherwise.
+	experimentalContext string
 }
 
 // NewParser creates a new Parser
@@ -137,10 +139,40 @@ func WithPathContextNames[K any](contexts []string) Option[K] {
 	}
 }
 
+// WithExperimentalContext marks the parser's context, identified by name, as experimental.
+// Every Parse method of a marked parser rejects its input unless the
+// pkg.ottl.contexts.enableExperimental feature gate is enabled, and logs a warning when it is.
+// Context packages should pass this option from their own NewParser so that every consumer is gated.
+func WithExperimentalContext[K any](name string) Option[K] {
+	return func(p *Parser[K]) {
+		p.experimentalContext = name
+	}
+}
+
+// checkExperimentalContext returns an error when the parser's context is experimental and its
+// feature gate is disabled, and logs a warning when the gate is enabled.
+func (p *Parser[K]) checkExperimentalContext() error {
+	if p.experimentalContext == "" {
+		return nil
+	}
+	gate := metadata.PkgOttlContextsEnableExperimentalFeatureGate
+	if !gate.IsEnabled() {
+		return fmt.Errorf("context %q is experimental and requires the `%s` feature gate to be enabled", p.experimentalContext, gate.ID())
+	}
+	p.telemetrySettings.Logger.Warn(
+		"OTTL configuration uses an experimental context that is not covered by stability guarantees; its name, paths, and behavior may change or be removed",
+		zap.String("context", p.experimentalContext),
+	)
+	return nil
+}
+
 // ParseStatements parses string statements into ottl.Statement objects ready for execution.
 // Returns a slice of statements and a nil error on successful parsing.
 // If parsing fails, returns nil and a joined error containing each error per failed statement.
 func (p *Parser[K]) ParseStatements(statements []string) ([]*Statement[K], error) {
+	if err := p.checkExperimentalContext(); err != nil {
+		return nil, err
+	}
 	parsedStatements := make([]*Statement[K], 0, len(statements))
 	var parseErrs []error
 
@@ -167,6 +199,9 @@ func (p *Parser[K]) ParseStatements(statements []string) ([]*Statement[K], error
 // Returns a Statement and a nil error on successful parsing.
 // If parsing fails, returns nil and an error.
 func (p *Parser[K]) ParseStatement(statement string) (*Statement[K], error) {
+	if err := p.checkExperimentalContext(); err != nil {
+		return nil, err
+	}
 	stmt, experimentalFuncs, err := p.buildStatement(statement)
 	if err != nil {
 		return nil, err
@@ -204,6 +239,9 @@ func (p *Parser[K]) buildStatement(statement string) (*Statement[K], map[string]
 // Returns a slice of Condition and a nil error on successful parsing.
 // If parsing fails, returns nil and an error containing each error per failed condition.
 func (p *Parser[K]) ParseConditions(conditions []string) ([]*Condition[K], error) {
+	if err := p.checkExperimentalContext(); err != nil {
+		return nil, err
+	}
 	parsedConditions := make([]*Condition[K], 0, len(conditions))
 	var parseErrs []error
 
@@ -230,6 +268,9 @@ func (p *Parser[K]) ParseConditions(conditions []string) ([]*Condition[K], error
 // Returns an Condition and a nil error on successful parsing.
 // If parsing fails, returns nil and an error.
 func (p *Parser[K]) ParseCondition(condition string) (*Condition[K], error) {
+	if err := p.checkExperimentalContext(); err != nil {
+		return nil, err
+	}
 	cond, experimentalFuncs, err := p.buildCondition(condition)
 	if err != nil {
 		return nil, err
@@ -641,6 +682,9 @@ func (e *ValueExpression[K]) String() string {
 // Returns a slice of ValueExpression and a nil error on successful parsing.
 // If parsing fails, returns nil and an error containing each error per failed condition.
 func (p *Parser[K]) ParseValueExpressions(expressions []string) ([]*ValueExpression[K], error) {
+	if err := p.checkExperimentalContext(); err != nil {
+		return nil, err
+	}
 	parsedValueExpressions := make([]*ValueExpression[K], 0, len(expressions))
 	var parseErrs []error
 
@@ -666,6 +710,9 @@ func (p *Parser[K]) ParseValueExpressions(expressions []string) ([]*ValueExpress
 // ParseValueExpression parses an expression string into a ValueExpression. The ValueExpression's Eval
 // method can then be used to extract the value from the context of the incoming signal.
 func (p *Parser[K]) ParseValueExpression(raw string) (*ValueExpression[K], error) {
+	if err := p.checkExperimentalContext(); err != nil {
+		return nil, err
+	}
 	valueExpression, experimentalFuncs, err := p.buildValueExpression(raw)
 	if err != nil {
 		return nil, err

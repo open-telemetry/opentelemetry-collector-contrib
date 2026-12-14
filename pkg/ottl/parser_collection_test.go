@@ -945,3 +945,44 @@ func mockParser(t *testing.T, options ...Option[any]) *Parser[any] {
 	require.NoError(t, err)
 	return &ps
 }
+
+func Test_ParserCollection_experimentalContextFeatureGate(t *testing.T) {
+	ps := mockParser(t, WithPathContextNames[any]([]string{"foo"}), WithExperimentalContext[any]("foo"))
+	pc, err := NewParserCollection(
+		componenttest.NewNopTelemetrySettings(),
+		WithParserCollectionContext("foo", ps,
+			WithStatementConverter(newNopParsedStatementsConverter[any]()),
+			WithConditionConverter(newNopParsedConditionsConverter[any]()),
+			WithValueExpressionConverter(newNopParsedValueExpressionsConverter[any]()),
+		),
+	)
+	require.NoError(t, err)
+
+	statements := mockGetter{values: []string{`set(foo.attributes["bar"], "foo")`}}
+	conditions := mockGetter{values: []string{`foo.attributes["bar"] == "foo"`}}
+	expressions := mockGetter{values: []string{`foo.attributes["bar"]`}}
+
+	t.Run("disabled", func(t *testing.T) {
+		defer testutil.SetFeatureGateForTest(t, metadata.PkgOttlContextsEnableExperimentalFeatureGate, false)()
+		wantErr := "context \"foo\" is experimental and requires the `" + metadata.PkgOttlContextsEnableExperimentalFeatureGate.ID() + "` feature gate to be enabled"
+
+		_, err := pc.ParseStatements(statements)
+		assert.ErrorContains(t, err, wantErr)
+		_, err = pc.ParseStatementsWithContext("foo", statements, false)
+		assert.ErrorContains(t, err, wantErr)
+		_, err = pc.ParseConditions(conditions)
+		assert.ErrorContains(t, err, wantErr)
+		_, err = pc.ParseValueExpressions(expressions)
+		assert.ErrorContains(t, err, wantErr)
+	})
+
+	t.Run("enabled", func(t *testing.T) {
+		defer testutil.SetFeatureGateForTest(t, metadata.PkgOttlContextsEnableExperimentalFeatureGate, true)()
+		_, err := pc.ParseStatements(statements)
+		require.NoError(t, err)
+		_, err = pc.ParseConditions(conditions)
+		require.NoError(t, err)
+		_, err = pc.ParseValueExpressions(expressions)
+		require.NoError(t, err)
+	})
+}
