@@ -196,6 +196,7 @@ processor/deltatocumulativeprocessor processor/deltatocumulative
 processor/deltatorateprocessor processor/deltatorate
 processor/drainprocessor processor/drain
 processor/filterprocessor processor/filter
+processor/filterprocessor/xfilterprocessor processor/filterprocessor/xfilter
 processor/genainormalizerprocessor processor/genainormalizer
 processor/geoipprocessor processor/geoip
 processor/groupbyattrsprocessor processor/groupbyattrs
