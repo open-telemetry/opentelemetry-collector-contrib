@@ -128,6 +128,28 @@ func TestConfigValidate_DBAuthWithoutPasswordIsValid(t *testing.T) {
 	require.NoError(t, cfg.Validate(), "a db_auth block satisfies the credential requirement without a password")
 }
 
+func TestConfigValidate_DBAuthRequiresTLS(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.AddrConfig.Endpoint = "localhost:5432"
+	cfg.Username = "u"
+	cfg.DBAuth = configdbauth.ID(component.MustNewID("aws_iam_dbauth"))
+	cfg.ClientConfig.Insecure = true
+
+	err := cfg.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), ErrDBAuthRequiresTLS)
+}
+
+func TestConfigValidate_PasswordWithInsecureTLSIsValid(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.AddrConfig.Endpoint = "localhost:5432"
+	cfg.Username = "u"
+	cfg.Password = "static"
+	cfg.ClientConfig.Insecure = true
+
+	require.NoError(t, cfg.Validate(), "tls.insecure is still allowed with a static password")
+}
+
 // fakeCredExtension is a minimal credentials-provider extension for tests: it
 // lives in a host extension map and implements dbauth.Provider directly, without
 // importing the real aws_iam_dbauth package.
