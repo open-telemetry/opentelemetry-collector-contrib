@@ -276,12 +276,10 @@ $defs:
               type: string
               enum:
                 - "splunk.feature"
-                - "splunk.feature.health"
                 - "splunk.splunkd.build"
                 - "splunk.splunkd.version"
             default:
               - "splunk.feature"
-              - "splunk.feature.health"
               - "splunk.splunkd.build"
               - "splunk.splunkd.version"
       splunk.indexer.avg.rate:

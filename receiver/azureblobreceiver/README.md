@@ -16,7 +16,7 @@
 
 This receiver reads logs and trace data from [Azure Blob Storage](https://azure.microsoft.com/en-us/products/storage/blobs/).
 
-Each blob is expected to contain a single payload. By default the payload is decoded as OTLP/JSON, but the encoding is configurable per signal via `logs.encoding` and `traces.encoding` (see below). In addition to the built-in `otlp_json` and `otlp_proto` encodings, you may reference an [encoding extension](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/extension/encoding) by its component ID to decode other formats.
+By default, each blob is decoded as a single OTLP/JSON payload. The encoding is configurable per signal via `logs.encoding` and `traces.encoding` (see below). In addition to the built-in `otlp_json` and `otlp_proto` encodings, you may reference an [encoding extension](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/extension/encoding) by its component ID to decode other formats, including streams of log records.
 
 ## Modes of Operation
 
@@ -38,10 +38,10 @@ The following settings can be optionally configured:
 - `cloud` (default = "AzureCloud"): Defines which Azure Cloud to use when using the `service_principal` authentication method. Value is either `AzureCloud` or `AzureUSGovernment`.
 - `logs:`
   - `container_name:` (default = "logs"): Name of the blob container with the logs
-  - `encoding:` (default = "otlp_json"): Encoding of log blob payloads. Either one of the built-in values `otlp_json` or `otlp_proto`, or the ID of an encoding extension that implements `plog.Unmarshaler`.
+  - `encoding:` (default = "otlp_json"): Encoding of log blob payloads. Use `otlp_json`, `otlp_proto`, or the ID of an encoding extension that supports logs.
 - `traces:`
   - `container_name:` (default = "traces"): Name of the blob container with the traces
-  - `encoding:` (default = "otlp_json"): Encoding of trace blob payloads. Either one of the built-in values `otlp_json` or `otlp_proto`, or the ID of an encoding extension that implements `ptrace.Unmarshaler`.
+  - `encoding:` (default = "otlp_json"): Encoding of trace blob payloads. Use `otlp_json`, `otlp_proto`, or the ID of an encoding extension that supports traces.
 - `compression:` (default = ""): Compression format of blob payloads. Options are `` (none), `gzip`, or `auto`. `auto` detects gzip per blob from its header ([see RFC 1952](https://www.rfc-editor.org/rfc/rfc1952#section-2.3)), and is useful when a container holds a mix of compressed and uncompressed blobs. Decompression is applied before the payload is decoded with the configured encoding.
 
 Authenticating using a connection string requires configuration of the following additional setting:
@@ -95,7 +95,7 @@ receivers:
     connection_string: DefaultEndpointsProtocol=https;AccountName=accountName;AccountKey=+idLkHYcL0MUWIKYHm2j4Q==;EndpointSuffix=core.windows.net
 ```
 
-Using an encoding extension to decode log blobs:
+Using an encoding extension to stream newline-delimited log blobs, with automatic gzip detection:
 
 ```yaml
 extensions:
@@ -104,9 +104,18 @@ extensions:
 receivers:
   azure_blob:
     connection_string: DefaultEndpointsProtocol=https;AccountName=accountName;AccountKey=+idLkHYcL0MUWIKYHm2j4Q==;EndpointSuffix=core.windows.net
+    compression: auto
     logs:
       encoding: text_encoding
+
+service:
+  extensions: [text_encoding]
 ```
+
+Add this receiver to a logs pipeline with your processors and exporters. Each line becomes a
+log record with a string body. For newline-delimited JSON, a
+[transform processor](../../processor/transformprocessor) can parse each record with
+`set(log.body, ParseJSON(log.body))` before applying field transformations.
 
 Reading gzip compressed blobs:
 
@@ -123,3 +132,17 @@ In **Event Hub mode**, the receiver subscribes to [blob events](https://docs.mic
 
 In **polling mode**, the receiver periodically lists all blobs in the configured containers, processes each blob, and deletes it after processing.
 
+### Streaming logs
+
+Use a streaming encoding such as `text_encoding` to read large log blobs in batches and reduce
+memory use. Streaming also supports gzip-compressed blobs. Built-in OTLP encodings, encodings
+without streaming support, and traces still load the full decompressed blob into memory. The
+receiver deletes a blob only after decoding succeeds and the pipeline accepts all batches.
+Retrying a blob starts from the beginning and can duplicate records.
+
+In polling mode, the receiver marks blobs with decoding or gzip errors as `otel_decode_failed=true`
+in their Azure Blob metadata. Later polls skip marked blobs, including after Collector restarts.
+This requires permission to write blob metadata. To reprocess a marked blob, fix its contents or
+the encoding configuration, then remove the marker or set it to `false`. Download and downstream
+errors remain retryable. Event Hub mode does not use this marker; retaining a failed blob does not
+trigger a new notification.
