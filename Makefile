@@ -137,7 +137,7 @@ stability-tests: otelcontribcol
 genlabels:
 	@echo "Generating path-to-label mappings..."
 	@echo "# This file is auto-generated. Do not edit manually." > .github/component_labels.txt
-	@grep -E '^[A-Za-z0-9/]' .github/CODEOWNERS | \
+	@grep -E '^[A-Za-z0-9/]+/ ' .github/CODEOWNERS | \
 		awk '{ print $$1 }' | \
 		sed -E 's%(.+)/$$%\1%' | \
 		while read -r COMPONENT; do \

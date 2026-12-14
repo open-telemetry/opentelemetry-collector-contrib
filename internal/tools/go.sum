@@ -616,8 +616,6 @@ go.opentelemetry.io/build-tools/chloggen v0.32.0 h1:KkiWWfy5wIgP4lOX2V883zw7nUE4
 go.opentelemetry.io/build-tools/chloggen v0.32.0/go.mod h1:wsDnhTTZMeA1GlCAkVFVc7X+eDqKyFyRaWrqSL0S8l0=
 go.opentelemetry.io/build-tools/crosslink v0.32.0 h1:W0UvhrARew9uFYLymnoYyLB6wqi0zJbn0Sh6LFph5bM=
 go.opentelemetry.io/build-tools/crosslink v0.32.0/go.mod h1:kIkS29tWb7ohv1haL3S2o9Wh9ob1flPykxaYmvwz438=
-go.opentelemetry.io/build-tools/githubgen v0.32.0 h1:B4Ao2yloi7pzudbTYZiXpTXapgNDCiJrrzASsPto8So=
-go.opentelemetry.io/build-tools/githubgen v0.32.0/go.mod h1:h4BFFZItfY7VcVq3MKSpo2nN0ep880oZweJv+DAddyI=
 go.opentelemetry.io/build-tools/githubgen v0.32.1-0.20261214102418-ec50e129056c h1:npYYwfd9I+V/iUOktDYU5wepqFwByQ+Ua9taPNLO/4Q=
 go.opentelemetry.io/build-tools/githubgen v0.32.1-0.20261214102418-ec50e129056c/go.mod h1:h4BFFZItfY7VcVq3MKSpo2nN0ep880oZweJv+DAddyI=
 go.opentelemetry.io/build-tools/issuegenerator v0.32.0 h1:+Q1ZUqZiCk/h7dcqOK0zJt2vjVnR6A4tseZODa565ro=
