@@ -348,11 +348,15 @@ func TestLoadConfig(t *testing.T) {
 		expected.TopQueryCollection.CollectFullQueryText = true
 		expected.TopQueryCollection.AllowedCommentKeys = []string{"nr_service_guid"}
 
+		expected.TopQueryCollection.QueryTimeout = 10 * time.Second
 		expected.QuerySample = QuerySample{
 			MaxRowsPerQuery:      1450,
+			QueryTimeout:         10 * time.Second,
 			CollectFullQueryText: true,
 			AllowedCommentKeys:   []string{"nr_service_guid", "traceparent"},
 		}
+		expected.QueryTimeout = 10 * time.Second
+		expected.TopProcedureCollection.QueryTimeout = 10 * time.Second
 		expected.Databases = []string{"sales", "hr"}
 		expected.ExcludeDatabases = []string{"hr"}
 

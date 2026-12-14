@@ -24,6 +24,11 @@ type QuerySample struct {
 	CollectFullQueryText bool `mapstructure:"collect_full_query_text"`
 	// AllowedCommentKeys are SQL comment keys extracted into db.query.comment_tags.
 	AllowedCommentKeys []string `mapstructure:"allowed_comment_keys"`
+	// QueryTimeout bounds one query sample run, including its idle-blocker lookup. The next
+	// run starts on the first collection tick at least a tenth of collection_interval
+	// after this one ends, so a longer timeout means more time spent on the server.
+	// Zero means no timeout.
+	QueryTimeout time.Duration `mapstructure:"query_timeout"`
 
 	// prevent unkeyed literal initialization
 	_ struct{}
@@ -57,6 +62,8 @@ type TopProcedureCollection struct {
 	TopProcedureCount       uint `mapstructure:"top_procedure_count"`
 	// CollectionInterval throttles the query and sets the window the deltas cover.
 	CollectionInterval time.Duration `mapstructure:"collection_interval"`
+	// QueryTimeout bounds one top procedure run. Zero means no timeout.
+	QueryTimeout time.Duration `mapstructure:"query_timeout"`
 
 	// prevent unkeyed literal initialization
 	_ struct{}
@@ -79,6 +86,8 @@ type TopQueryCollection struct {
 	CollectFullQueryText bool `mapstructure:"collect_full_query_text"`
 	// AllowedCommentKeys are SQL comment keys extracted into db.query.comment_tags.
 	AllowedCommentKeys []string `mapstructure:"allowed_comment_keys"`
+	// QueryTimeout bounds one top query run. Zero means no timeout.
+	QueryTimeout time.Duration `mapstructure:"query_timeout"`
 }
 
 // Config defines configuration for a sqlserver receiver.
@@ -96,6 +105,8 @@ type Config struct {
 	QuerySample QuerySample `mapstructure:"query_sample_collection"`
 
 	TopProcedureCollection TopProcedureCollection `mapstructure:"top_procedure_collection"`
+	// QueryTimeout bounds one run of each metric query. Zero means no timeout.
+	QueryTimeout time.Duration `mapstructure:"query_timeout"`
 
 	// ConnectionPool tunes the shared database connection pool used by all
 	// scrapers of this receiver.
@@ -133,6 +144,10 @@ type Config struct {
 }
 
 func (cfg *Config) Validate() error {
+	if err := cfg.validateTimeouts(); err != nil {
+		return err
+	}
+
 	err := cfg.validateInstanceAndComputerName()
 	if err != nil {
 		return err
@@ -196,6 +211,22 @@ func (cfg *Config) Validate() error {
 	cfg.isDirectDBConnectionEnabled, err = directDBConnectionEnabled(cfg)
 
 	return err
+}
+
+func (cfg *Config) validateTimeouts() error {
+	if cfg.QueryTimeout < 0 {
+		return errors.New("`query_timeout` must not be negative")
+	}
+	if cfg.TopQueryCollection.QueryTimeout < 0 {
+		return errors.New("`top_query_collection.query_timeout` must not be negative")
+	}
+	if cfg.TopProcedureCollection.QueryTimeout < 0 {
+		return errors.New("`top_procedure_collection.query_timeout` must not be negative")
+	}
+	if cfg.QuerySample.QueryTimeout < 0 {
+		return errors.New("`query_sample_collection.query_timeout` must not be negative")
+	}
+	return nil
 }
 
 func (cfg *Config) validateConnectionPool() error {

@@ -6,13 +6,13 @@ resourceLogs:
             stringValue: localhost:3306
         - key: server.address
           value:
-            stringValue: localhost
+            stringValue: K9YW56WJMF
         - key: server.port
           value:
             intValue: "3306"
         - key: service.instance.id
           value:
-            stringValue: 5502a606-efb3-5580-8d0d-f91a228bb187
+            stringValue: 9f11f48c-f983-55e6-8a81-4730452f2594
     scopeLogs:
       - logRecords:
           - attributes:
@@ -36,7 +36,7 @@ resourceLogs:
                   intValue: "5"
               - key: mysql.events_statements_summary_by_digest.sum_timer_wait
                 value:
-                  doubleValue: 0.001021918999
+                  doubleValue: 0.001021918
               - key: db.query.comment_tags
                 value:
                   stringValue: ""
@@ -57,7 +57,7 @@ resourceLogs:
                   intValue: "0"
             body: {}
             eventName: db.server.top_query
-            timeUnixNano: "1785950907406444000"
+            timeUnixNano: "1796900731165097000"
         scope:
           name: github.com/newrelic-forks/opentelemetry-collector-contrib/receiver/nrmysqlreceiver
           version: latest

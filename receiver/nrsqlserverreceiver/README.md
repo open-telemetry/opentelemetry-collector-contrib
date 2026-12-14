@@ -88,11 +88,13 @@ sqlserver:
     max_query_sample_count: 1000               # maximum number query we store in cache for top queries.
     top_query_count: 250                       # The maximum number of active queries to report in a single run.
     collection_interval: 60s                   # collection interval for top query collection specifically
+    query_timeout: 0s                                # maximum duration of one top query run. 0s means no timeout (default).
     collect_full_query_text: true              # also collect the full SQL batch text the statement came from
     allowed_comment_keys:                      # SQL comment keys to extract into db.query.comment_tags
       - nr_service_guid
   query_sample_collection:                     # this collection exports the currently (relate to the query time) executing queries as logs
     max_rows_per_query: 100                    # the maximum number of samples to return for one single query.
+    query_timeout: 0s                                # maximum duration of one sample run. 0s means no timeout (default).
     collect_full_query_text: true              # also collect the full SQL batch text the statement came from
     allowed_comment_keys:                      # SQL comment keys to extract into db.query.comment_tags
       - nr_service_guid
@@ -100,7 +102,11 @@ sqlserver:
     max_procedure_sample_count: 1000           # maximum number of procedures to consider as candidates in a single run.
     top_procedure_count: 250                   # The maximum number of procedures to report in a single run.
     collection_interval: 60s                   # collection interval for top procedure collection specifically
+    query_timeout: 0s                                # maximum duration of one top procedure run. 0s means no timeout (default).
+  query_timeout: 0s                            # maximum duration of one metric query. 0s means no timeout (default).
 ```
+
+Timeouts: `query_sample_collection.query_timeout`, `top_query_collection.query_timeout` and `top_procedure_collection.query_timeout` default to `0s` (no limit), and `query_timeout` defaults to `0s` (no limit). Setting any of them to `0s` turns the limit off. A query that reaches its timeout is cancelled on the server, and its run fails with `query did not complete: context deadline exceeded`. For query samples, top query and top procedure, the rows read before the deadline are exported with a partial-scrape error, so the logs can be incomplete. For metric queries the rows read before the deadline are dropped, so a timed-out metric query reports no data for that tick. Query samples run at most once per `collection_interval`: a sample that takes longer than the interval is followed by the next run on the first collection tick at least a tenth of `collection_interval` after it ends, so runs never overlap. A metric query that is slow on large databases, such as index physical stats, may need a larger `query_timeout`.
 
 `collect_full_query_text` and `allowed_comment_keys` are configured separately for each event
 collection, so `top_query_collection` and `query_sample_collection` can enable them independently.
@@ -130,6 +136,7 @@ batch on every one of them.
 
 The following settings are optional:
 - `collection_interval` (default = `10s`): The interval at which metrics should be emitted by this receiver.
+- `query_timeout` (optional, default = `0s`): The maximum duration of one metric query. `0s` means no limit. When the limit is reached, that query is cancelled on the server and its partial rows are dropped. The other metric queries in the same tick are not affected.
 - `instance_name` (optional): The instance name identifies the specific SQL Server instance being monitored.
   It is only used when collecting Windows performance counters, where it selects the
   `MSSQL$<instance_name>` counter objects and sets the `sqlserver.instance.name` and
@@ -248,6 +255,7 @@ dropping the row. This event collects nothing unless `db.server.top_procedure` i
 
 Query sample collection related options (only useful when query sample is enabled)
 - `max_rows_per_query`: (optional, default = `100`) use this to limit rows returned by the sampling query.
+- `query_timeout`: (optional, default = `0s`) the maximum duration of one sample run, including the idle-blocker lookup. `0s` means no timeout.
 Example:
 
 ```yaml

@@ -5,6 +5,12 @@ including confirmation of which breaking changes from [CHANGELOG.md](./CHANGELOG
 
 <!-- next version -->
 
+### 🧰 Bug fixes 🧰
+
+- `receiver/nrmysql`: a `sum_timer_wait` digest exceeding the `int64` maximum caused the whole Top
+  SQL collection cycle to fail and drop all top queries. The SQL query now divides `sum_timer_wait`
+  by 1000 (picoseconds → nanoseconds) before scanning, keeping every value within range.
+
 ## v0.165.2
 
 Synced with upstream contrib v0.165.1, which also covers v0.165.0 and the changes merged to `main`

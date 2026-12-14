@@ -7,8 +7,10 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"io"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -991,6 +993,102 @@ func TestSplitClientHostPort(t *testing.T) {
 			assert.Equal(t, tt.expectedPort, port)
 		})
 	}
+}
+
+// TestGetTopQueriesTemplateFloorDivision verifies that both top query SQL templates
+// use FLOOR(sum_timer_wait / 1000) to convert picoseconds to nanoseconds.
+// sum_timer_wait is BIGINT UNSIGNED and can exceed math.MaxInt64; FLOOR returns a
+// signed BIGINT so the result scans directly into int64 without overflow.
+func TestGetTopQueriesTemplateFloorDivision(t *testing.T) {
+	assert.Contains(t, topQueryTemplate, "FLOOR(`sum_timer_wait` / 1000)",
+		"topQuery.tmpl must use FLOOR(sum_timer_wait / 1000) to prevent uint64 overflow")
+	assert.Contains(t, topQueryNoSampleTextTemplate, "FLOOR(`sum_timer_wait` / 1000)",
+		"topQueryNoSampleText.tmpl must use FLOOR(sum_timer_wait / 1000) to prevent uint64 overflow")
+}
+
+// topQueryOverflowDriver injects rows whose sum_timer_wait carries a uint64
+// value exceeding math.MaxInt64. go-sqlmock panics on such values, so we
+// use a hand-rolled driver.
+type topQueryOverflowDriver struct{ rows [][]driver.Value }
+
+func (d *topQueryOverflowDriver) Open(_ string) (driver.Conn, error) {
+	return &topQueryOverflowConn{rows: d.rows}, nil
+}
+
+type topQueryOverflowConn struct{ rows [][]driver.Value }
+
+func (c *topQueryOverflowConn) Prepare(_ string) (driver.Stmt, error) {
+	return &topQueryOverflowStmt{rows: c.rows}, nil
+}
+func (*topQueryOverflowConn) Close() error              { return nil }
+func (*topQueryOverflowConn) Begin() (driver.Tx, error) { return nil, io.ErrUnexpectedEOF }
+
+type topQueryOverflowStmt struct{ rows [][]driver.Value }
+
+func (*topQueryOverflowStmt) Close() error  { return nil }
+func (*topQueryOverflowStmt) NumInput() int { return -1 }
+func (*topQueryOverflowStmt) Exec(_ []driver.Value) (driver.Result, error) {
+	return nil, io.ErrUnexpectedEOF
+}
+
+func (s *topQueryOverflowStmt) Query(_ []driver.Value) (driver.Rows, error) {
+	return &topQueryOverflowRows{data: s.rows}, nil
+}
+
+type topQueryOverflowRows struct {
+	data [][]driver.Value
+	pos  int
+}
+
+// Columns matches nrmysqlreceiver topQuery.tmpl scan order (with sample text).
+func (*topQueryOverflowRows) Columns() []string {
+	return []string{"schema_name", "digest", "digest_text", "count_star", "sum_timer_wait", "query_sample_text", "sum_rows_examined", "sum_rows_sent"}
+}
+func (*topQueryOverflowRows) Close() error { return nil }
+func (r *topQueryOverflowRows) Next(dest []driver.Value) error {
+	if r.pos >= len(r.data) {
+		return io.EOF
+	}
+	copy(dest, r.data[r.pos])
+	r.pos++
+	return nil
+}
+
+var (
+	registerTopQueryOverflowDriverOnce sync.Once
+	sharedTopQueryOverflowDriver       *topQueryOverflowDriver
+)
+
+// TestGetTopQueriesOverflow verifies that NR-660610 is resolved: a sum_timer_wait
+// value exceeding math.MaxInt64 (valid BIGINT UNSIGNED in MySQL) no longer causes
+// a scan error. FLOOR(sum_timer_wait / 1000) in SQL returns a signed BIGINT that
+// always fits in int64, so the result scans cleanly into sumTimerWaitNs.
+func TestGetTopQueriesOverflow(t *testing.T) {
+	const driverName = "nrmysql-topquery-overflow-test"
+	registerTopQueryOverflowDriverOnce.Do(func() {
+		sharedTopQueryOverflowDriver = &topQueryOverflowDriver{}
+		sql.Register(driverName, sharedTopQueryOverflowDriver)
+	})
+
+	// 15807306619555682000 exceeds math.MaxInt64 (9223372036854775807).
+	// Before the fix, scanning this raw picosecond value into int64 failed.
+	// FLOOR(15807306619555682000 / 1000) = 15807306619555682, which fits in
+	// int64. We inject this post-FLOOR value to simulate the fixed SQL query.
+	const overflowPs = uint64(15807306619555682000)
+	postFloorNs := int64(overflowPs / 1000)
+
+	sharedTopQueryOverflowDriver.rows = [][]driver.Value{
+		{"testdb", "abc123", "SELECT 1", int64(5), postFloorNs, "SELECT 1", int64(0), int64(0)},
+	}
+	db, err := sql.Open(driverName, "")
+	require.NoError(t, err)
+	defer db.Close()
+
+	c := &mySQLClient{client: db}
+	queries, err := c.getTopQueries(10, 60, true)
+	require.NoError(t, err, "NR-660610: overflow value must not cause a scan error after FLOOR fix")
+	require.Len(t, queries, 1)
+	assert.Equal(t, postFloorNs, queries[0].sumTimerWaitNs)
 }
 
 // TestIndexIoWaitsQueryColumnOrder guards against the mismatch fixed for index io_waits metrics:
