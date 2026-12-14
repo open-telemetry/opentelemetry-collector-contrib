@@ -405,7 +405,7 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		strategy   translationStrategy
+		strategy   TranslationStrategy
 		setup      func(pmetric.Exemplar)
 		wantLabels map[string]string
 	}{
@@ -427,7 +427,7 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 		},
 		{
 			name:     "preserves UTF-8 attribute keys under NoTranslation",
-			strategy: noTranslation,
+			strategy: TranslationStrategyNoTranslation,
 			setup: func(ex pmetric.Exemplar) {
 				setTraceAndSpan(ex)
 				ex.FilteredAttributes().PutStr("http.method", "GET")
@@ -445,7 +445,7 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 		},
 		{
 			name:     "preserves UTF-8 attribute keys under NoUTF8EscapingWithSuffixes",
-			strategy: noUTF8EscapingWithSuffixes,
+			strategy: TranslationStrategyNoUTF8EscapingWithSuffixes,
 			setup: func(ex pmetric.Exemplar) {
 				setTraceAndSpan(ex)
 				ex.FilteredAttributes().PutStr("http.method", "POST")
@@ -542,7 +542,7 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 		},
 		{
 			name:     "skips invalid, reserved, and non-UTF-8 attributes per attribute under NoTranslation",
-			strategy: noTranslation,
+			strategy: TranslationStrategyNoTranslation,
 			setup: func(ex pmetric.Exemplar) {
 				setTraceAndSpan(ex)
 				ex.FilteredAttributes().PutStr("", "empty-key")
@@ -1626,7 +1626,7 @@ func TestTargetInfoIdentifyingResourceAttributes(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
 			defer testutil.SetFeatureGateForTest(t, prometheustranslator.KeepIdentifyingResourceAttributesGate, enabled)()
-			for _, strategy := range []translationStrategy{underscoreEscapingWithSuffixes, noTranslation} {
+			for _, strategy := range []TranslationStrategy{TranslationStrategyUnderscoreEscapingWithSuffixes, TranslationStrategyNoTranslation} {
 				for _, withOtherAttribute := range []bool{false, true} {
 					t.Run(fmt.Sprintf("%s/other_attribute=%t", strategy, withOtherAttribute), func(t *testing.T) {
 						attrs := pcommon.NewMap()
@@ -1642,7 +1642,7 @@ func TestTargetInfoIdentifyingResourceAttributes(t *testing.T) {
 						if enabled {
 							for key, value := range original {
 								if strings.HasPrefix(key, "service.") {
-									if strategy != noTranslation {
+									if strategy != TranslationStrategyNoTranslation {
 										key = strings.ReplaceAll(key, ".", "_")
 									}
 									want[key] = value.(string)
@@ -1954,7 +1954,7 @@ func TestMetricLabelCollisions(t *testing.T) {
 		},
 		{
 			name: "NoTranslation drops exact reserved scope attributes but keeps schema.url",
-			cfg:  &Config{TranslationStrategy: noTranslation},
+			cfg:  &Config{TranslationStrategy: TranslationStrategyNoTranslation},
 			scopeAttrs: func(m pcommon.Map) {
 				m.PutStr("name", "drop-name")
 				m.PutStr("version", "drop-version")

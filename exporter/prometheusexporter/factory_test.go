@@ -24,6 +24,10 @@ func TestCreateDefaultConfig(t *testing.T) {
 	cfg := createDefaultConfig()
 	assert.NotNil(t, cfg, "failed to create default config")
 	assert.NoError(t, componenttest.CheckConfigStruct(cfg))
+	pCfg, ok := cfg.(*Config)
+	require.True(t, ok)
+	assert.Equal(t, TranslationStrategyUnderscoreEscapingWithSuffixes, pCfg.TranslationStrategy)
+	assert.NoError(t, pCfg.Validate())
 }
 
 // Regression test for GitHub issue #47173.
