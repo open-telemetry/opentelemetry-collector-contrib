@@ -56,16 +56,20 @@ type accumulatedValue struct {
 	// updated indicates when metric was last changed.
 	updated time.Time
 
+	// seq is a monotonically increasing sequence number assigned when this entry
+	// was stored, used to break equal-timestamp ties in favor of the last-seen resource.
+	seq uint64
+
 	scopeName       string
 	scopeVersion    string
 	scopeSchemaURL  string
 	scopeAttributes pcommon.Map
 }
 
-type cachedTargetInfo struct {
-	attrs   pcommon.Map
-	ts      pcommon.Timestamp
-	updated time.Time
+type targetInfoCandidate struct {
+	attrs pcommon.Map
+	ts    pcommon.Timestamp
+	seq   uint64
 }
 
 // accumulator stores aggregated values of incoming metrics
@@ -90,9 +94,7 @@ type lastValueAccumulator struct {
 
 	registeredMetrics sync.Map
 	seriesCount       atomic.Int64
-
-	targetInfosMu sync.Mutex
-	targetInfos   map[string]cachedTargetInfo
+	seq               atomic.Uint64
 
 	// metricExpiration contains duration for which metric
 	// should be served after it was updated
@@ -127,7 +129,6 @@ func (a *lastValueAccumulator) activeSeries() int64 {
 func newAccumulator(logger *zap.Logger, metricExpiration time.Duration) accumulator {
 	return &lastValueAccumulator{
 		logger:           logger,
-		targetInfos:      make(map[string]cachedTargetInfo),
 		metricExpiration: metricExpiration,
 	}
 }
@@ -137,66 +138,36 @@ func (a *lastValueAccumulator) Accumulate(rm pmetric.ResourceMetrics) (n int) {
 	now := time.Now()
 	ilms := rm.ScopeMetrics()
 	resourceAttrs := rm.Resource().Attributes()
-	var maxTS pcommon.Timestamp
+	seq := a.seq.Add(1)
 
 	for i := 0; i < ilms.Len(); i++ {
 		ilm := ilms.At(i)
 
 		metrics := ilm.Metrics()
 		for j := 0; j < metrics.Len(); j++ {
-			added, ts := a.addMetric(metrics.At(j), ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), resourceAttrs, now)
-			n += added
-			if added > 0 {
-				maxTS = max(maxTS, ts)
-			}
+			n += a.addMetric(metrics.At(j), ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), resourceAttrs, now, seq)
 		}
-	}
-
-	if n > 0 {
-		a.updateTargetInfo(resourceAttrs, maxTS, now)
 	}
 
 	return n
 }
 
-func (a *lastValueAccumulator) updateTargetInfo(resourceAttrs pcommon.Map, ts pcommon.Timestamp, now time.Time) {
-	sig := resourceSignature(resourceAttrs)
-	if sig == "" {
-		return
-	}
-
-	expirationTime := now.Add(-a.metricExpiration)
-	a.targetInfosMu.Lock()
-	defer a.targetInfosMu.Unlock()
-
-	if a.targetInfos == nil {
-		a.targetInfos = make(map[string]cachedTargetInfo)
-	}
-	if existing, ok := a.targetInfos[sig]; !ok || expirationTime.After(existing.updated) || ts >= existing.ts {
-		a.targetInfos[sig] = cachedTargetInfo{
-			attrs:   resourceAttrs,
-			ts:      ts,
-			updated: now,
-		}
-	}
-}
-
-func (a *lastValueAccumulator) addMetric(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time) (int, pcommon.Timestamp) {
+func (a *lastValueAccumulator) addMetric(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time, seq uint64) int {
 	if ce := a.logger.Check(zap.DebugLevel, "accumulating metric"); ce != nil {
 		ce.Write(zap.String("metric_name", metric.Name()))
 	}
 
 	switch metric.Type() {
 	case pmetric.MetricTypeGauge:
-		return a.accumulateGauge(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now)
+		return a.accumulateGauge(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now, seq)
 	case pmetric.MetricTypeSum:
-		return a.accumulateSum(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now)
+		return a.accumulateSum(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now, seq)
 	case pmetric.MetricTypeHistogram:
-		return a.accumulateHistogram(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now)
+		return a.accumulateHistogram(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now, seq)
 	case pmetric.MetricTypeSummary:
-		return a.accumulateSummary(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now)
+		return a.accumulateSummary(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now, seq)
 	case pmetric.MetricTypeExponentialHistogram:
-		return a.accumulateExponentialHistogram(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now)
+		return a.accumulateExponentialHistogram(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now, seq)
 	default:
 		if ce := a.logger.Check(zap.DebugLevel, "failed to translate metric"); ce != nil {
 			ce.Write(
@@ -206,10 +177,10 @@ func (a *lastValueAccumulator) addMetric(metric pmetric.Metric, scopeName, scope
 		}
 	}
 
-	return 0, 0
+	return 0
 }
 
-func (a *lastValueAccumulator) accumulateSummary(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time) (n int, maxTS pcommon.Timestamp) {
+func (a *lastValueAccumulator) accumulateSummary(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time, seq uint64) (n int) {
 	dps := metric.Summary().DataPoints()
 	for i := 0; i < dps.Len(); i++ {
 		ip := dps.At(i)
@@ -231,15 +202,14 @@ func (a *lastValueAccumulator) accumulateSummary(metric pmetric.Metric, scopeNam
 
 		m := copyMetricMetadata(metric)
 		ip.CopyTo(m.SetEmptySummary().DataPoints().AppendEmpty())
-		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now, seq: seq})
 		n++
-		maxTS = max(maxTS, ip.Timestamp())
 	}
 
-	return n, maxTS
+	return n
 }
 
-func (a *lastValueAccumulator) accumulateGauge(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time) (n int, maxTS pcommon.Timestamp) {
+func (a *lastValueAccumulator) accumulateGauge(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time, seq uint64) (n int) {
 	dps := metric.Gauge().DataPoints()
 	for i := 0; i < dps.Len(); i++ {
 		ip := dps.At(i)
@@ -254,9 +224,8 @@ func (a *lastValueAccumulator) accumulateGauge(metric pmetric.Metric, scopeName,
 		if !ok {
 			m := copyMetricMetadata(metric)
 			ip.CopyTo(m.SetEmptyGauge().DataPoints().AppendEmpty())
-			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now, seq: seq})
 			n++
-			maxTS = max(maxTS, ip.Timestamp())
 			continue
 		}
 		mv := v.(*accumulatedValue)
@@ -268,14 +237,13 @@ func (a *lastValueAccumulator) accumulateGauge(metric pmetric.Metric, scopeName,
 
 		m := copyMetricMetadata(metric)
 		ip.CopyTo(m.SetEmptyGauge().DataPoints().AppendEmpty())
-		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now, seq: seq})
 		n++
-		maxTS = max(maxTS, ip.Timestamp())
 	}
-	return n, maxTS
+	return n
 }
 
-func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time) (n int, maxTS pcommon.Timestamp) {
+func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time, seq uint64) (n int) {
 	doubleSum := metric.Sum()
 
 	// Drop metrics with unspecified aggregations
@@ -286,7 +254,7 @@ func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, s
 				zap.Int("data_points_dropped", doubleSum.DataPoints().Len()),
 			)
 		}
-		return 0, 0
+		return 0
 	}
 
 	// Drop non-monotonic and non-cumulative metrics
@@ -295,7 +263,7 @@ func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, s
 			zap.String("metric_name", metric.Name()),
 			zap.Int("data_points_refused", doubleSum.DataPoints().Len()),
 			zap.String("reason", "non-monotonic sum with delta aggregation temporality is not supported"))
-		return 0, 0
+		return 0
 	}
 
 	dps := doubleSum.DataPoints()
@@ -314,9 +282,8 @@ func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, s
 			m.SetEmptySum().SetIsMonotonic(metric.Sum().IsMonotonic())
 			m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
 			ip.CopyTo(m.Sum().DataPoints().AppendEmpty())
-			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now, seq: seq})
 			n++
-			maxTS = max(maxTS, ip.Timestamp())
 			continue
 		}
 		mv := v.(*accumulatedValue)
@@ -341,14 +308,13 @@ func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, s
 		m.SetEmptySum().SetIsMonotonic(metric.Sum().IsMonotonic())
 		m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
 		ip.CopyTo(m.Sum().DataPoints().AppendEmpty())
-		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now, seq: seq})
 		n++
-		maxTS = max(maxTS, ip.Timestamp())
 	}
-	return n, maxTS
+	return n
 }
 
-func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time) (n int, maxTS pcommon.Timestamp) {
+func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time, seq uint64) (n int) {
 	histogram := metric.Histogram()
 	a.logger.Debug("Accumulate histogram.....")
 	dps := histogram.DataPoints()
@@ -368,15 +334,15 @@ func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeN
 			m := copyMetricMetadata(metric)
 			ip.CopyTo(m.SetEmptyHistogram().DataPoints().AppendEmpty())
 			m.Histogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
-			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now, seq: seq})
 			n++
-			maxTS = max(maxTS, ip.Timestamp())
 			continue
 		}
 		mv := v.(*accumulatedValue)
 
 		m := copyMetricMetadata(metric)
 		m.SetEmptyHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		resAttrs, resSeq := resourceAttrs, seq
 
 		switch histogram.AggregationTemporality() {
 		case pmetric.AggregationTemporalityDelta:
@@ -403,6 +369,10 @@ func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeN
 			} else {
 				a.logger.Debug("Accumulate another histogram datapoint")
 				accumulateHistogramValues(pp, ip, m.Histogram().DataPoints().AppendEmpty())
+				if ip.Timestamp().AsTime().Before(pp.Timestamp().AsTime()) {
+					resAttrs = mv.resourceAttrs
+					resSeq = mv.seq
+				}
 			}
 		case pmetric.AggregationTemporalityCumulative:
 			if ip.Timestamp().AsTime().Before(mv.value.Histogram().DataPoints().At(0).Timestamp().AsTime()) {
@@ -421,14 +391,13 @@ func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeN
 			}
 			continue
 		}
-		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now, seq: resSeq})
 		n++
-		maxTS = max(maxTS, ip.Timestamp())
 	}
-	return n, maxTS
+	return n
 }
 
-func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time) (n int, maxTS pcommon.Timestamp) {
+func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time, seq uint64) (n int) {
 	expHistogram := metric.ExponentialHistogram()
 	a.logger.Debug("Accumulate native histogram.....")
 	dps := expHistogram.DataPoints()
@@ -447,15 +416,15 @@ func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Met
 			m := copyMetricMetadata(metric)
 			ip.CopyTo(m.SetEmptyExponentialHistogram().DataPoints().AppendEmpty())
 			m.ExponentialHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
-			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now, seq: seq})
 			n++
-			maxTS = max(maxTS, ip.Timestamp())
 			continue
 		}
 		mv := v.(*accumulatedValue)
 
 		m := copyMetricMetadata(metric)
 		m.SetEmptyExponentialHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		resAttrs, resSeq := resourceAttrs, seq
 
 		switch expHistogram.AggregationTemporality() {
 		case pmetric.AggregationTemporalityDelta:
@@ -482,6 +451,10 @@ func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Met
 			} else {
 				a.logger.Debug("Accumulate another histogram datapoint")
 				accumulateExponentialHistogramValues(pp, ip, m.ExponentialHistogram().DataPoints().AppendEmpty())
+				if ip.Timestamp().AsTime().Before(pp.Timestamp().AsTime()) {
+					resAttrs = mv.resourceAttrs
+					resSeq = mv.seq
+				}
 			}
 		case pmetric.AggregationTemporalityCumulative:
 			if ip.Timestamp().AsTime().Before(mv.value.ExponentialHistogram().DataPoints().At(0).Timestamp().AsTime()) {
@@ -502,12 +475,37 @@ func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Met
 		}
 
 		// Store the updated metric and advance count
-		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now, seq: resSeq})
 		n++
-		maxTS = max(maxTS, ip.Timestamp())
 	}
 
-	return n, maxTS
+	return n
+}
+
+func datapointTimestamp(m pmetric.Metric) pcommon.Timestamp {
+	switch m.Type() {
+	case pmetric.MetricTypeGauge:
+		if dps := m.Gauge().DataPoints(); dps.Len() > 0 {
+			return dps.At(0).Timestamp()
+		}
+	case pmetric.MetricTypeSum:
+		if dps := m.Sum().DataPoints(); dps.Len() > 0 {
+			return dps.At(0).Timestamp()
+		}
+	case pmetric.MetricTypeHistogram:
+		if dps := m.Histogram().DataPoints(); dps.Len() > 0 {
+			return dps.At(0).Timestamp()
+		}
+	case pmetric.MetricTypeSummary:
+		if dps := m.Summary().DataPoints(); dps.Len() > 0 {
+			return dps.At(0).Timestamp()
+		}
+	case pmetric.MetricTypeExponentialHistogram:
+		if dps := m.ExponentialHistogram().DataPoints(); dps.Len() > 0 {
+			return dps.At(0).Timestamp()
+		}
+	}
+	return 0
 }
 
 // Collect returns a slice with relevant aggregated metrics and their resource attributes,
@@ -521,6 +519,7 @@ func (a *lastValueAccumulator) Collect() ([]pmetric.Metric, []pcommon.Map, []str
 	var scopeVersions []string
 	var scopeSchemaURLs []string
 	var scopeAttributes []pcommon.Map
+	var targetInfoWinners map[targetKey]targetInfoCandidate
 	expirationTime := time.Now().Add(-a.metricExpiration)
 
 	a.registeredMetrics.Range(func(key, value any) bool {
@@ -540,22 +539,30 @@ func (a *lastValueAccumulator) Collect() ([]pmetric.Metric, []pcommon.Map, []str
 		scopeVersions = append(scopeVersions, v.scopeVersion)
 		scopeSchemaURLs = append(scopeSchemaURLs, v.scopeSchemaURL)
 		scopeAttributes = append(scopeAttributes, v.scopeAttributes)
+
+		if tKey, ok := extractTargetKey(v.resourceAttrs); ok {
+			ts := datapointTimestamp(v.value)
+			if targetInfoWinners == nil {
+				targetInfoWinners = make(map[targetKey]targetInfoCandidate)
+			}
+			if existing, exists := targetInfoWinners[tKey]; !exists || ts > existing.ts || (ts == existing.ts && v.seq > existing.seq) {
+				targetInfoWinners[tKey] = targetInfoCandidate{
+					attrs: v.resourceAttrs,
+					ts:    ts,
+					seq:   v.seq,
+				}
+			}
+		}
 		return true
 	})
 
 	var targetInfos []pcommon.Map
-	a.targetInfosMu.Lock()
-	if len(a.targetInfos) > 0 {
-		targetInfos = make([]pcommon.Map, 0, len(a.targetInfos))
-		for sig, entry := range a.targetInfos {
-			if expirationTime.After(entry.updated) {
-				delete(a.targetInfos, sig)
-				continue
-			}
-			targetInfos = append(targetInfos, entry.attrs)
+	if len(targetInfoWinners) > 0 {
+		targetInfos = make([]pcommon.Map, 0, len(targetInfoWinners))
+		for _, winner := range targetInfoWinners {
+			targetInfos = append(targetInfos, winner.attrs)
 		}
 	}
-	a.targetInfosMu.Unlock()
 
 	return metrics, resourceAttrs, scopeNames, scopeVersions, scopeSchemaURLs, scopeAttributes, targetInfos
 }
@@ -577,13 +584,6 @@ func (a *lastValueAccumulator) cleanupExpired() {
 		}
 		return true
 	})
-	a.targetInfosMu.Lock()
-	for sig, entry := range a.targetInfos {
-		if expirationTime.After(entry.updated) {
-			delete(a.targetInfos, sig)
-		}
-	}
-	a.targetInfosMu.Unlock()
 }
 
 func timeseriesSignature(scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes pcommon.Map, metric pmetric.Metric, attributes, resourceAttrs pcommon.Map) string {

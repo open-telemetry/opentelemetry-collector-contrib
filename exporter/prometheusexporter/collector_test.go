@@ -2587,7 +2587,7 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 			"deployment_environment_name": "newer-env",
 		}}, collectTargetInfos(t, c))
 
-		// Subsequent batch with older timestamp must not overwrite cached target_info.
+		// Subsequent batch with older timestamp must not overwrite target_info.
 		c.processMetrics(makeRM("svc", "inst-1", "older-env", "metric_b", 100))
 		require.Equal(t, []map[string]string{{
 			"job":                         "svc",
@@ -2597,7 +2597,7 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 			"deployment_environment_name": "newer-env",
 		}}, collectTargetInfos(t, c))
 
-		// Newer batch replaces cached target_info.
+		// Newer batch replaces target_info.
 		c.processMetrics(makeRM("svc", "inst-1", "newest-env", "metric_b", 300))
 		require.Equal(t, []map[string]string{{
 			"job":                         "svc",
@@ -2608,7 +2608,7 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 		}}, collectTargetInfos(t, c))
 	})
 
-	t.Run("refused, NoRecordedValue-only, and stale-only batches do not overwrite cached target_info", func(t *testing.T) {
+	t.Run("refused, NoRecordedValue-only, and stale-only batches do not overwrite target_info", func(t *testing.T) {
 		c := newCollector(&Config{MetricExpiration: time.Minute}, zap.NewNop(), nil)
 		c.processMetrics(makeRM("svc", "inst-1", "env-1", "metric_a", 200))
 
@@ -2643,20 +2643,47 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 		}}, collectTargetInfos(t, c))
 	})
 
-	t.Run("expired target_info is evicted and replaced by subsequent older-timestamp batch", func(t *testing.T) {
+	t.Run("expired winning metric falls back to live metric resource and evicts when all expire", func(t *testing.T) {
 		c := newCollector(&Config{MetricExpiration: time.Minute}, zap.NewNop(), nil)
 		c.processMetrics(makeRM("svc", "inst-1", "expired-env", "metric_a", 500))
+		c.processMetrics(makeRM("svc", "inst-1", "live-env", "metric_b", 100))
 
+		require.Equal(t, []map[string]string{{
+			"job":                         "svc",
+			"instance":                    "inst-1",
+			"service_name":                "svc",
+			"service_instance_id":         "inst-1",
+			"deployment_environment_name": "expired-env",
+		}}, collectTargetInfos(t, c))
+
+		// Expire only metric_a; metric_b remains live so target_info falls back to live-env.
 		a := c.accumulator.(*lastValueAccumulator)
 		past := time.Now().Add(-2 * time.Minute)
-		a.targetInfosMu.Lock()
-		for k, entry := range a.targetInfos {
-			entry.updated = past
-			a.targetInfos[k] = entry
-		}
-		a.targetInfosMu.Unlock()
+		a.registeredMetrics.Range(func(_, value any) bool {
+			v := value.(*accumulatedValue)
+			if v.value.Name() == "metric_a" {
+				v.updated = past
+			}
+			return true
+		})
 
-		c.processMetrics(makeRM("svc", "inst-1", "fresh-env", "metric_b", 100))
+		require.Equal(t, []map[string]string{{
+			"job":                         "svc",
+			"instance":                    "inst-1",
+			"service_name":                "svc",
+			"service_instance_id":         "inst-1",
+			"deployment_environment_name": "live-env",
+		}}, collectTargetInfos(t, c))
+
+		// Expiring all remaining metrics evicts target_info during Collect.
+		a.registeredMetrics.Range(func(_, value any) bool {
+			value.(*accumulatedValue).updated = past
+			return true
+		})
+		require.Empty(t, collectTargetInfos(t, c))
+
+		// Subsequent older-timestamp batch emits its own target_info once prior metrics expired.
+		c.processMetrics(makeRM("svc", "inst-1", "fresh-env", "metric_c", 50))
 		require.Equal(t, []map[string]string{{
 			"job":                         "svc",
 			"instance":                    "inst-1",
@@ -2664,14 +2691,39 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 			"service_instance_id":         "inst-1",
 			"deployment_environment_name": "fresh-env",
 		}}, collectTargetInfos(t, c))
+	})
 
-		// Expiring without a replacement evicts target_info during Collect.
-		a.targetInfosMu.Lock()
-		for k, entry := range a.targetInfos {
-			entry.updated = past
-			a.targetInfos[k] = entry
-		}
-		a.targetInfosMu.Unlock()
+	t.Run("NoRecordedValue falls back to remaining live metric resource and removes target_info when all metrics are deleted", func(t *testing.T) {
+		c := newCollector(&Config{MetricExpiration: time.Minute}, zap.NewNop(), nil)
+		c.processMetrics(makeRM("svc", "inst-1", "env-a", "metric_a", 200))
+		c.processMetrics(makeRM("svc", "inst-1", "env-b", "metric_b", 100))
+
+		require.Equal(t, []map[string]string{{
+			"job":                         "svc",
+			"instance":                    "inst-1",
+			"service_name":                "svc",
+			"service_instance_id":         "inst-1",
+			"deployment_environment_name": "env-a",
+		}}, collectTargetInfos(t, c))
+
+		// Deleting metric_a via NoRecordedValue switches target_info to metric_b's resource.
+		staleA := makeRM("svc", "inst-1", "env-a", "metric_a", 300)
+		staleA.ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().At(0).SetFlags(pmetric.DefaultDataPointFlags.WithNoRecordedValue(true))
+		c.processMetrics(staleA)
+
+		require.Equal(t, []map[string]string{{
+			"job":                         "svc",
+			"instance":                    "inst-1",
+			"service_name":                "svc",
+			"service_instance_id":         "inst-1",
+			"deployment_environment_name": "env-b",
+		}}, collectTargetInfos(t, c))
+
+		// Deleting the last remaining metric removes target_info completely.
+		staleB := makeRM("svc", "inst-1", "env-b", "metric_b", 300)
+		staleB.ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().At(0).SetFlags(pmetric.DefaultDataPointFlags.WithNoRecordedValue(true))
+		c.processMetrics(staleB)
+
 		require.Empty(t, collectTargetInfos(t, c))
 	})
 
@@ -2703,7 +2755,7 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 		c := newCollector(&Config{MetricExpiration: time.Minute}, zap.NewNop(), nil)
 
 		// Zero-timestamp Sum first, then strictly ascending timestamps across all non-gauge
-		// types (including existing-series updates) so every accumulate* maxTS path is falsifiable.
+		// types (including existing-series updates) so every datapointTimestamp path is falsifiable.
 		newRM := func(env, name string) (pmetric.ResourceMetrics, pmetric.Metric) {
 			rm := pmetric.NewResourceMetrics()
 			rm.Resource().Attributes().PutStr("service.name", "svc")
@@ -2776,6 +2828,65 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 		addExp("exp-500", 500)
 		addExp("exp-550", 550) // existing-series update
 		require.Equal(t, "exp-550", collectTargetInfos(t, c)[0]["deployment_environment_name"])
+	})
+
+	t.Run("delta histograms preserve newer timestamp resource on backward-clock aligned merge", func(t *testing.T) {
+		newDeltaRM := func(env, name string) (pmetric.ResourceMetrics, pmetric.Metric) {
+			rm := pmetric.NewResourceMetrics()
+			rm.Resource().Attributes().PutStr("service.name", "svc")
+			rm.Resource().Attributes().PutStr("service.instance.id", "inst-1")
+			rm.Resource().Attributes().PutStr("deployment.environment.name", env)
+			m := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+			m.SetName(name)
+			return rm, m
+		}
+
+		addDeltaHist := func(c *collector, env string, startTS, ts pcommon.Timestamp) {
+			rm, m := newDeltaRM(env, "delta_hist")
+			hist := m.SetEmptyHistogram()
+			hist.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+			dp := hist.DataPoints().AppendEmpty()
+			dp.SetStartTimestamp(startTS)
+			dp.SetTimestamp(ts)
+			dp.SetCount(1)
+			dp.SetSum(1)
+			dp.ExplicitBounds().FromRaw([]float64{1})
+			dp.BucketCounts().FromRaw([]uint64{1, 0})
+			c.processMetrics(rm)
+		}
+
+		addDeltaExpHist := func(c *collector, env string, startTS, ts pcommon.Timestamp) {
+			rm, m := newDeltaRM(env, "delta_exp_hist")
+			eh := m.SetEmptyExponentialHistogram()
+			eh.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+			dp := eh.DataPoints().AppendEmpty()
+			dp.SetStartTimestamp(startTS)
+			dp.SetTimestamp(ts)
+			dp.SetCount(1)
+			dp.SetSum(1)
+			c.processMetrics(rm)
+		}
+
+		c := newCollector(&Config{MetricExpiration: time.Minute}, zap.NewNop(), nil)
+		addDeltaHist(c, "hist-200", 100, 200)
+		// Aligned start timestamp (200) with older datapoint timestamp (150) retains hist-200's resource.
+		addDeltaHist(c, "hist-backward-150", 200, 150)
+		require.Equal(t, "hist-200", collectTargetInfos(t, c)[0]["deployment_environment_name"])
+		// Misaligned overlapping datapoint is dropped and does not overwrite target_info.
+		addDeltaHist(c, "hist-misaligned", 150, 400)
+		require.Equal(t, "hist-200", collectTargetInfos(t, c)[0]["deployment_environment_name"])
+		// Aligned forward datapoint updates target_info.
+		addDeltaHist(c, "hist-300", 200, 300)
+		require.Equal(t, "hist-300", collectTargetInfos(t, c)[0]["deployment_environment_name"])
+
+		cExp := newCollector(&Config{MetricExpiration: time.Minute}, zap.NewNop(), nil)
+		addDeltaExpHist(cExp, "exp-200", 100, 200)
+		addDeltaExpHist(cExp, "exp-backward-150", 200, 150)
+		require.Equal(t, "exp-200", collectTargetInfos(t, cExp)[0]["deployment_environment_name"])
+		addDeltaExpHist(cExp, "exp-misaligned", 150, 400)
+		require.Equal(t, "exp-200", collectTargetInfos(t, cExp)[0]["deployment_environment_name"])
+		addDeltaExpHist(cExp, "exp-300", 200, 300)
+		require.Equal(t, "exp-300", collectTargetInfos(t, cExp)[0]["deployment_environment_name"])
 	})
 
 	t.Run("concurrent Accumulate, Collect, and cleanupExpired are race-free", func(t *testing.T) {
