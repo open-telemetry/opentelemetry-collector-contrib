@@ -100,10 +100,12 @@ func (a *lastValueAccumulator) deleteSeries(key any) {
 	}
 }
 
-func (a *lastValueAccumulator) deleteExpiredSeries(key, val any) {
+func (a *lastValueAccumulator) deleteExpiredSeries(key, val any) bool {
 	if a.registeredMetrics.CompareAndDelete(key, val) {
 		a.seriesCount.Add(-1)
+		return true
 	}
+	return false
 }
 
 func (a *lastValueAccumulator) activeSeries() int64 {
@@ -471,10 +473,11 @@ func (a *lastValueAccumulator) Collect() ([]pmetric.Metric, []pcommon.Map, []str
 	a.registeredMetrics.Range(func(key, value any) bool {
 		v := value.(*accumulatedValue)
 		if expirationTime.After(v.updated) {
-			if ce := a.logger.Check(zap.DebugLevel, "metric expired"); ce != nil {
-				ce.Write(zap.String("metric_name", v.value.Name()))
+			if a.deleteExpiredSeries(key, value) {
+				if ce := a.logger.Check(zap.DebugLevel, "metric expired"); ce != nil {
+					ce.Write(zap.String("metric_name", v.value.Name()))
+				}
 			}
-			a.deleteExpiredSeries(key, value)
 			return true
 		}
 
@@ -499,10 +502,11 @@ func (a *lastValueAccumulator) cleanupExpired() {
 	a.registeredMetrics.Range(func(key, value any) bool {
 		v := value.(*accumulatedValue)
 		if expirationTime.After(v.updated) {
-			if ce := a.logger.Check(zap.DebugLevel, "metric expired"); ce != nil {
-				ce.Write(zap.String("metric_name", v.value.Name()))
+			if a.deleteExpiredSeries(key, value) {
+				if ce := a.logger.Check(zap.DebugLevel, "metric expired"); ce != nil {
+					ce.Write(zap.String("metric_name", v.value.Name()))
+				}
 			}
-			a.deleteExpiredSeries(key, value)
 		}
 		return true
 	})

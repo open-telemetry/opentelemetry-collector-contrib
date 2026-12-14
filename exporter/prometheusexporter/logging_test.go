@@ -27,12 +27,12 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusexporter/internal/metadata"
 )
 
-func assertNoErrorOrWarnLogs(t *testing.T, logs *observer.ObservedLogs) {
+func assertOnlyDebugLogs(t *testing.T, logs *observer.ObservedLogs) {
 	t.Helper()
 	entries := logs.All()
 	for i := range entries {
 		entry := &entries[i]
-		assert.Less(t, entry.Level, zapcore.WarnLevel, "unexpected %s log: %s (%v)", entry.Level, entry.Message, entry.ContextMap())
+		assert.Equal(t, zapcore.DebugLevel, entry.Level, "unexpected %s log: %s (%v)", entry.Level, entry.Message, entry.ContextMap())
 	}
 }
 
@@ -121,7 +121,7 @@ func TestCollectorConversionLogging(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.Code)
 	assert.Contains(t, res.Body.String(), "valid_gauge")
 
-	assertNoErrorOrWarnLogs(t, observedLogs)
+	assertOnlyDebugLogs(t, observedLogs)
 	assertLogsDoNotContain(t, observedLogs, "secret-target-invalid")
 	assertLogsDoNotContain(t, observedLogs, "secret-metric-invalid")
 
@@ -158,7 +158,7 @@ func TestScrapeGatherErrorLoggingSanitization(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.Code)
 	assert.Contains(t, res.Body.String(), "colliding_gauge")
 
-	assertNoErrorOrWarnLogs(t, observedLogs)
+	assertOnlyDebugLogs(t, observedLogs)
 	assertLogsDoNotContain(t, observedLogs, secretLabelValue)
 
 	gatherLogs := observedLogs.FilterMessage("error gathering Prometheus metrics")
@@ -173,7 +173,7 @@ func TestScrapeGatherErrorLoggingSanitization(t *testing.T) {
 	exp.handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
 	require.Equal(t, http.StatusOK, res.Code)
 
-	assertNoErrorOrWarnLogs(t, observedLogs)
+	assertOnlyDebugLogs(t, observedLogs)
 	assertLogsDoNotContain(t, observedLogs, secretLabelValue)
 
 	gatherLogs = observedLogs.FilterMessage("error gathering Prometheus metrics")
@@ -208,7 +208,7 @@ func TestPromLoggerSanitizationAndLevels(t *testing.T) {
 		pl.Println("error getting writer")
 		pl.Println("unknown handler cause", "secret-5")
 
-		assertNoErrorOrWarnLogs(t, logs)
+		assertOnlyDebugLogs(t, logs)
 		for _, forbidden := range []string{"secret-1", "secret-2", "secret-3", "secret-4", "secret-5"} {
 			assertLogsDoNotContain(t, logs, forbidden)
 		}
@@ -241,10 +241,13 @@ func TestClassifyGatherAndEncodeErrors(t *testing.T) {
 	assert.Equal(t, "suffix_collision", classifyGatherError(errors.New(`collected metric named "a_count" collides with previously collected histogram named "a"`)))
 	assert.Equal(t, "help_conflict", classifyGatherError(errors.New(`collected metric a has help "x" but should have "y"`)))
 	assert.Equal(t, "type_conflict", classifyGatherError(errors.New(`collected metric a should be a Counter`)))
+	assert.Equal(t, "type_conflict", classifyGatherError(errors.New(`collected metric a { } should be Untyped`)))
+	assert.Equal(t, "type_conflict", classifyGatherError(errors.New(`collected metric "a" { label:{name:"msg" value:"has help"} } should be Untyped`)))
 	assert.Equal(t, "type_conflict", classifyGatherError(errors.New(`collected metric "a" { } is not a GAUGE`)))
 	assert.Equal(t, "duplicate_label", classifyGatherError(errors.New(`collected metric "a" { } has two or more labels with the same name: foo`)))
 	assert.Equal(t, "invalid_label", classifyGatherError(errors.New(`collected metric "a" { } has a label with an invalid name: 123`)))
 	assert.Equal(t, "invalid_label", classifyGatherError(errors.New(`"123" is not a valid label name for metric "a"`)))
+	assert.Equal(t, "invalid_label", classifyGatherError(errors.New(`collected metric "a" { } has a label named "k" whose value is not utf8: "\xff"`)))
 	assert.Equal(t, "invalid_metric_name", classifyGatherError(errors.New(`"123" is not a valid metric name`)))
 	assert.Equal(t, "collector_panic", classifyGatherError(errors.New(`prometheus collector panic recovered: boom`)))
 	assert.Equal(t, "unknown", classifyGatherError(errors.New(`something unexpected with secret`)))
@@ -346,15 +349,28 @@ func TestAccumulatorLoggingCompliance(t *testing.T) {
 	assert.Equal(t, 4, logs.FilterMessage("Misaligned starting timestamps").Len())
 	assert.Equal(t, 2, logs.FilterMessage("Dropped misaligned histogram datapoint").Len())
 
-	// 5. Metric expiration logs structured metric_name field.
+	// 5. Metric expiration via Collect() and cleanupExpired() logs structured metric_name field.
 	acc.metricExpiration = time.Millisecond
 	time.Sleep(5 * time.Millisecond)
-	acc.cleanupExpired()
+	acc.Collect()
 	expiredLogs := logs.FilterMessage("metric expired").All()
 	require.Len(t, expiredLogs, 2)
 	for _, entry := range expiredLogs {
 		assert.Contains(t, entry.ContextMap(), "metric_name")
 	}
 
-	assertNoErrorOrWarnLogs(t, logs)
+	rmGauge := pmetric.NewResourceMetrics()
+	mGauge := rmGauge.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	mGauge.SetName("cleanup_expired_gauge")
+	gdp := mGauge.SetEmptyGauge().DataPoints().AppendEmpty()
+	gdp.SetIntValue(1)
+	gdp.SetTimestamp(pcommon.NewTimestampFromTime(time.Now()))
+	assert.Equal(t, 1, acc.Accumulate(rmGauge))
+	time.Sleep(5 * time.Millisecond)
+	acc.cleanupExpired()
+	expiredLogs = logs.FilterMessage("metric expired").All()
+	require.Len(t, expiredLogs, 3)
+	assert.Equal(t, "cleanup_expired_gauge", expiredLogs[2].ContextMap()["metric_name"])
+
+	assertOnlyDebugLogs(t, logs)
 }

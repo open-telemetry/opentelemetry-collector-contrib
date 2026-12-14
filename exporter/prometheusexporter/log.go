@@ -37,21 +37,23 @@ func classifyGatherError(err error) string {
 		return "duplicate_metric"
 	case strings.Contains(msg, "collides with previously collected"):
 		return "suffix_collision"
-	case strings.Contains(msg, "has help"):
+	case strings.Contains(msg, "has help ") && strings.Contains(msg, " but should have "):
 		return "help_conflict"
 	case strings.Contains(msg, "has two or more labels with the same name"),
 		strings.Contains(msg, "duplicate label names"):
 		return "duplicate_label"
 	case strings.Contains(msg, "not a valid metric name"):
 		return "invalid_metric_name"
-	case strings.Contains(msg, "invalid name"),
+	case strings.Contains(msg, "has a label with an invalid name"),
 		strings.Contains(msg, "not a valid label name"),
-		strings.Contains(msg, "not utf8"),
+		strings.Contains(msg, "whose value is not utf8"),
 		strings.Contains(msg, "not valid UTF-8"),
 		strings.Contains(msg, `explicit "quantile" label`),
 		strings.Contains(msg, "inconsistent with descriptor"):
 		return "invalid_label"
-	case strings.Contains(msg, "should be a "), strings.Contains(msg, "is not a "):
+	case strings.Contains(msg, "should be a "),
+		strings.Contains(msg, "should be Untyped"),
+		strings.Contains(msg, "is not a "):
 		return "type_conflict"
 	case strings.Contains(msg, "panic recovered"):
 		return "collector_panic"
