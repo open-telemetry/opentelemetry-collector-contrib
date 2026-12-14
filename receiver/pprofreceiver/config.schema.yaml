@@ -1,6 +1,7 @@
 $defs:
   file_config:
-    description: FileConfig configures a scraper that reads pprof files matching a glob pattern.
+    description: FileConfig configures a scraper that reads pprof files matching a
+      glob pattern.
     type: object
     properties:
       include:
@@ -9,7 +10,8 @@ $defs:
     allOf:
       - $ref: go.opentelemetry.io/collector/scraper/scraperhelper.controller_config
   remote_config:
-    description: RemoteConfig configures a scraper that pulls pprof from a remote HTTP endpoint.
+    description: RemoteConfig configures a scraper that pulls pprof from a remote
+      HTTP endpoint.
     type: object
     allOf:
       - $ref: go.opentelemetry.io/collector/scraper/scraperhelper.controller_config
@@ -19,15 +21,19 @@ $defs:
     type: object
     properties:
       block_profile_fraction:
-        description: Fraction of blocking events that are profiled. A value <= 0 disables profiling. See https://golang.org/pkg/runtime/#SetBlockProfileRate for details.
+        description: Fraction of blocking events that are profiled. A value <= 0 disables
+          profiling. See https://golang.org/pkg/runtime/#SetBlockProfileRate for details.
         type: integer
       mutex_profile_fraction:
-        description: Fraction of mutex contention events that are profiled. A value <= 0 disables profiling. See https://golang.org/pkg/runtime/#SetMutexProfileFraction for details.
+        description: Fraction of mutex contention events that are profiled. A value
+          <= 0 disables profiling. See https://golang.org/pkg/runtime/#SetMutexProfileFraction
+          for details.
         type: integer
     allOf:
       - $ref: go.opentelemetry.io/collector/scraper/scraperhelper.controller_config
   server_config:
-    description: ServerConfig configures an HTTP server that accepts pushed pprof data.
+    description: ServerConfig configures an HTTP server that accepts pushed pprof
+      data.
     type: object
     allOf:
       - $ref: go.opentelemetry.io/collector/config/confighttp.server_config
@@ -35,7 +41,8 @@ description: Config defines the configuration for the pprof receiver.
 type: object
 properties:
   file:
-    description: File configures reading pprof profiles from files matching a glob pattern.
+    description: File configures reading pprof profiles from files matching a glob
+      pattern.
     x-optional: true
     $ref: file_config
   remote:

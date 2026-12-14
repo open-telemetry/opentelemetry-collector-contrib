@@ -383,7 +383,7 @@ func TestBearerTokenMultipleTokensInFile(t *testing.T) {
 
 func TestAuthenticateErrorDoesNotExposeToken(t *testing.T) {
 	const validToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." // #nosec
-	const invalidToken = "supersecretinvalidtoken123"            // #nosec
+	const invalidToken = "supersecretinvalidtoken123"
 
 	cfg := createDefaultConfig().(*Config)
 	cfg.Scheme = "Bearer"

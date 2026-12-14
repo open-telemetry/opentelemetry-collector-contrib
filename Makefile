@@ -603,14 +603,19 @@ define updatehelper
 endef
 
 
+# Extra flags for the `multimod sync` calls in update-otel. The update-otel workflow sets this to
+# --compute-versions-locally, which derives pseudo-versions from the local core checkout instead of
+# waiting on proxy.golang.org. Only valid when OTEL_VERSION/OTEL_STABLE_VERSION are commit hashes.
+MULTIMOD_SYNC_FLAGS ?=
+
 .PHONY: update-otel
 update-otel:
 	# Make sure cmd/otelcontribcol/go.mod and cmd/oteltestbedcol/go.mod are present
 	$(MAKE) genotelcontribcol
 	$(MAKE) genoteltestbedcol
-	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m stable --commit-hash "$(OTEL_STABLE_VERSION)"
+	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m stable --commit-hash "$(OTEL_STABLE_VERSION)" $(MULTIMOD_SYNC_FLAGS)
 	git add . && git commit -s -m "[chore] multimod update stable modules" ; \
-	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m beta --commit-hash "$(OTEL_VERSION)"
+	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m beta --commit-hash "$(OTEL_VERSION)" $(MULTIMOD_SYNC_FLAGS)
 	git add . && git commit -s -m "[chore] multimod update beta modules" ; \
 	$(MAKE) gotidy
 	$(call updatehelper,$(CORE_VERSIONS),./cmd/otelcontribcol/go.mod,./cmd/otelcontribcol/builder-config.yaml)
