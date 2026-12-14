@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -74,6 +75,9 @@ func createDefaultConfig() component.Config {
 			TopProcedureCount:       250,
 			CollectionInterval:      time.Minute,
 		},
+		ClusterDiscovery: ClusterDiscovery{
+			RefreshInterval: time.Minute,
+		},
 	}
 }
 
@@ -82,6 +86,11 @@ func setupQueries(cfg *Config) []string {
 
 	if isAvailabilityGroupQueryEnabled(&cfg.MetricsBuilderConfig.Metrics) {
 		queries = append(queries, getSQLServerAvailabilityGroupQuery())
+	}
+
+	if cfg.MetricsBuilderConfig.Metrics.SqlserverAvailabilityGroupReplicaRole.Enabled ||
+		cfg.MetricsBuilderConfig.Metrics.SqlserverAvailabilityGroupReplicaConnected.Enabled {
+		queries = append(queries, getSQLServerAvailabilityReplicaStateQuery())
 	}
 
 	if isDatabaseIOQueryEnabled(&cfg.MetricsBuilderConfig.Metrics) {
@@ -164,12 +173,16 @@ func getDBConnectionString(config *Config) string {
 	if config.DataSource != "" {
 		return string(config.DataSource)
 	}
-	if !config.DBAuth.IsEmpty() {
-		// The credential provider supplies secrets at connection time. Keep the
-		// username in the DSN because providers may use it as mint input.
-		return fmt.Sprintf("server=%s;user id=%s;port=%d", config.Server, config.Username, config.Port)
+	dsn := fmt.Sprintf("server=%s;user id=%s;port=%d", config.Server, config.Username, config.Port)
+	if config.DBAuth.IsEmpty() {
+		dsn = fmt.Sprintf("server=%s;user id=%s;password=%s;port=%d", config.Server, config.Username, string(config.Password), config.Port)
 	}
-	return fmt.Sprintf("server=%s;user id=%s;password=%s;port=%d", config.Server, config.Username, string(config.Password), config.Port)
+	// Otherwise the credential provider supplies secrets at connection time. The username
+	// stays in the DSN because providers may use it as mint input.
+	if config.readTimeout > 0 {
+		dsn += fmt.Sprintf(";connection timeout=%d", int64(math.Ceil(config.readTimeout.Seconds())))
+	}
+	return dsn
 }
 
 // sqlServerMetricsReceiver wraps the scraper controller so that the shared

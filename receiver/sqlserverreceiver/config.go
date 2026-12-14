@@ -55,6 +55,23 @@ type TopProcedureCollection struct {
 	_ struct{}
 }
 
+// ClusterDiscovery configures discovery of Always On availability group replicas from
+// one seed (a listener or any replica). Each discovered replica is monitored over its
+// own direct connection. Experimental.
+type ClusterDiscovery struct {
+	// Enabled turns on replica discovery. The configured server becomes the seed.
+	Enabled bool `mapstructure:"enabled"`
+	// RefreshInterval is how often the replica list is read again.
+	RefreshInterval time.Duration `mapstructure:"refresh_interval"`
+	// SQLPort is the SQL port of the replicas. endpoint_url carries the mirroring port,
+	// not the SQL port. Defaults to the seed's port.
+	SQLPort uint `mapstructure:"sql_port"`
+	// AddressOverrides maps a replica server name to the host[:port] to connect to.
+	AddressOverrides map[string]string `mapstructure:"address_overrides"`
+
+	_ struct{}
+}
+
 type TopQueryCollection struct {
 	// Enabled enables the collection of the top queries by the execution time.
 	// It will collect the top N queries based on totalElapsedTimeDiffs during the last collection interval.
@@ -87,6 +104,15 @@ type Config struct {
 	// scrapers of this receiver.
 	ConnectionPool ConnectionPool `mapstructure:"connection_pool,omitempty"`
 
+	ClusterDiscovery ClusterDiscovery `mapstructure:"cluster_discovery"`
+
+	// readTimeout, when set, is passed to the driver as "connection timeout": every read and
+	// write on a connection, the login handshake included, fails after waiting this long. Set
+	// only for discovered replicas, where a replica that stops answering must not block its
+	// scrapes beyond the scrape timeout. The driver does not apply the context deadline to
+	// the login handshake.
+	readTimeout time.Duration
+
 	// Databases limits the per-database metrics and the events to the listed
 	// databases. Empty reports on every database.
 	Databases []string `mapstructure:"databases,omitempty"`
@@ -118,6 +144,15 @@ func (cfg *Config) Validate() error {
 	err := cfg.validateInstanceAndComputerName()
 	if err != nil {
 		return err
+	}
+
+	if cfg.ClusterDiscovery.Enabled {
+		if cfg.Server == "" {
+			return errors.New("`cluster_discovery` needs `server` (the listener or any replica)")
+		}
+		if cfg.ClusterDiscovery.RefreshInterval < 10*time.Second {
+			return errors.New("`cluster_discovery.refresh_interval` must be at least 10s")
+		}
 	}
 
 	if cfg.TopQueryCollection.LookbackTime < 0 {

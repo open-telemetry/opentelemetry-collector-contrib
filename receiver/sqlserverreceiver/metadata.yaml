@@ -170,6 +170,10 @@ attributes:
     type: string
     requirement_level: required
     enum: [free_space, probe, range]
+  sqlserver.availability_group.id:
+    description: The unique ID (group_id GUID) of the SQL Server Availability Group. Shared by every replica of the group.
+    type: string
+    requirement_level: recommended
   sqlserver.availability_group.name:
     description: The name of the SQL Server Availability Group.
     type: string
@@ -179,6 +183,11 @@ attributes:
     type: string
     requirement_level: recommended
     enum: [log_send, redo]
+  sqlserver.availability_group.replica.role:
+    description: The current role of the availability replica.
+    type: string
+    requirement_level: recommended
+    enum: [primary, secondary, resolving]
   sqlserver.blocking.start_time:
     description: Timestamp of when the current blocking wait began (ISO 8601 format).
     type: string
@@ -675,6 +684,24 @@ metrics:
       value_type: double
     attributes: [sqlserver.availability_group.name, sqlserver.replica.name]
     extended_documentation: This metric is only available when the receiver is configured to directly connect to SQL Server and the instance has Always On Availability Groups enabled.
+  sqlserver.availability_group.replica.connected:
+    enabled: false
+    description: Whether the local availability replica is connected to the primary (1) or not (0).
+    stability: development
+    unit: "1"
+    gauge:
+      value_type: int
+    attributes: [sqlserver.availability_group.name, sqlserver.availability_group.id, sqlserver.replica.name]
+    extended_documentation: Reported by each replica for itself, from sys.dm_hadr_availability_replica_states where is_local = 1.
+  sqlserver.availability_group.replica.role:
+    enabled: false
+    description: The current role of the local availability replica. The value is 1 for the current role and 0 otherwise.
+    stability: development
+    unit: "1"
+    gauge:
+      value_type: int
+    attributes: [sqlserver.availability_group.name, sqlserver.availability_group.id, sqlserver.replica.name, sqlserver.availability_group.replica.role]
+    extended_documentation: Reported by each replica for itself, from sys.dm_hadr_availability_replica_states where is_local = 1.
   sqlserver.batch.request.rate:
     enabled: true
     description: Number of batch requests received by SQL Server.

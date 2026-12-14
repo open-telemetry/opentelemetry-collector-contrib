@@ -1238,6 +1238,11 @@ INNER JOIN sys.availability_replicas AS ar WITH (NOLOCK)
 	ON sec.[replica_id] = ar.[replica_id]
 INNER JOIN sys.availability_groups AS ag WITH (NOLOCK)
 	ON ar.[group_id] = ag.[group_id]
+-- Report once: only the replica that is currently primary for the AG reports its
+-- database replica rows. A secondary sees only its own row and would otherwise
+-- duplicate the primary''s view with different values.
+INNER JOIN sys.dm_hadr_availability_replica_states AS loc WITH (NOLOCK)
+	ON loc.[group_id] = ag.[group_id] AND loc.[is_local] = 1 AND loc.[role] = 1
 WHERE sec.[is_primary_replica] = 0
 ORDER BY ag.[name], ar.[replica_server_name], DB_NAME(sec.[database_id]);'
 
@@ -1247,6 +1252,50 @@ EXEC sp_executesql @SqlStatement;
 func getSQLServerAvailabilityGroupQuery() string {
 	return sqlServerAvailabilityGroupQuery
 }
+
+// sqlServerAvailabilityReplicaStateQuery returns the role and connected state of the
+// local replica in every availability group the instance belongs to. Each replica
+// reports only itself, so with every replica monitored nothing is reported twice.
+const sqlServerAvailabilityReplicaStateQuery = `
+SET DEADLOCK_PRIORITY -10;
+IF SERVERPROPERTY('IsHadrEnabled') != 1 RETURN;
+
+SELECT
+	ag.[name]                                  AS [availability_group_name]
+	,CONVERT(nvarchar(36), ag.[group_id])      AS [availability_group_id]
+	,ar.[replica_server_name]                  AS [replica_name]
+	,ars.[role]                                AS [role]
+	,ars.[connected_state]                     AS [connected_state]
+	,REPLACE(@@SERVERNAME,'\',':')             AS [sql_instance]
+	,HOST_NAME()                               AS [computer_name]
+FROM sys.dm_hadr_availability_replica_states AS ars WITH (NOLOCK)
+INNER JOIN sys.availability_replicas AS ar WITH (NOLOCK)
+	ON ars.[replica_id] = ar.[replica_id]
+INNER JOIN sys.availability_groups AS ag WITH (NOLOCK)
+	ON ar.[group_id] = ag.[group_id]
+WHERE ars.[is_local] = 1;
+`
+
+func getSQLServerAvailabilityReplicaStateQuery() string {
+	return sqlServerAvailabilityReplicaStateQuery
+}
+
+// sqlServerClusterMembersQuery lists every replica of every non-distributed AG known to
+// the seed instance. It is used by cluster discovery, not by a scraper.
+const sqlServerClusterMembersQuery = `
+SET NOCOUNT ON;
+SELECT
+	CONVERT(nvarchar(36), ag.[group_id])       AS [availability_group_id]
+	,ag.[name]                                 AS [availability_group_name]
+	,CONVERT(nvarchar(36), ar.[replica_id])    AS [replica_id]
+	,ar.[replica_server_name]                  AS [replica_server_name]
+	,ar.[endpoint_url]                         AS [endpoint_url]
+FROM sys.availability_groups AS ag WITH (NOLOCK)
+INNER JOIN sys.availability_replicas AS ar WITH (NOLOCK)
+	ON ar.[group_id] = ag.[group_id]
+WHERE ag.[is_distributed] = 0
+ORDER BY ag.[name], ar.[replica_server_name];
+`
 
 // sqlServerIndexPhysicalStatsQuery collects per-index physical stats (fragmentation, page count,
 // page density, record count) across all user databases. On on-prem/MI a cursor iterates over

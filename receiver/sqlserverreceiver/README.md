@@ -267,6 +267,40 @@ Top query collection enabled:
           max_rows_per_query: 1450
 ```
 
+### Always On availability group discovery (experimental)
+
+With `cluster_discovery` enabled, `server` is used as a seed: a listener or any replica of an
+availability group. The receiver reads the replicas of every availability group the seed belongs
+to and scrapes each replica over its own direct connection, with the same settings and metrics.
+Every replica reports its own role and health. Availability group data that describes the whole
+group, such as database replica queue sizes, is reported only by the replica that is primary for
+that group, so it is not duplicated.
+
+The replica list is read again every `refresh_interval`: replicas that join are added, replicas
+that leave are dropped, and the current replicas are kept when the seed cannot be reached. When no
+`timeout` is set, each replica's scrapes are bounded by `collection_interval`, so a replica that
+stops answering does not block its later scrapes.
+
+```yaml
+    receivers:
+      sql_server:
+        collection_interval: 10s
+        server: ag-listener.example.com
+        port: 1433
+        username: otel
+        password: ${env:SQLSERVER_PASSWORD}
+        cluster_discovery:
+          enabled: true
+          refresh_interval: 1m
+          # sql_port: 1433                # SQL port of the replicas; defaults to `port`
+          # address_overrides:            # replica server name -> host[:port]
+          #   SQL2: sql2.example.com:1433
+```
+
+The login needs the [direct connection](#direct-connection) permissions on every replica.
+`address_overrides` keys are replica server names, matched case-insensitively. Not available when
+the receiver runs on Windows.
+
 ## Resource attributes
 
 `server.address` and `server.port` identify the monitored SQL Server instance and are emitted by default.

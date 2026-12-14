@@ -247,6 +247,8 @@ func (s *sqlServerScraperHelper) ScrapeMetrics(ctx context.Context) (pmetric.Met
 	switch s.sqlQuery {
 	case getSQLServerAvailabilityGroupQuery():
 		err = s.recordAvailabilityGroupMetrics(ctx)
+	case getSQLServerAvailabilityReplicaStateQuery():
+		err = s.recordAvailabilityReplicaStateMetrics(ctx)
 	case getSQLServerDatabaseIOQuery():
 		err = s.recordDatabaseIOMetrics(ctx)
 	case getSQLServerPerformanceCounterQuery():
@@ -624,6 +626,57 @@ func (s *sqlServerScraperHelper) recordAvailabilityGroupMetrics(ctx context.Cont
 
 	if len(rows) == 0 {
 		s.logger.Info("SQLServerScraperHelper: No rows found by query")
+	}
+
+	return errors.Join(errs...)
+}
+
+func (s *sqlServerScraperHelper) recordAvailabilityReplicaStateMetrics(ctx context.Context) error {
+	rows, err := s.client.QueryRows(ctx)
+	if err != nil {
+		if !errors.Is(err, sqlquery.ErrNullValueWarning) {
+			return fmt.Errorf("sqlServerScraperHelper: %w", err)
+		}
+		s.logger.Debug("problems encountered getting metric rows", zap.Error(err))
+	}
+
+	roles := map[string]metadata.AttributeSqlserverAvailabilityGroupReplicaRole{
+		"0": metadata.AttributeSqlserverAvailabilityGroupReplicaRoleResolving,
+		"1": metadata.AttributeSqlserverAvailabilityGroupReplicaRolePrimary,
+		"2": metadata.AttributeSqlserverAvailabilityGroupReplicaRoleSecondary,
+	}
+
+	now := pcommon.NewTimestampFromTime(time.Now())
+	var errs []error
+	for i, row := range rows {
+		agName := row["availability_group_name"]
+		agID := strings.ToLower(row["availability_group_id"])
+		replicaName := row["replica_name"]
+
+		current, ok := roles[row["role"]]
+		if !ok {
+			current = metadata.AttributeSqlserverAvailabilityGroupReplicaRoleResolving
+		}
+		for _, r := range roles {
+			var v int64
+			if r == current {
+				v = 1
+			}
+			s.mb.RecordSqlserverAvailabilityGroupReplicaRoleDataPoint(now, v, agName, agID, replicaName, r)
+		}
+
+		if row["connected_state"] != "" {
+			val, convErr := retrieveInt(row, "connected_state")
+			if convErr != nil {
+				errs = append(errs, fmt.Errorf("row %d: %w", i, convErr))
+			} else {
+				s.mb.RecordSqlserverAvailabilityGroupReplicaConnectedDataPoint(now, val.(int64), agName, agID, replicaName)
+			}
+		}
+	}
+	if len(rows) > 0 {
+		rb := s.setupResourceBuilder(s.mb.NewResourceBuilder(), rows[0])
+		s.mb.EmitForResource(metadata.WithResource(rb.Emit()))
 	}
 
 	return errors.Join(errs...)

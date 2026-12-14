@@ -9,6 +9,7 @@ require (
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/config/configdbauth v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/clusterscraper v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/sqlquery v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.167.0
@@ -153,3 +154,5 @@ replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/commo
 replace github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth => ../../extension/dbauth
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/config/configdbauth => ../../config/configdbauth
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/clusterscraper => ../../internal/clusterscraper
