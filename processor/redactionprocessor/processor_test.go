@@ -4,6 +4,7 @@
 package redactionprocessor
 
 import (
+	"bytes"
 	"context"
 	"crypto/fips140"
 	"crypto/sha3"
@@ -25,6 +26,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/redactionprocessor/internal/db"
@@ -3670,4 +3673,30 @@ func TestConfigValidateSkipConditions(t *testing.T) {
 			t.Log(err)
 		})
 	}
+}
+
+// TestSkipConditionsDoNotLogTelemetry checks that evaluating skip conditions
+// does not write the unredacted telemetry to the collector logs, even with
+// debug logging enabled.
+func TestSkipConditionsDoNotLogTelemetry(t *testing.T) {
+	var logged bytes.Buffer
+	core := zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.AddSync(&logged), zapcore.DebugLevel)
+	settings := componenttest.NewNopTelemetrySettings()
+	settings.Logger = zap.New(core)
+
+	processor, err := newRedaction(t.Context(), &Config{
+		LogSkipConditions: []string{`log.attributes["skip"] == "true"`},
+	}, settings)
+	require.NoError(t, err)
+
+	inBatch := plog.NewLogs()
+	record := inBatch.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+	record.Attributes().PutStr("skip", "false")
+	record.Attributes().PutStr("log.secret", "super-secret-value")
+	record.Body().SetStr("super-secret-value")
+
+	_, err = processor.processLogs(t.Context(), inBatch)
+	require.NoError(t, err)
+
+	assert.NotContains(t, logged.String(), "super-secret-value")
 }

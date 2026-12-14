@@ -108,15 +108,20 @@ func newRedaction(ctx context.Context, config *Config, settings component.Teleme
 		}
 	}
 	dbObfuscator := db.NewObfuscator(config.DBSanitizer, settings.Logger)
-	traceSkipper, err := newTraceSkipper(config.TraceSkipConditions, settings)
+	// OTTL logs the telemetry it evaluates at debug level. Skip conditions run on
+	// data before it is redacted, so they get a no-op logger to keep that data
+	// out of the collector logs. Invalid conditions are still returned as errors.
+	skipSettings := settings
+	skipSettings.Logger = zap.NewNop()
+	traceSkipper, err := newTraceSkipper(config.TraceSkipConditions, skipSettings)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create trace skip conditions: %w", err)
 	}
-	logSkipper, err := newLogSkipper(config.LogSkipConditions, settings)
+	logSkipper, err := newLogSkipper(config.LogSkipConditions, skipSettings)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create log skip conditions: %w", err)
 	}
-	metricSkipper, err := newMetricSkipper(config.MetricSkipConditions, settings)
+	metricSkipper, err := newMetricSkipper(config.MetricSkipConditions, skipSettings)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create metric skip conditions: %w", err)
 	}
