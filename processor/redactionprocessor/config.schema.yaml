@@ -63,7 +63,9 @@ properties:
     items:
       type: string
   log_skip_conditions:
-    description: LogSkipConditions is a list of OTTL conditions. Redaction is skipped for log telemetry that matches any of them. Conditions can use the resource, scope and log contexts.
+    description: LogSkipConditions is a list of OTTL conditions. Redaction is skipped
+      for log telemetry that matches any of them. Conditions can use the resource,
+      scope and log contexts.
     type: array
     items:
       type: string
@@ -73,7 +75,9 @@ properties:
       is set, this value must not be set
     type: string
   metric_skip_conditions:
-    description: MetricSkipConditions is a list of OTTL conditions. Redaction is skipped for metric telemetry that matches any of them. Conditions can use the resource, scope, metric and datapoint contexts.
+    description: MetricSkipConditions is a list of OTTL conditions. Redaction is skipped
+      for metric telemetry that matches any of them. Conditions can use the resource,
+      scope, metric and datapoint contexts.
     type: array
     items:
       type: string
@@ -90,7 +94,9 @@ properties:
       `debug`, `info`, and `silent`.
     type: string
   trace_skip_conditions:
-    description: TraceSkipConditions is a list of OTTL conditions. Redaction is skipped for trace telemetry that matches any of them. Conditions can use the resource, scope, span and spanevent contexts.
+    description: TraceSkipConditions is a list of OTTL conditions. Redaction is skipped
+      for trace telemetry that matches any of them. Conditions can use the resource,
+      scope, span and spanevent contexts.
     type: array
     items:
       type: string
