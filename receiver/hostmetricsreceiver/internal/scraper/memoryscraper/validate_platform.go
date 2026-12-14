@@ -14,7 +14,8 @@ import (
 // See https://github.com/open-telemetry/opentelemetry-collector/issues/15020;
 // replace this with the generated equivalent once it lands.
 func validatePlatformEnabledMetrics(goos string, cfg *Config, logger *zap.Logger) {
-	if goos == "linux" {
+	// Android matches the linux build tag, so the Linux scraper records these metrics there too.
+	if goos == "linux" || goos == "android" {
 		return
 	}
 	m := &cfg.MetricsBuilderConfig.Metrics

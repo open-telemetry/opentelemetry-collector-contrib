@@ -30,7 +30,7 @@ func linuxOnlyMetricToggles(m *metadata.MetricsConfig) map[string]*bool {
 }
 
 func TestValidatePlatformEnabledMetrics(t *testing.T) {
-	for _, goos := range []string{"linux", "windows", "darwin", "freebsd", "openbsd", "netbsd", "aix", "solaris"} {
+	for _, goos := range []string{"linux", "android", "windows", "darwin", "freebsd", "openbsd", "netbsd", "aix", "solaris"} {
 		for name := range linuxOnlyMetricToggles(&metadata.MetricsConfig{}) {
 			t.Run(goos+"/"+name, func(t *testing.T) {
 				core, logs := observer.New(zap.WarnLevel)
@@ -40,8 +40,8 @@ func TestValidatePlatformEnabledMetrics(t *testing.T) {
 				validatePlatformEnabledMetrics(goos, cfg, zap.New(core))
 
 				enabled := *linuxOnlyMetricToggles(&cfg.MetricsBuilderConfig.Metrics)[name]
-				if goos == "linux" {
-					assert.True(t, enabled, "%s should stay enabled on Linux", name)
+				if goos == "linux" || goos == "android" {
+					assert.True(t, enabled, "%s should stay enabled on %s", name, goos)
 					assert.Equal(t, 0, logs.Len())
 					return
 				}
