@@ -18,7 +18,7 @@ import (
 type Config struct {
 	Config sqlquery.Config `mapstructure:",squash"`
 	// DBAuth references an extension that supplies database credentials when
-	// opening PostgreSQL, SQL Server or Azure SQL connections. It cannot be
+	// opening Azure SQL, PostgreSQL or SQL Server connections. It cannot be
 	// combined with a datasource string or a static password.
 	DBAuth configdbauth.ID `mapstructure:"db_auth,omitempty"`
 	// The maximumn number of open connections to the sql server. <= 0 means unlimited
@@ -32,13 +32,19 @@ func (cfg *Config) Validate() error {
 	if err := cfg.Config.Validate(); err != nil {
 		return err
 	}
+	return cfg.validateDBAuth()
+}
+
+// validateDBAuth checks that the driver and connection settings can be used
+// with a 'db_auth' extension. It does nothing when 'db_auth' is not set.
+func (cfg *Config) validateDBAuth() error {
 	if cfg.DBAuth.IsEmpty() {
 		return nil
 	}
 	switch cfg.Config.Driver {
-	case sqlquery.DriverPostgres, sqlquery.DriverSQLServer, sqlquery.DriverAzureSQL:
+	case sqlquery.DriverAzureSQL, sqlquery.DriverPostgres, sqlquery.DriverSQLServer:
 	default:
-		return errors.New("'db_auth' is currently supported only with the 'postgres', 'sqlserver' and 'azuresql' drivers")
+		return errors.New("'db_auth' is currently supported only with the 'azuresql', 'postgres' and 'sqlserver' drivers")
 	}
 	if cfg.Config.DataSource != "" {
 		return errors.New("'db_auth' cannot be set when 'datasource' is specified")

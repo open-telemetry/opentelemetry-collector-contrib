@@ -71,15 +71,16 @@ The SQL Query Receiver uses custom SQL queries to generate logs and/or metrics f
 `db_auth` (optional) references a Collector extension implementing
 `dbauth.Provider`. The provider is resolved from the `extensions` map at receiver
 start and is called for every new physical connection, so expiring credentials
-can be refreshed. It is supported with the `postgres`, `sqlserver` and `azuresql`
+can be refreshed. It is supported with the `azuresql`, `postgres` and `sqlserver`
 drivers and individual connection parameters; it cannot be combined with
 `datasource` or `password`.
 
-- For `postgres`, the credential is used as the connection password. Keep
-  `username` set to the PostgreSQL role mapped to the Entra identity.
-- For `sqlserver` and `azuresql`, the credential is sent as a Microsoft Entra
+- For `azuresql` and `sqlserver`, the credential is sent as a Microsoft Entra
   access token. `username` is optional and is only passed to the provider; do
   not set `fedauth` in `additional_params`.
+- For `postgres`, the credential is used as the connection password. Set
+  `username` to the database role the credential belongs to (for example, the
+  role mapped to an Entra identity when using the `azure_auth` extension).
 
 [storage_extension]: https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/extension/storage/filestorage
 

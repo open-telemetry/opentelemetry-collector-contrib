@@ -5,7 +5,6 @@ package internal // import "github.com/open-telemetry/opentelemetry-collector-co
 
 import (
 	"context"
-	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"fmt"
@@ -22,12 +21,11 @@ import (
 // CredentialProviderFunc returns the provider resolved from the Collector host.
 type CredentialProviderFunc func() dbauth.Provider
 
-// NewPostgreSQLCredentialDB creates a SQL pool whose PostgreSQL credentials are
-// requested from the configured provider every time a physical connection opens.
-func NewPostgreSQLCredentialDB(cfg sqlquery.Config, maxOpenConns int, getProvider CredentialProviderFunc) *sql.DB {
-	db := sql.OpenDB(&postgresCredentialConnector{config: cfg, getProvider: getProvider})
-	db.SetMaxOpenConns(maxOpenConns)
-	return db
+// newPostgreSQLCredentialConnector returns a connector that logs in to
+// PostgreSQL with a password requested from the configured provider every time
+// a physical connection opens, so expiring credentials are refreshed.
+func newPostgreSQLCredentialConnector(cfg sqlquery.Config, getProvider CredentialProviderFunc) (driver.Connector, error) {
+	return &postgresCredentialConnector{config: cfg, getProvider: getProvider}, nil
 }
 
 type postgresCredentialConnector struct {
@@ -42,7 +40,7 @@ func (c *postgresCredentialConnector) Connect(ctx context.Context) (driver.Conn,
 	}
 	connector, err := pq.NewConnector(dataSource)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create PostgreSQL connector: %w", err)
 	}
 	return connector.Connect(ctx)
 }
@@ -50,7 +48,7 @@ func (c *postgresCredentialConnector) Connect(ctx context.Context) (driver.Conn,
 func postgresDataSource(ctx context.Context, config sqlquery.Config, getProvider CredentialProviderFunc) (string, error) {
 	provider := getProvider()
 	if provider == nil {
-		return "", errors.New("db_auth provider is not resolved")
+		return "", errors.New("failed to resolve PostgreSQL credential: db_auth provider is not resolved")
 	}
 
 	endpoint := net.JoinHostPort(config.Host, strconv.Itoa(config.Port))
@@ -59,10 +57,10 @@ func postgresDataSource(ctx context.Context, config sqlquery.Config, getProvider
 		Username: config.Username,
 	})
 	if err != nil {
-		return "", fmt.Errorf("resolve PostgreSQL credential: %w", err)
+		return "", fmt.Errorf("failed to resolve PostgreSQL credential: %w", err)
 	}
 	if credential == nil {
-		return "", errors.New("resolve PostgreSQL credential: provider returned a nil credential")
+		return "", errors.New("failed to resolve PostgreSQL credential: provider returned a nil credential")
 	}
 
 	config.Password = configopaque.String(credential.Secret)
@@ -71,7 +69,7 @@ func postgresDataSource(ctx context.Context, config sqlquery.Config, getProvider
 	}
 	dataSource, err := sqlquery.BuildDataSourceString(config)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("failed to build PostgreSQL data source: %w", err)
 	}
 	return dataSource, nil
 }

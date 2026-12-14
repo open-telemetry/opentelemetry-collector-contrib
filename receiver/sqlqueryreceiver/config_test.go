@@ -394,7 +394,7 @@ func TestConfigValidateDBAuth(t *testing.T) {
 			mutate: func(cfg *Config) {
 				cfg.Config.Driver = sqlquery.DriverMySQL
 			},
-			wantErr: "'db_auth' is currently supported only with the 'postgres', 'sqlserver' and 'azuresql' drivers",
+			wantErr: "'db_auth' is currently supported only with the 'azuresql', 'postgres' and 'sqlserver' drivers",
 		},
 		{
 			name: "datasource cannot be combined with db_auth",

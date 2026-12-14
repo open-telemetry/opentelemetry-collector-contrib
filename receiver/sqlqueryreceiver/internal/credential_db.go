@@ -5,6 +5,7 @@ package internal // import "github.com/open-telemetry/opentelemetry-collector-co
 
 import (
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"sync"
 
@@ -15,17 +16,22 @@ import (
 // configured db_auth provider every time a physical connection opens, using the
 // mechanism the configured driver expects for the secret.
 func NewCredentialDB(cfg sqlquery.Config, maxOpenConns int, getProvider CredentialProviderFunc) (*sql.DB, error) {
+	connector, err := newCredentialConnector(cfg, getProvider)
+	if err != nil {
+		return nil, err
+	}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(maxOpenConns)
+	return db, nil
+}
+
+// newCredentialConnector returns the db_auth connector for the configured driver.
+func newCredentialConnector(cfg sqlquery.Config, getProvider CredentialProviderFunc) (driver.Connector, error) {
 	switch cfg.Driver {
+	case sqlquery.DriverAzureSQL, sqlquery.DriverSQLServer:
+		return newSQLServerCredentialConnector(cfg, getProvider)
 	case sqlquery.DriverPostgres:
-		return NewPostgreSQLCredentialDB(cfg, maxOpenConns, getProvider), nil
-	case sqlquery.DriverSQLServer, sqlquery.DriverAzureSQL:
-		connector, err := newSQLServerCredentialConnector(cfg, getProvider)
-		if err != nil {
-			return nil, err
-		}
-		db := sql.OpenDB(connector)
-		db.SetMaxOpenConns(maxOpenConns)
-		return db, nil
+		return newPostgreSQLCredentialConnector(cfg, getProvider)
 	default:
 		return nil, fmt.Errorf("'db_auth' is not supported with the %q driver", cfg.Driver)
 	}

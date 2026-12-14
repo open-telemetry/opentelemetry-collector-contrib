@@ -53,7 +53,7 @@ func TestSQLServerTokenErrors(t *testing.T) {
 }
 
 func TestNewSQLServerCredentialConnector(t *testing.T) {
-	for _, driver := range []string{sqlquery.DriverSQLServer, sqlquery.DriverAzureSQL} {
+	for _, driver := range []string{sqlquery.DriverAzureSQL, sqlquery.DriverSQLServer} {
 		t.Run(driver, func(t *testing.T) {
 			connector, err := newSQLServerCredentialConnector(sqlquery.Config{
 				Driver:   driver,
@@ -69,7 +69,7 @@ func TestNewSQLServerCredentialConnector(t *testing.T) {
 
 func TestNewCredentialDB(t *testing.T) {
 	getProvider := func() dbauth.Provider { return &staticCredentialProvider{} }
-	for _, driver := range []string{sqlquery.DriverPostgres, sqlquery.DriverSQLServer, sqlquery.DriverAzureSQL} {
+	for _, driver := range []string{sqlquery.DriverAzureSQL, sqlquery.DriverPostgres, sqlquery.DriverSQLServer} {
 		t.Run(driver, func(t *testing.T) {
 			db, err := NewCredentialDB(sqlquery.Config{
 				Driver: driver, Host: "localhost", Port: 1433, Database: "metrics", Username: "collector",
