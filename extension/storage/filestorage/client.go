@@ -46,6 +46,8 @@ type fileStorageClient struct {
 	stopOnce        sync.Once
 	wg              sync.WaitGroup
 	closed          bool
+	// onClose is called once when the client is closed.
+	onClose func()
 }
 
 func bboltOptions(cfg *Config) bbolt.Options {
@@ -217,6 +219,9 @@ func (c *fileStorageClient) Close(_ context.Context) error {
 	}
 
 	c.closed = true
+	if c.onClose != nil {
+		defer c.onClose()
+	}
 	return c.db.Close()
 }
 
