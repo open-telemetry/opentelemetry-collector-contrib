@@ -1009,6 +1009,7 @@ This provides real-time visibility into active queries, helping users monitor da
 | mysql.blocking.lock.type | The kind of lock resource this session is waiting on (RECORD or TABLE). Empty string when not blocked or when blocking isn't measurable on this engine/version. | Any Str | - |
 | mysql.blocking.object.schema | The schema of the table whose lock this session is waiting on. Empty string when not blocked or when blocking isn't measurable on this engine/version. | Any Str | - |
 | mysql.blocking.object.name | The name of the table whose lock this session is waiting on. Empty string when not blocked or when blocking isn't measurable on this engine/version. | Any Str | - |
+| mysql.events_statements_current.event_id | Identifier of the statement currently executing on the thread; changes only when a new statement begins. Together with `mysql.threads.thread_id` it identifies one statement execution across scrapes. | Any Int | - |
 
 ### db.server.top_query
 

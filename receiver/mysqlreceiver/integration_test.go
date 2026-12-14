@@ -659,7 +659,7 @@ func TestVersionCompatibility(t *testing.T) {
 			// No workload is running, so the result may be empty, but the query
 			// itself must execute without error — which proves the correct template
 			// (primary vs fallback) was chosen for this server version.
-			queries, err := c.getTopQueries(10, 60, dv.supportsQuerySampleText())
+			queries, _, err := c.getTopQueries(10, 60, dv.supportsQuerySampleText())
 			require.NoError(t, err, "getTopQueries should not fail (wrong template would cause 'unknown column' error)")
 
 			// For MySQL 8+, any top queries returned must have querySampleText
