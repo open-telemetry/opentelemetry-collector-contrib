@@ -10,8 +10,7 @@ component: receiver/postgresql
 note: "Reject `tls.insecure: true` when `db_auth` is configured, matching the `mysql` receiver."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-# TODO: replace with the issue number once the issue is opened.
-issues: [0]
+issues: [54393]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
