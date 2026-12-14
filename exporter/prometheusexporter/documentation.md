@@ -27,6 +27,36 @@ sending_queue:
             metadata_keys: []  # default
 ```
 
+## Internal Telemetry
+
+The following telemetry is emitted by this component.
+
+### otelcol.exporter.prometheus.active_series
+
+Number of active OpenTelemetry time series currently retained in the accumulator.
+
+Counts entries in the accumulator (one per unique combination of metric name, type, scope, datapoint attributes, `job`, and `instance`). A classic histogram or summary counts as 1 entry even though it expands into multiple Prometheus float series (`_bucket`, `_sum`, `_count`, or `quantile`) on scrape. Does not include `target_info` series, which are generated on scrape.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {timeseries} | Sum | Int | false | Development |
+
+### otelcol.exporter.prometheus.scrape.dropped_series
+
+Number of OpenTelemetry time series dropped during /metrics scrapes due to conversion or gather errors.
+
+Counts each dropped accumulated OpenTelemetry time series (where a classic histogram or summary counts as 1) and each dropped `target_info` series. For gather errors returned as a `prometheus.MultiError`, counts one per underlying error.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {timeseries} | Sum | Int | true | Development |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| stage | The scrape stage where time series were dropped. | Str: ``conversion``, ``gather`` | - |
+
 ## Feature Gates
 
 This component has the following feature gates:
@@ -34,6 +64,6 @@ This component has the following feature gates:
 | Feature Gate | Stage | Description | From Version | To Version | Reference |
 | ------------ | ----- | ----------- | ------------ | ---------- | --------- |
 | `exporter.prometheus.DisableResourceToTelemetryConversion` | beta | When enabled, the deprecated resource_to_telemetry_conversion section and legacy conversion fields are disabled, and resource_constant_labels must be used instead | v0.160.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48861) |
-| `exporter.prometheus.DisableSendingQueue` | alpha | When enabled, the deprecated sending_queue configuration option is disabled and rejected, as the Prometheus exporter is pull-based. | v0.166.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52830) |
+| `exporter.prometheus.DisableSendingQueue` | beta | When enabled, the deprecated sending_queue configuration option is disabled and rejected, as the Prometheus exporter is pull-based. | v0.166.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52830) |
 
 For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.

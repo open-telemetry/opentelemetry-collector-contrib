@@ -412,6 +412,8 @@ processor/drainprocessor/                                            @open-telem
 processor/drainprocessor/go.*                                        @open-telemetry/collector-contrib-approvers
 processor/filterprocessor/                                           @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu
 processor/filterprocessor/go.*                                       @open-telemetry/collector-contrib-approvers
+processor/filterprocessor/xfilterprocessor/                          @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu
+processor/filterprocessor/xfilterprocessor/go.*                      @open-telemetry/collector-contrib-approvers
 processor/genainormalizerprocessor/                                  @open-telemetry/collector-contrib-approvers @TylerHelmuth @kylehounslow
 processor/genainormalizerprocessor/go.*                              @open-telemetry/collector-contrib-approvers
 processor/geoipprocessor/                                            @open-telemetry/collector-contrib-approvers @andrzej-stencel @rogercoll
