@@ -24,6 +24,19 @@ The Filter Processor allows dropping spans, span events, metrics, datapoints, an
 > [!NOTE]
 > This documentation applies only to version `0.146.0` and later. **Configuration from previous version is still supported**, but no longer documented in this README. For information on earlier versions, please refer to the previous [documentation](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/release/v0.145.x/processor/filterprocessor/README.md).
 
+- [Configuration](#configuration)
+  - [Examples](#examples)
+  - [OTTL Functions](#ottl-functions)
+- [Function stability](#function-stability)
+- [Legacy Configuration](#legacy-configuration)
+- [Feature Gates](#feature-gates)
+- [Troubleshooting](#troubleshooting)
+- [Warnings](#warnings)
+- [Compatibility](#compatibility)
+- [Performance and scaling](#performance-and-scaling)
+- [Self-observability](#self-observability)
+- [Available Benchmarks](#available-benchmarks)
+
 ## Configuration
 
 The Filter Processor utilizes the [OpenTelemetry Transformation Language](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/pkg/ottl/README.md)
