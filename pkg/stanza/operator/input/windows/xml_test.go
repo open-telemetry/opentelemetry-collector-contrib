@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/adapter"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/entry"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/internal/metadata"
 )
 
 func TestParseValidTimestamp(t *testing.T) {
@@ -554,21 +556,43 @@ func TestParseBodyWithUserData(t *testing.T) {
 		Channel: "Security",
 		UserData: &UserData{
 			Name: "LogFileCleared",
-			Data: map[string]string{
+			Data: map[string]any{
 				"SubjectUserName": "test_user",
 				"SubjectLogonId":  "0xa8bb72",
 			},
 		},
 	}
 
-	body := formattedBody(e, EventDataFormatArray)
-	require.Equal(t, map[string]any{
-		"name": "LogFileCleared",
-		"data": map[string]string{
-			"SubjectUserName": "test_user",
-			"SubjectLogonId":  "0xa8bb72",
-		},
-	}, body["user_data"])
+	t.Run("feature gate enabled (default)", func(t *testing.T) {
+		body := formattedBody(e, EventDataFormatArray)
+		require.Equal(t, map[string]any{
+			"name": "LogFileCleared",
+			"data": map[string]any{
+				"SubjectUserName": "test_user",
+				"SubjectLogonId":  "0xa8bb72",
+			},
+		}, body["user_data"])
+
+		ent := entry.New()
+		ent.Body = body
+		val, ok := entry.NewBodyField("user_data", "data", "SubjectUserName").Get(ent)
+		require.True(t, ok)
+		require.Equal(t, "test_user", val)
+	})
+
+	t.Run("feature gate disabled", func(t *testing.T) {
+		gateID := metadata.StanzaWindowsUserDataAsMapFeatureGate.ID()
+		require.NoError(t, featuregate.GlobalRegistry().Set(gateID, false))
+		t.Cleanup(func() {
+			require.NoError(t, featuregate.GlobalRegistry().Set(gateID, true))
+		})
+
+		body := formattedBody(e, EventDataFormatArray)
+		require.Equal(t, map[string]any{
+			"name": "LogFileCleared",
+			"data": "map[SubjectLogonId:0xa8bb72 SubjectUserName:test_user]",
+		}, body["user_data"])
+	})
 }
 
 func TestConvertBodyWithUserData(t *testing.T) {
@@ -578,32 +602,64 @@ func TestConvertBodyWithUserData(t *testing.T) {
 	event, err := unmarshalEventXML(data)
 	require.NoError(t, err)
 
-	ent := entry.New()
-	ent.Body = formattedBody(event.toEventXML(), EventDataFormatMap)
+	t.Run("feature gate enabled (default)", func(t *testing.T) {
+		ent := entry.New()
+		ent.Body = formattedBody(event.toEventXML(), EventDataFormatMap)
 
-	logs := adapter.ConvertEntries([]*entry.Entry{ent}, "", "")
-	logRecord := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+		val, ok := entry.NewBodyField("user_data", "data", "SubjectUserName").Get(ent)
+		require.True(t, ok)
+		require.Equal(t, "test_user", val)
 
-	userDataVal, ok := logRecord.Body().Map().Get("user_data")
-	require.True(t, ok)
-	require.Equal(t, pcommon.ValueTypeMap, userDataVal.Type())
+		logs := adapter.ConvertEntries([]*entry.Entry{ent}, "", "")
+		logRecord := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
 
-	userDataMap := userDataVal.Map()
-	nameVal, ok := userDataMap.Get("name")
-	require.True(t, ok)
-	require.Equal(t, "LogFileCleared", nameVal.Str())
+		userDataVal, ok := logRecord.Body().Map().Get("user_data")
+		require.True(t, ok)
+		require.Equal(t, pcommon.ValueTypeMap, userDataVal.Type())
 
-	dataVal, ok := userDataMap.Get("data")
-	require.True(t, ok)
-	require.Equal(t, pcommon.ValueTypeMap, dataVal.Type())
-	require.Equal(t, map[string]any{
-		"SubjectUserSid":        "S-1-5-21-1148437859-4135665037-1195073887-1000",
-		"SubjectUserName":       "test_user",
-		"SubjectDomainName":     "TEST",
-		"SubjectLogonId":        "0xa8bb72",
-		"ClientProcessId":       "4536",
-		"ClientProcessStartKey": "17732923532772643",
-	}, dataVal.Map().AsRaw())
+		userDataMap := userDataVal.Map()
+		nameVal, ok := userDataMap.Get("name")
+		require.True(t, ok)
+		require.Equal(t, "LogFileCleared", nameVal.Str())
+
+		dataVal, ok := userDataMap.Get("data")
+		require.True(t, ok)
+		require.Equal(t, pcommon.ValueTypeMap, dataVal.Type())
+		require.Equal(t, map[string]any{
+			"SubjectUserSid":        "S-1-5-21-1148437859-4135665037-1195073887-1000",
+			"SubjectUserName":       "test_user",
+			"SubjectDomainName":     "TEST",
+			"SubjectLogonId":        "0xa8bb72",
+			"ClientProcessId":       "4536",
+			"ClientProcessStartKey": "17732923532772643",
+		}, dataVal.Map().AsRaw())
+	})
+
+	t.Run("feature gate disabled", func(t *testing.T) {
+		gateID := metadata.StanzaWindowsUserDataAsMapFeatureGate.ID()
+		require.NoError(t, featuregate.GlobalRegistry().Set(gateID, false))
+		t.Cleanup(func() {
+			require.NoError(t, featuregate.GlobalRegistry().Set(gateID, true))
+		})
+
+		ent := entry.New()
+		ent.Body = formattedBody(event.toEventXML(), EventDataFormatMap)
+
+		logs := adapter.ConvertEntries([]*entry.Entry{ent}, "", "")
+		logRecord := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		userDataVal, ok := logRecord.Body().Map().Get("user_data")
+		require.True(t, ok)
+		require.Equal(t, pcommon.ValueTypeMap, userDataVal.Type())
+
+		dataVal, ok := userDataVal.Map().Get("data")
+		require.True(t, ok)
+		require.Equal(t, pcommon.ValueTypeStr, dataVal.Type())
+		require.Equal(t,
+			"map[ClientProcessId:4536 ClientProcessStartKey:17732923532772643 SubjectDomainName:TEST SubjectLogonId:0xa8bb72 SubjectUserName:test_user SubjectUserSid:S-1-5-21-1148437859-4135665037-1195073887-1000]",
+			dataVal.Str(),
+		)
+	})
 }
 
 // TestUnmarshalSystemEventWithRenderingInfo uses a real captured System channel event
@@ -1079,7 +1135,7 @@ func TestUnmarshalWithUserData(t *testing.T) {
 		},
 		UserData: &UserData{
 			Name: "LogFileCleared",
-			Data: map[string]string{
+			Data: map[string]any{
 				"SubjectUserSid":        "S-1-5-21-1148437859-4135665037-1195073887-1000",
 				"SubjectUserName":       "test_user",
 				"SubjectDomainName":     "TEST",

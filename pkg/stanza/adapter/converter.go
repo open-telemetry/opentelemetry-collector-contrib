@@ -138,8 +138,6 @@ func upsertToAttributeVal(value any, dest pcommon.Value) {
 		dest.SetDouble(float64(t))
 	case map[string]any:
 		upsertToMap(t, dest.SetEmptyMap())
-	case map[string]string:
-		upsertStringsToMap(t, dest.SetEmptyMap())
 	case []any:
 		upsertToSlice(t, dest.SetEmptySlice())
 	case nil:
@@ -152,13 +150,6 @@ func upsertToMap(obsMap map[string]any, dest pcommon.Map) {
 	dest.EnsureCapacity(len(obsMap))
 	for k, v := range obsMap {
 		upsertToAttributeVal(v, dest.PutEmpty(k))
-	}
-}
-
-func upsertStringsToMap(obsMap map[string]string, dest pcommon.Map) {
-	dest.EnsureCapacity(len(obsMap))
-	for k, v := range obsMap {
-		dest.PutStr(k, v)
 	}
 }
 
