@@ -196,13 +196,16 @@ Example approve comment:
 
 ### CI Scope Detection
 
-Scope detection for the `build-and-test` workflow is handled by `.github/workflows/scripts/compute-ci-scope.sh`, which inspects the PR's `git diff` and emits a `matrix` JSON array of either named test groups (for full runs) or bucketed module paths (for scoped runs). The script can be run locally to preview the scope a PR would produce:
+Scope detection for the `build-and-test` workflow is handled by `.github/workflows/scripts/compute-ci-scope.sh`, which inspects the PR's `git diff` and emits a `matrix` JSON array of either named test groups (for full runs) or bucketed module paths (for scoped runs). The workflow computes the matrix once for Linux x64, Linux ARM64, and Windows. The script can be run locally to preview the scope a PR would produce:
 
 ```
 bash .github/workflows/scripts/compute-ci-scope.sh
 ```
 
-The workflow honors a `ci:full` label on the pull request. Adding this label forces the full CI matrices regardless of what files changed; toggling it on or off on an open PR takes effect on the next push, or after closing and reopening the PR.
+The `ci:full` label selects the full matrix for enabled platforms regardless of what files changed.
+The `Run Windows` label enables Windows unit tests on PRs targeting `main`.
+Label changes run the shared workflow again so the latest run reports all required checks
+and continues to test the enabled platforms if it cancels an earlier run.
 
 ## Portable Code
 
