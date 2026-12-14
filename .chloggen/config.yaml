@@ -209,6 +209,7 @@ components:
     - processor/drain
     - processor/dynatracedetector
     - processor/filter
+    - processor/filterprocessor/xfilterprocessor
     - processor/gen_ai_normalizer
     - processor/geoip
     - processor/groupbyattrs
