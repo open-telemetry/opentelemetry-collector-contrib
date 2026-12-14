@@ -19,6 +19,7 @@ import (
 
 	"github.com/scalyr/dataset-go/pkg/api/add_events"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
@@ -874,6 +875,7 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 	assert.True(t, wasSuccessful.Load())
 	assert.Equal(t, uint64(4), attempt.Load())
 
+	require.Len(t, addRequests, 4)
 	sort.SliceStable(addRequests, func(i, j int) bool {
 		if addRequests[i].Session == addRequests[j].Session {
 			return len(addRequests[i].Events) < len(addRequests[j].Events)

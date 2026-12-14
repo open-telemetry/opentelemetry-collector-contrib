@@ -190,6 +190,9 @@ func (c *Config) Validate() error {
 	if c.DatasetURL == "" {
 		return errors.New("dataset_url is required")
 	}
+	if !c.ServerHostSettings.UseHostName && c.ServerHostSettings.ServerHost == "" {
+		return errors.New("server_host.server_host is required when server_host.use_hostname is false")
+	}
 
 	return nil
 }

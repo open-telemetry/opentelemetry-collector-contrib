@@ -64,13 +64,40 @@ func TestConfigValidate(t *testing.T) {
 		{
 			name: "valid config",
 			config: Config{
-				DatasetURL: "https://example.com",
-				APIKey:     "secret",
+				DatasetURL:         "https://example.com",
+				APIKey:             "secret",
+				ServerHostSettings: ServerHostSettings{UseHostName: true},
 				BufferSettings: BufferSettings{
 					MaxLifetime: 123 * time.Millisecond,
 				},
 			},
 			expected: nil,
+		},
+		{
+			name: "fixed server_host without use_hostname",
+			config: Config{
+				DatasetURL:         "https://example.com",
+				APIKey:             "secret",
+				ServerHostSettings: ServerHostSettings{UseHostName: false, ServerHost: "foo"},
+			},
+			expected: nil,
+		},
+		{
+			name: "use_hostname and server_host both set",
+			config: Config{
+				DatasetURL:         "https://example.com",
+				APIKey:             "secret",
+				ServerHostSettings: ServerHostSettings{UseHostName: true, ServerHost: "foo"},
+			},
+			expected: nil,
+		},
+		{
+			name: "no use_hostname and empty server_host",
+			config: Config{
+				DatasetURL: "https://example.com",
+				APIKey:     "secret",
+			},
+			expected: errors.New("server_host.server_host is required when server_host.use_hostname is false"),
 		},
 		{
 			name: "missing api_key",
@@ -192,7 +219,6 @@ func TestNewDatasetExporterValidatesDatasetGoConfig(t *testing.T) {
 		{name: "query", url: "https://example.com?a=b", useHost: true, wantErr: "query or a fragment"},
 		{name: "empty query marker", url: "https://example.com?", useHost: true, wantErr: "query or a fragment"},
 		{name: "fragment", url: "https://example.com#f", useHost: true, wantErr: "query or a fragment"},
-		{name: "no server host", url: "https://example.com", useHost: false, wantErr: "server host"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -223,4 +249,31 @@ func TestConfigStringDoesNotLeakAPIKey(t *testing.T) {
 	s := config.String()
 	assert.NotContains(t, s, "super-secret-key")
 	assert.Contains(t, s, "[REDACTED]")
+}
+
+// Seam: the YAML keys feed the same check as the struct fields.
+func TestConfigValidateServerHostFromConfMap(t *testing.T) {
+	for name, tc := range map[string]struct {
+		serverHost map[string]any
+		wantErr    string
+	}{
+		"use_hostname false, no server_host": {map[string]any{"use_hostname": false}, "server_host.server_host is required"},
+		"use_hostname false, server_host":    {map[string]any{"use_hostname": false, "server_host": "foo"}, ""},
+		"defaults":                           {map[string]any{}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config := NewFactory().CreateDefaultConfig().(*Config)
+			require.NoError(t, config.Unmarshal(confmap.NewFromStringMap(map[string]any{
+				"dataset_url": "https://example.com",
+				"api_key":     "secret",
+				"server_host": tc.serverHost,
+			})))
+			err := config.Validate()
+			if tc.wantErr == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, tc.wantErr)
+			}
+		})
+	}
 }
