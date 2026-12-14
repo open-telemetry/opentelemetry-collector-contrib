@@ -1,5 +1,0 @@
-change_type: enhancement
-component: exporter/awsxray
-note: Fix HTTP and database semantic convention translation behind the EmitV1 gates, and add `exporter.awsxray.EmitV1RPCConventions` and `exporter.awsxray.DontEmitV0RPCConventions` feature gates for the RPC migration.
-issues: [22095, 46537]
-subtext:

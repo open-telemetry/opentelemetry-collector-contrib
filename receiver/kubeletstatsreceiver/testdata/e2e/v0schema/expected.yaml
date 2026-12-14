@@ -1,8 +1,6 @@
 version: 1
 signal: metrics
-# Both gates disabled: only the v0 form is emitted, as a gauge.
-# Only the four migrated container memory metrics are asserted; the rest of
-# the container metric set is covered by the all-groups case.
+# With both gates disabled, the migrated memory metrics are emitted as gauges.
 resources/include:
     - attributes/include:
         k8s.namespace.name: default
@@ -22,5 +20,43 @@ resources/include:
               type: gauge
               unit: By
             - name: container.memory.working_set
+              type: gauge
+              unit: By
+    - attributes:
+        k8s.namespace.name: default
+        k8s.pod.name: kubeletstats-e2e-workload
+        k8s.pod.uid/exists: true
+      scopes/include:
+        - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
+          version/exists: true
+          metrics/include:
+            - name: k8s.pod.memory.available
+              type: gauge
+              unit: By
+            - name: k8s.pod.memory.rss
+              type: gauge
+              unit: By
+            - name: k8s.pod.memory.usage
+              type: gauge
+              unit: By
+            - name: k8s.pod.memory.working_set
+              type: gauge
+              unit: By
+    - attributes:
+        k8s.node.name/exists: true
+      scopes/include:
+        - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
+          version/exists: true
+          metrics/include:
+            - name: k8s.node.memory.available
+              type: gauge
+              unit: By
+            - name: k8s.node.memory.rss
+              type: gauge
+              unit: By
+            - name: k8s.node.memory.usage
+              type: gauge
+              unit: By
+            - name: k8s.node.memory.working_set
               type: gauge
               unit: By
