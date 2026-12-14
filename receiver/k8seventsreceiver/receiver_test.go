@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/extension/xextension/storage"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
@@ -416,23 +417,34 @@ func TestHandleEventWithConsumerError(t *testing.T) {
 
 // TestAllowEventWithZeroTimestamp tests allowEvent with zero-value timestamp
 func TestAllowEventWithZeroTimestamp(t *testing.T) {
-	rCfg := createDefaultConfig().(*Config)
-	r, err := newReceiver(
-		receivertest.NewNopSettings(metadata.Type),
-		rCfg,
-		consumertest.NewNop(),
-	)
-	require.NoError(t, err)
+	tests := []struct {
+		name          string
+		storageClient storage.Client
+	}{
+		{name: "without storage"},
+		{name: "with storage", storageClient: storage.NewNopClient()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rCfg := createDefaultConfig().(*Config)
+			r, err := newReceiver(
+				receivertest.NewNopSettings(metadata.Type),
+				rCfg,
+				consumertest.NewNop(),
+			)
+			require.NoError(t, err)
 
-	recv := r.(*k8seventsReceiver)
+			recv := r.(*k8seventsReceiver)
+			recv.storageClient = tt.storageClient
 
-	k8sEvent := getEvent("Normal")
-	k8sEvent.EventTime = v1.MicroTime{}
-	k8sEvent.LastTimestamp = v1.Time{}
-	k8sEvent.FirstTimestamp = v1.Time{}
+			k8sEvent := getEvent("Normal")
+			k8sEvent.EventTime = v1.MicroTime{}
+			k8sEvent.LastTimestamp = v1.Time{}
+			k8sEvent.FirstTimestamp = v1.Time{}
 
-	shouldAllowEvent := recv.allowEvent(k8sEvent)
-	assert.False(t, shouldAllowEvent)
+			assert.False(t, recv.allowEvent(k8sEvent))
+		})
+	}
 }
 
 // TestReceiverStorageInitialization tests that storage client is initialized when storage is configured
