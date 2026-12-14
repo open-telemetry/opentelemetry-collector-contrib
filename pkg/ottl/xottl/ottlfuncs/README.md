@@ -99,12 +99,12 @@ Use in a condition:
 The `Eval` converter evaluates `expression` and returns its result.
 
 `expression` is a lambda expression with exactly as many parameters as `params` has elements.
-It can return a value of any type.
+It can return a value of any type. It can still access context paths and the parameters of enclosing lambdas
+without passing them as `params`.
+Use `_` as a parameter name to ignore unused parameters.
 
 `params` is a list of OTTL expressions that are evaluated and bound to the parameters of `expression`,
 making them available anywhere in the lambda body. Use it to compute a value once and reuse it multiple times.
-`expression` can still access context paths and the parameters of enclosing lambdas without passing them as `params`.
-Use `_` as a parameter name to ignore unused parameters.
 
 Examples:
 
