@@ -1512,10 +1512,13 @@ func TestShutdownDrainTimeoutCommits(t *testing.T) {
 		// Offsets 0 and 1 finish, the later ones block until cancelled.
 		h.quick = 2
 	})
+	// Once 0 and 1 finish, the window refills with 4 and 5. Wait for it, so the
+	// drain starts with max_in_flight.records blocked calls.
+	require.Eventually(t, func() bool { return h.started.Load() >= h.quick+4 },
+		5*time.Second, time.Millisecond, "the window did not refill")
 
 	require.NoError(t, h.c.Shutdown(t.Context()))
 
-	// The window refills to max_in_flight.records once 0 and 1 finish.
 	assert.Equal(t, int64(4), h.cancelled.Load())
 	assert.Equal(t, int64(2), h.committed(t))
 	assert.Equal(t, 1, h.logs.FilterMessage("partition workers did not stop before the session timeout").Len())
