@@ -91,7 +91,9 @@ metrics:
     enabled: true
     description: "Total CPU usage (sum of all cores per second) averaged over the sample window"
     unit: "{cpu}"
-    stability: development
+    stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containercpuusage
     gauge:
       value_type: double
     attributes: []
@@ -315,7 +317,9 @@ metrics:
     enabled: true
     description: "Total CPU usage (sum of all cores per second) averaged over the sample window"
     unit: "{cpu}"
-    stability: development
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodecpuusage
     gauge:
       value_type: double
     attributes: []
@@ -528,7 +532,9 @@ metrics:
     enabled: true
     description: "Total CPU usage (sum of all cores per second) averaged over the sample window"
     unit: "{cpu}"
-    stability: development
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodcpuusage
     gauge:
       value_type: double
     attributes: []
