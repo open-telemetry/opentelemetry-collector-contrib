@@ -7,7 +7,7 @@ change_type: bug_fix
 component: receiver/host_metrics
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "Stop reporting the `inactive` state of `system.memory.usage` and `system.memory.utilization` on AIX, Solaris and illumos, where it was always 0 because it is not measured."
+note: "Stop reporting the `inactive` state of `system.memory.usage` and `system.memory.utilization` on platforms where it is not measured, such as AIX, Solaris, illumos and Plan 9, where it was always 0."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54222]

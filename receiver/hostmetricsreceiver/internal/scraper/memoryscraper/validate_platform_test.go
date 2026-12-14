@@ -81,3 +81,21 @@ func TestValidatePlatformEnabledMetrics_LeavesPortableMetrics(t *testing.T) {
 	assert.True(t, m.SystemMemoryUtilization.Enabled)
 	assert.Equal(t, 0, logs.Len())
 }
+
+func TestInactiveMemoryPlatforms(t *testing.T) {
+	tests := map[string]bool{
+		"darwin":    true,
+		"freebsd":   true,
+		"openbsd":   true,
+		"netbsd":    true,
+		"plan9":     false,
+		"aix":       false,
+		"solaris":   false,
+		"dragonfly": false,
+		"linux":     false,
+		"windows":   false,
+	}
+	for goos, want := range tests {
+		assert.Equal(t, want, inactiveMemoryPlatforms[goos], "inactive memory on %s", goos)
+	}
+}

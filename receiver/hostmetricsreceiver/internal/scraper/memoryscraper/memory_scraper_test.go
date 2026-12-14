@@ -221,11 +221,7 @@ func assertMemorySharedMetricValid(t *testing.T, metric pmetric.Metric, expected
 // reportsInactiveMemory reports whether gopsutil measures inactive memory on this platform.
 // Linux reports it through its own set of states.
 func reportsInactiveMemory() bool {
-	switch runtime.GOOS {
-	case "darwin", "freebsd", "openbsd", "netbsd":
-		return true
-	}
-	return false
+	return inactiveMemoryPlatforms[runtime.GOOS]
 }
 
 func assertMemoryUsageMetricValid(t *testing.T, metric pmetric.Metric, expectedName string) {

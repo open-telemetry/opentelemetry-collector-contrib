@@ -7,6 +7,10 @@ import (
 	"go.uber.org/zap"
 )
 
+// inactiveMemoryPlatforms lists the platforms other than Linux where gopsutil measures inactive memory.
+// Elsewhere it leaves the value unset, so the inactive state is not recorded.
+var inactiveMemoryPlatforms = map[string]bool{"darwin": true, "freebsd": true, "openbsd": true, "netbsd": true}
+
 // validatePlatformEnabledMetrics disables metrics that are not supported on the given OS
 // and logs a warning once so the user can correct their config.
 //
