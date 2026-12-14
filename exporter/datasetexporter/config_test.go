@@ -129,3 +129,18 @@ func TestConfigUseProvidedExportScopeInfoValue(t *testing.T) {
 	assert.NoError(t, err)
 	assert.False(t, config.LogsSettings.ExportScopeInfo)
 }
+
+// The deprecated buffer MaxSize is left unset (it has no effect since
+// dataset-go v0.22.0), and the converted settings must pass dataset-go validation.
+func TestConfigConvertToDatasetConfig(t *testing.T) {
+	config := NewFactory().CreateDefaultConfig().(*Config)
+	config.DatasetURL = "https://example.com"
+	config.APIKey = "secret"
+
+	converted := config.convert().datasetConfig
+	assert.Equal(t, "https://example.com", converted.Endpoint)
+	assert.Equal(t, "secret", converted.Tokens.WriteLog)
+	assert.Zero(t, converted.BufferSettings.MaxSize)
+	assert.Zero(t, converted.BufferSettings.MaxSessions, "dataset-go applies its own default")
+	assert.NoError(t, converted.BufferSettings.Validate())
+}

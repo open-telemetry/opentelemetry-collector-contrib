@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/scalyr/dataset-go/pkg/api/add_events"
-	"github.com/scalyr/dataset-go/pkg/api/request"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
@@ -775,6 +775,9 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 		lock.Unlock()
 
 		assert.NoError(t, err, "Error reading request: %v", err)
+		// dataset-go >= 0.22.0 sends the API key in the header, never in the body.
+		assert.Equal(t, "Bearer key-lib", req.Header.Get("Authorization"))
+		assert.Empty(t, cer.Token, "API key must not be sent in the request body")
 
 		wasSuccessful.Store(true)
 		payload, err := json.Marshal(map[string]any{
@@ -873,24 +876,38 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 	assert.True(t, wasSuccessful.Load())
 	assert.Equal(t, uint64(4), attempt.Load())
 
+	// Sessions are identified by serverHost. The session key is an opaque hash
+	// owned by dataset-go (it changed in v0.22.0), so only its format is checked.
+	require.Len(t, addRequests, 4)
+	hostRank := map[string]int{
+		"serverHostFromAttribute":      0,
+		"serverHostFromResourceHost":   1,
+		"serverHostFromResourceServer": 2,
+		"foo":                          3,
+	}
+	rank := func(r add_events.AddEventsRequest) int {
+		host, _ := (*r.SessionInfo)[add_events.AttrServerHost].(string)
+		return hostRank[host]
+	}
 	sort.SliceStable(addRequests, func(i, j int) bool {
-		if addRequests[i].Session == addRequests[j].Session {
-			return len(addRequests[i].Events) < len(addRequests[j].Events)
-		}
-		return addRequests[i].Session < addRequests[j].Session
+		return rank(addRequests[i]) < rank(addRequests[j])
 	})
+	sessionKeys := make([]string, len(addRequests))
+	for i := range addRequests {
+		key, ok := (*addRequests[i].SessionInfo)[add_events.AttrSessionKey].(string)
+		require.True(t, ok)
+		assert.Regexp(t, `^[0-9a-f]{32}$`, key)
+		sessionKeys[i] = key
+	}
 
 	assert.Equal(t,
 		[]add_events.AddEventsRequest{
 			{
-				AuthParams: request.AuthParams{
-					Token: "key-lib",
-				},
 				AddEventsRequestParams: add_events.AddEventsRequestParams{
 					Session: addRequests[0].Session,
 					SessionInfo: &add_events.SessionInfo{
 						add_events.AttrServerHost: "serverHostFromAttribute",
-						add_events.AttrSessionKey: "0296b9a57cb379df0f35aaf2d23500d3",
+						add_events.AttrSessionKey: sessionKeys[0],
 					},
 					Events: []*add_events.Event{
 						{
@@ -917,14 +934,11 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 				},
 			},
 			{
-				AuthParams: request.AuthParams{
-					Token: "key-lib",
-				},
 				AddEventsRequestParams: add_events.AddEventsRequestParams{
 					Session: addRequests[1].Session,
 					SessionInfo: &add_events.SessionInfo{
 						add_events.AttrServerHost: "serverHostFromResourceHost",
-						add_events.AttrSessionKey: "73b97897d80d89c9a09a3ee6ed178650",
+						add_events.AttrSessionKey: sessionKeys[1],
 					},
 					Events: []*add_events.Event{
 						{
@@ -950,14 +964,11 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 				},
 			},
 			{
-				AuthParams: request.AuthParams{
-					Token: "key-lib",
-				},
 				AddEventsRequestParams: add_events.AddEventsRequestParams{
 					Session: addRequests[2].Session,
 					SessionInfo: &add_events.SessionInfo{
 						add_events.AttrServerHost: "serverHostFromResourceServer",
-						add_events.AttrSessionKey: "770e22b433d2e9a31fa9a81abf3b9b87",
+						add_events.AttrSessionKey: sessionKeys[2],
 					},
 					Events: []*add_events.Event{
 						{
@@ -984,14 +995,11 @@ func TestConsumeLogsShouldSucceed(t *testing.T) {
 				},
 			},
 			{
-				AuthParams: request.AuthParams{
-					Token: "key-lib",
-				},
 				AddEventsRequestParams: add_events.AddEventsRequestParams{
 					Session: addRequests[3].Session,
 					SessionInfo: &add_events.SessionInfo{
 						add_events.AttrServerHost: "foo",
-						add_events.AttrSessionKey: "caedd419dc354c24a69aac7508890ec1",
+						add_events.AttrSessionKey: sessionKeys[3],
 					},
 					Events: []*add_events.Event{
 						{

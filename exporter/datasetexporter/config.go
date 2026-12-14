@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cenkalti/backoff/v7"
-	"github.com/scalyr/dataset-go/pkg/buffer"
 	"github.com/scalyr/dataset-go/pkg/buffer_config"
 	datasetConfig "github.com/scalyr/dataset-go/pkg/config"
 	"github.com/scalyr/dataset-go/pkg/server_host_config"
@@ -221,7 +220,6 @@ func (c *Config) convert() *exporterConfig {
 			BufferSettings: buffer_config.DataSetBufferSettings{
 				MaxLifetime:              c.BufferSettings.MaxLifetime,
 				PurgeOlderThan:           c.BufferSettings.PurgeOlderThan,
-				MaxSize:                  buffer.LimitBufferSize,
 				GroupBy:                  c.BufferSettings.GroupBy,
 				RetryInitialInterval:     c.BufferSettings.RetryInitialInterval,
 				RetryMaxInterval:         c.BufferSettings.RetryMaxInterval,
