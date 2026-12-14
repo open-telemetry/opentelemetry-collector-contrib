@@ -24,6 +24,7 @@ func FuzzParseRequest(f *testing.F) {
 		case 2:
 			req.Header.Add("Content-Encoding", "deflate")
 		}
+		req.Header.Set("Content-Type", applicationJSON)
 		_, _ = parser.ParseRequest(req, DefaultMaxRequestBodySize)
 	})
 }
