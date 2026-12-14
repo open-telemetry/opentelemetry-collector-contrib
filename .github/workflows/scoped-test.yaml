@@ -102,6 +102,9 @@ jobs:
         with:
           go-version: oldstable
           gomoddownload: "false"
+          # Unpacking and re-saving the 2.6 GB module cache takes 15-20 min on
+          # Windows; the few modules scoped tests need are faster to fetch.
+          module-cache: ${{ !startsWith(matrix.runner, 'windows') }}
 
       - name: Run changed tests
         if: needs.changedfiles.outputs.go_tests

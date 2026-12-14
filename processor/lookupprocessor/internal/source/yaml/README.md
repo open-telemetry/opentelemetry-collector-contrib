@@ -71,15 +71,25 @@ processors:
 
 ## Benchmarks
 
-Run with `go test -bench=. ./internal/source/yaml/`
+Run with `go test -run='^$' -bench=BenchmarkYAMLSourceLookup$ -count=10 ./internal/source/yaml/`
+and summarize with [benchstat](https://pkg.go.dev/golang.org/x/perf/cmd/benchstat).
 
-Lookup performance across different map sizes (Apple M4 Pro):
+Each iteration runs a batch of lookups. Per-lookup cost (median of 10 runs ± 95% confidence
+interval, GCP c4-standard-4, Intel Xeon Platinum 8581C):
 
-| Map Size | ns/op | allocs/op |
-|----------|-------|-----------|
-| 10 entries | 1,462 | 0 |
-| 100 entries | 1,415 | 0 |
-| 1,000 entries | 1,388 | 0 |
-| 10,000 entries | 1,368 | 0 |
+| Map Size      | Batch | ns/lookup |
+|---------------|-------|-----------|
+| 10 entries    | 1     | 26.2 ± 1% |
+| 10 entries    | 10    | 26.0 ± 1% |
+| 10 entries    | 100   | 25.7 ± 1% |
+| 10 entries    | 1,000 | 26.0 ± 2% |
+| 100 entries   | 1     | 26.1 ± 0% |
+| 100 entries   | 10    | 26.1 ± 4% |
+| 100 entries   | 100   | 26.1 ± 3% |
+| 100 entries   | 1,000 | 26.1 ± 3% |
+| 1,000 entries | 1     | 26.1 ± 3% |
+| 1,000 entries | 10    | 25.9 ± 1% |
+| 1,000 entries | 100   | 26.0 ± 3% |
+| 1,000 entries | 1,000 | 26.0 ± 3% |
 
-Lookup time is constant regardless of map size (Go map access is O(1)), with zero allocations.
+Lookup time is constant regardless of map size and batch size, with zero allocations.

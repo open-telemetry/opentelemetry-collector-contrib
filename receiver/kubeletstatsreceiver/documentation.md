@@ -24,9 +24,9 @@ Total cumulative CPU time (sum of all cores) spent by the container/pod/node sin
 
 Total CPU usage (sum of all cores per second) averaged over the sample window
 
-| Unit | Metric Type | Value Type | Stability |
-| ---- | ----------- | ---------- | --------- |
-| {cpu} | Gauge | Double | Development |
+| Unit | Metric Type | Value Type | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | --------- | ------------------- |
+| {cpu} | Gauge | Double | Beta | [container.cpu.usage](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containercpuusage) |
 
 ### container.filesystem.available
 
@@ -168,9 +168,9 @@ Total cumulative CPU time (sum of all cores) spent by the container/pod/node sin
 
 Total CPU usage (sum of all cores per second) averaged over the sample window
 
-| Unit | Metric Type | Value Type | Stability |
-| ---- | ----------- | ---------- | --------- |
-| {cpu} | Gauge | Double | Development |
+| Unit | Metric Type | Value Type | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | --------- | ------------------- |
+| {cpu} | Gauge | Double | Beta | [k8s.node.cpu.usage](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodecpuusage) |
 
 ### k8s.node.filesystem.available
 
@@ -228,6 +228,14 @@ Node memory available
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.node.memory.available@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.node.memory.major_page_faults
 
 Node memory major_page_faults
@@ -252,6 +260,14 @@ Node memory rss
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.node.memory.rss@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.node.memory.usage
 
 Node memory usage
@@ -260,6 +276,14 @@ Node memory usage
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.node.memory.usage@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.node.memory.working_set
 
 Node memory working_set
@@ -267,6 +291,14 @@ Node memory working_set
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
+
+#### Migration
+
+- Target Metric: `k8s.node.memory.working_set@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
 
 ### k8s.node.network.errors
 
@@ -310,9 +342,9 @@ Total cumulative CPU time (sum of all cores) spent by the container/pod/node sin
 
 Total CPU usage (sum of all cores per second) averaged over the sample window
 
-| Unit | Metric Type | Value Type | Stability |
-| ---- | ----------- | ---------- | --------- |
-| {cpu} | Gauge | Double | Development |
+| Unit | Metric Type | Value Type | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | --------- | ------------------- |
+| {cpu} | Gauge | Double | Beta | [k8s.pod.cpu.usage](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodcpuusage) |
 
 ### k8s.pod.filesystem.available
 
@@ -370,6 +402,14 @@ Pod memory available
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.pod.memory.available@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.pod.memory.major_page_faults
 
 Pod memory major_page_faults
@@ -394,6 +434,14 @@ Pod memory rss
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.pod.memory.rss@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.pod.memory.usage
 
 Pod memory usage
@@ -402,6 +450,14 @@ Pod memory usage
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.pod.memory.usage@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.pod.memory.working_set
 
 Pod memory working_set
@@ -409,6 +465,14 @@ Pod memory working_set
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
+
+#### Migration
+
+- Target Metric: `k8s.pod.memory.working_set@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
 
 ### k8s.pod.network.errors
 
@@ -494,9 +558,9 @@ metrics:
 
 Container filesystem available bytes.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [container.filesystem.available@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containerfilesystemavailable) |
 
 Emitted Name: `container.filesystem.available`
 
@@ -504,9 +568,9 @@ Emitted Name: `container.filesystem.available`
 
 Container filesystem capacity.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [container.filesystem.capacity@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containerfilesystemcapacity) |
 
 Emitted Name: `container.filesystem.capacity`
 
@@ -514,9 +578,9 @@ Emitted Name: `container.filesystem.capacity`
 
 Container filesystem usage.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [container.filesystem.usage@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containerfilesystemusage) |
 
 Emitted Name: `container.filesystem.usage`
 
@@ -634,9 +698,9 @@ Container memory utilization as a ratio of the container's requests
 
 Node filesystem available bytes.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.filesystem.available@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodefilesystemavailable) |
 
 Emitted Name: `k8s.node.filesystem.available`
 
@@ -644,9 +708,9 @@ Emitted Name: `k8s.node.filesystem.available`
 
 Node filesystem capacity.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.filesystem.capacity@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodefilesystemcapacity) |
 
 Emitted Name: `k8s.node.filesystem.capacity`
 
@@ -670,11 +734,51 @@ Number of free inodes in the node's root filesystem.
 
 Node filesystem usage.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.filesystem.usage@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodefilesystemusage) |
 
 Emitted Name: `k8s.node.filesystem.usage`
+
+### k8s.node.memory.available@v1
+
+Node memory available.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.memory.available@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodememoryavailable) |
+
+Emitted Name: `k8s.node.memory.available`
+
+### k8s.node.memory.rss@v1
+
+Node memory RSS.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.memory.rss@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodememoryrss) |
+
+Emitted Name: `k8s.node.memory.rss`
+
+### k8s.node.memory.usage@v1
+
+Memory usage of the Node.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.memory.usage@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodememoryusage) |
+
+Emitted Name: `k8s.node.memory.usage`
+
+### k8s.node.memory.working_set@v1
+
+Node memory working set.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.memory.working_set@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodememoryworking_set) |
+
+Emitted Name: `k8s.node.memory.working_set`
 
 ### k8s.node.pid.limit
 
@@ -760,9 +864,9 @@ Pod cpu utilization as a ratio of the pod's total container requests. If any con
 
 Pod filesystem available bytes.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.filesystem.available@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodfilesystemavailable) |
 
 Emitted Name: `k8s.pod.filesystem.available`
 
@@ -770,21 +874,39 @@ Emitted Name: `k8s.pod.filesystem.available`
 
 Pod filesystem capacity.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.filesystem.capacity@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodfilesystemcapacity) |
 
 Emitted Name: `k8s.pod.filesystem.capacity`
+
+### k8s.pod.filesystem.inode.used
+
+Number of inodes used by the pod's ephemeral storage. Derived from the Kubelet Summary API (PodStats.EphemeralStorage.InodesUsed), which sums the inodes used by the pod's container root filesystems, logs and local volumes.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| {inode} | Sum | Int | Cumulative | false | Development |
 
 ### k8s.pod.filesystem.usage@v1
 
 Pod filesystem usage.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.filesystem.usage@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodfilesystemusage) |
 
 Emitted Name: `k8s.pod.filesystem.usage`
+
+### k8s.pod.memory.available@v1
+
+Pod memory available.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.memory.available@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodmemoryavailable) |
+
+Emitted Name: `k8s.pod.memory.available`
 
 ### k8s.pod.memory.node.utilization
 
@@ -793,6 +915,36 @@ Pod memory utilization as a ratio of the node's capacity
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Deprecated |
+
+### k8s.pod.memory.rss@v1
+
+Pod memory RSS.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.memory.rss@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodmemoryrss) |
+
+Emitted Name: `k8s.pod.memory.rss`
+
+### k8s.pod.memory.usage@v1
+
+Memory usage of the Pod.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.memory.usage@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodmemoryusage) |
+
+Emitted Name: `k8s.pod.memory.usage`
+
+### k8s.pod.memory.working_set@v1
+
+Pod memory working set.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.memory.working_set@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodmemoryworking_set) |
+
+Emitted Name: `k8s.pod.memory.working_set`
 
 ### k8s.pod.memory_limit_utilization
 
@@ -850,6 +1002,6 @@ This component has the following feature gates:
 | `receiver.kubelet_stats.DontEmitV0K8sConventions` | alpha | When enabled, the legacy (pre semantic conventions) version of the migrated metrics is not emitted. | v0.166.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/50728) |
 | `receiver.kubelet_stats.EmitV1K8sConventions` | alpha | When enabled, metrics that are release candidate in the K8s/container semantic conventions are emitted following the latest semantic conventions definition. | v0.166.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/50728) |
 | `receiver.kubelet_stats.cpuUtilizationRounding` | alpha | When enabled, the pod and container cpu utilization metrics (*.cpu.node.utilization, *.cpu_limit_utilization and *.cpu_request_utilization) are computed from integer nanocore values and rounded to the number of significant digits justified by the inputs, removing float64 artifacts from the emitted values. | v0.165.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47988) |
-| `receiver.kubeletstats.cpuUsageScrapeBased` | beta | When enabled, container.cpu.usage, k8s.pod.cpu.usage and k8s.node.cpu.usage (and the cpu utilization metrics derived from them) are calculated by the receiver as the rate of the corresponding *.cpu.time counter between consecutive scrapes, instead of being read directly from the kubelet's UsageNanoCores value. | v0.156.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49477) |
+| `receiver.kubeletstats.cpuUsageScrapeBased` | stable | When enabled, container.cpu.usage, k8s.pod.cpu.usage and k8s.node.cpu.usage (and the cpu utilization metrics derived from them) are calculated by the receiver as the rate of the corresponding *.cpu.time counter between consecutive scrapes, instead of being read directly from the kubelet's UsageNanoCores value. | v0.156.0 | v0.170.0 | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49477) |
 
 For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.
