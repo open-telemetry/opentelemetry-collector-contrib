@@ -79,13 +79,13 @@ func NewEvent(handle uintptr) Event {
 }
 
 // RenderSimple will render the event as a parsedEvent without formatted info.
-func (e *Event) RenderSimple(buffer *Buffer) (parsedEvent, error) {
+func (e *Event) RenderSimple(buffer *Buffer) (parsedEvent, error) { //revive:disable-line:unexported-return
 	return e.renderSimpleEventXML(buffer, unmarshalEventXML)
 }
 
 // RenderSimpleRaw will render the event XML but unmarshal only the fields
 // needed when raw=true. Use this to avoid populating fields that will not be used.
-func (e *Event) RenderSimpleRaw(buffer *Buffer) (parsedEvent, error) {
+func (e *Event) RenderSimpleRaw(buffer *Buffer) (parsedEvent, error) { //revive:disable-line:unexported-return
 	return e.renderSimpleEventXML(buffer, unmarshalRawEventXML)
 }
 
@@ -112,14 +112,14 @@ func (e *Event) renderSimpleEventXML(buffer *Buffer, unmarshal func([]byte) (par
 }
 
 // RenderDeep will render the event as a parsedEvent with all available formatted info.
-func (e *Event) RenderDeep(buffer *Buffer, publisher Publisher) (parsedEvent, error) {
+func (e *Event) RenderDeep(buffer *Buffer, publisher Publisher) (parsedEvent, error) { //revive:disable-line:unexported-return
 	return e.renderDeepEventXML(buffer, publisher, unmarshalEventXML)
 }
 
 // RenderDeepRaw will render the event with formatted info but unmarshal only
 // the fields needed when raw=true: timestamp, level, and the rendered level
 // from RenderingInfo for accurate severity mapping.
-func (e *Event) RenderDeepRaw(buffer *Buffer, publisher Publisher) (parsedEvent, error) {
+func (e *Event) RenderDeepRaw(buffer *Buffer, publisher Publisher) (parsedEvent, error) { //revive:disable-line:unexported-return
 	return e.renderDeepEventXML(buffer, publisher, unmarshalRawEventXML)
 }
 

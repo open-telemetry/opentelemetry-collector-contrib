@@ -5,11 +5,16 @@
 package isolationforestprocessor
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/confmap/confmaptest"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/isolationforestprocessor/internal/metadata"
 )
 
 func TestCreateDefaultConfig(t *testing.T) {
@@ -761,4 +766,29 @@ func TestAttributeTypeHandling(t *testing.T) {
 	}
 	selectedModel = cfg.GetModelForAttributes(nonMatchingAttrs)
 	assert.Nil(t, selectedModel, "Should not match when converted values don't match")
+}
+
+func TestLoadConfig(t *testing.T) {
+	testLoadConfig(t, "config.yaml", metadata.Type)
+}
+
+func TestLoadDeprecatedConfig(t *testing.T) {
+	testLoadConfig(t, "config_deprecated.yaml", metadata.DeprecatedType)
+}
+
+func testLoadConfig(t *testing.T, file string, typ component.Type) {
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", file))
+	require.NoError(t, err)
+
+	cfg := NewFactory().CreateDefaultConfig()
+	sub, err := cm.Sub("processors::" + component.NewIDWithName(typ, "").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+
+	expected := createDefaultConfig().(*Config)
+	expected.ForestSize = 50
+	expected.Threshold = 0.75
+	expected.Features.Traces = []string{"duration", "error"}
+	assert.Equal(t, expected, cfg)
+	require.NoError(t, cfg.(*Config).Validate())
 }

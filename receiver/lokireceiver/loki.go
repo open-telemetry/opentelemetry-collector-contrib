@@ -189,6 +189,13 @@ func (r *lokiReceiver) Shutdown(ctx context.Context) error {
 	return err
 }
 
+func (r *lokiReceiver) maxRequestBodySize() int64 {
+	if r.conf.Protocols.HTTP != nil && r.conf.Protocols.HTTP.MaxRequestBodySize > 0 {
+		return r.conf.Protocols.HTTP.MaxRequestBodySize
+	}
+	return internal.DefaultMaxRequestBodySize
+}
+
 func handleUnmatchedMethod(resp http.ResponseWriter) {
 	status := http.StatusMethodNotAllowed
 	writeResponse(resp, "text/plain", status, fmt.Appendf(nil, "%v method not allowed, supported: [POST]", status))
@@ -207,7 +214,7 @@ func writeResponse(w http.ResponseWriter, contentType string, statusCode int, ms
 }
 
 func handleLogs(resp http.ResponseWriter, req *http.Request, r *lokiReceiver) {
-	pushRequest, err := internal.ParseRequest(req)
+	pushRequest, err := internal.ParseRequest(req, r.maxRequestBodySize())
 	if err != nil {
 		http.Error(resp, err.Error(), http.StatusBadRequest)
 		return
