@@ -211,6 +211,14 @@ func reasonToInt(reason string) int32 {
 		return 4
 	case "UnexpectedAdmissionError":
 		return 5
+	// OutOfcpu and OutOfmemory are set by the kubelet when it rejects a pod at admission
+	// because the node lacks the requested CPU or memory (see OutOfCPU and OutOfMemory in
+	// kubernetes/pkg/kubelet/lifecycle/predicate.go). They are numbered after Unknown (6)
+	// so that the existing values keep their meaning.
+	case "OutOfcpu":
+		return 7
+	case "OutOfmemory":
+		return 8
 	default:
 		return 6
 	}
