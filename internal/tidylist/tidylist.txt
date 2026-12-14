@@ -9,6 +9,7 @@ extension/basicauthextension
 extension/bearertokenauthextension
 extension/oauth2clientauthextension
 cmd/opampsupervisor
+pkg/expohisto
 cmd/telemetrygen
 internal/common
 cmd/telemetrygen/internal/e2etest
@@ -204,7 +205,6 @@ pkg/semconvtest
 processor/k8sattributesprocessor
 processor/probabilisticsamplerprocessor
 processor/resourcedetectionprocessor
-pkg/expohisto
 processor/transformprocessor
 receiver/dockerstatsreceiver
 pkg/stanza
