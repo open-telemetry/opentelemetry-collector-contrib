@@ -29,12 +29,18 @@ feature_gates:
 tests:
   config:
 
+attributes:
+  filter:
+    description: The component ID of the filter processor instance that dropped the data, for example `filter` or `filter/drop_debug`.
+    type: string
+
 telemetry:
   metrics:
     processor_filter_datapoints.filtered:
       enabled: true
       description: Number of metric data points dropped by the filter processor
       unit: "{datapoint}"
+      attributes: [filter]
       sum:
         value_type: int
         monotonic: true
@@ -43,6 +49,7 @@ telemetry:
       enabled: true
       description: Number of logs dropped by the filter processor
       unit: "{log}"
+      attributes: [filter]
       sum:
         value_type: int
         monotonic: true
@@ -51,6 +58,7 @@ telemetry:
       enabled: true
       description: Number of profiles dropped by the filter processor
       unit: "{profile}"
+      attributes: [filter]
       sum:
         value_type: int
         monotonic: true
@@ -59,6 +67,7 @@ telemetry:
       enabled: true
       description: Number of spans dropped by the filter processor
       unit: "{span}"
+      attributes: [filter]
       sum:
         value_type: int
         monotonic: true
