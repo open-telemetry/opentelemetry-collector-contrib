@@ -202,10 +202,12 @@ Scope detection for the `build-and-test` workflow is handled by `.github/workflo
 bash .github/workflows/scripts/compute-ci-scope.sh
 ```
 
-The `ci:full` label selects the full matrix for enabled platforms regardless of what files changed.
-The `Run Windows` label enables Windows unit tests on PRs targeting `main`.
-Label changes run the shared workflow again so the latest run reports all required checks
-and continues to test the enabled platforms if it cancels an earlier run.
+On PRs targeting `main`, CI runs Windows unit tests when a scoped module contains
+Windows-specific Go source or when CI selects the full matrix. The `ci:full` label
+selects the full matrix on the next push or reopen, regardless of what files changed.
+
+To request Windows unit tests on the current PR commit, add the `Run Windows` label
+and select **Re-run all jobs**. The scope job reads the current label on a rerun.
 
 ## Portable Code
 

@@ -6,7 +6,6 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+*"
   merge_group:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read
@@ -70,6 +69,7 @@ jobs:
       matrix: ${{ steps.post.outputs.matrix }}
       direct_matrix: ${{ steps.post.outputs.direct_matrix }}
       mode: ${{ steps.post.outputs.mode }}
+      run-windows: ${{ steps.windows.outputs.enabled }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,6 +146,46 @@ jobs:
           echo "Raw direct matrix:      $RAW_DIRECT_MATRIX"
           echo "Filtered direct matrix: $direct_matrix"
           echo "Mode:                   $mode"
+      - name: Select Windows tests
+        id: windows
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_WINDOWS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'Run Windows') }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          MODE: ${{ steps.post.outputs.mode }}
+          MATRIX: ${{ steps.post.outputs.matrix }}
+        run: |
+          enabled=false
+          if [[ "$EVENT_NAME" != pull_request || ( "$BASE_REF" == main && "$MODE" == full ) ]]; then
+            enabled=true
+          elif [[ "$BASE_REF" == main ]]; then
+            if [[ "$MODE" == scoped ]]; then
+              source ./.github/workflows/scripts/component-platform.sh
+              modules=$(jq -r '.[] | split(" ")[]' <<< "$MATRIX")
+              while IFS= read -r module; do
+                if component_targets_platform "$module" windows; then
+                  echo "Windows tests enabled for $module."
+                  enabled=true
+                  break
+                fi
+              done <<< "$modules"
+            fi
+            if [[ "$enabled" == false ]]; then
+              enabled=$RUN_WINDOWS_LABEL
+              if [[ "$RUN_ATTEMPT" != 1 ]]; then
+                # A rerun uses the original event, which may have stale label data.
+                if ! enabled=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '[.labels[].name | ascii_downcase] | index("run windows") != null'); then
+                  echo "::warning::Could not read the Run Windows label. Running Windows tests."
+                  enabled=true
+                fi
+              fi
+            fi
+          fi
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
 
   arm:
     if: ${{ github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'Skip ARM') }}
@@ -158,7 +198,7 @@ jobs:
       matrix: ${{ needs.ci-scope.outputs.matrix }}
 
   windows:
-    if: ${{ github.event_name != 'pull_request' || (github.base_ref == 'main' && contains(github.event.pull_request.labels.*.name, 'Run Windows')) }}
+    if: ${{ needs.ci-scope.outputs.run-windows == 'true' }}
     needs: [ci-scope]
     permissions:
       contents: read
@@ -169,7 +209,10 @@ jobs:
 
   windows-unittest:
     # Keep the required status at the top level and report scope and unit-test failures.
-    if: ${{ always() && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || (github.base_ref == 'main' && contains(github.event.pull_request.labels.*.name, 'Run Windows'))) }}
+    if: >-
+      ${{ always() && github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' || github.base_ref == 'main') &&
+          (needs.ci-scope.result != 'success' || needs.ci-scope.outputs.run-windows == 'true') }}
     needs: [ci-scope, windows]
     runs-on: ubuntu-slim
     steps:
