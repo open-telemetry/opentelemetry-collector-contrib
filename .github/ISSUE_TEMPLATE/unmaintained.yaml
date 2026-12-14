@@ -24,6 +24,7 @@ body:
       - cmd/oteltestbedcol
       - cmd/telemetrygen
       - config/configdbauth
+      - config/xconfigunit
       - confmap/provider/aesprovider
       - confmap/provider/googlesecretmanagerprovider
       - confmap/provider/s3provider
@@ -204,6 +205,7 @@ body:
       - pkg/translator/splunk
       - pkg/translator/zipkin
       - pkg/winperfcounters
+      - pkg/xcompression
       - pkg/xk8stest
       - pkg/xstreamencoding
       - processor/adaptivetailsampling
@@ -259,6 +261,7 @@ body:
       - processor/telemetrypolicy
       - processor/transform
       - processor/transform/internal/logparsingfuncs
+      - processor/transform/xtransform
       - processor/unroll
       - processor/verify
       - receiver/activedirectoryds
