@@ -5,12 +5,14 @@ package azureblobexporter // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -412,8 +414,8 @@ func (e *azureBlobExporter) parseTimeInBlobName(now time.Time, format string) st
 		return now.Format(format)
 	}
 
-	// Parse only specified ranges
-	result := []byte(format)
+	type timeRange struct{ start, end int }
+	parsed := make([]timeRange, 0, len(ranges))
 	for _, r := range ranges {
 		start, end, err := parseRange(r)
 		if err != nil {
@@ -423,18 +425,27 @@ func (e *azureBlobExporter) parseTimeInBlobName(now time.Time, format string) st
 		if start >= len(format) {
 			continue
 		}
-		if end > len(format) {
-			end = len(format)
-		}
-		parsed := now.Format(format[start:end])
-		// Replace the range in result
-		newResult := make([]byte, 0, len(result)-end+start+len(parsed))
-		newResult = append(newResult, result[:start]...)
-		newResult = append(newResult, parsed...)
-		newResult = append(newResult, result[end:]...)
-		result = newResult
+		parsed = append(parsed, timeRange{start, min(end, len(format))})
 	}
-	return string(result)
+	slices.SortStableFunc(parsed, func(a, b timeRange) int {
+		return cmp.Compare(a.start, b.start)
+	})
+
+	// Keep offsets in the original name even when formatting changes its length.
+	var result strings.Builder
+	result.Grow(len(format))
+	cursor := 0
+	for _, r := range parsed {
+		start := max(cursor, r.start)
+		if start >= r.end {
+			continue
+		}
+		result.WriteString(format[cursor:start])
+		result.WriteString(now.Format(format[start:r.end]))
+		cursor = r.end
+	}
+	result.WriteString(format[cursor:])
+	return result.String()
 }
 
 func parseRange(r string) (int, int, error) {
