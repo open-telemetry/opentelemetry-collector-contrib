@@ -117,7 +117,7 @@ const (
 	bufferRetryMaxInterval     = 30 * time.Second
 	bufferRetryMaxElapsedTime  = 300 * time.Second
 	bufferRetryShutdownTimeout = 30 * time.Second
-	bufferMaxParallelOutgoing  = 100
+	bufferMaxParallelOutgoing  = 4
 )
 
 type BufferSettings struct {
