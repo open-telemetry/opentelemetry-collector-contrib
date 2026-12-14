@@ -65,10 +65,11 @@ type pc struct {
 	// currentOffsetReportable flag to track when an active partition has a reportable current offset
 	currentOffsetReportable atomic.Bool
 
-	// draining is closed when a graceful revoke starts: the worker starts no
-	// new calls and exits once the calls it started have finished.
-	draining  chan struct{}
-	drainOnce sync.Once
+	// startCtx is a child of ctx that a graceful revoke also cancels, see
+	// startDrain. The worker starts no new call once it is done, while the
+	// calls it started keep ctx, so they can finish during the drain.
+	startCtx     context.Context
+	stopStarting context.CancelFunc
 
 	// mu prevents cancellation from racing a new wg.Add.
 	mu sync.RWMutex
@@ -90,18 +91,15 @@ func (p *pc) add() bool {
 	return true
 }
 
-// startDrain stops the worker from starting new calls.
-func (p *pc) startDrain() {
-	p.drainOnce.Do(func() { close(p.draining) })
+// setContext derives the partition contexts from parent.
+func (p *pc) setContext(parent context.Context) {
+	p.ctx, p.cancel = context.WithCancelCause(parent)
+	p.startCtx, p.stopStarting = context.WithCancel(p.ctx)
 }
 
-func (p *pc) isDraining() bool {
-	select {
-	case <-p.draining:
-		return true
-	default:
-		return false
-	}
+// startDrain stops the worker from starting new calls.
+func (p *pc) startDrain() {
+	p.stopStarting()
 }
 
 // cancelContext cancels the partition consumer context while holding the write
@@ -156,16 +154,14 @@ func (c *franzConsumer) runPartitionWorker(pc *pc, tp topicPartition) {
 	for {
 		pc.mailbox.waitForData()
 		select {
-		case <-pc.ctx.Done():
-			return
-		case <-pc.draining:
+		case <-pc.startCtx.Done():
 			return
 		case <-pc.mailbox.notify:
 		case <-windowFailed:
 		}
 
 		for {
-			if pc.ctx.Err() != nil || pc.isDraining() {
+			if pc.startCtx.Err() != nil {
 				return
 			}
 			var batch kgo.FetchTopicPartition
@@ -269,7 +265,7 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 			//
 			// break, not return, so processed records still get their After mark and
 			// lag telemetry below.
-			if pc.ctx.Err() != nil || pc.isDraining() {
+			if pc.startCtx.Err() != nil {
 				pc.logger.Debug("stopped processing records, leaving the rest of the batch unmarked",
 					zap.Int64("offset", msg.Offset),
 				)
@@ -302,9 +298,7 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 			// A draining partition is moving too, so it leaves the record to the
 			// next owner instead of waiting on the poll loop the revoke blocks.
 			select {
-			case <-pc.ctx.Done():
-				result.terminal = true
-			case <-pc.draining:
+			case <-pc.startCtx.Done():
 				result.terminal = true
 			case <-c.closing:
 				result.terminal = true
@@ -333,7 +327,7 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 			c.mu.RLock()
 			current := c.assignments[topicPartition{topic: p.Topic, partition: p.Partition}]
 			// A worker can pause only while it owns the assignment and remains active.
-			canPause := current == pc && pc.ctx.Err() == nil && !pc.isDraining()
+			canPause := current == pc && pc.startCtx.Err() == nil
 			if canPause {
 				// Pause to prevent later records from passing the failed,
 				// unmarked record.
@@ -433,7 +427,7 @@ func (c *franzConsumer) processRecordsConcurrent(pc *pc, p kgo.FetchTopicPartiti
 	for _, msg := range p.Records {
 		// Records not started yet sit above every started one, so stopping
 		// here on a drain leaves no hole below the marks.
-		if pc.ctx.Err() != nil || pc.isDraining() {
+		if pc.startCtx.Err() != nil {
 			break
 		}
 		pc.currentOffset.Store(msg.Offset)
@@ -578,7 +572,7 @@ func (w *inflightWindow) acquire(size int) bool {
 	// A waiter is woken by a call finishing, so it sees a cancelled context at
 	// the next release.
 	for {
-		if w.failed || w.pc.ctx.Err() != nil || w.pc.isDraining() {
+		if w.failed || w.pc.startCtx.Err() != nil {
 			return false
 		}
 		if w.hasRoom(size) {

@@ -145,10 +145,8 @@ func TestPartitionProcessing(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				client, _ := mustNewFakeCluster(t, kfake.SeedTopics(1, "test"))
 				tp := topicPartition{topic: "test", partition: 0}
-				partitionConsumer := &pc{
-					ctx:     t.Context(),
-					mailbox: newPartitionMailbox(t.Context(), 1, 0),
-				}
+				partitionConsumer := &pc{mailbox: newPartitionMailbox(t.Context(), 1, 0)}
+				partitionConsumer.setContext(t.Context())
 				partitionConsumer.addPauseReason(partitionPauseRewind | partitionPauseBackpressure)
 				partitionConsumer.mailbox.requestRewind(
 					&kgo.Record{Topic: "test", Partition: 0, Offset: 1},
@@ -158,7 +156,8 @@ func TestPartitionProcessing(t *testing.T) {
 
 				current := partitionConsumer
 				if !tc.current {
-					current = &pc{ctx: t.Context()}
+					current = &pc{}
+					current.setContext(t.Context())
 				}
 				consumer := franzConsumer{
 					client:      client,
@@ -192,7 +191,8 @@ func TestPartitionProcessing(t *testing.T) {
 		// A cancelled partition does not apply a rewind.
 		client, _ := mustNewFakeCluster(t, kfake.SeedTopics(1, "test"))
 		ctx, cancel := context.WithCancel(t.Context())
-		partitionConsumer := &pc{ctx: ctx, mailbox: newPartitionMailbox(ctx, 1, 0)}
+		partitionConsumer := &pc{mailbox: newPartitionMailbox(ctx, 1, 0)}
+		partitionConsumer.setContext(ctx)
 		partitionConsumer.mailbox.requestRewind(&kgo.Record{Topic: "test", Partition: 0, Offset: 1}, true, func() {})
 		// Cancel before the poll loop sees the control. SetOffsets must not run.
 		cancel()
@@ -371,7 +371,8 @@ func TestObserveGaugeDoesNotBlockAssignmentLifecycle(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			// Publish one assignment with observable values.
-			partitionConsumer := &pc{ctx: t.Context()}
+			partitionConsumer := &pc{}
+			partitionConsumer.setContext(t.Context())
 			partitionConsumer.offsetLagReportable.Store(true)
 			partitionConsumer.currentOffsetReportable.Store(true)
 			consumer := &franzConsumer{
@@ -452,7 +453,7 @@ func TestObserveGaugeSkipsUnreportablePartitions(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(obs.name+"/"+tc.name, func(t *testing.T) {
 				partitionConsumer := &pc{}
-				partitionConsumer.ctx, partitionConsumer.cancel = context.WithCancelCause(t.Context())
+				partitionConsumer.setContext(t.Context())
 				tc.setup(partitionConsumer)
 				consumer := &franzConsumer{
 					assignments: map[topicPartition]*pc{
@@ -1063,11 +1064,8 @@ func TestLostFatalWait(t *testing.T) {
 			c, err := newFranzKafkaConsumer(cfg, settings, []string{"test"}, nil, nil)
 			require.NoError(t, err)
 
-			ctx, cancel := context.WithCancelCause(t.Context())
-			partitionConsumer := &pc{
-				ctx:    ctx,
-				cancel: cancel,
-			}
+			partitionConsumer := &pc{}
+			partitionConsumer.setContext(t.Context())
 			partitionConsumer.wg.Add(1)
 			c.assignments[topicPartition{topic: "test", partition: 0}] = partitionConsumer
 
@@ -1379,6 +1377,12 @@ func (h *drainHarness) isDraining() bool {
 	return ok && pc.isDraining()
 }
 
+// isDraining reports whether a drain stopped the worker from starting calls
+// while the calls it started keep running.
+func (p *pc) isDraining() bool {
+	return p.startCtx.Err() != nil && p.ctx.Err() == nil
+}
+
 func (h *drainHarness) committed(t *testing.T) int64 {
 	t.Helper()
 	offsets, err := kadm.NewClient(h.client).FetchOffsets(t.Context(), h.group)
@@ -1613,8 +1617,8 @@ func TestSendControlStopsOnDrain(t *testing.T) {
 	c, err := newFranzKafkaConsumer(cfg, settings, []string{"test"}, nil, nil)
 	require.NoError(t, err)
 
-	p := &pc{draining: make(chan struct{})}
-	p.ctx, p.cancel = context.WithCancelCause(t.Context())
+	p := &pc{}
+	p.setContext(t.Context())
 	defer p.cancel(nil)
 	p.mailbox = newPartitionMailbox(p.ctx, 1, 0)
 	p.startDrain()
@@ -1860,7 +1864,7 @@ func TestOffsetLagMetricSuppressedOnForcedRebalance(t *testing.T) {
 				h.consumer.client.ForceRebalance()
 				require.Eventually(
 					t,
-					func() bool { return previous.ctx.Err() != nil || previous.isDraining() },
+					func() bool { return previous.startCtx.Err() != nil },
 					5*time.Second,
 					10*time.Millisecond,
 					"previous partition assignment was not marked lost during rebalance",
@@ -2024,7 +2028,7 @@ func TestOffsetLagMetricSuppressedDuringPartitionInactivity(t *testing.T) {
 				})
 				require.Eventually(
 					t,
-					func() bool { return current.ctx.Err() != nil || current.isDraining() },
+					func() bool { return current.startCtx.Err() != nil },
 					5*time.Second,
 					10*time.Millisecond,
 					"previous partition assignment was not marked lost during rebalance",

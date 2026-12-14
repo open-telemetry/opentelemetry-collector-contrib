@@ -159,10 +159,9 @@ func TestProcessPartitionBatchStopsWhenCancelled(t *testing.T) {
 			t.Cleanup(func() { cancel(nil) })
 			partitionConsumer := &pc{
 				logger: settings.Logger,
-				ctx:    ctx,
-				cancel: cancel,
 				attrs:  attribute.NewSet(),
 			}
+			partitionConsumer.setContext(ctx)
 			consumer.assignments[topicPartition{topic: topic, partition: 0}] = partitionConsumer
 
 			// Stands in for lost(), which cancels the partition context before
@@ -267,11 +266,8 @@ func TestProcessPartitionBatchMarkOwnership(t *testing.T) {
 
 			ctx, cancel := context.WithCancelCause(t.Context())
 			t.Cleanup(func() { cancel(nil) })
-			partitionConsumer := &pc{
-				ctx:    ctx,
-				cancel: cancel,
-				attrs:  attribute.NewSet(),
-			}
+			partitionConsumer := &pc{attrs: attribute.NewSet()}
+			partitionConsumer.setContext(ctx)
 			if tc.owner {
 				consumer.assignments[topicPartition{topic: topic, partition: 0}] = partitionConsumer
 			}
@@ -1528,11 +1524,10 @@ func newIndependentConsumer(
 	ctx, cancel := context.WithCancelCause(tb.Context())
 	tb.Cleanup(func() { cancel(nil) })
 	partitionConsumer := &pc{
-		ctx:    ctx,
-		cancel: cancel,
 		attrs:  attribute.NewSet(),
 		logger: zap.NewNop(),
 	}
+	partitionConsumer.setContext(ctx)
 	// runPartitionWorker creates the window. Tests that call
 	// processPartitionBatch directly need one too.
 	if maxInFlight > 1 {

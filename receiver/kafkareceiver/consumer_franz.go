@@ -202,7 +202,7 @@ func (c *franzConsumer) storeAssignmentSnapshot() {
 		// Keep a terminally paused partition even though its worker cancelled
 		// the context. It is still assigned, and partition_paused reports 1
 		// for it until it is revoked.
-		stopping := partitionAssignment.ctx.Err() != nil || partitionAssignment.isDraining()
+		stopping := partitionAssignment.startCtx.Err() != nil
 		if !stopping || partitionAssignment.paused.Load() {
 			assignments = append(assignments, partitionAssignment)
 		}
@@ -460,10 +460,8 @@ func (c *franzConsumer) sendControl(control partitionControl) bool {
 		// PollRecords may otherwise wait indefinitely while this worker needs
 		// the poll loop to apply a rewind.
 		c.interruptPoll()
-	case <-control.pc.ctx.Done():
-		return false
-	case <-control.pc.draining:
-		// The revoke blocks the poll loop, and the partition is moving anyway.
+	case <-control.pc.startCtx.Done():
+		// A revoke blocks the poll loop, and the partition is moving anyway.
 		return false
 	case <-c.closing:
 		return false
@@ -471,9 +469,7 @@ func (c *franzConsumer) sendControl(control partitionControl) bool {
 	select {
 	case applied := <-control.applied:
 		return applied
-	case <-control.pc.ctx.Done():
-		return false
-	case <-control.pc.draining:
+	case <-control.pc.startCtx.Done():
 		return false
 	case <-c.closing:
 		return false
@@ -525,7 +521,7 @@ func (c *franzConsumer) processControlLocked(control partitionControl) {
 	c.mu.RUnlock()
 	// A draining partition is being revoked, so moving its fetch offset would
 	// restart a cursor for a partition this client no longer owns.
-	if current != control.pc || control.pc.ctx.Err() != nil || control.pc.isDraining() {
+	if current != control.pc || control.pc.startCtx.Err() != nil {
 		return
 	}
 
@@ -663,9 +659,8 @@ func (c *franzConsumer) assigned(ctx context.Context, cl *kgo.Client, assigned m
 					attribute.String("topic", topic),
 					attribute.Int64("partition", int64(partition)),
 				),
-				draining: make(chan struct{}),
 			}
-			partitionConsumer.ctx, partitionConsumer.cancel = context.WithCancelCause(ctx)
+			partitionConsumer.setContext(ctx)
 			tp := topicPartition{topic: topic, partition: partition}
 			c.assignments[tp] = &partitionConsumer
 			haveAssignmentsChanged = true
@@ -930,7 +925,7 @@ func (c *franzConsumer) processRecord(pc *pc, record *kgo.Record) (skipped bool,
 				// ends.
 				var draining <-chan struct{}
 				if c.config.MessageMarking.After {
-					draining = pc.draining
+					draining = pc.startCtx.Done()
 				}
 				select {
 				case <-pc.ctx.Done():
