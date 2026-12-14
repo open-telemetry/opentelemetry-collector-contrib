@@ -376,8 +376,8 @@ func TestLoadConfig(t *testing.T) {
 
 		expected.TopQueryCollection.QueryTimeout = 30 * time.Second
 		expected.QuerySample = QuerySample{
-			MaxRowsPerQuery: 1450,
-			QueryTimeout:    2 * time.Second,
+			MaxRowsPerQuery:    1450,
+			QueryTimeoutConfig: QueryTimeoutConfig{QueryTimeout: 2 * time.Second},
 		}
 		expected.TopProcedureCollection.QueryTimeout = 45 * time.Second
 		expected.QueryTimeout = 10 * time.Second

@@ -71,6 +71,8 @@ func queryContext(ctx context.Context, timeout time.Duration) (context.Context, 
 // log queries export them, and metric queries return the error before using them.
 type deadlineClient struct {
 	inner sqlquery.DbClient
+	// limit is the query_timeout that bounds this scraper's query. Zero means the deadline came from elsewhere.
+	limit time.Duration
 }
 
 func (c deadlineClient) QueryRows(ctx context.Context, args ...any) ([]sqlquery.StringMap, error) {
@@ -78,17 +80,39 @@ func (c deadlineClient) QueryRows(ctx context.Context, args ...any) ([]sqlquery.
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		// The rows read before the deadline are returned with a partial-scrape error. Log
 		// queries export them; metric queries return the error before using them.
-		return rows, scrapererror.NewPartialScrapeError(fmt.Errorf("query did not complete: %w", ctxErr), 1)
+		return rows, scrapererror.NewPartialScrapeError(c.incompleteErr(ctxErr), 1)
 	}
 	return rows, err
 }
 
 // withDeadlineCheck wraps every client the scraper creates, so each query reports
 // a context that ended before it completed.
-func withDeadlineCheck(next sqlquery.ClientProviderFunc) sqlquery.ClientProviderFunc {
+func withDeadlineCheck(next sqlquery.ClientProviderFunc, limit time.Duration) sqlquery.ClientProviderFunc {
 	return func(db sqlquery.Db, query string, logger *zap.Logger, telemetry sqlquery.TelemetryConfig) sqlquery.DbClient {
-		return deadlineClient{inner: next(db, query, logger, telemetry)}
+		return deadlineClient{inner: next(db, query, logger, telemetry), limit: limit}
 	}
+}
+
+// incompleteErr says why a query stopped early. When the scraper has a query_timeout, the
+// error names that limit, so the reader can tell it apart from a scrape-wide deadline.
+func (c deadlineClient) incompleteErr(ctxErr error) error {
+	if c.limit > 0 {
+		return fmt.Errorf("query did not complete: it ran longer than its query_timeout of %s: %w", c.limit, ctxErr)
+	}
+	return fmt.Errorf("query did not complete before the scrape deadline: %w", ctxErr)
+}
+
+// queryTimeoutFor returns the query_timeout that bounds the scraper's query.
+func queryTimeoutFor(cfg *Config, query string) time.Duration {
+	switch query {
+	case getSQLServerQuerySamplesQuery():
+		return cfg.QuerySample.QueryTimeout
+	case getSQLServerQueryTextAndPlanQuery():
+		return cfg.TopQueryCollection.QueryTimeout
+	case getSQLServerTopProcedureQuery():
+		return cfg.TopProcedureCollection.QueryTimeout
+	}
+	return cfg.QueryTimeout
 }
 
 type performanceCounterKey struct {
@@ -168,7 +192,7 @@ func newSQLServerScraper(id component.ID,
 		logger:                    params.Logger,
 		telemetry:                 telemetry,
 		dbProviderFunc:            dbProviderFunc,
-		clientProviderFunc:        withDeadlineCheck(clientProviderFunc),
+		clientProviderFunc:        withDeadlineCheck(clientProviderFunc, queryTimeoutFor(cfg, query)),
 		mb:                        metadata.NewMetricsBuilder(cfg.MetricsBuilderConfig, params),
 		lb:                        metadata.NewLogsBuilder(cfg.LogsBuilderConfig, params),
 		cache:                     cache,

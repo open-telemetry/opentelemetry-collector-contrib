@@ -5,6 +5,7 @@ package sqlserverreceiver // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -15,14 +16,28 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver/internal/metadata"
 )
 
+// QueryTimeoutConfig holds the limit for one run of a query. Each query-running
+// sub-config embeds it, so the key and its check are defined in one place.
+type QueryTimeoutConfig struct {
+	// QueryTimeout bounds one run of the query. Zero means no timeout.
+	QueryTimeout time.Duration `mapstructure:"query_timeout"`
+}
+
+// validate rejects a negative limit. key is the config path reported in the error.
+func (q QueryTimeoutConfig) validate(key string) error {
+	if q.QueryTimeout < 0 {
+		return fmt.Errorf("`%s` must not be negative", key)
+	}
+	return nil
+}
+
 type QuerySample struct {
 	MaxRowsPerQuery uint64 `mapstructure:"max_rows_per_query"`
 
-	// QueryTimeout bounds one query sample run, including its idle-blocker lookup. The next
+	// The timeout covers one query sample run, including its idle-blocker lookup. The next
 	// run starts on the first collection tick at least a tenth of collection_interval
 	// after this one ends, so a longer timeout means more time spent on the server.
-	// Zero means no timeout.
-	QueryTimeout time.Duration `mapstructure:"query_timeout"`
+	QueryTimeoutConfig `mapstructure:",squash"`
 
 	// prevent unkeyed literal initialization
 	_ struct{}
@@ -56,8 +71,7 @@ type TopProcedureCollection struct {
 	TopProcedureCount       uint `mapstructure:"top_procedure_count"`
 	// CollectionInterval throttles the query and sets the window the deltas cover.
 	CollectionInterval time.Duration `mapstructure:"collection_interval"`
-	// QueryTimeout bounds one top procedure run. Zero means no timeout.
-	QueryTimeout time.Duration `mapstructure:"query_timeout"`
+	QueryTimeoutConfig `mapstructure:",squash"`
 
 	// prevent unkeyed literal initialization
 	_ struct{}
@@ -73,8 +87,7 @@ type TopQueryCollection struct {
 	MaxQuerySampleCount uint          `mapstructure:"max_query_sample_count"`
 	TopQueryCount       uint          `mapstructure:"top_query_count"`
 	CollectionInterval  time.Duration `mapstructure:"collection_interval"`
-	// QueryTimeout bounds one top query run. Zero means no timeout.
-	QueryTimeout time.Duration `mapstructure:"query_timeout"`
+	QueryTimeoutConfig  `mapstructure:",squash"`
 }
 
 // Config defines configuration for a sqlserver receiver.
@@ -93,8 +106,8 @@ type Config struct {
 
 	TopProcedureCollection TopProcedureCollection `mapstructure:"top_procedure_collection"`
 
-	// QueryTimeout bounds one run of each metric query. Zero means no timeout.
-	QueryTimeout time.Duration `mapstructure:"query_timeout"`
+	// Each metric query is bounded by query_timeout.
+	QueryTimeoutConfig `mapstructure:",squash"`
 
 	// ConnectionPool tunes the shared database connection pool used by all
 	// scrapers of this receiver.
@@ -194,19 +207,24 @@ func (cfg *Config) Validate() error {
 }
 
 func (cfg *Config) validateTimeouts() error {
-	if cfg.QueryTimeout < 0 {
-		return errors.New("`query_timeout` must not be negative")
-	}
-	if cfg.TopQueryCollection.QueryTimeout < 0 {
-		return errors.New("`top_query_collection.query_timeout` must not be negative")
-	}
-	if cfg.TopProcedureCollection.QueryTimeout < 0 {
-		return errors.New("`top_procedure_collection.query_timeout` must not be negative")
-	}
-	if cfg.QuerySample.QueryTimeout < 0 {
-		return errors.New("`query_sample_collection.query_timeout` must not be negative")
-	}
-	return nil
+	return errors.Join(
+		cfg.validate("query_timeout"),
+		cfg.QuerySample.validate(),
+		cfg.TopQueryCollection.validate(),
+		cfg.TopProcedureCollection.validate(),
+	)
+}
+
+func (q QuerySample) validate() error {
+	return q.QueryTimeoutConfig.validate("query_sample_collection.query_timeout")
+}
+
+func (t TopQueryCollection) validate() error {
+	return t.QueryTimeoutConfig.validate("top_query_collection.query_timeout")
+}
+
+func (t TopProcedureCollection) validate() error {
+	return t.QueryTimeoutConfig.validate("top_procedure_collection.query_timeout")
 }
 
 func (cfg *Config) validateConnectionPool() error {

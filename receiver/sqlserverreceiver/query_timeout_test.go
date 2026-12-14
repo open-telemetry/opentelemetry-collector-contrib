@@ -119,11 +119,11 @@ func TestDeadlineClient(t *testing.T) {
 	t.Run("returns the rows read before the deadline with a partial scrape error", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 		defer cancel()
-		client := deadlineClient{inner: blockingRunClient()}
+		client := deadlineClient{inner: blockingRunClient(), limit: 20 * time.Millisecond}
 
 		rows, err := client.QueryRows(ctx)
 		require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
-		assert.ErrorContains(t, err, "query did not complete")
+		assert.ErrorContains(t, err, "query did not complete: it ran longer than its query_timeout of 20ms")
 		assert.Equal(t, []sqlquery.StringMap{{"session_id": "51"}}, rows)
 	})
 }
@@ -150,24 +150,33 @@ func TestQueryTimeoutCancelsMetricScrape(t *testing.T) {
 	assert.Equal(t, 0, md.DataPointCount(), "records from the failed run must not be emitted")
 }
 
-func TestQueryTimeoutCancelsTopQuery(t *testing.T) {
-	cfg := createDefaultConfig().(*Config)
-	cfg.TopQueryCollection.QueryTimeout = 50 * time.Millisecond
-	s := newTimeoutTestScraper(t, getSQLServerQueryTextAndPlanQuery(), cfg, blockingRunClient())
+// A timed-out log query run is cancelled, and it still paces the next run: the next logs tick
+// does not start the same slow query again.
+func TestTimedOutLogQueryIsCancelledAndPacesNextRun(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		query    func() string
+		setLimit func(*Config, time.Duration)
+	}{
+		{"top query", getSQLServerQueryTextAndPlanQuery, func(c *Config, d time.Duration) { c.TopQueryCollection.QueryTimeout = d }},
+		{"top procedure", getSQLServerTopProcedureQuery, func(c *Config, d time.Duration) { c.TopProcedureCollection.QueryTimeout = d }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			tc.setLimit(cfg, 50*time.Millisecond)
+			client := blockingRunClient()
+			s := newTimeoutTestScraper(t, tc.query(), cfg, client)
 
-	logs, err := s.ScrapeLogs(t.Context())
-	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
-	assert.Equal(t, 0, logs.LogRecordCount())
-}
+			logs, err := s.ScrapeLogs(t.Context())
+			require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
+			assert.Equal(t, 0, logs.LogRecordCount())
+			runs := client.callCount()
 
-func TestQueryTimeoutCancelsTopProcedure(t *testing.T) {
-	cfg := createDefaultConfig().(*Config)
-	cfg.TopProcedureCollection.QueryTimeout = 50 * time.Millisecond
-	s := newTimeoutTestScraper(t, getSQLServerTopProcedureQuery(), cfg, blockingRunClient())
-
-	logs, err := s.ScrapeLogs(t.Context())
-	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
-	assert.Equal(t, 0, logs.LogRecordCount())
+			_, err = s.ScrapeLogs(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, runs, client.callCount(), "the timed-out run must pace the next one")
+		})
+	}
 }
 
 // The sample client comes from the constructor, so this checks the sample path is wrapped
@@ -187,39 +196,6 @@ func TestQueryTimeoutCancelsQuerySample(t *testing.T) {
 	logs, err := s.ScrapeLogs(t.Context())
 	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
 	assert.Equal(t, 1, logs.LogRecordCount(), "rows read before the deadline must be exported")
-}
-
-// A timed-out top query run must still pace the next run, so the next logs tick does not
-// start the same slow query again.
-func TestTimedOutTopQueryPacesNextRun(t *testing.T) {
-	cfg := createDefaultConfig().(*Config)
-	cfg.TopQueryCollection.QueryTimeout = 50 * time.Millisecond
-	client := blockingRunClient()
-	s := newTimeoutTestScraper(t, getSQLServerQueryTextAndPlanQuery(), cfg, client)
-
-	_, err := s.ScrapeLogs(t.Context())
-	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
-	runs := client.callCount()
-
-	_, err = s.ScrapeLogs(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, runs, client.callCount(), "the timed-out run must pace the next one")
-}
-
-// A timed-out top procedure run must still pace the next run, as the top query does.
-func TestTimedOutTopProcedurePacesNextRun(t *testing.T) {
-	cfg := createDefaultConfig().(*Config)
-	cfg.TopProcedureCollection.QueryTimeout = 50 * time.Millisecond
-	client := blockingRunClient()
-	s := newTimeoutTestScraper(t, getSQLServerTopProcedureQuery(), cfg, client)
-
-	_, err := s.ScrapeLogs(t.Context())
-	require.True(t, scrapererror.IsPartialScrapeError(err), "expected a partial scrape error, got %v", err)
-	runs := client.callCount()
-
-	_, err = s.ScrapeLogs(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, runs, client.callCount(), "the timed-out run must pace the next one")
 }
 
 func TestQueryWithoutTimeoutIsNotBounded(t *testing.T) {

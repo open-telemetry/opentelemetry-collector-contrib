@@ -58,40 +58,31 @@ func newQuerySamplePacingScraper(t *testing.T, interval time.Duration) *sqlServe
 	return scrapers[0]
 }
 
-func TestQuerySampleSkipsWithinIntervalAfterLastRunEnded(t *testing.T) {
-	scraper := newQuerySamplePacingScraper(t, time.Minute)
-	client := &sampleRunClient{run: func(context.Context) ([]sqlquery.StringMap, error) { return nil, nil }}
-	scraper.client = client
-	scraper.lastSampleEnd = time.Now()
+// The sample gate: a run is skipped while the previous run ended less than a tenth of the
+// interval ago, and runs once that margin has passed. A run that ends just after a tick keeps the
+// normal cadence.
+func TestQuerySamplePacing(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		interval        time.Duration
+		lastRunEndedAgo time.Duration
+		wantRuns        int
+	}{
+		{"skips within the interval after the last run ended", time.Minute, 0, 0},
+		{"runs once the interval has elapsed since the last run ended", time.Minute, 2 * time.Minute, 1},
+		{"a fast run keeps the interval cadence", 10 * time.Second, 9500 * time.Millisecond, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scraper := newQuerySamplePacingScraper(t, tc.interval)
+			client := &sampleRunClient{run: func(context.Context) ([]sqlquery.StringMap, error) { return nil, nil }}
+			scraper.client = client
+			scraper.lastSampleEnd = time.Now().Add(-tc.lastRunEndedAgo)
 
-	logs, err := scraper.ScrapeLogs(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, 0, logs.LogRecordCount())
-	assert.Equal(t, 0, client.callCount(), "query must not run before the interval has elapsed")
-}
-
-func TestQuerySampleRunsOnceIntervalElapsedSinceLastRunEnded(t *testing.T) {
-	scraper := newQuerySamplePacingScraper(t, time.Minute)
-	client := &sampleRunClient{run: func(context.Context) ([]sqlquery.StringMap, error) { return nil, nil }}
-	scraper.client = client
-	scraper.lastSampleEnd = time.Now().Add(-2 * time.Minute)
-
-	_, err := scraper.ScrapeLogs(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, 1, client.callCount())
-}
-
-// A run that finishes just after a tick must not cost the next tick too: the tick
-// arrives a little under one interval after the run ended.
-func TestQuerySampleFastRunKeepsIntervalCadence(t *testing.T) {
-	scraper := newQuerySamplePacingScraper(t, 10*time.Second)
-	client := &sampleRunClient{run: func(context.Context) ([]sqlquery.StringMap, error) { return nil, nil }}
-	scraper.client = client
-	scraper.lastSampleEnd = time.Now().Add(-9500 * time.Millisecond)
-
-	_, err := scraper.ScrapeLogs(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, 1, client.callCount())
+			_, err := scraper.ScrapeLogs(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantRuns, client.callCount())
+		})
+	}
 }
 
 // A failed run must still set the end time, so the next tick does not retry at once.
