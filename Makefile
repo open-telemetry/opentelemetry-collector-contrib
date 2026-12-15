@@ -96,12 +96,26 @@ all-groups:
 	@echo -e "\ncgo: $(CGO_MODS)"
 	@echo -e "\ngenerated: $(GENERATED_MODS)"
 
+# The test-group names CI shards on, derived from all-groups so the list lives
+# in exactly one place. Two semantic exclusions: category aggregates (a name X
+# is an aggregate when a sharded X-0 exists) and the property-based selections
+# that are not test groups.
+.PHONY: ci-groups
+ci-groups:
+	@$(MAKE) -s all-groups | sed -n 's/^\([a-z0-9-][a-z0-9-]*\):.*/\1/p' | \
+		awk 'BEGIN { split("integration cgo generated", x, " "); for (i in x) ex[x[i]] = 1 } \
+		     { n[NR] = $$0; seen[$$0] = 1 } \
+		     END { for (i = 1; i <= NR; i++) { g = n[i]; \
+		             if (g in ex) continue; if ((g "-0") in seen) continue; print g } }'
+
 .PHONY: all
 all: all-common goporto multimod-verify gotest otelcontribcol
 
+# Resolve Go tools once before passing them to the module Makefiles.
 .PHONY: all-common
 all-common:
-	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="common"
+	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="common" \
+		ADDLICENSE="$(ADDLICENSE)" MISSPELL="$(MISSPELL)" LINT="$(LINT)" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: e2e-test
 e2e-test: otelcontribcol oteltestbedcol
@@ -109,11 +123,11 @@ e2e-test: otelcontribcol oteltestbedcol
 
 .PHONY: integration-test
 integration-test:
-	@$(MAKE) for-integration-target TARGET="mod-integration-test"
+	@$(MAKE) for-integration-target TARGET="mod-integration-test" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: integration-tests-with-cover
 integration-tests-with-cover:
-	@$(MAKE) for-integration-target TARGET="do-integration-tests-with-cover"
+	@$(MAKE) for-integration-target TARGET="do-integration-tests-with-cover" GOTESTSUM="$(GOTESTSUM)"
 
 # Long-running e2e tests
 .PHONY: stability-tests
@@ -149,7 +163,7 @@ genlabels:
 
 .PHONY: gogci
 gogci:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="gci"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="gci" GCI="$(GCI)"
 
 .PHONY: tidylist
 tidylist:
@@ -201,27 +215,27 @@ gomoddownload:
 
 .PHONY: gotest
 gotest:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="test"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="test" GOTESTSUM="$(GOTESTSUM)"
 
 # gotest-no-race runs only packages that contain //go:build !race test files,
 # without the race detector. Most modules will skip silently because they have
 # no such files, keeping the total CI cost small.
 .PHONY: gotest-no-race
 gotest-no-race:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-no-race"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-no-race" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: gotest-with-cover
 gotest-with-cover:
-	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-cover"
+	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-cover" GOTESTSUM="$(GOTESTSUM)"
 	$(GOCMD) tool covdata textfmt -i=./coverage/unit -o ./$(GROUP)-coverage.txt
 
 .PHONY: gotest-with-junit
 gotest-with-junit:
-	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-junit"
+	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-junit" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: gotest-with-junit-and-cover
 gotest-with-junit-and-cover:
-	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-junit-and-cover"
+	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-junit-and-cover" GOTESTSUM="$(GOTESTSUM)"
 	@go tool covdata textfmt -i=$(COVER_DIR_ABS) -o $(GROUP)-coverage.txt
 
 .PHONY: gobuildtest
@@ -230,31 +244,32 @@ gobuildtest:
 
 .PHONY: gorunbuilttest
 gorunbuilttest:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="runbuilttest"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="runbuilttest" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: gointegration-test
 gointegration-test:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="mod-integration-test"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="mod-integration-test" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: gointegration-sudo-test
 gointegration-sudo-test:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="mod-integration-sudo-test"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="mod-integration-sudo-test" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: gofmt
 gofmt:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="fmt"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="fmt" GOFUMPT="$(GOFUMPT)" GOIMPORTS="$(GOIMPORTS)"
 
 .PHONY: golint
 golint:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="lint"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="lint" \
+		ADDLICENSE="$(ADDLICENSE)" MISSPELL="$(MISSPELL)" LINT="$(LINT)"
 
 .PHONY: gomodernize
 gomodernize:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="modernize"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="modernize" MODERNIZE="$(MODERNIZE)"
 
 .PHONY: gogovulncheck
 gogovulncheck:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="govulncheck"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="govulncheck" GOVULNCHECK="$(GOVULNCHECK)" GOJQ="$(GOJQ)"
 
 .PHONY: goporto
 goporto:
@@ -591,14 +606,19 @@ define updatehelper
 endef
 
 
+# Extra flags for the `multimod sync` calls in update-otel. The update-otel workflow sets this to
+# --compute-versions-locally, which derives pseudo-versions from the local core checkout instead of
+# waiting on proxy.golang.org. Only valid when OTEL_VERSION/OTEL_STABLE_VERSION are commit hashes.
+MULTIMOD_SYNC_FLAGS ?=
+
 .PHONY: update-otel
 update-otel:
 	# Make sure cmd/otelcontribcol/go.mod and cmd/oteltestbedcol/go.mod are present
 	$(MAKE) genotelcontribcol
 	$(MAKE) genoteltestbedcol
-	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m stable --commit-hash "$(OTEL_STABLE_VERSION)"
+	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m stable --commit-hash "$(OTEL_STABLE_VERSION)" $(MULTIMOD_SYNC_FLAGS)
 	git add . && git commit -s -m "[chore] multimod update stable modules" ; \
-	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m beta --commit-hash "$(OTEL_VERSION)"
+	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m beta --commit-hash "$(OTEL_VERSION)" $(MULTIMOD_SYNC_FLAGS)
 	git add . && git commit -s -m "[chore] multimod update beta modules" ; \
 	$(MAKE) gotidy
 	$(call updatehelper,$(CORE_VERSIONS),./cmd/otelcontribcol/go.mod,./cmd/otelcontribcol/builder-config.yaml)
@@ -793,7 +813,9 @@ SCHEMA_DIRS := $(shell find $(CURDIR) -path "*testdata*" -prune -o -path "*inter
 
 .PHONY: generate-schemas
 generate-schemas:
-	@$(foreach dir,$(SCHEMA_DIRS), $(SCHEMAGEN) $(abspath $(dir)) -o $(abspath $(dir));)
+	@for dir in $(abspath $(SCHEMA_DIRS)); do \
+		$(SCHEMAGEN) "$$dir" -o "$$dir"; \
+	done
 
 .PHONY: checks
 checks:

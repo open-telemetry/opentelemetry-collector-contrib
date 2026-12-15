@@ -9,8 +9,8 @@ import (
 	"github.com/open-telemetry/sig-profiling/profcheck"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pprofile"
-	commonv1 "go.opentelemetry.io/proto/otlp/common/v1"
-	otlpprofiles "go.opentelemetry.io/proto/otlp/profiles/v1development"
+	commonv1 "go.opentelemetry.io/proto/slim/otlp/common/v1"
+	otlpprofiles "go.opentelemetry.io/proto/slim/otlp/profiles/v1development"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -136,8 +136,10 @@ func TestSampleValueTimestampShapes(t *testing.T) {
 		// checker, which would otherwise prevent this invalid state from being
 		// constructed.
 		dict := &otlpprofiles.ProfilesDictionary{
-			StringTable:  []string{"", "cpu", "nanoseconds"},
-			MappingTable: []*otlpprofiles.Mapping{{}},
+			StringTable:    []string{"", "cpu", "nanoseconds"},
+			MappingTable:   []*otlpprofiles.Mapping{{}},
+			AttributeTable: []*otlpprofiles.KeyValueAndUnit{{}},
+			LinkTable:      []*otlpprofiles.Link{{}},
 			FunctionTable: []*otlpprofiles.Function{
 				{},
 				{NameStrindex: 1, SystemNameStrindex: 1, FilenameStrindex: 1},

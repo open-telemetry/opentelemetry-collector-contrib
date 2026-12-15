@@ -16,7 +16,7 @@ import (
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/signalfxexporter/internal/translation"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/signalfxexporter/internal/translation/dpfilters"
@@ -136,11 +136,6 @@ type Config struct {
 	// updates to the Splunk Observability backend. Any explicit property value
 	// takes precedence over those defaults.
 	DefaultProperties map[string]string `mapstructure:"default_properties"`
-
-	// Correlation configuration for syncing traces service and environment to metrics.
-	//
-	// Deprecated: this configuration section is ignored
-	Correlation map[string]string `mapstructure:"correlation"`
 
 	// NonAlphanumericDimensionChars is a list of allowable characters, in addition to alphanumeric ones,
 	// to be used in a dimension key.

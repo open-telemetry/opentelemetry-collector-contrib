@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,9 +23,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.uber.org/zap"
 	"google.golang.org/api/googleapi"
@@ -46,6 +49,15 @@ func TestNewStorageExporter(t *testing.T) {
 				},
 			},
 			signal: signalTypeLogs,
+		},
+		"metrics signal type": {
+			cfg: &Config{
+				Bucket: bucketConfig{
+					ProjectID: "test",
+					Region:    "test",
+				},
+			},
+			signal: signalTypeMetrics,
 		},
 		"region missing and provider works": {
 			getZone: func(_ context.Context) (string, error) {
@@ -179,6 +191,7 @@ func TestStart(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, &plog.JSONMarshaler{}, gcsExporter.logsMarshaler)
 		require.Equal(t, &ptrace.JSONMarshaler{}, gcsExporter.tracesMarshaler)
+		require.Equal(t, &pmetric.JSONMarshaler{}, gcsExporter.metricsMarshaler)
 	})
 
 	gcsExporter.cfg.Encoding = &id
@@ -201,8 +214,9 @@ func TestStart(t *testing.T) {
 		err := gcsExporter.Start(t.Context(), mHost)
 		require.NoError(t, err)
 		require.IsType(t, &mockLogMarshaler{}, gcsExporter.logsMarshaler)
-		// Traces marshaler remains default JSON since this is a logs exporter
+		// Traces and metrics marshalers remain default JSON since this is a logs exporter
 		require.Equal(t, &ptrace.JSONMarshaler{}, gcsExporter.tracesMarshaler)
+		require.Equal(t, &pmetric.JSONMarshaler{}, gcsExporter.metricsMarshaler)
 	})
 
 	id = component.MustNewID(encodingSucceedsID)
@@ -264,6 +278,40 @@ func TestUploadFile(t *testing.T) {
 		require.NoError(t, errStart)
 		err := gcsExporter.uploadFile(t.Context(), []byte("test content"), "")
 		require.NoError(t, err)
+	})
+
+	t.Run("invalid object name is a permanent error", func(t *testing.T) {
+		err := gcsExporter.uploadFile(t.Context(), []byte("test content"), "poison-\xff")
+		require.Error(t, err)
+		require.True(t, consumererror.IsPermanent(err), "expected permanent error, got: %v", err)
+	})
+
+	t.Run("canceled context is not a permanent error", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := gcsExporter.uploadFile(ctx, []byte("test content"), "")
+		require.Error(t, err)
+		require.False(t, consumererror.IsPermanent(err), "context errors must stay retryable, got: %v", err)
+	})
+
+	t.Run("server rejection (403) reported on close is a permanent error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/upload/") {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"name": uploadBucketName})
+		}))
+		defer server.Close()
+		t.Setenv("STORAGE_EMULATOR_HOST", server.Listener.Addr().String())
+		missing := newTestGCSExporter(t, &Config{
+			Bucket:   bucketConfig{Name: uploadBucketName},
+			Encoding: &id,
+		})
+		require.NoError(t, missing.Start(t.Context(), mHost))
+		err := missing.uploadFile(t.Context(), []byte("test content"), "")
+		require.Error(t, err)
+		require.True(t, consumererror.IsPermanent(err), "expected permanent error, got: %v", err)
 	})
 }
 
@@ -433,7 +481,7 @@ func TestAttributePartition(t *testing.T) {
 		{
 			name:     "attribute absent",
 			attrKey:  "service.name",
-			setAttr:  func(pcommon.Resource) {},
+			setAttr:  func(_ pcommon.Resource) {},
 			expected: "",
 		},
 		{
@@ -496,11 +544,13 @@ func TestConsumeLogs(t *testing.T) {
 	encodingSucceedsID := "id_success"
 	encodingFailsID := "id_fail"
 	encodingLogsOnlyID := "id_logs_only"
+	encodingMetricsFailID := "id_metrics_fail"
 	mHost := &mockHost{
 		extensions: map[component.ID]component.Component{
-			component.MustNewID(encodingSucceedsID): &mockBothMarshaler{},
-			component.MustNewID(encodingFailsID):    &mockLogMarshaler{shouldFail: true},
-			component.MustNewID(encodingLogsOnlyID): &mockLogMarshaler{},
+			component.MustNewID(encodingSucceedsID):    &mockBothMarshaler{},
+			component.MustNewID(encodingFailsID):       &mockLogMarshaler{shouldFail: true},
+			component.MustNewID(encodingLogsOnlyID):    &mockLogMarshaler{},
+			component.MustNewID(encodingMetricsFailID): &mockMetricMarshaler{shouldFail: true},
 		},
 	}
 
@@ -518,9 +568,10 @@ func TestConsumeLogs(t *testing.T) {
 			expectsConsumeErr: "failed to marshal logs",
 		},
 		{
-			name:   "logs encoding succeeds",
-			id:     encodingSucceedsID,
-			signal: signalTypeLogs,
+			name:              "logs encoding succeeds",
+			id:                encodingSucceedsID,
+			signal:            signalTypeLogs,
+			expectedMarshaler: &mockBothMarshaler{},
 		},
 		{
 			name:              "traces with logs-only encoding falls back to JSON",
@@ -529,9 +580,28 @@ func TestConsumeLogs(t *testing.T) {
 			expectedMarshaler: &ptrace.JSONMarshaler{},
 		},
 		{
-			name:   "traces encoding succeeds",
-			id:     encodingSucceedsID,
-			signal: signalTypeTraces,
+			name:              "traces encoding succeeds",
+			id:                encodingSucceedsID,
+			signal:            signalTypeTraces,
+			expectedMarshaler: &mockBothMarshaler{},
+		},
+		{
+			name:              "metrics with logs-only encoding falls back to JSON",
+			id:                encodingLogsOnlyID,
+			signal:            signalTypeMetrics,
+			expectedMarshaler: &pmetric.JSONMarshaler{},
+		},
+		{
+			name:              "metrics encoding succeeds",
+			id:                encodingSucceedsID,
+			signal:            signalTypeMetrics,
+			expectedMarshaler: &mockBothMarshaler{},
+		},
+		{
+			name:              "metrics encoding fails",
+			id:                encodingMetricsFailID,
+			signal:            signalTypeMetrics,
+			expectsConsumeErr: "failed to marshal metrics",
 		},
 	}
 
@@ -550,22 +620,30 @@ func TestConsumeLogs(t *testing.T) {
 			require.NoError(t, errStart)
 
 			if tt.expectedMarshaler != nil {
-				if tt.signal == signalTypeTraces {
+				switch tt.signal {
+				case signalTypeTraces:
 					require.IsType(t, tt.expectedMarshaler, gcsExporter.tracesMarshaler)
-				} else {
+				case signalTypeMetrics:
+					require.IsType(t, tt.expectedMarshaler, gcsExporter.metricsMarshaler)
+				default:
 					require.IsType(t, tt.expectedMarshaler, gcsExporter.logsMarshaler)
 				}
 			}
 
 			var err error
-			if tt.signal == signalTypeTraces {
+			switch tt.signal {
+			case signalTypeTraces:
 				err = gcsExporter.ConsumeTraces(t.Context(), ptrace.NewTraces())
-			} else {
+			case signalTypeMetrics:
+				err = gcsExporter.ConsumeMetrics(t.Context(), pmetric.NewMetrics())
+			default:
 				err = gcsExporter.ConsumeLogs(t.Context(), plog.NewLogs())
 			}
 
 			if tt.expectsConsumeErr != "" {
 				require.ErrorContains(t, err, tt.expectsConsumeErr)
+				// Marshal errors depend only on the data, so retrying cannot help.
+				require.True(t, consumererror.IsPermanent(err), "expected permanent error, got: %v", err)
 			} else {
 				require.NoError(t, err)
 			}
@@ -667,6 +745,25 @@ func TestCompression(t *testing.T) {
 
 // decompressData decompresses data based on the compression type and returns the decompressed data
 // along with a closer function that should be deferred (or nil if no special closing needed)
+func TestZstdCompressionUsesDefaultLevel(t *testing.T) {
+	payload := bytes.NewBuffer(nil)
+	for i := range 2000 {
+		fmt.Fprintf(payload, "request %d served by host-%d in %dms\n", i, i%7, i%250)
+	}
+
+	expected := bytes.NewBuffer(nil)
+	encoder, err := zstd.NewWriter(expected)
+	require.NoError(t, err)
+	_, err = encoder.Write(payload.Bytes())
+	require.NoError(t, err)
+	require.NoError(t, encoder.Close())
+
+	exporter := newTestGCSExporter(t, &Config{Bucket: bucketConfig{Compression: configcompression.TypeZstd}})
+	compressed, err := exporter.compressContent(payload.Bytes())
+	require.NoError(t, err)
+	assert.Equal(t, expected.Bytes(), compressed)
+}
+
 func decompressData(t *testing.T, compressedData []byte, compression configcompression.Type) ([]byte, func()) {
 	switch compression {
 	case configcompression.TypeGzip:
@@ -799,6 +896,22 @@ func (*mockTraceMarshaler) MarshalTraces(_ ptrace.Traces) ([]byte, error) {
 
 var _ ptrace.Marshaler = (*mockTraceMarshaler)(nil)
 
+type mockMetricMarshaler struct {
+	extension.Extension
+	shouldFail bool
+	called     bool
+}
+
+func (m *mockMetricMarshaler) MarshalMetrics(_ pmetric.Metrics) ([]byte, error) {
+	m.called = true
+	if m.shouldFail {
+		return nil, errors.New("marshaling failed")
+	}
+	return []byte("mock-metric-content"), nil
+}
+
+var _ pmetric.Marshaler = (*mockMetricMarshaler)(nil)
+
 type mockBothMarshaler struct {
 	extension.Extension
 }
@@ -811,7 +924,12 @@ func (*mockBothMarshaler) MarshalTraces(_ ptrace.Traces) ([]byte, error) {
 	return nil, nil
 }
 
+func (*mockBothMarshaler) MarshalMetrics(_ pmetric.Metrics) ([]byte, error) {
+	return nil, nil
+}
+
 var (
-	_ plog.Marshaler   = (*mockBothMarshaler)(nil)
-	_ ptrace.Marshaler = (*mockBothMarshaler)(nil)
+	_ plog.Marshaler    = (*mockBothMarshaler)(nil)
+	_ ptrace.Marshaler  = (*mockBothMarshaler)(nil)
+	_ pmetric.Marshaler = (*mockBothMarshaler)(nil)
 )

@@ -52,30 +52,32 @@ func fillProfileOne(dic pprofile.ProfilesDictionary, profile pprofile.Profile) {
 	profile.SetTime(TestProfileStartTimestamp)
 	profile.SetProfileID([16]byte{0x01, 0x02, 0x03, 0x04})
 
-	profile.AttributeIndices().Append(0)
-	a := dic.AttributeTable().AppendEmpty()
-	a.SetKeyStrindex(int32(dic.StringTable().Len()))
-	dic.StringTable().Append("app")
-	a.Value().SetStr("server")
-	profile.AttributeIndices().Append(0)
-	a = dic.AttributeTable().AppendEmpty()
-	a.SetKeyStrindex(int32(dic.StringTable().Len()))
-	dic.StringTable().Append("instance_num")
-	a.Value().SetInt(1)
+	appendAttribute(dic, profile, "app").Value().SetStr("server")
+	appendAttribute(dic, profile, "instance_num").Value().SetInt(1)
 }
 
 func fillProfileTwo(dic pprofile.ProfilesDictionary, profile pprofile.Profile) {
 	profile.SetTime(TestProfileStartTimestamp)
 	profile.SetProfileID([16]byte{0x05, 0x06, 0x07, 0x08})
 
-	profile.AttributeIndices().Append(0)
+	appendAttribute(dic, profile, "customer").Value().SetStr("acme")
+	appendAttribute(dic, profile, "env").Value().SetStr("dev")
+}
+
+// appendAttribute adds an attribute with the given key to the dictionary and
+// references it from the profile. The caller sets the attribute value.
+func appendAttribute(dic pprofile.ProfilesDictionary, profile pprofile.Profile, key string) pprofile.KeyValueAndUnit {
+	// Index 0 of every dictionary table must hold the zero value.
+	if dic.StringTable().Len() == 0 {
+		dic.StringTable().Append("")
+	}
+	if dic.AttributeTable().Len() == 0 {
+		dic.AttributeTable().AppendEmpty()
+	}
+
+	profile.AttributeIndices().Append(int32(dic.AttributeTable().Len()))
 	a := dic.AttributeTable().AppendEmpty()
 	a.SetKeyStrindex(int32(dic.StringTable().Len()))
-	dic.StringTable().Append("customer")
-	a.Value().SetStr("acme")
-	profile.AttributeIndices().Append(0)
-	a = dic.AttributeTable().AppendEmpty()
-	a.SetKeyStrindex(int32(dic.StringTable().Len()))
-	dic.StringTable().Append("env")
-	a.Value().SetStr("dev")
+	dic.StringTable().Append(key)
+	return a
 }

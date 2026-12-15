@@ -30,6 +30,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheus"
 	mdata "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
 )
@@ -586,7 +587,7 @@ func TestAppendSTZeroSample(t *testing.T) {
 	assert.NoError(t, err)
 
 	assert.NoError(t, tr.Commit())
-	expectedResource := CreateResource("test", "0.0.0.0:8855", "", "", labels.FromStrings(model.SchemeLabel, "http"))
+	expectedResource := CreateResource("test", "0.0.0.0:8855", "localhost:8080", "http", labels.FromStrings(model.SchemeLabel, "http"))
 	mds := sink.AllMetrics()
 	require.Len(t, mds, 1)
 	gotResource := mds[0].ResourceMetrics().At(0).Resource()
@@ -621,7 +622,7 @@ func TestAppendHistogramCTZeroSample(t *testing.T) {
 	assert.NoError(t, err)
 
 	assert.NoError(t, tr.Commit())
-	expectedResource := CreateResource("test", "0.0.0.0:8855", "", "", labels.FromStrings(model.SchemeLabel, "http"))
+	expectedResource := CreateResource("test", "0.0.0.0:8855", "localhost:8080", "http", labels.FromStrings(model.SchemeLabel, "http"))
 	mds := sink.AllMetrics()
 	require.Len(t, mds, 1)
 	gotResource := mds[0].ResourceMetrics().At(0).Resource()
@@ -2350,11 +2351,6 @@ func TestTransactionAppendFailedScrapeWithReason(t *testing.T) {
 }
 
 func TestTransactionInitWithUseTargetURLFeatureGate(t *testing.T) {
-	require.NoError(t, featuregate.GlobalRegistry().Set(mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), true))
-	t.Cleanup(func() {
-		require.NoError(t, featuregate.GlobalRegistry().Set(mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), false))
-	})
-
 	relabeledTarget := scrape.NewTarget(
 		labels.FromMap(map[string]string{
 			model.JobLabel:      "my-job",
@@ -2370,29 +2366,163 @@ func TestTransactionInitWithUseTargetURLFeatureGate(t *testing.T) {
 		nil,
 	)
 
-	ctx := scrape.ContextWithMetricMetadataStore(
-		scrape.ContextWithTarget(t.Context(), relabeledTarget),
-		testMetadataStore(testMetadata),
-	)
+	tests := []struct {
+		name           string
+		enabled        bool
+		wantAttributes map[string]any
+	}{
+		{
+			name:    "feature gate enabled (default)",
+			enabled: true,
+			wantAttributes: map[string]any{
+				"service.name":        "my-job",
+				"service.instance.id": "logical-instance-1",
+				"server.address":      "example.com",
+				"server.port":         "8443",
+				"url.scheme":          "https",
+			},
+		},
+		{
+			name:    "feature gate disabled",
+			enabled: false,
+			wantAttributes: map[string]any{
+				"service.name":        "my-job",
+				"service.instance.id": "logical-instance-1",
+				"server.address":      "logical-instance-1",
+				"server.port":         "",
+				"url.scheme":          "http",
+			},
+		},
+	}
 
-	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(ctx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
-	_, err := tr.Append(0, labels.FromMap(map[string]string{
-		model.JobLabel:        "my-job",
-		model.InstanceLabel:   "logical-instance-1",
-		model.MetricNameLabel: "counter_test",
-	}), 0, time.Now().UnixMilli(), 1.0, nil, nil, storage.AOptions{})
-	require.NoError(t, err)
-	require.NoError(t, tr.Commit())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prev := mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.IsEnabled()
+			require.NoError(t, featuregate.GlobalRegistry().Set(mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), tt.enabled))
+			t.Cleanup(func() {
+				require.NoError(t, featuregate.GlobalRegistry().Set(mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), prev))
+			})
 
-	mds := sink.AllMetrics()
-	require.Len(t, mds, 1)
-	gotAttrs := mds[0].ResourceMetrics().At(0).Resource().Attributes()
-	require.Equal(t, map[string]any{
-		"service.name":        "my-job",
-		"service.instance.id": "logical-instance-1",
-		"server.address":      "example.com",
-		"server.port":         "8443",
-		"url.scheme":          "https",
-	}, gotAttrs.AsRaw())
+			ctx := scrape.ContextWithMetricMetadataStore(
+				scrape.ContextWithTarget(t.Context(), relabeledTarget),
+				testMetadataStore(testMetadata),
+			)
+
+			sink := new(consumertest.MetricsSink)
+			tr := newTransaction(ctx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+			_, err := tr.Append(0, labels.FromMap(map[string]string{
+				model.JobLabel:        "my-job",
+				model.InstanceLabel:   "logical-instance-1",
+				model.MetricNameLabel: "counter_test",
+			}), 0, time.Now().UnixMilli(), 1.0, nil, nil, storage.AOptions{})
+			require.NoError(t, err)
+			require.NoError(t, tr.Commit())
+
+			mds := sink.AllMetrics()
+			require.Len(t, mds, 1)
+			gotAttrs := mds[0].ResourceMetrics().At(0).Resource().Attributes()
+			require.Equal(t, tt.wantAttributes, gotAttrs.AsRaw())
+		})
+	}
+}
+
+func TestTransactionInitWithEmitServerPortAsIntFeatureGate(t *testing.T) {
+	tests := []struct {
+		name           string
+		useTargetURL   bool
+		instanceLabel  string
+		wantAttributes map[string]any
+		wantPortExists bool
+		wantPort       int64
+	}{
+		{
+			name:          "with UseTargetUrlForServerAddress enabled",
+			useTargetURL:  true,
+			instanceLabel: "logical-instance-1",
+			wantAttributes: map[string]any{
+				"service.name":        "my-job",
+				"service.instance.id": "logical-instance-1",
+				"server.address":      "example.com",
+				"server.port":         int64(8443),
+				"url.scheme":          "https",
+			},
+			wantPortExists: true,
+			wantPort:       8443,
+		},
+		{
+			name:          "with UseTargetUrlForServerAddress disabled and numeric instance port",
+			useTargetURL:  false,
+			instanceLabel: "instance-host:9090",
+			wantAttributes: map[string]any{
+				"service.name":        "my-job",
+				"service.instance.id": "instance-host:9090",
+				"server.address":      "instance-host",
+				"server.port":         int64(9090),
+				"url.scheme":          "http",
+			},
+			wantPortExists: true,
+			wantPort:       9090,
+		},
+		{
+			name:          "with UseTargetUrlForServerAddress disabled and portless instance",
+			useTargetURL:  false,
+			instanceLabel: "logical-instance-1",
+			wantAttributes: map[string]any{
+				"service.name":        "my-job",
+				"service.instance.id": "logical-instance-1",
+				"server.address":      "logical-instance-1",
+				"url.scheme":          "http",
+			},
+			wantPortExists: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Cleanup(testutil.SetFeatureGateForTest(t, mdata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
+			t.Cleanup(testutil.SetFeatureGateForTest(t, mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, tt.useTargetURL))
+
+			relabeledTarget := scrape.NewTarget(
+				labels.FromMap(map[string]string{
+					model.JobLabel:      "my-job",
+					model.InstanceLabel: tt.instanceLabel,
+					model.AddressLabel:  "example.com:8443",
+					model.SchemeLabel:   "https",
+				}),
+				&config.ScrapeConfig{},
+				map[model.LabelName]model.LabelValue{
+					model.AddressLabel: "10.0.0.1:8080",
+					model.SchemeLabel:  "http",
+				},
+				nil,
+			)
+
+			ctx := scrape.ContextWithMetricMetadataStore(
+				scrape.ContextWithTarget(t.Context(), relabeledTarget),
+				testMetadataStore(testMetadata),
+			)
+
+			sink := new(consumertest.MetricsSink)
+			tr := newTransaction(ctx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+			_, err := tr.Append(0, labels.FromMap(map[string]string{
+				model.JobLabel:        "my-job",
+				model.InstanceLabel:   tt.instanceLabel,
+				model.MetricNameLabel: "counter_test",
+			}), 0, time.Now().UnixMilli(), 1.0, nil, nil, storage.AOptions{})
+			require.NoError(t, err)
+			require.NoError(t, tr.Commit())
+
+			mds := sink.AllMetrics()
+			require.Len(t, mds, 1)
+			gotAttrs := mds[0].ResourceMetrics().At(0).Resource().Attributes()
+			require.Equal(t, tt.wantAttributes, gotAttrs.AsRaw())
+
+			portVal, ok := gotAttrs.Get("server.port")
+			require.Equal(t, tt.wantPortExists, ok)
+			if tt.wantPortExists {
+				require.Equal(t, pcommon.ValueTypeInt, portVal.Type())
+				require.Equal(t, tt.wantPort, portVal.Int())
+			}
+		})
+	}
 }

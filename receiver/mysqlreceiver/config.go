@@ -33,7 +33,6 @@ const (
 	ErrNoEndpoint          = "invalid config: missing endpoint"
 	// #nosec G101 - not hardcoded credentials
 	ErrPasswordAndDBAuth = "invalid config: set either 'password' or 'db_auth', not both"
-	// #nosec G101 - not hardcoded credentials
 	ErrDBAuthRequiresTLS = "invalid config: 'db_auth' requires TLS; set 'tls.insecure' to false"
 	// db.server.query_plan reports the plans collected for the statements the other two events report,
 	// so on its own it reports nothing.
