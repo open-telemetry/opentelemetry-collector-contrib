@@ -46,9 +46,7 @@ func NewMetricsController(cfg *scraperhelper.ControllerConfig, set receiver.Sett
 		opts := make([]scraperhelper.ControllerOption, 0, len(ms.Scrapers))
 		for _, sc := range ms.Scrapers {
 			wrapped, wrapErr := scraper.NewMetrics(func(ctx context.Context) (pmetric.Metrics, error) {
-				ctx, cancel := rm.scrapeContext(ctx)
-				defer cancel()
-				return sc.ScrapeMetrics(ctx)
+				return memberScrape(ctx, rm, pmetric.NewMetrics, sc.ScrapeMetrics)
 			}, scraper.WithStart(sc.Start), scraper.WithShutdown(sc.Shutdown))
 			if wrapErr != nil {
 				return wrapErr
@@ -56,7 +54,7 @@ func NewMetricsController(cfg *scraperhelper.ControllerConfig, set receiver.Sett
 			opts = append(opts, scraperhelper.AddMetricsScraper(ms.Type, wrapped))
 		}
 		publish, err := consumer.NewMetrics(func(ctx context.Context, md pmetric.Metrics) error {
-			return rm.publish(func() error { return next.ConsumeMetrics(ctx, md) })
+			return rm.publish(ctx, func(ctx context.Context) error { return next.ConsumeMetrics(ctx, md) })
 		})
 		if err != nil {
 			return err
@@ -85,9 +83,7 @@ func NewLogsController(cfg *scraperhelper.ControllerConfig, set receiver.Setting
 		opts := make([]scraperhelper.ControllerOption, 0, len(ms.Scrapers))
 		for _, sc := range ms.Scrapers {
 			wrapped, wrapErr := scraper.NewLogs(func(ctx context.Context) (plog.Logs, error) {
-				ctx, cancel := rm.scrapeContext(ctx)
-				defer cancel()
-				return sc.ScrapeLogs(ctx)
+				return memberScrape(ctx, rm, plog.NewLogs, sc.ScrapeLogs)
 			}, scraper.WithStart(sc.Start), scraper.WithShutdown(sc.Shutdown))
 			if wrapErr != nil {
 				return wrapErr
@@ -98,7 +94,7 @@ func NewLogsController(cfg *scraperhelper.ControllerConfig, set receiver.Setting
 				}, component.StabilityLevelAlpha)), nil))
 		}
 		publish, err := consumer.NewLogs(func(ctx context.Context, ld plog.Logs) error {
-			return rm.publish(func() error { return next.ConsumeLogs(ctx, ld) })
+			return rm.publish(ctx, func(ctx context.Context) error { return next.ConsumeLogs(ctx, ld) })
 		})
 		if err != nil {
 			return err
@@ -132,26 +128,57 @@ type runningMember struct {
 	ready    func(context.Context) error
 	shutdown component.ShutdownFunc
 	pub      *publication
+	// turn is closed when the member takes over the publication.
+	turn chan struct{}
 
-	// life ends when the member is stopped, and so do its scrapes in progress
-	// (see scrapeContext).
+	// life ends when the member is stopped or the controller shuts down, and so
+	// do the member's scrapes and publishing in progress (see withLife).
 	life   context.Context
 	retire context.CancelFunc
 }
 
-// scrapeContext returns a copy of a scrape's context that also ends when the
-// member is stopped. scraperhelper does not cancel a scrape in progress when it
-// shuts down; it waits for it to return.
-func (rm *runningMember) scrapeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+// withLife returns a copy of ctx that also ends when the member is stopped.
+// scraperhelper does not cancel a scrape in progress when it shuts down; it
+// waits for it, and for the publishing of its data, to return.
+func (rm *runningMember) withLife(ctx context.Context) (context.Context, context.CancelFunc) {
 	return cancelWith(ctx, rm.life)
 }
 
-func (rm *runningMember) publish(consume func() error) error {
-	return rm.pub.publish(rm, consume)
+// awaitTurn waits until the member has taken over the publication and reports
+// whether it still owns it, so a scraper does not scrape before its Ready
+// check has passed, or after the member was replaced.
+func (rm *runningMember) awaitTurn(ctx context.Context) bool {
+	select {
+	case <-rm.turn:
+	case <-ctx.Done():
+		return false
+	}
+	return ctx.Err() == nil && rm.pub.owns(rm)
 }
 
-// stop cancels the member's scrapes in progress, stops its scrapers and
-// releases what they share.
+// memberScrape runs one of rm's scrapes. It waits for rm's turn, so a scraper
+// that keeps state between scrapes, such as a cursor, does not advance it for
+// data that would be dropped. When it is not rm's turn, nothing is scraped.
+func memberScrape[T any](ctx context.Context, rm *runningMember, empty func() T, scrape func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := rm.withLife(ctx)
+	defer cancel()
+	if !rm.awaitTurn(ctx) {
+		return empty(), nil
+	}
+	return scrape(ctx)
+}
+
+// publish hands data the member scraped to consume, if the member owns the
+// publication. The context passed to consume also ends when the member is
+// stopped, so a consumer that blocks on backpressure lets go at hand-off.
+func (rm *runningMember) publish(ctx context.Context, consume func(context.Context) error) error {
+	ctx, cancel := rm.withLife(ctx)
+	defer cancel()
+	return rm.pub.publish(rm, func() error { return consume(ctx) })
+}
+
+// stop cancels the member's scrapes and publishing in progress, stops its
+// scrapers and releases what they share.
 func (rm *runningMember) stop(ctx context.Context) error {
 	rm.retire()
 	var errs []error
@@ -161,15 +188,22 @@ func (rm *runningMember) stop(ctx context.Context) error {
 	return errors.Join(append(errs, rm.shutdown.Shutdown(ctx))...)
 }
 
-// publication lets one of a member's controllers publish at a time, so the
-// member's series keep a single writer. A controller publishes only once it
-// owns the publication. When a member moves, ownership passes to the
-// replacement after its Ready check, and from then on the old controller's
-// data is dropped, including a scrape that was in flight; a batch that is
-// being published finishes before ownership passes.
+// publication lets one of a member's controllers scrape and publish at a time,
+// so the member's series keep a single writer. A controller scrapes and
+// publishes only once it owns the publication. When a member moves, the old
+// controller is stopped from scraping and publishing, and ownership passes to
+// the replacement after its Ready check. Data the old controller returns after
+// that is dropped. A consumer that ignores its context holds up the hand-off
+// until it returns.
 type publication struct {
 	mu    sync.RWMutex
 	owner *runningMember
+}
+
+func (p *publication) owns(rm *runningMember) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.owner == rm
 }
 
 func (p *publication) publish(rm *runningMember, consume func() error) error {
@@ -181,10 +215,13 @@ func (p *publication) publish(rm *runningMember, consume func() error) error {
 	return consume()
 }
 
+// handOff makes rm the owner. It waits for the current owner's publishing in
+// progress, so the current owner must be retired first.
 func (p *publication) handOff(rm *runningMember) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.owner = rm
+	p.mu.Unlock()
+	close(rm.turn)
 }
 
 type controller struct {
@@ -316,8 +353,8 @@ func (c *controller) discover(ctx context.Context) ([]Member, error) {
 
 // refresh compares the discovered members with the running ones: new members
 // are started, members that left are stopped and members whose endpoint changed
-// are replaced. If discovery fails or returns no usable member, the running
-// members are kept. If the list is incomplete (ErrIncompleteDiscovery), the
+// are replaced; an empty list stops every member. If discovery fails, or
+// returns members none of which is usable, the running members are kept. If the list is incomplete (ErrIncompleteDiscovery), the
 // members it lists are started or replaced and no member is stopped.
 //
 // A replacement is started and checked with Ready before the member it
@@ -345,7 +382,10 @@ func (c *controller) refresh(ctx context.Context) {
 		}
 		found[m.ID] = m
 	}
-	if len(found) == 0 {
+	// A complete, empty list means the cluster has no members left, and they
+	// are all stopped. A list whose members are all unusable is malformed, and
+	// an incomplete one says nothing about the members it leaves out.
+	if len(found) == 0 && (len(members) > 0 || incomplete) {
 		logger.Warn("Cluster member discovery returned no usable members; keeping the current members",
 			zap.Int("returned", len(members)), zap.Error(err))
 		return
@@ -413,6 +453,11 @@ func (c *controller) refresh(ctx context.Context) {
 				}
 				return
 			}
+			if running {
+				// Stop the old scrapers' scraping and publishing first, so the
+				// hand-off does not wait on a consumer that is applying backpressure.
+				old.retire()
+			}
 			pub.handOff(rm)
 			if running {
 				c.stopMember(ctx, old)
@@ -463,8 +508,8 @@ func (c *controller) startMember(ctx context.Context, m Member, pub *publication
 	sctx, cancel := context.WithTimeout(ctx, c.stepTimeout())
 	defer cancel()
 
-	life, retire := context.WithCancel(context.Background())
-	rm := &runningMember{member: m, pub: pub, life: life, retire: retire}
+	life, retire := context.WithCancel(c.lifeCtx)
+	rm := &runningMember{member: m, pub: pub, turn: make(chan struct{}), life: life, retire: retire}
 	mSet := c.set
 	mSet.Logger = c.set.Logger.With(zap.String("member", m.ID))
 	if err := c.build(sctx, rm, mSet); err != nil {

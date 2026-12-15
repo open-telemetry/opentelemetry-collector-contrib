@@ -7,10 +7,10 @@
 // with the cluster: members that join are started, members that leave are
 // stopped, and a member whose endpoint changes is replaced.
 //
-// Each member's data has one writer at a time. A member publishes only after
-// its Ready check passes, and when a member moves, the old scrapers' data is
-// dropped from the moment the new ones take over, including a scrape that was
-// in flight. Which member reports data that describes the whole cluster, so
+// Each member's data has one writer at a time. A member scrapes and publishes
+// only after its Ready check passes, and when a member moves, the old scrapers
+// stop before the new ones take over; data from an old scrape that was in
+// flight is dropped. Which member reports data that describes the whole cluster, so
 // that it is not reported once per member, is up to the receiver.
 //
 // Start returns at once: discovery and the members' starts run in the
@@ -50,11 +50,12 @@ var ErrIncompleteDiscovery = errors.New("the member list is incomplete")
 // querying one seed connection.
 //
 // A list returned without error must be complete and authoritative: a running
-// member that it does not include is stopped. When only part of the cluster is
-// visible, return the members seen with an error wrapping
-// ErrIncompleteDiscovery: they are started or updated, and no member is
-// stopped. Any other error, or a list with no usable member (none with an ID),
-// keeps the current members running unchanged.
+// member that it does not include is stopped, and an empty list stops every
+// member. When only part of the cluster is visible, return the members seen
+// with an error wrapping ErrIncompleteDiscovery: they are started or updated,
+// and no member is stopped. Any other error, or a non-empty list with no
+// usable member (none with an ID), keeps the current members running
+// unchanged.
 //
 // The context ends after the controller's timeout, capped at the refresh
 // interval, or at Shutdown.
@@ -72,8 +73,8 @@ type MemberScrapers[S any] struct {
 	// progress is canceled; a scrape that ignores it holds up the stop until it
 	// returns.
 	Scrapers []S
-	// Ready runs after the scrapers have started and before anything they
-	// scrape is published. It must confirm that member.Endpoint answers and that
+	// Ready runs after the scrapers have started and before they scrape: their
+	// scrapes wait until it has passed. It must confirm that member.Endpoint answers and that
 	// the server there is member.ID, because a scraper's Start often only
 	// prepares a connection pool. If it fails, the member is not started (a
 	// member whose endpoint changed keeps its current one) and is retried at the
