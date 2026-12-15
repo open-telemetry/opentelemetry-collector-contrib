@@ -302,7 +302,7 @@ metrics:
     enabled: false
     description: "The ratio of container CPU usage to its current CPU limit."
     unit: "1"
-    stability: development
+    stability: beta
     gauge:
       value_type: double
     attributes: []
@@ -320,7 +320,7 @@ metrics:
     enabled: false
     description: "The ratio of container CPU usage to its current CPU request."
     unit: "1"
-    stability: development
+    stability: beta
     gauge:
       value_type: double
     attributes: []
@@ -369,7 +369,7 @@ metrics:
       Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions`
       feature gate is enabled.
     unit: "1"
-    stability: development
+    stability: beta
     gauge:
       value_type: double
     attributes: []
@@ -390,7 +390,7 @@ metrics:
       Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions`
       feature gate is enabled.
     unit: "1"
-    stability: development
+    stability: beta
     gauge:
       value_type: double
     attributes: []
@@ -764,7 +764,7 @@ metrics:
     enabled: false
     description: "The ratio of Pod CPU usage to its current CPU limit."
     unit: "1"
-    stability: development
+    stability: beta
     gauge:
       value_type: double
     attributes: []
@@ -782,7 +782,7 @@ metrics:
     enabled: false
     description: "The ratio of Pod CPU usage to its current CPU request."
     unit: "1"
-    stability: development
+    stability: beta
     gauge:
       value_type: double
     attributes: []
@@ -956,7 +956,7 @@ metrics:
       Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions`
       feature gate is enabled.
     unit: "1"
-    stability: development
+    stability: beta
     gauge:
       value_type: double
     attributes: []
@@ -993,7 +993,7 @@ metrics:
       Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions`
       feature gate is enabled.
     unit: "1"
-    stability: development
+    stability: beta
     gauge:
       value_type: double
     attributes: []

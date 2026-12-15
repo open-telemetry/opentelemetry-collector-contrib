@@ -638,7 +638,7 @@ The ratio of container CPU usage to its current CPU limit.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| 1 | Gauge | Double | Beta |
 
 ### k8s.container.cpu.node.utilization
 
@@ -654,7 +654,7 @@ The ratio of container CPU usage to its current CPU request.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| 1 | Gauge | Double | Beta |
 
 ### k8s.container.cpu_limit_utilization
 
@@ -710,7 +710,7 @@ Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| 1 | Gauge | Double | Beta |
 
 ### k8s.container.memory.node.utilization
 
@@ -728,7 +728,7 @@ Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| 1 | Gauge | Double | Beta |
 
 ### k8s.container.memory_limit_utilization
 
@@ -918,7 +918,7 @@ The ratio of Pod CPU usage to its current CPU limit.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| 1 | Gauge | Double | Beta |
 
 ### k8s.pod.cpu.node.utilization
 
@@ -934,7 +934,7 @@ The ratio of Pod CPU usage to its current CPU request.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| 1 | Gauge | Double | Beta |
 
 ### k8s.pod.cpu_limit_utilization
 
@@ -1024,7 +1024,7 @@ Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| 1 | Gauge | Double | Beta |
 
 ### k8s.pod.memory.node.utilization
 
@@ -1042,7 +1042,7 @@ Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Double | Development |
+| 1 | Gauge | Double | Beta |
 
 ### k8s.pod.memory.rss@v1
 
