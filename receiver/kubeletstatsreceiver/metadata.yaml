@@ -105,6 +105,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: container.filesystem.available@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  container.filesystem.available@v1:
+    enabled: false
+    description: "Container filesystem available bytes."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containerfilesystemavailable
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   container.filesystem.capacity:
     enabled: true
     description: "Container filesystem capacity"
@@ -113,6 +130,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: container.filesystem.capacity@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  container.filesystem.capacity@v1:
+    enabled: false
+    description: "Container filesystem capacity."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containerfilesystemcapacity
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   container.filesystem.usage:
     enabled: true
     description: "Container filesystem usage"
@@ -120,6 +154,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: container.filesystem.usage@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  container.filesystem.usage@v1:
+    enabled: false
+    description: "Container filesystem usage."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containerfilesystemusage
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   container.memory.available:
     enabled: true
@@ -339,6 +390,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.node.filesystem.available@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.filesystem.available@v1:
+    enabled: false
+    description: "Node filesystem available bytes."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodefilesystemavailable
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.node.filesystem.capacity:
     enabled: true
     description: "Node filesystem capacity"
@@ -346,6 +414,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: k8s.node.filesystem.capacity@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.filesystem.capacity@v1:
+    enabled: false
+    description: "Node filesystem capacity."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodefilesystemcapacity
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   k8s.node.filesystem.inode.count:
     enabled: false
@@ -374,6 +459,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: k8s.node.filesystem.usage@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.filesystem.usage@v1:
+    enabled: false
+    description: "Node filesystem usage."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodefilesystemusage
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   k8s.node.memory.available:
     enabled: true
@@ -638,6 +740,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.pod.filesystem.available@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.filesystem.available@v1:
+    enabled: false
+    description: "Pod filesystem available bytes."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodfilesystemavailable
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.pod.filesystem.capacity:
     enabled: true
     description: "Pod filesystem capacity"
@@ -645,6 +764,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: k8s.pod.filesystem.capacity@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.filesystem.capacity@v1:
+    enabled: false
+    description: "Pod filesystem capacity."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodfilesystemcapacity
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   k8s.pod.filesystem.inode.used:
     enabled: false
@@ -666,6 +802,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: k8s.pod.filesystem.usage@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.filesystem.usage@v1:
+    enabled: false
+    description: "Pod filesystem usage."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodfilesystemusage
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   k8s.pod.memory.available:
     enabled: true

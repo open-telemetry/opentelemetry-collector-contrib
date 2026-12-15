@@ -36,6 +36,14 @@ Container filesystem available
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `container.filesystem.available@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### container.filesystem.capacity
 
 Container filesystem capacity
@@ -44,6 +52,14 @@ Container filesystem capacity
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `container.filesystem.capacity@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### container.filesystem.usage
 
 Container filesystem usage
@@ -51,6 +67,14 @@ Container filesystem usage
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
+
+#### Migration
+
+- Target Metric: `container.filesystem.usage@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
 
 ### container.memory.available
 
@@ -156,6 +180,14 @@ Node filesystem available
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.node.filesystem.available@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.node.filesystem.capacity
 
 Node filesystem capacity
@@ -164,6 +196,14 @@ Node filesystem capacity
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.node.filesystem.capacity@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.node.filesystem.usage
 
 Node filesystem usage
@@ -171,6 +211,14 @@ Node filesystem usage
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
+
+#### Migration
+
+- Target Metric: `k8s.node.filesystem.usage@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
 
 ### k8s.node.memory.available
 
@@ -306,6 +354,14 @@ Pod filesystem available
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.pod.filesystem.available@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.pod.filesystem.capacity
 
 Pod filesystem capacity
@@ -314,6 +370,14 @@ Pod filesystem capacity
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
 
+#### Migration
+
+- Target Metric: `k8s.pod.filesystem.capacity@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
+
 ### k8s.pod.filesystem.usage
 
 Pod filesystem usage
@@ -321,6 +385,14 @@ Pod filesystem usage
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | By | Gauge | Int | Development |
+
+#### Migration
+
+- Target Metric: `k8s.pod.filesystem.usage@v1`
+- Disable Old Gate: `receiver.kubelet_stats.DontEmitV0K8sConventions`
+- Enable New Gate: `receiver.kubelet_stats.EmitV1K8sConventions`
+
+When the disable-old gate is enabled, emission of this metric is suppressed. When the enable-new gate is enabled, the target metric is emitted. If both gates are disabled, only this metric is emitted; if both are enabled, only the target metric is emitted.
 
 ### k8s.pod.memory.available
 
@@ -482,6 +554,36 @@ metrics:
     enabled: true
 ```
 
+### container.filesystem.available@v1
+
+Container filesystem available bytes.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [container.filesystem.available@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containerfilesystemavailable) |
+
+Emitted Name: `container.filesystem.available`
+
+### container.filesystem.capacity@v1
+
+Container filesystem capacity.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [container.filesystem.capacity@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containerfilesystemcapacity) |
+
+Emitted Name: `container.filesystem.capacity`
+
+### container.filesystem.usage@v1
+
+Container filesystem usage.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [container.filesystem.usage@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containerfilesystemusage) |
+
+Emitted Name: `container.filesystem.usage`
+
 ### container.memory.available@v1
 
 Container memory available.
@@ -592,6 +694,26 @@ Container memory utilization as a ratio of the container's requests
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Development |
 
+### k8s.node.filesystem.available@v1
+
+Node filesystem available bytes.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.filesystem.available@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodefilesystemavailable) |
+
+Emitted Name: `k8s.node.filesystem.available`
+
+### k8s.node.filesystem.capacity@v1
+
+Node filesystem capacity.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.filesystem.capacity@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodefilesystemcapacity) |
+
+Emitted Name: `k8s.node.filesystem.capacity`
+
 ### k8s.node.filesystem.inode.count
 
 Total number of inodes in the node's root filesystem.
@@ -607,6 +729,16 @@ Number of free inodes in the node's root filesystem.
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | {inode} | Sum | Int | Cumulative | false | Development |
+
+### k8s.node.filesystem.usage@v1
+
+Node filesystem usage.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.node.filesystem.usage@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodefilesystemusage) |
+
+Emitted Name: `k8s.node.filesystem.usage`
 
 ### k8s.node.memory.available@v1
 
@@ -728,6 +860,26 @@ Pod cpu utilization as a ratio of the pod's total container requests. If any con
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Development |
 
+### k8s.pod.filesystem.available@v1
+
+Pod filesystem available bytes.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.filesystem.available@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodfilesystemavailable) |
+
+Emitted Name: `k8s.pod.filesystem.available`
+
+### k8s.pod.filesystem.capacity@v1
+
+Pod filesystem capacity.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.filesystem.capacity@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodfilesystemcapacity) |
+
+Emitted Name: `k8s.pod.filesystem.capacity`
+
 ### k8s.pod.filesystem.inode.used
 
 Number of inodes used by the pod's ephemeral storage. Derived from the Kubelet Summary API (PodStats.EphemeralStorage.InodesUsed), which sums the inodes used by the pod's container root filesystems, logs and local volumes.
@@ -735,6 +887,16 @@ Number of inodes used by the pod's ephemeral storage. Derived from the Kubelet S
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | {inode} | Sum | Int | Cumulative | false | Development |
+
+### k8s.pod.filesystem.usage@v1
+
+Pod filesystem usage.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [k8s.pod.filesystem.usage@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8spodfilesystemusage) |
+
+Emitted Name: `k8s.pod.filesystem.usage`
 
 ### k8s.pod.memory.available@v1
 
