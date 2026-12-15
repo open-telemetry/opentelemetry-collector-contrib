@@ -28,6 +28,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/grpcutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow/netstats"
+	"go.opentelemetry.io/collector/pdata/xpdata/pref"
 )
 
 // Defaults settings should use relatively few resources, so that
@@ -256,6 +257,7 @@ func (e *Exporter) runStreamController(exportCtx, downCtx context.Context, downD
 			// an Arrow endpoint.
 			if running == 0 {
 				e.telemetry.Logger.Info("could not establish arrow streams, downgrading to standard OTLP export")
+				e.ready.drainRemaining()
 				downDc.cancel()
 				// this call is allowed to block indefinitely,
 				// as to call drain().
@@ -396,6 +398,7 @@ func (e *Exporter) SendAndWait(ctx context.Context, data any) (bool, error) {
 			return false, nil // a downgraded connection
 		}
 
+		wri.unref = newRefReleaser(data)
 		err := writer.sendAndWait(ctx, errCh, wri)
 		if err != nil && errors.Is(err, ErrStreamRestarting) {
 			continue // an internal retry
@@ -410,6 +413,7 @@ func (e *Exporter) SendAndWait(ctx context.Context, data any) (bool, error) {
 func (e *Exporter) Shutdown(_ context.Context) error {
 	e.cancel()
 	e.wg.Wait()
+	e.ready.drainRemaining()
 	return nil
 }
 
@@ -437,5 +441,25 @@ func newDoneCancel(ctx context.Context) (context.Context, doneCancel) {
 	return ctx, doneCancel{
 		done:   ctx.Done(),
 		cancel: cancel,
+	}
+}
+func newRefReleaser(data any) func() {
+	var unref func()
+	switch d := data.(type) {
+	case ptrace.Traces:
+		pref.RefTraces(d)
+		unref = func() { pref.UnrefTraces(d) }
+	case plog.Logs:
+		pref.RefLogs(d)
+		unref = func() { pref.UnrefLogs(d) }
+	case pmetric.Metrics:
+		pref.RefMetrics(d)
+		unref = func() { pref.UnrefMetrics(d) }
+	default:
+		return func() {}
+	}
+	var once sync.Once
+	return func() {
+		once.Do(unref)
 	}
 }

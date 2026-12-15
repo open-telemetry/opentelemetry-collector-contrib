@@ -1,0 +1,7 @@
+change_type: bug_fix
+component: otelarrowexporter
+note: Retain pdata references until arrow encoding completes when pdata.useProtoPooling is enabled
+issues: [54260]
+subtext: |
+  Previously, when SendAndWait returned early on context timeout or cancellation, the caller could release pooled pdata references while the stream worker was still encoding the batch. The exporter now holds its own pdata reference until encoding completes or the queued item is drained.
+change_logs: [user]
