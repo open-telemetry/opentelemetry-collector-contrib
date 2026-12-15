@@ -243,9 +243,9 @@ exclusions:
     shutdown_test:
       enabled: false
   - component: github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer/dockerobserver
+    # Start dials the Docker daemon, which CI runners do not provide.
+    # TestLifecycle in lifecycle_test.go covers start/shutdown against a mock daemon.
     lifecycle_test:
-      enabled: false
-    shutdown_test:
       enabled: false
   - component: github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer/ecsobserver
     # TODO: Update the extension to make the tests pass

@@ -30,3 +30,8 @@ $defs:
         description: 'TokenType specifies which type of token will be generated. default:
           access_token'
         type: string
+      universe_domain:
+        description: UniverseDomain specifies the default service domain for a given
+          Cloud universe. If unspecified, this is determined from the GOOGLE_CLOUD_UNIVERSE_DOMAIN
+          environment variable, defaulting to "googleapis.com".
+        type: string
