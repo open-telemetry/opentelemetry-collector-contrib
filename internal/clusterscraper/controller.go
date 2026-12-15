@@ -81,8 +81,9 @@ type controller struct {
 	done    chan struct{}
 	wg      sync.WaitGroup
 
-	// lifeCtx is canceled by Shutdown, so a refresh that is discovering or
-	// starting members stops waiting and Shutdown is not held up by it.
+	// lifeCtx is canceled by Shutdown. The refresh contexts derive their
+	// cancellation from it (see untilShutdown), so a refresh that is discovering
+	// or starting members stops waiting and Shutdown is not held up by it.
 	lifeCtx  context.Context
 	stopLife context.CancelFunc
 }
@@ -107,15 +108,19 @@ func newController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, s
 // Start discovers the members once, starts their scrapers and then refreshes
 // the member list every RefreshInterval. A failed first discovery is not
 // fatal: it is retried at the next refresh.
+//
+// Every refresh runs with the values of ctx, so members discovered later are
+// set up like the first ones. The first refresh ends when ctx does; the later
+// ones do not depend on ctx. Shutdown cancels both.
 func (c *controller) Start(ctx context.Context, host component.Host) error {
 	c.host = host
-	startCtx, cancel := context.WithCancel(ctx)
+	startCtx, cancel := c.untilShutdown(ctx)
 	defer cancel()
-	stopOnShutdown := context.AfterFunc(c.lifeCtx, cancel)
-	defer stopOnShutdown()
 	c.refresh(startCtx)
 
+	loopCtx, cancelLoop := c.untilShutdown(context.WithoutCancel(ctx))
 	c.wg.Go(func() {
+		defer cancelLoop()
 		ticker := time.NewTicker(c.s.RefreshInterval)
 		defer ticker.Stop()
 		for {
@@ -123,11 +128,21 @@ func (c *controller) Start(ctx context.Context, host component.Host) error {
 			case <-c.done:
 				return
 			case <-ticker.C:
-				c.refresh(c.lifeCtx)
+				c.refresh(loopCtx)
 			}
 		}
 	})
 	return nil
+}
+
+// untilShutdown returns a copy of ctx that Shutdown also cancels.
+func (c *controller) untilShutdown(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(c.lifeCtx, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
 }
 
 // Shutdown stops the refresh loop, cancels a refresh in progress and stops
