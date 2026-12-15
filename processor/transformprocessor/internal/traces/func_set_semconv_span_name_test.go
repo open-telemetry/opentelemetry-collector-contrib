@@ -6,6 +6,7 @@ package traces
 import (
 	"testing"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -23,6 +24,18 @@ func Test_createSetSemconvSpanNameFunction_parameterChecks(t *testing.T) {
 		originalSpanNameAttribute ottl.Optional[string]
 		wantError                 bool
 	}{
+		{
+			name:                      "valid semconv version 1.45.0 and original span name attribute",
+			semconvVersion:            "1.45.0",
+			originalSpanNameAttribute: ottl.NewTestingOptional("original_span_name"),
+			wantError:                 false,
+		},
+		{
+			name:                      "valid semconv version 1.44.0 and original span name attribute",
+			semconvVersion:            "1.44.0",
+			originalSpanNameAttribute: ottl.NewTestingOptional("original_span_name"),
+			wantError:                 false,
+		},
 		{
 			name:                      "valid semconv version 1.43.0 and original span name attribute",
 			semconvVersion:            "1.43.0",
@@ -85,7 +98,7 @@ func Test_createSetSemconvSpanNameFunction_parameterChecks(t *testing.T) {
 		},
 		{
 			name:                      "unsupported semconv version above maximum and valid original span name attribute",
-			semconvVersion:            "1.44.0",
+			semconvVersion:            "1.46.0",
 			originalSpanNameAttribute: ottl.NewTestingOptional("original_span_name"),
 			wantError:                 true,
 		},
@@ -232,6 +245,38 @@ func TestSemconvSpanName(t *testing.T) {
 				attrs.PutStr("http.method", "GET")
 			},
 			want: "GET",
+		},
+		{
+			name:            "HTTP server span with _OTHER http.request.method and http.route",
+			currentSpanName: "FOO /users/123",
+			kind:            ptrace.SpanKindServer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("http.request.method", "_OTHER")
+				attrs.PutStr("http.request.method_original", "FOO")
+				attrs.PutStr("http.route", "/users/:id")
+			},
+			want: "HTTP /users/:id",
+		},
+		{
+			name:            "HTTP client span with _OTHER http.request.method and url.template",
+			currentSpanName: "FOO /users/123",
+			kind:            ptrace.SpanKindClient,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("http.request.method", "_OTHER")
+				attrs.PutStr("http.request.method_original", "FOO")
+				attrs.PutStr("url.template", "/users/{id}")
+			},
+			want: "HTTP /users/{id}",
+		},
+		{
+			name:            "HTTP client span with just _OTHER http.request.method",
+			currentSpanName: "FOO /users/123",
+			kind:            ptrace.SpanKindClient,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("http.request.method", "_OTHER")
+				attrs.PutStr("http.request.method_original", "FOO")
+			},
+			want: "HTTP",
 		},
 		{
 			name:                   "HTTP client span with no semconv attributes",
@@ -414,6 +459,41 @@ VALUES (@p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16);
 			want: "process orders",
 		},
 
+		// MESSAGING - messaging.system.name (semconv 1.45.0+)
+		{
+			name:                   "Messaging consumer span with messaging.system.name, messaging.operation.name, and messaging.destination.name",
+			currentSpanName:        "orders process",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindConsumer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "kafka")
+				attrs.PutStr("messaging.operation.name", "process")
+				attrs.PutStr("messaging.destination.name", "orders")
+			},
+			want: "process orders",
+		},
+		{
+			name:                   "Messaging producer span with only messaging.system.name",
+			currentSpanName:        "send 12345",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindProducer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+			},
+			want: "aws.sqs",
+		},
+		{
+			name:                   "Messaging span with both messaging.system.name and deprecated messaging.system prefers messaging.system.name",
+			currentSpanName:        "send 12345",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindProducer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+				attrs.PutStr("messaging.system", "aws_sqs")
+			},
+			want: "aws.sqs",
+		},
+
 		// MESSAGING - RABBIT MQ
 		{
 			name:                   "Messaging consumer span with messaging.system, messaging.operation, and messaging.destination.name",
@@ -539,7 +619,7 @@ VALUES (@p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16);
 			if tt.want == tt.currentSpanName {
 				assert.False(t, ok)
 			} else {
-				assert.True(t, ok)
+				require.True(t, ok)
 				assert.Equal(t, tt.currentSpanName, originalSpanName.AsString())
 			}
 		})
@@ -648,6 +728,7 @@ func Test_messagingDestination(t *testing.T) {
 func Test_rpcSpanName(t *testing.T) {
 	tests := []struct {
 		name                   string
+		semconvVersion         string
 		spanName               string
 		instrumentationLibrary string
 		kind                   ptrace.SpanKind
@@ -697,7 +778,8 @@ func Test_rpcSpanName(t *testing.T) {
 			want: "GetAds",
 		},
 		{
-			name:                   "only 'rpc.grpc.service', no 'rpc.grpc.method'",
+			name:                   "semconv 1.38.0: only 'rpc.grpc.service', no 'rpc.grpc.method'",
+			semconvVersion:         "1.38.0",
 			spanName:               "oteldemo.AdService/a_method",
 			instrumentationLibrary: "hand crafted",
 			kind:                   ptrace.SpanKindServer,
@@ -708,6 +790,20 @@ func Test_rpcSpanName(t *testing.T) {
 				attrs.PutStr("server.address", "ad")
 			},
 			want: "oteldemo.AdService/*",
+		},
+		{
+			name:                   "semconv 1.39.0: only 'rpc.grpc.service', no 'rpc.grpc.method' - uses 'rpc.system'",
+			semconvVersion:         "1.39.0",
+			spanName:               "oteldemo.AdService/a_method",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindServer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutInt("rpc.grpc.status_code", 0)
+				attrs.PutStr("rpc.grpc.service", "oteldemo.AdService")
+				attrs.PutStr("rpc.system", "grpc")
+				attrs.PutStr("server.address", "ad")
+			},
+			want: "grpc",
 		},
 		{
 			name:                   "only 'rpc.system', no 'rpc.grpc.service', no 'rpc.grpc.method'",
@@ -732,11 +828,64 @@ func Test_rpcSpanName(t *testing.T) {
 			},
 			want: "oteldemo.AdService/a_method",
 		},
+		{
+			name:                   "semconv 1.39.0: fully qualified 'rpc.method' and deprecated 'rpc.grpc.service' - does not repeat the service",
+			semconvVersion:         "1.39.0",
+			spanName:               "a span name",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindServer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("rpc.system.name", "grpc")
+				attrs.PutStr("rpc.method", "oteldemo.AdService/GetAds")
+				attrs.PutStr("rpc.grpc.service", "oteldemo.AdService")
+			},
+			want: "oteldemo.AdService/GetAds",
+		},
+		{
+			name:                   "semconv 1.38.0: 'rpc.method' containing '/' and 'rpc.service' - prefixes the service",
+			semconvVersion:         "1.38.0",
+			spanName:               "a span name",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindServer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("rpc.system", "grpc")
+				attrs.PutStr("rpc.method", "oteldemo.AdService/GetAds")
+				attrs.PutStr("rpc.service", "oteldemo.AdService")
+			},
+			want: "oteldemo.AdService/oteldemo.AdService/GetAds",
+		},
+		{
+			name:                   "semconv 1.39.0: '_OTHER' 'rpc.method' - uses 'rpc.system.name'",
+			semconvVersion:         "1.39.0",
+			spanName:               "oteldemo.AdService/unknownMethod",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindServer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("rpc.system.name", "grpc")
+				attrs.PutStr("rpc.method", "_OTHER")
+				attrs.PutStr("rpc.method_original", "oteldemo.AdService/unknownMethod")
+			},
+			want: "grpc",
+		},
+		{
+			name:                   "semconv 1.38.0: '_OTHER' 'rpc.method' - not a special value before 1.39.0",
+			semconvVersion:         "1.38.0",
+			spanName:               "oteldemo.AdService/unknownMethod",
+			instrumentationLibrary: "hand crafted",
+			kind:                   ptrace.SpanKindServer,
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("rpc.system", "grpc")
+				attrs.PutStr("rpc.method", "_OTHER")
+				attrs.PutStr("rpc.service", "oteldemo.AdService")
+			},
+			want: "oteldemo.AdService/_OTHER",
+		},
 		// Version-based priority: when both rpc.system.name and rpc.system are present
 		{
-			name:     "semconv 1.40.0: both 'rpc.system.name' and 'rpc.system' present - prioritizes 'rpc.system.name'",
-			spanName: "a span name",
-			kind:     ptrace.SpanKindServer,
+			name:           "semconv 1.40.0: both 'rpc.system.name' and 'rpc.system' present - prioritizes 'rpc.system.name'",
+			semconvVersion: "1.40.0",
+			spanName:       "a span name",
+			kind:           ptrace.SpanKindServer,
 			addAttributes: func(attrs pcommon.Map) {
 				attrs.PutStr("rpc.system.name", "grpc")
 				attrs.PutStr("rpc.system", "other_rpc")
@@ -744,9 +893,10 @@ func Test_rpcSpanName(t *testing.T) {
 			want: "grpc",
 		},
 		{
-			name:     "semconv 1.39.0: both 'rpc.system.name' and 'rpc.system' present - prioritizes 'rpc.system.name'",
-			spanName: "a span name",
-			kind:     ptrace.SpanKindServer,
+			name:           "semconv 1.39.0: both 'rpc.system.name' and 'rpc.system' present - prioritizes 'rpc.system.name'",
+			semconvVersion: "1.39.0",
+			spanName:       "a span name",
+			kind:           ptrace.SpanKindServer,
 			addAttributes: func(attrs pcommon.Map) {
 				attrs.PutStr("rpc.system.name", "grpc")
 				attrs.PutStr("rpc.system", "other_rpc")
@@ -761,8 +911,113 @@ func Test_rpcSpanName(t *testing.T) {
 			span.SetName(tt.spanName)
 			span.SetKind(tt.kind)
 			tt.addAttributes(span.Attributes())
-			got := rpcSpanName(span)
+			semconvVersion := maxKnownSemConvVersion
+			if tt.semconvVersion != "" {
+				semconvVersion = semver.MustParse(tt.semconvVersion)
+			}
+			got := rpcSpanName(semconvVersion, span)
 			assert.Equalf(t, tt.want, got, "getRPCSpanName(%v)", span)
+		})
+	}
+}
+
+func Test_messagingSpanName(t *testing.T) {
+	tests := []struct {
+		name           string
+		semconvVersion string
+		addAttributes  func(pcommon.Map)
+		want           string
+	}{
+		{
+			name:           "semconv 1.44.0: only 'messaging.system'",
+			semconvVersion: "1.44.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system", "aws_sqs")
+			},
+			want: "aws_sqs",
+		},
+		{
+			name:           "semconv 1.44.0: only 'messaging.system.name' - ignored before 1.45.0",
+			semconvVersion: "1.44.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+			},
+			want: "",
+		},
+		{
+			name:           "semconv 1.43.0: only 'messaging.system.name' - ignored before 1.45.0",
+			semconvVersion: "1.43.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "kafka")
+				attrs.PutStr("messaging.operation.name", "process")
+				attrs.PutStr("messaging.destination.name", "orders")
+			},
+			want: "",
+		},
+		{
+			name:           "semconv 1.37.0: only 'messaging.system'",
+			semconvVersion: "1.37.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system", "kafka")
+				attrs.PutStr("messaging.operation.name", "process")
+				attrs.PutStr("messaging.destination.name", "orders")
+			},
+			want: "process orders",
+		},
+		{
+			name:           "semconv 1.44.0: both 'messaging.system' and 'messaging.system.name' - prioritizes 'messaging.system'",
+			semconvVersion: "1.44.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system", "aws_sqs")
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+			},
+			want: "aws_sqs",
+		},
+		{
+			name:           "semconv 1.45.0: only 'messaging.system.name'",
+			semconvVersion: "1.45.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+			},
+			want: "aws.sqs",
+		},
+		{
+			name:           "semconv 1.45.0: only 'messaging.system' - falls back to 'messaging.system'",
+			semconvVersion: "1.45.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system", "aws_sqs")
+			},
+			want: "aws_sqs",
+		},
+		{
+			name:           "semconv 1.45.0: both 'messaging.system' and 'messaging.system.name' - prioritizes 'messaging.system.name'",
+			semconvVersion: "1.45.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system", "aws_sqs")
+				attrs.PutStr("messaging.system.name", "aws.sqs")
+			},
+			want: "aws.sqs",
+		},
+		{
+			name:           "semconv 1.45.0: operation and destination with 'messaging.system.name'",
+			semconvVersion: "1.45.0",
+			addAttributes: func(attrs pcommon.Map) {
+				attrs.PutStr("messaging.system.name", "kafka")
+				attrs.PutStr("messaging.operation.name", "process")
+				attrs.PutStr("messaging.destination.name", "orders")
+			},
+			want: "process orders",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			span := ptrace.NewSpan()
+			span.SetName("a span name")
+			span.SetKind(ptrace.SpanKindProducer)
+			tt.addAttributes(span.Attributes())
+			got := messagingSpanName(semver.MustParse(tt.semconvVersion), span)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

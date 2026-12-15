@@ -110,7 +110,8 @@ Telemetry data is compressed according to the `compression` setting.
 > [!NOTE]
 > An alpha feature gate `exporter.file.nativeCompression` is available that switches from
 > per-message compression to native file-level compression, producing standard `.zst` files
-> compatible with tools like `zstd -d`. See [Feature Gates](documentation.md) for details.
+> compatible with tools like `zstd -d`. See [Feature Gates](documentation.md) for details,
+> and [File Format](#file-format) for how records are framed.
 
 Currently, `fileexporter` support the `zstd` compression algorithm, and we will support more compression algorithms in the future.
 
@@ -125,7 +126,8 @@ Telemetry data is encoded according to the `format` (or `encoding`) setting and 
 | any | none | `proto`, with or without `encoding` | Length-prefixed messages |
 | disabled | `zstd` | any | Each batch compressed on its own, then length-prefixed. Not readable by `zstd -d` |
 | enabled | `zstd` | `json`, no `encoding` | Newline-delimited OTLP JSON inside a standard zstd stream |
-| enabled | `zstd` | `proto`, or any `encoding` | Length-prefixed messages inside a standard zstd stream |
+| enabled | `zstd` | `json` + stream-decodable `encoding` (e.g. `text_encoding`) | Encoder output followed by `\n` per batch inside a standard zstd stream |
+| enabled | `zstd` | `proto`, or any other `encoding` | Length-prefixed messages inside a standard zstd stream |
 
 Length-prefixed means each encoded message is preceded by 4 bytes (a big-endian unsigned 32 bit integer) holding the number of bytes in the message. To read the messages back, read the size, then read that many bytes into a separate buffer and parse from that buffer.
 
@@ -141,7 +143,7 @@ The final path can contain path separators (`/`). The exporter will create missi
 
 Resources that do not have the attribute, or where its value is not a string, are dropped.
 
-When more than `max_open_files` files are in use, the least recently used file is closed and reopened on its next write. Unless `append: true` or `rotation` is set, reopening truncates the file and its earlier content is lost, so keep `max_open_files` above the number of distinct attribute values or set `append: true`.
+When more than `max_open_files` files are in use, the least recently used file is closed and reopened on its next write. A reopened file is appended to, so its earlier content is kept.
 
 Grouping by attribute currently only supports a **single** **resource** attribute. If you would like to use multiple attributes, please use [Transform processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/transformprocessor) create a routing key. If you would like to use a non-resource level (eg: Log/Metric/DataPoint) attribute, please use [Group by Attributes processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/groupbyattrsprocessor) first.
 
@@ -153,7 +155,6 @@ Grouping by attribute currently only supports a **single** **resource** attribut
   - a single batch larger than `max_megabytes` is rejected with an error. With the feature gate enabled, such a batch is split across multiple zstd frames instead.
 - `group_by` drops resources without the configured attribute (or with a non-string value), logging this only at `debug` level.
 - `group_by` always creates missing directories, whatever the value of `create_directory`.
-- With `group_by`, a file evicted because of `max_open_files` is truncated when reopened, unless `append: true` or `rotation` is set.
 - Without the `exporter.file.nativeCompression` feature gate, `compression_params.level` is ignored and the zstd default level is used.
 - Files are not fsynced. Written data may be lost if the host crashes before the OS flushes it to disk.
 - The exporter does not support `sending_queue`, `retry_on_failure` or `timeout`.

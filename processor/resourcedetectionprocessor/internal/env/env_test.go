@@ -1,6 +1,8 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
+//go:build (!remove_all_resourcedetection_detectors || enable_detector_env) && !omit_detector_env
+
 package env
 
 import (
@@ -284,6 +286,14 @@ func TestInitializeAttributeMap(t *testing.T) {
 			name:               "single valid attribute",
 			encoded:            `single=key`,
 			expectedAttributes: map[string]any{"single": "key"},
+		}, {
+			name:               "literal plus in value",
+			encoded:            `build.version=1.0+abc`,
+			expectedAttributes: map[string]any{"build.version": "1.0+abc"},
+		}, {
+			name:               "percent-encoded plus and space in value",
+			encoded:            `os.description=a%2Bb,cluster.name=a%20b`,
+			expectedAttributes: map[string]any{"os.description": "a+b", "cluster.name": "a b"},
 		}, {
 			name:          "invalid url escape sequence in value",
 			encoded:       `invalid=url-%3-encoding`,

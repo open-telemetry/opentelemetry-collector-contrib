@@ -9,8 +9,8 @@ The Kubernetes Objects Receiver collects (pull/watch) objects from the Kubernete
 | Distributions | [contrib], [k8s] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Areceiver%2Fk8sobjects%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Areceiver%2Fk8sobjects) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Areceiver%2Fk8sobjects%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Areceiver%2Fk8sobjects) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=receiver_k8sobjects)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=receiver_k8sobjects&displayType=list) |
-| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@dmitryax](https://www.github.com/dmitryax), [@TylerHelmuth](https://www.github.com/TylerHelmuth), [@ChrsMark](https://www.github.com/ChrsMark), [@krisztianfekete](https://www.github.com/krisztianfekete) |
-| Emeritus      | [@hvaghani221](https://www.github.com/hvaghani221) |
+| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@TylerHelmuth](https://www.github.com/TylerHelmuth), [@ChrsMark](https://www.github.com/ChrsMark), [@krisztianfekete](https://www.github.com/krisztianfekete), [@jinja2](https://www.github.com/jinja2) |
+| Emeritus      | [@hvaghani221](https://www.github.com/hvaghani221), [@dmitryax](https://www.github.com/dmitryax) |
 
 [beta]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#beta
 [contrib]: https://github.com/open-telemetry/opentelemetry-collector-releases/tree/main/distributions/otelcol-contrib
@@ -50,17 +50,19 @@ Brief description of configuration properties:
 the K8s API server. This can be one of `none` (for no auth), `serviceAccount`
 (to use the standard service account token provided to the agent pod), or
 `kubeConfig` to use credentials from `~/.kube/config`.
-- `error_mode` (default = `propagate`): Determines how to handle errors when the receiver is unable to pull or watch objects due to missing resources. This can be one of `propagate`, `ignore`, or `silent`.
-  - `propagate` will propagate the error to the collector as an Error.
-  - `ignore` will log and ignore the error and continue.
-  - `silent` will ignore the error and continue without logging.
+- `error_mode` (default = `propagate`): Determines how to handle errors when the receiver is unable to pull or watch objects due to missing resources, or when the informer observer is enabled and an object's cache does not sync within `cache_sync_timeout` (for example a slow list or missing RBAC). Other startup errors are always returned from `Start`. This can be one of `propagate`, `ignore`, or `silent`.
+  - `propagate` will return the error from `Start` and the collector stops. When a leader elector is used, or when a `pull` object fails after its `initial_delay`, `Start` has already returned, so the error is logged and the object stays inactive.
+  - `ignore` will log the error and continue starting other objects. A missing resource is skipped. An object whose cache has not synced does not block `Start`: its informer keeps retrying in the background, the error is logged each time `cache_sync_timeout` elapses, and collection starts once the cache syncs.
+  - `silent` will do the same as `ignore`, but will not log the error.
 - `interval`: Top level pull interval applied to all pull-mode objects that do not set their own `interval`. Falls back to `1h` when neither this field nor the per-resource `objects[*].interval` is set. Has no effect on watch-mode objects.
 - `name`: Name of the resource object to collect
 - `mode`: define in which way it collects this type of object, either "pull" or "watch".
   - `pull` mode will read all objects of this type use the list API at an interval.
   - `watch` mode will do setup a long connection using the watch API to just get updates.
 - `include_initial_state` (default = `false`): When set to `true` (watch-mode only) the receiver sends a one-time snapshot of the current objects before it starts processing watch events.
-- `cache_sync_timeout` (default = `10s`): maximum time the receiver waits for the initial object cache to populate on startup. If the cache does not sync within this timeout, startup fails. No-op unless the `receiver.k8sobjects.useInformerObserver` feature gate is enabled (see [documentation.md](./documentation.md)).
+- `cache_sync_timeout` (default = `10s`): maximum time the receiver waits for the initial object cache to populate when starting an object. If the cache does not sync within this timeout, `error_mode` decides what happens (see above): `ignore` and `silent` keep waiting in the background and report the error each time this timeout elapses. No-op unless the `receiver.k8sobjects.useInformerObserver` feature gate is enabled (see [documentation.md](./documentation.md)).
+- `drop_managed_fields` (default = `false`): When set to `true`, `metadata.managedFields` is removed from objects before they are cached, which reduces memory usage and the size of emitted logs. No-op unless the `receiver.k8sobjects.useInformerObserver` feature gate is enabled (see [documentation.md](./documentation.md)).
+- `watch_sync_period` (default = `0`): informer resync period. Every period, each cached object of a `watch` mode resource is re-emitted as a `MODIFIED` event with the usual watch body, so consumers get a periodic full-state snapshot. The resync replays the receiver's local cache and does not call the API server. `0` disables it; otherwise it must be at least `1s`. Each period re-emits every watched object, so pick a value your exporters and storage can absorb. `exclude_watch_type: [MODIFIED]` also drops resync events. Requires the `receiver.k8sobjects.useInformerObserver` feature gate (see [documentation.md](./documentation.md)); setting it without the gate fails validation.
 - `label_selector`: select objects by label(s)
 - `field_selector`: select objects by field(s)
 - `objects[*].interval`: per-resource pull interval override. When set, takes precedence over the top-level `interval`. Only applies to `pull` mode objects.

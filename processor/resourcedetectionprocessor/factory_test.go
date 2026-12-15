@@ -1,17 +1,21 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
+//go:build !remove_all_resourcedetection_detectors
+
 package resourcedetectionprocessor
 
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -25,6 +29,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/metadata"
 )
 
@@ -79,6 +84,34 @@ func TestCreateConfigProcessors(t *testing.T) {
 			assert.NotNil(t, tt)
 		})
 	}
+}
+
+func TestGetResourceProviderLogsDetectorConfiguration(t *testing.T) {
+	core, observedLogs := observer.New(zapcore.DebugLevel)
+	factory := &factory{
+		resourceProviderFactory: internal.NewProviderFactory(map[internal.DetectorType]internal.DetectorFactory{
+			"mock": func(processor.Settings, internal.DetectorConfig, bool) (internal.Detector, error) {
+				return &mockDetector{}, nil
+			},
+		}),
+		compiledDetectors: []string{"mock"},
+		providers:         map[component.ID]*internal.ResourceProvider{},
+	}
+	settings := processortest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	cfg := detectorCreateDefaultConfig()
+
+	provider, err := factory.getResourceProvider(settings, defaultRetryConfig(), []string{" mock "}, cfg, false)
+	require.NoError(t, err)
+	require.NotNil(t, provider)
+
+	logs := observedLogs.FilterMessage("resource detection processor detector configuration").All()
+	require.Len(t, logs, 1)
+	assert.Equal(t, zapcore.DebugLevel, logs[0].Level)
+	assert.Equal(t, map[string]any{
+		"compiled_detectors":   []any{"mock"},
+		"configured_detectors": []any{"mock"},
+	}, logs[0].ContextMap())
 }
 
 func TestInvalidConfig(t *testing.T) {
@@ -248,6 +281,8 @@ func TestLifecycle(t *testing.T) {
 
 			// Configure with system detector (always available)
 			oCfg.Detectors = []string{"system"}
+			// Lifecycle coverage does not require DNS resolution of the test host.
+			oCfg.DetectorConfig.SystemConfig.HostnameSources = []string{"os"}
 			oCfg.Override = false
 
 			// Run the signal-specific test
@@ -265,6 +300,8 @@ func TestLifecycleWithAllDetectors(t *testing.T) {
 
 	// Test with multiple detectors that are always available
 	oCfg.Detectors = []string{"env", "system"}
+	// Lifecycle coverage does not require DNS resolution of the test host.
+	oCfg.DetectorConfig.SystemConfig.HostnameSources = []string{"os"}
 	oCfg.Override = true
 
 	ctx := t.Context()
@@ -425,4 +462,222 @@ func TestWarnDeprecatedPerDetectorFlags_NoWarningWhenNoneSet(t *testing.T) {
 	warnDeprecatedPerDetectorFlags(logger, cfg)
 
 	assert.Equal(t, 0, logs.Len(), "no warning should be emitted when no per-detector flags are set")
+}
+
+func TestDefaultDetectorRegistry(t *testing.T) {
+	expectedTypes := []string{
+		"akamai",
+		"alibaba_ecs",
+		"aks",
+		"azure",
+		"azureappservice",
+		"azurecontainerapps",
+		"azurefunctions",
+		"consul",
+		"digitalocean",
+		"docker",
+		"dynatrace",
+		"ec2",
+		"ecs",
+		"eks",
+		"elastic_beanstalk",
+		"env",
+		"gcp",
+		"heroku",
+		"hetzner",
+		"ibmcloud_classic",
+		"ibmcloud_vpc",
+		"k8s_api",
+		"k8snode",
+		"kubeadm",
+		"lambda",
+		"nova",
+		"openshift",
+		"oraclecloud",
+		"scaleway",
+		"system",
+		"tencent_cvm",
+		"upcloud",
+		"vultr",
+	}
+
+	actualTypes := internal.NewProviderFactory(detectorFactories()).CompiledDetectorTypes()
+
+	assert.ElementsMatch(t, expectedTypes, actualTypes)
+}
+
+func TestResolveDetection(t *testing.T) {
+	settings := processortest.NewNopSettings(metadata.Type)
+	settings.Logger, _ = newObservedLogger()
+	loadConfig := func(raw map[string]any) *Config {
+		cfg := createDefaultConfig().(*Config)
+		require.NoError(t, confmap.NewFromStringMap(raw).Unmarshal(cfg), "the configuration must unmarshal")
+		return cfg
+	}
+	withDefaultHostID := func(detectors ...string) *Config {
+		cfg := createDefaultConfig().(*Config)
+		cfg.Detectors = detectors
+		cfg.Override = false
+		cfg.FailOnMissingMetadata = false
+		for _, detector := range detectors {
+			onlyHostIDAttributes(&cfg.DetectorConfig, detector)
+		}
+		if slices.Contains(detectors, "eks") {
+			cfg.DetectorConfig.EKSConfig.NodeFromEnvVar = "K8S_NODE_NAME"
+		}
+		return cfg
+	}
+	// modifiedInCode returns the default configuration changed without unmarshaling, as Go callers do.
+	modifiedInCode := func(modify func(*Config)) *Config {
+		cfg := createDefaultConfig().(*Config)
+		modify(cfg)
+		return cfg
+	}
+	allCompiled := []string{"azure", "ec2", "eks", "env", "gcp", "k8s_api", "system"}
+
+	tests := []struct {
+		name                  string
+		cfg                   *Config
+		compiled              []string
+		detectHostIDByDefault bool
+		resourceAttributes    string
+		want                  *Config
+	}{
+		{
+			name:                  "not configured",
+			cfg:                   loadConfig(map[string]any{}),
+			detectHostIDByDefault: false,
+			want:                  loadConfig(map[string]any{}),
+		},
+		{
+			name:                  "detectors configured",
+			cfg:                   loadConfig(map[string]any{"detectors": []any{"system", "ec2"}}),
+			detectHostIDByDefault: true,
+			resourceAttributes:    "host.id=my-host",
+			want:                  loadConfig(map[string]any{"detectors": []any{"system", "ec2"}}),
+		},
+		{
+			name:                  "detectors configured as the default",
+			cfg:                   loadConfig(map[string]any{"detectors": []any{"env"}}),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			want:                  loadConfig(map[string]any{"detectors": []any{"env"}}),
+		},
+		{
+			name:                  "detectors modified in code",
+			cfg:                   modifiedInCode(func(cfg *Config) { cfg.Detectors = []string{"ec2"} }),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			want:                  modifiedInCode(func(cfg *Config) { cfg.Detectors = []string{"ec2"} }),
+		},
+		{
+			name:                  "override modified in code",
+			cfg:                   modifiedInCode(func(cfg *Config) { cfg.Override = false }),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			want:                  modifiedInCode(func(cfg *Config) { cfg.Override = false }),
+		},
+		{
+			name:                  "another setting configured",
+			cfg:                   loadConfig(map[string]any{"timeout": "10s"}),
+			detectHostIDByDefault: true,
+			want:                  loadConfig(map[string]any{"timeout": "10s"}),
+		},
+		{
+			name:                  "not configured, host.id detected by default",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			want:                  withDefaultHostID("env", "eks", "ec2", "azure", "gcp", "k8s_api"),
+		},
+		{
+			name:                  "not configured, host.id detected by default with detectors not compiled in",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              []string{"ec2", "env"},
+			detectHostIDByDefault: true,
+			want:                  withDefaultHostID("env", "ec2"),
+		},
+		{
+			name:                  "not configured, host.id provided by env",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			resourceAttributes:    "host.id=my-host,service.name=svc",
+			want:                  withDefaultHostID("env"),
+		},
+		{
+			name:                  "not configured, empty host.id provided by env",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			resourceAttributes:    "host.id=",
+			want:                  withDefaultHostID("env"),
+		},
+		{
+			name:                  "not configured, other attributes provided by env",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			resourceAttributes:    "service.name=svc",
+			want:                  withDefaultHostID("env", "eks", "ec2", "azure", "gcp", "k8s_api"),
+		},
+		{
+			name:                  "not configured, malformed attributes provided by env",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              allCompiled,
+			detectHostIDByDefault: true,
+			resourceAttributes:    "host.id=my-host,invalid",
+			want:                  withDefaultHostID("env", "eks", "ec2", "azure", "gcp", "k8s_api"),
+		},
+		{
+			name:                  "not configured, host.id provided by env with env not compiled in",
+			cfg:                   loadConfig(map[string]any{}),
+			compiled:              []string{"ec2"},
+			detectHostIDByDefault: true,
+			resourceAttributes:    "host.id=my-host",
+			want:                  withDefaultHostID("ec2"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("OTEL_RESOURCE_ATTRIBUTES", tt.resourceAttributes)
+
+			resolved := resolveDetection(settings, tt.cfg, tt.compiled, tt.detectHostIDByDefault)
+
+			assert.Equal(t, tt.want, resolved, "the resolved configuration must match the expected one")
+		})
+	}
+}
+
+// onlyHostIDAttributes disables every resource attribute of a default host.id detector except
+// host.id, cloud.provider and cloud.platform.
+func onlyHostIDAttributes(dc *DetectorConfig, detector string) {
+	switch detector {
+	case "eks":
+		a := &dc.EKSConfig.ResourceAttributes
+		zero(a)
+		a.HostID.Enabled, a.CloudProvider.Enabled, a.CloudPlatform.Enabled = true, true, true
+	case "ec2":
+		a := &dc.EC2Config.ResourceAttributes
+		zero(a)
+		a.HostID.Enabled, a.CloudProvider.Enabled, a.CloudPlatform.Enabled = true, true, true
+	case "azure":
+		a := &dc.AzureConfig.ResourceAttributes
+		zero(a)
+		a.HostID.Enabled, a.CloudProvider.Enabled, a.CloudPlatform.Enabled = true, true, true
+	case "gcp":
+		a := &dc.GcpConfig.ResourceAttributes
+		zero(a)
+		a.HostID.Enabled, a.CloudProvider.Enabled, a.CloudPlatform.Enabled = true, true, true
+	case "k8s_api":
+		a := &dc.K8SAPIConfig.ResourceAttributes
+		zero(a)
+		a.HostID.Enabled = true
+	}
+}
+
+// zero sets *p to its zero value.
+func zero[T any](p *T) {
+	var z T
+	*p = z
 }

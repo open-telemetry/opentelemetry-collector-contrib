@@ -4,7 +4,7 @@ resourceMetrics:
         - key: k8s.node.name
           value:
             stringValue: minikube
-    schemaUrl: https://opentelemetry.io/schemas/1.43.0
+    schemaUrl: https://opentelemetry.io/schemas/1.45.0
     scopeMetrics:
       - metrics:
           - description: Total cumulative CPU time (sum of all cores) spent by the container/pod/node since its creation
@@ -12,7 +12,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 2
               dataPoints:
-                - asDouble: 263.475389988
+                - asDouble: 265.475389988
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
@@ -20,11 +20,11 @@ resourceMetrics:
           - description: Total CPU usage (sum of all cores per second) averaged over the sample window
             gauge:
               dataPoints:
-                - asDouble: 0.165737329
+                - asDouble: 1
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.node.cpu.usage
-            unit: "{cpu}"
+            unit: '{cpu}'
           - description: Node filesystem available
             gauge:
               dataPoints:
@@ -165,7 +165,7 @@ resourceMetrics:
         - key: k8s.pod.uid
           value:
             stringValue: 42ad382b-ed0b-446d-9aab-3fdce8b4f9e2
-    schemaUrl: https://opentelemetry.io/schemas/1.43.0
+    schemaUrl: https://opentelemetry.io/schemas/1.45.0
     scopeMetrics:
       - metrics:
           - description: Total cumulative CPU time (sum of all cores) spent by the container/pod/node since its creation
@@ -173,7 +173,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 2
               dataPoints:
-                - asDouble: 0.300122579
+                - asDouble: 2.300122579
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
@@ -181,11 +181,11 @@ resourceMetrics:
           - description: Total CPU usage (sum of all cores per second) averaged over the sample window
             gauge:
               dataPoints:
-                - asDouble: 0
+                - asDouble: 1
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
-            unit: "{cpu}"
+            unit: '{cpu}'
           - description: Pod filesystem available
             gauge:
               dataPoints:
@@ -326,7 +326,7 @@ resourceMetrics:
         - key: k8s.pod.uid
           value:
             stringValue: eb632b33-62c6-4a80-9575-a97ab363ad7f
-    schemaUrl: https://opentelemetry.io/schemas/1.43.0
+    schemaUrl: https://opentelemetry.io/schemas/1.45.0
     scopeMetrics:
       - metrics:
           - description: Total cumulative CPU time (sum of all cores) spent by the container/pod/node since its creation
@@ -334,7 +334,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 2
               dataPoints:
-                - asDouble: 3.69769445
+                - asDouble: 5.69769445
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
@@ -342,11 +342,11 @@ resourceMetrics:
           - description: Total CPU usage (sum of all cores per second) averaged over the sample window
             gauge:
               dataPoints:
-                - asDouble: 0.003494461
+                - asDouble: 1
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
-            unit: "{cpu}"
+            unit: '{cpu}'
           - description: Pod filesystem available
             gauge:
               dataPoints:
@@ -487,7 +487,7 @@ resourceMetrics:
         - key: k8s.pod.uid
           value:
             stringValue: 0adffe8e-9849-4e05-b4cd-92d2d1e1f1c3
-    schemaUrl: https://opentelemetry.io/schemas/1.43.0
+    schemaUrl: https://opentelemetry.io/schemas/1.45.0
     scopeMetrics:
       - metrics:
           - description: Total cumulative CPU time (sum of all cores) spent by the container/pod/node since its creation
@@ -495,7 +495,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 2
               dataPoints:
-                - asDouble: 2.771541709
+                - asDouble: 4.771541709
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
@@ -503,11 +503,11 @@ resourceMetrics:
           - description: Total CPU usage (sum of all cores per second) averaged over the sample window
             gauge:
               dataPoints:
-                - asDouble: 0.003430175
+                - asDouble: 1
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
-            unit: "{cpu}"
+            unit: '{cpu}'
           - description: Pod filesystem available
             gauge:
               dataPoints:
@@ -648,7 +648,7 @@ resourceMetrics:
         - key: k8s.pod.uid
           value:
             stringValue: 5a5fbd34cfb43ee7bee976798370c910
-    schemaUrl: https://opentelemetry.io/schemas/1.43.0
+    schemaUrl: https://opentelemetry.io/schemas/1.45.0
     scopeMetrics:
       - metrics:
           - description: Total cumulative CPU time (sum of all cores) spent by the container/pod/node since its creation
@@ -656,7 +656,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 2
               dataPoints:
-                - asDouble: 20.099753934
+                - asDouble: 22.099753934
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
@@ -664,11 +664,11 @@ resourceMetrics:
           - description: Total CPU usage (sum of all cores per second) averaged over the sample window
             gauge:
               dataPoints:
-                - asDouble: 0.019806671
+                - asDouble: 1
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
-            unit: "{cpu}"
+            unit: '{cpu}'
           - description: Pod filesystem available
             gauge:
               dataPoints:
@@ -809,7 +809,7 @@ resourceMetrics:
         - key: k8s.pod.uid
           value:
             stringValue: 3bef16d65fa74d46458df57d8f6f59af
-    schemaUrl: https://opentelemetry.io/schemas/1.43.0
+    schemaUrl: https://opentelemetry.io/schemas/1.45.0
     scopeMetrics:
       - metrics:
           - description: Total cumulative CPU time (sum of all cores) spent by the container/pod/node since its creation
@@ -817,7 +817,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 2
               dataPoints:
-                - asDouble: 46.096711585
+                - asDouble: 48.096711585
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
@@ -825,11 +825,11 @@ resourceMetrics:
           - description: Total CPU usage (sum of all cores per second) averaged over the sample window
             gauge:
               dataPoints:
-                - asDouble: 0.046223592
+                - asDouble: 1
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
-            unit: "{cpu}"
+            unit: '{cpu}'
           - description: Pod filesystem available
             gauge:
               dataPoints:
@@ -970,7 +970,7 @@ resourceMetrics:
         - key: k8s.pod.uid
           value:
             stringValue: 3016593d20758bbfe68aba26604a8e3d
-    schemaUrl: https://opentelemetry.io/schemas/1.43.0
+    schemaUrl: https://opentelemetry.io/schemas/1.45.0
     scopeMetrics:
       - metrics:
           - description: Total cumulative CPU time (sum of all cores) spent by the container/pod/node since its creation
@@ -978,7 +978,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 2
               dataPoints:
-                - asDouble: 16.84088936
+                - asDouble: 18.84088936
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
@@ -986,11 +986,11 @@ resourceMetrics:
           - description: Total CPU usage (sum of all cores per second) averaged over the sample window
             gauge:
               dataPoints:
-                - asDouble: 0.018113404
+                - asDouble: 1
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
-            unit: "{cpu}"
+            unit: '{cpu}'
           - description: Pod filesystem available
             gauge:
               dataPoints:
@@ -1131,7 +1131,7 @@ resourceMetrics:
         - key: k8s.pod.uid
           value:
             stringValue: 0a6d6b05-0e8d-4920-8a38-926a33164d45
-    schemaUrl: https://opentelemetry.io/schemas/1.43.0
+    schemaUrl: https://opentelemetry.io/schemas/1.45.0
     scopeMetrics:
       - metrics:
           - description: Total cumulative CPU time (sum of all cores) spent by the container/pod/node since its creation
@@ -1139,7 +1139,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 2
               dataPoints:
-                - asDouble: 1.067441804
+                - asDouble: 3.067441804
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
@@ -1147,11 +1147,11 @@ resourceMetrics:
           - description: Total CPU usage (sum of all cores per second) averaged over the sample window
             gauge:
               dataPoints:
-                - asDouble: 0.000276428
+                - asDouble: 1
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
-            unit: "{cpu}"
+            unit: '{cpu}'
           - description: Pod filesystem available
             gauge:
               dataPoints:
@@ -1292,7 +1292,7 @@ resourceMetrics:
         - key: k8s.pod.uid
           value:
             stringValue: 5795d0c442cb997ff93c49feeb9f6386
-    schemaUrl: https://opentelemetry.io/schemas/1.43.0
+    schemaUrl: https://opentelemetry.io/schemas/1.45.0
     scopeMetrics:
       - metrics:
           - description: Total cumulative CPU time (sum of all cores) spent by the container/pod/node since its creation
@@ -1300,7 +1300,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 2
               dataPoints:
-                - asDouble: 4.553997785
+                - asDouble: 6.553997785
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
@@ -1308,11 +1308,11 @@ resourceMetrics:
           - description: Total CPU usage (sum of all cores per second) averaged over the sample window
             gauge:
               dataPoints:
-                - asDouble: 0.003620103
+                - asDouble: 1
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
-            unit: "{cpu}"
+            unit: '{cpu}'
           - description: Pod filesystem available
             gauge:
               dataPoints:
@@ -1453,7 +1453,7 @@ resourceMetrics:
         - key: k8s.pod.uid
           value:
             stringValue: 14bf95e0-9451-4192-b111-807b03163670
-    schemaUrl: https://opentelemetry.io/schemas/1.43.0
+    schemaUrl: https://opentelemetry.io/schemas/1.45.0
     scopeMetrics:
       - metrics:
           - description: Total cumulative CPU time (sum of all cores) spent by the container/pod/node since its creation
@@ -1461,7 +1461,7 @@ resourceMetrics:
             sum:
               aggregationTemporality: 2
               dataPoints:
-                - asDouble: 1.215412064
+                - asDouble: 3.215412064
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
@@ -1469,11 +1469,11 @@ resourceMetrics:
           - description: Total CPU usage (sum of all cores per second) averaged over the sample window
             gauge:
               dataPoints:
-                - asDouble: 0.000378421
+                - asDouble: 1
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
-            unit: "{cpu}"
+            unit: '{cpu}'
           - description: Pod filesystem available
             gauge:
               dataPoints:

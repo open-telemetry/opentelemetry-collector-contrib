@@ -1274,9 +1274,7 @@ func TestDeleteAfterRead_SkipPartials(t *testing.T) {
 		operator.poll(ctx)
 	})
 
-	// Wait until both files have been read. A file is deleted synchronously
-	// before its tokens are emitted (see Reader.readContents), so once the short
-	// file's line is emitted the short file has already been deleted.
+	// Wait until both readers enter their emit callbacks.
 	for _, ch := range []chan struct{}{shortEmitted, longEmitted} {
 		select {
 		case <-ch:
@@ -1285,8 +1283,10 @@ func TestDeleteAfterRead_SkipPartials(t *testing.T) {
 		}
 	}
 
-	// Short file was fully consumed and should already be deleted.
-	require.NoFileExists(t, shortFile.Name())
+	// The short file is deleted only after its emit callback returns.
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.NoFileExists(c, shortFile.Name())
+	}, 5*time.Second, 10*time.Millisecond)
 
 	// Stop consuming before long file has been fully consumed
 	cancel()
@@ -1296,7 +1296,7 @@ func TestDeleteAfterRead_SkipPartials(t *testing.T) {
 	require.FileExists(t, longFile.Name())
 }
 
-func TestHeaderPersistance(t *testing.T) {
+func TestHeaderPersistence(t *testing.T) {
 	tempDir := t.TempDir()
 	cfg := NewConfig().includeDir(tempDir)
 	cfg.StartAt = "beginning"
@@ -1309,8 +1309,8 @@ func TestHeaderPersistance(t *testing.T) {
 	filetest.WriteString(t, temp, "#headerField: headerValue\nlog line\n")
 
 	persister := testutil.NewUnscopedMockPersister()
-
-	require.NoError(t, op1.Start(persister))
+	op1.persister = persister
+	op1.poll(t.Context())
 	sink1.ExpectCall(t, []byte("log line"), map[string]any{
 		"header_key":      "headerField",
 		"header_value":    "headerValue",
@@ -1331,7 +1331,7 @@ func TestHeaderPersistance(t *testing.T) {
 	require.NoError(t, op2.Stop())
 }
 
-func TestHeaderPersistanceInHeader(t *testing.T) {
+func TestHeaderPersistenceInHeader(t *testing.T) {
 	tempDir := t.TempDir()
 	cfg1 := NewConfig().includeDir(tempDir)
 	cfg1.StartAt = "beginning"
@@ -1638,56 +1638,55 @@ func TestReadGzipCompressedLogsFromEnd(t *testing.T) {
 }
 
 func TestArchive(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Time sensitive tests disabled for now on Windows. See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/32715#issuecomment-2107737828")
-	}
-
 	t.Parallel()
-	persister := testutil.NewUnscopedMockPersister()
 
 	tempDir := t.TempDir()
 	cfg := NewConfig().includeDir(tempDir)
 	cfg.StartAt = "beginning"
 	// store metadata of last 50 poll cycles
 	cfg.PollsToArchive = 50
-	cfg.PollInterval = 50 * time.Millisecond
 
 	temp := filetest.OpenTempWithPattern(t, tempDir, "file.log")
 	filetest.WriteString(t, temp, "testlog1\n")
+	require.NoError(t, temp.Close())
 
 	operator, sink := testManager(t, cfg)
-	require.NoError(t, operator.Start(persister))
-	defer func() {
-		require.NoError(t, operator.Stop())
-	}()
+	operator.poll(t.Context())
+
+	archiveFile := func(path string) {
+		require.NoError(t, os.Remove(path))
+		// Poll until the closed reader ages out of the three known-files generations into the archive
+		for range 4 {
+			operator.poll(t.Context())
+		}
+		require.Equal(t, 0, operator.tracker.TotalReaders())
+	}
 
 	sink.ExpectCall(t, []byte("testlog1"), map[string]any{
 		attrs.LogFileName: filepath.Base(temp.Name()),
 	})
 
-	os.Remove(temp.Name())
-
-	// this will let the fileconsumer run for ~10 poll cycles (because poll interval is 50ms and we're waiting 500ms)
-	time.Sleep(500 * time.Millisecond)
+	archiveFile(temp.Name())
 
 	temp = filetest.OpenTempWithPattern(t, tempDir, "file.log")
 	filetest.WriteString(t, temp, "testlog1\n")
 	filetest.WriteString(t, temp, "testlog2\n")
+	require.NoError(t, temp.Close())
+	operator.poll(t.Context())
 
 	sink.ExpectCall(t, []byte("testlog2"), map[string]any{
 		attrs.LogFileName: filepath.Base(temp.Name()),
 	})
 
-	os.Remove(temp.Name())
-
-	// this will let the fileconsumer run for ~10 poll cycles (because poll interval is 50ms and we're waiting 500ms)
-	time.Sleep(500 * time.Millisecond)
+	archiveFile(temp.Name())
 
 	temp = filetest.OpenTempWithPattern(t, tempDir, "file.log")
 	filetest.WriteString(t, temp, "testlog1\n")
 	filetest.WriteString(t, temp, "testlog2\n")
 	filetest.WriteString(t, temp, "testlog3\n")
 	filetest.WriteString(t, temp, "testlog4\n")
+	require.NoError(t, temp.Close())
+	operator.poll(t.Context())
 
 	log3 := emit.Token{Body: []byte("testlog3"), Attributes: map[string]any{attrs.LogFileName: filepath.Base(temp.Name())}}
 	log4 := emit.Token{Body: []byte("testlog4"), Attributes: map[string]any{attrs.LogFileName: filepath.Base(temp.Name())}}

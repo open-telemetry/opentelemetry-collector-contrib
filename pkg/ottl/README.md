@@ -50,6 +50,7 @@ To see a list of available Paths for each context, checkout the links below.
 | `Instrumentation Scope` | [Instrumentation Scope](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/pkg/ottl/contexts/ottlscope/README.md)  |
 | `Span`                  | [Span](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/pkg/ottl/contexts/ottlspan/README.md)                    |
 | `Span Event`            | [SpanEvent](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/pkg/ottl/contexts/ottlspanevent/README.md)          |
+| `Span Link`             | [SpanLink](contexts/xspanlink/ottlspanlink/README.md)                                                                                       |
 | `Metric`                | [Metric](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/pkg/ottl/contexts/ottlmetric/README.md)                |
 | `Datapoint`             | [DataPoint](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/pkg/ottl/contexts/ottldatapoint/README.md)          |
 | `Exemplar`              | [Exemplar](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/pkg/ottl/contexts/ottlexemplar/README.md)            |
@@ -91,6 +92,10 @@ The `pkg.ottl.functions.enableDynamicSliceArguments` feature gate controls wheth
 ### `pkg.ottl.enableDynamicMapKeys`
 
 The `pkg.ottl.enableDynamicMapKeys` feature gate controls whether the keys of [map literals](LANGUAGE.md#maps) may be a path or converter that resolves to a string at runtime. This gate is `alpha` and disabled by default; when disabled, map literal keys must be string literals.
+
+### `pkg.ottl.otelcol.enableResourcePaths`
+
+The `pkg.ottl.otelcol.enableResourcePaths` feature gate controls whether OTTL statements and conditions may read the Collector's own telemetry resource through the [`otelcol.telemetry.resource` paths](contexts/ottlotelcol/README.md#paths). This gate is `alpha` and disabled by default; when disabled, statements and conditions that use `otelcol.telemetry.resource.*` paths fail to parse. The `otelcol.client` and `otelcol.grpc` paths are not affected.
 
 ## Benchmarks
 

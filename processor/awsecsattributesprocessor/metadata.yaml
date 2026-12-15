@@ -9,10 +9,12 @@ description: |
 status:
   class: processor
   stability:
-    development: [logs, metrics, traces, profiles]
-  distributions: []
+    alpha: [logs, metrics, traces]
+    development: [profiles]
+  distributions: [contrib]
   codeowners:
-    active: [povilasv, iblancasa, dmitryax]
+    active: [povilasv, iblancasa]
+    emeritus: [dmitryax]
 
 tests:
   config:

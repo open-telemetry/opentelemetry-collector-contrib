@@ -3,7 +3,7 @@
 | Status        |           |
 | ------------- |-----------|
 | Stability     | [alpha]  |
-| Unsupported Platforms | aix, freebsd, solaris |
+| Unsupported Platforms | freebsd, solaris |
 | Distributions | [contrib] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aextension%2Fdatadog%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aextension%2Fdatadog) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aextension%2Fdatadog%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aextension%2Fdatadog) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=extension_datadog)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=extension_datadog&displayType=list) |
@@ -20,6 +20,7 @@ You may configure this extension in service, using the following configuration v
 `api::key`: a Datadog API Key, required
 `api::site`: your Datadog site value (e.g. us5.datadoghq.com), defaults to "datadoghq.com"
 `hostname`: custom hostname; if you do not specify one, the extension will try to infer one. Note: If set, this must match the `hostname` value set in the Datadog Exporter, if also enabled in your collector. If `hostname` is left unset in both Datadog Exporter and Datadog Extension, the inferred hostname will match correctly.
+`hostname_detection::detectors`: the ordered list of detectors used to infer the hostname, defaults to `[config, azure, ecs, ec2, gcp, kubernetes, system]`. Detectors that are not listed are never invoked. The list cannot be empty. If none of `azure`, `ec2` and `gcp` is listed, the `kubernetes` detector uses the node name without the cluster name. If set, this should match the `hostname_detection::detectors` value set in the Datadog Exporter, if also enabled in your collector, so that both infer the same hostname.
 
 ## Fleet Automation Preview
 Per the [recent post on the Datadog Monitor blog](https://www.datadoghq.com/blog/manage-opentelemetry-collectors-with-datadog-fleet-automation/), customers may view collectors configured with the Datadog Extension in Fleet Automation. Please view the instructions at the linked page above to learn more and to fill out the preview intake form.

@@ -24,6 +24,17 @@ See PostgreSQL documentation for [supported versions](https://www.postgresql.org
 
 The monitoring user must be granted `SELECT` on `pg_stat_database`.
 
+The `db.server.query_sample` event requires the monitoring user to be granted `pg_monitor` (or
+`pg_read_all_stats`). The optional `postgresql.backend.type`, `postgresql.backend.state`, and
+`postgresql.backend.wait_event.type` attributes on the `postgresql.backends` metric need the same
+grant to report values for other sessions. Without it, PostgreSQL hides those values for every
+backend except the collector's own connection; the default `postgresql.backends` total per database
+is unaffected.
+
+```sql
+GRANT pg_monitor TO otelu;
+```
+
 > [!NOTE]
 > The feature gate `receiver.postgresql.separateSchemaAttr` addresses an inconsistency in how schema names
 > are reported across different metric types. When enabled, schema names are consistently reported in a
@@ -99,6 +110,8 @@ The following settings are optional:
 
 - `exclude_databases` (default = `[]`): List of databases excluded from statistics, query samples, and top queries. Excluded databases are filtered out of every collection query and the receiver opens no per-database connection to them. Exception: the receiver always connects to the configured `connect_database` (default `postgres`) for discovery and server-level queries, even if it is listed here.
 
+- `exclude_users` (default = `[]`): List of database users excluded from query samples and top queries. Sessions and statements belonging to these users are filtered out in the collection queries, so they do not consume the `max_rows_per_query` / `top_n_query` limits or EXPLAIN slots. Use it to keep the receiver's own monitoring user (or other noisy service users) out of the collected queries. Does not apply to metrics.
+
 - `connect_database` (default = `postgres`): The database the receiver connects to for discovery and server-level queries, including `pg_stat_statements`. Independent of `databases` — `pg_stat_statements` is tracked cluster-wide, so any database with the extension installed works as the connection target, regardless of which databases are being monitored. Use this if `pg_stat_statements` lives outside `postgres`, or if you connect through a dedicated monitoring-only database:
   ```yaml
   connect_database: "monitoring"   # extension lives here
@@ -142,12 +155,8 @@ from `pg_stat_activity`. To enable it, you will need the following configuration
         enabled: true
 ...
 ```
-By default, query sample collection is disabled, also note, to use it, you will need 
-to grant the user you are using `pg_monitor`. Take the example from `testdata/integration/init.sql`
-
-```sql
-GRANT pg_monitor TO otelu;
-```
+By default, query sample collection is disabled. It also requires the `pg_monitor` grant described
+under [Prerequisites](#prerequisites); see `testdata/integration/init.sql` for an example.
 
 To correlate query samples with traces, set the PostgreSQL [`application_name`](https://www.postgresql.org/docs/current/runtime-config-logging.html#GUC-APPLICATION-NAME)
 for the client connection to a valid [W3C `traceparent`](https://www.w3.org/TR/trace-context/#traceparent-header) value before running the query:
@@ -156,8 +165,25 @@ for the client connection to a valid [W3C `traceparent`](https://www.w3.org/TR/t
 SET application_name = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
 ```
 
-When query sample collection observes a valid `traceparent` in `application_name`, the receiver sets the trace ID and span ID on the emitted
-`db.server.query_sample` log record. This enables correlation between the query sample and the originating trace.
+Alternatively, instrumentation can append a [SQLCommenter](https://google.github.io/sqlcommenter/spec/) comment
+carrying the `traceparent` to each statement, as described in the
+[OpenTelemetry database semantic conventions](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/db/database-spans.md#sql-commenter):
+
+```sql
+SELECT * FROM orders /*traceparent='00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'*/
+```
+
+When query sample collection observes a valid `traceparent` in `application_name`, or otherwise in a `/* */` comment of the
+sampled query, the receiver sets the trace ID and span ID on the emitted `db.server.query_sample` log record. This enables
+correlation between the query sample and the originating trace. `application_name` takes precedence. The comment is read
+before the query text is obfuscated; text inside string literals, quoted identifiers and dollar-quoted strings is ignored,
+and a query with more than one `traceparent` value or a nested comment yields no trace context.
+
+`pg_stat_activity` truncates query text at
+[`track_activity_query_size`](https://www.postgresql.org/docs/current/runtime-config-statistics.html#GUC-TRACK-ACTIVITY-QUERY-SIZE)
+(1024 bytes by default). An appended comment is cut off on longer statements, so only shorter queries get trace
+context. Raise `track_activity_query_size` (requires a server restart) or have the instrumentation put the comment at the
+start of the statement.
 
 The following options are available:
 - `max_rows_per_query`: (optional, default=1000) The max number of rows would return from the query 
@@ -392,3 +418,27 @@ Details about the metrics produced by this receiver can be found in [metadata.ya
 > [!NOTE]
 > The optional `postgresql.query.execution.time` metric requires the `pg_stat_statements` extension to be
 > installed and enabled.
+
+The `postgresql.backends` metric can be broken down by backend type, connection state and wait event
+type, sourced from the same `pg_stat_activity` query that already feeds it. These three data point
+attributes — `postgresql.backend.type`, `postgresql.backend.state` and
+`postgresql.backend.wait_event.type` — are opt-in and disabled by default, so the metric reports a
+single series per database by default. To enable the breakdown, enable the attributes you want on
+the metric:
+
+```yaml
+receivers:
+  postgresql:
+    metrics:
+      postgresql.backends:
+        attributes: [db.namespace, postgresql.backend.type, postgresql.backend.state, postgresql.backend.wait_event.type]
+```
+
+`postgresql.backend.wait_event.type` reports "none" for a backend that is not waiting. Without the
+`pg_monitor` role (see [Prerequisites](#prerequisites)), the monitoring user cannot inspect the
+backends of other roles, so `postgresql.backend.type`, `postgresql.backend.state` and
+`postgresql.backend.wait_event.type` report "unknown" for them.
+
+The receiver groups the `pg_stat_activity` query by the enabled attributes only, so each data point
+is an exact backend count whatever the metric's `aggregation_strategy` is. To reduce cardinality,
+enable only a subset of the attributes.

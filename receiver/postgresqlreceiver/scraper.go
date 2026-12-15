@@ -6,6 +6,7 @@ package postgresqlreceiver // import "github.com/open-telemetry/opentelemetry-co
 import (
 	"container/heap"
 	"context"
+	"crypto/fips140"
 	"errors"
 	"fmt"
 	"math"
@@ -48,6 +49,18 @@ const (
 // See: https://opentelemetry.io/docs/specs/semconv/registry/attributes/service/
 var otelNamespaceUUID = uuid.MustParse("4d63009a-8d0f-11ee-aad7-4c796ed8e320")
 
+// newServiceInstanceID derives the UUID v5 service.instance.id from the seed.
+func newServiceInstanceID(seed string) string {
+	// UUID v5 is defined over SHA-1, which FIPS 140-3 does not approve for new uses.
+	// The hash only derives a stable identifier and is not a security function, so it
+	// runs outside strict enforcement (GODEBUG=fips140=only) instead of panicking there.
+	var id uuid.UUID
+	fips140.WithoutEnforcement(func() {
+		id = uuid.NewSHA1(otelNamespaceUUID, []byte(seed))
+	})
+	return id.String()
+}
+
 type postgreSQLScraper struct {
 	logger        *zap.Logger
 	config        *Config
@@ -69,6 +82,8 @@ type postgreSQLScraper struct {
 	serverEndpoint         serverEndpoint
 	lastExecutionTimestamp time.Time
 	dbVersion              string
+	// backendGrouping follows the attributes enabled on postgresql.backends.
+	backendGrouping backendGrouping
 }
 
 type errsMux struct {
@@ -122,7 +137,7 @@ func newPostgreSQLScraper(
 	}
 	var serviceInstanceID string
 	if useOTelSemconv {
-		serviceInstanceID = uuid.NewSHA1(otelNamespaceUUID, []byte(resolveServiceInstanceSeed(config, settings.Logger))).String()
+		serviceInstanceID = newServiceInstanceID(resolveServiceInstanceSeed(config, settings.Logger))
 	} else {
 		serviceInstanceID = getInstanceID(config.AddrConfig.Endpoint, settings.Logger)
 	}
@@ -142,6 +157,7 @@ func newPostgreSQLScraper(
 		serviceInstanceID:  serviceInstanceID,
 		serverEndpoint:     endpoint,
 		useOTelSemconv:     useOTelSemconv,
+		backendGrouping:    backendGroupingFor(mbConfig.Metrics.PostgresqlBackends.EnabledAttributes),
 	}, nil
 }
 
@@ -193,6 +209,16 @@ func metricsBuilderConfigForFeatureGate(config metadata.MetricsBuilderConfig, us
 	return config
 }
 
+// backendGroupingFor returns the grouping that gives one row per postgresql.backends data point,
+// so aggregation_strategy never merges rows.
+func backendGroupingFor(attributes []metadata.PostgresqlBackendsMetricAttributeKey) backendGrouping {
+	return backendGrouping{
+		backendType:   slices.Contains(attributes, metadata.PostgresqlBackendsMetricAttributeKeyPostgresqlBackendType),
+		state:         slices.Contains(attributes, metadata.PostgresqlBackendsMetricAttributeKeyPostgresqlBackendState),
+		waitEventType: slices.Contains(attributes, metadata.PostgresqlBackendsMetricAttributeKeyPostgresqlBackendWaitEventType),
+	}
+}
+
 func legacyMetricAttributes[T ~string](attributes []T) []T {
 	filtered := slices.DeleteFunc(slices.Clone(attributes), func(attr T) bool {
 		return slices.Contains(semconvModeMetricAttributeNames[:], string(attr))
@@ -205,7 +231,7 @@ func legacyMetricAttributes[T ~string](attributes []T) []T {
 
 type dbRetrieval struct {
 	sync.RWMutex
-	backendCountByDB map[databaseName]int64
+	backendStateMap  map[databaseName][]backendStateCount
 	dbSizeMap        map[databaseName]int64
 	dbStats          map[databaseName]databaseStats
 	dbConflictStats  map[databaseName]databaseConflictStats
@@ -244,7 +270,7 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 
 	var errs errsMux
 	r := &dbRetrieval{
-		backendCountByDB: make(map[databaseName]int64),
+		backendStateMap:  make(map[databaseName][]backendStateCount),
 		dbSizeMap:        make(map[databaseName]int64),
 		dbStats:          make(map[databaseName]databaseStats),
 		dbConflictStats:  make(map[databaseName]databaseConflictStats),
@@ -389,7 +415,7 @@ func attrFloat64(atts map[string]any, key string) float64 {
 func (p *postgreSQLScraper) collectQuerySamples(ctx context.Context, dbClient client, limit int64, mux *errsMux, logger *zap.Logger) {
 	timestamp := pcommon.NewTimestampFromTime(time.Now())
 
-	attributes, newestQueryTimestamp, err := dbClient.getQuerySamples(ctx, limit, p.newestQueryTimestamp, p.excludedDatabases, logger)
+	attributes, newestQueryTimestamp, err := dbClient.getQuerySamples(ctx, limit, p.newestQueryTimestamp, p.excludedDatabases, p.config.ExcludeUsers, logger)
 	p.newestQueryTimestamp = newestQueryTimestamp
 	if err != nil {
 		mux.addPartial(err)
@@ -414,6 +440,7 @@ func (p *postgreSQLScraper) collectQuerySamples(ctx context.Context, dbClient cl
 			attrInt64(atts, dbAttributePrefix+querySampleColumnPID),
 			attrString(atts, dbAttributePrefix+querySampleColumnBackendStart),
 			attrString(atts, dbAttributePrefix+querySampleColumnApplicationName),
+			attrString(atts, dbAttributePrefix+querySampleColumnBackendType),
 			attrString(atts, string(conventions.NetworkPeerAddressKey)),
 			attrInt64(atts, string(conventions.NetworkPeerPortKey)),
 			attrString(atts, dbAttributePrefix+querySampleColumnClientHostname),
@@ -447,7 +474,7 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 
 	p.ensureDBVersion(ctx, defaultDbClient)
 
-	rows, err := defaultDbClient.getTopQuery(ctx, limit, p.excludedDatabases, logger)
+	rows, err := defaultDbClient.getTopQuery(ctx, limit, p.excludedDatabases, p.config.ExcludeUsers, logger)
 	if err != nil {
 		logger.Error("failed to get top query", zap.Error(err))
 		mux.addPartial(err)
@@ -759,8 +786,8 @@ func (p *postgreSQLScraper) retrieveDBMetrics(
 func (p *postgreSQLScraper) recordDatabase(now pcommon.Timestamp, db string, r *dbRetrieval, numTables int64) {
 	dbName := databaseName(db)
 	p.mb.RecordPostgresqlTableCountDataPoint(now, numTables, db)
-	if backendCount, ok := r.backendCountByDB[dbName]; ok {
-		p.mb.RecordPostgresqlBackendsDataPoint(now, backendCount, db)
+	for _, bs := range r.backendStateMap[dbName] {
+		p.mb.RecordPostgresqlBackendsDataPoint(now, bs.count, db, bs.backendType, bs.state, bs.waitEventType)
 	}
 	if size, ok := r.dbSizeMap[dbName]; ok {
 		p.mb.RecordPostgresqlDbSizeDataPoint(now, size, db)
@@ -1360,7 +1387,7 @@ func (p *postgreSQLScraper) retrieveDatabaseSize(
 	r.Unlock()
 }
 
-func (*postgreSQLScraper) retrieveBackends(
+func (p *postgreSQLScraper) retrieveBackends(
 	ctx context.Context,
 	wg *sync.WaitGroup,
 	client client,
@@ -1369,13 +1396,13 @@ func (*postgreSQLScraper) retrieveBackends(
 	errs *errsMux,
 ) {
 	defer wg.Done()
-	backendCountByDB, err := client.getBackends(ctx, databases)
+	backendStateByDB, err := client.getBackends(ctx, databases, p.backendGrouping)
 	if err != nil {
 		errs.addPartial(err)
 		return
 	}
 	r.Lock()
-	r.backendCountByDB = backendCountByDB
+	r.backendStateMap = backendStateByDB
 	r.Unlock()
 }
 

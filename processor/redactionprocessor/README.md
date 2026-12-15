@@ -44,9 +44,38 @@ For example:
   things or storing them unencrypted. You can use the redaction processor to
   scrub them from your traces.
 
-The above is written by an engineer, not a lawyer. The redaction processor is
-intended as one line of defence rather than the only compliance measure in
-place.
+The above is written by an engineer, not a lawyer. Use the redaction processor
+as one layer of your data protection, alongside controls in your applications
+and backends.
+
+## Guarantees
+
+The redaction processor applies the rules in your configuration to the
+attributes of spans, span events, log records and metric datapoints, to their
+resource and scope attributes, and to log bodies and span names where you
+enable it. Every rule type has unit tests. With `summary: debug`, the
+[audit attributes](#audit-trail) list the keys the processor redacted or
+masked on each item, and the keys it kept because their value matched
+`allowed_values`. They don't name ignored keys, which only appear in
+`redaction.ignored.count`, and they don't record span name changes.
+
+Before sending data to a backend, run your configuration against
+representative telemetry with `summary: debug` and the `debug` exporter, and
+check that the output matches what you expect.
+
+### Bugs and vulnerabilities
+
+The processor works on telemetry that is already inside the Collector
+pipeline. The [Collector threat model](../../THREAT_MODEL.md) treats that data
+as trusted, and you choose the backend it is exported to. If the processor
+leaves data in place that your configuration says it should redact, mask, or
+sanitize, we treat that as a bug and not as a security vulnerability. Report
+it as a [GitHub issue](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/new/choose).
+We fix these bugs in regular releases and list each fix in the changelog.
+
+Flaws that the threat model covers, such as the processor exposing the
+configured `hmac_key`, are still security vulnerabilities. Report those
+through the [security policy](https://github.com/open-telemetry/opentelemetry-collector-contrib/security/policy).
 
 ## Processor Configuration
 
@@ -119,6 +148,10 @@ processors:
       # When enabled, span names containing "/" will be sanitized to reduce cardinality
       # Set to false to disable span name sanitization while keeping attribute sanitization active
       sanitize_span_name: true
+    # masking_string is the string that replaces the values being masked.
+    # If not set, the masked values will be replaced with "****".
+    # If hash_function is set, this value must not be set.
+    masking_string: "****"
 ```
 
 Refer to [config.yaml](./testdata/config.yaml) for how to fit the configuration
@@ -171,6 +204,9 @@ The value is then masked according to the configuration.
 instead of masking them with a fixed string. By default, no hash function is used
 and masking with a fixed string is performed. The supported hash functions
 are `md5`, `sha1`, `sha3` (SHA3-256), `hmac-sha256`, and `hmac-sha512`.
+`md5` and `sha1` are not FIPS 140-3 approved. When the collector runs in FIPS mode
+(`GODEBUG=fips140=on` or `GODEBUG=fips140=only`) the processor rejects them at startup.
+Use `sha3`, `hmac-sha256` or `hmac-sha512` in that case.
 
 ### HMAC Hash Functions
 
@@ -236,6 +272,11 @@ above, not into the body map:
 | `redaction.body.allowed.keys` | | ✓ | Comma-separated list of body map keys permitted |
 | `redaction.body.allowed.count` | ✓ | ✓ | Number of body map keys allowed through |
 | `redaction.body.ignored.count` | ✓ | ✓ | Number of body map keys ignored |
+
+A key nested in the body is listed by its path from the top of the body, such
+as `nested.credit_card` or `slice.[0]`. Paths are cut at 1024 bytes, so all
+values nested below that point are listed under the same, truncated path. The
+counts are not affected.
 
 ### Example
 

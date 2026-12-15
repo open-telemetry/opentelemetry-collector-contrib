@@ -72,7 +72,7 @@ func filterSliceValues[K any](tCtx K, source pcommon.Slice, lambda *xottl.Lambda
 	for i, v := range source.All() {
 		keep, err := funcutil.EvaluateBiPredicate(tCtx, lambda, int64(i), v)
 		if err != nil {
-			return pcommon.Slice{}, fmt.Errorf("error while evaluating lambda function on slice item (%d, %v): %w", i, v, err)
+			return pcommon.Slice{}, fmt.Errorf("error while evaluating lambda function on slice item (%d, %s): %w", i, v.AsString(), err)
 		}
 		if keep {
 			v.CopyTo(res.AppendEmpty())
@@ -87,7 +87,7 @@ func filterMapValues[K any](tCtx K, source pcommon.Map, lambda *xottl.LambdaActi
 	for k, v := range source.All() {
 		keep, err := funcutil.EvaluateBiPredicate(tCtx, lambda, k, v)
 		if err != nil {
-			return pcommon.Map{}, fmt.Errorf("error while evaluating lambda function on map item (%s, %v): %w", k, v, err)
+			return pcommon.Map{}, fmt.Errorf("error while evaluating lambda function on map item (%s, %s): %w", k, v.AsString(), err)
 		}
 		if keep {
 			v.CopyTo(builder.AppendEmpty(k))

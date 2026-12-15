@@ -4,12 +4,14 @@
 package splunkenterprisereceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/splunkenterprisereceiver"
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -260,6 +262,89 @@ func TestScrapeError(t *testing.T) {
 	_, err = scraper.scrape(t.Context())
 	require.Error(t, err, "scrape failed")
 	require.True(t, scrapererror.IsPartialScrapeError(err), "scrape error is PartialScrapeError")
+}
+
+func TestTraverseHealthDetailFeaturesEmitsCurrentHealth(t *testing.T) {
+	metricsCfg := metadata.NewDefaultMetricsBuilderConfig()
+	scraper := newSplunkMetricsScraper(receivertest.NewNopSettings(metadata.Type), &Config{MetricsBuilderConfig: metricsCfg})
+	now := pcommon.NewTimestampFromTime(time.Now())
+
+	scraper.traverseHealthDetailFeatures(healthDetails{
+		Features: map[string]healthDetails{
+			"search": {
+				Health: "yellow",
+				Features: map[string]healthDetails{
+					"cache": {Health: "red"},
+				},
+			},
+		},
+	}, now, infoContent{Build: "build", Version: "version"})
+
+	metrics := scraper.mb.Emit()
+	require.Equal(t, 1, metrics.ResourceMetrics().Len())
+	metric := metrics.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0)
+	require.Equal(t, "splunk.health", metric.Name())
+	require.Equal(t, pmetric.MetricTypeGauge, metric.Type())
+	require.Equal(t, 1, metric.Gauge().DataPoints().Len())
+
+	got := make(map[string]int64)
+	for i := 0; i < metric.Gauge().DataPoints().Len(); i++ {
+		dp := metric.Gauge().DataPoints().At(i)
+		feature, ok := dp.Attributes().Get("splunk.feature")
+		require.True(t, ok)
+		_, hasHealthAttribute := dp.Attributes().Get("splunk.feature.health")
+		require.False(t, hasHealthAttribute)
+		got[feature.Str()] = dp.IntValue()
+	}
+	require.Equal(t, map[string]int64{"search": 2}, got)
+}
+
+func TestTraverseHealthDetailFeaturesRecursesWhenEnabled(t *testing.T) {
+	metricsCfg := metadata.NewDefaultMetricsBuilderConfig()
+	cfg := &Config{MetricsBuilderConfig: metricsCfg, EnableHealthFeatureRecursion: true}
+	scraper := newSplunkMetricsScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	now := pcommon.NewTimestampFromTime(time.Now())
+
+	scraper.traverseHealthDetailFeatures(healthDetails{
+		Features: map[string]healthDetails{
+			"search": {
+				Health: "yellow",
+				Features: map[string]healthDetails{
+					"cache": {Health: "red"},
+				},
+			},
+			"scheduler": {Health: "green"},
+		},
+	}, now, infoContent{})
+
+	metric := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0)
+	require.Equal(t, pmetric.MetricTypeGauge, metric.Type())
+	require.Equal(t, 3, metric.Gauge().DataPoints().Len())
+	got := make(map[string]int64)
+	for i := 0; i < metric.Gauge().DataPoints().Len(); i++ {
+		dp := metric.Gauge().DataPoints().At(i)
+		feature, ok := dp.Attributes().Get("splunk.feature")
+		require.True(t, ok)
+		_, hasHealthAttribute := dp.Attributes().Get("splunk.feature.health")
+		require.False(t, hasHealthAttribute)
+		got[feature.Str()] = dp.IntValue()
+	}
+	require.Equal(t, map[string]int64{
+		"search":    2,
+		"cache":     3,
+		"scheduler": 1,
+	}, got)
+}
+
+func TestScrapeHealthErrorsWhenServerInfoIsMissing(t *testing.T) {
+	metricsCfg := metadata.NewDefaultMetricsBuilderConfig()
+	cfg := &Config{MetricsBuilderConfig: metricsCfg}
+	cfg.CMEndpoint.Endpoint = "http://localhost:8089"
+	scraper := newSplunkMetricsScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	errs := make(chan error, 1)
+
+	scraper.scrapeHealth(t.Context(), pcommon.NewTimestampFromTime(time.Now()), infoDict{typeCm: {}}, errs)
+	require.EqualError(t, <-errs, "server info is missing for health metric")
 }
 
 func TestScrapeCustomSearchesUnconfiguredEndpoint(t *testing.T) {
@@ -707,6 +792,93 @@ func TestSetSearchJobTTLByID(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "setttl", form.Get("action"))
 			require.Equal(t, test.expected, form.Get("ttl"))
+		})
+	}
+}
+
+// closeTrackingBody records whether Close was called and can fail reads.
+type closeTrackingBody struct {
+	io.ReadCloser
+	closed  *atomic.Bool
+	readErr error
+}
+
+func (b *closeTrackingBody) Read(p []byte) (int, error) {
+	if b.readErr != nil {
+		return 0, b.readErr
+	}
+	return b.ReadCloser.Read(p)
+}
+
+func (b *closeTrackingBody) Close() error {
+	b.closed.Store(true)
+	return b.ReadCloser.Close()
+}
+
+// closeTrackingTransport wraps every response body so tests can tell
+// whether the caller closed it.
+type closeTrackingTransport struct {
+	next    http.RoundTripper
+	closed  atomic.Bool
+	readErr error
+}
+
+func (t *closeTrackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.next.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body = &closeTrackingBody{ReadCloser: resp.Body, closed: &t.closed, readErr: t.readErr}
+	return resp, nil
+}
+
+func TestSetSearchJobTTLByIDClosesResponseBody(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  int
+		readErr error
+		wantErr bool
+	}{
+		{name: "success", status: http.StatusOK},
+		{name: "non-200 status", status: http.StatusInternalServerError, wantErr: true},
+		{name: "body read error", status: http.StatusInternalServerError, readErr: errors.New("read failed"), wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte("response body"))
+			}))
+			defer ts.Close()
+
+			cfg := createConfig(ts, false)
+			host := &mockHost{
+				extensions: map[component.ID]component.Component{
+					component.MustNewIDWithName("basicauth", "client"): extensionauthtest.NewNopClient(),
+				},
+			}
+
+			scraper := newSplunkMetricsScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+			client, err := newSplunkEntClient(t.Context(), cfg, host, componenttest.NewNopTelemetrySettings())
+			require.NoError(t, err)
+
+			httpClient := client.clients[typeSh].client
+			next := httpClient.Transport
+			if next == nil {
+				next = http.DefaultTransport
+			}
+			tracker := &closeTrackingTransport{next: next, readErr: tt.readErr}
+			httpClient.Transport = tracker
+			scraper.splunkClient = client
+
+			err = scraper.setSearchJobTTLByID("test-sid")
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.True(t, tracker.closed.Load(), "response body must be closed")
 		})
 	}
 }

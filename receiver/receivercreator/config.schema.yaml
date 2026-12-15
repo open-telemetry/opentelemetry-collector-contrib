@@ -22,7 +22,8 @@ properties:
   discovery:
     $ref: discovery_config
   resource_attributes:
-    description: ResourceAttributes is a map of default resource attributes to add to each resource object received by this receiver from dynamically created receivers.
+    description: ResourceAttributes is a map of default resource attributes to add
+      to each resource object received by this receiver from dynamically created receivers.
     type: object
     additionalProperties:
       type: object
