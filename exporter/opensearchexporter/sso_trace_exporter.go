@@ -53,7 +53,7 @@ func newSSOTracesExporter(cfg *Config, set exporter.Settings) *ssoTracesExporter
 		model:         model,
 		httpSettings:  cfg.ClientConfig,
 		config:        cfg,
-		indexResolver: newIndexResolver(defaultPrefix, dataset, namespace),
+		indexResolver: newIndexResolver(defaultPrefix, dataset, namespace, set.Logger),
 	}
 }
 
