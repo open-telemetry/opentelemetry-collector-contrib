@@ -4,6 +4,8 @@
 package hostmetadata
 
 import (
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog/hostmetadata/detectors"
 )
 
 func TestHost(t *testing.T) {
@@ -19,4 +23,93 @@ func TestHost(t *testing.T) {
 	src, err := p.Source(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, source.Source{Kind: source.HostnameKind, Identifier: "test-host", SourceIdentifier: source.SourceIdentifier{Primary: "test-host"}}, src) //nolint:staticcheck // SA1019: dual-write during Source.Identifier migration (datadog-agent#51116)
+}
+
+func TestDefaultDetectorsMatchesPreviousOrder(t *testing.T) {
+	assert.Equal(t, []string{"config", "azure", "ecs", "ec2", "gcp", "kubernetes", "system"}, detectors.Default())
+	assert.Equal(t, []string{"azure", "ec2", "gcp"}, clusterNamePriority(detectors.Default()))
+}
+
+func TestClusterNamePriority(t *testing.T) {
+	tests := []struct {
+		name      string
+		detectors []string
+		expected  []string
+	}{
+		{name: "default", detectors: detectors.Default(), expected: []string{"azure", "ec2", "gcp"}},
+		{name: "custom order", detectors: []string{"kubernetes", "gcp", "system", "ec2"}, expected: []string{"gcp", "ec2"}},
+		{name: "gcp excluded", detectors: []string{"config", "azure", "ec2", "kubernetes", "system"}, expected: []string{"azure", "ec2"}},
+		{name: "no cloud providers", detectors: []string{"kubernetes", "system"}, expected: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, clusterNamePriority(tt.detectors))
+		})
+	}
+}
+
+func TestBuildProviders(t *testing.T) {
+	set := componenttest.NewNopTelemetrySettings()
+	tests := []struct {
+		name            string
+		detectors       []string
+		expectedAliased []string
+	}{
+		{name: "default", detectors: detectors.Default(), expectedAliased: []string{"kubernetes"}},
+		{name: "subset without kubernetes", detectors: []string{"system", "config"}},
+		{name: "kubernetes without cloud providers", detectors: []string{"kubernetes", "system"}, expectedAliased: []string{"kubernetes"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			providers, aliased, err := buildProviders(set, "test-host", tt.detectors)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tt.detectors, slices.Collect(maps.Keys(providers)))
+			for _, p := range providers {
+				assert.NotNil(t, p)
+			}
+			assert.Equal(t, tt.expectedAliased, aliased)
+		})
+	}
+}
+
+func TestGetSourceProviderWithDetectors(t *testing.T) {
+	set := componenttest.NewNopTelemetrySettings()
+
+	t.Run("nil uses defaults", func(t *testing.T) {
+		p, err := GetSourceProviderWithDetectors(set, "test-host", 31*time.Second, nil)
+		require.NoError(t, err)
+		src, err := p.Source(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "test-host", src.Identifier) //nolint:staticcheck // SA1019: dual-write during Source.Identifier migration (datadog-agent#51116)
+	})
+
+	t.Run("config only", func(t *testing.T) {
+		p, err := GetSourceProviderWithDetectors(set, "test-host", 31*time.Second, []string{"config"})
+		require.NoError(t, err)
+		src, err := p.Source(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "test-host", src.Identifier) //nolint:staticcheck // SA1019: dual-write during Source.Identifier migration (datadog-agent#51116)
+	})
+
+	t.Run("config excluded", func(t *testing.T) {
+		p, err := GetSourceProviderWithDetectors(set, "", 31*time.Second, []string{"config"})
+		require.NoError(t, err)
+		_, err = p.Source(t.Context())
+		assert.Error(t, err)
+	})
+
+	t.Run("empty list", func(t *testing.T) {
+		_, err := GetSourceProviderWithDetectors(set, "test-host", 31*time.Second, []string{})
+		assert.ErrorIs(t, err, detectors.ErrEmpty)
+	})
+
+	t.Run("invalid detector", func(t *testing.T) {
+		_, err := GetSourceProviderWithDetectors(set, "test-host", 31*time.Second, []string{"invalid"})
+		assert.ErrorContains(t, err, `invalid hostname detector "invalid"`)
+	})
+
+	t.Run("duplicate detector", func(t *testing.T) {
+		_, err := GetSourceProviderWithDetectors(set, "test-host", 31*time.Second, []string{"system", "system"})
+		assert.EqualError(t, err, `duplicate hostname detector "system"`)
+	})
 }

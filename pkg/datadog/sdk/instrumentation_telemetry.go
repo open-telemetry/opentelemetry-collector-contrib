@@ -15,6 +15,8 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 const (
@@ -25,18 +27,20 @@ const (
 )
 
 type instrumentationTelemetry struct {
-	endpoint string
-	key      configopaque.String
-	backend  confighttp.ClientConfig
-	client   *http.Client
-	lifetime context.Context
-	slots    chan struct{}
+	endpoint           string
+	key                configopaque.String
+	backend            confighttp.ClientConfig
+	client             *http.Client
+	lifetime           context.Context
+	maxRequestBodySize int64
+	slots              chan struct{}
 }
 
 func newTelemetryRoute(c *Config) Route {
 	t := &instrumentationTelemetry{
 		endpoint: "https://instrumentation-telemetry-intake." + c.API.Site + "/api/v2/apmtelemetry",
 		key:      c.API.Key, backend: c.Backend, slots: make(chan struct{}, telemetryMaxConcurrentRequests),
+		maxRequestBodySize: c.ServerConfig.MaxRequestBodySize,
 	}
 	return Route{Path: telemetryPath, Method: http.MethodPost, Timeout: telemetryTimeout + time.Second, Handler: http.HandlerFunc(t.serveHTTP), Component: t}
 }
@@ -69,7 +73,7 @@ func (t *instrumentationTelemetry) serveHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	// The shared listener limits both received and decompressed request bodies.
-	body, err := io.ReadAll(r.Body)
+	body, err := boundedio.ReadAll(r.Body, t.maxRequestBodySize)
 	if err != nil {
 		http.Error(w, "invalid or oversized telemetry body", http.StatusRequestEntityTooLarge)
 		return
