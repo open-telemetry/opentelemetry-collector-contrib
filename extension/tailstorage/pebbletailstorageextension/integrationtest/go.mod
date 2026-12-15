@@ -23,7 +23,7 @@ require (
 	go.opentelemetry.io/collector/receiver v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/service v0.167.1-0.20261210221126-e13c5f55ef80
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 )
 
 require (
