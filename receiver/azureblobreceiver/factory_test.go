@@ -81,8 +81,12 @@ func TestCreateCoordinatedEventHubHandler(t *testing.T) {
 		hub := handler.(*eventHubEventHandler)
 		assert.Equal(t, "ingestion", hub.consumerGroup)
 		assert.Equal(t, coordinated, hub.checkpointStore != nil)
+		assert.Equal(t, coordinated, hub.completionStore != nil)
 		assert.Equal(t, coordinated, hub.ignoreMissingBlobs)
 		if coordinated {
+			store := hub.completionStore.(*azureBlobCompletionStore)
+			assert.Equal(t, "completed/oteldata.servicebus.windows.net/otelddatahub/ingestion/", store.prefix)
+			assert.Contains(t, store.container.URL(), "/checkpoints")
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 			require.NoError(t, handler.run(ctx))

@@ -23,8 +23,9 @@ import (
 
 func TestPartitionCheckpointsOnlySuccessfulEvents(t *testing.T) {
 	failure := errors.New("operation failed")
-	for _, failAt := range []string{"", "read-b", "consume-b", "delete-b", "checkpoint-2"} {
+	for _, failAt := range []string{"", "load-b", "read-b", "consume-b", "save-b", "delete-b", "checkpoint-2"} {
 		t.Run(failAt, func(t *testing.T) {
+			nextLoad := 0
 			var operations []string
 			op := func(name string) error {
 				operations = append(operations, name)
@@ -35,12 +36,19 @@ func TestPartitionCheckpointsOnlySuccessfulEvents(t *testing.T) {
 			}
 			blobs := &processorTestBlobs{
 				read: func(_ context.Context, _, name string) (*blobDownload, error) {
-					return &blobDownload{ReadCloser: io.NopCloser(bytes.NewBufferString(name))}, op("read-" + name)
+					return testBlobDownload(name), op("read-" + name)
 				},
 				delete: func(_ context.Context, _, name string) error { return op("delete-" + name) },
 			}
 			handler := getEventHubEventHandler(t, blobs)
-			handler.checkpointStore = &unusedCheckpointStore{}
+			handler.completionStore = &testCompletionStore{
+				loadFunc: func(context.Context, string) (azcore.ETag, error) {
+					name := []string{"a", "b", "c"}[nextLoad]
+					nextLoad++
+					return "", op("load-" + name)
+				},
+				saveFunc: func(_ context.Context, _ string, etag azcore.ETag) error { return op("save-" + string(etag)) },
+			}
 			consumer := &mockLogsDataConsumer{}
 			consumer.On("consumeLogs", mock.Anything, mock.Anything).Return(func(_ context.Context, reader io.Reader) error {
 				data, err := io.ReadAll(reader)
@@ -70,7 +78,7 @@ func TestPartitionCheckpointsOnlySuccessfulEvents(t *testing.T) {
 				},
 			}
 			handler.processPartition(ctx, partition)
-			want := []string{"read-a", "consume-a", "delete-a", "checkpoint-1", "read-b", "consume-b", "delete-b", "checkpoint-2", "read-c", "consume-c", "delete-c", "checkpoint-3"}
+			want := []string{"load-a", "read-a", "consume-a", "save-a", "delete-a", "checkpoint-1", "load-b", "read-b", "consume-b", "save-b", "delete-b", "checkpoint-2", "load-c", "read-c", "consume-c", "save-c", "delete-c", "checkpoint-3"}
 			if failAt != "" {
 				for i, step := range want {
 					if step == failAt {
@@ -138,11 +146,12 @@ func TestPartitionCheckpointsWholeNotification(t *testing.T) {
 	var consumed []string
 	blobs := &processorTestBlobs{
 		read: func(_ context.Context, _, name string) (*blobDownload, error) {
-			return &blobDownload{ReadCloser: io.NopCloser(bytes.NewBufferString(name))}, nil
+			return testBlobDownload(name), nil
 		},
 		delete: func(context.Context, string, string) error { return nil },
 	}
 	handler := getEventHubEventHandler(t, blobs)
+	handler.completionStore = newTestCompletionStore()
 	consumer := &mockLogsDataConsumer{}
 	consumer.On("consumeLogs", mock.Anything, mock.Anything).Return(func(_ context.Context, reader io.Reader) error {
 		data, err := io.ReadAll(reader)
@@ -153,8 +162,8 @@ func TestPartitionCheckpointsWholeNotification(t *testing.T) {
 	handler.setLogsDataConsumer(consumer)
 	event := getEventHubEvent([]byte(`[
 		{"eventType":"Microsoft.Storage.BlobDeleted"},
-		{"eventType":"Microsoft.Storage.BlobCreated","subject":"/blobServices/default/containers/logs/blobs/a"},
-		{"eventType":"Microsoft.Storage.BlobCreated","subject":"/blobServices/default/containers/logs/blobs/b"}
+		{"id":"event-a","eventType":"Microsoft.Storage.BlobCreated","subject":"/blobServices/default/containers/logs/blobs/a"},
+		{"id":"event-b","eventType":"Microsoft.Storage.BlobCreated","subject":"/blobServices/default/containers/logs/blobs/b"}
 	]`))
 	checkpoints := 0
 	partition := &processorTestPartition{
@@ -183,7 +192,7 @@ func TestEventArrayReplayAfterPartialFailure(t *testing.T) {
 			if !remaining[name] {
 				return nil, missing
 			}
-			return &blobDownload{ReadCloser: io.NopCloser(bytes.NewBufferString(name))}, nil
+			return testBlobDownload(name), nil
 		},
 		delete: func(_ context.Context, _, name string) error {
 			delete(remaining, name)
@@ -191,7 +200,7 @@ func TestEventArrayReplayAfterPartialFailure(t *testing.T) {
 		},
 	}
 	handler := getEventHubEventHandler(t, blobs)
-	handler.checkpointStore = &unusedCheckpointStore{}
+	handler.completionStore = newTestCompletionStore()
 	failure := errors.New("downstream unavailable")
 	consumer := &mockLogsDataConsumer{}
 	consumer.On("consumeLogs", mock.Anything, mock.Anything).Return(func(_ context.Context, reader io.Reader) error {
@@ -210,8 +219,10 @@ func TestEventArrayReplayAfterPartialFailure(t *testing.T) {
 	assert.Equal(t, map[string]bool{"b": true, "c": true}, remaining)
 
 	failure = nil
-	require.ErrorIs(t, handler.newMessageHandler(t.Context(), event), missing)
-	handler.ignoreMissingBlobs = true
+	restarted := getEventHubEventHandler(t, blobs)
+	restarted.completionStore = handler.completionStore
+	restarted.setLogsDataConsumer(consumer)
+	handler = restarted
 	require.NoError(t, handler.newMessageHandler(t.Context(), event))
 	assert.Equal(t, []string{"a", "b", "c"}, consumed)
 	assert.Empty(t, remaining)
@@ -225,6 +236,7 @@ func TestMissingBlobPolicy(t *testing.T) {
 				blobs := &processorTestBlobs{read: func(context.Context, string, string) (*blobDownload, error) { return nil, failure }}
 				handler := getEventHubEventHandler(t, blobs)
 				handler.ignoreMissingBlobs = ignore
+				handler.completionStore = newTestCompletionStore()
 				handler.setLogsDataConsumer(newMockLogsDataConsumer())
 				err := handler.newMessageHandler(t.Context(), blobNotification(1, "a"))
 				if ignore && code == bloberror.BlobNotFound {
@@ -240,23 +252,23 @@ func TestMissingBlobPolicy(t *testing.T) {
 func TestDeleteFailurePolicy(t *testing.T) {
 	for _, coordinated := range []bool{false, true} {
 		for _, ignore := range []bool{false, true} {
-			for _, code := range []bloberror.Code{bloberror.BlobNotFound, bloberror.AuthorizationFailure} {
+			for _, code := range []bloberror.Code{bloberror.BlobNotFound, bloberror.ConditionNotMet, bloberror.ContainerNotFound, bloberror.AuthorizationFailure} {
 				t.Run(fmt.Sprintf("coordinated=%v/ignore=%v/%s", coordinated, ignore, code), func(t *testing.T) {
 					failure := &azcore.ResponseError{ErrorCode: string(code)}
 					blobs := &processorTestBlobs{
 						read: func(context.Context, string, string) (*blobDownload, error) {
-							return &blobDownload{ReadCloser: io.NopCloser(bytes.NewBufferString("a"))}, nil
+							return testBlobDownload("a"), nil
 						},
 						delete: func(context.Context, string, string) error { return failure },
 					}
 					handler := getEventHubEventHandler(t, blobs)
 					if coordinated {
-						handler.checkpointStore = &unusedCheckpointStore{}
+						handler.completionStore = newTestCompletionStore()
 					}
 					handler.ignoreMissingBlobs = ignore
 					handler.setLogsDataConsumer(newMockLogsDataConsumer())
 					err := handler.newMessageHandler(t.Context(), blobNotification(1, "a"))
-					if !coordinated || (ignore && code == bloberror.BlobNotFound) {
+					if !coordinated || code == bloberror.BlobNotFound || code == bloberror.ConditionNotMet {
 						require.NoError(t, err)
 					} else {
 						require.ErrorIs(t, err, failure)
@@ -315,6 +327,69 @@ func TestProcessorFailureCancelsWorkers(t *testing.T) {
 	require.ErrorIs(t, handler.runProcessor(t.Context(), processor), failure)
 }
 
+func TestCheckpointReadFailureStopsProcessor(t *testing.T) {
+	failure := errors.New("checkpoint storage unavailable")
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	store := &recoveringCheckpointStore{
+		CheckpointStore: &checkpointReadTestStore{list: func() ([]azeventhubs.Checkpoint, error) { return nil, failure }},
+		cancel:          cancel,
+	}
+	started := make(chan struct{})
+	partition := &processorTestPartition{receive: func(ctx context.Context) ([]*azeventhubs.ReceivedEventData, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+	clients := make(chan processorPartitionClient, 1)
+	clients <- partition
+	processor := processorTestProcessor{
+		clients: clients,
+		run: func(ctx context.Context) error {
+			<-started
+			_, err := store.ListCheckpoints(ctx, "namespace", "hub", "group", nil)
+			assert.ErrorIs(t, err, failure)
+			// The SDK swallows this error without stopping Run. The store must
+			// cancel the processor, including readers on its other partitions.
+			<-ctx.Done()
+			return nil
+		},
+	}
+	handler := getEventHubEventHandler(t, &mockBlobClient{})
+	done := make(chan error, 1)
+	go func() { done <- handler.runProcessor(ctx, processor) }()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("checkpoint read failure left the processor running")
+	}
+	require.ErrorIs(t, context.Cause(ctx), failure)
+	assert.Equal(t, 1, partition.closes)
+
+	// The next processor has its own context and can use the recovered store.
+	retryCtx, retryCancel := context.WithCancelCause(t.Context())
+	defer retryCancel(nil)
+	expected := []azeventhubs.Checkpoint{{PartitionID: "0"}}
+	recovered := &recoveringCheckpointStore{
+		CheckpointStore: &checkpointReadTestStore{list: func() ([]azeventhubs.Checkpoint, error) { return expected, nil }},
+		cancel:          retryCancel,
+	}
+	got, err := recovered.ListCheckpoints(retryCtx, "namespace", "hub", "group", nil)
+	require.NoError(t, err)
+	assert.Equal(t, expected, got)
+	require.NoError(t, retryCtx.Err())
+}
+
+type checkpointReadTestStore struct {
+	azeventhubs.CheckpointStore
+	list func() ([]azeventhubs.Checkpoint, error)
+}
+
+func (s *checkpointReadTestStore) ListCheckpoints(context.Context, string, string, string, *azeventhubs.ListCheckpointsOptions) ([]azeventhubs.Checkpoint, error) {
+	return s.list()
+}
+
 func blobNotification(sequence int64, names ...string) *azeventhubs.ReceivedEventData {
 	var body bytes.Buffer
 	body.WriteByte('[')
@@ -322,7 +397,7 @@ func blobNotification(sequence int64, names ...string) *azeventhubs.ReceivedEven
 		if i > 0 {
 			body.WriteByte(',')
 		}
-		fmt.Fprintf(&body, `{"subject":"/blobServices/default/containers/logs/blobs/%s","eventType":"Microsoft.Storage.BlobCreated"}`, name)
+		fmt.Fprintf(&body, `{"id":"event-%s","subject":"/blobServices/default/containers/logs/blobs/%s","eventType":"Microsoft.Storage.BlobCreated"}`, name, name)
 	}
 	body.WriteByte(']')
 	event := getEventHubEvent(body.Bytes())
@@ -331,8 +406,9 @@ func blobNotification(sequence int64, names ...string) *azeventhubs.ReceivedEven
 }
 
 type processorTestBlobs struct {
-	read   func(context.Context, string, string) (*blobDownload, error)
-	delete func(context.Context, string, string) error
+	read          func(context.Context, string, string) (*blobDownload, error)
+	delete        func(context.Context, string, string) error
+	deleteVersion func(context.Context, string, string, azcore.ETag) error
 }
 
 func (b *processorTestBlobs) readBlob(ctx context.Context, container, name string) (*blobDownload, error) {
@@ -340,6 +416,13 @@ func (b *processorTestBlobs) readBlob(ctx context.Context, container, name strin
 }
 
 func (b *processorTestBlobs) deleteBlob(ctx context.Context, container, name string) error {
+	return b.delete(ctx, container, name)
+}
+
+func (b *processorTestBlobs) deleteBlobVersion(ctx context.Context, container, name string, etag azcore.ETag) error {
+	if b.deleteVersion != nil {
+		return b.deleteVersion(ctx, container, name, etag)
+	}
 	return b.delete(ctx, container, name)
 }
 
@@ -396,6 +479,3 @@ func (p processorTestProcessor) NextPartitionClient(ctx context.Context) process
 }
 
 // These tests invoke the partition worker directly; checkpoint I/O belongs to its client.
-type unusedCheckpointStore struct {
-	azeventhubs.CheckpointStore
-}

@@ -6,6 +6,7 @@ package azureblobreceiver // import "github.com/open-telemetry/opentelemetry-col
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -40,13 +41,19 @@ func (p sdkEventHubProcessor) NextPartitionClient(ctx context.Context) processor
 func (p *eventHubEventHandler) runCoordinated(ctx context.Context) {
 	delay := time.Second
 	for ctx.Err() == nil {
+		processorCtx, cancel := context.WithCancelCause(ctx)
+		store := &recoveringCheckpointStore{CheckpointStore: p.checkpointStore, cancel: cancel}
 		earliest := true
-		processor, err := azeventhubs.NewProcessor(p.hub, p.checkpointStore, &azeventhubs.ProcessorOptions{
+		processor, err := azeventhubs.NewProcessor(p.hub, store, &azeventhubs.ProcessorOptions{
 			StartPositions: azeventhubs.StartPositions{Default: azeventhubs.StartPosition{Earliest: &earliest}},
 		})
 		if err == nil {
-			err = p.runProcessor(ctx, sdkEventHubProcessor{processor})
+			err = p.runProcessor(processorCtx, sdkEventHubProcessor{processor})
 		}
+		if cause := context.Cause(processorCtx); cause != nil {
+			err = cause
+		}
+		cancel(nil)
 		if ctx.Err() != nil {
 			return
 		}
@@ -60,6 +67,21 @@ func (p *eventHubEventHandler) runCoordinated(ctx context.Context) {
 		}
 		delay = min(delay*2, 30*time.Second)
 	}
+}
+
+type recoveringCheckpointStore struct {
+	azeventhubs.CheckpointStore
+	cancel context.CancelCauseFunc
+}
+
+func (s *recoveringCheckpointStore) ListCheckpoints(ctx context.Context, namespace, hub, group string, options *azeventhubs.ListCheckpointsOptions) ([]azeventhubs.Checkpoint, error) {
+	checkpoints, err := s.CheckpointStore.ListCheckpoints(ctx, namespace, hub, group, options)
+	if err != nil {
+		// In azeventhubs v2.0.2, this failure can leave a partition without a
+		// reader while Run continues. Recreate the processor to clear that state.
+		s.cancel(fmt.Errorf("failed to read Event Hub checkpoints: %w", err))
+	}
+	return checkpoints, err
 }
 
 func (p *eventHubEventHandler) runProcessor(ctx context.Context, processor eventHubProcessor) error {

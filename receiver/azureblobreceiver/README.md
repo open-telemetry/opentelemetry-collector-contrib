@@ -177,7 +177,10 @@ to source containers. Active instances take over partitions when another instanc
 beyond the partition count remain idle.
 
 Processing resumes from the last saved checkpoint, or the earliest retained event if none exists.
-The receiver saves progress after the pipeline accepts the data and the source blobs are deleted.
-Failures block later events on the affected partition until resolved, and retries can duplicate
-data. Missing blobs also block processing. Set `event_hub.ignore_missing_blobs: true` only if
-skipping deleted blobs is acceptable: it can skip data that was never ingested.
+After pipeline acceptance, the receiver saves a completion receipt before deleting each source
+blob, then advances the checkpoint. Receipts let retries skip completed work; other failures can
+duplicate data or block the partition. Missing blobs without receipts block processing unless
+`event_hub.ignore_missing_blobs: true`, which can skip data that was never ingested. Receipts add
+one blob per notification under `completed/` in the checkpoint container. Retain them while
+notifications can be replayed, including backlogs and Event Grid retries; apply any cleanup policy
+only to this prefix.

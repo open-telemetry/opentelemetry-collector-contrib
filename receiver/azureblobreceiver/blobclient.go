@@ -20,6 +20,7 @@ type blobClient interface {
 	readBlob(ctx context.Context, containerName, blobName string) (*blobDownload, error)
 	listBlobs(ctx context.Context, containerName string) ([]string, error)
 	deleteBlob(ctx context.Context, containerName, blobName string) error
+	deleteBlobVersion(ctx context.Context, containerName, blobName string, etag azcore.ETag) error
 	markDecodeFailed(ctx context.Context, containerName, blobName string, download *blobDownload) error
 }
 
@@ -105,6 +106,15 @@ func (bc *azureBlobClient) markDecodeFailed(ctx context.Context, containerName, 
 
 func (bc *azureBlobClient) deleteBlob(ctx context.Context, containerName, blobName string) error {
 	_, err := bc.serviceClient.DeleteBlob(ctx, containerName, blobName, nil)
+	return err
+}
+
+func (bc *azureBlobClient) deleteBlobVersion(ctx context.Context, containerName, blobName string, etag azcore.ETag) error {
+	_, err := bc.serviceClient.DeleteBlob(ctx, containerName, blobName, &azblob.DeleteBlobOptions{
+		AccessConditions: &blob.AccessConditions{
+			ModifiedAccessConditions: &blob.ModifiedAccessConditions{IfMatch: &etag},
+		},
+	})
 	return err
 }
 

@@ -75,6 +75,10 @@ func TestEventHubCoordinationIntegration(t *testing.T) {
 		handler := newEventHubEventHandler(connection, sourceContainer, "", client, zaptest.NewLogger(t))
 		handler.consumerGroup = group
 		handler.checkpointStore = store
+		handler.completionStore = &azureBlobCompletionStore{
+			container: service.ServiceClient().NewContainerClient(checkpointContainer),
+			prefix:    fmt.Sprintf("completed/%s/%s/%s/", connectionProperties.FullyQualifiedNamespace, properties.Name, group),
+		}
 		r, createErr := newReceiver(receivertest.NewNopSettings(metadata.Type), handler, EncodingOTLPJSON, EncodingOTLPJSON, CompressionNone)
 		require.NoError(t, createErr)
 		receiver := r.(*blobReceiver)
@@ -123,7 +127,7 @@ func TestEventHubCoordinationIntegration(t *testing.T) {
 			require.NoError(t, marshalErr)
 			_, uploadErr := service.UploadBuffer(ctx, sourceContainer, name, payload, nil)
 			require.NoError(t, uploadErr)
-			body, marshalErr := json.Marshal([]map[string]string{{"eventType": blobCreatedEventType, "subject": "/blobServices/default/containers/" + sourceContainer + "/blobs/" + name}})
+			body, marshalErr := json.Marshal([]map[string]string{{"id": name, "eventType": blobCreatedEventType, "subject": "/blobServices/default/containers/" + sourceContainer + "/blobs/" + name}})
 			require.NoError(t, marshalErr)
 			batch, batchErr := producer.NewEventDataBatch(ctx, &azeventhubs.EventDataBatchOptions{PartitionID: &partition})
 			require.NoError(t, batchErr)

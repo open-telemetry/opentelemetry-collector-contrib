@@ -5,6 +5,8 @@ package azureblobreceiver // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azeventhubs/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
 	"go.uber.org/zap"
@@ -34,6 +37,7 @@ type eventHubEventHandler struct {
 	maxPollEvents      int
 	consumerGroup      string
 	checkpointStore    azeventhubs.CheckpointStore
+	completionStore    blobCompletionStore
 	ignoreMissingBlobs bool
 }
 
@@ -158,7 +162,19 @@ func (p *eventHubEventHandler) newMessageHandler(ctx context.Context, event *aze
 		if err != nil {
 			return err
 		}
-		if err := p.processBlobCreatedEventType(ctx, containerName, blobName); err != nil {
+		var completionKey string
+		if p.completionStore != nil {
+			if entry.ID == "" {
+				return errors.New("coordinated blob notification is missing its event ID")
+			}
+			identity, err := json.Marshal([]string{entry.Topic, entry.ID, entry.Subject})
+			if err != nil {
+				return err
+			}
+			digest := sha256.Sum256(identity)
+			completionKey = hex.EncodeToString(digest[:])
+		}
+		if err := p.processBlobCreatedEventType(ctx, containerName, blobName, completionKey); err != nil {
 			return err
 		}
 	}
@@ -180,7 +196,7 @@ func parseBlobSubject(subject string) (containerName, blobName string, err error
 	return containerName, blobName, nil
 }
 
-func (p *eventHubEventHandler) processBlobCreatedEventType(ctx context.Context, containerName, blobName string) error {
+func (p *eventHubEventHandler) processBlobCreatedEventType(ctx context.Context, containerName, blobName, completionKey string) error {
 	var consume func(context.Context, io.Reader) error
 	switch containerName {
 	case p.logsContainerName:
@@ -199,6 +215,15 @@ func (p *eventHubEventHandler) processBlobCreatedEventType(ctx context.Context, 
 	if consume == nil {
 		return nil
 	}
+	if p.completionStore != nil {
+		etag, err := p.completionStore.load(ctx, completionKey)
+		if err != nil {
+			return fmt.Errorf("failed to read blob completion receipt: %w", err)
+		}
+		if etag != "" {
+			return p.deleteCompletedBlob(ctx, containerName, blobName, etag)
+		}
+	}
 
 	blobData, err := p.blobClient.readBlob(ctx, containerName, blobName)
 	if err != nil {
@@ -210,21 +235,37 @@ func (p *eventHubEventHandler) processBlobCreatedEventType(ctx context.Context, 
 	}
 
 	defer blobData.Close()
+	if p.completionStore != nil && (blobData.etag == nil || *blobData.etag == "") {
+		return errors.New("cannot record blob completion without the downloaded blob's ETag")
+	}
 
 	if err := consume(ctx, blobData); err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if p.completionStore != nil {
+		if err := p.completionStore.save(ctx, completionKey, *blobData.etag); err != nil {
+			return fmt.Errorf("failed to save blob completion receipt: %w", err)
+		}
+		return p.deleteCompletedBlob(ctx, containerName, blobName, *blobData.etag)
+	}
 
 	if err := p.blobClient.deleteBlob(ctx, containerName, blobName); err != nil {
-		if p.checkpointStore != nil {
-			if p.ignoreMissingBlobs && bloberror.HasCode(err, bloberror.BlobNotFound) {
-				return nil
-			}
-			return err
-		}
 		p.logger.Error("failed to delete blob", zap.String("container", containerName), zap.String("blob", blobName), zap.Error(err))
 	}
 	return nil
+}
+
+func (p *eventHubEventHandler) deleteCompletedBlob(ctx context.Context, containerName, blobName string, etag azcore.ETag) error {
+	err := p.blobClient.deleteBlobVersion(ctx, containerName, blobName, etag)
+	// A receipt proves this version reached the pipeline. A replacement must be
+	// left for its own notification, even when replaying an older notification.
+	if bloberror.HasCode(err, bloberror.BlobNotFound, bloberror.ConditionNotMet) {
+		return nil
+	}
+	return err
 }
 
 func (p *eventHubEventHandler) close(ctx context.Context) error {
