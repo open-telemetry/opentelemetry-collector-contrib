@@ -880,6 +880,22 @@ func TestDomainEndpointResolver(t *testing.T) {
 			wantProfiles: "ingress.coralogix.com:443",
 		},
 		{
+			name:         "signal_pick_first_keeps_dns_for_that_signal",
+			config:       base(map[string]any{"logs": map[string]any{"pick_first": map[string]any{"shuffle_address_list": true}}}),
+			wantLogs:     "ingress.coralogix.com:443",
+			wantMetrics:  passthrough,
+			wantTraces:   passthrough,
+			wantProfiles: passthrough,
+		},
+		{
+			name:         "signal_dialer_middleware_keeps_dns_for_that_signal",
+			config:       base(map[string]any{"metrics": map[string]any{"dialer_middleware": map[string]any{"id": "dialer"}}}),
+			wantLogs:     passthrough,
+			wantMetrics:  "ingress.coralogix.com:443",
+			wantTraces:   passthrough,
+			wantProfiles: passthrough,
+		},
+		{
 			name:         "explicit_endpoint_unchanged",
 			config:       base(map[string]any{"traces": map[string]any{"endpoint": "ingress.coralogix.com:443"}}),
 			wantLogs:     passthrough,
