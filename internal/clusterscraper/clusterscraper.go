@@ -5,7 +5,7 @@
 // cluster. It discovers the members through a function the receiver provides,
 // starts a scraperhelper controller for each one, and keeps that set in line
 // with the cluster: members that join are started, members that leave are
-// stopped, and a member whose endpoint changes is restarted.
+// stopped, and a member whose endpoint changes is replaced.
 //
 // It is built only on the public scraperhelper API.
 package clusterscraper // import "github.com/open-telemetry/opentelemetry-collector-contrib/internal/clusterscraper"
@@ -25,8 +25,9 @@ type Member struct {
 	// cluster and should come from the server (for example a replica or
 	// instance name), not from the collector configuration.
 	ID string
-	// Endpoint is where the member is reached. When it changes, the member's
-	// scrapers are stopped and created again.
+	// Endpoint is where the member is reached. When it changes, scrapers for the
+	// new endpoint are started, and the old ones are stopped once the new ones
+	// are running. Until then the old ones keep running.
 	Endpoint string
 }
 
