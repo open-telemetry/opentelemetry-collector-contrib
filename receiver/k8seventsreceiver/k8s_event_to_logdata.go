@@ -79,8 +79,8 @@ func k8sEventToLogData(logger *zap.Logger, ev *eventsv1.Event, version string) p
 	attrs.PutStr("k8s.event.start_time", ev.CreationTimestamp.String())
 	attrs.PutStr("k8s.event.name", ev.Name)
 	attrs.PutStr("k8s.event.uid", string(ev.UID))
-	attrs.PutStr("k8s.event.reporting_controller", ev.ReportingController)
-	attrs.PutStr("k8s.event.reporting_instance", ev.ReportingInstance)
+	attrs.PutStr("k8s.event.reporting_controller", getReportingController(ev))
+	attrs.PutStr("k8s.event.reporting_instance", getReportingInstance(ev))
 
 	// For series events, use series.count; fall back to deprecatedCount for events
 	// created by the legacy core/v1 recorder (e.g. kubelet).
@@ -108,4 +108,22 @@ func getEventTimestamp(ev *eventsv1.Event) time.Time {
 		return ev.DeprecatedLastTimestamp.Time
 	}
 	return ev.DeprecatedFirstTimestamp.Time
+}
+
+// getReportingController returns reportingController, falling back to
+// deprecatedSource.component for events from legacy core/v1 emitters.
+func getReportingController(ev *eventsv1.Event) string {
+	if ev.ReportingController != "" {
+		return ev.ReportingController
+	}
+	return ev.DeprecatedSource.Component
+}
+
+// getReportingInstance returns reportingInstance, falling back to
+// deprecatedSource.host for events from legacy core/v1 emitters.
+func getReportingInstance(ev *eventsv1.Event) string {
+	if ev.ReportingInstance != "" {
+		return ev.ReportingInstance
+	}
+	return ev.DeprecatedSource.Host
 }
