@@ -5,7 +5,6 @@ package sqlserverreceiver // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
@@ -17,19 +16,11 @@ import (
 )
 
 // QueryTimeoutConfig holds the limit for one run of a query. Each query-running
-// sub-config embeds it, so the key and its check are defined in one place.
+// sub-config embeds it.
 type QueryTimeoutConfig struct {
 	// QueryTimeout bounds one run of the query. Zero means no timeout.
 	QueryTimeout time.Duration `mapstructure:"query_timeout"`
 	_            struct{}
-}
-
-// validate rejects a negative limit. key is the config path reported in the error.
-func (q QueryTimeoutConfig) validate(key string) error {
-	if q.QueryTimeout < 0 {
-		return fmt.Errorf("`%s` must not be negative", key)
-	}
-	return nil
 }
 
 type QuerySample struct {
@@ -208,24 +199,37 @@ func (cfg *Config) Validate() error {
 }
 
 func (cfg *Config) validateTimeouts() error {
+	var topLevel error
+	if cfg.QueryTimeout < 0 {
+		topLevel = errors.New("`query_timeout` must not be negative")
+	}
 	return errors.Join(
-		cfg.validate("query_timeout"),
+		topLevel,
 		cfg.QuerySample.validate(),
 		cfg.TopQueryCollection.validate(),
 		cfg.TopProcedureCollection.validate(),
 	)
 }
 
-func (q QuerySample) validate() error {
-	return q.QueryTimeoutConfig.validate("query_sample_collection.query_timeout")
+func (q *QuerySample) validate() error {
+	if q.QueryTimeout < 0 {
+		return errors.New("`query_sample_collection.query_timeout` must not be negative")
+	}
+	return nil
 }
 
-func (t TopQueryCollection) validate() error {
-	return t.QueryTimeoutConfig.validate("top_query_collection.query_timeout")
+func (t *TopQueryCollection) validate() error {
+	if t.QueryTimeout < 0 {
+		return errors.New("`top_query_collection.query_timeout` must not be negative")
+	}
+	return nil
 }
 
-func (t TopProcedureCollection) validate() error {
-	return t.QueryTimeoutConfig.validate("top_procedure_collection.query_timeout")
+func (t *TopProcedureCollection) validate() error {
+	if t.QueryTimeout < 0 {
+		return errors.New("`top_procedure_collection.query_timeout` must not be negative")
+	}
+	return nil
 }
 
 func (cfg *Config) validateConnectionPool() error {

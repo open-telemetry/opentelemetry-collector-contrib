@@ -38,7 +38,7 @@ $defs:
       - $ref: query_timeout_config
   query_timeout_config:
     description: QueryTimeoutConfig holds the limit for one run of a query. Each query-running
-      sub-config embeds it, so the key and its check are defined in one place.
+      sub-config embeds it.
     type: object
     properties:
       query_timeout:

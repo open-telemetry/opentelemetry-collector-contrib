@@ -6,7 +6,6 @@ package sqlserverreceiver
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -19,23 +18,19 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver/internal/metadata"
 )
 
-// sampleRunClient counts query runs and delegates each run to run.
+// sampleRunClient counts query runs and delegates each run to run. The scrapers call it from
+// one goroutine, so the counter needs no lock.
 type sampleRunClient struct {
-	mu    sync.Mutex
 	calls int
 	run   func(ctx context.Context) ([]sqlquery.StringMap, error)
 }
 
 func (c *sampleRunClient) QueryRows(ctx context.Context, _ ...any) ([]sqlquery.StringMap, error) {
-	c.mu.Lock()
 	c.calls++
-	c.mu.Unlock()
 	return c.run(ctx)
 }
 
 func (c *sampleRunClient) callCount() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	return c.calls
 }
 
