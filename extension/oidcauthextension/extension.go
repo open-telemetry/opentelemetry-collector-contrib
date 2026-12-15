@@ -109,6 +109,7 @@ var (
 	errUsernameNotString                 = errors.New("the username returned by the OIDC provider isn't a regular string")
 	errGroupsClaimNotFound               = errors.New("groups claim from the OIDC configuration not found on the token returned by the OIDC provider")
 	errNotAuthenticated                  = errors.New("authentication didn't succeed")
+	errNegativeHTTPTimeout               = errors.New("http_timeout must not be negative")
 	errNoSupportedKeys                   = errors.New("file contains no supported keys (supported types are RSA, ECDSA, and ED25519)")
 )
 
@@ -126,8 +127,9 @@ func newExtension(cfg *Config, logger *zap.Logger) extension.Extension {
 
 func (e *oidcExtension) Start(ctx context.Context, _ component.Host) error {
 	var errs error
-	for _, providerCfg := range e.cfg.getProviderConfigs() {
-		errs = multierr.Append(errs, e.processProviderConfig(ctx, providerCfg))
+	providerConfigs := e.cfg.getProviderConfigs()
+	for i := range providerConfigs {
+		errs = multierr.Append(errs, e.processProviderConfig(ctx, providerConfigs[i]))
 	}
 	if errs != nil {
 		return fmt.Errorf("failed to get configuration from at least one configured auth server: %w", errs)
@@ -301,16 +303,21 @@ func (e *oidcExtension) processProviderConfig(ctx context.Context, p ProviderCfg
 		return nil
 	}
 
+	httpTimeout := p.HTTPTimeout
+	if httpTimeout == 0 {
+		httpTimeout = defaultHTTPTimeout
+	}
+
 	pc.transport = &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
-			Timeout:   5 * time.Second,
+			Timeout:   httpTimeout,
 			KeepAlive: 10 * time.Second,
 		}).DialContext,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          100,
 		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   5 * time.Second,
+		TLSHandshakeTimeout:   httpTimeout,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 
@@ -328,7 +335,7 @@ func (e *oidcExtension) processProviderConfig(ctx context.Context, p ProviderCfg
 	}
 
 	pc.client = &http.Client{
-		Timeout:   5 * time.Second,
+		Timeout:   httpTimeout,
 		Transport: pc.transport,
 	}
 	oidcContext := oidc.ClientContext(ctx, pc.client)
