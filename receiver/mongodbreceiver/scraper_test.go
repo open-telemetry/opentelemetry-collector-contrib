@@ -138,6 +138,32 @@ func TestDeriveOperationState(t *testing.T) {
 	}
 }
 
+func TestScraperShutdownIsBounded(t *testing.T) {
+	s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), createDefaultConfig().(*Config))
+	s.disconnectTimeout = 100 * time.Millisecond
+	// Both servers stopped answering: ending their sessions blocks until the context ends.
+	hung := func(args mock.Arguments) { <-args.Get(0).(context.Context).Done() }
+	seed := &fakeClient{}
+	seed.On("Disconnect", mock.Anything).Run(hung).Return(context.DeadlineExceeded)
+	memberClient := &fakeClient{}
+	memberClient.On("Disconnect", mock.Anything).Run(hung).Return(context.DeadlineExceeded)
+	s.client = seed
+	s.members = []*member{{host: "mongo2:27017", client: memberClient}}
+
+	began := time.Now()
+	shutdownErr := make(chan error, 1)
+	go func() { shutdownErr <- s.shutdown(t.Context()) }() // no deadline
+	select {
+	case err := <-shutdownErr:
+		require.ErrorContains(t, err, context.DeadlineExceeded.Error())
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown waits for servers that do not answer")
+	}
+	require.Less(t, time.Since(began), 2*time.Second)
+	seed.AssertExpectations(t)
+	memberClient.AssertExpectations(t)
+}
+
 func TestScraperLifecycle(t *testing.T) {
 	f := NewFactory()
 	cfg := f.CreateDefaultConfig().(*Config)

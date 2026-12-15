@@ -86,10 +86,10 @@ The following settings are optional:
 - `collection_interval`: (default = `1m`): This receiver collects metrics on an interval. This value must be a string readable by Golang's [time.ParseDuration](https://pkg.go.dev/time#ParseDuration). Valid time units are `ns`, `us` (or `µs`), `ms`, `s`, `m`, `h`.
 - `initial_delay` (default = `1s`): defines how long this receiver waits before starting.
 - `replica_set`: The replica set name, when the deployment is a replica set.
-- `timeout`: (default = `1m`) The timeout of running commands against mongo.
+- `timeout`: (default = `1m`) The timeout of running commands against mongo. When set, it also bounds each scrape.
 - `tls`: TLS control. [By default, insecure settings are rejected and certificate verification is on](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md).
 - `direct_connection`: If true, the receiver connects only to the configured host and does not discover other replica set members. Use it when you configure one receiver per member; it cannot be combined with the `mongodb+srv` scheme.
-- `cluster_discovery`: (experimental) Collect metrics from every replica set member. See [Per-member metrics](#per-member-metrics-cluster_discovery).
+- `cluster_discovery`: (experimental) Collect metrics from every replica set member. Cannot be combined with `direct_connection`. See [Per-member metrics](#per-member-metrics-cluster_discovery).
   - `enabled`: (default = `false`)
   - `refresh_interval`: (default = `1m`) How often the member list is read again.
 - `query_sample_collection`: Additional configuration for query sample collection (`db.server.query_sample` event):
@@ -138,15 +138,28 @@ whichever member is primary. An election changes no connection.
 
 The member list is read again every `refresh_interval`: members added to the set are scraped from the
 next refresh, removed members are dropped, and the current members are kept when the list cannot be
-read. When `timeout` is not set, each member's scrapes are bounded by `collection_interval`, so a
-member that stops answering does not block its later scrapes. Only metrics are collected per member;
-logs and events keep the behavior described above.
+read. Each member's scrapes are bounded by `timeout` when you set it, and by `collection_interval`
+otherwise, so a member that stops answering does not block its later scrapes. Only metrics are
+collected per member; logs and events keep the behavior described above.
+
+List two or three members as hosts. The member list is read through them, so with a single host that
+is down when the collector starts, no member is monitored until that host answers again.
+
+Hidden members, including delayed members, which are usually hidden, are not discovered, because
+`hello` does not report them; the primary still reports their replication lag. With a `mongos` as the
+host, the shards of a sharded cluster are not discovered: only the `mongos` is monitored, and the
+receiver logs a warning.
+
+`cluster_discovery` cannot be combined with `direct_connection`, which reaches the configured host
+only. It also needs the `service.instance.id` resource attribute, or both `server.address` and
+`server.port`, to tell the members apart; the receiver rejects a configuration that disables them.
 
 ```yaml
 receivers:
   mongodb:
     hosts:
       - endpoint: mongo1.example.com:27017
+      - endpoint: mongo2.example.com:27017
     replica_set: rs0
     collection_interval: 10s
     cluster_discovery:
@@ -411,6 +424,11 @@ every other member's replication progress.
 `mongodb.replica_set.member.count` describes the whole replica set, so every scraped member reports
 the same value. Do not sum it across members. With `cluster_discovery`, only the primary reports it,
 or every member while no member is primary.
+
+With `cluster_discovery`, every member also reports its own copy of the data, so storage and database
+metrics such as `mongodb.data.size`, `mongodb.storage.size`, `mongodb.object.count`,
+`mongodb.collection.count` and `mongodb.index.size` describe that member's copy. Do not sum them
+across members either.
 
 Details about the metrics produced by this receiver can be found in [metadata.yaml](./metadata.yaml)
 

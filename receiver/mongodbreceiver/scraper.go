@@ -119,6 +119,9 @@ type mongodbScraper struct {
 	// collectorHostName stands in for a loopback server address. It is empty when the host name
 	// could not be determined, in which case the address is reported as the server gave it.
 	collectorHostName string
+
+	// disconnectTimeout bounds shutdown (see defaultDisconnectTimeout).
+	disconnectTimeout time.Duration
 }
 
 func newMongodbScraper(settings receiver.Settings, config *Config) *mongodbScraper {
@@ -136,6 +139,7 @@ func newMongodbScraper(settings receiver.Settings, config *Config) *mongodbScrap
 		prevFlushCount:     0,
 		obfuscator:         newObfuscator(),
 		collectorHostName:  resolveCollectorHostName(settings.Logger),
+		disconnectTimeout:  defaultDisconnectTimeout,
 	}
 }
 
@@ -210,7 +214,16 @@ func (s *mongodbScraper) recordMemberHealth(m *member, err error) {
 	}
 }
 
+// defaultDisconnectTimeout bounds how long shutdown waits to disconnect. Ending
+// the sessions is best effort: the server expires idle sessions on its own, and
+// the driver closes connections still in use when the context ends, so giving
+// up leaks nothing. Without it, a server that stopped answering holds up the
+// collector's shutdown until the driver times out.
+const defaultDisconnectTimeout = 3 * time.Second
+
 func (s *mongodbScraper) shutdown(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, s.disconnectTimeout)
+	defer cancel()
 	var errs []error
 
 	if s.client != nil {
@@ -1176,18 +1189,37 @@ var errNoReplicaSetConfig = errors.New("node reports a replica set but no usable
 // data and hidden members are not advertised, so neither is returned. A standalone server or a
 // mongos reports no set name and has no members to discover.
 func (s *mongodbScraper) findMemberHosts(ctx context.Context) ([]string, error) {
+	rs, err := s.findReplicaSet(ctx)
+	return rs.hosts, err
+}
+
+// replicaSet is the replica set that hello reports for the client's server.
+type replicaSet struct {
+	// name is the replica set's name, empty when the server is not in a replica set.
+	name string
+	// hosts are the data-bearing members (see findMemberHosts).
+	hosts []string
+	// mongos reports that the server is a mongos router of a sharded cluster.
+	mongos bool
+}
+
+// findReplicaSet reads the replica set of the client's server and its members with hello; see
+// findMemberHosts.
+func (s *mongodbScraper) findReplicaSet(ctx context.Context) (replicaSet, error) {
 	result, err := s.client.RunCommand(ctx, adminDatabase, bson.M{"hello": 1})
 	if err != nil {
-		return nil, fmt.Errorf("failed to run hello: %w", err)
+		return replicaSet{}, fmt.Errorf("failed to run hello: %w", err)
 	}
-	if _, ok := result["setName"]; !ok {
-		return nil, nil
+	setName, _ := result["setName"].(string)
+	if setName == "" {
+		msg, _ := result["msg"].(string)
+		return replicaSet{mongos: msg == "isdbgrid"}, nil
 	}
 
 	self, _ := result["me"].(string)
 	electable, ok := result["hosts"].(bson.A)
 	if self == "" || !ok || len(electable) == 0 {
-		return nil, errNoReplicaSetConfig
+		return replicaSet{name: setName}, errNoReplicaSetConfig
 	}
 
 	var hosts []string
@@ -1209,5 +1241,5 @@ func (s *mongodbScraper) findMemberHosts(ctx context.Context) ([]string, error) 
 			add(host)
 		}
 	}
-	return hosts, nil
+	return replicaSet{name: setName, hosts: hosts}, nil
 }

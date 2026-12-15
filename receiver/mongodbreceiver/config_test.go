@@ -592,3 +592,54 @@ func TestClientOptionsTLSLoadError(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateClusterDiscoveryConfig(t *testing.T) {
+	for name, tc := range map[string]struct {
+		modify  func(*Config)
+		wantErr string
+	}{
+		"defaults": {modify: func(*Config) {}},
+		"direct_connection": {
+			modify:  func(c *Config) { c.DirectConnection = true },
+			wantErr: "cluster_discovery cannot be combined with direct_connection",
+		},
+		"no identity attributes": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServerAddress.Enabled, ra.ServerPort.Enabled, ra.ServiceInstanceID.Enabled = false, false, false
+			},
+			wantErr: "to tell the members apart",
+		},
+		"server.address without server.port": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServerPort.Enabled, ra.ServiceInstanceID.Enabled = false, false
+			},
+			wantErr: "to tell the members apart",
+		},
+		"service.instance.id alone": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServerAddress.Enabled, ra.ServerPort.Enabled = false, false
+			},
+		},
+		"server.address and server.port": {
+			modify: func(c *Config) { c.MetricsBuilderConfig.ResourceAttributes.ServiceInstanceID.Enabled = false },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "seed:27017"}}
+			cfg.ClusterDiscovery.Enabled = true
+			tc.modify(cfg)
+			if tc.wantErr == "" {
+				require.NoError(t, cfg.Validate())
+				return
+			}
+			require.ErrorContains(t, cfg.Validate(), tc.wantErr)
+
+			cfg.ClusterDiscovery.Enabled = false
+			require.NoError(t, cfg.Validate(), "only checked when cluster_discovery is enabled")
+		})
+	}
+}

@@ -13,6 +13,9 @@ import (
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/clusterscraper"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/mongodbreceiver/internal/metadata"
@@ -49,6 +52,7 @@ func TestClusterDiscoveryListsReplicaSetMembers(t *testing.T) {
 		{ID: "mongo3:27017", Endpoint: "mongo3:27017"},
 		{ID: "mongo4:27017", Endpoint: "mongo4:27017"},
 	}, members)
+	require.Equal(t, "rs0", cd.replicaSetName(), "the members' Ready checks expect the set discovery found")
 }
 
 func TestClusterDiscoveryStandaloneIsItsOwnMember(t *testing.T) {
@@ -57,6 +61,21 @@ func TestClusterDiscoveryStandaloneIsItsOwnMember(t *testing.T) {
 	members, err := cd.discover(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, []clusterscraper.Member{{ID: "seed:27017", Endpoint: "seed:27017"}}, members)
+	require.Empty(t, cd.replicaSetName())
+}
+
+func TestClusterDiscoveryWarnsAboutAMongosSeedOnce(t *testing.T) {
+	cd := newTestClusterDiscovery(t, bson.M{"isWritablePrimary": true, "msg": "isdbgrid"}, nil)
+	core, logs := observer.New(zapcore.WarnLevel)
+	cd.params.Logger = zap.New(core)
+
+	for range 3 {
+		members, err := cd.discover(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, []clusterscraper.Member{{ID: "seed:27017", Endpoint: "seed:27017"}}, members,
+			"only the mongos itself is monitored")
+	}
+	require.Equal(t, 1, logs.FilterMessageSnippet("is a mongos").Len(), "warned about once, not at every refresh")
 }
 
 func TestClusterDiscoveryFails(t *testing.T) {
@@ -93,22 +112,27 @@ func TestClusterDiscoveryMemberScrapers(t *testing.T) {
 
 func TestCheckMember(t *testing.T) {
 	for name, tc := range map[string]struct {
+		setName  string // the replica set discovery found
 		hello    bson.M
 		helloErr error
 		wantErr  string
 	}{
-		"same member":    {hello: bson.M{"setName": "rs0", "me": "Mongo1:27017"}},
-		"another member": {hello: bson.M{"setName": "rs0", "me": "mongo2:27017"}, wantErr: `endpoint reaches member "mongo2:27017", not "mongo1:27017"`},
-		"no me":          {hello: bson.M{"setName": "rs0"}, wantErr: `endpoint reaches member "", not "mongo1:27017"`},
-		"standalone":     {hello: bson.M{"isWritablePrimary": true}},
-		"unreachable":    {helloErr: errors.New("server selection timeout"), wantErr: "server selection timeout"},
+		"same member":    {setName: "rs0", hello: bson.M{"setName": "rs0", "me": "Mongo1:27017"}},
+		"another member": {setName: "rs0", hello: bson.M{"setName": "rs0", "me": "mongo2:27017"}, wantErr: `endpoint reaches member "mongo2:27017", not "mongo1:27017"`},
+		"no me":          {setName: "rs0", hello: bson.M{"setName": "rs0"}, wantErr: `endpoint reaches member "", not "mongo1:27017"`},
+		"another set":    {setName: "rs0", hello: bson.M{"setName": "rs1", "me": "mongo1:27017"}, wantErr: `endpoint reaches a member of replica set "rs1", not "rs0"`},
+		// A member restarted without --replSet on the same port.
+		"not in a set":     {setName: "rs0", hello: bson.M{"isWritablePrimary": true}, wantErr: `endpoint reaches a server that is not in replica set "rs0"`},
+		"standalone seed":  {hello: bson.M{"isWritablePrimary": true}},
+		"seed set started": {hello: bson.M{"setName": "rs0", "me": "mongo1:27017"}},
+		"unreachable":      {setName: "rs0", helloErr: errors.New("server selection timeout"), wantErr: "server selection timeout"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), createDefaultConfig().(*Config))
 			fc := &fakeClient{}
 			fc.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).Return(tc.hello, tc.helloErr)
 			s.client = fc
-			err := s.checkMember(t.Context(), "mongo1:27017")
+			err := s.checkMember(t.Context(), "mongo1:27017", tc.setName)
 			if tc.wantErr == "" {
 				require.NoError(t, err)
 				return

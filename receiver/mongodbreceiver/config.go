@@ -124,8 +124,23 @@ func (c *Config) Validate() error {
 			err = multierr.Append(err, errors.New("top_query_collection.query_plan_cache_ttl must be greater than 0"))
 		}
 	}
-	if c.ClusterDiscovery.Enabled && c.ClusterDiscovery.RefreshInterval <= 0 {
-		err = multierr.Append(err, errors.New("cluster_discovery.refresh_interval must be greater than 0"))
+	if c.ClusterDiscovery.Enabled {
+		if c.ClusterDiscovery.RefreshInterval <= 0 {
+			err = multierr.Append(err, errors.New("cluster_discovery.refresh_interval must be greater than 0"))
+		}
+		// direct_connection reaches the configured host only, while discovery
+		// scrapes every member it finds: together, each of several receivers set
+		// up per member would scrape the whole set.
+		if c.DirectConnection {
+			err = multierr.Append(err, errors.New("cluster_discovery cannot be combined with direct_connection"))
+		}
+		// The members' data can only be told apart by these resource attributes.
+		// server.address alone is not enough: two members can share a host.
+		ra := c.MetricsBuilderConfig.ResourceAttributes
+		if !ra.ServiceInstanceID.Enabled && (!ra.ServerAddress.Enabled || !ra.ServerPort.Enabled) {
+			err = multierr.Append(err, errors.New("cluster_discovery needs the service.instance.id resource attribute, "+
+				"or server.address and server.port, to tell the members apart"))
+		}
 	}
 
 	return err

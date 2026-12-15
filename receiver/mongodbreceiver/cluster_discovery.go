@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.opentelemetry.io/collector/component"
@@ -60,6 +62,19 @@ type clusterDiscovery struct {
 	params receiver.Settings
 	cfg    *Config
 	seed   *mongodbScraper
+
+	// setName is the replica set the last discovery found, empty when the seed
+	// is not in one. Each member's Ready check expects that set.
+	mu      sync.Mutex
+	setName string
+	// warnedMongos records that a mongos seed was warned about.
+	warnedMongos atomic.Bool
+}
+
+func (cd *clusterDiscovery) replicaSetName() string {
+	cd.mu.Lock()
+	defer cd.mu.Unlock()
+	return cd.setName
 }
 
 // discover lists the data-bearing members as hello reports them. A server that is not
@@ -68,11 +83,19 @@ func (cd *clusterDiscovery) discover(ctx context.Context) ([]clusterscraper.Memb
 	if cd.seed.client == nil {
 		return nil, errors.New("seed client not started")
 	}
-	hosts, err := cd.seed.findMemberHosts(ctx)
+	rs, err := cd.seed.findReplicaSet(ctx)
 	if err != nil {
 		return nil, err
 	}
+	cd.mu.Lock()
+	cd.setName = rs.name
+	cd.mu.Unlock()
+	hosts := rs.hosts
 	if len(hosts) == 0 {
+		if rs.mongos && !cd.warnedMongos.Swap(true) {
+			cd.params.Logger.Warn("The configured host is a mongos: cluster_discovery does not discover the " +
+				"shards of a sharded cluster, so only the mongos is monitored")
+		}
 		hosts = cd.cfg.hostlist()[:1]
 	}
 	members := make([]clusterscraper.Member, 0, len(hosts))
@@ -92,6 +115,7 @@ func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.M
 
 	params := cd.params
 	params.Logger = cd.params.Logger.With(zap.String("member", m.ID))
+	setName := cd.replicaSetName()
 	ms := newMongodbScraper(params, &memberCfg)
 	ms.memberConnection = true
 	s, err := scraper.NewMetrics(ms.scrape, scraper.WithStart(ms.start), scraper.WithShutdown(ms.shutdown))
@@ -101,15 +125,17 @@ func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.M
 	return clusterscraper.MemberScrapers[scraper.Metrics]{
 		Type:     metadata.Type,
 		Scrapers: []scraper.Metrics{s},
-		Ready:    func(ctx context.Context) error { return ms.checkMember(ctx, m.ID) },
+		Ready:    func(ctx context.Context) error { return ms.checkMember(ctx, m.ID, setName) },
 	}, nil
 }
 
 // checkMember confirms that the scraper's client reaches the member discovery
-// named. Connecting a client does not reach the server, so without this an
-// unreachable endpoint, or one that reaches another member, would look like a
-// member that started.
-func (s *mongodbScraper) checkMember(ctx context.Context, memberID string) error {
+// named, in the replica set setName that discovery found. Connecting a client
+// does not reach the server, so without this an unreachable endpoint, or one
+// that reaches another member or another server, would look like a member that
+// started. An empty setName means discovery found no replica set: the seed is
+// its own and only member.
+func (s *mongodbScraper) checkMember(ctx context.Context, memberID, setName string) error {
 	if s.client == nil {
 		return errors.New("client not started")
 	}
@@ -117,8 +143,15 @@ func (s *mongodbScraper) checkMember(ctx context.Context, memberID string) error
 	if err != nil {
 		return fmt.Errorf("failed to run hello: %w", err)
 	}
-	if _, ok := result["setName"]; !ok {
-		return nil // a server outside a replica set is its own and only member
+	if setName == "" {
+		return nil
+	}
+	gotSet, _ := result["setName"].(string)
+	if gotSet != setName {
+		if gotSet == "" {
+			return fmt.Errorf("endpoint reaches a server that is not in replica set %q", setName)
+		}
+		return fmt.Errorf("endpoint reaches a member of replica set %q, not %q", gotSet, setName)
 	}
 	if self, _ := result["me"].(string); !strings.EqualFold(self, memberID) {
 		return fmt.Errorf("endpoint reaches member %q, not %q", self, memberID)
