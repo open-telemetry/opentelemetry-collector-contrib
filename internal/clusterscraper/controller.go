@@ -13,7 +13,10 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/scraper"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
 	"go.uber.org/zap"
 )
@@ -25,19 +28,84 @@ import (
 //
 // When cfg.Timeout is 0, each member's scrapes get a deadline equal to
 // cfg.CollectionInterval (see memberControllerConfig).
-func NewMetricsController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, next consumer.Metrics, s Settings) (receiver.Metrics, error) {
+func NewMetricsController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, next consumer.Metrics, s Settings[scraper.Metrics]) (receiver.Metrics, error) {
+	if err := s.validate(); err != nil {
+		return nil, err
+	}
 	memberCfg := memberControllerConfig(cfg)
-	return newController(cfg, set, s, func(mSet receiver.Settings, opts []scraperhelper.ControllerOption) (component.Component, error) {
-		return scraperhelper.NewMetricsController(memberCfg, mSet, next, opts...)
-	})
+	build := func(ctx context.Context, rm *runningMember, mSet receiver.Settings) error {
+		ms, err := s.MemberScrapers(ctx, rm.member)
+		rm.ready, rm.shutdown = ms.Ready, ms.Shutdown
+		if err != nil {
+			return err
+		}
+		if ms.Ready == nil {
+			return errors.New("MemberScrapers returned no Ready check")
+		}
+		opts := make([]scraperhelper.ControllerOption, 0, len(ms.Scrapers))
+		for _, sc := range ms.Scrapers {
+			wrapped, wrapErr := scraper.NewMetrics(func(ctx context.Context) (pmetric.Metrics, error) {
+				ctx, cancel := rm.scrapeContext(ctx)
+				defer cancel()
+				return sc.ScrapeMetrics(ctx)
+			}, scraper.WithStart(sc.Start), scraper.WithShutdown(sc.Shutdown))
+			if wrapErr != nil {
+				return wrapErr
+			}
+			opts = append(opts, scraperhelper.AddMetricsScraper(ms.Type, wrapped))
+		}
+		publish, err := consumer.NewMetrics(func(ctx context.Context, md pmetric.Metrics) error {
+			return rm.publish(func() error { return next.ConsumeMetrics(ctx, md) })
+		})
+		if err != nil {
+			return err
+		}
+		rm.ctl, err = scraperhelper.NewMetricsController(memberCfg, mSet, publish, opts...)
+		return err
+	}
+	return newController(cfg, set, s.DiscoverMembers, s.RefreshInterval, build), nil
 }
 
 // NewLogsController is the logs counterpart of NewMetricsController.
-func NewLogsController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, next consumer.Logs, s Settings) (receiver.Logs, error) {
+func NewLogsController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, next consumer.Logs, s Settings[scraper.Logs]) (receiver.Logs, error) {
+	if err := s.validate(); err != nil {
+		return nil, err
+	}
 	memberCfg := memberControllerConfig(cfg)
-	return newController(cfg, set, s, func(mSet receiver.Settings, opts []scraperhelper.ControllerOption) (component.Component, error) {
-		return scraperhelper.NewLogsController(memberCfg, mSet, next, opts...)
-	})
+	build := func(ctx context.Context, rm *runningMember, mSet receiver.Settings) error {
+		ms, err := s.MemberScrapers(ctx, rm.member)
+		rm.ready, rm.shutdown = ms.Ready, ms.Shutdown
+		if err != nil {
+			return err
+		}
+		if ms.Ready == nil {
+			return errors.New("MemberScrapers returned no Ready check")
+		}
+		opts := make([]scraperhelper.ControllerOption, 0, len(ms.Scrapers))
+		for _, sc := range ms.Scrapers {
+			wrapped, wrapErr := scraper.NewLogs(func(ctx context.Context) (plog.Logs, error) {
+				ctx, cancel := rm.scrapeContext(ctx)
+				defer cancel()
+				return sc.ScrapeLogs(ctx)
+			}, scraper.WithStart(sc.Start), scraper.WithShutdown(sc.Shutdown))
+			if wrapErr != nil {
+				return wrapErr
+			}
+			opts = append(opts, scraperhelper.AddFactoryWithConfig(scraper.NewFactory(ms.Type, nil,
+				scraper.WithLogs(func(context.Context, scraper.Settings, component.Config) (scraper.Logs, error) {
+					return wrapped, nil
+				}, component.StabilityLevelAlpha)), nil))
+		}
+		publish, err := consumer.NewLogs(func(ctx context.Context, ld plog.Logs) error {
+			return rm.publish(func() error { return next.ConsumeLogs(ctx, ld) })
+		})
+		if err != nil {
+			return err
+		}
+		rm.ctl, err = scraperhelper.NewLogsController(memberCfg, mSet, publish, opts...)
+		return err
+	}
+	return newController(cfg, set, s.DiscoverMembers, s.RefreshInterval, build), nil
 }
 
 // memberControllerConfig returns the controller config each member runs with.
@@ -53,15 +121,38 @@ func memberControllerConfig(cfg *scraperhelper.ControllerConfig) *scraperhelper.
 	return &memberCfg
 }
 
-type newMemberFunc func(receiver.Settings, []scraperhelper.ControllerOption) (component.Component, error)
+// buildMemberFunc sets up the scrapers of rm.member: it sets rm.ctl, rm.ready
+// and rm.shutdown. rm.shutdown is set even when it fails.
+type buildMemberFunc func(ctx context.Context, rm *runningMember, mSet receiver.Settings) error
 
 type runningMember struct {
 	member   Member
 	ctl      component.Component
+	ready    func(context.Context) error
 	shutdown component.ShutdownFunc
+	pub      *publication
+
+	// life ends when the member is stopped, and so do its scrapes in progress
+	// (see scrapeContext).
+	life   context.Context
+	retire context.CancelFunc
 }
 
+// scrapeContext returns a copy of a scrape's context that also ends when the
+// member is stopped. scraperhelper does not cancel a scrape in progress when it
+// shuts down; it waits for it to return.
+func (rm *runningMember) scrapeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return cancelWith(ctx, rm.life)
+}
+
+func (rm *runningMember) publish(consume func() error) error {
+	return rm.pub.publish(rm, consume)
+}
+
+// stop cancels the member's scrapes in progress, stops its scrapers and
+// releases what they share.
 func (rm *runningMember) stop(ctx context.Context) error {
+	rm.retire()
 	var errs []error
 	if rm.ctl != nil {
 		errs = append(errs, rm.ctl.Shutdown(ctx))
@@ -69,11 +160,38 @@ func (rm *runningMember) stop(ctx context.Context) error {
 	return errors.Join(append(errs, rm.shutdown.Shutdown(ctx))...)
 }
 
+// publication lets one of a member's controllers publish at a time, so the
+// member's series keep a single writer. A controller publishes only once it
+// owns the publication. When a member moves, ownership passes to the
+// replacement after its Ready check, and from then on the old controller's
+// data is dropped, including a scrape that was in flight; a batch that is
+// being published finishes before ownership passes.
+type publication struct {
+	mu    sync.RWMutex
+	owner *runningMember
+}
+
+func (p *publication) publish(rm *runningMember, consume func() error) error {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.owner != rm {
+		return nil // not ready yet, or replaced
+	}
+	return consume()
+}
+
+func (p *publication) handOff(rm *runningMember) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.owner = rm
+}
+
 type controller struct {
-	cfg       *scraperhelper.ControllerConfig
-	set       receiver.Settings
-	s         Settings
-	newMember newMemberFunc
+	cfg             *scraperhelper.ControllerConfig
+	set             receiver.Settings
+	discoverMembers DiscoverMembersFunc
+	refreshInterval time.Duration
+	build           buildMemberFunc
 
 	host    component.Host
 	mu      sync.Mutex
@@ -88,21 +206,19 @@ type controller struct {
 	stopLife context.CancelFunc
 }
 
-func newController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, s Settings, newMember newMemberFunc) (*controller, error) {
-	if err := s.validate(); err != nil {
-		return nil, err
-	}
+func newController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, discover DiscoverMembersFunc, refreshInterval time.Duration, build buildMemberFunc) *controller {
 	lifeCtx, stopLife := context.WithCancel(context.Background())
 	return &controller{
-		cfg:       cfg,
-		set:       set,
-		s:         s,
-		newMember: newMember,
-		members:   map[string]*runningMember{},
-		done:      make(chan struct{}),
-		lifeCtx:   lifeCtx,
-		stopLife:  stopLife,
-	}, nil
+		cfg:             cfg,
+		set:             set,
+		discoverMembers: discover,
+		refreshInterval: refreshInterval,
+		build:           build,
+		members:         map[string]*runningMember{},
+		done:            make(chan struct{}),
+		lifeCtx:         lifeCtx,
+		stopLife:        stopLife,
+	}
 }
 
 // Start discovers the members once, starts their scrapers and then refreshes
@@ -121,7 +237,7 @@ func (c *controller) Start(ctx context.Context, host component.Host) error {
 	loopCtx, cancelLoop := c.untilShutdown(context.WithoutCancel(ctx))
 	c.wg.Go(func() {
 		defer cancelLoop()
-		ticker := time.NewTicker(c.s.RefreshInterval)
+		ticker := time.NewTicker(c.refreshInterval)
 		defer ticker.Stop()
 		for {
 			select {
@@ -137,16 +253,22 @@ func (c *controller) Start(ctx context.Context, host component.Host) error {
 
 // untilShutdown returns a copy of ctx that Shutdown also cancels.
 func (c *controller) untilShutdown(ctx context.Context) (context.Context, context.CancelFunc) {
+	return cancelWith(ctx, c.lifeCtx)
+}
+
+// cancelWith returns a copy of ctx that is also canceled when other ends.
+func cancelWith(ctx, other context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(c.lifeCtx, cancel)
+	stop := context.AfterFunc(other, cancel)
 	return ctx, func() {
 		stop()
 		cancel()
 	}
 }
 
-// Shutdown stops the refresh loop, cancels a refresh in progress and stops
-// every member's scrapers.
+// Shutdown stops the refresh loop, cancels a refresh in progress and the
+// members' scrapes in progress, and stops every member's scrapers. A scrape
+// that ignores its context holds up Shutdown until it returns.
 func (c *controller) Shutdown(ctx context.Context) error {
 	select {
 	case <-c.done:
@@ -158,6 +280,9 @@ func (c *controller) Shutdown(ctx context.Context) error {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	for _, rm := range c.members {
+		rm.retire() // all at once, rather than one member at a time in stop
+	}
 	var errs []error
 	for id, rm := range c.members {
 		errs = append(errs, rm.stop(ctx))
@@ -170,8 +295,8 @@ func (c *controller) Shutdown(ctx context.Context) error {
 // configured timeout, but no longer than the refresh interval.
 func (c *controller) stepTimeout() time.Duration {
 	timeout := c.cfg.Timeout
-	if timeout <= 0 || timeout > c.s.RefreshInterval {
-		timeout = c.s.RefreshInterval
+	if timeout <= 0 || timeout > c.refreshInterval {
+		timeout = c.refreshInterval
 	}
 	return timeout
 }
@@ -179,22 +304,24 @@ func (c *controller) stepTimeout() time.Duration {
 func (c *controller) discover(ctx context.Context) ([]Member, error) {
 	dctx, cancel := context.WithTimeout(ctx, c.stepTimeout())
 	defer cancel()
-	return c.s.DiscoverMembers(dctx)
+	return c.discoverMembers(dctx)
 }
 
 // refresh compares the discovered members with the running ones: new members
 // are started, members that left are stopped and members whose endpoint changed
 // are replaced. If discovery fails or returns no usable member, the running
-// members are kept.
+// members are kept. If the list is incomplete (ErrIncompleteDiscovery), the
+// members it lists are started or replaced and no member is stopped.
 //
-// A replacement is started before the member it replaces is stopped. If it
-// fails to start, the member keeps running at its current endpoint and the
-// replacement is tried again at the next refresh. When it starts, both may
-// report once before the old one is stopped.
+// A replacement is started and checked with Ready before the member it
+// replaces is stopped, and it publishes only from then on (see publication).
+// If it fails to start or is not ready, the member keeps running at its
+// current endpoint and the replacement is tried again at the next refresh.
 func (c *controller) refresh(ctx context.Context) {
 	logger := c.set.Logger
 	members, err := c.discover(ctx)
-	if err != nil {
+	incomplete := errors.Is(err, ErrIncompleteDiscovery)
+	if err != nil && !incomplete {
 		logger.Warn("Cluster member discovery failed; keeping the current members", zap.Error(err))
 		return
 	}
@@ -212,8 +339,11 @@ func (c *controller) refresh(ctx context.Context) {
 	}
 	if len(found) == 0 {
 		logger.Warn("Cluster member discovery returned no usable members; keeping the current members",
-			zap.Int("returned", len(members)))
+			zap.Int("returned", len(members)), zap.Error(err))
 		return
+	}
+	if incomplete {
+		logger.Debug("Cluster member list is incomplete; keeping the members it does not list", zap.Error(err))
 	}
 
 	c.mu.Lock()
@@ -226,7 +356,7 @@ func (c *controller) refresh(ctx context.Context) {
 
 	var added, removed []string
 	for id, rm := range c.members {
-		if _, ok := found[id]; ok {
+		if _, ok := found[id]; ok || incomplete {
 			continue
 		}
 		c.stopMember(ctx, rm)
@@ -241,7 +371,11 @@ func (c *controller) refresh(ctx context.Context) {
 		if ctx.Err() != nil {
 			break // shutting down, or the start of the receiver was canceled
 		}
-		rm, err := c.startMember(ctx, m)
+		pub := &publication{}
+		if running {
+			pub = old.pub
+		}
+		rm, err := c.startMember(ctx, m, pub)
 		if err != nil {
 			if running {
 				logger.Warn("Failed to start the scrapers of a cluster member at its new endpoint; "+
@@ -254,6 +388,7 @@ func (c *controller) refresh(ctx context.Context) {
 			}
 			continue
 		}
+		pub.handOff(rm)
 		if running {
 			c.stopMember(ctx, old)
 			removed = append(removed, fmt.Sprintf("%s@%s", id, old.member.Endpoint))
@@ -277,35 +412,38 @@ func (c *controller) stopMember(ctx context.Context, rm *runningMember) {
 	}
 }
 
-// startMember sets up and starts the scrapers of one member. Setup and start
-// share a deadline of stepTimeout, so a member that does not answer cannot hold
-// up the members after it or Shutdown. scraperhelper does not keep the start
-// context for its scrapes, so the deadline does not apply to them.
-func (c *controller) startMember(ctx context.Context, m Member) (*runningMember, error) {
+// startMember sets up and starts the scrapers of one member and checks that it
+// is ready. Setup, start and the check share a deadline of stepTimeout, so a
+// member that does not answer cannot hold up the members after it or Shutdown.
+// scraperhelper does not keep the start context for its scrapes, so the
+// deadline does not apply to them. The member does not publish until pub is
+// handed off to it.
+func (c *controller) startMember(ctx context.Context, m Member, pub *publication) (*runningMember, error) {
 	sctx, cancel := context.WithTimeout(ctx, c.stepTimeout())
 	defer cancel()
 
-	opts, shutdown, err := c.s.MemberScrapers(sctx, m)
-	if err != nil {
-		return nil, errors.Join(err, c.cleanup(ctx, shutdown.Shutdown))
-	}
+	life, retire := context.WithCancel(context.Background())
+	rm := &runningMember{member: m, pub: pub, life: life, retire: retire}
 	mSet := c.set
 	mSet.Logger = c.set.Logger.With(zap.String("member", m.ID))
-	ctl, err := c.newMember(mSet, opts)
-	if err != nil {
-		return nil, errors.Join(err, c.cleanup(ctx, shutdown.Shutdown))
-	}
-	rm := &runningMember{member: m, ctl: ctl, shutdown: shutdown}
-	if err := ctl.Start(sctx, c.host); err != nil {
+	if err := c.build(sctx, rm, mSet); err != nil {
 		return nil, errors.Join(err, c.cleanup(ctx, rm.stop))
+	}
+	if err := rm.ctl.Start(sctx, c.host); err != nil {
+		return nil, errors.Join(err, c.cleanup(ctx, rm.stop))
+	}
+	if err := rm.ready(sctx); err != nil {
+		return nil, errors.Join(fmt.Errorf("member is not ready: %w", err), c.cleanup(ctx, rm.stop))
 	}
 	return rm, nil
 }
 
 // cleanup runs stop, which releases a member's scrapers, with a context that
 // Shutdown does not cancel, so the member's connections are still released if
-// Shutdown starts meanwhile. The context ends after stepTimeout, so a member that
-// does not stop cannot hold up the refresh, and Shutdown, for longer than that.
+// Shutdown starts meanwhile. The context ends after stepTimeout. Stopping also
+// cancels the member's scrapes in progress, but scraperhelper waits for a
+// scrape to return before it stops the scrapers, so a scrape that ignores its
+// context holds up the refresh, and Shutdown, until it returns.
 func (c *controller) cleanup(ctx context.Context, stop func(context.Context) error) error {
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.stepTimeout())
 	defer cancel()
