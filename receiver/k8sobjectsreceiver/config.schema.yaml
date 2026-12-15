@@ -37,6 +37,11 @@ $defs:
         type: string
 type: object
 properties:
+  cache_sync_parallelism:
+    description: CacheSyncParallelism is how many objects start and wait for their
+      informer cache to sync at the same time. 1 starts them one after another; 0
+      is treated as 1.
+    type: integer
   cache_sync_timeout:
     type: string
     format: duration
