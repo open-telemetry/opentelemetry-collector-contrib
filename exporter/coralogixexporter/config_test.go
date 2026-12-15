@@ -4,6 +4,7 @@
 package coralogixexporter // import "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/coralogixexporter"
 
 import (
+	"maps"
 	"path/filepath"
 	"testing"
 	"time"
@@ -816,9 +817,7 @@ func TestDomainEndpointResolver(t *testing.T) {
 			"application_name": "test-app",
 			"subsystem_name":   "test-sub",
 		}
-		for k, v := range extra {
-			cfg[k] = v
-		}
+		maps.Copy(cfg, extra)
 		return cfg
 	}
 
