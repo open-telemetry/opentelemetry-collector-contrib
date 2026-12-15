@@ -168,6 +168,8 @@ func (s *MongoDBAtlasClient) Shutdown() error {
 	return s.roundTripper.Shutdown()
 }
 
+var errEmptyResponse = errors.New("empty response from MongoDB Atlas API")
+
 // Check both the returned error and the status of the HTTP response
 func checkMongoDBClientErr(err error, response *mongodbatlas.Response) error {
 	if err != nil {
@@ -222,6 +224,9 @@ func (s *MongoDBAtlasClient) getOrganizationsPage(
 	if err != nil {
 		return nil, false, fmt.Errorf("error in retrieving organizations: %w", err)
 	}
+	if orgs == nil {
+		return nil, false, errEmptyResponse
+	}
 	return orgs.Results, hasNext(orgs.Links), nil
 }
 
@@ -231,6 +236,9 @@ func (s *MongoDBAtlasClient) GetOrganization(ctx context.Context, orgID string) 
 	err = checkMongoDBClientErr(err, response)
 	if err != nil {
 		return nil, fmt.Errorf("error retrieving project page: %w", err)
+	}
+	if org == nil {
+		return nil, errEmptyResponse
 	}
 	return org, nil
 }
@@ -264,6 +272,9 @@ func (s *MongoDBAtlasClient) GetProject(ctx context.Context, projectName string)
 	if err != nil {
 		return nil, fmt.Errorf("error retrieving project page: %w", err)
 	}
+	if project == nil {
+		return nil, errEmptyResponse
+	}
 	return project, nil
 }
 
@@ -282,6 +293,9 @@ func (s *MongoDBAtlasClient) getProjectsPage(
 	err = checkMongoDBClientErr(err, response)
 	if err != nil {
 		return nil, false, fmt.Errorf("error retrieving project page: %w", err)
+	}
+	if projects == nil {
+		return nil, false, errEmptyResponse
 	}
 	return projects.Results, hasNext(projects.Links), nil
 }
@@ -331,6 +345,9 @@ func (s *MongoDBAtlasClient) getProcessDatabasesPage(
 	err = checkMongoDBClientErr(err, response)
 	if err != nil {
 		return nil, false, err
+	}
+	if databases == nil {
+		return nil, false, errEmptyResponse
 	}
 	return databases.Results, hasNext(databases.Links), nil
 }
@@ -421,6 +438,9 @@ func (s *MongoDBAtlasClient) getProcessMeasurementsPage(
 	if err != nil {
 		return nil, false, err
 	}
+	if measurements == nil {
+		return nil, false, errEmptyResponse
+	}
 	return measurements.Measurements, hasNext(measurements.Links), nil
 }
 
@@ -490,6 +510,9 @@ func (s *MongoDBAtlasClient) getProcessDatabaseMeasurementsPage(
 	if err != nil {
 		return nil, false, err
 	}
+	if measurements == nil {
+		return nil, false, errEmptyResponse
+	}
 	return measurements.Measurements, hasNext(measurements.Links), nil
 }
 
@@ -534,6 +557,9 @@ func (s *MongoDBAtlasClient) getProcessDisksPage(
 	err = checkMongoDBClientErr(err, result)
 	if err != nil {
 		return nil, false, err
+	}
+	if disks == nil {
+		return nil, false, errEmptyResponse
 	}
 	return disks.Results, hasNext(disks.Links), nil
 }
@@ -604,6 +630,9 @@ func (s *MongoDBAtlasClient) processDiskMeasurementsPage(
 	if err != nil {
 		return nil, false, err
 	}
+	if measurements == nil {
+		return nil, false, errEmptyResponse
+	}
 	return measurements.Measurements, hasNext(measurements.Links), nil
 }
 
@@ -653,6 +682,9 @@ func (s *MongoDBAtlasClient) GetAlerts(ctx context.Context, groupID string, opts
 	if err != nil {
 		return nil, false, err
 	}
+	if alerts == nil {
+		return nil, false, errEmptyResponse
+	}
 	return alerts.Results, hasNext(response.Links), nil
 }
 
@@ -692,6 +724,9 @@ func (s *MongoDBAtlasClient) GetProjectEvents(ctx context.Context, groupID strin
 	if err != nil {
 		return nil, false, err
 	}
+	if events == nil {
+		return nil, false, errEmptyResponse
+	}
 	return events.Results, hasNext(response.Links), nil
 }
 
@@ -715,6 +750,9 @@ func (s *MongoDBAtlasClient) GetOrganizationEvents(ctx context.Context, orgID st
 	err = checkMongoDBClientErr(err, response)
 	if err != nil {
 		return nil, false, err
+	}
+	if events == nil {
+		return nil, false, errEmptyResponse
 	}
 	return events.Results, hasNext(response.Links), nil
 }
@@ -750,6 +788,9 @@ func (s *MongoDBAtlasClient) GetAccessLogs(ctx context.Context, groupID, cluster
 	err = checkMongoDBClientErr(err, response)
 	if err != nil {
 		return nil, err
+	}
+	if accessLogs == nil {
+		return nil, errEmptyResponse
 	}
 	return accessLogs.AccessLogs, nil
 }
