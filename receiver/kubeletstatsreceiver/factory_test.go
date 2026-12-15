@@ -122,14 +122,27 @@ func TestCreateMetricsInstrumentsKubeletRequests(t *testing.T) {
 			}
 		}
 		require.NotEmpty(c, scrapeSpans)
-		var parented int
+		// Group client span names by their parent scrape span, so both
+		// endpoints must be covered within the same scrape.
+		perScrape := map[trace.SpanID]map[string]bool{}
 		for _, s := range clientSpans {
-			if scrapeSpans[s.Parent().SpanID()] {
-				parented++
+			parent := s.Parent().SpanID()
+			if !scrapeSpans[parent] {
+				continue
+			}
+			if perScrape[parent] == nil {
+				perScrape[parent] = map[string]bool{}
+			}
+			perScrape[parent][s.Name()] = true
+		}
+		var covered bool
+		for _, names := range perScrape {
+			if names["GET /stats/summary"] && names["GET /pods"] {
+				covered = true
+				break
 			}
 		}
-		// One /stats/summary and one /pods request per scrape.
-		assert.GreaterOrEqual(c, parented, 2)
+		assert.True(c, covered, "expected a scrape span parenting both GET /stats/summary and GET /pods client spans")
 	}, 5*time.Second, 10*time.Millisecond)
 
 	var rm metricdata.ResourceMetrics

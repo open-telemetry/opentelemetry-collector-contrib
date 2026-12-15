@@ -70,10 +70,21 @@ func (o clientProviderOptions) instrument(rt http.RoundTripper) http.RoundTrippe
 	return otelhttp.NewTransport(rt,
 		otelhttp.WithTracerProvider(o.telemetry.TracerProvider),
 		otelhttp.WithMeterProvider(o.telemetry.MeterProvider),
-		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
-			return r.Method + " " + r.URL.Path
-		}),
+		otelhttp.WithSpanNameFormatter(spanName),
 	)
+}
+
+// requestPathKey carries the kubelet-relative request path (for example
+// "/pods") in the request context, so span names stay low-cardinality even
+// when the request goes through the API server proxy
+// (/api/v1/nodes/<node>/proxy/...).
+type requestPathKey struct{}
+
+func spanName(_ string, r *http.Request) string {
+	if p, ok := r.Context().Value(requestPathKey{}).(string); ok {
+		return r.Method + " " + p
+	}
+	return r.Method + " " + r.URL.Path
 }
 
 func NewClientProvider(endpoint string, cfg *ClientConfig, logger *zap.Logger, opts ...ClientProviderOption) (ClientProvider, error) {
@@ -367,6 +378,7 @@ func (c *clientImpl) buildReq(ctx context.Context, p string) (*http.Request, err
 	if err != nil {
 		return nil, err
 	}
+	ctx = context.WithValue(ctx, requestPathKey{}, "/"+strings.TrimPrefix(p, "/"))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, http.NoBody)
 	if err != nil {
 		return nil, err
