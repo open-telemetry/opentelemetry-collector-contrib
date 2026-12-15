@@ -1755,8 +1755,15 @@ func (s *Supervisor) loadLastReceivedOwnTelemetryConfig() {
 }
 
 // createEffectiveConfigMsg create an EffectiveConfig with the content of the
-// current effective config.
+// current effective config. It returns nil when the ReportsEffectiveConfig
+// capability is disabled, because the OpAMP client also requests the effective
+// config for its first message and for a ReportFullState response without
+// checking the capability.
 func (s *Supervisor) createEffectiveConfigMsg() *protobufs.EffectiveConfig {
+	if !s.config.Capabilities.ReportsEffectiveConfig {
+		return nil
+	}
+
 	if cfg, ok := s.effectiveConfig.Load().(*protobufs.EffectiveConfig); ok && cfg != nil {
 		return cfg
 	}
