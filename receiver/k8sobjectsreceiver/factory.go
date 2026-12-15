@@ -34,8 +34,9 @@ func createDefaultConfig() component.Config {
 			KubeAPIQPS:   k8sconfig.DefaultKubeAPIQPS,
 			KubeAPIBurst: k8sconfig.DefaultKubeAPIBurst,
 		},
-		ErrorMode:        PropagateError,
-		CacheSyncTimeout: defaultCacheSyncTimeout,
+		ErrorMode:            PropagateError,
+		CacheSyncTimeout:     defaultCacheSyncTimeout,
+		CacheSyncParallelism: 1,
 	}
 }
 

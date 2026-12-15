@@ -72,6 +72,9 @@ type Config struct {
 	// WatchSyncPeriod is the informer resync period. Each period, every cached object of a
 	// watch-mode resource is re-emitted as a MODIFIED event. 0 disables resync.
 	WatchSyncPeriod time.Duration `mapstructure:"watch_sync_period"`
+	// CacheSyncParallelism is how many objects start and wait for their informer cache to
+	// sync at the same time. 1 starts them one after another; 0 is treated as 1.
+	CacheSyncParallelism int `mapstructure:"cache_sync_parallelism"`
 
 	K8sLeaderElector *component.ID `mapstructure:"k8s_leader_elector"`
 
@@ -101,6 +104,16 @@ func (c *Config) Validate() error {
 		} else if c.CacheSyncTimeout < 0 {
 			return errors.New("cache_sync_timeout must be positive")
 		}
+	}
+
+	if c.CacheSyncParallelism < 0 {
+		return errors.New("cache_sync_parallelism must not be negative")
+	}
+	if c.CacheSyncParallelism == 0 {
+		c.CacheSyncParallelism = 1
+	}
+	if c.CacheSyncParallelism > 1 && !metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.IsEnabled() {
+		return fmt.Errorf("cache_sync_parallelism requires the %s feature gate", metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.ID())
 	}
 
 	if c.WatchSyncPeriod < 0 {

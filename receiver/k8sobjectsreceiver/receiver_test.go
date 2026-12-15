@@ -4,6 +4,7 @@
 package k8sobjectsreceiver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	apiWatch "k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/dynamic/fake"
 	k8s_testing "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/cache"
@@ -1410,4 +1412,116 @@ func TestDropManagedFields(t *testing.T) {
 			}
 		})
 	}
+}
+
+// slowListClient delays every List and records how many overlap. The fake client serializes
+// its reactors, so the delay has to sit outside it.
+type slowListClient struct {
+	dynamic.Interface
+	delay                 time.Duration
+	inFlight, maxInFlight *atomic.Int32
+}
+
+// IsWatchListSemanticsUnSupported passes on the fake client's marker, so informers list
+// instead of waiting for a streamed initial list the fake never sends.
+func (slowListClient) IsWatchListSemanticsUnSupported() bool { return true }
+
+func (c slowListClient) Resource(gvr schema.GroupVersionResource) dynamic.NamespaceableResourceInterface {
+	return slowListResource{NamespaceableResourceInterface: c.Interface.Resource(gvr), c: c}
+}
+
+type slowListResource struct {
+	dynamic.NamespaceableResourceInterface
+	c slowListClient
+}
+
+func (r slowListResource) Namespace(ns string) dynamic.ResourceInterface {
+	return slowListNamespaced{ResourceInterface: r.NamespaceableResourceInterface.Namespace(ns), c: r.c}
+}
+
+type slowListNamespaced struct {
+	dynamic.ResourceInterface
+	c slowListClient
+}
+
+func (r slowListNamespaced) List(ctx context.Context, opts metav1.ListOptions) (*unstructured.UnstructuredList, error) {
+	n := r.c.inFlight.Add(1)
+	defer r.c.inFlight.Add(-1)
+	for {
+		m := r.c.maxInFlight.Load()
+		if n <= m || r.c.maxInFlight.CompareAndSwap(m, n) {
+			break
+		}
+	}
+	time.Sleep(r.c.delay)
+	return r.ResourceInterface.List(ctx, opts)
+}
+
+func TestCacheSyncParallelism(t *testing.T) {
+	for _, parallelism := range []int{1, 2, 4} {
+		t.Run(fmt.Sprintf("parallelism=%d", parallelism), func(t *testing.T) {
+			enableInformerObserver(t)
+
+			var inFlight, maxInFlight atomic.Int32
+			client := slowListClient{
+				Interface:   newMockDynamicClient().client,
+				delay:       300 * time.Millisecond,
+				inFlight:    &inFlight,
+				maxInFlight: &maxInFlight,
+			}
+
+			rCfg := createDefaultConfig().(*Config)
+			rCfg.makeDynamicClient = func() (dynamic.Interface, error) { return client, nil }
+			rCfg.makeDiscoveryClient = getMockDiscoveryClient
+			rCfg.CacheSyncParallelism = parallelism
+			rCfg.Objects = []*K8sObjectsConfig{
+				{Name: "pods", Mode: k8sinventory.WatchMode},
+				{Name: "events", Mode: k8sinventory.WatchMode},
+				{Name: "events", Group: "events.k8s.io", Mode: k8sinventory.WatchMode},
+				{Name: "myresources", Group: "group1", Mode: k8sinventory.PullMode, Interval: time.Hour},
+			}
+
+			r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumertest.NewNop())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = r.Shutdown(t.Context()) })
+			require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+
+			// Each object's initial list overlaps only with the others started alongside it.
+			assert.LessOrEqual(t, maxInFlight.Load(), int32(parallelism))
+			if parallelism == 1 {
+				assert.Equal(t, int32(1), maxInFlight.Load())
+			} else {
+				assert.GreaterOrEqual(t, maxInFlight.Load(), int32(2))
+			}
+		})
+	}
+}
+
+func TestCacheSyncParallelismReportsEveryFailure(t *testing.T) {
+	enableInformerObserver(t)
+
+	mockClient := newMockDynamicClient()
+	mockClient.client.(*fake.FakeDynamicClient).PrependReactor("list", "*", func(_ k8s_testing.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("simulated apiserver failure")
+	})
+
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = mockClient.getMockDynamicClient
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.ErrorMode = PropagateError
+	rCfg.CacheSyncTimeout = 50 * time.Millisecond
+	rCfg.CacheSyncParallelism = 2
+	rCfg.Objects = []*K8sObjectsConfig{
+		{Name: "pods", Mode: k8sinventory.WatchMode},
+		{Name: "events", Group: "events.k8s.io", Mode: k8sinventory.WatchMode},
+	}
+
+	r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumertest.NewNop())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Shutdown(t.Context()) })
+
+	err = r.Start(t.Context(), componenttest.NewNopHost())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "pods")
+	assert.Contains(t, err.Error(), "events.k8s.io")
 }

@@ -180,6 +180,35 @@ func TestLoadConfigWatchSyncPeriod(t *testing.T) {
 	assert.Equal(t, 6*time.Hour, cfg.WatchSyncPeriod)
 }
 
+func TestLoadConfigCacheSyncParallelism(t *testing.T) {
+	enableInformerObserver(t)
+
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
+	require.NoError(t, err)
+
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	assert.Equal(t, 1, cfg.CacheSyncParallelism)
+
+	sub, err := cm.Sub(component.NewIDWithName(metadata.Type, "cache_sync_parallelism").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+	require.NoError(t, cfg.Validate())
+
+	assert.Equal(t, 4, cfg.CacheSyncParallelism)
+}
+
+func TestValidateCacheSyncParallelismZeroMeansSequential(t *testing.T) {
+	cfg := &Config{
+		APIConfig: k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+		ErrorMode: PropagateError,
+		Objects: []*K8sObjectsConfig{
+			{Name: "pods", Mode: k8sinventory.WatchMode},
+		},
+	}
+	require.NoError(t, cfg.Validate())
+	assert.Equal(t, 1, cfg.CacheSyncParallelism)
+}
+
 func TestValidate(t *testing.T) {
 	tests := []struct {
 		desc               string
@@ -442,6 +471,53 @@ func TestValidate(t *testing.T) {
 			},
 			useInformer: true,
 			expectedErr: "watch_sync_period must not be negative",
+		},
+		{
+			desc: "negative cache_sync_parallelism is invalid",
+			cfg: &Config{
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:            PropagateError,
+				CacheSyncParallelism: -1,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+			expectedErr: "cache_sync_parallelism must not be negative",
+		},
+		{
+			desc: "cache_sync_parallelism above one requires informer observer",
+			cfg: &Config{
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:            PropagateError,
+				CacheSyncParallelism: 4,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+			expectedErr: "cache_sync_parallelism requires the receiver.k8sobjects.useInformerObserver feature gate",
+		},
+		{
+			desc: "cache_sync_parallelism above one is valid when informer observer is enabled",
+			cfg: &Config{
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:            PropagateError,
+				CacheSyncParallelism: 4,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+			useInformer: true,
+		},
+		{
+			desc: "cache_sync_parallelism of one is valid without informer observer",
+			cfg: &Config{
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:            PropagateError,
+				CacheSyncParallelism: 1,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
 		},
 		{
 			desc: "watch_sync_period below one second is invalid",
