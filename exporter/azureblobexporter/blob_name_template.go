@@ -22,7 +22,7 @@ func (b *blobNameTemplate) parse(name, format string) (*template.Template, error
 		return tmpl, err
 	}
 	for _, def := range tmpl.Templates() {
-		b.markLiterals(def.Tree.Root)
+		b.markLiterals(def.Root)
 	}
 	return tmpl, nil
 }
