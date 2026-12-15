@@ -12,7 +12,7 @@ Number of metric data points dropped by the filter processor
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| {datapoint} | Sum | Int | true | Development |
+| {datapoint} | Sum | Int | true | Stable |
 
 #### Attributes
 
@@ -26,7 +26,7 @@ Number of logs dropped by the filter processor
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| {log} | Sum | Int | true | Development |
+| {log} | Sum | Int | true | Stable |
 
 #### Attributes
 
@@ -54,7 +54,7 @@ Number of spans dropped by the filter processor
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| {span} | Sum | Int | true | Development |
+| {span} | Sum | Int | true | Stable |
 
 #### Attributes
 
