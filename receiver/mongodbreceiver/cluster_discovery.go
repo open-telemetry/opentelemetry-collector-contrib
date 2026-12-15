@@ -6,14 +6,15 @@ package mongodbreceiver // import "github.com/open-telemetry/opentelemetry-colle
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper"
-	"go.opentelemetry.io/collector/scraper/scraperhelper"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/clusterscraper"
@@ -27,7 +28,7 @@ import (
 func createClusterMetricsReceiver(params receiver.Settings, cfg *Config, next consumer.Metrics) (receiver.Metrics, error) {
 	seed := newMongodbScraper(params, cfg)
 	cd := &clusterDiscovery{params: params, cfg: cfg, seed: seed}
-	ctl, err := clusterscraper.NewMetricsController(&cfg.ControllerConfig, params, next, clusterscraper.Settings{
+	ctl, err := clusterscraper.NewMetricsController(&cfg.ControllerConfig, params, next, clusterscraper.Settings[scraper.Metrics]{
 		DiscoverMembers: cd.discover,
 		MemberScrapers:  cd.memberScrapers,
 		RefreshInterval: cfg.ClusterDiscovery.RefreshInterval,
@@ -83,7 +84,7 @@ func (cd *clusterDiscovery) discover(ctx context.Context) ([]clusterscraper.Memb
 
 // memberScrapers creates the usual metrics scraper for one member, over a client
 // connected directly to it. The scraper's shutdown disconnects that client.
-func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.Member) ([]scraperhelper.ControllerOption, component.ShutdownFunc, error) {
+func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.Member) (clusterscraper.MemberScrapers[scraper.Metrics], error) {
 	memberCfg := *cd.cfg
 	memberCfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: m.Endpoint}}
 	memberCfg.ReplicaSet = ""
@@ -95,7 +96,32 @@ func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.M
 	ms.memberConnection = true
 	s, err := scraper.NewMetrics(ms.scrape, scraper.WithStart(ms.start), scraper.WithShutdown(ms.shutdown))
 	if err != nil {
-		return nil, nil, err
+		return clusterscraper.MemberScrapers[scraper.Metrics]{}, err
 	}
-	return []scraperhelper.ControllerOption{scraperhelper.AddMetricsScraper(metadata.Type, s)}, nil, nil
+	return clusterscraper.MemberScrapers[scraper.Metrics]{
+		Type:     metadata.Type,
+		Scrapers: []scraper.Metrics{s},
+		Ready:    func(ctx context.Context) error { return ms.checkMember(ctx, m.ID) },
+	}, nil
+}
+
+// checkMember confirms that the scraper's client reaches the member discovery
+// named. Connecting a client does not reach the server, so without this an
+// unreachable endpoint, or one that reaches another member, would look like a
+// member that started.
+func (s *mongodbScraper) checkMember(ctx context.Context, memberID string) error {
+	if s.client == nil {
+		return errors.New("client not started")
+	}
+	result, err := s.client.RunCommand(ctx, adminDatabase, bson.M{"hello": 1})
+	if err != nil {
+		return fmt.Errorf("failed to run hello: %w", err)
+	}
+	if _, ok := result["setName"]; !ok {
+		return nil // a server outside a replica set is its own and only member
+	}
+	if self, _ := result["me"].(string); !strings.EqualFold(self, memberID) {
+		return fmt.Errorf("endpoint reaches member %q, not %q", self, memberID)
+	}
+	return nil
 }

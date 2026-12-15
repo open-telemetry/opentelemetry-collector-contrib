@@ -77,15 +77,45 @@ func TestClusterDiscoveryMemberScrapers(t *testing.T) {
 	cd := newTestClusterDiscovery(t, nil, nil)
 	cd.cfg.ReplicaSet = "rs0"
 
-	opts, shutdown, err := cd.memberScrapers(t.Context(), clusterscraper.Member{ID: "mongo1:27017", Endpoint: "mongo1:27017"})
+	ms, err := cd.memberScrapers(t.Context(), clusterscraper.Member{ID: "mongo1:27017", Endpoint: "mongo1:27017"})
 	require.NoError(t, err)
-	require.Len(t, opts, 1)
-	require.NoError(t, shutdown.Shutdown(t.Context()))
+	require.Equal(t, metadata.Type, ms.Type)
+	require.Len(t, ms.Scrapers, 1)
+	require.NotNil(t, ms.Ready)
+	require.ErrorContains(t, ms.Ready(t.Context()), "client not started", "not ready before the scraper starts")
+	require.NoError(t, ms.Shutdown.Shutdown(t.Context()))
 
 	// The receiver's own config, used by the seed, is left as configured.
 	require.Equal(t, "seed:27017", cd.cfg.Hosts[0].Endpoint)
 	require.Equal(t, "rs0", cd.cfg.ReplicaSet)
 	require.True(t, cd.cfg.ClusterDiscovery.Enabled)
+}
+
+func TestCheckMember(t *testing.T) {
+	for name, tc := range map[string]struct {
+		hello    bson.M
+		helloErr error
+		wantErr  string
+	}{
+		"same member":    {hello: bson.M{"setName": "rs0", "me": "Mongo1:27017"}},
+		"another member": {hello: bson.M{"setName": "rs0", "me": "mongo2:27017"}, wantErr: `endpoint reaches member "mongo2:27017", not "mongo1:27017"`},
+		"no me":          {hello: bson.M{"setName": "rs0"}, wantErr: `endpoint reaches member "", not "mongo1:27017"`},
+		"standalone":     {hello: bson.M{"isWritablePrimary": true}},
+		"unreachable":    {helloErr: errors.New("server selection timeout"), wantErr: "server selection timeout"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), createDefaultConfig().(*Config))
+			fc := &fakeClient{}
+			fc.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).Return(tc.hello, tc.helloErr)
+			s.client = fc
+			err := s.checkMember(t.Context(), "mongo1:27017")
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
 }
 
 func TestCreateMetricsWithClusterDiscovery(t *testing.T) {
