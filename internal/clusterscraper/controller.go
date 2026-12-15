@@ -169,8 +169,13 @@ func (c *controller) discover(ctx context.Context) ([]Member, error) {
 
 // refresh compares the discovered members with the running ones: new members
 // are started, members that left are stopped and members whose endpoint changed
-// are restarted. If discovery fails or returns no usable member, the running
+// are replaced. If discovery fails or returns no usable member, the running
 // members are kept.
+//
+// A replacement is started before the member it replaces is stopped. If it
+// fails to start, the member keeps running at its current endpoint and the
+// replacement is tried again at the next refresh. When it starts, both may
+// report once before the old one is stopped.
 func (c *controller) refresh(ctx context.Context) {
 	logger := c.set.Logger
 	members, err := c.discover(ctx)
@@ -206,19 +211,16 @@ func (c *controller) refresh(ctx context.Context) {
 
 	var added, removed []string
 	for id, rm := range c.members {
-		if m, ok := found[id]; ok && m.Endpoint == rm.member.Endpoint {
+		if _, ok := found[id]; ok {
 			continue
 		}
-		// Stop with a context Shutdown does not cancel, so the member's
-		// connections are released even if Shutdown starts meanwhile.
-		if err := rm.stop(context.WithoutCancel(ctx)); err != nil {
-			logger.Warn("Failed to stop the scrapers of a cluster member", zap.String("member", id), zap.Error(err))
-		}
+		c.stopMember(ctx, rm)
 		delete(c.members, id)
 		removed = append(removed, id)
 	}
 	for id, m := range found {
-		if _, ok := c.members[id]; ok {
+		old, running := c.members[id]
+		if running && old.member.Endpoint == m.Endpoint {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -226,9 +228,20 @@ func (c *controller) refresh(ctx context.Context) {
 		}
 		rm, err := c.startMember(ctx, m)
 		if err != nil {
-			logger.Warn("Failed to start the scrapers of a cluster member; retrying at the next refresh",
-				zap.String("member", id), zap.String("endpoint", m.Endpoint), zap.Error(err))
+			if running {
+				logger.Warn("Failed to start the scrapers of a cluster member at its new endpoint; "+
+					"keeping its current endpoint and retrying at the next refresh",
+					zap.String("member", id), zap.String("endpoint", m.Endpoint),
+					zap.String("current_endpoint", old.member.Endpoint), zap.Error(err))
+			} else {
+				logger.Warn("Failed to start the scrapers of a cluster member; retrying at the next refresh",
+					zap.String("member", id), zap.String("endpoint", m.Endpoint), zap.Error(err))
+			}
 			continue
+		}
+		if running {
+			c.stopMember(ctx, old)
+			removed = append(removed, fmt.Sprintf("%s@%s", id, old.member.Endpoint))
 		}
 		c.members[id] = rm
 		added = append(added, fmt.Sprintf("%s@%s", id, m.Endpoint))
@@ -241,6 +254,14 @@ func (c *controller) refresh(ctx context.Context) {
 	}
 }
 
+// stopMember stops the scrapers of a member that left or was replaced.
+func (c *controller) stopMember(ctx context.Context, rm *runningMember) {
+	if err := c.cleanup(ctx, rm.stop); err != nil {
+		c.set.Logger.Warn("Failed to stop the scrapers of a cluster member",
+			zap.String("member", rm.member.ID), zap.String("endpoint", rm.member.Endpoint), zap.Error(err))
+	}
+}
+
 // startMember sets up and starts the scrapers of one member. Setup and start
 // share a deadline of stepTimeout, so a member that does not answer cannot hold
 // up the members after it or Shutdown. scraperhelper does not keep the start
@@ -248,22 +269,30 @@ func (c *controller) refresh(ctx context.Context) {
 func (c *controller) startMember(ctx context.Context, m Member) (*runningMember, error) {
 	sctx, cancel := context.WithTimeout(ctx, c.stepTimeout())
 	defer cancel()
-	// Cleanup after a failed start runs even when the start context has ended.
-	cleanupCtx := context.WithoutCancel(ctx)
 
 	opts, shutdown, err := c.s.MemberScrapers(sctx, m)
 	if err != nil {
-		return nil, errors.Join(err, shutdown.Shutdown(cleanupCtx))
+		return nil, errors.Join(err, c.cleanup(ctx, shutdown.Shutdown))
 	}
 	mSet := c.set
 	mSet.Logger = c.set.Logger.With(zap.String("member", m.ID))
 	ctl, err := c.newMember(mSet, opts)
 	if err != nil {
-		return nil, errors.Join(err, shutdown.Shutdown(cleanupCtx))
+		return nil, errors.Join(err, c.cleanup(ctx, shutdown.Shutdown))
 	}
 	rm := &runningMember{member: m, ctl: ctl, shutdown: shutdown}
 	if err := ctl.Start(sctx, c.host); err != nil {
-		return nil, errors.Join(err, rm.stop(cleanupCtx))
+		return nil, errors.Join(err, c.cleanup(ctx, rm.stop))
 	}
 	return rm, nil
+}
+
+// cleanup runs stop, which releases a member's scrapers, with a context that
+// Shutdown does not cancel, so the member's connections are still released if
+// Shutdown starts meanwhile. The context ends after stepTimeout, so a member that
+// does not stop cannot hold up the refresh, and Shutdown, for longer than that.
+func (c *controller) cleanup(ctx context.Context, stop func(context.Context) error) error {
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.stepTimeout())
+	defer cancel()
+	return stop(cctx)
 }

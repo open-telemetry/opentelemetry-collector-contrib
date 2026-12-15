@@ -31,6 +31,8 @@ type fakeCluster struct {
 	failStart map[string]bool
 	hang      map[string]bool // endpoint -> scrape blocks until its context ends
 	block     map[string]bool // endpoint -> start blocks until its context ends
+	blockStop map[string]bool // endpoint -> scraper shutdown blocks until its context ends
+	stops     map[string]int  // endpoint -> scraper shutdowns begun
 	attempts  map[string]int  // endpoint -> starts begun, blocked ones included
 	scrapes   map[string]int  // endpoint -> scrapes begun
 	running   map[string]int  // endpoint -> running scrapers
@@ -41,6 +43,7 @@ type fakeCluster struct {
 func newFakeCluster(members ...Member) *fakeCluster {
 	return &fakeCluster{
 		members: members, failStart: map[string]bool{}, hang: map[string]bool{}, block: map[string]bool{},
+		blockStop: map[string]bool{}, stops: map[string]int{},
 		attempts: map[string]int{}, scrapes: map[string]int{}, running: map[string]int{}, started: map[string]int{}, released: map[string]int{},
 	}
 }
@@ -89,13 +92,23 @@ func (fc *fakeCluster) memberScrapers(_ context.Context, m Member) ([]scraperhel
 		fc.started[m.Endpoint]++
 		return nil
 	}
-	shutdown := func(context.Context) error {
+	shutdown := func(ctx context.Context) error {
+		fc.mu.Lock()
+		fc.stops[m.Endpoint]++
+		blockStop := fc.blockStop[m.Endpoint]
+		fc.mu.Unlock()
+		var err error
+		if blockStop {
+			// A member whose connections take long to close.
+			<-ctx.Done()
+			err = ctx.Err()
+		}
 		fc.mu.Lock()
 		defer fc.mu.Unlock()
 		if fc.running[m.Endpoint] > 0 {
 			fc.running[m.Endpoint]--
 		}
-		return nil
+		return err
 	}
 	ms, err := scraper.NewMetrics(func(ctx context.Context) (pmetric.Metrics, error) {
 		fc.mu.Lock()
@@ -123,6 +136,19 @@ func (fc *fakeCluster) memberScrapers(_ context.Context, m Member) ([]scraperhel
 		return nil
 	}
 	return []scraperhelper.ControllerOption{scraperhelper.AddMetricsScraper(component.MustNewType("member"), ms)}, release, nil
+}
+
+// update changes the fake's behavior while the controller runs.
+func (fc *fakeCluster) update(f func(fc *fakeCluster)) {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	f(fc)
+}
+
+func (fc *fakeCluster) stopsOn(endpoint string) int {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	return fc.stops[endpoint]
 }
 
 func (fc *fakeCluster) attemptsOn(endpoint string) int {
@@ -225,7 +251,7 @@ func TestClusterControllerAddsAndRemovesMembers(t *testing.T) {
 	assert.Equal(t, 1, fc.startedOn("a:1"), "an unchanged member must not be restarted")
 }
 
-func TestClusterControllerRestartsMemberWhenEndpointChanges(t *testing.T) {
+func TestClusterControllerReplacesMemberWhenEndpointChanges(t *testing.T) {
 	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"})
 	cc := newTestCluster(t, fc, new(consumertest.MetricsSink))
 	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
@@ -233,6 +259,28 @@ func TestClusterControllerRestartsMemberWhenEndpointChanges(t *testing.T) {
 
 	fc.set(nil, Member{ID: "a", Endpoint: "a:2"})
 	assert.Eventually(t, func() bool { return fc.runningOn("a:1") == 0 && fc.runningOn("a:2") == 1 }, time.Second, 5*time.Millisecond)
+}
+
+func TestClusterControllerKeepsAMemberWhoseReplacementFails(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"})
+	sink := new(consumertest.MetricsSink)
+	cc := newTestCluster(t, fc, sink)
+	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
+
+	// The member moves to an endpoint that does not accept connections yet.
+	fc.update(func(fc *fakeCluster) { fc.failStart["a:2"] = true })
+	fc.set(nil, Member{ID: "a", Endpoint: "a:2"})
+	assert.Eventually(t, func() bool { return fc.attemptsOn("a:2") >= 2 }, time.Second, 5*time.Millisecond)
+	assert.Equal(t, 1, fc.runningOn("a:1"), "the member keeps running at its current endpoint")
+	assert.Equal(t, 0, fc.releasedOn("a:1"))
+	sink.Reset()
+	assert.Eventually(t, func() bool { return reportedMembers(sink)["a"] }, time.Second, 5*time.Millisecond)
+
+	// Once the new endpoint accepts connections, the replacement takes over.
+	fc.update(func(fc *fakeCluster) { fc.failStart["a:2"] = false })
+	assert.Eventually(t, func() bool { return fc.runningOn("a:2") == 1 && fc.runningOn("a:1") == 0 }, time.Second, 5*time.Millisecond)
+	assert.Equal(t, 1, fc.releasedOn("a:1"))
 }
 
 func TestClusterControllerKeepsMembersWhenDiscoveryFails(t *testing.T) {
@@ -396,4 +444,42 @@ func TestClusterControllerShutdownCancelsABlockedRefresh(t *testing.T) {
 	<-refreshed
 	assert.Equal(t, 0, fc.runningOn("a:1"))
 	assert.Equal(t, 1, fc.releasedOn("b:1"), "the canceled start of b releases its resources")
+}
+
+func TestClusterControllerBoundsABlockedMemberStop(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
+	cfg := scraperhelper.NewDefaultControllerConfig()
+	cfg.CollectionInterval = 10 * time.Millisecond
+	cfg.InitialDelay = 0
+	cfg.Timeout = 50 * time.Millisecond
+	// Refreshes are run by the test; the interval only caps the timeout.
+	r, err := NewMetricsController(&cfg, receivertest.NewNopSettings(component.MustNewType("cluster")), new(consumertest.MetricsSink),
+		Settings{DiscoverMembers: fc.discover, MemberScrapers: fc.memberScrapers, RefreshInterval: time.Hour})
+	require.NoError(t, err)
+	cc := r.(*controller)
+	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	require.Equal(t, 1, fc.runningOn("b:1"))
+
+	// b leaves the cluster, and its scrapers do not finish stopping.
+	fc.update(func(fc *fakeCluster) { fc.blockStop["b:1"] = true })
+	fc.set(nil, Member{ID: "a", Endpoint: "a:1"})
+	refreshed := make(chan struct{})
+	go func() {
+		defer close(refreshed)
+		cc.refresh(cc.lifeCtx)
+	}()
+	require.Eventually(t, func() bool { return fc.stopsOn("b:1") == 1 }, 5*time.Second, 5*time.Millisecond)
+
+	shutdownErr := make(chan error, 1)
+	go func() { shutdownErr <- cc.Shutdown(t.Context()) }()
+	select {
+	case err := <-shutdownErr:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown is blocked by a member stop in progress")
+	}
+	<-refreshed
+	assert.Equal(t, 0, fc.runningOn("a:1"))
+	assert.Equal(t, 0, fc.runningOn("b:1"))
+	assert.Equal(t, 1, fc.releasedOn("b:1"), "b's shared resources are released after its scrapers give up stopping")
 }
