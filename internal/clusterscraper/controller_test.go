@@ -33,6 +33,7 @@ type fakeCluster struct {
 	block     map[string]bool // endpoint -> start blocks until its context ends
 	blockStop map[string]bool // endpoint -> scraper shutdown blocks until its context ends
 	stops     map[string]int  // endpoint -> scraper shutdowns begun
+	values    map[string]any  // endpoint -> value of testCtxKey seen when the member was set up
 	attempts  map[string]int  // endpoint -> starts begun, blocked ones included
 	scrapes   map[string]int  // endpoint -> scrapes begun
 	running   map[string]int  // endpoint -> running scrapers
@@ -43,7 +44,7 @@ type fakeCluster struct {
 func newFakeCluster(members ...Member) *fakeCluster {
 	return &fakeCluster{
 		members: members, failStart: map[string]bool{}, hang: map[string]bool{}, block: map[string]bool{},
-		blockStop: map[string]bool{}, stops: map[string]int{},
+		blockStop: map[string]bool{}, stops: map[string]int{}, values: map[string]any{},
 		attempts: map[string]int{}, scrapes: map[string]int{}, running: map[string]int{}, started: map[string]int{}, released: map[string]int{},
 	}
 }
@@ -72,7 +73,19 @@ func (fc *fakeCluster) startedOn(endpoint string) int {
 	return fc.started[endpoint]
 }
 
-func (fc *fakeCluster) memberScrapers(_ context.Context, m Member) ([]scraperhelper.ControllerOption, component.ShutdownFunc, error) {
+// testCtxKey is a context key set by tests on the context passed to Start.
+type testCtxKey struct{}
+
+func (fc *fakeCluster) valueOn(endpoint string) any {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	return fc.values[endpoint]
+}
+
+func (fc *fakeCluster) memberScrapers(ctx context.Context, m Member) ([]scraperhelper.ControllerOption, component.ShutdownFunc, error) {
+	fc.mu.Lock()
+	fc.values[m.Endpoint] = ctx.Value(testCtxKey{})
+	fc.mu.Unlock()
 	start := func(ctx context.Context, _ component.Host) error {
 		fc.mu.Lock()
 		fc.attempts[m.Endpoint]++
@@ -482,4 +495,19 @@ func TestClusterControllerBoundsABlockedMemberStop(t *testing.T) {
 	assert.Equal(t, 0, fc.runningOn("a:1"))
 	assert.Equal(t, 0, fc.runningOn("b:1"))
 	assert.Equal(t, 1, fc.releasedOn("b:1"), "b's shared resources are released after its scrapers give up stopping")
+}
+
+func TestClusterControllerKeepsStartContextValuesForLaterMembers(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"})
+	cc := newTestCluster(t, fc, new(consumertest.MetricsSink))
+	startCtx, cancel := context.WithCancel(context.WithValue(t.Context(), testCtxKey{}, "from start"))
+	require.NoError(t, cc.Start(startCtx, componenttest.NewNopHost()))
+	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
+	cancel() // the start context may end once Start returns
+	assert.Equal(t, "from start", fc.valueOn("a:1"))
+
+	// b joins after Start returned and its context ended.
+	fc.set(nil, Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
+	assert.Eventually(t, func() bool { return fc.runningOn("b:1") == 1 }, time.Second, 5*time.Millisecond)
+	assert.Equal(t, "from start", fc.valueOn("b:1"))
 }
