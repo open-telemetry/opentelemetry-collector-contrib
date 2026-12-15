@@ -7,7 +7,9 @@ package sqlserverreceiver // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -16,10 +18,11 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
-	"go.opentelemetry.io/collector/scraper/scraperhelper"
+	"go.opentelemetry.io/collector/scraper"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/clusterscraper"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver/internal/metadata"
 )
 
 // createClusterMetricsReceiver monitors every replica of the availability groups
@@ -32,7 +35,7 @@ func createClusterMetricsReceiver(params receiver.Settings, cfg *Config, next co
 	seedCfg := *cfg
 	seedCfg.readTimeout = readTimeoutOr(cfg, cfg.ClusterDiscovery.RefreshInterval)
 	cd := &clusterDiscovery{params: params, cfg: cfg, seed: newDBProvider(&seedCfg, 1)}
-	ctl, err := clusterscraper.NewMetricsController(&cfg.ControllerConfig, params, next, clusterscraper.Settings{
+	ctl, err := clusterscraper.NewMetricsController(&cfg.ControllerConfig, params, next, clusterscraper.Settings[scraper.Metrics]{
 		DiscoverMembers: cd.discover,
 		MemberScrapers:  cd.memberScrapers,
 		RefreshInterval: cfg.ClusterDiscovery.RefreshInterval,
@@ -122,14 +125,14 @@ func (cd *clusterDiscovery) overrideFor(serverName string) (string, bool) {
 
 // memberScrapers creates the usual scrapers for one replica, over that replica's
 // own connection pool. The pool is closed when the replica is stopped.
-func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.Member) ([]scraperhelper.ControllerOption, component.ShutdownFunc, error) {
+func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.Member) (clusterscraper.MemberScrapers[scraper.Metrics], error) {
 	host, portStr, err := net.SplitHostPort(m.Endpoint)
 	if err != nil {
-		return nil, nil, err
+		return clusterscraper.MemberScrapers[scraper.Metrics]{}, err
 	}
 	port, err := strconv.Atoi(portStr)
 	if err != nil {
-		return nil, nil, err
+		return clusterscraper.MemberScrapers[scraper.Metrics]{}, err
 	}
 	memberCfg := *cd.cfg
 	memberCfg.ClusterDiscovery = ClusterDiscovery{}
@@ -141,12 +144,46 @@ func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.M
 
 	params := cd.params
 	params.Logger = cd.params.Logger.With(zap.String("replica", m.ID))
-	opts, provider, err := setupScrapers(params, &memberCfg)
+	scrapers, provider, err := setupMetricsScrapers(params, &memberCfg)
 	if err != nil {
-		return nil, nil, err
+		return clusterscraper.MemberScrapers[scraper.Metrics]{}, err
 	}
-	return opts, func(context.Context) error { return provider.close() }, nil
+	return clusterscraper.MemberScrapers[scraper.Metrics]{
+		Type:     metadata.Type,
+		Scrapers: scrapers,
+		Ready: func(ctx context.Context) error {
+			if len(scrapers) == 0 {
+				return nil // nothing to scrape, so nothing to publish
+			}
+			return checkReplica(ctx, provider, m.ID)
+		},
+		Shutdown: func(context.Context) error { return provider.close() },
+	}, nil
 }
+
+// checkReplica confirms, over the replica's own pool, that the server it reaches
+// is the replica discovery named. Opening the pool does not connect, so without
+// this an unreachable endpoint, or one that reaches another replica (a listener,
+// say), would look like a replica that started. The pool's credentials are
+// resolved when the scrapers start, which happens before this check.
+func checkReplica(ctx context.Context, provider *dbProvider, replicaID string) error {
+	db, err := provider.getDB()
+	if err != nil {
+		return err
+	}
+	var serverName sql.NullString
+	if err := db.QueryRowContext(ctx, sqlServerServerNameQuery).Scan(&serverName); err != nil {
+		return err
+	}
+	if !strings.EqualFold(serverName.String, replicaID) {
+		return fmt.Errorf("endpoint reaches server %q, not replica %q", serverName.String, replicaID)
+	}
+	return nil
+}
+
+// sqlServerServerNameQuery returns the instance name, in the same form as
+// replica_server_name.
+const sqlServerServerNameQuery = `SELECT CONVERT(nvarchar(256), SERVERPROPERTY('ServerName'))`
 
 // readTimeoutOr returns the configured scrape timeout, or fallback when none is set.
 func readTimeoutOr(cfg *Config, fallback time.Duration) time.Duration {

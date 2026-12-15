@@ -574,9 +574,25 @@ func setupSQLServerLogsScrapers(params receiver.Settings, cfg *Config) ([]*sqlSe
 // as this receiver can still get information on Windows from performance counters without a direct
 // connection. Messages will be logged at the INFO level in such cases.
 func setupScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.ControllerOption, *dbProvider, error) {
+	scrapers, provider, err := setupMetricsScrapers(params, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	opts := make([]scraperhelper.ControllerOption, 0, len(scrapers))
+	for _, s := range scrapers {
+		opts = append(opts, scraperhelper.AddMetricsScraper(metadata.Type, s))
+	}
+
+	return opts, provider, nil
+}
+
+// setupMetricsScrapers creates the metrics scrapers and the provider of the
+// connection pool they share.
+func setupMetricsScrapers(params receiver.Settings, cfg *Config) ([]scraper.Metrics, *dbProvider, error) {
 	sqlServerScrapers, provider := setupSQLServerScrapers(params, cfg)
 
-	var opts []scraperhelper.ControllerOption
+	scrapers := make([]scraper.Metrics, 0, len(sqlServerScrapers))
 	for _, sqlScraper := range sqlServerScrapers {
 		s, err := scraper.NewMetrics(sqlScraper.ScrapeMetrics,
 			scraper.WithStart(sqlScraper.Start),
@@ -586,12 +602,10 @@ func setupScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.Contr
 			// when receiver construction fails before Shutdown can run.
 			return nil, nil, errors.Join(err, provider.close())
 		}
-
-		opt := scraperhelper.AddMetricsScraper(metadata.Type, s)
-		opts = append(opts, opt)
+		scrapers = append(scrapers, s)
 	}
 
-	return opts, provider, nil
+	return scrapers, provider, nil
 }
 
 // Note: This method will fail silently if there is no work to do. This is an acceptable use case
