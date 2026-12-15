@@ -7,26 +7,26 @@ package cpuscraper // import "github.com/open-telemetry/opentelemetry-collector-
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/prometheus/procfs"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/scraper/scrapererror"
+	"go.uber.org/zap"
 
 	hostmetricsmetadata "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/cpuscraper/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/cpuscraper/ucal"
 )
 
-func newCPUEmitter() func(context.Context, pcommon.Timestamp, *metadata.MetricsBuilder) error {
+func newCPUEmitter(logger *zap.Logger) func(context.Context, pcommon.Timestamp, *metadata.MetricsBuilder) error {
 	if hostmetricsmetadata.ReceiverHostmetricsreceiverUseCPUTicksFeatureGate.IsEnabled() {
-		return newCputicksEmitter(cpu.NewExLinux().TimesWithContext)
+		return newCputicksEmitter(logger, cpu.NewExLinux().TimesWithContext)
 	}
 	return newGopsutilEmitter(cpu.TimesWithContext)
 }
 
-func newCputicksEmitter(readTicks func(context.Context, bool) ([]cpu.ExTimesStat, error)) func(context.Context, pcommon.Timestamp, *metadata.MetricsBuilder) error {
+func newCputicksEmitter(logger *zap.Logger, readTicks func(context.Context, bool) ([]cpu.ExTimesStat, error)) func(context.Context, pcommon.Timestamp, *metadata.MetricsBuilder) error {
 	var prevTicks map[string]cpu.ExTimesStat
 	return func(ctx context.Context, now pcommon.Timestamp, mb *metadata.MetricsBuilder) error {
 		ticks, err := readTicks(ctx, true)
@@ -44,7 +44,8 @@ func newCputicksEmitter(readTicks func(context.Context, bool) ([]cpu.ExTimesStat
 			for _, prev := range prevTicks {
 				curr, ok := currTicks[prev.CPU]
 				if !ok {
-					return fmt.Errorf("getting ticks for cpu %s: %w", prev.CPU, ucal.ErrTimeStatNotFound)
+					logger.Warn("CPU not found in current scrape, skipping utilization", zap.String("cpu", prev.CPU))
+					continue
 				}
 				recordTickUtilization(now, prev, curr, mb)
 			}

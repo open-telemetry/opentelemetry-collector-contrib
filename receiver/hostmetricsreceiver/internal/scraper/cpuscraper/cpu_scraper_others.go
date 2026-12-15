@@ -10,12 +10,13 @@ import (
 
 	"github.com/shirou/gopsutil/v4/cpu"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/cpuscraper/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/cpuscraper/ucal"
 )
 
-func newCPUEmitter() func(context.Context, pcommon.Timestamp, *metadata.MetricsBuilder) error {
+func newCPUEmitter(*zap.Logger) func(context.Context, pcommon.Timestamp, *metadata.MetricsBuilder) error {
 	return newGopsutilEmitter(cpu.TimesWithContext)
 }
 

@@ -24,12 +24,12 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.opentelemetry.io/collector/scraper/scrapertest"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetrictest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/cpuscraper/internal/metadata"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/cpuscraper/ucal"
 )
 
 func TestScrape_CpuFrequency(t *testing.T) {
@@ -132,7 +132,7 @@ func TestCputicksEmitter(t *testing.T) {
 	t.Setenv("HOST_PROC", procDir)
 	scraper := newCPUScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type),
 		&Config{MetricsBuilderConfig: cfg})
-	scraper.emitCPUMetrics = newCputicksEmitter(cpu.NewExLinux().TimesWithContext)
+	scraper.emitCPUMetrics = newCputicksEmitter(zap.NewNop(), cpu.NewExLinux().TimesWithContext)
 	scraper.bootTime = func(context.Context) (uint64, error) { return 100, nil }
 
 	err := scraper.start(t.Context(), componenttest.NewNopHost())
@@ -191,7 +191,7 @@ func TestCputicksEmitter_Utilization(t *testing.T) {
 	t.Setenv("HOST_PROC", procDir)
 	scraper := newCPUScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type),
 		&Config{MetricsBuilderConfig: cfg})
-	scraper.emitCPUMetrics = newCputicksEmitter(cpu.NewExLinux().TimesWithContext)
+	scraper.emitCPUMetrics = newCputicksEmitter(zap.NewNop(), cpu.NewExLinux().TimesWithContext)
 	scraper.bootTime = func(context.Context) (uint64, error) { return 100, nil }
 
 	err := scraper.start(t.Context(), componenttest.NewNopHost())
@@ -232,7 +232,7 @@ func TestCputicksEmitter_NewCPUAppears(t *testing.T) {
 	t.Setenv("HOST_PROC", procDir)
 	scraper := newCPUScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type),
 		&Config{MetricsBuilderConfig: cfg})
-	scraper.emitCPUMetrics = newCputicksEmitter(cpu.NewExLinux().TimesWithContext)
+	scraper.emitCPUMetrics = newCputicksEmitter(zap.NewNop(), cpu.NewExLinux().TimesWithContext)
 	scraper.bootTime = func(context.Context) (uint64, error) { return 100, nil }
 
 	err := scraper.start(t.Context(), componenttest.NewNopHost())
@@ -249,35 +249,66 @@ func TestCputicksEmitter_NewCPUAppears(t *testing.T) {
 }
 
 func TestCputicksEmitter_CPUDisappears(t *testing.T) {
-	root := t.TempDir()
-	procDir := filepath.Join(root, "proc")
-	require.NoError(t, os.MkdirAll(procDir, 0o755))
-
-	scrape1 := "cpu  200 50 100 400 50 50 50 100 0 0\ncpu0 100 25 50 200 25 25 25 50 0 0\ncpu1 100 25 50 200 25 25 25 50 0 0\n"
-	scrape2 := "cpu  300 75 150 600 75 75 75 150 0 0\ncpu0 300 75 150 600 75 75 75 150 0 0\n"
+	scrapes := []struct {
+		ticks    []cpu.ExTimesStat
+		expected map[string]float64
+	}{
+		{
+			ticks:    []cpu.ExTimesStat{{CPU: "cpu0", User: 100, Idle: 100}, {CPU: "cpu1", User: 100, Idle: 100}},
+			expected: map[string]float64{},
+		},
+		{
+			ticks:    []cpu.ExTimesStat{{CPU: "cpu0", User: 150, Idle: 250}},
+			expected: map[string]float64{"cpu0": 0.25},
+		},
+		{
+			ticks:    []cpu.ExTimesStat{{CPU: "cpu0", User: 250, Idle: 350}, {CPU: "cpu1", User: 500, Idle: 500}},
+			expected: map[string]float64{"cpu0": 0.5},
+		},
+		{
+			ticks:    []cpu.ExTimesStat{{CPU: "cpu0", User: 350, Idle: 650}, {CPU: "cpu1", User: 800, Idle: 600}},
+			expected: map[string]float64{"cpu0": 0.25, "cpu1": 0.75},
+		},
+	}
 
 	cfg := metadata.NewDefaultMetricsBuilderConfig()
 	cfg.Metrics.SystemCPUUtilization.Enabled = true
+	cfg.Metrics.SystemCPUUtilization.EnabledAttributes = []metadata.SystemCPUUtilizationMetricAttributeKey{
+		metadata.SystemCPUUtilizationMetricAttributeKeyCPU,
+		metadata.SystemCPUUtilizationMetricAttributeKeyState,
+	}
 
-	t.Setenv("HOST_PROC", procDir)
+	var ticks []cpu.ExTimesStat
 	scraper := newCPUScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type),
 		&Config{MetricsBuilderConfig: cfg})
-	scraper.emitCPUMetrics = newCputicksEmitter(cpu.NewExLinux().TimesWithContext)
-	scraper.bootTime = func(context.Context) (uint64, error) { return 100, nil }
+	scraper.emitCPUMetrics = newCputicksEmitter(zap.NewNop(), func(context.Context, bool) ([]cpu.ExTimesStat, error) {
+		return ticks, nil
+	})
+	require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
 
-	err := scraper.start(t.Context(), componenttest.NewNopHost())
-	require.NoError(t, err)
+	for i, scrape := range scrapes {
+		ticks = scrape.ticks
+		md, err := scraper.scrape(t.Context())
+		require.NoError(t, err, "scrape %d", i)
 
-	require.NoError(t, os.WriteFile(filepath.Join(procDir, "stat"), []byte(scrape1), 0o600))
-	_, err = scraper.scrape(t.Context())
-	require.NoError(t, err)
-
-	// CPU disappears. Should return error.
-	require.NoError(t, os.WriteFile(filepath.Join(procDir, "stat"), []byte(scrape2), 0o600))
-	_, err = scraper.scrape(t.Context())
-	var partialErr scrapererror.PartialScrapeError
-	require.ErrorAs(t, err, &partialErr)
-	assert.ErrorContains(t, partialErr, ucal.ErrTimeStatNotFound.Error())
+		actual := map[string]float64{}
+		for _, m := range md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().All() {
+			if m.Name() != "system.cpu.utilization" {
+				continue
+			}
+			for _, dp := range m.Gauge().DataPoints().All() {
+				state, ok := dp.Attributes().Get("state")
+				require.True(t, ok)
+				if state.Str() != "user" {
+					continue
+				}
+				cpuName, ok := dp.Attributes().Get("cpu")
+				require.True(t, ok)
+				actual[cpuName.Str()] = dp.DoubleValue()
+			}
+		}
+		assert.Equal(t, scrape.expected, actual, "scrape %d", i)
+	}
 }
 
 func TestCputicksEmitter_ReadError(t *testing.T) {
@@ -286,7 +317,7 @@ func TestCputicksEmitter_ReadError(t *testing.T) {
 	cfg := metadata.NewDefaultMetricsBuilderConfig()
 	scraper := newCPUScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type),
 		&Config{MetricsBuilderConfig: cfg})
-	scraper.emitCPUMetrics = newCputicksEmitter(func(_ context.Context, _ bool) ([]cpu.ExTimesStat, error) {
+	scraper.emitCPUMetrics = newCputicksEmitter(zap.NewNop(), func(_ context.Context, _ bool) ([]cpu.ExTimesStat, error) {
 		return nil, readErr
 	})
 
@@ -310,7 +341,7 @@ func TestCputicksEmitter_ZeroDelta(t *testing.T) {
 
 	scraper := newCPUScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type),
 		&Config{MetricsBuilderConfig: cfg})
-	scraper.emitCPUMetrics = newCputicksEmitter(func(_ context.Context, _ bool) ([]cpu.ExTimesStat, error) {
+	scraper.emitCPUMetrics = newCputicksEmitter(zap.NewNop(), func(_ context.Context, _ bool) ([]cpu.ExTimesStat, error) {
 		return sameTicks, nil
 	})
 
@@ -373,7 +404,7 @@ func TestCputicksEmitter_DecreasingCounter(t *testing.T) {
 			reads := [][]cpu.ExTimesStat{{tt.prev}, {tt.curr}}
 			scraper := newCPUScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type),
 				&Config{MetricsBuilderConfig: cfg})
-			scraper.emitCPUMetrics = newCputicksEmitter(func(_ context.Context, _ bool) ([]cpu.ExTimesStat, error) {
+			scraper.emitCPUMetrics = newCputicksEmitter(zap.NewNop(), func(_ context.Context, _ bool) ([]cpu.ExTimesStat, error) {
 				ticks := reads[0]
 				reads = reads[1:]
 				return ticks, nil
@@ -431,7 +462,7 @@ func TestCputicksEmitter_CPUTimeMatchesGopsutil(t *testing.T) {
 	}
 
 	expected := scrape(newGopsutilEmitter(cpu.TimesWithContext))
-	actual := scrape(newCputicksEmitter(cpu.NewExLinux().TimesWithContext))
+	actual := scrape(newCputicksEmitter(zap.NewNop(), cpu.NewExLinux().TimesWithContext))
 	require.NoError(t, pmetrictest.CompareMetrics(expected, actual,
 		pmetrictest.IgnoreTimestamp(),
 		pmetrictest.IgnoreStartTimestamp(),
@@ -461,7 +492,7 @@ func TestCputicksEmitter_UtilizationIndependentOfCounterPosition(t *testing.T) {
 			cfg.Metrics.SystemCPUUtilization.Enabled = true
 			scraper := newCPUScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type),
 				&Config{MetricsBuilderConfig: cfg})
-			scraper.emitCPUMetrics = newCputicksEmitter(func(context.Context, bool) ([]cpu.ExTimesStat, error) {
+			scraper.emitCPUMetrics = newCputicksEmitter(zap.NewNop(), func(context.Context, bool) ([]cpu.ExTimesStat, error) {
 				ticks := reads[0]
 				reads = reads[1:]
 				return ticks, nil
