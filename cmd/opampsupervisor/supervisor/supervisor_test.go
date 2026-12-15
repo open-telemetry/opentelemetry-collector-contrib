@@ -3423,7 +3423,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 
 		assert.Equal(t, []byte("effective"), got.ConfigMap.ConfigMap[""].Body)
 	})
-	t.Run("only merged config set", func(t *testing.T) {
+	t.Run("only merged config set - nothing is reported", func(t *testing.T) {
 		s := Supervisor{
 			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
@@ -3435,7 +3435,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 
 		got := s.createEffectiveConfigMsg()
 
-		assert.Equal(t, []byte("merged"), got.ConfigMap.ConfigMap[""].Body)
+		assert.Nil(t, got)
 	})
 	t.Run("stored effective config has multiple keys - preserve all", func(t *testing.T) {
 		s := Supervisor{
@@ -3508,10 +3508,21 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 
 // TestSupervisor_reportsEffectiveConfigCapability checks that the effective
 // config reaches the server only when the ReportsEffectiveConfig capability is
-// enabled, including in the first message and in a ReportFullState response.
+// enabled and the agent has reported it, including in the first message and in
+// a ReportFullState response.
 func TestSupervisor_reportsEffectiveConfigCapability(t *testing.T) {
-	for _, reportsEffectiveConfig := range []bool{true, false} {
-		t.Run(fmt.Sprintf("reports_effective_config=%t", reportsEffectiveConfig), func(t *testing.T) {
+	tests := []struct {
+		name                   string
+		reportsEffectiveConfig bool
+		agentReported          bool
+		wantSent               bool
+	}{
+		{name: "reports_effective_config=true", reportsEffectiveConfig: true, agentReported: true, wantSent: true},
+		{name: "reports_effective_config=false", reportsEffectiveConfig: false, agentReported: true, wantSent: false},
+		{name: "agent has not reported", reportsEffectiveConfig: true, agentReported: false, wantSent: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			var (
 				mu       sync.Mutex
 				messages []*protobufs.AgentToServer
@@ -3559,7 +3570,7 @@ func TestSupervisor_reportsEffectiveConfigCapability(t *testing.T) {
 				config: config.Supervisor{
 					Server: config.OpAMPServer{Endpoint: "ws://" + srv.Addr().String() + "/v1/opamp"},
 					Capabilities: config.Capabilities{
-						ReportsEffectiveConfig: reportsEffectiveConfig,
+						ReportsEffectiveConfig: tt.reportsEffectiveConfig,
 					},
 				},
 				heartbeatIntervalSeconds:       30,
@@ -3579,13 +3590,15 @@ func TestSupervisor_reportsEffectiveConfigCapability(t *testing.T) {
 				_ = s.opampClient.Stop(stopCtx)
 			})
 
-			s.effectiveConfig.Store(&protobufs.EffectiveConfig{
-				ConfigMap: &protobufs.AgentConfigMap{
-					ConfigMap: map[string]*protobufs.AgentConfigObject{
-						"": {Body: []byte("agent effective config")},
+			if tt.agentReported {
+				s.effectiveConfig.Store(&protobufs.EffectiveConfig{
+					ConfigMap: &protobufs.AgentConfigMap{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
+							"": {Body: []byte("agent effective config")},
+						},
 					},
-				},
-			})
+				})
+			}
 			s.cfgState.Store(&configState{mergedConfig: "merged config"})
 
 			require.NoError(t, s.startOpAMPClient())
@@ -3611,7 +3624,7 @@ func TestSupervisor_reportsEffectiveConfigCapability(t *testing.T) {
 					sent++
 				}
 			}
-			if reportsEffectiveConfig {
+			if tt.wantSent {
 				assert.Positive(t, sent)
 			} else {
 				assert.Zero(t, sent)

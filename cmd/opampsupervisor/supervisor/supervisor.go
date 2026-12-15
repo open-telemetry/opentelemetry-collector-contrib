@@ -1754,32 +1754,16 @@ func (s *Supervisor) loadLastReceivedOwnTelemetryConfig() {
 	}
 }
 
-// createEffectiveConfigMsg create an EffectiveConfig with the content of the
-// current effective config. It returns nil when the ReportsEffectiveConfig
-// capability is disabled.
+// createEffectiveConfigMsg returns the effective config last reported by the
+// agent. It returns nil when the ReportsEffectiveConfig capability is disabled
+// or the agent has not reported its effective config yet.
 func (s *Supervisor) createEffectiveConfigMsg() *protobufs.EffectiveConfig {
 	if !s.config.Capabilities.ReportsEffectiveConfig {
 		return nil
 	}
 
-	if cfg, ok := s.effectiveConfig.Load().(*protobufs.EffectiveConfig); ok && cfg != nil {
-		return cfg
-	}
-
-	// Fallback: construct a single-file EffectiveConfig from the merged config
-	// (used when the agent has not yet reported its effective config).
-	cfgState, ok := s.cfgState.Load().(*configState)
-	if !ok {
-		return nil
-	}
-
-	return &protobufs.EffectiveConfig{
-		ConfigMap: &protobufs.AgentConfigMap{
-			ConfigMap: map[string]*protobufs.AgentConfigObject{
-				"": {Body: []byte(cfgState.mergedConfig)},
-			},
-		},
-	}
+	cfg, _ := s.effectiveConfig.Load().(*protobufs.EffectiveConfig)
+	return cfg
 }
 
 // ownTelemetryConfig returns the Agent config section for the own telemetry
