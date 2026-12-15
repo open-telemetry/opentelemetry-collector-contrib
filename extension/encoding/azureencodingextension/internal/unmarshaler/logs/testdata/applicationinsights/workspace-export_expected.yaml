@@ -10,15 +10,15 @@ resourceLogs:
         - key: cloud.resource_id
           value:
             stringValue: /subscriptions/aaaa0a0a-bb1b-cc2c-dd3d-eeeeee4e4e4e/resourcegroups/rg-001/providers/microsoft.insights/components/appi1
-        - key: azure.tenant.id
-          value:
-            stringValue: 00000000-0000-0000-0000-000000000001
     scopeLogs:
       - logRecords:
           - attributes:
               - key: azure.category
                 value:
                   stringValue: AppTraces
+              - key: TenantId
+                value:
+                  stringValue: 00000000-0000-0000-0000-000000000001
               - key: azure.operation.name
                 value:
                   stringValue: POST /process
@@ -61,6 +61,9 @@ resourceLogs:
               - key: azure.category
                 value:
                   stringValue: AppEvents
+              - key: TenantId
+                value:
+                  stringValue: 00000000-0000-0000-0000-000000000001
               - key: OrderId
                 value:
                   stringValue: "7"

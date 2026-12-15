@@ -251,6 +251,21 @@ var genericKnownFields = map[string]bool{
 
 var genericColumnsJSON = jsoniter.Config{UseNumber: true}.Froze()
 
+// isTableRecord tells whether the record comes from a Log Analytics workspace data export.
+// Its `TenantId` column holds the workspace ID, not the tenant ID.
+func (r *azureLogRecordGeneric) isTableRecord() bool {
+	return r.TimeGenerated != nil || r.ResourceIDExport != nil
+}
+
+// GetResource does not take the tenant ID from table records, whose `TenantId` is the workspace ID
+func (r *azureLogRecordGeneric) GetResource() logsResourceAttributes {
+	resource := r.azureLogRecordBase.GetResource()
+	if r.isTableRecord() {
+		resource.TenantID = ""
+	}
+	return resource
+}
+
 // GetLevel uses `Level` when it is set, and `SeverityLevel` otherwise
 func (r *azureLogRecordGeneric) GetLevel() (plog.SeverityNumber, string, bool) {
 	if r.Level != nil {
@@ -304,7 +319,7 @@ func (r *azureLogRecordGeneric) putColumns(attrs pcommon.Map) error {
 	var dropped []string
 	for name, value := range r.columns {
 		lowercaseName := strings.ToLower(name)
-		if genericKnownFields[lowercaseName] ||
+		if (genericKnownFields[lowercaseName] && (lowercaseName != "tenantid" || !r.isTableRecord())) ||
 			(lowercaseName == "severitylevel" && severityMapped) ||
 			(lowercaseName == "durationms" && durationMapped) {
 			continue
