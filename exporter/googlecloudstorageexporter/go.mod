@@ -7,7 +7,7 @@ require (
 	cloud.google.com/go/storage v1.71.1
 	github.com/google/uuid v1.6.0
 	github.com/klauspost/compress v1.20.5
-	github.com/lestrrat-go/strftime v1.2.1
+	github.com/lestrrat-go/strftime v1.2.3
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.1-0.20261210221126-e13c5f55ef80

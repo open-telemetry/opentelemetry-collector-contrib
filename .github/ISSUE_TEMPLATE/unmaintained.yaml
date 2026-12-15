@@ -217,6 +217,7 @@ body:
       - processor/deltatorate
       - processor/drain
       - processor/filter
+      - processor/filter/xfilter
       - processor/genainormalizer
       - processor/geoip
       - processor/groupbyattrs

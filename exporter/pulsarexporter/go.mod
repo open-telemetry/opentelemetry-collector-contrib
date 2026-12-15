@@ -144,4 +144,4 @@ replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest 
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden => ../../pkg/golden
 
-replace github.com/hamba/avro/v2 => github.com/iskorotkov/avro/v2 v2.35.0
+replace github.com/hamba/avro/v2 => github.com/iskorotkov/avro/v2 v2.35.1
