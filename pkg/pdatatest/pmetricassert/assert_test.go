@@ -6,6 +6,7 @@ package pmetricassert
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -221,42 +222,30 @@ resources:
 }
 
 func TestCompareAttributes_RegexMatcherRequiresFullStringMatch(t *testing.T) {
-	err := compareAttributes(
-		map[string]any{"host.name/regex": "worker-[0-9]+"},
-		map[string]any{"host.name": "worker-42-extra"},
-		attributeModeExact,
-	)
+	expected, err := parseAttributes(map[string]any{"host.name/regex": "worker-[0-9]+"})
+	require.NoError(t, err)
+	err = compareAttributes(expected, map[string]any{"host.name": "worker-42-extra"}, attributeModeExact)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), `attribute "host.name" value "worker-42-extra" does not match regex "worker-[0-9]+"`)
 }
 
 func TestCompareAttributes_RegexMatcherSchemaErrors(t *testing.T) {
 	t.Run("expected value must be string", func(t *testing.T) {
-		err := compareAttributes(
-			map[string]any{"host.name/regex": true},
-			map[string]any{"host.name": "worker-42"},
-			attributeModeExact,
-		)
+		_, err := parseAttributes(map[string]any{"host.name/regex": true})
 		require.Error(t, err)
 		require.Contains(t, err.Error(), `attribute "host.name"/regex must be a string pattern`)
 	})
 
 	t.Run("actual value must be string", func(t *testing.T) {
-		err := compareAttributes(
-			map[string]any{"host.name/regex": "worker-[0-9]+"},
-			map[string]any{"host.name": int64(42)},
-			attributeModeExact,
-		)
+		expected, err := parseAttributes(map[string]any{"host.name/regex": "worker-[0-9]+"})
+		require.NoError(t, err)
+		err = compareAttributes(expected, map[string]any{"host.name": int64(42)}, attributeModeExact)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), `attribute "host.name" must be a string to match /regex`)
 	})
 
 	t.Run("pattern must compile", func(t *testing.T) {
-		err := compareAttributes(
-			map[string]any{"host.name/regex": "["},
-			map[string]any{"host.name": "worker-42"},
-			attributeModeExact,
-		)
+		_, err := parseAttributes(map[string]any{"host.name/regex": "["})
 		require.Error(t, err)
 		require.Contains(t, err.Error(), `attribute "host.name"/regex has invalid pattern "["`)
 	})
@@ -955,6 +944,75 @@ resources:
 	err := AssertMetrics(path, m)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), `double_value 11 is not < 10`)
+}
+
+func TestAssertMetrics_ExactAttributeValueOfAnyType(t *testing.T) {
+	path := writeAssertionYAML(t, `version: 1
+signal: metrics
+resources:
+  - attributes:
+      replicas: 5
+      ratio: 0.5
+      ready: true
+      zones: [a, b]
+    scopes:
+      - name: scope-a
+        metrics:
+          - name: svc.active
+            type: gauge
+`)
+
+	m := pmetric.NewMetrics()
+	rm := m.ResourceMetrics().AppendEmpty()
+	attrs := rm.Resource().Attributes()
+	attrs.PutInt("replicas", 5)
+	attrs.PutDouble("ratio", 0.5)
+	attrs.PutBool("ready", true)
+	require.NoError(t, attrs.PutEmptySlice("zones").FromRaw([]any{"a", "b"}))
+	sm := rm.ScopeMetrics().AppendEmpty()
+	sm.Scope().SetName("scope-a")
+	metric := sm.Metrics().AppendEmpty()
+	metric.SetName("svc.active")
+	metric.SetEmptyGauge().DataPoints().AppendEmpty().SetIntValue(1)
+	require.NoError(t, AssertMetrics(path, m))
+
+	attrs.PutInt("replicas", 6)
+	require.ErrorContains(t, AssertMetrics(path, m), "missing expected resource")
+}
+
+func TestAssertMetrics_ValueAssertionOnMissingValue(t *testing.T) {
+	// svc.active is an int gauge, so it has no double value, and the other way round.
+	for assertion, wantErr := range map[string]string{
+		"double_value: 1.5":            "missing expected double_value",
+		"double_value/precision2: 1.5": "missing expected double_value",
+		"double_value/gt: 0":           "missing double_value required by /gt",
+		"int_value: 7":                 "missing expected int_value",
+		"int_value/lte: 7":             "missing int_value required by /lte",
+		"int_value/gte: x":             "decode int_value/gte",
+		"double_value/lt: x":           "decode double_value/lt",
+	} {
+		t.Run(assertion, func(t *testing.T) {
+			m := buildSampleMetrics()
+			if strings.HasPrefix(assertion, "int_value") {
+				m.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().At(0).SetDoubleValue(7)
+			}
+			path := writeAssertionYAML(t, `version: 1
+signal: metrics
+resources:
+  - attributes:
+      service.name: svc
+    scopes:
+      - name: github.com/example/receiver
+        version: v0.0.1
+        metrics/include:
+          - name: svc.active
+            type: gauge
+            unit: "1"
+            datapoints:
+              - `+assertion+"\n")
+			require.ErrorContains(t, AssertMetrics(path, m), wantErr)
+		})
+	}
 }
 
 func TestAssertMetrics_UnknownDatapointOperator(t *testing.T) {
