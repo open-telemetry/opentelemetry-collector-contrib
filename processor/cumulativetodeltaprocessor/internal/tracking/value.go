@@ -72,8 +72,13 @@ func (buckets *ExponentialBuckets) TrimZeros(thresholdBucket int32) uint64 {
 
 // Diff computes the delta between two sets of buckets with the same scale.
 func (buckets *ExponentialBuckets) Diff(old *ExponentialBuckets) (out ExponentialBuckets, reset bool) {
-	if buckets.Offset > old.Offset {
-		preShiftLen := min(int(buckets.Offset-old.Offset), len(old.BucketCounts))
+	// Bucket indices are computed as int64: two offsets can be more than
+	// math.MaxInt32 apart, which overflows int32, and int on 32-bit platforms.
+	offset, oldOffset := int64(buckets.Offset), int64(old.Offset)
+	oldLen := int64(len(old.BucketCounts))
+
+	if offset > oldOffset {
+		preShiftLen := min(offset-oldOffset, oldLen)
 		for _, oldCount := range old.BucketCounts[:preShiftLen] {
 			if oldCount > 0 {
 				return out, true
@@ -82,10 +87,10 @@ func (buckets *ExponentialBuckets) Diff(old *ExponentialBuckets) (out Exponentia
 	}
 
 	for index, bucketCount := range buckets.BucketCounts {
-		bucket := int(buckets.Offset) + index
-		oldIndex := bucket - int(old.Offset)
+		bucket := offset + int64(index)
+		oldIndex := bucket - oldOffset
 		oldCount := uint64(0)
-		if oldIndex >= 0 && oldIndex < len(old.BucketCounts) {
+		if oldIndex >= 0 && oldIndex < oldLen {
 			oldCount = old.BucketCounts[oldIndex]
 		}
 		if bucketCount < oldCount {
@@ -98,17 +103,17 @@ func (buckets *ExponentialBuckets) Diff(old *ExponentialBuckets) (out Exponentia
 		if out.BucketCounts == nil {
 			out.Offset = int32(bucket)
 		} else {
-			nextBucket := int(out.Offset) + len(out.BucketCounts)
+			nextBucket := int64(out.Offset) + int64(len(out.BucketCounts))
 			zeros := bucket - nextBucket
 			out.BucketCounts = append(out.BucketCounts, make([]uint64, zeros)...)
 		}
 		out.BucketCounts = append(out.BucketCounts, diff)
 	}
 
-	currentEnd := int(buckets.Offset) + len(buckets.BucketCounts)
-	oldEnd := int(old.Offset) + len(old.BucketCounts)
+	currentEnd := offset + int64(len(buckets.BucketCounts))
+	oldEnd := oldOffset + oldLen
 	if oldEnd > currentEnd {
-		postStart := max(0, currentEnd-int(old.Offset))
+		postStart := max(0, currentEnd-oldOffset)
 		for _, oldCount := range old.BucketCounts[postStart:] {
 			if oldCount > 0 {
 				return out, true
