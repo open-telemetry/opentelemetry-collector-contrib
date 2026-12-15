@@ -33,8 +33,8 @@ The following configuration options are supported:
    emulator instance. Only has effect if Endpoint is not ""
 * `on_decode_error` (Optional): What to do with a message that the configured encoding fails to decode. See
   [Error handling](#error-handling) for more details. One of:
-  * `ignore` (default): acknowledge and drop the message, counting it in the encoding error metric.
-  * `propagate`: do not acknowledge the message; it is redelivered after the ack deadline expires. This was the previous default; without a dead-letter policy it makes an undecodable message redeliver forever — prefer `ignore` or `nack`.
+  * `propagate` (default): do not acknowledge the message; it is redelivered after the ack deadline expires. Without a dead-letter policy an undecodable message is redelivered forever.
+  * `ignore`: acknowledge and drop the message.
   * `nack`: negatively acknowledge the message, so the subscription retry policy or dead-letter policy applies.
 * `on_pipeline_error` (Optional): What to do with a message that the downstream pipeline rejects with a permanent
   error. Transient rejections (a full sending queue, memory limiter refusal) are never acknowledged nor negatively
@@ -42,10 +42,10 @@ The following configuration options are supported:
   [Error handling](#error-handling) for more details. One of:
   * `ack` (default): acknowledge and drop the message.
   * `nack`: negatively acknowledge the message, so the subscription retry policy or dead-letter policy applies.
-* `ignore_encoding_error` (Deprecated): Use `on_decode_error` instead. `true` behaves as `on_decode_error: ignore`,
-  which is the default; `false` behaves as `on_decode_error: propagate`, the behavior from before `on_decode_error`
-  existed. Either value logs a deprecation warning at startup, and setting it together with `on_decode_error` is a
-  configuration error. It is removed no earlier than six months after the release that deprecates it.
+* `ignore_encoding_error` (Deprecated): Use `on_decode_error` instead. `true` behaves as `on_decode_error: ignore`;
+  `false` behaves as `on_decode_error: propagate`, which is the default. Either value logs a deprecation warning at
+  startup, and setting it together with `on_decode_error` is a configuration error. It is removed no earlier than six
+  months after the release that deprecates it.
 * `flow_control` (Optional): Allows to fine tune the flow control settings for the subscription stream. See
   [Flow control](#flow-control) for more details.
 
@@ -117,11 +117,13 @@ The subscription should also be of delivery type `Pull`.
 The receiver acknowledges a message once it is decoded and handed to the pipeline. Two options control what
 happens on failure:
 
-* `on_decode_error` applies when the configured encoding fails to decode a message. The default `ignore`
-  acknowledges and drops the message so one undecodable message cannot occupy redelivery capacity forever;
-  with `propagate` the message is not acknowledged and is redelivered after the ack deadline expires; `nack`
-  negatively acknowledges it so it is redelivered immediately. Monitor the
-  `receiver.googlecloudpubsub.encoding_error` metric to detect decode failures.
+* `on_decode_error` applies when the configured encoding fails to decode a message. With the default
+  `propagate` the message is not acknowledged and is redelivered after the ack deadline expires; `ignore`
+  acknowledges and drops it, so an undecodable message does not keep coming back; `nack` negatively acknowledges
+  it so it is redelivered immediately. When no encoding is specified, a message whose attributes match none of
+  the encodings in the table above is handled the same way, while a message for a signal that has no pipeline
+  is acknowledged and dropped. Monitor the `receiver.googlecloudpubsub.encoding_error` metric to detect decode
+  failures.
 * `on_pipeline_error` applies when the downstream pipeline rejects a decoded message with a permanent error. The
   default `ack` acknowledges and drops the message, `nack` negatively acknowledges it. A message rejected with a
   transient error is not acknowledged and is redelivered after the ack deadline expires.

@@ -15,12 +15,29 @@ import (
 
 var subscriptionMatcher = regexp.MustCompile(`projects/[a-z][a-z0-9\-]*(:[a-z0-9\-]+)?/subscriptions/`)
 
-// Values for the on_decode_error and on_pipeline_error policies.
+// DecodeErrorPolicy is how a message that the configured encoding fails to
+// decode is handled.
+type DecodeErrorPolicy string
+
 const (
-	onErrorPropagate = "propagate"
-	onErrorIgnore    = "ignore"
-	onErrorAck       = "ack"
-	onErrorNack      = "nack"
+	// DecodeErrorPolicyPropagate leaves the message unacknowledged, so it is
+	// redelivered after the ack deadline expires.
+	DecodeErrorPolicyPropagate DecodeErrorPolicy = "propagate"
+	// DecodeErrorPolicyIgnore acknowledges and drops the message.
+	DecodeErrorPolicyIgnore DecodeErrorPolicy = "ignore"
+	// DecodeErrorPolicyNack negatively acknowledges the message.
+	DecodeErrorPolicyNack DecodeErrorPolicy = "nack"
+)
+
+// PipelineErrorPolicy is how a message that the downstream pipeline rejects
+// with a permanent error is handled.
+type PipelineErrorPolicy string
+
+const (
+	// PipelineErrorPolicyAck acknowledges and drops the message.
+	PipelineErrorPolicyAck PipelineErrorPolicy = "ack"
+	// PipelineErrorPolicyNack negatively acknowledges the message.
+	PipelineErrorPolicyNack PipelineErrorPolicy = "nack"
 )
 
 type Config struct {
@@ -47,11 +64,11 @@ type Config struct {
 	Compression string `mapstructure:"compression"`
 
 	// Ignore errors when the configured encoder fails to decode a Pub/Sub message.
-	// true asks for the behavior of on_decode_error set to "ignore", which is also the
-	// default; false asks for "propagate", the behavior from before on_decode_error
-	// existed. Either value logs a deprecation warning, and setting it together with
-	// on_decode_error fails validation. A pointer so that an explicit value in the
-	// configuration can be told apart from the option being absent.
+	// true asks for the behavior of on_decode_error set to "ignore"; false asks for
+	// "propagate", which is also the default. Either value logs a deprecation
+	// warning, and setting it together with on_decode_error fails validation. A
+	// pointer so that an explicit value in the configuration can be told apart from
+	// the option being absent.
 	//
 	// Deprecated: use on_decode_error set to "ignore" instead. It is removed no earlier
 	// than six months after the release that deprecates it, following the collector's
@@ -60,13 +77,13 @@ type Config struct {
 	IgnoreEncodingError *bool `mapstructure:"ignore_encoding_error"`
 
 	// on_decode_error sets how a message that the configured encoding fails to decode is
-	// handled. "ignore" (the default) acknowledges and drops the message, counting it in
-	// the encoding error metric. "propagate" leaves the message unacknowledged, so it is
-	// redelivered after the ack deadline expires; this was the previous default and, without a
-	// dead letter policy, it makes an undecodable message redeliver forever. "nack" negatively
-	// acknowledges the message (a modify ack deadline of 0), so the subscription retry policy
-	// or dead letter policy applies.
-	OnDecodeError string `mapstructure:"on_decode_error"`
+	// handled. "propagate" (the default) leaves the message unacknowledged, so it is
+	// redelivered after the ack deadline expires; without a dead letter policy an
+	// undecodable message is redelivered forever. "ignore" acknowledges and drops the
+	// message. "nack" negatively acknowledges the message (a modify ack deadline of 0), so
+	// the subscription retry policy or dead letter policy applies. Decode failures are
+	// counted in the encoding error metric whatever the policy.
+	OnDecodeError DecodeErrorPolicy `mapstructure:"on_decode_error"`
 
 	// on_pipeline_error sets how a message that the downstream pipeline rejects with a
 	// permanent error is handled. "ack" (the default) acknowledges and drops the message.
@@ -74,7 +91,7 @@ type Config struct {
 	// dead letter policy applies. Transient rejections (a full sending queue, memory
 	// limiter refusal) are never acknowledged nor negatively acknowledged, so the message
 	// is redelivered after the ack deadline expires regardless of this setting.
-	OnPipelineError string `mapstructure:"on_pipeline_error"`
+	OnPipelineError PipelineErrorPolicy `mapstructure:"on_pipeline_error"`
 
 	// The client id that will be used by Pubsub to make load balancing decisions
 	ClientID string `mapstructure:"client_id"`
@@ -115,16 +132,16 @@ func (fcc *FlowControlConfig) getInternalConfig() *internal.FlowControlConfig {
 
 // decodeErrorPolicy resolves the effective on_decode_error policy. The
 // deprecated ignore_encoding_error flag maps to "ignore" when true and to
-// "propagate", the behavior it used to select, when explicitly false; setting
-// the flag together with on_decode_error fails validation.
-func (config *Config) decodeErrorPolicy() string {
+// "propagate", the default, when false; setting the flag together with
+// on_decode_error fails validation.
+func (config *Config) decodeErrorPolicy() DecodeErrorPolicy {
 	if config.OnDecodeError != "" {
 		return config.OnDecodeError
 	}
-	if config.IgnoreEncodingError != nil && !*config.IgnoreEncodingError {
-		return onErrorPropagate
+	if config.IgnoreEncodingError != nil && *config.IgnoreEncodingError {
+		return DecodeErrorPolicyIgnore
 	}
-	return onErrorIgnore
+	return DecodeErrorPolicyPropagate
 }
 
 func (config *Config) validate() error {
@@ -138,12 +155,12 @@ func (config *Config) validate() error {
 		return fmt.Errorf("compression %v is not supported.  supported compression formats include [gzip]", config.Compression)
 	}
 	switch config.OnDecodeError {
-	case "", onErrorPropagate, onErrorIgnore, onErrorNack:
+	case "", DecodeErrorPolicyPropagate, DecodeErrorPolicyIgnore, DecodeErrorPolicyNack:
 	default:
 		return fmt.Errorf("on_decode_error %q is not supported. supported values: [propagate, ignore, nack]", config.OnDecodeError)
 	}
 	switch config.OnPipelineError {
-	case "", onErrorAck, onErrorNack:
+	case "", PipelineErrorPolicyAck, PipelineErrorPolicyNack:
 	default:
 		return fmt.Errorf("on_pipeline_error %q is not supported. supported values: [ack, nack]", config.OnPipelineError)
 	}

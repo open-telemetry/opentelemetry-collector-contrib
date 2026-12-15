@@ -248,9 +248,9 @@ func (receiver *pubsubReceiver) handleDecodeError(ctx context.Context, signal st
 	receiver.increaseEncodingErrorMetric(ctx, signal)
 	receiver.logDecodeError(signal, message, err)
 	switch receiver.config.decodeErrorPolicy() {
-	case onErrorIgnore:
+	case DecodeErrorPolicyIgnore:
 		return nil
-	case onErrorNack:
+	case DecodeErrorPolicyNack:
 		return internal.ErrNack
 	default: // propagate: neither ack nor nack, the message redelivers on ack deadline expiry
 		return err
@@ -288,7 +288,7 @@ func (receiver *pubsubReceiver) handlePipelineError(err error) error {
 	if !consumererror.IsPermanent(err) {
 		return err
 	}
-	if receiver.config.OnPipelineError == onErrorNack {
+	if receiver.config.OnPipelineError == PipelineErrorPolicyNack {
 		return internal.ErrNack
 	}
 	// default policy: ack and drop

@@ -61,7 +61,6 @@ type StreamHandler struct {
 
 	isRunning    atomic.Bool
 	retryAttempt int
-	restartCount int
 }
 
 // ack adds the ackID to the list of message to be acknowledged asynchronously
@@ -205,9 +204,7 @@ func (handler *StreamHandler) recoverableStream(ctx context.Context) {
 			} else {
 				handler.retryAttempt = 0
 			}
-			handler.restartCount++
 			handler.settings.Logger.Info("Restarting Pub/Sub stream.",
-				zap.Int("restart_count", handler.restartCount),
 				zap.Int("retry_attempt", handler.retryAttempt))
 		}
 		handler.settings.Logger.Debug("End of recovery loop, restarting.")

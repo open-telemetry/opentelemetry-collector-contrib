@@ -502,8 +502,8 @@ func TestHandleEncodingErrorWarnLog(t *testing.T) {
 			recv, logs := createObservedReceiver(t, srv)
 			msg := invalidMessage("msg-" + tt.signal + "-001")
 
-			// The default policy acknowledges and drops, so no error is returned
-			assert.NoError(t, tt.handle(recv, t.Context(), msg))
+			// The default policy propagates the decode error, so the message is redelivered
+			assert.Error(t, tt.handle(recv, t.Context(), msg))
 
 			warnLogs := logs.FilterLevelExact(zapcore.WarnLevel)
 			require.Equal(t, 1, warnLogs.Len(), "expected exactly one warn log entry on encoding error")
@@ -528,7 +528,7 @@ func TestHandleEncodingErrorWarnRateLimited(t *testing.T) {
 	recv.logsUnmarshaler = &plog.ProtoUnmarshaler{}
 
 	for i := range 10 {
-		assert.NoError(t, recv.handleLog(ctx, invalidMessage(fmt.Sprintf("msg-%d", i)), uncompressed))
+		assert.Error(t, recv.handleLog(ctx, invalidMessage(fmt.Sprintf("msg-%d", i)), uncompressed))
 	}
 
 	warnLogs := logs.FilterLevelExact(zapcore.WarnLevel)
@@ -566,11 +566,11 @@ func TestHandleLogEncodingErrorIgnored(t *testing.T) {
 func TestDecodeErrorPolicies(t *testing.T) {
 	tests := []struct {
 		name                string
-		onDecodeError       string
+		onDecodeError       DecodeErrorPolicy
 		ignoreEncodingError *bool
 		wantErr             error
 	}{
-		{name: "default ignores (ack and drop)", wantErr: nil},
+		{name: "default propagates", wantErr: assert.AnError},
 		{name: "propagate", onDecodeError: "propagate", wantErr: assert.AnError},
 		{name: "ignore", onDecodeError: "ignore", wantErr: nil},
 		{name: "nack", onDecodeError: "nack", wantErr: internal.ErrNack},
@@ -606,7 +606,7 @@ func TestDecodeErrorPolicies(t *testing.T) {
 func TestPipelineErrorPolicies(t *testing.T) {
 	tests := []struct {
 		name            string
-		onPipelineError string
+		onPipelineError PipelineErrorPolicy
 		consumerErr     error
 		wantNack        bool
 		wantErr         bool
@@ -665,15 +665,22 @@ func TestUndeliverableMessagePolicies(t *testing.T) {
 	tests := []struct {
 		name          string
 		attributes    map[string]string
-		onDecodeError string
+		onDecodeError DecodeErrorPolicy
 		wantErr       error
 		wantSignal    string // empty: no decode warning expected
 	}{
 		{
-			name:       "unknown encoding is ignored by default",
+			name:       "unknown encoding propagates by default",
 			attributes: map[string]string{"ce-type": "com.example.unknown.v1"},
-			wantErr:    nil,
+			wantErr:    errUnknownEncoding,
 			wantSignal: "unknown",
+		},
+		{
+			name:          "unknown encoding is acknowledged under ignore policy",
+			attributes:    map[string]string{"ce-type": "com.example.unknown.v1"},
+			onDecodeError: "ignore",
+			wantErr:       nil,
+			wantSignal:    "unknown",
 		},
 		{
 			name:          "unknown encoding nacks under nack policy",

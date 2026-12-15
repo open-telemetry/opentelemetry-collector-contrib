@@ -1,13 +1,13 @@
 # Use this changelog template to create an entry for release notes.
 
 # One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix'
-change_type: breaking
+change_type: enhancement
 
 # The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
 component: receiver/googlecloudpubsub
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Add `on_decode_error` and `on_pipeline_error` policies with nack support, and a `flow_control.trigger_ack_batch_size` option
+note: Add `on_decode_error` and `on_pipeline_error` options with nack support, and a `flow_control.trigger_ack_batch_size` option
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [50637]
@@ -16,12 +16,8 @@ issues: [50637]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  `on_decode_error` sets what happens to a message the configured encoding cannot decode: `ignore` (new
-  default: acknowledge, drop and count it), `propagate` (previous default: leave it to redeliver) or `nack`.
-  `on_pipeline_error` does the same for messages the pipeline rejects with a permanent error: `ack` (default)
-  or `nack`. Messages rejected with a transient error are no longer acknowledged and are redelivered.
-  `flow_control.trigger_ack_batch_size` flushes acknowledgements once that many are pending, not only on the
-  timer.
+  `on_decode_error` defaults to `propagate` and `on_pipeline_error` to `ack`, the previous behavior for decode
+  errors and permanent pipeline errors. See the [Error handling](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/googlecloudpubsubreceiver/README.md#error-handling) section of the README.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

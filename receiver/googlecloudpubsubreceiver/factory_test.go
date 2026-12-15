@@ -20,9 +20,10 @@ import (
 
 // TestDeprecatedIgnoreEncodingErrorWarnsOnce verifies that an explicit
 // ignore_encoding_error logs the deprecation warning once per receiver, whatever
-// its value, and that an absent option logs nothing.
+// its value, naming the on_decode_error value that replaces it, and that an
+// absent option logs nothing.
 func TestDeprecatedIgnoreEncodingErrorWarnsOnce(t *testing.T) {
-	for _, value := range []bool{true, false} {
+	for value, replacement := range map[bool]string{true: "on_decode_error: ignore", false: "on_decode_error: propagate"} {
 		factory := NewFactory()
 		cfg := factory.CreateDefaultConfig().(*Config)
 		cfg.Subscription = "projects/my-project/subscriptions/otlp"
@@ -39,7 +40,7 @@ func TestDeprecatedIgnoreEncodingErrorWarnsOnce(t *testing.T) {
 
 		entries := logs.FilterMessageSnippet("ignore_encoding_error is deprecated").All()
 		require.Len(t, entries, 1)
-		assert.Equal(t, "on_decode_error: ignore", entries[0].ContextMap()["replacement"])
+		assert.Equal(t, replacement, entries[0].ContextMap()["replacement"])
 		assert.Contains(t, entries[0].ContextMap()["documentation"], "#error-handling")
 	}
 
