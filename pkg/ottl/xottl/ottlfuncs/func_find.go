@@ -88,7 +88,7 @@ func findSliceValue[K any](tCtx K, source pcommon.Slice, lambda, mapper *xottl.L
 	for i, v := range source.All() {
 		match, err := funcutil.EvaluateBiPredicate(tCtx, lambda, int64(i), v)
 		if err != nil {
-			return false, fmt.Errorf("error while evaluating lambda function on slice item (%d, %v): %w", i, v, err)
+			return false, fmt.Errorf("error while evaluating lambda function on slice item (%d, %s): %w", i, v.AsString(), err)
 		}
 		if match {
 			return formatFindResult(tCtx, int64(i), v, mapper)
@@ -101,7 +101,7 @@ func findMapValue[K any](tCtx K, source pcommon.Map, lambda, mapper *xottl.Lambd
 	for k, v := range source.All() {
 		match, err := funcutil.EvaluateBiPredicate(tCtx, lambda, k, v)
 		if err != nil {
-			return false, fmt.Errorf("error while evaluating lambda function on map item (%s, %v): %w", k, v, err)
+			return false, fmt.Errorf("error while evaluating lambda function on map item (%s, %s): %w", k, v.AsString(), err)
 		}
 		if match {
 			return formatFindResult(tCtx, k, v, mapper)
@@ -116,7 +116,7 @@ func formatFindResult[K any](tCtx K, k any, v pcommon.Value, mapper *xottl.Lambd
 	}
 	result, err := funcutil.EvaluateBiFunction[K, any](tCtx, mapper, k, v)
 	if err != nil {
-		return false, fmt.Errorf("error while evaluating mapper lambda function on item (%v, %v): %w", k, v, err)
+		return false, fmt.Errorf("error while evaluating mapper lambda function on item (%v, %s): %w", k, v.AsString(), err)
 	}
 	return ottlcommon.NormalizeValue(result), nil
 }

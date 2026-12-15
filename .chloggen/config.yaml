@@ -15,6 +15,7 @@ components:
     - cmd/oteltestbedcol
     - cmd/telemetrygen
     - config/configdbauth
+    - config/xconfigunit
     - connector/count
     - connector/datadog
     - connector/exceptions
@@ -130,6 +131,7 @@ components:
     - extension/text_encoding
     - extension/zipkin_encoding
     - internal/aws
+    - internal/canonicaljson
     - internal/collectd
     - internal/common
     - internal/datadog
@@ -207,6 +209,7 @@ components:
     - processor/drain
     - processor/dynatracedetector
     - processor/filter
+    - processor/filterprocessor/xfilterprocessor
     - processor/gen_ai_normalizer
     - processor/geoip
     - processor/groupbyattrs
@@ -215,7 +218,7 @@ components:
     - processor/ibmcloudclassicdetector
     - processor/ibmcloudvpcdetector
     - processor/interval
-    - processor/isolationforest
+    - processor/isolation_forest
     - processor/k8s_attributes
     - processor/log_dedup
     - processor/logstransform
@@ -243,6 +246,7 @@ components:
     - processor/tencentcvmdetector
     - processor/transform
     - processor/transformprocessor/internal/logparsingfuncs
+    - processor/transformprocessor/xtransformprocessor
     - processor/unroll
     - processor/upclouddetector
     - processor/verify

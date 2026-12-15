@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -27,7 +28,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlmetric"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pprofiletest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/metadata"
 )
@@ -52,7 +52,7 @@ func assertConfigContainsDefaultFunctions(t *testing.T, config Config) {
 	for _, f := range DefaultSpanEventFunctions() {
 		assert.Contains(t, config.spanEventFunctions, f.Name(), "missing span event function %v", f.Name())
 	}
-	for _, f := range DefaultProfileFunctions() {
+	for _, f := range defaultProfileFunctionsMap() {
 		assert.Contains(t, config.profileFunctions, f.Name(), "missing profile function %v", f.Name())
 	}
 }
@@ -208,6 +208,121 @@ func TestFactoryCreateMetrics_Exemplar(t *testing.T) {
 	val, ok := exemplar.FilteredAttributes().Get("test")
 	assert.True(t, ok)
 	assert.Equal(t, "pass", val.Str())
+}
+
+func TestFactoryCreateMetrics_ConvertSummaryToHistogram(t *testing.T) {
+	tests := []struct {
+		name          string
+		statements    []string
+		gateDisabled  bool
+		wantErrorWith string
+		want          []string
+	}{
+		{
+			name:       "a histogram is added and the summary is kept",
+			statements: []string{`convert_summary_to_histogram("cumulative") where metric.type == METRIC_DATA_TYPE_SUMMARY and metric.name == "rpc_duration_seconds"`},
+			want:       []string{"rpc_duration_seconds:Summary", "rpc_duration_seconds_histogram:Histogram"},
+		},
+		{
+			name:       "custom suffix",
+			statements: []string{`convert_summary_to_histogram("cumulative", "_hist")`},
+			want:       []string{"rpc_duration_seconds:Summary", "rpc_duration_seconds_hist:Histogram"},
+		},
+		{
+			name:       "named arguments match the documented parameter names",
+			statements: []string{`convert_summary_to_histogram(aggregation_temporality="cumulative", suffix="_hist")`},
+			want:       []string{"rpc_duration_seconds:Summary", "rpc_duration_seconds_hist:Histogram"},
+		},
+		{
+			name:       "without a where clause the added histogram is not converted again",
+			statements: []string{`convert_summary_to_histogram("cumulative")`},
+			want:       []string{"rpc_duration_seconds:Summary", "rpc_duration_seconds_histogram:Histogram"},
+		},
+		{
+			name: "quantiles are kept when extracted first",
+			statements: []string{
+				`convert_summary_quantile_val_to_gauge()`,
+				`convert_summary_to_histogram("cumulative")`,
+			},
+			want: []string{"rpc_duration_seconds:Summary", "rpc_duration_seconds.quantiles:Gauge", "rpc_duration_seconds_histogram:Histogram"},
+		},
+		{
+			name: "quantiles are kept when extracted after",
+			statements: []string{
+				`convert_summary_to_histogram("cumulative")`,
+				`convert_summary_quantile_val_to_gauge()`,
+			},
+			want: []string{"rpc_duration_seconds:Summary", "rpc_duration_seconds_histogram:Histogram", "rpc_duration_seconds.quantiles:Gauge"},
+		},
+		{
+			name:          "invalid temporality is rejected when the processor is created",
+			statements:    []string{`convert_summary_to_histogram("not a temporality")`},
+			wantErrorWith: "unknown aggregation temporality: not a temporality",
+		},
+		{
+			name:          "rejected when the experimental functions feature gate is disabled",
+			statements:    []string{`convert_summary_to_histogram("cumulative")`},
+			gateDisabled:  true,
+			wantErrorWith: "function \"convert_summary_to_histogram\" is experimental and requires the `processor.transform.enableExperimentalFunctions` feature gate to be enabled",
+		},
+		{
+			name:          "temporality is required",
+			statements:    []string{`convert_summary_to_histogram()`},
+			wantErrorWith: `error while parsing arguments for call to "convert_summary_to_histogram": incorrect number of arguments`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gate := metadata.ProcessorTransformEnableExperimentalFunctionsFeatureGate
+			original := gate.IsEnabled()
+			require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), !tt.gateDisabled))
+			t.Cleanup(func() {
+				require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), original))
+			})
+
+			factory := NewFactory()
+			cfg := factory.CreateDefaultConfig()
+			oCfg := cfg.(*Config)
+			oCfg.MetricStatements = []ContextStatements{{Context: "metric", Statements: tt.statements}}
+			sink := new(consumertest.MetricsSink)
+			p, err := factory.CreateMetrics(t.Context(), processortest.NewNopSettings(metadata.Type), cfg, sink)
+			if tt.wantErrorWith != "" {
+				require.ErrorContains(t, err, tt.wantErrorWith)
+				return
+			}
+			require.NoError(t, err)
+
+			input := pmetric.NewMetrics()
+			metric := input.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+			metric.SetName("rpc_duration_seconds")
+			dp := metric.SetEmptySummary().DataPoints().AppendEmpty()
+			dp.SetCount(5)
+			dp.SetSum(1.5)
+			quantile := dp.QuantileValues().AppendEmpty()
+			quantile.SetQuantile(0.99)
+			quantile.SetValue(2)
+			require.NoError(t, p.ConsumeMetrics(t.Context(), input))
+
+			require.Len(t, sink.AllMetrics(), 1)
+			metrics := sink.AllMetrics()[0].ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+			got := make([]string, 0, metrics.Len())
+			for i := 0; i < metrics.Len(); i++ {
+				m := metrics.At(i)
+				got = append(got, m.Name()+":"+m.Type().String())
+				if m.Type() != pmetric.MetricTypeHistogram {
+					continue
+				}
+				assert.Equal(t, pmetric.AggregationTemporalityCumulative, m.Histogram().AggregationTemporality())
+				require.Equal(t, 1, m.Histogram().DataPoints().Len())
+				hdp := m.Histogram().DataPoints().At(0)
+				assert.Equal(t, uint64(5), hdp.Count())
+				assert.InDelta(t, 1.5, hdp.Sum(), 0)
+				assert.Equal(t, []uint64{5}, hdp.BucketCounts().AsRaw())
+				assert.Zero(t, hdp.ExplicitBounds().Len())
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 func TestFactoryCreateLogs(t *testing.T) {
@@ -1344,85 +1459,11 @@ func Test_FactoryWithFunctions_CreateMetrics(t *testing.T) {
 	}
 }
 
-func Test_FactoryWithFunctions_CreateProfiles(t *testing.T) {
-	type testCase struct {
-		name           string
-		statements     []ContextStatements
-		factoryOptions []FactoryOption
-		wantErrorWith  string
-	}
+func TestFactoryCreateProfiles_GateDisabled(t *testing.T) {
+	setProfilesFeatureGate(t, false)
 
-	tests := []testCase{
-		{
-			name: "with profile functions : statement with added profile func",
-			statements: []ContextStatements{
-				{
-					Context:    ContextID("profile"),
-					Statements: []string{`set(cache["attr"], TestProfileFunc())`},
-				},
-			},
-			factoryOptions: []FactoryOption{
-				WithProfileFunctions(DefaultProfileFunctions()),
-				WithProfileFunctions([]ottl.Factory[*ottlprofile.TransformContext]{createTestFuncFactory[*ottlprofile.TransformContext]("TestProfileFunc")}),
-			},
-		},
-		{
-			name: "with profile functions : statement with missing profile func",
-			statements: []ContextStatements{
-				{
-					Context:    ContextID("profile"),
-					Statements: []string{`set(cache["attr"], TestProfileFunc())`},
-				},
-			},
-			wantErrorWith: `undefined function "TestProfileFunc"`,
-			factoryOptions: []FactoryOption{
-				WithProfileFunctions(DefaultProfileFunctions()),
-			},
-		},
-		{
-			name: "with profile functions : only custom functions",
-			statements: []ContextStatements{
-				{
-					Context:    ContextID("profile"),
-					Statements: []string{`testProfileFunc()`},
-				},
-			},
-			factoryOptions: []FactoryOption{
-				WithProfileFunctions([]ottl.Factory[*ottlprofile.TransformContext]{createTestFuncFactory[*ottlprofile.TransformContext]("testProfileFunc")}),
-			},
-		},
-		{
-			name: "with profile functions : missing default functions",
-			statements: []ContextStatements{
-				{
-					Context:    ContextID("profile"),
-					Statements: []string{`set(attributes["test"], TestProfileFunc())`},
-				},
-			},
-			wantErrorWith: `undefined function "set"`,
-			factoryOptions: []FactoryOption{
-				WithProfileFunctions([]ottl.Factory[*ottlprofile.TransformContext]{createTestFuncFactory[*ottlprofile.TransformContext]("TestProfileFunc")}),
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			factory := NewFactoryWithOptions(tt.factoryOptions...)
-			cfg := factory.CreateDefaultConfig()
-			oCfg := cfg.(*Config)
-			oCfg.ErrorMode = ottl.IgnoreError
-			oCfg.ProfileStatements = tt.statements
-
-			_, err := factory.(xprocessor.Factory).CreateProfiles(t.Context(), processortest.NewNopSettings(metadata.Type), cfg, consumertest.NewNop())
-			if tt.wantErrorWith != "" {
-				if err == nil {
-					t.Errorf("expected error containing '%s', got: <nil>", tt.wantErrorWith)
-				}
-				assert.Contains(t, err.Error(), tt.wantErrorWith)
-				return
-			}
-			require.NoError(t, err)
-		})
-	}
+	factory := NewFactory().(xprocessor.Factory)
+	ap, err := factory.CreateProfiles(t.Context(), processortest.NewNopSettings(metadata.Type), factory.CreateDefaultConfig(), consumertest.NewNop())
+	assert.ErrorIs(t, err, errProfilesGateDisabled)
+	assert.Nil(t, ap)
 }

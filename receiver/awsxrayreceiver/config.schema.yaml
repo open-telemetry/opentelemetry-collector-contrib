@@ -2,7 +2,8 @@ description: Config defines the configurations for an AWS X-Ray receiver.
 type: object
 properties:
   proxy_server:
-    description: ProxyServer defines configurations related to the local TCP proxy server.
+    description: ProxyServer defines configurations related to the local TCP proxy
+      server.
     x-pointer: true
     $ref: /internal/aws/proxy.config
 allOf:

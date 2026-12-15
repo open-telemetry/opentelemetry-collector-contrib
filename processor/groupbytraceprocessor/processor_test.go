@@ -1114,7 +1114,7 @@ func TestSubtrace_ShutdownWaitsForInFlightRelease(t *testing.T) {
 	go func() { done <- p.Shutdown(t.Context()) }()
 
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck
 		t.Fatal("Shutdown returned while a release was still in flight")
 	case <-time.After(200 * time.Millisecond):
 	}

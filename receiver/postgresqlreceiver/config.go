@@ -60,6 +60,7 @@ type Config struct {
 	Password         configopaque.String            `mapstructure:"password"`
 	Databases        []string                       `mapstructure:"databases"`
 	ExcludeDatabases []string                       `mapstructure:"exclude_databases"`
+	ExcludeUsers     []string                       `mapstructure:"exclude_users"`
 	// ConnectDatabase is the connection target for cluster-wide queries.
 	// Defaults to "postgres" (see createDefaultConfig). Independent of
 	// Databases (the reporting scope).

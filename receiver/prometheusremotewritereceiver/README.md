@@ -48,7 +48,7 @@ receivers:
     endpoint: 0.0.0.0:9090
 ```
 
-In addition to the `confighttp` server settings, the following settings are available:
+In addition to the `confighttp` server settings, the following settings are available (per Prometheus Remote Write 2.0, `compression_algorithms` defaults to `["snappy"]`, and the `snappy` decoder accepts Snappy block format only; framed streams require `x-snappy-framed`):
 
 | Setting | Default | Description |
 |---------|---------|-------------|
@@ -128,7 +128,9 @@ Without metadata, every series arrives untyped, and the ones carrying samples, i
 
 ### Only integer, counter flavored Native Histograms are translated
 
-The Prometheus compatibility specification requires native histograms of the float or gauge flavors to be dropped, and this receiver drops them. A native histogram whose bounds or buckets do not describe a histogram it can represent is dropped as well, and logged at error level with the metric name. If Prometheus' own validation refuses such a histogram too, for example because its spans and buckets disagree or a bucket count is negative, the request is answered with `400 Bad Request` while any valid data points in the request are still forwarded and counted in the `Written` response headers.
+The Prometheus compatibility specification requires native histograms of the float or gauge flavors to be dropped, and this receiver drops them. Before dropping a non-stale float or gauge native histogram with a supported schema (`-53` or `-4..8`), the receiver validates it with Prometheus' `Validate()`; invalid histograms (such as negative total or bucket counts, negative zero counts, span/bucket mismatches, unsorted custom bounds, mixed integer and float bucket fields, or inconsistent integer counts) are logged at error level with the metric name and answered with `400 Bad Request` while any valid data points in the request are still forwarded and counted in the `Written` response headers.
+
+A native histogram with an unknown schema (outside `-53` and `-4..8`) is dropped before validation, logged at Debug level, and does not fail the request. A native histogram with a supported schema whose bounds or buckets do not describe a histogram it can represent is dropped as well, and logged at error level with the metric name. If Prometheus' own validation refuses such a histogram too, for example because its spans and buckets disagree or a bucket count is negative, the request is answered with `400 Bad Request` while any valid data points in the request are still forwarded and counted in the `Written` response headers.
 
 The data point count is rebuilt from the buckets the translation emitted, rather than copied from the count Prometheus sent. Those differ whenever an observation is not represented by a bucket, which happens for observations of NaN and for the overflow bucket, so a count here can be lower than the one in Prometheus. When nothing could be represented the count is zero and so is the sum, which is what OpenTelemetry requires of a data point that recorded nothing.
 
@@ -159,17 +161,17 @@ The receiver reports every eviction in the `otelcol_receiver_prometheusremotewri
 
 For each `job` and `instance` pair:
 - `instance` (when non-empty) is mapped to the `service.instance.id` resource attribute.
-- By default, if `job` contains a single `/` (`<namespace>/<name>`), it is split into `service.namespace` and `service.name`; otherwise the full `job` value is mapped to `service.name`.
-- When the `receiver.prometheus_remote_write.disableJobSplit` feature gate is enabled (`--feature-gates=receiver.prometheus_remote_write.disableJobSplit`), the receiver maps the entire `job` value directly to `service.name` without splitting on `/`, matching `prometheusreceiver`. Because a valid `service.name` may itself contain `/`, the receiver cannot distinguish a `/` within `service.name` from a concatenated `<service.namespace>/<service.name>` value.
+- By default (controlled by the `receiver.prometheus_remote_write.disableJobSplit` feature gate, now in `beta`), the receiver maps the entire non-empty `job` value directly to `service.name` without splitting on `/`, matching `prometheusreceiver`. Because a valid `service.name` may itself contain `/`, the receiver cannot distinguish a `/` within `service.name` from a concatenated `<service.namespace>/<service.name>` value.
+- To temporarily restore the legacy behavior of splitting a `job` value containing a single `/` (`<namespace>/<name>`) into `service.namespace` and `service.name`, disable the feature gate with `--feature-gates=-receiver.prometheus_remote_write.disableJobSplit`.
 - Any attributes present on `target_info` series for the same `job`/`instance` pair take precedence and overwrite resource attributes derived from `job` and `instance`.
 
 #### Migrating to `receiver.prometheus_remote_write.disableJobSplit`
 
-If you rely on `service.namespace` being populated when `receiver.prometheus_remote_write.disableJobSplit` is enabled (or once it becomes the default):
+If you rely on `service.namespace` being populated from `job` now that `receiver.prometheus_remote_write.disableJobSplit` is enabled by default:
 
 1. **OTLP -> Prometheus -> Remote Write -> OTLP round-trip via `target_info`**:
    In the [OTLP-to-Prometheus specification](https://opentelemetry.io/docs/specs/otel/compatibility/prometheus_and_openmetrics/#resource-attributes-1), `service.namespace` and `service.name` are concatenated into `job="<service.namespace>/<service.name>"`. For round-trip preservation of `service.namespace` and `service.name` without splitting `job`:
-   - Configure the OTLP-to-Prometheus sender to include identifying resource attributes on `target_info` (e.g., `--feature-gates=pkg.prometheus.KeepIdentifyingResourceAttributes` for `prometheusexporter` / `prometheusremotewriteexporter`, or `otlp.keep_identifying_resource_attributes: true` in Prometheus OTLP ingestion) so `service.namespace` and `service.name` are emitted as labels on `target_info` (for Prometheus native OTLP ingestion when a resource only has identifying attributes, see also [prometheus/prometheus#20401](https://github.com/prometheus/prometheus/pull/20401)).
+   - Configure the OTLP-to-Prometheus sender to include identifying resource attributes on `target_info` (enabled by default in `prometheusexporter` / `prometheusremotewriteexporter` via the `pkg.prometheus.KeepIdentifyingResourceAttributes` beta feature gate, or `otlp.keep_identifying_resource_attributes: true` in Prometheus OTLP ingestion) so `service.namespace` and `service.name` are emitted as labels on `target_info` (for Prometheus native OTLP ingestion when a resource only has identifying attributes, see also [prometheus/prometheus#20401](https://github.com/prometheus/prometheus/pull/20401)).
    - Disable dot-to-underscore label translation on the sender/Prometheus side (preserve UTF-8 dots in label names, e.g. `translation_strategy: NoUTF8EscapingWithSuffixes` for `prometheusexporter` / `prometheusremotewriteexporter`, or `otlp.translation_strategy: NoUTF8EscapingWithSuffixes` in Prometheus OTLP ingestion) so `target_info` carries `service.namespace` and `service.name` rather than `service_namespace` and `service_name`.
 
 2. **Splitting `job` via the `transform` processor (when `target_info` is not used)**:
