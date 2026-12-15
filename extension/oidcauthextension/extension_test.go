@@ -625,6 +625,51 @@ func TestProviderNotReachable(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func TestCustomHTTPTimeout(t *testing.T) {
+	oidcServer, err := newOIDCServer()
+	require.NoError(t, err)
+	oidcServer.Start()
+	defer oidcServer.Close()
+
+	config := &Config{
+		Providers: []ProviderCfg{
+			{
+				IssuerURL:   oidcServer.URL,
+				Audience:    "unit-test",
+				HTTPTimeout: 30 * time.Second,
+			},
+		},
+	}
+	p := newTestExtension(t, config)
+
+	err = p.Start(t.Context(), componenttest.NewNopHost())
+	require.NoError(t, err)
+
+	ext := p.(*oidcExtension)
+	pc := ext.providerContainers[oidcServer.URL]
+	assert.Equal(t, 30*time.Second, pc.client.Timeout)
+}
+
+func TestDefaultHTTPTimeout(t *testing.T) {
+	oidcServer, err := newOIDCServer()
+	require.NoError(t, err)
+	oidcServer.Start()
+	defer oidcServer.Close()
+
+	config := &Config{
+		IssuerURL: oidcServer.URL,
+		Audience:  "unit-test",
+	}
+	p := newTestExtension(t, config)
+
+	err = p.Start(t.Context(), componenttest.NewNopHost())
+	require.NoError(t, err)
+
+	ext := p.(*oidcExtension)
+	pc := ext.providerContainers[oidcServer.URL]
+	assert.Equal(t, 5*time.Second, pc.client.Timeout)
+}
+
 func TestFailedToVerifyToken(t *testing.T) {
 	// prepare
 	oidcServer, err := newOIDCServer()

@@ -65,12 +65,6 @@ func spanToEnvelopes(
 ) ([]*contracts.Envelope, error) {
 	spanKind := span.Kind()
 
-	// According to the SpanKind documentation, we can assume it to be INTERNAL
-	// when we get UNSPECIFIED.
-	if spanKind == ptrace.SpanKindUnspecified {
-		spanKind = ptrace.SpanKindInternal
-	}
-
 	attributeMap := span.Attributes()
 	incomingSpanType := mapIncomingSpanToType(attributeMap)
 
@@ -105,11 +99,11 @@ func spanToEnvelopes(
 		envelope.Tags[contracts.OperationName] = requestData.Name
 		data.BaseData = requestData
 		data.BaseType = requestData.BaseType()
-	case ptrace.SpanKindClient, ptrace.SpanKindProducer, ptrace.SpanKindInternal:
+	default:
 		remoteDependencyData := spanToRemoteDependencyData(span, incomingSpanType, httpSuccessConfig)
 
-		// Regardless of the detected Span type, if the SpanKind is Internal we need to set data.Type to InProc
-		if spanKind == ptrace.SpanKindInternal {
+		// Treat unspecified and undefined kinds as internal spans.
+		if spanKind != ptrace.SpanKindClient && spanKind != ptrace.SpanKindProducer {
 			remoteDependencyData.Type = "InProc"
 		}
 
