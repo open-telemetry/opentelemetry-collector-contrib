@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -47,6 +48,10 @@ type fakeCluster struct {
 	// whatever their context, and then return data marked as late.
 	stall   map[string]chan struct{}
 	stalled map[string]int // endpoint -> stalled scrapes begun
+	// holdReady makes the Ready check on an endpoint wait for the channel to
+	// close, or for its context to end.
+	holdReady map[string]chan struct{}
+	held      map[string]int // endpoint -> held Ready checks begun
 }
 
 func newFakeCluster(members ...Member) *fakeCluster {
@@ -55,6 +60,7 @@ func newFakeCluster(members ...Member) *fakeCluster {
 		blockStop: map[string]bool{}, stops: map[string]int{}, values: map[string]any{},
 		attempts: map[string]int{}, scrapes: map[string]int{}, running: map[string]int{}, started: map[string]int{}, released: map[string]int{},
 		notReady: map[string]bool{}, hung: map[string]int{}, canceled: map[string]int{}, stall: map[string]chan struct{}{}, stalled: map[string]int{},
+		holdReady: map[string]chan struct{}{}, held: map[string]int{},
 	}
 }
 
@@ -171,7 +177,20 @@ func (fc *fakeCluster) memberScrapers(ctx context.Context, m Member) (MemberScra
 		fc.released[m.Endpoint]++
 		return nil
 	}
-	ready := func(context.Context) error {
+	ready := func(ctx context.Context) error {
+		fc.mu.Lock()
+		hold := fc.holdReady[m.Endpoint]
+		if hold != nil {
+			fc.held[m.Endpoint]++
+		}
+		fc.mu.Unlock()
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 		fc.mu.Lock()
 		defer fc.mu.Unlock()
 		if fc.notReady[m.Endpoint] {
@@ -227,6 +246,12 @@ func (fc *fakeCluster) canceledOn(endpoint string) int {
 	return fc.canceled[endpoint]
 }
 
+func (fc *fakeCluster) heldOn(endpoint string) int {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	return fc.held[endpoint]
+}
+
 func (fc *fakeCluster) stalledOn(endpoint string) int {
 	fc.mu.Lock()
 	defer fc.mu.Unlock()
@@ -239,12 +264,12 @@ func newTestCluster(t *testing.T, fc *fakeCluster, sink *consumertest.MetricsSin
 
 // newTestClusterWith returns a controller with the given scrape timeout and
 // refresh interval. With a long refresh interval, the test runs the refreshes.
-func newTestClusterWith(t *testing.T, fc *fakeCluster, sink *consumertest.MetricsSink, timeout, refreshInterval time.Duration) *controller {
+func newTestClusterWith(t *testing.T, fc *fakeCluster, next consumer.Metrics, timeout, refreshInterval time.Duration) *controller {
 	cfg := scraperhelper.NewDefaultControllerConfig()
 	cfg.CollectionInterval = 10 * time.Millisecond
 	cfg.InitialDelay = 0
 	cfg.Timeout = timeout
-	r, err := NewMetricsController(&cfg, receivertest.NewNopSettings(component.MustNewType("cluster")), sink,
+	r, err := NewMetricsController(&cfg, receivertest.NewNopSettings(component.MustNewType("cluster")), next,
 		Settings[scraper.Metrics]{DiscoverMembers: fc.discover, MemberScrapers: fc.memberScrapers, RefreshInterval: refreshInterval})
 	require.NoError(t, err)
 	return r.(*controller)
@@ -290,11 +315,12 @@ func startCluster(ctx context.Context, t *testing.T, cc *controller) {
 	require.Eventually(t, func() bool { return cc.refreshes.Load() >= 1 }, 5*time.Second, time.Millisecond, "first refresh")
 }
 
-func requireWithin(t *testing.T, done <-chan struct{}, d time.Duration, msg string) {
+// requireWithin fails the test if done is not closed within 5s.
+func requireWithin(t *testing.T, done <-chan struct{}, msg string) {
 	t.Helper()
 	select {
 	case <-done:
-	case <-time.After(d):
+	case <-time.After(5 * time.Second):
 		t.Fatal(msg)
 	}
 }
@@ -428,7 +454,7 @@ func TestClusterControllerHandsOffToOneWriter(t *testing.T) {
 	default:
 	}
 	close(release)
-	requireWithin(t, refreshed, 5*time.Second, "the refresh is blocked by a:1's stop")
+	requireWithin(t, refreshed, "the refresh is blocked by a:1's stop")
 
 	assert.False(t, reported(sink, "late")["true"], "a:1's scrape that returned after the hand-off was published")
 	assert.Equal(t, 0, fc.runningOn("a:1"))
@@ -446,7 +472,7 @@ func TestClusterControllerCancelsTheScrapesOfAStoppedMember(t *testing.T) {
 
 	// b leaves the cluster during its scrape.
 	fc.set(nil, Member{ID: "a", Endpoint: "a:1"})
-	requireWithin(t, runRefresh(cc), 5*time.Second, "removing a member waits for its scrape in flight")
+	requireWithin(t, runRefresh(cc), "removing a member waits for its scrape in flight")
 	assert.Equal(t, 1, fc.canceledOn("b:1"), "b's scrape in flight is canceled")
 	assert.Equal(t, 0, fc.runningOn("b:1"))
 	assert.Equal(t, 1, fc.releasedOn("b:1"))
@@ -506,7 +532,9 @@ func TestClusterControllerRequiresAReadyCheck(t *testing.T) {
 func TestClusterControllerKeepsMembersWhenDiscoveryFails(t *testing.T) {
 	for name, fail := range map[string]func(*fakeCluster){
 		"error": func(fc *fakeCluster) { fc.set(errors.New("seed unreachable")) },
-		"empty": func(fc *fakeCluster) { fc.set(nil) },
+		"incomplete and empty": func(fc *fakeCluster) {
+			fc.set(fmt.Errorf("election in progress: %w", ErrIncompleteDiscovery))
+		},
 		"no usable member": func(fc *fakeCluster) {
 			fc.set(nil, Member{Endpoint: "a:1"}, Member{Endpoint: "c:1"})
 		},
@@ -768,4 +796,122 @@ func TestClusterControllerKeepsStartContextValuesForLaterMembers(t *testing.T) {
 	fc.set(nil, Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
 	assert.Eventually(t, func() bool { return fc.runningOn("b:1") == 1 }, time.Second, 5*time.Millisecond)
 	assert.Equal(t, "from start", fc.valueOn("b:1"))
+}
+
+func TestClusterControllerStopsEveryMemberWhenTheClusterIsEmpty(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
+	cc := newTestCluster(t, fc, new(consumertest.MetricsSink))
+	startCluster(t.Context(), t, cc)
+	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
+
+	// The seed's last availability group was removed: discovery succeeds and
+	// lists no member.
+	fc.set(nil)
+	assert.Eventually(t, func() bool { return fc.runningOn("a:1") == 0 && fc.runningOn("b:1") == 0 }, time.Second, 5*time.Millisecond)
+	assert.Equal(t, 1, fc.releasedOn("a:1"))
+	assert.Equal(t, 1, fc.releasedOn("b:1"))
+}
+
+// blockingSink is a sink whose consumption blocks, for the endpoints set in
+// block, until its context ends.
+type blockingSink struct {
+	*consumertest.MetricsSink
+	mu       sync.Mutex
+	block    map[string]bool
+	blocked  map[string]int // endpoint -> consumptions that blocked
+	canceled map[string]int // endpoint -> blocked consumptions whose context ended
+}
+
+func newBlockingSink() *blockingSink {
+	return &blockingSink{MetricsSink: new(consumertest.MetricsSink), block: map[string]bool{}, blocked: map[string]int{}, canceled: map[string]int{}}
+}
+
+func (s *blockingSink) ConsumeMetrics(ctx context.Context, md pmetric.Metrics) error {
+	var endpoint string
+	if md.ResourceMetrics().Len() > 0 {
+		v, _ := md.ResourceMetrics().At(0).Resource().Attributes().Get("endpoint")
+		endpoint = v.Str()
+	}
+	s.mu.Lock()
+	block := s.block[endpoint]
+	if block {
+		s.blocked[endpoint]++
+	}
+	s.mu.Unlock()
+	if !block {
+		return s.MetricsSink.ConsumeMetrics(ctx, md)
+	}
+	<-ctx.Done() // backpressure that gives up when its context ends
+	s.mu.Lock()
+	s.canceled[endpoint]++
+	s.mu.Unlock()
+	return ctx.Err()
+}
+
+func (s *blockingSink) count(m map[string]int, endpoint string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return m[endpoint]
+}
+
+func (s *blockingSink) setBlock(endpoint string, block bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.block[endpoint] = block
+}
+
+func TestClusterControllerHandsOffDespiteBackpressure(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"})
+	sink := newBlockingSink()
+	// Scrapes, and the publishing of their data, may take an hour, and the
+	// test runs the refreshes.
+	cc := newTestClusterWith(t, fc, sink, time.Hour, time.Hour)
+	startCluster(t.Context(), t, cc)
+	require.Eventually(t, func() bool { return reportedEndpoints(sink.MetricsSink)["a:1"] }, time.Second, 5*time.Millisecond)
+
+	// The pipeline stops accepting a:1's data, then the member moves.
+	sink.setBlock("a:1", true)
+	require.Eventually(t, func() bool { return sink.count(sink.blocked, "a:1") == 1 }, time.Second, 5*time.Millisecond)
+	fc.set(nil, Member{ID: "a", Endpoint: "a:2"})
+	requireWithin(t, runRefresh(cc), "the hand-off waits for the old member's blocked publishing")
+	assert.Equal(t, 1, sink.count(sink.canceled, "a:1"), "the old member's publishing is canceled")
+	assert.Equal(t, 0, fc.runningOn("a:1"))
+	assert.Eventually(t, func() bool { return reportedEndpoints(sink.MetricsSink)["a:2"] }, time.Second, 5*time.Millisecond)
+
+	// Shutdown while a:2's data is blocked.
+	sink.setBlock("a:2", true)
+	require.Eventually(t, func() bool { return sink.count(sink.blocked, "a:2") == 1 }, time.Second, 5*time.Millisecond)
+	shutdownErr := make(chan error, 1)
+	go func() { shutdownErr <- cc.Shutdown(t.Context()) }()
+	select {
+	case err := <-shutdownErr:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown waits for a member's blocked publishing")
+	}
+	assert.Equal(t, 1, sink.count(sink.canceled, "a:2"))
+}
+
+func TestClusterControllerDoesNotScrapeBeforeReady(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"})
+	sink := new(consumertest.MetricsSink)
+	cc := newTestClusterWith(t, fc, sink, 0, time.Hour) // initial delay 0: the first scrape is due at start
+	startCluster(t.Context(), t, cc)
+	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
+	require.Eventually(t, func() bool { return reportedEndpoints(sink)["a:1"] }, time.Second, 5*time.Millisecond)
+
+	// The member moves, and the replacement's Ready check takes a while.
+	release := make(chan struct{})
+	fc.update(func(fc *fakeCluster) { fc.holdReady["a:2"] = release })
+	fc.set(nil, Member{ID: "a", Endpoint: "a:2"})
+	refreshed := runRefresh(cc)
+	require.Eventually(t, func() bool { return fc.heldOn("a:2") == 1 }, time.Second, 5*time.Millisecond)
+	time.Sleep(100 * time.Millisecond) // ten collection intervals
+	assert.Equal(t, 1, fc.startedOn("a:2"), "the replacement's scrapers have started")
+	assert.Zero(t, fc.scrapesOn("a:2"), "the replacement scraped before its Ready check passed")
+
+	close(release)
+	requireWithin(t, refreshed, "the refresh did not finish")
+	assert.Eventually(t, func() bool { return reportedEndpoints(sink)["a:2"] }, time.Second, 5*time.Millisecond)
+	assert.Positive(t, fc.scrapesOn("a:2"))
 }
