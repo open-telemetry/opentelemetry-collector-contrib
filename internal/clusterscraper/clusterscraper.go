@@ -31,8 +31,9 @@ type Member struct {
 }
 
 // DiscoverMembersFunc returns the current members of the cluster, usually by
-// querying one seed connection. An error, or an empty list, keeps the current
-// members running.
+// querying one seed connection. An error, or a list with no usable member (none
+// with an ID), keeps the current members running. The context ends after the
+// controller's timeout, capped at the refresh interval, or at Shutdown.
 type DiscoverMembersFunc func(ctx context.Context) ([]Member, error)
 
 // MemberScrapersFunc returns the scraperhelper options for one member,
@@ -40,7 +41,9 @@ type DiscoverMembersFunc func(ctx context.Context) ([]Member, error)
 //
 // The returned shutdown function may be nil. It runs after the member's
 // scrapers have stopped and releases what they share, such as a connection
-// pool. It also runs if the member's scrapers fail to start.
+// pool. It also runs if the member's scrapers fail to start. Setting up and
+// starting a member share one deadline, the same as discovery's, and Shutdown
+// cancels a start in progress.
 type MemberScrapersFunc func(ctx context.Context, member Member) ([]scraperhelper.ControllerOption, component.ShutdownFunc, error)
 
 // Settings configures a cluster controller.
