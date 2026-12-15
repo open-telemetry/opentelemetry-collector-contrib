@@ -10,7 +10,7 @@ component: cmd/opampsupervisor
 note: "Do not send the effective configuration to the OpAMP server when `capabilities.reports_effective_config` is `false`."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: []
+issues: [54515]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
