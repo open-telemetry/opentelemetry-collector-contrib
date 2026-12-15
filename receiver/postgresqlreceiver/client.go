@@ -70,6 +70,7 @@ type client interface {
 	getReplicationStats(ctx context.Context) ([]replicationStats, error)
 	getLatestWalAgeSeconds(ctx context.Context) (int64, error)
 	getMaxConnections(ctx context.Context) (int64, error)
+	getServerState(ctx context.Context) (serverState, error)
 	getIndexStats(ctx context.Context, database string) (map[indexIdentifer]indexStat, error)
 	getFunctionStats(ctx context.Context, database string) (map[functionIdentifer]functionStat, error)
 	getVectorSearchStats(ctx context.Context) ([]vectorSearchStat, error)
@@ -1344,6 +1345,29 @@ func (c *postgreSQLClient) getMaxConnections(ctx context.Context) (int64, error)
 	var maxConns int64
 	err := row.Scan(&maxConns)
 	return maxConns, err
+}
+
+// serverState holds server-wide values that are not tied to a database.
+type serverState struct {
+	uptimeSeconds    int64
+	checksumsEnabled bool
+}
+
+// getServerState returns how long the server has been running and whether data checksums are on.
+// Neither value needs a privilege beyond connecting. Checksums count as enabled only when
+// data_checksums is "on", so any other value is reported as not enabled.
+func (c *postgreSQLClient) getServerState(ctx context.Context) (serverState, error) {
+	query := `SELECT
+	floor(extract(epoch FROM now() - pg_postmaster_start_time()))::bigint,
+	current_setting('data_checksums')
+	`
+	var s serverState
+	var checksums string
+	if err := c.client.QueryRowContext(ctx, query).Scan(&s.uptimeSeconds, &checksums); err != nil {
+		return serverState{}, fmt.Errorf("unable to query the server state: %w", err)
+	}
+	s.checksumsEnabled = checksums == "on"
+	return s, nil
 }
 
 type replicationStats struct {

@@ -26,6 +26,8 @@ all_set:
     postgresql.blocks_read:
       enabled: true
       attributes: ["source","db.namespace","db.collection.name"]
+    postgresql.checksum.enabled:
+      enabled: true
     postgresql.commits:
       enabled: true
       attributes: ["db.namespace"]
@@ -102,6 +104,8 @@ all_set:
     postgresql.tup_updated:
       enabled: true
       attributes: ["db.namespace"]
+    postgresql.uptime:
+      enabled: true
     postgresql.vector.insert.duration:
       enabled: true
       attributes: ["db.namespace"]
@@ -180,6 +184,8 @@ reaggregate_set:
     postgresql.blocks_read:
       enabled: true
       attributes: []
+    postgresql.checksum.enabled:
+      enabled: true
     postgresql.commits:
       enabled: true
       attributes: []
@@ -256,6 +262,8 @@ reaggregate_set:
     postgresql.tup_updated:
       enabled: true
       attributes: []
+    postgresql.uptime:
+      enabled: true
     postgresql.vector.insert.duration:
       enabled: true
       attributes: []
@@ -334,6 +342,8 @@ none_set:
     postgresql.blocks_read:
       enabled: false
       attributes: ["source","db.namespace","db.collection.name"]
+    postgresql.checksum.enabled:
+      enabled: false
     postgresql.commits:
       enabled: false
       attributes: ["db.namespace"]
@@ -410,6 +420,8 @@ none_set:
     postgresql.tup_updated:
       enabled: false
       attributes: ["db.namespace"]
+    postgresql.uptime:
+      enabled: false
     postgresql.vector.insert.duration:
       enabled: false
       attributes: ["db.namespace"]
