@@ -73,6 +73,15 @@ attributes:
     description: Name of the network interface.
     requirement_level: recommended
     type: string
+  network.interface.name:
+    description: Name of the network interface.
+    requirement_level: recommended
+    type: string
+  network.io.direction:
+    description: Direction of the network transfer.
+    requirement_level: recommended
+    type: string
+    enum: [receive, transmit]
 
 metrics:
   container.cpu.time:
@@ -605,6 +614,23 @@ metrics:
       monotonic: true
       aggregation_temporality: cumulative
     attributes: ["interface", "direction"]
+    migration:
+      to: k8s.node.network.io@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.network.io@v1:
+    enabled: false
+    description: "Network bytes for the Node."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodenetworkio
+    sum:
+      value_type: int
+      monotonic: true
+      aggregation_temporality: cumulative
+    attributes: [network.interface.name, network.io.direction]
   k8s.node.pid.limit:
     enabled: false
     description: >-
@@ -974,6 +1000,23 @@ metrics:
       monotonic: true
       aggregation_temporality: cumulative
     attributes: ["interface", "direction"]
+    migration:
+      to: k8s.pod.network.io@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.network.io@v1:
+    enabled: false
+    description: "Network bytes for the Pod."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodnetworkio
+    sum:
+      value_type: int
+      monotonic: true
+      aggregation_temporality: cumulative
+    attributes: [network.interface.name, network.io.direction]
   k8s.pod.uptime:
     enabled: false
     description: "The time since the pod started"

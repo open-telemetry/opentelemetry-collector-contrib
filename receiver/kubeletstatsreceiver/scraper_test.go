@@ -150,14 +150,29 @@ func TestScraperWithV1K8sConventions(t *testing.T) {
 			primeScrape(t, r)
 			md, err := r.ScrapeMetrics(t.Context())
 			require.NoError(t, err)
-			// Legacy and v1 metrics share the same name, so only the v1 version is
-			// emitted and the number of data points stays the same.
+			// The migrated metrics use one data point per sample in both gate modes.
 			require.Equal(t, dataLen, md.DataPointCount())
 
 			found := map[string]int{}
 			for _, rm := range md.ResourceMetrics().All() {
 				for _, sm := range rm.ScopeMetrics().All() {
 					for _, m := range sm.Metrics().All() {
+						if !tt.dontEmit && (m.Name() == "k8s.node.network.io" || m.Name() == "k8s.pod.network.io") {
+							require.Equal(t, pmetric.MetricTypeSum, m.Type())
+							for _, dp := range m.Sum().DataPoints().All() {
+								attrs := dp.Attributes()
+								iface, ok := attrs.Get("interface")
+								require.True(t, ok, m.Name())
+								v1Iface, _ := attrs.Get("network.interface.name")
+								require.Equal(t, v1Iface.Str(), iface.Str(), m.Name())
+								direction, ok := attrs.Get("direction")
+								require.True(t, ok, m.Name())
+								v1Direction, _ := attrs.Get("network.io.direction")
+								require.Equal(t, v1Direction.Str(), direction.Str(), m.Name())
+								attrs.Remove("interface")
+								attrs.Remove("direction")
+							}
+						}
 						if _, ok := wantMetricCounts[m.Name()]; !ok {
 							continue
 						}
@@ -173,9 +188,6 @@ func TestScraperWithV1K8sConventions(t *testing.T) {
 			require.Equal(t, wantMetricCounts, found)
 
 			expectedFile := filepath.Join("testdata", "scraper", "test_scraper_with_v1_k8s_conventions_expected.yaml")
-
-			// Uncomment to regenerate '*_expected.yaml' files
-			// golden.WriteMetrics(t, expectedFile, md)
 
 			expectedMetrics, err := golden.ReadMetrics(expectedFile)
 			require.NoError(t, err)
