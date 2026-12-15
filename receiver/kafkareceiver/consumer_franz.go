@@ -132,15 +132,6 @@ func (c *franzConsumer) reportRecoverable(err error) {
 
 func (c *franzConsumer) Start(ctx context.Context, host component.Host) error {
 	c.mu.Lock()
-	// Declared before defer c.mu.Unlock() so this runs after the lock is released (LIFO).
-	// Closing the client under the lock risks a deadlock: Close() may invoke
-	// partition-assigned/lost callbacks that also acquire c.mu.
-	var clientToClose *kgo.Client
-	defer func() {
-		if clientToClose != nil {
-			clientToClose.Close()
-		}
-	}()
 	defer c.mu.Unlock()
 	select {
 	case <-c.closing:
@@ -214,7 +205,6 @@ func (c *franzConsumer) Start(ctx context.Context, host component.Host) error {
 
 	cm, err := c.newConsumeFn(host, c.obsrecv, c.telemetryBuilder)
 	if err != nil {
-		clientToClose = client
 		return err
 	}
 	c.consumeMessage = cm
@@ -511,8 +501,15 @@ func (c *franzConsumer) triggerShutdown() bool {
 	c.mu.Lock()
 	select {
 	case <-c.started:
-	default: // Return immediately if the receiver hasn't started.
+	default:
+		// Start() never completed: close any client it may have created.
+		// This covers every early-return path after c.client is set,
+		// without requiring each caller to track the client separately.
+		client := c.client
 		c.mu.Unlock()
+		if client != nil {
+			client.Close()
+		}
 		return false
 	}
 	select {

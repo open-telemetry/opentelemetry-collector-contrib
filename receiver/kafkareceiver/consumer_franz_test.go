@@ -1372,17 +1372,18 @@ func TestFranzConsumerBrokerCacheEvictOnDisconnect(t *testing.T) {
 func TestStartFailureShutdownDoesNotBlock(t *testing.T) {
 	// Reproduces issue #50631: Shutdown() must not block when Start() fails.
 	// Two failure modes are covered:
-	//   1. Client creation fails (bad TLS) — clientToClose deferred close never fires.
-	//   2. Client created but newConsumeFn fails — exercises the deferred client close.
+	//   1. Client creation fails (bad TLS) — c.started is never closed; triggerShutdown returns early.
+	//   2. Client created but newConsumeFn fails — triggerShutdown closes the client on the not-started path.
 	const topic = "otlp_spans"
-	_, clientConfig := kafkatest.NewCluster(t, kfake.SeedTopics(int32(1), topic))
 
-	cfg := createDefaultConfig().(*Config)
-	cfg.ClientConfig = clientConfig
-	cfg.ConsumerConfig.InitialOffset = "earliest"
+	noopConsumeFn := func(_ component.Host, _ *receiverhelper.ObsReport, _ *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
+		return func(_ context.Context, _ *kgo.Record, _ attribute.Set) error { return nil }, nil
+	}
+
+	// Case 1: client creation fails (bad TLS config).
+	// The cluster is created but never contacted because TLS loading fails first.
+	_, cfg := mustNewFakeCluster(t, kfake.SeedTopics(1, topic))
 	cfg.ConsumerConfig.GroupID = t.Name()
-
-	// Configure bad TLS cert path to trigger failure in NewFranzConsumerGroup.
 	cfg.ClientConfig.TLS = &configtls.ClientConfig{
 		Config: configtls.Config{
 			CAFile:   "/this/goes/nowhere.cert",
@@ -1392,7 +1393,7 @@ func TestStartFailureShutdownDoesNotBlock(t *testing.T) {
 	}
 
 	settings, _, _ := mustNewSettings(t)
-	consumer, err := newFranzKafkaConsumer(cfg, settings, []string{topic}, nil, nil)
+	consumer, err := newFranzKafkaConsumer(cfg, settings, []string{topic}, nil, noopConsumeFn)
 	require.NoError(t, err)
 
 	// Start should fail due to bad TLS config. Assert on the stable wrapper
@@ -1409,17 +1410,14 @@ func TestStartFailureShutdownDoesNotBlock(t *testing.T) {
 	require.NoError(t, ctx.Err(), "Shutdown should not timeout")
 
 	// Case 2: client created successfully but newConsumeFn fails.
-	// This exercises the deferred client.Close() path added to fix the leak.
+	// triggerShutdown closes the leaked client on the not-started path.
 	t.Run("newConsumeFn failure closes client", func(t *testing.T) {
-		_, clientConfig2 := kafkatest.NewCluster(t, kfake.SeedTopics(int32(1), topic))
-		cfg2 := createDefaultConfig().(*Config)
-		cfg2.ClientConfig = clientConfig2
-		cfg2.ConsumerConfig.InitialOffset = "earliest"
-		cfg2.ConsumerConfig.GroupID = t.Name()
-
 		failConsumeFn := func(_ component.Host, _ *receiverhelper.ObsReport, _ *metadata.TelemetryBuilder) (consumeMessageFunc, error) {
 			return nil, errors.New("newConsumeFn failed")
 		}
+		_, cfg2 := mustNewFakeCluster(t, kfake.SeedTopics(1, topic))
+		cfg2.ConsumerConfig.GroupID = t.Name()
+
 		settings2, _, _ := mustNewSettings(t)
 		consumer2, err2 := newFranzKafkaConsumer(cfg2, settings2, []string{topic}, nil, failConsumeFn)
 		require.NoError(t, err2)
@@ -1429,11 +1427,10 @@ func TestStartFailureShutdownDoesNotBlock(t *testing.T) {
 
 		ctx2, cancel2 := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel2()
-		// After failed Start, client should be closed via deferred Close.
-		// Ping should fail on a closed client.
-		require.Error(t, consumer2.client.Ping(ctx2))
 		err2 = consumer2.Shutdown(ctx2)
 		require.NoError(t, err2)
 		require.NoError(t, ctx2.Err(), "Shutdown should not timeout")
+		// Verify triggerShutdown closed the client on the not-started path.
+		require.Error(t, consumer2.client.Ping(ctx2))
 	})
 }
