@@ -8,10 +8,18 @@
 // stopped, and a member whose endpoint changes is replaced.
 //
 // Each member's data has one writer at a time. A member scrapes and publishes
-// only after its Ready check passes, and when a member moves, the old scrapers
-// stop before the new ones take over; data from an old scrape that was in
-// flight is dropped. Which member reports data that describes the whole cluster, so
-// that it is not reported once per member, is up to the receiver.
+// only after its Ready check passes. When a member moves, the old scrapers'
+// scrapes are canceled before the new ones take over, and the old scrapers are
+// stopped right after; data from an old scrape still in flight is dropped.
+// Which member reports data that describes the whole cluster, so that it is
+// not reported once per member, is up to the receiver.
+//
+// Replacing a member in place, the new scrapers taking over from the old ones,
+// is for receivers whose member IDs are not their endpoints. A SQL Server
+// replica keeps its name when an address override or its endpoint URL moves
+// it. A receiver whose IDs are the endpoints, such as MongoDB, where the ID is
+// the member's host and port, sees a member that moves as a new member, and
+// only the Ready check before its first scrape applies.
 //
 // Start returns at once: discovery and the members' starts run in the
 // background, and members start and stop concurrently, so one that does not
@@ -90,7 +98,10 @@ type MemberScrapers[S any] struct {
 
 // MemberScrapersFunc returns the scrapers of one member. Setting up the
 // member, starting its scrapers and its Ready check share one deadline, the
-// same as discovery's, and Shutdown cancels a start in progress.
+// same as discovery's, and Shutdown cancels a start in progress. Members are
+// set up, started and stopped concurrently, so this function and each
+// member's Ready and Shutdown functions must be safe to call concurrently for
+// different members.
 type MemberScrapersFunc[S any] func(ctx context.Context, member Member) (MemberScrapers[S], error)
 
 // Settings configures a cluster controller. S is scraper.Metrics or
