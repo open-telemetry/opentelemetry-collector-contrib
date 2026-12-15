@@ -636,6 +636,8 @@ The time since the container started
 
 The ratio of container CPU usage to its current CPU limit.
 
+Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate is enabled.
+
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Beta |
@@ -651,6 +653,8 @@ Container cpu utilization as a ratio of the node's capacity
 ### k8s.container.cpu.request.utilization
 
 The ratio of container CPU usage to its current CPU request.
+
+Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate is enabled.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
@@ -916,6 +920,8 @@ The time since the node started
 
 The ratio of Pod CPU usage to its current CPU limit.
 
+Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate is enabled.
+
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | 1 | Gauge | Double | Beta |
@@ -931,6 +937,8 @@ Pod cpu utilization as a ratio of the node's capacity
 ### k8s.pod.cpu.request.utilization
 
 The ratio of Pod CPU usage to its current CPU request.
+
+Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions` feature gate is enabled.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |

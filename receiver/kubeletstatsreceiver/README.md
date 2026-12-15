@@ -485,8 +485,8 @@ while dashboards and alerts are migrated, by enabling only `receiver.kubelet_sta
 The list of migrated metrics will grow as more metrics reach release candidate status in the semantic conventions.
 
 When `receiver.kubelet_stats.EmitV1K8sConventions` is enabled, the new version of each migrated metric is enabled
-whenever its legacy version is enabled. Because the legacy and new versions of the memory metrics with unchanged names share the same name
-but have a different type, they cannot be emitted side by side: enabling `receiver.kubelet_stats.EmitV1K8sConventions`
+whenever its legacy version is enabled. The memory and filesystem metrics listed above keep their names
+but change type, so their legacy and new versions cannot be emitted side by side: enabling `receiver.kubelet_stats.EmitV1K8sConventions`
 alone already replaces the legacy version with the new one, and a warning is logged at startup.
 Dashboards and alerts that rely on these metrics being Gauges should be reviewed before enabling the feature gate.
 

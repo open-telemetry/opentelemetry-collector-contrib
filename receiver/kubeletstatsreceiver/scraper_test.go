@@ -1077,11 +1077,14 @@ func TestScraperWithPercentMetricsSemconvFeatureGates(t *testing.T) {
 	}
 }
 
-// keepUtilizationMetrics drops every metric that is not a {cpu,memory}
-// {limit,request} utilization metric, along with the scopes and resources
+// keepUtilizationMetrics drops every metric that is not a pod or container
+// {cpu,memory} {limit,request} utilization metric, along with the scopes and resources
 // left empty.
 func keepUtilizationMetrics(md pmetric.Metrics) {
 	keep := func(name string) bool {
+		if !strings.HasPrefix(name, "k8s.pod.") && !strings.HasPrefix(name, "k8s.container.") {
+			return false
+		}
 		return strings.HasSuffix(name, "_limit_utilization") ||
 			strings.HasSuffix(name, "_request_utilization") ||
 			strings.HasSuffix(name, ".limit.utilization") ||

@@ -48,7 +48,6 @@ resources/include:
               unit: "1"
               datapoints:
                 - double_value/gte: 0
-                  double_value/lte: 1
             - name: k8s.container.memory.request.utilization
               type: gauge
               unit: "1"
@@ -99,7 +98,6 @@ resources/include:
               unit: "1"
               datapoints:
                 - double_value/gte: 0
-                  double_value/lte: 1
             - name: k8s.pod.memory.request.utilization
               type: gauge
               unit: "1"

@@ -301,6 +301,9 @@ metrics:
   k8s.container.cpu.limit.utilization@v1:
     enabled: false
     description: "The ratio of container CPU usage to its current CPU limit."
+    extended_documentation: >-
+      Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions`
+      feature gate is enabled.
     unit: "1"
     stability: beta
     gauge:
@@ -319,6 +322,9 @@ metrics:
   k8s.container.cpu.request.utilization@v1:
     enabled: false
     description: "The ratio of container CPU usage to its current CPU request."
+    extended_documentation: >-
+      Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions`
+      feature gate is enabled.
     unit: "1"
     stability: beta
     gauge:
@@ -763,6 +769,9 @@ metrics:
   k8s.pod.cpu.limit.utilization@v1:
     enabled: false
     description: "The ratio of Pod CPU usage to its current CPU limit."
+    extended_documentation: >-
+      Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions`
+      feature gate is enabled.
     unit: "1"
     stability: beta
     gauge:
@@ -781,6 +790,9 @@ metrics:
   k8s.pod.cpu.request.utilization@v1:
     enabled: false
     description: "The ratio of Pod CPU usage to its current CPU request."
+    extended_documentation: >-
+      Only emitted when the `receiver.kubelet_stats.EmitV1K8sConventions`
+      feature gate is enabled.
     unit: "1"
     stability: beta
     gauge:
