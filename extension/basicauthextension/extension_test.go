@@ -10,15 +10,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tg123/go-htpasswd"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
@@ -101,6 +104,46 @@ func TestBasicAuth_InvalidCredentials(t *testing.T) {
 	assert.Equal(t, errInvalidCredentials, err)
 }
 
+type countingPasswd struct {
+	calls int
+}
+
+func (c *countingPasswd) MatchesPassword(string) bool {
+	c.calls++
+	return true
+}
+
+func TestBasicAuth_UnknownUser(t *testing.T) {
+	t.Parallel()
+
+	entry := &countingPasswd{}
+	parse := func(string) (htpasswd.EncodedPasswd, error) { return entry, nil }
+	htp, err := htpasswd.NewFromReader(strings.NewReader("username:password"), []htpasswd.PasswdParser{parse}, nil)
+	require.NoError(t, err)
+	m := &htpasswdMatcher{htp: htp, users: []string{"username"}, seed: maphash.MakeSeed()}
+
+	assert.False(t, m.verify("unknown", "password"))
+	assert.Equal(t, 1, entry.calls, "an unknown username must be checked against a known one")
+	assert.True(t, m.verify("username", "password"))
+	assert.Equal(t, 2, entry.calls)
+}
+
+func TestNewHtpasswdMatcher(t *testing.T) {
+	t.Parallel()
+
+	m, err := newHtpasswdMatcher("bob:bob\n\nmalformed\n  alice:old  \nalice:new\ncarol:{SHA}bad\n")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"bob", "alice", "alice"}, m.users)
+	assert.True(t, m.verify("alice", "new"))
+	assert.False(t, m.verify("alice", "old"))
+	assert.False(t, m.verify("carol", "bad"))
+
+	m, err = newHtpasswdMatcher("")
+	require.NoError(t, err)
+	assert.Empty(t, m.users)
+	assert.False(t, m.verify("unknown", "password"))
+}
+
 func TestBasicAuth_NoHeader(t *testing.T) {
 	ext, err := newServerAuthExtension(&Config{
 		Htpasswd: &HtpasswdSettings{
@@ -181,6 +224,51 @@ func TestBasicAuth_HtpasswdInlinePrecedence(t *testing.T) {
 
 	_, err = ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + auth}})
 	assert.ErrorIs(t, errInvalidCredentials, err)
+}
+
+func TestBasicAuth_HtpasswdCommentLines(t *testing.T) {
+	t.Parallel()
+
+	// password for "alice" and "bob" is "password"
+	const hash = "{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g="
+
+	htpasswdFile := filepath.Join(t.TempDir(), ".htpasswd")
+	err := os.WriteFile(htpasswdFile, []byte("\ufeff# Managed by: platform-team\n#alice:"+hash+"\nbob:"+hash+"\n"), 0o600)
+	require.NoError(t, err)
+
+	ext, err := newServerAuthExtension(&Config{
+		Htpasswd: &HtpasswdSettings{
+			File:   htpasswdFile,
+			Inline: "  # inline: comment\n\t#carol:plaintext\ndave#1:plaintext",
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, ext.Start(t.Context(), componenttest.NewNopHost()))
+
+	for _, tt := range []struct {
+		credentials string
+		valid       bool
+	}{
+		{"bob:password", true},
+		// '#' is only a comment marker at the start of a line
+		{"dave#1:plaintext", true},
+		{"alice:password", false},
+		{"#alice:password", false},
+		{"# Managed by: platform-team", false},
+		{"\ufeff# Managed by: platform-team", false},
+		{"# inline: comment", false},
+		{"#carol:plaintext", false},
+	} {
+		t.Run(tt.credentials, func(t *testing.T) {
+			auth := base64.StdEncoding.EncodeToString([]byte(tt.credentials))
+			_, authErr := ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + auth}})
+			if tt.valid {
+				assert.NoError(t, authErr)
+			} else {
+				assert.ErrorIs(t, authErr, errInvalidCredentials)
+			}
+		})
+	}
 }
 
 func TestBasicAuth_SupportedHeaders(t *testing.T) {
@@ -442,6 +530,15 @@ func TestServerAuth_SecretProvider(t *testing.T) {
 
 	_, err = ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + auth}})
 	assert.Error(t, err)
+
+	// Comment lines in the secret value are not credentials.
+	mock.rotate("#rotateduser:{SHA}lC8D1OcbC+CLcd7f0EM8KI87HRg=\n# note: text")
+
+	for _, userPass := range []string{"rotateduser:rotatedpass", "#rotateduser:rotatedpass", "# note: text"} {
+		commentAuth := base64.StdEncoding.EncodeToString([]byte(userPass))
+		_, err = ext.Authenticate(t.Context(), map[string][]string{"authorization": {"Basic " + commentAuth}})
+		assert.ErrorIs(t, err, errInvalidCredentials)
+	}
 }
 
 func TestSecretProvider_ExtensionNotFound(t *testing.T) {
