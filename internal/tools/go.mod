@@ -110,7 +110,7 @@ require (
 	github.com/go-critic/go-critic v0.15.0 // indirect
 	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376 // indirect
 	github.com/go-git/go-billy/v5 v5.9.2 // indirect
-	github.com/go-git/go-git/v5 v5.19.3 // indirect
+	github.com/go-git/go-git/v5 v5.19.4 // indirect
 	github.com/go-json-experiment/json v1.27.2 // indirect
 	github.com/go-toolsmith/astcast v1.1.0 // indirect
 	github.com/go-toolsmith/astcopy v1.1.0 // indirect
@@ -220,7 +220,7 @@ require (
 	github.com/nishanths/predeclared v0.3.1 // indirect
 	github.com/nunnatsa/ginkgolinter v0.24.0 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
-	github.com/pjbgf/sha1cd v0.7.0 // indirect
+	github.com/pjbgf/sha1cd v0.8.0 // indirect
 	github.com/prometheus/client_golang v1.23.2 // indirect
 	github.com/prometheus/client_model v0.6.2 // indirect
 	github.com/prometheus/common v0.69.0 // indirect
@@ -249,7 +249,7 @@ require (
 	github.com/skeema/knownhosts v1.3.3 // indirect
 	github.com/sonatard/noctx v0.5.1 // indirect
 	github.com/sourcegraph/go-diff v0.11.0 // indirect
-	github.com/spf13/afero v1.15.0 // indirect
+	github.com/spf13/afero v1.16.1 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
@@ -279,14 +279,14 @@ require (
 	go-simpler.org/sloglint v0.12.0 // indirect
 	go.augendre.info/arangolint v0.4.0 // indirect
 	go.augendre.info/fatcontext v0.10.1 // indirect
-	go.opentelemetry.io/build-tools v0.31.0 // indirect
-	go.opentelemetry.io/build-tools/checkapi v0.31.0 // indirect
-	go.opentelemetry.io/build-tools/checkfile v0.31.0 // indirect
-	go.opentelemetry.io/build-tools/chloggen v0.31.1-0.20261209205948-9fca52716ddc // indirect
-	go.opentelemetry.io/build-tools/crosslink v0.31.0 // indirect
-	go.opentelemetry.io/build-tools/githubgen v0.31.0 // indirect
-	go.opentelemetry.io/build-tools/issuegenerator v0.31.0 // indirect
-	go.opentelemetry.io/build-tools/multimod v0.31.1-0.20261201053113-14667b1b8cac // indirect
+	go.opentelemetry.io/build-tools v0.32.0 // indirect
+	go.opentelemetry.io/build-tools/checkapi v0.32.0 // indirect
+	go.opentelemetry.io/build-tools/checkfile v0.32.0 // indirect
+	go.opentelemetry.io/build-tools/chloggen v0.32.0 // indirect
+	go.opentelemetry.io/build-tools/crosslink v0.32.0 // indirect
+	go.opentelemetry.io/build-tools/githubgen v0.32.0 // indirect
+	go.opentelemetry.io/build-tools/issuegenerator v0.32.0 // indirect
+	go.opentelemetry.io/build-tools/multimod v0.32.0 // indirect
 	go.opentelemetry.io/collector/client v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/cmd/builder v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/collector/cmd/mdatagen v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
