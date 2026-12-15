@@ -22,6 +22,14 @@ var ProcessorTransformEnableProfilesFeatureGate = featuregate.GlobalRegistry().M
 	featuregate.WithRegisterFromVersion("v0.166.0"),
 )
 
+var ProcessorTransformEnableSpanLinksFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"processor.transform.enableSpanLinks",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("Enables support for the experimental `spanlink` context in `trace_statements`. When disabled, statements using the `spanlink` context are rejected."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/26660"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
+)
+
 var TransformFlattenLogsFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"transform.flatten.logs",
 	featuregate.StageAlpha,

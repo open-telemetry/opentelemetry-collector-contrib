@@ -6,7 +6,6 @@ package ottlspanlink // import "github.com/open-telemetry/opentelemetry-collecto
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 
 	"go.opentelemetry.io/collector/component"
@@ -169,7 +168,7 @@ func NewParser(
 		telemetrySettings,
 		pathExpressionParser(getCache, telemetrySettings),
 		parseEnum,
-		slices.Concat(options, []ottl.Option[*TransformContext]{ottl.WithExperimentalContext[*TransformContext](ContextName)})...,
+		options...,
 	)
 }
 

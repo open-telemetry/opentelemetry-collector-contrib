@@ -18,12 +18,10 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/metadata"
 )
 
-// experimentalContextsGateID is the pkg/ottl feature gate that experimental contexts require.
-const experimentalContextsGateID = "pkg.ottl.contexts.enableExperimental"
-
 func TestFactoryCreateSpanLinkProcessor(t *testing.T) {
-	require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, true))
-	t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, false)) })
+	gate := metadata.ProcessorTransformEnableSpanLinksFeatureGate
+	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), true))
+	t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), false)) })
 
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig().(*Config)
@@ -49,8 +47,9 @@ func TestFactoryCreateSpanLinkProcessor(t *testing.T) {
 }
 
 func Test_FactoryWithFunctions_CreateTraces_SpanLink(t *testing.T) {
-	require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, true))
-	t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, false)) })
+	gate := metadata.ProcessorTransformEnableSpanLinksFeatureGate
+	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), true))
+	t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), false)) })
 
 	tests := []struct {
 		name           string
@@ -105,8 +104,9 @@ func Test_FactoryWithFunctions_CreateTraces_SpanLink(t *testing.T) {
 	}
 }
 
-func TestConfigValidate_SpanLinkRequiresExperimentalContextsGate(t *testing.T) {
-	require.NoError(t, featuregate.GlobalRegistry().Set(experimentalContextsGateID, false))
+func TestConfigValidate_SpanLinkRequiresSpanLinksGate(t *testing.T) {
+	gate := metadata.ProcessorTransformEnableSpanLinksFeatureGate
+	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), false))
 
 	cfg := NewFactory().CreateDefaultConfig().(*Config)
 	cfg.TraceStatements = []ContextStatements{{
@@ -114,5 +114,5 @@ func TestConfigValidate_SpanLinkRequiresExperimentalContextsGate(t *testing.T) {
 		Conditions: []string{`span.name == "operation"`},
 		Statements: []string{`set(attributes["checked"], true)`},
 	}}
-	require.ErrorContains(t, cfg.Validate(), experimentalContextsGateID)
+	require.ErrorContains(t, cfg.Validate(), gate.ID())
 }
