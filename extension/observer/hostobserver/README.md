@@ -27,6 +27,21 @@ Determines how often to look for changes in endpoints.
 
 default: `10s`
 
+### Security considerations
+
+The observer exposes the listening ports found on the host together with the name and command of the process that
+owns each port. These values can be influenced by any user able to start processes on the host. The
+[receiver creator](../../../receiver/receivercreator/README.md#security-considerations) can use them in rules and in
+the configuration of the receivers it starts.
+
+Steps to consider when configuring this observer:
+
+- Use it on hosts where the processes that can open listening ports are trusted, or write receiver creator rules that
+  match on specific ports and commands.
+- Grant the `SYS_PTRACE` and `DAC_READ_SEARCH` capabilities only to the Collector process, and avoid sharing the
+  Collector's process namespace with untrusted workloads.
+- Avoid using the process name or command in sensitive receiver settings such as paths, URLs, or credentials.
+
 ### Endpoint Variables
 
 Endpoint variables exposed by this observer are as follows.
