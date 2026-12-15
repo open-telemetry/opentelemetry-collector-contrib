@@ -7,6 +7,12 @@
 // with the cluster: members that join are started, members that leave are
 // stopped, and a member whose endpoint changes is replaced.
 //
+// Each member's data has one writer at a time. A member publishes only after
+// its Ready check passes, and when a member moves, the old scrapers' data is
+// dropped from the moment the new ones take over, including a scrape that was
+// in flight. Which member reports data that describes the whole cluster, so
+// that it is not reported once per member, is up to the receiver.
+//
 // It is built only on the public scraperhelper API.
 package clusterscraper // import "github.com/open-telemetry/opentelemetry-collector-contrib/internal/clusterscraper"
 
@@ -16,49 +22,83 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/scraper/scraperhelper"
 )
 
 // Member is one node of a cluster, as reported by the cluster itself.
 type Member struct {
 	// ID identifies the member across refreshes. It must be unique within the
 	// cluster and should come from the server (for example a replica or
-	// instance name), not from the collector configuration.
+	// instance name), not from the collector configuration. It must not be a
+	// role such as primary, which moves between members.
 	ID string
 	// Endpoint is where the member is reached. When it changes, scrapers for the
-	// new endpoint are started, and the old ones are stopped once the new ones
-	// are running. Until then the old ones keep running.
+	// new endpoint are started and must pass the Ready check before they take
+	// over; the old ones are stopped after that. See MemberScrapers.
 	Endpoint string
 }
 
+// ErrIncompleteDiscovery marks a member list that does not include every
+// member, for example one read during an election. DiscoverMembers returns
+// the members it saw with an error that wraps it.
+var ErrIncompleteDiscovery = errors.New("the member list is incomplete")
+
 // DiscoverMembersFunc returns the current members of the cluster, usually by
-// querying one seed connection. An error, or a list with no usable member (none
-// with an ID), keeps the current members running. The context ends after the
-// controller's timeout, capped at the refresh interval, or at Shutdown.
+// querying one seed connection.
+//
+// A list returned without error must be complete and authoritative: a running
+// member that it does not include is stopped. When only part of the cluster is
+// visible, return the members seen with an error wrapping
+// ErrIncompleteDiscovery: they are started or updated, and no member is
+// stopped. Any other error, or a list with no usable member (none with an ID),
+// keeps the current members running unchanged.
+//
+// The context ends after the controller's timeout, capped at the refresh
+// interval, or at Shutdown.
 type DiscoverMembersFunc func(ctx context.Context) ([]Member, error)
 
-// MemberScrapersFunc returns the scraperhelper options for one member,
-// typically AddFactoryWithConfig with a config that points at member.Endpoint.
-//
-// The returned shutdown function may be nil. It runs after the member's
-// scrapers have stopped and releases what they share, such as a connection
-// pool. It also runs if the member's scrapers fail to start. Setting up and
-// starting a member share one deadline, the same as discovery's, and Shutdown
-// cancels a start in progress.
-type MemberScrapersFunc func(ctx context.Context, member Member) ([]scraperhelper.ControllerOption, component.ShutdownFunc, error)
+// MemberScrapers is what a receiver supplies to scrape one member. S is
+// scraper.Metrics for NewMetricsController and scraper.Logs for
+// NewLogsController.
+type MemberScrapers[S any] struct {
+	// Type is the component type the scrapers report under, usually the
+	// receiver's.
+	Type component.Type
+	// Scrapers scrape the member, typically over a connection to
+	// member.Endpoint. When the member is stopped, the context of a scrape in
+	// progress is canceled; a scrape that ignores it holds up the stop until it
+	// returns.
+	Scrapers []S
+	// Ready runs after the scrapers have started and before anything they
+	// scrape is published. It must confirm that member.Endpoint answers and that
+	// the server there is member.ID, because a scraper's Start often only
+	// prepares a connection pool. If it fails, the member is not started (a
+	// member whose endpoint changed keeps its current one) and is retried at the
+	// next refresh. Required.
+	Ready func(ctx context.Context) error
+	// Shutdown may be nil. It runs after the scrapers have stopped and releases
+	// what they share, such as a connection pool. It also runs if the member
+	// fails to start.
+	Shutdown component.ShutdownFunc
+}
 
-// Settings configures a cluster controller.
-type Settings struct {
+// MemberScrapersFunc returns the scrapers of one member. Setting up the
+// member, starting its scrapers and its Ready check share one deadline, the
+// same as discovery's, and Shutdown cancels a start in progress.
+type MemberScrapersFunc[S any] func(ctx context.Context, member Member) (MemberScrapers[S], error)
+
+// Settings configures a cluster controller. S is scraper.Metrics or
+// scraper.Logs.
+type Settings[S any] struct {
 	// DiscoverMembers lists the cluster's members. Required.
 	DiscoverMembers DiscoverMembersFunc
 	// MemberScrapers creates the scrapers of one member. Required.
-	MemberScrapers MemberScrapersFunc
+	MemberScrapers MemberScrapersFunc[S]
 	// RefreshInterval is how often DiscoverMembers is called after start.
 	// Required, must be positive.
 	RefreshInterval time.Duration
 }
 
-func (s Settings) validate() error {
+func (s Settings[S]) validate() error {
 	var errs []error
 	if s.DiscoverMembers == nil {
 		errs = append(errs, errors.New("DiscoverMembers must be set"))
