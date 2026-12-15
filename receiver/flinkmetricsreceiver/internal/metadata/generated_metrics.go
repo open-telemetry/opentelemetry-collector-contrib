@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/filter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 const (
@@ -139,6 +139,9 @@ var MetricsInfo = metricsInfo{
 	FlinkJobRestartCount: metricInfo{
 		Name: "flink.job.restart.count",
 	},
+	FlinkJobRestartingTime: metricInfo{
+		Name: "flink.job.restarting.time",
+	},
 	FlinkJvmClassLoaderClassesLoaded: metricInfo{
 		Name: "flink.jvm.class_loader.classes_loaded",
 	},
@@ -224,6 +227,7 @@ type metricsInfo struct {
 	FlinkJobLastCheckpointSize        metricInfo
 	FlinkJobLastCheckpointTime        metricInfo
 	FlinkJobRestartCount              metricInfo
+	FlinkJobRestartingTime            metricInfo
 	FlinkJvmClassLoaderClassesLoaded  metricInfo
 	FlinkJvmCPULoad                   metricInfo
 	FlinkJvmCPUTime                   metricInfo
@@ -507,6 +511,58 @@ func (m *metricFlinkJobRestartCount) emit(metrics pmetric.MetricSlice) {
 
 func newMetricFlinkJobRestartCount(cfg FlinkJobRestartCountMetricConfig) metricFlinkJobRestartCount {
 	m := metricFlinkJobRestartCount{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricFlinkJobRestartingTime struct {
+	data     pmetric.Metric                     // data buffer for generated metric.
+	config   FlinkJobRestartingTimeMetricConfig // metric config provided by user.
+	capacity int                                // max observed number of data points added to the metric.
+}
+
+// init fills flink.job.restarting.time metric with initial data.
+func (m *metricFlinkJobRestartingTime) init() {
+	m.data.SetName("flink.job.restarting.time")
+	m.data.SetDescription("The total time the job has spent in the RESTARTING state.")
+	m.data.SetUnit("ms")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricFlinkJobRestartingTime) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricFlinkJobRestartingTime) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricFlinkJobRestartingTime) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricFlinkJobRestartingTime(cfg FlinkJobRestartingTimeMetricConfig) metricFlinkJobRestartingTime {
+	m := metricFlinkJobRestartingTime{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -1860,13 +1916,14 @@ type MetricsBuilder struct {
 	metricsCapacity                         int                  // maximum observed number of metrics per resource.
 	metricsBuffer                           pmetric.Metrics      // accumulates metrics data before emitting.
 	buildInfo                               component.BuildInfo  // contains version information.
-	resourceAttributeIncludeFilter          map[string]filter.Filter
-	resourceAttributeExcludeFilter          map[string]filter.Filter
+	resourceAttributeIncludeFilter          map[string]strmatch.Matcher
+	resourceAttributeExcludeFilter          map[string]strmatch.Matcher
 	metricFlinkJobCheckpointCount           metricFlinkJobCheckpointCount
 	metricFlinkJobCheckpointInProgress      metricFlinkJobCheckpointInProgress
 	metricFlinkJobLastCheckpointSize        metricFlinkJobLastCheckpointSize
 	metricFlinkJobLastCheckpointTime        metricFlinkJobLastCheckpointTime
 	metricFlinkJobRestartCount              metricFlinkJobRestartCount
+	metricFlinkJobRestartingTime            metricFlinkJobRestartingTime
 	metricFlinkJvmClassLoaderClassesLoaded  metricFlinkJvmClassLoaderClassesLoaded
 	metricFlinkJvmCPULoad                   metricFlinkJvmCPULoad
 	metricFlinkJvmCPUTime                   metricFlinkJvmCPUTime
@@ -1921,6 +1978,7 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricFlinkJobLastCheckpointSize:        newMetricFlinkJobLastCheckpointSize(mbc.Metrics.FlinkJobLastCheckpointSize),
 		metricFlinkJobLastCheckpointTime:        newMetricFlinkJobLastCheckpointTime(mbc.Metrics.FlinkJobLastCheckpointTime),
 		metricFlinkJobRestartCount:              newMetricFlinkJobRestartCount(mbc.Metrics.FlinkJobRestartCount),
+		metricFlinkJobRestartingTime:            newMetricFlinkJobRestartingTime(mbc.Metrics.FlinkJobRestartingTime),
 		metricFlinkJvmClassLoaderClassesLoaded:  newMetricFlinkJvmClassLoaderClassesLoaded(mbc.Metrics.FlinkJvmClassLoaderClassesLoaded),
 		metricFlinkJvmCPULoad:                   newMetricFlinkJvmCPULoad(mbc.Metrics.FlinkJvmCPULoad),
 		metricFlinkJvmCPUTime:                   newMetricFlinkJvmCPUTime(mbc.Metrics.FlinkJvmCPUTime),
@@ -1945,50 +2003,50 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricFlinkOperatorRecordCount:          newMetricFlinkOperatorRecordCount(mbc.Metrics.FlinkOperatorRecordCount),
 		metricFlinkOperatorWatermarkOutput:      newMetricFlinkOperatorWatermarkOutput(mbc.Metrics.FlinkOperatorWatermarkOutput),
 		metricFlinkTaskRecordCount:              newMetricFlinkTaskRecordCount(mbc.Metrics.FlinkTaskRecordCount),
-		resourceAttributeIncludeFilter:          make(map[string]filter.Filter),
-		resourceAttributeExcludeFilter:          make(map[string]filter.Filter),
+		resourceAttributeIncludeFilter:          make(map[string]strmatch.Matcher),
+		resourceAttributeExcludeFilter:          make(map[string]strmatch.Matcher),
 	}
 	if mbc.ResourceAttributes.FlinkJobID.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["flink.job.id"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkJobID.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["flink.job.id"] = strmatch.New(mbc.ResourceAttributes.FlinkJobID.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.FlinkJobID.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["flink.job.id"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkJobID.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["flink.job.id"] = strmatch.New(mbc.ResourceAttributes.FlinkJobID.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.FlinkJobName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["flink.job.name"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkJobName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["flink.job.name"] = strmatch.New(mbc.ResourceAttributes.FlinkJobName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.FlinkJobName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["flink.job.name"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkJobName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["flink.job.name"] = strmatch.New(mbc.ResourceAttributes.FlinkJobName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.FlinkResourceType.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["flink.resource.type"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkResourceType.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["flink.resource.type"] = strmatch.New(mbc.ResourceAttributes.FlinkResourceType.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.FlinkResourceType.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["flink.resource.type"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkResourceType.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["flink.resource.type"] = strmatch.New(mbc.ResourceAttributes.FlinkResourceType.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.FlinkSubtaskIndex.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["flink.subtask.index"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkSubtaskIndex.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["flink.subtask.index"] = strmatch.New(mbc.ResourceAttributes.FlinkSubtaskIndex.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.FlinkSubtaskIndex.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["flink.subtask.index"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkSubtaskIndex.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["flink.subtask.index"] = strmatch.New(mbc.ResourceAttributes.FlinkSubtaskIndex.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.FlinkTaskName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["flink.task.name"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkTaskName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["flink.task.name"] = strmatch.New(mbc.ResourceAttributes.FlinkTaskName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.FlinkTaskName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["flink.task.name"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkTaskName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["flink.task.name"] = strmatch.New(mbc.ResourceAttributes.FlinkTaskName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.FlinkTaskmanagerID.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["flink.taskmanager.id"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkTaskmanagerID.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["flink.taskmanager.id"] = strmatch.New(mbc.ResourceAttributes.FlinkTaskmanagerID.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.FlinkTaskmanagerID.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["flink.taskmanager.id"] = filter.CreateFilter(mbc.ResourceAttributes.FlinkTaskmanagerID.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["flink.taskmanager.id"] = strmatch.New(mbc.ResourceAttributes.FlinkTaskmanagerID.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.HostName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["host.name"] = filter.CreateFilter(mbc.ResourceAttributes.HostName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["host.name"] = strmatch.New(mbc.ResourceAttributes.HostName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.HostName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["host.name"] = filter.CreateFilter(mbc.ResourceAttributes.HostName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["host.name"] = strmatch.New(mbc.ResourceAttributes.HostName.MetricsExclude)
 	}
 
 	for _, op := range options {
@@ -2064,6 +2122,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricFlinkJobLastCheckpointSize.emit(ils.Metrics())
 	mb.metricFlinkJobLastCheckpointTime.emit(ils.Metrics())
 	mb.metricFlinkJobRestartCount.emit(ils.Metrics())
+	mb.metricFlinkJobRestartingTime.emit(ils.Metrics())
 	mb.metricFlinkJvmClassLoaderClassesLoaded.emit(ils.Metrics())
 	mb.metricFlinkJvmCPULoad.emit(ils.Metrics())
 	mb.metricFlinkJvmCPUTime.emit(ils.Metrics())
@@ -2166,6 +2225,16 @@ func (mb *MetricsBuilder) RecordFlinkJobRestartCountDataPoint(ts pcommon.Timesta
 		return fmt.Errorf("failed to parse int64 for FlinkJobRestartCount, value was %s: %w", inputVal, err)
 	}
 	mb.metricFlinkJobRestartCount.recordDataPoint(mb.startTime, ts, val)
+	return nil
+}
+
+// RecordFlinkJobRestartingTimeDataPoint adds a data point to flink.job.restarting.time metric.
+func (mb *MetricsBuilder) RecordFlinkJobRestartingTimeDataPoint(ts pcommon.Timestamp, inputVal string) error {
+	val, err := strconv.ParseInt(inputVal, 10, 64)
+	if err != nil {
+		return fmt.Errorf("failed to parse int64 for FlinkJobRestartingTime, value was %s: %w", inputVal, err)
+	}
+	mb.metricFlinkJobRestartingTime.recordDataPoint(mb.startTime, ts, val)
 	return nil
 }
 

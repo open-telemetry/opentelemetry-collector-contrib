@@ -1426,8 +1426,7 @@ func TestTranslateV2(t *testing.T) {
 				expected := pmetric.NewMetrics()
 				rm1 := expected.ResourceMetrics().AppendEmpty()
 				rmAttributes1 := rm1.Resource().Attributes()
-				rmAttributes1.PutStr("service.namespace", "service-x")
-				rmAttributes1.PutStr("service.name", "test")
+				rmAttributes1.PutStr("service.name", "service-x/test")
 				rmAttributes1.PutStr("service.instance.id", "107cn001")
 
 				sm1 := rm1.ScopeMetrics().AppendEmpty()
@@ -1557,8 +1556,7 @@ func TestTranslateV2(t *testing.T) {
 				expected := pmetric.NewMetrics()
 				rm1 := expected.ResourceMetrics().AppendEmpty()
 				rmAttributes1 := rm1.Resource().Attributes()
-				rmAttributes1.PutStr("service.namespace", "service-x")
-				rmAttributes1.PutStr("service.name", "test")
+				rmAttributes1.PutStr("service.name", "service-x/test")
 				rmAttributes1.PutStr("service.instance.id", "107cn001")
 
 				sm1 := rm1.ScopeMetrics().AppendEmpty()
@@ -1685,8 +1683,7 @@ func TestTranslateV2(t *testing.T) {
 				expected := pmetric.NewMetrics()
 				rm1 := expected.ResourceMetrics().AppendEmpty()
 				rmAttributes1 := rm1.Resource().Attributes()
-				rmAttributes1.PutStr("service.namespace", "service-x")
-				rmAttributes1.PutStr("service.name", "test")
+				rmAttributes1.PutStr("service.name", "service-x/test")
 				rmAttributes1.PutStr("service.instance.id", "107cn001")
 
 				sm1 := rm1.ScopeMetrics().AppendEmpty()
@@ -1770,8 +1767,7 @@ func TestTranslateV2(t *testing.T) {
 
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "production")
-				attrs.PutStr("service.name", "service_a")
+				attrs.PutStr("service.name", "production/service_a")
 				attrs.PutStr("service.instance.id", "host1")
 				attrs.PutStr("machine_type", "n1-standard-1")
 				attrs.PutStr("cloud_provider", "gcp")
@@ -1889,8 +1885,7 @@ func TestTranslateV2(t *testing.T) {
 
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "production")
-				attrs.PutStr("service.name", "service_a")
+				attrs.PutStr("service.name", "production/service_a")
 				attrs.PutStr("service.instance.id", "host1")
 				attrs.PutStr("resource_label", "resource_value")
 
@@ -1970,8 +1965,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "service-x")
-				attrs.PutStr("service.name", "test")
+				attrs.PutStr("service.name", "service-x/test")
 				attrs.PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -2086,8 +2080,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "service-x")
-				attrs.PutStr("service.name", "test")
+				attrs.PutStr("service.name", "service-x/test")
 				attrs.PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -2146,7 +2139,8 @@ func TestTranslateV2(t *testing.T) {
 				},
 			},
 			expectedStats: remote.WriteResponseStats{
-				Confirmed: true,
+				Confirmed:  true,
+				Histograms: 1,
 			},
 			expectedMetrics: pmetric.NewMetrics(),
 		},
@@ -2182,7 +2176,8 @@ func TestTranslateV2(t *testing.T) {
 				},
 			},
 			expectedStats: remote.WriteResponseStats{
-				Confirmed: true,
+				Confirmed:  true,
+				Histograms: 1,
 			},
 			expectedMetrics: pmetric.NewMetrics(),
 		},
@@ -2226,10 +2221,11 @@ func TestTranslateV2(t *testing.T) {
 					},
 				},
 			},
-			// The float flavor must be dropped, so nothing is emitted.
+			// The float flavor is dropped by design and counted as written.
 			expectedMetrics: pmetric.NewMetrics(),
 			expectedStats: remote.WriteResponseStats{
-				Confirmed: true,
+				Confirmed:  true,
+				Histograms: 1,
 			},
 		},
 		{
@@ -2264,7 +2260,7 @@ func TestTranslateV2(t *testing.T) {
 								PositiveSpans:  []writev2.BucketSpan{{Offset: 1, Length: 2}, {Offset: 3, Length: 1}, {Offset: 5, Length: 1}},
 								NegativeSpans:  []writev2.BucketSpan{{Offset: 0, Length: 1}},
 								NegativeCounts: []float64{1},
-								// As we are passing negative counts, the translation should drop the sample.
+								// Negative bucket counts fail Prometheus validation, so the request is rejected.
 								PositiveCounts: []float64{-33, 30, 26, -100},
 							},
 						},
@@ -2272,6 +2268,7 @@ func TestTranslateV2(t *testing.T) {
 					},
 				},
 			},
+			expectError: "invalid histogram for metric",
 			expectedStats: remote.WriteResponseStats{
 				Confirmed:  true,
 				Samples:    0,
@@ -2310,7 +2307,7 @@ func TestTranslateV2(t *testing.T) {
 									ZeroCountFloat: 2,
 								},
 								Schema:         -4,
-								PositiveSpans:  []writev2.BucketSpan{{Offset: 1, Length: 2}},
+								PositiveSpans:  []writev2.BucketSpan{{Offset: 1, Length: 1}},
 								NegativeSpans:  []writev2.BucketSpan{{Offset: 0, Length: 1}},
 								NegativeCounts: []float64{1},
 								PositiveCounts: []float64{33},
@@ -2323,10 +2320,10 @@ func TestTranslateV2(t *testing.T) {
 			expectedStats: remote.WriteResponseStats{
 				Confirmed:  true,
 				Samples:    0,
-				Histograms: 0,
+				Histograms: 1,
 				Exemplars:  0,
 			},
-			expectedMetrics: pmetric.NewMetrics(), // Reset hint gauge should be dropped completely, no resources should be created
+			expectedMetrics: pmetric.NewMetrics(), // Reset hint gauge is dropped by design and counted as written, no resources should be created
 		},
 		{
 			name: "classic histogram - should be dropped",
@@ -2403,8 +2400,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "service-x")
-				attrs.PutStr("service.name", "test")
+				attrs.PutStr("service.name", "service-x/test")
 				attrs.PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -2758,8 +2754,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "service-x")
-				attrs.PutStr("service.name", "test")
+				attrs.PutStr("service.name", "service-x/test")
 				attrs.PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -2921,8 +2916,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "production")
-				attrs.PutStr("service.name", "service_a")
+				attrs.PutStr("service.name", "production/service_a")
 				attrs.PutStr("service.instance.id", "host1")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -3010,8 +3004,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "service-x")
-				attrs.PutStr("service.name", "test")
+				attrs.PutStr("service.name", "service-x/test")
 				attrs.PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -3078,8 +3071,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "service-x")
-				attrs.PutStr("service.name", "test")
+				attrs.PutStr("service.name", "service-x/test")
 				attrs.PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -3153,8 +3145,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "service-x")
-				attrs.PutStr("service.name", "test")
+				attrs.PutStr("service.name", "service-x/test")
 				attrs.PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -3217,7 +3208,8 @@ func TestTranslateV2(t *testing.T) {
 				},
 			},
 			expectedStats: remote.WriteResponseStats{
-				Confirmed: true,
+				Confirmed:  true,
+				Histograms: 1,
 			},
 			expectedMetrics: pmetric.NewMetrics(),
 		},
@@ -3300,8 +3292,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "service-x")
-				attrs.PutStr("service.name", "test")
+				attrs.PutStr("service.name", "service-x/test")
 				attrs.PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -3371,8 +3362,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "service-x")
-				attrs.PutStr("service.name", "test")
+				attrs.PutStr("service.name", "service-x/test")
 				attrs.PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -3509,7 +3499,8 @@ func TestTranslateV2(t *testing.T) {
 				},
 			},
 			expectedStats: remote.WriteResponseStats{
-				Confirmed: true,
+				Confirmed:  true,
+				Histograms: 1,
 			},
 			expectedMetrics: pmetric.NewMetrics(),
 		},
@@ -3684,8 +3675,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "production")
-				attrs.PutStr("service.name", "service_a")
+				attrs.PutStr("service.name", "production/service_a")
 				attrs.PutStr("service.instance.id", "host1")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -3825,8 +3815,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "production")
-				attrs.PutStr("service.name", "service_a")
+				attrs.PutStr("service.name", "production/service_a")
 				attrs.PutStr("service.instance.id", "host1")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -3915,8 +3904,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "production")
-				attrs.PutStr("service.name", "service_a")
+				attrs.PutStr("service.name", "production/service_a")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
 				sm.Scope().SetName("OpenTelemetry Collector")
@@ -4023,8 +4011,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "production")
-				attrs.PutStr("service.name", "service_a")
+				attrs.PutStr("service.name", "production/service_a")
 				attrs.PutStr("service.instance.id", "host1")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -4404,8 +4391,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "production")
-				attrs.PutStr("service.name", "service_a")
+				attrs.PutStr("service.name", "production/service_a")
 				attrs.PutStr("service.instance.id", "host1")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -4524,8 +4510,7 @@ func TestTranslateV2(t *testing.T) {
 			expectedMetrics: func() pmetric.Metrics {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
-				rm.Resource().Attributes().PutStr("service.namespace", "production")
-				rm.Resource().Attributes().PutStr("service.name", "service_a")
+				rm.Resource().Attributes().PutStr("service.name", "production/service_a")
 				rm.Resource().Attributes().PutStr("service.instance.id", "host1")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -4607,8 +4592,7 @@ func TestTranslateV2(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "production")
-				attrs.PutStr("service.name", "service_a")
+				attrs.PutStr("service.name", "production/service_a")
 				attrs.PutStr("service.instance.id", "host1")
 				attrs.PutStr("machine_type", "n1-standard-1")
 				attrs.PutStr("cloud_provider", "gcp")
@@ -4649,8 +4633,7 @@ func TestTranslateV2(t *testing.T) {
 			expectedMetrics: func() pmetric.Metrics {
 				expected := pmetric.NewMetrics()
 				rm := expected.ResourceMetrics().AppendEmpty()
-				rm.Resource().Attributes().PutStr("service.namespace", "service-x")
-				rm.Resource().Attributes().PutStr("service.name", "test")
+				rm.Resource().Attributes().PutStr("service.name", "service-x/test")
 				rm.Resource().Attributes().PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -4695,8 +4678,7 @@ func TestTranslateV2(t *testing.T) {
 			expectedMetrics: func() pmetric.Metrics {
 				expected := pmetric.NewMetrics()
 				rm := expected.ResourceMetrics().AppendEmpty()
-				rm.Resource().Attributes().PutStr("service.namespace", "service-x")
-				rm.Resource().Attributes().PutStr("service.name", "test")
+				rm.Resource().Attributes().PutStr("service.name", "service-x/test")
 				rm.Resource().Attributes().PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -4751,8 +4733,7 @@ func TestTranslateV2(t *testing.T) {
 			expectedMetrics: func() pmetric.Metrics {
 				expected := pmetric.NewMetrics()
 				rm := expected.ResourceMetrics().AppendEmpty()
-				rm.Resource().Attributes().PutStr("service.namespace", "service-x")
-				rm.Resource().Attributes().PutStr("service.name", "test")
+				rm.Resource().Attributes().PutStr("service.name", "service-x/test")
 				rm.Resource().Attributes().PutStr("service.instance.id", "107cn001")
 
 				sm := rm.ScopeMetrics().AppendEmpty()
@@ -6198,7 +6179,7 @@ func TestFloatFlavorHistogramsAreDropped(t *testing.T) {
 			})
 			require.NoError(t, err)
 			assert.Equal(t, 0, metrics.ResourceMetrics().Len(), "nothing should be emitted")
-			assert.Equal(t, 0, stats.Histograms, "a dropped histogram is not written")
+			assert.Equal(t, 1, stats.Histograms, "a float histogram dropped by design is counted as written")
 		})
 	}
 }
@@ -6405,8 +6386,7 @@ func TestTargetInfoWithMultipleRequests(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "production")
-				attrs.PutStr("service.name", "service_a")
+				attrs.PutStr("service.name", "production/service_a")
 				attrs.PutStr("service.instance.id", "host1")
 				attrs.PutStr("machine_type", "n1-standard-1")
 				attrs.PutStr("cloud_provider", "gcp")
@@ -6440,8 +6420,7 @@ func TestTargetInfoWithMultipleRequests(t *testing.T) {
 				metrics := pmetric.NewMetrics()
 				rm := metrics.ResourceMetrics().AppendEmpty()
 				attrs := rm.Resource().Attributes()
-				attrs.PutStr("service.namespace", "production")
-				attrs.PutStr("service.name", "service_a")
+				attrs.PutStr("service.name", "production/service_a")
 				attrs.PutStr("service.instance.id", "host1")
 				attrs.PutStr("region", "us-central1")
 
@@ -6650,8 +6629,7 @@ func TestLRUCacheResourceMetrics(t *testing.T) {
 		metrics := pmetric.NewMetrics()
 		rm := metrics.ResourceMetrics().AppendEmpty()
 		attrs := rm.Resource().Attributes()
-		attrs.PutStr("service.namespace", "production")
-		attrs.PutStr("service.name", "service_a")
+		attrs.PutStr("service.name", "production/service_a")
 		attrs.PutStr("service.instance.id", "host1")
 		attrs.PutStr("machine_type", "n1-standard-1")
 		attrs.PutStr("cloud_provider", "gcp")
@@ -6679,8 +6657,7 @@ func TestLRUCacheResourceMetrics(t *testing.T) {
 		metrics := pmetric.NewMetrics()
 		rm := metrics.ResourceMetrics().AppendEmpty()
 		attrs := rm.Resource().Attributes()
-		attrs.PutStr("service.namespace", "production")
-		attrs.PutStr("service.name", "service_b")
+		attrs.PutStr("service.name", "production/service_b")
 		attrs.PutStr("service.instance.id", "host2")
 
 		sm := rm.ScopeMetrics().AppendEmpty()
@@ -6704,8 +6681,7 @@ func TestLRUCacheResourceMetrics(t *testing.T) {
 		metrics := pmetric.NewMetrics()
 		rm := metrics.ResourceMetrics().AppendEmpty()
 		attrs := rm.Resource().Attributes()
-		attrs.PutStr("service.namespace", "production")
-		attrs.PutStr("service.name", "service_a")
+		attrs.PutStr("service.name", "production/service_a")
 		attrs.PutStr("service.instance.id", "host1")
 
 		sm := rm.ScopeMetrics().AppendEmpty()
@@ -8606,11 +8582,10 @@ func TestSamplelessExemplarOnlySeriesSkipped(t *testing.T) {
 				sink := &consumertest.MetricsSink{}
 				prwReceiver := setupMetricsReceiverWithConsumer(t, sink)
 				droppedHist := writev2.Histogram{
-					Schema:         0,
+					Schema:         -10,
 					Count:          &writev2.Histogram_CountInt{CountInt: 1},
 					Sum:            1,
 					Timestamp:      1,
-					ResetHint:      writev2.Histogram_RESET_HINT_GAUGE,
 					PositiveSpans:  []writev2.BucketSpan{{Offset: 0, Length: 1}},
 					PositiveDeltas: []int64{1},
 				}
@@ -9890,4 +9865,562 @@ func TestHTTPErrorHandlerPassesThroughNon400(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 	assert.Empty(t, resp.Header.Get("Allow"))
 	assert.Empty(t, resp.Header.Get("Accept-Encoding"))
+}
+
+func TestFloatAndGaugeHistogramValidationRejectsMalformed(t *testing.T) {
+	symbols := []string{
+		"", "__name__", "test_gauge", "test_hist",
+		"job", "test_job", "instance", "test_instance",
+		"trace_id", "4bf92f3577b34da6a3ce929d0e0e4736",
+	}
+	validGauge := writev2.TimeSeries{
+		Metadata:   writev2.Metadata{Type: writev2.Metadata_METRIC_TYPE_GAUGE},
+		LabelsRefs: []uint32{1, 2, 4, 5, 6, 7},
+		Samples:    []writev2.Sample{{Value: 1, Timestamp: 1}},
+	}
+	histLabels := []uint32{1, 3, 4, 5, 6, 7}
+	exemplar := []writev2.Exemplar{{LabelsRefs: []uint32{8, 9}, Value: 1, Timestamp: 1}}
+
+	cf := func(v float64) *writev2.Histogram_CountFloat { return &writev2.Histogram_CountFloat{CountFloat: v} }
+	ci := func(v uint64) *writev2.Histogram_CountInt { return &writev2.Histogram_CountInt{CountInt: v} }
+	zf := func(v float64) *writev2.Histogram_ZeroCountFloat {
+		return &writev2.Histogram_ZeroCountFloat{ZeroCountFloat: v}
+	}
+	zi := func(v uint64) *writev2.Histogram_ZeroCountInt {
+		return &writev2.Histogram_ZeroCountInt{ZeroCountInt: v}
+	}
+	span := func(l uint32) []writev2.BucketSpan { return []writev2.BucketSpan{{Offset: 0, Length: l}} }
+	stale := math.Float64frombits(value.StaleNaN)
+
+	for _, tc := range []struct {
+		name            string
+		hist            writev2.Histogram
+		wantStatus      int
+		wantErrContains string
+		wantHistograms  int
+		wantExemplars   int
+		wantMetricType  string
+	}{
+		{
+			name:            "float negative CountFloat",
+			hist:            writev2.Histogram{Count: cf(-1), PositiveSpans: span(1), PositiveCounts: []float64{1}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "histogram's observation count is negative",
+		},
+		{
+			name:            "float negative bucket count",
+			hist:            writev2.Histogram{Count: cf(1), PositiveSpans: span(2), PositiveCounts: []float64{-1, 2}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "negative",
+		},
+		{
+			name:            "float negative zero count",
+			hist:            writev2.Histogram{Count: cf(1), ZeroCount: zf(-1), PositiveSpans: span(1), PositiveCounts: []float64{1}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "zero bucket has observation count of -1",
+		},
+		{
+			name:            "float span bucket length mismatch",
+			hist:            writev2.Histogram{Count: cf(1), PositiveSpans: span(2), PositiveCounts: []float64{1}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "spans need 2 buckets, have 1 buckets",
+		},
+		{
+			name:            "float NHCB unsorted custom bounds",
+			hist:            writev2.Histogram{Schema: -53, Count: cf(2), CustomValues: []float64{5, 1}, PositiveSpans: span(2), PositiveCounts: []float64{1, 1}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "custom buckets",
+		},
+		{
+			name:            "float NHCB non-zero ZeroCountFloat",
+			hist:            writev2.Histogram{Schema: -53, Count: cf(2), ZeroCount: zf(1), CustomValues: []float64{1}, PositiveSpans: span(1), PositiveCounts: []float64{1}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "zero count",
+		},
+		{
+			name:            "unset Count with negative float bucket",
+			hist:            writev2.Histogram{Schema: -53, CustomValues: []float64{1}, PositiveSpans: span(2), PositiveCounts: []float64{-1, 2}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "negative",
+		},
+		{
+			name:            "unset Count with float span mismatch",
+			hist:            writev2.Histogram{PositiveCounts: []float64{1, 2}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "spans need 0 buckets, have 2 buckets",
+		},
+		{
+			name:            "unset Count with non-zero ZeroCountInt on NHCB",
+			hist:            writev2.Histogram{Schema: -53, ZeroCount: zi(1), CustomValues: []float64{1}, PositiveSpans: span(2), PositiveCounts: []float64{1, 1}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "custom buckets: must have zero count of 0",
+		},
+		{
+			name:            "mixed CountInt with PositiveCounts",
+			hist:            writev2.Histogram{Count: ci(0), PositiveCounts: []float64{1}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "histogram mixes integer and float bucket counts",
+		},
+		{
+			name:            "mixed CountFloat with PositiveDeltas",
+			hist:            writev2.Histogram{Count: cf(1), PositiveSpans: span(1), PositiveCounts: []float64{1}, PositiveDeltas: []int64{1}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "histogram mixes integer and float bucket counts",
+		},
+		{
+			name:            "mixed CountInt with negative ZeroCountFloat",
+			hist:            writev2.Histogram{Count: ci(2), ZeroCount: zf(-1), PositiveSpans: span(2), PositiveDeltas: []int64{1, 0}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "zero bucket has observation count of -1: negative bucket count",
+		},
+		{
+			name:            "mixed CountInt with non-zero ZeroCountFloat on NHCB",
+			hist:            writev2.Histogram{Schema: -53, Count: ci(2), ZeroCount: zf(1), CustomValues: []float64{1}, PositiveSpans: span(2), PositiveDeltas: []int64{1, 0}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "custom buckets: must have zero count of 0",
+		},
+		{
+			name:            "mixed CountFloat with non-zero ZeroCountInt on NHCB",
+			hist:            writev2.Histogram{Schema: -53, Count: cf(2), ZeroCount: zi(1), CustomValues: []float64{1}, PositiveSpans: span(2), PositiveCounts: []float64{1, 1}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "custom buckets: must have zero count of 0",
+		},
+		{
+			name:            "integer gauge RESET_HINT_GAUGE with bad count",
+			hist:            writev2.Histogram{ResetHint: writev2.Histogram_RESET_HINT_GAUGE, Count: ci(99), PositiveSpans: span(2), PositiveDeltas: []int64{1, 0}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "observation count",
+		},
+		{
+			name:            "integer gauge RESET_HINT_GAUGE with negative bucket count",
+			hist:            writev2.Histogram{ResetHint: writev2.Histogram_RESET_HINT_GAUGE, Count: ci(1), PositiveSpans: span(2), PositiveDeltas: []int64{2, -5}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "negative",
+		},
+		{
+			name:            "integer NHCB gauge RESET_HINT_GAUGE with unsorted bounds",
+			hist:            writev2.Histogram{Schema: -53, ResetHint: writev2.Histogram_RESET_HINT_GAUGE, Count: ci(2), CustomValues: []float64{5, 1}, PositiveSpans: span(2), PositiveDeltas: []int64{1, 0}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "custom buckets",
+		},
+		{
+			name:            "float gauge RESET_HINT_GAUGE with negative CountFloat",
+			hist:            writev2.Histogram{ResetHint: writev2.Histogram_RESET_HINT_GAUGE, Count: cf(-1), PositiveSpans: span(1), PositiveCounts: []float64{1}},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "histogram's observation count is negative",
+		},
+		{
+			name:           "stale float marker passes without validation",
+			hist:           writev2.Histogram{Schema: -53, Count: cf(-1), Sum: stale, CustomValues: []float64{1}, PositiveCounts: []float64{1, 2}},
+			wantStatus:     http.StatusNoContent,
+			wantHistograms: 1,
+			wantExemplars:  1,
+			wantMetricType: "float_histogram",
+		},
+		{
+			name:           "stale gauge marker passes without validation",
+			hist:           writev2.Histogram{ResetHint: writev2.Histogram_RESET_HINT_GAUGE, Count: ci(0), Sum: stale, PositiveSpans: span(1), PositiveDeltas: []int64{1}},
+			wantStatus:     http.StatusNoContent,
+			wantHistograms: 1,
+			wantExemplars:  1,
+			wantMetricType: "gauge_histogram",
+		},
+		{
+			name:       "unknown schema drops before validation",
+			hist:       writev2.Histogram{Schema: -10, ResetHint: writev2.Histogram_RESET_HINT_GAUGE, Count: cf(-1), PositiveSpans: span(1), PositiveCounts: []float64{-5}},
+			wantStatus: http.StatusNoContent,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hist := tc.hist
+			if hist.Sum == 0 {
+				hist.Sum = 1
+			}
+			hist.Timestamp = 1
+
+			writeReceiver, tel, sink, obs := newObservedPRWReceiver(t)
+
+			resp := sendPRW(t, writeReceiver, &writev2.Request{
+				Symbols: symbols,
+				Timeseries: []writev2.TimeSeries{
+					validGauge,
+					{
+						Metadata:   writev2.Metadata{Type: writev2.Metadata_METRIC_TYPE_HISTOGRAM},
+						LabelsRefs: histLabels,
+						Histograms: []writev2.Histogram{hist},
+						Exemplars:  exemplar,
+					},
+				},
+			})
+			defer resp.Body.Close()
+
+			body, readErr := io.ReadAll(resp.Body)
+			require.NoError(t, readErr)
+			assert.Equal(t, tc.wantStatus, resp.StatusCode)
+			if tc.wantErrContains != "" {
+				assert.Contains(t, string(body), tc.wantErrContains)
+				errLogs := obs.FilterLevelExact(zapcore.ErrorLevel).All()
+				require.Len(t, errLogs, 1)
+				assert.Equal(t, "Dropping Native Histogram that cannot be converted", errLogs[0].Message)
+				assert.Equal(t, "test_hist", errLogs[0].ContextMap()["metric_name"])
+			} else {
+				assert.Empty(t, obs.FilterLevelExact(zapcore.ErrorLevel).All())
+			}
+
+			written, err := remote.ParseWriteResponseStats(resp)
+			require.NoError(t, err)
+			assert.Equal(t, remote.WriteResponseStats{
+				Confirmed:  true,
+				Samples:    1,
+				Histograms: tc.wantHistograms,
+				Exemplars:  tc.wantExemplars,
+			}, written)
+			require.Len(t, sink.AllMetrics(), 1)
+			assert.Equal(t, 1, sink.AllMetrics()[0].DataPointCount())
+			assertDroppedSeriesMetric(t, tel, tc.wantMetricType)
+		})
+	}
+
+	// Protobuf round-tripping turns empty non-nil slices into nil; verify direct normalization too.
+	t.Run("empty non-nil CustomValues normalized to nil", func(t *testing.T) {
+		require.NoError(t, validatePrometheusHistogram(&writev2.Histogram{
+			Schema: 0, Count: cf(1), Sum: 1, CustomValues: []float64{},
+			PositiveSpans: span(1), PositiveCounts: []float64{1},
+		}))
+		require.NoError(t, validatePrometheusHistogram(&writev2.Histogram{
+			Schema: 0, Count: ci(1), Sum: 1, CustomValues: []float64{},
+			PositiveSpans: span(1), PositiveDeltas: []int64{1},
+		}))
+	})
+}
+
+func newObservedPRWReceiver(t *testing.T) (*prometheusRemoteWriteReceiver, *componenttest.Telemetry, *consumertest.MetricsSink, *observer.ObservedLogs) {
+	t.Helper()
+	tel := componenttest.NewTelemetry()
+	t.Cleanup(func() { require.NoError(t, tel.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	core, obs := observer.New(zapcore.DebugLevel)
+	settings := metadatatest.NewSettings(tel)
+	settings.Logger = zap.New(core)
+
+	sink := &consumertest.MetricsSink{}
+	prw, err := NewFactory().CreateMetrics(t.Context(), settings, createDefaultConfig(), sink)
+	require.NoError(t, err)
+	writeReceiver := prw.(*prometheusRemoteWriteReceiver)
+	obsrecv, err := receiverhelper.NewObsReport(receiverhelper.ObsReportSettings{
+		ReceiverID:             component.MustNewID("test"),
+		Transport:              "http",
+		ReceiverCreateSettings: settings,
+	})
+	require.NoError(t, err)
+	writeReceiver.obsrecv = obsrecv
+	t.Cleanup(writeReceiver.rmCache.Purge)
+	return writeReceiver, tel, sink, obs
+}
+
+func assertDroppedSeriesMetric(t *testing.T, tel *componenttest.Telemetry, metricType string) {
+	t.Helper()
+	if metricType == "" {
+		_, err := tel.GetMetric("otelcol_receiver_prometheusremotewrite_dropped_series")
+		assert.Error(t, err)
+		return
+	}
+	metadatatest.AssertEqualReceiverPrometheusremotewriteDroppedSeries(t, tel,
+		[]metricdata.DataPoint[int64]{{
+			Attributes: otelattr.NewSet(otelattr.String("metric_type", metricType)),
+			Value:      1,
+		}},
+		metricdatatest.IgnoreTimestamp())
+}
+
+func TestDroppedFloatAndGaugeHistogramsAreCountedAsWritten(t *testing.T) {
+	labelRefs := []uint32{1, 2, 3, 4, 5, 6}
+	validFloatExp := writev2.Histogram{
+		Schema: 0, Count: &writev2.Histogram_CountFloat{CountFloat: 3}, Sum: 6, Timestamp: 1,
+		PositiveSpans: []writev2.BucketSpan{{Offset: 0, Length: 2}}, PositiveCounts: []float64{1, 2},
+	}
+	validFloatNHCB := writev2.Histogram{
+		Schema: -53, Count: &writev2.Histogram_CountFloat{CountFloat: 3}, Sum: 6, Timestamp: 1,
+		CustomValues: []float64{1.0}, PositiveSpans: []writev2.BucketSpan{{Offset: 0, Length: 2}}, PositiveCounts: []float64{1, 2},
+	}
+	floatGauge := validFloatExp
+	floatGauge.ResetHint = writev2.Histogram_RESET_HINT_GAUGE
+	validIntGauge := exemplarHistogram([]int64{1, 1})[0]
+	validIntGauge.ResetHint = writev2.Histogram_RESET_HINT_GAUGE
+	staleFloat := writev2.Histogram{
+		Schema: -53, Count: &writev2.Histogram_CountFloat{CountFloat: 0}, Sum: math.Float64frombits(value.StaleNaN), Timestamp: 1,
+		CustomValues: []float64{1.0}, PositiveCounts: []float64{1, 2},
+	}
+	staleGauge := writev2.Histogram{
+		Schema: 0, ResetHint: writev2.Histogram_RESET_HINT_GAUGE, Count: &writev2.Histogram_CountInt{CountInt: 0}, Sum: math.Float64frombits(value.StaleNaN), Timestamp: 1,
+		PositiveSpans: []writev2.BucketSpan{{Offset: 0, Length: 1}}, PositiveDeltas: []int64{1},
+	}
+
+	const histType = writev2.Metadata_METRIC_TYPE_HISTOGRAM
+	for _, tc := range []struct {
+		name           string
+		metaType       writev2.Metadata_MetricType
+		histograms     []writev2.Histogram
+		wantHistograms int
+		wantMetricType string
+	}{
+		{"valid float exponential histogram", histType, []writev2.Histogram{validFloatExp}, 1, "float_histogram"},
+		{"valid float NHCB histogram", histType, []writev2.Histogram{validFloatNHCB}, 1, "float_histogram"},
+		{"multiple float histograms dedup to one dropped series", histType, []writev2.Histogram{validFloatExp, validFloatNHCB}, 2, "float_histogram"},
+		{"RESET_HINT_GAUGE with HISTOGRAM metadata", histType, []writev2.Histogram{validIntGauge}, 1, "gauge_histogram"},
+		{"RESET_HINT_GAUGE with UNSPECIFIED metadata", writev2.Metadata_METRIC_TYPE_UNSPECIFIED, []writev2.Histogram{validIntGauge}, 1, "gauge_histogram"},
+		{"float + RESET_HINT_GAUGE takes gauge_histogram precedence", histType, []writev2.Histogram{floatGauge}, 1, "gauge_histogram"},
+		{"multiple gauge histograms dedup to one dropped series", histType, []writev2.Histogram{validIntGauge, floatGauge}, 2, "gauge_histogram"},
+		{"mixed float then gauge histogram dedups to gauge_histogram", histType, []writev2.Histogram{validFloatExp, validIntGauge}, 2, "gauge_histogram"},
+		{"mixed gauge then float histogram dedups to gauge_histogram", histType, []writev2.Histogram{validIntGauge, validFloatExp}, 2, "gauge_histogram"},
+		{"stale float histogram", histType, []writev2.Histogram{staleFloat}, 1, "float_histogram"},
+		{"stale gauge histogram", histType, []writev2.Histogram{staleGauge}, 1, "gauge_histogram"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeReceiver, tel, sink, obs := newObservedPRWReceiver(t)
+
+			resp := sendPRW(t, writeReceiver, &writev2.Request{
+				Symbols: exemplarSymbols,
+				Timeseries: []writev2.TimeSeries{{
+					Metadata:   writev2.Metadata{Type: tc.metaType},
+					LabelsRefs: labelRefs,
+					Histograms: tc.histograms,
+					Exemplars:  theExemplar(),
+				}},
+			})
+			defer resp.Body.Close()
+
+			require.Equal(t, http.StatusNoContent, resp.StatusCode)
+			written, err := remote.ParseWriteResponseStats(resp)
+			require.NoError(t, err)
+			assert.Equal(t, remote.WriteResponseStats{Confirmed: true, Histograms: tc.wantHistograms, Exemplars: 1}, written)
+			assert.Empty(t, sink.AllMetrics())
+			assertDroppedSeriesMetric(t, tel, tc.wantMetricType)
+
+			debugEntries := obs.FilterLevelExact(zapcore.DebugLevel).All()
+			require.Len(t, debugEntries, 1)
+			assert.Equal(t, "Dropped series of a type the receiver does not support; its samples and histograms are counted as written", debugEntries[0].Message)
+			assert.Equal(t, tc.wantMetricType, debugEntries[0].ContextMap()["metric_type"])
+		})
+	}
+}
+
+func TestHistogramExemplarSuppressionAcrossMixedSeries(t *testing.T) {
+	labelsRefs := []uint32{1, 2, 3, 4, 5, 6, 7, 8}
+	validFloat := writev2.Histogram{
+		Schema: 0, Count: &writev2.Histogram_CountFloat{CountFloat: 3}, Sum: 6, Timestamp: 1,
+		PositiveSpans: []writev2.BucketSpan{{Offset: 0, Length: 2}}, PositiveCounts: []float64{1, 2},
+	}
+	validInt := exemplarHistogram([]int64{1, 1})[0]
+	pastOverflow := writev2.Histogram{
+		Schema: 0, Count: &writev2.Histogram_CountInt{CountInt: 3}, Sum: 6, Timestamp: 1,
+		PositiveSpans: []writev2.BucketSpan{{Offset: 2000, Length: 2}}, PositiveDeltas: []int64{1, 1},
+	}
+	// Negative bucket population fails both receiver validation and Prometheus structural validation.
+	badInt := writev2.Histogram{
+		Schema: 0, Count: &writev2.Histogram_CountInt{CountInt: 3}, Sum: 1, Timestamp: 2,
+		PositiveSpans: []writev2.BucketSpan{{Offset: 0, Length: 2}}, PositiveDeltas: []int64{2, -5},
+	}
+	badFloat := writev2.Histogram{
+		Schema: 0, Count: &writev2.Histogram_CountFloat{CountFloat: -1}, Sum: 1, Timestamp: 2,
+		PositiveSpans: []writev2.BucketSpan{{Offset: 0, Length: 1}}, PositiveCounts: []float64{1},
+	}
+	unknownSchema := writev2.Histogram{
+		Schema: -10, Count: &writev2.Histogram_CountInt{CountInt: 1}, Sum: 1, Timestamp: 1,
+		PositiveSpans: []writev2.BucketSpan{{Offset: 0, Length: 1}}, PositiveDeltas: []int64{1},
+	}
+	unknownSchemaFloatGauge := writev2.Histogram{
+		Schema: -10, ResetHint: writev2.Histogram_RESET_HINT_GAUGE, Count: &writev2.Histogram_CountFloat{CountFloat: 1}, Sum: 1, Timestamp: 1,
+		PositiveSpans: []writev2.BucketSpan{{Offset: 0, Length: 1}}, PositiveCounts: []float64{1},
+	}
+
+	histTS := func(hists []writev2.Histogram, ex []writev2.Exemplar, samples ...writev2.Sample) writev2.TimeSeries {
+		return writev2.TimeSeries{
+			Metadata:   writev2.Metadata{Type: writev2.Metadata_METRIC_TYPE_HISTOGRAM},
+			LabelsRefs: labelsRefs,
+			Samples:    samples,
+			Histograms: hists,
+			Exemplars:  ex,
+		}
+	}
+	summaryTS := func(samples ...writev2.Sample) writev2.TimeSeries {
+		return writev2.TimeSeries{
+			Metadata:   writev2.Metadata{Type: writev2.Metadata_METRIC_TYPE_SUMMARY},
+			LabelsRefs: labelsRefs,
+			Samples:    samples,
+		}
+	}
+	sample := writev2.Sample{Value: 1, Timestamp: 1}
+
+	for _, tc := range []struct {
+		name            string
+		series          []writev2.TimeSeries
+		wantStatus      int
+		wantErrContains string
+		wantSamples     int
+		wantHistograms  int
+		wantExemplars   int
+		wantAttached    int
+		wantMetricType  string
+	}{
+		{
+			name:            "refused badInt and valid float in same TimeSeries counts exemplar",
+			series:          []writev2.TimeSeries{histTS([]writev2.Histogram{badInt, validFloat}, theExemplar())},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "negative",
+			wantHistograms:  1,
+			wantExemplars:   1,
+			wantMetricType:  "float_histogram",
+		},
+		{
+			name:            "refused malformed float and valid float in same TimeSeries counts exemplar",
+			series:          []writev2.TimeSeries{histTS([]writev2.Histogram{badFloat, validFloat}, theExemplar())},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "negative",
+			wantHistograms:  1,
+			wantExemplars:   1,
+			wantMetricType:  "float_histogram",
+		},
+		{
+			name: "limit-dropped TS followed by valid float TS counts exemplar",
+			series: []writev2.TimeSeries{
+				histTS([]writev2.Histogram{pastOverflow}, theExemplar()),
+				histTS([]writev2.Histogram{validFloat}, nil),
+			},
+			wantStatus:     http.StatusNoContent,
+			wantHistograms: 1,
+			wantExemplars:  1,
+			wantMetricType: "float_histogram",
+		},
+		{
+			name: "valid float TS followed by limit-dropped TS counts exemplar",
+			series: []writev2.TimeSeries{
+				histTS([]writev2.Histogram{validFloat}, theExemplar()),
+				histTS([]writev2.Histogram{pastOverflow}, nil),
+			},
+			wantStatus:     http.StatusNoContent,
+			wantHistograms: 1,
+			wantExemplars:  1,
+			wantMetricType: "float_histogram",
+		},
+		{
+			name: "valid float TS followed by valid integer TS attaches exemplar once without double counting",
+			series: []writev2.TimeSeries{
+				histTS([]writev2.Histogram{validFloat}, theExemplar()),
+				histTS([]writev2.Histogram{validInt}, nil),
+			},
+			wantStatus:     http.StatusNoContent,
+			wantHistograms: 2,
+			wantExemplars:  1,
+			wantAttached:   1,
+			wantMetricType: "float_histogram",
+		},
+		{
+			name: "limit-dropped TS followed by classic histogram TS counts exemplar",
+			series: []writev2.TimeSeries{
+				histTS([]writev2.Histogram{pastOverflow}, theExemplar()),
+				histTS(nil, nil, sample),
+			},
+			wantStatus:     http.StatusNoContent,
+			wantSamples:    1,
+			wantExemplars:  1,
+			wantMetricType: "classic_histogram",
+		},
+		{
+			name: "refused badInt followed by SUMMARY with sample counts exemplar",
+			series: []writev2.TimeSeries{
+				histTS([]writev2.Histogram{badInt}, theExemplar()),
+				summaryTS(sample),
+			},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "negative",
+			wantSamples:     1,
+			wantExemplars:   1,
+			wantMetricType:  "summary",
+		},
+		{
+			name: "refused badInt followed by exemplar-only SUMMARY without sample suppresses exemplar",
+			series: []writev2.TimeSeries{
+				histTS([]writev2.Histogram{badInt}, theExemplar()),
+				{
+					Metadata:   writev2.Metadata{Type: writev2.Metadata_METRIC_TYPE_SUMMARY},
+					LabelsRefs: labelsRefs,
+					Exemplars:  theExemplar(),
+				},
+			},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "negative",
+		},
+		{
+			name:            "HISTOGRAM with classic sample and badInt fails with 400 and counts exemplar",
+			series:          []writev2.TimeSeries{histTS([]writev2.Histogram{badInt}, theExemplar(), sample)},
+			wantStatus:      http.StatusBadRequest,
+			wantErrContains: "negative",
+			wantSamples:     1,
+			wantExemplars:   1,
+			wantMetricType:  "classic_histogram",
+		},
+		{
+			name:           "HISTOGRAM with classic sample and validInt attaches exemplar once without double counting",
+			series:         []writev2.TimeSeries{histTS([]writev2.Histogram{validInt}, theExemplar(), sample)},
+			wantStatus:     http.StatusNoContent,
+			wantSamples:    1,
+			wantHistograms: 1,
+			wantExemplars:  1,
+			wantAttached:   1,
+			wantMetricType: "classic_histogram",
+		},
+		{
+			name:       "unknown schema only suppresses exemplar",
+			series:     []writev2.TimeSeries{histTS([]writev2.Histogram{unknownSchema}, theExemplar())},
+			wantStatus: http.StatusNoContent,
+		},
+		{
+			name:       "unknown schema float gauge drops before flavor check without dropped_series",
+			series:     []writev2.TimeSeries{histTS([]writev2.Histogram{unknownSchemaFloatGauge}, theExemplar())},
+			wantStatus: http.StatusNoContent,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeReceiver, tel, sink, _ := newObservedPRWReceiver(t)
+
+			resp := sendPRW(t, writeReceiver, &writev2.Request{
+				Symbols:    exemplarSymbols,
+				Timeseries: tc.series,
+			})
+			defer resp.Body.Close()
+
+			body, readErr := io.ReadAll(resp.Body)
+			require.NoError(t, readErr)
+			assert.Equal(t, tc.wantStatus, resp.StatusCode)
+			if tc.wantErrContains != "" {
+				assert.Contains(t, string(body), tc.wantErrContains)
+			}
+			written, err := remote.ParseWriteResponseStats(resp)
+			require.NoError(t, err)
+			assert.Equal(t, remote.WriteResponseStats{
+				Confirmed:  true,
+				Samples:    tc.wantSamples,
+				Histograms: tc.wantHistograms,
+				Exemplars:  tc.wantExemplars,
+			}, written)
+
+			attached := 0
+			for _, md := range sink.AllMetrics() {
+				for _, rm := range md.ResourceMetrics().All() {
+					for _, sm := range rm.ScopeMetrics().All() {
+						for _, m := range sm.Metrics().All() {
+							if m.Type() == pmetric.MetricTypeExponentialHistogram {
+								for _, dp := range m.ExponentialHistogram().DataPoints().All() {
+									attached += dp.Exemplars().Len()
+								}
+							}
+						}
+					}
+				}
+			}
+			assert.Equal(t, tc.wantAttached, attached)
+			assertDroppedSeriesMetric(t, tel, tc.wantMetricType)
+		})
+	}
 }
