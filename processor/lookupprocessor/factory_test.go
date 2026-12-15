@@ -16,8 +16,10 @@ import (
 	"go.opentelemetry.io/collector/processor/processortest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/metadata"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/csv"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/lookupsource"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/csv"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/dns"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/noop"
 )
 
 func testLookupConfig(key string) LookupConfig {
@@ -204,6 +206,27 @@ func TestWithSourcesReplacesDefaults(t *testing.T) {
 	proc, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
 	require.NoError(t, err)
 	require.NotNil(t, proc)
+}
+
+func TestWithSourcesSubsetOfBuiltInSources(t *testing.T) {
+	factory := NewFactoryWithOptions(WithSources(noop.NewFactory(), dns.NewFactory()))
+
+	cfg := factory.CreateDefaultConfig().(*Config)
+	cfg.Lookups = []LookupConfig{testLookupConfig(`log.attributes["test.key"]`)}
+	settings := processortest.NewNopSettings(metadata.Type)
+
+	for _, sourceType := range []string{"noop", "dns"} {
+		cfg.Source.Type = sourceType
+		proc, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
+		require.NoError(t, err, sourceType)
+		require.NotNil(t, proc)
+	}
+
+	for _, sourceType := range []string{"yaml", "csv"} {
+		cfg.Source.Type = sourceType
+		_, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
+		require.ErrorContains(t, err, "unknown source type", sourceType)
+	}
 }
 
 func TestConfigValidation(t *testing.T) {
