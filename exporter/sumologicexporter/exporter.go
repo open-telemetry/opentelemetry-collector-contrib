@@ -194,7 +194,7 @@ func (se *sumologicexporter) configure(ctx context.Context) error {
 		httpSettings.Auth.Get().AuthenticatorID.Type() == sumologicextension.NewFactory().Type():
 		// If user specified using sumologicextension as auth but none was
 		// found then return an error.
-		if !foundSumoExt {
+		if !foundSumoExt || ext == nil {
 			return fmt.Errorf(
 				"sumologic was specified as auth extension (named: %q) but "+
 					"a matching extension was not found in the config, "+
