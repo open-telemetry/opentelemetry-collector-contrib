@@ -75,8 +75,8 @@ github.com/stretchr/testify v1.8.0/go.mod h1:yNjHg4UonilssWZ8iaSj1OCr/vHnekPRkoO
 github.com/stretchr/testify v1.8.1/go.mod h1:w2LPCIKwWwSfY2zedu0+kehJoqGctiVI29o6fzry7u4=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-github.com/tencentcloud/tencentcloud-cls-sdk-go v1.0.17 h1:eyo2Pnlc7zVJVfrSbAtQV3qbnYAj+pnflj0cSdiQK4I=
-github.com/tencentcloud/tencentcloud-cls-sdk-go v1.0.17/go.mod h1:DhyJ75b/FY2WWqYZ6tyO69kUCtMLeBBGjw34f7DGrIk=
+github.com/tencentcloud/tencentcloud-cls-sdk-go v1.0.18 h1:rQaeZ7qX8Y+mrGmIJZxIRIu5u6AVTykwWcJeaa5fRGY=
+github.com/tencentcloud/tencentcloud-cls-sdk-go v1.0.18/go.mod h1:DhyJ75b/FY2WWqYZ6tyO69kUCtMLeBBGjw34f7DGrIk=
 go.opentelemetry.io/auto/sdk v1.2.2 h1:ErNn7NW2t1F9CFBLb9iyPMyLRbcEd07l5m/StCe9AEE=
 go.opentelemetry.io/auto/sdk v1.2.2/go.mod h1:Ca3X8ec6gdTYjAirla//dnp05ECtQPfN4Ut74OJLVsQ=
 go.opentelemetry.io/collector/client v1.73.1-0.20261210221126-e13c5f55ef80 h1:Fyzr8zP1qwpkW7KbQpuAeotJgZeRSJYSZM+tckH/l1M=
