@@ -3,7 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/exporter/alibab
 go 1.26.0
 
 require (
-	github.com/aliyun/aliyun-log-go-sdk v0.1.132
+	github.com/aliyun/aliyun-log-go-sdk v0.1.134
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.1-0.20261210221126-e13c5f55ef80
