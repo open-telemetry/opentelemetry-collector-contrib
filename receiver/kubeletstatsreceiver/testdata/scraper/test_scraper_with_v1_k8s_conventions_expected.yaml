@@ -27,29 +27,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: k8s.node.cpu.usage
             unit: '{cpu}'
-          - description: Node filesystem available
-            gauge:
+          - description: Node filesystem available bytes.
+            name: k8s.node.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.node.filesystem.available
             unit: By
-          - description: Node filesystem capacity
-            gauge:
+          - description: Node filesystem capacity.
+            name: k8s.node.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.node.filesystem.capacity
             unit: By
-          - description: Node filesystem usage
-            gauge:
+          - description: Node filesystem usage.
+            name: k8s.node.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "2626973696"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.node.filesystem.usage
             unit: By
           - description: Node memory available.
             name: k8s.node.memory.available
@@ -194,29 +197,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
             unit: '{cpu}'
-          - description: Pod filesystem available
-            gauge:
+          - description: Pod filesystem available bytes.
+            name: k8s.pod.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.available
             unit: By
-          - description: Pod filesystem capacity
-            gauge:
+          - description: Pod filesystem capacity.
+            name: k8s.pod.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.capacity
             unit: By
-          - description: Pod filesystem usage
-            gauge:
+          - description: Pod filesystem usage.
+            name: k8s.pod.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "135168"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.usage
             unit: By
           - description: Pod memory available.
             name: k8s.pod.memory.available
@@ -361,29 +367,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
             unit: '{cpu}'
-          - description: Pod filesystem available
-            gauge:
+          - description: Pod filesystem available bytes.
+            name: k8s.pod.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.available
             unit: By
-          - description: Pod filesystem capacity
-            gauge:
+          - description: Pod filesystem capacity.
+            name: k8s.pod.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.capacity
             unit: By
-          - description: Pod filesystem usage
-            gauge:
+          - description: Pod filesystem usage.
+            name: k8s.pod.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "73728"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.usage
             unit: By
           - description: Pod memory available.
             name: k8s.pod.memory.available
@@ -528,29 +537,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
             unit: '{cpu}'
-          - description: Pod filesystem available
-            gauge:
+          - description: Pod filesystem available bytes.
+            name: k8s.pod.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.available
             unit: By
-          - description: Pod filesystem capacity
-            gauge:
+          - description: Pod filesystem capacity.
+            name: k8s.pod.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.capacity
             unit: By
-          - description: Pod filesystem usage
-            gauge:
+          - description: Pod filesystem usage.
+            name: k8s.pod.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "73728"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.usage
             unit: By
           - description: Pod memory available.
             name: k8s.pod.memory.available
@@ -695,29 +707,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
             unit: '{cpu}'
-          - description: Pod filesystem available
-            gauge:
+          - description: Pod filesystem available bytes.
+            name: k8s.pod.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.available
             unit: By
-          - description: Pod filesystem capacity
-            gauge:
+          - description: Pod filesystem capacity.
+            name: k8s.pod.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.capacity
             unit: By
-          - description: Pod filesystem usage
-            gauge:
+          - description: Pod filesystem usage.
+            name: k8s.pod.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "69632"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.usage
             unit: By
           - description: Pod memory available.
             name: k8s.pod.memory.available
@@ -862,29 +877,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
             unit: '{cpu}'
-          - description: Pod filesystem available
-            gauge:
+          - description: Pod filesystem available bytes.
+            name: k8s.pod.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.available
             unit: By
-          - description: Pod filesystem capacity
-            gauge:
+          - description: Pod filesystem capacity.
+            name: k8s.pod.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.capacity
             unit: By
-          - description: Pod filesystem usage
-            gauge:
+          - description: Pod filesystem usage.
+            name: k8s.pod.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "126976"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.usage
             unit: By
           - description: Pod memory available.
             name: k8s.pod.memory.available
@@ -1029,29 +1047,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
             unit: '{cpu}'
-          - description: Pod filesystem available
-            gauge:
+          - description: Pod filesystem available bytes.
+            name: k8s.pod.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.available
             unit: By
-          - description: Pod filesystem capacity
-            gauge:
+          - description: Pod filesystem capacity.
+            name: k8s.pod.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.capacity
             unit: By
-          - description: Pod filesystem usage
-            gauge:
+          - description: Pod filesystem usage.
+            name: k8s.pod.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "143360"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.usage
             unit: By
           - description: Pod memory available.
             name: k8s.pod.memory.available
@@ -1196,29 +1217,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
             unit: '{cpu}'
-          - description: Pod filesystem available
-            gauge:
+          - description: Pod filesystem available bytes.
+            name: k8s.pod.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.available
             unit: By
-          - description: Pod filesystem capacity
-            gauge:
+          - description: Pod filesystem capacity.
+            name: k8s.pod.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.capacity
             unit: By
-          - description: Pod filesystem usage
-            gauge:
+          - description: Pod filesystem usage.
+            name: k8s.pod.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "139264"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.usage
             unit: By
           - description: Pod memory available.
             name: k8s.pod.memory.available
@@ -1363,29 +1387,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
             unit: '{cpu}'
-          - description: Pod filesystem available
-            gauge:
+          - description: Pod filesystem available bytes.
+            name: k8s.pod.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.available
             unit: By
-          - description: Pod filesystem capacity
-            gauge:
+          - description: Pod filesystem capacity.
+            name: k8s.pod.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.capacity
             unit: By
-          - description: Pod filesystem usage
-            gauge:
+          - description: Pod filesystem usage.
+            name: k8s.pod.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "49152"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.usage
             unit: By
           - description: Pod memory available.
             name: k8s.pod.memory.available
@@ -1530,29 +1557,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: k8s.pod.cpu.usage
             unit: '{cpu}'
-          - description: Pod filesystem available
-            gauge:
+          - description: Pod filesystem available bytes.
+            name: k8s.pod.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.available
             unit: By
-          - description: Pod filesystem capacity
-            gauge:
+          - description: Pod filesystem capacity.
+            name: k8s.pod.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.capacity
             unit: By
-          - description: Pod filesystem usage
-            gauge:
+          - description: Pod filesystem usage.
+            name: k8s.pod.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "53248"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: k8s.pod.filesystem.usage
             unit: By
           - description: Pod memory available.
             name: k8s.pod.memory.available
@@ -1700,29 +1730,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: container.cpu.usage
             unit: '{cpu}'
-          - description: Container filesystem available
-            gauge:
+          - description: Container filesystem available bytes.
+            name: container.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.available
             unit: By
-          - description: Container filesystem capacity
-            gauge:
+          - description: Container filesystem capacity.
+            name: container.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.capacity
             unit: By
-          - description: Container filesystem usage
-            gauge:
+          - description: Container filesystem usage.
+            name: container.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "32768"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.usage
             unit: By
           - description: Container memory available.
             name: container.memory.available
@@ -1816,29 +1849,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: container.cpu.usage
             unit: '{cpu}'
-          - description: Container filesystem available
-            gauge:
+          - description: Container filesystem available bytes.
+            name: container.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.available
             unit: By
-          - description: Container filesystem capacity
-            gauge:
+          - description: Container filesystem capacity.
+            name: container.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.capacity
             unit: By
-          - description: Container filesystem usage
-            gauge:
+          - description: Container filesystem usage.
+            name: container.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "32768"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.usage
             unit: By
           - description: Container memory available.
             name: container.memory.available
@@ -1932,29 +1968,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: container.cpu.usage
             unit: '{cpu}'
-          - description: Container filesystem available
-            gauge:
+          - description: Container filesystem available bytes.
+            name: container.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.available
             unit: By
-          - description: Container filesystem capacity
-            gauge:
+          - description: Container filesystem capacity.
+            name: container.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.capacity
             unit: By
-          - description: Container filesystem usage
-            gauge:
+          - description: Container filesystem usage.
+            name: container.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "32768"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.usage
             unit: By
           - description: Container memory available.
             name: container.memory.available
@@ -2048,29 +2087,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: container.cpu.usage
             unit: '{cpu}'
-          - description: Container filesystem available
-            gauge:
+          - description: Container filesystem available bytes.
+            name: container.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.available
             unit: By
-          - description: Container filesystem capacity
-            gauge:
+          - description: Container filesystem capacity.
+            name: container.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.capacity
             unit: By
-          - description: Container filesystem usage
-            gauge:
+          - description: Container filesystem usage.
+            name: container.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "53248"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.usage
             unit: By
           - description: Container memory available.
             name: container.memory.available
@@ -2164,29 +2206,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: container.cpu.usage
             unit: '{cpu}'
-          - description: Container filesystem available
-            gauge:
+          - description: Container filesystem available bytes.
+            name: container.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.available
             unit: By
-          - description: Container filesystem capacity
-            gauge:
+          - description: Container filesystem capacity.
+            name: container.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.capacity
             unit: By
-          - description: Container filesystem usage
-            gauge:
+          - description: Container filesystem usage.
+            name: container.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "77824"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.usage
             unit: By
           - description: Container memory available.
             name: container.memory.available
@@ -2280,29 +2325,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: container.cpu.usage
             unit: '{cpu}'
-          - description: Container filesystem available
-            gauge:
+          - description: Container filesystem available bytes.
+            name: container.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.available
             unit: By
-          - description: Container filesystem capacity
-            gauge:
+          - description: Container filesystem capacity.
+            name: container.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.capacity
             unit: By
-          - description: Container filesystem usage
-            gauge:
+          - description: Container filesystem usage.
+            name: container.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "94208"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.usage
             unit: By
           - description: Container memory available.
             name: container.memory.available
@@ -2396,29 +2444,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: container.cpu.usage
             unit: '{cpu}'
-          - description: Container filesystem available
-            gauge:
+          - description: Container filesystem available bytes.
+            name: container.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.available
             unit: By
-          - description: Container filesystem capacity
-            gauge:
+          - description: Container filesystem capacity.
+            name: container.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.capacity
             unit: By
-          - description: Container filesystem usage
-            gauge:
+          - description: Container filesystem usage.
+            name: container.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "12288"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.usage
             unit: By
           - description: Container memory available.
             name: container.memory.available
@@ -2512,29 +2563,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: container.cpu.usage
             unit: '{cpu}'
-          - description: Container filesystem available
-            gauge:
+          - description: Container filesystem available bytes.
+            name: container.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.available
             unit: By
-          - description: Container filesystem capacity
-            gauge:
+          - description: Container filesystem capacity.
+            name: container.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.capacity
             unit: By
-          - description: Container filesystem usage
-            gauge:
+          - description: Container filesystem usage.
+            name: container.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "36864"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.usage
             unit: By
           - description: Container memory available.
             name: container.memory.available
@@ -2628,29 +2682,32 @@ resourceMetrics:
                   timeUnixNano: "2000000"
             name: container.cpu.usage
             unit: '{cpu}'
-          - description: Container filesystem available
-            gauge:
+          - description: Container filesystem available bytes.
+            name: container.filesystem.available
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "13717454848"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.available
             unit: By
-          - description: Container filesystem capacity
-            gauge:
+          - description: Container filesystem capacity.
+            name: container.filesystem.capacity
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "17361125376"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.capacity
             unit: By
-          - description: Container filesystem usage
-            gauge:
+          - description: Container filesystem usage.
+            name: container.filesystem.usage
+            sum:
+              aggregationTemporality: 2
               dataPoints:
                 - asInt: "28672"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            name: container.filesystem.usage
             unit: By
           - description: Container memory available.
             name: container.memory.available

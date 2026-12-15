@@ -28,7 +28,7 @@ require (
 	go.opentelemetry.io/collector/pdata/testdata v0.167.1-0.20261210221126-e13c5f55ef80
 	go.uber.org/goleak v1.3.0
 	go.uber.org/zap v1.28.0
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 )
 
 require (

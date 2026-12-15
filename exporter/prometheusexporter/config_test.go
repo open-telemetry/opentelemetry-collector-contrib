@@ -267,3 +267,78 @@ func TestUnmarshalConfigFields(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigValidate_MetricExpiration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		expiration time.Duration
+		wantErr    string
+	}{
+		{
+			name:       "negative duration",
+			expiration: -time.Second,
+			wantErr:    "metric_expiration must be greater than 0",
+		},
+		{
+			name:       "zero duration",
+			expiration: 0,
+			wantErr:    "metric_expiration must be greater than 0",
+		},
+		{
+			name:       "smallest positive duration",
+			expiration: time.Nanosecond,
+		},
+		{
+			name:       "default duration",
+			expiration: 5 * time.Minute,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := createDefaultConfig().(*Config)
+			cfg.MetricExpiration = tt.expiration
+			err := cfg.Validate()
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestUnmarshal_MetricExpiration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		raw             map[string]any
+		wantValidateErr string
+	}{
+		{
+			name:            "reject zero metric_expiration",
+			raw:             map[string]any{"metric_expiration": "0s"},
+			wantValidateErr: "metric_expiration must be greater than 0",
+		},
+		{
+			name:            "reject negative metric_expiration",
+			raw:             map[string]any{"metric_expiration": "-5m"},
+			wantValidateErr: "metric_expiration must be greater than 0",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			factory := NewFactory()
+			got := factory.CreateDefaultConfig().(*Config)
+			cm := confmap.NewFromStringMap(tt.raw)
+			require.NoError(t, cm.Unmarshal(got))
+			require.ErrorContains(t, confmap.Validate(got), tt.wantValidateErr)
+		})
+	}
+}
