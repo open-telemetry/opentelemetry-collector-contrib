@@ -14,8 +14,10 @@
 // that it is not reported once per member, is up to the receiver.
 //
 // Start returns at once: discovery and the members' starts run in the
-// background, and members start concurrently, so one that does not answer
-// holds up neither the collector's startup nor the other members.
+// background, and members start and stop concurrently, so one that does not
+// answer holds up neither the collector's startup nor the other members.
+// Every function the receiver provides must return when its context ends;
+// one that does not holds up refreshes and Shutdown until it returns.
 //
 // It is built only on the public scraperhelper API.
 package clusterscraper // import "github.com/open-telemetry/opentelemetry-collector-contrib/internal/clusterscraper"
