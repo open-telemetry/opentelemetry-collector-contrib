@@ -139,6 +139,9 @@ var MetricsInfo = metricsInfo{
 	FlinkJobRestartCount: metricInfo{
 		Name: "flink.job.restart.count",
 	},
+	FlinkJobRestartingTime: metricInfo{
+		Name: "flink.job.restarting.time",
+	},
 	FlinkJvmClassLoaderClassesLoaded: metricInfo{
 		Name: "flink.jvm.class_loader.classes_loaded",
 	},
@@ -224,6 +227,7 @@ type metricsInfo struct {
 	FlinkJobLastCheckpointSize        metricInfo
 	FlinkJobLastCheckpointTime        metricInfo
 	FlinkJobRestartCount              metricInfo
+	FlinkJobRestartingTime            metricInfo
 	FlinkJvmClassLoaderClassesLoaded  metricInfo
 	FlinkJvmCPULoad                   metricInfo
 	FlinkJvmCPUTime                   metricInfo
@@ -507,6 +511,58 @@ func (m *metricFlinkJobRestartCount) emit(metrics pmetric.MetricSlice) {
 
 func newMetricFlinkJobRestartCount(cfg FlinkJobRestartCountMetricConfig) metricFlinkJobRestartCount {
 	m := metricFlinkJobRestartCount{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricFlinkJobRestartingTime struct {
+	data     pmetric.Metric                     // data buffer for generated metric.
+	config   FlinkJobRestartingTimeMetricConfig // metric config provided by user.
+	capacity int                                // max observed number of data points added to the metric.
+}
+
+// init fills flink.job.restarting.time metric with initial data.
+func (m *metricFlinkJobRestartingTime) init() {
+	m.data.SetName("flink.job.restarting.time")
+	m.data.SetDescription("The total time the job has spent in the RESTARTING state.")
+	m.data.SetUnit("ms")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(true)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+}
+
+func (m *metricFlinkJobRestartingTime) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Sum().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricFlinkJobRestartingTime) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricFlinkJobRestartingTime) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricFlinkJobRestartingTime(cfg FlinkJobRestartingTimeMetricConfig) metricFlinkJobRestartingTime {
+	m := metricFlinkJobRestartingTime{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -1867,6 +1923,7 @@ type MetricsBuilder struct {
 	metricFlinkJobLastCheckpointSize        metricFlinkJobLastCheckpointSize
 	metricFlinkJobLastCheckpointTime        metricFlinkJobLastCheckpointTime
 	metricFlinkJobRestartCount              metricFlinkJobRestartCount
+	metricFlinkJobRestartingTime            metricFlinkJobRestartingTime
 	metricFlinkJvmClassLoaderClassesLoaded  metricFlinkJvmClassLoaderClassesLoaded
 	metricFlinkJvmCPULoad                   metricFlinkJvmCPULoad
 	metricFlinkJvmCPUTime                   metricFlinkJvmCPUTime
@@ -1921,6 +1978,7 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricFlinkJobLastCheckpointSize:        newMetricFlinkJobLastCheckpointSize(mbc.Metrics.FlinkJobLastCheckpointSize),
 		metricFlinkJobLastCheckpointTime:        newMetricFlinkJobLastCheckpointTime(mbc.Metrics.FlinkJobLastCheckpointTime),
 		metricFlinkJobRestartCount:              newMetricFlinkJobRestartCount(mbc.Metrics.FlinkJobRestartCount),
+		metricFlinkJobRestartingTime:            newMetricFlinkJobRestartingTime(mbc.Metrics.FlinkJobRestartingTime),
 		metricFlinkJvmClassLoaderClassesLoaded:  newMetricFlinkJvmClassLoaderClassesLoaded(mbc.Metrics.FlinkJvmClassLoaderClassesLoaded),
 		metricFlinkJvmCPULoad:                   newMetricFlinkJvmCPULoad(mbc.Metrics.FlinkJvmCPULoad),
 		metricFlinkJvmCPUTime:                   newMetricFlinkJvmCPUTime(mbc.Metrics.FlinkJvmCPUTime),
@@ -2064,6 +2122,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricFlinkJobLastCheckpointSize.emit(ils.Metrics())
 	mb.metricFlinkJobLastCheckpointTime.emit(ils.Metrics())
 	mb.metricFlinkJobRestartCount.emit(ils.Metrics())
+	mb.metricFlinkJobRestartingTime.emit(ils.Metrics())
 	mb.metricFlinkJvmClassLoaderClassesLoaded.emit(ils.Metrics())
 	mb.metricFlinkJvmCPULoad.emit(ils.Metrics())
 	mb.metricFlinkJvmCPUTime.emit(ils.Metrics())
@@ -2166,6 +2225,16 @@ func (mb *MetricsBuilder) RecordFlinkJobRestartCountDataPoint(ts pcommon.Timesta
 		return fmt.Errorf("failed to parse int64 for FlinkJobRestartCount, value was %s: %w", inputVal, err)
 	}
 	mb.metricFlinkJobRestartCount.recordDataPoint(mb.startTime, ts, val)
+	return nil
+}
+
+// RecordFlinkJobRestartingTimeDataPoint adds a data point to flink.job.restarting.time metric.
+func (mb *MetricsBuilder) RecordFlinkJobRestartingTimeDataPoint(ts pcommon.Timestamp, inputVal string) error {
+	val, err := strconv.ParseInt(inputVal, 10, 64)
+	if err != nil {
+		return fmt.Errorf("failed to parse int64 for FlinkJobRestartingTime, value was %s: %w", inputVal, err)
+	}
+	mb.metricFlinkJobRestartingTime.recordDataPoint(mb.startTime, ts, val)
 	return nil
 }
 

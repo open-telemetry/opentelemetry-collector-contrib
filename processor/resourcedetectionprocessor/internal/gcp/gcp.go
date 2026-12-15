@@ -7,32 +7,49 @@ package gcp // import "github.com/open-telemetry/opentelemetry-collector-contrib
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"regexp"
-	"time"
+	"strings"
 
-	compute "cloud.google.com/go/compute/apiv1"
-	computepb "cloud.google.com/go/compute/apiv1/computepb"
-	"cloud.google.com/go/compute/metadata"
-	"github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/processor"
+	gcpdetector "go.opentelemetry.io/contrib/detectors/gcp"
+	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
-	"go.uber.org/multierr"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal"
-	localMetadata "github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/gcp/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/gcp/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/sdkbridge"
 )
 
 const gceLabelPrefix = "gcp.gce.instance.labels."
+
+// newResourceDetector is overridden in tests to substitute a fake SDK detector.
+var newResourceDetector = func(gkeHostName, gkeHostType bool, labelKeyFilter func(string) bool) sdkresource.Detector {
+	var opts []gcpdetector.Option
+	if gkeHostName {
+		opts = append(opts, gcpdetector.WithGKEHostName())
+	}
+	if gkeHostType {
+		opts = append(opts, gcpdetector.WithGKEHostType())
+	}
+	if labelKeyFilter != nil {
+		opts = append(opts, gcpdetector.WithGCEInstanceLabelKeyFilter(labelKeyFilter))
+	}
+	return gcpdetector.NewDetectorWithOptions(opts...)
+}
+
+var _ internal.Detector = (*detector)(nil)
 
 // NewDetector returns a detector which can detect resource attributes on:
 // * Google Compute Engine (GCE).
 // * Google Kubernetes Engine (GKE).
 // * Google App Engine (GAE).
-// * Cloud Run.
+// * Cloud Run (services, jobs, worker pools, instances).
 // * Cloud Functions.
-// * Bare Metal Solutions (BMS).
+// * Bare Metal Solution (BMS).
 func NewDetector(set processor.Settings, dcfg internal.DetectorConfig, failOnMissingMetadata bool) (internal.Detector, error) {
 	cfg := dcfg.(Config)
 
@@ -41,237 +58,169 @@ func NewDetector(set processor.Settings, dcfg internal.DetectorConfig, failOnMis
 		return nil, err
 	}
 
+	var labelKeyFilter func(string) bool
+	if len(labelKeyRegexes) > 0 {
+		labelKeyFilter = func(key string) bool {
+			return regexArrayMatch(labelKeyRegexes, key)
+		}
+	}
+
+	gkeHostName := cfg.ResourceAttributes.HostName.Enabled
+	gkeHostType := cfg.ResourceAttributes.HostType.Enabled
+
 	return &detector{
+		detector:              newResourceDetector(gkeHostName, gkeHostType, labelKeyFilter),
 		logger:                set.Logger,
-		detector:              gcp.NewDetector(),
-		onGCE:                 metadata.OnGCEWithContext,
-		rb:                    localMetadata.NewResourceBuilder(cfg.ResourceAttributes),
-		labelKeyRegexes:       labelKeyRegexes,
-		gceClientBuilder:      &instancesRESTBuilder{},
+		resourceAttributes:    cfg.ResourceAttributes,
 		failOnMissingMetadata: failOnMissingMetadata,
-		hostTypeEnabled:       cfg.ResourceAttributes.HostType.Enabled,
+		gkeHostName:           gkeHostName,
+		gkeHostType:           gkeHostType,
+		hasLabels:             labelKeyFilter != nil,
 	}, nil
 }
 
 type detector struct {
+	detector              sdkresource.Detector
 	logger                *zap.Logger
-	detector              gcpDetector
-	onGCE                 func(context.Context) bool
-	rb                    *localMetadata.ResourceBuilder
-	labelKeyRegexes       []*regexp.Regexp
-	gceClientBuilder      instancesBuilder
+	resourceAttributes    metadata.ResourceAttributesConfig
 	failOnMissingMetadata bool
-	hostTypeEnabled       bool
+	gkeHostName           bool
+	gkeHostType           bool
+	hasLabels             bool
 }
 
-func (d *detector) Detect(ctx context.Context) (resource pcommon.Resource, schemaURL string, err error) {
-	// BMS has no metadata server, so it must be detected before the OnGCE probe.
-	if d.onBareMetalSolution() {
-		d.rb.SetCloudProvider(conventions.CloudProviderGCP.Value.AsString())
-		errs := setFromCallable(d.rb.SetCloudAccountID, d.detector.BareMetalSolutionProjectID)
+// errRecorder keeps the error that sdkbridge.Detect drops for partial resources.
+type errRecorder struct {
+	sdkresource.Detector
+	err error
+}
 
-		d.rb.SetCloudPlatform("gcp_bare_metal_solution")
-		errs = multierr.Combine(errs,
-			setFromCallable(d.rb.SetHostName, d.detector.BareMetalSolutionInstanceID),
-			setFromCallable(d.rb.SetCloudRegion, d.detector.BareMetalSolutionCloudRegion),
-		)
-		if errs != nil && d.failOnMissingMetadata {
-			return pcommon.NewResource(), "", errs
+func (r *errRecorder) Detect(ctx context.Context) (*sdkresource.Resource, error) {
+	res, err := r.Detector.Detect(ctx)
+	r.err = err
+	return res, err
+}
+
+func (d *detector) Detect(ctx context.Context) (pcommon.Resource, string, error) {
+	rec := &errRecorder{Detector: d.detector}
+	res, schemaURL, err := sdkbridge.Detect(ctx, rec)
+	if err != nil {
+		d.logger.Debug("GCP metadata unavailable", zap.Error(err))
+		if d.failOnMissingMetadata {
+			return pcommon.NewResource(), "", fmt.Errorf("gcp metadata unavailable: %w", err)
 		}
-		return d.rb.Emit(), conventions.SchemaURL, nil
-	}
-
-	// Pass the context to the metadata server probe to honor the configured timeout.
-	if !d.onGCE(ctx) {
 		return pcommon.NewResource(), "", nil
 	}
 
-	d.rb.SetCloudProvider(conventions.CloudProviderGCP.Value.AsString())
-	errs := setFromCallable(d.rb.SetCloudAccountID, d.detector.ProjectID)
-
-	switch d.detector.CloudPlatform() {
-	case gcp.GKE:
-		d.rb.SetCloudPlatform(conventions.CloudPlatformGCPKubernetesEngine.Value.AsString())
-		errs = multierr.Combine(errs,
-			setZoneOrRegion(d.rb, d.detector.GKEAvailabilityZoneOrRegion),
-			setFromCallable(d.rb.SetK8sClusterName, d.detector.GKEClusterName),
-			setFromCallable(d.rb.SetHostID, d.detector.GKEHostID),
-		)
-		// GCEHostname is fallible on GKE, since it's not available when using workload identity.
-		if v, err := d.detector.GCEHostName(); err == nil {
-			d.rb.SetHostName(v)
-		} else {
-			d.logger.Info("Fallible detector failed. This attribute will not be available.",
-				zap.String("key", string(conventions.HostNameKey)), zap.Error(err))
+	// The upstream SDK joins all attribute-level failures into ErrPartialResource,
+	// including both required metadata failures (for example when metadata.google.internal
+	// resolves via DNS during node startup while the metadata server returns 503, leaving
+	// only cloud.provider="gcp") and fallible attributes (GKE host.name under Workload
+	// Identity, GKE host.type, or GCE instance labels without compute.instances.get).
+	if rec.err != nil {
+		if d.failOnMissingMetadata && d.isPartialErrorFatal(res.Attributes()) {
+			return pcommon.NewResource(), "", fmt.Errorf("gcp metadata unavailable: %w", rec.err)
 		}
-		// The machine type is not available from the metadata server on GKE. Fetching it
-		// requires a Compute API call and the compute.instances.get permission, so it is
-		// only attempted when the host.type resource attribute is enabled, and treated as
-		// fallible since the identity running the collector may lack the permission.
-		if d.hostTypeEnabled {
-			if v, err := d.detector.GKEHostType(); err == nil {
-				d.rb.SetHostType(v)
-			} else {
-				d.logger.Info("Fallible detector failed. This attribute will not be available.",
-					zap.String("key", string(conventions.HostTypeKey)), zap.Error(err))
+		d.logger.Debug("GCP metadata incomplete", zap.Error(rec.err))
+	}
+
+	// The SDK detector reports an empty resource (or nil) and no error when not running
+	// on GCP or when the metadata service probe returns false.
+	if res.Attributes().Len() == 0 {
+		d.logger.Debug("GCP detector: metadata unavailable or not running on a GCP environment")
+		if d.failOnMissingMetadata {
+			return pcommon.NewResource(), "", errors.New("gcp metadata unavailable")
+		}
+		return pcommon.NewResource(), "", nil
+	}
+
+	attrs := res.Attributes()
+	if platform, ok := attrs.Get(string(conventions.CloudPlatformKey)); ok &&
+		platform.Str() == conventions.CloudPlatformGCPBareMetalSolution.Value.AsString() {
+		// Preserve the collector's historical BMS host.name behavior until the
+		// processor.resourcedetection.gcp.bmsHostID feature gate is enabled.
+		if !metadata.ProcessorResourcedetectionGcpBmsHostIDFeatureGate.IsEnabled() {
+			if id, hasID := attrs.Get(string(conventions.HostIDKey)); hasID {
+				attrs.PutStr(string(conventions.HostNameKey), id.Str())
+				attrs.Remove(string(conventions.HostIDKey))
 			}
 		}
-	case gcp.CloudRun, gcp.CloudRunWorkerPool:
-		d.rb.SetCloudPlatform(conventions.CloudPlatformGCPCloudRun.Value.AsString())
-		errs = multierr.Combine(errs,
-			setFromCallable(d.rb.SetFaasName, d.detector.FaaSName),
-			setFromCallable(d.rb.SetFaasVersion, d.detector.FaaSVersion),
-			setFromCallable(d.rb.SetFaasInstance, d.detector.FaaSID),
-			setFromCallable(d.rb.SetCloudRegion, d.detector.FaaSCloudRegion),
-		)
-	case gcp.CloudRunJob:
-		d.rb.SetCloudPlatform(conventions.CloudPlatformGCPCloudRun.Value.AsString())
-		errs = multierr.Combine(errs,
-			setFromCallable(d.rb.SetFaasName, d.detector.FaaSName),
-			setFromCallable(d.rb.SetCloudRegion, d.detector.FaaSCloudRegion),
-			setFromCallable(d.rb.SetFaasInstance, d.detector.FaaSID),
-			setFromCallable(d.rb.SetGcpCloudRunJobExecution, d.detector.CloudRunJobExecution),
-			setIntFromCallable(d.rb.SetGcpCloudRunJobTaskIndex, d.detector.CloudRunJobTaskIndex),
-		)
-	case gcp.CloudFunctions:
-		d.rb.SetCloudPlatform(conventions.CloudPlatformGCPCloudFunctions.Value.AsString())
-		errs = multierr.Combine(errs,
-			setFromCallable(d.rb.SetFaasName, d.detector.FaaSName),
-			setFromCallable(d.rb.SetFaasVersion, d.detector.FaaSVersion),
-			setFromCallable(d.rb.SetFaasInstance, d.detector.FaaSID),
-			setFromCallable(d.rb.SetCloudRegion, d.detector.FaaSCloudRegion),
-		)
-	case gcp.AppEngineFlex:
-		d.rb.SetCloudPlatform(conventions.CloudPlatformGCPAppEngine.Value.AsString())
-		errs = multierr.Combine(errs,
-			setZoneAndRegion(d.rb, d.detector.AppEngineFlexAvailabilityZoneAndRegion),
-			setFromCallable(d.rb.SetFaasName, d.detector.AppEngineServiceName),
-			setFromCallable(d.rb.SetFaasVersion, d.detector.AppEngineServiceVersion),
-			setFromCallable(d.rb.SetFaasInstance, d.detector.AppEngineServiceInstance),
-		)
-	case gcp.AppEngineStandard:
-		d.rb.SetCloudPlatform(conventions.CloudPlatformGCPAppEngine.Value.AsString())
-		errs = multierr.Combine(errs,
-			setFromCallable(d.rb.SetFaasName, d.detector.AppEngineServiceName),
-			setFromCallable(d.rb.SetFaasVersion, d.detector.AppEngineServiceVersion),
-			setFromCallable(d.rb.SetFaasInstance, d.detector.AppEngineServiceInstance),
-			setFromCallable(d.rb.SetCloudAvailabilityZone, d.detector.AppEngineStandardAvailabilityZone),
-			setFromCallable(d.rb.SetCloudRegion, d.detector.AppEngineStandardCloudRegion),
-		)
-	case gcp.GCE:
-		d.rb.SetCloudPlatform(conventions.CloudPlatformGCPComputeEngine.Value.AsString())
-		errs = multierr.Combine(errs,
-			setZoneAndRegion(d.rb, d.detector.GCEAvailabilityZoneAndRegion),
-			setFromCallable(d.rb.SetHostType, d.detector.GCEHostType),
-			setFromCallable(d.rb.SetHostID, d.detector.GCEHostID),
-			setFromCallable(d.rb.SetHostName, d.detector.GCEHostName),
-			setFromCallable(d.rb.SetGcpGceInstanceHostname, d.detector.GCEInstanceHostname),
-			setFromCallable(d.rb.SetGcpGceInstanceName, d.detector.GCEInstanceName),
-			setManagedInstanceGroup(d.rb, d.detector.GCEManagedInstanceGroup),
-		)
-		res := d.rb.Emit()
+	}
 
-		if errs != nil && d.failOnMissingMetadata {
-			return pcommon.NewResource(), "", errs
+	// RemoveDisabledAttributes drops undeclared keys, so dynamic GCE instance label
+	// attributes are saved and restored after it.
+	labels := pcommon.NewMap()
+	for k, v := range attrs.All() {
+		if strings.HasPrefix(k, gceLabelPrefix) {
+			v.CopyTo(labels.PutEmpty(k))
 		}
+	}
 
-		if len(d.labelKeyRegexes) == 0 {
-			return res, conventions.SchemaURL, nil
+	sdkbridge.RemoveDisabledAttributes(res, d.resourceAttributes)
+
+	for k, v := range labels.All() {
+		v.CopyTo(res.Attributes().PutEmpty(k))
+	}
+
+	return res, schemaURL, nil
+}
+
+// isPartialErrorFatal reports whether a partial-resource error from the upstream SDK
+// should fail detection when fail_on_missing_metadata is enabled. It must be called
+// on the unfiltered resource before compatibility rewrites and RemoveDisabledAttributes.
+func (d *detector) isPartialErrorFatal(attrs pcommon.Map) bool {
+	platform, ok := attrs.Get(string(conventions.CloudPlatformKey))
+	if !ok {
+		return true
+	}
+	switch platform.Str() {
+	case conventions.CloudPlatformGCPKubernetesEngine.Value.AsString():
+		if !hasAttrs(attrs,
+			string(conventions.CloudAccountIDKey),
+			string(conventions.K8SClusterNameKey),
+			string(conventions.HostIDKey),
+		) {
+			return true
 		}
-
-		projectID, perr := d.detector.ProjectID()
-		zone, _, zerr := d.detector.GCEAvailabilityZoneAndRegion()
-		name, nerr := d.detector.GCEInstanceName()
-		if perr != nil || zerr != nil || nerr != nil {
-			d.logger.Warn("failed reading GCE metadata for labels", zap.NamedError("project_id", perr), zap.NamedError("zone", zerr), zap.NamedError("instance_name", nerr))
-			return res, conventions.SchemaURL, nil
+		_, hasZone := attrs.Get(string(conventions.CloudAvailabilityZoneKey))
+		_, hasRegion := attrs.Get(string(conventions.CloudRegionKey))
+		if !hasZone && !hasRegion {
+			return true
 		}
-
-		instClient, cerr := d.gceClientBuilder.buildClient(ctx)
-		if cerr != nil {
-			d.logger.Warn("failed to build GCE instances client", zap.Error(cerr))
-			return res, conventions.SchemaURL, nil
+		// Only tolerate partial errors on GKE when an enabled fallible attribute
+		// (host.name under Workload Identity or host.type via Compute API) is missing.
+		_, hasHostName := attrs.Get(string(conventions.HostNameKey))
+		_, hasHostType := attrs.Get(string(conventions.HostTypeKey))
+		if (d.gkeHostName && !hasHostName) || (d.gkeHostType && !hasHostType) {
+			return false
 		}
-		defer instClient.Close()
-
-		labels, ferr := fetchGCELabels(ctx, instClient, projectID, zone, name, d.labelKeyRegexes)
-		if ferr != nil {
-			d.logger.Warn("failed fetching GCE labels", zap.Error(ferr))
-			return res, conventions.SchemaURL, nil
+		return true
+	case conventions.CloudPlatformGCPComputeEngine.Value.AsString():
+		if !d.hasLabels {
+			return true
 		}
-
-		if len(labels) > 0 {
-			attrs := res.Attributes()
-			for k, v := range labels {
-				attrs.PutStr(gceLabelPrefix+k, v)
-			}
-		}
-
-		return res, conventions.SchemaURL, nil
+		return !hasAttrs(attrs,
+			string(conventions.CloudAccountIDKey),
+			string(conventions.CloudAvailabilityZoneKey),
+			string(conventions.CloudRegionKey),
+			string(conventions.HostTypeKey),
+			string(conventions.HostIDKey),
+			string(conventions.HostNameKey),
+			string(conventions.GCPGCEInstanceNameKey),
+			string(conventions.GCPGCEInstanceHostnameKey),
+		)
 	default:
-		// We don't support this platform yet, so just return with what we have
+		return true
 	}
-
-	if errs != nil && d.failOnMissingMetadata {
-		return pcommon.NewResource(), "", errs
-	}
-	return d.rb.Emit(), conventions.SchemaURL, nil
 }
 
-func (d *detector) onBareMetalSolution() bool {
-	projectID, projectErr := d.detector.BareMetalSolutionProjectID()
-	region, regionErr := d.detector.BareMetalSolutionCloudRegion()
-	instanceID, instanceErr := d.detector.BareMetalSolutionInstanceID()
-	return projectErr == nil && regionErr == nil && instanceErr == nil &&
-		projectID != "" && region != "" && instanceID != ""
-}
-
-type instancesAPI interface {
-	Get(ctx context.Context, req *computepb.GetInstanceRequest) (*computepb.Instance, error)
-	Close() error
-}
-
-type instancesBuilder interface {
-	buildClient(ctx context.Context) (instancesAPI, error)
-}
-
-type instancesRESTBuilder struct{}
-
-func (*instancesRESTBuilder) buildClient(ctx context.Context) (instancesAPI, error) {
-	cli, err := compute.NewInstancesRESTClient(ctx) // picks up GCE metadata creds automatically
-	if err != nil {
-		return nil, err
-	}
-	return &instancesRESTClient{inner: cli}, nil
-}
-
-type instancesRESTClient struct{ inner *compute.InstancesClient }
-
-func (c *instancesRESTClient) Get(ctx context.Context, req *computepb.GetInstanceRequest) (*computepb.Instance, error) {
-	return c.inner.Get(ctx, req)
-}
-func (c *instancesRESTClient) Close() error { return c.inner.Close() }
-
-func fetchGCELabels(ctx context.Context, svc instancesAPI, project, zone, instance string, labelKeyRegexes []*regexp.Regexp) (map[string]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-
-	inst, err := svc.Get(ctx, &computepb.GetInstanceRequest{
-		Project:  project,
-		Zone:     zone,
-		Instance: instance,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	out := make(map[string]string)
-	for k, v := range inst.GetLabels() {
-		if regexArrayMatch(labelKeyRegexes, k) {
-			out[k] = v
+func hasAttrs(attrs pcommon.Map, keys ...string) bool {
+	for _, k := range keys {
+		if _, ok := attrs.Get(k); !ok {
+			return false
 		}
 	}
-	return out, nil
+	return true
 }
 
 func compileLabelRegexes(cfg Config) ([]*regexp.Regexp, error) {

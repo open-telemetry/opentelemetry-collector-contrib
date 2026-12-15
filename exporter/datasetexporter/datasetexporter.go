@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"reflect"
 	"strconv"
 	"time"
 
@@ -117,16 +116,13 @@ func updateWithPrefixedValues(target map[string]any, prefix, separator, suffix s
 		}
 	}
 
-	st := reflect.TypeOf(source)
-	if st == nil {
-		setValue()
-		return
-	}
-	switch st.Kind() {
-	case reflect.Map:
-		updateWithPrefixedValuesMap(target, prefix, separator, suffix, source.(map[string]any), depth)
-	case reflect.Array, reflect.Slice:
-		updateWithPrefixedValuesArray(target, prefix, separator, suffix, source.([]any), depth)
+	// source comes from pcommon.Map.AsRaw(), only maps and slices are flattened,
+	// everything else (including nil and []byte) is stored as a value
+	switch v := source.(type) {
+	case map[string]any:
+		updateWithPrefixedValuesMap(target, prefix, separator, suffix, v, depth)
+	case []any:
+		updateWithPrefixedValuesArray(target, prefix, separator, suffix, v, depth)
 	default:
 		setValue()
 	}
