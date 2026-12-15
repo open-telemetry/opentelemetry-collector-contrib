@@ -596,17 +596,17 @@ Container memory utilization as a ratio of the container's requests
 
 Total number of inodes in the node's root filesystem.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| {inode} | Sum | Int | Cumulative | false | Development |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| {inode} | Sum | Int | Cumulative | false | Beta | [k8s.node.filesystem.inode.count](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodefilesysteminodecount) |
 
 ### k8s.node.filesystem.inode.free
 
 Number of free inodes in the node's root filesystem.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| {inode} | Sum | Int | Cumulative | false | Development |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| {inode} | Sum | Int | Cumulative | false | Beta | [k8s.node.filesystem.inode.free](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/k8s-metrics.md#metric-k8snodefilesysteminodefree) |
 
 ### k8s.node.memory.available@v1
 

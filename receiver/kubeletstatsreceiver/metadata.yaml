@@ -343,7 +343,9 @@ metrics:
     enabled: false
     description: "Total number of inodes in the node's root filesystem."
     unit: "{inode}"
-    stability: development
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodefilesysteminodecount
     sum:
       value_type: int
       aggregation_temporality: cumulative
@@ -353,7 +355,9 @@ metrics:
     enabled: false
     description: "Number of free inodes in the node's root filesystem."
     unit: "{inode}"
-    stability: development
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodefilesysteminodefree
     sum:
       value_type: int
       aggregation_temporality: cumulative
