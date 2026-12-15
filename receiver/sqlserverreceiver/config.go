@@ -21,6 +21,7 @@ import (
 type QueryTimeoutConfig struct {
 	// QueryTimeout bounds one run of the query. Zero means no timeout.
 	QueryTimeout time.Duration `mapstructure:"query_timeout"`
+	_            struct{}
 }
 
 // validate rejects a negative limit. key is the config path reported in the error.
