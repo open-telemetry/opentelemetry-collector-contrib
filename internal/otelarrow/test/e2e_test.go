@@ -42,6 +42,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/otelarrowexporter"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow/admission2"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/otelarrowreceiver"
 )
@@ -49,6 +50,7 @@ import (
 type testParams struct {
 	threadCount      int
 	requestWhileTrue func(*testConsumer) bool
+	beforeConsume    func(*testConsumer)
 
 	// missingDeadline is configured so the zero value implies a deadline,
 	// which is the default.
@@ -75,6 +77,7 @@ type testConsumer struct {
 	expSpans  *tracetest.InMemoryExporter
 
 	expectDeadline bool
+	beforeConsume  func(*testConsumer)
 }
 
 var _ consumer.Traces = &testConsumer{}
@@ -94,7 +97,9 @@ func (*testConsumer) Capabilities() consumer.Capabilities {
 }
 
 func (tc *testConsumer) ConsumeTraces(ctx context.Context, td ptrace.Traces) error {
-	time.Sleep(time.Duration(float64(time.Millisecond) * (1 + rand.Float64())))
+	if tc.beforeConsume != nil {
+		tc.beforeConsume(tc)
+	}
 
 	dead, hasDeadline := ctx.Deadline()
 	timeout := time.Until(dead)
@@ -167,6 +172,7 @@ func basicTestConfig(t *testing.T, tp testParams, cfgF CfgFunc) (*testConsumer, 
 		expSpans:  expSpans,
 
 		expectDeadline: !tp.missingDeadline,
+		beforeConsume:  tp.beforeConsume,
 	}
 
 	receiver, err := rfact.CreateTraces(ctx, receiver.Settings{
@@ -413,28 +419,16 @@ func failureMemoryLimitEnding(t *testing.T, _ testParams, testCon *testConsumer,
 	return nil, nil
 }
 
-var admissionRegexp = regexp.MustCompile(`too much pending data`)
-
-func countAdmissionLimitErrors(msgs []string) (cnt int) {
-	for _, msg := range msgs {
-		if admissionRegexp.MatchString(msg) {
-			cnt++
-		}
-	}
-	return cnt
+func hasAdmissionRejection(logs *observer.ObservedLogs) bool {
+	return logs.FilterMessage("arrow stream error").
+		FilterField(zap.Int("code", int(codes.ResourceExhausted))).
+		FilterField(zap.String("message", status.Convert(admission2.ErrTooMuchWaiting).Message())).
+		Len() > 0
 }
 
 func failureAdmissionLimitEnding(t *testing.T, _ testParams, testCon *testConsumer, _ [][]ptrace.Traces) (rops, eops map[string]int) {
-	eSigs, eMsgs := logSigs(testCon.expLogs)
-	rSigs, rMsgs := logSigs(testCon.recvLogs)
-
-	// Test for arrow stream errors on both sides.
-	require.Positive(t, eSigs["arrow stream error|||code///message///where"], "should have exporter arrow stream errors: %v", eMsgs)
-	require.Positive(t, rSigs["arrow stream error|||code///message///where"], "should have receiver arrow stream errors: %v", rSigs)
-
-	// Ensure both side's error logs include admission limit errors.
-	require.Positive(t, countAdmissionLimitErrors(rMsgs), "should have admission limit errors: %v", rMsgs)
-	require.Positive(t, countAdmissionLimitErrors(eMsgs), "should have admission limit errors: %v", eMsgs)
+	require.True(t, hasAdmissionRejection(testCon.recvLogs), "receiver did not reject a request: %v", testCon.recvLogs.All())
+	require.True(t, hasAdmissionRejection(testCon.expLogs), "exporter did not observe the rejection: %v", testCon.expLogs.All())
 
 	return nil, nil
 }
@@ -629,6 +623,16 @@ func TestIntegrationAdmissionLimited(t *testing.T) {
 				} else {
 					admitLimit = 1
 					waitingLimit = 0
+					// Each batch fits alone, but two exceed the limit. Hold the first
+					// until the receiver rejects another, before it flushes in-flight work.
+					var first sync.Once
+					params.beforeConsume = func(tc *testConsumer) {
+						first.Do(func() {
+							assert.Eventually(t, func() bool {
+								return hasAdmissionRejection(tc.recvLogs)
+							}, 30*time.Second, 10*time.Millisecond, "waiting for a second batch to be rejected")
+						})
+					}
 					ending = failureAdmissionLimitEnding
 				}
 			} else {
