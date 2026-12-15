@@ -41,6 +41,10 @@ func (*mockAccumulator) Accumulate(pmetric.ResourceMetrics) (n int) {
 
 func (*mockAccumulator) cleanupExpired() {}
 
+func (a *mockAccumulator) activeSeries() int64 {
+	return int64(len(a.metrics))
+}
+
 func (a *mockAccumulator) Collect() ([]pmetric.Metric, []pcommon.Map, []string, []string, []string, []pcommon.Map) {
 	rAttrs := make([]pcommon.Map, len(a.metrics))
 	scopeNames := make([]string, len(a.metrics))
@@ -60,7 +64,7 @@ func (a *mockAccumulator) Collect() ([]pmetric.Metric, []pcommon.Map, []string, 
 
 func TestConvertInvalidDataType(t *testing.T) {
 	metric := pmetric.NewMetric()
-	c := newCollector(&Config{}, zap.NewNop())
+	c := newCollector(&Config{}, zap.NewNop(), nil)
 	c.accumulator = &mockAccumulator{
 		[]pmetric.Metric{metric},
 		pcommon.NewMap(),
@@ -151,7 +155,7 @@ func TestConvertMetric(t *testing.T) {
 			case pmetric.MetricTypeHistogram:
 				metric.SetEmptyHistogram().DataPoints().AppendEmpty()
 			}
-			c := newCollector(&Config{}, zap.NewNop())
+			c := newCollector(&Config{}, zap.NewNop(), nil)
 			for k, v := range tt.mapVals {
 				c.metricFamilies.Store(k, v)
 			}
@@ -235,7 +239,7 @@ func TestConvertDoubleHistogramExemplar(t *testing.T) {
 
 	pMap := pcommon.NewMap()
 
-	c := newCollector(&Config{}, zap.NewNop())
+	c := newCollector(&Config{}, zap.NewNop(), nil)
 	c.accumulator = &mockAccumulator{
 		metrics:            []pmetric.Metric{metric},
 		resourceAttributes: pMap,
@@ -267,7 +271,7 @@ func TestConvertDoubleHistogramEmptyBucketCounts(t *testing.T) {
 
 	pMap := pcommon.NewMap()
 
-	c := newCollector(&Config{}, zap.NewNop())
+	c := newCollector(&Config{}, zap.NewNop(), nil)
 	c.accumulator = &mockAccumulator{
 		metrics:            []pmetric.Metric{metric},
 		resourceAttributes: pMap,
@@ -296,7 +300,7 @@ func TestConvertMonotonicSumExemplar(t *testing.T) {
 
 	pMap := pcommon.NewMap()
 
-	c := newCollector(&Config{}, zap.NewNop())
+	c := newCollector(&Config{}, zap.NewNop(), nil)
 	c.accumulator = &mockAccumulator{
 		metrics:            []pmetric.Metric{metric},
 		resourceAttributes: pMap,
@@ -338,7 +342,7 @@ func TestConvertExponentialHistogramExemplar(t *testing.T) {
 	setTestExemplarWithDoubleValue(ex, 3.0)
 
 	pMap := pcommon.NewMap()
-	c := newCollector(&Config{}, zap.NewNop())
+	c := newCollector(&Config{}, zap.NewNop(), nil)
 	c.accumulator = &mockAccumulator{
 		metrics:            []pmetric.Metric{metric},
 		resourceAttributes: pMap,
@@ -401,7 +405,7 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		strategy   translationStrategy
+		strategy   TranslationStrategy
 		setup      func(pmetric.Exemplar)
 		wantLabels map[string]string
 	}{
@@ -423,7 +427,7 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 		},
 		{
 			name:     "preserves UTF-8 attribute keys under NoTranslation",
-			strategy: noTranslation,
+			strategy: TranslationStrategyNoTranslation,
 			setup: func(ex pmetric.Exemplar) {
 				setTraceAndSpan(ex)
 				ex.FilteredAttributes().PutStr("http.method", "GET")
@@ -441,7 +445,7 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 		},
 		{
 			name:     "preserves UTF-8 attribute keys under NoUTF8EscapingWithSuffixes",
-			strategy: noUTF8EscapingWithSuffixes,
+			strategy: TranslationStrategyNoUTF8EscapingWithSuffixes,
 			setup: func(ex pmetric.Exemplar) {
 				setTraceAndSpan(ex)
 				ex.FilteredAttributes().PutStr("http.method", "POST")
@@ -538,7 +542,7 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 		},
 		{
 			name:     "skips invalid, reserved, and non-UTF-8 attributes per attribute under NoTranslation",
-			strategy: noTranslation,
+			strategy: TranslationStrategyNoTranslation,
 			setup: func(ex pmetric.Exemplar) {
 				setTraceAndSpan(ex)
 				ex.FilteredAttributes().PutStr("", "empty-key")
@@ -624,7 +628,7 @@ func TestConvertExemplarFilteredAttributes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			metric := makeCounterWithExemplar(tt.setup)
-			c := newCollector(&Config{TranslationStrategy: tt.strategy}, zap.NewNop())
+			c := newCollector(&Config{TranslationStrategy: tt.strategy}, zap.NewNop(), nil)
 
 			pm, err := c.convertMetric(metric, pcommon.NewMap(), "", "", "", pcommon.NewMap())
 			require.NoError(t, err)
@@ -646,7 +650,7 @@ func TestConvertExemplarFilteredAttributesAcrossMetricTypes(t *testing.T) {
 		ex.FilteredAttributes().PutStr("..ignored", "bad")
 	}
 
-	c := newCollector(&Config{}, zap.NewNop())
+	c := newCollector(&Config{}, zap.NewNop(), nil)
 	wantLabels := map[string]string{
 		"trace_id":   "641d68e314a58152cc2581e7663435d1",
 		"span_id":    "7436d6ac76178623",
@@ -730,7 +734,7 @@ func TestCollectMetricsLabelSanitize(t *testing.T) {
 	c := newCollector(&Config{
 		Namespace:      "test_space",
 		SendTimestamps: false,
-	}, zap.New(&loggerCore))
+	}, zap.New(&loggerCore), nil)
 	// Replace accumulator with mock for test control
 	c.accumulator = &mockAccumulator{
 		[]pmetric.Metric{metric},
@@ -747,7 +751,9 @@ func TestCollectMetricsLabelSanitize(t *testing.T) {
 		close(ch)
 	}()
 
+	metricCount := 0
 	for m := range ch {
+		metricCount++
 		require.Contains(t, m.Desc().String(), "fqName: \"test_space_test_metric\"")
 		require.Contains(t, m.Desc().String(), "label_1")
 		require.Contains(t, m.Desc().String(), "label_2")
@@ -761,6 +767,7 @@ func TestCollectMetricsLabelSanitize(t *testing.T) {
 		}
 	}
 
+	require.Equal(t, 1, metricCount)
 	require.Empty(t, loggerCore.errorMessages, "labels were not sanitized properly")
 }
 
@@ -791,13 +798,13 @@ func TestWithoutScopeInfoFlag(t *testing.T) {
 		Namespace:        "test_space",
 		SendTimestamps:   false,
 		WithoutScopeInfo: true,
-	}, zap.New(&loggerCore))
+	}, zap.New(&loggerCore), nil)
 	withoutScopeCollector.accumulator = ma
 	withScopeCollector := newCollector(&Config{
 		Namespace:        "test_space",
 		SendTimestamps:   false,
 		WithoutScopeInfo: false,
-	}, zap.New(&loggerCore))
+	}, zap.New(&loggerCore), nil)
 	withScopeCollector.accumulator = ma
 
 	withoutScopeCh := make(chan prometheus.Metric, 1)
@@ -811,7 +818,9 @@ func TestWithoutScopeInfoFlag(t *testing.T) {
 		close(withScopeCh)
 	}()
 
+	withoutScopeCount := 0
 	for m := range withoutScopeCh {
+		withoutScopeCount++
 		pbMetric := io_prometheus_client.Metric{}
 		require.NoError(t, m.Write(&pbMetric))
 		actualLabels := []string{}
@@ -820,7 +829,11 @@ func TestWithoutScopeInfoFlag(t *testing.T) {
 		}
 		require.ElementsMatch(t, actualLabels, []string{"somelabel"})
 	}
+	require.Equal(t, 1, withoutScopeCount)
+
+	withScopeCount := 0
 	for m := range withScopeCh {
+		withScopeCount++
 		pbMetric := io_prometheus_client.Metric{}
 		require.NoError(t, m.Write(&pbMetric))
 		actualLabels := []string{}
@@ -829,6 +842,7 @@ func TestWithoutScopeInfoFlag(t *testing.T) {
 		}
 		require.ElementsMatch(t, actualLabels, []string{"somelabel", "otel_scope_name", "otel_scope_version", "otel_scope_schema_url" /* scope attributes*/, "otel_scope_lib", "otel_scope_repo"})
 	}
+	require.Equal(t, 1, withScopeCount)
 
 	require.Empty(t, loggerCore.errorMessages, "collector unexpectedly returned an error")
 }
@@ -846,7 +860,7 @@ func TestScopeAttributeConflictsDropped(t *testing.T) {
 	scopeAttributes.PutStr("schema_url", "should-be-dropped")
 	scopeAttributes.PutStr("custom", "should-be-kept")
 
-	c := newCollector(&Config{}, zap.NewNop())
+	c := newCollector(&Config{}, zap.NewNop(), nil)
 	m, err := c.convertMetric(metric, pcommon.NewMap(), "test.scope", "1.0.0", "https://opentelemetry.io/schemas/1.7.0", scopeAttributes)
 	require.NoError(t, err)
 
@@ -1046,7 +1060,7 @@ func TestCollectMetrics(t *testing.T) {
 				c := newCollector(&Config{
 					Namespace:      "test_space",
 					SendTimestamps: sendTimestamp,
-				}, zap.NewNop())
+				}, zap.NewNop(), nil)
 				// Replace accumulator with mock for test control
 				c.accumulator = &mockAccumulator{
 					[]pmetric.Metric{metric},
@@ -1184,7 +1198,7 @@ func TestAccumulateHistograms(t *testing.T) {
 				metric := tt.metric(ts, sendTimestamp)
 				c := newCollector(&Config{
 					SendTimestamps: sendTimestamp,
-				}, zap.NewNop())
+				}, zap.NewNop(), nil)
 				// Replace accumulator with mock for test control
 				c.accumulator = &mockAccumulator{
 					[]pmetric.Metric{metric},
@@ -1324,7 +1338,7 @@ func TestAccumulateExponentialHistograms(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				ts := time.Now()
 				metric := tt.metric(ts, sendTimestamp)
-				c := newCollector(&Config{SendTimestamps: sendTimestamp}, zap.NewNop())
+				c := newCollector(&Config{SendTimestamps: sendTimestamp}, zap.NewNop(), nil)
 				// Replace accumulator with mock for test control
 				c.accumulator = &mockAccumulator{
 					[]pmetric.Metric{metric},
@@ -1413,7 +1427,7 @@ func TestConvertExponentialHistogramInvalidScale(t *testing.T) {
 	dp.SetCount(0)
 	dp.SetZeroThreshold(0)
 
-	c := newCollector(&Config{}, zap.NewNop())
+	c := newCollector(&Config{}, zap.NewNop(), nil)
 	_, err := c.convertExponentialHistogram(metric, pcommon.NewMap(), "", "", "", pcommon.NewMap())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "scale must be >= -4")
@@ -1449,7 +1463,7 @@ func TestCollectExponentialHistogramSum(t *testing.T) {
 			valid.Attributes().PutStr("series", "valid")
 			valid.SetSum(0.5)
 
-			c := newCollector(&Config{MetricExpiration: time.Minute}, zap.NewNop())
+			c := newCollector(&Config{MetricExpiration: time.Minute}, zap.NewNop(), nil)
 			c.accumulator.Accumulate(rm)
 			registry := prometheus.NewRegistry()
 			registry.MustRegister(c)
@@ -1526,7 +1540,7 @@ func TestAccumulateSummary(t *testing.T) {
 				metric := tt.metric(ts, sendTimestamp)
 				c := newCollector(&Config{
 					SendTimestamps: sendTimestamp,
-				}, zap.NewNop())
+				}, zap.NewNop(), nil)
 				// Replace accumulator with mock for test control
 				c.accumulator = &mockAccumulator{
 					[]pmetric.Metric{metric},
@@ -1622,7 +1636,7 @@ func TestTargetInfoIdentifyingResourceAttributes(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
 			defer testutil.SetFeatureGateForTest(t, prometheustranslator.KeepIdentifyingResourceAttributesGate, enabled)()
-			for _, strategy := range []translationStrategy{underscoreEscapingWithSuffixes, noTranslation} {
+			for _, strategy := range []TranslationStrategy{TranslationStrategyUnderscoreEscapingWithSuffixes, TranslationStrategyNoTranslation} {
 				for _, withOtherAttribute := range []bool{false, true} {
 					t.Run(fmt.Sprintf("%s/other_attribute=%t", strategy, withOtherAttribute), func(t *testing.T) {
 						attrs := pcommon.NewMap()
@@ -1638,16 +1652,17 @@ func TestTargetInfoIdentifyingResourceAttributes(t *testing.T) {
 						if enabled {
 							for key, value := range original {
 								if strings.HasPrefix(key, "service.") {
-									if strategy != noTranslation {
+									if strategy != TranslationStrategyNoTranslation {
 										key = strings.ReplaceAll(key, ".", "_")
 									}
 									want[key] = value.(string)
 								}
 							}
 						}
-						c := newCollector(&Config{TranslationStrategy: strategy}, zap.NewNop())
-						metrics, err := c.createTargetInfoMetrics([]pcommon.Map{attrs})
+						c := newCollector(&Config{TranslationStrategy: strategy}, zap.NewNop(), nil)
+						metrics, dropped, err := c.createTargetInfoMetrics([]pcommon.Map{attrs})
 						require.NoError(t, err)
+						require.Zero(t, dropped)
 						require.Len(t, metrics, 1)
 						var metric io_prometheus_client.Metric
 						require.NoError(t, metrics[0].Write(&metric))
@@ -1694,7 +1709,7 @@ func TestConvertExponentialHistogramZeroThreshold(t *testing.T) {
 			dp.Positive().BucketCounts().FromRaw([]uint64{1})
 			dp.Negative().SetOffset(tt.offset)
 			dp.Negative().BucketCounts().FromRaw([]uint64{1})
-			c := newCollector(&Config{}, zap.NewNop())
+			c := newCollector(&Config{}, zap.NewNop(), nil)
 			m, err := c.convertExponentialHistogram(metric, pcommon.NewMap(), "", "", "", pcommon.NewMap())
 			require.NoError(t, err)
 			out := &io_prometheus_client.Metric{}
@@ -1750,7 +1765,7 @@ func TestCollectDeltaHistogramExemplars(t *testing.T) {
 	appendDoubleExemplar(dp2.Exemplars(), t1.Add(100*time.Millisecond), 4.0, 3, "")
 	appendDoubleExemplar(dp2.Exemplars(), t1.Add(200*time.Millisecond), 40.0, 4, "")
 
-	c := newCollector(&Config{MetricExpiration: time.Hour}, zap.NewNop())
+	c := newCollector(&Config{MetricExpiration: time.Hour}, zap.NewNop(), nil)
 	require.Equal(t, 2, c.processMetrics(rm))
 
 	ch := make(chan prometheus.Metric, 4)
@@ -1811,7 +1826,7 @@ func TestCollectDeltaExponentialHistogramExemplars(t *testing.T) {
 		}
 	}
 
-	c := newCollector(&Config{MetricExpiration: time.Hour}, zap.NewNop())
+	c := newCollector(&Config{MetricExpiration: time.Hour}, zap.NewNop(), nil)
 	require.Equal(t, merges, c.processMetrics(rm))
 
 	ch := make(chan prometheus.Metric, 4)
@@ -1949,7 +1964,7 @@ func TestMetricLabelCollisions(t *testing.T) {
 		},
 		{
 			name: "NoTranslation drops exact reserved scope attributes but keeps schema.url",
-			cfg:  &Config{TranslationStrategy: noTranslation},
+			cfg:  &Config{TranslationStrategy: TranslationStrategyNoTranslation},
 			scopeAttrs: func(m pcommon.Map) {
 				m.PutStr("name", "drop-name")
 				m.PutStr("version", "drop-version")
@@ -2165,7 +2180,7 @@ func TestMetricLabelCollisions(t *testing.T) {
 				tt.scopeAttrs(sAttrs)
 			}
 
-			c := newCollector(tt.cfg, zap.NewNop())
+			c := newCollector(tt.cfg, zap.NewNop(), nil)
 			m, err := c.convertMetric(metric, rAttrs, tt.scopeName, tt.scopeVersion, tt.scopeSchemaURL, sAttrs)
 			if tt.wantErrContains != "" {
 				require.ErrorContains(t, err, tt.wantErrContains)
@@ -2184,7 +2199,7 @@ func TestConstLabelsNotMutatedOnCollision(t *testing.T) {
 			"env":    "const-env",
 			"region": "us-west",
 		},
-	}, zap.NewNop())
+	}, zap.NewNop(), nil)
 
 	m1 := pmetric.NewMetric()
 	m1.SetName("metric_colliding")
@@ -2291,7 +2306,7 @@ func TestCollectAllMetricTypesWithLabelCollisions(t *testing.T) {
 			"env":   "const-env",
 			"extra": "const-extra",
 		},
-	}, zap.New(loggerCore))
+	}, zap.New(loggerCore), nil)
 	c.accumulator.Accumulate(rm)
 
 	registry := prometheus.NewRegistry()
@@ -2351,9 +2366,10 @@ func TestTargetInfoLabelCollisions(t *testing.T) {
 		attrs.PutStr("tier-id", "a")
 
 		original := attrs.AsRaw()
-		c := newCollector(&Config{}, zap.NewNop())
-		metrics, err := c.createTargetInfoMetrics([]pcommon.Map{attrs})
+		c := newCollector(&Config{}, zap.NewNop(), nil)
+		metrics, dropped, err := c.createTargetInfoMetrics([]pcommon.Map{attrs})
 		require.NoError(t, err)
+		require.Zero(t, dropped)
 		require.Len(t, metrics, 1)
 
 		require.Equal(t, map[string]string{
@@ -2380,9 +2396,10 @@ func TestTargetInfoLabelCollisions(t *testing.T) {
 		attrs.PutStr("k8s.pod.name", "pod-a")
 
 		original := attrs.AsRaw()
-		c := newCollector(&Config{}, zap.NewNop())
-		metrics, err := c.createTargetInfoMetrics([]pcommon.Map{attrs})
+		c := newCollector(&Config{}, zap.NewNop(), nil)
+		metrics, dropped, err := c.createTargetInfoMetrics([]pcommon.Map{attrs})
 		require.NoError(t, err)
+		require.Zero(t, dropped)
 		require.Len(t, metrics, 1)
 
 		require.Equal(t, map[string]string{
@@ -2402,9 +2419,10 @@ func TestTargetInfoLabelCollisions(t *testing.T) {
 		attrs.PutStr("service.instance.id", "replica-1")
 
 		original := attrs.AsRaw()
-		c := newCollector(&Config{}, zap.NewNop())
-		metrics, err := c.createTargetInfoMetrics([]pcommon.Map{attrs})
+		c := newCollector(&Config{}, zap.NewNop(), nil)
+		metrics, dropped, err := c.createTargetInfoMetrics([]pcommon.Map{attrs})
 		require.NoError(t, err)
+		require.Zero(t, dropped)
 		require.Len(t, metrics, 1)
 
 		require.Equal(t, map[string]string{
@@ -2422,8 +2440,9 @@ func TestTargetInfoLabelCollisions(t *testing.T) {
 		attrs.PutStr("service.instance.id", "replica-1")
 		attrs.PutStr("---", "bad")
 
-		c := newCollector(&Config{}, zap.NewNop())
-		_, err := c.createTargetInfoMetrics([]pcommon.Map{attrs})
+		c := newCollector(&Config{}, zap.NewNop(), nil)
+		_, dropped, err := c.createTargetInfoMetrics([]pcommon.Map{attrs})
 		require.ErrorContains(t, err, "resulted in invalid name")
+		require.Equal(t, 1, dropped)
 	})
 }
