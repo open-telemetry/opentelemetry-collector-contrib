@@ -16,7 +16,8 @@ properties:
       for the prometheus exporter.
     type: boolean
   metric_expiration:
-    description: MetricExpiration defines how long metrics are kept without updates
+    description: MetricExpiration defines how long metrics are kept without updates.
+      Must be greater than 0.
     type: string
     format: duration
   namespace:
