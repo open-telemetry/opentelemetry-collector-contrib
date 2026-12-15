@@ -446,33 +446,15 @@ func (p *StatsDParser) aggregateMultiValueMetric(parsedMetric statsDMetric, inst
 		if 0 < parsedMetric.sampleRate && parsedMetric.sampleRate < 1 {
 			invSampleRate = 1.0 / parsedMetric.sampleRate
 		}
-		if p.counterType == protocol.CounterTypeStochasticInt {
-			var totalRounded int64
-			for _, v := range parsedMetric.values {
-				totalRounded += stochasticRound(v.value * invSampleRate)
-			}
-			if existing, ok := instrument.counters[desc]; !ok {
-				parsedMetric.asFloat = 0
-				ilm := buildCounterMetric(parsedMetric, p.isMonotonicCounter, p.counterType)
-				ilm.Metrics().At(0).Sum().DataPoints().At(0).SetIntValue(totalRounded)
-				instrument.counters[desc] = ilm
-			} else {
-				point := existing.Metrics().At(0).Sum().DataPoints().At(0)
-				point.SetIntValue(point.IntValue() + totalRounded)
-			}
-			return
+		existing, ok := instrument.counters[desc]
+		if !ok {
+			parsedMetric.asFloat = 0
+			existing = buildCounterMetric(parsedMetric, p.isMonotonicCounter, p.counterType)
+			instrument.counters[desc] = existing
 		}
-		var total float64
+		point := existing.Metrics().At(0).Sum().DataPoints().At(0)
 		for _, v := range parsedMetric.values {
-			total += v.value * invSampleRate
-		}
-		if existing, ok := instrument.counters[desc]; !ok {
-			parsedMetric.asFloat = total
-			parsedMetric.sampleRate = 0 // already scaled by invSampleRate
-			instrument.counters[desc] = buildCounterMetric(parsedMetric, p.isMonotonicCounter, p.counterType)
-		} else {
-			point := existing.Metrics().At(0).Sum().DataPoints().At(0)
-			aggregateCounterValue(point, total, p.counterType)
+			aggregateCounterValue(point, v.value*invSampleRate, p.counterType)
 		}
 
 	case TimingType, HistogramType, DistributionType:
