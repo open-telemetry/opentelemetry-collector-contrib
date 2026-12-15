@@ -25,7 +25,7 @@ require (
 	go.uber.org/zap v1.28.0
 	google.golang.org/api v0.318.0
 	google.golang.org/genproto v0.0.0-20261123191846-1e707ab9fbc2
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 )
 
 require (
