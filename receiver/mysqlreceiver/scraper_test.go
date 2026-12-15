@@ -1292,6 +1292,44 @@ func TestScrapeQuerySamplesBlockers(t *testing.T) {
 	})
 }
 
+func TestScrapeQuerySamplesStatementEventID(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+
+	t.Run("reports the statement's EVENT_ID value", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_event_id"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().Len())
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		val, ok := record.Attributes().Get("mysql.events_statements_current.event_id")
+		require.True(t, ok, "mysql.events_statements_current.event_id must be present")
+		assert.Equal(t, int64(98765), val.Int())
+	})
+
+	t.Run("defaults to zero when the fixture omits the column", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_no_traceparent"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().Len())
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		val, ok := record.Attributes().Get("mysql.events_statements_current.event_id")
+		require.True(t, ok, "mysql.events_statements_current.event_id must be present")
+		assert.Equal(t, int64(0), val.Int())
+	})
+}
+
 func TestScrapeQuerySamplesLockWaitDetail(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.Username = "otel"
@@ -2086,6 +2124,9 @@ func (c *mockClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) 
 			s.blockingObjectSchema = text[23]
 			s.blockingObjectName = text[24]
 			s.blockingStatementTimerStart, _ = strconv.ParseUint(text[25], 10, 64)
+		}
+		if len(text) > 26 {
+			s.statementEventID, _ = parseInt(text[26])
 		}
 
 		samples = append(samples, s)
@@ -3441,4 +3482,32 @@ func TestQueryGuardsCoverEveryMetric(t *testing.T) {
 	}
 	assert.Equal(t, totalFields, len(fieldToGuard)+len(notQueryGated),
 		"every metadata.MetricsConfig field must be covered by exactly one of fieldToGuard or notQueryGated")
+}
+
+func TestSanitizeWaitTime(t *testing.T) {
+	scraper := &mySQLScraper{logger: zap.NewNop()}
+
+	t.Run("plausible wait time passes through unchanged", func(t *testing.T) {
+		assert.InDelta(t, 2.5, scraper.sanitizeWaitTime(2.5), 0.0001)
+	})
+
+	t.Run("plausible long lock wait passes through unchanged", func(t *testing.T) {
+		assert.InDelta(t, 3600.0, scraper.sanitizeWaitTime(3600.0), 0.0001)
+	})
+
+	t.Run("exactly at the ceiling passes through unchanged", func(t *testing.T) {
+		assert.InDelta(t, maxPlausibleWaitSeconds, scraper.sanitizeWaitTime(maxPlausibleWaitSeconds), 0.0001)
+	})
+
+	t.Run("just past the ceiling is discarded", func(t *testing.T) {
+		assert.Equal(t, 0.0, scraper.sanitizeWaitTime(maxPlausibleWaitSeconds+0.001))
+	})
+
+	t.Run("the reported Aurora overflow value is discarded", func(t *testing.T) {
+		assert.Equal(t, 0.0, scraper.sanitizeWaitTime(18446744.073709551616))
+	})
+
+	t.Run("zero passes through unchanged", func(t *testing.T) {
+		assert.Equal(t, 0.0, scraper.sanitizeWaitTime(0))
+	})
 }

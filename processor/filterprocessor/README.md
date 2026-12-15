@@ -44,6 +44,9 @@ and allows you to configure a list of conditions for the processor to evaluate. 
 - OTTL conditions. This option will meet most user's needs. See [Basic Config](#basic-config) for more details.
 - Objects, which allows users to apply configuration options to a specific list of conditions. See [Advanced Config](#advanced-config) for more details.
 
+> [!NOTE]
+> Support for the `profile` signal (the `profile_conditions` and `profiles` configuration options and the `profile` context) is in development and is controlled by the [`processor.filter.enableProfiles`](#processorfilterenableprofiles) feature gate, which is enabled by default.
+
 The OTTL allows the use of `and`, `or`, and `()` in conditions.
 See [OTTL Boolean Expressions](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/pkg/ottl/LANGUAGE.md#boolean-expressions) for more details.
 
@@ -325,6 +328,10 @@ In addition, the processor defines a few of its own functions:
 - [HasAttrKeyOnDatapoint](#HasAttrKeyOnDatapoint)
 - [HasAttrOnDatapoint](#HasAttrOnDatapoint)
 
+**Experimental functions**
+
+There are currently no experimental functions. See [Function stability](#function-stability).
+
 #### HasAttrKeyOnDatapoint
 
 `HasAttrKeyOnDatapoint(key)`
@@ -367,6 +374,29 @@ filter/keep_good_metrics:
         - HasAttrOnDatapoint("bad.metric", "true")
 ```
 
+## Function stability
+
+The filter processor's own functions listed above under [OTTL Functions](#ottl-functions), apart from experimental functions, are **frozen**.
+No frozen function will be removed and no existing signature or behavior will change in a backward-incompatible way without a major version bump.
+The OTTL functions follow [OTTL's function stability policy](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/pkg/ottl/ottlfuncs#function-stability).
+
+New functions are introduced as experimental functions first. While a function is experimental it is **not covered by
+the stability guarantee**: its name, arguments, and behavior may change in a backward-incompatible way, and the
+function may be removed entirely, in any minor release. Conditions that use an experimental function
+only parse when the [`processor.filter.enableExperimentalFunctions`](#processorfilterenableexperimentalfunctions)
+feature gate is enabled, and the processor logs a warning for each use.
+
+An experimental function may be promoted to the frozen set in a minor release when all of the following hold:
+
+1. It has been available as an experimental function for at least two minor releases.
+2. It has complete tests and complete documentation in this README.
+3. Its name, arguments, and behavior are settled: there are no open issues or pull requests proposing changes to them.
+4. There is demonstrated user demand for the function.
+5. It has sign-off from the filter processor code owners.
+
+The signature a function has at promotion is the signature it keeps, so any change to it must be made while the
+function is still experimental.
+
 ## Legacy Configuration
 
 The following per-signal configuration options are deprecated. They are still supported, but the processor
@@ -384,6 +414,20 @@ logs a warning at startup when any of them is used. Please migrate to the `*_con
 | `logs.log_record`    | `log_conditions` with `log.` prefix         |
 | `profiles.resource`  | `profile_conditions` with `resource.` prefix|
 | `profiles.profile`   | `profile_conditions` with `profile.` prefix |
+
+## Feature Gates
+
+### `processor.filter.enableExperimentalFunctions`
+
+The `processor.filter.enableExperimentalFunctions` feature gate allows conditions to use the processor's [experimental functions](#function-stability). When disabled (the default), using an experimental function fails at startup.
+
+Run collector: `./otelcol --config config.yaml --feature-gates=processor.filter.enableExperimentalFunctions`
+
+### `processor.filter.enableProfiles`
+
+The `processor.filter.enableProfiles` [feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md#collector-feature-gates) enables support for the `profile` signal and is enabled by default. While it is disabled, configuring `profile_conditions` or `profiles` fails validation and the processor can't be used in a profiles pipeline.
+
+To disable it, run the collector with `--feature-gates=-processor.filter.enableProfiles`.
 
 ## Troubleshooting
 
