@@ -62,6 +62,22 @@ func TestExporterTraceDataCallbackSingleSpan(t *testing.T) {
 	mockTransportChannel.AssertNumberOfCalls(t, "Flush", 1)
 }
 
+func TestExporterTraceDataCallbackMixedSpanKinds(t *testing.T) {
+	channel := getMockTransportChannel()
+	exporter := getExporter(defaultConfig, channel)
+	traces := ptrace.NewTraces()
+	spans := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans()
+	getDefaultHTTPServerSpan().CopyTo(spans.AppendEmpty())
+	span := spans.AppendEmpty()
+	getDefaultInternalSpan().CopyTo(span)
+	span.SetKind(99)
+	getDefaultRPCClientSpan().CopyTo(spans.AppendEmpty())
+
+	require.NoError(t, exporter.consumeTraces(t.Context(), traces))
+	channel.AssertNumberOfCalls(t, "Send", 3)
+	channel.AssertNumberOfCalls(t, "Flush", 1)
+}
+
 // Tests the export onTraceData callback calls exporter flush only once for 8 spans
 func TestExporterTraceDataCallbackCallFlushOnce(t *testing.T) {
 	mockTransportChannel := getMockTransportChannel()
