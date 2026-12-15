@@ -2520,7 +2520,6 @@ func TestStatsDParser_DiscardInvalidUTF8(t *testing.T) {
 	require.NoError(t, err)
 }
 
-
 func TestMultiValueMetrics(t *testing.T) {
 	addr := &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 8125}
 
@@ -2626,7 +2625,7 @@ func TestMultiValueMetrics(t *testing.T) {
 		require.Error(t, p.Aggregate("bad.counter:1:NaN:3|c|#env:prod", addr))
 		assert.Empty(t, p.GetMetrics())
 	})
-}   
+}
 
 func TestStatsDParser_HistogramMaxSizePerType(t *testing.T) {
 	// Values spanning 1.5..512.5 fit in 10 buckets only at scale 0,
@@ -2697,5 +2696,4 @@ func TestStatsDParser_HistogramMaxSizePerType(t *testing.T) {
 			assert.Equal(t, int32(4), scales["timer.metric"], "timer must keep its own max_size (160)")
 		})
 	}
-
 }
