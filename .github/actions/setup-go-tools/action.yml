@@ -14,6 +14,10 @@ inputs:
     description: Whether to restore and save the Go build cache.
     required: false
     default: "true"
+  module-cache:
+    description: Whether to restore and save the Go module cache.
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -50,6 +54,7 @@ runs:
         echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
 
     - name: Restore Go module cache (shared across OS/arch)
+      if: inputs.module-cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: gomodcache
       with:
