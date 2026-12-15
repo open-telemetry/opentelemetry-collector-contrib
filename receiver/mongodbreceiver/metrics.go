@@ -949,7 +949,6 @@ func (s *mongodbScraper) recordReplicaSetHeadroom(now pcommon.Timestamp, lags []
 	}
 }
 
-// replicaSetSelf returns the member the replica set status was read from.
 // reportsReplicaSetMemberCount reports whether this scraper records mongodb.replica_set.member.count.
 // A scraper for one discovered member shares the replica set with the scrapers of the other
 // members, and every member returns the same member list, so only the primary records the
@@ -967,6 +966,7 @@ func (s *mongodbScraper) reportsReplicaSetMemberCount(members bson.A) bool {
 	return ok && replicaSetMemberStates[getInt64Value(self, replicaSetMemberStateKey)] == metadata.AttributeMongodbReplicaStatePrimary
 }
 
+// replicaSetSelf returns the member the replica set status was read from.
 func replicaSetSelf(members bson.A) (any, bool) {
 	for _, member := range members {
 		if getValue[bool](member, replicaSetMemberSelfKey) {
