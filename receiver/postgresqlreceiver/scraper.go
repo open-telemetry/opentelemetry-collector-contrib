@@ -1252,12 +1252,12 @@ func (p *postgreSQLScraper) collectServerState(
 		errs.addPartial(err)
 		return
 	}
-	p.mb.RecordPostgresqlUptimeDataPoint(now, state.uptimeSeconds)
 	checksums := int64(0)
 	if state.checksumsEnabled {
 		checksums = 1
 	}
 	p.mb.RecordPostgresqlChecksumEnabledDataPoint(now, checksums)
+	p.mb.RecordPostgresqlUptimeDataPoint(now, state.uptimeSeconds)
 }
 
 // wal.delay/wal.lag naming depends on a feature gate; both are checked here.

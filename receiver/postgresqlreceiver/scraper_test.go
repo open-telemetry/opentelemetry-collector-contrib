@@ -3988,8 +3988,8 @@ func TestCollectServerState(t *testing.T) {
 			c := new(mockClient)
 			c.On("getServerState", mock.Anything).Return(tc.state, nil)
 			scraper := newServerStateTestScraper(t, func(m *metadata.MetricsConfig) {
-				m.PostgresqlUptime.Enabled = true
 				m.PostgresqlChecksumEnabled.Enabled = true
+				m.PostgresqlUptime.Enabled = true
 			})
 
 			var errs errsMux
