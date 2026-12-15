@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package dns provides a DNS-based lookup source.
-package dns // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/dns"
+package dns // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/dns"
 
 import (
 	"context"
