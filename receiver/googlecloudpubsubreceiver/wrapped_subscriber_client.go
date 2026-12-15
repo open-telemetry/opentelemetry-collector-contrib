@@ -6,14 +6,22 @@ package googlecloudpubsubreceiver // import "github.com/open-telemetry/opentelem
 import (
 	"context"
 	"fmt"
+	"time"
 
 	pubsub "cloud.google.com/go/pubsub/v2/apiv1"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/googlecloudpubsubreceiver/internal"
 )
+
+// keepaliveParams enables gRPC keepalive pings so a silently dropped connection is
+// detected and the stream is recovered, instead of waiting for the OS TCP keepalive
+// (2 hours by default on Linux). This matches cloud.google.com/go/pubsub/v2.NewClient.
+// It is a variable so tests can shorten it.
+var keepaliveParams = keepalive.ClientParameters{Time: 5 * time.Minute}
 
 // wrappedSubscriberClient allows to override the close function
 type wrappedSubscriberClient struct {
@@ -61,7 +69,7 @@ func generateClientOptions(config *Config, userAgent string) ([]option.ClientOpt
 	}
 	if config.Endpoint != "" {
 		if config.Insecure {
-			var dialOpts []grpc.DialOption
+			dialOpts := []grpc.DialOption{grpc.WithKeepaliveParams(keepaliveParams)}
 			if userAgent != "" {
 				dialOpts = append(dialOpts, grpc.WithUserAgent(userAgent))
 			}
@@ -74,6 +82,11 @@ func generateClientOptions(config *Config, userAgent string) ([]option.ClientOpt
 		} else {
 			copts = append(copts, option.WithEndpoint(config.Endpoint))
 		}
+	}
+	// option.WithGRPCDialOption is ignored when option.WithGRPCConn is set, which is why
+	// the insecure connection above sets the keepalive on its own dial options.
+	if closeFn == nil {
+		copts = append(copts, option.WithGRPCDialOption(grpc.WithKeepaliveParams(keepaliveParams)))
 	}
 	return copts, closeFn, nil
 }

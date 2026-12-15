@@ -29,7 +29,7 @@ func TestGenerateClientOptions(t *testing.T) {
 		expectedOptions := []option.ClientOption{
 			option.WithUserAgent("test-user-agent 6789"),
 		}
-		assert.ElementsMatch(t, expectedOptions, gotOptions)
+		assert.ElementsMatch(t, expectedOptions, requireKeepaliveDialOption(t, gotOptions))
 	})
 
 	t.Run("secure custom endpoint", func(t *testing.T) {
@@ -48,7 +48,7 @@ func TestGenerateClientOptions(t *testing.T) {
 			option.WithUserAgent("test-user-agent 4321"),
 			option.WithEndpoint("defg"),
 		}
-		assert.ElementsMatch(t, expectedOptions, gotOptions)
+		assert.ElementsMatch(t, expectedOptions, requireKeepaliveDialOption(t, gotOptions))
 	})
 
 	t.Run("insecure endpoint", func(t *testing.T) {
@@ -85,8 +85,18 @@ func TestGenerateClientOptions(t *testing.T) {
 		expectedOptions := []option.ClientOption{
 			option.WithUniverseDomain("apis.example.com"),
 		}
-		assert.ElementsMatch(t, expectedOptions, gotOptions)
+		assert.ElementsMatch(t, expectedOptions, requireKeepaliveDialOption(t, gotOptions))
 	})
+}
+
+// requireKeepaliveDialOption asserts that the last option is the gRPC dial option carrying the
+// keepalive parameters and returns the remaining options. The dial option wraps a closure, so it
+// can't be compared by value; TestReceiverRecoversFromSilentlyDroppedConnection covers its effect.
+func requireKeepaliveDialOption(t *testing.T, opts []option.ClientOption) []option.ClientOption {
+	t.Helper()
+	require.NotEmpty(t, opts)
+	assert.IsType(t, option.WithGRPCDialOption(nil), opts[len(opts)-1])
+	return opts[:len(opts)-1]
 }
 
 func TestNewSubscriberClient(t *testing.T) {
