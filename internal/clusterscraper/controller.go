@@ -59,8 +59,14 @@ func NewMetricsController(cfg *scraperhelper.ControllerConfig, set receiver.Sett
 		if err != nil {
 			return err
 		}
-		rm.ctl, err = scraperhelper.NewMetricsController(memberCfg, mSet, publish, opts...)
-		return err
+		// Set rm.ctl only on success: on some errors scraperhelper returns a
+		// typed-nil controller, which rm.stop would then shut down.
+		ctl, err := scraperhelper.NewMetricsController(memberCfg, mSet, publish, opts...)
+		if err != nil {
+			return err
+		}
+		rm.ctl = ctl
+		return nil
 	}
 	return newController(cfg, set, s.DiscoverMembers, s.RefreshInterval, build), nil
 }
@@ -99,8 +105,12 @@ func NewLogsController(cfg *scraperhelper.ControllerConfig, set receiver.Setting
 		if err != nil {
 			return err
 		}
-		rm.ctl, err = scraperhelper.NewLogsController(memberCfg, mSet, publish, opts...)
-		return err
+		ctl, err := scraperhelper.NewLogsController(memberCfg, mSet, publish, opts...)
+		if err != nil {
+			return err
+		}
+		rm.ctl = ctl
+		return nil
 	}
 	return newController(cfg, set, s.DiscoverMembers, s.RefreshInterval, build), nil
 }
@@ -243,22 +253,31 @@ type controller struct {
 	lifeCtx  context.Context
 	stopLife context.CancelFunc
 
+	// shutdownCtx ends when the context passed to Shutdown does. It bounds the
+	// member stops of a refresh still in progress (see cleanup), so Shutdown
+	// does not wait for them past its own deadline.
+	shutdownCtx       context.Context
+	shutdownCtxExpire context.CancelFunc
+
 	// refreshes counts the refreshes that have run to the end.
 	refreshes atomic.Int64
 }
 
 func newController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, discover DiscoverMembersFunc, refreshInterval time.Duration, build buildMemberFunc) *controller {
 	lifeCtx, stopLife := context.WithCancel(context.Background())
+	shutdownCtx, shutdownCtxExpire := context.WithCancel(context.Background())
 	return &controller{
-		cfg:             cfg,
-		set:             set,
-		discoverMembers: discover,
-		refreshInterval: refreshInterval,
-		build:           build,
-		members:         map[string]*runningMember{},
-		done:            make(chan struct{}),
-		lifeCtx:         lifeCtx,
-		stopLife:        stopLife,
+		cfg:               cfg,
+		set:               set,
+		discoverMembers:   discover,
+		refreshInterval:   refreshInterval,
+		build:             build,
+		members:           map[string]*runningMember{},
+		done:              make(chan struct{}),
+		lifeCtx:           lifeCtx,
+		stopLife:          stopLife,
+		shutdownCtx:       shutdownCtx,
+		shutdownCtxExpire: shutdownCtxExpire,
 	}
 }
 
@@ -307,7 +326,9 @@ func cancelWith(ctx, other context.Context) (context.Context, context.CancelFunc
 
 // Shutdown stops the refresh loop, cancels a refresh in progress and stops
 // every member's scrapers together, canceling their scrapes in progress. A
-// scrape that ignores its context holds up Shutdown until it returns.
+// refresh that is stopping members gives them until ctx ends, or the timeout,
+// whichever comes first. A receiver function or scrape that ignores its
+// context holds up Shutdown until it returns.
 func (c *controller) Shutdown(ctx context.Context) error {
 	select {
 	case <-c.done:
@@ -315,6 +336,8 @@ func (c *controller) Shutdown(ctx context.Context) error {
 		close(c.done)
 	}
 	c.stopLife()
+	stopExpire := context.AfterFunc(ctx, c.shutdownCtxExpire)
+	defer stopExpire()
 	c.wg.Wait()
 
 	c.mu.Lock()
@@ -402,22 +425,22 @@ func (c *controller) refresh(ctx context.Context) {
 	default:
 	}
 
+	// Members that left are stopped, and the new members and the
+	// replacements started, all at once, so a member that does not answer,
+	// whether stopping or starting, does not hold up the others. Each new
+	// member takes over as soon as it is ready. The goroutines share c.members
+	// under resultsMu, since this refresh holds c.mu until they are done.
 	var added, removed []string
-	var leaving []*runningMember
+	var wg sync.WaitGroup
 	for id, rm := range c.members {
 		if _, ok := found[id]; ok || incomplete {
 			continue
 		}
-		leaving = append(leaving, rm)
 		delete(c.members, id)
 		removed = append(removed, id)
+		wg.Go(func() { c.stopMember(ctx, rm) })
 	}
-	c.stopMembers(ctx, leaving)
 
-	// Start the new members and the replacements together, so one that does
-	// not answer does not hold up the others. Each takes over as soon as it is
-	// ready. The goroutines share c.members under resultsMu, since this
-	// refresh holds c.mu until they are done.
 	type memberStart struct {
 		member Member
 		old    *runningMember // the member being replaced, if any
@@ -432,7 +455,6 @@ func (c *controller) refresh(ctx context.Context) {
 		starts = nil // shutting down
 	}
 	var resultsMu sync.Mutex
-	var wg sync.WaitGroup
 	for _, st := range starts {
 		id, m, old, running := st.member.ID, st.member, st.old, st.old != nil
 		pub := &publication{}
@@ -480,16 +502,6 @@ func (c *controller) refresh(ctx context.Context) {
 	}
 }
 
-// stopMembers stops, together, the scrapers of members that left or were
-// replaced.
-func (c *controller) stopMembers(ctx context.Context, members []*runningMember) {
-	var wg sync.WaitGroup
-	for _, rm := range members {
-		wg.Go(func() { c.stopMember(ctx, rm) })
-	}
-	wg.Wait()
-}
-
 // stopMember stops the scrapers of a member that left or was replaced.
 func (c *controller) stopMember(ctx context.Context, rm *runningMember) {
 	if err := c.cleanup(ctx, rm.stop); err != nil {
@@ -525,13 +537,16 @@ func (c *controller) startMember(ctx context.Context, m Member, pub *publication
 }
 
 // cleanup runs stop, which releases a member's scrapers, with a context that
-// Shutdown does not cancel, so the member's connections are still released if
-// Shutdown starts meanwhile. The context ends after stepTimeout. Stopping also
+// Shutdown does not cancel as soon as it starts, so the member's connections
+// are still released if Shutdown starts meanwhile. The context ends after
+// stepTimeout, or when the context passed to Shutdown ends. Stopping also
 // cancels the member's scrapes in progress, but scraperhelper waits for a
 // scrape to return before it stops the scrapers, so a scrape that ignores its
 // context holds up the refresh, and Shutdown, until it returns.
 func (c *controller) cleanup(ctx context.Context, stop func(context.Context) error) error {
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.stepTimeout())
 	defer cancel()
+	cctx, cancelExpire := cancelWith(cctx, c.shutdownCtx)
+	defer cancelExpire()
 	return stop(cctx)
 }

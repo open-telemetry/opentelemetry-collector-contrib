@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,8 @@ import (
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/collector/scraper"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/metric/noop"
 )
 
 // fakeCluster is a cluster whose member list the test changes. It records the
@@ -914,4 +917,100 @@ func TestClusterControllerDoesNotScrapeBeforeReady(t *testing.T) {
 	requireWithin(t, refreshed, "the refresh did not finish")
 	assert.Eventually(t, func() bool { return reportedEndpoints(sink)["a:2"] }, time.Second, 5*time.Millisecond)
 	assert.Positive(t, fc.scrapesOn("a:2"))
+}
+
+// failingMeterProvider cannot create counters. scraperhelper then fails to
+// create a member's controller, because the controller's own receiver
+// telemetry needs them.
+type failingMeterProvider struct{ noop.MeterProvider }
+
+func (failingMeterProvider) Meter(string, ...metric.MeterOption) metric.Meter { return failingMeter{} }
+
+type failingMeter struct{ noop.Meter }
+
+func (failingMeter) Int64Counter(string, ...metric.Int64CounterOption) (metric.Int64Counter, error) {
+	return nil, errors.New("meter unavailable")
+}
+
+func TestClusterControllerSurvivesAMemberControllerThatCannotBeCreated(t *testing.T) {
+	cfg := scraperhelper.NewDefaultControllerConfig()
+	set := receivertest.NewNopSettings(component.MustNewType("cluster"))
+	set.MeterProvider = failingMeterProvider{}
+	var released atomic.Int64
+	r, err := NewMetricsController(&cfg, set, new(consumertest.MetricsSink), Settings[scraper.Metrics]{
+		RefreshInterval: time.Hour,
+		DiscoverMembers: func(context.Context) ([]Member, error) {
+			return []Member{{ID: "a", Endpoint: "a:1"}}, nil
+		},
+		MemberScrapers: func(context.Context, Member) (MemberScrapers[scraper.Metrics], error) {
+			return MemberScrapers[scraper.Metrics]{
+				Type:  component.MustNewType("member"),
+				Ready: func(context.Context) error { return nil },
+				Shutdown: func(context.Context) error {
+					released.Add(1)
+					return nil
+				},
+			}, nil
+		},
+	})
+	require.NoError(t, err)
+	cc := r.(*controller)
+
+	// The member's controller cannot be created. Its start fails like any
+	// other, rather than panicking in the refresh.
+	startCluster(t.Context(), t, cc)
+	cc.mu.Lock()
+	running := len(cc.members)
+	cc.mu.Unlock()
+	assert.Zero(t, running, "a member whose controller cannot be created is not started")
+	assert.Equal(t, int64(1), released.Load(), "the member's resources are released")
+	require.NoError(t, cc.Shutdown(t.Context()))
+}
+
+func TestClusterControllerStopsLeavingMembersAlongsideStarts(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
+	// Stopping a member may take up to the timeout, 3s. The test runs the
+	// refreshes.
+	cc := newTestClusterWith(t, fc, new(consumertest.MetricsSink), 3*time.Second, time.Hour)
+	startCluster(t.Context(), t, cc)
+	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
+
+	// In one refresh, b leaves and is slow to stop, and c joins.
+	fc.update(func(fc *fakeCluster) { fc.blockStop["b:1"] = true })
+	fc.set(nil, Member{ID: "a", Endpoint: "a:1"}, Member{ID: "c", Endpoint: "c:1"})
+	refreshed := runRefresh(cc)
+	require.Eventually(t, func() bool { return fc.stopsOn("b:1") == 1 }, time.Second, time.Millisecond)
+	assert.Eventually(t, func() bool { return fc.runningOn("c:1") == 1 }, time.Second, 5*time.Millisecond,
+		"c is not started until b has stopped")
+	assert.Equal(t, 1, fc.runningOn("b:1"), "b is still stopping")
+
+	requireWithin(t, refreshed, "the refresh did not finish")
+	assert.Equal(t, 0, fc.runningOn("b:1"))
+	assert.Equal(t, 1, fc.releasedOn("b:1"))
+}
+
+func TestClusterControllerShutdownHonorsItsContext(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
+	// b's scrapers start, but b is not ready, and stopping them takes until
+	// their context ends: with no timeout set, the hour-long refresh interval.
+	fc.notReady["b:1"] = true
+	fc.blockStop["b:1"] = true
+	cc := newTestClusterWith(t, fc, new(consumertest.MetricsSink), 0, time.Hour)
+	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	// The first refresh is stopping b's scrapers.
+	require.Eventually(t, func() bool { return fc.stopsOn("b:1") == 1 }, 5*time.Second, time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	shutdownErr := make(chan error, 1)
+	go func() { shutdownErr <- cc.Shutdown(ctx) }()
+	select {
+	case err := <-shutdownErr:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown waits past its context for a refresh that is stopping a member")
+	}
+	assert.Equal(t, 0, fc.runningOn("a:1"))
+	assert.Equal(t, 0, fc.runningOn("b:1"))
+	assert.Equal(t, 1, fc.releasedOn("b:1"), "b's shared resources are still released")
 }
