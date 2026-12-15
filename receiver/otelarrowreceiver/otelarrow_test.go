@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"sync"
@@ -45,6 +44,7 @@ import (
 	"golang.org/x/net/http2/hpack"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -897,104 +897,72 @@ func TestConcurrentArrowReceiver(t *testing.T) {
 	}
 }
 
-// TestOTelArrowHalfOpenShutdown exercises a known condition in which Shutdown
-// can't succeed until the stream is canceled by an external signal.
+// TestOTelArrowHalfOpenShutdown checks that graceful shutdown waits for an
+// open client stream and finishes after the client cancels it.
 func TestOTelArrowHalfOpenShutdown(t *testing.T) {
-	ctx, testCancel := context.WithCancel(t.Context())
-	defer testCancel()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
 
 	endpointGrpc := testutil.GetAvailableLocalAddress(t)
-
-	nextSink := new(consumertest.TracesSink)
-
-	factory := NewFactory()
-	cfg := factory.CreateDefaultConfig().(*Config)
-	cfg.Protocols.GRPC.Keepalive = configoptional.None[configgrpc.KeepaliveServerConfig]()
-	// No keepalive parameters are set
-	cfg.Protocols.GRPC.NetAddr.Endpoint = endpointGrpc
-	set := receivertest.NewNopSettings(componentmetadata.Type)
-
-	set.ID = testReceiverID
-	r, err := NewFactory().CreateTraces(
-		ctx,
-		set,
-		cfg,
-		nextSink,
-	)
-	require.NoError(t, err)
-	require.NotNil(t, r)
-	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
-
 	conn, err := grpc.NewClient(endpointGrpc, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	require.NoError(t, err)
 	defer func() {
-		require.NoError(t, conn.Close())
+		assert.NoError(t, conn.Close())
+	}()
+
+	nextSink := new(consumertest.TracesSink)
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig().(*Config)
+	cfg.Protocols.GRPC.Keepalive = configoptional.None[configgrpc.KeepaliveServerConfig]()
+	cfg.Protocols.GRPC.NetAddr.Endpoint = endpointGrpc
+	set := receivertest.NewNopSettings(componentmetadata.Type)
+	set.ID = testReceiverID
+	r, err := factory.CreateTraces(ctx, set, cfg, nextSink)
+	require.NoError(t, err)
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+
+	shutdown := make(chan error, 1)
+	startShutdown := sync.OnceFunc(func() {
+		go func() {
+			shutdown <- r.Shutdown(t.Context())
+		}()
+	})
+	defer func() {
+		cancel()
+		startShutdown()
+		select {
+		case shutdownErr := <-shutdown:
+			assert.NoError(t, shutdownErr)
+		case <-time.After(30 * time.Second):
+			t.Error("receiver did not shut down after stream cancellation")
+		}
 	}()
 
 	client := arrowpb.NewArrowTracesServiceClient(conn)
 	stream, err := client.ArrowTraces(ctx, grpc.WaitForReady(true))
 	require.NoError(t, err)
 	producer := arrowRecord.NewProducer()
-
-	start := time.Now()
-
-	// Send traces to the receiver until we signal.
-	go func() {
-		for time.Since(start) < 5*time.Second {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-			}
-			td := testdata.GenerateTraces(1)
-			batch, batchErr := producer.BatchArrowRecordsFromTraces(td)
-			assert.NoError(t, batchErr)
-
-			sendErr := stream.Send(batch)
-			select {
-			case <-ctx.Done():
-				if sendErr != nil {
-					assert.ErrorIs(t, sendErr, io.EOF)
-				}
-				return
-			default:
-				assert.NoError(t, sendErr)
-			}
-		}
+	defer func() {
+		assert.NoError(t, producer.Close())
 	}()
 
-	// Do not receive batch responses.
+	batch, err := producer.BatchArrowRecordsFromTraces(testdata.GenerateTraces(1))
+	require.NoError(t, err)
+	require.NoError(t, stream.Send(batch))
+	response, err := stream.Recv()
+	require.NoError(t, err)
+	require.Equal(t, batch.BatchId, response.BatchId)
+	require.Equal(t, arrowpb.StatusCode_OK, response.StatusCode)
+	require.Positive(t, nextSink.SpanCount())
 
-	// Wait until the receiver outputs anything to the sink.
-	assert.Eventually(t, func() bool {
-		return nextSink.SpanCount() > 0
-	}, time.Second, 10*time.Millisecond)
+	// Leave the send side open and wait for gRPC to drain the connection.
+	require.Equal(t, connectivity.Ready, conn.GetState())
+	startShutdown()
+	require.True(t, conn.WaitForStateChange(ctx, connectivity.Ready), "client did not observe shutdown")
+	require.NoError(t, ctx.Err())
+	require.Empty(t, shutdown, "shutdown result already available at the pre-cancellation check")
 
-	// Let more load pile up.
-	time.Sleep(time.Second)
-
-	// The receiver has wedged itself in a call to Send() that is blocked
-	// and there is not a graceful way to recover.  Schedule an operation
-	// that will unblock it un-gracefully.
-	go func() {
-		// Without this cancel, the test hangs.
-		time.Sleep(3 * time.Second)
-		testCancel()
-	}()
-
-	// Now shutdown the receiver, while continuing sending traces to it.
-	err = r.Shutdown(t.Context())
-	assert.NoError(t, err)
-
-	// Ensure that calls to Recv() get canceled
-	for {
-		_, err := stream.Recv()
-		if err == nil {
-			continue
-		}
-		status, ok := status.FromError(err)
-		require.True(t, ok, "is a status error")
-		require.Equal(t, codes.Canceled, status.Code())
-		break
-	}
+	cancel()
+	_, err = stream.Recv()
+	require.Equal(t, codes.Canceled, status.Code(err))
 }
