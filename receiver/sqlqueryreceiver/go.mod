@@ -9,7 +9,7 @@ require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/lib/pq v1.12.3
 	github.com/microsoft/go-mssqldb v1.12.0
-	github.com/moby/moby/api v1.57.0
+	github.com/moby/moby/api v1.57.1
 	github.com/open-telemetry/opentelemetry-collector-contrib/config/configdbauth v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage v0.167.0
