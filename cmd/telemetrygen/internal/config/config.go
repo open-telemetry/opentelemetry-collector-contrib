@@ -134,6 +134,9 @@ func splitItems(content string) ([]string, error) {
 
 // sliceFrom converts items into a slice of a single type
 func sliceFrom(items []string) (any, error) {
+	if len(items) == 0 {
+		return nil, errEmptySlice
+	}
 	firstItem, err := parseValue(items[0])
 	if err != nil {
 		return nil, err
