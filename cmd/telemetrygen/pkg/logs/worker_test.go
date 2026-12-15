@@ -6,6 +6,7 @@ package logs
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -613,4 +614,132 @@ func TestLogsWithZeroLoadSize(t *testing.T) {
 
 	// Should have only 1 attribute ("app") when LoadSize is 0
 	assert.Equal(t, 1, logRecord.AttributesLen(), "should have only 1 attribute when LoadSize is 0")
+}
+
+// syncExporter is safe to use from several goroutines and keeps a copy of
+// every record, since the worker reuses its buffer after each export.
+type syncExporter struct {
+	mu         sync.Mutex
+	logs       []sdklog.Record
+	batchSizes []int
+}
+
+func (m *syncExporter) Export(_ context.Context, records []sdklog.Record) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range records {
+		m.logs = append(m.logs, records[i].Clone())
+	}
+	m.batchSizes = append(m.batchSizes, len(records))
+	return nil
+}
+
+func (*syncExporter) Shutdown(context.Context) error {
+	return nil
+}
+
+func (*syncExporter) ForceFlush(context.Context) error {
+	return nil
+}
+
+func (m *syncExporter) sizes() []int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]int(nil), m.batchSizes...)
+}
+
+// TestBatchTimeoutFlushesPartialBatch checks that a batch that never fills up
+// is still sent once the batch timeout passes, instead of only when the run ends.
+func TestBatchTimeoutFlushesPartialBatch(t *testing.T) {
+	cfg := &Config{
+		SeverityText:   "Info",
+		SeverityNumber: 9,
+	}
+	cfg.WorkerCount = 1
+	cfg.Rate = 20
+	cfg.TotalDuration = types.DurationWithInf(2 * time.Second)
+	cfg.Batch = true
+	cfg.BatchSize = 1000
+	cfg.BatchTimeout = 100 * time.Millisecond
+	m := &syncExporter{}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- run(cfg, func() (sdklog.Exporter, error) { return m, nil }, zap.NewNop())
+	}()
+
+	// The run lasts 2s and the batch can't fill up, so anything exported
+	// before the run ends was sent by the timeout.
+	assert.Eventually(t, func() bool { return len(m.sizes()) > 0 }, time.Second, 10*time.Millisecond,
+		"a partial batch should be exported after the batch timeout, before the run ends")
+	require.NoError(t, <-done)
+
+	sizes := m.sizes()
+	assert.Greater(t, len(sizes), 5, "expected several timeout flushes during a 2s run")
+	for _, s := range sizes {
+		assert.Less(t, s, cfg.BatchSize)
+	}
+}
+
+// TestBatchTimeoutExportsEveryLog runs the timer flush against the size
+// flush and the final flush and checks the number of exported logs.
+func TestBatchTimeoutExportsEveryLog(t *testing.T) {
+	const qty = 20000
+	cfg := &Config{
+		NumLogs:        qty,
+		SeverityText:   "Info",
+		SeverityNumber: 9,
+	}
+	cfg.WorkerCount = 4
+	cfg.Batch = true
+	cfg.BatchSize = 7
+	cfg.BatchTimeout = time.Microsecond
+	m := &syncExporter{}
+	expFunc := func() (sdklog.Exporter, error) {
+		return m, nil
+	}
+
+	require.NoError(t, run(cfg, expFunc, zap.NewNop()))
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	require.Len(t, m.logs, qty*cfg.WorkerCount, "every log should be exported once")
+}
+
+// TestBatchTimeoutTickAfterSizeSend replays this order of events: the flush
+// timer fires, a full batch is sent before the timer handler gets the lock,
+// one more log is queued, and only then the handler runs. The handler must
+// not send that single log right away, because a batch was just sent.
+func TestBatchTimeoutTickAfterSizeSend(t *testing.T) {
+	m := &syncExporter{}
+	w := &worker{
+		batch:        true,
+		batchSize:    2,
+		batchTimeout: time.Hour,
+		batchBuffer:  make([]sdklog.Record, 0),
+		logger:       zap.NewNop(),
+	}
+	w.flushTimer = time.NewTimer(w.batchTimeout)
+	defer w.flushTimer.Stop()
+	w.flushDeadline = time.Now().Add(-time.Second) // the timer has fired
+
+	var r sdklog.Record
+	w.addToBuffer(r, m) // the producer wins the lock: full batch is sent
+	w.addToBuffer(r, m)
+	w.addToBuffer(r, m) // and one more log is queued
+
+	w.bufferMutex.Lock()
+	w.flushOnTimeout(m) // the handler for the tick that already fired
+	w.bufferMutex.Unlock()
+
+	assert.Equal(t, []int{2}, m.sizes(), "the tick must not send the new log right after a full batch")
+	assert.Len(t, w.batchBuffer, 1)
+
+	// Once the deadline passes, the timer sends the waiting log.
+	w.flushDeadline = time.Now().Add(-time.Second)
+	w.bufferMutex.Lock()
+	w.flushOnTimeout(m)
+	w.bufferMutex.Unlock()
+	assert.Equal(t, []int{2, 1}, m.sizes())
+	assert.Empty(t, w.batchBuffer)
 }
