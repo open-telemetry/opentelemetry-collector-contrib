@@ -28,8 +28,8 @@ github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8 h1:SDuU4vlszzKfTlvNejSjcP1b
 github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8/go.mod h1:Un05dkqLD6qwNJCHqtXiAWkj+2lKJ4aeXaAy/3fdrEA=
 github.com/aws/aws-sdk-go-v2/service/sts v1.54.0 h1:DU77JKbCAMbgk/02a25f+TNk+t6PoR3K7bhOXKULeDM=
 github.com/aws/aws-sdk-go-v2/service/sts v1.54.0/go.mod h1:3skcGfglqLhKpz95YNfXrpAZAFZz8OYkj/MH5JxDxkI=
-github.com/aws/smithy-go v1.28.13 h1:cBdveQH7NJe99gJKArwOKc11/57r17Gjq374TgDs6LY=
-github.com/aws/smithy-go v1.28.13/go.mod h1:YE2RhdIuDbA5E5bTdciG9KrW3+TiEONeUWCqxX9i1Fc=
+github.com/aws/smithy-go v1.30.0 h1:D9Simm8hcDgzOd7Ai/IQxv3AUCEgFq6Ntfch56WNbOk=
+github.com/aws/smithy-go v1.30.0/go.mod h1:YE2RhdIuDbA5E5bTdciG9KrW3+TiEONeUWCqxX9i1Fc=
 github.com/cenkalti/backoff/v7 v7.0.3 h1:oJlXCmDgfNcGYViwioz1cZ1kHebejP4OLfJ/gqMQVWA=
 github.com/cenkalti/backoff/v7 v7.0.3/go.mod h1:qcKBGwsu4hpxHtQ8tWYsQ+ifzx2+sS+Xx/3jfe30lI8=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
