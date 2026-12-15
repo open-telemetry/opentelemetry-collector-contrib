@@ -139,6 +139,8 @@ metrics:
     description: "Container memory available."
     unit: By
     stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containermemoryavailable
     sum:
       value_type: int
       monotonic: false
@@ -178,6 +180,8 @@ metrics:
     description: "Container memory RSS."
     unit: By
     stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containermemoryrss
     sum:
       value_type: int
       monotonic: false
@@ -201,6 +205,8 @@ metrics:
     description: "Memory usage of the container."
     unit: By
     stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containermemoryusage
     sum:
       value_type: int
       monotonic: false
@@ -224,6 +230,8 @@ metrics:
     description: "Container memory working set."
     unit: By
     stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containermemoryworking_set
     sum:
       value_type: int
       monotonic: false

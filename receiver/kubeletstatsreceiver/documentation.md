@@ -486,9 +486,9 @@ metrics:
 
 Container memory available.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [container.memory.available@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containermemoryavailable) |
 
 Emitted Name: `container.memory.available`
 
@@ -496,9 +496,9 @@ Emitted Name: `container.memory.available`
 
 Container memory RSS.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [container.memory.rss@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containermemoryrss) |
 
 Emitted Name: `container.memory.rss`
 
@@ -506,9 +506,9 @@ Emitted Name: `container.memory.rss`
 
 Memory usage of the container.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [container.memory.usage@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containermemoryusage) |
 
 Emitted Name: `container.memory.usage`
 
@@ -516,9 +516,9 @@ Emitted Name: `container.memory.usage`
 
 Container memory working set.
 
-| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
-| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| By | Sum | Int | Cumulative | false | Beta |
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability | Semantic Convention |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- | ------------------- |
+| By | Sum | Int | Cumulative | false | Beta | [container.memory.working_set@v1](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/system/container-metrics.md#metric-containermemoryworking_set) |
 
 Emitted Name: `container.memory.working_set`
 
