@@ -282,6 +282,14 @@ func runRefresh(cc *controller) <-chan struct{} {
 	return refreshed
 }
 
+// startCluster starts cc and waits for its first refresh, which Start runs in
+// the background.
+func startCluster(ctx context.Context, t *testing.T, cc *controller) {
+	t.Helper()
+	require.NoError(t, cc.Start(ctx, componenttest.NewNopHost()))
+	require.Eventually(t, func() bool { return cc.refreshes.Load() >= 1 }, 5*time.Second, time.Millisecond, "first refresh")
+}
+
 func requireWithin(t *testing.T, done <-chan struct{}, d time.Duration, msg string) {
 	t.Helper()
 	select {
@@ -295,7 +303,7 @@ func TestClusterControllerScrapesEveryMember(t *testing.T) {
 	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"}, Member{ID: "c", Endpoint: "c:1"})
 	sink := new(consumertest.MetricsSink)
 	cc := newTestCluster(t, fc, sink)
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, cc)
 
 	assert.Eventually(t, func() bool {
 		seen := reportedMembers(sink)
@@ -327,7 +335,7 @@ func TestClusterControllerUnblocksAHungMember(t *testing.T) {
 	fc.hang["b:1"] = true
 	sink := new(consumertest.MetricsSink)
 	cc := newTestCluster(t, fc, sink) // Timeout 0, CollectionInterval 10ms
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, cc)
 
 	// Without a deadline, b's first scrape would never return and b would not
 	// be scraped again. With it, b's scrapes time out and the next ones start.
@@ -341,7 +349,7 @@ func TestClusterControllerUnblocksAHungMember(t *testing.T) {
 func TestClusterControllerAddsAndRemovesMembers(t *testing.T) {
 	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
 	cc := newTestCluster(t, fc, new(consumertest.MetricsSink))
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, cc)
 	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
 	require.Equal(t, 1, fc.runningOn("b:1"))
 
@@ -354,7 +362,7 @@ func TestClusterControllerAddsAndRemovesMembers(t *testing.T) {
 func TestClusterControllerReplacesMemberWhenEndpointChanges(t *testing.T) {
 	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"})
 	cc := newTestCluster(t, fc, new(consumertest.MetricsSink))
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, cc)
 	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
 
 	fc.set(nil, Member{ID: "a", Endpoint: "a:2"})
@@ -373,7 +381,7 @@ func TestClusterControllerKeepsAMemberWhoseReplacementFails(t *testing.T) {
 			fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"})
 			sink := new(consumertest.MetricsSink)
 			cc := newTestCluster(t, fc, sink)
-			require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+			startCluster(t.Context(), t, cc)
 			defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
 
 			fc.update(func(fc *fakeCluster) { fail(fc, true) })
@@ -400,7 +408,7 @@ func TestClusterControllerHandsOffToOneWriter(t *testing.T) {
 	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"})
 	sink := new(consumertest.MetricsSink)
 	cc := newTestClusterWith(t, fc, sink, 0, time.Hour)
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, cc)
 	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
 	require.Eventually(t, func() bool { return reportedEndpoints(sink)["a:1"] }, time.Second, 5*time.Millisecond)
 
@@ -433,7 +441,7 @@ func TestClusterControllerCancelsTheScrapesOfAStoppedMember(t *testing.T) {
 	// Scrapes may take an hour and the test runs the refreshes, so neither the
 	// scrape timeout nor the stop timeout ends a hung scrape.
 	cc := newTestClusterWith(t, fc, new(consumertest.MetricsSink), time.Hour, time.Hour)
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, cc)
 	require.Eventually(t, func() bool { return fc.hungOn("b:1") == 1 }, time.Second, 5*time.Millisecond)
 
 	// b leaves the cluster during its scrape.
@@ -461,7 +469,7 @@ func TestClusterControllerCancelsTheScrapesOfAStoppedMember(t *testing.T) {
 func TestClusterControllerKeepsUnlistedMembersWhenTheListIsIncomplete(t *testing.T) {
 	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
 	cc := newTestCluster(t, fc, new(consumertest.MetricsSink))
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, cc)
 	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
 
 	// During an election, the seed only sees a and the new member c.
@@ -489,7 +497,7 @@ func TestClusterControllerRequiresAReadyCheck(t *testing.T) {
 			},
 		})
 	require.NoError(t, err)
-	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, r.(*controller))
 	assert.Equal(t, 0, fc.attemptsOn("a:1"), "a member without a Ready check is not started")
 	assert.Equal(t, 1, fc.releasedOn("a:1"))
 	require.NoError(t, r.Shutdown(t.Context()))
@@ -507,7 +515,7 @@ func TestClusterControllerKeepsMembersWhenDiscoveryFails(t *testing.T) {
 			fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
 			sink := new(consumertest.MetricsSink)
 			cc := newTestCluster(t, fc, sink)
-			require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+			startCluster(t.Context(), t, cc)
 			defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
 
 			fail(fc)
@@ -526,7 +534,7 @@ func TestClusterControllerIsolatesAMemberThatFailsToStart(t *testing.T) {
 	fc.failStart["b:1"] = true
 	sink := new(consumertest.MetricsSink)
 	cc := newTestCluster(t, fc, sink)
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, cc)
 	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
 
 	assert.Eventually(t, func() bool { return reportedMembers(sink)["a"] }, time.Second, 5*time.Millisecond)
@@ -541,7 +549,7 @@ func TestClusterControllerIsolatesAMemberThatFailsToStart(t *testing.T) {
 func TestClusterControllerIgnoresMembersWithoutIDOrDuplicated(t *testing.T) {
 	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "a", Endpoint: "a:2"}, Member{Endpoint: "x:1"})
 	cc := newTestCluster(t, fc, new(consumertest.MetricsSink))
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, cc)
 	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
 
 	assert.Equal(t, 1, fc.runningOn("a:1"))
@@ -595,6 +603,56 @@ func TestClusterLogsController(t *testing.T) {
 	require.NoError(t, r.Shutdown(t.Context()))
 }
 
+func TestClusterControllerStartDoesNotWaitForMembers(t *testing.T) {
+	ids := []string{"a", "b", "c", "d", "e", "f"}
+	var members []Member
+	for _, id := range ids {
+		members = append(members, Member{ID: id, Endpoint: id + ":1"})
+	}
+	fc := newFakeCluster(members...)
+	// b does not answer. With no timeout set, its start may wait for the whole
+	// refresh interval.
+	fc.block["b:1"] = true
+	sink := new(consumertest.MetricsSink)
+	cc := newTestClusterWith(t, fc, sink, 0, time.Hour)
+
+	startErr := make(chan error, 1)
+	go func() { startErr <- cc.Start(t.Context(), componenttest.NewNopHost()) }()
+	select {
+	case err := <-startErr:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("Start waits for the members to start")
+	}
+
+	// The other members start and report while b's start is still waiting.
+	require.Eventually(t, func() bool {
+		seen := reportedMembers(sink)
+		for _, id := range ids {
+			if id != "b" && !seen[id] {
+				return false
+			}
+		}
+		return true
+	}, 5*time.Second, 5*time.Millisecond, "a member that does not answer holds up the others")
+	assert.Equal(t, 1, fc.attemptsOn("b:1"))
+	assert.Equal(t, 0, fc.startedOn("b:1"))
+	assert.Zero(t, cc.refreshes.Load(), "the first refresh is still waiting for b")
+
+	shutdownErr := make(chan error, 1)
+	go func() { shutdownErr <- cc.Shutdown(t.Context()) }()
+	select {
+	case err := <-shutdownErr:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown is blocked by b's start")
+	}
+	assert.Equal(t, 1, fc.releasedOn("b:1"))
+	for _, id := range ids {
+		assert.Equal(t, 0, fc.runningOn(id+":1"))
+	}
+}
+
 func TestClusterControllerBoundsABlockedMemberStart(t *testing.T) {
 	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"}, Member{ID: "c", Endpoint: "c:1"})
 	fc.block["b:1"] = true
@@ -633,7 +691,7 @@ func TestClusterControllerShutdownCancelsABlockedRefresh(t *testing.T) {
 		Settings[scraper.Metrics]{DiscoverMembers: fc.discover, MemberScrapers: fc.memberScrapers, RefreshInterval: time.Hour})
 	require.NoError(t, err)
 	cc := r.(*controller)
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, cc)
 	require.Equal(t, 1, fc.runningOn("a:1"))
 
 	// A refresh finds b, whose start blocks until its context ends.
@@ -670,7 +728,7 @@ func TestClusterControllerBoundsABlockedMemberStop(t *testing.T) {
 		Settings[scraper.Metrics]{DiscoverMembers: fc.discover, MemberScrapers: fc.memberScrapers, RefreshInterval: time.Hour})
 	require.NoError(t, err)
 	cc := r.(*controller)
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	startCluster(t.Context(), t, cc)
 	require.Equal(t, 1, fc.runningOn("b:1"))
 
 	// b leaves the cluster, and its scrapers do not finish stopping.
@@ -701,7 +759,7 @@ func TestClusterControllerKeepsStartContextValuesForLaterMembers(t *testing.T) {
 	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"})
 	cc := newTestCluster(t, fc, new(consumertest.MetricsSink))
 	startCtx, cancel := context.WithCancel(context.WithValue(t.Context(), testCtxKey{}, "from start"))
-	require.NoError(t, cc.Start(startCtx, componenttest.NewNopHost()))
+	startCluster(startCtx, t, cc)
 	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
 	cancel() // the start context may end once Start returns
 	assert.Equal(t, "from start", fc.valueOn("a:1"))

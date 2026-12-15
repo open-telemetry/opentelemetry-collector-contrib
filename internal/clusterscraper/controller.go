@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -204,6 +205,9 @@ type controller struct {
 	// or starting members stops waiting and Shutdown is not held up by it.
 	lifeCtx  context.Context
 	stopLife context.CancelFunc
+
+	// refreshes counts the refreshes that have run to the end.
+	refreshes atomic.Int64
 }
 
 func newController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, discover DiscoverMembersFunc, refreshInterval time.Duration, build buildMemberFunc) *controller {
@@ -221,22 +225,20 @@ func newController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, d
 	}
 }
 
-// Start discovers the members once, starts their scrapers and then refreshes
-// the member list every RefreshInterval. A failed first discovery is not
-// fatal: it is retried at the next refresh.
+// Start returns at once. In the background, it discovers the members, starts
+// their scrapers and then refreshes the member list every RefreshInterval, so
+// a member that does not answer cannot hold up the collector's startup. A
+// failed first discovery is retried at the next refresh.
 //
 // Every refresh runs with the values of ctx, so members discovered later are
-// set up like the first ones. The first refresh ends when ctx does; the later
-// ones do not depend on ctx. Shutdown cancels both.
+// set up like the first ones, but no refresh depends on ctx ending. Shutdown
+// cancels a refresh in progress.
 func (c *controller) Start(ctx context.Context, host component.Host) error {
 	c.host = host
-	startCtx, cancel := c.untilShutdown(ctx)
-	defer cancel()
-	c.refresh(startCtx)
-
 	loopCtx, cancelLoop := c.untilShutdown(context.WithoutCancel(ctx))
 	c.wg.Go(func() {
 		defer cancelLoop()
+		c.refresh(loopCtx)
 		ticker := time.NewTicker(c.refreshInterval)
 		defer ticker.Stop()
 		for {
@@ -266,9 +268,9 @@ func cancelWith(ctx, other context.Context) (context.Context, context.CancelFunc
 	}
 }
 
-// Shutdown stops the refresh loop, cancels a refresh in progress and the
-// members' scrapes in progress, and stops every member's scrapers. A scrape
-// that ignores its context holds up Shutdown until it returns.
+// Shutdown stops the refresh loop, cancels a refresh in progress and stops
+// every member's scrapers together, canceling their scrapes in progress. A
+// scrape that ignores its context holds up Shutdown until it returns.
 func (c *controller) Shutdown(ctx context.Context) error {
 	select {
 	case <-c.done:
@@ -280,14 +282,19 @@ func (c *controller) Shutdown(ctx context.Context) error {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, rm := range c.members {
-		rm.retire() // all at once, rather than one member at a time in stop
-	}
-	var errs []error
+	errs := make([]error, 0, len(c.members))
+	var errsMu sync.Mutex
+	var wg sync.WaitGroup
 	for id, rm := range c.members {
-		errs = append(errs, rm.stop(ctx))
 		delete(c.members, id)
+		wg.Go(func() {
+			err := rm.stop(ctx)
+			errsMu.Lock()
+			errs = append(errs, err)
+			errsMu.Unlock()
+		})
 	}
+	wg.Wait()
 	return errors.Join(errs...)
 }
 
@@ -318,6 +325,7 @@ func (c *controller) discover(ctx context.Context) ([]Member, error) {
 // If it fails to start or is not ready, the member keeps running at its
 // current endpoint and the replacement is tried again at the next refresh.
 func (c *controller) refresh(ctx context.Context) {
+	defer c.refreshes.Add(1)
 	logger := c.set.Logger
 	members, err := c.discover(ctx)
 	incomplete := errors.Is(err, ErrIncompleteDiscovery)
@@ -355,53 +363,86 @@ func (c *controller) refresh(ctx context.Context) {
 	}
 
 	var added, removed []string
+	var leaving []*runningMember
 	for id, rm := range c.members {
 		if _, ok := found[id]; ok || incomplete {
 			continue
 		}
-		c.stopMember(ctx, rm)
+		leaving = append(leaving, rm)
 		delete(c.members, id)
 		removed = append(removed, id)
 	}
+	c.stopMembers(ctx, leaving)
+
+	// Start the new members and the replacements together, so one that does
+	// not answer does not hold up the others. Each takes over as soon as it is
+	// ready. The goroutines share c.members under resultsMu, since this
+	// refresh holds c.mu until they are done.
+	type memberStart struct {
+		member Member
+		old    *runningMember // the member being replaced, if any
+	}
+	var starts []memberStart
 	for id, m := range found {
-		old, running := c.members[id]
-		if running && old.member.Endpoint == m.Endpoint {
-			continue
+		if old, running := c.members[id]; !running || old.member.Endpoint != m.Endpoint {
+			starts = append(starts, memberStart{member: m, old: old})
 		}
-		if ctx.Err() != nil {
-			break // shutting down, or the start of the receiver was canceled
-		}
+	}
+	if ctx.Err() != nil {
+		starts = nil // shutting down
+	}
+	var resultsMu sync.Mutex
+	var wg sync.WaitGroup
+	for _, st := range starts {
+		id, m, old, running := st.member.ID, st.member, st.old, st.old != nil
 		pub := &publication{}
 		if running {
 			pub = old.pub
 		}
-		rm, err := c.startMember(ctx, m, pub)
-		if err != nil {
-			if running {
-				logger.Warn("Failed to start the scrapers of a cluster member at its new endpoint; "+
-					"keeping its current endpoint and retrying at the next refresh",
-					zap.String("member", id), zap.String("endpoint", m.Endpoint),
-					zap.String("current_endpoint", old.member.Endpoint), zap.Error(err))
-			} else {
-				logger.Warn("Failed to start the scrapers of a cluster member; retrying at the next refresh",
-					zap.String("member", id), zap.String("endpoint", m.Endpoint), zap.Error(err))
+		wg.Go(func() {
+			rm, err := c.startMember(ctx, m, pub)
+			if err != nil {
+				if running {
+					logger.Warn("Failed to start the scrapers of a cluster member at its new endpoint; "+
+						"keeping its current endpoint and retrying at the next refresh",
+						zap.String("member", id), zap.String("endpoint", m.Endpoint),
+						zap.String("current_endpoint", old.member.Endpoint), zap.Error(err))
+				} else {
+					logger.Warn("Failed to start the scrapers of a cluster member; retrying at the next refresh",
+						zap.String("member", id), zap.String("endpoint", m.Endpoint), zap.Error(err))
+				}
+				return
 			}
-			continue
-		}
-		pub.handOff(rm)
-		if running {
-			c.stopMember(ctx, old)
-			removed = append(removed, fmt.Sprintf("%s@%s", id, old.member.Endpoint))
-		}
-		c.members[id] = rm
-		added = append(added, fmt.Sprintf("%s@%s", id, m.Endpoint))
+			pub.handOff(rm)
+			if running {
+				c.stopMember(ctx, old)
+			}
+			resultsMu.Lock()
+			defer resultsMu.Unlock()
+			c.members[id] = rm
+			added = append(added, fmt.Sprintf("%s@%s", id, m.Endpoint))
+			if running {
+				removed = append(removed, fmt.Sprintf("%s@%s", id, old.member.Endpoint))
+			}
+		})
 	}
+	wg.Wait()
 	if len(added) > 0 || len(removed) > 0 {
 		sort.Strings(added)
 		sort.Strings(removed)
 		logger.Info("Cluster members changed",
 			zap.Int("members", len(c.members)), zap.Strings("added", added), zap.Strings("removed", removed))
 	}
+}
+
+// stopMembers stops, together, the scrapers of members that left or were
+// replaced.
+func (c *controller) stopMembers(ctx context.Context, members []*runningMember) {
+	var wg sync.WaitGroup
+	for _, rm := range members {
+		wg.Go(func() { c.stopMember(ctx, rm) })
+	}
+	wg.Wait()
 }
 
 // stopMember stops the scrapers of a member that left or was replaced.
@@ -414,7 +455,7 @@ func (c *controller) stopMember(ctx context.Context, rm *runningMember) {
 
 // startMember sets up and starts the scrapers of one member and checks that it
 // is ready. Setup, start and the check share a deadline of stepTimeout, so a
-// member that does not answer cannot hold up the members after it or Shutdown.
+// member that does not answer cannot hold up the next refresh or Shutdown.
 // scraperhelper does not keep the start context for its scrapes, so the
 // deadline does not apply to them. The member does not publish until pub is
 // handed off to it.
