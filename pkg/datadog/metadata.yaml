@@ -53,7 +53,7 @@ feature_gates:
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/44859
 
   - id: exporter.datadogexporter.InferIntervalForDeltaMetrics
-    stage: alpha
+    stage: beta
     description: >-
       When enabled, the exporter will infer the metrics interval for OTLP delta sums using a heuristic.
     from_version: v0.148.0

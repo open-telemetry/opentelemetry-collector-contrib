@@ -56,7 +56,7 @@ var ExporterDatadogexporterEnableAttributeSliceMultiTagExportingFeatureGate = fe
 
 var ExporterDatadogexporterInferIntervalForDeltaMetricsFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"exporter.datadogexporter.InferIntervalForDeltaMetrics",
-	featuregate.StageAlpha,
+	featuregate.StageBeta,
 	featuregate.WithRegisterDescription("When enabled, the exporter will infer the metrics interval for OTLP delta sums using a heuristic."),
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/46851"),
 	featuregate.WithRegisterFromVersion("v0.148.0"),
