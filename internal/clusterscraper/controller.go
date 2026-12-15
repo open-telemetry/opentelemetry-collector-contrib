@@ -7,7 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -168,14 +168,21 @@ func (rm *runningMember) awaitTurn(ctx context.Context) bool {
 
 // memberScrape runs one of rm's scrapes. It waits for rm's turn, so a scraper
 // that keeps state between scrapes, such as a cursor, does not advance it for
-// data that would be dropped. When it is not rm's turn, nothing is scraped.
+// data that would be dropped. When it is not rm's turn, nothing is scraped. A
+// scrape that fails because rm is being stopped returns nothing and no error.
 func memberScrape[T any](ctx context.Context, rm *runningMember, empty func() T, scrape func(context.Context) (T, error)) (T, error) {
 	ctx, cancel := rm.withLife(ctx)
 	defer cancel()
 	if !rm.awaitTurn(ctx) {
 		return empty(), nil
 	}
-	return scrape(ctx)
+	data, err := scrape(ctx)
+	if err != nil && rm.life.Err() != nil {
+		// The member is being stopped, which canceled the scrape. That is not
+		// a scrape failure, and its data would not be published anyway.
+		return empty(), nil
+	}
+	return data, err
 }
 
 // publish hands data the member scraped to consume, if the member owns the
@@ -253,15 +260,29 @@ type controller struct {
 	lifeCtx  context.Context
 	stopLife context.CancelFunc
 
-	// shutdownCtx ends when the context passed to Shutdown does. It bounds the
-	// member stops of a refresh still in progress (see cleanup), so Shutdown
-	// does not wait for them past its own deadline.
+	// shutdownCtx ends at Shutdown's deadline: when the context passed to
+	// Shutdown ends, or stopTimeout after Shutdown begins. It bounds the member
+	// stops of a refresh still in progress (see cleanup).
 	shutdownCtx       context.Context
 	shutdownCtxExpire context.CancelFunc
+	// stopTimeout is how long Shutdown gives the members to stop.
+	stopTimeout time.Duration
+
+	// failedStarts counts each member's consecutive failed starts, and
+	// discoveryFailing whether the last discovery failed, so a member or a
+	// seed that stays down is logged once rather than at every refresh.
+	failedStarts     map[string]int
+	discoveryFailing atomic.Bool
 
 	// refreshes counts the refreshes that have run to the end.
 	refreshes atomic.Int64
 }
+
+// defaultStopTimeout is how long Shutdown gives the members to stop. It is far
+// inside the 30 seconds Kubernetes gives a pod to terminate by default, so a
+// member that does not answer cannot get the collector killed before its
+// exporters have flushed.
+const defaultStopTimeout = 5 * time.Second
 
 func newController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, discover DiscoverMembersFunc, refreshInterval time.Duration, build buildMemberFunc) *controller {
 	lifeCtx, stopLife := context.WithCancel(context.Background())
@@ -278,13 +299,16 @@ func newController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, d
 		stopLife:          stopLife,
 		shutdownCtx:       shutdownCtx,
 		shutdownCtxExpire: shutdownCtxExpire,
+		stopTimeout:       defaultStopTimeout,
+		failedStarts:      map[string]int{},
 	}
 }
 
 // Start returns at once. In the background, it discovers the members, starts
-// their scrapers and then refreshes the member list every RefreshInterval, so
-// a member that does not answer cannot hold up the collector's startup. A
-// failed first discovery is retried at the next refresh.
+// their scrapers and then refreshes the member list, each refresh starting
+// RefreshInterval after the previous one ended, so a member that does not
+// answer cannot hold up the collector's startup or keep refreshes running back
+// to back. A failed first discovery is retried at the next refresh.
 //
 // Every refresh runs with the values of ctx, so members discovered later are
 // set up like the first ones, but no refresh depends on ctx ending. Shutdown
@@ -294,15 +318,14 @@ func (c *controller) Start(ctx context.Context, host component.Host) error {
 	loopCtx, cancelLoop := c.untilShutdown(context.WithoutCancel(ctx))
 	c.wg.Go(func() {
 		defer cancelLoop()
-		c.refresh(loopCtx)
-		ticker := time.NewTicker(c.refreshInterval)
-		defer ticker.Stop()
 		for {
+			c.refresh(loopCtx)
+			wait := time.NewTimer(c.refreshInterval)
 			select {
 			case <-c.done:
+				wait.Stop()
 				return
-			case <-ticker.C:
-				c.refresh(loopCtx)
+			case <-wait.C:
 			}
 		}
 	})
@@ -325,10 +348,10 @@ func cancelWith(ctx, other context.Context) (context.Context, context.CancelFunc
 }
 
 // Shutdown stops the refresh loop, cancels a refresh in progress and stops
-// every member's scrapers together, canceling their scrapes in progress. A
-// refresh that is stopping members gives them until ctx ends, or the timeout,
-// whichever comes first. A receiver function or scrape that ignores its
-// context holds up Shutdown until it returns.
+// every member's scrapers together, canceling their scrapes in progress. The
+// members get five seconds to stop, or until ctx ends if that is sooner, and a
+// refresh that is stopping members shares that deadline. A receiver function
+// or scrape that ignores its context holds up Shutdown until it returns.
 func (c *controller) Shutdown(ctx context.Context) error {
 	select {
 	case <-c.done:
@@ -336,6 +359,8 @@ func (c *controller) Shutdown(ctx context.Context) error {
 		close(c.done)
 	}
 	c.stopLife()
+	ctx, cancel := context.WithTimeout(ctx, c.stopTimeout)
+	defer cancel()
 	stopExpire := context.AfterFunc(ctx, c.shutdownCtxExpire)
 	defer stopExpire()
 	c.wg.Wait()
@@ -385,12 +410,21 @@ func (c *controller) discover(ctx context.Context) ([]Member, error) {
 // If it fails to start or is not ready, the member keeps running at its
 // current endpoint and the replacement is tried again at the next refresh.
 func (c *controller) refresh(ctx context.Context) {
-	defer c.refreshes.Add(1)
+	if ctx.Err() != nil {
+		return // shutting down
+	}
+	defer func(began time.Time) {
+		n := c.refreshes.Add(1)
+		c.set.Logger.Debug("Cluster member refresh finished",
+			zap.Int64("refresh", n), zap.Duration("duration", time.Since(began)))
+	}(time.Now())
 	logger := c.set.Logger
 	members, err := c.discover(ctx)
 	incomplete := errors.Is(err, ErrIncompleteDiscovery)
 	if err != nil && !incomplete {
-		logger.Warn("Cluster member discovery failed; keeping the current members", zap.Error(err))
+		if ctx.Err() == nil {
+			c.discoveryFailed("Cluster member discovery failed; keeping the current members", zap.Error(err))
+		}
 		return
 	}
 	found := make(map[string]Member, len(members))
@@ -409,9 +443,12 @@ func (c *controller) refresh(ctx context.Context) {
 	// are all stopped. A list whose members are all unusable is malformed, and
 	// an incomplete one says nothing about the members it leaves out.
 	if len(found) == 0 && (len(members) > 0 || incomplete) {
-		logger.Warn("Cluster member discovery returned no usable members; keeping the current members",
+		c.discoveryFailed("Cluster member discovery returned no usable members; keeping the current members",
 			zap.Int("returned", len(members)), zap.Error(err))
 		return
+	}
+	if c.discoveryFailing.Swap(false) {
+		logger.Info("Cluster member discovery succeeded again")
 	}
 	if incomplete {
 		logger.Debug("Cluster member list is incomplete; keeping the members it does not list", zap.Error(err))
@@ -429,16 +466,25 @@ func (c *controller) refresh(ctx context.Context) {
 	// replacements started, all at once, so a member that does not answer,
 	// whether stopping or starting, does not hold up the others. Each new
 	// member takes over as soon as it is ready. The goroutines share c.members
-	// under resultsMu, since this refresh holds c.mu until they are done.
-	var added, removed []string
+	// and c.failedStarts under resultsMu, since this refresh holds c.mu until
+	// they are done.
 	var wg sync.WaitGroup
 	for id, rm := range c.members {
 		if _, ok := found[id]; ok || incomplete {
 			continue
 		}
 		delete(c.members, id)
-		removed = append(removed, id)
-		wg.Go(func() { c.stopMember(ctx, rm) })
+		wg.Go(func() {
+			c.stopMember(ctx, rm)
+			logger.Info("Stopped scraping a cluster member that left the cluster", memberFields(rm.member)...)
+		})
+	}
+	if !incomplete {
+		for id := range c.failedStarts {
+			if _, ok := found[id]; !ok {
+				delete(c.failedStarts, id) // it left the cluster
+			}
+		}
 	}
 
 	type memberStart struct {
@@ -464,14 +510,12 @@ func (c *controller) refresh(ctx context.Context) {
 		wg.Go(func() {
 			rm, err := c.startMember(ctx, m, pub)
 			if err != nil {
-				if running {
-					logger.Warn("Failed to start the scrapers of a cluster member at its new endpoint; "+
-						"keeping its current endpoint and retrying at the next refresh",
-						zap.String("member", id), zap.String("endpoint", m.Endpoint),
-						zap.String("current_endpoint", old.member.Endpoint), zap.Error(err))
-				} else {
-					logger.Warn("Failed to start the scrapers of a cluster member; retrying at the next refresh",
-						zap.String("member", id), zap.String("endpoint", m.Endpoint), zap.Error(err))
+				if ctx.Err() == nil {
+					resultsMu.Lock()
+					c.failedStarts[id]++
+					attempts := c.failedStarts[id]
+					resultsMu.Unlock()
+					c.startFailed(m, old, attempts, err)
 				}
 				return
 			}
@@ -487,26 +531,71 @@ func (c *controller) refresh(ctx context.Context) {
 			resultsMu.Lock()
 			defer resultsMu.Unlock()
 			c.members[id] = rm
-			added = append(added, fmt.Sprintf("%s@%s", id, m.Endpoint))
+			fields := memberFields(m)
 			if running {
-				removed = append(removed, fmt.Sprintf("%s@%s", id, old.member.Endpoint))
+				fields = []zap.Field{
+					zap.String("member", id), zap.String("endpoint", m.Endpoint),
+					zap.String("previous_endpoint", old.member.Endpoint),
+				}
 			}
+			if failed := c.failedStarts[id]; failed > 0 {
+				fields = append(fields, zap.Int("failed_attempts", failed))
+				delete(c.failedStarts, id)
+			}
+			if running {
+				logger.Info("Moved a cluster member to its new endpoint", fields...)
+				return
+			}
+			logger.Info("Started scraping a cluster member", fields...)
 		})
 	}
 	wg.Wait()
-	if len(added) > 0 || len(removed) > 0 {
-		sort.Strings(added)
-		sort.Strings(removed)
-		logger.Info("Cluster members changed",
-			zap.Int("members", len(c.members)), zap.Strings("added", added), zap.Strings("removed", removed))
+}
+
+// discoveryFailed logs a failed discovery: as a warning the first time, then
+// at debug level while discovery keeps failing, so a seed that stays down does
+// not log a warning at every refresh.
+func (c *controller) discoveryFailed(msg string, fields ...zap.Field) {
+	if c.discoveryFailing.Swap(true) {
+		c.set.Logger.Debug(msg, fields...)
+		return
 	}
+	c.set.Logger.Warn(msg, fields...)
+}
+
+// startFailed logs a member that failed to start for the attempts-th time in a
+// row: as a warning the first time, then at debug level, so a member that
+// stays down does not log a warning at every refresh.
+func (c *controller) startFailed(m Member, old *runningMember, attempts int, err error) {
+	log := c.set.Logger.Warn
+	if attempts > 1 {
+		log = c.set.Logger.Debug
+	}
+	if old != nil {
+		log("Failed to start the scrapers of a cluster member at its new endpoint; "+
+			"keeping its current endpoint and retrying at each refresh",
+			zap.String("member", m.ID), zap.String("endpoint", m.Endpoint),
+			zap.String("current_endpoint", old.member.Endpoint), zap.Int("attempts", attempts), zap.Error(err))
+		return
+	}
+	log("Failed to start the scrapers of a cluster member; retrying at each refresh",
+		append(memberFields(m), zap.Int("attempts", attempts), zap.Error(err))...)
+}
+
+// memberFields returns the log fields that name m: its ID, and its endpoint
+// when that is not the ID itself.
+func memberFields(m Member) []zap.Field {
+	if strings.EqualFold(m.ID, m.Endpoint) {
+		return []zap.Field{zap.String("member", m.ID)}
+	}
+	return []zap.Field{zap.String("member", m.ID), zap.String("endpoint", m.Endpoint)}
 }
 
 // stopMember stops the scrapers of a member that left or was replaced.
 func (c *controller) stopMember(ctx context.Context, rm *runningMember) {
 	if err := c.cleanup(ctx, rm.stop); err != nil {
 		c.set.Logger.Warn("Failed to stop the scrapers of a cluster member",
-			zap.String("member", rm.member.ID), zap.String("endpoint", rm.member.Endpoint), zap.Error(err))
+			append(memberFields(rm.member), zap.Error(err))...)
 	}
 }
 

@@ -20,11 +20,15 @@ import (
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/collector/scraper"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // fakeCluster is a cluster whose member list the test changes. It records the
@@ -55,6 +59,8 @@ type fakeCluster struct {
 	// close, or for its context to end.
 	holdReady map[string]chan struct{}
 	held      map[string]int // endpoint -> held Ready checks begun
+	// discoveries records when each discovery began.
+	discoveries []time.Time
 }
 
 func newFakeCluster(members ...Member) *fakeCluster {
@@ -76,7 +82,14 @@ func (fc *fakeCluster) set(err error, members ...Member) {
 func (fc *fakeCluster) discover(context.Context) ([]Member, error) {
 	fc.mu.Lock()
 	defer fc.mu.Unlock()
+	fc.discoveries = append(fc.discoveries, time.Now())
 	return append([]Member(nil), fc.members...), fc.err
+}
+
+func (fc *fakeCluster) discoveryTimes() []time.Time {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	return append([]time.Time(nil), fc.discoveries...)
 }
 
 func (fc *fakeCluster) runningOn(endpoint string) int {
@@ -268,11 +281,24 @@ func newTestCluster(t *testing.T, fc *fakeCluster, sink *consumertest.MetricsSin
 // newTestClusterWith returns a controller with the given scrape timeout and
 // refresh interval. With a long refresh interval, the test runs the refreshes.
 func newTestClusterWith(t *testing.T, fc *fakeCluster, next consumer.Metrics, timeout, refreshInterval time.Duration) *controller {
+	return newTestClusterWithSettings(t, fc, next, timeout, refreshInterval, receivertest.NewNopSettings(component.MustNewType("cluster")))
+}
+
+// newObservedTestCluster is newTestClusterWith with a logger whose entries,
+// debug ones included, the test can read.
+func newObservedTestCluster(t *testing.T, fc *fakeCluster, next consumer.Metrics, timeout, refreshInterval time.Duration) (*controller, *observer.ObservedLogs) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	set := receivertest.NewNopSettings(component.MustNewType("cluster"))
+	set.Logger = zap.New(core)
+	return newTestClusterWithSettings(t, fc, next, timeout, refreshInterval, set), logs
+}
+
+func newTestClusterWithSettings(t *testing.T, fc *fakeCluster, next consumer.Metrics, timeout, refreshInterval time.Duration, set receiver.Settings) *controller {
 	cfg := scraperhelper.NewDefaultControllerConfig()
 	cfg.CollectionInterval = 10 * time.Millisecond
 	cfg.InitialDelay = 0
 	cfg.Timeout = timeout
-	r, err := NewMetricsController(&cfg, receivertest.NewNopSettings(component.MustNewType("cluster")), next,
+	r, err := NewMetricsController(&cfg, set, next,
 		Settings[scraper.Metrics]{DiscoverMembers: fc.discover, MemberScrapers: fc.memberScrapers, RefreshInterval: refreshInterval})
 	require.NoError(t, err)
 	return r.(*controller)
@@ -469,7 +495,7 @@ func TestClusterControllerCancelsTheScrapesOfAStoppedMember(t *testing.T) {
 	fc.hang["b:1"] = true
 	// Scrapes may take an hour and the test runs the refreshes, so neither the
 	// scrape timeout nor the stop timeout ends a hung scrape.
-	cc := newTestClusterWith(t, fc, new(consumertest.MetricsSink), time.Hour, time.Hour)
+	cc, logs := newObservedTestCluster(t, fc, new(consumertest.MetricsSink), time.Hour, time.Hour)
 	startCluster(t.Context(), t, cc)
 	require.Eventually(t, func() bool { return fc.hungOn("b:1") == 1 }, time.Second, 5*time.Millisecond)
 
@@ -493,6 +519,8 @@ func TestClusterControllerCancelsTheScrapesOfAStoppedMember(t *testing.T) {
 	}
 	assert.Equal(t, 1, fc.canceledOn("a:1"))
 	assert.Equal(t, 0, fc.runningOn("a:1"))
+	assert.Zero(t, logs.FilterMessage("Error scraping metrics").Len(),
+		"a scrape canceled because its member stopped is logged as a scrape error")
 }
 
 func TestClusterControllerKeepsUnlistedMembersWhenTheListIsIncomplete(t *testing.T) {
@@ -990,27 +1018,146 @@ func TestClusterControllerStopsLeavingMembersAlongsideStarts(t *testing.T) {
 }
 
 func TestClusterControllerShutdownHonorsItsContext(t *testing.T) {
-	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
-	// b's scrapers start, but b is not ready, and stopping them takes until
-	// their context ends: with no timeout set, the hour-long refresh interval.
-	fc.notReady["b:1"] = true
-	fc.blockStop["b:1"] = true
-	cc := newTestClusterWith(t, fc, new(consumertest.MetricsSink), 0, time.Hour)
-	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
-	// The first refresh is stopping b's scrapers.
-	require.Eventually(t, func() bool { return fc.stopsOn("b:1") == 1 }, 5*time.Second, time.Millisecond)
+	for name, tc := range map[string]struct {
+		ctx         func(t *testing.T) context.Context
+		stopTimeout time.Duration
+	}{
+		"deadline of the caller": {
+			ctx: func(t *testing.T) context.Context {
+				ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+				t.Cleanup(cancel)
+				return ctx
+			},
+			stopTimeout: defaultStopTimeout,
+		},
+		"no deadline": {
+			ctx:         func(t *testing.T) context.Context { return t.Context() }, // no deadline
+			stopTimeout: 100 * time.Millisecond,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
+			// b's scrapers start, but b is not ready, and stopping them takes until
+			// their context ends: with no timeout set, the hour-long refresh interval.
+			fc.notReady["b:1"] = true
+			fc.blockStop["b:1"] = true
+			cc := newTestClusterWith(t, fc, new(consumertest.MetricsSink), 0, time.Hour)
+			cc.stopTimeout = tc.stopTimeout
+			require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+			// The first refresh is stopping b's scrapers.
+			require.Eventually(t, func() bool { return fc.stopsOn("b:1") == 1 }, 5*time.Second, time.Millisecond)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
+			shutdownErr := make(chan error, 1)
+			go func() { shutdownErr <- cc.Shutdown(tc.ctx(t)) }()
+			select {
+			case err := <-shutdownErr:
+				require.NoError(t, err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("Shutdown waits past its deadline for a refresh that is stopping a member")
+			}
+			assert.Equal(t, 0, fc.runningOn("a:1"))
+			assert.Equal(t, 0, fc.runningOn("b:1"))
+			assert.Equal(t, 1, fc.releasedOn("b:1"), "b's shared resources are still released")
+		})
+	}
+}
+
+func TestClusterControllerShutdownIsBounded(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
+	cc := newTestClusterWith(t, fc, new(consumertest.MetricsSink), 0, time.Hour)
+	cc.stopTimeout = 200 * time.Millisecond
+	startCluster(t.Context(), t, cc)
+	require.Equal(t, 1, fc.runningOn("b:1"))
+
+	// b stops answering: closing its connections blocks until their context ends.
+	fc.update(func(fc *fakeCluster) { fc.blockStop["b:1"] = true })
+	began := time.Now()
 	shutdownErr := make(chan error, 1)
-	go func() { shutdownErr <- cc.Shutdown(ctx) }()
+	go func() { shutdownErr <- cc.Shutdown(t.Context()) }() // no deadline
 	select {
 	case err := <-shutdownErr:
-		require.NoError(t, err)
+		require.ErrorIs(t, err, context.DeadlineExceeded, "b's stop gives up at the bound")
 	case <-time.After(5 * time.Second):
-		t.Fatal("Shutdown waits past its context for a refresh that is stopping a member")
+		t.Fatal("Shutdown, given no deadline, waits for a member that does not stop")
 	}
+	assert.Less(t, time.Since(began), 2*time.Second)
 	assert.Equal(t, 0, fc.runningOn("a:1"))
-	assert.Equal(t, 0, fc.runningOn("b:1"))
 	assert.Equal(t, 1, fc.releasedOn("b:1"), "b's shared resources are still released")
+}
+
+func TestClusterControllerWaitsAnIntervalAfterASlowRefresh(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
+	// b's start never finishes, so every refresh waits for it until the step
+	// timeout: with no timeout set, the whole 50ms refresh interval.
+	fc.block["b:1"] = true
+	cc := newTestClusterWith(t, fc, new(consumertest.MetricsSink), 0, 50*time.Millisecond)
+	require.NoError(t, cc.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
+
+	require.Eventually(t, func() bool { return len(fc.discoveryTimes()) >= 4 }, 5*time.Second, 5*time.Millisecond)
+	times := fc.discoveryTimes()
+	for i := 1; i < len(times); i++ {
+		// 50ms waiting for b, then a whole interval.
+		assert.GreaterOrEqual(t, times[i].Sub(times[i-1]), 95*time.Millisecond,
+			"refresh %d began right after the one before it", i)
+	}
+}
+
+func TestClusterControllerLogsAMemberThatStaysDownOnce(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"}, Member{ID: "b", Endpoint: "b:1"})
+	fc.failStart["b:1"] = true
+	cc, logs := newObservedTestCluster(t, fc, new(consumertest.MetricsSink), 0, 20*time.Millisecond)
+	startCluster(t.Context(), t, cc)
+	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
+
+	require.Eventually(t, func() bool { return fc.attemptsOn("b:1") >= 3 }, 5*time.Second, 5*time.Millisecond)
+	failed := logs.FilterMessage("Failed to start the scrapers of a cluster member; retrying at each refresh").
+		FilterField(zap.String("member", "b"))
+	assert.Equal(t, 1, failed.FilterLevelExact(zapcore.WarnLevel).Len(), "a member that stays down is warned about once")
+	assert.GreaterOrEqual(t, failed.FilterLevelExact(zapcore.DebugLevel).Len(), 1)
+	assert.Equal(t, 1, logs.FilterMessage("Started scraping a cluster member").FilterField(zap.String("member", "a")).Len(),
+		"a healthy member is logged as soon as it starts")
+
+	fc.update(func(fc *fakeCluster) { fc.failStart["b:1"] = false })
+	started := func() []observer.LoggedEntry {
+		return logs.FilterMessage("Started scraping a cluster member").FilterField(zap.String("member", "b")).All()
+	}
+	require.Eventually(t, func() bool { return len(started()) == 1 }, 5*time.Second, 5*time.Millisecond)
+	assert.GreaterOrEqual(t, started()[0].ContextMap()["failed_attempts"], int64(3))
+}
+
+func TestClusterControllerLogsAFailingDiscoveryOnce(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"})
+	cc, logs := newObservedTestCluster(t, fc, new(consumertest.MetricsSink), 0, 20*time.Millisecond)
+	startCluster(t.Context(), t, cc)
+	defer func() { require.NoError(t, cc.Shutdown(t.Context())) }()
+
+	fc.set(errors.New("seed unreachable"))
+	before := len(fc.discoveryTimes())
+	require.Eventually(t, func() bool { return len(fc.discoveryTimes()) >= before+3 }, 5*time.Second, 5*time.Millisecond)
+	failed := logs.FilterMessage("Cluster member discovery failed; keeping the current members")
+	assert.Equal(t, 1, failed.FilterLevelExact(zapcore.WarnLevel).Len(), "a seed that stays down is warned about once")
+	assert.GreaterOrEqual(t, failed.FilterLevelExact(zapcore.DebugLevel).Len(), 1)
+
+	fc.set(nil, Member{ID: "a", Endpoint: "a:1"})
+	require.Eventually(t, func() bool { return logs.FilterMessage("Cluster member discovery succeeded again").Len() == 1 },
+		5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, 1, fc.runningOn("a:1"))
+}
+
+func TestClusterControllerDoesNotRefreshOnceShuttingDown(t *testing.T) {
+	fc := newFakeCluster(Member{ID: "a", Endpoint: "a:1"})
+	cc, logs := newObservedTestCluster(t, fc, new(consumertest.MetricsSink), 0, time.Hour)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	cc.refresh(ctx)
+	assert.Empty(t, fc.discoveryTimes(), "discovery ran on a canceled context")
+	assert.Zero(t, logs.FilterLevelExact(zapcore.WarnLevel).Len())
+}
+
+func TestMemberFields(t *testing.T) {
+	assert.Equal(t, []zap.Field{zap.String("member", "mongo1:27017")},
+		memberFields(Member{ID: "mongo1:27017", Endpoint: "Mongo1:27017"}), "the endpoint is the ID")
+	assert.Equal(t, []zap.Field{zap.String("member", "SQL1"), zap.String("endpoint", "sql1:1433")},
+		memberFields(Member{ID: "SQL1", Endpoint: "sql1:1433"}))
 }
