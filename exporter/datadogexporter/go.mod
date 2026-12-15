@@ -24,7 +24,7 @@ require (
 	github.com/DataDog/datadog-agent/pkg/trace/log v0.85.0
 	github.com/DataDog/datadog-agent/pkg/util/log v0.84.0-devel.0.20261030015547-4fcf7d423463
 	github.com/DataDog/datadog-agent/pkg/util/quantile v0.85.0
-	github.com/DataDog/datadog-api-client-go/v2 v2.67.0
+	github.com/DataDog/datadog-api-client-go/v2 v2.68.0
 	github.com/DataDog/datadog-go/v5 v5.9.1
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/datadog v0.167.0
