@@ -12,7 +12,7 @@ require (
 	go.opentelemetry.io/collector/pdata v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/receiver v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/receiver/receivertest v0.167.1-0.20261210221126-e13c5f55ef80
-	golang.org/x/mod v0.43.0
+	golang.org/x/mod v0.44.0
 	google.golang.org/grpc v1.85.0
 )
 

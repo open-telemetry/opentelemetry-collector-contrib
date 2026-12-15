@@ -55,18 +55,27 @@ var semconvCompliantMetrics = map[kubelet.MetricGroup][]string{
 // receiver.kubelet_stats.EmitV1K8sConventions feature gate is enabled.
 var semconvV1CompliantMetrics = map[kubelet.MetricGroup][]string{
 	kubelet.ContainerMetricGroup: {
+		"container.filesystem.available",
+		"container.filesystem.capacity",
+		"container.filesystem.usage",
 		"container.memory.available",
 		"container.memory.rss",
 		"container.memory.usage",
 		"container.memory.working_set",
 	},
 	kubelet.NodeMetricGroup: {
+		"k8s.node.filesystem.available",
+		"k8s.node.filesystem.capacity",
+		"k8s.node.filesystem.usage",
 		"k8s.node.memory.available",
 		"k8s.node.memory.rss",
 		"k8s.node.memory.usage",
 		"k8s.node.memory.working_set",
 	},
 	kubelet.PodMetricGroup: {
+		"k8s.pod.filesystem.available",
+		"k8s.pod.filesystem.capacity",
+		"k8s.pod.filesystem.usage",
 		"k8s.pod.memory.available",
 		"k8s.pod.memory.rss",
 		"k8s.pod.memory.usage",
