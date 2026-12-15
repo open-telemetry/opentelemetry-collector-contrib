@@ -36,24 +36,19 @@ func newCputicksEmitter(logger *zap.Logger, readTicks func(context.Context, bool
 
 		recordTickTimes(now, ticks, mb)
 
-		if prevTicks != nil {
-			currTicks := make(map[string]cpu.ExTimesStat, len(ticks))
-			for _, t := range ticks {
-				currTicks[t.CPU] = t
-			}
-			for _, prev := range prevTicks {
-				curr, ok := currTicks[prev.CPU]
-				if !ok {
-					logger.Warn("CPU not found in current scrape, skipping utilization", zap.String("cpu", prev.CPU))
-					continue
-				}
-				recordTickUtilization(now, prev, curr, mb)
-			}
-		}
-		prevTicks = make(map[string]cpu.ExTimesStat, len(ticks))
+		currTicks := make(map[string]cpu.ExTimesStat, len(ticks))
 		for _, t := range ticks {
-			prevTicks[t.CPU] = t
+			currTicks[t.CPU] = t
 		}
+		for _, prev := range prevTicks {
+			curr, ok := currTicks[prev.CPU]
+			if !ok {
+				logger.Warn("CPU not found in current scrape, skipping utilization", zap.String("cpu", prev.CPU))
+				continue
+			}
+			recordTickUtilization(now, prev, curr, mb)
+		}
+		prevTicks = currTicks
 		return nil
 	}
 }
