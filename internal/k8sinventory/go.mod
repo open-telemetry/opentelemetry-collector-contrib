@@ -8,9 +8,9 @@ require (
 	go.opentelemetry.io/collector/component v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/extension/xextension v0.167.1-0.20261210221126-e13c5f55ef80
 	go.uber.org/zap v1.28.0
-	k8s.io/api v0.37.3
-	k8s.io/apimachinery v0.37.3
-	k8s.io/client-go v0.37.3
+	k8s.io/api v0.37.4
+	k8s.io/apimachinery v0.37.4
+	k8s.io/client-go v0.37.4
 	k8s.io/utils v0.0.0-20260626114624-be93311217bd
 )
 

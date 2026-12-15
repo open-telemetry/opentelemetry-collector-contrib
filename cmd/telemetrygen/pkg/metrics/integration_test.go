@@ -114,7 +114,7 @@ func TestTelemetrygenIntegration(t *testing.T) {
 		// Add timeout to prevent hanging
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, testBinaryPath, "metrics", "--metrics", "5", "--workers", "1", "--otlp-endpoint", endpoint, "--otlp-insecure", "--batch", "--batch-size", "2")
+		cmd := exec.CommandContext(ctx, testBinaryPath, "metrics", "--metrics", "5", "--workers", "1", "--otlp-endpoint", endpoint, "--otlp-insecure", "--batch", "--batch-size", "2", "--batch-timeout", "1h")
 
 		start := time.Now()
 		err := cmd.Run()
@@ -244,7 +244,7 @@ func TestTelemetrygenIntegration(t *testing.T) {
 		// Add timeout to prevent hanging
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, testBinaryPath, "metrics", "--metrics", "6", "--workers", "1", "--batch-size", "3", "--rate", "1000", "--otlp-endpoint", endpoint, "--otlp-insecure")
+		cmd := exec.CommandContext(ctx, testBinaryPath, "metrics", "--metrics", "6", "--workers", "1", "--batch-size", "3", "--batch-timeout", "1h", "--rate", "1000", "--otlp-endpoint", endpoint, "--otlp-insecure")
 
 		start := time.Now()
 		err := cmd.Run()
@@ -302,7 +302,7 @@ func TestTelemetrygenIntegration(t *testing.T) {
 		// Add timeout to prevent hanging
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, testBinaryPath, "metrics", "--metrics", "150", "--workers", "1", "--rate", "1000", "--otlp-endpoint", endpoint, "--otlp-insecure")
+		cmd := exec.CommandContext(ctx, testBinaryPath, "metrics", "--metrics", "150", "--workers", "1", "--batch-timeout", "1h", "--rate", "1000", "--otlp-endpoint", endpoint, "--otlp-insecure")
 
 		start := time.Now()
 		err := cmd.Run()
