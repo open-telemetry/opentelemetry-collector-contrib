@@ -57,19 +57,19 @@ func (p *postgreSQLScraper) explainFunction(ctx context.Context, database string
 	return quoted
 }
 
-func (c *postgreSQLClient) explainQueryViaFunction(ctx context.Context, query, queryID, explainFunction string, logger *zap.Logger) (string, error) {
+func (c *postgreSQLClient) explainQueryViaFunction(ctx context.Context, query, explainFunction string, logger *zap.Logger) (string, error) {
 	statement := fmt.Sprintf("/* otel-collector-ignore */ SELECT %s($1) AS query_plan", explainFunction) // #nosec G201 -- function name is validated and quoted
 	db := sqlquery.NewDbClient(sqlquery.DbWrapper{Db: c.client}, statement, logger, sqlquery.TelemetryConfig{})
 	result, err := db.QueryRows(ctx, query)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("executing query plan: %w", err)
 	}
 	if len(result) == 0 {
 		return "", nil
 	}
 	plan, err := obfuscateSQLExecPlan(result[0]["query_plan"])
 	if err != nil {
-		logger.Error("failed to obfuscate explain plan", zap.Error(err), zap.String("queryID", queryID))
+		return "", fmt.Errorf("obfuscating query plan: %w", err)
 	}
-	return plan, err
+	return plan, nil
 }
