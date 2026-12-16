@@ -71,6 +71,13 @@ const (
 
 var errMissingTimestamp = errors.New("missing timestamp")
 
+// CheckFeatureGates always returns nil.
+//
+// Deprecated: [v0.168.0] The feature gates are stable and can no longer be disabled.
+func CheckFeatureGates(*zap.Logger) error {
+	return nil
+}
+
 // as exported via an Azure Event Hub
 type azureRecords struct {
 	Records []azureLogRecord `json:"records"`
