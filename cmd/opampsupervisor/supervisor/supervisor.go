@@ -753,7 +753,7 @@ func (s *Supervisor) startOpAMPClient() error {
 				// TODO: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/21079
 			},
 			GetEffectiveConfig: func(context.Context) (*protobufs.EffectiveConfig, error) {
-				return s.createEffectiveConfigMsg(), nil
+				return s.getEffectiveConfig(), nil
 			},
 		},
 	}
@@ -1774,32 +1774,16 @@ func (s *Supervisor) loadLastReceivedOwnTelemetryConfig() {
 	}
 }
 
-// createEffectiveConfigMsg create an EffectiveConfig with the content of the
-// current effective config. It returns nil when the ReportsEffectiveConfig
-// capability is disabled.
-func (s *Supervisor) createEffectiveConfigMsg() *protobufs.EffectiveConfig {
+// getEffectiveConfig returns the effective config last reported by the
+// agent. It returns nil when the ReportsEffectiveConfig capability is disabled
+// or the agent has not reported its effective config yet.
+func (s *Supervisor) getEffectiveConfig() *protobufs.EffectiveConfig {
 	if !s.config.Capabilities.ReportsEffectiveConfig {
 		return nil
 	}
 
-	if cfg, ok := s.effectiveConfig.Load().(*protobufs.EffectiveConfig); ok && cfg != nil {
-		return cfg
-	}
-
-	// Fallback: construct a single-file EffectiveConfig from the merged config
-	// (used when the agent has not yet reported its effective config).
-	cfgState, ok := s.cfgState.Load().(*configState)
-	if !ok {
-		return nil
-	}
-
-	return &protobufs.EffectiveConfig{
-		ConfigMap: &protobufs.AgentConfigMap{
-			ConfigMap: map[string]*protobufs.AgentConfigObject{
-				"": {Body: []byte(cfgState.mergedConfig)},
-			},
-		},
-	}
+	cfg, _ := s.effectiveConfig.Load().(*protobufs.EffectiveConfig)
+	return cfg
 }
 
 // ownTelemetryConfig returns the Agent config section for the own telemetry
