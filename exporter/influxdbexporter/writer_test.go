@@ -5,6 +5,7 @@ package influxdbexporter
 
 import (
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confighttp"
+	"go.uber.org/zap/zaptest"
 )
 
 func Test_influxHTTPWriterBatch_optimizeTags(t *testing.T) {
@@ -185,6 +187,130 @@ func Test_influxHTTPWriterBatch_EnqueuePoint_emptyTagValue(t *testing.T) {
 
 	if assert.NotNil(t, recordedRequest) {
 		assert.Equal(t, "m,k=v f=1i 1000000002000", strings.TrimSpace(string(recordedRequestBody)))
+	}
+}
+
+func Test_influxHTTPWriterBatch_EnqueuePoint_invalidPoint(t *testing.T) {
+	validTags := map[string]string{"k": "v"}
+	validFields := map[string]any{"f": int64(1)}
+
+	for _, testCase := range []struct {
+		name        string
+		measurement string
+		tags        map[string]string
+		fields      map[string]any
+		ts          time.Time
+	}{
+		{
+			name:        "measurement ends with backslash",
+			measurement: "invalid\\",
+			tags:        validTags,
+			fields:      validFields,
+			ts:          time.Unix(2, 0),
+		},
+		{
+			name:        "tag key ends with backslash",
+			measurement: "invalid",
+			tags:        map[string]string{"k\\": "v"},
+			fields:      validFields,
+			ts:          time.Unix(2, 0),
+		},
+		{
+			name:        "tag value ends with backslash",
+			measurement: "invalid",
+			tags:        map[string]string{"k": "C:\\tmp\\"},
+			fields:      validFields,
+			ts:          time.Unix(2, 0),
+		},
+		{
+			name:        "tag value contains control character",
+			measurement: "invalid",
+			tags:        map[string]string{"k": "v\x01"},
+			fields:      validFields,
+			ts:          time.Unix(2, 0),
+		},
+		{
+			name:        "tag value is not valid UTF-8",
+			measurement: "invalid",
+			tags:        map[string]string{"k": "v\xff"},
+			fields:      validFields,
+			ts:          time.Unix(2, 0),
+		},
+		{
+			name:        "field key ends with backslash",
+			measurement: "invalid",
+			tags:        validTags,
+			fields:      map[string]any{"f\\": int64(1)},
+			ts:          time.Unix(2, 0),
+		},
+		{
+			name:        "no fields",
+			measurement: "invalid",
+			tags:        validTags,
+			fields:      map[string]any{},
+			ts:          time.Unix(2, 0),
+		},
+		{
+			name:        "no valid fields",
+			measurement: "invalid",
+			tags:        validTags,
+			fields:      map[string]any{"f": math.NaN()},
+			ts:          time.Unix(2, 0),
+		},
+		{
+			name:        "timestamp out of range",
+			measurement: "invalid",
+			tags:        validTags,
+			fields:      validFields,
+			ts:          time.Date(3000, time.January, 1, 0, 0, 0, 0, time.UTC),
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			var recordedRequestBodies []string
+			noopHTTPServer := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				recordedRequestBodies = append(recordedRequestBodies, string(body))
+			}))
+			t.Cleanup(noopHTTPServer.Close)
+
+			clientConfig := confighttp.NewDefaultClientConfig()
+			clientConfig.Endpoint = noopHTTPServer.URL
+
+			influxWriter, err := newInfluxHTTPWriter(
+				newZapInfluxLogger(zaptest.NewLogger(t)),
+				&Config{
+					ClientConfig:    clientConfig,
+					PayloadMaxLines: 10_000,
+					PayloadMaxBytes: 10_000_000,
+				},
+				componenttest.NewNopTelemetrySettings(),
+			)
+			require.NoError(t, err)
+			influxWriter.httpClient = noopHTTPServer.Client()
+
+			// A batch with only an invalid point has nothing to write.
+			influxWriterBatch := influxWriter.NewBatch()
+			err = influxWriterBatch.EnqueuePoint(t.Context(), testCase.measurement, testCase.tags, testCase.fields, testCase.ts, common.InfluxMetricValueTypeUntyped)
+			require.NoError(t, err)
+			err = influxWriterBatch.WriteBatch(t.Context())
+			require.NoError(t, err)
+			assert.Empty(t, recordedRequestBodies)
+
+			// An invalid point must not affect the points enqueued before and after it.
+			influxWriterBatch = influxWriter.NewBatch()
+			err = influxWriterBatch.EnqueuePoint(t.Context(), "before", validTags, validFields, time.Unix(1, 0), common.InfluxMetricValueTypeUntyped)
+			require.NoError(t, err)
+			err = influxWriterBatch.EnqueuePoint(t.Context(), testCase.measurement, testCase.tags, testCase.fields, testCase.ts, common.InfluxMetricValueTypeUntyped)
+			require.NoError(t, err)
+			err = influxWriterBatch.EnqueuePoint(t.Context(), "after", validTags, validFields, time.Unix(3, 0), common.InfluxMetricValueTypeUntyped)
+			require.NoError(t, err)
+			err = influxWriterBatch.WriteBatch(t.Context())
+			require.NoError(t, err)
+
+			if assert.Len(t, recordedRequestBodies, 1) {
+				assert.Equal(t, "before,k=v f=1i 1000000000\nafter,k=v f=1i 3000000000\n", recordedRequestBodies[0])
+			}
+		})
 	}
 }
 

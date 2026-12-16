@@ -1749,14 +1749,28 @@ func (s *Supervisor) loadLastReceivedOwnTelemetryConfig() {
 		if err != nil {
 			s.telemetrySettings.Logger.Error("Cannot parse last received own telemetry config", zap.Error(err))
 		} else {
+			if !s.config.Capabilities.ReportsOwnMetrics {
+				set.OwnMetrics = nil
+			}
+			if !s.config.Capabilities.ReportsOwnTraces {
+				set.OwnTraces = nil
+			}
+			if !s.config.Capabilities.ReportsOwnLogs {
+				set.OwnLogs = nil
+			}
 			s.setupOwnTelemetry(s.runCtx, set)
 		}
 	}
 }
 
 // createEffectiveConfigMsg create an EffectiveConfig with the content of the
-// current effective config.
+// current effective config. It returns nil when the ReportsEffectiveConfig
+// capability is disabled.
 func (s *Supervisor) createEffectiveConfigMsg() *protobufs.EffectiveConfig {
+	if !s.config.Capabilities.ReportsEffectiveConfig {
+		return nil
+	}
+
 	if cfg, ok := s.effectiveConfig.Load().(*protobufs.EffectiveConfig); ok && cfg != nil {
 		return cfg
 	}
