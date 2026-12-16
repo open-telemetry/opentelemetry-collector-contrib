@@ -16,7 +16,7 @@ require (
 	go.opentelemetry.io/collector/extension/xextension v0.167.1-0.20261210221126-e13c5f55ef80
 	go.uber.org/goleak v1.3.0
 	golang.org/x/oauth2 v0.38.0
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 )
 
 require (

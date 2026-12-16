@@ -512,7 +512,7 @@ receiver/activedirectoryinvreceiver/                                 @open-telem
 receiver/activedirectoryinvreceiver/go.*                             @open-telemetry/collector-contrib-approvers
 receiver/aerospikereceiver/                                          @open-telemetry/collector-contrib-approvers @antonblock
 receiver/aerospikereceiver/go.*                                      @open-telemetry/collector-contrib-approvers
-receiver/apachereceiver/                                             @open-telemetry/collector-contrib-approvers @colelaven @ishleenk17
+receiver/apachereceiver/                                             @open-telemetry/collector-contrib-approvers @ishleenk17 @dyl10s
 receiver/apachereceiver/go.*                                         @open-telemetry/collector-contrib-approvers
 receiver/apachesparkreceiver/                                        @open-telemetry/collector-contrib-approvers @Caleb-Hurshman @mrsillydog
 receiver/apachesparkreceiver/go.*                                    @open-telemetry/collector-contrib-approvers
@@ -664,7 +664,7 @@ receiver/natsreceiver/                                               @open-telem
 receiver/natsreceiver/go.*                                           @open-telemetry/collector-contrib-approvers
 receiver/netflowreceiver/                                            @open-telemetry/collector-contrib-approvers @evan-bradley @dlopes7
 receiver/netflowreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
-receiver/nginxreceiver/                                              @open-telemetry/collector-contrib-approvers @colelaven @ishleenk17
+receiver/nginxreceiver/                                              @open-telemetry/collector-contrib-approvers @ishleenk17 @dyl10s
 receiver/nginxreceiver/go.*                                          @open-telemetry/collector-contrib-approvers
 receiver/nsxtreceiver/                                               @open-telemetry/collector-contrib-approvers @dashpole @schmikei
 receiver/nsxtreceiver/go.*                                           @open-telemetry/collector-contrib-approvers

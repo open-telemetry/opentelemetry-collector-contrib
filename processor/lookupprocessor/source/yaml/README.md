@@ -71,7 +71,7 @@ processors:
 
 ## Benchmarks
 
-Run with `go test -run='^$' -bench=BenchmarkYAMLSourceLookup$ -count=10 ./internal/source/yaml/`
+Run with `go test -run='^$' -bench=BenchmarkYAMLSourceLookup$ -count=10 ./source/yaml/`
 and summarize with [benchstat](https://pkg.go.dev/golang.org/x/perf/cmd/benchstat).
 
 Each iteration runs a batch of lookups. Per-lookup cost (median of 10 runs ± 95% confidence

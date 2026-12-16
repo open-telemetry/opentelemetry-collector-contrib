@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"hash/maphash"
 	"net/http"
 	"os"
 	"strings"
@@ -56,10 +56,51 @@ var (
 
 type htpasswdMatcher struct {
 	htp *htpasswd.File
+	// users and seed are used to check the password of an unknown username
+	// against a known one, so that rejecting it takes as long as a known username.
+	users []string
+	seed  maphash.Seed
+}
+
+func newHtpasswdMatcher(content string) (*htpasswdMatcher, error) {
+	content = htpasswdEntries(content)
+	htp, err := htpasswd.NewFromReader(strings.NewReader(content), htpasswd.DefaultSystems, nil)
+	if err != nil {
+		return nil, err
+	}
+	m := &htpasswdMatcher{htp: htp, seed: maphash.MakeSeed()}
+	for line := range strings.Lines(content) {
+		if username, _, ok := strings.Cut(strings.TrimSpace(line), ":"); ok && htp.Exists(username) {
+			m.users = append(m.users, username)
+		}
+	}
+	return m, nil
+}
+
+// htpasswdEntries returns content without its comment lines. As in Apache
+// httpd, a line whose first non-whitespace character is '#' is a comment. The
+// htpasswd library has no comment syntax of its own. A UTF-8 byte order mark
+// at the start of a line is ignored.
+func htpasswdEntries(content string) string {
+	var entries strings.Builder
+	for line := range strings.Lines(content) {
+		line = strings.TrimPrefix(line, "\ufeff")
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		entries.WriteString(line)
+	}
+	return entries.String()
 }
 
 func (m *htpasswdMatcher) verify(username, password string) bool {
-	return m.htp.Match(username, password)
+	if len(m.users) == 0 || m.htp.Exists(username) {
+		return m.htp.Match(username, password)
+	}
+	// Match does not check the password of an unknown username, so check it
+	// against a known one, chosen by username, and reject it either way.
+	_ = m.htp.Match(m.users[maphash.String(m.seed, username)%uint64(len(m.users))], password)
+	return false
 }
 
 type basicAuthServer struct {
@@ -98,29 +139,22 @@ func (ba *basicAuthServer) Start(ctx context.Context, host component.Host) error
 		return nil
 	}
 
-	var rs []io.Reader
-
+	// The inline content is read last, so that it overrides the file.
+	content := string(ba.htpasswd.Inline)
 	if ba.htpasswd.File != "" {
-		f, err := os.Open(ba.htpasswd.File)
+		file, err := os.ReadFile(ba.htpasswd.File)
 		if err != nil {
 			return fmt.Errorf("open htpasswd file: %w", err)
 		}
-		defer f.Close()
-
-		rs = append(rs, f, strings.NewReader("\n"))
+		content = string(file) + "\n" + content
 	}
 
-	// Ensure that the inline content is read the last.
-	// This way the inline content will override the content from file.
-	rs = append(rs, strings.NewReader(string(ba.htpasswd.Inline)))
-
-	mr := io.MultiReader(rs...)
-	htp, err := htpasswd.NewFromReader(mr, htpasswd.DefaultSystems, nil)
+	m, err := newHtpasswdMatcher(content)
 	if err != nil {
 		return fmt.Errorf("read htpasswd content: %w", err)
 	}
 
-	ba.matcher.Store(&htpasswdMatcher{htp: htp})
+	ba.matcher.Store(m)
 	return nil
 }
 
@@ -144,11 +178,11 @@ func (ba *basicAuthServer) Dependencies() []component.ID {
 }
 
 func (ba *basicAuthServer) updateHtpasswd(raw string) error {
-	htp, err := htpasswd.NewFromReader(strings.NewReader(raw), htpasswd.DefaultSystems, nil)
+	m, err := newHtpasswdMatcher(raw)
 	if err != nil {
 		return err
 	}
-	ba.matcher.Store(&htpasswdMatcher{htp: htp})
+	ba.matcher.Store(m)
 	return nil
 }
 
