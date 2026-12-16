@@ -25,7 +25,7 @@ var ExporterPrometheusremotewritexporterEnableMultipleWorkersFeatureGate = featu
 var ExporterPrometheusremotewritexporterRetryOn429FeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"exporter.prometheusremotewritexporter.RetryOn429",
 	featuregate.StageAlpha,
-	featuregate.WithRegisterDescription("When enabled, the Prometheus remote write exporter will retry 429 http status code. Requires exporter.prometheusremotewritexporter.metrics.RetryOn429 to be enabled."),
+	featuregate.WithRegisterDescription("When enabled, the Prometheus remote write exporter will retry 429 http status code."),
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/31924"),
 	featuregate.WithRegisterFromVersion("v0.101.0"),
 )
