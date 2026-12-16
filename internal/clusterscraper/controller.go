@@ -26,9 +26,6 @@ import (
 // a cluster and runs one scraperhelper metrics controller per member, each on
 // its own schedule and connections. Every member reports under the receiver's
 // ID, so the collector's own receiver telemetry adds up across members.
-//
-// When cfg.Timeout is 0, each member's scrapes get a deadline equal to
-// cfg.CollectionInterval (see memberControllerConfig).
 func NewMetricsController(cfg *scraperhelper.ControllerConfig, set receiver.Settings, next consumer.Metrics, s Settings[scraper.Metrics]) (receiver.Metrics, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
@@ -119,10 +116,13 @@ func NewLogsController(cfg *scraperhelper.ControllerConfig, set receiver.Setting
 // A scrape without a deadline can block forever on a member that accepted the
 // connection but stopped answering, and the member's next scrape does not start
 // until the blocked one returns. So when no timeout is set, a member's scrape is
-// bounded by the collection interval. An explicit timeout is kept as is.
+// bounded by the collection interval. A negative timeout counts as not set:
+// config validation rejects one, but a receiver can build its config in code,
+// and scraperhelper would then apply no deadline at all. A positive timeout is
+// kept as is.
 func memberControllerConfig(cfg *scraperhelper.ControllerConfig) *scraperhelper.ControllerConfig {
 	memberCfg := *cfg
-	if memberCfg.Timeout == 0 {
+	if memberCfg.Timeout <= 0 {
 		memberCfg.Timeout = memberCfg.CollectionInterval
 	}
 	return &memberCfg

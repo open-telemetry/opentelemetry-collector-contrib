@@ -381,6 +381,10 @@ func TestMemberControllerConfigBoundsScrapes(t *testing.T) {
 	assert.Equal(t, 30*time.Second, got.Timeout, "no timeout set: a member scrape is bounded by the collection interval")
 	assert.Zero(t, cfg.Timeout, "the receiver's own config is not changed")
 
+	cfg.Timeout = -1
+	assert.Equal(t, 30*time.Second, memberControllerConfig(&cfg).Timeout,
+		"a negative timeout counts as not set, rather than leaving member scrapes without a deadline")
+
 	cfg.Timeout = 5 * time.Second
 	assert.Equal(t, 5*time.Second, memberControllerConfig(&cfg).Timeout, "an explicit timeout is kept")
 }
