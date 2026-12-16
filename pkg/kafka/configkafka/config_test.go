@@ -453,29 +453,25 @@ func TestPasswordsAreMasked(t *testing.T) {
 	tests := []struct {
 		name string
 		cfg  any
-		key  string
 	}{
 		{
 			name: "plain_text",
 			cfg:  &PlainTextConfig{Username: "user", Password: "s3cret"},
-			key:  "password",
 		},
 		{
 			name: "sasl",
 			cfg:  &SASLConfig{Username: "user", Password: "s3cret", Mechanism: "SCRAM-SHA-256"},
-			key:  "password",
 		},
 		{
 			name: "kerberos",
 			cfg:  &KerberosConfig{Username: "user", Password: "s3cret"},
-			key:  "password",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			conf := confmap.New()
 			require.NoError(t, conf.Marshal(tt.cfg))
-			require.Equal(t, "[REDACTED]", conf.Get(tt.key))
+			require.Equal(t, "[REDACTED]", conf.Get("password"))
 		})
 	}
 }
