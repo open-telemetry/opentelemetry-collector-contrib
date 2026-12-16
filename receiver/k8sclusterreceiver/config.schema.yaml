@@ -15,13 +15,8 @@ properties:
     description: Whether OpenShift support should be enabled or not.
     type: string
   emit_stale_markers:
-    description: EmitStaleMarkers makes the receiver send a data point with the NoRecordedValue
-      flag for every series that it sent in the previous collection and does not send
-      any more. Without it the series of a deleted object, or of one whose resource
-      attributes change such as a pod that gets scheduled on a node, stay alive on
-      the backend until its lookback window runs out, and are counted along with the
-      series that replaces them. Not every exporter understands the flag, so it is
-      off by default.
+    description: EmitStaleMarkers marks the series that were sent in the previous
+      collection and are not any more as stale.
     type: boolean
   k8s_leader_elector:
     description: K8sLeaderElector defines the reference to the k8s leader elector
