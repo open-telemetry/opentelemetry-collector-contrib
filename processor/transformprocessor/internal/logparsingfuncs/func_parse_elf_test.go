@@ -5,13 +5,13 @@ package logparsingfuncs
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottllog"
@@ -21,9 +21,9 @@ func Test_parseELF(t *testing.T) {
 	tests := []struct {
 		name        string
 		target      ottl.StringGetter[*ottllog.TransformContext]
+		maxFields   int
 		expected    map[string]any
 		errContains string
-		wantWarns   []string
 	}{
 		{
 			name: "basic W3C ELF block",
@@ -70,23 +70,22 @@ func Test_parseELF(t *testing.T) {
 			},
 		},
 		{
-			name: "missing values filled with dash",
+			name: "data line with fewer values than fields",
 			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
 				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
 					return "#Version: 1.0\n#Fields: a b c d\nval1 val2", nil
 				},
 			},
-			expected: map[string]any{
-				"elf.version": "1.0",
-				"elf.fields":  []any{"a", "b", "c", "d"},
-				"elf.entries": []any{
-					map[string]any{"a": "val1", "b": "val2", "c": "-", "d": "-"},
+			errContains: "data line has 2 values but #Fields declares 4 fields",
+		},
+		{
+			name: "short data line after a valid one",
+			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
+				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+					return "#Version: 1.0\n#Fields: a b\nval1 val2\nval3", nil
 				},
 			},
-			wantWarns: []string{
-				"ELF data line has fewer values than fields; substituting '-'",
-				"ELF data line has fewer values than fields; substituting '-'",
-			},
+			errContains: "data line has 1 values but #Fields declares 2 fields",
 		},
 		{
 			name: "quoted field values",
@@ -265,29 +264,102 @@ func Test_parseELF(t *testing.T) {
 			},
 		},
 		{
-			name: "extra values beyond field count are dropped",
+			name: "data line with more values than fields",
 			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
 				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
 					return "#Version: 1.0\n#Fields: a b\nval1 val2 val3 val4", nil
 				},
 			},
-			expected: map[string]any{
-				"elf.version": "1.0",
-				"elf.fields":  []any{"a", "b"},
-				"elf.entries": []any{
-					map[string]any{"a": "val1", "b": "val2"},
+			errContains: "data line has 4 values but #Fields declares 2 fields",
+		},
+		{
+			name: "#Fields at the default maximum",
+			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
+				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+					return "#Version: 1.0\n#Fields: " + elfFieldNames(defaultELFMaxFields), nil
 				},
 			},
-			wantWarns: []string{
-				"ELF data line has more values than fields; dropping extra values",
+			expected: map[string]any{
+				"elf.version": "1.0",
+				"elf.fields":  elfFieldNamesAny(defaultELFMaxFields),
+				"elf.entries": []any{},
+			},
+		},
+		{
+			name: "#Fields above the default maximum",
+			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
+				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+					return "#Version: 1.0\n#Fields: " + elfFieldNames(defaultELFMaxFields+1) + "\nv", nil
+				},
+			},
+			errContains: "#Fields directive declares 1025 fields, exceeding the maximum of 1024",
+		},
+		{
+			name:      "#Fields above a custom maximum",
+			maxFields: 2,
+			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
+				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+					return "#Version: 1.0\n#Fields: a b\n1 2\n#Fields: a b c\n1 2 3", nil
+				},
+			},
+			errContains: "#Fields directive declares 3 fields, exceeding the maximum of 2",
+		},
+		{
+			name: "#Fields name at the maximum length",
+			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
+				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+					return "#Version: 1.0\n#Fields: a " + strings.Repeat("x", maxELFFieldNameLength) + "\n1 2", nil
+				},
+			},
+			expected: map[string]any{
+				"elf.version": "1.0",
+				"elf.fields":  []any{"a", strings.Repeat("x", maxELFFieldNameLength)},
+				"elf.entries": []any{
+					map[string]any{"a": "1", strings.Repeat("x", maxELFFieldNameLength): "2"},
+				},
+			},
+		},
+		{
+			name: "#Fields name above the maximum length",
+			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
+				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+					return "#Version: 1.0\n#Fields: a " + strings.Repeat("x", maxELFFieldNameLength+1) + "\n1 2", nil
+				},
+			},
+			errContains: "#Fields name at position 1 is 257 bytes, exceeding the maximum of 256",
+		},
+		{
+			name: "long #Fields name in a later directive",
+			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
+				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+					return "#Version: 1.0\n#Fields: a\n1\n#Fields: " + strings.Repeat("y", 1000) + "\n2", nil
+				},
+			},
+			errContains: "#Fields name at position 0 is 1000 bytes, exceeding the maximum of 256",
+		},
+		{
+			name:      "custom maximum raised above the default",
+			maxFields: defaultELFMaxFields + 1,
+			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
+				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+					return "#Version: 1.0\n#Fields: " + elfFieldNames(defaultELFMaxFields+1), nil
+				},
+			},
+			expected: map[string]any{
+				"elf.version": "1.0",
+				"elf.fields":  elfFieldNamesAny(defaultELFMaxFields + 1),
+				"elf.entries": []any{},
 			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			core, observedLogs := observer.New(zap.WarnLevel)
-			exprFunc := parseELF(tt.target, zap.New(core))
+			maxFields := tt.maxFields
+			if maxFields == 0 {
+				maxFields = defaultELFMaxFields
+			}
+			exprFunc := parseELF(tt.target, maxFields)
 			result, err := exprFunc(t.Context(), &ottllog.TransformContext{})
 			if tt.errContains != "" {
 				require.ErrorContains(t, err, tt.errContains)
@@ -295,17 +367,29 @@ func Test_parseELF(t *testing.T) {
 			}
 			require.NoError(t, err)
 
-			var gotWarns []string
-			for _, entry := range observedLogs.All() {
-				gotWarns = append(gotWarns, entry.Message)
-			}
-			assert.Equal(t, tt.wantWarns, gotWarns)
-
 			m, ok := result.(pcommon.Map)
 			require.True(t, ok, "result must be pcommon.Map")
 			assertELFMapEqual(t, tt.expected, m)
 		})
 	}
+}
+
+// elfFieldNames returns n space-separated field names for a #Fields directive.
+func elfFieldNames(n int) string {
+	names := make([]string, n)
+	for i := range names {
+		names[i] = "f" + strconv.Itoa(i)
+	}
+	return strings.Join(names, " ")
+}
+
+// elfFieldNamesAny returns the names elfFieldNames(n) produces, as an expected slice.
+func elfFieldNamesAny(n int) []any {
+	names := make([]any, n)
+	for i := range names {
+		names[i] = "f" + strconv.Itoa(i)
+	}
+	return names
 }
 
 // assertELFMapEqual compares a pcommon.Map against an expected map[string]any,
@@ -459,6 +543,62 @@ func Test_NewParseELFFactory(t *testing.T) {
 	assert.Equal(t, "ParseELF", factory.Name())
 }
 
+func Test_createParseELFFunction(t *testing.T) {
+	target := ottl.StandardStringGetter[*ottllog.TransformContext]{
+		Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+			return "#Version: 1.0\n#Fields: a b c\n1 2 3", nil
+		},
+	}
+	tests := []struct {
+		name        string
+		maxFields   ottl.Optional[int64]
+		errContains string
+		parseErr    string
+	}{
+		{
+			name: "default max fields",
+		},
+		{
+			name:      "custom max fields",
+			maxFields: ottl.NewTestingOptional[int64](3),
+		},
+		{
+			name:      "custom max fields below field count",
+			maxFields: ottl.NewTestingOptional[int64](2),
+			parseErr:  "exceeding the maximum of 2",
+		},
+		{
+			name:        "zero max fields",
+			maxFields:   ottl.NewTestingOptional[int64](0),
+			errContains: "invalid max_fields 0",
+		},
+		{
+			name:        "negative max fields",
+			maxFields:   ottl.NewTestingOptional[int64](-1),
+			errContains: "invalid max_fields -1",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			exprFunc, err := createParseELFFunction(ottl.FunctionContext{}, &parseELFArguments{
+				Target:    target,
+				MaxFields: tt.maxFields,
+			})
+			if tt.errContains != "" {
+				require.ErrorContains(t, err, tt.errContains)
+				return
+			}
+			require.NoError(t, err)
+			_, err = exprFunc(t.Context(), &ottllog.TransformContext{})
+			if tt.parseErr != "" {
+				require.ErrorContains(t, err, tt.parseErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 // benchELFMessage is a representative IIS W3C extended log block: full header
 // directives followed by ten data lines of nine fields each, including a
 // quoted User-Agent value with spaces and dash placeholders.
@@ -485,7 +625,7 @@ func BenchmarkParseELF(b *testing.B) {
 		Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
 			return benchELFMessage, nil
 		},
-	}, zap.NewNop())
+	}, defaultELFMaxFields)
 
 	for b.Loop() {
 		_, err := exprFunc(ctx, &ottllog.TransformContext{})
