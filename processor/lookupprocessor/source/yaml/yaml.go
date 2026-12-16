@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package yaml provides a YAML file-based lookup source.
-package yaml // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/yaml"
+package yaml // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/yaml"
 
 import (
 	"context"
