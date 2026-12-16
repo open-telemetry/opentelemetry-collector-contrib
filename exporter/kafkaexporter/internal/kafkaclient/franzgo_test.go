@@ -190,9 +190,65 @@ func TestExportData_MessageTooLarge(t *testing.T) {
 	assert.Equal(t, len(largeValue), msgTooLarge.RecordBytes)
 	assert.Equal(t, maxMessageBytes, msgTooLarge.MaxMessageBytes)
 
+	var failedErr *FailedRecordsError
+	require.ErrorAs(t, err, &failedErr)
+	assert.Empty(t, failedErr.Records)
+	assert.Equal(t, 1, failedErr.Dropped)
+
 	// Verify sizes appear in the error string for pipeline-level visibility.
 	assert.Contains(t, err.Error(), "record size")
 	assert.Contains(t, err.Error(), "exceeds max")
+}
+
+func TestExportData_FailedRecords(t *testing.T) {
+	const (
+		topic           = "test-topic"
+		missingTopic    = "missing-topic"
+		maxMessageBytes = 512
+	)
+	cluster, err := kfake.NewCluster(kfake.SeedTopics(1, topic))
+	require.NoError(t, err)
+	t.Cleanup(cluster.Close)
+
+	client, err := kgo.NewClient(
+		kgo.SeedBrokers(cluster.ListenAddrs()...),
+		kgo.ProducerBatchMaxBytes(int32(maxMessageBytes)),
+		kgo.UnknownTopicRetries(0),
+	)
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	producer := NewFranzSyncProducer(client, nil, nil, maxMessageBytes, nil)
+
+	t.Run("only_retriable_failures_are_returned", func(t *testing.T) {
+		produced := &kgo.Record{Topic: topic, Value: []byte("ok")}
+		failed1 := &kgo.Record{Topic: missingTopic, Value: []byte("missing-1")}
+		failed2 := &kgo.Record{Topic: missingTopic, Value: []byte("missing-2")}
+
+		err := producer.ExportData(t.Context(), []*kgo.Record{failed1, produced, failed2})
+		require.ErrorIs(t, err, kerr.UnknownTopicOrPartition)
+		assert.False(t, consumererror.IsPermanent(err))
+
+		var failedErr *FailedRecordsError
+		require.ErrorAs(t, err, &failedErr)
+		assert.Equal(t, []*kgo.Record{failed1, failed2}, failedErr.Records)
+		assert.Zero(t, failedErr.Dropped)
+	})
+
+	t.Run("permanent_failures_do_not_stop_retriable_ones_from_being_retried", func(t *testing.T) {
+		tooLarge := &kgo.Record{Topic: topic, Value: []byte(strings.Repeat("x", maxMessageBytes*2))}
+		failed := &kgo.Record{Topic: missingTopic, Value: []byte("missing")}
+
+		err := producer.ExportData(t.Context(), []*kgo.Record{tooLarge, failed})
+		require.ErrorIs(t, err, kerr.MessageTooLarge)
+		require.ErrorIs(t, err, kerr.UnknownTopicOrPartition)
+		assert.False(t, consumererror.IsPermanent(err))
+
+		var failedErr *FailedRecordsError
+		require.ErrorAs(t, err, &failedErr)
+		assert.Equal(t, []*kgo.Record{failed}, failedErr.Records)
+		assert.Equal(t, 1, failedErr.Dropped)
+	})
 }
 
 func TestPlannedPartitionContext(t *testing.T) {

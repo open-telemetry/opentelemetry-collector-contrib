@@ -14,6 +14,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exporterhelper/xexporterhelper"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/kafkaclient"
 )
 
 func rec(key, value []byte, headers ...kgo.RecordHeader) *kgo.Record {
@@ -63,6 +65,27 @@ func TestRecordsAccessor(t *testing.T) {
 func TestOnErrorReturnsSelf(t *testing.T) {
 	r := New([]*kgo.Record{rec(nil, []byte("v"))})
 	assert.Same(t, r, r.OnError(errors.New("anything")))
+}
+
+func TestOnError(t *testing.T) {
+	records := []*kgo.Record{rec(nil, []byte("a")), rec(nil, []byte("bb")), rec(nil, []byte("ccc"))}
+	r := New(records)
+
+	t.Run("keeps_only_failed_records", func(t *testing.T) {
+		err := fmt.Errorf("export failed: %w", &kafkaclient.FailedRecordsError{
+			Records: []*kgo.Record{records[1]},
+			Err:     errors.New("not leader for partition"),
+		})
+		got, ok := r.OnError(err).(*Request)
+		require.True(t, ok)
+		assert.Equal(t, []*kgo.Record{records[1]}, got.Records())
+		assert.Equal(t, 2, got.BytesSize())
+	})
+
+	t.Run("returns_self_when_all_records_failed", func(t *testing.T) {
+		err := &kafkaclient.FailedRecordsError{Records: records, Err: errors.New("timed out")}
+		assert.Same(t, r, r.OnError(err))
+	})
 }
 
 func TestMergeSplit_NoSplit(t *testing.T) {

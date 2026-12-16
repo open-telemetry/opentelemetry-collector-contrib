@@ -36,6 +36,11 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/kafka/topic"
 )
 
+// franz-go fails a record once it has been retried this many times, which
+// hands retrying over to the exporterhelper retry sender. When it does, it
+// also fails every record buffered after it for the same partition.
+const recordRetries = 1
+
 type messenger[T any] interface {
 	// partitionData returns an iterator that yields key-value pairs
 	// where the key is the partition key, and the value is the pdata
@@ -142,6 +147,7 @@ func (e *kafkaExporter[T]) Start(ctx context.Context, host component.Host) (err 
 		kgo.WithContext(clientCtx),
 		kgo.WithHooks(kafkaclient.NewFranzProducerMetrics(tb), kafkaclient.NewStatusReporter(host)),
 		kgo.RecordPartitioner(partitioner),
+		kgo.RecordRetries(recordRetries),
 	)
 	if err != nil {
 		clientCancel()
@@ -191,10 +197,7 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 	}
 	err := e.producer.ExportData(ctx, buf.pointers)
 	if err != nil {
-		e.logger.Error("kafka records export failed",
-			zap.Int("records", len(buf.pointers)),
-			zap.Error(err),
-		)
+		logExportFailure(e.logger, len(buf.pointers), err)
 		if msgTooLarge, ok := errors.AsType[*kafkaclient.MessageTooLargeError](err); ok {
 			e.logger.Error("kafka record exceeds max message size",
 				zap.Int("actual_message_bytes", msgTooLarge.RecordBytes),
@@ -210,6 +213,17 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 		)
 	}
 	return nil
+}
+
+func logExportFailure(logger *zap.Logger, records int, err error) {
+	fields := []zap.Field{zap.Int("records", records)}
+	if failed, ok := errors.AsType[*kafkaclient.FailedRecordsError](err); ok {
+		fields = append(fields,
+			zap.Int("retriable_failed_records", len(failed.Records)),
+			zap.Int("permanent_failed_records", failed.Dropped),
+		)
+	}
+	logger.Error("kafka records export failed", append(fields, zap.Error(err))...)
 }
 
 func (e *kafkaExporter[T]) convertData(ctx context.Context, data T, yield func(kgo.Record)) error {
