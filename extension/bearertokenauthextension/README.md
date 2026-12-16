@@ -24,9 +24,9 @@ The authenticator type has to be set to `bearertokenauth`.
 
 - `scheme`: Specifies the auth scheme name. Defaults to "Bearer". Optional.
 
-- `token`: Static authorization token that needs to be sent on every gRPC client call as metadata.
+- `token`: Static authorization token that needs to be sent on every gRPC client call as metadata. Like each entry in `tokens`, the whole value is the token. Leading and trailing whitespace is removed.
 
-- `tokens`: A list of static authorization tokens, one of which needs to be sent on every gRPC client call as metadata.
+- `tokens`: A list of static authorization tokens, one of which needs to be sent on every gRPC client call as metadata. Leading and trailing whitespace is removed from each entry, and blank entries are ignored.
 
 - `filename`: Name of file that contains authorization tokens. For information on the expected format of the file, see [Token File Format](#token-file-format).
 

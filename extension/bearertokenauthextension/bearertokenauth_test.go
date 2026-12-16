@@ -521,6 +521,127 @@ func TestBearerTokenFileWithComments(t *testing.T) {
 	assert.NoError(t, bauth.Shutdown(t.Context()))
 }
 
+// The token file format applies to the content of `filename` only: the whole
+// inline token is the credential, not its first whitespace-delimited word.
+func TestBearerInlineTokenIsNotParsedAsTokenFile(t *testing.T) {
+	tests := []struct {
+		name     string
+		scheme   string
+		token    string
+		accepted string
+		rejected []string
+	}{
+		{
+			name:     "header value as token with empty scheme",
+			scheme:   "",
+			token:    "Bearer 1234",
+			accepted: "Bearer 1234",
+			rejected: []string{"Bearer", "Bearer 12", "1234", ""},
+		},
+		{
+			name:     "token with spaces",
+			scheme:   "Bearer",
+			token:    "correct horse battery",
+			accepted: "Bearer correct horse battery",
+			rejected: []string{"Bearer correct", "Bearer correct horse", "Bearer"},
+		},
+		{
+			name:     "token starting with a number sign",
+			scheme:   "Bearer",
+			token:    "#1234 5678",
+			accepted: "Bearer #1234 5678",
+			rejected: []string{"Bearer #1234", "Bearer", "Bearer "},
+		},
+		{
+			name:     "surrounding whitespace is trimmed",
+			scheme:   "Bearer",
+			token:    " 1234\n",
+			accepted: "Bearer 1234",
+			rejected: []string{"Bearer", "Bearer "},
+		},
+		{
+			name:     "blank token with empty scheme",
+			scheme:   "",
+			token:    " \n",
+			rejected: []string{"", " ", " \n"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.Scheme = tt.scheme
+			cfg.BearerToken = configopaque.String(tt.token)
+
+			bauth := newBearerTokenAuth(cfg, zaptest.NewLogger(t))
+			require.NotNil(t, bauth)
+			require.NoError(t, bauth.Start(t.Context(), componenttest.NewNopHost()))
+
+			// The same value is sent as a client and expected as a server.
+			assert.Equal(t, tt.accepted, bauth.authorizationValue())
+			if tt.accepted != "" {
+				_, err := bauth.Authenticate(t.Context(), map[string][]string{"authorization": {tt.accepted}})
+				assert.NoError(t, err)
+			}
+			for _, value := range tt.rejected {
+				_, err := bauth.Authenticate(t.Context(), map[string][]string{"authorization": {value}})
+				assert.Error(t, err, "authenticated with %q", value)
+			}
+
+			assert.NoError(t, bauth.Shutdown(t.Context()))
+		})
+	}
+}
+
+func TestBearerTokensTrimmedAndBlankEntriesIgnored(t *testing.T) {
+	for _, scheme := range []string{"Bearer", ""} {
+		t.Run("scheme="+scheme, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.Scheme = scheme
+			cfg.Tokens = []configopaque.String{"", " \n", " token1\n", "token2"}
+
+			bauth := newBearerTokenAuth(cfg, zaptest.NewLogger(t))
+			require.NotNil(t, bauth)
+			require.NoError(t, bauth.Start(t.Context(), componenttest.NewNopHost()))
+
+			prefix := ""
+			if scheme != "" {
+				prefix = scheme + " "
+			}
+			// The first non-blank entry is sent as a client.
+			assert.Equal(t, prefix+"token1", bauth.authorizationValue())
+			for _, value := range []string{prefix + "token1", prefix + "token2"} {
+				_, err := bauth.Authenticate(t.Context(), map[string][]string{"authorization": {value}})
+				assert.NoError(t, err, "rejected %q", value)
+			}
+			for _, value := range []string{prefix, prefix + " \n", "", "Bearer "} {
+				_, err := bauth.Authenticate(t.Context(), map[string][]string{"authorization": {value}})
+				assert.Error(t, err, "authenticated with %q", value)
+			}
+
+			assert.NoError(t, bauth.Shutdown(t.Context()))
+		})
+	}
+}
+
+func TestBearerTokensAllBlank(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Tokens = []configopaque.String{"", " "}
+
+	bauth := newBearerTokenAuth(cfg, zaptest.NewLogger(t))
+	require.NotNil(t, bauth)
+	require.NoError(t, bauth.Start(t.Context(), componenttest.NewNopHost()))
+
+	assert.Empty(t, bauth.authorizationValue())
+	for _, value := range []string{"Bearer ", "Bearer", "Bearer  ", ""} {
+		_, err := bauth.Authenticate(t.Context(), map[string][]string{"authorization": {value}})
+		assert.Error(t, err, "authenticated with %q", value)
+	}
+	_, err := bauth.Token(t.Context())
+	assert.Error(t, err)
+
+	assert.NoError(t, bauth.Shutdown(t.Context()))
+}
+
 func TestBearerTokenAuthToken(t *testing.T) {
 	t.Run("inline token", func(t *testing.T) {
 		cfg := createDefaultConfig().(*Config)
