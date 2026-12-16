@@ -7,7 +7,7 @@ change_type: bug_fix
 component: receiver/azure_event_hub
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Skip setting `azure.resource.id`.
+note: ignore `azure.resource.id` when it occurs on Properties.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54214]
