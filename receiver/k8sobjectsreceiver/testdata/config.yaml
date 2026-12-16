@@ -85,3 +85,8 @@ k8s_objects/drop_managed_fields:
   objects:
     - name: pods
       mode: watch
+k8s_objects/watch_sync_period:
+  watch_sync_period: 6h
+  objects:
+    - name: pods
+      mode: watch

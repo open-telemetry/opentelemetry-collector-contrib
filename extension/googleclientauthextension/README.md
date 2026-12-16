@@ -53,3 +53,4 @@ The following optional config fields are available:
   - `id_token`: Google-signed [ID token](https://cloud.google.com/docs/authentication/token-types#id) will be generated.
 - `audience` - The audience claim used for generating ID token
 - `token_header` - Controls which HTTP header carries the token. Options: `authorization` (default) or `proxy-authorization` (for IAP-protected endpoints).
+- `universe_domain` - The default service domain for a given Cloud universe. If unspecified, falls back to the `GOOGLE_CLOUD_UNIVERSE_DOMAIN` environment variable, defaulting to `googleapis.com`. Validated against the universe domain of the detected credentials to prevent cross-universe credential mismatches.
