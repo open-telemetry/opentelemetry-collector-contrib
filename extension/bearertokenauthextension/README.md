@@ -36,7 +36,7 @@ The authenticator type has to be set to `bearertokenauth`.
   - `interval`: Interval between retry attempts (e.g., `1s`, `500ms`). Defaults to `0` seconds.
 - `wait_for_token_file`: (Optional) When true, startup blocks until the token file is read successfully (respecting `retry_on_failure`) instead of retrying in the background. If the file cannot be read within the retry budget, the collector fails to start. Requires `retry_on_failure.enabled` and `filename` to be set. Defaults to `false`.
 
-Either one of `token` or `filename` field is required. If both are specified, then the `token` field value is **ignored**. In any case, the value of the token will be prepended by `${scheme}` before being sent as a value of "authorization" key in the request header in case of HTTP and metadata in case of gRPC.
+One of the `token`, `tokens` or `filename` fields is required. `token` and `tokens` cannot be used together. If `filename` is specified together with `token` or `tokens`, then the `token` or `tokens` value is **ignored** and only the tokens in the file are used. In any case, the value of the token will be prepended by `${scheme}` before being sent as a value of "authorization" key in the request header in case of HTTP and metadata in case of gRPC.
 
 **Note**: bearertokenauth requires transport layer security enabled on the exporter.
 

@@ -85,9 +85,9 @@ func newBearerTokenAuth(cfg *Config, logger *zap.Logger) *bearerTokenAuth {
 
 	var inlineTokens []configopaque.String
 	switch {
-	case len(cfg.Tokens) > 0:
+	// currently we allow a user to set token or tokens together with filename, and document that the filename takes precedence
+	case len(cfg.Tokens) > 0 && cfg.Filename == "":
 		inlineTokens = cfg.Tokens
-	// currently we allow a user to set both a token and filename and document that the filename takes precedence
 	case cfg.BearerToken != "" && cfg.Filename == "":
 		inlineTokens = []configopaque.String{cfg.BearerToken}
 	}

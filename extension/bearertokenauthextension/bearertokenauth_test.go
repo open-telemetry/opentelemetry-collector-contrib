@@ -700,6 +700,39 @@ func TestBearerTokenAuthToken(t *testing.T) {
 	})
 }
 
+func TestBearerTokensIgnoredWhenFilenameIsSet(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "tokens")
+	require.NoError(t, os.WriteFile(filename, []byte("filetoken1\nfiletoken2\n"), 0o600))
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.Tokens = []configopaque.String{"ignoredtoken1", "ignoredtoken2"}
+	cfg.Filename = filename
+	require.NoError(t, cfg.Validate())
+
+	bauth := newBearerTokenAuth(cfg, zaptest.NewLogger(t))
+	require.NoError(t, bauth.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { assert.NoError(t, bauth.Shutdown(t.Context())) }()
+
+	authenticate := func(token string) error {
+		_, err := bauth.Authenticate(t.Context(), map[string][]string{"Authorization": {"Bearer " + token}})
+		return err
+	}
+
+	// Start reads the file asynchronously, so wait for the tokens to show up.
+	requireTokenEventually(t, bauth, "filetoken1")
+	assert.NoError(t, authenticate("filetoken1"))
+	assert.NoError(t, authenticate("filetoken2"))
+	assert.Error(t, authenticate("ignoredtoken1"))
+	assert.Error(t, authenticate("ignoredtoken2"))
+
+	// The file is watched, so a token removed from it is no longer accepted.
+	require.NoError(t, os.WriteFile(filename, []byte("filetoken2\n"), 0o600))
+	requireTokenEventually(t, bauth, "filetoken2")
+	assert.Error(t, authenticate("filetoken1"))
+	assert.NoError(t, authenticate("filetoken2"))
+	assert.Error(t, authenticate("ignoredtoken1"))
+}
+
 func requireTokenEventually(t *testing.T, bauth *bearerTokenAuth, expected string) {
 	t.Helper()
 	assert.EventuallyWithT(t, func(c *assert.CollectT) {
