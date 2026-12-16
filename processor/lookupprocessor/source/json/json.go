@@ -75,7 +75,11 @@ func convertNumbers(v any) (any, error) {
 		if i, err := val.Int64(); err == nil {
 			return i, nil
 		}
-		return val.Float64()
+		f, err := val.Float64()
+		if err == nil {
+			return f, nil
+		}
+		return nil, err
 	case map[string]any:
 		for k, elem := range val {
 			converted, err := convertNumbers(elem)
