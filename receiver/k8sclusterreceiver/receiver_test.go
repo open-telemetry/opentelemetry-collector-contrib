@@ -18,8 +18,10 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pipeline"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/receiver/receivertest"
 	corev1 "k8s.io/api/core/v1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -99,6 +101,110 @@ func TestReceiver(t *testing.T) {
 		"updated metrics not collected")
 
 	require.NoError(t, r.Shutdown(ctx))
+}
+
+// staleDataPoints returns the number of data points in md that are marked with the NoRecordedValue flag.
+func staleDataPoints(md pmetric.Metrics) int {
+	n := 0
+	rms := md.ResourceMetrics()
+	for i := range rms.Len() {
+		sms := rms.At(i).ScopeMetrics()
+		for j := range sms.Len() {
+			ms := sms.At(j).Metrics()
+			for k := range ms.Len() {
+				m := ms.At(k)
+				switch m.Type() {
+				case pmetric.MetricTypeGauge:
+					for d := range m.Gauge().DataPoints().Len() {
+						if m.Gauge().DataPoints().At(d).Flags().NoRecordedValue() {
+							n++
+						}
+					}
+				case pmetric.MetricTypeSum:
+					for d := range m.Sum().DataPoints().Len() {
+						if m.Sum().DataPoints().At(d).Flags().NoRecordedValue() {
+							n++
+						}
+					}
+				case pmetric.MetricTypeEmpty, pmetric.MetricTypeHistogram, pmetric.MetricTypeExponentialHistogram, pmetric.MetricTypeSummary:
+				}
+			}
+		}
+	}
+	return n
+}
+
+func TestReceiverEmitStaleMarkers(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		enabled     bool
+		expectStale bool
+	}{
+		{name: "enabled", enabled: true, expectStale: true},
+		{name: "disabled", enabled: false, expectStale: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := componenttest.NewTelemetry()
+			defer func() {
+				require.NoError(t, tt.Shutdown(t.Context()))
+			}()
+
+			client := newFakeClientWithAllResources()
+			sink := new(consumertest.MetricsSink)
+			r := setupReceiver(client, nil, sink, nil, 10*time.Second, tt, nil, component.MustNewID("foo"))
+			if tc.enabled {
+				// This is what newReceiver does when the setting is on, which TestNewReceiverEmitStaleMarkers checks.
+				r.dataCollector.EmitStaleMarkers()
+			}
+
+			createPods(t, client, 2, false)
+			require.NoError(t, r.Start(t.Context(), newNopHost()))
+
+			require.Eventually(t, func() bool {
+				return sink.DataPointCount() > 0
+			}, 10*time.Second, 100*time.Millisecond, "metrics not collected")
+			require.Zero(t, staleDataPoints(mergeMetrics(sink)), "nothing has ended yet")
+
+			// Delete both pods, so that nothing is left that could be mistaken for what ended.
+			deletePods(t, client, 2)
+
+			if tc.expectStale {
+				require.Eventually(t, func() bool {
+					return staleDataPoints(mergeMetrics(sink)) > 0
+				}, 10*time.Second, 100*time.Millisecond, "the deleted pod was not marked stale")
+			} else {
+				// Wait for a few collections after the deletion before concluding that there is none.
+				before := len(sink.AllMetrics())
+				require.Eventually(t, func() bool {
+					return len(sink.AllMetrics()) >= before+3
+				}, 10*time.Second, 100*time.Millisecond)
+				require.Zero(t, staleDataPoints(mergeMetrics(sink)), "stale markers were sent although the setting is off")
+			}
+
+			require.NoError(t, r.Shutdown(t.Context()))
+		})
+	}
+}
+
+// mergeMetrics returns everything that the sink received so far as one pmetric.Metrics.
+func mergeMetrics(sink *consumertest.MetricsSink) pmetric.Metrics {
+	all := pmetric.NewMetrics()
+	for _, md := range sink.AllMetrics() {
+		md.ResourceMetrics().CopyTo(all.ResourceMetrics())
+	}
+	return all
+}
+
+// TestNewReceiverEmitStaleMarkers checks that the setting reaches the data collector.
+func TestNewReceiverEmitStaleMarkers(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		cfg := createDefaultConfig().(*Config)
+		cfg.EmitStaleMarkers = enabled
+
+		r, err := newReceiver(t.Context(), receivertest.NewNopSettings(metadata.Type), cfg)
+		require.NoError(t, err)
+		require.Equal(t, enabled, r.(*kubernetesReceiver).dataCollector.MarksStale(), "emit_stale_markers: %v", enabled)
+	}
 }
 
 func TestReceiverWithLeaderElection(t *testing.T) {

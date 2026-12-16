@@ -1,0 +1,11 @@
+change_type: enhancement
+
+component: receiver/k8s_cluster
+
+note: Add the `emit_stale_markers` setting, which sends a data point with the `NoRecordedValue` flag for every series that is no longer sent, such as the series of a deleted pod or of a pod that was scheduled on a node.
+
+issues: [54410]
+
+subtext:
+
+change_logs: [user]

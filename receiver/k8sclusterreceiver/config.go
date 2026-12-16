@@ -58,6 +58,13 @@ type Config struct {
 	// ContainerMetricsConfig controls collection of k8s.container metrics for sidecar, init and
 	// ephemeral containers.
 	pod.ContainerMetricsConfig `mapstructure:",squash"`
+
+	// EmitStaleMarkers makes the receiver send a data point with the NoRecordedValue flag for every series
+	// that it sent in the previous collection and does not send any more. Without it the series of a deleted
+	// object, or of one whose resource attributes change such as a pod that gets scheduled on a node, stay
+	// alive on the backend until its lookback window runs out, and are counted along with the series that
+	// replaces them. Not every exporter understands the flag, so it is off by default.
+	EmitStaleMarkers bool `mapstructure:"emit_stale_markers"`
 }
 
 func (cfg *Config) Validate() error {

@@ -91,6 +91,15 @@ run for the pod's lifetime).
 entities are collected for all init containers (regular and sidecar).
 - `collect_ephemeral_container_metrics` (default = `false`): When enabled, `k8s.container` metrics and
 entities are collected for ephemeral (debug) containers.
+- `emit_stale_markers` (default = `false`): When enabled, the receiver sends a data point with the
+`NoRecordedValue` flag for every series that it sent in the previous collection and does not send any more.
+The resource attributes of a pod include `k8s.node.name` and those of a container include `container.id`, which are
+empty or different before the pod is scheduled and the container started, so the series that has them changes. And the
+series of an object that is deleted ends. Without the flag these series stay alive on the backend until its lookback
+window runs out, and a query such as `sum(k8s_pod_phase)` counts the object twice meanwhile. The receiver keeps the
+resource and the attributes of every series that it sent, so the memory used grows with the number of series. Not
+every exporter understands the flag: the `prometheus` exporter stops exposing the series, the `prometheusremotewrite`
+exporter sends a Prometheus staleness marker for it, and others may send the data point as it is.
 - `namespace` (deprecated, use `namespaces` instead): Allows to observe resources for a particular namespace only. If this option is set to a non-empty string, `Nodes`, `Namespaces` and `ClusterResourceQuotas` will not be observed.
 - `namespaces`: Allows to observe resources for a list of given namespaces. If this option is set, `Nodes`, `Namespaces` and `ClusterResourceQuotas` will not be observed, as those are cluster-scoped resources.
 

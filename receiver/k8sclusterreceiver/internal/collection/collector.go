@@ -47,6 +47,21 @@ type DataCollector struct {
 	allocatableTypesToReport []string
 	metricsBuilder           *metadata.MetricsBuilder
 	podContainerMetricsCfg   pod.ContainerMetricsConfig
+	// staleTracker is nil unless marking stale series is enabled with EmitStaleMarkers.
+	staleTracker *staleTracker
+}
+
+// EmitStaleMarkers makes CollectMetricData add a data point with the NoRecordedValue flag for every series that it
+// emitted the previous time and does not emit any more, such as the series of a deleted object or of one whose
+// resource attributes changed.
+func (dc *DataCollector) EmitStaleMarkers() *DataCollector {
+	dc.staleTracker = newStaleTracker()
+	return dc
+}
+
+// MarksStale returns whether CollectMetricData marks the series that are not emitted any more as stale.
+func (dc *DataCollector) MarksStale() bool {
+	return dc.staleTracker != nil
 }
 
 // NewDataCollector returns a DataCollector.
@@ -129,6 +144,9 @@ func (dc *DataCollector) CollectMetricData(currentTime time.Time) pmetric.Metric
 
 	m := dc.metricsBuilder.Emit()
 	customRMs.MoveAndAppendTo(m.ResourceMetrics())
+	if dc.staleTracker != nil {
+		dc.staleTracker.markStale(m, ts)
+	}
 	return m
 }
 
