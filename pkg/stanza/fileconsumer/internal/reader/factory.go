@@ -134,6 +134,19 @@ func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, 
 		}
 	}
 
+	// gzip -> gzip: the stored offset is a position in the compressed stream and is only valid for
+	// the file it was recorded for. Distinct gzip files can share a fingerprint (identical first
+	// fingerprint_size decompressed bytes), in which case the metadata of one is matched to the other.
+	// Resuming at an offset that is not the start of a gzip member would fail with "gzip: invalid header",
+	// so read such a file from the beginning instead.
+	if f.Compression != "" && m.FileType == gzipExtension && m.Offset > 0 && !gzipMemberStartsAt(file, m.Offset) {
+		r.set.Logger.Debug("Stored offset is not the start of a gzip member. Resetting offset to 0",
+			zap.Int64("old_offset", m.Offset),
+		)
+		m.Offset = 0
+		m.RecordNum = 0
+	}
+
 	if r.Fingerprint.Len() > r.fingerprintSize {
 		// User has reconfigured fingerprint_size
 		shorter, rereadErr := fingerprint.NewFromFile(file, r.fingerprintSize, r.compression != "", r.set.Logger)
@@ -184,4 +197,20 @@ func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, 
 	r.FileAttributes = mergedAttributes
 
 	return r, nil
+}
+
+// gzipMemberStartsAt reports whether a gzip member header (magic bytes 0x1f 0x8b) begins at offset.
+// An offset at or beyond the end of the file holds no data to misread, so it is reported as valid
+// and left to the caller's existing truncation handling. Errors are also treated as valid so that
+// they surface from ReadToEnd rather than being silently masked here.
+func gzipMemberStartsAt(file *os.File, offset int64) bool {
+	info, err := file.Stat()
+	if err != nil || offset >= info.Size() {
+		return true
+	}
+	var magic [2]byte
+	if _, err := file.ReadAt(magic[:], offset); err != nil {
+		return true
+	}
+	return magic[0] == 0x1f && magic[1] == 0x8b
 }
