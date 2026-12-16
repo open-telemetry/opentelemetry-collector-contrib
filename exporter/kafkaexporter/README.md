@@ -101,12 +101,12 @@ The following settings can be optionally configured:
   partition, the Kafka client also fails all other records buffered for that
   partition, including records from other in-flight attempts. Those records are
   retried by `retry_on_failure`.
-- `retry_on_failure`: The Kafka client retries a failed record at most 3 times,
-  within `timeout`, before returning it to the exporter.
-  When it gives up on a record, it also fails the records buffered after it for
-  the same partition. `retry_on_failure` then retries the whole batch. With the
-  `exporter.kafka.useRequestType` feature gate enabled, it retries only the
-  records that failed with a retriable error.
+- `retry_on_failure`: With the `exporter.kafka.useRequestType` feature gate
+  enabled, the Kafka client retries a failed record at most 2 times, within
+  `timeout`, before returning it to the exporter. When it gives up on a record,
+  it also fails the records buffered after it for the same partition.
+  `retry_on_failure` then retries only the records that failed with a retriable
+  error.
   - `enabled` (default = true)
   - `initial_interval` (default = 5s): Time to wait after the first failure before retrying; ignored if `enabled` is `false`
   - `randomization_factor` (default = 0.5): Is the random factor used to calculate the next backoffs.

@@ -7,7 +7,7 @@ change_type: enhancement
 component: exporter/kafka
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Limit Kafka client record retries so `retry_on_failure` handles retries. When `exporter.kafka.useRequestType` feature gate is enabled, it retriies failed records only.
+note: With the `exporter.kafka.useRequestType` feature gate enabled, limit Kafka client record retries so `retry_on_failure` handles retries, and retry only the records that failed.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [47528]

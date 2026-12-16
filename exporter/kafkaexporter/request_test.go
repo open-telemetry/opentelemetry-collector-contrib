@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exporterhelper/xexporterhelper"
@@ -144,4 +145,27 @@ func TestCreateExporters_RequestTypeGateEnabled(t *testing.T) {
 		require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
 		require.NoError(t, exp.Shutdown(t.Context()))
 	})
+}
+
+func TestRecordRetriesOpts(t *testing.T) {
+	defaultClient, err := kgo.NewClient()
+	require.NoError(t, err)
+	t.Cleanup(defaultClient.Close)
+	defaultRetries := defaultClient.OptValue(kgo.RecordRetries)
+
+	for name, tc := range map[string]struct {
+		gate    bool
+		retries any
+	}{
+		"gate_disabled": {gate: false, retries: defaultRetries},
+		"gate_enabled":  {gate: true, retries: int64(recordRetries)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setUseRequestTypeFeatureGate(t, tc.gate)
+			client, err := kgo.NewClient(recordRetriesOpts()...)
+			require.NoError(t, err)
+			t.Cleanup(client.Close)
+			assert.Equal(t, tc.retries, client.OptValue(kgo.RecordRetries))
+		})
+	}
 }

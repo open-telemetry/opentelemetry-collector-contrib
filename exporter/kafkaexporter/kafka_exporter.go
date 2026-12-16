@@ -37,7 +37,7 @@ import (
 )
 
 // franz-go fails a record once it has been retried this many times. This is done so we can delegate retry logic to the exporterhelper.
-const recordRetries = 1
+const recordRetries = 2
 
 type messenger[T any] interface {
 	// partitionData returns an iterator that yields key-value pairs
@@ -135,6 +135,11 @@ func (e *kafkaExporter[T]) Start(ctx context.Context, host component.Host) (err 
 	}
 
 	clientCtx, clientCancel := context.WithCancel(context.Background())
+	opts := append([]kgo.Opt{
+		kgo.WithContext(clientCtx),
+		kgo.WithHooks(kafkaclient.NewFranzProducerMetrics(tb), kafkaclient.NewStatusReporter(host)),
+		kgo.RecordPartitioner(partitioner),
+	}, recordRetriesOpts()...)
 	producer, err := kafka.NewFranzSyncProducer(
 		ctx,
 		host,
@@ -142,10 +147,7 @@ func (e *kafkaExporter[T]) Start(ctx context.Context, host component.Host) (err 
 		e.cfg.Producer,
 		e.cfg.TimeoutSettings.Timeout,
 		e.logger,
-		kgo.WithContext(clientCtx),
-		kgo.WithHooks(kafkaclient.NewFranzProducerMetrics(tb), kafkaclient.NewStatusReporter(host)),
-		kgo.RecordPartitioner(partitioner),
-		kgo.RecordRetries(recordRetries),
+		opts...,
 	)
 	if err != nil {
 		clientCancel()
@@ -211,6 +213,13 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 		)
 	}
 	return nil
+}
+
+func recordRetriesOpts() []kgo.Opt {
+	if !metadata.ExporterKafkaUseRequestTypeFeatureGate.IsEnabled() {
+		return nil
+	}
+	return []kgo.Opt{kgo.RecordRetries(recordRetries)}
 }
 
 func logExportFailure(logger *zap.Logger, records int, err error) {
