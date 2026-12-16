@@ -16,6 +16,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/extension/xextension/storage"
+	"go.uber.org/zap"
 )
 
 type CacheConfig struct {
@@ -79,6 +80,9 @@ type Cache struct {
 	// client is set by Start when StorageID is configured. Lookups read it
 	// concurrently with Start and Shutdown, so it is held atomically.
 	client atomic.Pointer[storage.Client]
+	// logger reports storage failures. Start sets it before storing client,
+	// and lookups read it only after loading client.
+	logger *zap.Logger
 	now    func() time.Time
 }
 
@@ -89,6 +93,7 @@ func NewCache(cfg CacheConfig) *Cache {
 		entries: make(map[string]*cacheEntry, cfg.Size),
 		order:   list.New(),
 		now:     time.Now,
+		logger:  zap.NewNop(),
 	}
 }
 
@@ -111,6 +116,9 @@ func (c *Cache) Start(ctx context.Context, host component.Host, settings CreateS
 	client, err := storageExt.GetClient(ctx, component.KindProcessor, settings.ID, settings.Signal)
 	if err != nil {
 		return fmt.Errorf("failed to get storage client: %w", err)
+	}
+	if settings.TelemetrySettings.Logger != nil {
+		c.logger = settings.TelemetrySettings.Logger
 	}
 	c.client.Store(&client)
 	return nil
@@ -306,7 +314,9 @@ func (c *Cache) storageLookup(ctx context.Context, client storage.Client, key st
 		var buf bytes.Buffer
 		buf.WriteByte(storageFormatV1)
 		if gob.NewEncoder(&buf).Encode(storedEntry{Value: val, Found: found, ExpiresAt: expiresAt}) == nil {
-			_ = client.Set(ctx, key, buf.Bytes())
+			if err := client.Set(ctx, key, buf.Bytes()); err != nil {
+				c.logger.Debug("Failed to write lookup cache entry to storage", zap.Error(err))
+			}
 		}
 	}
 	return val, found, nil
@@ -316,7 +326,11 @@ func (c *Cache) storageLookup(ctx context.Context, client storage.Client, key st
 // is deleted from storage when read.
 func (c *Cache) storageGet(ctx context.Context, client storage.Client, key string) (any, bool, bool) {
 	data, err := client.Get(ctx, key)
-	if err != nil || len(data) == 0 || data[0] != storageFormatV1 {
+	if err != nil {
+		c.logger.Debug("Failed to read lookup cache entry from storage", zap.Error(err))
+		return nil, false, false
+	}
+	if len(data) == 0 || data[0] != storageFormatV1 {
 		return nil, false, false
 	}
 	var entry storedEntry
@@ -324,7 +338,9 @@ func (c *Cache) storageGet(ctx context.Context, client storage.Client, key strin
 		return nil, false, false
 	}
 	if !entry.ExpiresAt.IsZero() && c.now().After(entry.ExpiresAt) {
-		_ = client.Delete(ctx, key)
+		if err := client.Delete(ctx, key); err != nil {
+			c.logger.Debug("Failed to delete expired lookup cache entry from storage", zap.Error(err))
+		}
 		return nil, false, false
 	}
 	return entry.Value, entry.Found, true
