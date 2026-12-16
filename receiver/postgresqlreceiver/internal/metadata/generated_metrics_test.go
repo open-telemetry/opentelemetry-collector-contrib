@@ -278,6 +278,12 @@ func TestMetricsBuilder(t *testing.T) {
 				mb.RecordPostgresqlQueryExecutionTimeDataPoint(ts+1, 3, "db.namespace-val-2")
 				assert.Equal(t, 2, mb.metricPostgresqlQueryExecutionTime.data.Sum().DataPoints().Len())
 			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlReplicaReplayDelayDataPoint(ts, 1)
+
+			allMetricsCount++
+			mb.RecordPostgresqlReplicaReplayPendingDataPoint(ts, 1)
 			defaultMetricsCount++
 			allMetricsCount++
 			mb.RecordPostgresqlReplicationDataDelayDataPoint(ts, 1, "replication_client-val")
@@ -1449,6 +1455,30 @@ func TestMetricsBuilder(t *testing.T) {
 						_, ok := dp.Attributes().Get("db.namespace")
 						assert.False(t, ok)
 					}
+				case "postgresql.replica.replay.delay":
+					assert.False(t, validatedMetrics["postgresql.replica.replay.delay"], "Found a duplicate in the metrics slice: postgresql.replica.replay.delay")
+					validatedMetrics["postgresql.replica.replay.delay"] = true
+					assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+					assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
+					assert.Equal(t, "The time since the last transaction replayed on the standby, or 0 when the standby has replayed all the WAL it received.", mi.Description())
+					assert.Equal(t, "s", mi.Unit())
+					dp := mi.Gauge().DataPoints().At(0)
+					assert.Equal(t, start, dp.StartTimestamp())
+					assert.Equal(t, ts, dp.Timestamp())
+					assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dp.ValueType())
+					assert.InDelta(t, float64(1), dp.DoubleValue(), 0.01)
+				case "postgresql.replica.replay.pending":
+					assert.False(t, validatedMetrics["postgresql.replica.replay.pending"], "Found a duplicate in the metrics slice: postgresql.replica.replay.pending")
+					validatedMetrics["postgresql.replica.replay.pending"] = true
+					assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+					assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
+					assert.Equal(t, "The amount of WAL received from the primary that the standby has not yet replayed.", mi.Description())
+					assert.Equal(t, "By", mi.Unit())
+					dp := mi.Gauge().DataPoints().At(0)
+					assert.Equal(t, start, dp.StartTimestamp())
+					assert.Equal(t, ts, dp.Timestamp())
+					assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+					assert.Equal(t, int64(1), dp.IntValue())
 				case "postgresql.replication.data_delay":
 					if tt.name != "reaggregate_set" {
 						assert.False(t, validatedMetrics["postgresql.replication.data_delay"], "Found a duplicate in the metrics slice: postgresql.replication.data_delay")

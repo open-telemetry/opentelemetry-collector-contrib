@@ -439,6 +439,12 @@ var MetricsInfo = metricsInfo{
 		Name:       "postgresql.query.execution.time",
 		Attributes: []string{"db.namespace"},
 	},
+	PostgresqlReplicaReplayDelay: metricInfo{
+		Name: "postgresql.replica.replay.delay",
+	},
+	PostgresqlReplicaReplayPending: metricInfo{
+		Name: "postgresql.replica.replay.pending",
+	},
 	PostgresqlReplicationDataDelay: metricInfo{
 		Name:       "postgresql.replication.data_delay",
 		Attributes: []string{"replication_client"},
@@ -550,6 +556,8 @@ type metricsInfo struct {
 	PostgresqlOperations               metricInfo
 	PostgresqlQueryConflicts           metricInfo
 	PostgresqlQueryExecutionTime       metricInfo
+	PostgresqlReplicaReplayDelay       metricInfo
+	PostgresqlReplicaReplayPending     metricInfo
 	PostgresqlReplicationDataDelay     metricInfo
 	PostgresqlRollbacks                metricInfo
 	PostgresqlRows                     metricInfo
@@ -2402,6 +2410,106 @@ func (m *metricPostgresqlQueryExecutionTime) emit(metrics pmetric.MetricSlice) {
 
 func newMetricPostgresqlQueryExecutionTime(cfg PostgresqlQueryExecutionTimeMetricConfig) metricPostgresqlQueryExecutionTime {
 	m := metricPostgresqlQueryExecutionTime{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlReplicaReplayDelay struct {
+	data     pmetric.Metric                           // data buffer for generated metric.
+	config   PostgresqlReplicaReplayDelayMetricConfig // metric config provided by user.
+	capacity int                                      // max observed number of data points added to the metric.
+}
+
+// init fills postgresql.replica.replay.delay metric with initial data.
+func (m *metricPostgresqlReplicaReplayDelay) init() {
+	m.data.SetName("postgresql.replica.replay.delay")
+	m.data.SetDescription("The time since the last transaction replayed on the standby, or 0 when the standby has replayed all the WAL it received.")
+	m.data.SetUnit("s")
+	m.data.SetEmptyGauge()
+}
+
+func (m *metricPostgresqlReplicaReplayDelay) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Gauge().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetDoubleValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlReplicaReplayDelay) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlReplicaReplayDelay) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlReplicaReplayDelay(cfg PostgresqlReplicaReplayDelayMetricConfig) metricPostgresqlReplicaReplayDelay {
+	m := metricPostgresqlReplicaReplayDelay{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlReplicaReplayPending struct {
+	data     pmetric.Metric                             // data buffer for generated metric.
+	config   PostgresqlReplicaReplayPendingMetricConfig // metric config provided by user.
+	capacity int                                        // max observed number of data points added to the metric.
+}
+
+// init fills postgresql.replica.replay.pending metric with initial data.
+func (m *metricPostgresqlReplicaReplayPending) init() {
+	m.data.SetName("postgresql.replica.replay.pending")
+	m.data.SetDescription("The amount of WAL received from the primary that the standby has not yet replayed.")
+	m.data.SetUnit("By")
+	m.data.SetEmptyGauge()
+}
+
+func (m *metricPostgresqlReplicaReplayPending) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Gauge().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlReplicaReplayPending) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlReplicaReplayPending) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlReplicaReplayPending(cfg PostgresqlReplicaReplayPendingMetricConfig) metricPostgresqlReplicaReplayPending {
+	m := metricPostgresqlReplicaReplayPending{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -4468,6 +4576,8 @@ type MetricsBuilder struct {
 	metricPostgresqlOperations               metricPostgresqlOperations
 	metricPostgresqlQueryConflicts           metricPostgresqlQueryConflicts
 	metricPostgresqlQueryExecutionTime       metricPostgresqlQueryExecutionTime
+	metricPostgresqlReplicaReplayDelay       metricPostgresqlReplicaReplayDelay
+	metricPostgresqlReplicaReplayPending     metricPostgresqlReplicaReplayPending
 	metricPostgresqlReplicationDataDelay     metricPostgresqlReplicationDataDelay
 	metricPostgresqlRollbacks                metricPostgresqlRollbacks
 	metricPostgresqlRows                     metricPostgresqlRows
@@ -4536,6 +4646,8 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricPostgresqlOperations:               newMetricPostgresqlOperations(mbc.Metrics.PostgresqlOperations),
 		metricPostgresqlQueryConflicts:           newMetricPostgresqlQueryConflicts(mbc.Metrics.PostgresqlQueryConflicts),
 		metricPostgresqlQueryExecutionTime:       newMetricPostgresqlQueryExecutionTime(mbc.Metrics.PostgresqlQueryExecutionTime),
+		metricPostgresqlReplicaReplayDelay:       newMetricPostgresqlReplicaReplayDelay(mbc.Metrics.PostgresqlReplicaReplayDelay),
+		metricPostgresqlReplicaReplayPending:     newMetricPostgresqlReplicaReplayPending(mbc.Metrics.PostgresqlReplicaReplayPending),
 		metricPostgresqlReplicationDataDelay:     newMetricPostgresqlReplicationDataDelay(mbc.Metrics.PostgresqlReplicationDataDelay),
 		metricPostgresqlRollbacks:                newMetricPostgresqlRollbacks(mbc.Metrics.PostgresqlRollbacks),
 		metricPostgresqlRows:                     newMetricPostgresqlRows(mbc.Metrics.PostgresqlRows),
@@ -4711,6 +4823,8 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricPostgresqlOperations.emit(ils.Metrics())
 	mb.metricPostgresqlQueryConflicts.emit(ils.Metrics())
 	mb.metricPostgresqlQueryExecutionTime.emit(ils.Metrics())
+	mb.metricPostgresqlReplicaReplayDelay.emit(ils.Metrics())
+	mb.metricPostgresqlReplicaReplayPending.emit(ils.Metrics())
 	mb.metricPostgresqlReplicationDataDelay.emit(ils.Metrics())
 	mb.metricPostgresqlRollbacks.emit(ils.Metrics())
 	mb.metricPostgresqlRows.emit(ils.Metrics())
@@ -4867,6 +4981,16 @@ func (mb *MetricsBuilder) RecordPostgresqlQueryConflictsDataPoint(ts pcommon.Tim
 // RecordPostgresqlQueryExecutionTimeDataPoint adds a data point to postgresql.query.execution.time metric.
 func (mb *MetricsBuilder) RecordPostgresqlQueryExecutionTimeDataPoint(ts pcommon.Timestamp, val float64, dbNamespaceAttributeValue string) {
 	mb.metricPostgresqlQueryExecutionTime.recordDataPoint(mb.startTime, ts, val, dbNamespaceAttributeValue)
+}
+
+// RecordPostgresqlReplicaReplayDelayDataPoint adds a data point to postgresql.replica.replay.delay metric.
+func (mb *MetricsBuilder) RecordPostgresqlReplicaReplayDelayDataPoint(ts pcommon.Timestamp, val float64) {
+	mb.metricPostgresqlReplicaReplayDelay.recordDataPoint(mb.startTime, ts, val)
+}
+
+// RecordPostgresqlReplicaReplayPendingDataPoint adds a data point to postgresql.replica.replay.pending metric.
+func (mb *MetricsBuilder) RecordPostgresqlReplicaReplayPendingDataPoint(ts pcommon.Timestamp, val int64) {
+	mb.metricPostgresqlReplicaReplayPending.recordDataPoint(mb.startTime, ts, val)
 }
 
 // RecordPostgresqlReplicationDataDelayDataPoint adds a data point to postgresql.replication.data_delay metric.
