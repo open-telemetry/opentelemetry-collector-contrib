@@ -11,7 +11,6 @@ import (
 	"os"
 	"runtime"
 	"sync"
-	"syscall"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -429,7 +428,7 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 // one deleted between matching and opening - is transient and keeps being
 // logged on every occurrence.
 func isPersistentOpenError(err error, path string) bool {
-	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.ELOOP) {
+	if errors.Is(err, fs.ErrPermission) || isSymlinkLoopError(err) {
 		return true
 	}
 	if errors.Is(err, fs.ErrNotExist) {
