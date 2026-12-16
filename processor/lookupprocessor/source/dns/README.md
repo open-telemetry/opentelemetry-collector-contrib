@@ -37,7 +37,7 @@ processors:
 
 ## Benchmarks
 
-Run with `go test -bench=. ./internal/source/dns/`
+Run with `go test -bench=. ./source/dns/`
 
 DNS lookup with and without caching (Apple M4 Pro, network latency varies):
 
