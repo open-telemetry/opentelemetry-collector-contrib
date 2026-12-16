@@ -19,6 +19,11 @@ import (
 // #Fields directive may declare.
 const defaultELFMaxFields = 1024
 
+// maxELFFieldNameLength is the maximum length, in bytes, of a single field name
+// in a #Fields directive. Each name becomes a key in every entry map, so a long
+// name is repeated once per data line when the result is serialized.
+const maxELFFieldNameLength = 256
+
 type parseELFArguments struct {
 	Target    ottl.StringGetter[*ottllog.TransformContext]
 	MaxFields ottl.Optional[int64]
@@ -92,7 +97,8 @@ func nextLine(s string, offset int) (line string, next int, ok bool) {
 //   - elf.entries    – slice of maps, one per data line, keyed by field name
 //
 // Multiple #Fields directives are supported; each applies to subsequent data lines.
-// A #Fields directive declaring more than maxFields names is rejected. Each data
+// A #Fields directive declaring more than maxFields names, or any name longer
+// than maxELFFieldNameLength bytes, is rejected. Each data
 // line must carry exactly one value per field: per the ELF spec, the producer is
 // responsible for writing "-" for missing values, so a line with too few or too
 // many values is a parse error.
@@ -133,6 +139,11 @@ func parseELFMessage(input string, maxFields int) (pcommon.Map, error) {
 				currentFields = strings.Fields(value)
 				if len(currentFields) > maxFields {
 					return pcommon.Map{}, fmt.Errorf("invalid ELF: #Fields directive declares %d fields, exceeding the maximum of %d", len(currentFields), maxFields)
+				}
+				for i, name := range currentFields {
+					if len(name) > maxELFFieldNameLength {
+						return pcommon.Map{}, fmt.Errorf("invalid ELF: #Fields name at position %d is %d bytes, exceeding the maximum of %d", i, len(name), maxELFFieldNameLength)
+					}
 				}
 				lastFields = currentFields
 			case strings.EqualFold(key, "software"):

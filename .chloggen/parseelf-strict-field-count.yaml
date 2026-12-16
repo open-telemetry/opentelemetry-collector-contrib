@@ -7,7 +7,7 @@ change_type: bug_fix
 component: processor/transform
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "`ParseELF` no longer pads short data lines and now caps the number of fields a `#Fields` directive can declare."
+note: "`ParseELF` no longer pads short data lines and limits `#Fields` names in number and length (256 bytes)."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54423]
@@ -16,11 +16,8 @@ issues: [54423]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  A data line whose value count does not match the preceding `#Fields` directive is now a parse error,
-  following the ELF specification, which leaves padding missing values with `-` to the producer.
-  Previously, short lines were padded with `-` and extra values were dropped.
-  Inputs that relied on that padding now fail to parse, and the error is logged according to the processor's `error_mode`.
-  `ParseELF` also takes a new optional `max_fields` argument (default `1024`); a `#Fields` directive that declares more fields fails to parse.
+  Data lines whose value count does not match `#Fields` now fail to parse instead of being padded or truncated.
+  Adds an optional `max_fields` argument (default `1024`).
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

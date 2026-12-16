@@ -818,7 +818,7 @@ The `ParseELF` function returns a `pcommon.Map` that is the result of parsing th
 
 `target` is a Getter that returns a string containing a complete ELF log block (one or more directive lines followed by data lines). If the string is empty or does not contain a valid `#Version` directive, an error is returned.
 
-`max_fields` is an optional int64 that caps how many field names a single `#Fields` directive may declare. It defaults to `1024` and must be greater than `0`. A block whose `#Fields` directive declares more fields than `max_fields` fails to parse. Raise it only if your producer writes wider entries.
+`max_fields` is an optional int64 that caps how many field names a single `#Fields` directive may declare. It defaults to `1024` and must be greater than `0`. A block whose `#Fields` directive declares more fields than `max_fields` fails to parse. Raise it only if your producer writes wider entries. Separately, each field name may be at most 256 bytes long; a longer name makes the block fail to parse. This limit is fixed.
 
 Each data line must have exactly one value per field declared by the preceding `#Fields` directive. Per the ELF specification, the producer writes `-` for a missing value; `ParseELF` does not fill in missing values or drop extra ones. A data line with too few or too many values makes the whole block fail to parse, and the error names both counts.
 

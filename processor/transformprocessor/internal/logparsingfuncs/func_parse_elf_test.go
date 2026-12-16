@@ -305,6 +305,39 @@ func Test_parseELF(t *testing.T) {
 			errContains: "#Fields directive declares 3 fields, exceeding the maximum of 2",
 		},
 		{
+			name: "#Fields name at the maximum length",
+			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
+				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+					return "#Version: 1.0\n#Fields: a " + strings.Repeat("x", maxELFFieldNameLength) + "\n1 2", nil
+				},
+			},
+			expected: map[string]any{
+				"elf.version": "1.0",
+				"elf.fields":  []any{"a", strings.Repeat("x", maxELFFieldNameLength)},
+				"elf.entries": []any{
+					map[string]any{"a": "1", strings.Repeat("x", maxELFFieldNameLength): "2"},
+				},
+			},
+		},
+		{
+			name: "#Fields name above the maximum length",
+			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
+				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+					return "#Version: 1.0\n#Fields: a " + strings.Repeat("x", maxELFFieldNameLength+1) + "\n1 2", nil
+				},
+			},
+			errContains: "#Fields name at position 1 is 257 bytes, exceeding the maximum of 256",
+		},
+		{
+			name: "long #Fields name in a later directive",
+			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
+				Getter: func(context.Context, *ottllog.TransformContext) (any, error) {
+					return "#Version: 1.0\n#Fields: a\n1\n#Fields: " + strings.Repeat("y", 1000) + "\n2", nil
+				},
+			},
+			errContains: "#Fields name at position 0 is 1000 bytes, exceeding the maximum of 256",
+		},
+		{
 			name:      "custom maximum raised above the default",
 			maxFields: defaultELFMaxFields + 1,
 			target: ottl.StandardStringGetter[*ottllog.TransformContext]{
