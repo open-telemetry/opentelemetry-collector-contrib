@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -729,13 +731,11 @@ func (prwe *prwExporter) execute(ctx context.Context, buf []byte) error {
 			zap.String("error", string(body)),
 		)
 		rerr := errors.New("remote write request failed")
-		if resp.StatusCode >= 500 && resp.StatusCode < 600 {
-			return resp.StatusCode, rerr
-		}
-
-		// 429 errors are recoverable and the exporter should retry if RetryOnHTTP429 enabled
-		// Reference: https://github.com/prometheus/prometheus/pull/12677
-		if prwe.retryOnHTTP429 && resp.StatusCode == http.StatusTooManyRequests {
+		if (resp.StatusCode >= 500 && resp.StatusCode < 600) ||
+			(prwe.retryOnHTTP429 && resp.StatusCode == http.StatusTooManyRequests) {
+			if retryAfter, ok := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()); ok {
+				return resp.StatusCode, backoff.RetryAfter(retryAfter, rerr)
+			}
 			return resp.StatusCode, rerr
 		}
 
@@ -765,7 +765,11 @@ func (prwe *prwExporter) execute(ctx context.Context, buf []byte) error {
 		var lastErr error
 		_, err = backoff.Retry(retryCtx, func() (int, error) {
 			status, errAttempt := executeFunc()
-			lastErr = errAttempt
+			if ra, ok := errors.AsType[*backoff.RetryAfterError](errAttempt); ok && ra.Unwrap() != nil {
+				lastErr = ra.Unwrap()
+			} else {
+				lastErr = errAttempt
+			}
 			return status, errAttempt
 		}, backoff.WithBackOff(&backoff.ExponentialBackOff{
 			InitialInterval:     prwe.retrySettings.InitialInterval,
@@ -792,6 +796,9 @@ func (prwe *prwExporter) execute(ctx context.Context, buf []byte) error {
 		}
 	} else {
 		_, err = executeFunc()
+		if ra, ok := errors.AsType[*backoff.RetryAfterError](err); ok && ra.Unwrap() != nil {
+			err = ra.Unwrap()
+		}
 	}
 
 	if err != nil {
@@ -802,6 +809,28 @@ func (prwe *prwExporter) execute(ctx context.Context, buf []byte) error {
 	}
 
 	return nil
+}
+
+// parseRetryAfter parses an HTTP Retry-After header value (either delay-seconds
+// or an HTTP-date per RFC 9110) relative to now. It returns (0, false) if the
+// header is empty, invalid, overflows time.Duration, or is not in the future.
+func parseRetryAfter(header string, now time.Time) (time.Duration, bool) {
+	v := strings.TrimSpace(header)
+	if v == "" {
+		return 0, false
+	}
+	if seconds, err := strconv.ParseUint(v, 10, 64); err == nil {
+		if seconds == 0 || seconds > uint64(math.MaxInt64/time.Second) {
+			return 0, false
+		}
+		return time.Duration(seconds) * time.Second, true
+	}
+	if retryTime, err := http.ParseTime(v); err == nil {
+		if d := retryTime.Sub(now); d > 0 {
+			return d, true
+		}
+	}
+	return 0, false
 }
 
 func (prwe *prwExporter) walEnabled() bool { return prwe.wal != nil }

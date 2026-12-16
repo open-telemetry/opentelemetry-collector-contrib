@@ -717,3 +717,176 @@ func TestShutdownDeadlineBoundsQueueFlush(t *testing.T) {
 	assert.GreaterOrEqual(t, elapsed, deadline/4, "the in-flight request must be given until the deadline")
 	assert.Less(t, elapsed, (queued-1)*timeout, "the queued requests must not be attempted after the deadline of the shutdown")
 }
+
+func TestParseRetryAfter(t *testing.T) {
+	now := time.Date(2026, time.December, 16, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name   string
+		header string
+		want   time.Duration
+		wantOK bool
+	}{
+		{name: "empty", header: "", wantOK: false},
+		{name: "whitespace only", header: "   ", wantOK: false},
+		{name: "positive seconds", header: "120", want: 120 * time.Second, wantOK: true},
+		{name: "seconds with whitespace", header: " 5 ", want: 5 * time.Second, wantOK: true},
+		{name: "zero seconds", header: "0", wantOK: false},
+		{name: "negative seconds", header: "-5", wantOK: false},
+		{name: "leading plus sign", header: "+5", wantOK: false},
+		{name: "overflowing seconds", header: "9223372037", wantOK: false},
+		{name: "IMF-fixdate in future", header: now.Add(30 * time.Second).Format(http.TimeFormat), want: 30 * time.Second, wantOK: true},
+		{name: "RFC850 date in future", header: now.Add(45 * time.Second).Format(time.RFC850), want: 45 * time.Second, wantOK: true},
+		{name: "ANSIC date in future", header: now.Add(15 * time.Second).Format(time.ANSIC), want: 15 * time.Second, wantOK: true},
+		{name: "HTTP-date in past", header: now.Add(-10 * time.Second).Format(http.TimeFormat), wantOK: false},
+		{name: "HTTP-date equal to now", header: now.Format(http.TimeFormat), wantOK: false},
+		{name: "invalid value", header: "not-a-delay", wantOK: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := parseRetryAfter(tt.header, now)
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestRetryOn429FeatureGateDefault(t *testing.T) {
+	require.True(t, metadata.ExporterPrometheusremotewritexporterRetryOn429FeatureGate.IsEnabled())
+
+	t.Run("enabled by default retries HTTP 429", func(t *testing.T) {
+		server := newFlakyServer(t, func(attempt int64, w http.ResponseWriter, _ *http.Request) {
+			if attempt <= 2 {
+				http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		})
+		prwe := newTestPRWExporter(t, retryTestConfig(server.URL, time.Second, 5*time.Second))
+
+		require.NoError(t, prwe.execute(t.Context(), emptyRequestBuffer(t)))
+		assert.Equal(t, int64(3), server.attempts.Load())
+	})
+
+	t.Run("disabled gate treats HTTP 429 as permanent", func(t *testing.T) {
+		defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterRetryOn429FeatureGate, false)()
+
+		server := newFlakyServer(t, func(_ int64, w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+		})
+		prwe := newTestPRWExporter(t, retryTestConfig(server.URL, time.Second, 5*time.Second))
+
+		err := prwe.execute(t.Context(), emptyRequestBuffer(t))
+		require.Error(t, err)
+		assert.True(t, consumererror.IsPermanent(err))
+		assert.Equal(t, int64(1), server.attempts.Load())
+	})
+}
+
+func TestRetryAfterHeader(t *testing.T) {
+	t.Run("429 with delay-seconds waits for Retry-After", func(t *testing.T) {
+		server := newFlakyServer(t, func(attempt int64, w http.ResponseWriter, _ *http.Request) {
+			if attempt == 1 {
+				w.Header().Set("Retry-After", "1")
+				http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		})
+		prwe := newTestPRWExporter(t, retryTestConfig(server.URL, time.Second, 5*time.Second))
+
+		start := time.Now()
+		require.NoError(t, prwe.execute(t.Context(), emptyRequestBuffer(t)))
+		elapsed := time.Since(start)
+
+		assert.Equal(t, int64(2), server.attempts.Load())
+		assert.GreaterOrEqual(t, elapsed, 800*time.Millisecond, "retry must honor Retry-After delay instead of 10ms initial backoff")
+	})
+
+	t.Run("503 with HTTP-date waits for Retry-After", func(t *testing.T) {
+		server := newFlakyServer(t, func(attempt int64, w http.ResponseWriter, _ *http.Request) {
+			if attempt == 1 {
+				// Truncate to seconds and add 2s so the future delta is always in (1s, 2s].
+				target := time.Now().UTC().Truncate(time.Second).Add(2 * time.Second)
+				w.Header().Set("Retry-After", target.Format(http.TimeFormat))
+				http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		})
+		prwe := newTestPRWExporter(t, retryTestConfig(server.URL, time.Second, 5*time.Second))
+
+		start := time.Now()
+		require.NoError(t, prwe.execute(t.Context(), emptyRequestBuffer(t)))
+		elapsed := time.Since(start)
+
+		assert.Equal(t, int64(2), server.attempts.Load())
+		assert.GreaterOrEqual(t, elapsed, 800*time.Millisecond, "retry must wait until HTTP-date in Retry-After")
+	})
+
+	t.Run("Retry-After exceeding max_elapsed_time stops immediately", func(t *testing.T) {
+		server := newFlakyServer(t, func(_ int64, w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+		})
+		prwe := newTestPRWExporter(t, retryTestConfig(server.URL, time.Second, 300*time.Millisecond))
+
+		start := time.Now()
+		err := prwe.execute(t.Context(), emptyRequestBuffer(t))
+		elapsed := time.Since(start)
+
+		require.Error(t, err)
+		assertNonPermanentError(t, err)
+		assert.Equal(t, int64(1), server.attempts.Load())
+		assert.Less(t, elapsed, 2*time.Second, "must not sleep for a Retry-After longer than max_elapsed_time")
+	})
+
+	t.Run("retry disabled unwraps RetryAfterError", func(t *testing.T) {
+		server := newFlakyServer(t, func(_ int64, w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+		})
+		cfg := retryTestConfig(server.URL, time.Second, 5*time.Second)
+		cfg.BackOffConfig.Enabled = false
+		prwe := newTestPRWExporter(t, cfg)
+
+		err := prwe.execute(t.Context(), emptyRequestBuffer(t))
+		require.Error(t, err)
+		assertNonPermanentError(t, err)
+		var retryAfterErr *backoff.RetryAfterError
+		assert.NotErrorAs(t, err, &retryAfterErr, "caller must not receive internal RetryAfterError wrapper")
+		assert.Equal(t, int64(1), server.attempts.Load())
+	})
+
+	t.Run("shutdown interrupts Retry-After wait and unwraps error", func(t *testing.T) {
+		server := newFlakyServer(t, func(_ int64, w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+		})
+		prwe := newTestPRWExporter(t, retryTestConfig(server.URL, time.Second, time.Hour))
+
+		buf := emptyRequestBuffer(t)
+		errCh := make(chan error, 1)
+		prwe.wg.Go(func() { errCh <- prwe.execute(t.Context(), buf) })
+
+		require.Eventually(t, func() bool { return server.attempts.Load() >= 1 }, 5*time.Second, 5*time.Millisecond)
+
+		start := time.Now()
+		shutdownErr := make(chan error, 1)
+		go func() { shutdownErr <- prwe.Shutdown(context.Background()) }() //nolint:usetesting // the test context is already canceled
+
+		select {
+		case err := <-errCh:
+			require.Error(t, err)
+			assertNonPermanentError(t, err)
+			assert.NotErrorIs(t, err, context.Canceled, "the error of the last attempt must be returned")
+			var retryAfterErr *backoff.RetryAfterError
+			assert.NotErrorAs(t, err, &retryAfterErr, "caller must not receive internal RetryAfterError wrapper")
+		case <-time.After(2 * time.Second):
+			t.Fatal("the Retry-After wait was not interrupted by shutdown")
+		}
+		require.NoError(t, <-shutdownErr)
+		assert.Less(t, time.Since(start), 2*time.Second)
+	})
+}

@@ -90,8 +90,6 @@ func (c otelCollector) Run(ctx context.Context, opts sender.Options) error {
 	featureGates := []string{
 		// Required for the exporter to accept protobuf_message: io.prometheus.write.v2.Request.
 		"exporter.prometheusremotewritexporter.enableSendingRW2",
-		// Required to retry HTTP 429 responses.
-		"exporter.prometheusremotewritexporter.RetryOn429",
 		// Propagate start (created) timestamps from scraped _created lines.
 		"receiver.prometheusreceiver.EnableCreatedTimestampZeroIngestion",
 	}
