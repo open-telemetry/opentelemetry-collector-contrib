@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package noop provides a no-operation lookup source for testing.
-package noop // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/noop"
+package noop // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/noop"
 
 import (
 	"context"
