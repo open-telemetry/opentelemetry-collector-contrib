@@ -740,6 +740,7 @@ func TestParseRetryAfter(t *testing.T) {
 		{name: "ANSIC date in future", header: now.Add(15 * time.Second).Format(time.ANSIC), want: 15 * time.Second, wantOK: true},
 		{name: "HTTP-date in past", header: now.Add(-10 * time.Second).Format(http.TimeFormat), wantOK: false},
 		{name: "HTTP-date equal to now", header: now.Format(http.TimeFormat), wantOK: false},
+		{name: "overflowing HTTP-date", header: "Fri, 31 Dec 9999 23:59:59 GMT", wantOK: false},
 		{name: "invalid value", header: "not-a-delay", wantOK: false},
 	}
 

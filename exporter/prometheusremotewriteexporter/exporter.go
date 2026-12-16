@@ -826,7 +826,7 @@ func parseRetryAfter(header string, now time.Time) (time.Duration, bool) {
 		return time.Duration(seconds) * time.Second, true
 	}
 	if retryTime, err := http.ParseTime(v); err == nil {
-		if d := retryTime.Sub(now); d > 0 {
+		if d := retryTime.Sub(now); d > 0 && d < math.MaxInt64 {
 			return d, true
 		}
 	}
