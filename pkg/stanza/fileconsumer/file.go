@@ -176,8 +176,10 @@ func (m *Manager) poll(ctx context.Context) {
 	}
 	m.set.Logger.Debug("matched files", zap.Strings("paths", matches))
 
-	// Keep the full match list: matches is resliced while batching below.
-	matchedPaths := matches
+	// Drop unreadable entries for paths that no longer match so rotated
+	// files cannot fill the map and re-enable repeated error logging. This
+	// runs once per poll, including polls that end early on max_batches.
+	m.evictStaleUnreadable(matches, err == nil)
 
 	for len(matches) > m.maxBatchFiles {
 		m.consume(ctx, matches[:m.maxBatchFiles])
@@ -186,10 +188,6 @@ func (m *Manager) poll(ctx context.Context) {
 		if m.maxBatches != 0 {
 			batchesProcessed++
 			if batchesProcessed >= m.maxBatches {
-				// Evict stale unreadable entries even when the poll ends
-				// early so rotated files cannot fill the map and re-enable
-				// repeated error logging.
-				m.evictStaleUnreadable(matchedPaths, err == nil)
 				return
 			}
 		}
@@ -209,9 +207,6 @@ func (m *Manager) poll(ctx context.Context) {
 		}
 	}
 	// rotate at end of every poll()
-	// Drop unreadable entries for paths that no longer match so rotated
-	// files cannot fill the map and re-enable repeated error logging.
-	m.evictStaleUnreadable(matchedPaths, err == nil)
 	m.tracker.EndPoll(ctx)
 }
 
