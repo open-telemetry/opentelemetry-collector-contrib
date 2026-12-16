@@ -218,7 +218,7 @@ func createSource(ctx context.Context, settings lookupsource.CreateSettings, cfg
 
 Custom lookup sources can be registered with two factory options:
 
-- `WithAdditionalSources` adds custom sources alongside the built-in sources (`noop`, `yaml`, `csv`, `dns`).
+- `WithAdditionalSources` adds custom sources alongside the built-in sources (`noop`, `yaml`, `json`, `csv`, `dns`).
 - `WithSources` registers custom sources and removes the built-in sources, so only the explicitly registered sources are available.
 
 ```go
