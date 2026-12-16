@@ -274,6 +274,7 @@ func (s *cloudWatchMetricsScraper) listMetrics(ctx context.Context) ([]MetricQue
 		}
 		input := spec.input
 		var nextToken *string
+		matched := 0
 		for {
 			input.NextToken = nextToken
 			resp, err := s.client.ListMetrics(ctx, input)
@@ -284,6 +285,7 @@ func (s *cloudWatchMetricsScraper) listMetrics(ctx context.Context) ([]MetricQue
 				if !hasExactDimensionNames(met.Dimensions, spec.dimensions) {
 					continue
 				}
+				matched++
 				if len(out) >= s.discovery.Limit {
 					return out, nil
 				}
@@ -307,8 +309,22 @@ func (s *cloudWatchMetricsScraper) listMetrics(ctx context.Context) ([]MetricQue
 				break
 			}
 		}
+		if matched == 0 {
+			s.settings.Logger.Warn("discovery filter matched no metrics",
+				zap.String("namespace", aws.ToString(input.Namespace)),
+				zap.String("metric_name", aws.ToString(input.MetricName)),
+				zap.Strings("dimensions", dimensionNames(input.Dimensions)))
+		}
 	}
 	return out, nil
+}
+
+func dimensionNames(filters []types.DimensionFilter) []string {
+	names := make([]string, 0, len(filters))
+	for _, f := range filters {
+		names = append(names, aws.ToString(f.Name))
+	}
+	return names
 }
 
 func dimensionsToMap(dims []types.Dimension) map[string]string {
