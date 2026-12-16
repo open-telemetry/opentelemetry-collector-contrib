@@ -670,8 +670,8 @@ func (p *postgreSQLScraper) start(ctx context.Context, host component.Host) erro
 	if p.metricsVersionEnabled() || p.logsVersionEnabled() {
 		vctx, cancel := context.WithTimeout(ctx, versionQueryTimeout)
 		defer cancel()
-		if c, err := p.clientFactory.getClient(vctx, defaultPostgreSQLDatabase); err != nil {
-			p.logger.Warn("failed to connect for version detection. db.system.version will not be set", zap.Error(err))
+		if c, err := p.clientFactory.getClient(vctx, p.config.ConnectDatabase); err != nil {
+			p.logger.Warn("failed to connect for version detection. db.system.version will not be set", zap.String("connect_database", p.config.ConnectDatabase), zap.Error(err))
 		} else {
 			defer c.Close()
 			if v, err := c.getVersion(vctx); err != nil {
