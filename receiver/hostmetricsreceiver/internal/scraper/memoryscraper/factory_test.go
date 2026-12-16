@@ -37,5 +37,5 @@ func TestCreateMetricsDisablesLinuxOnlyMetricsOffLinux(t *testing.T) {
 	_, err := factory.CreateMetrics(t.Context(), scrapertest.NewNopSettings(metadata.Type), cfg)
 
 	assert.NoError(t, err)
-	assert.Equal(t, runtime.GOOS == "linux", cfg.MetricsBuilderConfig.Metrics.SystemMemoryLinuxShared.Enabled)
+	assert.Equal(t, runtime.GOOS == "linux" || runtime.GOOS == "android", cfg.MetricsBuilderConfig.Metrics.SystemMemoryLinuxShared.Enabled)
 }
