@@ -13,8 +13,8 @@ status:
     beta: [metrics]
   distributions: [contrib]
   codeowners:
-    active: [jsirianni, VihasMakwana, rogercoll]
-    emeritus: [djaglowski]
+    active: [jsirianni, VihasMakwana]
+    emeritus: [djaglowski, rogercoll]
     seeking_new: true
 
 resource_attributes:
