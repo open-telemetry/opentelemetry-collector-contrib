@@ -279,7 +279,7 @@ func traceChunkSamplingPriority(traceChunk *pb.TraceChunk) (float64, bool) {
 }
 
 // ToTraces converts a tracer payload in the v0.x formats to OTel traces, grouping the spans by service. If the
-// receiver.datadog.EnableSamplingThreshold feature gate is enabled, spans of chunks that Datadog kept by rate get a
+// receiver.datadogreceiver.EnableSamplingThreshold feature gate is enabled, spans of chunks that Datadog kept by rate get a
 // sampling threshold in their tracestate.
 func ToTraces(logger *zap.Logger, payload *pb.TracerPayload, req *http.Request, traceIDCache *lru.Cache[uint64, pcommon.TraceID]) (ptrace.Traces, error) {
 	sharedAttributes := pcommon.NewMap()

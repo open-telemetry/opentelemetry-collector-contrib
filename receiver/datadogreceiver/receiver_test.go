@@ -181,7 +181,7 @@ func TestDatadogServer(t *testing.T) {
 // enableSamplingThreshold enables the sampling threshold feature gate for the test.
 func enableSamplingThreshold(t *testing.T) {
 	t.Helper()
-	id := metadata.ReceiverDatadogEnableSamplingThresholdFeatureGate.ID()
+	id := metadata.ReceiverDatadogreceiverEnableSamplingThresholdFeatureGate.ID()
 	require.NoError(t, featuregate.GlobalRegistry().Set(id, true))
 	t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(id, false)) })
 }

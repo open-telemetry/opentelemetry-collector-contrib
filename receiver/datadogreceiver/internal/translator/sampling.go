@@ -167,7 +167,7 @@ func inboundTraceState(logger *zap.Logger, value string) sampling.W3CTraceState 
 // received, with the sampling rate of Datadog as the threshold, unless the tracestate has a threshold already. The tags
 // are span metrics or meta, or tags of the chunk.
 func chunkTraceState(logger *zap.Logger, chunk *pb.TraceChunk, priority float64) string {
-	if !metadata.ReceiverDatadogEnableSamplingThresholdFeatureGate.IsEnabled() || len(chunk.GetSpans()) == 0 {
+	if !metadata.ReceiverDatadogreceiverEnableSamplingThresholdFeatureGate.IsEnabled() || len(chunk.GetSpans()) == 0 {
 		return ""
 	}
 	inbound := chunk.GetTags()[keyTracestate]
@@ -195,7 +195,7 @@ func chunkTraceState(logger *zap.Logger, chunk *pb.TraceChunk, priority float64)
 // with the sampling rate of Datadog as the threshold, unless the tracestate has a threshold already. The tags are
 // attributes of the chunk or of its spans, as numbers or strings.
 func chunkTraceStateV1(logger *zap.Logger, chunk *idx.InternalTraceChunk) string {
-	if !metadata.ReceiverDatadogEnableSamplingThresholdFeatureGate.IsEnabled() || len(chunk.Spans) == 0 || len(chunk.TraceID) != 16 {
+	if !metadata.ReceiverDatadogreceiverEnableSamplingThresholdFeatureGate.IsEnabled() || len(chunk.Spans) == 0 || len(chunk.TraceID) != 16 {
 		return ""
 	}
 	inbound, _ := chunk.GetAttributeAsString(keyTracestate)

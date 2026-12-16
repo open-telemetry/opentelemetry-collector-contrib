@@ -150,7 +150,7 @@ If the `receiver.datadogreceiver.EnableMultiTagParsing` feature gate is enabled,
 
 ### Sampling Threshold
 
-If the `receiver.datadog.EnableSamplingThreshold` feature gate is enabled, the receiver records the rate that Datadog
+If the `receiver.datadogreceiver.EnableSamplingThreshold` feature gate is enabled, the receiver records the rate that Datadog
 sampled a trace with as the `th` threshold in the `ot` member of the W3C tracestate of its spans, for example
 `ot=th:8` for a rate of 0.5. Components such as the `spanmetrics` connector can then extrapolate counts from the spans
 that were kept. This applies to all trace endpoints, including the v1 format.
