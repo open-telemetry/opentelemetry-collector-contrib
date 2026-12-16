@@ -346,9 +346,6 @@ linters:
         path: ^pkg/translator/zipkin/
       - linters:
           - errcheck
-        path: ^pkg/xcompression/
-      - linters:
-          - errcheck
         path: ^processor/awsecsattributesprocessor/
       - linters:
           - errcheck

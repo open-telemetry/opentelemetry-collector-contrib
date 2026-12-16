@@ -93,6 +93,7 @@ func newGZIPCompressReaderPool(_ configcompression.CompressionParams) Reader {
 func newZLibCompressReaderPool(_ configcompression.CompressionParams) Reader {
 	return newCompressReaderPool(func() *readAdapter[io.ReadCloser] {
 		// A valid zlib stream for empty input, used only to initialize the reader.
+		//nolint:errcheck // The literal is a complete, valid zlib stream.
 		zl, _ := zlib.NewReader(bytes.NewReader([]byte{
 			0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01,
 		}))
@@ -151,7 +152,7 @@ type zstdInput struct {
 
 func newZSTDCompressReaderPool(_ configcompression.CompressionParams) Reader {
 	return newCompressReaderPool(func() *readAdapter[*zstd.Decoder] {
-		r, _ := zstd.NewReader(bytes.NewBuffer(nil))
+		r, _ := zstd.NewReader(nil) //nolint:errcheck // With nil input and no options, decoder construction cannot fail.
 		var input *zstdInput
 		return newReadAdapter(
 			r,

@@ -90,7 +90,7 @@ func newGZIPCompressWriterPool(params configcompression.CompressionParams) (Writ
 		return nil, err
 	}
 	return newCompressWriterPool(func() *gzip.Writer {
-		w, _ := gzip.NewWriterLevel(io.Discard, int(params.Level))
+		w, _ := gzip.NewWriterLevel(io.Discard, int(params.Level)) //nolint:errcheck // The gzip constructor above already accepted this compression level.
 		return w
 	}), nil
 }
@@ -100,7 +100,7 @@ func newZLibCompressWriterPool(params configcompression.CompressionParams) (Writ
 		return nil, err
 	}
 	return newCompressWriterPool(func() *zlib.Writer {
-		w, _ := zlib.NewWriterLevel(io.Discard, int(params.Level))
+		w, _ := zlib.NewWriterLevel(io.Discard, int(params.Level)) //nolint:errcheck // The zlib constructor above already accepted this compression level.
 		return w
 	}), nil
 }
@@ -110,7 +110,7 @@ func newFlateCompressWriterPool(params configcompression.CompressionParams) (Wri
 		return nil, err
 	}
 	return newCompressWriterPool(func() *flate.Writer {
-		w, _ := flate.NewWriter(io.Discard, int(params.Level))
+		w, _ := flate.NewWriter(io.Discard, int(params.Level)) //nolint:errcheck // The flate constructor above already accepted this compression level.
 		return w
 	}), nil
 }
@@ -130,7 +130,7 @@ func newZSTDCompressWriterPool(params configcompression.CompressionParams) (Writ
 		return nil, err
 	}
 	return newCompressWriterPool(func() *zstd.Encoder {
-		w, _ := zstd.NewWriter(io.Discard, zstd.WithEncoderLevel(level))
+		w, _ := zstd.NewWriter(io.Discard, zstd.WithEncoderLevel(level)) //nolint:errcheck // The encoder above already accepted this level as its sole option.
 		return w
 	}), nil
 }
