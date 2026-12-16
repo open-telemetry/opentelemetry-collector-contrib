@@ -350,11 +350,131 @@ func Test_e2e_toValidUTF8(t *testing.T) {
 	}
 }
 
+func Test_e2e_error(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlFunctionsEnableExperimentalFeatureGate, true))
+
+	tests := []struct {
+		statement string
+		wantErr   string
+	}{
+		{
+			statement: `set(body, Error("missing region", []))`,
+			wantErr:   "missing region",
+		},
+		{
+			statement: `set(body, Error("", []))`,
+			wantErr:   "",
+		},
+		{
+			statement: `set(body, Error("%s %s returned %d", [attributes["http.method"], attributes["http.path"], 503]))`,
+			wantErr:   "get /health returned 503",
+		},
+		{
+			statement: `set(body, Error(args=[attributes["missing"]], format="region=%v"))`,
+			wantErr:   "region=<nil>",
+		},
+		{
+			statement: `set(body, Error("request failed: %s", [Error("invalid path %s", [attributes["http.path"]])]))`,
+			wantErr:   "invalid path /health",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.statement, func(t *testing.T) {
+			logStatements, err := parseStatementWithAndWithoutPathContext(tt.statement)
+			require.NoError(t, err)
+
+			for _, statement := range logStatements {
+				tCtx := constructLogTransformContext()
+				t.Cleanup(tCtx.Close)
+				before := newResourceLogs(tCtx)
+
+				_, _, err = statement.Execute(t.Context(), tCtx)
+				require.EqualError(t, err, tt.wantErr)
+				require.NoError(t, plogtest.CompareResourceLogs(before, newResourceLogs(tCtx)))
+			}
+		})
+	}
+}
+
+func Test_e2e_error_with_lambdas(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlFunctionsEnableExperimentalFeatureGate, true))
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.OttlFunctionsEnableLambdaFeatureGate, true))
+
+	t.Run("When", func(t *testing.T) {
+		logStatements, err := parseStatementWithAndWithoutPathContext(
+			`set(body, When(() => attributes["region"] != nil, attributes["region"], Error("missing region", [])))`,
+		)
+		require.NoError(t, err)
+
+		for _, statement := range logStatements {
+			tCtx := constructLogTransformContext()
+			t.Cleanup(tCtx.Close)
+			logRecord := tCtx.GetLogRecord()
+
+			_, _, err = statement.Execute(t.Context(), tCtx)
+			require.EqualError(t, err, "missing region")
+
+			logRecord.Attributes().PutStr("region", "us-east-1")
+			_, _, err = statement.Execute(t.Context(), tCtx)
+			require.NoError(t, err)
+			assert.Equal(t, "us-east-1", logRecord.Body().Str())
+		}
+	})
+
+	t.Run("Filter", func(t *testing.T) {
+		logStatements, err := parseStatementWithAndWithoutPathContext(
+			`set(body, Filter(["east"], (_, v) => Error("invalid region %s", [v])))`,
+		)
+		require.NoError(t, err)
+
+		for _, statement := range logStatements {
+			tCtx := constructLogTransformContext()
+			t.Cleanup(tCtx.Close)
+
+			_, _, err = statement.Execute(t.Context(), tCtx)
+			require.ErrorContains(t, err, "invalid region east")
+		}
+	})
+}
+
+func Test_e2e_error_invalid_arguments(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlFunctionsEnableExperimentalFeatureGate, true))
+
+	tests := []struct {
+		statement string
+		wantErr   string
+	}{
+		{
+			statement: `set(body, Error("failed"))`,
+			wantErr:   "incorrect number of arguments",
+		},
+		{
+			statement: `set(body, Error(body, []))`,
+			wantErr:   "must be a string",
+		},
+		{
+			statement: `set(body, Error("failed", attributes["array"]))`,
+			wantErr:   "must be a list",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.statement, func(t *testing.T) {
+			_, err := parseStatementWithAndWithoutPathContext(tt.statement)
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
+
 func Test_e2e_experimental_gate_disabled(t *testing.T) {
 	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.PkgOttlFunctionsEnableExperimentalFeatureGate, false))
 
 	_, err := parseStatementWithAndWithoutPathContext(`set(body, ToValidUTF8(body))`)
 	require.ErrorContains(t, err, "function \"ToValidUTF8\" is experimental and requires the `pkg.ottl.functions.enableExperimental` feature gate to be enabled")
+
+	_, err = parseStatementWithAndWithoutPathContext(`set(body, Error("failed", []))`)
+	require.ErrorContains(t, err, "function \"Error\" is experimental and requires the `pkg.ottl.functions.enableExperimental` feature gate to be enabled")
 }
 
 func Test_e2e_lambda_gate_disabled(t *testing.T) {
