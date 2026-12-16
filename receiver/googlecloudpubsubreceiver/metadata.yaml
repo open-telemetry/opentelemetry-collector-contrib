@@ -12,6 +12,16 @@ status:
   codeowners:
     active: [alexvanboxel, braydonk, dpaasman00]
 
+feature_gates:
+  - id: receiver.googlecloudpubsub.grpcKeepalive
+    stage: beta
+    from_version: v0.168.0
+    description: >-
+      When enabled, the receiver sends gRPC keepalive pings after 5 minutes without activity on its
+      Pub/Sub connection, so a silently dropped connection is detected and the stream is restarted
+      instead of stalling until the operating system's TCP keepalive fires.
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53300
+
 telemetry:
   metrics:
     receiver.googlecloudpubsub.encoding_error:

@@ -9,10 +9,14 @@ import (
 	pubsub "cloud.google.com/go/pubsub/v2/apiv1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/featuregate"
 	"google.golang.org/api/option"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/googlecloudpubsubreceiver/internal/metadata"
 )
 
 func TestGenerateClientOptions(t *testing.T) {
+	setKeepaliveFeatureGate(t, true)
 	factory := NewFactory()
 
 	t.Run("defaults", func(t *testing.T) {
@@ -86,6 +90,47 @@ func TestGenerateClientOptions(t *testing.T) {
 			option.WithUniverseDomain("apis.example.com"),
 		}
 		assert.ElementsMatch(t, expectedOptions, requireKeepaliveDialOption(t, gotOptions))
+	})
+}
+
+func TestGenerateClientOptionsKeepaliveFeatureGateDisabled(t *testing.T) {
+	setKeepaliveFeatureGate(t, false)
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	cfg.ProjectID = "my-project"
+	cfg.Subscription = "projects/my-project/subscriptions/otlp-subscription"
+	require.NoError(t, cfg.validate())
+
+	gotOptions, closeConnFn, err := generateClientOptions(cfg, "test-user-agent 6789")
+	assert.NoError(t, err)
+	assert.Empty(t, closeConnFn)
+
+	expectedOptions := []option.ClientOption{
+		option.WithUserAgent("test-user-agent 6789"),
+	}
+	assert.ElementsMatch(t, expectedOptions, gotOptions)
+}
+
+func TestKeepaliveDialOptions(t *testing.T) {
+	t.Run("feature gate enabled", func(t *testing.T) {
+		setKeepaliveFeatureGate(t, true)
+		assert.Len(t, keepaliveDialOptions(), 1)
+	})
+
+	t.Run("feature gate disabled", func(t *testing.T) {
+		setKeepaliveFeatureGate(t, false)
+		assert.Empty(t, keepaliveDialOptions())
+	})
+}
+
+// setKeepaliveFeatureGate sets the receiver.googlecloudpubsub.grpcKeepalive feature gate for the
+// duration of the test.
+func setKeepaliveFeatureGate(t *testing.T, enabled bool) {
+	t.Helper()
+	gate := metadata.ReceiverGooglecloudpubsubGrpcKeepaliveFeatureGate
+	previouslyEnabled := gate.IsEnabled()
+	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), enabled))
+	t.Cleanup(func() {
+		require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), previouslyEnabled))
 	})
 }
 

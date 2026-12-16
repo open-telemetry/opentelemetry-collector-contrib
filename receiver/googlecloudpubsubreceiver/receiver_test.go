@@ -577,6 +577,7 @@ func TestHandleLogEncodingErrorIgnored(t *testing.T) {
 // connection that died without the client being notified, so the stream gets restarted. Without
 // the keepalive, the stream hangs until the OS TCP keepalive kicks in (2 hours by default on Linux).
 func TestReceiverRecoversFromSilentlyDroppedConnection(t *testing.T) {
+	setKeepaliveFeatureGate(t, true)
 	// 10s is the minimum ping interval allowed by grpc-go.
 	defaultKeepaliveParams := keepaliveParams
 	keepaliveParams = keepalive.ClientParameters{Time: 10 * time.Second, Timeout: time.Second}

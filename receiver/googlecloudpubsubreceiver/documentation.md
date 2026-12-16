@@ -28,3 +28,13 @@ counts the number of the resets that occurred during the lifetime of the contain
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
 | {restart} | Sum | Int | true | Development |
+
+## Feature Gates
+
+This component has the following feature gates:
+
+| Feature Gate | Stage | Description | From Version | To Version | Reference |
+| ------------ | ----- | ----------- | ------------ | ---------- | --------- |
+| `receiver.googlecloudpubsub.grpcKeepalive` | beta | When enabled, the receiver sends gRPC keepalive pings after 5 minutes without activity on its Pub/Sub connection, so a silently dropped connection is detected and the stream is restarted instead of stalling until the operating system's TCP keepalive fires. | v0.168.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53300) |
+
+For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.
