@@ -8,7 +8,6 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
-	"math"
 	"mime"
 	"net/http"
 
@@ -20,9 +19,21 @@ var (
 	contentEnc  = http.CanonicalHeaderKey("Content-Encoding")
 )
 
-const applicationJSON = "application/json"
+const (
+	applicationJSON = "application/json"
 
-func ParseRequest(req *http.Request) (*push.PushRequest, error) {
+	// DefaultMaxRequestBodySize matches confighttp's default 20 MiB request body limit.
+	DefaultMaxRequestBodySize int64 = 20 * 1024 * 1024
+)
+
+func ParseRequest(req *http.Request, maxSize int64) (*push.PushRequest, error) {
+	if maxSize <= 0 {
+		maxSize = DefaultMaxRequestBodySize
+	}
+	if req.ContentLength > maxSize {
+		return nil, fmt.Errorf(messageSizeLargerErrFmt, req.ContentLength, maxSize)
+	}
+
 	var body io.Reader
 	contentEncoding := req.Header.Get(contentEnc)
 
@@ -53,7 +64,7 @@ func ParseRequest(req *http.Request) (*push.PushRequest, error) {
 
 	switch reqContentType {
 	case applicationJSON:
-		err = decodePushRequest(body, &pushRequest)
+		err = decodePushRequest(newMaxSizeReader(body, maxSize), &pushRequest)
 		if err != nil {
 			return nil, err
 		}
@@ -61,7 +72,7 @@ func ParseRequest(req *http.Request) (*push.PushRequest, error) {
 	default:
 		// When no content-type header is set or when it is set to
 		// `application/x-protobuf`: expect snappy compression.
-		if err := parseProtoReader(body, int(req.ContentLength), math.MaxInt32, &pushRequest); err != nil {
+		if err := parseProtoReader(body, req.ContentLength, maxSize, &pushRequest); err != nil {
 			return nil, err
 		}
 		return &pushRequest, nil
