@@ -1269,6 +1269,57 @@ func TestMaxBatchingStartAtEndUnreachedFile(t *testing.T) {
 	sink.ExpectNoCalls(t)
 }
 
+// TestMaxBatchingStartAtEndUnreadableFile verifies that with start_at: end, an unreached
+// startup file that a later poll fails to open still starts at end once it is readable,
+// while an unreached startup file that was empty is read from the beginning.
+func TestMaxBatchingStartAtEndUnreadableFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission manipulation tests are not reliable on Windows")
+	}
+
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "end"
+	cfg.MaxConcurrentFiles = 4 // 2 files per batch
+	cfg.MaxBatches = 1
+	operator, sink := testManager(t, cfg)
+	operator.unreadable = make(map[string]struct{})
+
+	files := make(map[string]*os.File)
+	for _, name := range []string{"a.log", "b.log", "c.log"} {
+		files[name] = filetest.OpenFile(t, filepath.Join(tempDir, name))
+		filetest.WriteString(t, files[name], "existing "+name+"\n")
+	}
+	fileC := files["c.log"]
+	fileD := filetest.OpenFile(t, filepath.Join(tempDir, "d.log")) // empty
+	require.NoError(t, os.Chmod(fileC.Name(), 0))
+
+	// The first poll does not reach c.log and d.log.
+	operator.poll(t.Context())
+	sink.ExpectNoCalls(t)
+
+	// The next poll reaches both, but fails to open c.log.
+	for _, name := range []string{"a.log", "b.log"} {
+		require.NoError(t, files[name].Close())
+		require.NoError(t, os.Remove(files[name].Name()))
+	}
+	operator.poll(t.Context())
+	sink.ExpectNoCalls(t)
+
+	require.NoError(t, os.Chmod(fileC.Name(), 0o600))
+	filetest.WriteString(t, fileD, "first d.log\n")
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("first d.log"))
+	sink.ExpectNoCalls(t)
+
+	filetest.WriteString(t, fileC, "more c.log\n")
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("more c.log"))
+	sink.ExpectNoCalls(t)
+}
+
 // TestMaxBatchingEndOfPoll verifies that a poll stopped early by max_batches still
 // persists offsets and ages known files out of the tracker.
 func TestMaxBatchingEndOfPoll(t *testing.T) {

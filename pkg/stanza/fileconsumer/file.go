@@ -59,7 +59,7 @@ type Manager struct {
 	// startAtEndPaths holds the paths that the first poll did not reach because
 	// max_batches stopped it early while start_at is end. A new file found at one
 	// of these paths starts at the end, as it would have in the first poll.
-	// A path is removed once a poll reaches it.
+	// A path is removed once its file has been fingerprinted.
 	startAtEndPaths map[string]struct{}
 }
 
@@ -224,6 +224,7 @@ func (m *Manager) consume(ctx context.Context, paths []string) {
 // been read this polling interval
 func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 	skipByMtime := m.skipUnmodifiedFiles
+	fingerprinted := make([]string, 0, len(paths))
 	for _, path := range paths {
 		var statMtime time.Time
 		haveMtime := false
@@ -245,6 +246,7 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 		if fp == nil {
 			continue
 		}
+		fingerprinted = append(fingerprinted, file.Name())
 
 		// Exclude duplicate paths with the same content. This can happen when files are
 		// being rotated with copy/truncate strategy. (After copy, prior to truncate.)
@@ -275,12 +277,9 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 	}
 	m.handleUnmatchedFiles(ctx)
 
-	// A poll has now reached these paths, so they no longer need to start at end.
-	if len(m.startAtEndPaths) > 0 {
-		for _, path := range paths {
-			normalizedPath, _ := normalizePath(path)
-			delete(m.startAtEndPaths, normalizedPath)
-		}
+	// A path whose file could not be opened stays tracked, so it still starts at end later.
+	for _, path := range fingerprinted {
+		delete(m.startAtEndPaths, path)
 	}
 }
 
@@ -327,6 +326,7 @@ func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.Fi
 
 	if fp.Len() == 0 {
 		// Empty file, don't read it until we can compare its fingerprint
+		delete(m.startAtEndPaths, normalizedPath) // no existing content to skip
 		if err = file.Close(); err != nil {
 			m.set.Logger.Debug("problem closing file", zap.Error(err))
 		}
