@@ -3,8 +3,8 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/extension/obser
 go 1.26.0
 
 require (
-	github.com/moby/moby/api v1.57.0
-	github.com/moby/moby/client v0.6.3
+	github.com/moby/moby/api v1.57.1
+	github.com/moby/moby/client v0.6.4
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/docker v0.167.0

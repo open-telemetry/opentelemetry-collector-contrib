@@ -13,6 +13,7 @@ import (
 
 	"github.com/microsoft/ApplicationInsights-Go/appinsights/contracts"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.uber.org/zap"
@@ -620,16 +621,21 @@ func TestUnknownInternalSpanToRemoteDependencyData(t *testing.T) {
 	assert.Equal(t, "4567", envelope.Tags[contracts.UserId])
 }
 
-// Tests that spans with unspecified kind are treated similar to internal spans
-func TestUnspecifiedSpanToInProcRemoteDependencyData(t *testing.T) {
-	span := getDefaultInternalSpan()
-	span.SetKind(ptrace.SpanKindUnspecified)
+func TestSpanKindFallbackToInProcRemoteDependencyData(t *testing.T) {
+	for _, kind := range []ptrace.SpanKind{ptrace.SpanKindUnspecified, -1, 99} {
+		t.Run(fmt.Sprintf("kind_%d", kind), func(t *testing.T) {
+			span := getDefaultInternalSpan()
+			span.SetKind(kind)
 
-	envelopes, _ := spanToEnvelopes(defaultResource, defaultInstrumentationLibrary, span, true, httpStatusCodeSuccessConfig{}, nil, zap.NewNop())
-	envelope := envelopes[0]
-	commonEnvelopeValidations(t, span, envelope, defaultRemoteDependencyDataEnvelopeName)
-	data := envelope.Data.(*contracts.Data).BaseData.(*contracts.RemoteDependencyData)
-	defaultInternalRemoteDependencyDataValidations(t, span, data)
+			envelopes, err := spanToEnvelopes(defaultResource, defaultInstrumentationLibrary, span, true, httpStatusCodeSuccessConfig{}, nil, zap.NewNop())
+			require.NoError(t, err)
+			require.Len(t, envelopes, 1)
+			envelope := envelopes[0]
+			commonEnvelopeValidations(t, span, envelope, defaultRemoteDependencyDataEnvelopeName)
+			data := envelope.Data.(*contracts.Data).BaseData.(*contracts.RemoteDependencyData)
+			defaultInternalRemoteDependencyDataValidations(t, span, data)
+		})
+	}
 }
 
 func TestSpanWithEventsToEnvelopes(t *testing.T) {

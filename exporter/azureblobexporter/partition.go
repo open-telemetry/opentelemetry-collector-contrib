@@ -129,7 +129,7 @@ func partitionByBlobName[T any](e *azureBlobExporter, ops signalOps[T], data T, 
 		rendered, err := e.renderBlobNameTemplate(ops.signal, ops.view(data, i))
 		if err != nil {
 			e.logger.Warn("Failed to execute blob name template, using default blob name format", zap.Error(err))
-			name := e.resolveBlobName(now, ops.defaultFormat(e.config.BlobNameFormat))
+			name := e.resolveBlobName(now, blobNameLayout{text: ops.defaultFormat(e.config.BlobNameFormat)})
 			return []blobGroup[T]{{data: data, name: name}}
 		}
 
