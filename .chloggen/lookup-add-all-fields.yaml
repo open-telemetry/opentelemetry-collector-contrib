@@ -10,7 +10,7 @@ component: processor/lookup
 note: Write every field of a map lookup result when a lookup has no `attributes` mappings, with an optional `exclude_fields` list of fields to skip.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [52888]
+issues: [54570]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
