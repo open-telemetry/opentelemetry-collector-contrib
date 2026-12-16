@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: receiver/host_metrics
+note: "Fix paging utilization on AIX and stop emitting the cached state for `system.paging.usage` and `system.paging.utilization`."
+issues: [54091]
+subtext:
+change_logs: [user]
