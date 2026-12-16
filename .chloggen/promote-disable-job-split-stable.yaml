@@ -17,7 +17,7 @@ issues: [53277]
 # Use pipe (|) for multiline entries.
 subtext: |
   The legacy `/` split on `job` has been removed; `job` is always mapped directly to `service.name`.
-  Remove `-receiver.prometheus_remote_write.disableJobSplit` from `--feature-gates`; disabling this gate now causes a startup error, and the gate will be removed in v0.169.0.
+  Remove `-receiver.prometheus_remote_write.disableJobSplit` from `--feature-gates`; disabling this gate now causes a startup error, and the gate will be removed in v0.170.0.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

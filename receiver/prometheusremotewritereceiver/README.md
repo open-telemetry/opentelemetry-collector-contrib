@@ -164,7 +164,7 @@ For each `job` and `instance` pair:
 
 #### Populating `service.namespace`
 
-The `receiver.prometheus_remote_write.disableJobSplit` feature gate is now `stable` (scheduled for removal in `v0.169.0`), so `job` is never split on `/`. If you rely on `service.namespace` being populated:
+The `receiver.prometheus_remote_write.disableJobSplit` feature gate is now `stable` (scheduled for removal in `v0.170.0`), so `job` is never split on `/`. If you rely on `service.namespace` being populated:
 
 1. **OTLP -> Prometheus -> Remote Write -> OTLP round-trip via `target_info`**:
    In the [OTLP-to-Prometheus specification](https://opentelemetry.io/docs/specs/otel/compatibility/prometheus_and_openmetrics/#resource-attributes-1), `service.namespace` and `service.name` are concatenated into `job="<service.namespace>/<service.name>"`. For round-trip preservation of `service.namespace` and `service.name` without splitting `job`:

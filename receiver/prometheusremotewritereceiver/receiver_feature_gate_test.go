@@ -78,7 +78,7 @@ func TestParseJobAndInstance(t *testing.T) {
 
 func TestTranslateV2DisableJobSplitFeatureGate(t *testing.T) {
 	assert.Equal(t, featuregate.StageStable, metadata.ReceiverPrometheusRemoteWriteDisableJobSplitFeatureGate.Stage())
-	assert.Equal(t, "v0.169.0", metadata.ReceiverPrometheusRemoteWriteDisableJobSplitFeatureGate.ToVersion())
+	assert.Equal(t, "v0.170.0", metadata.ReceiverPrometheusRemoteWriteDisableJobSplitFeatureGate.ToVersion())
 	require.True(t, metadata.ReceiverPrometheusRemoteWriteDisableJobSplitFeatureGate.IsEnabled())
 	assert.Error(t, featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusRemoteWriteDisableJobSplitFeatureGate.ID(), false))
 
