@@ -447,6 +447,124 @@ func TestSupervisorStartPreservesNewRemoteConfigStatus(t *testing.T) {
 	}
 }
 
+func TestSupervisorStartDefersEarlyRestartCommand(t *testing.T) {
+	// Answer the Supervisor's first message with a restart command.
+	var commandSent atomic.Bool
+	endpoint := newRestartCommandTestServer(t, func(serverTypes.Connection, *protobufs.AgentToServer) *protobufs.ServerToAgent {
+		if !commandSent.CompareAndSwap(false, true) {
+			return &protobufs.ServerToAgent{}
+		}
+		return &protobufs.ServerToAgent{
+			Command: &protobufs.ServerToAgentCommand{Type: protobufs.CommandType_CommandType_Restart},
+		}
+	})
+
+	core, logs := observer.New(zap.DebugLevel)
+	s, err := NewSupervisor(t.Context(), zap.New(core), newRestartCommandTestConfig(t, endpoint))
+	require.NoError(t, err)
+
+	// Hold startup after the OpAMP client is started, before the commander is created.
+	s.configWriteMu.Lock()
+	unlock := sync.OnceFunc(s.configWriteMu.Unlock)
+	started := make(chan struct{})
+	var startErr error
+	go func() {
+		startErr = s.Start(t.Context())
+		close(started)
+	}()
+	t.Cleanup(func() {
+		unlock()
+		<-started
+		s.Shutdown()
+	})
+
+	require.Eventually(t, func() bool {
+		return len(s.hasRestartCommand) == 1
+	}, 10*time.Second, 10*time.Millisecond, "Supervisor did not receive the restart command during startup")
+	agentStarts := logs.FilterMessage(commander.AgentStartedLogMsg).Len()
+	unlock()
+
+	select {
+	case <-started:
+		require.NoError(t, startErr)
+	case <-time.After(10 * time.Second):
+		t.Fatal("Supervisor startup did not complete")
+	}
+	// The agent is started, then restarted once for the command.
+	require.Eventually(t, func() bool {
+		return logs.FilterMessage(commander.AgentStartedLogMsg).Len() == agentStarts+2 && s.commander.IsRunning()
+	}, 10*time.Second, 10*time.Millisecond, "agent was not restarted after startup")
+}
+
+func TestSupervisorRestartCommandAfterRemoteConfig(t *testing.T) {
+	var conn atomic.Value
+	endpoint := newRestartCommandTestServer(t, func(c serverTypes.Connection, _ *protobufs.AgentToServer) *protobufs.ServerToAgent {
+		conn.Store(c)
+		return &protobufs.ServerToAgent{}
+	})
+
+	cfg := newRestartCommandTestConfig(t, endpoint)
+	cfg.Capabilities.AcceptsRemoteConfig = true
+	core, logs := observer.New(zap.DebugLevel)
+	s, err := NewSupervisor(t.Context(), zap.New(core), cfg)
+	require.NoError(t, err)
+	require.NoError(t, s.Start(t.Context()))
+	t.Cleanup(s.Shutdown)
+
+	require.Eventually(t, func() bool {
+		return conn.Load() != nil && s.commander.IsRunning()
+	}, 10*time.Second, 10*time.Millisecond, "agent did not start")
+	c := conn.Load().(serverTypes.Connection)
+
+	for i := range 3 {
+		agentStarts := logs.FilterMessage(commander.AgentStartedLogMsg).Len()
+		body := fmt.Appendf(nil, "receivers:\n  nop/%d: {}\n", i)
+		// A new remote config and a restart command, sent back to back.
+		require.NoError(t, c.Send(t.Context(), &protobufs.ServerToAgent{
+			RemoteConfig: &protobufs.AgentRemoteConfig{
+				ConfigHash: body,
+				Config: &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{
+					"": {Body: body},
+				}},
+			},
+		}))
+		require.NoError(t, c.Send(t.Context(), &protobufs.ServerToAgent{
+			Command: &protobufs.ServerToAgentCommand{Type: protobufs.CommandType_CommandType_Restart},
+		}))
+		// The agent is restarted once for the new config and once for the command.
+		require.Eventually(t, func() bool {
+			return logs.FilterMessage(commander.AgentStartedLogMsg).Len() == agentStarts+2 && s.commander.IsRunning()
+		}, 10*time.Second, 10*time.Millisecond, "agent was not restarted for the config and the command in round %d", i)
+	}
+}
+
+func newRestartCommandTestServer(t *testing.T, onMessage func(serverTypes.Connection, *protobufs.AgentToServer) *protobufs.ServerToAgent) string {
+	t.Helper()
+	srv := server.New(newLoggerFromZap(zap.NewNop(), "test-server"))
+	require.NoError(t, srv.Start(flattenedSettings{
+		endpoint:  "127.0.0.1:0",
+		onMessage: onMessage,
+	}.toServerSettings()))
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		require.NoError(t, srv.Stop(ctx))
+	})
+	return "ws://" + srv.Addr().String() + "/v1/opamp"
+}
+
+func newRestartCommandTestConfig(t *testing.T, endpoint string) config.Supervisor {
+	t.Helper()
+	cfg := newTestSupervisorConfig(t)
+	cfg.Capabilities.AcceptsRestartCommand = true
+	cfg.Server.Endpoint = endpoint
+	cfg.Agent.Executable = os.Args[0]
+	cfg.Agent.Env = map[string]string{supervisorRestartHelperEnv: "opamp"}
+	cfg.Agent.BootstrapTimeout = 5 * time.Second
+	cfg.Agent.StopGracePeriod = 50 * time.Millisecond
+	return cfg
+}
+
 func newConfigStatusTestServer(t *testing.T) (string, <-chan *protobufs.AgentToServer) {
 	t.Helper()
 	messages := make(chan *protobufs.AgentToServer, 32)
