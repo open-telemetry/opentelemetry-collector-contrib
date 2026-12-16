@@ -173,7 +173,7 @@ For example:
 > [!WARNING]
 > The `ExponentialHistogram` column must be added to existing metrics tables, and to the mapping set in `metrics_table_json_mapping` if one is used (see [Database and Table definition scripts](#database-and-table-definition-scripts)). Otherwise, the buckets are not stored, and only the count, sum, min and max rows are kept.
 
-The following functions estimate percentiles from the stored buckets. They follow the Prometheus [`histogram_quantile`](https://prometheus.io/docs/prometheus/latest/querying/functions/#histogram_quantile) function: data points with different scales are merged at the smallest scale, values are interpolated exponentially within a bucket and linearly within the zero bucket. `ExpHistoBuckets` merges the data points of each `Key` into one list of buckets, each with a `Lower` and `Upper` boundary and a `Count`. `ExpHistoPercentiles` estimates the given percentiles, from 0 to 100, for each `Key`. It returns `NaN` for a `Key` without values.
+The following functions estimate percentiles from the stored buckets. They follow the Prometheus [`histogram_quantile`](https://prometheus.io/docs/prometheus/latest/querying/functions/#histogram_quantile) function: data points with different scales are merged at the smallest scale, values are interpolated exponentially within a bucket and linearly within the zero bucket. `ExpHistoBuckets` merges the data points of each `Key` into one list of buckets, each with a `Lower` and `Upper` boundary and a `Count`. `ExpHistoPercentiles` estimates the given percentiles, from 0 to 100, for each `Key`, from the `ExponentialHistogram` and `MetricValue` columns of the `_count` rows. It returns `NaN` for a `Key` without values. As in Prometheus, when the data points observed `NaN` values, the percentiles are counted from the lowest bucket, and those that fall among the `NaN` values are `NaN`. Prometheus also counts from the lowest bucket when the sum is `NaN` because both `+Inf` and `-Inf` were observed. The `_count` row has no sum, so in that case a percentile that falls exactly on the lower boundary of the bucket of infinite values is `NaN` rather than the upper boundary of the bucket below.
 
 ```kql
 .create-or-alter function with (folder = "ExponentialHistogram", docstring = "Merges the exponential histogram data points of each Key into one set of buckets")
@@ -185,8 +185,8 @@ ExpHistoBuckets(T:(Key:string, ExponentialHistogram:dynamic))
     let PerKey = Points
         | summarize TargetScale = min(Scale), MaxZeroThreshold = max(ZeroThreshold) by Key;
     // One row per non-empty bucket of each data point, with its boundaries at the scale of the data point.
-    let Buckets = Points
-        | lookup kind=inner PerKey on Key
+    let Buckets = PerKey
+        | join kind=inner Points on Key
         | mv-expand Side = pack_array(
             bag_pack("Sign", 1, "Offset", H.positive.offset, "Counts", H.positive.bucket_counts),
             bag_pack("Sign", -1, "Offset", H.negative.offset, "Counts", H.negative.bucket_counts))
@@ -195,8 +195,9 @@ ExpHistoBuckets(T:(Key:string, ExponentialHistogram:dynamic))
         | mv-expand with_itemindex = I Count to typeof(long)
         | where Count > 0
         | extend Index = Offset + I
-        | extend Low = exp2(Index * exp2(-Scale)), HighExponent = (Index + 1) * exp2(-Scale)
-        | extend High = iff(HighExponent == 1024, 1.7976931348623157e308, exp2(HighExponent));
+        | extend LowExponent = Index * exp2(-Scale), HighExponent = (Index + 1) * exp2(-Scale)
+        | extend Low = iff(LowExponent == 1024, 1.7976931348623157e308, exp2(LowExponent)),
+                 High = iff(HighExponent == 1024, 1.7976931348623157e308, exp2(HighExponent));
     // Use the largest zero threshold. As Prometheus does, if it falls within a non-empty bucket of a data point with a
     // smaller threshold, widen it to the upper boundary of that bucket, and then of any other bucket it falls within.
     let FirstWidening = Buckets
@@ -204,12 +205,12 @@ ExpHistoBuckets(T:(Key:string, ExponentialHistogram:dynamic))
         | summarize Widened = max(High) by Key;
     let Threshold = PerKey
         | join kind=leftouter (
-            Buckets
-            | lookup kind=inner FirstWidening on Key
+            FirstWidening
+            | join kind=inner Buckets on Key
             | summarize Widened = max(iff(Low < Widened, High, Widened)) by Key) on Key
         | project Key, MergedZeroThreshold = coalesce(Widened, MaxZeroThreshold, 0.0);
-    let Assigned = Buckets
-        | lookup kind=inner Threshold on Key
+    let Assigned = Threshold
+        | join kind=inner Buckets on Key
         | extend InZeroBucket = High <= MergedZeroThreshold;
     let ZeroBucket = Threshold
         | join kind=leftouter (Points | summarize ZeroCount = sum(tolong(H.zero_count)) by Key) on Key
@@ -220,23 +221,26 @@ ExpHistoBuckets(T:(Key:string, ExponentialHistogram:dynamic))
     Assigned
     | where not(InZeroBucket)
     | summarize Count = sum(Count) by Key, Sign, Index = tolong(floor(Index / exp2(Scale - TargetScale), 1)), TargetScale, MergedZeroThreshold
-    | extend HighExponent = (Index + 1) * exp2(-TargetScale)
-    // A bucket that straddles the zero threshold only holds values above it. As in Prometheus, the upper boundary of
-    // the last bucket of finite values is the largest finite value rather than 2^1024.
-    | extend Low = max_of(exp2(Index * exp2(-TargetScale)), MergedZeroThreshold),
+    | extend LowExponent = Index * exp2(-TargetScale), HighExponent = (Index + 1) * exp2(-TargetScale)
+    // A bucket that straddles the zero threshold only holds values above it. As in Prometheus, the boundary between
+    // the last bucket of finite values and the bucket of infinite values is the largest finite value rather than 2^1024.
+    | extend Low = max_of(iff(LowExponent == 1024, 1.7976931348623157e308, exp2(LowExponent)), MergedZeroThreshold),
              High = iff(HighExponent == 1024, 1.7976931348623157e308, exp2(HighExponent))
     | project Key, Lower = iff(Sign > 0, Low, -High), Upper = iff(Sign > 0, High, -Low), Count
     | union ZeroBucket
 }
 
 .create-or-alter function with (folder = "ExponentialHistogram", docstring = "Estimates percentiles (0 to 100) of the exponential histogram data points of each Key, like Prometheus histogram_quantile")
-ExpHistoPercentiles(T:(Key:string, ExponentialHistogram:dynamic), Percentiles:dynamic)
+ExpHistoPercentiles(T:(Key:string, ExponentialHistogram:dynamic, MetricValue:real), Percentiles:dynamic)
 {
     let Buckets = T | invoke ExpHistoBuckets();
+    // The count of a data point is larger than the count of its buckets when it observed NaN values.
     let Totals = Buckets
-        | summarize Total = sum(Count), HasNegative = countif(Upper < 0) > 0, HasPositive = countif(Lower > 0) > 0 by Key;
-    let Estimates = Buckets
-        | lookup kind=inner Totals on Key
+        | summarize Total = sum(Count), HasNegative = countif(Upper < 0) > 0, HasPositive = countif(Lower > 0) > 0 by Key
+        | join kind=inner (T | where isnotnull(ExponentialHistogram) | summarize PointCount = sum(MetricValue) by Key) on Key
+        | project Key, Total, HasNegative, HasPositive, HasNaN = PointCount > Total, PointCount = max_of(PointCount, todouble(Total));
+    let Estimates = Totals
+        | join kind=inner Buckets on Key
         | order by Key asc, Upper asc
         | extend CumulativeCount = row_cumsum(Count, Key != prev(Key))
         | extend CountBefore = CumulativeCount - Count, IsZeroBucket = Lower < 0 and Upper > 0
@@ -246,11 +250,13 @@ ExpHistoPercentiles(T:(Key:string, ExponentialHistogram:dynamic), Percentiles:dy
         | mv-expand Percentile = Percentiles to typeof(real)
         | where Percentile between (0 .. 100)
         | extend Q = Percentile / 100.0
-        // As Prometheus does, count from the lowest bucket below the median and from the highest bucket above it.
-        | extend Rank = iff(Q < 0.5, Q * Total, (1 - Q) * Total)
-        | where iff(Q < 0.5, CumulativeCount >= Rank, Total - CountBefore >= Rank)
-        | summarize arg_min(iff(Q < 0.5, Upper, -Upper), *) by Key, Percentile
-        | extend Fraction = iff(Q < 0.5, Rank - CountBefore, Total - CountBefore - Rank) / Count
+        // As Prometheus does, count from the lowest bucket below the median and from the highest bucket above it. With
+        // NaN values, count from the lowest bucket, so that percentiles that fall among the NaN values have no estimate.
+        | extend Forward = Q < 0.5 or HasNaN
+        | extend Rank = iff(Forward, Q * PointCount, (1 - Q) * Total)
+        | where iff(Forward, CumulativeCount >= Rank, Total - CountBefore >= Rank)
+        | summarize arg_min(iff(Forward, Upper, -Upper), *) by Key, Percentile
+        | extend Fraction = iff(Forward, Rank - CountBefore, Total - CountBefore - Rank) / Count
         | extend Value = case(
             Lower <= 0 and Upper >= 0, Lower + (Upper - Lower) * Fraction, // Zero bucket: linear.
             Lower > 0, exp2(log2(Lower) + (log2(Upper) - log2(Lower)) * Fraction), // Positive bucket: exponential.
@@ -282,7 +288,7 @@ To split the results by attributes, add them to `Key`, for example with `dynamic
 ```kql
 OTELMetrics
 | where MetricType == 'ExponentialHistogram' and MetricName endswith '_count' and ExponentialHistogram.aggregation_temporality == 'Cumulative'
-| summarize arg_max(Timestamp, ExponentialHistogram) by MetricName, Host, Attributes = dynamic_to_json(MetricAttributes), Resource = dynamic_to_json(ResourceAttributes)
+| summarize arg_max(Timestamp, ExponentialHistogram, MetricValue) by MetricName, Host, Attributes = dynamic_to_json(MetricAttributes), Resource = dynamic_to_json(ResourceAttributes)
 | extend Key = strcat(MetricName, '|', Host, '|', Attributes, '|', Resource)
 | invoke ExpHistoPercentiles(dynamic([50, 95, 99]))
 ```
