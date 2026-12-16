@@ -97,9 +97,11 @@ func parse(content []byte) (map[string]any, error) {
 	return data, nil
 }
 
+// hasMergeKey reports whether the mapping has a merge key. The parser tags an
+// unquoted << as !!merge, while a quoted or !!str-tagged << is a plain key.
 func hasMergeKey(n *yaml.Node) bool {
 	for i := 0; i < len(n.Content); i += 2 {
-		if k := n.Content[i]; k.Kind == yaml.ScalarNode && k.Value == "<<" {
+		if k := n.Content[i]; k.Kind == yaml.ScalarNode && k.ShortTag() == "!!merge" {
 			return true
 		}
 	}

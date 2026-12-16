@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/lookupsource"
 )
@@ -358,4 +359,27 @@ func TestParseReportsAllDuplicateKeys(t *testing.T) {
    line 3: mapping key "a" already defined at line 1
    line 5: mapping key "b" already defined at line 2
    line 6: mapping key "a" already defined at line 1`)
+}
+
+func TestHasMergeKey(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    bool
+	}{
+		{name: "plain merge key", content: "<<: {m: 2}\na: 1\n", want: true},
+		{name: "tagged merge key", content: "!!merge <<: {m: 2}\na: 1\n", want: true},
+		{name: "double-quoted literal key", content: "\"<<\": x\na: 1\n", want: false},
+		{name: "single-quoted literal key", content: "'<<': x\na: 1\n", want: false},
+		{name: "string-tagged literal key", content: "!!str <<: x\na: 1\n", want: false},
+		{name: "no merge key", content: "a: 1\n", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var doc yaml.Node
+			require.NoError(t, yaml.Unmarshal([]byte(tt.content), &doc))
+			assert.Equal(t, tt.want, hasMergeKey(doc.Content[0]))
+		})
+	}
 }
