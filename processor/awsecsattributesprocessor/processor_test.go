@@ -238,16 +238,20 @@ func TestSyncMetadataDoesNotBlockCachedGet(t *testing.T) {
 
 	// While slowID's HTTP fetch is hanging, getting an already-cached container must
 	// not wait on the sync's network I/O.
-	gotCh := make(chan pcommon.Map, 1)
+	type getResult struct {
+		attrs pcommon.Map
+		err   error
+	}
+	gotCh := make(chan getResult, 1)
 	go func() {
 		attrs, err := c.get(t.Context(), testContainerID)
-		require.NoError(t, err)
-		gotCh <- attrs
+		gotCh <- getResult{attrs: attrs, err: err}
 	}()
 
 	select {
-	case attrs := <-gotCh:
-		v, ok := attrs.Get("aws.ecs.cluster")
+	case got := <-gotCh:
+		require.NoError(t, got.err)
+		v, ok := got.attrs.Get("aws.ecs.cluster")
 		require.True(t, ok)
 		require.Equal(t, "already-cached", v.AsString())
 	case <-time.After(time.Second):
@@ -364,14 +368,17 @@ func TestSyncMetadataConcurrentFetchesOnce(t *testing.T) {
 	endpoints := map[string][]string{testContainerID: {srv.URL}}
 
 	var wg sync.WaitGroup
+	errs := make(chan error, 8)
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			require.NoError(t, c.syncMetadata(t.Context(), endpoints))
-		}()
+		wg.Go(func() {
+			errs <- c.syncMetadata(t.Context(), endpoints)
+		})
 	}
 	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
 
 	require.Equal(t, int32(1), hits.Load())
 	require.Contains(t, c.metadata, testContainerID)

@@ -40,11 +40,9 @@ const (
 	syncInterval = 60 * time.Second
 )
 
-var (
-	// idReg matches a full-length (64 hex char) Docker/container ID, used to
-	// normalize IDs read from resource attributes (e.g. stripping a -json.log suffix).
-	idReg = regexp.MustCompile(`[a-z0-9]{64}`)
-)
+// idReg matches a full-length (64 hex char) Docker/container ID, used to
+// normalize IDs read from resource attributes (e.g. stripping a -json.log suffix).
+var idReg = regexp.MustCompile(`[a-z0-9]{64}`)
 
 // validateMetadataURL enforces that a discovered container metadata URL targets
 // the link-local AWS ECS agent metadata host over plain HTTP without userinfo.
