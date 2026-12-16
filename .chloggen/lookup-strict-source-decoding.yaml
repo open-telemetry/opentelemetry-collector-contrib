@@ -10,12 +10,12 @@ component: processor/lookup
 note: Decode `source` settings with confmap, so unknown source settings are rejected at startup.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [52888]
+issues: [54579]
 
 # (Optional) One or more lines of additional information to render under the main note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
-subtext: Configurations with a misspelled or unsupported key under `source` now fail to start instead of ignoring it.
+subtext: Configurations with a misspelled or unsupported key under `source`, or a value of the wrong type such as a quoted number, now fail to start instead of being accepted.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instruct `chloggen` which changelogs to update.
