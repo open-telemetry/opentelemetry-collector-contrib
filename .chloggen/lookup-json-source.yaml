@@ -10,13 +10,13 @@ component: processor/lookup
 note: Add a `json` lookup source that loads key-value mappings from a JSON file, keeping JSON value types.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [52888]
+issues: [54564]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  Integral numbers within the int64 range become integer attributes and other numbers become doubles.
+  Numbers written as integers within the int64 range become integer attributes, and other numbers become doubles.
   Nested objects and arrays are returned as maps and slices. Supports `reload_interval` like the `yaml` and `csv` sources.
 
 # If your change doesn't affect end users or the exported elements of any package,

@@ -2,7 +2,7 @@
 
 Looks up keys from a JSON file loaded at startup. The file must contain a single top-level JSON object whose keys are the lookup keys. Supports both scalar values (1:1 mapping) and nested objects (1:N mapping). The file is loaded during `Start` and kept in memory; set `reload_interval` to re-read it periodically without restarting the collector.
 
-Values keep their JSON types: strings, booleans, nested objects and arrays are returned as-is, integral numbers within the int64 range become integers, and all other numbers become doubles. A `null` value is returned as an empty value.
+Values keep their JSON types: strings, booleans, nested objects and arrays are returned as-is, numbers written as integers within the int64 range become integers, and all other numbers become doubles. A `null` value is returned as an empty value.
 
 ## Configuration
 
