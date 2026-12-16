@@ -7,7 +7,8 @@ $defs:
         items:
           type: string
       exclude_older_than:
-        description: ExcludeOlderThan allows excluding files whose modification time is older than the specified age.
+        description: ExcludeOlderThan allows excluding files whose modification time
+          is older than the specified age.
         type: string
         format: duration
       include:
@@ -28,7 +29,9 @@ $defs:
         items:
           $ref: sort
       top_n:
-        description: 'TopN uses a pointer so the matcher can distinguish between "unset" and "explicitly zero". When sort_by is configured, top_n must be set explicitly: zero means "match all files" and a positive value caps the match count.'
+        description: 'TopN uses a pointer so the matcher can distinguish between "unset"
+          and "explicitly zero". When sort_by is configured, top_n must be set explicitly:
+          zero means "match all files" and a positive value caps the match count.'
         x-pointer: true
         type: integer
   sort:

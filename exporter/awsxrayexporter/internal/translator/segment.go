@@ -19,7 +19,7 @@ import (
 	awsP "github.com/aws/aws-sdk-go-v2/aws"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
-	conventions "go.opentelemetry.io/otel/semconv/v1.38.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 
 	xraymetadata "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/awsxrayexporter/internal/metadata"
 	awsxray "github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/xray"
@@ -301,9 +301,32 @@ func MakeDocumentFromSegment(segment *awsxray.Segment) (string, error) {
 	return jsonStr, nil
 }
 
+// hostFromURLAttributes returns the host of url.full, or of the legacy http.url unless
+// DontEmitV0HTTPNetworkConventions is enabled.
+func hostFromURLAttributes(attributes pcommon.Map) string {
+	keys := []string{string(conventions.URLFullKey)}
+	if !xraymetadata.ExporterAwsxrayDontEmitV0HTTPNetworkConventionsFeatureGate.IsEnabled() {
+		keys = append(keys, "http.url")
+	}
+	for _, key := range keys {
+		if value, ok := attributes.Get(key); ok {
+			if parsed, err := url.Parse(value.Str()); err == nil && parsed.Hostname() != "" {
+				return parsed.Hostname()
+			}
+		}
+	}
+	return ""
+}
+
 func isAwsSdkSpan(span ptrace.Span) bool {
 	attributes := span.Attributes()
-	if rpcSystem, ok := attributes.Get(string(conventions.RPCSystemKey)); ok {
+	if xraymetadata.ExporterAwsxrayEmitV1RPCConventionsFeatureGate.IsEnabled() {
+		// Recognize migrated AWS SDK spans when newer RPC conventions are enabled.
+		if rpcSystem, ok := attributes.Get(string(conventions.RPCSystemNameKey)); ok && rpcSystem.Str() != "" {
+			return rpcSystem.Str() == awsAPIRPCSystem
+		}
+	}
+	if rpcSystem, ok := attributes.Get("rpc.system"); ok {
 		return rpcSystem.Str() == awsAPIRPCSystem
 	}
 	return false
@@ -374,11 +397,17 @@ func MakeSegment(span ptrace.Span, resource pcommon.Resource, indexedAttrs []str
 		}
 	}
 
-	// peer.service should always be prioritized for segment names when it set by users and
-	// the new x-ray specific service name attributes are not found
+	// User-provided peer names take priority after X-Ray-specific service names.
 	if name == "" {
-		if peerService, ok := attributes.Get(string(conventions.PeerServiceKey)); ok {
-			name = peerService.Str()
+		if xraymetadata.ExporterAwsxrayEmitV1RPCConventionsFeatureGate.IsEnabled() {
+			if peerService, ok := attributes.Get(string(conventions.ServicePeerNameKey)); ok {
+				name = peerService.Str()
+			}
+		}
+		if name == "" && !xraymetadata.ExporterAwsxrayDontEmitV0RPCConventionsFeatureGate.IsEnabled() {
+			if peerService, ok := attributes.Get("peer.service"); ok {
+				name = peerService.Str()
+			}
 		}
 	}
 
@@ -403,15 +432,24 @@ func MakeSegment(span ptrace.Span, resource pcommon.Resource, indexedAttrs []str
 	if name == "" {
 		// For database queries, the segment name convention is <db name>@<db host>.
 		if xraymetadata.ExporterAwsxrayEmitV1DBConventionsFeatureGate.IsEnabled() {
-			if dbInstance, ok := attributes.Get(string(conventions.DBNamespaceKey)); ok {
-				name = dbInstance.Str()
-				if host, ok := attributes.Get(string(conventions.ServerAddressKey)); ok && host.Str() != "" {
-					name += "@" + host.Str()
+			if dbInstance, ok := attributes.Get(string(conventions.DBNamespaceKey)); ok && dbInstance.Str() != "" {
+				system, _ := attributes.Get(string(conventions.DBSystemNameKey))
+				name = databaseName(dbInstance.Str(), system.Str())
+			}
+			if name == "" && !xraymetadata.ExporterAwsxrayDontEmitV0DBConventionsFeatureGate.IsEnabled() {
+				if dbInstance, ok := attributes.Get("db.name"); ok {
+					name = dbInstance.Str()
+				}
+			}
+			if name != "" {
+				if host := databaseHost(attributes); host != "" {
+					name += "@" + host
 				}
 			}
 		}
 		// TODO: Remove old DB key lookups when exporter.awsxray.DontEmitV0DBConventions is removed.
-		if name == "" && !xraymetadata.ExporterAwsxrayDontEmitV0DBConventionsFeatureGate.IsEnabled() {
+		if name == "" && !xraymetadata.ExporterAwsxrayEmitV1DBConventionsFeatureGate.IsEnabled() &&
+			!xraymetadata.ExporterAwsxrayDontEmitV0DBConventionsFeatureGate.IsEnabled() {
 			if dbInstance, ok := attributes.Get("db.name"); ok {
 				// For database queries, the segment name convention is <db name>@<db host>
 				name = dbInstance.Str()
@@ -437,21 +475,35 @@ func MakeSegment(span ptrace.Span, resource pcommon.Resource, indexedAttrs []str
 	}
 
 	if name == "" {
-		if rpcservice, ok := attributes.Get(string(conventions.RPCServiceKey)); ok {
+		if xraymetadata.ExporterAwsxrayEmitV1RPCConventionsFeatureGate.IsEnabled() {
+			if system, ok := attributes.Get(string(conventions.RPCSystemNameKey)); ok && system.Str() != "" {
+				if method, ok := attributes.Get(string(conventions.RPCMethodKey)); ok {
+					if service, _, ok := strings.Cut(method.Str(), "/"); ok && service != "" {
+						name = service
+					}
+				}
+			}
+		}
+	}
+
+	// AWS SDK still specifies rpc.system=aws-api and rpc.service, so its
+	// documented attributes remain supported during the generic RPC migration.
+	if name == "" && (!xraymetadata.ExporterAwsxrayDontEmitV0RPCConventionsFeatureGate.IsEnabled() || isAwsSdkSpan(span)) {
+		if rpcservice, ok := attributes.Get("rpc.service"); ok {
 			name = rpcservice.Str()
 		}
 	}
 
 	if name == "" {
-		// TODO: Remove "http.host" lookup when exporter.awsxray.DontEmitV0HTTPNetworkConventions is removed.
-		if !xraymetadata.ExporterAwsxrayDontEmitV0HTTPNetworkConventionsFeatureGate.IsEnabled() {
-			if host, ok := attributes.Get("http.host"); ok {
-				name = host.Str()
-			}
-		}
-		if name == "" && xraymetadata.ExporterAwsxrayEmitV1HTTPNetworkConventionsFeatureGate.IsEnabled() {
+		if xraymetadata.ExporterAwsxrayEmitV1HTTPNetworkConventionsFeatureGate.IsEnabled() {
 			if addr, ok := attributes.Get(string(conventions.ServerAddressKey)); ok {
 				name = addr.Str()
+			}
+		}
+		// TODO: Remove "http.host" lookup when exporter.awsxray.DontEmitV0HTTPNetworkConventions is removed.
+		if name == "" && !xraymetadata.ExporterAwsxrayDontEmitV0HTTPNetworkConventionsFeatureGate.IsEnabled() {
+			if host, ok := attributes.Get("http.host"); ok {
+				name = host.Str()
 			}
 		}
 	}
@@ -465,9 +517,19 @@ func MakeSegment(span ptrace.Span, resource pcommon.Resource, indexedAttrs []str
 		}
 	}
 
-	if name == "" {
-		name = fixSegmentName(span.Name())
+	if name == "" && xraymetadata.ExporterAwsxrayEmitV1HTTPNetworkConventionsFeatureGate.IsEnabled() &&
+		(span.Kind() == ptrace.SpanKindClient || span.Kind() == ptrace.SpanKindProducer) {
+		// Instrumentations that only report the full URL (e.g. older Python requests) still name
+		// the downstream service by its host, like those that report server.address.
+		name = hostFromURLAttributes(attributes)
 	}
+
+	if name == "" {
+		name = span.Name()
+	}
+	// Attribute values (e.g. db.namespace, server.address) can contain characters X-Ray rejects;
+	// a segment with an invalid name is silently dropped by PutTraceSegments.
+	name = fixSegmentName(name)
 	if namespace == "" && (span.Kind() == ptrace.SpanKindClient || span.Kind() == ptrace.SpanKindProducer) {
 		namespace = "remote"
 	}

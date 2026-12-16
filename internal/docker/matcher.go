@@ -32,7 +32,7 @@ func isRegex(s string) bool {
 }
 
 type globbedItem struct {
-	glob      glob.Glob
+	glob      glob.Pattern
 	isNegated bool
 }
 
@@ -67,7 +67,7 @@ func newStringMatcher(items []string) (*stringMatcher, error) {
 				return nil, fmt.Errorf("invalid glob item: %w", err)
 			}
 
-			globs = append(globs, globbedItem{glob: g, isNegated: isNegated})
+			globs = append(globs, globbedItem{glob: *g, isNegated: isNegated})
 		default:
 			standards[item] = isNegated
 			if isNegated {

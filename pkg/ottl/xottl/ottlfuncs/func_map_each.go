@@ -73,7 +73,7 @@ func mapMapValues[K any](tCtx K, source pcommon.Map, lb *xottl.LambdaActivation[
 	for k, v := range source.All() {
 		val, err := funcutil.EvaluateBiFunction[K, any](tCtx, lb, k, v)
 		if err != nil {
-			return pcommon.Map{}, fmt.Errorf("error while evaluating lambda function on map item (%s, %v): %w", k, v, err)
+			return pcommon.Map{}, fmt.Errorf("error while evaluating lambda function on map item (%s, %s): %w", k, v.AsString(), err)
 		}
 		err = ottlcommon.CopyValueTo(val, builder.AppendEmpty(k))
 		if err != nil {
@@ -91,7 +91,7 @@ func mapSliceValues[K any](tCtx K, source pcommon.Slice, lb *xottl.LambdaActivat
 	for i, v := range source.All() {
 		val, err := funcutil.EvaluateBiFunction[K, any](tCtx, lb, int64(i), v)
 		if err != nil {
-			return pcommon.Slice{}, fmt.Errorf("error while evaluating lambda function on slice item (%d, %v): %w", i, v, err)
+			return pcommon.Slice{}, fmt.Errorf("error while evaluating lambda function on slice item (%d, %s): %w", i, v.AsString(), err)
 		}
 		err = ottlcommon.CopyValueTo(val, res.AppendEmpty())
 		if err != nil {
