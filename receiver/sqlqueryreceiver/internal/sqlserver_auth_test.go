@@ -26,28 +26,31 @@ func TestSQLServerTokenUsesProviderCredential(t *testing.T) {
 	require.Equal(t, "collector", provider.request.Username)
 }
 
+var errTokenAcquisition = errors.New("token acquisition failed")
+
 func TestSQLServerTokenErrors(t *testing.T) {
 	tests := []struct {
 		name     string
 		provider dbauth.Provider
-		wantErr  string
+		wantErr  error
 	}{
-		{name: "unresolved provider", wantErr: "db_auth provider is not resolved"},
+		{name: "provider not available before start", wantErr: errProviderNotAvailable},
 		{
 			name:     "provider error",
-			provider: &staticCredentialProvider{err: errors.New("token acquisition failed")},
-			wantErr:  "token acquisition failed",
+			provider: &staticCredentialProvider{err: errTokenAcquisition},
+			wantErr:  errTokenAcquisition,
 		},
 		{
 			name:     "nil credential",
 			provider: &staticCredentialProvider{},
-			wantErr:  "provider returned a nil credential",
+			wantErr:  errNilCredential,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := sqlServerToken(t.Context(), "localhost:1433", "", func() dbauth.Provider { return tt.provider })
-			require.ErrorContains(t, err, tt.wantErr)
+			require.ErrorIs(t, err, tt.wantErr)
+			require.ErrorContains(t, err, "failed to resolve SQL Server credential")
 		})
 	}
 }
@@ -65,6 +68,40 @@ func TestNewSQLServerCredentialConnector(t *testing.T) {
 			require.NotNil(t, connector)
 		})
 	}
+}
+
+func TestSQLServerUsesFedAuth(t *testing.T) {
+	tests := []struct {
+		name   string
+		params map[string]any
+		want   bool
+	}{
+		{name: "no additional params"},
+		{name: "other params", params: map[string]any{"encrypt": "true"}},
+		{name: "fedauth", params: map[string]any{"fedauth": "ActiveDirectoryDefault"}, want: true},
+		{name: "mixed case", params: map[string]any{"FedAuth": "ActiveDirectoryMSI"}, want: true},
+		{name: "empty value", params: map[string]any{"fedauth": ""}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SQLServerUsesFedAuth(sqlquery.Config{
+				Driver: sqlquery.DriverSQLServer, Host: "localhost", Port: 1433, Database: "metrics",
+				AdditionalParams: tt.params,
+			})
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestParseSQLServerDataSourceKeepsUsername(t *testing.T) {
+	dsnConfig, err := parseSQLServerDataSource(sqlquery.Config{
+		Driver: sqlquery.DriverSQLServer, Host: "localhost", Port: 1433, Database: "metrics", Username: "collector",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "collector", dsnConfig.User)
+	require.Equal(t, "localhost", dsnConfig.Host)
+	require.Equal(t, uint64(1433), dsnConfig.Port)
 }
 
 func TestNewCredentialDB(t *testing.T) {

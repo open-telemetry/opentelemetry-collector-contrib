@@ -6,7 +6,6 @@ package internal // import "github.com/open-telemetry/opentelemetry-collector-co
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -17,9 +16,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/sqlquery"
 )
-
-// CredentialProviderFunc returns the provider resolved from the Collector host.
-type CredentialProviderFunc func() dbauth.Provider
 
 // newPostgreSQLCredentialConnector returns a connector that logs in to
 // PostgreSQL with a password requested from the configured provider every time
@@ -46,21 +42,13 @@ func (c *postgresCredentialConnector) Connect(ctx context.Context) (driver.Conn,
 }
 
 func postgresDataSource(ctx context.Context, config sqlquery.Config, getProvider CredentialProviderFunc) (string, error) {
-	provider := getProvider()
-	if provider == nil {
-		return "", errors.New("failed to resolve PostgreSQL credential: db_auth provider is not resolved")
-	}
-
 	endpoint := net.JoinHostPort(config.Host, strconv.Itoa(config.Port))
-	credential, err := provider.GetCredential(ctx, dbauth.Request{
+	credential, err := requestCredential(ctx, getProvider, dbauth.Request{
 		Endpoint: endpoint,
 		Username: config.Username,
 	})
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve PostgreSQL credential: %w", err)
-	}
-	if credential == nil {
-		return "", errors.New("failed to resolve PostgreSQL credential: provider returned a nil credential")
 	}
 
 	config.Password = configopaque.String(credential.Secret)

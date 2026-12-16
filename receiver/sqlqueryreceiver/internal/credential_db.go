@@ -4,13 +4,46 @@
 package internal // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlqueryreceiver/internal"
 
 import (
+	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"sync"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/sqlquery"
 )
+
+var (
+	// errProviderNotAvailable means a connection was opened before the receiver
+	// started. The provider is looked up in Start, and a failed lookup already
+	// stops the receiver from starting.
+	errProviderNotAvailable = errors.New("the 'db_auth' extension is not available yet; database connections can only be opened after the receiver has started")
+	// errNilCredential means the extension broke the dbauth.Provider contract
+	// by returning neither a credential nor an error.
+	errNilCredential = errors.New("the 'db_auth' extension returned neither a credential nor an error; please report this to the extension's maintainers")
+)
+
+// CredentialProviderFunc returns the provider resolved from the Collector host.
+type CredentialProviderFunc func() dbauth.Provider
+
+// requestCredential asks the configured provider for a credential, returning
+// errProviderNotAvailable or errNilCredential when it cannot be used.
+func requestCredential(ctx context.Context, getProvider CredentialProviderFunc, request dbauth.Request) (*dbauth.Credential, error) {
+	provider := getProvider()
+	if provider == nil {
+		return nil, errProviderNotAvailable
+	}
+	credential, err := provider.GetCredential(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	if credential == nil {
+		return nil, errNilCredential
+	}
+	return credential, nil
+}
 
 // NewCredentialDB creates a SQL pool whose credentials are requested from the
 // configured db_auth provider every time a physical connection opens, using the
