@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componenttest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/storagetest"
 )
@@ -43,12 +44,17 @@ func countingLookup(values map[string]any) (LookupFunc, *atomic.Int64) {
 	}, &calls
 }
 
+// cacheSettings returns source settings for the processor id and signal.
+func cacheSettings(id component.ID, signal string) CreateSettings {
+	return CreateSettings{TelemetrySettings: componenttest.NewNopTelemetrySettings(), ID: id, Signal: signal}
+}
+
 // startStorageCache creates and starts a storage-backed cache on host and
 // shuts it down at test cleanup.
 func startStorageCache(t *testing.T, cfg CacheConfig, host component.Host, id component.ID, signal string) *Cache {
 	t.Helper()
 	cache := NewCache(cfg)
-	require.NoError(t, cache.Start(t.Context(), host, id, signal))
+	require.NoError(t, cache.Start(t.Context(), host, cacheSettings(id, signal)))
 	t.Cleanup(func() { require.NoError(t, cache.Shutdown(t.Context())) })
 	return cache
 }
@@ -66,7 +72,7 @@ func TestStorageCachePersistsAcrossRestart(t *testing.T) {
 	lookup, calls := countingLookup(map[string]any{"key": value, "scalar": int64(42)})
 
 	first := NewCache(storageCacheConfig())
-	require.NoError(t, first.Start(t.Context(), storagetest.NewStorageHost().WithFileBackedStorageExtension("test", dir), testProcessorID, "logs"))
+	require.NoError(t, first.Start(t.Context(), storagetest.NewStorageHost().WithFileBackedStorageExtension("test", dir), cacheSettings(testProcessorID, "logs")))
 	cached := WrapWithCache(first, lookup)
 	for _, key := range []string{"key", "scalar"} {
 		_, found, err := cached(t.Context(), key)
@@ -183,7 +189,7 @@ func TestStorageCacheNamespacedPerComponentAndSignal(t *testing.T) {
 	lookup, calls := countingLookup(map[string]any{"key": "value"})
 
 	writer := NewCache(storageCacheConfig())
-	require.NoError(t, writer.Start(t.Context(), storagetest.NewStorageHost().WithFileBackedStorageExtension("test", dir), testProcessorID, "logs"))
+	require.NoError(t, writer.Start(t.Context(), storagetest.NewStorageHost().WithFileBackedStorageExtension("test", dir), cacheSettings(testProcessorID, "logs")))
 	_, _, err := WrapWithCache(writer, lookup)(t.Context(), "key")
 	require.NoError(t, err)
 	require.NoError(t, writer.Shutdown(t.Context()))
@@ -205,14 +211,14 @@ func TestStorageCacheNamespacedPerComponentAndSignal(t *testing.T) {
 
 func TestStorageCacheStartErrors(t *testing.T) {
 	t.Run("missing extension", func(t *testing.T) {
-		err := NewCache(storageCacheConfig()).Start(t.Context(), storagetest.NewStorageHost(), testProcessorID, "logs")
+		err := NewCache(storageCacheConfig()).Start(t.Context(), storagetest.NewStorageHost(), cacheSettings(testProcessorID, "logs"))
 		assert.ErrorContains(t, err, "not found")
 	})
 	t.Run("not a storage extension", func(t *testing.T) {
 		cfg := storageCacheConfig()
 		id := storagetest.NewNonStorageID("test")
 		cfg.StorageID = &id
-		err := NewCache(cfg).Start(t.Context(), storagetest.NewStorageHost().WithNonStorageExtension("test"), testProcessorID, "logs")
+		err := NewCache(cfg).Start(t.Context(), storagetest.NewStorageHost().WithNonStorageExtension("test"), cacheSettings(testProcessorID, "logs"))
 		assert.ErrorContains(t, err, "not a storage extension")
 	})
 }
@@ -220,7 +226,7 @@ func TestStorageCacheStartErrors(t *testing.T) {
 func TestStorageCacheStartWithoutStorage(t *testing.T) {
 	t.Run("storage unset uses memory", func(t *testing.T) {
 		cache := NewCache(CacheConfig{Enabled: true, Size: 10, TTL: time.Minute})
-		require.NoError(t, cache.Start(t.Context(), storagetest.NewStorageHost(), testProcessorID, "logs"))
+		require.NoError(t, cache.Start(t.Context(), storagetest.NewStorageHost(), cacheSettings(testProcessorID, "logs")))
 		lookup, calls := countingLookup(map[string]any{"key": "value"})
 		cached := WrapWithCache(cache, lookup)
 		for range 2 {
@@ -235,7 +241,7 @@ func TestStorageCacheStartWithoutStorage(t *testing.T) {
 		cfg := storageCacheConfig()
 		cfg.Enabled = false
 		cache := NewCache(cfg)
-		require.NoError(t, cache.Start(t.Context(), storagetest.NewStorageHost(), testProcessorID, "logs"))
+		require.NoError(t, cache.Start(t.Context(), storagetest.NewStorageHost(), cacheSettings(testProcessorID, "logs")))
 		assert.Nil(t, cache.client.Load())
 		require.NoError(t, cache.Shutdown(t.Context()))
 	})
