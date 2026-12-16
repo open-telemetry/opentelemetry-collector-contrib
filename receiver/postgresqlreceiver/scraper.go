@@ -598,10 +598,13 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 		plan, ok := p.queryPlanCache.Get(planCacheKey)
 		if !ok && explained < maxExplainEachInterval {
 			dbClient, err := clientFactory.getClient(ctx, database)
-			if err == nil {
+			if err != nil {
+				logger.Warn("query plan unavailable", zap.String("query_id", queryID), zap.String("database", database), zap.Error(err))
+				p.queryPlanCache.Add(planCacheKey, "")
+			} else {
 				plan, err = dbClient.explainQuery(ctx, rawQuery, queryID, logger)
 				if err != nil {
-					logger.Error("failed to explain query", zap.String("query", rawQuery), zap.Error(err))
+					logger.Warn("query plan unavailable", zap.String("query_id", queryID), zap.String("database", database), zap.Error(err))
 				}
 				// to avoid flood the error message. there are some internal queries meant to not be
 				// explained. we wait for the cache to expire and report the error again.

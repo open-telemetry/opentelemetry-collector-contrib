@@ -370,8 +370,7 @@ func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID stri
 
 	conn, err := c.client.Conn(ctx)
 	if err != nil {
-		logger.Error("failed to obtain a dedicated connection for EXPLAIN", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("obtaining query plan connection: %w", err)
 	}
 	defer conn.Close()
 
@@ -390,9 +389,7 @@ func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID stri
 
 	prepareDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, setPlanCacheMode+prepareStatement, logger, sqlquery.TelemetryConfig{})
 	if _, err = prepareDb.QueryRows(ctx); err != nil {
-		// A syntax error's character position refers to the repaired text, not the caller's.
-		logger.Error("failed to prepare statement for EXPLAIN", zap.Error(err), zap.String("queryID", queryID), zap.String("preparedQuery", query))
-		return "", err
+		return "", fmt.Errorf("preparing query plan: %w", err)
 	}
 
 	paramCountSQL := fmt.Sprintf(
@@ -402,18 +399,15 @@ func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID stri
 	paramCountDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, paramCountSQL, logger, sqlquery.TelemetryConfig{})
 	paramCountResult, err := paramCountDb.QueryRows(ctx)
 	if err != nil {
-		logger.Error("failed to look up prepared statement parameter count", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("reading query parameter count: %w", err)
 	}
 	if len(paramCountResult) == 0 {
-		logger.Error("prepared statement not found in pg_prepared_statements after PREPARE succeeded", zap.String("queryID", queryID))
 		return "", fmt.Errorf("prepared statement otel_%s not found in pg_prepared_statements", normalizedQueryID)
 	}
 
 	paramCount, err := strconv.Atoi(paramCountResult[0]["param_count"])
 	if err != nil {
-		logger.Error("failed to parse prepared statement parameter count", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("parsing query parameter count: %w", err)
 	}
 
 	nullsString := ""
@@ -429,8 +423,7 @@ func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID stri
 	explainDb := sqlquery.NewDbClient(sqlquery.ConnWrapper{Conn: conn}, explainStatement, logger, sqlquery.TelemetryConfig{})
 	result, err := explainDb.QueryRows(ctx)
 	if err != nil {
-		logger.Error("failed to explain statement", zap.Error(err))
-		return "", err
+		return "", fmt.Errorf("executing query plan: %w", err)
 	}
 
 	if len(result) == 0 {
@@ -439,8 +432,7 @@ func (c *postgreSQLClient) explainQuery(ctx context.Context, query, queryID stri
 
 	plan, err := obfuscateSQLExecPlan(result[0]["QUERY PLAN"])
 	if err != nil {
-		logger.Error("failed to obfuscate explain plan", zap.Error(err), zap.String("queryID", queryID))
-		return "", err
+		return "", fmt.Errorf("obfuscating query plan: %w", err)
 	}
 
 	return plan, nil
