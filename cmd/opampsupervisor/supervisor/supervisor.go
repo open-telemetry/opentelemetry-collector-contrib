@@ -1749,6 +1749,15 @@ func (s *Supervisor) loadLastReceivedOwnTelemetryConfig() {
 		if err != nil {
 			s.telemetrySettings.Logger.Error("Cannot parse last received own telemetry config", zap.Error(err))
 		} else {
+			if !s.config.Capabilities.ReportsOwnMetrics {
+				set.OwnMetrics = nil
+			}
+			if !s.config.Capabilities.ReportsOwnTraces {
+				set.OwnTraces = nil
+			}
+			if !s.config.Capabilities.ReportsOwnLogs {
+				set.OwnLogs = nil
+			}
 			s.setupOwnTelemetry(s.runCtx, set)
 		}
 	}

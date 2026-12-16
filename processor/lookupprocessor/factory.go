@@ -6,6 +6,7 @@ package lookupprocessor // import "github.com/open-telemetry/opentelemetry-colle
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/go-viper/mapstructure/v2"
 	"go.opentelemetry.io/collector/component"
@@ -34,9 +35,13 @@ var Type = metadata.Type
 
 type FactoryOption func(*lookupProcessorFactory)
 
-// WithSources adds custom source factories to the processor.
-// This REPLACES the default sources on first call, then MERGES on subsequent calls.
+// WithSources registers custom source factories and removes the built-in
+// sources (noop, yaml, csv, dns), so only explicitly registered sources are
+// available. Subsequent calls merge with the previously registered sources.
 // (Same pattern as transform processor's WithXxxFunctions)
+//
+// Sources registered with WithAdditionalSources are kept regardless of the
+// order in which the two options are applied.
 //
 // Example:
 //
@@ -45,19 +50,39 @@ type FactoryOption func(*lookupProcessorFactory)
 //	)
 func WithSources(factories ...lookupsource.SourceFactory) FactoryOption {
 	return func(f *lookupProcessorFactory) {
-		if !f.defaultSourcesOverridden {
-			f.sources = make(map[string]lookupsource.SourceFactory)
-			f.defaultSourcesOverridden = true
-		}
-		for _, factory := range factories {
-			f.sources[factory.Type()] = factory
-		}
+		f.defaultSourcesOverridden = true
+		f.registerSources(factories)
+	}
+}
+
+// WithAdditionalSources registers custom source factories alongside the
+// built-in sources instead of replacing them. A factory whose type matches a
+// built-in source replaces that built-in. When the same type is registered more
+// than once, by either WithAdditionalSources or WithSources, the last
+// registration wins.
+//
+// Example:
+//
+//	lookupprocessor.NewFactoryWithOptions(
+//	    lookupprocessor.WithAdditionalSources(httplookup.NewFactory()),
+//	)
+func WithAdditionalSources(factories ...lookupsource.SourceFactory) FactoryOption {
+	return func(f *lookupProcessorFactory) {
+		f.registerSources(factories)
 	}
 }
 
 type lookupProcessorFactory struct {
+	// sources is the effective set of sources, built once all options are applied.
 	sources                  map[string]lookupsource.SourceFactory
+	customSources            map[string]lookupsource.SourceFactory
 	defaultSourcesOverridden bool
+}
+
+func (f *lookupProcessorFactory) registerSources(factories []lookupsource.SourceFactory) {
+	for _, factory := range factories {
+		f.customSources[factory.Type()] = factory
+	}
 }
 
 func defaultSources() map[string]lookupsource.SourceFactory {
@@ -87,11 +112,16 @@ func NewFactory() processor.Factory {
 //	)
 func NewFactoryWithOptions(options ...FactoryOption) processor.Factory {
 	f := &lookupProcessorFactory{
-		sources: defaultSources(),
+		customSources: make(map[string]lookupsource.SourceFactory),
 	}
 	for _, opt := range options {
 		opt(f)
 	}
+	f.sources = defaultSources()
+	if f.defaultSourcesOverridden {
+		clear(f.sources)
+	}
+	maps.Copy(f.sources, f.customSources)
 
 	return processor.NewFactory(
 		metadata.Type,

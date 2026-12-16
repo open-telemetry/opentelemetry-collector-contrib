@@ -3386,6 +3386,84 @@ func TestSupervisor_rejectedOwnTelemetrySettings(t *testing.T) {
 	})
 }
 
+func TestSupervisor_loadLastReceivedOwnTelemetryConfig(t *testing.T) {
+	saved, err := proto.Marshal(&protobufs.ConnectionSettingsOffers{
+		OwnMetrics: &protobufs.TelemetryConnectionSettings{DestinationEndpoint: "http://metrics.invalid"},
+		OwnLogs:    &protobufs.TelemetryConnectionSettings{DestinationEndpoint: "http://logs.invalid"},
+		OwnTraces:  &protobufs.TelemetryConnectionSettings{DestinationEndpoint: "http://traces.invalid"},
+	})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name         string
+		capabilities config.Capabilities
+		wantMetrics  bool
+		wantLogs     bool
+		wantTraces   bool
+	}{
+		{
+			name:         "all own telemetry capabilities enabled",
+			capabilities: config.Capabilities{ReportsOwnMetrics: true, ReportsOwnLogs: true, ReportsOwnTraces: true},
+			wantMetrics:  true,
+			wantLogs:     true,
+			wantTraces:   true,
+		},
+		{
+			name:         "only own metrics enabled",
+			capabilities: config.Capabilities{ReportsOwnMetrics: true},
+			wantMetrics:  true,
+		},
+		{
+			name:         "only own logs enabled",
+			capabilities: config.Capabilities{ReportsOwnLogs: true},
+			wantLogs:     true,
+		},
+		{
+			name:         "only own traces enabled",
+			capabilities: config.Capabilities{ReportsOwnTraces: true},
+			wantTraces:   true,
+		},
+		{
+			name:         "own metrics and logs enabled",
+			capabilities: config.Capabilities{ReportsOwnMetrics: true, ReportsOwnLogs: true},
+			wantMetrics:  true,
+			wantLogs:     true,
+		},
+		{
+			name:         "no own telemetry capabilities enabled",
+			capabilities: config.Capabilities{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agentDesc := &atomic.Value{}
+			agentDesc.Store(&protobufs.AgentDescription{})
+			s := &Supervisor{
+				telemetrySettings:              newNopTelemetrySettings(),
+				agentConfigOwnTelemetrySection: &atomic.Value{},
+				cfgState:                       &atomic.Value{},
+				agentDescription:               agentDesc,
+				persistentState:                &persistentState{InstanceID: uuid.New()},
+				pidProvider:                    staticPIDProvider(1234),
+				config: config.Supervisor{
+					Capabilities: tt.capabilities,
+					Storage:      config.Storage{Directory: t.TempDir()},
+				},
+			}
+			require.NoError(t, s.createTemplates())
+			require.NoError(t, os.WriteFile(filepath.Join(s.config.Storage.Directory, lastRecvOwnTelemetryConfigFile), saved, 0o600))
+
+			s.loadLastReceivedOwnTelemetryConfig()
+
+			section, _ := s.agentConfigOwnTelemetrySection.Load().(string)
+			assert.Equal(t, tt.wantMetrics, strings.Contains(section, "metrics.invalid"), "own metrics settings")
+			assert.Equal(t, tt.wantLogs, strings.Contains(section, "logs.invalid"), "own logs settings")
+			assert.Equal(t, tt.wantTraces, strings.Contains(section, "traces.invalid"), "own traces settings")
+		})
+	}
+}
+
 func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 	reportingConfig := config.Supervisor{
 		Capabilities: config.Capabilities{ReportsEffectiveConfig: true},
