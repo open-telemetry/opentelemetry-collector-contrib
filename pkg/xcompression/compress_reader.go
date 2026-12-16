@@ -192,7 +192,11 @@ func newSnappyCompressReaderPool(_ configcompression.CompressionParams) Reader {
 // and returns the number of uncompressed bytes written. Reset, read, and close
 // errors are returned; reset errors are wrapped with the "reset" operation.
 func (crp *compressReaderPool[RR]) Decompress(dst io.Writer, compressed io.Reader) (int64, error) {
-	src := crp.readers.Get().(RR)
+	value := crp.readers.Get()
+	src, ok := value.(RR)
+	if !ok {
+		return 0, fmt.Errorf("unexpected value in reader readers pool: %T", value)
+	}
 	defer crp.readers.Put(src)
 
 	if err := src.Reset(compressed); err != nil {
@@ -208,7 +212,11 @@ func (crp *compressReaderPool[RR]) Decompress(dst io.Writer, compressed io.Reade
 // DecompressBytes decompresses b into dst and returns the number of
 // uncompressed bytes written.
 func (crp *compressReaderPool[RR]) DecompressBytes(dst io.Writer, b []byte) (int64, error) {
-	buf := crp.buffers.Get().(*bytes.Reader)
+	value := crp.buffers.Get()
+	buf, ok := value.(*bytes.Reader)
+	if !ok {
+		return 0, fmt.Errorf("unexpected value in reader buffers pool: %T", value)
+	}
 	defer crp.buffers.Put(buf)
 
 	buf.Reset(b)
@@ -218,7 +226,11 @@ func (crp *compressReaderPool[RR]) DecompressBytes(dst io.Writer, b []byte) (int
 // LeaseReader calls leaser with a reader that is valid only during the callback.
 // See [ReadLeaser] for the callback's responsibilities and lifetime restrictions.
 func (crp *compressReaderPool[RR]) LeaseReader(leaser func(r ResettableReader) error) error {
-	r := crp.readers.Get().(RR)
+	value := crp.readers.Get()
+	r, ok := value.(RR)
+	if !ok {
+		return fmt.Errorf("unexpected value in reader readers pool: %T", value)
+	}
 	defer crp.readers.Put(r)
 
 	return leaser(r)

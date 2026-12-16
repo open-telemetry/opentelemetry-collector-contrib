@@ -1069,9 +1069,6 @@ linters:
         path: ^pkg/translator/splunk/
       - linters:
           - forcetypeassert
-        path: ^pkg/xcompression/
-      - linters:
-          - forcetypeassert
         path: ^pkg/xk8stest/
       - linters:
           - forcetypeassert
