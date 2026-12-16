@@ -2636,6 +2636,26 @@ func TestStart_VersionDetectionSuccess(t *testing.T) {
 	versionClient.AssertExpectations(t)
 }
 
+func TestStart_VersionDetectionUsesConnectDatabase(t *testing.T) {
+	factory := new(mockClientFactory)
+	versionClient := new(mockClient)
+	versionClient.On("Close").Return(nil)
+	versionClient.On("getVersion").Return("16.4", nil)
+	factory.On("getClient", mock.Anything, "monitoring").Return(versionClient, nil)
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.ConnectDatabase = "monitoring"
+	cfg.MetricsBuilderConfig.ResourceAttributes.DbSystemVersion.Enabled = true
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
+	assert.Equal(t, "16.4", scraper.dbVersion)
+	factory.AssertNotCalled(t, "getClient", mock.Anything, defaultPostgreSQLDatabase)
+	factory.AssertExpectations(t)
+	versionClient.AssertExpectations(t)
+}
+
 func TestStart_VersionDetectionConnectFailure(t *testing.T) {
 	factory := new(mockClientFactory)
 	factory.On("getClient", mock.Anything, defaultPostgreSQLDatabase).
