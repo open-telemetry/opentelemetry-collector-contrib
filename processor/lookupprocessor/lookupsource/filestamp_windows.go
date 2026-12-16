@@ -36,7 +36,7 @@ const unixEpochFiletime = 116444736000000000
 
 // statStamp reads the identity, size, and times through one handle, since the
 // change time is only available from an open file.
-func statStamp(path string) (fileStamp, error) {
+func statStamp(path string) (stamp fileStamp, err error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return fileStamp{}, &os.PathError{Op: "stat", Path: path, Err: err}
@@ -46,13 +46,17 @@ func statStamp(path string) (fileStamp, error) {
 	if err != nil {
 		return fileStamp{}, &os.PathError{Op: "stat", Path: path, Err: err}
 	}
-	defer func() { _ = windows.CloseHandle(h) }()
+	defer func() {
+		if closeErr := windows.CloseHandle(h); closeErr != nil && err == nil {
+			stamp, err = fileStamp{}, &os.PathError{Op: "close", Path: path, Err: closeErr}
+		}
+	}()
 
 	var fi windows.ByHandleFileInformation
 	if err = windows.GetFileInformationByHandle(h, &fi); err != nil {
 		return fileStamp{}, &os.PathError{Op: "stat", Path: path, Err: err}
 	}
-	stamp := fileStamp{
+	stamp = fileStamp{
 		id:      fileID{volume: fi.VolumeSerialNumber, indexHigh: fi.FileIndexHigh, indexLow: fi.FileIndexLow},
 		size:    int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow),
 		modTime: time.Unix(0, fi.LastWriteTime.Nanoseconds()),
