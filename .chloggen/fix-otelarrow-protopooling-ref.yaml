@@ -1,5 +1,5 @@
 change_type: bug_fix
-component: otelarrowexporter
+component: exporter/otelarrow
 note: Retain pdata references until arrow encoding completes when pdata.useProtoPooling is enabled
 issues: [54260]
 subtext: |
