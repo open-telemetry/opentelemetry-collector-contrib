@@ -88,6 +88,10 @@ All telemetry signals have batching capability configurable with the following f
 --batch-size=1000 #Defaults to 100
 ```
 
+```console
+--batch-timeout=5s #Defaults to 1s, sends a batch that is not full after this long. 0 uses the default
+```
+
 Once the OpenTelemetry Collector instance is up and running, run `telemetrygen` for your desired telemetry:
 
 ### Traces

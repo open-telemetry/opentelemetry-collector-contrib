@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/config/configopaque"
+	"go.opentelemetry.io/collector/confmap"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -24,6 +26,26 @@ func (*FakeBuilder) Build(component.TelemetrySettings) (Operator, error) {
 func (*FakeBuilder) ID() string   { return "operator" }
 func (*FakeBuilder) Type() string { return "operator" }
 func (*FakeBuilder) SetID(string) {}
+
+func TestMarshalConfig(t *testing.T) {
+	t.Parallel()
+
+	builder := &struct {
+		FakeBuilder `mapstructure:"-"`
+		Name        string              `mapstructure:"name"`
+		Secret      configopaque.String `mapstructure:"secret"`
+	}{
+		Name:   "operator name",
+		Secret: "test value",
+	}
+
+	cfg := confmap.New()
+	require.NoError(t, cfg.Marshal(NewConfig(builder)))
+	require.Equal(t, map[string]any{
+		"name":   "operator name",
+		"secret": "[REDACTED]",
+	}, cfg.ToStringMap())
+}
 
 func TestUnmarshalJSONErrors(t *testing.T) {
 	t.Cleanup(func() {
