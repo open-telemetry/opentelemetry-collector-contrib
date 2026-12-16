@@ -73,7 +73,7 @@ The following setting is required to create a database connection:
 Exactly one of the following credential settings is also required:
 
 - `password`: A static PostgreSQL password.
-- `db_auth`: The component ID of a database authentication provider extension. The provider supplies the password, and can optionally override `username`, whenever the receiver opens a connection. `db_auth` and `password` are mutually exclusive. `db_auth` requires TLS (`tls.insecure: false`).
+- `db_auth`: The component ID of a database authentication provider extension. The provider supplies the password, and can optionally override `username`, whenever the receiver opens a connection. `db_auth` and `password` are mutually exclusive. `db_auth` requires TLS (`tls.insecure: false`). Set `tls.insecure_skip_verify: false` and `tls.ca_file` so the server certificate is verified; with `insecure_skip_verify: true` (the default) the receiver logs a warning at startup.
 
 For example, a provider extension must be declared, referenced from the receiver,
 and enabled in `service.extensions`:
