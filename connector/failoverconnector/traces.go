@@ -115,7 +115,7 @@ func (f *tracesFailover) Shutdown(context.Context) error {
 	return nil
 }
 
-func newTracesToTraces(set connector.Settings, cfg component.Config, traces consumer.Traces) (connector.Traces, error) {
+func newTracesToTraces(set connector.Settings, cfg component.Config, traces consumer.Traces) (*tracesFailover, error) {
 	config := cfg.(*Config)
 	tr, ok := traces.(connector.TracesRouterAndConsumer)
 	if !ok {

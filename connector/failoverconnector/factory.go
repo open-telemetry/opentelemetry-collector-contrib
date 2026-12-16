@@ -73,7 +73,7 @@ func createTracesToTraces(
 	}
 
 	// Return testable wrapper that exposes internal failover router
-	return newWrappedTracesConnector(wrapped, t.(*tracesFailover)), nil
+	return newWrappedTracesConnector(wrapped, t), nil
 }
 
 func createMetricsToMetrics(
@@ -111,7 +111,7 @@ func createMetricsToMetrics(
 	}
 
 	// Return testable wrapper that exposes internal failover router
-	return newWrappedMetricsConnector(wrapped, t.(*metricsFailover)), nil
+	return newWrappedMetricsConnector(wrapped, t), nil
 }
 
 func createLogsToLogs(
@@ -149,5 +149,5 @@ func createLogsToLogs(
 	}
 
 	// Return testable wrapper that exposes internal failover router
-	return newWrappedLogsConnector(wrapped, t.(*logsFailover)), nil
+	return newWrappedLogsConnector(wrapped, t), nil
 }

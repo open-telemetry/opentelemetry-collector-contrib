@@ -114,7 +114,7 @@ func (f *metricsFailover) Shutdown(context.Context) error {
 	return nil
 }
 
-func newMetricsToMetrics(set connector.Settings, cfg component.Config, metrics consumer.Metrics) (connector.Metrics, error) {
+func newMetricsToMetrics(set connector.Settings, cfg component.Config, metrics consumer.Metrics) (*metricsFailover, error) {
 	config := cfg.(*Config)
 	mr, ok := metrics.(connector.MetricsRouterAndConsumer)
 	if !ok {

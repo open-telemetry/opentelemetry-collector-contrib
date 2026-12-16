@@ -41,3 +41,38 @@ func TestNewFactory(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, conn)
 }
+
+func TestFactoryRejectsNonRouterConsumer(t *testing.T) {
+	factory := NewFactory()
+	set := connectortest.NewNopSettings(metadata.Type)
+	next := consumertest.NewNop()
+	configFor := func(signal pipeline.Signal) *Config {
+		return &Config{
+			PipelinePriority: [][]pipeline.ID{{pipeline.NewID(signal)}},
+			RetryInterval:    time.Minute,
+		}
+	}
+
+	// Check the interface itself so a typed nil pointer cannot pass as a nil connector.
+	t.Run("traces", func(t *testing.T) {
+		conn, err := factory.CreateTracesToTraces(t.Context(), set, configFor(pipeline.SignalTraces), next)
+		assert.ErrorContains(t, err, "TracesRouter")
+		if conn != nil {
+			t.Errorf("expected a nil connector, got %T", conn)
+		}
+	})
+	t.Run("metrics", func(t *testing.T) {
+		conn, err := factory.CreateMetricsToMetrics(t.Context(), set, configFor(pipeline.SignalMetrics), next)
+		assert.ErrorContains(t, err, "MetricsRouter")
+		if conn != nil {
+			t.Errorf("expected a nil connector, got %T", conn)
+		}
+	})
+	t.Run("logs", func(t *testing.T) {
+		conn, err := factory.CreateLogsToLogs(t.Context(), set, configFor(pipeline.SignalLogs), next)
+		assert.ErrorContains(t, err, "LogsRouter")
+		if conn != nil {
+			t.Errorf("expected a nil connector, got %T", conn)
+		}
+	})
+}

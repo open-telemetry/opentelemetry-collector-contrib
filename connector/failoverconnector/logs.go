@@ -115,7 +115,7 @@ func (f *logsFailover) Shutdown(context.Context) error {
 	return nil
 }
 
-func newLogsToLogs(set connector.Settings, cfg component.Config, logs consumer.Logs) (connector.Logs, error) {
+func newLogsToLogs(set connector.Settings, cfg component.Config, logs consumer.Logs) (*logsFailover, error) {
 	config := cfg.(*Config)
 	lr, ok := logs.(connector.LogsRouterAndConsumer)
 	if !ok {
