@@ -142,7 +142,7 @@ func createSource(
 		lookupFn,
 		func() string { return sourceType },
 		func(ctx context.Context, host component.Host) error {
-			return cache.Start(ctx, host, settings.ID, settings.Signal)
+			return cache.Start(ctx, host, settings)
 		},
 		cache.Shutdown,
 	), nil

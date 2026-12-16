@@ -93,10 +93,10 @@ func NewCache(cfg CacheConfig) *Cache {
 }
 
 // Start resolves the storage extension named by StorageID from host and opens
-// a client namespaced to the processor id and signal, so processor instances
+// a client namespaced to settings.ID and settings.Signal, so processor instances
 // sharing one extension do not share entries. It is a no-op when the cache is
 // disabled or StorageID is unset.
-func (c *Cache) Start(ctx context.Context, host component.Host, id component.ID, signal string) error {
+func (c *Cache) Start(ctx context.Context, host component.Host, settings CreateSettings) error {
 	if !c.config.Enabled || c.config.StorageID == nil {
 		return nil
 	}
@@ -108,7 +108,7 @@ func (c *Cache) Start(ctx context.Context, host component.Host, id component.ID,
 	if !ok {
 		return fmt.Errorf("extension %q is not a storage extension", c.config.StorageID)
 	}
-	client, err := storageExt.GetClient(ctx, component.KindProcessor, id, signal)
+	client, err := storageExt.GetClient(ctx, component.KindProcessor, settings.ID, settings.Signal)
 	if err != nil {
 		return fmt.Errorf("failed to get storage client: %w", err)
 	}
