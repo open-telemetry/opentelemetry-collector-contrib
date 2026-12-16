@@ -4,6 +4,7 @@
 package coralogixexporter // import "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/coralogixexporter"
 
 import (
+	"maps"
 	"path/filepath"
 	"testing"
 	"time"
@@ -802,6 +803,124 @@ func TestDomainSettingsCompressionMerge(t *testing.T) {
 			assert.Equal(t, tt.wantLogsAcceptEncoding, cfg.Logs.AcceptEncoding)
 			assert.Equal(t, tt.wantMetricsAcceptEncoding, cfg.Metrics.AcceptEncoding)
 			assert.Equal(t, tt.wantTracesAcceptEncoding, cfg.Traces.AcceptEncoding)
+		})
+	}
+}
+
+func TestDomainEndpointResolver(t *testing.T) {
+	t.Parallel()
+
+	base := func(extra map[string]any) map[string]any {
+		cfg := map[string]any{
+			"domain":           "coralogix.com",
+			"private_key":      "test-key",
+			"application_name": "test-app",
+			"subsystem_name":   "test-sub",
+		}
+		maps.Copy(cfg, extra)
+		return cfg
+	}
+
+	const passthrough = "passthrough:///ingress.coralogix.com:443"
+
+	tests := []struct {
+		name         string
+		config       map[string]any
+		wantLogs     string
+		wantMetrics  string
+		wantTraces   string
+		wantProfiles string
+	}{
+		{
+			name:         "grpc_default_balancer_uses_passthrough",
+			config:       base(nil),
+			wantLogs:     passthrough,
+			wantMetrics:  passthrough,
+			wantTraces:   passthrough,
+			wantProfiles: passthrough,
+		},
+		{
+			name:         "private_link_uses_passthrough",
+			config:       base(map[string]any{"private_link": true}),
+			wantLogs:     "passthrough:///ingress.private.coralogix.com:443",
+			wantMetrics:  "passthrough:///ingress.private.coralogix.com:443",
+			wantTraces:   "passthrough:///ingress.private.coralogix.com:443",
+			wantProfiles: "passthrough:///ingress.private.coralogix.com:443",
+		},
+		{
+			name:         "domain_settings_balancer_keeps_dns",
+			config:       base(map[string]any{"domain_settings": map[string]any{"balancer_name": "round_robin"}}),
+			wantLogs:     "ingress.coralogix.com:443",
+			wantMetrics:  "ingress.coralogix.com:443",
+			wantTraces:   "ingress.coralogix.com:443",
+			wantProfiles: "ingress.coralogix.com:443",
+		},
+		{
+			name:         "signal_balancer_keeps_dns_for_that_signal",
+			config:       base(map[string]any{"logs": map[string]any{"balancer_name": "round_robin"}}),
+			wantLogs:     "ingress.coralogix.com:443",
+			wantMetrics:  passthrough,
+			wantTraces:   passthrough,
+			wantProfiles: passthrough,
+		},
+		{
+			name:         "domain_settings_pick_first_keeps_dns",
+			config:       base(map[string]any{"domain_settings": map[string]any{"pick_first": map[string]any{"shuffle_address_list": true}}}),
+			wantLogs:     "ingress.coralogix.com:443",
+			wantMetrics:  "ingress.coralogix.com:443",
+			wantTraces:   "ingress.coralogix.com:443",
+			wantProfiles: "ingress.coralogix.com:443",
+		},
+		{
+			name:         "domain_settings_dialer_middleware_keeps_dns",
+			config:       base(map[string]any{"domain_settings": map[string]any{"dialer_middleware": map[string]any{"id": "dialer"}}}),
+			wantLogs:     "ingress.coralogix.com:443",
+			wantMetrics:  "ingress.coralogix.com:443",
+			wantTraces:   "ingress.coralogix.com:443",
+			wantProfiles: "ingress.coralogix.com:443",
+		},
+		{
+			name:         "signal_pick_first_keeps_dns_for_that_signal",
+			config:       base(map[string]any{"logs": map[string]any{"pick_first": map[string]any{"shuffle_address_list": true}}}),
+			wantLogs:     "ingress.coralogix.com:443",
+			wantMetrics:  passthrough,
+			wantTraces:   passthrough,
+			wantProfiles: passthrough,
+		},
+		{
+			name:         "signal_dialer_middleware_keeps_dns_for_that_signal",
+			config:       base(map[string]any{"metrics": map[string]any{"dialer_middleware": map[string]any{"id": "dialer"}}}),
+			wantLogs:     passthrough,
+			wantMetrics:  "ingress.coralogix.com:443",
+			wantTraces:   passthrough,
+			wantProfiles: passthrough,
+		},
+		{
+			name:         "explicit_endpoint_unchanged",
+			config:       base(map[string]any{"traces": map[string]any{"endpoint": "ingress.coralogix.com:443"}}),
+			wantLogs:     passthrough,
+			wantMetrics:  passthrough,
+			wantTraces:   "ingress.coralogix.com:443",
+			wantProfiles: passthrough,
+		},
+		{
+			name:        "http_protocol_unchanged",
+			config:      base(map[string]any{"protocol": "http"}),
+			wantLogs:    "https://ingress.coralogix.com:443",
+			wantMetrics: "https://ingress.coralogix.com:443",
+			wantTraces:  "https://ingress.coralogix.com:443",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			require.NoError(t, cfg.Unmarshal(confmap.NewFromStringMap(tt.config)))
+
+			assert.Equal(t, tt.wantLogs, cfg.Logs.ClientConfig.Endpoint)
+			assert.Equal(t, tt.wantMetrics, cfg.Metrics.ClientConfig.Endpoint)
+			assert.Equal(t, tt.wantTraces, cfg.Traces.ClientConfig.Endpoint)
+			assert.Equal(t, tt.wantProfiles, cfg.Profiles.Endpoint)
 		})
 	}
 }
