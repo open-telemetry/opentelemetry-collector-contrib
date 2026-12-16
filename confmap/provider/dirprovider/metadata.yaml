@@ -6,4 +6,4 @@ status:
     alpha: [provider]
   distributions: [contrib]
   codeowners:
-    active: [internaluserXYZ]
+    active: []
