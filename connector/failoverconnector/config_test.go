@@ -74,7 +74,8 @@ func TestLoadConfig(t *testing.T) {
 				RetryInterval: 5 * time.Minute,
 				Condition: configoptional.Some(ConditionsConfig{
 					ErrorCond: &ErrorCondition{
-						Contains: []string{"network failure", "connection refused"},
+						Contains:  []string{"network failure", "connection refused"},
+						Permanent: new(bool),
 					},
 				}),
 			},
@@ -121,8 +122,13 @@ func TestValidateConfig(t *testing.T) {
 			err:  errNoConditionDefined,
 		},
 		{
-			name: "empty error contains string",
+			name: "empty error condition",
 			id:   component.NewIDWithName(metadata.Type, "emptyerrorcontains"),
+			err:  errEmptyErrorCondition,
+		},
+		{
+			name: "empty error contains string",
+			id:   component.NewIDWithName(metadata.Type, "emptyerrorcontainsstring"),
 			err:  errEmptyErrorContains,
 		},
 	}

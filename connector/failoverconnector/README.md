@@ -40,11 +40,19 @@ The following settings are available:
   Moving the queue to the connector avoids data being stuck in the queue of an unhealthy exporter, where it cannot be failed over to another priority level.
 - `condition`: Conditional statements that decide when the connector should failover. Currently supports below types
     - `error`: 
-       - `contains`: ["network failure", "connection refused"] (required list of non-empty, case-insensitive substrings)
+       - `contains`: ["network failure", "connection refused"] (optional list of non-empty, case-insensitive substrings). When set, only errors whose message contains any configured string trigger failover.
+       - `permanent`: (optional) matches errors by their `consumererror.IsPermanent` classification. When `true`, only permanent errors trigger failover. When `false`, only non-permanent errors trigger failover.
 
-  Only errors whose message contains any configured string trigger failover. Non-matching errors are returned
-  to the upstream caller without failing over, and they do not mark the pipeline level unhealthy during
-  retry sampling either. When `condition` is omitted, all errors trigger failover.
+  At least one of `contains` or `permanent` must be set. Only errors matching all configured checks trigger failover.
+  Non-matching errors are returned to the upstream caller without failing over, and they do not mark the pipeline
+  level unhealthy during retry sampling either. When `condition` is omitted, all errors trigger failover.
+
+  When a priority level has several pipelines, each pipeline's error is checked separately and the level fails over
+  if any of them matches all configured checks.
+
+  Conditions are evaluated against the errors returned by the priority pipelines. Exporters with `sending_queue`
+  enabled return before data is sent, so their export errors never reach the connector. Disable `sending_queue`
+  on those exporters for conditions to take effect.
 
 The connector intakes a list of `priority_levels` each of which can contain multiple pipelines.
 If any pipeline at a stable level fails, the level is considered unhealthy and the connector will move down one priority level and route all data to the new level (assuming it is stable).
