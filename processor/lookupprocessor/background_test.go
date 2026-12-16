@@ -167,7 +167,11 @@ func TestBackgroundStartFileSourceMissingFile(t *testing.T) {
 
 	assert.Equal(t, "unknown", lookupOut(t, proc))
 
-	require.NoError(t, os.WriteFile(path, []byte("key1: val1\n"), 0o600))
+	// Write the file under another name and rename it into place, so a retry
+	// never reads it half-written.
+	tmp := path + ".tmp"
+	require.NoError(t, os.WriteFile(tmp, []byte("key1: val1\n"), 0o600))
+	require.NoError(t, os.Rename(tmp, path))
 	require.Eventually(t, func() bool { return lookupOut(t, proc) == "val1" }, 5*time.Second, time.Millisecond)
 }
 
