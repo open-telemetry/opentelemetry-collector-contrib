@@ -29,6 +29,9 @@ type Settings struct {
 	ConvertExplicitHistogramsToNHCB bool
 	// KeepClassicHistograms also emits the classic series alongside NHCB; no effect unless ConvertExplicitHistogramsToNHCB is set.
 	KeepClassicHistograms bool
+
+	// prevent unkeyed literal initialization
+	_ struct{}
 }
 
 // FromMetrics converts pmetric.Metrics to Prometheus remote write format.

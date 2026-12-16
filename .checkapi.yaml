@@ -27,7 +27,6 @@ ignored_paths:
   - pkg/translator/opencensus
   - pkg/translator/pprof
   - pkg/translator/prometheus
-  - pkg/translator/prometheusremotewrite
   - pkg/translator/signalfx
   - pkg/translator/skywalking
   - pkg/translator/splunk
