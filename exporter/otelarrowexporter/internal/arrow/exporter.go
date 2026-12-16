@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.opentelemetry.io/collector/pdata/xpdata/pref"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -28,7 +29,6 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/grpcutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow/netstats"
-	"go.opentelemetry.io/collector/pdata/xpdata/pref"
 )
 
 // Defaults settings should use relatively few resources, so that
@@ -443,6 +443,7 @@ func newDoneCancel(ctx context.Context) (context.Context, doneCancel) {
 		cancel: cancel,
 	}
 }
+
 func newRefReleaser(data any) func() {
 	var unref func()
 	switch d := data.(type) {

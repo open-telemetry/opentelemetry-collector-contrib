@@ -19,9 +19,11 @@ import (
 	otelAssert "github.com/open-telemetry/otel-arrow/go/pkg/otel/assert"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.opentelemetry.io/collector/pdata/xpdata/pref"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -36,8 +38,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/grpcutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow/netstats"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow/testdata"
-	"go.opentelemetry.io/collector/featuregate"
-	"go.opentelemetry.io/collector/pdata/xpdata/pref"
 )
 
 var AllPrioritizers = []PrioritizerName{LeastLoadedPrioritizer, LeastLoadedTwoPrioritizer}
@@ -1051,6 +1051,7 @@ func benchmarkPrioritizer(b *testing.B, numStreams int, pname PrioritizerName) {
 		}
 	}
 }
+
 func newPoolTestLogs(reqID, body string) plog.Logs {
 	ld := plog.NewLogs()
 	rl := ld.ResourceLogs().AppendEmpty()
@@ -1106,7 +1107,7 @@ func TestProtoPoolingCancellation(t *testing.T) {
 		ctx := t.Context()
 		require.NoError(t, exp.Start(ctx))
 		t.Cleanup(func() {
-			assert.NoError(t, exp.Shutdown(context.Background()))
+			assert.NoError(t, exp.Shutdown(t.Context()))
 		})
 
 		var serverWG sync.WaitGroup
@@ -1212,7 +1213,7 @@ func TestProtoPoolingCancellation(t *testing.T) {
 		ctx := t.Context()
 		require.NoError(t, exp.Start(ctx))
 		t.Cleanup(func() {
-			assert.NoError(t, exp.Shutdown(context.Background()))
+			assert.NoError(t, exp.Shutdown(t.Context()))
 		})
 
 		var serverWG sync.WaitGroup

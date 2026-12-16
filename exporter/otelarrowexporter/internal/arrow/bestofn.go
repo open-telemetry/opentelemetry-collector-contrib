@@ -86,6 +86,7 @@ func (lp *bestOfNPrioritizer) downgrade(ctx context.Context) {
 		go drain(ws.toWrite, ctx.Done())
 	}
 }
+
 func (lp *bestOfNPrioritizer) drainRemaining() {
 	drainNonBlocking(lp.input)
 	for _, ws := range lp.state {

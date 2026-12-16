@@ -108,6 +108,7 @@ func drain(ch <-chan writeItem, done <-chan struct{}) {
 		}
 	}
 }
+
 func drainNonBlocking(ch <-chan writeItem) {
 	for {
 		select {
