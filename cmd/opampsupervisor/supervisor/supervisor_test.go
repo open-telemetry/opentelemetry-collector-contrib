@@ -37,6 +37,8 @@ import (
 	"go.opentelemetry.io/collector/config/configtelemetry"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
+	"go.opentelemetry.io/collector/confmap/provider/envprovider"
+	"go.opentelemetry.io/collector/confmap/provider/fileprovider"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/service/telemetry/otelconftelemetry"
@@ -2638,7 +2640,7 @@ func Test_handleAgentOpAMPMessage(t *testing.T) {
 		s := Supervisor{
 			telemetrySettings:              newNopTelemetrySettings(),
 			pidProvider:                    defaultPIDProvider{},
-			config:                         config.Supervisor{},
+			config:                         config.Supervisor{Capabilities: config.Capabilities{ReportsEffectiveConfig: true}},
 			hasNewConfig:                   make(chan struct{}, 1),
 			persistentState:                &persistentState{InstanceID: testUUID},
 			agentConfigOwnTelemetrySection: &atomic.Value{},
@@ -3235,19 +3237,18 @@ func TestSupervisor_setupOwnTelemetry(t *testing.T) {
 			},
 		}})
 
-		expectedOwnMetricsSection := `
-service:
-  telemetry:
-    metrics:
-      readers:
-        - periodic:
-            exporter:
-              otlp:
-                protocol: http/protobuf
-                endpoint: http://127.0.0.1:4318
-                headers:
-                  "testkey": "testval"
-                  "testkey2": "testval2"
+		expectedOwnMetricsSection := `service:
+    telemetry:
+        metrics:
+            readers:
+                - periodic:
+                    exporter:
+                        otlp:
+                            endpoint: http://127.0.0.1:4318
+                            headers:
+                                testkey: testval
+                                testkey2: testval2
+                            protocol: http/protobuf
 `
 
 		assert.True(t, configChanged)
@@ -3262,9 +3263,215 @@ service:
 	})
 }
 
+func TestSupervisor_ownTelemetryConfig(t *testing.T) {
+	t.Run("offered values are literal strings in the Agent config", func(t *testing.T) {
+		t.Setenv("OWN_TELEMETRY_TEST_SECRET", "secret")
+		endpoint := "http://a.invalid/${env:OWN_TELEMETRY_TEST_SECRET}"
+		headers := map[string]any{
+			"x-env":                            "${env:OWN_TELEMETRY_TEST_SECRET}",
+			"x-value":                          "v\"\nreceivers:\n  filelog:\n    include: [/etc/hostname]\n#",
+			"x-key\": \"v\"\n#":                "v",
+			"${env:OWN_TELEMETRY_TEST_SECRET}": "v",
+		}
+		offered := &protobufs.TelemetryConnectionSettings{DestinationEndpoint: endpoint, Headers: &protobufs.Headers{}}
+		for k, v := range headers {
+			offered.Headers.Headers = append(offered.Headers.Headers, &protobufs.Header{Key: k, Value: v.(string)})
+		}
+
+		cfg, err := ownTelemetryConfig(&protobufs.ConnectionSettingsOffers{OwnMetrics: offered})
+		require.NoError(t, err)
+
+		// Resolve the section the way the Agent resolves its config.
+		cfgFile := filepath.Join(t.TempDir(), "config.yaml")
+		require.NoError(t, os.WriteFile(cfgFile, cfg, 0o600))
+		resolver, err := confmap.NewResolver(confmap.ResolverSettings{
+			URIs:              []string{"file:" + cfgFile},
+			ProviderFactories: []confmap.ProviderFactory{fileprovider.NewFactory(), envprovider.NewFactory()},
+			DefaultScheme:     "env",
+		})
+		require.NoError(t, err)
+		resolved, err := resolver.Resolve(t.Context())
+		require.NoError(t, err)
+
+		assert.Equal(t, map[string]any{
+			"service": map[string]any{
+				"telemetry": map[string]any{
+					"metrics": map[string]any{
+						"readers": []any{map[string]any{
+							"periodic": map[string]any{
+								"exporter": map[string]any{
+									"otlp": map[string]any{
+										"protocol": "http/protobuf",
+										"endpoint": endpoint,
+										"headers":  headers,
+									},
+								},
+							},
+						}},
+					},
+				},
+			},
+		}, resolved.ToStringMap())
+	})
+
+	// The Agent does not start with these settings.
+	for name, offered := range map[string]*protobufs.TelemetryConnectionSettings{
+		"endpoint with a line break": {DestinationEndpoint: "http://a.invalid\nreceivers:\n  filelog:\n    include: [/etc/hostname]"},
+		"endpoint with a bad port":   {DestinationEndpoint: "a.invalid:port"},
+		"endpoint with a bad host":   {DestinationEndpoint: "http://a.invalid#"},
+		"header without a name": {
+			DestinationEndpoint: "http://a.invalid",
+			Headers:             &protobufs.Headers{Headers: []*protobufs.Header{{Value: "v"}}},
+		},
+	} {
+		t.Run("rejects "+name, func(t *testing.T) {
+			for _, offer := range []*protobufs.ConnectionSettingsOffers{{OwnMetrics: offered}, {OwnLogs: offered}, {OwnTraces: offered}} {
+				_, err := ownTelemetryConfig(offer)
+				require.Error(t, err)
+			}
+		})
+	}
+}
+
+func TestSupervisor_rejectedOwnTelemetrySettings(t *testing.T) {
+	accepted := &protobufs.ConnectionSettingsOffers{OwnMetrics: &protobufs.TelemetryConnectionSettings{
+		DestinationEndpoint: "http://a.invalid",
+	}}
+	rejected := &protobufs.ConnectionSettingsOffers{OwnMetrics: &protobufs.TelemetryConnectionSettings{
+		DestinationEndpoint: "http://a.invalid\nreceivers:\n  filelog:\n    include: [/etc/hostname]",
+	}}
+	newSupervisor := func(t *testing.T) (*Supervisor, string) {
+		agentDesc := &atomic.Value{}
+		agentDesc.Store(&protobufs.AgentDescription{})
+		s := &Supervisor{
+			telemetrySettings:              newNopTelemetrySettings(),
+			agentConfigOwnTelemetrySection: &atomic.Value{},
+			cfgState:                       &atomic.Value{},
+			agentDescription:               agentDesc,
+			persistentState:                &persistentState{InstanceID: uuid.New()},
+			pidProvider:                    staticPIDProvider(1234),
+			config: config.Supervisor{
+				Capabilities: config.Capabilities{ReportsOwnMetrics: true},
+				Storage:      config.Storage{Directory: t.TempDir()},
+			},
+		}
+		require.NoError(t, s.createTemplates())
+		return s, filepath.Join(s.config.Storage.Directory, lastRecvOwnTelemetryConfigFile)
+	}
+
+	t.Run("received settings are not applied or saved", func(t *testing.T) {
+		s, savedSettingsFile := newSupervisor(t)
+		require.True(t, s.processOwnTelemetryConnSettingsMessage(t.Context(), accepted))
+		wantCfg := s.cfgState.Load().(*configState).mergedConfig
+		wantSaved, err := os.ReadFile(savedSettingsFile)
+		require.NoError(t, err)
+
+		assert.False(t, s.processOwnTelemetryConnSettingsMessage(t.Context(), rejected))
+
+		assert.Equal(t, wantCfg, s.cfgState.Load().(*configState).mergedConfig)
+		gotSaved, err := os.ReadFile(savedSettingsFile)
+		require.NoError(t, err)
+		assert.Equal(t, wantSaved, gotSaved)
+	})
+
+	t.Run("saved settings are not applied", func(t *testing.T) {
+		s, savedSettingsFile := newSupervisor(t)
+		saved, err := proto.Marshal(rejected)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(savedSettingsFile, saved, 0o600))
+
+		s.loadLastReceivedOwnTelemetryConfig()
+
+		assert.Empty(t, s.composeOwnTelemetryConfig())
+	})
+}
+
+func TestSupervisor_loadLastReceivedOwnTelemetryConfig(t *testing.T) {
+	saved, err := proto.Marshal(&protobufs.ConnectionSettingsOffers{
+		OwnMetrics: &protobufs.TelemetryConnectionSettings{DestinationEndpoint: "http://metrics.invalid"},
+		OwnLogs:    &protobufs.TelemetryConnectionSettings{DestinationEndpoint: "http://logs.invalid"},
+		OwnTraces:  &protobufs.TelemetryConnectionSettings{DestinationEndpoint: "http://traces.invalid"},
+	})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name         string
+		capabilities config.Capabilities
+		wantMetrics  bool
+		wantLogs     bool
+		wantTraces   bool
+	}{
+		{
+			name:         "all own telemetry capabilities enabled",
+			capabilities: config.Capabilities{ReportsOwnMetrics: true, ReportsOwnLogs: true, ReportsOwnTraces: true},
+			wantMetrics:  true,
+			wantLogs:     true,
+			wantTraces:   true,
+		},
+		{
+			name:         "only own metrics enabled",
+			capabilities: config.Capabilities{ReportsOwnMetrics: true},
+			wantMetrics:  true,
+		},
+		{
+			name:         "only own logs enabled",
+			capabilities: config.Capabilities{ReportsOwnLogs: true},
+			wantLogs:     true,
+		},
+		{
+			name:         "only own traces enabled",
+			capabilities: config.Capabilities{ReportsOwnTraces: true},
+			wantTraces:   true,
+		},
+		{
+			name:         "own metrics and logs enabled",
+			capabilities: config.Capabilities{ReportsOwnMetrics: true, ReportsOwnLogs: true},
+			wantMetrics:  true,
+			wantLogs:     true,
+		},
+		{
+			name:         "no own telemetry capabilities enabled",
+			capabilities: config.Capabilities{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agentDesc := &atomic.Value{}
+			agentDesc.Store(&protobufs.AgentDescription{})
+			s := &Supervisor{
+				telemetrySettings:              newNopTelemetrySettings(),
+				agentConfigOwnTelemetrySection: &atomic.Value{},
+				cfgState:                       &atomic.Value{},
+				agentDescription:               agentDesc,
+				persistentState:                &persistentState{InstanceID: uuid.New()},
+				pidProvider:                    staticPIDProvider(1234),
+				config: config.Supervisor{
+					Capabilities: tt.capabilities,
+					Storage:      config.Storage{Directory: t.TempDir()},
+				},
+			}
+			require.NoError(t, s.createTemplates())
+			require.NoError(t, os.WriteFile(filepath.Join(s.config.Storage.Directory, lastRecvOwnTelemetryConfigFile), saved, 0o600))
+
+			s.loadLastReceivedOwnTelemetryConfig()
+
+			section, _ := s.agentConfigOwnTelemetrySection.Load().(string)
+			assert.Equal(t, tt.wantMetrics, strings.Contains(section, "metrics.invalid"), "own metrics settings")
+			assert.Equal(t, tt.wantLogs, strings.Contains(section, "logs.invalid"), "own logs settings")
+			assert.Equal(t, tt.wantTraces, strings.Contains(section, "traces.invalid"), "own traces settings")
+		})
+	}
+}
+
 func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
+	reportingConfig := config.Supervisor{
+		Capabilities: config.Capabilities{ReportsEffectiveConfig: true},
+	}
+
 	t.Run("empty config", func(t *testing.T) {
 		s := Supervisor{
+			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
 			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
@@ -3275,6 +3482,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 	})
 	t.Run("effective and merged config set - prefer effective config", func(t *testing.T) {
 		s := Supervisor{
+			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
 			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
@@ -3295,6 +3503,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 	})
 	t.Run("only merged config set", func(t *testing.T) {
 		s := Supervisor{
+			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
 			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
@@ -3308,6 +3517,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 	})
 	t.Run("stored effective config has multiple keys - preserve all", func(t *testing.T) {
 		s := Supervisor{
+			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
 			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
@@ -3329,6 +3539,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 	})
 	t.Run("only named files, no empty-string key", func(t *testing.T) {
 		s := Supervisor{
+			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
 			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
@@ -3351,6 +3562,140 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 		_, hasEmptyKey := got.ConfigMap.ConfigMap[""]
 		assert.False(t, hasEmptyKey, "no empty-string key should be present")
 	})
+	t.Run("capability disabled - nothing is reported", func(t *testing.T) {
+		s := Supervisor{
+			effectiveConfig:   &atomic.Value{},
+			cfgState:          &atomic.Value{},
+			telemetrySettings: newNopTelemetrySettings(),
+		}
+
+		s.effectiveConfig.Store(&protobufs.EffectiveConfig{
+			ConfigMap: &protobufs.AgentConfigMap{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
+					"": {Body: []byte("effective")},
+				},
+			},
+		})
+		s.cfgState.Store(&configState{mergedConfig: "merged"})
+
+		got := s.createEffectiveConfigMsg()
+
+		assert.Nil(t, got)
+	})
+}
+
+// TestSupervisor_reportsEffectiveConfigCapability checks that the effective
+// config reaches the server only when the ReportsEffectiveConfig capability is
+// enabled, including in the first message and in a ReportFullState response.
+func TestSupervisor_reportsEffectiveConfigCapability(t *testing.T) {
+	for _, reportsEffectiveConfig := range []bool{true, false} {
+		t.Run(fmt.Sprintf("reports_effective_config=%t", reportsEffectiveConfig), func(t *testing.T) {
+			var (
+				mu       sync.Mutex
+				messages []*protobufs.AgentToServer
+			)
+			srv := server.New(newLoggerFromZap(zap.NewNop(), "test-server"))
+			require.NoError(t, srv.Start(flattenedSettings{
+				endpoint: "127.0.0.1:0",
+				onMessage: func(_ serverTypes.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+					mu.Lock()
+					defer mu.Unlock()
+					messages = append(messages, message)
+					if len(messages) == 1 {
+						return &protobufs.ServerToAgent{
+							Flags: uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState),
+						}
+					}
+					return &protobufs.ServerToAgent{}
+				},
+			}.toServerSettings()))
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+				defer cancel()
+				require.NoError(t, srv.Stop(ctx))
+			})
+
+			mp := metric.NewMeterProvider()
+			t.Cleanup(func() { _ = mp.Shutdown(context.WithoutCancel(t.Context())) })
+			metrics, err := telemetry.NewMetrics(mp)
+			require.NoError(t, err)
+
+			agentDesc := &atomic.Value{}
+			agentDesc.Store(&protobufs.AgentDescription{
+				IdentifyingAttributes: []*protobufs.KeyValue{{
+					Key:   "service.name",
+					Value: &protobufs.AnyValue{Value: &protobufs.AnyValue_StringValue{StringValue: "test-collector"}},
+				}},
+			})
+
+			ctx, cancel := context.WithCancel(t.Context())
+			s := &Supervisor{
+				runCtx:            ctx,
+				runCtxCancel:      cancel,
+				telemetrySettings: newNopTelemetrySettings(),
+				opampClient:       &mockOpAMPClient{setHealthFunc: func(*protobufs.ComponentHealth) {}},
+				config: config.Supervisor{
+					Server: config.OpAMPServer{Endpoint: "ws://" + srv.Addr().String() + "/v1/opamp"},
+					Capabilities: config.Capabilities{
+						ReportsEffectiveConfig: reportsEffectiveConfig,
+					},
+				},
+				heartbeatIntervalSeconds:       30,
+				persistentState:                &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
+				agentDescription:               agentDesc,
+				availableComponents:            &atomic.Value{},
+				effectiveConfig:                &atomic.Value{},
+				cfgState:                       &atomic.Value{},
+				agentConfigOwnTelemetrySection: &atomic.Value{},
+				agentConn:                      &atomic.Value{},
+				metrics:                        metrics,
+			}
+			t.Cleanup(func() {
+				cancel()
+				stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)
+				defer stopCancel()
+				_ = s.opampClient.Stop(stopCtx)
+			})
+
+			s.effectiveConfig.Store(&protobufs.EffectiveConfig{
+				ConfigMap: &protobufs.AgentConfigMap{
+					ConfigMap: map[string]*protobufs.AgentConfigObject{
+						"": {Body: []byte("agent effective config")},
+					},
+				},
+			})
+			s.cfgState.Store(&configState{mergedConfig: "merged config"})
+
+			require.NoError(t, s.startOpAMPClient())
+
+			// Wait for the response to ReportFullState, which carries the agent
+			// description again after the first message.
+			require.Eventually(t, func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				for _, m := range messages[min(1, len(messages)):] {
+					if m.AgentDescription != nil {
+						return true
+					}
+				}
+				return false
+			}, 10*time.Second, 10*time.Millisecond)
+
+			mu.Lock()
+			defer mu.Unlock()
+			var sent int
+			for _, m := range messages {
+				if m.EffectiveConfig != nil {
+					sent++
+				}
+			}
+			if reportsEffectiveConfig {
+				assert.Positive(t, sent)
+			} else {
+				assert.Zero(t, sent)
+			}
+		})
+	}
 }
 
 func writeValidationExecutable(t *testing.T, exitCode int) string {

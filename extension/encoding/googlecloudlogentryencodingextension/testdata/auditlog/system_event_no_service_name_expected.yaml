@@ -1,0 +1,43 @@
+resourceLogs:
+  - resource:
+      attributes:
+        - key: gcp.project
+          value:
+            stringValue: elastic-observability
+        - key: cloud.resource_id
+          value:
+            stringValue: cloudaudit.googleapis.com%2Fsystem_event
+        - key: gcp.resource_type
+          value:
+            stringValue: gce_disk
+        - key: gcp.label.zone
+          value:
+            stringValue: europe-west1-b
+        - key: gcp.label.disk_id
+          value:
+            stringValue: "1"
+        - key: gcp.label.project_id
+          value:
+            stringValue: elastic-observability
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: log.record.uid
+                value:
+                  stringValue: test-1
+              - key: gcp.audit.method.name
+                value:
+                  stringValue: ScheduledSnapshots
+              - key: user.email
+                value:
+                  stringValue: system@google.com
+            body: {}
+            observedTimeUnixNano: "1795755122376337972"
+            severityNumber: 9
+            severityText: INFO
+            timeUnixNano: "1795755121676459000"
+        scope:
+          attributes:
+            - key: encoding.format
+              value:
+                stringValue: gcp.auditlog

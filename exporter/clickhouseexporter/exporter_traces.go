@@ -256,15 +256,17 @@ func (e *tracesExporter) renderInsertTracesSQL() {
 	e.insertSQL = fmt.Sprintf(sqltemplates.TracesInsert, e.cfg.database(), e.cfg.TracesTableName, featureColumnNames.String(), featureColumnPositions.String())
 }
 
-func renderCreateTracesTableSQL(cfg *Config, hasFullTextSearch bool) (string, error) {
+func renderCreateTracesTableSQL(cfg *Config, serverVersion proto.Version) (string, error) {
 	ttlExpr := internal.GenerateTTLExpr(cfg.TTL, "toDateTime(Timestamp)")
+	hasFullTextSearch := proto.CheckMinVersion(versionFullTextSearch, serverVersion)
 	data := sqltemplates.CreateTableData{
-		Database:          cfg.database(),
-		TableName:         cfg.TracesTableName,
-		ClusterString:     cfg.tableClusterString(),
-		Engine:            cfg.tableEngineString(),
-		TTL:               ttlExpr,
-		HasFullTextSearch: hasFullTextSearch,
+		Database:                        cfg.database(),
+		TableName:                       cfg.TracesTableName,
+		ClusterString:                   cfg.tableClusterString(),
+		Engine:                          cfg.tableEngineString(),
+		TTL:                             ttlExpr,
+		HasFullTextSearch:               hasFullTextSearch,
+		HasTextIndexDictionaryBlockSize: hasFullTextSearch && hasTextIndexDictionaryBlockSize(serverVersion),
 	}
 
 	var buf bytes.Buffer
@@ -333,15 +335,15 @@ func createTraceIDTsTable(ctx context.Context, cfg *Config, db driver.Conn) erro
 }
 
 func createTraceTables(ctx context.Context, cfg *Config, db driver.Conn, logger *zap.Logger) error {
-	hasFullTextSearch := false
+	var serverVersion proto.Version
 	sv, err := db.ServerVersion()
 	if err != nil {
 		logger.Warn("failed to get ClickHouse server version, falling back to bloom filter indexes", zap.Error(err))
 	} else {
-		hasFullTextSearch = proto.CheckMinVersion(versionFullTextSearch, sv.Version)
+		serverVersion = sv.Version
 	}
 
-	tracesSQL, err := renderCreateTracesTableSQL(cfg, hasFullTextSearch)
+	tracesSQL, err := renderCreateTracesTableSQL(cfg, serverVersion)
 	if err != nil {
 		return err
 	}

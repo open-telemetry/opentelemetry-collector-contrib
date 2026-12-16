@@ -13,6 +13,7 @@ status:
   distributions: [contrib]
   codeowners:
     active: [rogercoll]
+    seeking_new: true
   unsupported_platforms: [windows]
 
 resource_attributes:
