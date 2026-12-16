@@ -2672,7 +2672,7 @@ func Test_handleAgentOpAMPMessage(t *testing.T) {
 		// Step 2: Supervisor builds the effective config message for the
 		// remote OpAMP server. This is what the old code would reconstruct
 		// with only the "" key, silently dropping "other.yaml" and "extra.yaml".
-		msg := s.createEffectiveConfigMsg()
+		msg := s.getEffectiveConfig()
 
 		// Step 3: Verify every key the agent reported is preserved in the
 		// message the supervisor forwards upstream.
@@ -3398,7 +3398,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
 		}
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
 		assert.Nil(t, got)
 	})
@@ -3419,7 +3419,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 		})
 		s.cfgState.Store("merged")
 
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
 		assert.Equal(t, []byte("effective"), got.ConfigMap.ConfigMap[""].Body)
 	})
@@ -3433,7 +3433,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 
 		s.cfgState.Store(&configState{mergedConfig: "merged"})
 
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
 		assert.Nil(t, got)
 	})
@@ -3454,7 +3454,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 			},
 		})
 
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
 		assert.Equal(t, []byte("instance config"), got.ConfigMap.ConfigMap[""].Body)
 		assert.Equal(t, []byte("other config"), got.ConfigMap.ConfigMap["other.yaml"].Body)
@@ -3475,7 +3475,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 			},
 		})
 
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
 		require.NotNil(t, got)
 		require.NotNil(t, got.ConfigMap)
@@ -3500,7 +3500,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 		})
 		s.cfgState.Store(&configState{mergedConfig: "merged"})
 
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
 		assert.Nil(t, got)
 	})

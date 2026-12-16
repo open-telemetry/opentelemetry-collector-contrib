@@ -742,7 +742,7 @@ func (s *Supervisor) startOpAMPClient() error {
 				// TODO: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/21079
 			},
 			GetEffectiveConfig: func(context.Context) (*protobufs.EffectiveConfig, error) {
-				return s.createEffectiveConfigMsg(), nil
+				return s.getEffectiveConfig(), nil
 			},
 		},
 	}
@@ -1754,10 +1754,10 @@ func (s *Supervisor) loadLastReceivedOwnTelemetryConfig() {
 	}
 }
 
-// createEffectiveConfigMsg returns the effective config last reported by the
+// getEffectiveConfig returns the effective config last reported by the
 // agent. It returns nil when the ReportsEffectiveConfig capability is disabled
 // or the agent has not reported its effective config yet.
-func (s *Supervisor) createEffectiveConfigMsg() *protobufs.EffectiveConfig {
+func (s *Supervisor) getEffectiveConfig() *protobufs.EffectiveConfig {
 	if !s.config.Capabilities.ReportsEffectiveConfig {
 		return nil
 	}
