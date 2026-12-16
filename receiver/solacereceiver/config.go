@@ -96,8 +96,8 @@ type SaslPlainTextConfig struct {
 
 // SaslXAuth2Config defines the configuration for the SASL XAUTH2 authentication.
 type SaslXAuth2Config struct {
-	Username string `mapstructure:"username"`
-	Bearer   string `mapstructure:"bearer"`
+	Username string              `mapstructure:"username"`
+	Bearer   configopaque.String `mapstructure:"bearer"`
 
 	// prevent unkeyed literal initialization
 	_ struct{}
