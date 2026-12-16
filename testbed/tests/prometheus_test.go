@@ -309,7 +309,10 @@ func scenarioPrometheusRemoteWriteExport(
 	tc.StartBackend()
 	tc.StartAgent()
 	require.NoError(t, sender.Start())
+
+	var pushedBatches atomic.Uint64
 	require.NoError(t, sender.ConsumeMetrics(t.Context(), buildPrometheusExportPayload(payloadCfg)))
+	pushedBatches.Add(1)
 	sender.Flush()
 
 	pushCtx, cancelPush := context.WithCancel(t.Context())
@@ -326,10 +329,14 @@ func scenarioPrometheusRemoteWriteExport(
 			case <-stopPush:
 				return
 			case <-ticker.C:
-				if err := sender.ConsumeMetrics(pushCtx, buildPrometheusExportPayload(payloadCfg)); err != nil && pushCtx.Err() == nil {
-					pushErrors.Add(1)
-					firstPushErr.CompareAndSwap(nil, &err)
+				if err := sender.ConsumeMetrics(pushCtx, buildPrometheusExportPayload(payloadCfg)); err != nil {
+					if pushCtx.Err() == nil {
+						pushErrors.Add(1)
+						firstPushErr.CompareAndSwap(nil, &err)
+					}
+					continue
 				}
+				pushedBatches.Add(1)
 				sender.Flush()
 			}
 		}
@@ -366,6 +373,7 @@ func scenarioPrometheusRemoteWriteExport(
 	}, 10*time.Second, 100*time.Millisecond)
 
 	startRequests := receiver.Snapshot().Requests
+	startReceived := tc.MockBackend.DataItemsReceived()
 	benchDuration := tc.Duration
 	tc.Sleep(benchDuration)
 
@@ -376,11 +384,17 @@ func scenarioPrometheusRemoteWriteExport(
 	tc.StopAgent()
 	tc.StopBackend()
 
+	batches := pushedBatches.Load()
+	expectedBenchPoints := batches * expectedSeries
+	// Each pushed OTLP batch emits expectedSeries bench datapoints plus 1 target_info sample.
+	expectedTotalItems := batches * (expectedSeries + 1)
+
 	received := tc.MockBackend.DataItemsReceived()
 	stats := receiver.Snapshot()
-	throughput := float64(received) / benchDuration.Seconds()
+	windowReceived := received - startReceived
+	throughput := float64(windowReceived) / benchDuration.Seconds()
 	rc := agentProc.GetTotalConsumption()
-	loadGen.SetDataItemsSent(received)
+	loadGen.SetDataItemsSent(expectedTotalItems)
 
 	var pushErr error
 	if errPtr := firstPushErr.Load(); errPtr != nil {
@@ -389,10 +403,16 @@ func scenarioPrometheusRemoteWriteExport(
 	require.Zerof(t, pushErrors.Load(), "OTLP push errors occurred during benchmark (first error: %v)", pushErr)
 	require.Zero(t, stats.FailedRequests, "remote write request decode/validation failures occurred during benchmark")
 	require.Greater(t, stats.Requests, startRequests, "expected additional remote write requests during benchmark window")
+	if payloadCfg.WithNativeHistograms {
+		require.Equal(t, expectedBenchPoints, stats.BenchHistograms, "exported native histograms must match pushed OTLP datapoints")
+	} else {
+		require.Equal(t, expectedBenchPoints, stats.BenchSamples, "exported bench samples must match pushed OTLP datapoints")
+	}
+	require.Equal(t, batches, stats.TargetInfoSamples, "expected one target_info sample per pushed batch")
 
-	t.Logf("Received %d data items (%d requests, %d bench samples, %d bench histograms, %d target_info samples) in %s (%.0f items/sec). CPU avg/max=%.1f%%/%.1f%%, RAM avg/max=%d/%d MiB",
-		received, stats.Requests, stats.BenchSamples, stats.BenchHistograms, stats.TargetInfoSamples,
-		benchDuration, throughput, rc.CPUPercentAvg, rc.CPUPercentMax, rc.RAMMiBAvg, rc.RAMMiBMax)
+	t.Logf("Received %d data items total (%d in %s window, %.0f items/sec; %d batches, %d requests, %d bench samples, %d bench histograms, %d target_info samples). CPU avg/max=%.1f%%/%.1f%%, RAM avg/max=%d/%d MiB",
+		received, windowReceived, benchDuration, throughput, batches, stats.Requests, stats.BenchSamples, stats.BenchHistograms, stats.TargetInfoSamples,
+		rc.CPUPercentAvg, rc.CPUPercentMax, rc.RAMMiBAvg, rc.RAMMiBMax)
 }
 
 func buildPrometheusExportPayload(cfg prometheusstaticdatasender.PrometheusStaticPayloadConfig) pmetric.Metrics {
