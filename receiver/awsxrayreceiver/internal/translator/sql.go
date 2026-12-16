@@ -5,7 +5,9 @@ package translator // import "github.com/open-telemetry/opentelemetry-collector-
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -32,6 +34,13 @@ func addSQLToSpan(sql *awsxray.SQLData, attrs pcommon.Map) error {
 		}
 		if metadata.ReceiverAwsxrayEmitV1DatabaseConventionsFeatureGate.IsEnabled() {
 			attrs.PutStr(string(conventions.DBNamespaceKey), dbName)
+			// db.connection_string is replaced by server.address and server.port.
+			if host, port, ok := splitHostPort(dbURL); ok {
+				attrs.PutStr(string(conventions.ServerAddressKey), host)
+				if port > 0 {
+					attrs.PutInt(string(conventions.ServerPortKey), int64(port))
+				}
+			}
 		}
 	}
 	// not handling sql.ConnectionString for now because the X-Ray exporter
@@ -44,6 +53,7 @@ func addSQLToSpan(sql *awsxray.SQLData, attrs pcommon.Map) error {
 	if metadata.ReceiverAwsxrayEmitV1DatabaseConventionsFeatureGate.IsEnabled() {
 		addString(sql.DatabaseType, string(conventions.DBSystemNameKey), attrs)
 		addString(sql.SanitizedQuery, string(conventions.DBQueryTextKey), attrs)
+		addString(sql.User, string(conventions.UserNameKey), attrs)
 	}
 	return nil
 }
@@ -65,4 +75,19 @@ func splitSQLURL(rawURL string) (string, string, error) {
 		)
 	}
 	return strings.TrimRight(m[dbURLI], "/"), m[dbNameI], nil
+}
+
+// splitHostPort extracts the host and port from a "protocol://host:port" database URL.
+func splitHostPort(dbURL string) (string, int, bool) {
+	_, authority, found := strings.Cut(dbURL, "://")
+	// A multi-host list has no single server.address.
+	if !found || strings.Contains(authority, ",") {
+		return "", 0, false
+	}
+	u, err := url.Parse("//" + authority)
+	if err != nil || u.Hostname() == "" {
+		return "", 0, false
+	}
+	port, _ := strconv.Atoi(u.Port())
+	return u.Hostname(), port, true
 }
