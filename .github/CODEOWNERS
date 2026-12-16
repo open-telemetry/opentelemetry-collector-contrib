@@ -416,7 +416,7 @@ processor/filterprocessor/xfilterprocessor/                          @open-telem
 processor/filterprocessor/xfilterprocessor/go.*                      @open-telemetry/collector-contrib-approvers
 processor/genainormalizerprocessor/                                  @open-telemetry/collector-contrib-approvers @TylerHelmuth @kylehounslow
 processor/genainormalizerprocessor/go.*                              @open-telemetry/collector-contrib-approvers
-processor/geoipprocessor/                                            @open-telemetry/collector-contrib-approvers @andrzej-stencel @rogercoll
+processor/geoipprocessor/                                            @open-telemetry/collector-contrib-approvers @andrzej-stencel
 processor/geoipprocessor/go.*                                        @open-telemetry/collector-contrib-approvers
 processor/groupbyattrsprocessor/                                     @open-telemetry/collector-contrib-approvers @rnishtala-sumo
 processor/groupbyattrsprocessor/go.*                                 @open-telemetry/collector-contrib-approvers
@@ -562,7 +562,7 @@ receiver/dnscheckreceiver/                                           @open-telem
 receiver/dnscheckreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
 receiver/dockerstatsreceiver/                                        @open-telemetry/collector-contrib-approvers @jamesmoessis
 receiver/dockerstatsreceiver/go.*                                    @open-telemetry/collector-contrib-approvers
-receiver/elasticsearchreceiver/                                      @open-telemetry/collector-contrib-approvers @jsirianni @VihasMakwana @rogercoll
+receiver/elasticsearchreceiver/                                      @open-telemetry/collector-contrib-approvers @jsirianni @VihasMakwana
 receiver/elasticsearchreceiver/go.*                                  @open-telemetry/collector-contrib-approvers
 receiver/envoyalsreceiver/                                           @open-telemetry/collector-contrib-approvers @evan-bradley @zirain
 receiver/envoyalsreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
