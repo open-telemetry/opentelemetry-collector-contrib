@@ -27,6 +27,10 @@
 // Every function the receiver provides must return when its context ends;
 // one that does not holds up refreshes and Shutdown until it returns.
 //
+// Each member's scrapes are bounded by the controller config's timeout, or by
+// its collection interval when the timeout is not set (zero or negative), so a
+// member that stops answering cannot block its later scrapes.
+//
 // It is built only on the public scraperhelper API.
 package clusterscraper // import "github.com/open-telemetry/opentelemetry-collector-contrib/internal/clusterscraper"
 
