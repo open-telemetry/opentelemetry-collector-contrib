@@ -1,0 +1,25 @@
+{
+    "insertId": "test-1",
+    "logName": "projects/elastic-observability/logs/cloudaudit.googleapis.com%2Fsystem_event",
+    "protoPayload": {
+        "@type": "type.googleapis.com/google.cloud.audit.AuditLog",
+        "authenticationInfo": {
+            "principalEmail": "system@google.com"
+        },
+        "methodName": "ScheduledSnapshots",
+        "request": {
+            "@type": "type.googleapis.com/ScheduledSnapshots"
+        }
+    },
+    "receiveTimestamp": "2026-11-27T04:52:02.376337972Z",
+    "resource": {
+        "type": "gce_disk",
+        "labels": {
+            "project_id": "elastic-observability",
+            "zone": "europe-west1-b",
+            "disk_id": "1"
+        }
+    },
+    "severity": "INFO",
+    "timestamp": "2026-11-27T04:52:01.676459Z"
+}

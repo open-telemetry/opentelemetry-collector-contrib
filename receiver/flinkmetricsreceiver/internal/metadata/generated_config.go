@@ -110,6 +110,26 @@ func (ms *FlinkJobRestartCountMetricConfig) Unmarshal(parser *confmap.Conf) erro
 	return nil
 }
 
+// FlinkJobRestartingTimeMetricConfig provides config for the flink.job.restarting.time metric.
+type FlinkJobRestartingTimeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *FlinkJobRestartingTimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // FlinkJvmClassLoaderClassesLoadedMetricConfig provides config for the flink.jvm.class_loader.classes_loaded metric.
 type FlinkJvmClassLoaderClassesLoadedMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
@@ -657,6 +677,7 @@ type MetricsConfig struct {
 	FlinkJobLastCheckpointSize        FlinkJobLastCheckpointSizeMetricConfig        `mapstructure:"flink.job.last_checkpoint.size"`
 	FlinkJobLastCheckpointTime        FlinkJobLastCheckpointTimeMetricConfig        `mapstructure:"flink.job.last_checkpoint.time"`
 	FlinkJobRestartCount              FlinkJobRestartCountMetricConfig              `mapstructure:"flink.job.restart.count"`
+	FlinkJobRestartingTime            FlinkJobRestartingTimeMetricConfig            `mapstructure:"flink.job.restarting.time"`
 	FlinkJvmClassLoaderClassesLoaded  FlinkJvmClassLoaderClassesLoadedMetricConfig  `mapstructure:"flink.jvm.class_loader.classes_loaded"`
 	FlinkJvmCPULoad                   FlinkJvmCPULoadMetricConfig                   `mapstructure:"flink.jvm.cpu.load"`
 	FlinkJvmCPUTime                   FlinkJvmCPUTimeMetricConfig                   `mapstructure:"flink.jvm.cpu.time"`
@@ -699,6 +720,9 @@ func DefaultMetricsConfig() MetricsConfig {
 		},
 		FlinkJobRestartCount: FlinkJobRestartCountMetricConfig{
 			Enabled: true,
+		},
+		FlinkJobRestartingTime: FlinkJobRestartingTimeMetricConfig{
+			Enabled: false,
 		},
 		FlinkJvmClassLoaderClassesLoaded: FlinkJvmClassLoaderClassesLoadedMetricConfig{
 			Enabled: true,

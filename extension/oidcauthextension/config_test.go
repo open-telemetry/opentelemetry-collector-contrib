@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/go-jose/go-jose/v4/jose-util/generator"
 	"github.com/stretchr/testify/require"
@@ -99,6 +100,19 @@ func TestIgnoreIssuers(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNegativeHTTPTimeout(t *testing.T) {
+	config := &Config{
+		Providers: []ProviderCfg{
+			{
+				IssuerURL:   "https://example.com",
+				Audience:    "https://example.com",
+				HTTPTimeout: -1 * time.Second,
+			},
+		},
+	}
+	require.ErrorIs(t, config.Validate(), errNegativeHTTPTimeout)
 }
 
 func TestPublicKeysFile(t *testing.T) {

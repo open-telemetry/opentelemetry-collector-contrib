@@ -1,0 +1,54 @@
+resourceLogs:
+  - resource:
+      attributes:
+        - key: cloud.provider
+          value:
+            stringValue: aws
+        - key: cloud.region
+          value:
+            stringValue: us-west-2
+        - key: cloud.account.id
+          value:
+            stringValue: "111122223333"
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: aws.cloudtrail.event_version
+                value:
+                  stringValue: "1.08"
+              - key: aws.cloudtrail.event_id
+                value:
+                  stringValue: ""
+              - key: rpc.method
+                value:
+                  stringValue: s3.amazonaws.com/GetObject
+              - key: rpc.system.name
+                value:
+                  stringValue: ""
+              - key: aws.event.category
+                value:
+                  stringValue: ""
+              - key: aws.resources
+                value:
+                  arrayValue:
+                    values:
+                      - kvlistValue:
+                          values:
+                            - key: account.id
+                              value:
+                                stringValue: "111122223333"
+                            - key: type
+                              value:
+                                stringValue: AWS::S3::Bucket
+                            - key: arn
+                              value:
+                                stringValue: arn:aws:s3:::bucket
+            body: {}
+            timeUnixNano: "1704067200000000000"
+        scope:
+          attributes:
+            - key: encoding.format
+              value:
+                stringValue: aws.cloudtrail
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/awslogsencodingextension
+          version: test-version

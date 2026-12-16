@@ -21,632 +21,11 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterconfig"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottllog"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/condition"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadatatest"
 )
-
-type logNameTest struct {
-	name   string
-	inc    *LogMatchProperties
-	exc    *LogMatchProperties
-	inLogs plog.Logs
-	outLN  [][]string // output Log names per Resource
-}
-
-type logWithResource struct {
-	logNames           []string
-	resourceAttributes map[string]any
-	recordAttributes   map[string]any
-	severityText       string
-	body               string
-	severityNumber     plog.SeverityNumber
-}
-
-var (
-	inLogNames = []string{
-		"full_name_match",
-		"random",
-	}
-
-	inLogForResourceTest = []logWithResource{
-		{
-			logNames: []string{"log1", "log2"},
-			resourceAttributes: map[string]any{
-				"attr1": "attr1/val1",
-				"attr2": "attr2/val2",
-				"attr3": "attr3/val3",
-			},
-		},
-	}
-
-	inLogForTwoResource = []logWithResource{
-		{
-			logNames: []string{"log1", "log2"},
-			resourceAttributes: map[string]any{
-				"attr1": "attr1/val1",
-			},
-		},
-		{
-			logNames: []string{"log3", "log4"},
-			resourceAttributes: map[string]any{
-				"attr1": "attr1/val2",
-			},
-		},
-	}
-
-	inLogForTwoResourceWithRecordAttributes = []logWithResource{
-		{
-			logNames: []string{"log1", "log2"},
-			resourceAttributes: map[string]any{
-				"attr1": "attr1/val1",
-			},
-			recordAttributes: map[string]any{
-				"rec": "rec/val1",
-			},
-		},
-		{
-			logNames: []string{"log3", "log4"},
-			resourceAttributes: map[string]any{
-				"attr1": "attr1/val2",
-			},
-			recordAttributes: map[string]any{
-				"rec": "rec/val2",
-			},
-		},
-	}
-	inLogForThreeResourceWithRecordAttributes = []logWithResource{
-		{
-			logNames: []string{"log1", "log2"},
-			resourceAttributes: map[string]any{
-				"attr1": "attr1/val1",
-			},
-			recordAttributes: map[string]any{
-				"rec": "rec/val1",
-			},
-		},
-		{
-			logNames: []string{"log3", "log4"},
-			resourceAttributes: map[string]any{
-				"attr1": "attr1/val2",
-			},
-			recordAttributes: map[string]any{
-				"rec": "rec/val2",
-			},
-		},
-		{
-			logNames: []string{"log5"},
-			resourceAttributes: map[string]any{
-				"attr1": "attr1/val5",
-			},
-			recordAttributes: map[string]any{
-				"rec": "rec/val5",
-			},
-		},
-	}
-
-	inLogForFourResource = []logWithResource{
-		{
-			logNames: []string{"log1"},
-			resourceAttributes: map[string]any{
-				"attr": "attr/val1",
-			},
-		},
-		{
-			logNames: []string{"log2"},
-			resourceAttributes: map[string]any{
-				"attr": "attr/val2",
-			},
-		},
-		{
-			logNames: []string{"log3"},
-			resourceAttributes: map[string]any{
-				"attr": "attr/val3",
-			},
-		},
-		{
-			logNames: []string{"log4"},
-			resourceAttributes: map[string]any{
-				"attr": "attr/val4",
-			},
-		},
-	}
-
-	inLogForSeverityText = []logWithResource{
-		{
-			logNames:     []string{"log1"},
-			severityText: "DEBUG",
-		},
-		{
-			logNames:     []string{"log2"},
-			severityText: "DEBUG2",
-		},
-		{
-			logNames:     []string{"log3"},
-			severityText: "INFO",
-		},
-		{
-			logNames:     []string{"log4"},
-			severityText: "WARN",
-		},
-	}
-
-	inLogForBody = []logWithResource{
-		{
-			logNames: []string{"log1"},
-			body:     "This is a log body",
-		},
-		{
-			logNames: []string{"log2"},
-			body:     "This is also a log body",
-		},
-		{
-			logNames: []string{"log3"},
-			body:     "test1",
-		},
-		{
-			logNames: []string{"log4"},
-			body:     "test2",
-		},
-	}
-
-	inLogForSeverityNumber = []logWithResource{
-		{
-			logNames:       []string{"log1"},
-			severityNumber: plog.SeverityNumberDebug,
-		},
-		{
-			logNames:       []string{"log2"},
-			severityNumber: plog.SeverityNumberInfo,
-		},
-		{
-			logNames:       []string{"log3"},
-			severityNumber: plog.SeverityNumberError,
-		},
-		{
-			logNames:       []string{"log4"},
-			severityNumber: plog.SeverityNumberUnspecified,
-		},
-	}
-
-	standardLogTests = []logNameTest{
-		{
-			name:   "emptyFilterInclude",
-			inc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{}},
-			inLogs: testResourceLogs([]logWithResource{{logNames: inLogNames}}),
-			outLN:  [][]string{inLogNames},
-		},
-		{
-			name:   "includeNilWithResourceAttributes",
-			inc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{}},
-			inLogs: testResourceLogs(inLogForResourceTest),
-			outLN: [][]string{
-				{"log1", "log2"},
-			},
-		},
-		{
-			name:   "includeAllWithMissingResourceAttributes",
-			inc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{{Key: "attr1", Value: "attr1/val2"}}},
-			inLogs: testResourceLogs(inLogForTwoResource),
-			outLN: [][]string{
-				{"log3", "log4"},
-			},
-		},
-		{
-			name:   "emptyFilterExclude",
-			exc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{}},
-			inLogs: testResourceLogs([]logWithResource{{logNames: inLogNames}}),
-			outLN:  [][]string{inLogNames},
-		},
-		{
-			name:   "excludeNilWithResourceAttributes",
-			exc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{}},
-			inLogs: testResourceLogs(inLogForResourceTest),
-			outLN: [][]string{
-				{"log1", "log2"},
-			},
-		},
-		{
-			name:   "excludeAllWithMissingResourceAttributes",
-			exc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{{Key: "attr1", Value: "attr1/val1"}}},
-			inLogs: testResourceLogs(inLogForTwoResource),
-			outLN: [][]string{
-				{"log3", "log4"},
-			},
-		},
-		{
-			name:   "emptyFilterIncludeAndExclude",
-			inc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{}},
-			exc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{}},
-			inLogs: testResourceLogs([]logWithResource{{logNames: inLogNames}}),
-			outLN:  [][]string{inLogNames},
-		},
-		{
-			name:   "nilWithResourceAttributesIncludeAndExclude",
-			inc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{}},
-			exc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{}},
-			inLogs: testResourceLogs([]logWithResource{{logNames: inLogNames}}),
-			outLN:  [][]string{inLogNames},
-		},
-		{
-			name:   "allWithMissingResourceAttributesIncludeAndExclude",
-			inc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{{Key: "attr1", Value: "attr1/val2"}}},
-			exc:    &LogMatchProperties{LogMatchType: strictType, ResourceAttributes: []filterconfig.Attribute{{Key: "attr1", Value: "attr1/val1"}}},
-			inLogs: testResourceLogs(inLogForTwoResource),
-			outLN: [][]string{
-				{"log3", "log4"},
-			},
-		},
-		{
-			name:   "matchAttributesWithRegexpInclude",
-			inc:    &LogMatchProperties{LogMatchType: regexpType, ResourceAttributes: []filterconfig.Attribute{{Key: "attr", Value: "attr/val2"}}},
-			inLogs: testResourceLogs(inLogForFourResource),
-			outLN: [][]string{
-				{"log2"},
-			},
-		},
-		{
-			name:   "matchAttributesWithRegexpInclude2",
-			inc:    &LogMatchProperties{LogMatchType: regexpType, ResourceAttributes: []filterconfig.Attribute{{Key: "attr", Value: "attr/val(2|3)"}}},
-			inLogs: testResourceLogs(inLogForFourResource),
-			outLN: [][]string{
-				{"log2"},
-				{"log3"},
-			},
-		},
-		{
-			name:   "matchAttributesWithRegexpInclude3",
-			inc:    &LogMatchProperties{LogMatchType: regexpType, ResourceAttributes: []filterconfig.Attribute{{Key: "attr", Value: "attr/val[234]"}}},
-			inLogs: testResourceLogs(inLogForFourResource),
-			outLN: [][]string{
-				{"log2"},
-				{"log3"},
-				{"log4"},
-			},
-		},
-		{
-			name:   "matchAttributesWithRegexpInclude4",
-			inc:    &LogMatchProperties{LogMatchType: regexpType, ResourceAttributes: []filterconfig.Attribute{{Key: "attr", Value: "attr/val.*"}}},
-			inLogs: testResourceLogs(inLogForFourResource),
-			outLN: [][]string{
-				{"log1"},
-				{"log2"},
-				{"log3"},
-				{"log4"},
-			},
-		},
-		{
-			name:   "matchAttributesWithRegexpExclude",
-			exc:    &LogMatchProperties{LogMatchType: regexpType, ResourceAttributes: []filterconfig.Attribute{{Key: "attr", Value: "attr/val[23]"}}},
-			inLogs: testResourceLogs(inLogForFourResource),
-			outLN: [][]string{
-				{"log1"},
-				{"log4"},
-			},
-		},
-		{
-			name: "matchRecordAttributeWithRegexp1",
-			inc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				RecordAttributes: []filterconfig.Attribute{
-					{
-						Key:   "rec",
-						Value: "rec/val[1]",
-					},
-				},
-			},
-			inLogs: testResourceLogs(inLogForTwoResourceWithRecordAttributes),
-			outLN: [][]string{
-				{"log1", "log2"},
-			},
-		},
-		{
-			name: "matchRecordAttributeWithRegexp2",
-			inc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				RecordAttributes: []filterconfig.Attribute{
-					{
-						Key:   "rec",
-						Value: "rec/val[^2]",
-					},
-				},
-			},
-			inLogs: testResourceLogs(inLogForTwoResourceWithRecordAttributes),
-			outLN: [][]string{
-				{"log1", "log2"},
-			},
-		},
-		{
-			name: "matchRecordAttributeWithRegexp2",
-			inc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				RecordAttributes: []filterconfig.Attribute{
-					{
-						Key:   "rec",
-						Value: "rec/val[1|2]",
-					},
-				},
-			},
-			inLogs: testResourceLogs(inLogForTwoResourceWithRecordAttributes),
-			outLN: [][]string{
-				{"log1", "log2"},
-				{"log3", "log4"},
-			},
-		},
-		{
-			name: "matchRecordAttributeWithRegexp3",
-			inc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				RecordAttributes: []filterconfig.Attribute{
-					{
-						Key:   "rec",
-						Value: "rec/val[1|5]",
-					},
-				},
-			},
-			inLogs: testResourceLogs(inLogForThreeResourceWithRecordAttributes),
-			outLN: [][]string{
-				{"log1", "log2"},
-				{"log5"},
-			},
-		},
-		{
-			name: "includeRecordSeverityStrict",
-			inc: &LogMatchProperties{
-				LogMatchType:  strictType,
-				SeverityTexts: []string{"INFO", "DEBUG2"},
-			},
-			inLogs: testResourceLogs(inLogForSeverityText),
-			outLN: [][]string{
-				{"log2"},
-				{"log3"},
-			},
-		},
-		{
-			name: "includeRecordSeverityRegexp",
-			inc: &LogMatchProperties{
-				LogMatchType:  regexpType,
-				SeverityTexts: []string{"DEBUG[1-4]?"},
-			},
-			inLogs: testResourceLogs(inLogForSeverityText),
-			outLN: [][]string{
-				{"log1"},
-				{"log2"},
-			},
-		},
-		{
-			name: "excludeRecordSeverityStrict",
-			exc: &LogMatchProperties{
-				LogMatchType:  strictType,
-				SeverityTexts: []string{"INFO", "DEBUG"},
-			},
-			inLogs: testResourceLogs(inLogForSeverityText),
-			outLN: [][]string{
-				{"log2"},
-				{"log4"},
-			},
-		},
-		{
-			name: "excludeRecordSeverityRegexp",
-			exc: &LogMatchProperties{
-				LogMatchType:  regexpType,
-				SeverityTexts: []string{"^[DI]"},
-			},
-			inLogs: testResourceLogs(inLogForSeverityText),
-			outLN: [][]string{
-				{"log4"},
-			},
-		},
-		{
-			name: "includeRecordBodyStrict",
-			inc: &LogMatchProperties{
-				LogMatchType: strictType,
-				LogBodies:    []string{"test1", "test2", "no match"},
-			},
-			inLogs: testResourceLogs(inLogForBody),
-			outLN: [][]string{
-				{"log3"},
-				{"log4"},
-			},
-		},
-		{
-			name: "includeRecordBodyRegexp",
-			inc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				LogBodies:    []string{"^This"},
-			},
-			inLogs: testResourceLogs(inLogForBody),
-			outLN: [][]string{
-				{"log1"},
-				{"log2"},
-			},
-		},
-		{
-			name: "excludeRecordBodyStrict",
-			exc: &LogMatchProperties{
-				LogMatchType: strictType,
-				LogBodies:    []string{"test1", "test2", "no match"},
-			},
-			inLogs: testResourceLogs(inLogForBody),
-			outLN: [][]string{
-				{"log1"},
-				{"log2"},
-			},
-		},
-		{
-			name: "excludeRecordBodyRegexp",
-			exc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				LogBodies:    []string{"^This"},
-			},
-			inLogs: testResourceLogs(inLogForBody),
-			outLN: [][]string{
-				{"log3"},
-				{"log4"},
-			},
-		},
-		{
-			name: "includeMinSeverityINFO",
-			inc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				SeverityNumberProperties: &LogSeverityNumberMatchProperties{
-					Min: logSeverity("INFO"),
-				},
-			},
-			inLogs: testResourceLogs(inLogForSeverityNumber),
-			outLN: [][]string{
-				{"log2"},
-				{"log3"},
-			},
-		},
-		{
-			name: "includeMinSeverityDEBUG",
-			inc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				SeverityNumberProperties: &LogSeverityNumberMatchProperties{
-					Min: logSeverity("DEBUG"),
-				},
-			},
-			inLogs: testResourceLogs(inLogForSeverityNumber),
-			outLN: [][]string{
-				{"log1"},
-				{"log2"},
-				{"log3"},
-			},
-		},
-		{
-			name: "includeMinSeverityFATAL+undefined",
-			inc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				SeverityNumberProperties: &LogSeverityNumberMatchProperties{
-					Min:            logSeverity("FATAL"),
-					MatchUndefined: true,
-				},
-			},
-			inLogs: testResourceLogs(inLogForSeverityNumber),
-			outLN: [][]string{
-				{"log4"},
-			},
-		},
-		{
-			name: "excludeMinSeverityINFO",
-			exc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				SeverityNumberProperties: &LogSeverityNumberMatchProperties{
-					Min: logSeverity("INFO"),
-				},
-			},
-			inLogs: testResourceLogs(inLogForSeverityNumber),
-			outLN: [][]string{
-				{"log1"},
-				{"log4"},
-			},
-		},
-		{
-			name: "excludeMinSeverityTRACE",
-			exc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				SeverityNumberProperties: &LogSeverityNumberMatchProperties{
-					Min: logSeverity("TRACE"),
-				},
-			},
-			inLogs: testResourceLogs(inLogForSeverityNumber),
-			outLN: [][]string{
-				{"log4"},
-			},
-		},
-		{
-			name: "excludeMinSeverityINFO+undefined",
-			exc: &LogMatchProperties{
-				LogMatchType: regexpType,
-				SeverityNumberProperties: &LogSeverityNumberMatchProperties{
-					Min:            logSeverity("INFO"),
-					MatchUndefined: true,
-				},
-			},
-			inLogs: testResourceLogs(inLogForSeverityNumber),
-			outLN: [][]string{
-				{"log1"},
-			},
-		},
-	}
-)
-
-func TestFilterLogProcessor(t *testing.T) {
-	for _, test := range standardLogTests {
-		t.Run(test.name, func(t *testing.T) {
-			// next stores the results of the filter log processor
-			next := new(consumertest.LogsSink)
-			cfg := &Config{
-				Logs: LogFilters{
-					Include: test.inc,
-					Exclude: test.exc,
-				},
-			}
-			factory := NewFactory()
-			flp, err := factory.CreateLogs(
-				t.Context(),
-				processortest.NewNopSettings(metadata.Type),
-				cfg,
-				next,
-			)
-			assert.NotNil(t, flp)
-			assert.NoError(t, err)
-
-			caps := flp.Capabilities()
-			assert.True(t, caps.MutatesData)
-			ctx := t.Context()
-			assert.NoError(t, flp.Start(ctx, componenttest.NewNopHost()))
-
-			cErr := flp.ConsumeLogs(t.Context(), test.inLogs)
-			assert.NoError(t, cErr)
-			got := next.AllLogs()
-
-			require.Len(t, got, 1)
-			rLogs := got[0].ResourceLogs()
-			assert.Equal(t, len(test.outLN), rLogs.Len())
-
-			for i, wantOut := range test.outLN {
-				gotLogs := rLogs.At(i).ScopeLogs().At(0).LogRecords()
-				assert.Equal(t, len(wantOut), gotLogs.Len())
-				for idx := range wantOut {
-					val, ok := gotLogs.At(idx).Attributes().Get("name")
-					require.True(t, ok)
-					assert.Equal(t, wantOut[idx], val.AsString())
-				}
-			}
-			assert.NoError(t, flp.Shutdown(ctx))
-		})
-	}
-}
-
-func testResourceLogs(lwrs []logWithResource) plog.Logs {
-	ld := plog.NewLogs()
-
-	for i, lwr := range lwrs {
-		rl := ld.ResourceLogs().AppendEmpty()
-
-		// Add resource level attributes
-		//nolint:errcheck
-		rl.Resource().Attributes().FromRaw(lwr.resourceAttributes)
-		ls := rl.ScopeLogs().AppendEmpty().LogRecords()
-		for _, name := range lwr.logNames {
-			l := ls.AppendEmpty()
-			// Add record level attributes
-			//nolint:errcheck
-			l.Attributes().FromRaw(lwrs[i].recordAttributes)
-			l.Attributes().PutStr("name", name)
-			// Set body & severity fields
-			l.Body().SetStr(lwr.body)
-			l.SetSeverityText(lwr.severityText)
-			l.SetSeverityNumber(lwr.severityNumber)
-		}
-	}
-	return ld
-}
 
 func TestNilResourceLogs(t *testing.T) {
 	logs := plog.NewLogs()
@@ -679,8 +58,8 @@ func requireNotPanicsLogs(t *testing.T, logs plog.Logs) {
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig()
 	pcfg := cfg.(*Config)
-	pcfg.Logs = LogFilters{
-		Exclude: nil,
+	pcfg.LogConditions = []ContextConditions{
+		{Conditions: []string{`log.body == "drop"`}},
 	}
 	ctx := t.Context()
 	proc, _ := factory.CreateLogs(
@@ -788,42 +167,42 @@ func TestFilterLogProcessorWithOTTL(t *testing.T) {
 func Test_ProcessLogs_DefinedContext(t *testing.T) {
 	tests := []struct {
 		name              string
-		contextConditions []condition.ContextConditions
+		contextConditions []ContextConditions
 		filterEverything  bool
 		want              func(ld plog.Logs)
 		errorMode         ottl.ErrorMode
 	}{
 		{
 			name: "resource: drop everything",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`schema_url == "test_schema_url"`}, Context: "resource"},
 			},
 			filterEverything: true,
 		},
 		{
 			name: "resource: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`attributes["host.name"] == "localhost"`}, Context: "resource"},
 			},
 			filterEverything: true,
 		},
 		{
 			name: "scope: drop everything",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`schema_url == "test_schema_url"`}, Context: "scope"},
 			},
 			filterEverything: true,
 		},
 		{
 			name: "scope: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`attributes["lib"] == "awesomelib"`}, Context: "scope"},
 			},
 			want: func(_ plog.Logs) {},
 		},
 		{
 			name: "scope: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`name == "scope0"`}, Context: "scope"},
 			},
 			want: func(ld plog.Logs) {
@@ -834,7 +213,7 @@ func Test_ProcessLogs_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "log: drop by attributes",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`attributes["total.string"] == "123456789"`}, Context: "log"},
 			},
 			want: func(ld plog.Logs) {
@@ -852,7 +231,7 @@ func Test_ProcessLogs_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "log: drop by function",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`IsMatch(body, "operationA")`}, Context: "log"},
 			},
 			want: func(ld plog.Logs) {
@@ -866,7 +245,7 @@ func Test_ProcessLogs_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "log: drop by enum",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`severity_number < SEVERITY_NUMBER_WARN`}, Context: "log"},
 			},
 			want: func(ld plog.Logs) {
@@ -880,7 +259,7 @@ func Test_ProcessLogs_DefinedContext(t *testing.T) {
 		},
 		{
 			name: "mixed conditions",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`body == "operationA"`}, Context: "log"},
 				{Conditions: []string{`name == "scope1"`}, Context: "scope"},
 			},
@@ -921,7 +300,7 @@ func Test_ProcessLogs_DefinedContext(t *testing.T) {
 func Test_ProcessLogs_InferredContext(t *testing.T) {
 	tests := []struct {
 		name              string
-		contextConditions []condition.ContextConditions
+		contextConditions []ContextConditions
 		filterEverything  bool
 		want              func(ld plog.Logs)
 		errorMode         ottl.ErrorMode
@@ -929,7 +308,7 @@ func Test_ProcessLogs_InferredContext(t *testing.T) {
 	}{
 		{
 			name: "resource: drop everything",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`resource.schema_url == "test_schema_url"`}},
 			},
 			filterEverything: true,
@@ -937,7 +316,7 @@ func Test_ProcessLogs_InferredContext(t *testing.T) {
 		},
 		{
 			name: "resource: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`resource.attributes["host.name"] == "localhost"`}},
 			},
 			filterEverything: true,
@@ -945,7 +324,7 @@ func Test_ProcessLogs_InferredContext(t *testing.T) {
 		},
 		{
 			name: "scope: drop everything",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`scope.schema_url == "test_schema_url"`}},
 			},
 			filterEverything: true,
@@ -953,7 +332,7 @@ func Test_ProcessLogs_InferredContext(t *testing.T) {
 		},
 		{
 			name: "scope: drop by attribute",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`scope.attributes["lib"] == "awesomelib"`}},
 			},
 			want:  func(_ plog.Logs) {},
@@ -961,7 +340,7 @@ func Test_ProcessLogs_InferredContext(t *testing.T) {
 		},
 		{
 			name: "scope: drop by name",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`scope.name == "scope0"`}},
 			},
 			want: func(ld plog.Logs) {
@@ -973,7 +352,7 @@ func Test_ProcessLogs_InferredContext(t *testing.T) {
 		},
 		{
 			name: "log: drop by attributes",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`log.attributes["total.string"] == "123456789"`}},
 			},
 			want: func(ld plog.Logs) {
@@ -992,7 +371,7 @@ func Test_ProcessLogs_InferredContext(t *testing.T) {
 		},
 		{
 			name: "log: drop by function",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`IsMatch(log.body, "operationA")`}},
 			},
 			want: func(ld plog.Logs) {
@@ -1007,7 +386,7 @@ func Test_ProcessLogs_InferredContext(t *testing.T) {
 		},
 		{
 			name: "log: drop by enum",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{`log.severity_number < SEVERITY_NUMBER_WARN`}},
 			},
 			want: func(ld plog.Logs) {
@@ -1022,7 +401,7 @@ func Test_ProcessLogs_InferredContext(t *testing.T) {
 		},
 		{
 			name: "inferring mixed contexts",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`log.body == "operationA"`,
 					`scope.name == "scope1"`,
@@ -1043,7 +422,7 @@ func Test_ProcessLogs_InferredContext(t *testing.T) {
 		},
 		{
 			name: "zero-record lower-context: resource and log with no log records",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`resource.attributes["host.name"] == "localhost"`,
 					`log.body == "test"`,
@@ -1054,7 +433,7 @@ func Test_ProcessLogs_InferredContext(t *testing.T) {
 		},
 		{
 			name: "group by context: conditions in same group are respected",
-			contextConditions: []condition.ContextConditions{
+			contextConditions: []ContextConditions{
 				{Conditions: []string{
 					`resource.attributes["host.name"] == "host1"`,
 					`resource.attributes["host.name"] == "host3"`,
@@ -1106,8 +485,8 @@ func Test_ProcessLogs_ErrorMode(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(fmt.Sprintf("%s:%s", tt.name, errMode), func(t *testing.T) {
 				cfg, _ := NewFactory().CreateDefaultConfig().(*Config)
-				cfg.LogConditions = []condition.ContextConditions{
-					{Conditions: []string{`ParseJSON("1")`}, Context: condition.ContextID(tt.name)},
+				cfg.LogConditions = []ContextConditions{
+					{Conditions: []string{`ParseJSON("1")`}, Context: ContextID(tt.name)},
 				}
 				cfg.ErrorMode = errMode
 				processor, err := newFilterLogsProcessor(processortest.NewNopSettings(metadata.Type), cfg)
@@ -1130,16 +509,16 @@ func Test_ProcessLogs_ConditionsErrorMode(t *testing.T) {
 	tests := []struct {
 		name          string
 		errorMode     ottl.ErrorMode
-		conditions    []condition.ContextConditions
+		conditions    []ContextConditions
 		want          func(td plog.Logs)
 		wantErrorWith string
 	}{
 		{
 			name:      "resource: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("resource")},
-				{Conditions: []string{`not IsMatch(resource.attributes["host.name"], ".*")`}, Context: condition.ContextID("resource")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("resource")},
+				{Conditions: []string{`not IsMatch(resource.attributes["host.name"], ".*")`}, Context: ContextID("resource")},
 			},
 			want: func(ld plog.Logs) {
 				ld.ResourceLogs().RemoveIf(func(rl plog.ResourceLogs) bool {
@@ -1151,16 +530,16 @@ func Test_ProcessLogs_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "resource: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("resource")},
-				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("true")`}, Context: condition.ContextID("resource")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("resource")},
+				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("true")`}, Context: ContextID("resource")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "resource: conditions group error mode with undefined context takes precedence",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{Conditions: []string{`resource.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError},
 			},
 			want: func(_ plog.Logs) {},
@@ -1168,9 +547,9 @@ func Test_ProcessLogs_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "scope: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("scope")},
-				{Conditions: []string{`scope.schema_url != "test_schema_url"`}, Context: condition.ContextID("scope")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("scope")},
+				{Conditions: []string{`scope.schema_url != "test_schema_url"`}, Context: ContextID("scope")},
 			},
 			want: func(td plog.Logs) {
 				td.ResourceLogs().At(0).ScopeLogs().RemoveIf(func(sl plog.ScopeLogs) bool {
@@ -1181,18 +560,18 @@ func Test_ProcessLogs_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "scope: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("scope")},
-				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("true")`}, Context: condition.ContextID("scope")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("scope")},
+				{Conditions: []string{`scope.attributes["pass"] == ParseJSON("true")`}, Context: ContextID("scope")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "log: conditions group with error mode",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`log.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("log")},
-				{Conditions: []string{`not IsMatch(log.body, ".*")`}, Context: condition.ContextID("log")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`log.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("log")},
+				{Conditions: []string{`not IsMatch(log.body, ".*")`}, Context: ContextID("log")},
 			},
 			want: func(ld plog.Logs) {
 				ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().RemoveIf(func(log plog.LogRecord) bool {
@@ -1203,16 +582,16 @@ func Test_ProcessLogs_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "log: conditions group error mode does not affect default",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
-				{Conditions: []string{`log.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: condition.ContextID("log")},
-				{Conditions: []string{`log.attributes["pass"] == ParseJSON("true")`}, Context: condition.ContextID("log")},
+			conditions: []ContextConditions{
+				{Conditions: []string{`log.attributes["pass"] == ParseJSON("1")`}, ErrorMode: ottl.IgnoreError, Context: ContextID("log")},
+				{Conditions: []string{`log.attributes["pass"] == ParseJSON("true")`}, Context: ContextID("log")},
 			},
 			wantErrorWith: "could not convert parsed value of type bool to JSON object",
 		},
 		{
 			name:      "flat style propagate error",
 			errorMode: ottl.PropagateError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
 					Conditions: []string{
 						`resource.attributes["pass"] == ParseJSON("1")`,
@@ -1225,7 +604,7 @@ func Test_ProcessLogs_ConditionsErrorMode(t *testing.T) {
 		{
 			name:      "flat style ignore error",
 			errorMode: ottl.IgnoreError,
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
 					Conditions: []string{
 						`resource.attributes["pass"] == ParseJSON("1")`,
@@ -1271,7 +650,7 @@ func Test_ProcessLogs_ConditionsErrorMode(t *testing.T) {
 func Test_Logs_NonDefaultFunctions(t *testing.T) {
 	type testCase struct {
 		name          string
-		conditions    []condition.ContextConditions
+		conditions    []ContextConditions
 		wantErrorWith string
 		logFunctions  map[string]ottl.Factory[*ottllog.TransformContext]
 	}
@@ -1279,9 +658,9 @@ func Test_Logs_NonDefaultFunctions(t *testing.T) {
 	tests := []testCase{
 		{
 			name: "log funcs : statement with added log func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("log"),
+					Context:    ContextID("log"),
 					Conditions: []string{`IsMatch(body, TestLogFunc())`},
 				},
 			},
@@ -1292,9 +671,9 @@ func Test_Logs_NonDefaultFunctions(t *testing.T) {
 		},
 		{
 			name: "log funcs : statement with missing log func",
-			conditions: []condition.ContextConditions{
+			conditions: []ContextConditions{
 				{
-					Context:    condition.ContextID("log"),
+					Context:    ContextID("log"),
 					Conditions: []string{`IsMatch(body, TestLogFunc())`},
 				},
 			},
