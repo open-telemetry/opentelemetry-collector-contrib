@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: pkg/ottl
+note: Prevent comparison panics and compare slices and string-keyed maps of OTTL scalar types by content with OTTL literals and pdata values.
+issues: [52946, 53374]
+subtext:
+change_logs: [user]

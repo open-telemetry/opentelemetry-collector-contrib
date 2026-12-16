@@ -36,7 +36,7 @@ The following settings are optional:
 - `const_labels` (no default): Key/value pairs added as constant labels to every exported metric except `target_info`.
 - `namespace` (no default): Prefix prepended to exported metric names (including `target_info`, as `<namespace>_target_info`).
 - `send_timestamps` (default = `false`): If `true`, includes the underlying datapoint timestamp in the scrape response (does not apply to `target_info`).
-- `metric_expiration` (default = `5m`): How long metrics and metric family metadata remain exposed without updates before expiring from memory.
+- `metric_expiration` (default = `5m`): How long metrics and metric family metadata remain exposed without updates before expiring from memory. Must be greater than `0`.
 - `resource_constant_labels`: Copies matching resource attributes onto exported metrics as constant labels. Takes precedence over `resource_to_telemetry_conversion` and cannot be configured alongside it. Does not support `enabled` or `exclude_service_attributes`.
   - `included`: Wildcard patterns (`*`, `?`, such as `service*` or `k8s.pod.*`) of resource attribute keys to include. When empty and `excluded` is set, all non-excluded resource attributes are included.
   - `excluded`: Wildcard patterns (`*`, `?`) of resource attribute keys to exclude, overriding `included`.
@@ -45,7 +45,7 @@ The following settings are optional:
   - `exclude_service_attributes` (default = `false`): Excludes `service.name`, `service.instance.id`, and `service.namespace`. Equivalent to listing them in `resource_constant_labels.excluded`.
 - `enable_open_metrics` (default = `false`): If `true`, allows `/metrics` scrapes to negotiate [OpenMetrics](https://prometheus.io/docs/specs/om/open_metrics_spec/) text (`0.0.1`, `1.0.0`) in addition to Prometheus protobuf and text formats.
 - `without_scope_info` (default = `false`): If `true`, omits `otel_scope_name`, `otel_scope_version`, `otel_scope_schema_url`, and `otel_scope_<attribute>` labels.
-- `sending_queue` **[Deprecated]**: The Prometheus exporter is pull-based and does not use a sending queue. Can be disabled and rejected via the `exporter.prometheus.DisableSendingQueue` feature gate.
+- `sending_queue` **[Deprecated]**: The Prometheus exporter is pull-based and does not use a sending queue. Disabled and rejected by default via the `exporter.prometheus.DisableSendingQueue` feature gate.
 - `translation_strategy` (default = `UnderscoreEscapingWithSuffixes`): Controls OTLP-to-Prometheus metric and label name translation:
   - `UnderscoreEscapingWithSuffixes`: Escapes unsupported characters to `_` and appends type and unit suffixes.
   - `UnderscoreEscapingWithoutSuffixes`: Escapes unsupported characters to `_` without appending suffixes.
@@ -135,6 +135,7 @@ sum by (k8s_namespace_name) (app_ads_ad_requests_total)
 ## Self-Observability
 
 - **Pipeline ingestion (`service.telemetry.metrics.level: normal`, default)**: `exporterhelper` emits `otelcol_exporter_sent_metric_points`, `otelcol_exporter_send_failed_metric_points`, and `otelcol_exporter_in_flight_requests`. `otelcol_exporter_sent_metric_points` counts all datapoints passed to the exporter (not scraped by Prometheus), including per-datapoint ingestion drops, which are not counted in `otelcol_exporter_send_failed_metric_points`.
+- **Component internal telemetry (`service.telemetry.metrics.level: normal`, default)**: Emits active accumulated series (`otelcol.exporter.prometheus.active_series`) and scrape-time dropped series (`otelcol.exporter.prometheus.scrape.dropped_series`). See [Internal Telemetry](./documentation.md#internal-telemetry) for metric definitions and attributes.
 - **`/metrics` scrapes (`service.telemetry.metrics.level: detailed`)**: `confighttp` (`otelhttp`) emits `http.server.request.duration`, `http.server.request.body.size`, and `http.server.response.body.size` (with HTTP status codes), plus server trace spans when internal tracing is enabled. HTTP scrape metrics are dropped below `detailed` level; enable them with:
 
 ```yaml
@@ -144,7 +145,7 @@ service:
       level: detailed
 ```
 
-- **Logs and scraper metrics**: Conversion failures, metric-family conflicts, misaligned delta histogram warnings, and scrape gather/encode errors are logged by the Collector; no component-specific metrics are currently defined in [documentation.md](./documentation.md) for active or dropped series. Prometheus also records target scrape health via `up`, `scrape_duration_seconds`, and `scrape_samples_scraped`.
+- **Logs and scraper metrics**: Conversion failures, metric-family conflicts, misaligned delta histograms, unsupported temporality drops, and scrape gather/encode errors are logged at `debug` level without raw label values. Prometheus also records target scrape health via `up`, `scrape_duration_seconds`, and `scrape_samples_scraped`.
 
 ## Compatibility
 
@@ -192,3 +193,4 @@ Current Prometheus exporter benchmark results are published on the [Collector Be
 | Baseline, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-baseline-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-baseline-10k-ram-mib) |
 | Native histograms, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-nativehistogram-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-nativehistogram-10k-ram-mib) |
 | `target_info` enabled, 10k metrics | [CPU](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-withtargetinfo-10k-cpu-percentage) | [Memory](https://open-telemetry.github.io/opentelemetry-collector-contrib/benchmarks/loadtests/#prometheusexporter-withtargetinfo-10k-ram-mib) |
+
