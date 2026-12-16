@@ -152,6 +152,46 @@ func TestExponentialBuckets_Diff(t *testing.T) {
 			},
 			reset: true,
 		},
+		// The offsets of the next three cases are more than math.MaxInt32 apart.
+		{
+			name: "reset when non-zero old bucket precedes current offset by more than MaxInt32",
+			current: ExponentialBuckets{
+				Offset:       1_070_000_000,
+				BucketCounts: []uint64{1},
+			},
+			old: ExponentialBuckets{
+				Offset:       -1_100_000_000,
+				BucketCounts: []uint64{1},
+			},
+			reset: true,
+		},
+		{
+			name: "empty old buckets with an offset more than MaxInt32 below current offset",
+			current: ExponentialBuckets{
+				Offset:       1_070_000_000,
+				BucketCounts: []uint64{1},
+			},
+			old: ExponentialBuckets{
+				Offset:       -1_100_000_000,
+				BucketCounts: nil,
+			},
+			want: ExponentialBuckets{
+				Offset:       1_070_000_000,
+				BucketCounts: []uint64{1},
+			},
+		},
+		{
+			name: "reset when non-zero old bucket follows current range by more than MaxInt32",
+			current: ExponentialBuckets{
+				Offset:       -1_100_000_000,
+				BucketCounts: []uint64{1},
+			},
+			old: ExponentialBuckets{
+				Offset:       1_070_000_000,
+				BucketCounts: []uint64{1},
+			},
+			reset: true,
+		},
 	}
 
 	for _, tc := range tests {

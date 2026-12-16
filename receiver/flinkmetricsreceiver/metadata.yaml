@@ -125,6 +125,17 @@ metrics:
       value_type: int
       input_type: string
     attributes: []
+  flink.job.restarting.time:
+    enabled: false
+    stability: development
+    description: The total time the job has spent in the RESTARTING state.
+    unit: ms
+    sum:
+      monotonic: true
+      aggregation_temporality: cumulative
+      value_type: int
+      input_type: string
+    attributes: []
   flink.jvm.class_loader.classes_loaded:
     enabled: true
     stability: development

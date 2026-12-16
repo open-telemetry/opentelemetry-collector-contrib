@@ -96,6 +96,7 @@ func run(c *Config, expF exporterFunc, logger *zap.Logger) error {
 			batchBuffer:    make([]sdklog.Record, 0),
 			bufferMutex:    sync.Mutex{},
 			batchSize:      c.BatchSize,
+			batchTimeout:   c.EffectiveBatchTimeout(),
 			loadSize:       c.LoadSize,
 			allowFailures:  c.AllowExportFailures,
 		}

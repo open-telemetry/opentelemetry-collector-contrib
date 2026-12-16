@@ -5,6 +5,7 @@ package informer
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -445,6 +446,59 @@ func TestWatchModeModifiedEvent(t *testing.T) {
 		}
 		return false
 	}, 5*time.Second, 10*time.Millisecond, "expected Modified event")
+}
+
+// startResyncWatch starts a watch observer on a single unchanged pod and returns a
+// func reporting how many MODIFIED events it has received so far.
+func startResyncWatch(t *testing.T, resyncPeriod time.Duration) func() int {
+	t.Helper()
+	client, _ := newFakeClient(t, makePod("pod1"))
+	reg := NewFactoryRegistry(client, resyncPeriod)
+	t.Cleanup(reg.Shutdown)
+
+	var modified atomic.Int32
+	obs, err := NewWatch(reg, WatchConfig{
+		Config:              k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout:    5 * time.Second,
+		IncludeInitialState: false,
+	}, zap.NewNop(), func(ev *apiWatch.Event) {
+		if ev.Type != apiWatch.Modified {
+			return
+		}
+		u, ok := ev.Object.(*unstructured.Unstructured)
+		if assert.True(t, ok) {
+			assert.Equal(t, "pod1", u.GetName())
+			assert.Equal(t, "1", u.GetResourceVersion())
+		}
+		modified.Add(1)
+	})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	stopCh, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	t.Cleanup(func() { close(stopCh); wg.Wait() })
+
+	return func() int { return int(modified.Load()) }
+}
+
+func TestWatchModeResyncReemitsUnchangedObjects(t *testing.T) {
+	t.Parallel()
+	modified := startResyncWatch(t, time.Second)
+
+	// The pod is never changed, so every MODIFIED event comes from a resync.
+	require.Eventually(t, func() bool {
+		return modified() >= 2
+	}, 10*time.Second, 50*time.Millisecond, "expected the unchanged pod to be re-emitted on every resync")
+}
+
+func TestWatchModeNoResyncByDefault(t *testing.T) {
+	t.Parallel()
+	modified := startResyncWatch(t, 0)
+
+	assert.Never(t, func() bool {
+		return modified() > 0
+	}, 2*time.Second, 50*time.Millisecond, "expected no MODIFIED events without a resync period")
 }
 
 func TestWatchModeDeletedEvent(t *testing.T) {
@@ -918,4 +972,252 @@ func TestCheckpointFlushOnCtxCancel(t *testing.T) {
 	rv, err := verifier.GetCheckpoint(t.Context(), "", podsGVR.Resource)
 	require.NoError(t, err)
 	assert.Equal(t, "100", rv, "buffered checkpoint must be flushed on ctx cancel")
+}
+
+func TestWatchModeBackgroundSyncKeepsHandlers(t *testing.T) {
+	t.Parallel()
+	client, addObj := newFakeClient(t)
+	reg := NewFactoryRegistry(client, 0)
+	t.Cleanup(reg.Shutdown)
+	release := blockPodList(t, client)
+
+	var timeouts, calls atomic.Int32
+	obs, err := NewWatch(reg, WatchConfig{
+		Config:           k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout: 50 * time.Millisecond,
+		OnSyncTimeout:    func(error) { timeouts.Add(1) },
+	}, zap.NewNop(), func(*apiWatch.Event) {
+		calls.Add(1)
+	})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	stopCh, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err, "Start must not wait for cache sync")
+	t.Cleanup(func() {
+		close(stopCh)
+		wg.Wait()
+	})
+	require.Eventually(t, func() bool { return timeouts.Load() > 1 }, 5*time.Second, 10*time.Millisecond)
+
+	release()
+	addObj(makePod("late-pod"))
+	assert.Eventually(t, func() bool { return calls.Load() == 1 }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestPullModeBackgroundSyncEmitsAfterSync(t *testing.T) {
+	t.Parallel()
+	client, _ := newFakeClient(t, makePod("pod1"))
+	reg := NewFactoryRegistry(client, 0)
+	t.Cleanup(reg.Shutdown)
+	release := blockPodList(t, client)
+
+	var timeouts, snapshots atomic.Int32
+	obs, err := NewPull(reg, PullConfig{
+		Config:           k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout: 50 * time.Millisecond,
+		Interval:         time.Hour,
+		OnSyncTimeout:    func(error) { timeouts.Add(1) },
+	}, zap.NewNop(), func(*unstructured.UnstructuredList) {
+		snapshots.Add(1)
+	})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	stopCh, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		close(stopCh)
+		wg.Wait()
+	})
+	require.Eventually(t, func() bool { return timeouts.Load() > 0 }, 5*time.Second, 10*time.Millisecond)
+	assert.Zero(t, snapshots.Load())
+
+	release()
+	assert.Eventually(t, func() bool { return snapshots.Load() == 1 }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestBackgroundSyncStopsOnStopCh(t *testing.T) {
+	t.Parallel()
+	client, _ := newFakeClient(t)
+	reg := NewFactoryRegistry(client, 0)
+	t.Cleanup(reg.Shutdown)
+	blockPodList(t, client)
+
+	var timeouts atomic.Int32
+	obs, err := NewWatch(reg, WatchConfig{
+		Config:           k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout: time.Minute,
+		OnSyncTimeout:    func(error) { timeouts.Add(1) },
+	}, zap.NewNop(), func(*apiWatch.Event) {})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	stopCh, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+
+	close(stopCh)
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("background sync did not stop on stopCh")
+	}
+	assert.Zero(t, timeouts.Load(), "stopping must not be reported as a sync timeout")
+}
+
+func TestBackgroundSyncFlushesCheckpointsBeforeSync(t *testing.T) {
+	t.Parallel()
+	client, _ := newFakeClient(t, makePodWithRV("pod1", "42"))
+	storageClient := newTestStorageClient(t)
+	reg := NewFactoryRegistry(client, 0)
+	t.Cleanup(reg.Shutdown)
+	// Only the "failing" namespace list fails, so "default" syncs and delivers events
+	// while the observer as a whole never syncs.
+	client.PrependReactor("list", "pods", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		if action.GetNamespace() == "failing" {
+			return true, nil, errors.New("simulated apiserver failure")
+		}
+		return false, nil, nil
+	})
+
+	var calls atomic.Int32
+	obs, err := NewWatch(reg, WatchConfig{
+		Config:              k8sinventory.Config{Gvr: podsGVR, Namespaces: []string{"default", "failing"}},
+		CacheSyncTimeout:    time.Minute,
+		IncludeInitialState: true,
+		StorageClient:       storageClient,
+		OnSyncTimeout:       func(error) {},
+	}, zap.NewNop(), func(*apiWatch.Event) {
+		calls.Add(1)
+	})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	stopCh, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return calls.Load() == 1 }, 5*time.Second, 10*time.Millisecond)
+
+	close(stopCh)
+	wg.Wait()
+
+	verifier := checkpoint.New(storageClient, zap.NewNop())
+	rv, err := verifier.GetCheckpoint(t.Context(), "default", podsGVR.Resource)
+	require.NoError(t, err)
+	assert.Equal(t, "42", rv, "checkpoints buffered before sync must be flushed on stop")
+}
+
+func TestBackgroundSyncDoesNotStartWorkersAfterStop(t *testing.T) {
+	t.Parallel()
+	client, _ := newFakeClient(t, makePod("pod1"))
+	reg := NewFactoryRegistry(client, 0)
+	t.Cleanup(reg.Shutdown)
+
+	// Sync the shared informer first, so the next observer sees it as synced immediately.
+	first, err := NewPull(reg, PullConfig{
+		Config:           k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout: 5 * time.Second,
+		Interval:         time.Hour,
+	}, zap.NewNop(), func(*unstructured.UnstructuredList) {})
+	require.NoError(t, err)
+	var wg sync.WaitGroup
+	firstStop, err := first.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		close(firstStop)
+		wg.Wait()
+	})
+
+	var timeouts, snapshots atomic.Int32
+	obs, err := NewPull(reg, PullConfig{
+		Config:           k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout: 5 * time.Second,
+		Interval:         time.Hour,
+		OnSyncTimeout:    func(error) { timeouts.Add(1) },
+	}, zap.NewNop(), func(*unstructured.UnstructuredList) {
+		snapshots.Add(1)
+	})
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var obsWg sync.WaitGroup
+	_, err = obs.Start(ctx, &obsWg)
+	require.NoError(t, err)
+	obsWg.Wait()
+
+	assert.Zero(t, snapshots.Load(), "workers must not start on a stopped observer")
+	assert.Zero(t, timeouts.Load(), "a stopped observer must not report a sync timeout")
+}
+
+func TestTransformAppliesToObserversSharingInformer(t *testing.T) {
+	t.Parallel()
+	pod := makePod("pod1")
+	pod.SetManagedFields([]metav1.ManagedFieldsEntry{{Manager: "kubectl", Operation: metav1.ManagedFieldsOperationApply}})
+	client, _ := newFakeClient(t, pod)
+	stored, err := client.Resource(podsGVR).Namespace("default").Get(t.Context(), "pod1", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.NotEmpty(t, stored.GetManagedFields())
+
+	reg := NewFactoryRegistry(client, 0, WithTransform(func(obj any) (any, error) {
+		if u, ok := obj.(*unstructured.Unstructured); ok {
+			u.SetManagedFields(nil)
+		}
+		return obj, nil
+	}))
+	t.Cleanup(reg.Shutdown)
+
+	pulled := make(chan *unstructured.UnstructuredList, 1)
+	pullObs, err := NewPull(reg, PullConfig{
+		Config:           k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout: 5 * time.Second,
+		Interval:         time.Hour,
+	}, zap.NewNop(), func(list *unstructured.UnstructuredList) {
+		select {
+		case pulled <- list:
+		default:
+		}
+	})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	pullStop, err := pullObs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+
+	// The shared informer is already running when the second observer is created.
+	watched := make(chan *apiWatch.Event, 1)
+	watchObs, err := NewWatch(reg, WatchConfig{
+		Config:              k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout:    5 * time.Second,
+		IncludeInitialState: true,
+	}, zap.NewNop(), func(ev *apiWatch.Event) {
+		select {
+		case watched <- ev:
+		default:
+		}
+	})
+	require.NoError(t, err)
+	watchStop, err := watchObs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	t.Cleanup(func() { close(pullStop); close(watchStop); wg.Wait() })
+
+	select {
+	case list := <-pulled:
+		require.Len(t, list.Items, 1)
+		assert.Empty(t, list.Items[0].GetManagedFields())
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for pull snapshot")
+	}
+	select {
+	case ev := <-watched:
+		u, ok := ev.Object.(*unstructured.Unstructured)
+		require.True(t, ok)
+		assert.Empty(t, u.GetManagedFields())
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for watch event")
+	}
 }

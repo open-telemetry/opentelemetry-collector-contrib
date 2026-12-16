@@ -26,10 +26,10 @@ func TestLoadConfig(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		id                    component.ID
-		expected              component.Config
-		validateErrorMessage  string
-		unmarshalErrorMessage string
+		id                     component.ID
+		expected               component.Config
+		validateErrorMessage   string
+		unmarshalErrorMessages []string
 	}{
 		{
 			id:                   component.NewID(metadata.Type),
@@ -60,12 +60,12 @@ func TestLoadConfig(t *testing.T) {
 			},
 		},
 		{
-			id:                    component.NewIDWithName(metadata.Type, "invalid_providers_config"),
-			unmarshalErrorMessage: "unexpected sub-config value kind for key:providers value:this should be a map kind:string",
+			id:                     component.NewIDWithName(metadata.Type, "invalid_providers_config"),
+			unmarshalErrorMessages: []string{"unexpected sub-config value kind for key:providers", "kind:string"},
 		},
 		{
-			id:                    component.NewIDWithName(metadata.Type, "invalid_source"),
-			unmarshalErrorMessage: "unknown context not.an.otlp.context, available values: resource, record",
+			id:                     component.NewIDWithName(metadata.Type, "invalid_source"),
+			unmarshalErrorMessages: []string{"unknown context not.an.otlp.context, available values: resource, record"},
 		},
 		{
 			id:                   component.NewIDWithName(metadata.Type, "invalid_source_attributes"),
@@ -96,8 +96,8 @@ func TestLoadConfig(t *testing.T) {
 			},
 		},
 		{
-			id:                    component.NewIDWithName(metadata.Type, "invalid_error_mode"),
-			unmarshalErrorMessage: "unknown error mode not_a_mode",
+			id:                     component.NewIDWithName(metadata.Type, "invalid_error_mode"),
+			unmarshalErrorMessages: []string{"unknown error mode not_a_mode"},
 		},
 	}
 
@@ -112,8 +112,11 @@ func TestLoadConfig(t *testing.T) {
 			sub, err := cm.Sub(tt.id.String())
 			require.NoError(t, err)
 
-			if tt.unmarshalErrorMessage != "" {
-				assert.ErrorContains(t, sub.Unmarshal(cfg), tt.unmarshalErrorMessage)
+			if len(tt.unmarshalErrorMessages) > 0 {
+				err := sub.Unmarshal(cfg)
+				for _, message := range tt.unmarshalErrorMessages {
+					assert.ErrorContains(t, err, message)
+				}
 				return
 			}
 			require.NoError(t, sub.Unmarshal(cfg))
