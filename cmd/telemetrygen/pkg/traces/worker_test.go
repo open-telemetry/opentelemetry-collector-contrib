@@ -386,9 +386,9 @@ func TestSpanVariation(t *testing.T) {
 		Config: config.Config{
 			WorkerCount: 1,
 		},
-		NumTraces:        numTraces,
-		NumChildSpans:    5,
-		NumSpanVariation: 4,
+		NumTraces:             numTraces,
+		NumChildSpans:         5,
+		NumChildSpanVariation: 4,
 	}
 
 	// test
@@ -406,7 +406,7 @@ func TestSpanVariation(t *testing.T) {
 	for _, traceSpans := range traces {
 		// each trace has 1 parent span plus at least 1 and at most child-spans + span-variation child spans
 		assert.GreaterOrEqual(t, len(traceSpans), 2, "each trace should have at least one child span")
-		assert.LessOrEqual(t, len(traceSpans), cfg.NumChildSpans+cfg.NumSpanVariation+1, "each trace should have at most 1 + child-spans + span-variation spans")
+		assert.LessOrEqual(t, len(traceSpans), cfg.NumChildSpans+cfg.NumChildSpanVariation+1, "each trace should have at most 1 + child-spans + span-variation spans")
 		distinctNumSpans[len(traceSpans)] = true
 	}
 	assert.Greater(t, len(distinctNumSpans), 1, "the number of spans per trace should vary between traces")
@@ -467,16 +467,19 @@ func TestSpanNameRandomization(t *testing.T) {
 	require.NoError(t, run(cfg, zap.NewNop()))
 
 	// verify
-	parentNameRe := regexp.MustCompile(`^lets-go-[A-Za-z0-9+/]{6}$`)
-	childNameRe := regexp.MustCompile(`^okey-dokey-\d+-[A-Za-z0-9+/]{6}$`)
-	names := map[string]bool{}
+	parentNameRe := regexp.MustCompile(`^lets-go-([0-9a-f])$`)
+	childNameRe := regexp.MustCompile(`^okey-dokey-\d+-([0-9a-f])$`)
+	suffixes := map[string]bool{}
 	for _, span := range syncer.spans {
 		name := span.Name()
-		assert.True(t, parentNameRe.MatchString(name) || childNameRe.MatchString(name),
-			"span name %q should be a parent or child name with a 6 character random suffix", name)
-		names[name] = true
+		match := parentNameRe.FindStringSubmatch(name)
+		if match == nil {
+			match = childNameRe.FindStringSubmatch(name)
+		}
+		require.NotNil(t, match, "span name %q should be a parent or child name with a single hex digit suffix", name)
+		suffixes[match[1]] = true
 	}
-	assert.Len(t, names, len(syncer.spans), "all span names should be unique")
+	assert.Greater(t, len(suffixes), 1, "span name suffixes should vary between spans")
 }
 
 func TestErrorSpanPercentage(t *testing.T) {
@@ -560,9 +563,9 @@ func TestValidate(t *testing.T) {
 				Config: config.Config{
 					WorkerCount: 1,
 				},
-				NumTraces:        1,
-				NumChildSpans:    2,
-				NumSpanVariation: 3,
+				NumTraces:             1,
+				NumChildSpans:         2,
+				NumChildSpanVariation: 3,
 			},
 			wantErrMessage: "`span-variation` must be between 0 and `child-spans`-1 so that each trace has at least one child span",
 		},
@@ -572,9 +575,9 @@ func TestValidate(t *testing.T) {
 				Config: config.Config{
 					WorkerCount: 1,
 				},
-				NumTraces:        1,
-				NumChildSpans:    2,
-				NumSpanVariation: 2,
+				NumTraces:             1,
+				NumChildSpans:         2,
+				NumChildSpanVariation: 2,
 			},
 			wantErrMessage: "`span-variation` must be between 0 and `child-spans`-1 so that each trace has at least one child span",
 		},

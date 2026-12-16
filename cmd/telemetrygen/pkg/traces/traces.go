@@ -167,7 +167,7 @@ func run(c *Config, logger *zap.Logger) error {
 			spanDuration:          c.SpanDuration,
 			allowFailures:         c.AllowExportFailures,
 			numSpanLinks:          c.NumSpanLinks,
-			numSpanVariation:      c.NumSpanVariation,
+			numChildSpanVariation: c.NumChildSpanVariation,
 			spanDurationVariation: c.SpanDurationVariation,
 			spanNameRandomization: c.SpanNameRandomization,
 			errorSpanPercentage:   c.ErrorSpanPercentage,
