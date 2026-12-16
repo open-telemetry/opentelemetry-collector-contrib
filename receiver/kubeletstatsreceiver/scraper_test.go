@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/collector/scraper"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -101,11 +101,28 @@ func TestScraper(t *testing.T) {
 }
 
 func TestScraperWithV1K8sConventions(t *testing.T) {
-	v1Metrics := []string{
-		"container.memory.available",
-		"container.memory.rss",
-		"container.memory.usage",
-		"container.memory.working_set",
+	wantMetricCounts := map[string]int{
+		"container.filesystem.available": numContainers,
+		"container.filesystem.capacity":  numContainers,
+		"container.filesystem.usage":     numContainers,
+		"container.memory.available":     numContainers,
+		"container.memory.rss":           numContainers,
+		"container.memory.usage":         numContainers,
+		"container.memory.working_set":   numContainers,
+		"k8s.node.filesystem.available":  numNodes,
+		"k8s.node.filesystem.capacity":   numNodes,
+		"k8s.node.filesystem.usage":      numNodes,
+		"k8s.node.memory.available":      numNodes,
+		"k8s.node.memory.rss":            numNodes,
+		"k8s.node.memory.usage":          numNodes,
+		"k8s.node.memory.working_set":    numNodes,
+		"k8s.pod.filesystem.available":   numPods,
+		"k8s.pod.filesystem.capacity":    numPods,
+		"k8s.pod.filesystem.usage":       numPods,
+		"k8s.pod.memory.available":       numPods,
+		"k8s.pod.memory.rss":             numPods,
+		"k8s.pod.memory.usage":           numPods,
+		"k8s.pod.memory.working_set":     numPods,
 	}
 	tests := []struct {
 		name     string
@@ -123,9 +140,7 @@ func TestScraperWithV1K8sConventions(t *testing.T) {
 				&fakeRestClient{advanceCPU: true},
 				receivertest.NewNopSettings(metadata.Type),
 				&scraperOptions{
-					metricGroupsToCollect: map[kubelet.MetricGroup]bool{
-						kubelet.ContainerMetricGroup: true,
-					},
+					metricGroupsToCollect: allMetricGroups,
 				},
 				metadata.NewDefaultMetricsBuilderConfig(),
 				"worker-42",
@@ -137,29 +152,25 @@ func TestScraperWithV1K8sConventions(t *testing.T) {
 			require.NoError(t, err)
 			// Legacy and v1 metrics share the same name, so only the v1 version is
 			// emitted and the number of data points stays the same.
-			require.Equal(t, numContainers*containerMetrics, md.DataPointCount())
+			require.Equal(t, dataLen, md.DataPointCount())
 
 			found := map[string]int{}
-			rms := md.ResourceMetrics()
-			for i := 0; i < rms.Len(); i++ {
-				sms := rms.At(i).ScopeMetrics()
-				for j := 0; j < sms.Len(); j++ {
-					ms := sms.At(j).Metrics()
-					for k := 0; k < ms.Len(); k++ {
-						m := ms.At(k)
-						if !slices.Contains(v1Metrics, m.Name()) {
+			for _, rm := range md.ResourceMetrics().All() {
+				for _, sm := range rm.ScopeMetrics().All() {
+					for _, m := range sm.Metrics().All() {
+						if _, ok := wantMetricCounts[m.Name()]; !ok {
 							continue
 						}
 						found[m.Name()]++
 						require.Equal(t, pmetric.MetricTypeSum, m.Type(), m.Name())
+						require.Equal(t, "By", m.Unit(), m.Name())
 						require.False(t, m.Sum().IsMonotonic(), m.Name())
 						require.Equal(t, pmetric.AggregationTemporalityCumulative, m.Sum().AggregationTemporality(), m.Name())
+						require.Equal(t, 1, m.Sum().DataPoints().Len(), m.Name())
 					}
 				}
 			}
-			for _, name := range v1Metrics {
-				require.Equal(t, numContainers, found[name], name)
-			}
+			require.Equal(t, wantMetricCounts, found)
 
 			expectedFile := filepath.Join("testdata", "scraper", "test_scraper_with_v1_k8s_conventions_expected.yaml")
 
@@ -365,6 +376,42 @@ func TestScraperWithNodeFilesystemInodeMetrics(t *testing.T) {
 
 	require.Equal(t, dataLen+2, md.DataPointCount())
 	expectedFile := filepath.Join("testdata", "scraper", "test_scraper_with_node_filesystem_inode_expected.yaml")
+
+	// Uncomment to regenerate '*_expected.yaml' files
+	// golden.WriteMetrics(t, expectedFile, md)
+
+	expectedMetrics, err := golden.ReadMetrics(expectedFile)
+	require.NoError(t, err)
+	require.NoError(t, pmetrictest.CompareMetrics(expectedMetrics, md,
+		pmetrictest.IgnoreStartTimestamp(),
+		pmetrictest.IgnoreResourceMetricsOrder(),
+		pmetrictest.IgnoreMetricDataPointsOrder(),
+		pmetrictest.IgnoreTimestamp(),
+		pmetrictest.IgnoreMetricsOrder()))
+}
+
+func TestScraperWithPodFilesystemInodeMetrics(t *testing.T) {
+	options := &scraperOptions{
+		metricGroupsToCollect: allMetricGroups,
+	}
+	metricsConfig := metadata.NewDefaultMetricsBuilderConfig()
+	metricsConfig.Metrics.K8sPodFilesystemInodeUsed.Enabled = true
+
+	r, err := newKubeletScraper(
+		&fakeRestClient{advanceCPU: true},
+		receivertest.NewNopSettings(metadata.Type),
+		options,
+		metricsConfig,
+		"worker-42",
+	)
+	require.NoError(t, err)
+
+	primeScrape(t, r)
+	md, err := r.ScrapeMetrics(t.Context())
+	require.NoError(t, err)
+
+	require.Equal(t, dataLen+numPods, md.DataPointCount())
+	expectedFile := filepath.Join("testdata", "scraper", "test_scraper_with_pod_filesystem_inode_expected.yaml")
 
 	// Uncomment to regenerate '*_expected.yaml' files
 	// golden.WriteMetrics(t, expectedFile, md)
@@ -1094,6 +1141,7 @@ func TestClientErrors(t *testing.T) {
 		extraMetadataLabels   []kubelet.MetadataLabel
 		metricGroupsToCollect map[kubelet.MetricGroup]bool
 		expectedErr           string
+		partialErr            bool
 	}{
 		{
 			name:                  "no_errors_without_metadata",
@@ -1124,6 +1172,7 @@ func TestClientErrors(t *testing.T) {
 			extraMetadataLabels:   []kubelet.MetadataLabel{kubelet.MetadataLabelContainerID},
 			metricGroupsToCollect: allMetricGroups,
 			expectedErr:           "call to /pods endpoint failed",
+			partialErr:            true,
 		},
 	}
 	for _, test := range tests {
@@ -1148,10 +1197,15 @@ func TestClientErrors(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			_, err = r.ScrapeMetrics(t.Context())
-			if test.expectedErr == "" {
+			md, err := r.ScrapeMetrics(t.Context())
+			switch {
+			case test.expectedErr == "":
 				require.NoError(t, err)
-			} else {
+			case test.partialErr:
+				require.True(t, scrapererror.IsPartialScrapeError(err))
+				require.ErrorContains(t, err, test.expectedErr)
+				require.Positive(t, md.DataPointCount())
+			default:
 				require.ErrorContains(t, err, test.expectedErr)
 			}
 			// The scraper must not log endpoint errors itself; scraperhelper logs the returned error.

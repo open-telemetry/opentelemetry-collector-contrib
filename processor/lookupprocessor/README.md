@@ -149,10 +149,10 @@ Lookups are evaluated per record. When writing to resource attributes, later rec
 
 ## Built-in Sources
 
-- [noop](internal/source/noop/README.md) - No-operation source for testing
-- [yaml](internal/source/yaml/README.md) - Key-value mappings from YAML files (optional periodic reload)
-- [csv](internal/source/csv/README.md) - Key-value mappings from CSV files, with or without a header (optional periodic reload)
-- [dns](internal/source/dns/README.md) - DNS lookups with caching
+- [noop](source/noop/README.md) - No-operation source for testing
+- [yaml](source/yaml/README.md) - Key-value mappings from YAML files (optional periodic reload)
+- [csv](source/csv/README.md) - Key-value mappings from CSV files, with or without a header (optional periodic reload)
+- [dns](source/dns/README.md) - DNS lookups with caching
 
 ## Caching
 
@@ -215,7 +215,10 @@ func createSource(ctx context.Context, settings lookupsource.CreateSettings, cfg
 
 ## Custom Sources
 
-Custom lookup sources can be added using `WithSources`:
+Custom lookup sources can be registered with two factory options:
+
+- `WithAdditionalSources` adds custom sources alongside the built-in sources (`noop`, `yaml`, `csv`, `dns`).
+- `WithSources` registers custom sources and removes the built-in sources, so only the explicitly registered sources are available.
 
 ```go
 import (
@@ -223,8 +226,34 @@ import (
     "github.com/example/httplookup"
 )
 
+// Built-in sources plus the HTTP source.
+factories.Processors[lookupprocessor.Type] = lookupprocessor.NewFactoryWithOptions(
+    lookupprocessor.WithAdditionalSources(httplookup.NewFactory()),
+)
+
+// Only the HTTP source.
 factories.Processors[lookupprocessor.Type] = lookupprocessor.NewFactoryWithOptions(
     lookupprocessor.WithSources(httplookup.NewFactory()),
+)
+```
+
+Both options can be called more than once and combined:
+
+- If `WithSources` is used anywhere in the options, the built-in sources are removed. Sources registered with either option are kept, regardless of order.
+- A custom source whose type matches a built-in source (for example `dns`) replaces the built-in.
+- When the same type is registered more than once, the last registration wins.
+
+The built-in sources are public packages under `source/`, so a subset of them can be registered alongside custom sources:
+
+```go
+import (
+    "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor"
+    "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/yaml"
+    "github.com/example/httplookup"
+)
+
+factories.Processors[lookupprocessor.Type] = lookupprocessor.NewFactoryWithOptions(
+    lookupprocessor.WithSources(yaml.NewFactory(), httplookup.NewFactory()),
 )
 ```
 

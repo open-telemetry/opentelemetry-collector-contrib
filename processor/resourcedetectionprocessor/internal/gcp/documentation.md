@@ -13,6 +13,7 @@
 | cloud.platform | The cloud.platform | Any Str | true | [cloud.platform](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/cloud.md#cloud-platform) | - |
 | cloud.provider | The cloud.provider | Any Str | true | [cloud.provider](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/cloud.md#cloud-provider) | - |
 | cloud.region | The cloud.region | Any Str | true | [cloud.region](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/cloud.md#cloud-region) | - |
+| cloud.resource_id | The cloud.resource_id | Any Str | true | [cloud.resource_id](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/cloud.md#cloud-resource-id) | - |
 | faas.instance | The faas.instance | Any Str | true | [faas.instance](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/faas.md#faas-instance) | - |
 | faas.name | faas.name | Any Str | true | [faas.name](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/faas.md#faas-name) | - |
 | faas.version | The faas.version | Any Str | true | [faas.version](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/faas.md#faas-version) | - |
@@ -27,3 +28,13 @@
 | host.name | The host.name | Any Str | true | [host.name](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/host.md#host-name) | - |
 | host.type | The host.type | Any Str | true | [host.type](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/host.md#host-type) | - |
 | k8s.cluster.name | The k8s.cluster.name | Any Str | true | [k8s.cluster.name](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/k8s.md#k8s-cluster-name) | - |
+
+## Feature Gates
+
+This component has the following feature gates:
+
+| Feature Gate | Stage | Description | From Version | To Version | Reference |
+| ------------ | ----- | ----------- | ------------ | ---------- | --------- |
+| `processor.resourcedetection.gcp.bmsHostID` | alpha | When enabled, Bare Metal Solution (BMS) sets the instance ID as `host.id` instead of `host.name`, matching the upstream OpenTelemetry Go SDK GCP detector. | v0.167.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48159) |
+
+For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.
