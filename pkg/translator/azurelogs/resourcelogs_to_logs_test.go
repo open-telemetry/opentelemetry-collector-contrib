@@ -59,11 +59,19 @@ func TestAsTimestamp(t *testing.T) {
 
 func TestAsSeverity(t *testing.T) {
 	tests := map[string]plog.SeverityNumber{
-		"Informational": plog.SeverityNumberInfo,
-		"Warning":       plog.SeverityNumberWarn,
-		"Error":         plog.SeverityNumberError,
-		"Critical":      plog.SeverityNumberFatal,
-		"unknown":       plog.SeverityNumberUnspecified,
+		"Informational":        plog.SeverityNumberInfo,
+		"Warning":              plog.SeverityNumberWarn,
+		"Error":                plog.SeverityNumberError,
+		"Critical":             plog.SeverityNumberFatal,
+		"unknown":              plog.SeverityNumberUnspecified,
+		"-1":                   plog.SeverityNumberUnspecified,
+		"0":                    plog.SeverityNumberUnspecified,
+		"1":                    plog.SeverityNumberTrace,
+		"1.5":                  plog.SeverityNumberUnspecified,
+		"24":                   plog.SeverityNumberFatal4,
+		"25":                   plog.SeverityNumberUnspecified,
+		"4294967300":           plog.SeverityNumberUnspecified,
+		"99999999999999999999": plog.SeverityNumberUnspecified,
 	}
 
 	for input, expected := range tests {
