@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/DataDog/datadog-agent/pkg/obfuscate"
+	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.uber.org/zap"
 )
 
@@ -43,7 +44,7 @@ type sqlObfuscator struct {
 var _ databaseObfuscator = &sqlObfuscator{}
 
 func (o *sqlObfuscator) Obfuscate(s string) (string, error) {
-	obfuscatedQuery, err := o.obfuscator.ObfuscateSQLString(s)
+	obfuscatedQuery, err := o.obfuscator.ObfuscateSQLStringForDBMS(s, "")
 	if err != nil {
 		return s, err
 	}
@@ -58,11 +59,18 @@ func (o *sqlObfuscator) ObfuscateAttribute(attributeValue, attributeKey string) 
 }
 
 func (o *sqlObfuscator) ObfuscateWithSystem(s, dbSystem string) (string, error) {
-	obfuscatedQuery, err := o.obfuscator.ObfuscateSQLStringForDBMS(s, dbSystem)
+	obfuscatedQuery, err := o.obfuscator.ObfuscateSQLStringForDBMS(s, sqlDialect(dbSystem))
 	if err != nil {
 		return s, err
 	}
 	return obfuscatedQuery.Query, nil
+}
+
+func sqlDialect(dbSystem string) string {
+	if dbSystem == conventions.DBSystemNameMariaDB.Value.AsString() {
+		return conventions.DBSystemNameMySQL.Value.AsString()
+	}
+	return dbSystem
 }
 
 type redisObfuscator struct {
