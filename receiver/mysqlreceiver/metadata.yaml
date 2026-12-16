@@ -27,6 +27,14 @@ resource_attributes:
     description: Endpoint of the MySQL instance.
     enabled: true
     type: string
+  server.address:
+    description: The address of the monitored MySQL instance. A loopback endpoint (for example localhost or 127.0.0.1) is reported as the host name of the machine running the collector, since the instance is co-located with it. With a Unix socket transport this is the socket path.
+    enabled: true
+    type: string
+  server.port:
+    description: The port of the monitored MySQL instance. Not reported with a Unix socket transport.
+    enabled: true
+    type: int
   service.instance.id:
     description: A unique identifier of the MySQL instance as a UUID v5, derived from the endpoint using the OTel namespace.
     enabled: true
@@ -89,7 +97,7 @@ attributes:
     enum: [accepted, closed, rejected]
     requirement_level: recommended
   db.namespace:
-    description: The default database for the thread, or empty if none has been selected (originally processlist_db).
+    description: The name of the database the statement was executed against, or empty if not available.
     type: string
   db.query.text:
     description: The SQL statement text for the event.
@@ -164,12 +172,43 @@ attributes:
     type: string
     enum: [waits, write_requests, writes, fsyncs]
     requirement_level: recommended
+  mysql.blocking.blocker.count:
+    description: The number of concurrent InnoDB row-lock blockers currently holding a lock this session is waiting on. 0 indicates the session is not currently blocked, but also covers engines where blocking isn't measured (MariaDB, MySQL <8.0.14) -- an int can't carry that case separately. Check mysql.blocking.blocker.details to tell the two apart.
+    type: int
+  mysql.blocking.blocker.details:
+    description: A JSON array of {thread_id, session_id} tuples, one per concurrent InnoDB row-lock blocker for this session. Unordered. session_id is null when that blocker could not be resolved (e.g. it disconnected between reads). "[]" when measured and not blocked, empty string when blocking isn't measurable on this engine/version (MariaDB, MySQL <8.0.14).
+    type: string
+  mysql.blocking.lock.mode:
+    description: The InnoDB mode of the lock this session is waiting to acquire (e.g. X, S, X,REC_NOT_GAP, IX). Empty string when not blocked or when blocking isn't measurable on this engine/version.
+    type: string
+  mysql.blocking.lock.type:
+    description: The kind of lock resource this session is waiting on (RECORD or TABLE). Empty string when not blocked or when blocking isn't measurable on this engine/version.
+    type: string
+  mysql.blocking.object.name:
+    description: The name of the table whose lock this session is waiting on. Empty string when not blocked or when blocking isn't measurable on this engine/version.
+    type: string
+  mysql.blocking.object.schema:
+    description: The schema of the table whose lock this session is waiting on. Empty string when not blocked or when blocking isn't measurable on this engine/version.
+    type: string
+  mysql.blocking.start_time:
+    description: UTC timestamp (RFC3339) of when the statement that is waiting on a lock started, which is at or before the lock wait itself began. Empty string when not blocked, when blocking isn't measurable on this engine/version, or when the value could not be resolved to a plausible timestamp. For elapsed wait time, use mysql.events_statements_current.timer_wait on the same event.
+    type: string
+  mysql.client.name:
+    description: The client driver's self-reported identity at connection time, e.g. "MySQL Connector/J" or "libmysql". Empty if the client reported no connect attributes or the connect-attrs feature is disabled server-side.
+    type: string
+  mysql.column.name:
+    description: The name of the table column.
+    type: string
+    requirement_level: recommended
   mysql.event_id:
     description: The thread associated with the event and the thread current event number when the event starts.
     type: int
   mysql.events_statements_current.digest:
     description: The statement digest SHA-256 value as a string of 64 hexadecimal characters, or empty if the statements_digest consumer is no.
     type: string
+  mysql.events_statements_current.event_id:
+    description: Identifier of the statement currently executing on the thread; changes only when a new statement begins. Together with `mysql.threads.thread_id` it identifies one statement execution across scrapes.
+    type: int
   mysql.events_statements_current.timer_wait:
     description: Elapsed time the current statement has been executing, in seconds.
     type: double
@@ -179,6 +218,12 @@ attributes:
   mysql.events_statements_summary_by_digest.digest:
     description: The statement digest SHA-256 value as a string of 64 hexadecimal characters, or empty if the statements_digest consumer is no.
     type: string
+  mysql.events_statements_summary_by_digest.examined_rows:
+    description: The number of rows examined by the statement, reported as a delta value.
+    type: int
+  mysql.events_statements_summary_by_digest.returned_rows:
+    description: The number of rows returned by the statement, reported as a delta value.
+    type: int
   mysql.events_statements_summary_by_digest.sum_timer_wait:
     description: The total time spent executing the statement, report in delta seconds.
     type: double
@@ -198,6 +243,10 @@ attributes:
   mysql.query_plan.hash:
     description: This attribute is set to the same value as mysql.events_statements_summary_by_digest.digest (query digest) by design.
     type: string
+  mysql.query_plan.source:
+    description: The event the plan was reported for, so plans can be routed or dropped per source event.
+    type: string
+    enum: [db.server.top_query, db.server.query_sample]
   mysql.replica.channel.name:
     description: The replication channel name.
     type: string
@@ -211,7 +260,7 @@ attributes:
     description: The unique identifier for the session associated with the event.
     type: int
   mysql.session.status:
-    description: Simplified session status, either 'waiting', 'running' or 'other'.
+    description: Simplified session status, either 'waiting', 'running', 'idle_blocker' or 'other'. 'idle_blocker' marks a session that is idle itself but holds a row lock another session is waiting on; such sessions are sampled only so the blocker can be identified, and are not executing work.
     type: string
   mysql.threads.processlist_command:
     description: The type of command the thread is executing on behalf of the client for foreground threads, or `Sleep` if the session is idle.
@@ -222,6 +271,12 @@ attributes:
   mysql.threads.thread_id:
     description: The unique identifier for the thread executing the statement.
     type: int
+  mysql.wait_event.name:
+    description: Detailed wait breakdown -- the wait event name with its category segment stripped (e.g. 'table/sql/handler', 'mutex/innodb/checkpoint_state'), or 'CPU'/'User sleep'/'other' when not actually waiting. Paired with mysql.wait_event.type. Distinct from mysql.wait_type, which reports the raw, unprocessed event name and is unchanged.
+    type: string
+  mysql.wait_event.type:
+    description: Top-level wait classification derived from the second path segment of the wait event name ('io', 'lock', 'synch'), or 'CPU'/'User sleep'/'other' when not actually waiting. Paired with mysql.wait_event.name.
+    type: string
   mysql.wait_type:
     description: The name of the instrument that produced the event.
     type: string
@@ -322,6 +377,16 @@ attributes:
     enum: [allow_write, concurrent_insert, low_priority, normal, external]
     requirement_level: recommended
 events:
+  db.server.query_plan:
+    enabled: false
+    description: The execution plan for a query.
+    attributes:
+      - db.system.name
+      - mysql.query_plan.hash
+      - db.namespace
+      - mysql.query_plan.source
+      - mysql.query_plan
+
   db.server.query_sample:
     enabled: false
     description: |
@@ -339,6 +404,8 @@ events:
       - mysql.query_plan
       - mysql.query_plan.hash
       - mysql.event_id
+      - mysql.wait_event.type
+      - mysql.wait_event.name
       - mysql.wait_type
       - mysql.session.status
       - mysql.session.id
@@ -348,6 +415,15 @@ events:
       - client.port
       - network.peer.address
       - network.peer.port
+      - mysql.client.name
+      - mysql.blocking.blocker.count
+      - mysql.blocking.blocker.details
+      - mysql.blocking.start_time
+      - mysql.blocking.lock.mode
+      - mysql.blocking.lock.type
+      - mysql.blocking.object.schema
+      - mysql.blocking.object.name
+      - mysql.events_statements_current.event_id
 
   db.server.top_query:
     enabled: false
@@ -356,19 +432,22 @@ events:
       This provides insights into query performance and resource usage, helping users identify and optimize high-impact queries as part of their observability pipeline.
     attributes:
       - db.system.name
+      - db.namespace
       - db.query.text
       - mysql.query_plan
       - mysql.query_plan.hash
       - mysql.events_statements_summary_by_digest.digest
       - mysql.events_statements_summary_by_digest.count_star
       - mysql.events_statements_summary_by_digest.sum_timer_wait
+      - mysql.events_statements_summary_by_digest.examined_rows
+      - mysql.events_statements_summary_by_digest.returned_rows
 
 metrics:
   mysql.buffer_pool.data_pages:
     enabled: true
     description: The number of data pages in the InnoDB buffer pool.
     stability: development
-    unit: "1"
+    unit: "{page}"
     sum:
       value_type: int
       monotonic: false
@@ -388,7 +467,7 @@ metrics:
     enabled: true
     description: The number of operations on the InnoDB buffer pool.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
@@ -399,7 +478,7 @@ metrics:
     enabled: true
     description: The number of requests to flush pages from the InnoDB buffer pool.
     stability: development
-    unit: "1"
+    unit: "{request}"
     sum:
       value_type: int
       input_type: string
@@ -409,7 +488,7 @@ metrics:
     enabled: true
     description: The number of pages in the InnoDB buffer pool.
     stability: development
-    unit: "1"
+    unit: "{page}"
     sum:
       value_type: int
       input_type: string
@@ -441,7 +520,7 @@ metrics:
     enabled: false
     description: The number of times each type of command has been executed.
     stability: development
-    unit: "1"
+    unit: "{command}"
     sum:
       value_type: int
       input_type: string
@@ -452,7 +531,7 @@ metrics:
     enabled: false
     description: The number of connection attempts (successful or not) to the MySQL server.
     stability: development
-    unit: "1"
+    unit: "{connection}"
     sum:
       value_type: int
       input_type: string
@@ -462,7 +541,7 @@ metrics:
     enabled: false
     description: Errors that occur during the client connection process.
     stability: development
-    unit: "1"
+    unit: "{error}"
     sum:
       value_type: int
       input_type: string
@@ -484,7 +563,7 @@ metrics:
     enabled: false
     description: The number of currently open files.
     stability: development
-    unit: "1"
+    unit: "{file}"
     gauge:
       value_type: int
       input_type: string
@@ -493,7 +572,7 @@ metrics:
     enabled: true
     description: The number of requests to various MySQL handlers.
     stability: development
-    unit: "1"
+    unit: "{request}"
     sum:
       value_type: int
       input_type: string
@@ -504,7 +583,7 @@ metrics:
     enabled: true
     description: The total count of I/O wait events for an index.
     stability: development
-    unit: "1"
+    unit: "{event}"
     sum:
       value_type: int
       monotonic: true
@@ -542,13 +621,37 @@ metrics:
     enabled: false
     description: The number of pending InnoDB data file operations.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
       monotonic: false
       aggregation_temporality: cumulative
     attributes: [operations]
+  mysql.innodb.redo_log.checkpoint.age:
+    enabled: false
+    description: The difference, in bytes, between the current InnoDB redo log sequence number and the most recent checkpoint log sequence number.
+    extended_documentation: Only emitted for MySQL 8.0.11 and later. MySQL 8.0.11 through 8.0.29 requires SELECT and BACKUP_ADMIN. MySQL 8.0.30 and later versions do not require BACKUP_ADMIN. MariaDB is not supported for this metric.
+    stability: development
+    unit: By
+    gauge:
+      value_type: int
+  mysql.innodb.redo_log.lsn.checkpoint:
+    enabled: false
+    description: The InnoDB redo log sequence number of the most recent checkpoint.
+    extended_documentation: Only emitted for MySQL 8.0.11 and later. MySQL 8.0.11 through 8.0.29 requires SELECT and BACKUP_ADMIN. MySQL 8.0.30 and later versions do not require BACKUP_ADMIN. MariaDB is not supported for this metric.
+    stability: development
+    unit: By
+    gauge:
+      value_type: int
+  mysql.innodb.redo_log.lsn.current:
+    enabled: false
+    description: The current InnoDB redo log sequence number.
+    extended_documentation: Only emitted for MySQL 8.0.11 and later. MySQL 8.0.11 through 8.0.29 requires SELECT and BACKUP_ADMIN. MySQL 8.0.30 and later versions do not require BACKUP_ADMIN. MariaDB is not supported for this metric.
+    stability: development
+    unit: By
+    gauge:
+      value_type: int
   mysql.innodb.row_lock.wait.count:
     enabled: false
     description: The number of InnoDB row lock waits currently pending.
@@ -590,7 +693,7 @@ metrics:
     enabled: false
     description: The number of joins that perform table scans.
     stability: development
-    unit: "1"
+    unit: "{join}"
     sum:
       value_type: int
       input_type: string
@@ -601,7 +704,7 @@ metrics:
     enabled: true
     description: The number of MySQL locks.
     stability: development
-    unit: "1"
+    unit: "{lock}"
     sum:
       value_type: int
       input_type: string
@@ -612,7 +715,7 @@ metrics:
     enabled: true
     description: The number of InnoDB log operations.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
@@ -623,7 +726,7 @@ metrics:
     enabled: false
     description: Maximum number of connections used simultaneously since the server started.
     stability: development
-    unit: "1"
+    unit: "{connection}"
     sum:
       value_type: int
       input_type: string
@@ -672,7 +775,7 @@ metrics:
     description: The number of mysqlx connections.
     extended_documentation: This metric is specific for MySQL working as Document Store (X-Plugin). [more docs](https://dev.mysql.com/doc/refman/8.0/en/document-store.html)
     stability: development
-    unit: "1"
+    unit: "{connection}"
     sum:
       value_type: int
       input_type: string
@@ -682,7 +785,7 @@ metrics:
   mysql.mysqlx_worker_threads:
     enabled: false
     description: The number of worker threads available.
-    unit: "1"
+    unit: "{thread}"
     extended_documentation: This metric is specific for MySQL working as Document Store (X-Plugin). [more docs](https://dev.mysql.com/doc/refman/8.0/en/document-store.html)
     stability: development
     sum:
@@ -695,7 +798,7 @@ metrics:
     enabled: true
     description: The number of opened resources.
     stability: development
-    unit: "1"
+    unit: "{resource}"
     sum:
       value_type: int
       input_type: string
@@ -706,7 +809,7 @@ metrics:
     enabled: true
     description: The number of InnoDB operations.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
@@ -717,7 +820,7 @@ metrics:
     enabled: true
     description: The number of InnoDB page operations.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
@@ -739,7 +842,7 @@ metrics:
     enabled: true
     description: The number of times each type of prepared statement command has been issued.
     stability: development
-    unit: "1"
+    unit: "{command}"
     sum:
       value_type: int
       input_type: string
@@ -750,7 +853,7 @@ metrics:
     enabled: false
     description: The number of statements executed by the server. This includes only statements sent to the server by clients.
     stability: development
-    unit: "1"
+    unit: "{statement}"
     sum:
       value_type: int
       input_type: string
@@ -760,17 +863,27 @@ metrics:
     enabled: false
     description: The number of statements executed by the server.
     stability: development
-    unit: "1"
+    unit: "{statement}"
     sum:
       value_type: int
       input_type: string
+      monotonic: true
+      aggregation_temporality: cumulative
+  mysql.query.execution.time:
+    enabled: false
+    description: The total execution time of SQL statements tracked by the server.
+    extended_documentation: This metric reports cumulative statement execution time in seconds, including statements issued by the receiver. Values reset when statement summary state is reset or the server restarts.
+    stability: development
+    unit: s
+    sum:
+      value_type: double
       monotonic: true
       aggregation_temporality: cumulative
   mysql.query.slow.count:
     enabled: false
     description: The number of slow queries.
     stability: development
-    unit: "1"
+    unit: "{statement}"
     sum:
       value_type: int
       input_type: string
@@ -827,13 +940,29 @@ metrics:
     enabled: true
     description: The number of InnoDB row operations.
     stability: development
-    unit: "1"
+    unit: "{operation}"
     sum:
       value_type: int
       input_type: string
       monotonic: true
       aggregation_temporality: cumulative
     attributes: [row_operations]
+  mysql.server.healthy:
+    enabled: false
+    description: The health status of the MySQL server.
+    extended_documentation: A value of '1' indicates healthy and '0' indicates unhealthy.
+    stability: development
+    unit: "1"
+    gauge:
+      value_type: int
+  mysql.session.active.count:
+    enabled: false
+    description: The number of active MySQL sessions with query text and state.
+    extended_documentation: Idle sessions and the receiver's own query are excluded.
+    stability: development
+    unit: "{session}"
+    gauge:
+      value_type: int
   mysql.sorts:
     enabled: true
     description: The number of MySQL sorts.
@@ -865,6 +994,30 @@ metrics:
       monotonic: false
       aggregation_temporality: cumulative
     attributes: [schema, digest, digest_text]
+  mysql.table.auto_increment.limit:
+    enabled: false
+    description: The maximum value the auto_increment column can hold for a given table, based on its declared integer type and signedness. Reported as a double; values above 2^53 (the largest BIGINT UNSIGNED values) may be off by a small amount due to floating-point precision.
+    stability: development
+    unit: "1"
+    gauge:
+      value_type: double
+    attributes: [table_name, schema, mysql.column.name]
+  mysql.table.auto_increment.usage:
+    enabled: false
+    description: The current auto_increment value for a given table. Reported as a double; values above 2^53 (the largest BIGINT UNSIGNED values) may be off by a small amount due to floating-point precision.
+    stability: development
+    unit: "1"
+    gauge:
+      value_type: double
+    attributes: [table_name, schema, mysql.column.name]
+  mysql.table.auto_increment.utilization:
+    enabled: false
+    description: The fraction of the auto_increment column's integer range currently in use for a given table, between 0 and 1.
+    stability: development
+    unit: "1"
+    gauge:
+      value_type: double
+    attributes: [table_name, schema, mysql.column.name]
   mysql.table.average_row_length:
     enabled: false
     description: The average row length in bytes for a given table.
@@ -879,7 +1032,7 @@ metrics:
     enabled: true
     description: The total count of I/O wait events for a table.
     stability: development
-    unit: "1"
+    unit: "{event}"
     sum:
       value_type: int
       monotonic: true
@@ -899,7 +1052,7 @@ metrics:
     enabled: false
     description: The total table lock wait read events.
     stability: development
-    unit: "1"
+    unit: "{event}"
     sum:
       value_type: int
       monotonic: false
@@ -919,7 +1072,7 @@ metrics:
     enabled: false
     description: The total table lock wait write events.
     stability: development
-    unit: "1"
+    unit: "{event}"
     sum:
       value_type: int
       monotonic: false
@@ -939,7 +1092,7 @@ metrics:
     enabled: false
     description: The number of currently open tables.
     stability: development
-    unit: "1"
+    unit: "{table}"
     gauge:
       value_type: int
       input_type: string
@@ -948,7 +1101,7 @@ metrics:
     enabled: false
     description: The number of rows for a given table.
     stability: development
-    unit: "1"
+    unit: "{row}"
     sum:
       value_type: int
       monotonic: false
@@ -968,7 +1121,7 @@ metrics:
     enabled: false
     description: The number of hits, misses or overflows for open tables cache lookups.
     stability: development
-    unit: "1"
+    unit: "{event}"
     sum:
       value_type: int
       input_type: string
@@ -979,7 +1132,7 @@ metrics:
     enabled: false
     description: The number of threads that have taken more than slow_launch_time seconds to create.
     stability: development
-    unit: "1"
+    unit: "{thread}"
     sum:
       value_type: int
       input_type: string
@@ -990,7 +1143,7 @@ metrics:
     enabled: true
     description: The state of MySQL threads.
     stability: development
-    unit: "1"
+    unit: "{thread}"
     sum:
       value_type: int
       input_type: string
@@ -1001,7 +1154,7 @@ metrics:
     enabled: true
     description: The number of created temporary resources.
     stability: development
-    unit: "1"
+    unit: "{resource}"
     sum:
       value_type: int
       input_type: string

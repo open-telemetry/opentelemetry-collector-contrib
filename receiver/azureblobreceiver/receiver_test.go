@@ -4,6 +4,8 @@
 package azureblobreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/azureblobreceiver"
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"testing"
@@ -50,7 +52,7 @@ func TestConsumeLogsJSON(t *testing.T) {
 
 			logsConsumer.setNextLogsConsumer(logsSink)
 
-			err := logsConsumer.consumeLogs(tt.Context(), logsJSON)
+			err := logsConsumer.consumeLogs(tt.Context(), bytes.NewReader(logsJSON))
 			require.NoError(tt, err)
 			assert.Equal(tt, 1, logsSink.LogRecordCount())
 		})
@@ -68,7 +70,7 @@ func TestConsumeTracesJSON(t *testing.T) {
 
 			tracesConsumer.setNextTracesConsumer(tracesSink)
 
-			err := tracesConsumer.consumeTraces(tt.Context(), tracesJSON)
+			err := tracesConsumer.consumeTraces(tt.Context(), bytes.NewReader(tracesJSON))
 			require.NoError(tt, err)
 			assert.Equal(tt, 2, tracesSink.SpanCount())
 		})
@@ -94,7 +96,7 @@ func TestConsumeLogsProto(t *testing.T) {
 
 			logsConsumer.setNextLogsConsumer(logsSink)
 
-			err := logsConsumer.consumeLogs(tt.Context(), logsProto)
+			err := logsConsumer.consumeLogs(tt.Context(), bytes.NewReader(logsProto))
 			require.NoError(tt, err)
 			assert.Equal(tt, 1, logsSink.LogRecordCount())
 		})
@@ -120,7 +122,7 @@ func TestConsumeTracesProto(t *testing.T) {
 
 			tracesConsumer.setNextTracesConsumer(tracesSink)
 
-			err := tracesConsumer.consumeTraces(tt.Context(), tracesProto)
+			err := tracesConsumer.consumeTraces(tt.Context(), bytes.NewReader(tracesProto))
 			require.NoError(tt, err)
 			assert.Equal(tt, 2, tracesSink.SpanCount())
 		})
@@ -157,7 +159,7 @@ func TestConsumeLogsEncoding(t *testing.T) {
 			logsConsumer := receiver.(logsDataConsumer)
 			logsConsumer.setNextLogsConsumer(logsSink)
 
-			err = logsConsumer.consumeLogs(t.Context(), tc.payload)
+			err = logsConsumer.consumeLogs(t.Context(), bytes.NewReader(tc.payload))
 			if tc.expectErr {
 				require.Error(t, err)
 			} else {
@@ -196,7 +198,7 @@ func TestWrongExtensionType(t *testing.T) {
 	}
 
 	_, err := getBlobReceiverWithHost(t, "polling", "not_an_unmarshaler", EncodingOTLPJSON, host)
-	require.ErrorContains(t, err, "is not a logs unmarshaler")
+	require.ErrorContains(t, err, "is not a logs decoder or unmarshaler")
 }
 
 func TestConsumeWithEncodingExtension(t *testing.T) {
@@ -213,13 +215,13 @@ func TestConsumeWithEncodingExtension(t *testing.T) {
 	logsSink := new(consumertest.LogsSink)
 	logsConsumer := receiver.(logsDataConsumer)
 	logsConsumer.setNextLogsConsumer(logsSink)
-	require.NoError(t, logsConsumer.consumeLogs(t.Context(), []byte("anything")))
+	require.NoError(t, logsConsumer.consumeLogs(t.Context(), bytes.NewReader([]byte("anything"))))
 	assert.Equal(t, 1, logsSink.LogRecordCount())
 
 	tracesSink := new(consumertest.TracesSink)
 	tracesConsumer := receiver.(tracesDataConsumer)
 	tracesConsumer.setNextTracesConsumer(tracesSink)
-	require.NoError(t, tracesConsumer.consumeTraces(t.Context(), []byte("anything")))
+	require.NoError(t, tracesConsumer.consumeTraces(t.Context(), bytes.NewReader([]byte("anything"))))
 	assert.Equal(t, 1, tracesSink.SpanCount())
 }
 
@@ -269,12 +271,93 @@ func (fakeUnmarshalerExtension) UnmarshalTraces([]byte) (ptrace.Traces, error) {
 	return traces, nil
 }
 
+func TestConsumeCompressedLogsJSON(t *testing.T) {
+	tests := []struct {
+		name        string
+		compression string
+		data        []byte
+		expectErr   bool
+	}{
+		{name: "gzip", compression: CompressionGzip, data: gzipBytes(t, logsJSON)},
+		{name: "gzip with uncompressed payload", compression: CompressionGzip, data: logsJSON, expectErr: true},
+		{name: "auto with compressed payload", compression: CompressionAuto, data: gzipBytes(t, logsJSON)},
+		{name: "auto with uncompressed payload", compression: CompressionAuto, data: logsJSON},
+		{name: "auto with truncated payload", compression: CompressionAuto, data: gzipBytes(t, logsJSON)[:20], expectErr: true},
+		{name: "none", compression: CompressionNone, data: logsJSON},
+		{name: "none with compressed payload", compression: CompressionNone, data: gzipBytes(t, logsJSON), expectErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(tt *testing.T) {
+			receiver, err := getBlobReceiverWithCompression(tt, tc.compression)
+			require.NoError(tt, err)
+
+			logsSink := new(consumertest.LogsSink)
+			receiver.(logsDataConsumer).setNextLogsConsumer(logsSink)
+
+			err = receiver.(logsDataConsumer).consumeLogs(tt.Context(), bytes.NewReader(tc.data))
+			if tc.expectErr {
+				require.Error(tt, err)
+				require.Empty(tt, logsSink.AllLogs())
+
+				payload := logsJSON
+				if tc.compression != CompressionNone {
+					payload = gzipBytes(tt, payload)
+				}
+				err = receiver.(logsDataConsumer).consumeLogs(tt.Context(), bytes.NewReader(payload))
+			}
+
+			require.NoError(tt, err)
+			require.Len(tt, logsSink.AllLogs(), 1)
+			assert.Equal(tt, "Message Body", logsSink.AllLogs()[0].ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Body().Str())
+		})
+	}
+}
+
+func TestConsumeCompressedTracesJSON(t *testing.T) {
+	receiver, err := getBlobReceiverWithCompression(t, CompressionAuto)
+	require.NoError(t, err)
+
+	tracesSink := new(consumertest.TracesSink)
+	receiver.(tracesDataConsumer).setNextTracesConsumer(tracesSink)
+
+	payload := gzipBytes(t, tracesJSON)
+	require.Error(t, receiver.(tracesDataConsumer).consumeTraces(t.Context(), bytes.NewReader(payload[:len(payload)-1])))
+	require.Empty(t, tracesSink.AllTraces())
+
+	require.NoError(t, receiver.(tracesDataConsumer).consumeTraces(t.Context(), bytes.NewReader(payload)))
+	require.Len(t, tracesSink.AllTraces(), 1)
+	assert.Equal(t, 2, tracesSink.AllTraces()[0].SpanCount())
+}
+
+func gzipBytes(t *testing.T, data []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	writer := gzip.NewWriter(&buf)
+	_, err := writer.Write(data)
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	return buf.Bytes()
+}
+
 func getBlobReceiver(t *testing.T, mode string) (component.Component, error) {
 	return getBlobReceiverWithEncodings(t, mode, EncodingOTLPJSON, EncodingOTLPJSON)
 }
 
 func getBlobReceiverWithEncodings(t *testing.T, mode, logsEncoding, tracesEncoding string) (component.Component, error) {
 	return getBlobReceiverWithHost(t, mode, logsEncoding, tracesEncoding, componenttest.NewNopHost())
+}
+
+func getBlobReceiverWithCompression(t *testing.T, compression string) (component.Component, error) {
+	set := receivertest.NewNopSettings(metadata.Type)
+	r, err := newReceiver(set, getBlobEventHandler(t, newMockBlobClient()), EncodingOTLPJSON, EncodingOTLPJSON, compression)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.(*blobReceiver).resolveEncodings(componenttest.NewNopHost()); err != nil {
+		return r, err
+	}
+	return r, nil
 }
 
 // getBlobReceiverWithHost builds a receiver and resolves its unmarshalers
@@ -291,11 +374,11 @@ func getBlobReceiverWithHost(t *testing.T, mode, logsEncoding, tracesEncoding st
 		return nil, errors.New("invalid mode")
 	}
 
-	r, err := newReceiver(set, blobEventHandler, logsEncoding, tracesEncoding)
+	r, err := newReceiver(set, blobEventHandler, logsEncoding, tracesEncoding, CompressionNone)
 	if err != nil {
 		return nil, err
 	}
-	if err := r.(*blobReceiver).resolveUnmarshalers(host); err != nil {
+	if err := r.(*blobReceiver).resolveEncodings(host); err != nil {
 		return r, err
 	}
 	return r, nil

@@ -93,8 +93,8 @@ signal_to_metrics:
 The `error_mode` configuration option determines how the connector handles errors that occur while processing OTTL expressions:
 
 - `error_mode` (optional): Determines how errors returned from OTTL expressions are handled. Valid values are `propagate`, `ignore`, and `silent`.
-  - `propagate` (default): Errors cause the entire batch to fail and be returned up the pipeline. This will result in the payload being dropped from the collector.
-  - `ignore`: Errors are logged and the specific record that caused the error is skipped, but processing continues for the rest of the batch.
+  - `ignore` (default): Errors are logged and the specific record that caused the error is skipped, but processing continues for the rest of the batch.
+  - `propagate`: Errors cause the entire batch to fail and be returned up the pipeline. This will result in the payload being dropped from the collector.
   - `silent`: Errors are not logged and the specific record that caused the error is skipped, but processing continues for the rest of the batch.
 
 **Example with error handling:**
@@ -380,4 +380,4 @@ signal_to_metrics.service.instance.id: <service_instance_id_of_the_otel_collecto
 
 The component implements the following custom OTTL functions:
 
-1. `AdjustedCount`: a converter capable of calculating [adjusted count for a span](https://github.com/open-telemetry/oteps/blob/main/text/trace/0235-sampling-threshold-in-trace-state.md).
+1. `AdjustedCount`: a converter capable of calculating [adjusted count for a span](https://github.com/open-telemetry/opentelemetry-specification/blob/main/oteps/trace/0235-sampling-threshold-in-trace-state.md).

@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -32,8 +33,14 @@ import (
 
 const attrValuesSeparator = ","
 
+// maxBodyKeyPathLen bounds, in bytes, the key path under which the debug
+// summary reports a value nested in a log body.
+const maxBodyKeyPathLen = 1024
+
 // maskAllValuesRegex masks a whole value, for keys matching the blocked key patterns.
-var maskAllValuesRegex = regexp.MustCompile(".*")
+// (?s) makes '.' match newlines. Without it, ReplaceAll treats each line as its
+// own match, so a multi-line value is masked once per line and the line breaks remain.
+var maskAllValuesRegex = regexp.MustCompile("(?s).*")
 
 type redaction struct {
 	// Attribute keys allowed in a span
@@ -58,6 +65,8 @@ type redaction struct {
 	urlSanitizer *url.URLSanitizer
 	// Database obfuscator
 	dbObfuscator *db.Obfuscator
+	// Masking string used to replace masked values
+	maskingString string
 }
 
 // newRedaction creates a new instance of the redaction processor
@@ -95,6 +104,11 @@ func newRedaction(ctx context.Context, config *Config, logger *zap.Logger) (*red
 	}
 	dbObfuscator := db.NewObfuscator(config.DBSanitizer, logger)
 
+	maskingString := "****"
+	if config.MaskingString != "" {
+		maskingString = config.MaskingString
+	}
+
 	return &redaction{
 		allowList:          allowList,
 		ignoreList:         ignoreList,
@@ -107,6 +121,7 @@ func newRedaction(ctx context.Context, config *Config, logger *zap.Logger) (*red
 		logger:             logger,
 		urlSanitizer:       urlSanitizer,
 		dbObfuscator:       dbObfuscator,
+		maskingString:      maskingString,
 	}, nil
 }
 
@@ -151,6 +166,9 @@ func (s *redaction) processResourceSpan(ctx context.Context, rs ptrace.ResourceS
 		for k := 0; k < ils.Spans().Len(); k++ {
 			span := ils.Spans().At(k)
 			spanAttrs := span.Attributes()
+			// Read the database system before processAttrs can remove or mask it,
+			// so the span name is sanitized with the same system as the attributes.
+			dbSystem := db.GetDBSystem(spanAttrs)
 
 			// Attributes can also be part of span
 			s.processAttrs(ctx, spanAttrs)
@@ -158,7 +176,7 @@ func (s *redaction) processResourceSpan(ctx context.Context, rs ptrace.ResourceS
 			// Attributes can also be part of span events
 			s.processSpanEvents(ctx, span.Events())
 
-			s.sanitizeSpanName(span)
+			s.sanitizeSpanName(span, dbSystem)
 		}
 	}
 }
@@ -222,23 +240,20 @@ func (s *redaction) processLogBody(ctx context.Context, body pcommon.Value, attr
 	default:
 		strVal := body.AsString()
 		if s.shouldAllowValue(strVal) {
-			// TODO: this is assigned here, but return makes the assignment useless. Open an issue
-			// to investigate the correct behavior
-			// https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/50417
-			allowedKeys = append(allowedKeys, "body") //nolint:staticcheck
-			return
-		}
-		processedValue := s.processStringValueForLogBody(strVal)
-		if strVal != processedValue {
-			maskedKeys = append(maskedKeys, "body")
-			body.SetStr(processedValue)
+			allowedKeys = append(allowedKeys, "body")
+		} else {
+			processedValue := s.processStringValueForLogBody(strVal)
+			if strVal != processedValue {
+				maskedKeys = append(maskedKeys, "body")
+				body.SetStr(processedValue)
+			}
 		}
 	}
 
-	s.addMetaAttrs(redactedKeys, attributes, redactionBodyRedactedKeys, redactionBodyRedactedCount)
-	s.addMetaAttrs(maskedKeys, attributes, redactionBodyMaskedKeys, redactionBodyMaskedCount)
-	s.addMetaAttrs(allowedKeys, attributes, redactionBodyAllowedKeys, redactionBodyAllowedCount)
-	s.addMetaAttrs(ignoredKeys, attributes, "", redactionBodyIgnoredCount)
+	s.addMetaAttrs(redactedKeys, attributes, redactionBodyRedactedKeys, redactionBodyRedactedCount, true)
+	s.addMetaAttrs(maskedKeys, attributes, redactionBodyMaskedKeys, redactionBodyMaskedCount, true)
+	s.addMetaAttrs(allowedKeys, attributes, redactionBodyAllowedKeys, redactionBodyAllowedCount, false)
+	s.addMetaAttrs(ignoredKeys, attributes, "", redactionBodyIgnoredCount, false)
 }
 
 func (s *redaction) redactLogBodyRecursive(ctx context.Context, key string, value pcommon.Value, redactedKeys, maskedKeys, allowedKeys, ignoredKeys *[]string) {
@@ -246,15 +261,16 @@ func (s *redaction) redactLogBodyRecursive(ctx context.Context, key string, valu
 	case pcommon.ValueTypeMap:
 		var redactedCurrentValueKeys []string
 		value.Map().Range(func(k string, v pcommon.Value) bool {
-			keyWithPath := fmt.Sprintf("%s.%s", key, k)
 			if s.shouldIgnoreKey(k) {
-				*ignoredKeys = append(*ignoredKeys, keyWithPath)
+				// Ignored keys are only counted, never listed, so no path is built.
+				*ignoredKeys = append(*ignoredKeys, k)
 				return true
 			}
 			if s.shouldRedactKey(k) {
 				redactedCurrentValueKeys = append(redactedCurrentValueKeys, k)
 				return true
 			}
+			keyWithPath := s.bodyKeyPath(key, k)
 			if s.shouldMaskKey(k) {
 				*maskedKeys = append(*maskedKeys, keyWithPath)
 				v.SetStr(s.maskValue(v.Str(), maskAllValuesRegex))
@@ -265,12 +281,12 @@ func (s *redaction) redactLogBodyRecursive(ctx context.Context, key string, valu
 		})
 		for _, k := range redactedCurrentValueKeys {
 			value.Map().Remove(k)
-			keyWithPath := fmt.Sprintf("%s.%s", key, k)
+			keyWithPath := s.bodyKeyPath(key, k)
 			*redactedKeys = append(*redactedKeys, keyWithPath)
 		}
 	case pcommon.ValueTypeSlice:
 		for i := 0; i < value.Slice().Len(); i++ {
-			keyWithPath := fmt.Sprintf("%s.[%d]", key, i)
+			keyWithPath := s.bodyKeyPath(key, fmt.Sprintf("[%d]", i))
 			s.redactLogBodyRecursive(ctx, keyWithPath, value.Slice().At(i), redactedKeys, maskedKeys, allowedKeys, ignoredKeys)
 		}
 	default:
@@ -285,6 +301,36 @@ func (s *redaction) redactLogBodyRecursive(ctx context.Context, key string, valu
 			value.SetStr(processedValue)
 		}
 	}
+}
+
+// bodyKeyPath returns the name under which the value at child, nested in the
+// log body value named parent, is reported. Only the debug summary shows these
+// names; the other levels just count them, so no path is built for those.
+//
+// A path stays referenced for as long as the walk is below it, and once more
+// for every value reported under it. Unbounded, the paths of a body nested d
+// levels deep take memory quadratic in d, so a path is cut at
+// maxBodyKeyPathLen. One that has come within a UTF-8 sequence of the limit is
+// final, and is shared by everything below it.
+func (s *redaction) bodyKeyPath(parent, child string) string {
+	if s.config.Summary != debug {
+		return parent
+	}
+	if len(parent) > maxBodyKeyPathLen-utf8.UTFMax {
+		return truncateUTF8(parent, maxBodyKeyPathLen)
+	}
+	return parent + "." + truncateUTF8(child, maxBodyKeyPathLen-len(parent)-len("."))
+}
+
+// truncateUTF8 cuts s to at most limit bytes without splitting a UTF-8 sequence.
+func truncateUTF8(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
 }
 
 func (s *redaction) processResourceMetric(ctx context.Context, rm pmetric.ResourceMetrics) {
@@ -346,6 +392,21 @@ func (s *redaction) processAttrs(_ context.Context, attributes pcommon.Map) {
 	// - Only range through all attributes once
 	// - Don't mask any values if the whole attribute is slated for deletion
 	for k, value := range attributes.All() {
+		if isSummaryAttr(k) {
+			// Summary attributes describe the processor's own work, so they are
+			// never masked, obfuscated or counted as user data: doing so
+			// corrupts the summary, and under RedactAllTypes it rewrites the
+			// `*.count` integers as strings, silently resetting the running
+			// totals at the next hop. When the summary is enabled they pass
+			// through untouched and addMetaAttrs merges into them, so the
+			// summary accumulates across a chain of redaction processors.
+			// When it is silent the processor disowns them, so a strict egress
+			// processor can still strip an upstream audit trail.
+			if !s.summaryEnabled() && s.shouldRedactKey(k) {
+				redactedKeys = append(redactedKeys, k)
+			}
+			continue
+		}
 		if s.shouldIgnoreKey(k) {
 			ignoredKeys = append(ignoredKeys, k)
 			continue
@@ -381,10 +442,10 @@ func (s *redaction) processAttrs(_ context.Context, attributes pcommon.Map) {
 		attributes.Remove(k)
 	}
 	// Add diagnostic information to the span
-	s.addMetaAttrs(redactedKeys, attributes, redactionRedactedKeys, redactionRedactedCount)
-	s.addMetaAttrs(maskedKeys, attributes, redactionMaskedKeys, redactionMaskedCount)
-	s.addMetaAttrs(allowedKeys, attributes, redactionAllowedKeys, redactionAllowedCount)
-	s.addMetaAttrs(ignoredKeys, attributes, "", redactionIgnoredCount)
+	s.addMetaAttrs(redactedKeys, attributes, redactionRedactedKeys, redactionRedactedCount, true)
+	s.addMetaAttrs(maskedKeys, attributes, redactionMaskedKeys, redactionMaskedCount, true)
+	s.addMetaAttrs(allowedKeys, attributes, redactionAllowedKeys, redactionAllowedCount, false)
+	s.addMetaAttrs(ignoredKeys, attributes, "", redactionIgnoredCount, false)
 }
 
 //nolint:gosec
@@ -402,7 +463,7 @@ func (s *redaction) maskValue(val string, regex *regexp.Regexp) string {
 		case HMACSHA512:
 			return hashStringHMAC(match, s.config.HMACKey, sha512.New)
 		default:
-			return "****"
+			return s.maskingString
 		}
 	}
 	return regex.ReplaceAllStringFunc(val, hashFunc)
@@ -419,26 +480,48 @@ func hashStringHMAC(input string, key configopaque.String, newHash func() hash.H
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// addMetaAttrs adds diagnostic information about redacted or masked attribute keys
-func (s *redaction) addMetaAttrs(redactedAttrs []string, attributes pcommon.Map, valuesAttr, countAttr string) {
-	redactedCount := int64(len(redactedAttrs))
-	if redactedCount == 0 {
+// addMetaAttrs adds diagnostic information about the keys the processor acted
+// on.
+//
+// accumulate distinguishes the two kinds of outcome the processor reports.
+// Redacting a key or masking a value is an event a later pass cannot observe
+// again -- the key is gone, and the masked value no longer matches the pattern
+// that matched it -- so those outcomes add to whatever an upstream processor
+// recorded. Allowing or ignoring a key describes the record as it now stands,
+// and every pass re-derives that in full from the same surviving attributes, so
+// those outcomes replace the upstream value rather than doubling it.
+func (s *redaction) addMetaAttrs(keys []string, attributes pcommon.Map, valuesAttr, countAttr string, accumulate bool) {
+	count := int64(len(keys))
+	if count == 0 {
+		// An upstream value describes attributes this pass re-derived as an
+		// empty set, so it no longer holds. Nothing to do for an accumulating
+		// outcome, which only ever adds to what it finds.
+		if !accumulate && s.summaryEnabled() {
+			if valuesAttr != "" {
+				attributes.Remove(valuesAttr)
+			}
+			attributes.Remove(countAttr)
+		}
 		return
 	}
 
 	// Record summary as span attributes, empty string for ignored items
 	if s.config.Summary == debug && valuesAttr != "" {
-		if existingVal, found := attributes.Get(valuesAttr); found && existingVal.Str() != "" {
-			redactedAttrs = append(redactedAttrs, strings.Split(existingVal.Str(), attrValuesSeparator)...)
+		if accumulate {
+			if existingVal, found := attributes.Get(valuesAttr); found && existingVal.Str() != "" {
+				keys = append(keys, strings.Split(existingVal.Str(), attrValuesSeparator)...)
+			}
 		}
-		sort.Strings(redactedAttrs)
-		attributes.PutStr(valuesAttr, strings.Join(redactedAttrs, attrValuesSeparator))
+		sort.Strings(keys)
+		attributes.PutStr(valuesAttr, strings.Join(keys, attrValuesSeparator))
 	}
 	if s.config.Summary == info || s.config.Summary == debug {
-		if existingVal, found := attributes.Get(countAttr); found {
-			redactedCount += existingVal.Int()
+		if accumulate {
+			if existingVal, found := attributes.Get(countAttr); found {
+				count += existingVal.Int()
+			}
 		}
-		attributes.PutInt(countAttr, redactedCount)
+		attributes.PutInt(countAttr, count)
 	}
 }
 
@@ -531,7 +614,7 @@ func (s *redaction) shouldRedactKey(k string) bool {
 	return false
 }
 
-func (s *redaction) sanitizeSpanName(span ptrace.Span) {
+func (s *redaction) sanitizeSpanName(span ptrace.Span, dbSystem string) {
 	name := span.Name()
 
 	if s.shouldAllowValue(name) {
@@ -546,7 +629,7 @@ func (s *redaction) sanitizeSpanName(span ptrace.Span) {
 	}
 
 	if s.shouldSanitizeSpanNameForDB() {
-		if sanitized, ok, err := db.SanitizeSpanName(span, s.dbObfuscator); err != nil {
+		if sanitized, ok, err := db.SanitizeSpanName(span, dbSystem, s.dbObfuscator); err != nil {
 			s.logger.Error("failed to obfuscate span name", zap.Error(err))
 		} else if ok {
 			applySpanName(span, name, sanitized)
@@ -603,27 +686,48 @@ const (
 	redactionBodyIgnoredCount  = "redaction.body.ignored.count"
 )
 
+// summaryAttrs holds every attribute the processor writes to describe its own
+// work. They are the processor's bookkeeping rather than user data, so they are
+// exempt from the redaction rules: see processAttrs.
+var summaryAttrs = map[string]struct{}{
+	redactionRedactedKeys:      {},
+	redactionRedactedCount:     {},
+	redactionMaskedKeys:        {},
+	redactionMaskedCount:       {},
+	redactionAllowedKeys:       {},
+	redactionAllowedCount:      {},
+	redactionIgnoredCount:      {},
+	redactionBodyRedactedKeys:  {},
+	redactionBodyRedactedCount: {},
+	redactionBodyMaskedKeys:    {},
+	redactionBodyMaskedCount:   {},
+	redactionBodyAllowedKeys:   {},
+	redactionBodyAllowedCount:  {},
+	redactionBodyIgnoredCount:  {},
+}
+
+// isSummaryAttr reports whether k is an attribute the processor writes to
+// summarize its own changes.
+func isSummaryAttr(k string) bool {
+	_, found := summaryAttrs[k]
+	return found
+}
+
+// summaryEnabled reports whether the processor emits summary attributes at all.
+// Any value other than debug or info, including the empty default, is silent.
+func (s *redaction) summaryEnabled() bool {
+	return s.config.Summary == debug || s.config.Summary == info
+}
+
 // makeAllowList sets up a lookup table of allowed span attribute keys
+//
+// The summary attributes the processor writes are deliberately absent: this
+// list is also consulted for keys inside a log body, where those names carry
+// user data rather than a summary. processAttrs exempts them instead, so they
+// survive re-entry without giving a body key a free pass.
 func makeAllowList(c *Config) map[string]string {
-	// redactionKeys are additional span attributes created by the processor to
-	// summarize the changes it made to a span. If the processor removes
-	// 2 attributes from a span (e.g. `birth_date`, `mothers_maiden_name`),
-	// then it will list them in the `redaction.redacted.keys` span attribute
-	// and set the `redaction.redacted.count` attribute to 2
-	//
-	// If the processor finds and masks values matching a blocked regex in 2
-	// span attributes (e.g. `notes`, `description`), then it will those
-	// attribute keys in `redaction.masked.keys` and set the
-	// `redaction.masked.count` to 2
-	redactionKeys := []string{redactionRedactedKeys, redactionRedactedCount, redactionMaskedKeys, redactionMaskedCount, redactionIgnoredCount}
-	// allowList consists of the keys explicitly allowed by the configuration
-	// as well as of the new span attributes that the processor creates to
-	// summarize its changes
-	allowList := make(map[string]string, len(c.AllowedKeys)+len(redactionKeys))
+	allowList := make(map[string]string, len(c.AllowedKeys))
 	for _, key := range c.AllowedKeys {
-		allowList[key] = key
-	}
-	for _, key := range redactionKeys {
 		allowList[key] = key
 	}
 	return allowList

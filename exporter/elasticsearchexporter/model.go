@@ -12,15 +12,17 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	conventionsv126 "go.opentelemetry.io/otel/semconv/v1.26.0"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/datapoints"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/elasticsearch"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/objmodel"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/serializer"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/serializer/ecsserializer"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/serializer/otelserializer"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/traceutil"
 )
@@ -157,6 +159,7 @@ type documentEncoder interface {
 	// encoders that need custom routing return a different index than the one passed in.
 	encodeSpanEvent(encodingContext, ptrace.Span, ptrace.SpanEvent, elasticsearch.Index, *bytes.Buffer) (elasticsearch.Index, error)
 	encodeMetrics(_ encodingContext, _ []datapoints.DataPoint, validationErrors *[]error, _ elasticsearch.Index, _ *bytes.Buffer) (map[string]string, error)
+	encodeExemplar(_ encodingContext, _ pmetric.Metric, _ string, _ pmetric.Exemplar, _ pcommon.Map, _ elasticsearch.Index, _ *bytes.Buffer) error
 	encodeProfile(_ encodingContext, _ pprofile.ProfilesDictionary, _ pprofile.Profile, _ func(*bytes.Buffer, string, string) error) error
 }
 
@@ -165,14 +168,41 @@ type encodingContext struct {
 	resourceSchemaURL string
 	scope             pcommon.InstrumentationScope
 	scopeSchemaURL    string
+	// ecsDoc is reused across records in one Resource+Scope batch for MappingECS.
+	ecsDoc *objmodel.Document
+}
+
+func newECSDocument(mode MappingMode) *objmodel.Document {
+	if mode != MappingECS {
+		return nil
+	}
+	return &objmodel.Document{}
+}
+
+func startECSDocument(ec encodingContext, recordAttrs pcommon.Map) *objmodel.Document {
+	var document *objmodel.Document
+	if ec.ecsDoc != nil {
+		ec.ecsDoc.Reset()
+		document = ec.ecsDoc
+	} else {
+		document = new(objmodel.Document)
+	}
+	// +10 covers fixed ECS fields (@timestamp, data_stream.*, trace.id, ...).
+	document.Grow(ec.resource.Attributes().Len() + ec.scope.Attributes().Len() + recordAttrs.Len() + 10)
+	// First, try to map resource-level attributes to ECS fields.
+	encodeAttributesECSMode(document, ec.resource.Attributes(), resourceAttrsConversionMap)
+	// Then, try to map scope-level attributes to ECS fields.
+	encodeAttributesECSMode(document, ec.scope.Attributes(), scopeAttrsConversionMap)
+	return document
 }
 
 func newEncoder(mode MappingMode) (documentEncoder, error) {
 	switch mode {
 	case MappingNone:
 		return legacyModeEncoder{
-			metricsUnsupportedEncoder:  metricsUnsupportedEncoder{mode: mode},
-			profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode},
+			metricsUnsupportedEncoder:   metricsUnsupportedEncoder{mode: mode},
+			exemplarsUnsupportedEncoder: exemplarsUnsupportedEncoder{mode: mode},
+			profilesUnsupportedEncoder:  profilesUnsupportedEncoder{mode: mode},
 			nonOTelSpanEncoder: nonOTelSpanEncoder{
 				attributesPrefix: "Attributes",
 				eventsPrefix:     "Events",
@@ -181,8 +211,9 @@ func newEncoder(mode MappingMode) (documentEncoder, error) {
 		}, nil
 	case MappingRaw:
 		return legacyModeEncoder{
-			metricsUnsupportedEncoder:  metricsUnsupportedEncoder{mode: mode},
-			profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode},
+			metricsUnsupportedEncoder:   metricsUnsupportedEncoder{mode: mode},
+			exemplarsUnsupportedEncoder: exemplarsUnsupportedEncoder{mode: mode},
+			profilesUnsupportedEncoder:  profilesUnsupportedEncoder{mode: mode},
 			nonOTelSpanEncoder: nonOTelSpanEncoder{
 				attributesPrefix: "",
 				eventsPrefix:     "",
@@ -190,13 +221,16 @@ func newEncoder(mode MappingMode) (documentEncoder, error) {
 			attributesPrefix: "",
 		}, nil
 	case MappingECS:
-		return ecsModeEncoder{
-			profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode},
-		}, nil
+		ecsSer, err := ecsserializer.New()
+		if err != nil {
+			return nil, err
+		}
+		return ecsModeEncoder{serializer: ecsSer}, nil
 	case MappingBodyMap:
 		return bodymapModeEncoder{
-			metricsUnsupportedEncoder:  metricsUnsupportedEncoder{mode: mode},
-			profilesUnsupportedEncoder: profilesUnsupportedEncoder{mode: mode},
+			metricsUnsupportedEncoder:   metricsUnsupportedEncoder{mode: mode},
+			exemplarsUnsupportedEncoder: exemplarsUnsupportedEncoder{mode: mode},
+			profilesUnsupportedEncoder:  profilesUnsupportedEncoder{mode: mode},
 		}, nil
 	case MappingOTel:
 		ser, err := otelserializer.New()
@@ -211,17 +245,20 @@ func newEncoder(mode MappingMode) (documentEncoder, error) {
 type legacyModeEncoder struct {
 	nonOTelSpanEncoder
 	metricsUnsupportedEncoder
+	exemplarsUnsupportedEncoder
 	profilesUnsupportedEncoder
 	attributesPrefix string
 }
 
 type ecsModeEncoder struct {
 	ecsDataPointsEncoder
-	profilesUnsupportedEncoder
+	exemplarsUnsupportedEncoder
+	serializer *ecsserializer.Serializer
 }
 
 type bodymapModeEncoder struct {
 	metricsUnsupportedEncoder
+	exemplarsUnsupportedEncoder
 	profilesUnsupportedEncoder
 }
 
@@ -263,18 +300,14 @@ func (ecsModeEncoder) encodeLog(
 	idx elasticsearch.Index,
 	buf *bytes.Buffer,
 ) error {
-	var document objmodel.Document
+	document := startECSDocument(ec, record.Attributes())
 
-	// First, try to map resource-level attributes to ECS fields.
-	encodeAttributesECSMode(&document, ec.resource.Attributes(), resourceAttrsConversionMap)
-	// Then, try to map scope-level attributes to ECS fields.
-	encodeAttributesECSMode(&document, ec.scope.Attributes(), scopeAttrsConversionMap)
 	// Finally, try to map record-level attributes to ECS fields.
-	encodeAttributesECSMode(&document, record.Attributes(), logRecordAttrsConversionMap)
-	addDataStreamAttributes(&document, "", idx)
+	encodeAttributesECSMode(document, record.Attributes(), logRecordAttrsConversionMap)
+	addDataStreamAttributes(document, "", idx)
 
 	// Handle special cases.
-	encodeLogTimestampECSMode(&document, record)
+	encodeLogTimestampECSMode(document, record)
 	document.AddTraceID("trace.id", record.TraceID())
 	document.AddSpanID("span.id", record.SpanID())
 	if n := record.SeverityNumber(); n != plog.SeverityNumberUnspecified {
@@ -296,15 +329,11 @@ func (ecsModeEncoder) encodeSpan(
 	idx elasticsearch.Index,
 	buf *bytes.Buffer,
 ) error {
-	var document objmodel.Document
+	document := startECSDocument(ec, span.Attributes())
 
-	// First, try to map resource-level attributes to ECS fields.
-	encodeAttributesECSMode(&document, ec.resource.Attributes(), resourceAttrsConversionMap)
-	// Then, try to map scope-level attributes to ECS fields.
-	encodeAttributesECSMode(&document, ec.scope.Attributes(), scopeAttrsConversionMap)
 	// Finally, try to map span-level attributes to ECS fields.
-	encodeAttributesECSMode(&document, span.Attributes(), spanAttrsConversionMap)
-	addDataStreamAttributes(&document, "", idx)
+	encodeAttributesECSMode(document, span.Attributes(), spanAttrsConversionMap)
+	addDataStreamAttributes(document, "", idx)
 
 	document.AddTimestamp("@timestamp", span.StartTimestamp())
 	document.AddTraceID("trace.id", span.TraceID())
@@ -383,6 +412,15 @@ func (e otelModeEncoder) encodeSpanEvent(
 	return idx, nil
 }
 
+func (e otelModeEncoder) encodeProfile(
+	ec encodingContext,
+	dic pprofile.ProfilesDictionary,
+	profile pprofile.Profile,
+	pushData func(*bytes.Buffer, string, string) error,
+) error {
+	return e.serializer.SerializeProfile(dic, ec.resource, ec.scope, profile, pushData)
+}
+
 func (e otelModeEncoder) encodeMetrics(
 	ec encodingContext,
 	dataPoints []datapoints.DataPoint,
@@ -397,13 +435,25 @@ func (e otelModeEncoder) encodeMetrics(
 	)
 }
 
-func (e otelModeEncoder) encodeProfile(
+func (e otelModeEncoder) encodeExemplar(
 	ec encodingContext,
-	dic pprofile.ProfilesDictionary,
-	profile pprofile.Profile,
-	pushData func(*bytes.Buffer, string, string) error,
+	metric pmetric.Metric,
+	temporality string,
+	exemplar pmetric.Exemplar,
+	attr pcommon.Map,
+	idx elasticsearch.Index,
+	buf *bytes.Buffer,
 ) error {
-	return e.serializer.SerializeProfile(dic, ec.resource, ec.scope, profile, pushData)
+	return e.serializer.SerializeExemplar(
+		ec.resource, ec.resourceSchemaURL,
+		ec.scope, ec.scopeSchemaURL,
+		idx,
+		buf,
+		exemplar,
+		metric,
+		temporality,
+		attr,
+	)
 }
 
 func (bodymapModeEncoder) encodeLog(
@@ -432,6 +482,10 @@ type metricsUnsupportedEncoder struct {
 	mode MappingMode
 }
 
+type exemplarsUnsupportedEncoder struct {
+	mode MappingMode
+}
+
 //nolint:unparam // result 0 is expected to always be nil
 func (e metricsUnsupportedEncoder) encodeMetrics(
 	_ encodingContext,
@@ -445,6 +499,18 @@ func (e metricsUnsupportedEncoder) encodeMetrics(
 
 type profilesUnsupportedEncoder struct {
 	mode MappingMode
+}
+
+func (e exemplarsUnsupportedEncoder) encodeExemplar(
+	_ encodingContext,
+	_ pmetric.Metric,
+	_ string,
+	_ pmetric.Exemplar,
+	_ pcommon.Map,
+	_ elasticsearch.Index,
+	_ *bytes.Buffer,
+) error {
+	return fmt.Errorf("mapping mode %q (%d) does not support exemplars", e.mode, int(e.mode))
 }
 
 func (e profilesUnsupportedEncoder) encodeProfile(
@@ -553,11 +619,9 @@ func (ecsModeEncoder) encodeSpanEvent(
 	namespace := ecsSpanEventNamespace(ec, event)
 	idx := elasticsearch.NewDataStreamIndex(defaultDataStreamTypeLogs, dataset, namespace)
 
-	var document objmodel.Document
-	encodeAttributesECSMode(&document, ec.resource.Attributes(), resourceAttrsConversionMap)
-	encodeAttributesECSMode(&document, ec.scope.Attributes(), scopeAttrsConversionMap)
-	encodeAttributesECSMode(&document, event.Attributes(), ecsSpanEventAttrsConversionMap)
-	addDataStreamAttributes(&document, "", idx)
+	document := startECSDocument(ec, event.Attributes())
+	encodeAttributesECSMode(document, event.Attributes(), ecsSpanEventAttrsConversionMap)
+	addDataStreamAttributes(document, "", idx)
 
 	document.AddTimestamp("@timestamp", event.Timestamp())
 	document.AddTraceID("trace.id", span.TraceID())
@@ -586,6 +650,15 @@ func (ecsModeEncoder) encodeSpanEvent(
 	}
 
 	return idx, document.Serialize(buf, true, spanEventProtectedFields)
+}
+
+func (e ecsModeEncoder) encodeProfile(
+	ec encodingContext,
+	dic pprofile.ProfilesDictionary,
+	profile pprofile.Profile,
+	pushData func(*bytes.Buffer, string, string) error,
+) error {
+	return e.serializer.SerializeProfile(dic, ec.resource, ec.scope, profile, pushData)
 }
 
 func isExceptionSpanEvent(event ptrace.SpanEvent) bool {
@@ -656,6 +729,7 @@ func scopeToAttributes(scope pcommon.InstrumentationScope) pcommon.Map {
 }
 
 func encodeAttributesECSMode(document *objmodel.Document, attrs pcommon.Map, conversionMap map[string]conversionEntry) {
+	document.Grow(attrs.Len())
 	if len(conversionMap) == 0 {
 		// No conversions to be done; add all attributes at top level of
 		// document.

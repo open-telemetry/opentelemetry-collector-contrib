@@ -1,7 +1,16 @@
 type: resourcedetectionprocessor/gcp
-sem_conv_version: 1.40.0
+sem_conv_version: 1.43.0
 
 parent: resourcedetection
+
+feature_gates:
+  - id: processor.resourcedetection.gcp.bmsHostID
+    stage: alpha
+    description: >-
+      When enabled, Bare Metal Solution (BMS) sets the instance ID as `host.id` instead of
+      `host.name`, matching the upstream OpenTelemetry Go SDK GCP detector.
+    from_version: v0.167.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48159
 
 resource_attributes:
   cloud.account.id:
@@ -34,6 +43,12 @@ resource_attributes:
     description: The cloud.region
     type: string
     enabled: true
+  cloud.resource_id:
+    semantic_convention:
+      ref: cloud.md#cloud-resource-id
+    description: The cloud.resource_id
+    type: string
+    enabled: true
   faas.instance:
     semantic_convention:
       ref: faas.md#faas-instance
@@ -62,7 +77,7 @@ resource_attributes:
     semantic_convention:
       ref: gcp.md#gcp-cloud-run-job-task-index
     description: The Job execution task index
-    type: string
+    type: int
     enabled: true
 
   gcp.gce.instance.hostname:

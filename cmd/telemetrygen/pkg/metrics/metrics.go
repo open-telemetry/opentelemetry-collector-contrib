@@ -17,7 +17,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/resource"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
 
@@ -84,6 +84,7 @@ func run(c *Config, expF exporterFunc, logger *zap.Logger) error {
 			index:                  i,
 			clock:                  &realClock{},
 			batchSize:              c.BatchSize,
+			batchTimeout:           c.EffectiveBatchTimeout(),
 			batch:                  c.Batch,
 			metricBuffer:           make([]metricdata.ResourceMetrics, 0),
 			bufferMutex:            sync.Mutex{},

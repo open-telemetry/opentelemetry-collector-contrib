@@ -18,11 +18,12 @@ func TestResourceBuilder(t *testing.T) {
 			rb.SetCloudPlatform("cloud.platform-val")
 			rb.SetCloudProvider("cloud.provider-val")
 			rb.SetCloudRegion("cloud.region-val")
+			rb.SetCloudResourceID("cloud.resource_id-val")
 			rb.SetFaasInstance("faas.instance-val")
 			rb.SetFaasName("faas.name-val")
 			rb.SetFaasVersion("faas.version-val")
 			rb.SetGcpCloudRunJobExecution("gcp.cloud_run.job.execution-val")
-			rb.SetGcpCloudRunJobTaskIndex("gcp.cloud_run.job.task_index-val")
+			rb.SetGcpCloudRunJobTaskIndex(28)
 			rb.SetGcpGceInstanceHostname("gcp.gce.instance.hostname-val")
 			rb.SetGcpGceInstanceName("gcp.gce.instance.name-val")
 			rb.SetGcpGceInstanceGroupManagerName("gcp.gce.instance_group_manager.name-val")
@@ -38,9 +39,9 @@ func TestResourceBuilder(t *testing.T) {
 
 			switch tt {
 			case "default":
-				assert.Equal(t, 17, res.Attributes().Len())
+				assert.Equal(t, 18, res.Attributes().Len())
 			case "all_set":
-				assert.Equal(t, 19, res.Attributes().Len())
+				assert.Equal(t, 20, res.Attributes().Len())
 			case "none_set":
 				assert.Equal(t, 0, res.Attributes().Len())
 				return
@@ -72,6 +73,11 @@ func TestResourceBuilder(t *testing.T) {
 			if ok {
 				assert.Equal(t, "cloud.region-val", cloudRegionAttrVal.Str())
 			}
+			cloudResourceIDAttrVal, ok := res.Attributes().Get("cloud.resource_id")
+			assert.True(t, ok)
+			if ok {
+				assert.Equal(t, "cloud.resource_id-val", cloudResourceIDAttrVal.Str())
+			}
 			faasInstanceAttrVal, ok := res.Attributes().Get("faas.instance")
 			assert.True(t, ok)
 			if ok {
@@ -95,7 +101,7 @@ func TestResourceBuilder(t *testing.T) {
 			gcpCloudRunJobTaskIndexAttrVal, ok := res.Attributes().Get("gcp.cloud_run.job.task_index")
 			assert.True(t, ok)
 			if ok {
-				assert.Equal(t, "gcp.cloud_run.job.task_index-val", gcpCloudRunJobTaskIndexAttrVal.Str())
+				assert.EqualValues(t, 28, gcpCloudRunJobTaskIndexAttrVal.Int())
 			}
 			gcpGceInstanceHostnameAttrVal, ok := res.Attributes().Get("gcp.gce.instance.hostname")
 			assert.Equal(t, tt == "all_set", ok)

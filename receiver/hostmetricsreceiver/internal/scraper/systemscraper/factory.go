@@ -18,9 +18,18 @@ import (
 // See https://github.com/open-telemetry/opentelemetry-collector/issues/15020;
 // migrate to a metadata.yaml declaration and drop the runtime.GOOS check once it lands.
 var (
-	supportedOS      = runtime.GOOS == "linux" || runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "aix"
-	errUnsupportedOS = errors.New("the system scraper is only available on Linux, Windows, macOS, or AIX")
+	supportedOS      = isSupportedOS(runtime.GOOS)
+	errUnsupportedOS = errors.New("the system scraper is only available on Linux, Windows, macOS, AIX, FreeBSD, OpenBSD, or NetBSD")
 )
+
+func isSupportedOS(goos string) bool {
+	switch goos {
+	case "linux", "windows", "darwin", "aix", "freebsd", "openbsd", "netbsd":
+		return true
+	default:
+		return false
+	}
+}
 
 // NewFactory for System scraper.
 func NewFactory() scraper.Factory {

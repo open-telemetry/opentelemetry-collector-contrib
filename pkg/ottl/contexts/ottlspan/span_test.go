@@ -12,10 +12,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/cachetest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/ctxresource"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/ctxspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/pathtest"
@@ -681,11 +683,11 @@ func Test_newPathGetSetter(t *testing.T) {
 			cacheGetter := func(*TransformContext) pcommon.Map {
 				return testCache
 			}
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			rs, ss, span := createTelemetry()
-			tCtx := NewTransformContextPtr(rs, ss, span)
+			tCtx := NewTransformContext(rs, ss, span)
 			defer tCtx.Close()
 
 			got, err := accessor.Get(t.Context(), tCtx)
@@ -712,7 +714,7 @@ func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 	instrumentationScope := rs.ScopeSpans().AppendEmpty().Scope()
 	instrumentationScope.SetName("instrumentation_scope")
 
-	tCtx := NewTransformContextPtr(rs, rs.ScopeSpans().At(0), ptrace.NewSpan())
+	tCtx := NewTransformContext(rs, rs.ScopeSpans().At(0), ptrace.NewSpan())
 	defer tCtx.Close()
 
 	tests := []struct {
@@ -765,7 +767,7 @@ func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			accessor, err := pathExpressionParser(getCache)(tt.path)
+			accessor, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			got, err := accessor.Get(t.Context(), tCtx)
@@ -787,7 +789,7 @@ func TestHigherContextCacheAccessError(t *testing.T) {
 		FullPath: fmt.Sprintf("%s.cache[key]", ctxresource.Name),
 	}
 
-	_, err := pathExpressionParser(getCache)(path)
+	_, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(path)
 	require.Error(t, err)
 	expectError := fmt.Sprintf(`replace "%s.cache[key]" with "span.cache[key]"`, ctxresource.Name)
 	require.ErrorContains(t, err, expectError)
@@ -934,4 +936,21 @@ func Test_ParseEnum_False(t *testing.T) {
 			assert.Nil(t, actual)
 		})
 	}
+}
+
+func Test_WithCache(t *testing.T) {
+	cachetest.TestWithCache(t, cachetest.Context[*TransformContext, TransformContextOption]{
+		Name:                 ContextName,
+		PathExpressionParser: pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings()),
+		NewTransformContext: func(options ...TransformContextOption) *TransformContext {
+			return NewTransformContext(ptrace.NewResourceSpans(), ptrace.NewScopeSpans(), ptrace.NewSpan(), options...)
+		},
+		WithCache: WithCache,
+		LocalCache: func(tCtx *TransformContext) pcommon.Map {
+			return tCtx.cache
+		},
+		ExternalCache: func(tCtx *TransformContext) *pcommon.Map {
+			return tCtx.externalCache
+		},
+	})
 }

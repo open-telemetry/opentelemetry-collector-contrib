@@ -8,7 +8,6 @@ OTEL_STABLE_VERSION=main
 VERSION=$(shell git describe --always --match "v[0-9]*" HEAD)
 TRIMMED_VERSION=$(shell grep -o 'v[^-]*' <<< "$(VERSION)" | cut -c 2-)
 CORE_VERSIONS=$(SRC_PARENT_DIR)/opentelemetry-collector/versions.yaml
-GO_COMPAT_VERSION=$(shell grep '^go ' go.mod | awk '{print $$2}')
 
 COMP_REL_PATH=cmd/otelcontribcol/components.go
 MOD_NAME=github.com/open-telemetry/opentelemetry-collector-contrib
@@ -97,12 +96,26 @@ all-groups:
 	@echo -e "\ncgo: $(CGO_MODS)"
 	@echo -e "\ngenerated: $(GENERATED_MODS)"
 
+# The test-group names CI shards on, derived from all-groups so the list lives
+# in exactly one place. Two semantic exclusions: category aggregates (a name X
+# is an aggregate when a sharded X-0 exists) and the property-based selections
+# that are not test groups.
+.PHONY: ci-groups
+ci-groups:
+	@$(MAKE) -s all-groups | sed -n 's/^\([a-z0-9-][a-z0-9-]*\):.*/\1/p' | \
+		awk 'BEGIN { split("integration cgo generated", x, " "); for (i in x) ex[x[i]] = 1 } \
+		     { n[NR] = $$0; seen[$$0] = 1 } \
+		     END { for (i = 1; i <= NR; i++) { g = n[i]; \
+		             if (g in ex) continue; if ((g "-0") in seen) continue; print g } }'
+
 .PHONY: all
 all: all-common goporto multimod-verify gotest otelcontribcol
 
+# Resolve Go tools once before passing them to the module Makefiles.
 .PHONY: all-common
 all-common:
-	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="common"
+	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="common" \
+		ADDLICENSE="$(ADDLICENSE)" MISSPELL="$(MISSPELL)" LINT="$(LINT)" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: e2e-test
 e2e-test: otelcontribcol oteltestbedcol
@@ -110,11 +123,11 @@ e2e-test: otelcontribcol oteltestbedcol
 
 .PHONY: integration-test
 integration-test:
-	@$(MAKE) for-integration-target TARGET="mod-integration-test"
+	@$(MAKE) for-integration-target TARGET="mod-integration-test" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: integration-tests-with-cover
 integration-tests-with-cover:
-	@$(MAKE) for-integration-target TARGET="do-integration-tests-with-cover"
+	@$(MAKE) for-integration-target TARGET="do-integration-tests-with-cover" GOTESTSUM="$(GOTESTSUM)"
 
 # Long-running e2e tests
 .PHONY: stability-tests
@@ -150,7 +163,7 @@ genlabels:
 
 .PHONY: gogci
 gogci:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="gci"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="gci" GCI="$(GCI)"
 
 .PHONY: tidylist
 tidylist:
@@ -167,7 +180,8 @@ tidylist:
 gotidy:
 	@for mod in $$(cat internal/tidylist/tidylist.txt); do \
 		echo "Tidying $$mod"; \
-		(cd $$mod && rm -rf go.sum && $(GOCMD) mod tidy -compat=$(GO_COMPAT_VERSION) && $(GOCMD) get toolchain@none) || exit $?; \
+		$(call retry,(cd $$mod && rm -rf go.sum && $(GOCMD) mod tidy -compat=$(GO_COMPAT_VERSION))); \
+		(cd $$mod && $(GOCMD) get toolchain@none) || exit 1; \
 	done
 
 .PHONY: bump-go-version
@@ -176,15 +190,15 @@ ifndef VERSION
 	$(error VERSION is required. Usage: make bump-go-version VERSION=1.24.11)
 endif
 	@echo "Bumping Go version to $(VERSION)..."
-	
+
 	# Update main go.mod
 	@echo "Updating main go.mod..."
 	@sed -i '' -E 's/^go [0-9]+\.[0-9]+.*/go $(VERSION)/' go.mod
-	
+
 	# Update all module go.mod files
 	@echo "Updating all module go.mod files..."
 	@find . -name "go.mod" -type f -not -path "./go.mod" -exec sed -i '' -E 's/^go [0-9]+\.[0-9]+\.[0-9]+/go $(VERSION)/g' {} \;
-	
+
 	@echo ""
 	@echo "✓ Successfully bumped golang version to $(VERSION)"
 	@echo ""
@@ -201,20 +215,27 @@ gomoddownload:
 
 .PHONY: gotest
 gotest:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="test"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="test" GOTESTSUM="$(GOTESTSUM)"
+
+# gotest-no-race runs only packages that contain //go:build !race test files,
+# without the race detector. Most modules will skip silently because they have
+# no such files, keeping the total CI cost small.
+.PHONY: gotest-no-race
+gotest-no-race:
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-no-race" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: gotest-with-cover
 gotest-with-cover:
-	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-cover"
+	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-cover" GOTESTSUM="$(GOTESTSUM)"
 	$(GOCMD) tool covdata textfmt -i=./coverage/unit -o ./$(GROUP)-coverage.txt
 
 .PHONY: gotest-with-junit
 gotest-with-junit:
-	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-junit"
+	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-junit" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: gotest-with-junit-and-cover
 gotest-with-junit-and-cover:
-	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-junit-and-cover"
+	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="test-with-junit-and-cover" GOTESTSUM="$(GOTESTSUM)"
 	@go tool covdata textfmt -i=$(COVER_DIR_ABS) -o $(GROUP)-coverage.txt
 
 .PHONY: gobuildtest
@@ -223,31 +244,32 @@ gobuildtest:
 
 .PHONY: gorunbuilttest
 gorunbuilttest:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="runbuilttest"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="runbuilttest" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: gointegration-test
 gointegration-test:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="mod-integration-test"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="mod-integration-test" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: gointegration-sudo-test
 gointegration-sudo-test:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="mod-integration-sudo-test"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="mod-integration-sudo-test" GOTESTSUM="$(GOTESTSUM)"
 
 .PHONY: gofmt
 gofmt:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="fmt"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="fmt" GOFUMPT="$(GOFUMPT)" GOIMPORTS="$(GOIMPORTS)"
 
 .PHONY: golint
 golint:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="lint"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="lint" \
+		ADDLICENSE="$(ADDLICENSE)" MISSPELL="$(MISSPELL)" LINT="$(LINT)"
 
 .PHONY: gomodernize
 gomodernize:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="modernize"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="modernize" MODERNIZE="$(MODERNIZE)"
 
 .PHONY: gogovulncheck
 gogovulncheck:
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET="govulncheck"
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET="govulncheck" GOVULNCHECK="$(GOVULNCHECK)" GOJQ="$(GOJQ)"
 
 .PHONY: goporto
 goporto:
@@ -286,17 +308,37 @@ $(ALL_MODS):
 	@echo "Running target '$(TARGET)' in module '$@' as part of group '$(GROUP)'"
 	$(MAKE) --no-print-directory -C $@ $(TARGET)
 
-# datadogexporter and its integrationtest are the two heaviest modules to
-# type-check. Under `make -jN` they can run concurrently and the combined
-# memory peak OOM-kills the CI runner, so serialize them relative to each
-# other (each may still run alongside a lighter module). A plain prerequisite
-# is used so it works on the runner's GNU Make 4.3 (`.WAIT`/`.NOTPARALLEL`
-# prereqs need 4.4+).
-exporter/datadogexporter/integrationtest: exporter/datadogexporter
-pkg/datadog: exporter/datadogexporter/integrationtest
+# The datadog modules are the heaviest to type-check. Under `make -jN` they
+# can run concurrently and the combined memory peak OOM-kills the CI runner,
+# so serialize them relative to each other (each may still run alongside a
+# lighter module). A plain prerequisite is used so it works on the runner's
+# GNU Make 4.3 (`.WAIT`/`.NOTPARALLEL` prereqs need 4.4+).
+pkg/datadog: exporter/datadogexporter
 extension/datadogextension: pkg/datadog
 connector/datadogconnector: extension/datadogextension
 exporter/datadogexporter: internal/datadog
+
+# The following modules are each both their own Go module and the parent
+# directory of one or more other modules below (e.g. extension/encoding
+# contains jaegerencodingextension as a nested module). `generate`'s fmt/gci
+# step (gofumpt/gci) walks the filesystem tree, not Go module boundaries, so
+# a parent's own fmt/gci pass recurses into its nested modules' files while
+# those modules run their own `generate` concurrently under `make -jN`,
+# racing on the same files (surfacing as spurious "size changed during
+# reading" or "no such file" errors from gofumpt/gci). Serialize each parent
+# relative to its children; unrelated modules still run in parallel.
+cmd/telemetrygen/internal/e2etest: cmd/telemetrygen
+exporter/prometheusremotewriteexporter/compliance: exporter/prometheusremotewriteexporter
+extension/dbauth/awsiamdbauthextension: extension/dbauth
+extension/encoding/avrologencodingextension extension/encoding/awscloudwatchmetricstreamsencodingextension extension/encoding/awslogsencodingextension extension/encoding/azureencodingextension extension/encoding/googlecloudlogentryencodingextension extension/encoding/jaegerencodingextension extension/encoding/jsonlogencodingextension extension/encoding/otlpencodingextension extension/encoding/skywalkingencodingextension extension/encoding/textencodingextension extension/encoding/zipkinencodingextension: extension/encoding
+extension/observer/cfgardenobserver extension/observer/dockerobserver extension/observer/ecsobserver extension/observer/hostobserver extension/observer/k8sobserver: extension/observer
+extension/storage/dbstorage extension/storage/filestorage extension/storage/redisstorageextension: extension/storage
+extension/tailstorage/pebbletailstorageextension/integrationtest: extension/tailstorage/pebbletailstorageextension
+internal/aws/xray/testdata/sampleapp internal/aws/xray/testdata/sampleserver: internal/aws/xray
+internal/datadog/e2e: internal/datadog
+pkg/ottl/contexts/xprofile pkg/ottl/contexts/xspanlink pkg/ottl/xottl: pkg/ottl
+receiver/prometheusremotewritereceiver/compliance: receiver/prometheusremotewritereceiver
+testbed/mockdatasenders/mockdatadogagentexporter: testbed
 
 # Trigger each module's delegation target
 .PHONY: for-all-target
@@ -426,7 +468,7 @@ gendistributions:
 
 .PHONY: gencodecov
 gencodecov:
-	cd $(SRC_ROOT)/cmd/codecovgen && go run . --base-prefix github.com/open-telemetry/opentelemetry-collector-contrib --skipped-modules '**/*test,**/examples/**,pkg/**,cmd/**,internal/**,*/encoding/**' --dir $(SRC_ROOT)
+	cd $(SRC_ROOT)/cmd/codecovgen && go run . --base-prefix github.com/open-telemetry/opentelemetry-collector-contrib --skipped-modules '**/*test,**/examples/**,cmd/**,internal/**,*/encoding/**' --dir $(SRC_ROOT)
 
 # Regenerates all code, then updates CODEOWNERS, issue templates and component labels in .github
 .PHONY: update-codeowners
@@ -465,10 +507,14 @@ chlog-preview:
 chlog-update:
 	$(CHLOGGEN) update --config $(CHLOGGEN_CONFIG) --version $(VERSION)
 
+# OCB keeps an existing go.sum, so seeding it with the repo's verified sums leaves only collector-only modules for sum.golang.org to verify.
+seed-collector-go-sum = git ls-files -z '*go.sum' | xargs -0 cat | sort -u > cmd/$(1)/go.sum
+
 .PHONY: genotelcontribcol
 genotelcontribcol:
 	./internal/buildscripts/ocb-add-replaces.sh otelcontribcol
-	$(BUILDER) --skip-compilation --config cmd/otelcontribcol/builder-config-replaced.yaml
+	$(call seed-collector-go-sum,otelcontribcol)
+	@$(call retry,$(BUILDER) --skip-compilation --config cmd/otelcontribcol/builder-config-replaced.yaml)
 
 # Build the Collector executable.
 .PHONY: otelcontribcol
@@ -485,7 +531,8 @@ otelcontribcollite: genotelcontribcol
 .PHONY: genoteltestbedcol
 genoteltestbedcol:
 	./internal/buildscripts/ocb-add-replaces.sh oteltestbedcol
-	$(BUILDER) --skip-compilation --config cmd/oteltestbedcol/builder-config-replaced.yaml
+	$(call seed-collector-go-sum,oteltestbedcol)
+	@$(call retry,$(BUILDER) --skip-compilation --config cmd/oteltestbedcol/builder-config-replaced.yaml)
 
 # Build the Collector executable, with only components used in testbed.
 .PHONY: oteltestbedcol
@@ -559,14 +606,19 @@ define updatehelper
 endef
 
 
+# Extra flags for the `multimod sync` calls in update-otel. The update-otel workflow sets this to
+# --compute-versions-locally, which derives pseudo-versions from the local core checkout instead of
+# waiting on proxy.golang.org. Only valid when OTEL_VERSION/OTEL_STABLE_VERSION are commit hashes.
+MULTIMOD_SYNC_FLAGS ?=
+
 .PHONY: update-otel
 update-otel:
 	# Make sure cmd/otelcontribcol/go.mod and cmd/oteltestbedcol/go.mod are present
 	$(MAKE) genotelcontribcol
 	$(MAKE) genoteltestbedcol
-	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m stable --commit-hash "$(OTEL_STABLE_VERSION)"
+	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m stable --commit-hash "$(OTEL_STABLE_VERSION)" $(MULTIMOD_SYNC_FLAGS)
 	git add . && git commit -s -m "[chore] multimod update stable modules" ; \
-	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m beta --commit-hash "$(OTEL_VERSION)"
+	$(MULTIMOD) sync -s=true -o ../opentelemetry-collector -m beta --commit-hash "$(OTEL_VERSION)" $(MULTIMOD_SYNC_FLAGS)
 	git add . && git commit -s -m "[chore] multimod update beta modules" ; \
 	$(MAKE) gotidy
 	$(call updatehelper,$(CORE_VERSIONS),./cmd/otelcontribcol/go.mod,./cmd/otelcontribcol/builder-config.yaml)
@@ -682,8 +734,7 @@ $(1)
 endef
 
 # List of directories where certificates are stored for unit tests.
-CERT_DIRS := receiver/signalfxreceiver/testdata \
-             receiver/splunkhecreceiver/testdata \
+CERT_DIRS := receiver/splunkhecreceiver/testdata \
              receiver/mongodbatlasreceiver/testdata/alerts/cert \
              receiver/mongodbreceiver/testdata/certs \
              receiver/cloudflarereceiver/testdata/cert
@@ -692,6 +743,27 @@ CERT_DIRS := receiver/signalfxreceiver/testdata \
 .PHONY: certs
 certs:
 	$(foreach dir, $(CERT_DIRS), $(call exec-command, @internal/buildscripts/gen-certs.sh -o $(dir)))
+
+# Extract the relative path of every module listed between "stable-base:" and "contrib-base:" in versions.yaml
+STABLE_MODULES := $(shell sed -n -e '/stable-base:/,/contrib-base:/ s/.*- github.com\/open-telemetry\/opentelemetry-collector-contrib/./p' versions.yaml)
+
+.PHONY: for-all-stable-target
+for-all-stable-target: $(STABLE_MODULES)
+
+# Construct new API state snapshots
+.PHONY: apidiff-build
+apidiff-build:
+	@$(MAKE) --silent for-all-stable-target TARGET="apidiff-build-mod"
+
+# Compare API state snapshots and log differences
+.PHONY: apidiff-compare
+apidiff-compare:
+	@$(MAKE) --silent for-all-stable-target TARGET="apidiff-compare-mod"
+
+# Compare API state snapshots and fail if there are differences
+.PHONY: apidiff-check
+apidiff-check:
+	@$(MAKE) --silent for-all-stable-target TARGET="apidiff-check-mod"
 
 .PHONY: multimod-verify
 multimod-verify:
@@ -716,7 +788,11 @@ crosslink:
 
 .PHONY: actionlint
 actionlint:
-	$(ACTIONLINT) -config-file .github/actionlint.yaml -color $(filter-out $(wildcard .github/workflows/*windows.y*), $(wildcard .github/workflows/*.y*))
+	@if [ -z "$(ACTIONLINT)" ]; then \
+		echo "actionlint failed to build (see errors above); refusing to report success"; \
+		exit 1; \
+	fi
+	$(ACTIONLINT) -config-file .github/actionlint.yaml -color $(wildcard .github/workflows/*.y*)
 
 .PHONY: clean
 clean:
@@ -737,7 +813,9 @@ SCHEMA_DIRS := $(shell find $(CURDIR) -path "*testdata*" -prune -o -path "*inter
 
 .PHONY: generate-schemas
 generate-schemas:
-	@$(foreach dir,$(SCHEMA_DIRS), go run $(SCHEMAGEN_PKG) $(abspath $(dir)) -o $(abspath $(dir));)
+	@for dir in $(abspath $(SCHEMA_DIRS)); do \
+		$(SCHEMAGEN) "$$dir" -o "$$dir"; \
+	done
 
 .PHONY: checks
 checks:

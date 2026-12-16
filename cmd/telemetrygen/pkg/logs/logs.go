@@ -17,7 +17,7 @@ import (
 	apilog "go.opentelemetry.io/otel/log"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
 
@@ -88,6 +88,7 @@ func run(c *Config, expF exporterFunc, logger *zap.Logger) error {
 			batchBuffer:    make([]sdklog.Record, 0),
 			bufferMutex:    sync.Mutex{},
 			batchSize:      c.BatchSize,
+			batchTimeout:   c.EffectiveBatchTimeout(),
 			loadSize:       c.LoadSize,
 			allowFailures:  c.AllowExportFailures,
 		}

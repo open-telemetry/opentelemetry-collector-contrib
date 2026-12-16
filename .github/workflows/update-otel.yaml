@@ -1,6 +1,11 @@
 name: "Update contrib to the latest core source"
 on:
   workflow_dispatch:
+    inputs:
+      compute_versions_locally:
+        description: "Compute core module versions from the local checkout (multimod sync --compute-versions-locally) instead of querying proxy.golang.org"
+        type: boolean
+        default: false
   schedule:
     - cron: "27 8 * * 5" # Run at 08:27 UTC on Fridays.
 
@@ -12,7 +17,7 @@ jobs:
     permissions:
       contents: write # required for pushing changes
       issues: write # required for creating failure issues
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     if: ${{ github.repository_owner == 'open-telemetry' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,7 +35,7 @@ jobs:
       # Workaround for https://github.com/go-git/go-git/issues/2242
       - name: Disable git auto maintenance
         run: git config --global maintenance.auto false
-      - uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: otelbot-token
         with:
           client-id: ${{ vars.OTELBOT_CLIENT_ID }}
@@ -65,7 +70,10 @@ jobs:
           command: |
             exec > >(tee -a log.out) 2>&1
             cd opentelemetry-collector-contrib
-            make update-otel OTEL_STABLE_VERSION=${{ env.LAST_COMMIT }} OTEL_VERSION=${{ env.LAST_COMMIT }}
+            make update-otel OTEL_STABLE_VERSION=${{ env.LAST_COMMIT }} OTEL_VERSION=${{ env.LAST_COMMIT }} MULTIMOD_SYNC_FLAGS="${MULTIMOD_SYNC_FLAGS}"
+        env:
+          # Scheduled runs have no inputs, so they always compute versions locally.
+          MULTIMOD_SYNC_FLAGS: ${{ (github.event_name != 'workflow_dispatch' || inputs.compute_versions_locally) && '--compute-versions-locally' || '' }}
       - name: Push and create PR
         run: |
           exec > >(tee -a log.out) 2>&1

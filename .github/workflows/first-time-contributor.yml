@@ -9,9 +9,10 @@ permissions: read-all
 
 jobs:
   welcome_first_contributor:
+    cache-mode: none
     permissions:
       pull-requests: write # required by the workflow to post the welcome comment
-    uses: open-telemetry/shared-workflows/.github/workflows/first-time-pr.yml@dde3047a8f219c296772c17936b9d02bb7447af5 # v0.12.0
+    uses: open-telemetry/shared-workflows/.github/workflows/first-time-pr.yml@e08215a06572ffdd2d30a22f3a8117f863698371 # v0.28.0
     with:
       label: "first-time contributor"
       custom_message: |

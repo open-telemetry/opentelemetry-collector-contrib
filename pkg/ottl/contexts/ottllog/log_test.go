@@ -11,10 +11,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/cachetest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/ctxlog"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/pathtest"
 )
@@ -612,18 +614,18 @@ func Test_newPathGetSetter(t *testing.T) {
 			cacheGetter := func(*TransformContext) pcommon.Map {
 				return testCache
 			}
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			rLogs, sLogs, log := createTelemetry(tt.bodyType)
 
-			tCtx := NewTransformContextPtr(rLogs, sLogs, log)
+			tCtx := NewTransformContext(rLogs, sLogs, log)
 			defer tCtx.Close()
 			got, err := accessor.Get(t.Context(), tCtx)
 			require.NoError(t, err)
 			assert.Equal(t, tt.orig, got)
 
-			newCtx := NewTransformContextPtr(rLogs, sLogs, log)
+			newCtx := NewTransformContext(rLogs, sLogs, log)
 			defer newCtx.Close()
 			err = accessor.Set(t.Context(), tCtx, tt.newVal)
 			require.NoError(t, err)
@@ -640,7 +642,7 @@ func Test_newPathGetSetter(t *testing.T) {
 
 func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 	rLogs, sLogs, log := createTelemetry("string")
-	ctx := NewTransformContextPtr(rLogs, sLogs, log)
+	ctx := NewTransformContext(rLogs, sLogs, log)
 	defer ctx.Close()
 
 	tests := []struct {
@@ -693,7 +695,7 @@ func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			accessor, err := pathExpressionParser(getCache)(tt.path)
+			accessor, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			got, err := accessor.Get(t.Context(), ctx)
@@ -781,17 +783,17 @@ func Test_InvalidBodyIndexing(t *testing.T) {
 		},
 	}
 
-	accessor, err := pathExpressionParser(getCache)(&path)
+	accessor, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(&path)
 	require.NoError(t, err)
 
 	rLogs, sLogs, log := createTelemetry("string")
 
-	tCtx := NewTransformContextPtr(rLogs, sLogs, log)
+	tCtx := NewTransformContext(rLogs, sLogs, log)
 	defer tCtx.Close()
 	_, err = accessor.Get(t.Context(), tCtx)
 	assert.Error(t, err)
 
-	newCtx := NewTransformContextPtr(rLogs, sLogs, log)
+	newCtx := NewTransformContext(rLogs, sLogs, log)
 	defer newCtx.Close()
 	err = accessor.Set(t.Context(), tCtx, nil)
 	assert.Error(t, err)
@@ -933,4 +935,21 @@ func Test_ParseEnum_False(t *testing.T) {
 			assert.Nil(t, actual)
 		})
 	}
+}
+
+func Test_WithCache(t *testing.T) {
+	cachetest.TestWithCache(t, cachetest.Context[*TransformContext, TransformContextOption]{
+		Name:                 ContextName,
+		PathExpressionParser: pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings()),
+		NewTransformContext: func(options ...TransformContextOption) *TransformContext {
+			return NewTransformContext(plog.NewResourceLogs(), plog.NewScopeLogs(), plog.NewLogRecord(), options...)
+		},
+		WithCache: WithCache,
+		LocalCache: func(tCtx *TransformContext) pcommon.Map {
+			return tCtx.cache
+		},
+		ExternalCache: func(tCtx *TransformContext) *pcommon.Map {
+			return tCtx.externalCache
+		},
+	})
 }

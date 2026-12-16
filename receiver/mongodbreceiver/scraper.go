@@ -5,11 +5,14 @@ package mongodbreceiver // import "github.com/open-telemetry/opentelemetry-colle
 
 import (
 	"context"
+	"crypto/fips140"
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,6 +27,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper/scrapererror"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/mongodbreceiver/internal/metadata"
@@ -37,6 +42,8 @@ var (
 )
 
 const (
+	adminDatabase               = "admin"
+	replSetGetStatusCommand     = "replSetGetStatus"
 	defaultServiceName          = "unknown_service:mongodb"
 	namespaceKey                = "ns"
 	commandKey                  = "command"
@@ -72,14 +79,27 @@ const (
 // generateInstanceID generates a deterministic UUID v5 from server address and port.
 func generateInstanceID(serverAddress string, serverPort int64) string {
 	name := fmt.Sprintf("%s:%d", serverAddress, serverPort)
-	return uuid.NewSHA1(otelNamespaceUUID, []byte(name)).String()
+	// UUID v5 is defined over SHA-1, which FIPS 140-3 does not approve for new uses.
+	// The hash only derives a stable identifier and is not a security function, so it
+	// runs outside strict enforcement (GODEBUG=fips140=only) instead of panicking there.
+	var id uuid.UUID
+	fips140.WithoutEnforcement(func() {
+		id = uuid.NewSHA1(otelNamespaceUUID, []byte(name))
+	})
+	return id.String()
 }
 
 type mongodbScraper struct {
-	logger                *zap.Logger
-	config                *Config
-	client                client
-	secondaryClients      []client
+	logger *zap.Logger
+	config *Config
+	client client
+	// members are the replica set members found at start, each with a client pinned to that node.
+	// When there are any, query samples come only from them, so an election cannot make the main
+	// client, which follows the primary, report a node that a member client already reports.
+	members []*member
+	// discoverMembers is set on the scraper that collects query samples, the only one that uses
+	// member clients.
+	discoverMembers       bool
 	mongoVersion          *version.Version
 	mb                    *metadata.MetricsBuilder
 	lb                    *metadata.LogsBuilder
@@ -93,6 +113,9 @@ type mongodbScraper struct {
 	planCache             *lru.LRU[string, string]
 	lastScrapeTime        time.Time // upper bound of the last successful scrape window; used by both profiler and getLog paths
 	lastTopQueryExecution time.Time
+	// collectorHostName stands in for a loopback server address. It is empty when the host name
+	// could not be determined, in which case the address is reported as the server gave it.
+	collectorHostName string
 }
 
 func newMongodbScraper(settings receiver.Settings, config *Config) *mongodbScraper {
@@ -109,7 +132,19 @@ func newMongodbScraper(settings receiver.Settings, config *Config) *mongodbScrap
 		prevCounts:         make(map[string]int64),
 		prevFlushCount:     0,
 		obfuscator:         newObfuscator(),
+		collectorHostName:  resolveCollectorHostName(settings.Logger),
 	}
+}
+
+// resolveServerAddress reports the network location of the server described by serverStatus, with a
+// loopback address replaced by the collector host's name. Both server.address and the
+// service.instance.id seed are taken from this one result, so they cannot name different machines.
+func (s *mongodbScraper) resolveServerAddress(serverStatus bson.M) (string, int64, error) {
+	address, port, err := serverAddressAndPort(serverStatus)
+	if err != nil {
+		return "", 0, err
+	}
+	return resolveLoopbackHost(address, s.collectorHostName), port, nil
 }
 
 func (s *mongodbScraper) start(ctx context.Context, _ component.Host) error {
@@ -119,34 +154,57 @@ func (s *mongodbScraper) start(ctx context.Context, _ component.Host) error {
 	}
 	s.client = c
 
-	// Skip secondary host discovery if direct connection is enabled
-	if s.config.DirectConnection {
+	if !s.discoverMembers {
+		return nil
+	}
+	if reason := s.config.secondaryDiscoverySkipReason(); reason != "" {
+		s.logger.Info("skipping replica set member discovery, scraping only the configured host",
+			zap.String("reason", reason))
 		return nil
 	}
 
-	secondaries, err := s.findSecondaryHosts(ctx)
+	hosts, err := s.discoverMemberHosts(ctx)
 	if err != nil {
-		s.logger.Warn("failed to find secondary hosts", zap.Error(err))
+		s.logger.Warn("failed to discover replica set members, scraping only the configured host", zap.Error(err))
 		return nil
 	}
 
-	for _, secondary := range secondaries {
-		secondaryConfig := *s.config
-		secondaryConfig.Hosts = []confignet.TCPAddrConfig{
-			{
-				Endpoint: secondary,
-			},
-		}
+	for _, h := range hosts {
+		memberConfig := *s.config
+		memberConfig.Hosts = []confignet.TCPAddrConfig{{Endpoint: h}}
 
-		secondaryClient, err := newClient(ctx, &secondaryConfig, s.logger, true)
+		c, err := newClient(ctx, &memberConfig, s.logger, true)
 		if err != nil {
-			s.logger.Warn("failed to connect to secondary", zap.String("host", secondary), zap.Error(err))
+			s.logger.Warn("failed to connect to replica set member", zap.String("host", h), zap.Error(err))
 			continue
 		}
-		s.secondaryClients = append(s.secondaryClients, secondaryClient)
+		s.members = append(s.members, &member{host: h, client: c})
+		s.logger.Info("scraping discovered replica set member", zap.String("host", h))
 	}
-
 	return nil
+}
+
+// member is a replica set member with a client connected directly to it. The client stays on that
+// node whatever its role, so an election changes nothing about what the member reports.
+type member struct {
+	host    string
+	client  client
+	failing bool
+}
+
+// recordMemberHealth logs when collection from a member starts or stops failing, at warn level when
+// it fails, so the failure is visible without debug logging and without repeating the message on
+// every scrape.
+func (s *mongodbScraper) recordMemberHealth(m *member, err error) {
+	switch {
+	case err != nil && !m.failing:
+		m.failing = true
+		s.logger.Warn("failed to collect from replica set member, its data is missing until it recovers",
+			zap.String("host", m.host), zap.Error(err))
+	case err == nil && m.failing:
+		m.failing = false
+		s.logger.Info("collecting from replica set member again", zap.String("host", m.host))
+	}
 }
 
 func (s *mongodbScraper) shutdown(ctx context.Context) error {
@@ -158,8 +216,8 @@ func (s *mongodbScraper) shutdown(ctx context.Context) error {
 		}
 	}
 
-	for _, client := range s.secondaryClients {
-		if err := client.Disconnect(ctx); err != nil {
+	for _, m := range s.members {
+		if err := m.client.Disconnect(ctx); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -189,45 +247,119 @@ func (s *mongodbScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 	return s.mb.Emit(), errs.Combine()
 }
 
+// memberScrapeTimeout bounds one member's share of a scrape. Members are scraped concurrently and
+// each gets its own deadline, so a member that hangs (for example one being removed from the set)
+// delays only its own data rather than every member's.
+func (s *mongodbScraper) memberScrapeTimeout() time.Duration {
+	timeout := s.config.ControllerConfig.CollectionInterval
+	if s.config.Timeout > 0 && s.config.Timeout < timeout {
+		timeout = s.config.Timeout
+	}
+	if timeout <= 0 {
+		timeout = time.Minute
+	}
+	return timeout
+}
+
+// forEachMember runs fn for every member concurrently, each with its own deadline, and waits for all.
+func (s *mongodbScraper) forEachMember(ctx context.Context, fn func(ctx context.Context, i int, m *member)) {
+	var wg sync.WaitGroup
+	timeout := s.memberScrapeTimeout()
+	for i, m := range s.members {
+		wg.Go(func() {
+			mctx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			fn(mctx, i, m)
+		})
+	}
+	wg.Wait()
+}
+
 func (s *mongodbScraper) scrapeLogs(ctx context.Context) (plog.Logs, error) {
 	now := pcommon.NewTimestampFromTime(time.Now())
 
-	s.scrapeLogsFromClient(ctx, s.client, now)
+	if len(s.members) == 0 {
+		s.scrapeLogsFromClient(ctx, s.client, now)
+		return s.lb.Emit(), nil
+	}
 
-	for _, c := range s.secondaryClients {
-		s.scrapeLogsFromClient(ctx, c, now)
+	// Reading each member's current operations is the slow, network-bound part, so it runs
+	// concurrently; turning them into log records shares the logs builder and stays sequential.
+	snapshots := make([]currentOpSnapshot, len(s.members))
+	s.forEachMember(ctx, func(ctx context.Context, i int, m *member) {
+		snapshots[i] = fetchCurrentOp(ctx, m.client)
+	})
+	for i, m := range s.members {
+		s.recordMemberHealth(m, s.emitCurrentOp(snapshots[i], now))
 	}
 
 	return s.lb.Emit(), nil
 }
 
-func (s *mongodbScraper) scrapeLogsFromClient(ctx context.Context, c client, now pcommon.Timestamp) {
-	serverStatus, err := c.ServerStatus(ctx, "admin")
-	if err != nil {
-		s.logger.Debug("Failed to get server status for logs", zap.Error(err))
-		return
-	}
-
-	serverAddress, serverPort, err := serverAddressAndPort(serverStatus)
-	if err != nil {
-		s.logger.Debug("Failed to extract server address and port for logs", zap.Error(err))
-		return
-	}
-
-	operations, err := c.CurrentOp(ctx)
-	if err != nil {
-		s.logger.Error("Failed to get current operations", zap.Error(err))
-		return
-	}
-
-	s.processCurrentOp(ctx, operations, now)
-
-	rb := s.lb.NewResourceBuilder()
-	setResourceAttributes(rb, serverAddress, serverPort)
-	s.lb.EmitForResource(metadata.WithLogsResource(rb.Emit()))
+// currentOpSnapshot is one node's server status and in-progress operations, read for query samples.
+type currentOpSnapshot struct {
+	serverStatus bson.M
+	operations   []bson.M
+	// statusErr and opErr record which of the two reads failed, so each is logged at the level the
+	// receiver has always used for it.
+	statusErr error
+	opErr     error
 }
 
-func (s *mongodbScraper) processCurrentOp(ctx context.Context, operations []bson.M, now pcommon.Timestamp) {
+func fetchCurrentOp(ctx context.Context, c client) currentOpSnapshot {
+	serverStatus, err := c.ServerStatus(ctx, "admin")
+	if err != nil {
+		return currentOpSnapshot{statusErr: err}
+	}
+	operations, err := c.CurrentOp(ctx)
+	if err != nil {
+		return currentOpSnapshot{opErr: err}
+	}
+	return currentOpSnapshot{serverStatus: serverStatus, operations: operations}
+}
+
+// scrapeLogsFromClient collects query samples from the node the main client is connected to and logs
+// any failure itself: that node has no member health tracking, so a failure that is only returned
+// would never be seen.
+func (s *mongodbScraper) scrapeLogsFromClient(ctx context.Context, c client, now pcommon.Timestamp) {
+	snap := fetchCurrentOp(ctx, c)
+	switch {
+	case snap.statusErr != nil:
+		s.logger.Debug("Failed to get server status for logs", zap.Error(snap.statusErr))
+		return
+	case snap.opErr != nil:
+		s.logger.Error("Failed to get current operations", zap.Error(snap.opErr))
+		return
+	}
+	if err := s.emitCurrentOp(snap, now); err != nil {
+		s.logger.Debug("Failed to extract server address and port for logs", zap.Error(err))
+	}
+}
+
+// emitCurrentOp turns a snapshot into query sample log records. It returns the snapshot's error, or
+// the error resolving the node's address, without logging it; callers decide how to report it.
+func (s *mongodbScraper) emitCurrentOp(snap currentOpSnapshot, now pcommon.Timestamp) error {
+	if snap.statusErr != nil {
+		return fmt.Errorf("failed to get server status: %w", snap.statusErr)
+	}
+	if snap.opErr != nil {
+		return fmt.Errorf("failed to get current operations: %w", snap.opErr)
+	}
+
+	serverAddress, serverPort, err := s.resolveServerAddress(snap.serverStatus)
+	if err != nil {
+		return fmt.Errorf("failed to extract server address and port: %w", err)
+	}
+
+	s.processCurrentOp(snap.operations, now)
+
+	rb := s.lb.NewResourceBuilder()
+	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion)
+	s.lb.EmitForResource(metadata.WithLogsResource(rb.Emit()))
+	return nil
+}
+
+func (s *mongodbScraper) processCurrentOp(operations []bson.M, now pcommon.Timestamp) {
 	emitted := uint64(0)
 	for _, op := range operations {
 		if emitted >= s.config.QuerySampleCollection.MaxRowsPerQuery {
@@ -239,6 +371,10 @@ func (s *mongodbScraper) processCurrentOp(ctx context.Context, operations []bson
 		namespace := getValue[string](op, namespaceKey)
 		databaseName := getDBFromNamespace(namespace)
 		command := getValue[bson.D](op, commandKey)
+		recordCtx := context.Background()
+		if comment, ok := lookup(command, commentKey); ok {
+			recordCtx = contextWithTraceContextComment(comment)
+		}
 		opType := getValue[string](op, opKey)
 		queryTruncated, commandComment, operationName := extractCommandMetadata(command, opType)
 		preparedReadConflictCount := getInt64Value(op, prepareReadConflictsKey)
@@ -291,7 +427,7 @@ func (s *mongodbScraper) processCurrentOp(ctx context.Context, operations []bson
 		}
 
 		s.lb.RecordDbServerQuerySampleEvent(
-			ctx,
+			recordCtx,
 			now,
 			clientAddress,
 			clientPort,
@@ -327,6 +463,42 @@ func (s *mongodbScraper) processCurrentOp(ctx context.Context, operations []bson
 		emitted++
 	}
 	s.logger.Debug("Processed MongoDB current operations", zap.Int("total_operations", len(operations)))
+}
+
+// contextWithTraceContextComment extracts propagated context from the top-level
+// string fields in a document-valued MongoDB comment. Query samples must not
+// inherit the collector's scrape span when no application context is present.
+func contextWithTraceContextComment(comment any) context.Context {
+	carrier := make(propagation.MapCarrier)
+	add := func(key string, value any) {
+		if key == "originalComment" {
+			return
+		}
+		if str, ok := value.(string); ok {
+			carrier.Set(key, str)
+		}
+	}
+	switch value := comment.(type) {
+	case bson.D:
+		for _, elem := range value {
+			add(elem.Key, elem.Value)
+		}
+	case bson.M:
+		for key, val := range value {
+			add(key, val)
+		}
+	case map[string]any:
+		for key, val := range value {
+			add(key, val)
+		}
+	default:
+		return context.Background()
+	}
+	ctx := (propagation.TraceContext{}).Extract(context.Background(), carrier)
+	if !trace.SpanContextFromContext(ctx).IsValid() {
+		return context.Background()
+	}
+	return ctx
 }
 
 func extractOperationID(op bson.M) string {
@@ -392,14 +564,27 @@ func extractCommandMetadata(command bson.D, opType string) (bool, []any, string)
 		case commentKey:
 			if values, ok := elem.Value.(bson.A); ok {
 				for _, value := range values {
-					comments = append(comments, stringifyCommandComment(value))
+					if comment, ok := applicationCommandComment(value); ok {
+						comments = append(comments, stringifyCommandComment(comment))
+					}
 				}
-			} else {
-				comments = append(comments, stringifyCommandComment(elem.Value))
+			} else if comment, ok := applicationCommandComment(elem.Value); ok {
+				comments = append(comments, stringifyCommandComment(comment))
 			}
 		}
 	}
 	return truncated, comments, operationName
+}
+
+// applicationCommandComment removes propagation fields from a document-valued
+// comment when it contains a valid traceparent. In that case, only the
+// application's original comment is reported, if present.
+func applicationCommandComment(value any) (any, bool) {
+	if !trace.SpanContextFromContext(contextWithTraceContextComment(value)).IsValid() {
+		return value, true
+	}
+	originalComment, ok := lookup(value, "originalComment")
+	return originalComment, ok && originalComment != nil
 }
 
 func stringifyCommandComment(value any) string {
@@ -535,12 +720,15 @@ func clientAddressAndPort(clientAddr string) (string, int64) {
 	return host, parsedPort
 }
 
-func setResourceAttributes(rb *metadata.ResourceBuilder, serverAddress string, serverPort int64) {
+func setResourceAttributes(rb *metadata.ResourceBuilder, serverAddress string, serverPort int64, mongoVersion *version.Version) {
 	rb.SetServerAddress(serverAddress)
 	rb.SetServerPort(serverPort)
 	rb.SetServiceInstanceID(generateInstanceID(serverAddress, serverPort))
 	rb.SetServiceName(defaultServiceName)
 	rb.SetServiceNamespace("")
+	if mongoVersion != nil && !mongoVersion.Equal(unknownVersion()) {
+		rb.SetDbSystemVersion(mongoVersion.String())
+	}
 }
 
 func (s *mongodbScraper) collectMetrics(ctx context.Context, errs *scrapererror.ScrapeErrors) {
@@ -555,7 +743,7 @@ func (s *mongodbScraper) collectMetrics(ctx context.Context, errs *scrapererror.
 		errs.Add(fmt.Errorf("failed to fetch server status: %w", sErr))
 		return
 	}
-	serverAddress, serverPort, aErr := serverAddressAndPort(serverStatus)
+	serverAddress, serverPort, aErr := s.resolveServerAddress(serverStatus)
 	if aErr != nil {
 		errs.Add(fmt.Errorf("failed to fetch server address and port: %w", aErr))
 		return
@@ -566,6 +754,7 @@ func (s *mongodbScraper) collectMetrics(ctx context.Context, errs *scrapererror.
 	s.mb.RecordMongodbDatabaseCountDataPoint(now, int64(len(dbNames)))
 	s.recordAdminStats(now, serverStatus, errs)
 	s.collectTopStats(ctx, now, errs)
+	s.collectReplicaSetMetrics(ctx, now, errs)
 
 	// Collect metrics for each database
 	for _, dbName := range dbNames {
@@ -583,7 +772,7 @@ func (s *mongodbScraper) collectMetrics(ctx context.Context, errs *scrapererror.
 
 	// Emit single resource for the server
 	rb := s.mb.NewResourceBuilder()
-	setResourceAttributes(rb, serverAddress, serverPort)
+	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion)
 	s.mb.EmitForResource(metadata.WithResource(rb.Emit()))
 }
 
@@ -603,13 +792,165 @@ func (s *mongodbScraper) collectDatabase(ctx context.Context, now pcommon.Timest
 	s.recordNormalServerStats(now, serverStatus, databaseName, errs)
 }
 
+// bsonObjectTooLargeCode is the MongoDB error code for a reply bigger than 16 MB.
+const bsonObjectTooLargeCode = 10334
+
 func (s *mongodbScraper) collectTopStats(ctx context.Context, now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	if !s.config.MetricsBuilderConfig.Metrics.MongodbOperationTime.Enabled {
+		return
+	}
 	topStats, err := s.client.TopStats(ctx)
 	if err != nil {
+		var srvErr mongo.ServerError
+		if errors.As(err, &srvErr) && srvErr.HasErrorCode(bsonObjectTooLargeCode) {
+			s.logger.Warn("top response is larger than 16MB so mongodb.operation.time cannot be collected, disable the mongodb.operation.time metric to stop this warning", zap.Error(err))
+			return
+		}
 		errs.AddPartial(1, fmt.Errorf("failed to fetch top stats metrics: %w", err))
 		return
 	}
 	s.recordOperationTime(now, topStats, errs)
+}
+
+// replicationUnavailableCodes are the server error codes returned when the deployment does not
+// expose replica set state: a standalone mongod, a mongos router, or a member whose replica set has
+// not been initiated. Unauthorized is deliberately absent: it means the configured user lacks a
+// privilege it can be granted, so it is reported rather than skipped.
+var replicationUnavailableCodes = []int{
+	26, // NamespaceNotFound
+	59, // CommandNotFound
+	76, // NoReplicationEnabled
+	94, // NotYetInitialized
+}
+
+func isReplicationUnavailable(err error) bool {
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return true
+	}
+	var srvErr mongo.ServerError
+	if !errors.As(err, &srvErr) {
+		return false
+	}
+	return slices.ContainsFunc(replicationUnavailableCodes, srvErr.HasErrorCode)
+}
+
+// reportReplicationError records err as a partial scrape failure, unless it only means the
+// deployment does not expose replica set state, in which case the metrics are skipped.
+func (s *mongodbScraper) reportReplicationError(err error, message string, failed int, errs *scrapererror.ScrapeErrors) {
+	if isReplicationUnavailable(err) {
+		s.logger.Debug(message, zap.Error(err))
+		return
+	}
+	errs.AddPartial(failed, fmt.Errorf("%s: %w", message, err))
+}
+
+// countEnabled returns how many of the given metric enabled flags are set, which is the number of
+// metrics a failed server read leaves unrecorded.
+func countEnabled(enabled ...bool) int {
+	count := 0
+	for _, e := range enabled {
+		if e {
+			count++
+		}
+	}
+	return count
+}
+
+func (s *mongodbScraper) collectReplicaSetMetrics(ctx context.Context, now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	metrics := s.config.MetricsBuilderConfig.Metrics
+
+	if metrics.MongodbOplogUsage.Enabled || metrics.MongodbOplogLimit.Enabled {
+		s.collectOplogStats(ctx, now, errs)
+	}
+
+	var oplogWindow float64
+	var hasOplogWindow bool
+	if metrics.MongodbOplogWindow.Enabled || metrics.MongodbReplicaSetHeadroom.Enabled {
+		oplogWindow, hasOplogWindow = s.collectOplogWindow(ctx, now, errs)
+	}
+
+	if metrics.MongodbReplicaSetHeadroom.Enabled || metrics.MongodbReplicaSetLag.Enabled ||
+		metrics.MongodbReplicaSetMemberCount.Enabled || metrics.MongodbReplicaStatus.Enabled {
+		s.collectReplicaSetStatus(ctx, now, oplogWindow, hasOplogWindow, errs)
+	}
+}
+
+func (s *mongodbScraper) collectOplogStats(ctx context.Context, now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	metrics := s.config.MetricsBuilderConfig.Metrics
+	oplogStats, err := s.client.OplogStats(ctx)
+	if err != nil {
+		s.reportReplicationError(err, "failed to fetch oplog stats metrics", countEnabled(metrics.MongodbOplogUsage.Enabled, metrics.MongodbOplogLimit.Enabled), errs)
+		return
+	}
+
+	if metrics.MongodbOplogUsage.Enabled {
+		s.recordOplogUsage(now, oplogStats, errs)
+	}
+
+	if metrics.MongodbOplogLimit.Enabled {
+		s.recordOplogLimit(now, oplogStats, errs)
+	}
+}
+
+// collectOplogWindow returns the time span the oplog covers, which mongodb.replica_set.headroom
+// is measured against. A failure here is counted against both metrics, since neither can be
+// recorded without it.
+func (s *mongodbScraper) collectOplogWindow(ctx context.Context, now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) (float64, bool) {
+	metrics := s.config.MetricsBuilderConfig.Metrics
+	oldest, newest, err := s.client.OplogBounds(ctx)
+	if err != nil {
+		s.reportReplicationError(err, "failed to fetch oplog window and replica set headroom metrics",
+			countEnabled(metrics.MongodbOplogWindow.Enabled, metrics.MongodbReplicaSetHeadroom.Enabled), errs)
+		return 0, false
+	}
+
+	if metrics.MongodbOplogWindow.Enabled {
+		s.recordOplogWindow(now, oldest, newest)
+	}
+	return oplogWindowSeconds(oldest, newest), true
+}
+
+func (s *mongodbScraper) collectReplicaSetStatus(ctx context.Context, now pcommon.Timestamp, oplogWindow float64, hasOplogWindow bool, errs *scrapererror.ScrapeErrors) {
+	metrics := s.config.MetricsBuilderConfig.Metrics
+	// Headroom is left out when the oplog window is missing, as collectOplogWindow already counted it.
+	failed := countEnabled(metrics.MongodbReplicaSetMemberCount.Enabled, metrics.MongodbReplicaStatus.Enabled,
+		metrics.MongodbReplicaSetLag.Enabled, metrics.MongodbReplicaSetHeadroom.Enabled && hasOplogWindow)
+
+	status, err := s.client.RunCommand(ctx, adminDatabase, bson.M{replSetGetStatusCommand: 1})
+	if err != nil {
+		s.reportReplicationError(err, "failed to fetch replica set status metrics", failed, errs)
+		return
+	}
+
+	members, ok := status[replicaSetMembersKey].(bson.A)
+	if !ok {
+		errs.AddPartial(failed, fmt.Errorf("failed to fetch replica set members: expected %T, got %T", bson.A{}, status[replicaSetMembersKey]))
+		return
+	}
+
+	if s.config.MetricsBuilderConfig.Metrics.MongodbReplicaSetMemberCount.Enabled {
+		s.recordReplicaSetMemberCount(now, members)
+	}
+
+	if s.config.MetricsBuilderConfig.Metrics.MongodbReplicaStatus.Enabled {
+		s.recordReplicaStatus(now, members, errs)
+	}
+
+	// Lag and headroom are only reported by the primary. A secondary sees the other members
+	// through heartbeats, so its view of their progress trails the primary's.
+	self, ok := replicaSetSelf(members)
+	if !ok || replicaSetMemberStates[getInt64Value(self, replicaSetMemberStateKey)] != metadata.AttributeMongodbReplicaStatePrimary {
+		return
+	}
+	lags := replicaSetLags(members)
+
+	if s.config.MetricsBuilderConfig.Metrics.MongodbReplicaSetLag.Enabled {
+		s.recordReplicaSetLag(now, lags)
+	}
+
+	if hasOplogWindow && s.config.MetricsBuilderConfig.Metrics.MongodbReplicaSetHeadroom.Enabled {
+		s.recordReplicaSetHeadroom(now, lags, oplogWindow)
+	}
 }
 
 func (s *mongodbScraper) collectIndexStats(ctx context.Context, now pcommon.Timestamp, databaseName, collectionName string, errs *scrapererror.ScrapeErrors) {
@@ -708,6 +1049,18 @@ func (s *mongodbScraper) recordAdminStats(now pcommon.Timestamp, document bson.M
 		s.recordGlobalLockTime(now, document, errs)
 	}
 
+	if s.config.MetricsBuilderConfig.Metrics.MongodbAssertCount.Enabled {
+		s.recordAsserts(now, document, errs)
+	}
+
+	if s.config.MetricsBuilderConfig.Metrics.MongodbGlobalLockQueueCount.Enabled {
+		s.recordGlobalLockQueue(now, document, errs)
+	}
+
+	if s.config.MetricsBuilderConfig.Metrics.MongodbWriteConcernWaitTime.Enabled {
+		s.recordWriteConcernWaitTime(now, document, errs)
+	}
+
 	if s.config.MetricsBuilderConfig.Metrics.MongodbNetworkRequestCount.Enabled {
 		s.recordNetworkCount(now, document, errs)
 	}
@@ -722,6 +1075,10 @@ func (s *mongodbScraper) recordAdminStats(now pcommon.Timestamp, document bson.M
 
 	if s.config.MetricsBuilderConfig.Metrics.MongodbOperationLatencyTime.Enabled {
 		s.recordLatencyTime(now, document, errs)
+	}
+
+	if s.config.MetricsBuilderConfig.Metrics.MongodbOperationLatencyCount.Enabled {
+		s.recordLatencyCount(now, document, errs)
 	}
 
 	if s.config.MetricsBuilderConfig.Metrics.MongodbUptime.Enabled {
@@ -768,6 +1125,22 @@ func (s *mongodbScraper) recordAdminStats(now pcommon.Timestamp, document bson.M
 		s.recordWTConcurrentTransactionsOut(now, document, errs)
 	}
 
+	if s.config.MetricsBuilderConfig.Metrics.MongodbQueryExecutorIndexKeyScannedCount.Enabled {
+		s.recordQueryExecutorIndexKeysScanned(now, document, errs)
+	}
+
+	if s.config.MetricsBuilderConfig.Metrics.MongodbQueryExecutorDocumentScannedCount.Enabled {
+		s.recordQueryExecutorDocumentsScanned(now, document, errs)
+	}
+
+	if s.config.MetricsBuilderConfig.Metrics.MongodbQueryExecutorCollectionScanCount.Enabled {
+		s.recordQueryExecutorCollectionScans(now, document, errs)
+	}
+
+	if s.config.MetricsBuilderConfig.Metrics.MongodbQueryExecutorCollectionScanNonTailableCount.Enabled {
+		s.recordQueryExecutorNonTailableCollectionScans(now, document, errs)
+	}
+
 	if s.config.MetricsBuilderConfig.Metrics.MongodbPageFaults.Enabled {
 		s.recordPageFaults(now, document, errs)
 	}
@@ -777,63 +1150,61 @@ func (s *mongodbScraper) recordIndexStats(now pcommon.Timestamp, indexStats []bs
 	s.recordIndexAccess(now, indexStats, databaseName, collectionName, errs)
 }
 
-func serverAddressAndPort(serverStatus bson.M) (string, int64, error) {
-	host, ok := serverStatus["host"].(string)
-	if !ok {
-		return "", 0, errors.New("host field not found in server status")
+// discoverMemberHosts runs findMemberHosts within the configured timeout, so a deployment with no
+// reachable primary delays start by at most timeout rather than the driver's server selection default.
+func (s *mongodbScraper) discoverMemberHosts(ctx context.Context) ([]string, error) {
+	if s.config.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.config.Timeout)
+		defer cancel()
 	}
-	hostParts := strings.Split(host, ":")
-	switch len(hostParts) {
-	case 1:
-		return hostParts[0], defaultMongoDBPort, nil
-	case 2:
-		port, err := strconv.ParseInt(hostParts[1], 10, 64)
-		if err != nil {
-			return "", 0, fmt.Errorf("failed to parse port: %w", err)
-		}
-		return hostParts[0], port, nil
-	default:
-		return "", 0, fmt.Errorf("unexpected host format: %s", host)
-	}
+	return s.findMemberHosts(ctx)
 }
 
-func (s *mongodbScraper) findSecondaryHosts(ctx context.Context) ([]string, error) {
-	result, err := s.client.RunCommand(ctx, "admin", bson.M{"replSetGetStatus": 1})
+// errNoReplicaSetConfig is returned when a node reports a replica set name but no usable member
+// list, which MongoDB does for a member removed from the set or not yet initiated.
+var errNoReplicaSetConfig = errors.New("node reports a replica set but no usable member list")
+
+// findMemberHosts returns every data-bearing member of the replica set, including the node the
+// main client is connected to, as hello reports them. hello is used rather than replSetGetStatus
+// because it reports members under the replica set horizon that matches the name the client
+// connected with, which is how a deployment behind a private endpoint or other address translation
+// makes its members reachable; replSetGetStatus always reports the internal names. Arbiters hold no
+// data and hidden members are not advertised, so neither is returned. A standalone server or a
+// mongos reports no set name and has no members to discover.
+func (s *mongodbScraper) findMemberHosts(ctx context.Context) ([]string, error) {
+	result, err := s.client.RunCommand(ctx, adminDatabase, bson.M{"hello": 1})
 	if err != nil {
-		s.logger.Error("Failed to get replica set status", zap.Error(err))
-		return nil, fmt.Errorf("failed to get replica set status: %w", err)
+		return nil, fmt.Errorf("failed to run hello: %w", err)
+	}
+	if _, ok := result["setName"]; !ok {
+		return nil, nil
 	}
 
-	members, ok := result["members"].(bson.A)
-	if !ok {
-		return nil, fmt.Errorf("invalid members format: expected type primitive.A but got %T, value: %v", result["members"], result["members"])
+	self, _ := result["me"].(string)
+	electable, ok := result["hosts"].(bson.A)
+	if self == "" || !ok || len(electable) == 0 {
+		return nil, errNoReplicaSetConfig
 	}
 
 	var hosts []string
-	for _, member := range members {
-		m, ok := member.(bson.M)
-		if !ok {
-			continue
+	seen := map[string]struct{}{}
+	add := func(host string) {
+		key := strings.ToLower(host)
+		if _, dup := seen[key]; host == "" || dup {
+			return
 		}
-
-		state, ok := m["stateStr"].(string)
-		if !ok {
-			continue
-		}
-
-		name, ok := m["name"].(string)
-		if !ok {
-			continue
-		}
-
-		// Only add actual secondaries, not arbiters or other states
-		if state == "SECONDARY" {
-			s.logger.Debug("Found secondary",
-				zap.String("host", name),
-				zap.String("state", state))
-			hosts = append(hosts, name)
+		seen[key] = struct{}{}
+		s.logger.Debug("Found replica set member", zap.String("host", host))
+		hosts = append(hosts, host)
+	}
+	add(self)
+	for _, key := range []string{"hosts", "passives"} {
+		list, _ := result[key].(bson.A)
+		for _, v := range list {
+			host, _ := v.(string)
+			add(host)
 		}
 	}
-
 	return hosts, nil
 }

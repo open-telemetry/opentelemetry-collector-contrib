@@ -4,18 +4,22 @@
 package filterprocessor // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor"
 
 import (
+	"fmt"
 	"maps"
 	"slices"
+
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottldatapoint"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottllog"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlmetric"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlprofile"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlresource"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/metadata"
 )
 
 func DefaultResourceFunctions() []ottl.Factory[*ottlresource.TransformContext] {
@@ -26,54 +30,20 @@ func DefaultLogFunctions() []ottl.Factory[*ottllog.TransformContext] {
 	return slices.Collect(maps.Values(defaultLogFunctionsMap()))
 }
 
-// Deprecated: [v0.152.0] use DefaultLogFunctions.
-func DefaultLogFunctionsNew() []ottl.Factory[*ottllog.TransformContext] {
-	return DefaultLogFunctions()
-}
-
 func DefaultMetricFunctions() []ottl.Factory[*ottlmetric.TransformContext] {
 	return slices.Collect(maps.Values(defaultMetricFunctionsMap()))
-}
-
-// Deprecated: [v0.152.0] use DefaultMetricFunctions.
-func DefaultMetricFunctionsNew() []ottl.Factory[*ottlmetric.TransformContext] {
-	return DefaultMetricFunctions()
 }
 
 func DefaultDataPointFunctions() []ottl.Factory[*ottldatapoint.TransformContext] {
 	return slices.Collect(maps.Values(defaultDataPointFunctionsMap()))
 }
 
-// Deprecated: [v0.152.0] use DefaultDataPointFunctions.
-func DefaultDataPointFunctionsNew() []ottl.Factory[*ottldatapoint.TransformContext] {
-	return DefaultDataPointFunctions()
-}
-
 func DefaultSpanFunctions() []ottl.Factory[*ottlspan.TransformContext] {
 	return slices.Collect(maps.Values(defaultSpanFunctionsMap()))
 }
 
-// Deprecated: [v0.152.0] use DefaultSpanFunctions.
-func DefaultSpanFunctionsNew() []ottl.Factory[*ottlspan.TransformContext] {
-	return DefaultSpanFunctions()
-}
-
 func DefaultSpanEventFunctions() []ottl.Factory[*ottlspanevent.TransformContext] {
 	return slices.Collect(maps.Values(defaultSpanEventFunctionsMap()))
-}
-
-// Deprecated: [v0.152.0] use DefaultSpanEventFunctions.
-func DefaultSpanEventFunctionsNew() []ottl.Factory[*ottlspanevent.TransformContext] {
-	return DefaultSpanEventFunctions()
-}
-
-func DefaultProfileFunctions() []ottl.Factory[*ottlprofile.TransformContext] {
-	return slices.Collect(maps.Values(defaultProfileFunctionsMap()))
-}
-
-// Deprecated: [v0.152.0] use DefaultProfileFunctions.
-func DefaultProfileFunctionsNew() []ottl.Factory[*ottlprofile.TransformContext] {
-	return DefaultProfileFunctions()
 }
 
 func defaultResourceFunctionsMap() map[string]ottl.Factory[*ottlresource.TransformContext] {
@@ -104,9 +74,18 @@ func defaultProfileFunctionsMap() map[string]ottl.Factory[*ottlprofile.Transform
 	return filterottl.StandardProfileFuncs()
 }
 
-func mergeFunctionsToMap[K any](functionMap map[string]ottl.Factory[K], functions []ottl.Factory[K]) map[string]ottl.Factory[K] {
-	for _, f := range functions {
-		functionMap[f.Name()] = f
-	}
-	return functionMap
+// newExperimentalFactory rejects f unless the processor.filter.enableExperimentalFunctions feature gate is enabled.
+// New filter processor functions must be wrapped with it when they are added to a default functions map.
+func newExperimentalFactory[K any](f ottl.Factory[K]) ottl.Factory[K] {
+	return ottl.NewFactory(f.Name(), f.CreateDefaultArguments(), func(fCtx ottl.FunctionContext, args ottl.Arguments) (ottl.ExprFunc[K], error) {
+		gate := metadata.ProcessorFilterEnableExperimentalFunctionsFeatureGate
+		if !gate.IsEnabled() {
+			return nil, fmt.Errorf("function %q is experimental and requires the `%s` feature gate to be enabled", f.Name(), gate.ID())
+		}
+		fCtx.Set.Logger.Warn(
+			"filter processor configuration uses an experimental function that is not covered by stability guarantees; its name, arguments, and behavior may change or be removed",
+			zap.String("function", f.Name()),
+		)
+		return f.CreateFunction(fCtx, args)
+	})
 }

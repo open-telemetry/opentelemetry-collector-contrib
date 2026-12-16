@@ -17,8 +17,8 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/expr"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/filter/filterottl"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlprofile"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlresource"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor/internal/condition"
 )
 
@@ -48,7 +48,7 @@ func newFilterProfilesProcessor(set processor.Settings, cfg *Config) (*filterPro
 		}
 		var errs error
 		for _, cs := range cfg.ProfileConditions {
-			consumer, parseErr := pc.ParseContextConditions(cs)
+			consumer, parseErr := pc.ParseContextConditions(cs.toCondition())
 			errs = multierr.Append(errs, parseErr)
 			fpp.consumers = append(fpp.consumers, consumer)
 		}
@@ -57,6 +57,15 @@ func newFilterProfilesProcessor(set processor.Settings, cfg *Config) (*filterPro
 		}
 		return fpp, nil
 	}
+
+	var deprecatedKeys []string
+	if cfg.Profiles.ResourceConditions != nil {
+		deprecatedKeys = append(deprecatedKeys, "profiles.resource")
+	}
+	if cfg.Profiles.ProfileConditions != nil {
+		deprecatedKeys = append(deprecatedKeys, "profiles.profile")
+	}
+	warnDeprecatedConditions(set.Logger, "profile_conditions", deprecatedKeys)
 
 	if cfg.Profiles.ResourceConditions != nil {
 		fpp.skipResourceExpr, err = filterottl.NewBoolExprForResource(cfg.Profiles.ResourceConditions, cfg.resourceFunctions, cfg.ErrorMode, set.TelemetrySettings)
@@ -110,7 +119,7 @@ func (fpp *filterProfileProcessor) processSkipExpression(ctx context.Context, pd
 	pd.ResourceProfiles().RemoveIf(func(rp pprofile.ResourceProfiles) bool {
 		resource := rp.Resource()
 		if fpp.skipResourceExpr != nil {
-			tCtx := ottlresource.NewTransformContextPtr(resource, rp)
+			tCtx := ottlresource.NewTransformContext(resource, rp)
 			skip, err := fpp.skipResourceExpr.Eval(ctx, tCtx)
 			tCtx.Close()
 			if err != nil {
@@ -126,7 +135,7 @@ func (fpp *filterProfileProcessor) processSkipExpression(ctx context.Context, pd
 		}
 		rp.ScopeProfiles().RemoveIf(func(sp pprofile.ScopeProfiles) bool {
 			sp.Profiles().RemoveIf(func(profile pprofile.Profile) bool {
-				tCtx := ottlprofile.NewTransformContextPtr(rp, sp, profile, dic)
+				tCtx := ottlprofile.NewTransformContext(rp, sp, profile, dic)
 				defer tCtx.Close()
 				skip, err := fpp.skipProfileExpr.Eval(ctx, tCtx)
 				if err != nil {

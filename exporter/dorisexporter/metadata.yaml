@@ -8,4 +8,12 @@ status:
     alpha: [traces, metrics, logs]
   distributions: [contrib]
   codeowners:
-    active: [atoulme, joker-star-l]
+    active: [joker-star-l]
+    emeritus: [atoulme]
+
+sending_queue:
+  support: has_overrides
+  overrides:
+    enabled: true
+    batch:
+      enabled: true

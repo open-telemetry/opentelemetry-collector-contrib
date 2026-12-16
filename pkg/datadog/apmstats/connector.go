@@ -49,6 +49,9 @@ type traceToMetricConnector struct {
 	// peerTagKeys are peer tag keys to group APM stats
 	peerTagKeys []string
 
+	// primaryTagKeys are span-derived primary tag keys to group APM stats
+	primaryTagKeys []string
+
 	// translator specifies the translator used to transform APM Stats Payloads
 	// from the agent to OTLP Metrics.
 	// We use the deprecated Translator type because it's the only one that provides
@@ -104,6 +107,7 @@ func newTraceToMetricConnector(set component.TelemetrySettings, cfg component.Co
 		tcfg:            tcfg,
 		ctagKeys:        cfg.(*datadogconfig.ConnectorComponentConfig).Traces.ResourceAttributesAsContainerTags,
 		peerTagKeys:     tcfg.ConfiguredPeerTags(),
+		primaryTagKeys:  tcfg.ConfiguredSpanDerivedPrimaryTagKeys(),
 		concentrator:    concentrator,
 		statsout:        statsout,
 		metricsConsumer: metricsConsumer,
@@ -197,7 +201,7 @@ func (*traceToMetricConnector) Capabilities() consumer.Capabilities {
 }
 
 func (c *traceToMetricConnector) ConsumeTraces(_ context.Context, traces ptrace.Traces) error {
-	inputs := otelstats.OTLPTracesToConcentratorInputsWithObfuscation(traces, c.tcfg, c.ctagKeys, c.peerTagKeys, c.obfuscator)
+	inputs := otelstats.OTLPTracesToConcentratorInputsWithObfuscation(traces, c.tcfg, c.ctagKeys, c.peerTagKeys, c.primaryTagKeys, c.obfuscator)
 	for _, input := range inputs {
 		c.concentrator.Add(input)
 	}
@@ -218,6 +222,10 @@ func (c *traceToMetricConnector) run(ctx context.Context) {
 			var err error
 
 			c.logger.Debug("Received stats payload", zap.Any("stats", stats))
+
+			// Invalid UTF-8 in any span-derived field would make marshaling of the
+			// entire payload fail, dropping stats for all services.
+			sanitizeUTF8(stats.ProtoReflect())
 
 			mx, err = c.translator.StatsToMetrics(stats)
 			if err != nil {

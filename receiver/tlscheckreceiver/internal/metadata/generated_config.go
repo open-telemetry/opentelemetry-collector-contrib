@@ -6,16 +6,17 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // TlscheckTimeLeftMetricAttributeKey specifies the key of an attribute for the tlscheck.time_left metric.
 type TlscheckTimeLeftMetricAttributeKey string
 
 const (
-	TlscheckTimeLeftMetricAttributeKeyTlscheckX509Issuer TlscheckTimeLeftMetricAttributeKey = "tlscheck.x509.issuer"
-	TlscheckTimeLeftMetricAttributeKeyTlscheckX509Cn     TlscheckTimeLeftMetricAttributeKey = "tlscheck.x509.cn"
-	TlscheckTimeLeftMetricAttributeKeyTlscheckX509San    TlscheckTimeLeftMetricAttributeKey = "tlscheck.x509.san"
+	TlscheckTimeLeftMetricAttributeKeyTlscheckX509Issuer      TlscheckTimeLeftMetricAttributeKey = "tlscheck.x509.issuer"
+	TlscheckTimeLeftMetricAttributeKeyTlscheckX509Cn          TlscheckTimeLeftMetricAttributeKey = "tlscheck.x509.cn"
+	TlscheckTimeLeftMetricAttributeKeyTlscheckX509San         TlscheckTimeLeftMetricAttributeKey = "tlscheck.x509.san"
+	TlscheckTimeLeftMetricAttributeKeyTlscheckX509Fingerprint TlscheckTimeLeftMetricAttributeKey = "tlscheck.x509.fingerprint"
 )
 
 // TlscheckTimeLeftMetricConfig provides config for the tlscheck.time_left metric.
@@ -44,9 +45,9 @@ func (ms *TlscheckTimeLeftMetricConfig) Unmarshal(parser *confmap.Conf) error {
 func (ms *TlscheckTimeLeftMetricConfig) Validate() error {
 	for _, val := range ms.EnabledAttributes {
 		switch val {
-		case TlscheckTimeLeftMetricAttributeKeyTlscheckX509Issuer, TlscheckTimeLeftMetricAttributeKeyTlscheckX509Cn, TlscheckTimeLeftMetricAttributeKeyTlscheckX509San:
+		case TlscheckTimeLeftMetricAttributeKeyTlscheckX509Issuer, TlscheckTimeLeftMetricAttributeKeyTlscheckX509Cn, TlscheckTimeLeftMetricAttributeKeyTlscheckX509San, TlscheckTimeLeftMetricAttributeKeyTlscheckX509Fingerprint:
 		default:
-			return fmt.Errorf("metric tlscheck.time_left doesn't have an attribute %v, valid attributes: [tlscheck.x509.issuer, tlscheck.x509.cn, tlscheck.x509.san]", val)
+			return fmt.Errorf("metric tlscheck.time_left doesn't have an attribute %v, valid attributes: [tlscheck.x509.issuer, tlscheck.x509.cn, tlscheck.x509.san, tlscheck.x509.fingerprint]", val)
 		}
 	}
 
@@ -79,11 +80,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }
@@ -124,9 +125,4 @@ func NewDefaultMetricsBuilderConfig() MetricsBuilderConfig {
 		Metrics:            DefaultMetricsConfig(),
 		ResourceAttributes: DefaultResourceAttributesConfig(),
 	}
-}
-
-// Deprecated: Use NewDefaultMetricsBuilderConfig.
-func DefaultMetricsBuilderConfig() MetricsBuilderConfig {
-	return NewDefaultMetricsBuilderConfig()
 }

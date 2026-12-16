@@ -4,7 +4,7 @@
 
 This is a fixed-size data structure for aggregating the OpenTelemetry
 base-2 exponential histogram introduced in [OTEP
-149](https://github.com/open-telemetry/oteps/blob/main/text/0149-exponential-histogram.md)
+149](https://github.com/open-telemetry/opentelemetry-specification/blob/main/oteps/0149-exponential-histogram.md)
 and [described in the metrics data
 model](https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/metrics/data-model.md#exponentialhistogram).
 The exponential histogram data point is characterized by a `scale`
@@ -64,6 +64,11 @@ correctness--at this point `math.MaxFloat64` maps to index
 The `structure` sub-package contains a Histogram aggregator for use by
 the OpenTelemetry-Go Metrics SDK as well as OpenTelemetry Collector
 receivers, processors, and exporters.
+
+The `conversion` sub-package translates exponential histogram buckets
+into explicit histogram layouts. It uses the mapping sub-packages for
+source bucket boundaries, preserves the total count exactly, and supports
+deterministic and randomized redistribution.
 
 ## Implementation
 

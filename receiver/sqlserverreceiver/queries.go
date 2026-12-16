@@ -10,9 +10,6 @@ import (
 	"strings"
 )
 
-// Direct access to queries is not recommended: The receiver allows filtering based on
-// instance name, which means the query will change based on configuration.
-// Please use getSQLServerDatabaseIOQuery
 const sqlServerDatabaseIOQuery = `
 SET DEADLOCK_PRIORITY -10;
 IF SERVERPROPERTY('EngineEdition') NOT IN (2,3,4,5,8) BEGIN /*NOT IN Standard,Enterprise,Express,Azure SQL Database, Azure SQL Managed Instance*/
@@ -67,19 +64,76 @@ SELECT
 	+ @Columns + N'
 FROM sys.dm_io_virtual_file_stats(NULL, NULL) AS vfs'
 + @JoinClause + N'
-%s'
+'
 + @Tables;
 
 EXEC sp_executesql @SqlStatement
 `
 
-func getSQLServerDatabaseIOQuery(instanceName string) string {
-	if instanceName != "" {
-		whereClause := fmt.Sprintf("WHERE @@SERVERNAME = ''%s''", instanceName)
-		return fmt.Sprintf(sqlServerDatabaseIOQuery, whereClause)
-	}
+func getSQLServerDatabaseIOQuery() string {
+	return sqlServerDatabaseIOQuery
+}
 
-	return fmt.Sprintf(sqlServerDatabaseIOQuery, "")
+// sqlServerDatabaseSizeQuery returns one row per (database, file type), summing database file
+// sizes. Azure SQL Database only exposes sys.database_files (single-database scope), so it is
+// queried per-connection rather than instance-wide like sys.master_files.
+//
+// On non-Azure editions, sys.master_files.size is always 0 for FILESTREAM containers - this is a
+// documented SQL Server limitation, not a bug here. sys.database_files.size reports it correctly,
+// but only within that one database's connection, not instance-wide; getting it right for every
+// database on the instance would require a per-database query loop instead of this single
+// instance-wide one.
+const sqlServerDatabaseSizeQuery = `
+SET DEADLOCK_PRIORITY -10;
+IF SERVERPROPERTY('EngineEdition') NOT IN (2,3,4,5,8) BEGIN /*NOT IN Standard,Enterprise,Express,Azure SQL Database, Azure SQL Managed Instance*/
+	DECLARE @ErrorMessage AS nvarchar(500) = 'Connection string Server:'+ @@ServerName + ',Database:' + DB_NAME() +' is not a SQL Server Standard, Enterprise, Express, Azure SQL Database or Azure SQL Managed Instance. This query is only supported on these editions.';
+	RAISERROR (@ErrorMessage,11,1)
+	RETURN
+END
+
+DECLARE
+	 @SqlStatement AS nvarchar(max)
+	,@EngineEdition AS INT = CAST(SERVERPROPERTY('EngineEdition') AS INT)
+	,@DatabaseNameColumn AS nvarchar(max) = ''
+	,@FromClause AS nvarchar(max) = ''
+	,@WhereClause AS nvarchar(max) = ''
+	,@GroupByClause AS nvarchar(max) = ''
+
+IF @EngineEdition = 5 -- Azure SQL Database (Database-as-a-Service)
+BEGIN
+	-- For Azure SQL Database, use sys.database_files (single-database scope)
+	SET @DatabaseNameColumn = N'DB_NAME()';
+	SET @FromClause = N'
+FROM sys.database_files mf';
+	SET @GroupByClause = N'
+GROUP BY mf.[type_desc]';
+END
+ELSE -- All other editions
+BEGIN
+	-- For instance-level editions, use sys.master_files (instance-wide view)
+	SET @DatabaseNameColumn = N'DB_NAME(mf.[database_id])';
+	SET @FromClause = N'
+FROM sys.master_files mf';
+	SET @WhereClause = N'
+WHERE mf.[database_id] > 4'; -- Exclude system databases (master, tempdb, model, msdb)
+	SET @GroupByClause = N'
+GROUP BY mf.[database_id], mf.[type_desc]';
+END
+
+SET @SqlStatement = N'
+SELECT
+	''sqlserver_database_file_size'' AS [measurement]
+	,REPLACE(@@SERVERNAME,''\'','':'') AS [sql_instance]
+	,' + @DatabaseNameColumn + N' AS [database_name]
+	,mf.[type_desc] AS [file_type]
+	,SUM(CAST(mf.[size] AS BIGINT) * 8 * 1024) AS [size_bytes]'
+	+ @FromClause + @WhereClause + @GroupByClause;
+
+EXEC sp_executesql @SqlStatement
+`
+
+func getSQLServerDatabaseSizeQuery() string {
+	return sqlServerDatabaseSizeQuery
 }
 
 const sqlServerPerformanceCountersQuery string = `
@@ -173,8 +227,9 @@ SELECT DISTINCT
 			,'Logical Connections'
 			,'Temp Tables Creation Rate'
 			,'Temp Tables For Destruction'
-			,'Free Space in tempdb (KB)'
 			,'Version Store Size (KB)'
+			,'Version Cleanup rate (KB/s)'
+			,'Version Generation rate (KB/s)'
 			,'Memory Grants Pending'
 			,'Memory Grants Outstanding'
 			,'Free list stalls/sec'
@@ -281,6 +336,8 @@ SELECT DISTINCT
 				,'Latch Waits/sec'
 				,'Lock Requests/sec'
 				,'Lock Wait Time (ms)'
+				,'Average Wait Time (ms)'
+				,'Average Wait Time Base'
 			)
 		)
 )
@@ -324,7 +381,11 @@ SELECT
 	,pc.[object_name] AS [object]
 	,pc.[counter_name] AS [counter]
 	,CASE pc.[instance_name] WHEN '_Total' THEN 'Total' ELSE ISNULL(pc.[instance_name],'') END AS [instance]
+	-- [instance] renames the _Total aggregate to Total, which a real database could also
+	-- be called, so carry the unmodified name for telling the two apart.
+	,ISNULL(pc.[instance_name],'') AS [instance_raw]
 	,CAST(CASE WHEN pc.[cntr_type] = 537003264 AND pc1.[cntr_value] > 0 THEN (pc.[cntr_value] * 1.0) / (pc1.[cntr_value] * 1.0) * 100 ELSE pc.[cntr_value] END AS float(10)) AS [value]
+	,pc.[cntr_value] AS [raw_value]
 	,CAST(pc.[cntr_type] AS varchar(25)) AS [counter_type]
 FROM @PCounters AS pc
 LEFT OUTER JOIN @PCounters AS pc1
@@ -337,20 +398,17 @@ LEFT OUTER JOIN @PCounters AS pc1
 	AND pc.[instance_name] = pc1.[instance_name]
 	AND pc1.[counter_name] LIKE '%base'
 WHERE
-	pc.[counter_name] NOT LIKE '% base'
-{filter_instance_name}
+	(
+		pc.[counter_name] NOT LIKE '% base'
+		-- Average Wait Time (ms) only becomes an average once divided by this base
+		-- counter, so it has to survive the filter that drops the other bases.
+		OR pc.[counter_name] = 'Average Wait Time Base'
+	)
 OPTION(RECOMPILE)
 `
 
-func getSQLServerPerformanceCounterQuery(instanceName string) string {
-	if instanceName != "" {
-		whereClause := fmt.Sprintf("\tAND @@SERVERNAME = '%s'", instanceName)
-		r := strings.NewReplacer("{filter_instance_name}", whereClause)
-		return r.Replace(sqlServerPerformanceCountersQuery)
-	}
-
-	r := strings.NewReplacer("{filter_instance_name}", "")
-	return r.Replace(sqlServerPerformanceCountersQuery)
+func getSQLServerPerformanceCounterQuery() string {
+	return sqlServerPerformanceCountersQuery
 }
 
 const sqlServerProperties = `
@@ -446,18 +504,20 @@ SELECT
 			,SUM(CASE WHEN [state] IN (6,10) THEN 1 ELSE 0 END) AS [db_offline]
 		FROM sys.databases
 	) AS dbs
-%s'
+'
 
 EXEC sp_executesql @SqlStatement
 `
 
-func getSQLServerPropertiesQuery(instanceName string) string {
-	if instanceName != "" {
-		whereClause := fmt.Sprintf("WHERE @@SERVERNAME = ''%s''", instanceName)
-		return fmt.Sprintf(sqlServerProperties, whereClause)
-	}
+func getSQLServerPropertiesQuery() string {
+	return sqlServerProperties
+}
 
-	return fmt.Sprintf(sqlServerProperties, "")
+//go:embed templates/topProcedureQuery.tmpl
+var sqlServerTopProcedureQueryTemplate string
+
+func getSQLServerTopProcedureQuery() string {
+	return sqlServerTopProcedureQueryTemplate
 }
 
 //go:embed templates/dbQueryAndTextQuery.tmpl
@@ -1057,8 +1117,7 @@ ws.wait_type NOT IN (
 	N'XE_DISPATCHER_WAIT', N'XE_LIVE_TARGET_TVF', N'XE_TIMER_EVENT',
 	N'SOS_WORK_DISPATCHER','RESERVED_MEMORY_ALLOCATION_EXT')
 AND waiting_tasks_count > 0
-AND wait_time_ms > 100
-{filter_instance_name};
+AND wait_time_ms > 100;
 
 ELSE
 	SELECT
@@ -1109,11 +1168,12 @@ ELSE
 		N'XE_DISPATCHER_WAIT', N'XE_LIVE_TARGET_TVF', N'XE_TIMER_EVENT',
 		N'SOS_WORK_DISPATCHER','RESERVED_MEMORY_ALLOCATION_EXT')
 	AND waiting_tasks_count > 0
-	AND wait_time_ms > 100
-{filter_instance_name};
+	AND wait_time_ms > 100;
 `
 
-// sqlServerWorkerThreadsQuery queries sys.dm_os_schedulers for worker thread counts.
+// sqlServerWorkerThreadsQuery queries sys.dm_os_schedulers for worker thread counts, and
+// sys.dm_os_waiting_tasks for the live count of tasks queued behind the worker-thread pool
+// (wait_type = 'THREADPOOL').
 const sqlServerWorkerThreadsQuery string = `
 SET DEADLOCK_PRIORITY -10;
 IF SERVERPROPERTY('EngineEdition') NOT IN (2,3,4,5,8) BEGIN
@@ -1131,34 +1191,21 @@ SELECT
 	,si.max_workers_count - SUM(s.active_workers_count) AS [available_threads]
 	,SUM(s.runnable_tasks_count) AS [waiting_for_cpu_threads]
 	,SUM(s.work_queue_count) AS [requests_waiting_for_threads]
+	,SUM(s.current_tasks_count) AS [current_tasks]
+	,(SELECT COUNT(*) FROM sys.dm_os_waiting_tasks WITH (NOLOCK) WHERE wait_type = 'THREADPOOL') AS [tasks_waiting_for_threadpool]
 FROM sys.dm_os_schedulers s
 CROSS JOIN sys.dm_os_sys_info si
 WHERE s.status = 'VISIBLE ONLINE'
-{filter_instance_name}
 GROUP BY si.max_workers_count
 OPTION(RECOMPILE)
 `
 
-func getSQLServerWorkerThreadsQuery(instanceName string) string {
-	if instanceName != "" {
-		whereClause := fmt.Sprintf("\tAND @@SERVERNAME = '%s'", instanceName)
-		r := strings.NewReplacer("{filter_instance_name}", whereClause)
-		return r.Replace(sqlServerWorkerThreadsQuery)
-	}
-
-	r := strings.NewReplacer("{filter_instance_name}", "")
-	return r.Replace(sqlServerWorkerThreadsQuery)
+func getSQLServerWorkerThreadsQuery() string {
+	return sqlServerWorkerThreadsQuery
 }
 
-func getSQLServerWaitStatsQuery(instanceName string) string {
-	if instanceName != "" {
-		whereClause := fmt.Sprintf("\tAND @@SERVERNAME = '%s'", instanceName)
-		r := strings.NewReplacer("{filter_instance_name}", whereClause)
-		return r.Replace(sqlServerWaitStatsQuery)
-	}
-
-	r := strings.NewReplacer("{filter_instance_name}", "")
-	return r.Replace(sqlServerWaitStatsQuery)
+func getSQLServerWaitStatsQuery() string {
+	return sqlServerWaitStatsQuery
 }
 
 const sqlServerAvailabilityGroupQuery = `
@@ -1191,21 +1238,14 @@ INNER JOIN sys.availability_replicas AS ar WITH (NOLOCK)
 	ON sec.[replica_id] = ar.[replica_id]
 INNER JOIN sys.availability_groups AS ag WITH (NOLOCK)
 	ON ar.[group_id] = ag.[group_id]
-WHERE sec.[is_primary_replica] = 0{filter_instance_name}
+WHERE sec.[is_primary_replica] = 0
 ORDER BY ag.[name], ar.[replica_server_name], DB_NAME(sec.[database_id]);'
 
 EXEC sp_executesql @SqlStatement;
 `
 
-func getSQLServerAvailabilityGroupQuery(instanceName string) string {
-	if instanceName != "" {
-		whereClause := fmt.Sprintf("\n\tAND @@SERVERNAME = ''%s''", instanceName)
-		r := strings.NewReplacer("{filter_instance_name}", whereClause)
-		return r.Replace(sqlServerAvailabilityGroupQuery)
-	}
-
-	r := strings.NewReplacer("{filter_instance_name}", "")
-	return r.Replace(sqlServerAvailabilityGroupQuery)
+func getSQLServerAvailabilityGroupQuery() string {
+	return sqlServerAvailabilityGroupQuery
 }
 
 // sqlServerIndexPhysicalStatsQuery collects per-index physical stats (fragmentation, page count,
@@ -1265,7 +1305,7 @@ BEGIN
 	BEGIN TRY
 		DECLARE db_cursor CURSOR LOCAL FAST_FORWARD FOR
 			SELECT [name] FROM sys.databases WITH (NOLOCK)
-			WHERE [state] = 0 AND [database_id] > 4; -- exclude system databases
+			WHERE [state] = 0 AND [database_id] > 4{database_filter AND [name]}; -- exclude system databases
 		OPEN db_cursor;
 		FETCH NEXT FROM db_cursor INTO @dbname;
 		WHILE @@FETCH_STATUS = 0
@@ -1314,21 +1354,13 @@ BEGIN
 		END
 	END CATCH
 
-	SELECT * FROM #IndexPhysStats
-	{filter_instance_name};
+	SELECT * FROM #IndexPhysStats;
 	DROP TABLE #IndexPhysStats;
 END
 `
 
-func getSQLServerIndexPhysicalStatsQuery(instanceName string) string {
-	if instanceName != "" {
-		whereClause := fmt.Sprintf("WHERE @@SERVERNAME = '%s'", instanceName)
-		r := strings.NewReplacer("{filter_instance_name}", whereClause)
-		return r.Replace(sqlServerIndexPhysicalStatsQuery)
-	}
-
-	r := strings.NewReplacer("{filter_instance_name}", "")
-	return r.Replace(sqlServerIndexPhysicalStatsQuery)
+func getSQLServerIndexPhysicalStatsQuery() string {
+	return sqlServerIndexPhysicalStatsQuery
 }
 
 // sqlServerCPUMemoryQuery collects host-level CPU utilization and physical memory from
@@ -1357,20 +1389,11 @@ FROM (
 	ORDER BY timestamp DESC
 ) y
 CROSS JOIN sys.dm_os_sys_memory m
-WHERE 1=1
-{filter_instance_name}
 OPTION(RECOMPILE)
 `
 
-func getSQLServerCPUMemoryQuery(instanceName string) string {
-	if instanceName != "" {
-		whereClause := fmt.Sprintf("\tAND @@SERVERNAME = '%s'", instanceName)
-		r := strings.NewReplacer("{filter_instance_name}", whereClause)
-		return r.Replace(sqlServerCPUMemoryQuery)
-	}
-
-	r := strings.NewReplacer("{filter_instance_name}", "")
-	return r.Replace(sqlServerCPUMemoryQuery)
+func getSQLServerCPUMemoryQuery() string {
+	return sqlServerCPUMemoryQuery
 }
 
 // sqlServerDiskIOQuery collects per-drive read/write IOPS and throughput for SQL Server database files.
@@ -1418,8 +1441,6 @@ SELECT
 	,SUM(vfs.num_of_bytes_written) AS [write_bytes]
 FROM sys.dm_io_virtual_file_stats(NULL, NULL) vfs'
 + @JoinClause + N'
-WHERE 1=1
-{filter_instance_name}
 GROUP BY CASE
 		WHEN mf.physical_name LIKE ''[A-Z]:\%'' THEN LEFT(mf.physical_name, 3)
 		WHEN mf.physical_name LIKE ''\\_%\_%\%'' THEN LEFT(mf.physical_name,
@@ -1432,13 +1453,135 @@ OPTION(RECOMPILE)'
 EXEC sp_executesql @SqlStatement
 `
 
-func getSQLServerDiskIOQuery(instanceName string) string {
-	if instanceName != "" {
-		whereClause := fmt.Sprintf("\tAND @@SERVERNAME = ''%s''", instanceName)
-		r := strings.NewReplacer("{filter_instance_name}", whereClause)
-		return r.Replace(sqlServerDiskIOQuery)
-	}
+func getSQLServerDiskIOQuery() string {
+	return sqlServerDiskIOQuery
+}
 
-	r := strings.NewReplacer("{filter_instance_name}", "")
-	return r.Replace(sqlServerDiskIOQuery)
+// sqlServerTempDBQuery returns a single row of tempdb space usage from
+// tempdb.sys.dm_db_file_space_usage, broken down into a mutually exclusive partition:
+// user_objects/internal_objects/version_store/free/mixed_extents.
+const sqlServerTempDBQuery string = `
+SET DEADLOCK_PRIORITY -10;
+IF SERVERPROPERTY('EngineEdition') NOT IN (2,3,4,8) BEGIN
+	DECLARE @ErrorMessage AS nvarchar(500) = 'Connection string Server:' + @@ServerName + ',Database:' + DB_NAME() + ' is not supported for sqlserver.tempdb.* metrics.';
+	RAISERROR (@ErrorMessage,11,1)
+	RETURN
+END
+;
+SELECT
+	'sqlserver_tempdb' AS [measurement],
+	REPLACE(@@SERVERNAME,'\',':') AS [sql_instance],
+	CAST(SUM(user_object_reserved_page_count)     AS BIGINT) * 8 AS kb_user_objects,
+	CAST(SUM(internal_object_reserved_page_count) AS BIGINT) * 8 AS kb_internal_objects,
+	CAST(SUM(version_store_reserved_page_count)   AS BIGINT) * 8 AS kb_version_store,
+	CAST(SUM(unallocated_extent_page_count)       AS BIGINT) * 8 AS kb_free,
+	CAST(SUM(mixed_extent_page_count)             AS BIGINT) * 8 AS kb_mixed_extents
+FROM tempdb.sys.dm_db_file_space_usage WITH (NOLOCK)
+`
+
+func getSQLServerTempDBQuery() string {
+	return sqlServerTempDBQuery
+}
+
+// sqlServerTempDBContentionQuery returns tempdb page latch waiters by page type (GAM/SGAM/PFS/
+// other), classified from the page number in resource_description. Uses sys.dm_os_waiting_tasks
+// (point-in-time) rather than sys.dm_os_wait_stats (cumulative, keyed by wait_type not resource).
+const sqlServerTempDBContentionQuery string = `
+SET DEADLOCK_PRIORITY -10;
+IF SERVERPROPERTY('EngineEdition') NOT IN (2,3,4,8) BEGIN
+	DECLARE @ErrorMessage AS nvarchar(500) = 'Connection string Server:' + @@ServerName + ',Database:' + DB_NAME() + ' is not supported for sqlserver.tempdb.allocation.* metrics.';
+	RAISERROR (@ErrorMessage,11,1)
+	RETURN
+END
+;
+WITH
+tempdb_pagelatch_waits AS (
+	SELECT
+		TRY_CAST(PARSENAME(REPLACE(wt.resource_description, ':', '.'), 1) AS BIGINT) AS page_id
+	FROM sys.dm_os_waiting_tasks AS wt WITH (NOLOCK)
+	WHERE wt.wait_type LIKE 'PAGELATCH_%'
+	  AND wt.resource_description LIKE '2:%'
+),
+valid_pages AS (
+	SELECT page_id FROM tempdb_pagelatch_waits WHERE page_id IS NOT NULL
+),
+classified AS (
+	SELECT
+		CASE
+			WHEN page_id = 1 OR page_id % 8088 = 0 THEN 'pfs'
+			WHEN page_id = 2 OR page_id % 511232 = 0 THEN 'gam'
+			WHEN page_id = 3 OR page_id % 511232 = 1 THEN 'sgam'
+			ELSE 'other'
+		END AS page_type
+	FROM valid_pages
+)
+SELECT
+	'sqlserver_tempdb_contention' AS [measurement],
+	REPLACE(@@SERVERNAME,'\',':') AS [sql_instance],
+	CAST(ISNULL(SUM(CASE WHEN page_type = 'gam' THEN 1 ELSE 0 END), 0) AS BIGINT) AS gam_waiters,
+	CAST(ISNULL(SUM(CASE WHEN page_type = 'sgam' THEN 1 ELSE 0 END), 0) AS BIGINT) AS sgam_waiters,
+	CAST(ISNULL(SUM(CASE WHEN page_type = 'pfs' THEN 1 ELSE 0 END), 0) AS BIGINT) AS pfs_waiters,
+	CAST(ISNULL(SUM(CASE WHEN page_type = 'other' THEN 1 ELSE 0 END), 0) AS BIGINT) AS other_waiters
+FROM classified
+`
+
+func getSQLServerTempDBContentionQuery() string {
+	return sqlServerTempDBContentionQuery
+}
+
+// sqlServerTempDBFileQuery returns one row per tempdb data/log file. Reads from
+// tempdb.sys.database_files, not sys.master_files: for tempdb specifically, sys.master_files.size
+// reflects the configured startup size, not the current size after autogrowth, since tempdb is
+// recreated from scratch on every server restart.
+const sqlServerTempDBFileQuery string = `
+SET DEADLOCK_PRIORITY -10;
+IF SERVERPROPERTY('EngineEdition') NOT IN (2,3,4,8) BEGIN
+	DECLARE @ErrorMessage AS nvarchar(500) = 'Connection string Server:' + @@ServerName + ',Database:' + DB_NAME() + ' is not supported for sqlserver.tempdb.file.size.';
+	RAISERROR (@ErrorMessage,11,1)
+	RETURN
+END
+
+SELECT
+	'sqlserver_tempdb_file' AS [measurement],
+	REPLACE(@@SERVERNAME,'\',':') AS [sql_instance],
+	CAST(file_id AS BIGINT) AS [file_id],
+	CASE type WHEN 0 THEN 'data' WHEN 1 THEN 'log' ELSE 'other' END AS [file_type],
+	CAST(size AS BIGINT) * 8 * 1024 AS [size_bytes]
+FROM tempdb.sys.database_files WITH (NOLOCK)
+WHERE type IN (0, 1)
+`
+
+func getSQLServerTempDBFileQuery() string {
+	return sqlServerTempDBFileQuery
+}
+
+// sqlServerLongestRunningTransactionQuery returns, per database, the age in seconds of the longest
+// currently-open transaction, attributed to the database of the session that owns it. Uses
+// sys.dm_tran_active_transactions rather than the "Longest Transaction Running
+// Time" performance counter, which Microsoft documents as only incrementing under read committed
+// snapshot isolation and never logging activity under any other isolation level.
+const sqlServerLongestRunningTransactionQuery = `
+SET DEADLOCK_PRIORITY -10;
+IF SERVERPROPERTY('EngineEdition') NOT IN (2,3,4,8) BEGIN
+	DECLARE @ErrorMessage AS nvarchar(500) = 'Connection string Server:' + @@ServerName + ',Database:' + DB_NAME() + ' is not supported for sqlserver.transaction.longest_running_time.';
+	RAISERROR (@ErrorMessage,11,1)
+	RETURN
+END
+
+SELECT
+	'sqlserver_longest_running_transaction' AS [measurement],
+	REPLACE(@@SERVERNAME,'\',':') AS [sql_instance],
+	DB_NAME(sess.database_id) AS [database_name],
+	MAX(DATEDIFF(SECOND, tat.transaction_begin_time, GETDATE())) AS [longest_running_seconds]
+FROM sys.dm_tran_active_transactions AS tat WITH (NOLOCK)
+INNER JOIN sys.dm_tran_session_transactions AS st WITH (NOLOCK) ON tat.transaction_id = st.transaction_id
+INNER JOIN sys.dm_exec_sessions AS sess WITH (NOLOCK) ON st.session_id = sess.session_id
+WHERE tat.transaction_type IN (1,2,4)
+  AND tat.transaction_state NOT IN (0,1,6,8)
+  AND sess.is_user_process = 1
+GROUP BY sess.database_id
+`
+
+func getSQLServerLongestRunningTransactionQuery() string {
+	return sqlServerLongestRunningTransactionQuery
 }

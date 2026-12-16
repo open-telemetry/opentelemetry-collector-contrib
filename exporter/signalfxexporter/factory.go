@@ -13,7 +13,6 @@ import (
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
-	"go.opentelemetry.io/collector/pdata/ptrace"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/signalfxexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/splunk"
@@ -40,7 +39,6 @@ func NewFactory() exporter.Factory {
 		createDefaultConfig,
 		exporter.WithMetrics(createMetricsExporter, metadata.MetricsStability),
 		exporter.WithLogs(createLogsExporter, metadata.LogsStability),
-		exporter.WithTraces(createTracesExporter, metadata.TracesStability),
 	)
 }
 
@@ -50,9 +48,11 @@ func createDefaultConfig() component.Config {
 	timeout := 10 * time.Second
 	clientConfig := confighttp.NewDefaultClientConfig()
 	clientConfig.Timeout = defaultHTTPTimeout
-	clientConfig.MaxIdleConns = maxConnCount        //nolint:staticcheck // SA1019: deprecated field still used for default config value; see https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316
-	clientConfig.MaxIdleConnsPerHost = maxConnCount //nolint:staticcheck // SA1019: deprecated field still used for default config value; see https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316
-	clientConfig.IdleConnTimeout = idleConnTimeout  //nolint:staticcheck // SA1019: deprecated field still used for default config value; see https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316
+	clientConfig.Keepalive = configoptional.Some(confighttp.KeepaliveClientConfig{
+		MaxIdleConns:        maxConnCount,
+		MaxIdleConnsPerHost: maxConnCount,
+		IdleConnTimeout:     idleConnTimeout,
+	})
 	clientConfig.HTTP2ReadIdleTimeout = defaultHTTP2ReadIdleTimeout
 	clientConfig.HTTP2PingTimeout = defaultHTTP2PingTimeout
 
@@ -76,23 +76,6 @@ func createDefaultConfig() component.Config {
 			StripK8sLabelPrefix: true,
 		},
 	}
-}
-
-func createTracesExporter(
-	ctx context.Context,
-	set exporter.Settings,
-	eCfg component.Config,
-) (exporter.Traces, error) {
-	return exporterhelper.NewTraces(
-		ctx,
-		set,
-		eCfg,
-		noOpProcessTraces,
-	)
-}
-
-func noOpProcessTraces(_ context.Context, _ ptrace.Traces) error {
-	return nil
 }
 
 func createMetricsExporter(
@@ -131,6 +114,8 @@ func createMetricsExporter(
 			Metrics:   batchperresourceattr.NewBatchPerResourceMetrics(splunk.SFxAccessTokenLabel, me),
 		}
 	}
+
+	exp.logDeprecatedMetricsWarnings()
 
 	return &signalfMetadataExporter{
 		Metrics:  me,

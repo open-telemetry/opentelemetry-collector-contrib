@@ -6,13 +6,14 @@ package mysqlreceiver // import "github.com/open-telemetry/opentelemetry-collect
 import (
 	"container/heap"
 	"context"
+	"crypto/fips140"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
-	"net"
-	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,11 +36,31 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/mysqlreceiver/internal/metadata"
 )
 
-const defaultServiceName = "unknown_service:mysql"
+const (
+	defaultServiceName                  = "unknown_service:mysql"
+	innodbRedoLogCurrentLSNStatusKey    = "Innodb_redo_log_current_lsn"
+	innodbRedoLogCheckpointLSNStatusKey = "Innodb_redo_log_checkpoint_lsn"
+	// sessionStatusIdleBlocker is the mysql.session.status value querySample.tmpl
+	// reports for a session that is idle itself but holds a row lock another
+	// session waits on.
+	sessionStatusIdleBlocker = "idle_blocker"
+)
 
 // otelUUIDv5Namespace is the UUID v5 namespace for deriving service.instance.id,
 // as defined by the OpenTelemetry specification.
 var otelUUIDv5Namespace = uuid.MustParse("4d63009a-8d0f-11ee-aad7-4c796ed8e320")
+
+// newServiceInstanceID derives the UUID v5 service.instance.id from the seed.
+func newServiceInstanceID(seed string) string {
+	// UUID v5 is defined over SHA-1, which FIPS 140-3 does not approve for new uses.
+	// The hash only derives a stable identifier and is not a security function, so it
+	// runs outside strict enforcement (GODEBUG=fips140=only) instead of panicking there.
+	var id uuid.UUID
+	fips140.WithoutEnforcement(func() {
+		id = uuid.NewSHA1(otelUUIDv5Namespace, []byte(seed))
+	})
+	return id.String()
+}
 
 type mySQLScraper struct {
 	sqlclient              client
@@ -53,6 +74,7 @@ type mySQLScraper struct {
 	obfuscator             *obfuscator
 	lastExecutionTimestamp time.Time
 	serviceInstanceID      string
+	serverEndpoint         resolvedEndpoint
 
 	// detectedVersion is the database product and version detected at Connect time.
 	// It is set once during start() and used to stamp the db.system.name and
@@ -77,8 +99,8 @@ func newMySQLScraper(
 			return nil, err
 		}
 	}
-	seed := resolveServiceInstanceSeed(config.AddrConfig.Endpoint, settings.Logger)
-	serviceInstanceID := uuid.NewSHA1(otelUUIDv5Namespace, []byte(seed)).String()
+	serverEndpoint := resolveServerEndpoint(config, settings.Logger)
+	serviceInstanceID := newServiceInstanceID(serverEndpoint.instanceIDSeed)
 	return &mySQLScraper{
 		logger:                 settings.Logger,
 		config:                 config,
@@ -90,33 +112,8 @@ func newMySQLScraper(
 		obfuscator:             newObfuscator(),
 		lastExecutionTimestamp: time.Unix(0, 0),
 		serviceInstanceID:      serviceInstanceID,
+		serverEndpoint:         serverEndpoint,
 	}, nil
-}
-
-// resolveServiceInstanceSeed returns the endpoint string to use as the UUID v5
-// seed for service.instance.id. For local endpoints (localhost, loopback IPs),
-// it substitutes the machine hostname so that co-hosted receivers on different
-// machines produce distinct IDs. The port is preserved so two local databases
-// on different ports remain distinguishable.
-func resolveServiceInstanceSeed(endpoint string, logger *zap.Logger) string {
-	host, port, err := net.SplitHostPort(endpoint)
-	if err != nil {
-		logger.Warn("Failed to parse endpoint for service.instance.id; using raw endpoint as UUID seed",
-			zap.String("endpoint", endpoint),
-			zap.Error(err))
-		return endpoint
-	}
-	if host == "localhost" || (net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback()) {
-		hostname, hostnameErr := os.Hostname()
-		if hostnameErr != nil {
-			logger.Warn("Failed to resolve hostname for service.instance.id; UUID may not be unique for co-hosted receivers on different machines",
-				zap.String("endpoint", endpoint),
-				zap.Error(hostnameErr))
-			return endpoint
-		}
-		return net.JoinHostPort(hostname, port)
-	}
-	return endpoint
 }
 
 // start starts the scraper by initializing the db client connection.
@@ -150,6 +147,8 @@ func (m *mySQLScraper) logDetectedVersion(dbVer dbVersion) {
 	if dbVer.version == nil {
 		m.logger.Warn("database version could not be detected at startup; receiver will use MySQL <8/MariaDB fallback behavior for its entire lifetime",
 			zap.Bool("supports_query_sample_text", false),
+			zap.Bool("supports_innodb_redo_log_stats", false),
+			zap.Bool("requires_backup_admin_for_innodb_redo_log_stats", false),
 		)
 		return
 	}
@@ -157,6 +156,8 @@ func (m *mySQLScraper) logDetectedVersion(dbVer dbVersion) {
 		zap.String("product", dbVer.productString()),
 		zap.String("version", dbVer.version.String()),
 		zap.Bool("supports_query_sample_text", dbVer.supportsQuerySampleText()),
+		zap.Bool("supports_innodb_redo_log_stats", dbVer.supportsInnodbRedoLogStats()),
+		zap.Bool("requires_backup_admin_for_innodb_redo_log_stats", dbVer.requiresBackupAdminForInnodbRedoLogStats()),
 	)
 	if dbVer.product == dbProductMySQL && dbVer.version.Segments()[0] < 8 {
 		m.logger.Warn("detected MySQL version is past end-of-life and may not be supported by this receiver in a future release",
@@ -180,20 +181,12 @@ func (m *mySQLScraper) scrape(context.Context) (pmetric.Metrics, error) {
 	}
 
 	now := pcommon.NewTimestampFromTime(time.Now())
+	errs := &scrapererror.ScrapeErrors{}
+
+	m.scrapeHealth(now)
 
 	// collect innodb metrics.
-	innodbStats, innoErr := m.sqlclient.getInnodbStats()
-	if innoErr != nil {
-		m.logger.Error("Failed to fetch InnoDB stats", zap.Error(innoErr))
-	}
-
-	errs := &scrapererror.ScrapeErrors{}
-	for k, v := range innodbStats {
-		if k != "buffer_pool_size" {
-			continue
-		}
-		addPartialIfError(errs, m.mb.RecordMysqlBufferPoolLimitDataPoint(now, v))
-	}
+	m.scrapeInnodbStats(now, errs)
 	m.scrapeInnodbTransactionStats(now, errs)
 
 	// collect io_waits metrics.
@@ -203,9 +196,12 @@ func (m *mySQLScraper) scrape(context.Context) (pmetric.Metrics, error) {
 	// collect table size metrics.
 
 	m.scrapeTableStats(now, errs)
+	m.scrapeAutoIncrementStats(now, errs)
 
 	// collect performance event statements metrics.
 	m.scrapeStatementEventsStats(now, errs)
+	m.scrapeQueryExecutionTime(now, errs)
+	m.scrapeActiveSessionCount(now, errs)
 	// collect lock table events metrics
 	m.scrapeTableLockWaitEventStats(now, errs)
 
@@ -233,6 +229,12 @@ func (m *mySQLScraper) emitLogs(errs *scrapererror.ScrapeErrors) (plog.Logs, err
 
 func (m *mySQLScraper) setResourceAttributes(rb *metadata.ResourceBuilder) {
 	rb.SetMysqlInstanceEndpoint(m.config.AddrConfig.Endpoint)
+	if m.serverEndpoint.address != "" {
+		rb.SetServerAddress(m.serverEndpoint.address)
+	}
+	if m.serverEndpoint.hasPort {
+		rb.SetServerPort(m.serverEndpoint.port)
+	}
 	rb.SetServiceInstanceID(m.serviceInstanceID)
 	rb.SetServiceName(defaultServiceName)
 	rb.SetServiceNamespace("")
@@ -256,7 +258,34 @@ func (m *mySQLScraper) scrapeTopQueryFunc(_ context.Context) (plog.Logs, error) 
 	} else {
 		m.scrapeTopQueries(now, errs)
 	}
-	return m.emitLogs(errs)
+
+	logs, err := m.emitLogs(errs)
+	if m.config.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled {
+		removeInlineQueryPlan(logs, "db.server.top_query")
+	}
+	return logs, err
+}
+
+// removeInlineQueryPlan drops mysql.query_plan from the records of eventName, so the plan is carried
+// only by db.server.query_plan. mdatagen sets every attribute declared for an event, so the attribute
+// has to be removed after the fact rather than skipped while recording. This mirrors
+// removeQueryPlanFromTopQuery in the sqlserver receiver.
+//
+// The event name must be checked: db.server.query_plan records sit in the same scope and have to keep
+// their mysql.query_plan.
+func removeInlineQueryPlan(logs plog.Logs, eventName string) {
+	resourceLogs := logs.ResourceLogs()
+	for i := 0; i < resourceLogs.Len(); i++ {
+		scopeLogs := resourceLogs.At(i).ScopeLogs()
+		for j := 0; j < scopeLogs.Len(); j++ {
+			logRecords := scopeLogs.At(j).LogRecords()
+			for k := 0; k < logRecords.Len(); k++ {
+				if logRecord := logRecords.At(k); logRecord.EventName() == eventName {
+					logRecord.Attributes().Remove("mysql.query_plan")
+				}
+			}
+		}
+	}
 }
 
 func (m *mySQLScraper) scrapeQuerySampleFunc(ctx context.Context) (plog.Logs, error) {
@@ -269,7 +298,24 @@ func (m *mySQLScraper) scrapeQuerySampleFunc(ctx context.Context) (plog.Logs, er
 	now := pcommon.NewTimestampFromTime(time.Now())
 
 	m.scrapeQuerySamples(ctx, now, errs)
-	return m.emitLogs(errs)
+
+	logs, err := m.emitLogs(errs)
+	if m.config.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled {
+		removeInlineQueryPlan(logs, "db.server.query_sample")
+	}
+	return logs, err
+}
+
+func (m *mySQLScraper) scrapeHealth(now pcommon.Timestamp) {
+	if !m.config.MetricsBuilderConfig.Metrics.MysqlServerHealthy.Enabled {
+		return
+	}
+
+	if err := m.sqlclient.checkDBAvailability(); err != nil {
+		m.mb.RecordMysqlServerHealthyDataPoint(now, 0)
+		return
+	}
+	m.mb.RecordMysqlServerHealthyDataPoint(now, 1)
 }
 
 func (m *mySQLScraper) scrapeGlobalStats(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
@@ -277,9 +323,11 @@ func (m *mySQLScraper) scrapeGlobalStats(now pcommon.Timestamp, errs *scrapererr
 	if err != nil {
 		m.logger.Error("Failed to fetch global stats", zap.Error(err))
 		errs.AddPartial(66, err)
+		m.scrapeInnodbRedoLogStats(now, nil, errs)
 		return
 	}
 
+	m.scrapeInnodbRedoLogStats(now, globalStats, errs)
 	m.recordDataPages(now, globalStats, errs)
 	m.recordDataUsage(now, globalStats, errs)
 	m.recordReplicaOpenTempTables(now, globalStats, errs)
@@ -643,7 +691,100 @@ func (m *mySQLScraper) scrapeGlobalStats(now pcommon.Timestamp, errs *scrapererr
 	}
 }
 
+// scrapeInnodbStats records the mysql.buffer_pool.limit metric from the InnoDB
+// stats query. It is skipped entirely when that metric is disabled, since the
+// query it issues feeds no other metric.
+func (m *mySQLScraper) scrapeInnodbStats(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	if !m.innodbStatsMetricsEnabled() {
+		return
+	}
+
+	innodbStats, err := m.sqlclient.getInnodbStats()
+	if err != nil {
+		m.logger.Error("Failed to fetch InnoDB stats", zap.Error(err))
+	}
+
+	for k, v := range innodbStats {
+		if k != "buffer_pool_size" {
+			continue
+		}
+		addPartialIfError(errs, m.mb.RecordMysqlBufferPoolLimitDataPoint(now, v))
+	}
+}
+
+// innodbStatsMetricsEnabled reports whether any metric fed by the InnoDB stats
+// query is enabled.
+func (m *mySQLScraper) innodbStatsMetricsEnabled() bool {
+	metrics := m.config.MetricsBuilderConfig.Metrics
+	return metrics.MysqlBufferPoolLimit.Enabled
+}
+
+// tableStatsMetricsEnabled reports whether any metric fed by the table stats
+// query is enabled.
+func (m *mySQLScraper) tableStatsMetricsEnabled() bool {
+	metrics := m.config.MetricsBuilderConfig.Metrics
+	return metrics.MysqlTableRows.Enabled ||
+		metrics.MysqlTableAverageRowLength.Enabled ||
+		metrics.MysqlTableSize.Enabled
+}
+
+// autoIncrementStatsMetricsEnabled reports whether any metric fed by the
+// auto_increment stats query is enabled.
+func (m *mySQLScraper) autoIncrementStatsMetricsEnabled() bool {
+	metrics := m.config.MetricsBuilderConfig.Metrics
+	return metrics.MysqlTableAutoIncrementLimit.Enabled ||
+		metrics.MysqlTableAutoIncrementUsage.Enabled ||
+		metrics.MysqlTableAutoIncrementUtilization.Enabled
+}
+
+// tableIoWaitsMetricsEnabled reports whether any metric fed by the table
+// io_waits query is enabled.
+func (m *mySQLScraper) tableIoWaitsMetricsEnabled() bool {
+	metrics := m.config.MetricsBuilderConfig.Metrics
+	return metrics.MysqlTableIoWaitCount.Enabled ||
+		metrics.MysqlTableIoWaitTime.Enabled
+}
+
+// indexIoWaitsMetricsEnabled reports whether any metric fed by the index
+// io_waits query is enabled.
+func (m *mySQLScraper) indexIoWaitsMetricsEnabled() bool {
+	metrics := m.config.MetricsBuilderConfig.Metrics
+	return metrics.MysqlIndexIoWaitCount.Enabled ||
+		metrics.MysqlIndexIoWaitTime.Enabled
+}
+
+// statementEventsMetricsEnabled reports whether any metric fed by the
+// statement events query is enabled.
+func (m *mySQLScraper) statementEventsMetricsEnabled() bool {
+	metrics := m.config.MetricsBuilderConfig.Metrics
+	return metrics.MysqlStatementEventCount.Enabled ||
+		metrics.MysqlStatementEventWaitTime.Enabled
+}
+
+// tableLockWaitEventMetricsEnabled reports whether any metric fed by the
+// table lock wait events query is enabled.
+func (m *mySQLScraper) tableLockWaitEventMetricsEnabled() bool {
+	metrics := m.config.MetricsBuilderConfig.Metrics
+	return metrics.MysqlTableLockWaitReadCount.Enabled ||
+		metrics.MysqlTableLockWaitReadTime.Enabled ||
+		metrics.MysqlTableLockWaitWriteCount.Enabled ||
+		metrics.MysqlTableLockWaitWriteTime.Enabled
+}
+
+// replicaStatusMetricsEnabled reports whether any metric fed by the replica
+// status query is enabled.
+func (m *mySQLScraper) replicaStatusMetricsEnabled() bool {
+	metrics := m.config.MetricsBuilderConfig.Metrics
+	return metrics.MysqlReplicaTimeBehindSource.Enabled ||
+		metrics.MysqlReplicaSQLDelay.Enabled ||
+		metrics.MysqlReplicaThreadRunning.Enabled
+}
+
 func (m *mySQLScraper) scrapeTableStats(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	if !m.tableStatsMetricsEnabled() {
+		return
+	}
+
 	tableStats, err := m.sqlclient.getTableStats()
 	if err != nil {
 		m.logger.Error("Failed to fetch table size stats", zap.Error(err))
@@ -658,6 +799,26 @@ func (m *mySQLScraper) scrapeTableStats(now pcommon.Timestamp, errs *scrapererro
 		m.mb.RecordMysqlTableAverageRowLengthDataPoint(now, s.averageRowLength, s.name, s.schema)
 		m.mb.RecordMysqlTableSizeDataPoint(now, s.dataLength, s.name, s.schema, metadata.AttributeTableSizeTypeData)
 		m.mb.RecordMysqlTableSizeDataPoint(now, s.indexLength, s.name, s.schema, metadata.AttributeTableSizeTypeIndex)
+	}
+}
+
+func (m *mySQLScraper) scrapeAutoIncrementStats(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	if !m.autoIncrementStatsMetricsEnabled() {
+		return
+	}
+
+	autoIncrementStats, err := m.sqlclient.getAutoIncrementStats()
+	if err != nil {
+		m.logger.Error("Failed to fetch auto_increment stats", zap.Error(err))
+		errs.AddPartial(3, err)
+		return
+	}
+
+	for i := range autoIncrementStats {
+		s := autoIncrementStats[i]
+		m.mb.RecordMysqlTableAutoIncrementLimitDataPoint(now, s.maxValue, s.table, s.schema, s.column)
+		m.mb.RecordMysqlTableAutoIncrementUsageDataPoint(now, s.currentValue, s.table, s.schema, s.column)
+		m.mb.RecordMysqlTableAutoIncrementUtilizationDataPoint(now, s.utilizationRatio, s.table, s.schema, s.column)
 	}
 }
 
@@ -687,7 +848,95 @@ func (m *mySQLScraper) scrapeInnodbTransactionStats(now pcommon.Timestamp, errs 
 	}
 }
 
+func (m *mySQLScraper) scrapeInnodbRedoLogStats(now pcommon.Timestamp, globalStats map[string]string, errs *scrapererror.ScrapeErrors) {
+	if !m.hasEnabledInnodbRedoLogMetric() {
+		return
+	}
+
+	stats, ok, err := m.fetchInnodbRedoLogStats(globalStats)
+	if err != nil {
+		m.logger.Error("Failed to fetch InnoDB redo log stats", zap.Error(err))
+		errs.AddPartial(1, err)
+		return
+	}
+	if !ok {
+		return
+	}
+
+	m.recordInnodbRedoLogStats(now, stats)
+}
+
+func (m *mySQLScraper) hasEnabledInnodbRedoLogMetric() bool {
+	metrics := m.config.MetricsBuilderConfig.Metrics
+	return metrics.MysqlInnodbRedoLogLsnCurrent.Enabled ||
+		metrics.MysqlInnodbRedoLogLsnCheckpoint.Enabled ||
+		metrics.MysqlInnodbRedoLogCheckpointAge.Enabled
+}
+
+func (m *mySQLScraper) fetchInnodbRedoLogStats(globalStats map[string]string) (innodbRedoLogStats, bool, error) {
+	switch m.detectedVersion.innodbRedoLogStatsSource() {
+	case innodbRedoLogStatsSourceGlobalStatus:
+		if globalStats == nil {
+			// The global status query failed earlier in the scrape and already
+			// contributed the relevant partial error.
+			return innodbRedoLogStats{}, false, nil
+		}
+		stats, err := innodbRedoLogStatsFromGlobalStatus(globalStats)
+		return stats, err == nil, err
+	case innodbRedoLogStatsSourceLogStatus:
+		stats, err := m.sqlclient.getInnodbRedoLogStatsFromLogStatus()
+		return stats, err == nil, err
+	default:
+		return innodbRedoLogStats{}, false, nil
+	}
+}
+
+func (m *mySQLScraper) recordInnodbRedoLogStats(now pcommon.Timestamp, stats innodbRedoLogStats) {
+	metrics := m.config.MetricsBuilderConfig.Metrics
+	if metrics.MysqlInnodbRedoLogLsnCurrent.Enabled {
+		m.mb.RecordMysqlInnodbRedoLogLsnCurrentDataPoint(now, stats.currentLSN)
+	}
+	if metrics.MysqlInnodbRedoLogLsnCheckpoint.Enabled {
+		m.mb.RecordMysqlInnodbRedoLogLsnCheckpointDataPoint(now, stats.checkpointLSN)
+	}
+	if metrics.MysqlInnodbRedoLogCheckpointAge.Enabled {
+		m.mb.RecordMysqlInnodbRedoLogCheckpointAgeDataPoint(now, stats.checkpointAge)
+	}
+}
+
+func innodbRedoLogStatsFromGlobalStatus(globalStats map[string]string) (innodbRedoLogStats, error) {
+	currentLSN, err := globalStatusInt(globalStats, innodbRedoLogCurrentLSNStatusKey)
+	if err != nil {
+		return innodbRedoLogStats{}, err
+	}
+	checkpointLSN, err := globalStatusInt(globalStats, innodbRedoLogCheckpointLSNStatusKey)
+	if err != nil {
+		return innodbRedoLogStats{}, err
+	}
+	return innodbRedoLogStats{
+		currentLSN:    currentLSN,
+		checkpointLSN: checkpointLSN,
+		checkpointAge: currentLSN - checkpointLSN,
+	}, nil
+}
+
+func globalStatusInt(globalStats map[string]string, key string) (int64, error) {
+	value, ok := globalStats[key]
+	if !ok {
+		return 0, fmt.Errorf("missing global status variable %q", key)
+	}
+	parsed, err := parseInt(value)
+	if err != nil {
+		return 0, fmt.Errorf("failed to parse global status variable %q value %q: %w", key, value, err)
+	}
+	return parsed, nil
+}
+
 func (m *mySQLScraper) scrapeTableIoWaitsStats(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	if !m.tableIoWaitsMetricsEnabled() {
+		return
+	}
+
 	tableIoWaitsStats, err := m.sqlclient.getTableIoWaitsStats()
 	if err != nil {
 		m.logger.Error("Failed to fetch table io_waits stats", zap.Error(err))
@@ -720,6 +969,10 @@ func (m *mySQLScraper) scrapeTableIoWaitsStats(now pcommon.Timestamp, errs *scra
 }
 
 func (m *mySQLScraper) scrapeIndexIoWaitsStats(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	if !m.indexIoWaitsMetricsEnabled() {
+		return
+	}
+
 	indexIoWaitsStats, err := m.sqlclient.getIndexIoWaitsStats()
 	if err != nil {
 		m.logger.Error("Failed to fetch index io_waits stats", zap.Error(err))
@@ -752,6 +1005,10 @@ func (m *mySQLScraper) scrapeIndexIoWaitsStats(now pcommon.Timestamp, errs *scra
 }
 
 func (m *mySQLScraper) scrapeStatementEventsStats(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	if !m.statementEventsMetricsEnabled() {
+		return
+	}
+
 	statementEventsStats, err := m.sqlclient.getStatementEventsStats()
 	if err != nil {
 		m.logger.Error("Failed to fetch statement events stats", zap.Error(err))
@@ -776,7 +1033,39 @@ func (m *mySQLScraper) scrapeStatementEventsStats(now pcommon.Timestamp, errs *s
 	}
 }
 
+func (m *mySQLScraper) scrapeQueryExecutionTime(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	if !m.config.MetricsBuilderConfig.Metrics.MysqlQueryExecutionTime.Enabled {
+		return
+	}
+
+	executionTime, err := m.sqlclient.getQueryExecutionTime()
+	if err != nil {
+		m.logger.Error("Failed to fetch query execution time", zap.Error(err))
+		errs.AddPartial(1, err)
+		return
+	}
+	m.mb.RecordMysqlQueryExecutionTimeDataPoint(now, executionTime)
+}
+
+func (m *mySQLScraper) scrapeActiveSessionCount(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	if !m.config.MetricsBuilderConfig.Metrics.MysqlSessionActiveCount.Enabled {
+		return
+	}
+
+	activeSessionCount, err := m.sqlclient.getActiveSessionCount()
+	if err != nil {
+		m.logger.Error("Failed to fetch active session count", zap.Error(err))
+		errs.AddPartial(1, err)
+		return
+	}
+	m.mb.RecordMysqlSessionActiveCountDataPoint(now, activeSessionCount)
+}
+
 func (m *mySQLScraper) scrapeTableLockWaitEventStats(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	if !m.tableLockWaitEventMetricsEnabled() {
+		return
+	}
+
 	tableLockWaitEventStats, err := m.sqlclient.getTableLockWaitEventStats()
 	if err != nil {
 		m.logger.Error("Failed to fetch index io_waits stats", zap.Error(err))
@@ -817,6 +1106,10 @@ func (m *mySQLScraper) scrapeTableLockWaitEventStats(now pcommon.Timestamp, errs
 }
 
 func (m *mySQLScraper) scrapeReplicaStatusStats(now pcommon.Timestamp) {
+	if !m.replicaStatusMetricsEnabled() {
+		return
+	}
+
 	replicaStatusStats, err := m.sqlclient.getReplicaStatusStats(m.detectedVersion.supportsReplicaStatus())
 	if err != nil {
 		m.logger.Info("Failed to fetch replica status stats", zap.Error(err))
@@ -865,40 +1158,66 @@ func (m *mySQLScraper) recordReplicaOpenTempTables(now pcommon.Timestamp, global
 }
 
 func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
-	queries, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.TopQueryCollection.LookbackTime, m.detectedVersion.supportsQuerySampleText())
+	queries, skipped, err := m.sqlclient.getTopQueries(m.config.TopQueryCollection.MaxQuerySampleCount, m.config.TopQueryCollection.LookbackTime, m.detectedVersion.supportsQuerySampleText())
 	if err != nil {
-		m.logger.Error("Failed to fetch top queries", zap.Error(err))
-		errs.AddPartial(1, err)
-		return
+		if len(queries) == 0 {
+			m.logger.Error("Failed to fetch top queries", zap.Error(err))
+			errs.AddPartial(1, err)
+			return
+		}
+		m.logger.Warn("some top query rows were skipped",
+			zap.Int("skipped_rows", skipped),
+			zap.Error(err))
+		errs.AddPartial(skipped, err)
 	}
 
-	sumTimerWaitInPicoSecondsDiff := make([]int64, len(queries))
+	// Drop rows without digest_text before diffing and ranking. MySQL aggregates statements that
+	// overflow performance_schema_digests_size into a single row with NULL schema, digest and
+	// digest_text; that row cannot be obfuscated or attributed to a query and would otherwise
+	// occupy a top_query_count slot.
+	fetched := len(queries)
+	queries = slices.DeleteFunc(queries, func(q topQuery) bool { return q.digestText == "" })
+	if droppedQueries := fetched - len(queries); droppedQueries > 0 {
+		m.logger.Debug("dropped top queries due to missing digest_text",
+			zap.Int("count", droppedQueries))
+	}
+
+	sumTimerWaitNsDiff := make([]int64, len(queries))
 	for i, q := range queries {
-		if cached, diff := m.cacheAndDiff(q.schemaName, q.digest, "sum_timer_wait", q.sumTimerWaitInPicoSeconds); cached && diff > 0 {
-			sumTimerWaitInPicoSecondsDiff[i] = diff
+		if cached, diff := m.cacheAndDiff(q.schemaName, q.digest, "sum_timer_wait", q.sumTimerWaitNs); cached && diff > 0 {
+			sumTimerWaitNsDiff[i] = diff
 		}
 	}
 
-	// sort the rows based on the sumTimerWaitInPicoSecondsDiff in descending order,
+	// sort the rows based on the sumTimerWaitNsDiff in descending order,
 	// only report first T(T=topQueryCount) rows.
-	queries = sortTopQueries(queries, sumTimerWaitInPicoSecondsDiff, m.config.TopQueryCollection.TopQueryCount)
+	queries = sortTopQueries(queries, sumTimerWaitNsDiff, m.config.TopQueryCollection.TopQueryCount)
 
 	// sort the totalElapsedTimeDiffs in descending order as well
-	sort.Slice(sumTimerWaitInPicoSecondsDiff, func(i, j int) bool { return sumTimerWaitInPicoSecondsDiff[i] > sumTimerWaitInPicoSecondsDiff[j] })
+	sort.Slice(sumTimerWaitNsDiff, func(i, j int) bool { return sumTimerWaitNsDiff[i] > sumTimerWaitNsDiff[j] })
 
 	m.lastExecutionTimestamp = now.AsTime()
 
 	for i, q := range queries {
 		// skip the rest queries due to desc order
-		if sumTimerWaitInPicoSecondsDiff[i] == 0 {
+		if sumTimerWaitNsDiff[i] == 0 {
 			break
 		}
 
-		sumTimerWaitVal := float64(sumTimerWaitInPicoSecondsDiff[i]) / 1_000_000_000_000.0 // convert to seconds
+		sumTimerWaitVal := float64(sumTimerWaitNsDiff[i]) / 1_000_000_000.0 // convert nanoseconds to seconds
 
 		cached, countStarVal := m.cacheAndDiff(q.schemaName, q.digest, "count_star", q.countStar)
 		if !cached {
 			countStarVal = 0
+		}
+
+		cachedExamined, rowsExaminedVal := m.cacheAndDiff(q.schemaName, q.digest, "sum_rows_examined", q.sumRowsExamined)
+		if !cachedExamined {
+			rowsExaminedVal = 0
+		}
+		cachedSent, rowsSentVal := m.cacheAndDiff(q.schemaName, q.digest, "sum_rows_sent", q.sumRowsSent)
+		if !cachedSent {
+			rowsSentVal = 0
 		}
 
 		obfuscatedQuery, err := m.obfuscator.obfuscateSQLString(q.digestText)
@@ -925,18 +1244,36 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 			context.Background(),
 			now,
 			metadata.AttributeDbSystemNameMysql,
+			q.schemaName,
 			obfuscatedQuery,
 			queryPlan,
 			queryPlanHash,
 			q.digest,
 			countStarVal,
 			sumTimerWaitVal,
+			rowsExaminedVal,
+			rowsSentVal,
 		)
+
+		// A statement with no plan available gets no record rather than one carrying an empty plan.
+		// events_statements_summary_by_digest is keyed by schema and digest, so these rows cannot
+		// repeat a plan and need no deduplication.
+		if m.config.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled && queryPlan != "" {
+			m.lb.RecordDbServerQueryPlanEvent(
+				context.Background(),
+				now,
+				metadata.AttributeDbSystemNameMysql,
+				queryPlanHash,
+				q.schemaName,
+				metadata.AttributeMysqlQueryPlanSourceDbServerTopQuery,
+				queryPlan,
+			)
+		}
 	}
 }
 
 func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
-	samples, err := m.sqlclient.getQuerySamples(m.config.QuerySampleCollection.MaxRowsPerQuery, m.detectedVersion.supportsProcesslist())
+	samples, err := m.sqlclient.getQuerySamples(m.config.QuerySampleCollection.MaxRowsPerQuery, m.detectedVersion.supportsProcesslist(), m.detectedVersion.supportsDataLockWaits())
 	if err != nil {
 		m.logger.Error("Failed to fetch query samples", zap.Error(err))
 		errs.AddPartial(1, err)
@@ -945,9 +1282,42 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 
 	droppedSamples := 0
 
+	// The boot time anchors every lock wait in this batch, so it is resolved
+	// once per scrape, and only when a sample actually carries one -- engines
+	// where blocking isn't measured never pay for the lookup. A failure leaves
+	// mysql.blocking.start_time empty rather than failing the whole scrape.
+	var serverBootTime time.Time
+	if anyLockWaitSampled(samples) {
+		bootTime, bootErr := m.sqlclient.getServerBootTime()
+		if bootErr != nil {
+			m.logger.Warn("Failed to resolve server boot time; mysql.blocking.start_time will be empty", zap.Error(bootErr))
+		} else {
+			serverBootTime = bootTime
+		}
+	}
+
+	// Sessions running the same statement share a plan, and db.server.query_plan identifies a plan by
+	// database and plan hash, so one record per key covers every sample that references it. Scoped to
+	// this scrape so each emitted batch carries the plans its samples point at.
+	var recordedPlans map[string]struct{}
+	if m.config.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled {
+		recordedPlans = make(map[string]struct{})
+	}
+
 	for i := range samples {
 		sample := &samples[i]
-		if sample.digestText == "" {
+		// An idle blocker is kept even with no statement text. Its last command
+		// can be one that performance_schema records with a NULL SQL_TEXT --
+		// COM_STMT_CLOSE, COM_INIT_DB, COM_PING, COM_RESET_CONNECTION -- and
+		// COM_STMT_CLOSE in particular ends every prepared statement, so it is
+		// the normal case for application drivers rather than an edge case.
+		// These rows are sampled solely so waiters' blocker ids resolve to a
+		// session, and session id, user and client identify the blocker even
+		// when its text is unavailable; dropping them puts back the
+		// "(unknown session)" the blocker branch in querySample.tmpl exists to
+		// remove. Every other text-less row is still dropped, as it carries no
+		// activity worth reporting.
+		if sample.digestText == "" && sample.sessionStatus != sessionStatusIdleBlocker {
 			droppedSamples++
 			continue
 		}
@@ -957,9 +1327,15 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 		networkPeerAddress := clientAddress
 		networkPeerPort := clientPort
 
-		obfuscatedQuery, obfErr := m.obfuscator.obfuscateSQLString(sample.digestText)
-		if obfErr != nil {
-			m.logger.Error("Failed to obfuscate query", zap.Error(obfErr))
+		// Skipped for a text-less idle blocker: there is nothing to obfuscate,
+		// and the obfuscator reports empty input as an error.
+		var obfuscatedQuery string
+		if sample.digestText != "" {
+			var obfErr error
+			obfuscatedQuery, obfErr = m.obfuscator.obfuscateSQLString(sample.digestText)
+			if obfErr != nil {
+				m.logger.Error("Failed to obfuscate query", zap.Error(obfErr))
+			}
 		}
 
 		// Use context.Background() as the default (not the scraper ctx) so that log
@@ -989,6 +1365,10 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 			queryPlanHash = queryPlanCacheID
 		}
 
+		waitTime := m.sanitizeWaitTime(sample.waitTime)
+		blockerDetailsJSON, blockerCount := m.deriveBlockingCount(sample.blockerDetails)
+		blockingStartTime := deriveBlockingStartTime(serverBootTime, now.AsTime(), sample.blockingStatementTimerStart)
+
 		m.lb.RecordDbServerQuerySampleEvent(
 			recordCtx,
 			now,
@@ -1003,16 +1383,45 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 			queryPlan,
 			queryPlanHash,
 			sample.eventID,
+			sample.waitEventType,
 			sample.waitEvent,
+			sample.waitType,
 			sample.sessionStatus,
 			sample.sessionID,
 			sample.statementTimerWait,
-			sample.waitTime,
+			waitTime,
 			clientAddress,
 			clientPort,
 			networkPeerAddress,
 			networkPeerPort,
+			sample.clientName,
+			blockerCount,
+			blockerDetailsJSON,
+			blockingStartTime,
+			sample.blockingLockMode,
+			sample.blockingLockType,
+			sample.blockingObjectSchema,
+			sample.blockingObjectName,
+			sample.statementEventID,
 		)
+
+		// The plan describes the statement rather than this execution of it, so it carries neither the
+		// sample's trace context nor its session attributes.
+		if recordedPlans != nil && queryPlan != "" {
+			planKey := createCacheKey(sample.processlistDB, queryPlanHash)
+			if _, recorded := recordedPlans[planKey]; !recorded {
+				recordedPlans[planKey] = struct{}{}
+				m.lb.RecordDbServerQueryPlanEvent(
+					context.Background(),
+					now,
+					metadata.AttributeDbSystemNameMysql,
+					queryPlanHash,
+					sample.processlistDB,
+					metadata.AttributeMysqlQueryPlanSourceDbServerQuerySample,
+					queryPlan,
+				)
+			}
+		}
 	}
 
 	if droppedSamples > 0 {
@@ -1060,6 +1469,110 @@ func createCacheKey(dbName, digestTextHash string) string {
 func getDigestTextHash(digestText string) string {
 	sum := sha256.Sum256([]byte(digestText))
 	return hex.EncodeToString(sum[:])
+}
+
+// maxPlausibleWaitSeconds bounds mysql.events_waits_current.timer_wait.
+// Backstop for an observed Aurora MySQL overflow (redo_log_flush wait) where
+// the reading is exactly 2^64 picoseconds: a small negative difference
+// wrapping in unsigned arithmetic in the server-computed TIMER_WAIT of an
+// in-progress wait. This is not a growth problem, so do not raise the ceiling
+// for it; 0 is close to the true value. Set generously above any legitimate
+// wait -- including long lock waits during real blocking incidents, which
+// mysql.blocking.* surfaces and must not be zeroed -- so this only ever
+// catches the wrap case, not slow-but-real waits.
+const maxPlausibleWaitSeconds = 86400.0
+
+// sanitizeWaitTime clamps an implausible mysql.events_waits_current.timer_wait
+// reading to zero. Deliberately has no notion of wait category: it's a
+// mechanism-agnostic plausibility backstop, not a diagnosis of why a given
+// reading is wrong. Logged at Debug: the wrap is a server quirk operators
+// cannot act on, and a stuck session would otherwise log every scrape.
+func (m *mySQLScraper) sanitizeWaitTime(waitTime float64) float64 {
+	if waitTime > maxPlausibleWaitSeconds {
+		m.logger.Debug("Discarding implausible mysql.events_waits_current.timer_wait reading",
+			zap.Float64("timer_wait_seconds", waitTime))
+		return 0
+	}
+	return waitTime
+}
+
+// blockingStartTimeSkewAllowance is how far past the scrape time a derived
+// blocking start time may land before it is treated as implausible rather than
+// as clock skew between the collector and the database.
+const blockingStartTimeSkewAllowance = time.Minute
+
+// anyLockWaitSampled reports whether any sample in the batch is waiting on a
+// lock, i.e. whether resolving the server boot time is worth a round trip.
+func anyLockWaitSampled(samples []querySample) bool {
+	for i := range samples {
+		if samples[i].blockingStatementTimerStart > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// deriveBlockingStartTime converts the picosecond Performance Schema timer at
+// which a waiting statement started into an absolute RFC3339 UTC timestamp,
+// relative to the scrape time. Returns an empty string when the session isn't
+// waiting on a lock, blocking isn't measurable on this engine/version, the boot
+// time couldn't be resolved, or the result isn't a plausible timestamp -- all of
+// which mysql.blocking.start_time documents as empty.
+func deriveBlockingStartTime(serverBootTime, scrapeTime time.Time, statementTimerStart uint64) string {
+	if statementTimerStart == 0 || serverBootTime.IsZero() {
+		return ""
+	}
+	// Picoseconds to nanoseconds; the sub-nanosecond remainder is irrelevant at
+	// the whole-second resolution consumers correlate on.
+	elapsed := time.Duration(statementTimerStart/1000) * time.Nanosecond
+	startTime := serverBootTime.Add(elapsed)
+	// A statement cannot have started after the scrape read it. This happens
+	// when the anchor and the timer disagree -- a clock step larger than
+	// serverBootTimeDriftTolerance moved the anchor, or the picosecond timer
+	// wrapped, which a BIGINT UNSIGNED does after roughly 213 days of uptime.
+	// Reporting nothing beats reporting a timestamp consumers would key events
+	// on. The scrape time is the collector's, so allow for modest skew against
+	// the server clock rather than comparing exactly.
+	if startTime.After(scrapeTime.Add(blockingStartTimeSkewAllowance)) {
+		return ""
+	}
+	return startTime.Format(time.RFC3339)
+}
+
+// blockerJSONEntry is one element of the raw blockers JSON produced by
+// querySample.tmpl. SessionID is nil when that blocker's PROCESSLIST_ID
+// couldn't be resolved (a LEFT JOIN miss, e.g. the blocker disconnected
+// between reads).
+type blockerJSONEntry struct {
+	ThreadID  int64  `json:"thread_id"`
+	SessionID *int64 `json:"session_id"`
+}
+
+// deriveBlockingCount parses the raw blockers JSON and returns the
+// normalized JSON to emit as mysql.blocking.blocker.details and the blocker
+// count for mysql.blocking.blocker.count. An empty input means blocking
+// isn't measurable on this engine/version (MariaDB, MySQL <8.0.14) and is
+// passed through as-is rather than normalized to "[]", so "not measured"
+// stays distinguishable from "measured and not blocked". Malformed JSON is
+// treated as "not blocked" rather than propagated.
+func (m *mySQLScraper) deriveBlockingCount(blockersJSON string) (normalizedBlockersJSON string, blockerCount int64) {
+	if blockersJSON == "" {
+		return "", 0
+	}
+	var blockers []blockerJSONEntry
+	if err := json.Unmarshal([]byte(blockersJSON), &blockers); err != nil {
+		m.logger.Warn("Failed to parse mysql.blocking.blocker.details; treating as not blocked", zap.Error(err))
+		return "[]", 0
+	}
+	if len(blockers) == 0 {
+		return "[]", 0
+	}
+	normalized, err := json.Marshal(blockers)
+	if err != nil {
+		m.logger.Warn("Failed to re-marshal mysql.blocking.blocker.details; treating as not blocked", zap.Error(err))
+		return "[]", 0
+	}
+	return string(normalized), int64(len(blockers))
 }
 
 // contextWithTraceparent extracts a W3C TraceContext traceparent from the given

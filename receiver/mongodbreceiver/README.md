@@ -12,7 +12,7 @@ This receiver fetches stats from a MongoDB instance using the
 | Distributions | [contrib] |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Areceiver%2Fmongodb%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Areceiver%2Fmongodb) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Areceiver%2Fmongodb%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Areceiver%2Fmongodb) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=receiver_mongodb)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=receiver_mongodb&displayType=list) |
-| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@justinianvoss22](https://www.github.com/justinianvoss22), [@dyl10s](https://www.github.com/dyl10s), [@ishleenk17](https://www.github.com/ishleenk17), [@shrenikjain38](https://www.github.com/shrenikjain38) \| Seeking more code owners! |
+| [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@justinianvoss22](https://www.github.com/justinianvoss22), [@dyl10s](https://www.github.com/dyl10s), [@ishleenk17](https://www.github.com/ishleenk17), [@shrenikjain38](https://www.github.com/shrenikjain38), [@ebrdarSplunk](https://www.github.com/ebrdarSplunk), [@XSAM](https://www.github.com/XSAM), [@akshays-19](https://www.github.com/akshays-19), [@sv-splunk](https://www.github.com/sv-splunk), [@splunk-shanu](https://www.github.com/splunk-shanu) \| Seeking more code owners! |
 
 [development]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#development
 [beta]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#beta
@@ -75,9 +75,9 @@ The following settings are optional:
 
 - `hosts` (default: `[{endpoint: "localhost:27017"}]`): list of objects with an `endpoint` field set to `host:port` or a unix domain socket path. The `transport` option is no longer available.
   - For standalone MongoDB deployments this is the hostname and port of the mongod instance
-  - For replica sets specify the hostnames and ports of the mongod instances that are in the replica set configuration. If the `replica_set` field is specified, nodes will be autodiscovered.
+  - For replica sets specify the hostnames and ports of the mongod instances that are in the replica set configuration. The receiver discovers the members to collect query samples from; see [Replica set member discovery](#replica-set-member-discovery).
   - For a sharded MongoDB deployment, please specify a list of the `mongos` hosts.
-- `scheme` (default: `mongodb`): connection scheme. Use `mongodb+srv` for clusters that use SRV DNS records (e.g. MongoDB Atlas). When using `mongodb+srv`, exactly one host must be specified.
+- `scheme` (default: `mongodb`): connection scheme. Use `mongodb+srv` for clusters that use SRV DNS records (e.g. MongoDB Atlas). When using `mongodb+srv`, exactly one host must be specified. Connections to the replica set members the receiver discovers use TLS, as the `mongodb+srv` scheme requires.
 - `username`: If authentication is required, the user can with `clusterMonitor` permissions can be provided here.
 - `password`: If authentication is required, the password can be provided here.
 - `auth_mechanism`: (optional) The authentication mechanism to use. Common values include `SCRAM-SHA-1`, `SCRAM-SHA-256`, `MONGODB-X509`, `GSSAPI`, `MONGODB-AWS`, etc. If not specified, MongoDB will use the default mechanism.
@@ -85,12 +85,45 @@ The following settings are optional:
 - `auth_mechanism_properties`: (optional) A map of key-value pairs specifying additional properties for the authentication mechanism. For example, when using `GSSAPI` (Kerberos), you may need to set `SERVICE_NAME`. For `MONGODB-AWS`, you may need to set `AWS_SESSION_TOKEN` when using temporary AWS credentials.
 - `collection_interval`: (default = `1m`): This receiver collects metrics on an interval. This value must be a string readable by Golang's [time.ParseDuration](https://pkg.go.dev/time#ParseDuration). Valid time units are `ns`, `us` (or `µs`), `ms`, `s`, `m`, `h`.
 - `initial_delay` (default = `1s`): defines how long this receiver waits before starting.
-- `replica_set`: If the deployment of MongoDB is a replica set then this allows users to specify the replica set name which allows for autodiscovery of other nodes in the replica set.
+- `replica_set`: The replica set name, when the deployment is a replica set.
 - `timeout`: (default = `1m`) The timeout of running commands against mongo.
 - `tls`: TLS control. [By default, insecure settings are rejected and certificate verification is on](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md).
-- `direct_connection`: If true, then the driver will not try to autodiscover other nodes, and perform instead a direct connection o the host.
+- `direct_connection`: If true, the receiver connects only to the configured host and does not discover other replica set members. Use it when you configure one receiver per member; it cannot be combined with the `mongodb+srv` scheme.
 - `query_sample_collection`: Additional configuration for query sample collection (`db.server.query_sample` event):
   - `max_rows_per_query`: (default = `100`) The maximum number of eligible query samples to emit per `$currentOp` query. Must be greater than `0`.
+
+### Trace context propagation
+When an operation has a document-valued `comment` containing a valid W3C `traceparent` field, the query sample carries that trace and span context. MongoDB 4.4 and later support document-valued comments. String-valued comments, including those accepted by older MongoDB versions, do not carry extractable trace context; the receiver does not parse strings as JSON. The receiver reads only top-level string fields, and operations without a valid `traceparent` are emitted without trace context. The receiver does not inherit its own scrape span. For client-side injection guidance, see the [OpenTelemetry MongoDB semantic conventions for context propagation](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/db/mongodb.md#context-propagation).
+
+### Replica set member discovery
+
+Unless `direct_connection` is `true`, the receiver connects to the configured host once at start and
+discovers the data-bearing members of the replica set, including the primary, with the `hello` command.
+Arbiters and hidden members are not discovered. Members are addressed by the names `hello` reports for the
+connection, so a deployment behind a private endpoint or other address translation that defines replica set
+horizons, such as MongoDB Atlas, reports its members under the names the collector can reach. This works
+with both the `mongodb` and `mongodb+srv` schemes.
+
+Discovered members are used for `db.server.query_sample` events only. The receiver opens a direct
+connection to each member and collects query samples from every member over that connection, so each
+member is reported once, under its own `server.address` and `server.port`, whichever member is primary.
+When no members are discovered (a standalone server, a `mongos`, or a node that reports no valid replica
+set configuration), query samples come from the configured host.
+
+Metrics and `db.server.top_query` events always come from the configured host. With a replica set
+connection, that is the current primary. To collect them from every member, configure one receiver per
+member with `direct_connection: true`.
+
+Members are discovered only at start; restart the collector to pick up members added to or removed from
+the set. If discovery fails at start, for example because no member is reachable, the receiver logs a
+warning and collects query samples from the configured host until it is restarted.
+
+Members are scraped concurrently, each within the shorter of `timeout` and `collection_interval`, so a
+member that cannot be reached only delays its own data. `timeout` also bounds how long the receiver waits
+to reach a member. The receiver logs a warning when collection from a
+member starts failing and an info message when it recovers.
+
+Sharded clusters are not discovered: with a `mongos` host, only the configured host is scraped.
 
 ### Top Query Collection
 
@@ -295,6 +328,37 @@ receivers:
 
 The default Kerberos service name is `mongodb`. Users can authenticate with an explicit password or by storing authentication keys in keytab files initialized with the `kinit` utility.
 
+## Resource attributes
+
+`server.address` and `server.port` identify the monitored instance and are emitted by default. They
+describe the location each scraped node reports for itself, not the configured `hosts` entry, so a
+replica set emits a distinct pair per member. A node reports its port only when it is not the
+default, so `server.port` is `27017` whenever no port is reported. Two instances on one machine
+listening on different ports are therefore still told apart.
+
+When a node reports a loopback address (`localhost`, `127.0.0.1` or `::1`), `server.address` is the
+host name of the machine running the collector. Loopback is only reachable when the instance is
+co-located with the collector, so the collector host's name is the instance's real network identity;
+reported verbatim, every monitored host would emit the same address. Any other address is reported
+as given. If the collector host name cannot be determined, the loopback address is reported
+unchanged and a warning is logged.
+
+`service.instance.id` is a UUID v5 seeded from the same resolved address and port, so the two cannot
+name different machines. Deployments whose nodes report a loopback address will see this identifier
+change.
+
+To stop emitting the server attributes, disable them individually:
+
+```yaml
+receivers:
+  mongodb:
+    resource_attributes:
+      server.address:
+        enabled: false
+      server.port:
+        enabled: false
+```
+
 ## Metrics
 
 The following metrics are version-gated:
@@ -302,6 +366,21 @@ The following metrics are version-gated:
 - `mongodb.extent.count` — MongoDB `< 4.4` with the MMAPv1 storage engine only.
 - `mongodb.wt.log.write`, `mongodb.wt.log.operation.count`, `mongodb.wt.log.sync.time`, `mongodb.wt.fsync.count`, and `mongodb.wt.concurrent_transaction.ticket.in_use` — require the WiredTiger storage engine (the default since MongoDB 3.2; MMAPv1, the previous default, was removed in 4.2). No data points are emitted on other storage engines, such as the Enterprise-only inMemory engine.
 - `mongodb.wt.concurrent_transaction.ticket.in_use` is additionally read from `serverStatus.wiredTiger.concurrentTransactions.{read,write}.out` on MongoDB `< 8.0`, and from `serverStatus.queues.execution.{read,write}.out` on MongoDB `8.0+` (the field was renamed in 8.0). The receiver probes both paths and uses whichever is present, so the same metric emits across all supported versions.
+- `mongodb.flushes.rate` — emits on every supported version, but on MongoDB `< 8.0` it is computed from the number of checkpoints requested rather than the number completed successfully, so it can read higher than on `8.0+`.
+- `mongodb.assert.count` with `mongodb.assert.type=tripwire` — only emitted by servers that report `serverStatus.asserts.tripwire`. The other assertion types emit on every supported version, and a server without the field is not reported as an error.
+- `mongodb.write_concern.wait.time` — increments for writes specifying a write concern greater than `w:1`, including the `w:"majority"` default applied to replica sets since MongoDB `5.0`. It therefore accumulates on a replica set under ordinary write traffic, and stays at zero on a standalone deployment and for writes that specify `w:1`.
+
+The `mongodb.oplog.*`, `mongodb.replica.*`, and `mongodb.replica_set.*` metrics are only emitted by a
+`mongod` that is a member of a replica set. They are skipped on a standalone deployment, on a `mongos` router, and
+on a member whose replica set has not been initiated. They require the `clusterMonitor` role; if the
+configured user lacks it, each scrape reports an authorization error for the enabled metrics rather
+than skipping them. Where the role cannot be granted, such as on a managed service that restricts it,
+leave these metrics disabled. `mongodb.replica_set.lag` and `mongodb.replica_set.headroom` are additionally only
+emitted when the scraped member is the primary, which is the only member with an up-to-date view of
+every other member's replication progress.
+
+`mongodb.replica_set.member.count` describes the whole replica set, so every scraped member reports
+the same value. Do not sum it across members.
 
 Details about the metrics produced by this receiver can be found in [metadata.yaml](./metadata.yaml)
 
