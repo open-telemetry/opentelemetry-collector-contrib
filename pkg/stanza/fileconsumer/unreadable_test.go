@@ -29,7 +29,11 @@ import (
 // observed log buffer.
 func newObservedManager(t *testing.T, tempDir string) (*Manager, *observer.ObservedLogs) {
 	t.Helper()
-	operator, obs, _ := newObservedManagerWithConfig(t, NewConfig().includeDir(tempDir))
+	cfg := NewConfig().includeDir(tempDir)
+	// These tests drive poll() manually; a long interval keeps the
+	// background poller from racing them.
+	cfg.PollInterval = time.Hour
+	operator, obs, _ := newObservedManagerWithConfig(t, cfg)
 	return operator, obs
 }
 
