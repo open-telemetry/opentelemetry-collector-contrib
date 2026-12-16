@@ -84,9 +84,17 @@ type Reader struct {
 
 // ReadToEnd will read until the end of the file
 func (r *Reader) ReadToEnd(ctx context.Context) {
+	r.ReadWithLimit(ctx, 0)
+}
+
+// ReadWithLimit reads at most maxRecords content records, or to EOF when the
+// limit is zero. It reports whether reading stopped at the record limit.
+// Compressed files must be read without a limit because their checkpoints use
+// compressed offsets rather than record boundaries.
+func (r *Reader) ReadWithLimit(ctx context.Context, maxRecords int) (limited bool) {
 	if r.acquireFSLock {
 		if !r.tryLockFile() {
-			return
+			return limited
 		}
 		defer r.unlockFile()
 	}
@@ -98,7 +106,7 @@ func (r *Reader) ReadToEnd(ctx context.Context) {
 		startOffset, startRecordNum, startSkip := r.Offset, r.RecordNum, r.decompressedBytesToSkip
 		currentEOF, err := r.createGzipReader()
 		if err != nil {
-			return
+			return limited
 		}
 		// Offset tracking in an uncompressed file is based on the length of emitted tokens, but in this case
 		// we need to set the offset to the end of the file. A gzip stream cannot be resumed mid-stream, so
@@ -120,7 +128,7 @@ func (r *Reader) ReadToEnd(ctx context.Context) {
 
 	if _, err := r.file.Seek(r.Offset, 0); err != nil {
 		r.set.Logger.Error("failed to seek", zap.Error(err))
-		return
+		return limited
 	}
 
 	defer func() {
@@ -132,11 +140,12 @@ func (r *Reader) ReadToEnd(ctx context.Context) {
 	if r.headerReader != nil {
 		if r.readHeader(ctx) {
 			completed = ctx.Err() == nil
-			return
+			return limited
 		}
 	}
 
-	completed = r.readContents(ctx)
+	completed, limited = r.readContents(ctx, maxRecords)
+	return limited
 }
 
 // createGzipReader creates gzip reader and returns the file offset
@@ -243,9 +252,9 @@ func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
 	return false
 }
 
-// readContents reads and emits tokens until the end of the file. It returns false if reading was
-// interrupted because the context was canceled, either before the end of the file or during an emit.
-func (r *Reader) readContents(ctx context.Context) (completed bool) {
+// readContents emits through EOF or the record limit. It reports whether reading
+// completed without cancellation and whether it stopped at the limit.
+func (r *Reader) readContents(ctx context.Context, maxRecords int) (completed, limited bool) {
 	var buf []byte
 	if r.TokenLenState.MinimumLength <= r.initialBufferSize {
 		bufPtr := r.getBufPtrFromPool()
@@ -266,12 +275,13 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 	isUTF8Encoding := r.encoding == unicode.UTF8 || r.encoding == nil
 
 	numTokensBatched := 0
+	numTokensRead := 0
 	tokenOffsets[0] = r.Offset
 	// Iterate over the contents of the file.
 	for {
 		select {
 		case <-ctx.Done():
-			return false
+			return false, false
 		default:
 		}
 
@@ -284,7 +294,7 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 
 			if numTokensBatched > 0 {
 				if !r.emitBatch(ctx, tokenBodies[:numTokensBatched], tokenOffsets) {
-					return false
+					return false, false
 				}
 				r.RecordNum += int64(numTokensBatched)
 				r.Offset = s.Pos()
@@ -294,7 +304,7 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 				r.delete()
 			}
 
-			return true
+			return true, false
 		}
 
 		raw := s.Bytes()
@@ -315,16 +325,21 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 			continue
 		}
 		numTokensBatched++
+		numTokensRead++
 
-		if r.maxBatchSize > 0 && numTokensBatched >= r.maxBatchSize {
+		atLimit := maxRecords > 0 && numTokensRead >= maxRecords
+		if atLimit || (r.maxBatchSize > 0 && numTokensBatched >= r.maxBatchSize) {
 			if !r.emitBatch(ctx, tokenBodies[:numTokensBatched], tokenOffsets) {
-				return false
+				return false, false
 			}
 			// We can only advance the offset and record number if the batch was successfully emitted.
 			// If the context was cancelled during the emit, the batch may not have been consumed, so we don't want to checkpoint it.
 			r.RecordNum += int64(numTokensBatched)
 			numTokensBatched = 0
 			r.Offset, tokenOffsets[0] = s.Pos(), s.Pos()
+			if atLimit {
+				return true, true
+			}
 		}
 	}
 }
