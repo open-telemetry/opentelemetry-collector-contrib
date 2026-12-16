@@ -130,6 +130,12 @@ export const main = async (github, tag, previous_tag) => {
             console.log('Skipping commit without a GitHub account:', contributor.hash);
             continue
         }
+        // The commits API cannot filter by a bot's login, so bots would never be
+        // found in earlier releases.
+        if (response.data.author.type === 'Bot') {
+            console.log('Skipping bot account:', username);
+            continue
+        }
         if (usernames.includes(username)) {
             continue
         }
