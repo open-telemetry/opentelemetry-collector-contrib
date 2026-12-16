@@ -36,7 +36,8 @@ $defs:
         type: string
     type: object
   prom_config:
-    description: PromConfig is a redeclaration of promconfig.Config because we need custom unmarshaling as prometheus "config" uses `yaml` tags.
+    description: PromConfig is a redeclaration of promconfig.Config because we need
+      custom unmarshaling as prometheus "config" uses `yaml` tags.
     properties:
       global:
         $ref: prom_global_config
@@ -58,20 +59,24 @@ $defs:
     description: Exemplar storage configuration.
     properties:
       max_exemplars:
-        description: Maximum number of exemplars stored in memory. 0 disables exemplar storage.
+        description: Maximum number of exemplars stored in memory. 0 disables exemplar
+          storage.
         type: integer
     type: object
   prom_global_config:
     description: Default values applied to all scrape jobs.
     properties:
       always_scrape_classic_histograms:
-        description: Whether to always scrape classic histograms alongside native histograms.
+        description: Whether to always scrape classic histograms alongside native
+          histograms.
         type: boolean
       body_size_limit:
-        description: Maximum size of uncompressed response body. E.g. "100MB". 0 means no limit.
+        description: Maximum size of uncompressed response body. E.g. "100MB". 0 means
+          no limit.
         type: string
       convert_classic_histograms_to_nhcb:
-        description: Whether to convert classic histograms to native histogram custom buckets.
+        description: Whether to convert classic histograms to native histogram custom
+          buckets.
         type: boolean
       evaluation_interval:
         description: How frequently to evaluate rules. Default is 1m.
@@ -80,13 +85,16 @@ $defs:
       external_labels:
         additionalProperties:
           type: string
-        description: Labels added to all time series and alerts when communicating with external systems.
+        description: Labels added to all time series and alerts when communicating
+          with external systems.
         type: object
       extra_scrape_metrics:
-        description: Whether to add extra metrics to each scrape result (scrape_body_size_bytes, etc.).
+        description: Whether to add extra metrics to each scrape result (scrape_body_size_bytes,
+          etc.).
         type: boolean
       keep_dropped_targets:
-        description: How many dropped targets to keep for UI purposes. 0 means no limit.
+        description: How many dropped targets to keep for UI purposes. 0 means no
+          limit.
         type: integer
       label_limit:
         description: Per-scrape limit on number of labels per sample. 0 means no limit.
@@ -209,7 +217,8 @@ $defs:
     description: Configuration for OTLP metric translation.
     properties:
       convert_histograms_to_nhcb:
-        description: Whether to convert OTLP histograms to native histogram custom buckets.
+        description: Whether to convert OTLP histograms to native histogram custom
+          buckets.
         type: boolean
       ignore_resource_attributes:
         description: Resource attributes to exclude from promotion.
@@ -220,10 +229,12 @@ $defs:
         description: Whether to keep identifying resource attributes.
         type: boolean
       label_name_preserve_multiple_underscores:
-        description: Whether to preserve multiple consecutive underscores in label names.
+        description: Whether to preserve multiple consecutive underscores in label
+          names.
         type: boolean
       label_name_underscore_sanitization:
-        description: Whether to sanitize label names by replacing non-alphanumeric characters with underscores.
+        description: Whether to sanitize label names by replacing non-alphanumeric
+          characters with underscores.
         type: boolean
       promote_all_resource_attributes:
         description: Promote all resource attributes to metric labels.
@@ -260,7 +271,8 @@ $defs:
           - templatereplace
         type: string
       if:
-        description: PromQL metric selector used as a pre-filter (native histograms only).
+        description: PromQL metric selector used as a pre-filter (native histograms
+          only).
         type: string
       labels:
         additionalProperties:
@@ -271,7 +283,8 @@ $defs:
         description: Modulus for the hashmod action.
         type: integer
       regex:
-        description: Regular expression matched against the concatenated source label values. Default is "(.*)".
+        description: Regular expression matched against the concatenated source label
+          values. Default is "(.*)".
         type: string
       replacement:
         description: Replacement value for the target label. Default is "$1".
@@ -280,7 +293,8 @@ $defs:
         description: Separator between source label values. Default is ";".
         type: string
       source_labels:
-        description: Labels whose values are concatenated to form the input to the regex.
+        description: Labels whose values are concatenated to form the input to the
+          regex.
         items:
           type: string
         type: array
@@ -372,7 +386,8 @@ $defs:
           type: object
         type: array
       honor_labels:
-        description: Whether to honor labels from the scraped target over Prometheus-set labels.
+        description: Whether to honor labels from the scraped target over Prometheus-set
+          labels.
         type: boolean
       honor_timestamps:
         description: Whether to honor timestamps from the scraped target.
@@ -579,7 +594,8 @@ $defs:
         description: Labels assigned to all metrics scraped from these targets.
         type: object
       targets:
-        description: Targets in host:port format (scheme and path from the job config are used).
+        description: Targets in host:port format (scheme and path from the job config
+          are used).
         items:
           type: string
         type: array
@@ -632,7 +648,8 @@ $defs:
         description: Minimum TLS version. E.g. "TLS12".
         type: string
       server_name:
-        description: Server name for SNI verification (overrides the hostname in the URL).
+        description: Server name for SNI verification (overrides the hostname in the
+          URL).
         type: string
     type: object
   prom_tracing_config:
@@ -661,7 +678,8 @@ $defs:
         description: Whether to skip TLS for the trace endpoint.
         type: boolean
       sampling_fraction:
-        description: Fraction of traces to sample. 0 disables tracing. 1 enables full tracing.
+        description: Fraction of traces to sample. 0 disables tracing. 1 enables full
+          tracing.
         type: number
       timeout:
         description: Timeout for trace export requests.
@@ -687,7 +705,8 @@ $defs:
     description: TSDB data retention configuration.
     properties:
       percentage:
-        description: Maximum storage usage as a percentage of available disk. 0 means no limit.
+        description: Maximum storage usage as a percentage of available disk. 0 means
+          no limit.
         type: number
       size:
         description: Maximum storage size. E.g. "10GB". 0 means no limit.
@@ -701,19 +720,27 @@ description: Config defines configuration for Prometheus receiver.
 properties:
   api_server:
     $ref: ./internal/apiserver.config
-    description: APIServer has the settings to enable the receiver to host the Prometheus API server in agent mode. This allows the user to call the endpoint to get the config, service discovery, and targets for debugging purposes.
+    description: APIServer has the settings to enable the receiver to host the Prometheus
+      API server in agent mode. This allows the user to call the endpoint to get the
+      config, service discovery, and targets for debugging purposes.
   config:
     $ref: prom_config
     x-pointer: true
   discovery_reload_on_startup:
-    description: DiscoveryReloadOnStartup enables discovering targets immediately on start up as opposed to waiting for the configured interval before initializing the scrape pools.
+    description: DiscoveryReloadOnStartup enables discovering targets immediately
+      on start up as opposed to waiting for the configured interval before initializing
+      the scrape pools.
     type: boolean
   initial_scrape_offset:
-    description: InitialScrapeOffset adds a fixed delay before the initial scrape of targets. This duration is applied on top of the receiver's internal load balancing offset. It avoids readiness races and backend rate limits immediately after startup.
+    description: InitialScrapeOffset adds a fixed delay before the initial scrape
+      of targets. This duration is applied on top of the receiver's internal load
+      balancing offset. It avoids readiness races and backend rate limits immediately
+      after startup.
     format: duration
     type: string
   scrape_on_shutdown:
-    description: 'ScrapeOnShutdown enables a final scrape before the receiver closes. NOTE: This final scrape ignores the configured scrape interval.'
+    description: 'ScrapeOnShutdown enables a final scrape before the receiver closes.
+      NOTE: This final scrape ignores the configured scrape interval.'
     type: boolean
   target_allocator:
     $ref: ./internal/targetallocator.config

@@ -63,25 +63,25 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.FaroEventIngested, err = builder.meter.Int64Counter(
 		"otelcol_faro.event.ingested",
 		metric.WithDescription("Number of Faro events ingested. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{event}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.FaroExceptionIngested, err = builder.meter.Int64Counter(
 		"otelcol_faro.exception.ingested",
 		metric.WithDescription("Number of Faro exceptions ingested. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{exception}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.FaroLogIngested, err = builder.meter.Int64Counter(
 		"otelcol_faro.log.ingested",
 		metric.WithDescription("Number of Faro logs ingested. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{log}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.FaroMeasurementIngested, err = builder.meter.Int64Counter(
 		"otelcol_faro.measurement.ingested",
 		metric.WithDescription("Number of Faro measurements ingested. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{measurement}"),
 	)
 	errs = errors.Join(errs, err)
 	return &builder, errs

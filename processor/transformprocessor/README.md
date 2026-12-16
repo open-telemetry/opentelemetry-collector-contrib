@@ -3,7 +3,7 @@
 | Status        |           |
 | ------------- |-----------|
 | Stability     | [development]: profiles   |
-|               | [beta]: traces, metrics, logs   |
+|               | [stable]: traces, metrics, logs   |
 | Distributions | [core], [contrib], [k8s] |
 | Warnings      | [Unsound Transformations, Identity Conflict, Orphaned Telemetry, Other](#warnings) |
 | Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aprocessor%2Ftransform%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aprocessor%2Ftransform) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aprocessor%2Ftransform%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aprocessor%2Ftransform) |
@@ -12,7 +12,7 @@
 | Emeritus      | [@anuraaga](https://www.github.com/anuraaga), [@kentquirk](https://www.github.com/kentquirk) |
 
 [development]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#development
-[beta]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#beta
+[stable]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#stable
 [core]: https://github.com/open-telemetry/opentelemetry-collector-releases/tree/main/distributions/otelcol
 [contrib]: https://github.com/open-telemetry/opentelemetry-collector-releases/tree/main/distributions/otelcol-contrib
 [k8s]: https://github.com/open-telemetry/opentelemetry-collector-releases/tree/main/distributions/otelcol-k8s
@@ -55,7 +55,7 @@ and allows you to configure a list of statements for the processor to execute. T
 - Objects, which allows users to apply configuration options to a specific list of statements. See [Advanced Config](#advanced-config) for more details.
 
 > [!NOTE]
-> Support for the `profile` signal (the `profile_statements` configuration and the `profile` context) is experimental and subject to change or removal in the future.
+> Support for the `profile` signal (the `profile_statements` configuration and the `profile` context) is in development and is controlled by the [`processor.transform.enableProfiles`](#processortransformenableprofiles) feature gate, which is enabled by default.
 
 Within each `<signal_statements>` list, only certain OTTL Path prefixes can be used:
 
@@ -295,7 +295,9 @@ In addition to the common OTTL functions, the processor defines its own function
 
 **Experimental functions**
 
-There are currently no experimental functions. See [Function stability](#function-stability).
+- [convert_summary_to_histogram](#convert_summary_to_histogram) (metrics)
+
+See [Function stability](#function-stability).
 
 ### convert_sum_to_gauge
 
@@ -482,6 +484,52 @@ Examples:
 - `convert_summary_sum_val_to_sum("delta", true, ".sum")`
 
 - `convert_summary_sum_val_to_sum("cumulative", false, ".sum")`
+
+### convert_summary_to_histogram
+
+`convert_summary_to_histogram(aggregation_temporality, Optional[suffix])`
+
+The `convert_summary_to_histogram` function creates a new Histogram metric with a single bucket from a Summary.
+
+**NOTE:** This function is [experimental](#function-stability) and requires the [`processor.transform.enableExperimentalFunctions`](#processortransformenableexperimentalfunctions) feature gate.
+
+`aggregation_temporality` is a string (`"cumulative"` or `"delta"`) representing the aggregation temporality of the new metric. Summaries carry no temporality, so choose the one that matches how the source reports them (cumulative for Prometheus summaries).
+`suffix` is an optional string that defines the suffix for the metric name. By default, it is set to `_histogram`.
+
+The name for the new metric will be `<summary metric name><suffix>`. The fields that are copied are: `description`, `unit`, and for each data point `attributes`, `start_time_unix_nano`, `time_unix_nano`, `flags`, `count` and `sum`. The bucket counts are `[count]` with no explicit bounds, so the single bucket spans (-Inf, +Inf). The new metric that is created will be passed to all functions in the metrics statements list. Function conditions will apply.
+
+**NOTE:** The quantile values of the Summary are not carried over, because they cannot be represented in a Histogram. To keep them, use `convert_summary_quantile_val_to_gauge`. The `min` and `max` of the Histogram are not set.
+
+**NOTE:** The `sum` is copied as it is. The OTLP specification says `sum` should not be set when negative values are recorded, and this function cannot detect that case.
+
+**NOTE:** The Summary is not removed. To drop it, use the [filter processor](../filterprocessor/README.md) after the transform processor. If it runs first, the Summary is dropped before it can be converted.
+
+```yaml
+processors:
+  transform:
+    metric_statements:
+      - context: metric
+        statements:
+          - convert_summary_to_histogram("cumulative")
+  filter:
+    metric_conditions:
+      - metric.type == METRIC_DATA_TYPE_SUMMARY
+
+service:
+  pipelines:
+    metrics:
+      processors: [transform, filter]
+```
+
+**NOTE:** The [cumulativetodelta processor](../cumulativetodeltaprocessor/README.md) does not convert Summaries. To get delta output from a cumulative source, use `"cumulative"` here and run the `cumulativetodelta` processor after the transform processor.
+
+Examples:
+
+- `convert_summary_to_histogram("cumulative")`
+
+- `convert_summary_to_histogram("delta", "_hist")`
+
+- `convert_summary_to_histogram(aggregation_temporality="cumulative", suffix="_hist")`
 
 ### copy_metric
 
@@ -831,7 +879,7 @@ The primary use case of the `set_semconv_span_name()` function is to address hig
 
 Parameters:
 
-* `semconvVersion` is the version of the Semantic Conventions used to generate the `span.name`. A set of older/deprecated semconv attributes are also supported for backward compatibility (see the table below). Versions `1.37.0` to `1.43.0` are supported.
+* `semconvVersion` is the version of the Semantic Conventions whose span name rules are used to generate the `span.name`. Versions `1.37.0` to `1.45.0` are supported. Span name rules introduced by a newer Semantic Conventions version only apply when `semconvVersion` is set to that version or later, so upgrading the Collector does not change the span names produced for a given `semconvVersion`. A set of older/deprecated semconv attributes are also supported for backward compatibility (see the table below).
 * `originalSpanNameAttribute` is the optional name of the attribute used to copy the original `span.name` if different from the name derived from semantic conventions.
 
 Sanitization examples:
@@ -846,7 +894,7 @@ Sanitization examples:
            http.route: /api/v1/users/{id}
            url.path: /api/v1/users/123
         ```
-   * Span name after applying `set_semconv_span_name("1.43.0")`: `GET /api/v1/users/{id}`
+   * Span name after applying `set_semconv_span_name("1.45.0")`: `GET /api/v1/users/{id}`
    * No loss of information on `span.name` occurs because the recommended attribute `http.route` is present.
 * Span with high-cardinality name lacking recommended semantic convention attribute `http.route`
     * Incoming span:
@@ -857,7 +905,7 @@ Sanitization examples:
             http.request.method: GET
             url.path: /api/v1/users/123
          ```
-    * Span name after applying `set_semconv_span_name("1.43.0")`: `GET`
+    * Span name after applying `set_semconv_span_name("1.45.0")`: `GET`
     * Loss of information on `span.name` occurs because the recommended attribute `http.route` is missing.
     Note that this loss of information is mitigated if the instrumentation produced attributes that contain the URL path like `url.path` or `url.full`.
 * Compliant span name is unchanged
@@ -870,12 +918,21 @@ Sanitization examples:
             http.route: /api/v1/users/{id}
             url.path: /api/v1/users/123
          ```
-    * Span name after applying `set_semconv_span_name("1.43.0")`: `GET /api/v1/users/{id}`
+    * Span name after applying `set_semconv_span_name("1.45.0")`: `GET /api/v1/users/{id}`
 
 
-Backward compatibility: `set_semconv_span_name` will also read the following deprecated attributes, mapping each to its current equivalent:
+Version-specific span name rules:
 
-| v1.43.0 Attribute            | Older attribute         |
+| Rule                                                                | Applies to `semconvVersion` |
+|---------------------------------------------------------------------|-----------------------------|
+| An `_OTHER` `rpc.method` produces `{rpc.system.name}`               | `1.39.0` and later          |
+| A missing `rpc.method` produces `{rpc.system.name}`                 | `1.39.0` and later          |
+| A fully-qualified `rpc.method` is not prefixed with the service     | `1.39.0` and later          |
+| `messaging.system.name` is read, falling back to `messaging.system` | `1.45.0` and later          |
+
+Backward compatibility: `set_semconv_span_name` will also read the following deprecated attributes, mapping each to its current equivalent. Below `1.45.0`, only `messaging.system` is read and `messaging.system.name` is ignored:
+
+| v1.45.0 Attribute            | Older attribute         |
 |------------------------------|-------------------------|
 | `http.request.method`        | `http.method`           |
 | `rpc.method`                 | `rpc.grpc.method`       |
@@ -889,9 +946,9 @@ Backward compatibility: `set_semconv_span_name` will also read the following dep
 
 Examples:
 
-- `set_semconv_span_name("1.43.0")`
+- `set_semconv_span_name("1.45.0")`
 
-- `set_semconv_span_name("1.43.0", "original_span_name")`
+- `set_semconv_span_name("1.45.0", "original_span_name")`
 
 ## Function stability
 
@@ -1123,6 +1180,12 @@ The Transform Processor uses the [OpenTelemetry Transformation Language](https:/
 - Other: Statements that modify a higher context (`resource` or `scope`) using values from a lower context (for example, `set(resource.attributes["to"], log.attributes["from"])`) may produce unexpected results. The statement runs once per span, metric, or log record, and every record that shares the same resource or scope writes to the same shared value, so the last record processed determines the final value. For logs, the [`flatten.log`](#transformflattenlogs) option can be used to avoid this. See [#32080](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/32080) for more details.
 
 ## Feature Gate
+
+### `processor.transform.enableProfiles`
+
+The `processor.transform.enableProfiles` [feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md#collector-feature-gates) enables support for the `profile` signal and is enabled by default. While it is disabled, configuring `profile_statements` fails validation and the processor can't be used in a profiles pipeline.
+
+To disable it, run the collector with `--feature-gates=-processor.transform.enableProfiles`.
 
 ### `transform.flatten.logs`
 

@@ -204,7 +204,6 @@ func (cp *childProcessCollector) Start(params StartParams) error {
 	log.Printf("Writing %s log to %s", cp.name, params.LogFilePath)
 
 	// Prepare to start the process.
-	// #nosec
 	args := params.CmdArgs
 	if !containsConfig(args) {
 		if cp.configFileName == "" {

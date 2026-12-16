@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	apiWatch "k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/discovery"
@@ -26,6 +26,8 @@ const (
 	defaultPullInterval     time.Duration     = time.Hour
 	defaultMode             k8sinventory.Mode = k8sinventory.PullMode
 	defaultCacheSyncTimeout                   = 10 * time.Second
+	// minWatchSyncPeriod matches client-go's minimum resync period; smaller values are raised to it.
+	minWatchSyncPeriod = time.Second
 )
 
 var modeMap = map[k8sinventory.Mode]bool{
@@ -45,7 +47,7 @@ type K8sObjectsConfig struct {
 	Name              string               `mapstructure:"name"`
 	Group             string               `mapstructure:"group"`
 	Namespaces        []string             `mapstructure:"namespaces"`
-	ExcludeNamespaces []filter.Config      `mapstructure:"exclude_namespaces"`
+	ExcludeNamespaces []strmatch.Config    `mapstructure:"exclude_namespaces"`
 	Mode              k8sinventory.Mode    `mapstructure:"mode"`
 	LabelSelector     string               `mapstructure:"label_selector"`
 	FieldSelector     string               `mapstructure:"field_selector"`
@@ -66,6 +68,10 @@ type Config struct {
 	ErrorMode           ErrorMode           `mapstructure:"error_mode"`
 	IncludeInitialState bool                `mapstructure:"include_initial_state"`
 	CacheSyncTimeout    time.Duration       `mapstructure:"cache_sync_timeout"`
+	DropManagedFields   bool                `mapstructure:"drop_managed_fields"`
+	// WatchSyncPeriod is the informer resync period. Each period, every cached object of a
+	// watch-mode resource is re-emitted as a MODIFIED event. 0 disables resync.
+	WatchSyncPeriod time.Duration `mapstructure:"watch_sync_period"`
 
 	K8sLeaderElector *component.ID `mapstructure:"k8s_leader_elector"`
 
@@ -94,6 +100,18 @@ func (c *Config) Validate() error {
 			c.CacheSyncTimeout = defaultCacheSyncTimeout
 		} else if c.CacheSyncTimeout < 0 {
 			return errors.New("cache_sync_timeout must be positive")
+		}
+	}
+
+	if c.WatchSyncPeriod < 0 {
+		return errors.New("watch_sync_period must not be negative")
+	}
+	if c.WatchSyncPeriod > 0 {
+		if !metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.IsEnabled() {
+			return fmt.Errorf("watch_sync_period requires the %s feature gate", metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.ID())
+		}
+		if c.WatchSyncPeriod < minWatchSyncPeriod {
+			return fmt.Errorf("watch_sync_period must be at least %s", minWatchSyncPeriod)
 		}
 	}
 
