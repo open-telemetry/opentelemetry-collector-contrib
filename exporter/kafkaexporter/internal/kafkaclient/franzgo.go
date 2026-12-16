@@ -82,14 +82,13 @@ func (e *MessageTooLargeError) Error() string {
 func (e *MessageTooLargeError) Unwrap() error { return e.Err }
 
 // FailedRecordsError is returned by ExportData when at least one record failed.
-// Records holds the records that failed with a retriable error, in the order
-// they were passed to ExportData; records that were produced or failed
-// permanently are not included. Dropped is the number of records that failed
-// permanently.
 type FailedRecordsError struct {
+	// Records with retriable errors.
 	Records []*kgo.Record
+	// Number of records that failed permanently.
 	Dropped int
-	Err     error
+	// Error returned by ExportData.
+	Err error
 }
 
 func (e *FailedRecordsError) Error() string { return e.Err.Error() }
