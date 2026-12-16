@@ -4,7 +4,10 @@
 package lookupsource
 
 import (
+	"bytes"
 	"context"
+	"encoding/gob"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,6 +17,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/extension/xextension/storage"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/storagetest"
 )
@@ -297,3 +303,70 @@ func TestStorageCacheConcurrentLookups(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// failingStorage is a storage extension whose client fails every operation.
+type failingStorage struct {
+	component.StartFunc
+	component.ShutdownFunc
+}
+
+func (failingStorage) GetClient(context.Context, component.Kind, component.ID, string) (storage.Client, error) {
+	return failingClient{}, nil
+}
+
+type failingClient struct{}
+
+var errStorageFailed = errors.New("storage failed")
+
+func (failingClient) Get(context.Context, string) ([]byte, error) { return nil, errStorageFailed }
+func (failingClient) Set(context.Context, string, []byte) error   { return errStorageFailed }
+func (failingClient) Delete(context.Context, string) error        { return errStorageFailed }
+func (failingClient) Batch(context.Context, ...*storage.Operation) error {
+	return errStorageFailed
+}
+func (failingClient) Close(context.Context) error { return nil }
+
+func TestStorageCacheLogsStorageFailures(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	settings := cacheSettings(testProcessorID, "logs")
+	settings.TelemetrySettings.Logger = zap.New(core)
+	host := storagetest.NewStorageHost().WithExtension(testStorageID, failingStorage{})
+
+	cache := NewCache(storageCacheConfig())
+	require.NoError(t, cache.Start(t.Context(), host, settings))
+	t.Cleanup(func() { require.NoError(t, cache.Shutdown(t.Context())) })
+
+	lookup, calls := countingLookup(map[string]any{"key": "value"})
+	val, found, err := WrapWithCache(cache, lookup)(t.Context(), "key")
+	require.NoError(t, err, "a storage failure must not fail the lookup")
+	assert.True(t, found)
+	assert.Equal(t, "value", val)
+	assert.Equal(t, int64(1), calls.Load())
+
+	assert.Equal(t, 1, logs.FilterMessage("Failed to read lookup cache entry from storage").Len())
+	assert.Equal(t, 1, logs.FilterMessage("Failed to write lookup cache entry to storage").Len())
+}
+
+func TestStorageCacheLogsExpiredEntryDeleteFailure(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	cache := NewCache(storageCacheConfig())
+	cache.logger = zap.New(core)
+	now := time.Now()
+	cache.now = func() time.Time { return now }
+
+	var buf bytes.Buffer
+	buf.WriteByte(storageFormatV1)
+	require.NoError(t, gob.NewEncoder(&buf).Encode(storedEntry{Value: "old", Found: true, ExpiresAt: now.Add(-time.Second)}))
+
+	_, _, hit := cache.storageGet(t.Context(), expiredEntryClient{data: buf.Bytes()}, "key")
+	assert.False(t, hit)
+	assert.Equal(t, 1, logs.FilterMessage("Failed to delete expired lookup cache entry from storage").Len())
+}
+
+// expiredEntryClient returns data from Get and fails Delete.
+type expiredEntryClient struct {
+	failingClient
+	data []byte
+}
+
+func (c expiredEntryClient) Get(context.Context, string) ([]byte, error) { return c.data, nil }
