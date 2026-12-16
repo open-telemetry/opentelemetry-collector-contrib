@@ -36,9 +36,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/kafka/topic"
 )
 
-// franz-go fails a record once it has been retried this many times, which
-// hands retrying over to the exporterhelper retry sender. When it does, it
-// also fails every record buffered after it for the same partition.
+// franz-go fails a record once it has been retried this many times. This is done so we can delegate retry logic to the exporterhelper.
 const recordRetries = 1
 
 type messenger[T any] interface {
