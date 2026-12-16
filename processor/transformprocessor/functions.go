@@ -52,11 +52,6 @@ func DefaultSpanEventFunctions() []ottl.Factory[*ottlspanevent.TransformContext]
 	return slices.Collect(maps.Values(defaultSpanEventFunctionsMap()))
 }
 
-// DefaultSpanLinkFunctions returns the default OTTL functions available in the spanlink context.
-func DefaultSpanLinkFunctions() []ottl.Factory[*ottlspanlink.TransformContext] {
-	return slices.Collect(maps.Values(defaultSpanLinkFunctionsMap()))
-}
-
 func defaultLogFunctionsMap() map[string]ottl.Factory[*ottllog.TransformContext] {
 	return logs.LogFunctions()
 }

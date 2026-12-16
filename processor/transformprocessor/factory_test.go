@@ -52,7 +52,7 @@ func assertConfigContainsDefaultFunctions(t *testing.T, config Config) {
 	for _, f := range DefaultSpanEventFunctions() {
 		assert.Contains(t, config.spanEventFunctions, f.Name(), "missing span event function %v", f.Name())
 	}
-	for _, f := range DefaultSpanLinkFunctions() {
+	for _, f := range defaultSpanLinkFunctionsMap() {
 		assert.Contains(t, config.spanLinkFunctions, f.Name(), "missing span link function %v", f.Name())
 	}
 	for _, f := range defaultProfileFunctionsMap() {

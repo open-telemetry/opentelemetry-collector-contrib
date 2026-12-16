@@ -24,7 +24,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlmetric"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xspanlink/ottlspanlink"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/factoryoptions"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/logs"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/metadata"
@@ -102,18 +101,6 @@ func WithSpanEventFunctions(spanEventFunctions []ottl.Factory[*ottlspanevent.Tra
 			options.DefaultSpanEventFunctionsOverridden = true
 		}
 		options.SpanEventFunctions = factoryoptions.MergeFunctionsToMap(options.SpanEventFunctions, spanEventFunctions)
-	}
-}
-
-// WithSpanLinkFunctions will override the default OTTL spanlink context functions with the provided spanLinkFunctions in the resulting processor.
-// Subsequent uses of WithSpanLinkFunctions will merge the provided spanLinkFunctions with the previously registered functions.
-func WithSpanLinkFunctions(spanLinkFunctions []ottl.Factory[*ottlspanlink.TransformContext]) FactoryOption {
-	return func(options *factoryoptions.Options) {
-		if !options.DefaultSpanLinkFunctionsOverridden {
-			options.SpanLinkFunctions = map[string]ottl.Factory[*ottlspanlink.TransformContext]{}
-			options.DefaultSpanLinkFunctionsOverridden = true
-		}
-		options.SpanLinkFunctions = factoryoptions.MergeFunctionsToMap(options.SpanLinkFunctions, spanLinkFunctions)
 	}
 }
 

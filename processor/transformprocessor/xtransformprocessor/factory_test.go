@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/processor"
 	"go.opentelemetry.io/collector/processor/processortest"
 	"go.opentelemetry.io/collector/processor/xprocessor"
@@ -19,6 +20,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlresource"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlscope"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xspanlink/ottlspanlink"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor/internal/metadata"
 )
@@ -444,6 +446,64 @@ func Test_FactoryWithFunctions_ResourceAndScope(t *testing.T) {
 				require.NoError(t, createErr)
 			})
 		}
+	}
+}
+
+func Test_FactoryWithFunctions_CreateTraces_SpanLink(t *testing.T) {
+	gate := metadata.ProcessorTransformEnableSpanLinksFeatureGate
+	require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), true))
+	t.Cleanup(func() { require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), false)) })
+
+	tests := []struct {
+		name           string
+		statement      string
+		factoryOptions []transformprocessor.FactoryOption
+		wantErrorWith  string
+	}{
+		{
+			name:      "statement with added span link func",
+			statement: `set(cache["attr"], TestSpanLinkFunc())`,
+			factoryOptions: []transformprocessor.FactoryOption{
+				WithSpanLinkFunctions(DefaultSpanLinkFunctions()),
+				WithSpanLinkFunctions([]ottl.Factory[*ottlspanlink.TransformContext]{createTestFuncFactory[*ottlspanlink.TransformContext]("TestSpanLinkFunc")}),
+			},
+		},
+		{
+			name:           "statement with missing span link func",
+			statement:      `set(cache["attr"], TestSpanLinkFunc())`,
+			wantErrorWith:  `undefined function "TestSpanLinkFunc"`,
+			factoryOptions: []transformprocessor.FactoryOption{WithSpanLinkFunctions(DefaultSpanLinkFunctions())},
+		},
+		{
+			name:      "only custom functions",
+			statement: `testSpanLinkFunc()`,
+			factoryOptions: []transformprocessor.FactoryOption{
+				WithSpanLinkFunctions([]ottl.Factory[*ottlspanlink.TransformContext]{createTestFuncFactory[*ottlspanlink.TransformContext]("testSpanLinkFunc")}),
+			},
+		},
+		{
+			name:          "missing default functions",
+			statement:     `set(attributes["test"], "TestSpanLinkFunc()")`,
+			wantErrorWith: `undefined function "set"`,
+			factoryOptions: []transformprocessor.FactoryOption{
+				WithSpanLinkFunctions([]ottl.Factory[*ottlspanlink.TransformContext]{createTestFuncFactory[*ottlspanlink.TransformContext]("TestSpanLinkFunc")}),
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			factory := transformprocessor.NewFactoryWithOptions(tt.factoryOptions...)
+			cfg := factory.CreateDefaultConfig().(*transformprocessor.Config)
+			cfg.ErrorMode = ottl.IgnoreError
+			cfg.TraceStatements = []transformprocessor.ContextStatements{{Context: transformprocessor.ContextID("spanlink"), Statements: []string{tt.statement}}}
+
+			_, err := factory.CreateTraces(t.Context(), processortest.NewNopSettings(metadata.Type), cfg, consumertest.NewNop())
+			if tt.wantErrorWith != "" {
+				require.ErrorContains(t, err, tt.wantErrorWith)
+				return
+			}
+			require.NoError(t, err)
+		})
 	}
 }
 
