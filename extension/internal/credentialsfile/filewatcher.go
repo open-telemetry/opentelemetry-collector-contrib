@@ -16,6 +16,8 @@ import (
 	"go.uber.org/zap"
 )
 
+var errEmptyFile = errors.New("credentials file is empty")
+
 // fileWatcher implements ValueResolver by watching a file for changes
 // and caching its contents atomically.
 type fileWatcher struct {
@@ -66,8 +68,11 @@ func (w *fileWatcher) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			return fmt.Errorf("failed to read credentials file %q after %d retry", w.path, counter)
 		case <-timer.C:
-			if _, err := os.Stat(w.path); err == nil {
-				return w.start(ctx)
+			_, err := os.Stat(w.path)
+			if err == nil {
+				if err = w.start(ctx); !errors.Is(err, errEmptyFile) {
+					return err
+				}
 			}
 			counter++
 			if w.retryCfg.MaxRetries != 0 && counter > w.retryCfg.MaxRetries {
@@ -77,12 +82,14 @@ func (w *fileWatcher) Start(ctx context.Context) error {
 				w.logger.Warn("retrying to read credentials file",
 					zap.String("file", w.path),
 					zap.String("attempt", fmt.Sprintf("%d/%d", counter, w.retryCfg.MaxRetries)),
-					zap.Duration("next_attempt_in", w.retryCfg.Interval))
+					zap.Duration("next_attempt_in", w.retryCfg.Interval),
+					zap.Error(err))
 			} else {
 				w.logger.Warn("retrying to read credentials file",
 					zap.String("file", w.path),
 					zap.Int("attempt", counter),
-					zap.Duration("next_attempt_in", w.retryCfg.Interval))
+					zap.Duration("next_attempt_in", w.retryCfg.Interval),
+					zap.Error(err))
 			}
 			timer.Reset(w.retryCfg.Interval)
 		}
@@ -169,7 +176,7 @@ func (w *fileWatcher) reload() error {
 	}
 	val := strings.TrimSpace(string(data))
 	if val == "" {
-		return fmt.Errorf("credentials file %q is empty", w.path)
+		return errEmptyFile
 	}
 	w.value.Store(&val)
 	if w.onChange != nil {

@@ -11,7 +11,7 @@ properties:
     type: string
   retry_on_failure:
     description: RetryOnFailure configures startup retry behavior when the file referenced
-      by Filename is not yet available. Disabled by default.
+      by Filename is not yet available or is empty. Disabled by default.
     $ref: /extension/internal/credentialsfile.retry_on_failure_config
   scheme:
     description: Scheme specifies the auth-scheme for the token. Defaults to "Bearer"

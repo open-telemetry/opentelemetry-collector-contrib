@@ -66,6 +66,19 @@ func TestFileWatcher_StartWithRetryOptionToleratesMissingFile(t *testing.T) {
 	require.Error(t, r.Start(t.Context()))
 }
 
+func TestFileWatcher_StartWithRetryOptionToleratesEmptyFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	f := filepath.Join(dir, "secret")
+	require.NoError(t, os.WriteFile(f, []byte(""), 0o600))
+
+	r, err := NewValueResolver("", f, zaptest.NewLogger(t),
+		WithRetry(RetryOnFailureConfig{Enabled: true, MaxRetries: 1, Interval: time.Second}))
+	require.NoError(t, err)
+	err = r.Start(t.Context())
+	assert.ErrorContains(t, err, "max number of retries")
+}
+
 func TestFileWatcher_PicksUpFileAfterItAppears(t *testing.T) {
 	t.Parallel()
 
@@ -198,6 +211,42 @@ func TestFileWatcher_RetryUnlimitedStopsOnContextCancel(t *testing.T) {
 		assert.NotContains(t, err.Error(), "max number of retries")
 	case <-time.After(5 * time.Second):
 		t.Fatal("Start did not return after context cancellation")
+	}
+}
+
+func TestFileWatcher_RetryPicksUpInitiallyEmptyFileAfterWriting(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	f := filepath.Join(dir, "secret")
+
+	// An empty file must be retried and accepted after writing, as it may have been
+	// observed in the middle of a nonatomic write.
+	require.NoError(t, os.WriteFile(f, []byte(""), 0o600))
+
+	r, err := NewValueResolver("", f, zaptest.NewLogger(t),
+		WithRetry(RetryOnFailureConfig{Enabled: true, MaxRetries: 5, Interval: 100 * time.Millisecond}))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Shutdown()) }()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	errCh := make(chan error, 1)
+
+	go func() {
+		errCh <- r.Start(ctx)
+	}()
+
+	time.Sleep(200 * time.Millisecond)
+	require.NoError(t, os.WriteFile(f, []byte("secret"), 0o600))
+
+	select {
+	case err := <-errCh:
+		require.NoError(t, err)
+		assert.Equal(t, "secret", r.Value())
+	case <-ctx.Done():
+		t.Fatal("timeout waiting for Start with retry")
 	}
 }
 

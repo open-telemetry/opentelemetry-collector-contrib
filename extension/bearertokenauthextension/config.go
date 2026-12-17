@@ -30,7 +30,7 @@ type Config struct {
 	Filename string `mapstructure:"filename,omitempty"`
 
 	// RetryOnFailure configures startup retry behavior when the file referenced by
-	// Filename is not yet available. Disabled by default.
+	// Filename is not yet available or is empty. Disabled by default.
 	RetryOnFailure credentialsfile.RetryOnFailureConfig `mapstructure:"retry_on_failure,omitempty"`
 
 	// WaitForTokenFile makes Start block until the token file is read successfully
