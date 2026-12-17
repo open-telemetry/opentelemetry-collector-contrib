@@ -5,6 +5,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -133,6 +134,9 @@ func splitItems(content string) ([]string, error) {
 
 // sliceFrom converts items into a slice of a single type
 func sliceFrom(items []string) (any, error) {
+	if len(items) == 0 {
+		return nil, errEmptySlice
+	}
 	firstItem, err := parseValue(items[0])
 	if err != nil {
 		return nil, err
@@ -222,8 +226,9 @@ type Config struct {
 	LoadSize int
 
 	// Batching configuration
-	Batch     bool
-	BatchSize int
+	Batch        bool
+	BatchSize    int
+	BatchTimeout time.Duration
 }
 
 type ClientAuth struct {
@@ -363,6 +368,7 @@ func (c *Config) CommonFlags(fs *pflag.FlagSet) {
 	// Batching configuration
 	fs.BoolVar(&c.Batch, "batch", c.Batch, "Whether to batch telemetry records before sending")
 	fs.IntVar(&c.BatchSize, "batch-size", c.BatchSize, "Number of telemetry records to batch before sending")
+	fs.DurationVar(&c.BatchTimeout, "batch-timeout", c.BatchTimeout, "Maximum time to wait before sending a batch that is not full. 0 uses the default")
 }
 
 // SetDefaults is here to mirror the defaults for flags above,
@@ -391,6 +397,27 @@ func (c *Config) SetDefaults() {
 	c.LoadSize = 0
 	c.Batch = true
 	c.BatchSize = 100
+	c.BatchTimeout = DefaultBatchTimeout
+}
+
+// DefaultBatchTimeout is used when BatchTimeout is not set.
+const DefaultBatchTimeout = 1 * time.Second
+
+// ValidateBatch checks the batching configuration shared by all signals.
+func (c *Config) ValidateBatch() error {
+	if c.BatchTimeout < 0 {
+		return fmt.Errorf("batch timeout must not be negative, found %s", c.BatchTimeout)
+	}
+	return nil
+}
+
+// EffectiveBatchTimeout returns the maximum time a record waits in a batch before it
+// is sent, falling back to DefaultBatchTimeout when BatchTimeout is not set.
+func (c *Config) EffectiveBatchTimeout() time.Duration {
+	if c.BatchTimeout == 0 {
+		return DefaultBatchTimeout
+	}
+	return c.BatchTimeout
 }
 
 // CharactersPerMB is the number of characters needed to create a 1MB string attribute
