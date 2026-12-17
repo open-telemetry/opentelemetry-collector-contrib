@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -413,7 +416,12 @@ func TestConnectionsOverLimitAreRefused(t *testing.T) {
 		{
 			name: "unix",
 			listenAddress: func(t *testing.T) string {
-				return "unix://" + filepath.Join(t.TempDir(), "fluent.sock")
+				// Keep the path short: macOS limits unix socket paths to 104
+				// bytes, which t.TempDir() with a subtest name can exceed.
+				dir, err := os.MkdirTemp("", "ff") //nolint:usetesting // t.TempDir() paths are too long for macOS unix sockets
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = os.RemoveAll(dir) })
+				return "unix://" + filepath.Join(dir, "f.sock")
 			},
 		},
 	}
@@ -439,19 +447,20 @@ func testOverLimitRefused(t *testing.T, listenAddress string) {
 	require.Eventually(t, func() bool { return connCount(fr.server) == 1 }, 5*time.Second, 10*time.Millisecond)
 
 	// The second is closed on accept, so the client sees an error rather than
-	// a connection that is never read.
-	secondConn := dial()
-	require.NoError(t, secondConn.SetReadDeadline(time.Now().Add(5*time.Second)))
-	_, err := secondConn.Read(make([]byte, 1))
-	require.Error(t, err)
-	require.False(t, isTimeout(err), "expected the refused connection to be closed, got: %v", err)
+	// a connection that is never read. A TCP reset during dial is valid
+	// because it can arrive before Dial returns.
+	secondConn, dialErr := net.Dial(fr.listener.Addr().Network(), fr.listener.Addr().String())
+	if dialErr != nil {
+		require.True(t, isConnectionReset(dialErr), "expected a connection reset during dial, got: %v", dialErr)
+	} else {
+		t.Cleanup(func() { _ = secondConn.Close() })
+		require.NoError(t, secondConn.SetReadDeadline(time.Now().Add(5*time.Second)))
+		n, readErr := secondConn.Read(make([]byte, 1))
+		require.Zero(t, n)
+		require.True(t, isConnectionReset(readErr) || errors.Is(readErr, io.EOF),
+			"expected the refused connection to be closed, got: %v", readErr)
+	}
 	require.Equal(t, 1, connCount(fr.server))
-	// The server closes the connection before it counts the refusal, so the
-	// client can see the close first.
-	require.Eventually(t, func() bool {
-		_, metricErr := tel.GetMetric("otelcol_fluent_refused_connections")
-		return metricErr == nil
-	}, 5*time.Second, 10*time.Millisecond)
 	metadatatest.AssertEqualFluentRefusedConnections(t, tel,
 		[]metricdata.DataPoint[int64]{{Value: 1}},
 		metricdatatest.IgnoreTimestamp())
@@ -460,10 +469,18 @@ func testOverLimitRefused(t *testing.T, listenAddress string) {
 	require.NoError(t, firstConn.Close())
 	require.Eventually(t, func() bool { return connCount(fr.server) == 0 }, 5*time.Second, 10*time.Millisecond)
 	thirdConn := dial()
-	_, err = thirdConn.Write(makeSampleEventWithChunk("chunk-after-refusal"))
+	_, err := thirdConn.Write(makeSampleEventWithChunk("chunk-after-refusal"))
 	require.NoError(t, err)
 	resp := readACKResponse(t, thirdConn)
 	require.Equal(t, "chunk-after-refusal", resp["ack"])
+}
+
+func isConnectionReset(err error) bool {
+	// Winsock returns WSAECONNRESET, which differs from syscall.ECONNRESET.
+	// Use its numeric value because the syscall name is Windows-only.
+	const wsaECONNRESET = syscall.Errno(10054)
+	return errors.Is(err, syscall.ECONNRESET) ||
+		(runtime.GOOS == "windows" && errors.Is(err, wsaECONNRESET))
 }
 
 func TestZeroMaxConnectionsMeansNoLimit(t *testing.T) {

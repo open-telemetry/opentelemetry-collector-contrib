@@ -528,7 +528,7 @@ this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-s
 		{
 			name: "UnderscoreEscapingWithSuffixes",
 			config: &Config{
-				TranslationStrategy: underscoreEscapingWithSuffixes,
+				TranslationStrategy: TranslationStrategyUnderscoreEscapingWithSuffixes,
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
@@ -542,7 +542,7 @@ this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-s
 		{
 			name: "UnderscoreEscapingWithoutSuffixes",
 			config: &Config{
-				TranslationStrategy: underscoreEscapingWithoutSuffixes,
+				TranslationStrategy: TranslationStrategyUnderscoreEscapingWithoutSuffixes,
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
@@ -556,7 +556,7 @@ this_one_there_where{arch="x86",instance="test-instance",job="test-service",os="
 		{
 			name: "NoUTF8EscapingWithSuffixes/escaping=allow-utf-8",
 			config: &Config{
-				TranslationStrategy: noUTF8EscapingWithSuffixes,
+				TranslationStrategy: TranslationStrategyNoUTF8EscapingWithSuffixes,
 			},
 			extraHeaders: map[string]string{
 				"Accept": "application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.6,application/openmetrics-text;version=0.0.1;q=0.5,text/plain;version=1.0.0;escaping=allow-utf-8;q=0.4,text/plain;version=0.0.4;q=0.3,*/*;q=0.2",
@@ -573,7 +573,7 @@ target_info{instance="test-instance",job="test-service","service.instance.id"="t
 		{
 			name: "NoUTF8EscapingWithSuffixes/escaping=underscores",
 			config: &Config{
-				TranslationStrategy: noUTF8EscapingWithSuffixes,
+				TranslationStrategy: TranslationStrategyNoUTF8EscapingWithSuffixes,
 			},
 			extraHeaders: map[string]string{
 				"Accept": "application/openmetrics-text;version=1.0.0;escaping=underscores;q=0.5,application/openmetrics-text;version=0.0.1;q=0.4,text/plain;version=1.0.0;escaping=underscores;q=0.3,text/plain;version=0.0.4;q=0.2,/;q=0.1",
@@ -590,7 +590,7 @@ this_one_there_where__bytes_total{arch="x86",instance="test-instance",job="test-
 		{
 			name: "NoTranslation/escaping=allow-utf-8",
 			config: &Config{
-				TranslationStrategy: noTranslation,
+				TranslationStrategy: TranslationStrategyNoTranslation,
 			},
 			extraHeaders: map[string]string{
 				"Accept": "application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.6,application/openmetrics-text;version=0.0.1;q=0.5,text/plain;version=1.0.0;escaping=allow-utf-8;q=0.4,text/plain;version=0.0.4;q=0.3,*/*;q=0.2",
@@ -607,7 +607,7 @@ target_info{instance="test-instance",job="test-service","service.instance.id"="t
 		{
 			name: "NoTranslation/escaping=underscores",
 			config: &Config{
-				TranslationStrategy: noTranslation,
+				TranslationStrategy: TranslationStrategyNoTranslation,
 			},
 			extraHeaders: map[string]string{
 				"Accept": "application/openmetrics-text;version=1.0.0;escaping=underscores;q=0.5,application/openmetrics-text;version=0.0.1;q=0.4,text/plain;version=1.0.0;escaping=underscores;q=0.3,text/plain;version=0.0.4;q=0.2,/;q=0.1",
@@ -715,7 +715,7 @@ func TestPrometheusExporter_ContentNegotiation(t *testing.T) {
 			wantContentType: "text/plain; version=0.0.4; charset=utf-8; escaping=underscores",
 		},
 	}
-	for _, strategy := range []translationStrategy{noUTF8EscapingWithSuffixes, noTranslation} {
+	for _, strategy := range []TranslationStrategy{TranslationStrategyNoUTF8EscapingWithSuffixes, TranslationStrategyNoTranslation} {
 		t.Run(string(strategy), func(t *testing.T) {
 			for _, tt := range tests {
 				t.Run(tt.name, func(t *testing.T) {
@@ -752,7 +752,7 @@ func TestPrometheusExporter_ContentNegotiation(t *testing.T) {
 					if tt.wantUTF8 {
 						wantName, wantLabel = "foo.bar", `"my.label"`
 					}
-					if strategy == noUTF8EscapingWithSuffixes {
+					if strategy == TranslationStrategyNoUTF8EscapingWithSuffixes {
 						wantName += "_bytes_total"
 					}
 					wantSamplePrefix := wantName + "{"
@@ -774,7 +774,7 @@ func TestPrometheusExporter_ContentNegotiation(t *testing.T) {
 func TestPrometheusExporter_BackgroundCleanup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		expiration := 5 * time.Minute
-		c := newCollector(&Config{MetricExpiration: expiration}, zap.NewNop())
+		c := newCollector(&Config{MetricExpiration: expiration}, zap.NewNop(), nil)
 		a := c.accumulator.(*lastValueAccumulator)
 
 		staleMetric := pmetric.NewMetric()
@@ -937,61 +937,46 @@ func TestPrometheusExporterResourceConstantLabelsCollisions(t *testing.T) {
 }
 
 func TestPrometheusExporterDisableResourceToTelemetryConversion(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		gateEnabled bool
-		wantAttr    bool
-	}{
-		{name: "enabled_by_default", gateEnabled: true, wantAttr: false},
-		{name: "disabled", gateEnabled: false, wantAttr: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate, tc.gateEnabled)()
+	addr := testutil.GetAvailableLocalAddress(t)
+	serverConfig := confighttp.NewDefaultServerConfig()
+	serverConfig.NetAddr.Endpoint = addr
 
-			addr := testutil.GetAvailableLocalAddress(t)
-			serverConfig := confighttp.NewDefaultServerConfig()
-			serverConfig.NetAddr.Endpoint = addr
-
-			cfg := &Config{
-				ServerConfig:     serverConfig,
-				SendTimestamps:   true,
-				MetricExpiration: 120 * time.Minute,
-				//nolint:staticcheck // test deprecated field
-				ResourceToTelemetrySettings: resourcetotelemetry.Config{
-					Enabled: true,
-				},
-			}
-
-			factory := NewFactory()
-			set := exportertest.NewNopSettings(metadata.Type)
-			exp, err := factory.CreateMetrics(t.Context(), set, cfg)
-			require.NoError(t, err)
-
-			defer func() {
-				require.NoError(t, exp.Shutdown(t.Context()))
-			}()
-
-			require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
-
-			md := testdata.GenerateMetricsOneMetric()
-			require.NoError(t, exp.ConsumeMetrics(t.Context(), md))
-
-			rsp, err := http.Get("http://" + addr + "/metrics")
-			require.NoError(t, err)
-			defer rsp.Body.Close()
-			assert.Equal(t, http.StatusOK, rsp.StatusCode)
-
-			blob, err := io.ReadAll(rsp.Body)
-			require.NoError(t, err)
-
-			body := string(blob)
-			if tc.wantAttr {
-				assert.Contains(t, body, `resource_attr="resource-attr-val-1"`)
-			} else {
-				assert.NotContains(t, body, `resource_attr="resource-attr-val-1"`)
-			}
-		})
+	cfg := &Config{
+		ServerConfig:     serverConfig,
+		SendTimestamps:   true,
+		MetricExpiration: 120 * time.Minute,
+		//nolint:staticcheck // test deprecated field
+		ResourceToTelemetrySettings: resourcetotelemetry.Config{
+			Enabled: true,
+		},
 	}
+
+	factory := NewFactory()
+	set := exportertest.NewNopSettings(metadata.Type)
+	exp, err := factory.CreateMetrics(t.Context(), set, cfg)
+	require.NoError(t, err)
+
+	defer func() {
+		require.NoError(t, exp.Shutdown(t.Context()))
+	}()
+
+	require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+
+	md := testdata.GenerateMetricsOneMetric()
+	require.NoError(t, exp.ConsumeMetrics(t.Context(), md))
+
+	rsp, err := http.Get("http://" + addr + "/metrics")
+	require.NoError(t, err)
+	defer rsp.Body.Close()
+	assert.Equal(t, http.StatusOK, rsp.StatusCode)
+
+	blob, err := io.ReadAll(rsp.Body)
+	require.NoError(t, err)
+
+	body := string(blob)
+	// ResourceToTelemetrySettings is disabled unconditionally, so the metric is exported without resource_attr.
+	assert.Contains(t, body, "counter_int_total")
+	assert.NotContains(t, body, `resource_attr="resource-attr-val-1"`)
 }
 
 func TestPrometheusExporter_OpenMetricsExemplarFilteredAttributes(t *testing.T) {

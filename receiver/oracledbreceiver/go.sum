@@ -1,5 +1,5 @@
-github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.0 h1:kbHmTBbg1Ud8f3znVW04y2T5YqRiNLmWWtoMl/dIEl4=
-github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.0/go.mod h1:MmnFodpNByug6ndLqykKS5pxXADMfp1fhsYbIwNAfc8=
+github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.1 h1:jVhb+s2+BhRanoofvOWjLnXd0cZZmMznOT2PS74nONw=
+github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.1/go.mod h1:MmnFodpNByug6ndLqykKS5pxXADMfp1fhsYbIwNAfc8=
 github.com/DataDog/datadog-go/v5 v5.9.1 h1:jOxw/TaxGWok8RIxbpqn2p3RzSnQr/m3Q6TgaHqqOU0=
 github.com/DataDog/datadog-go/v5 v5.9.1/go.mod h1:2SBt8zJu6r7sRQHZFMQ8oCukWTKj0ymwulmNgQzJ1JM=
 github.com/DataDog/go-sqllexer v0.2.6 h1:ZRwIYWbM3V2zPNlicUAumXabcitpC6JvWs9jUQS90Tk=

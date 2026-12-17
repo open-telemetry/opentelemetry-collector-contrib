@@ -7,7 +7,7 @@ change_type: enhancement
 component: receiver/fluent_forward
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Add the `otelcol_fluent_refused_connections` metric, counting connections refused because `max_connections` was reached.
+note: Add the `otelcol_fluent_refused_connections` metric, counting connections refused when `refuse_over_limit` is enabled and `max_connections` is reached.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [51520]

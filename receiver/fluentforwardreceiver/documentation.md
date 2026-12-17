@@ -48,7 +48,7 @@ Number of log records generated from Fluent forward input
 
 ### otelcol_fluent_refused_connections
 
-Number of connections refused because the max_connections limit was reached
+Number of connections refused because the max_connections limit was reached. Only counted when refuse_over_limit is enabled.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |

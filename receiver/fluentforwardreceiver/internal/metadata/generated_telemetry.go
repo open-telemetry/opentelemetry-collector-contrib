@@ -94,7 +94,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	errs = errors.Join(errs, err)
 	builder.FluentRefusedConnections, err = builder.meter.Int64Counter(
 		"otelcol_fluent_refused_connections",
-		metric.WithDescription("Number of connections refused because the max_connections limit was reached [Development]"),
+		metric.WithDescription("Number of connections refused because the max_connections limit was reached. Only counted when refuse_over_limit is enabled. [Development]"),
 		metric.WithUnit("{connection}"),
 	)
 	errs = errors.Join(errs, err)

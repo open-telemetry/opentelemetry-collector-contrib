@@ -277,8 +277,10 @@ func (s *server) refuseConn(ctx context.Context, conn net.Conn) {
 	if tcpConn, ok := conn.(*net.TCPConn); ok {
 		_ = tcpConn.SetLinger(0)
 	}
-	_ = conn.Close()
+	// Count before closing so the refusal is already recorded by the time the
+	// client sees the connection close.
 	s.telemetryBuilder.FluentRefusedConnections.Add(ctx, 1)
+	_ = conn.Close()
 	s.logger.Debug("Refused connection over max_connections",
 		zap.String("remoteAddr", conn.RemoteAddr().String()),
 		zap.Int("max_connections", s.refuseAbove))
