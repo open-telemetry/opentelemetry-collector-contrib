@@ -93,6 +93,12 @@ func withEncoding(enc encoding.Encoding) testFactoryOpt {
 	}
 }
 
+func withTrimFunc(fn trim.Func) testFactoryOpt {
+	return func(c *testFactoryCfg) {
+		c.trimFunc = fn
+	}
+}
+
 func withFingerprintSize(size int) testFactoryOpt {
 	return func(c *testFactoryCfg) {
 		c.fingerprintSize = size

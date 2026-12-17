@@ -28,6 +28,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/scanner"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/flush"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/tokenlen"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/trim"
 )
 
 const gzipExtension = ".gz"
@@ -69,7 +70,8 @@ type Reader struct {
 	initialBufferSize      int
 	maxLogSize             int
 	headerSplitFunc        bufio.SplitFunc
-	contentSplitFunc       bufio.SplitFunc
+	splitFunc              bufio.SplitFunc
+	trimFunc               trim.Func
 	encoding               encoding.Encoding
 	decoder                *encoding.Decoder
 	headerReader           *header.Reader
@@ -270,13 +272,21 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 		// Usually, expect this to be a rare event so that we don't bother pooling this special buffer size.
 		buf = make([]byte, 0, r.TokenLenState.MinimumLength+1)
 	}
-	s := scanner.New(r, r.maxLogSize, buf, r.Offset, r.contentSplitFunc, r.FileType == gzipExtension)
-
-	tokenBodies := make([][]byte, r.maxBatchSize)
-	tokenOffsets := make([]int64, r.maxBatchSize+1)
 
 	isNopEncoding := r.encoding == encoding.Nop || r.encoding == textutils.UTF8Raw
 	isUTF8Encoding := r.encoding == unicode.UTF8 || r.encoding == nil
+
+	splitFunc := r.splitFunc
+	if isUTF8Encoding && r.Offset == 0 && r.decompressedBytesToSkip == 0 {
+		// A BOM at the start of the file must be removed before whitespace
+		// trimming; its non-space bytes would otherwise prevent the trim func
+		// from seeing the whitespace that follows it.
+		splitFunc = stripLeadingBOM(splitFunc)
+	}
+	s := scanner.New(r, r.maxLogSize, buf, r.Offset, trim.WithFunc(splitFunc, r.trimFunc), r.FileType == gzipExtension)
+
+	tokenBodies := make([][]byte, r.maxBatchSize)
+	tokenOffsets := make([]int64, r.maxBatchSize+1)
 
 	numTokensBatched := 0
 	tokenOffsets[0] = r.Offset
@@ -345,6 +355,23 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 			numTokensBatched = 0
 			r.Offset, tokenOffsets[0] = s.Pos(), s.Pos()
 		}
+	}
+}
+
+// stripLeadingBOM wraps a bufio.SplitFunc so the first token it returns has a
+// leading UTF-8 BOM removed before downstream processing such as whitespace
+// trimming. The BOM bytes are still consumed through the returned advance
+// value, so file offsets and checkpoint positions are preserved. Only the
+// first token is affected; a U+FEFF later in the file is left untouched.
+func stripLeadingBOM(splitFunc bufio.SplitFunc) bufio.SplitFunc {
+	pending := true
+	return func(data []byte, atEOF bool) (advance int, token []byte, err error) {
+		advance, token, err = splitFunc(data, atEOF)
+		if pending && (advance != 0 || token != nil || err != nil) {
+			pending = false
+			token = bytes.TrimPrefix(token, utf8BOM)
+		}
+		return advance, token, err
 	}
 }
 
