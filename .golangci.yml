@@ -196,9 +196,6 @@ linters:
         path: ^cmd/telemetrygen/
       - linters:
           - errcheck
-        path: ^config/xconfigunit/
-      - linters:
-          - errcheck
         path: ^connector/countconnector/
       - linters:
           - errcheck
