@@ -20,6 +20,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/loadbalancingexporter/internal/metadatatest"
 )
@@ -39,6 +41,8 @@ func TestTraceRetryCountsOnlyTerminalSpanFailures(t *testing.T) {
 			testTel := componenttest.NewTelemetry()
 			defer func() { require.NoError(t, testTel.Shutdown(ctx)) }()
 			params := metadatatest.NewSettings(testTel)
+			logCore, logs := observer.New(zap.InfoLevel)
+			params.Logger = zap.New(logCore)
 			cfg := simpleConfig()
 			cfg.BackOffConfig = configretry.BackOffConfig{
 				Enabled:         true,
@@ -111,6 +115,7 @@ func TestTraceRetryCountsOnlyTerminalSpanFailures(t *testing.T) {
 			if !tc.dropRoute {
 				assert.Greater(t, retryCalls.Load(), int64(1))
 			}
+			assert.NotZero(t, logs.FilterMessageSnippet("Will retry the request").FilterField(zap.String("stage", "retry")).Len())
 			metadatatest.AssertEqualLoadbalancerPermanentlyRejectedSpans(t, testTel,
 				[]metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp(), metricdatatest.IgnoreExemplars())
 			if tc.recover {

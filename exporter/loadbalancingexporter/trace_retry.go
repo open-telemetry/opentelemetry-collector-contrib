@@ -35,7 +35,7 @@ func newTraceRetryExporter(ctx context.Context, params exporter.Settings, cfg *C
 	retrySettings := params
 	retrySettings.MeterProvider = metricnoop.NewMeterProvider()
 	retrySettings.TracerProvider = tracenoop.NewTracerProvider()
-	retrySettings.Logger = zap.NewNop()
+	retrySettings.Logger = params.Logger.With(zap.String("stage", "retry"))
 	retryOptions := []exporterhelper.Option{exporterhelper.WithRetry(cfg.BackOffConfig)}
 	if cfg.TimeoutSettings.Timeout > 0 {
 		retryOptions = append(retryOptions, exporterhelper.WithTimeout(cfg.TimeoutSettings))
