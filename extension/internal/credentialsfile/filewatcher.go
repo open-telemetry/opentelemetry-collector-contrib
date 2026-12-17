@@ -19,13 +19,14 @@ import (
 // fileWatcher implements ValueResolver by watching a file for changes
 // and caching its contents atomically.
 type fileWatcher struct {
-	path       string
-	value      atomic.Pointer[string]
-	logger     *zap.Logger
-	onChange   func(string)
-	retryCfg   RetryOnFailureConfig
-	shutdownCH chan struct{}
-	doneCH     chan struct{}
+	path         string
+	value        atomic.Pointer[string]
+	logger       *zap.Logger
+	onChange     func(string)
+	retryCfg     RetryOnFailureConfig
+	clearOnEmpty bool
+	shutdownCH   chan struct{}
+	doneCH       chan struct{}
 }
 
 func newFileWatcher(
@@ -33,12 +34,14 @@ func newFileWatcher(
 	logger *zap.Logger,
 	onChange func(string),
 	retryCfg RetryOnFailureConfig,
+	clearOnEmpty bool,
 ) *fileWatcher {
 	return &fileWatcher{
-		path:     path,
-		logger:   logger,
-		onChange: onChange,
-		retryCfg: retryCfg,
+		path:         path,
+		logger:       logger,
+		onChange:     onChange,
+		retryCfg:     retryCfg,
+		clearOnEmpty: clearOnEmpty,
 	}
 }
 
@@ -94,7 +97,7 @@ func (w *fileWatcher) start(ctx context.Context) error {
 		return errors.New("file watcher already started")
 	}
 
-	if err := w.reload(); err != nil {
+	if err := w.reload(false); err != nil {
 		return fmt.Errorf("failed to read credentials file %q: %w", w.path, err)
 	}
 
@@ -156,19 +159,19 @@ func (w *fileWatcher) watch(ctx context.Context, watcher *fsnotify.Watcher) {
 }
 
 func (w *fileWatcher) reloadQuietly() {
-	if err := w.reload(); err != nil {
+	if err := w.reload(w.clearOnEmpty); err != nil {
 		w.logger.Warn("failed to reload credentials file, keeping last value",
 			zap.String("file", w.path), zap.Error(err))
 	}
 }
 
-func (w *fileWatcher) reload() error {
+func (w *fileWatcher) reload(allowEmpty bool) error {
 	data, err := os.ReadFile(w.path)
 	if err != nil {
 		return err
 	}
 	val := strings.TrimSpace(string(data))
-	if val == "" {
+	if val == "" && !allowEmpty {
 		return fmt.Errorf("credentials file %q is empty", w.path)
 	}
 	w.value.Store(&val)

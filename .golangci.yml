@@ -196,9 +196,6 @@ linters:
         path: ^cmd/telemetrygen/
       - linters:
           - errcheck
-        path: ^config/xconfigunit/
-      - linters:
-          - errcheck
         path: ^connector/countconnector/
       - linters:
           - errcheck
@@ -224,9 +221,6 @@ linters:
       - linters:
           - errcheck
         path: ^exporter/clickhouseexporter/
-      - linters:
-          - errcheck
-        path: ^exporter/datadogexporter/
       - linters:
           - errcheck
         path: ^exporter/datasetexporter/
@@ -307,9 +301,6 @@ linters:
         path: ^internal/k8sinventory/
       - linters:
           - errcheck
-        path: ^pkg/datadog/
-      - linters:
-          - errcheck
         path: ^pkg/expohisto/
       - linters:
           - errcheck
@@ -323,9 +314,6 @@ linters:
       - linters:
           - errcheck
         path: ^pkg/stanza/
-      - linters:
-          - errcheck
-        path: ^pkg/translator/azure/
       - linters:
           - errcheck
         path: ^pkg/translator/azurelogs/
@@ -593,10 +581,6 @@ linters:
       - linters:
           - forbidigo
         path: ^internal/coreinternal/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^internal/datadog/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -1091,9 +1075,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^processor/lookupprocessor/
-      - linters:
-          - forcetypeassert
-        path: ^processor/redactionprocessor/
       - linters:
           - forcetypeassert
         path: ^processor/remotetapprocessor/
