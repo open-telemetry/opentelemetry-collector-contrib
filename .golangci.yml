@@ -355,9 +355,6 @@ linters:
         path: ^processor/groupbytraceprocessor/
       - linters:
           - errcheck
-        path: ^processor/isolationforestprocessor/
-      - linters:
-          - errcheck
         path: ^processor/probabilisticsamplerprocessor/
       - linters:
           - errcheck

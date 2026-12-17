@@ -733,7 +733,7 @@ func mergeAttributes(in ...map[string]any) map[string]any {
 // categoricalEncode converts string values to numerical representation using hash function
 func categoricalEncode(value string) float64 {
 	h := fnv.New64a()
-	h.Write([]byte(value))
+	_, _ = h.Write([]byte(value)) //nolint:errcheck // hash.Hash.Write never returns an error.
 
 	// Convert hash to float64 in range [0, 1]
 	hashValue := h.Sum64()

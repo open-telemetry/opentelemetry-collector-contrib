@@ -179,8 +179,8 @@ func newOnlineIsolationForestWithAdaptive(numTrees, windowSize, maxDepth int, ad
 			lastCheckTime: time.Now(),
 		}
 
-		checkInterval, _ := time.ParseDuration(adaptiveConfig.StabilityCheckInterval)
-		if checkInterval == 0 {
+		checkInterval, err := time.ParseDuration(adaptiveConfig.StabilityCheckInterval)
+		if err != nil || checkInterval == 0 {
 			checkInterval = 5 * time.Minute // Default
 		}
 
