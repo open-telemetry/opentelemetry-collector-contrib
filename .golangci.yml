@@ -223,9 +223,6 @@ linters:
         path: ^exporter/clickhouseexporter/
       - linters:
           - errcheck
-        path: ^exporter/datadogexporter/
-      - linters:
-          - errcheck
         path: ^exporter/datasetexporter/
       - linters:
           - errcheck
