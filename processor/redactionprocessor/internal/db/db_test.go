@@ -294,6 +294,22 @@ func TestObfuscateWithSystem(t *testing.T) {
 		assert.Equal(t, "SELECT * FROM users WHERE email = ?", result)
 	})
 
+	for _, system := range []string{"microsoft.sql_server", "mssql"} {
+		t.Run(system+" system uses sql server dialect", func(t *testing.T) {
+			result, err := o.ObfuscateWithSystem("SELECT [col 'name'] FROM users WHERE id = 1", system)
+			require.NoError(t, err)
+			assert.Equal(t, "SELECT [col 'name'] FROM users WHERE id = ?", result)
+		})
+	}
+
+	for _, system := range []string{"oracle.db", "oracle"} {
+		t.Run(system+" system uses oracle dialect", func(t *testing.T) {
+			result, err := o.ObfuscateWithSystem("SELECT * FROM users WHERE name = q'[john]'", system)
+			require.NoError(t, err)
+			assert.Equal(t, "SELECT * FROM users WHERE name = ?", result)
+		})
+	}
+
 	t.Run("missing system leaves value unchanged", func(t *testing.T) {
 		result, err := o.ObfuscateWithSystem("SELECT * FROM users WHERE id = 1", "")
 		require.NoError(t, err)
