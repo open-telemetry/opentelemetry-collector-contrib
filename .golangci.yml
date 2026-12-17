@@ -328,9 +328,6 @@ linters:
         path: ^pkg/translator/azure/
       - linters:
           - errcheck
-        path: ^pkg/translator/azurelogs/
-      - linters:
-          - errcheck
         path: ^pkg/translator/jaeger/
       - linters:
           - errcheck
