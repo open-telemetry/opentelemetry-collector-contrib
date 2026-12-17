@@ -25,17 +25,34 @@ import (
 )
 
 // metadataHTTPTimeout bounds calls to the per-container metadata endpoint.
-const metadataHTTPTimeout = 15 * time.Second
+const (
+	metadataHTTPTimeout = 15 * time.Second
+
+	// maxContainerMetadataResponseBytes bounds the size of a per-container metadata response.
+	maxContainerMetadataResponseBytes = 1 << 20
+
+	// failedFetchCooldown briefly suppresses repeated fetches for a container whose
+	// metadata lookup failed, preventing a failing endpoint from being hammered on
+	// every incoming telemetry record.
+	failedFetchCooldown = 15 * time.Second
+)
+
+type coreOption func(*ecsCore)
 
 // ecsCore holds the state and behavior shared by all four signal processors:
 // the metadata cache, the Docker/ECS sync machinery, and the resource enrichment
 // logic. Each signal processor embeds a *ecsCore and adds its typed Consume method.
 type ecsCore struct {
 	sync.RWMutex
+	// syncMu serializes metadata fetches so concurrent syncs don't request the same container.
+	syncMu sync.Mutex
 
-	cfg       *Config
-	logger    *zap.Logger
-	endpoints endpointsFn
+	cfg         *Config
+	logger      *zap.Logger
+	endpoints   endpointsFn
+	httpClient  *http.Client
+	validateURL func(string) error
+	now         func() time.Time
 
 	// attrExpressions holds the compiled cfg.Attributes patterns, used by
 	// allowAttr to filter the enrichment attributes.
@@ -50,6 +67,9 @@ type ecsCore struct {
 	// enrichment hot path copy values directly instead of re-flattening and
 	// stringifying the metadata on every telemetry item.
 	metadata map[string]pcommon.Map
+	// failedUntil records a brief negative-cache deadline for containers whose
+	// metadata fetch failed.
+	failedUntil map[string]time.Time
 	// metadataAge tracks when the cache was last evicted of stale entries.
 	metadataAge time.Time
 
@@ -60,7 +80,7 @@ type ecsCore struct {
 	stop chan struct{}
 }
 
-func newCore(logger *zap.Logger, cfg *Config, endpoints endpointsFn) (*ecsCore, error) {
+func newCore(logger *zap.Logger, cfg *Config, endpoints endpointsFn, opts ...coreOption) (*ecsCore, error) {
 	attrExpressions := make([]*regexp.Regexp, 0, len(cfg.Attributes))
 	for _, expr := range cfg.Attributes {
 		re, err := regexp.Compile(expr)
@@ -70,18 +90,26 @@ func newCore(logger *zap.Logger, cfg *Config, endpoints endpointsFn) (*ecsCore, 
 		attrExpressions = append(attrExpressions, re)
 	}
 
-	return &ecsCore{
+	c := &ecsCore{
 		cfg:             cfg,
 		logger:          logger,
 		endpoints:       endpoints,
+		httpClient:      newMetadataHTTPClient(metadataHTTPTimeout),
+		validateURL:     validateMetadataURL,
+		now:             time.Now,
 		attrExpressions: attrExpressions,
 		newDockerClient: func() (*client.Client, error) {
 			return client.New(client.WithHostFromEnv())
 		},
 		metadata:    make(map[string]pcommon.Map),
+		failedUntil: make(map[string]time.Time),
 		metadataAge: time.Now(),
 		stop:        make(chan struct{}),
-	}, nil
+	}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c, nil
 }
 
 // allowAttr reports whether the attribute key matches any configured pattern.
@@ -147,10 +175,16 @@ func (e *ecsCore) Shutdown(context.Context) error {
 }
 
 // get returns the cached enrichment attributes for key, triggering a sync if the
-// key is absent.
+// key is absent and not currently in negative-cache cooldown.
 func (e *ecsCore) get(ctx context.Context, key string) (pcommon.Map, error) {
 	e.RLock()
 	val, ok := e.metadata[key]
+	if !ok {
+		if until, failed := e.failedUntil[key]; failed && e.now().Before(until) {
+			e.RUnlock()
+			return pcommon.Map{}, fmt.Errorf("metadata fetch recently failed for container id: %s", key)
+		}
+	}
 	e.RUnlock()
 	if ok {
 		return val, nil
@@ -215,12 +249,22 @@ func (e *ecsCore) runsync(ctx context.Context) error {
 	return nil
 }
 
-// syncMetadata fetches metadata for any newly seen endpoints and evicts cache
-// entries that are no longer present once the cache TTL has elapsed.
+// syncMetadata fetches metadata for any newly seen endpoints outside the cache
+// lock, verifies the returned DockerId matches the inspected container, caches
+// failures briefly, and evicts stale entries once the cache TTL has elapsed.
 func (e *ecsCore) syncMetadata(ctx context.Context, endpoints map[string][]string) error {
-	e.Lock()
-	defer e.Unlock()
+	e.syncMu.Lock()
+	defer e.syncMu.Unlock()
 
+	type pendingFetch struct {
+		key  string
+		urls []string
+	}
+
+	now := e.now()
+	var pending []pendingFetch
+
+	e.RLock()
 	for k, urls := range endpoints {
 		if _, ok := e.metadata[k]; ok {
 			continue // already cached
@@ -228,27 +272,86 @@ func (e *ecsCore) syncMetadata(ctx context.Context, endpoints map[string][]strin
 		if len(urls) == 0 {
 			continue // ECS task path: metadata supplied via preload
 		}
+		if until, failed := e.failedUntil[k]; failed && now.Before(until) {
+			continue // in negative-cache cooldown
+		}
+		pending = append(pending, pendingFetch{key: k, urls: urls})
+	}
+	e.RUnlock()
 
-		md, err := fetchMetadata(ctx, urls[0]) // use the first available endpoint
-		if err != nil {
-			e.logger.Error("failed to fetch container metadata", zap.String("container_id", k), zap.Error(err))
+	fetched := make(map[string]pcommon.Map, len(pending))
+	var failedKeys []string
+
+	for _, item := range pending {
+		selectedURL := e.selectAllowedURL(item.key, item.urls)
+		if selectedURL == "" {
+			failedKeys = append(failedKeys, item.key)
 			continue
 		}
-		e.metadata[k] = e.cacheAttrs(md)
+
+		md, err := e.fetchMetadata(ctx, selectedURL)
+		if err != nil {
+			e.logger.Error("failed to fetch container metadata", zap.String("container_id", item.key), zap.Error(err))
+			failedKeys = append(failedKeys, item.key)
+			continue
+		}
+
+		if md.DockerID == "" || containerMetadataCacheKey(md.DockerID) != item.key {
+			e.logger.Error("container metadata DockerId mismatch; rejecting response",
+				zap.String("container_id", item.key),
+				zap.String("response_docker_id", md.DockerID))
+			failedKeys = append(failedKeys, item.key)
+			continue
+		}
+
+		fetched[item.key] = e.cacheAttrs(md)
+	}
+
+	now = e.now()
+	e.Lock()
+	defer e.Unlock()
+
+	for k, attrs := range fetched {
+		e.metadata[k] = attrs
+		delete(e.failedUntil, k)
+	}
+	for _, k := range failedKeys {
+		if _, ok := e.metadata[k]; !ok {
+			e.failedUntil[k] = now.Add(failedFetchCooldown)
+		}
 	}
 
 	// remove keys no longer present in the current endpoint view, once per TTL.
-	if time.Since(e.metadataAge) > time.Duration(e.cfg.CacheTTL)*time.Second {
+	if now.Sub(e.metadataAge) > time.Duration(e.cfg.CacheTTL)*time.Second {
 		e.logger.Debug("evicting stale metadata")
 		for k := range e.metadata {
 			if _, ok := endpoints[k]; !ok {
 				delete(e.metadata, k)
 			}
 		}
-		e.metadataAge = time.Now()
+		for k, until := range e.failedUntil {
+			if _, ok := endpoints[k]; !ok || !now.Before(until) {
+				delete(e.failedUntil, k)
+			}
+		}
+		e.metadataAge = now
 	}
 
 	return nil
+}
+
+// selectAllowedURL picks the first URL in urls permitted by e.validateURL.
+func (e *ecsCore) selectAllowedURL(containerID string, urls []string) string {
+	for _, rawURL := range urls {
+		if err := e.validateURL(rawURL); err != nil {
+			e.logger.Warn("ignoring disallowed container metadata endpoint",
+				zap.String("container_id", containerID),
+				zap.Error(err))
+			continue
+		}
+		return rawURL
+	}
+	return ""
 }
 
 // enrichResource reads the container ID from the resource attributes, looks up the
@@ -278,16 +381,19 @@ func (e *ecsCore) enrichResource(ctx context.Context, res pcommon.Resource) {
 	}
 }
 
-// fetchMetadata retrieves and decodes a container containerMetadata document from url.
-func fetchMetadata(ctx context.Context, url string) (containerMetadata, error) {
+// fetchMetadata validates, retrieves, and decodes a containerMetadata document from rawURL.
+func (e *ecsCore) fetchMetadata(ctx context.Context, rawURL string) (containerMetadata, error) {
 	var md containerMetadata
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err := e.validateURL(rawURL); err != nil {
+		return md, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, http.NoBody)
 	if err != nil {
 		return md, err
 	}
 
-	hc := &http.Client{Timeout: metadataHTTPTimeout}
-	resp, err := hc.Do(req)
+	resp, err := e.httpClient.Do(req)
 	if err != nil {
 		return md, err
 	}
@@ -295,11 +401,19 @@ func fetchMetadata(ctx context.Context, url string) (containerMetadata, error) {
 
 	if resp.StatusCode != http.StatusOK {
 		// Avoid decoding/caching an error body (e.g. a 4xx/5xx page) as metadata.
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxMetadataErrorBodyBytes))
 		return md, fmt.Errorf("container metadata endpoint returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&md); err != nil {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxContainerMetadataResponseBytes+1))
+	if err != nil {
+		return md, err
+	}
+	if len(body) > maxContainerMetadataResponseBytes {
+		return md, errors.New("container metadata response exceeds maximum allowed size")
+	}
+
+	if err := json.Unmarshal(body, &md); err != nil {
 		return md, err
 	}
 	return md, nil
