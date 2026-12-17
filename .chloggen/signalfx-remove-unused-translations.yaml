@@ -5,5 +5,6 @@ issues: [53871]
 subtext: |
   `include_metrics` can no longer restore translations for `memory.total`, `process.cpu_time_seconds`,
   `system.disk.operations.total`, `system.network.io.total`, or `system.network.packets.total`.
-  See the [migration guide](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/exporter/signalfxexporter/README.md#migrate-from-retired-default-translations) for replacement metrics.
+  Metrics received under these names now pass through by default.
+  See the [migration guide](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/exporter/signalfxexporter/docs/retired_default_translations.md).
 change_logs: [user]

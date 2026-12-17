@@ -672,7 +672,7 @@ func TestDefaultExcludesTranslated(t *testing.T) {
 	require.NoError(t, err)
 
 	md := getMetrics(metrics)
-	require.Equal(t, 12, md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().Len())
+	require.Equal(t, 7, md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().Len())
 	dps := converter.MetricsToSignalFxV2(md)
 
 	require.Empty(t, dps)
@@ -795,9 +795,8 @@ func TestRemovedDefaultTranslations(t *testing.T) {
 			wantMetricNames: defaultOutput,
 		},
 		{
-			name:            "explicit includes allow retired names received directly",
+			name:            "retired names received directly pass through by default",
 			inputMetrics:    receivedDirectly,
-			includeMetrics:  []dpfilters.MetricFilter{{MetricNames: removed}},
 			wantMetricNames: removed,
 		},
 		{

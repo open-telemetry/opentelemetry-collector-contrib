@@ -19,15 +19,6 @@ exclude_metrics:
   - vmpage_io.memory.in
   - vmpage_io.memory.out
 
-# Former translation outputs still excluded when received directly.
-- metric_names:
-  - memory.total
-  - process.cpu_time_seconds
-  - system.disk.operations.total
-  - system.network.io.total
-  - system.network.packets.total
-
-
 # Metrics in OpenTelemetry Convention.
 
 # Memory metrics.
