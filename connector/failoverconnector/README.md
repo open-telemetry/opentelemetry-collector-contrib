@@ -43,8 +43,19 @@ The following settings are available:
        - `contains`: ["network failure", "connection refused"] (required list of non-empty, case-insensitive substrings)
 
   Only errors whose message contains any configured string trigger failover. Non-matching errors are returned
-  to the upstream caller without failing over, and they do not mark the pipeline level unhealthy during
-  retry sampling either. When `condition` is omitted, all errors trigger failover.
+  to the upstream caller without failing over (or retried, if `retry_on_failure` is enabled), and they do not
+  mark the pipeline level unhealthy during retry sampling either. When `condition` is omitted, all errors trigger failover.
+- `retry_on_failure (optional)`: retries errors that do not match `condition` on the same priority level, instead of
+  failing over. Supports the common [`retry_on_failure` settings][exporterhelper] and is disabled by default.
+  Can only be enabled when `condition` is set; without a condition, every error triggers failover, so there is nothing to retry.
+  - Errors that match `condition` fail over immediately and are not retried.
+  - Permanent errors are never retried. A permanent error that does not match `condition` is dropped.
+  - When retries are exhausted (`max_elapsed_time`), the data is dropped. It does not fail over to the next level.
+  - A retry resends the data to every pipeline in the current level. If a level has several pipelines and only some
+    of them failed, the pipelines that succeeded receive the same data again.
+
+  We recommend disabling `retry_on_failure` on the exporters in the priority pipelines when it is enabled here.
+  Otherwise the exporter retries on its own before the connector sees the error, which delays failover.
 
 The connector intakes a list of `priority_levels` each of which can contain multiple pipelines.
 If any pipeline at a stable level fails, the level is considered unhealthy and the connector will move down one priority level and route all data to the new level (assuming it is stable).
@@ -79,6 +90,26 @@ service:
     traces/also_first:
       receivers: [failover]
       exporters: [otlp_grpc/fourth]
+```
+
+#### Retry Example:
+
+The connector fails over on connection errors and retries other errors that are not permanent on the current level.
+
+```yaml
+connectors:
+  failover:
+    priority_levels:
+      - [traces/first]
+      - [traces/second]
+    condition:
+      error:
+        contains: ["connection refused"]
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 300s
 ```
 
 [Connectors README]:https://github.com/open-telemetry/opentelemetry-collector/blob/main/connector/README.md

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configoptional"
+	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
@@ -29,6 +30,7 @@ func TestLoadConfig(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "default"),
 			expected: &Config{
 				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				RetrySettings: defaultRetrySettings(),
 				PipelinePriority: [][]pipeline.ID{
 					{
 						pipeline.NewIDWithName(pipeline.SignalTraces, ""),
@@ -38,9 +40,33 @@ func TestLoadConfig(t *testing.T) {
 			},
 		},
 		{
+			id: component.NewIDWithName(metadata.Type, "queue"),
+			expected: &Config{
+				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				RetrySettings: defaultRetrySettings(),
+				PipelinePriority: [][]pipeline.ID{
+					{
+						pipeline.NewIDWithName(pipeline.SignalTraces, "first"),
+						pipeline.NewIDWithName(pipeline.SignalTraces, "also_first"),
+					},
+					{
+						pipeline.NewIDWithName(pipeline.SignalTraces, "second"),
+					},
+					{
+						pipeline.NewIDWithName(pipeline.SignalTraces, "third"),
+					},
+					{
+						pipeline.NewIDWithName(pipeline.SignalTraces, "fourth"),
+					},
+				},
+				RetryInterval: 10 * time.Minute,
+			},
+		},
+		{
 			id: component.NewIDWithName(metadata.Type, "full"),
 			expected: &Config{
 				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				RetrySettings: defaultRetrySettings(),
 				PipelinePriority: [][]pipeline.ID{
 					{
 						pipeline.NewIDWithName(pipeline.SignalTraces, "first"),
@@ -63,6 +89,7 @@ func TestLoadConfig(t *testing.T) {
 			id: component.NewIDWithName(metadata.Type, "condition"),
 			expected: &Config{
 				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				RetrySettings: defaultRetrySettings(),
 				PipelinePriority: [][]pipeline.ID{
 					{
 						pipeline.NewIDWithName(pipeline.SignalTraces, "first"),
@@ -75,6 +102,33 @@ func TestLoadConfig(t *testing.T) {
 				Condition: configoptional.Some(ConditionsConfig{
 					ErrorCond: &ErrorCondition{
 						Contains: []string{"network failure", "connection refused"},
+					},
+				}),
+			},
+		},
+		{
+			id: component.NewIDWithName(metadata.Type, "retry"),
+			expected: &Config{
+				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				RetrySettings: func() configretry.BackOffConfig {
+					retry := configretry.NewDefaultBackOffConfig()
+					retry.InitialInterval = time.Second
+					retry.MaxInterval = 10 * time.Second
+					retry.MaxElapsedTime = time.Minute
+					return retry
+				}(),
+				PipelinePriority: [][]pipeline.ID{
+					{
+						pipeline.NewIDWithName(pipeline.SignalTraces, "first"),
+					},
+					{
+						pipeline.NewIDWithName(pipeline.SignalTraces, "second"),
+					},
+				},
+				RetryInterval: 10 * time.Minute,
+				Condition: configoptional.Some(ConditionsConfig{
+					ErrorCond: &ErrorCondition{
+						Contains: []string{"connection refused"},
 					},
 				}),
 			},
@@ -124,6 +178,11 @@ func TestValidateConfig(t *testing.T) {
 			name: "empty error contains string",
 			id:   component.NewIDWithName(metadata.Type, "emptyerrorcontains"),
 			err:  errEmptyErrorContains,
+		},
+		{
+			name: "retry_on_failure without condition",
+			id:   component.NewIDWithName(metadata.Type, "retrynocondition"),
+			err:  errRetryRequiresCond,
 		},
 	}
 

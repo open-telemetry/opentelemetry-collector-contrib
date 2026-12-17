@@ -51,7 +51,7 @@ type Condition interface {
 
 // ErrorCondition implements Condition
 type ErrorCondition struct {
-	// Contains lists case-insensitive substrings matched against downstream errors.
+	// A list of case-insensitive substrings matched against downstream errors.
 	// An error matching any substring triggers failover.
 	Contains []string `mapstructure:"contains"`
 
