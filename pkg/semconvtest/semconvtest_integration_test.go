@@ -6,10 +6,13 @@
 package semconvtest_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -18,6 +21,27 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/semconvtest"
 )
+
+func TestStopWeaverAfterStartupFailure(t *testing.T) {
+	startErr := errors.New("could not look up Weaver port")
+	stopErr := errors.New("could not stop container")
+
+	t.Run("stop succeeds", func(t *testing.T) {
+		err := semconvtest.StopWeaverAfterStartupFailure(t.Context(), func(context.Context, *time.Duration) error {
+			return nil
+		}, startErr)
+		require.Equal(t, startErr, err)
+	})
+
+	t.Run("stop fails", func(t *testing.T) {
+		err := semconvtest.StopWeaverAfterStartupFailure(t.Context(), func(context.Context, *time.Duration) error {
+			return stopErr
+		}, startErr)
+		require.ErrorIs(t, err, startErr)
+		require.ErrorIs(t, err, stopErr)
+		require.ErrorContains(t, err, "stop Weaver container")
+	})
+}
 
 // recordingTB wraps a *testing.T and captures failures reported via Errorf,
 // so tests can assert that semconvtest marks violations as test failures

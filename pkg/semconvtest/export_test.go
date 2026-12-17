@@ -13,6 +13,8 @@ import "fmt"
 // semconvtest_integration_test.go instead of an internal test file.
 var ValidateWeaverVersion = validateWeaverVersion
 
+var StopWeaverAfterStartupFailure = stopWeaverAfterStartupFailure
+
 // DefaultRegistry is the registry runLiveCheck uses when no option selects
 // one. Tests assert against it instead of a literal so a Renovate pin bump
 // does not break them.

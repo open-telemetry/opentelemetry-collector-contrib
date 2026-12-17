@@ -319,9 +319,6 @@ linters:
         path: ^pkg/pdatatest/
       - linters:
           - errcheck
-        path: ^pkg/semconvtest/
-      - linters:
-          - errcheck
         path: ^pkg/stanza/
       - linters:
           - errcheck
