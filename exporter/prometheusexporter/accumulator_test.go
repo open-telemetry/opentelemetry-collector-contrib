@@ -769,6 +769,31 @@ func TestAccumulateDeltaToCumulativeExponentialHistogram(t *testing.T) {
 		})
 	}
 
+	t.Run("DownscaleScalesFarApart", func(t *testing.T) {
+		startTs := time.Now().Add(-3 * time.Second)
+		ts1 := startTs.Add(time.Second)
+		ts2 := ts1.Add(time.Second)
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		appendDeltaNative(startTs, ts1, 2000000000, 0, []uint64{5}, -3, []uint64{1, 2, 3, 4}, 0, 15, 0, false, 0, false, 0, ilm.Metrics())
+		m2 := appendDeltaNative(ts1, ts2, -2000000000, 0, []uint64{5}, -1, []uint64{1, 1}, 0, 7, 0, false, 0, false, 0, ilm.Metrics())
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), m2, m2.ExponentialHistogram().DataPoints().At(0).Attributes(), pcommon.NewMap())
+		got, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		dp := got.(*accumulatedValue).value.ExponentialHistogram().DataPoints().At(0)
+
+		require.Equal(t, int32(-2000000000), dp.Scale())
+		require.Equal(t, int32(0), dp.Positive().Offset())
+		require.Equal(t, []uint64{10}, dp.Positive().BucketCounts().AsRaw())
+		// The higher-scale buckets downscale to offset -1 with counts [6, 4].
+		require.Equal(t, int32(-1), dp.Negative().Offset())
+		require.Equal(t, []uint64{7, 5}, dp.Negative().BucketCounts().AsRaw())
+		require.Equal(t, uint64(22), dp.Count())
+	})
+
 	t.Run("CumulativeKeepLatest", func(t *testing.T) {
 		rm := pmetric.NewResourceMetrics()
 		ilm := rm.ScopeMetrics().AppendEmpty()
@@ -859,50 +884,100 @@ func TestDownscaleBucketSide(t *testing.T) {
 		name        string
 		offset      int32
 		counts      []uint64
+		fromScale   int32
 		targetScale int32
 		wantOffset  int32
 		wantCounts  []uint64
 	}{
 		{
-			name: "negative unaligned offset", offset: -1, counts: []uint64{100, 7, 3, 2000}, targetScale: 18,
+			name: "negative unaligned offset", offset: -1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 18,
 			wantOffset: -1, wantCounts: []uint64{100, 2010},
 		},
 		{
-			name: "positive unaligned offset", offset: 1, counts: []uint64{100, 7, 3, 2000}, targetScale: 18,
+			name: "positive unaligned offset", offset: 1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 18,
 			wantOffset: 0, wantCounts: []uint64{110, 2000},
 		},
 		{
-			name: "negative aligned offset", offset: -4, counts: []uint64{100, 7, 3, 2000, 5}, targetScale: 18,
+			name: "negative aligned offset", offset: -4, counts: []uint64{100, 7, 3, 2000, 5}, fromScale: 20, targetScale: 18,
 			wantOffset: -1, wantCounts: []uint64{2110, 5},
 		},
 		{
-			name: "positive aligned offset", offset: 4, counts: []uint64{100, 7, 3, 2000, 5}, targetScale: 18,
+			name: "positive aligned offset", offset: 4, counts: []uint64{100, 7, 3, 2000, 5}, fromScale: 20, targetScale: 18,
 			wantOffset: 1, wantCounts: []uint64{2110, 5},
 		},
 		{
-			name: "single unaligned bucket", offset: -1, counts: []uint64{100}, targetScale: 18,
+			name: "single unaligned bucket", offset: -1, counts: []uint64{100}, fromScale: 20, targetScale: 18,
 			wantOffset: -1, wantCounts: []uint64{100},
 		},
 		{
-			name: "empty buckets", offset: -1, targetScale: 18,
+			name: "empty buckets", offset: -1, fromScale: 20, targetScale: 18,
 			wantOffset: -1,
 		},
 		{
-			name: "same scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, targetScale: 20,
+			name: "same scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 20,
 			wantOffset: -1, wantCounts: []uint64{100, 7, 3, 2000},
 		},
 		{
-			name: "higher target scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, targetScale: 21,
+			name: "higher target scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 21,
 			wantOffset: -1, wantCounts: []uint64{100, 7, 3, 2000},
+		},
+		{
+			name: "scale difference of 31", offset: -2, counts: []uint64{1, 2, 3, 4}, fromScale: 20, targetScale: -11,
+			wantOffset: -1, wantCounts: []uint64{3, 7},
+		},
+		{
+			name: "scale difference larger than int32", offset: -2, counts: []uint64{1, 2, 3, 4}, fromScale: math.MaxInt32, targetScale: math.MinInt32,
+			wantOffset: -1, wantCounts: []uint64{3, 7},
+		},
+		{
+			name: "last index larger than int32", offset: math.MaxInt32, counts: []uint64{1, 2, 3, 4}, fromScale: 1, targetScale: 0,
+			wantOffset: math.MaxInt32 / 2, wantCounts: []uint64{1, 5, 4},
+		},
+		{
+			name: "lowest offset", offset: math.MinInt32, counts: []uint64{1, 2, 3}, fromScale: 1, targetScale: 0,
+			wantOffset: math.MinInt32 / 2, wantCounts: []uint64{3, 3},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			original := slices.Clone(tt.counts)
-			offset, counts := downscaleBucketSide(tt.offset, tt.counts, 20, tt.targetScale)
+			offset, counts := downscaleBucketSide(tt.offset, tt.counts, tt.fromScale, tt.targetScale)
 			require.Equal(t, tt.wantOffset, offset)
 			require.Equal(t, tt.wantCounts, counts)
 			require.Equal(t, original, tt.counts, "downscaling must not mutate input buckets")
+		})
+	}
+}
+
+func TestMergeBuckets(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name       string
+		offsetA    int32
+		countsA    []uint64
+		offsetB    int32
+		countsB    []uint64
+		wantOffset int32
+		wantCounts []uint64
+	}{
+		{
+			name: "overlapping", offsetA: -1, countsA: []uint64{1, 2, 3}, offsetB: 1, countsB: []uint64{4, 5},
+			wantOffset: -1, wantCounts: []uint64{1, 2, 7, 5},
+		},
+		{
+			name: "one side empty", offsetA: 3, offsetB: 1, countsB: []uint64{4, 5},
+			wantOffset: 1, wantCounts: []uint64{4, 5},
+		},
+		{
+			name: "last index larger than int32", offsetA: math.MaxInt32, countsA: []uint64{1, 2}, offsetB: math.MaxInt32 - 2, countsB: []uint64{3},
+			wantOffset: math.MaxInt32 - 2, wantCounts: []uint64{3, 0, 1, 2},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			offset, counts := mergeBuckets(tt.offsetA, tt.countsA, tt.offsetB, tt.countsB)
+			require.Equal(t, tt.wantOffset, offset)
+			require.Equal(t, tt.wantCounts, counts)
 		})
 	}
 }
