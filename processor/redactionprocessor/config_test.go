@@ -24,7 +24,7 @@ func TestLoadConfig(t *testing.T) {
 
 	tests := []struct {
 		id       component.ID
-		expected *Config
+		expected component.Config
 	}{
 		{
 			id: component.NewIDWithName(metadata.Type, ""),
@@ -53,7 +53,7 @@ func TestLoadConfig(t *testing.T) {
 		},
 		{
 			id:       component.NewIDWithName(metadata.Type, "empty"),
-			expected: &Config{},
+			expected: createDefaultConfig(),
 		},
 		{
 			id: component.NewIDWithName(metadata.Type, "masking_string"),
@@ -75,7 +75,7 @@ func TestLoadConfig(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, sub.Unmarshal(cfg))
 
-			if fips140.Enabled() && tt.expected.HashFunction == MD5 {
+			if fips140.Enabled() && tt.expected.(*Config).HashFunction == MD5 {
 				assert.ErrorContains(t, confmap.Validate(cfg), "not allowed when the collector runs in FIPS 140-3 mode")
 			} else {
 				assert.NoError(t, confmap.Validate(cfg))
