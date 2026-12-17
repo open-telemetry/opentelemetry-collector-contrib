@@ -169,11 +169,12 @@ func (sp *groupByTraceProcessor) onTraceReceived(trace tracesWithID, worker *eve
 	// place the trace ID in the buffer, and check if an item had to be evicted
 	evicted := worker.buffer.put(traceID)
 	if !evicted.IsEmpty() {
-		// delete from the storage
-		worker.fire(event{
-			typ:     traceRemoved,
-			payload: evicted,
-		})
+		// Delete from the storage right away. This handler runs on the worker,
+		// the only reader of its event queue, so firing a traceRemoved event
+		// here blocks the worker whenever that queue is full.
+		if err := sp.onTraceRemoved(evicted); err != nil {
+			sp.logger.Error("failed to remove the evicted trace", zap.Error(err))
+		}
 		sp.telemetryBuilder.ProcessorGroupbytraceTracesEvicted.Add(context.Background(), 1)
 
 		sp.logger.Info("trace evicted: in order to avoid this in the future, adjust the wait duration and/or number of traces to keep in memory",
