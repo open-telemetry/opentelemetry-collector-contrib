@@ -300,6 +300,35 @@ func TestFileWatcher_KeepsLastValueOnDelete(t *testing.T) {
 	assert.Equal(t, "keepme", r.Value())
 }
 
+func TestFileWatcher_ClearOnEmptyClearsValueOnEmptyFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	f := filepath.Join(dir, "secret")
+	require.NoError(t, os.WriteFile(f, []byte("revokeme"), 0o600))
+
+	changes := make(chan string, 10)
+	r, err := NewValueResolver("", f, zaptest.NewLogger(t),
+		WithOnChange(func(v string) { changes <- v }), WithClearOnEmpty())
+	require.NoError(t, err)
+	require.NoError(t, r.Start(t.Context()))
+	defer func() { require.NoError(t, r.Shutdown()) }()
+
+	assert.Equal(t, "revokeme", r.Value())
+	assert.Equal(t, "revokeme", <-changes)
+
+	// Emptying the file withdraws the credential: the last value must not be kept.
+	require.NoError(t, os.Truncate(f, 0))
+	assert.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.Empty(c, r.Value())
+	}, 5*time.Second, 50*time.Millisecond)
+	select {
+	case v := <-changes:
+		assert.Empty(t, v)
+	case <-time.After(5 * time.Second):
+		t.Fatal("onChange was not called for the emptied file")
+	}
+}
+
 // TestFileWatcher_UpdatesOnKubernetesSymlinkSwap verifies that the watcher
 // picks up changes when the backing file is rotated using the Kubernetes-style
 // atomic symlink swap used for projected volumes (ConfigMaps, Secrets,
