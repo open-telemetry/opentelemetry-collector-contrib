@@ -1067,7 +1067,9 @@ Each addon entry MUST have:
     identifiers, distinct from this content digest.
 
 The Supervisor verifies downloaded content against `file.content_hash`
-before installation. Addon packages do not use signature verification.
+before installation. Addon package signature verification can reuse the
+mechanisms described in the [Collector Executable Updates Flow](#collector-executable-updates-flow),
+but with separately configured trusted signers.
 
 An invalid name or unsupported addon type is reported as `INSTALL_FAILED`, with an error
 identifying the package.
@@ -1098,8 +1100,9 @@ Each addon is installed under: `<addons.directory>/<name>/`
 
 `<name>` is the portion of the package name after the type prefix.
 It MUST be a valid single directory name on the host platform, excluding
-`.` and `..` and containing no path separators. Packages that resolve to
-the same installation directory MUST be rejected before installation.
+`.` and `..` and containing no path separators. Packages that violate
+these naming requirements or resolve to the same installation directory
+as another addon MUST be rejected before installation.
 
 The content directory is stable across upgrades and Supervisor restarts.
 Addon content must not escape its installation directory, and installed files
@@ -1123,6 +1126,26 @@ OpAMP. Each type defines its format, and `content_type` describes it.
 Removing an addon configuration entry removes only its configuration,
 not its package.
 
+For example, a distribution may register a `custom_rules` type that accepts
+YAML configuration with a `test_config` setting. The server sends the
+following `remote_config` for `custom_rules:customPkg1`:
+
+```go
+&protobufs.AgentRemoteConfig{
+    Config: &protobufs.AgentConfigMap{
+        ConfigMap: map[string]*protobufs.AgentConfigObject{
+            "custom_rules:customPkg1": {
+                Body:        []byte("test_config: true"),
+                ContentType: "text/yaml",
+                Role:        "addon-config",
+            },
+            // Include any Collector configuration entries that should remain configured.
+        },
+    },
+    ConfigHash: configHash,
+}
+```
+
 Configuration received before its addon is installed remains pending and
 is reported as `APPLYING`. Once the addon is installed, the Supervisor
 applies its configuration from the most recently received remote configuration.
@@ -1137,6 +1160,27 @@ When effective configuration reporting is enabled, the Supervisor merges
 successfully applied addon configuration with the Collector's effective
 configuration under the same package keys and `addon-config` role,
 preserving the applied body's content type.
+
+After the configuration is successfully applied, the Supervisor reports
+the following `effective_config`:
+
+```go
+&protobufs.EffectiveConfig{
+    ConfigMap: &protobufs.AgentConfigMap{
+        ConfigMap: map[string]*protobufs.AgentConfigObject{
+            "": { // Collector effective configuration
+                Body:        effectiveCollectorConfig,
+                ContentType: "text/yaml",
+            },
+            "custom_rules:customPkg1": { // Addon configuration
+                Body:        []byte("test_config: true"),
+                ContentType: "text/yaml",
+                Role:        "addon-config",
+            },
+        },
+    },
+}
+```
 
 ### Lifecycle
 
