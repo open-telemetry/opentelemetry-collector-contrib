@@ -75,6 +75,8 @@ func makeResourceWithJobInstanceScheme(def *jobInstanceDefinition, hasHost bool)
 }
 
 func TestCreateNodeAndResourcePromToOTLP(t *testing.T) {
+	t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, false))
+
 	tests := []struct {
 		name, job   string
 		instance    string

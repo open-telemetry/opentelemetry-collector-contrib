@@ -117,6 +117,9 @@ func (v *vcenterMetricScraper) buildResourcePoolMetrics(
 	if cr == nil {
 		return fmt.Errorf("no collected ComputeResource found for ResourcePool [%s]'s parent ref: %s", rp.Name, crRef.Value)
 	}
+	if rp.Summary == nil {
+		return fmt.Errorf("no summary found for ResourcePool: %s", rp.Name)
+	}
 
 	// Create ResourcePool resource builder
 	rb, err := v.createResourcePoolResourceBuilder(dc, cr, rp)
@@ -147,8 +150,13 @@ func (v *vcenterMetricScraper) processHosts(
 		ensureInnerMapInitialized(dcStats.HostStats, powerState)
 		dcStats.HostStats[powerState][hs.Summary.OverallStatus]++
 
-		dcStats.CPULimit += int64(hs.Summary.Hardware.CpuMhz * int32(hs.Summary.Hardware.NumCpuCores))
-		dcStats.MemoryLimit += hs.Summary.Hardware.MemorySize
+		// The hardware summary is only reported by vSphere if it is known.
+		if hw := hs.Summary.Hardware; hw != nil {
+			dcStats.CPULimit += int64(hw.CpuMhz * int32(hw.NumCpuCores))
+			dcStats.MemoryLimit += hw.MemorySize
+		} else {
+			errs.AddPartial(1, fmt.Errorf("no hardware summary found for Host: %s", hs.Name))
+		}
 
 		hsVMRefToComputeRef, err := v.buildHostMetrics(ts, dc, hs)
 		if err != nil {
@@ -363,6 +371,10 @@ func (v *vcenterMetricScraper) processClusters(
 		if cr.Reference().Type != "ClusterComputeResource" {
 			continue
 		}
+		if cr.Summary == nil {
+			errs.AddPartial(1, fmt.Errorf("no summary found for Cluster: %s", cr.Name))
+			continue
+		}
 
 		summary := cr.Summary.GetComputeResourceSummary()
 		dcStats.ClusterStatusCounts[summary.OverallStatus]++
@@ -391,7 +403,10 @@ func (v *vcenterMetricScraper) buildClusterMetrics(
 	v.recordClusterStats(ts, cr, vmGroupInfo)
 
 	if v.hasEnabledVSANMetrics() {
-		vSANConfig := cr.ConfigurationEx.(*types.ClusterConfigInfoEx).VsanConfigInfo
+		var vSANConfig *types.VsanClusterConfigInfo
+		if clusterConfig, ok := cr.ConfigurationEx.(*types.ClusterConfigInfoEx); ok {
+			vSANConfig = clusterConfig.VsanConfigInfo
+		}
 		if vSANConfig == nil || vSANConfig.Enabled == nil || !*vSANConfig.Enabled || vSANConfig.DefaultConfig == nil {
 			v.logger.Info("couldn't determine UUID necessary for vSAN metrics for cluster " + cr.Name)
 			v.mb.EmitForResource(metadata.WithResource(rb.Emit()))

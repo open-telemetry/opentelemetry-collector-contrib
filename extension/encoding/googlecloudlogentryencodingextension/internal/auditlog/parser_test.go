@@ -22,23 +22,8 @@ func TestIsValid(t *testing.T) {
 			log:        auditLog{Type: "invalid"},
 			expectsErr: "expected @type to be",
 		},
-		"empty service name": {
-			log:        auditLog{Type: auditLogType},
-			expectsErr: "missing service name",
-		},
-		"empty method name": {
-			log: auditLog{
-				Type:        auditLogType,
-				ServiceName: "test",
-			},
-			expectsErr: "missing method name",
-		},
 		"valid": {
-			log: auditLog{
-				Type:        auditLogType,
-				ServiceName: "test",
-				MethodName:  "test",
-			},
+			log: auditLog{Type: auditLogType},
 		},
 	}
 

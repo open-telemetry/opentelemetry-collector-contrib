@@ -93,6 +93,10 @@ The `pkg.ottl.functions.enableDynamicSliceArguments` feature gate controls wheth
 
 The `pkg.ottl.enableDynamicMapKeys` feature gate controls whether the keys of [map literals](LANGUAGE.md#maps) may be a path or converter that resolves to a string at runtime. This gate is `alpha` and disabled by default; when disabled, map literal keys must be string literals.
 
+### `pkg.ottl.otelcol.enableResourcePaths`
+
+The `pkg.ottl.otelcol.enableResourcePaths` feature gate controls whether OTTL statements and conditions may read the Collector's own telemetry resource through the [`otelcol.telemetry.resource` paths](contexts/ottlotelcol/README.md#paths). This gate is `alpha` and disabled by default; when disabled, statements and conditions that use `otelcol.telemetry.resource.*` paths fail to parse. The `otelcol.client` and `otelcol.grpc` paths are not affected.
+
 ## Benchmarks
 
 OTTL's performance under a realistic end-to-end pipeline is measured continuously through the
