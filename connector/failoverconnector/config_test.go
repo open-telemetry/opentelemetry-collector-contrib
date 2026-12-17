@@ -35,6 +35,7 @@ func TestLoadConfig(t *testing.T) {
 					},
 				},
 				RetryInterval: 10 * time.Minute,
+				FailoverMode:  FailoverModeLevel,
 			},
 		},
 		{
@@ -57,6 +58,7 @@ func TestLoadConfig(t *testing.T) {
 					},
 				},
 				RetryInterval: 5 * time.Minute,
+				FailoverMode:  FailoverModeLevel,
 			},
 		},
 		{
@@ -77,6 +79,23 @@ func TestLoadConfig(t *testing.T) {
 						Contains: []string{"network failure", "connection refused"},
 					},
 				}),
+				FailoverMode: FailoverModeLevel,
+			},
+		},
+		{
+			id: component.NewIDWithName(metadata.Type, "batch"),
+			expected: &Config{
+				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				PipelinePriority: [][]pipeline.ID{
+					{
+						pipeline.NewIDWithName(pipeline.SignalTraces, "first"),
+					},
+					{
+						pipeline.NewIDWithName(pipeline.SignalTraces, "second"),
+					},
+				},
+				RetryInterval: 10 * time.Minute,
+				FailoverMode:  FailoverModeBatch,
 			},
 		},
 	}
@@ -124,6 +143,11 @@ func TestValidateConfig(t *testing.T) {
 			name: "empty error contains string",
 			id:   component.NewIDWithName(metadata.Type, "emptyerrorcontains"),
 			err:  errEmptyErrorContains,
+		},
+		{
+			name: "invalid failover_mode",
+			id:   component.NewIDWithName(metadata.Type, "invalidmode"),
+			err:  errInvalidFailoverMode,
 		},
 	}
 

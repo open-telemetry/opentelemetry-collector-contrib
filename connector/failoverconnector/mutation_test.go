@@ -44,9 +44,11 @@ func TestDataPreservedAcrossFailoverAttempts(t *testing.T) {
 			for _, tc := range []struct {
 				name  string
 				retry bool
+				mode  FailoverMode
 			}{
 				{name: "failover"},
 				{name: "recovery_probe", retry: true},
+				{name: "batch_failover", mode: FailoverModeBatch},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					firstID := pipeline.NewIDWithName(signalTest.signal, "first")
@@ -54,6 +56,7 @@ func TestDataPreservedAcrossFailoverAttempts(t *testing.T) {
 					cfg := &Config{
 						PipelinePriority: [][]pipeline.ID{{firstID}, {secondID}},
 						RetryInterval:    time.Hour,
+						FailoverMode:     tc.mode,
 					}
 					test := signalTest.setup(t, cfg, errors.New("connection refused"))
 					defer func() {

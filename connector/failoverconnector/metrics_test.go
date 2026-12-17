@@ -53,6 +53,43 @@ func TestMetricsWithErrorCondition(t *testing.T) {
 	assert.Len(t, second.AllMetrics(), 2)
 }
 
+func TestMetricsWithBatchFailoverMode(t *testing.T) {
+	var first, second, third consumertest.MetricsSink
+	firstID := pipeline.NewIDWithName(pipeline.SignalMetrics, "first")
+	secondID := pipeline.NewIDWithName(pipeline.SignalMetrics, "second")
+	thirdID := pipeline.NewIDWithName(pipeline.SignalMetrics, "third")
+	cfg := &Config{
+		PipelinePriority: [][]pipeline.ID{{firstID}, {secondID}, {thirdID}},
+		Condition:        configoptional.Some(ConditionsConfig{ErrorCond: &ErrorCondition{Contains: []string{"invalid argument"}}}),
+		FailoverMode:     FailoverModeBatch,
+	}
+	router := connector.NewMetricsRouter(map[pipeline.ID]consumer.Metrics{firstID: &first, secondID: &second, thirdID: &third})
+	conn, err := NewFactory().CreateMetricsToMetrics(t.Context(), connectortest.NewNopSettings(metadata.Type), cfg, router.(consumer.Metrics))
+	require.NoError(t, err)
+	f := conn.(*metricsFailover)
+	defer func() {
+		assert.NoError(t, f.Shutdown(t.Context()))
+	}()
+
+	data := sampleMetric()
+	matching := errors.New("invalid argument")
+	f.failover.ModifyConsumerAtIndex(0, consumertest.NewErr(matching))
+	f.failover.ModifyConsumerAtIndex(1, consumertest.NewErr(matching))
+	require.NoError(t, f.ConsumeMetrics(t.Context(), data))
+	assert.Len(t, third.AllMetrics(), 1)
+
+	third.Reset()
+	nonMatching := errors.New("queue full")
+	f.failover.ModifyConsumerAtIndex(1, consumertest.NewErr(nonMatching))
+	require.ErrorIs(t, f.ConsumeMetrics(t.Context(), data), nonMatching)
+	assert.Empty(t, third.AllMetrics())
+
+	f.failover.ModifyConsumerAtIndex(1, consumertest.NewErr(matching))
+	f.failover.ModifyConsumerAtIndex(2, consumertest.NewErr(matching))
+	require.ErrorIs(t, f.ConsumeMetrics(t.Context(), data), matching)
+	assert.Equal(t, 0, f.failover.TestGetCurrentConsumerIndex())
+}
+
 func TestMetricsRegisterConsumers(t *testing.T) {
 	var sinkFirst, sinkSecond, sinkThird consumertest.MetricsSink
 	metricsFirst := pipeline.NewIDWithName(pipeline.SignalMetrics, "metrics/first")
