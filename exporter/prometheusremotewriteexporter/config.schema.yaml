@@ -59,8 +59,11 @@ properties:
     additionalProperties:
       type: string
   http:
-    description: HTTP defines the HTTP client configuration in a nested block. This
-      field takes precedence over the squashed ClientConfig when set.
+    description: 'HTTP defines the HTTP client configuration in a nested block. Top-level
+      HTTP client settings (the deprecated squashed ClientConfig) cannot be combined
+      with this block; configuration fails when both are set. The top-level timeout
+      is exempt: it is the exporter timeout. While the remove-top-level feature gate
+      is disabled, flat-only HTTP settings remain accepted but are deprecated.'
     $ref: go.opentelemetry.io/collector/config/confighttp.client_config
   include_metadata_keys:
     description: IncludeMetadataKeys is a list of client metadata keys whose values

@@ -1,0 +1,31 @@
+# Use this changelog template to create an entry for release notes.
+#
+# If your change doesn't affect end users, you should instead start
+# your pull request title with `[chore]` or use the "Skip Changelog" label.
+#
+# One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix'
+change_type: breaking
+
+# The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
+component: exporter/prometheus_remote_write
+
+# A brief description of the change. Surround your text with quotes (") if it needs to start with a backtick (`).
+note: "Reject configurations that combine the deprecated top-level HTTP client settings with the `http` block. These configurations previously started successfully but now fail configuration validation; move the settings under `http` or remove the `http` block."
+
+# One or more tracking issues related to the change. You can use the PR number here if no issue exists.
+issues: [53747]
+
+# (Optional) One or more lines of additional information to render under the primary note.
+# subtext:
+
+# (Optional) One or more lines of text to be included as a callout above the primary note.
+# Use subtext in cases where it's important to provide additional context for the note.
+# comments: |
+#   These are some comments
+#   that will be rendered as a callout.
+
+# (Optional) A list of new components.
+# new_components:
+
+# (Optional) A list of components removed in this change.
+# removed_components:
