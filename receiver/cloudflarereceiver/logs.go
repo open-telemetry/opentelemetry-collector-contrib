@@ -160,37 +160,60 @@ func (l *logsReceiver) startListening(ctx context.Context, host component.Host) 
 }
 
 func (l *logsReceiver) decodeGzipBody(body io.ReadCloser) (io.ReadCloser, error) {
-	var payload []byte
-	var readErr error
-	err := l.gzipLeaser.LeaseReader(func(reader xcompression.ResettableReader) error {
-		if err := reader.Reset(body); err != nil {
-			return err
-		}
-		defer func() { _ = reader.Close() }()
-		// Keep the lease inside the callback and apply the decompressed limit
-		// before buffering. The server has already limited the wire body.
-		payload, readErr = io.ReadAll(http.MaxBytesReader(nil, reader, l.cfg.MaxRequestBodySize))
-		return nil
-	})
-	if err != nil {
+	ready := make(chan xcompression.ResettableReader, 1)
+	done := make(chan error, 1)
+	release := make(chan struct{})
+	// Keep the lease active until confighttp closes the decoded request body.
+	// Reads happen on demand in the HTTP handler.
+	go func() {
+		done <- l.gzipLeaser.LeaseReader(func(reader xcompression.ResettableReader) error {
+			if err := reader.Reset(body); err != nil {
+				return err
+			}
+			ready <- reader
+			<-release
+			return reader.Close()
+		})
+	}()
+
+	select {
+	case reader := <-ready:
+		return &decodedGzipBody{body: body, reader: reader, release: release, done: done}, nil
+	case err := <-done:
 		return nil, err
 	}
-	// Preserve the distinction between a header error (handled by confighttp)
-	// and a body read error (handled by handleRequest).
-	return io.NopCloser(&decodedGzipBody{Reader: bytes.NewReader(payload), err: readErr}), nil
 }
 
 type decodedGzipBody struct {
-	*bytes.Reader
-	err error
+	body      io.ReadCloser
+	mu        sync.Mutex
+	reader    io.Reader
+	release   chan struct{}
+	done      <-chan error
+	closeOnce sync.Once
+	closeErr  error
 }
 
 func (b *decodedGzipBody) Read(p []byte) (int, error) {
-	n, err := b.Reader.Read(p)
-	if err == io.EOF && b.err != nil {
-		return n, b.err
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.reader == nil {
+		return 0, io.ErrClosedPipe
 	}
-	return n, err
+	return b.reader.Read(p)
+}
+
+func (b *decodedGzipBody) Close() error {
+	b.closeOnce.Do(func() {
+		// Closing the source first interrupts a Read that holds mu.
+		err := b.body.Close()
+		b.mu.Lock()
+		b.reader = nil
+		b.mu.Unlock()
+		close(b.release)
+		b.closeErr = errors.Join(err, <-b.done)
+	})
+	return b.closeErr
 }
 
 func (l *logsReceiver) handleRequest(rw http.ResponseWriter, req *http.Request) {

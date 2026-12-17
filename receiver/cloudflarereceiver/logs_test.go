@@ -854,6 +854,7 @@ func TestMalformedGzipDoesNotPoisonLeaser(t *testing.T) {
 			Endpoint:           addr,
 			MaxRequestBodySize: 1024,
 			TimestampField:     "EdgeStartTimestamp",
+			Secret:             "abc123",
 		},
 	}, consumer)
 	leaser := &countingGzipLeaser{ReadLeaser: r.gzipLeaser}
@@ -861,32 +862,89 @@ func TestMalformedGzipDoesNotPoisonLeaser(t *testing.T) {
 	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
 	t.Cleanup(func() { require.NoError(t, r.Shutdown(t.Context())) })
 
-	request := func(body []byte) int {
+	request := func(body []byte, secret string) int {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+addr, bytes.NewReader(body))
 		require.NoError(t, err)
 		req.Header.Add("Content-Encoding", "gzip")
+		req.Header.Set(secretHeaderName, secret)
 		resp, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
 		return resp.StatusCode
 	}
 
-	require.Equal(t, http.StatusBadRequest, request([]byte("not a gzip stream")))
+	require.Equal(t, http.StatusBadRequest, request([]byte("not a gzip stream"), "abc123"))
 	require.Equal(t, 0, consumer.LogRecordCount())
 
 	validPayload := `{"ClientIP":"127.0.0.1","EdgeStartTimestamp":"2023-03-03T05:29:05Z"}`
-	require.Equal(t, http.StatusOK, request([]byte(gzippedMessage(validPayload))))
+	compressed := []byte(gzippedMessage(validPayload))
+	require.Equal(t, http.StatusUnauthorized, request(compressed, "wrong-secret"))
+	require.Zero(t, consumer.LogRecordCount())
+	require.Equal(t, http.StatusOK, request(compressed, "abc123"))
 	require.Equal(t, 1, consumer.LogRecordCount())
-	require.Equal(t, int32(2), leaser.calls.Load())
+	require.Equal(t, int32(3), leaser.calls.Load())
+	require.Eventually(t, func() bool { return leaser.completed.Load() == 3 }, time.Second, time.Millisecond)
+}
+
+func TestDecodedGzipBodyCloseUnblocksRead(t *testing.T) {
+	r := newReceiver(t, &Config{Logs: LogsConfig{Endpoint: "localhost:0"}}, consumertest.NewNop())
+	source, writer := io.Pipe()
+	defer source.Close()
+	defer writer.Close()
+
+	// Supply only the fixed gzip header, so the next source read blocks.
+	header := []byte{0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255}
+	go func() { _, _ = writer.Write(header) }()
+	input := &gzipSourceWithReadSignal{ReadCloser: source, reading: make(chan struct{})}
+	body, err := r.decodeGzipBody(input)
+	require.NoError(t, err)
+
+	readDone := make(chan error, 1)
+	go func() {
+		_, readErr := body.Read(make([]byte, 1))
+		readDone <- readErr
+	}()
+	select {
+	case <-input.reading:
+	case <-time.After(5 * time.Second):
+		t.Fatal("gzip reader did not reach the blocked source read")
+	}
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- body.Close() }()
+	select {
+	case err := <-closeDone:
+		require.ErrorIs(t, err, io.ErrClosedPipe)
+	case <-time.After(5 * time.Second):
+		t.Fatal("closing the gzip body did not unblock the read")
+	}
+	require.ErrorIs(t, <-readDone, io.ErrClosedPipe)
+	require.ErrorIs(t, body.Close(), io.ErrClosedPipe)
+}
+
+type gzipSourceWithReadSignal struct {
+	io.ReadCloser
+	reading   chan struct{}
+	readCount int
+}
+
+func (s *gzipSourceWithReadSignal) Read(p []byte) (int, error) {
+	s.readCount++
+	if s.readCount == 2 {
+		close(s.reading)
+	}
+	return s.ReadCloser.Read(p)
 }
 
 type countingGzipLeaser struct {
 	xcompression.ReadLeaser
-	calls atomic.Int32
+	calls     atomic.Int32
+	completed atomic.Int32
 }
 
 func (l *countingGzipLeaser) LeaseReader(fn func(xcompression.ResettableReader) error) error {
 	l.calls.Add(1)
+	defer l.completed.Add(1)
 	return l.ReadLeaser.LeaseReader(fn)
 }
 
