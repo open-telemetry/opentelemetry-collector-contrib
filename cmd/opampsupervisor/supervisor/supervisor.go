@@ -163,6 +163,10 @@ type Supervisor struct {
 
 	// A channel to indicate there is a new config to apply.
 	hasNewConfig chan struct{}
+	// A channel to indicate the OpAMP server sent a restart command. Commands
+	// arrive on the OpAMP client's goroutine, but only [Supervisor.runAgentProcess]
+	// starts and stops the agent process.
+	hasRestartCommand chan struct{}
 	// configApplyTimeout is the maximum time to wait for the agent to apply a new config.
 	// After this time passes without the agent reporting health as OK, the agent is considered unhealthy.
 	configApplyTimeout time.Duration
@@ -233,6 +237,7 @@ func NewSupervisor(ctx context.Context, logger *zap.Logger, cfg config.Superviso
 	s := &Supervisor{
 		pidProvider:                    defaultPIDProvider{},
 		hasNewConfig:                   make(chan struct{}, 1),
+		hasRestartCommand:              make(chan struct{}, 1),
 		agentConfigOwnTelemetrySection: &atomic.Value{},
 		cfgState:                       &atomic.Value{},
 		effectiveConfig:                &atomic.Value{},
@@ -734,7 +739,13 @@ func (s *Supervisor) startOpAMPClient() error {
 			OnCommand: func(_ context.Context, command *protobufs.ServerToAgentCommand) error {
 				cmdType := command.GetType()
 				if *cmdType.Enum() == protobufs.CommandType_CommandType_Restart {
-					return s.handleRestartCommand()
+					// The client can deliver a command before the commander is
+					// created, or while the agent is being restarted for a new
+					// config, so leave the restart to runAgentProcess.
+					select {
+					case s.hasRestartCommand <- struct{}{}:
+					default:
+					}
 				}
 				return nil
 			},
@@ -742,7 +753,7 @@ func (s *Supervisor) startOpAMPClient() error {
 				// TODO: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/21079
 			},
 			GetEffectiveConfig: func(context.Context) (*protobufs.EffectiveConfig, error) {
-				return s.createEffectiveConfigMsg(), nil
+				return s.getEffectiveConfig(), nil
 			},
 		},
 	}
@@ -1763,32 +1774,16 @@ func (s *Supervisor) loadLastReceivedOwnTelemetryConfig() {
 	}
 }
 
-// createEffectiveConfigMsg create an EffectiveConfig with the content of the
-// current effective config. It returns nil when the ReportsEffectiveConfig
-// capability is disabled.
-func (s *Supervisor) createEffectiveConfigMsg() *protobufs.EffectiveConfig {
+// getEffectiveConfig returns the effective config last reported by the
+// agent. It returns nil when the ReportsEffectiveConfig capability is disabled
+// or the agent has not reported its effective config yet.
+func (s *Supervisor) getEffectiveConfig() *protobufs.EffectiveConfig {
 	if !s.config.Capabilities.ReportsEffectiveConfig {
 		return nil
 	}
 
-	if cfg, ok := s.effectiveConfig.Load().(*protobufs.EffectiveConfig); ok && cfg != nil {
-		return cfg
-	}
-
-	// Fallback: construct a single-file EffectiveConfig from the merged config
-	// (used when the agent has not yet reported its effective config).
-	cfgState, ok := s.cfgState.Load().(*configState)
-	if !ok {
-		return nil
-	}
-
-	return &protobufs.EffectiveConfig{
-		ConfigMap: &protobufs.AgentConfigMap{
-			ConfigMap: map[string]*protobufs.AgentConfigObject{
-				"": {Body: []byte(cfgState.mergedConfig)},
-			},
-		},
-	}
+	cfg, _ := s.effectiveConfig.Load().(*protobufs.EffectiveConfig)
+	return cfg
 }
 
 // ownTelemetryConfig returns the Agent config section for the own telemetry
@@ -2193,8 +2188,13 @@ func (s *Supervisor) runAgentProcess() {
 					}
 				}
 			}
+		case <-s.hasRestartCommand:
+			// Failures are logged by handleRestartCommand.
+			_ = s.handleRestartCommand()
+
 		case <-s.commander.Exited():
-			// the agent process exit is expected for restart command and will not attempt to restart
+			// an exit seen while the agent is being restarted or reloaded (see hupReloadAgent)
+			// is expected and will not attempt to restart
 			if s.agentRestarting.Load() {
 				s.telemetrySettings.Logger.Debug("Agent restarted")
 				continue

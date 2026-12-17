@@ -18,379 +18,752 @@
 
 # Start components list
 
-cmd/codecovgen/                                                  @open-telemetry/collector-contrib-approvers @mx-psi
-cmd/golden/                                                      @open-telemetry/collector-contrib-approvers @atoulme
-cmd/opampsupervisor/                                             @open-telemetry/collector-contrib-approvers @evan-bradley @atoulme @tigrannajaryan @douglascamata @dpaasman00
-cmd/otelcontribcol/                                              @open-telemetry/collector-contrib-approvers
-cmd/oteltestbedcol/                                              @open-telemetry/collector-contrib-approvers
-cmd/telemetrygen/                                                @open-telemetry/collector-contrib-approvers @mx-psi @codeboten @Erog38 @bogdan-st
-config/configdbauth/                                             @open-telemetry/collector-contrib-approvers @XSAM
-config/xconfigunit/                                              @open-telemetry/collector-contrib-approvers @MovieStoreGuy
-confmap/provider/aesprovider/                                    @open-telemetry/collector-contrib-approvers @kuiperda
-confmap/provider/googlesecretmanagerprovider/                    @open-telemetry/collector-contrib-approvers @aabmass @dashpole @jsuereth @psx95 @braydonk @ridwanmsharif
-confmap/provider/s3provider/                                     @open-telemetry/collector-contrib-approvers @Aneurysm9
-confmap/provider/secretsmanagerprovider/                         @open-telemetry/collector-contrib-approvers @atoulme
-connector/countconnector/                                        @open-telemetry/collector-contrib-approvers @akats7
-connector/datadogconnector/                                      @open-telemetry/collector-contrib-approvers @mx-psi @dineshg13 @jade-guiton-dd @IbraheemA
-connector/exceptionsconnector/                                   @open-telemetry/collector-contrib-approvers @marctc
-connector/failoverconnector/                                     @open-telemetry/collector-contrib-approvers @akats7 @khushijain21
-connector/grafanacloudconnector/                                 @open-telemetry/collector-contrib-approvers @rlankfo @jcreixell
-connector/metricsaslogsconnector/                                @open-telemetry/collector-contrib-approvers @atoulme
-connector/otlpjsonconnector/                                     @open-telemetry/collector-contrib-approvers @ChrsMark
-connector/roundrobinconnector/                                   @open-telemetry/collector-contrib-approvers @bogdandrutu
-connector/routingconnector/                                      @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu @mwear
-connector/servicegraphconnector/                                 @open-telemetry/collector-contrib-approvers @mapno @JaredTan95
-connector/signaltometricsconnector/                              @open-telemetry/collector-contrib-approvers @ChrsMark @lahsivjar
-connector/slowsqlconnector/                                      @open-telemetry/collector-contrib-approvers @JaredTan95 @Frapschen
-connector/spanmetricsconnector/                                  @open-telemetry/collector-contrib-approvers @portertech @Frapschen @iblancasa
-connector/sumconnector/                                          @open-telemetry/collector-contrib-approvers @greatestusername @shalper2 @crobert-1
-exporter/alertmanagerexporter/                                   @open-telemetry/collector-contrib-approvers @sokoide @mcube8
-exporter/alibabacloudlogserviceexporter/                         @open-telemetry/collector-contrib-approvers @vyagh
-exporter/awscloudwatchlogsexporter/                              @open-telemetry/collector-contrib-approvers @yaten2302
-exporter/awsemfexporter/                                         @open-telemetry/collector-contrib-approvers @Aneurysm9 @mxiamxia
-exporter/awskinesisexporter/                                     @open-telemetry/collector-contrib-approvers @Aneurysm9 @MovieStoreGuy
-exporter/awss3exporter/                                          @open-telemetry/collector-contrib-approvers @atoulme @Erog38
-exporter/awsxrayexporter/                                        @open-telemetry/collector-contrib-approvers @wangzlei @srprash
-exporter/azureblobexporter/                                      @open-telemetry/collector-contrib-approvers @hgaol @MovieStoreGuy
-exporter/azuredataexplorerexporter/                              @open-telemetry/collector-contrib-approvers @Abhimanyu9988 @tanmaya-panda1
-exporter/azuremonitorexporter/                                   @open-telemetry/collector-contrib-approvers @hgaol
-exporter/bmchelixexporter/                                       @open-telemetry/collector-contrib-approvers @bertysentry @NassimBtk @MovieStoreGuy
-exporter/cassandraexporter/                                      @open-telemetry/collector-contrib-approvers @atoulme @emreyalvac
-exporter/clickhouseexporter/                                     @open-telemetry/collector-contrib-approvers @Frapschen @SpencerTorres
-exporter/coralogixexporter/                                      @open-telemetry/collector-contrib-approvers @povilasv @iblancasa @douglascamata
-exporter/datadogexporter/                                        @open-telemetry/collector-contrib-approvers @mx-psi @dineshg13 @liustanley @songy23 @mackjmr @jade-guiton-dd @IbraheemA
-exporter/datasetexporter/                                        @open-telemetry/collector-contrib-approvers @atoulme
-exporter/dorisexporter/                                          @open-telemetry/collector-contrib-approvers @joker-star-l
-exporter/elasticsearchexporter/                                  @open-telemetry/collector-contrib-approvers @JaredTan95 @blakerouse @carsonip @lahsivjar @osullivandonal
-exporter/faroexporter/                                           @open-telemetry/collector-contrib-approvers @dehaansa @rlankfo @mar4uk
-exporter/fileexporter/                                           @open-telemetry/collector-contrib-approvers @paulojmdias
-exporter/googlecloudexporter/                                    @open-telemetry/collector-contrib-approvers @aabmass @dashpole @braydonk @jsuereth @psx95 @ridwanmsharif
-exporter/googlecloudpubsubexporter/                              @open-telemetry/collector-contrib-approvers @alexvanboxel @braydonk @dpaasman00
-exporter/googlecloudstorageexporter/                             @open-telemetry/collector-contrib-approvers @constanca-m @braydonk
-exporter/googlemanagedprometheusexporter/                        @open-telemetry/collector-contrib-approvers @aabmass @dashpole @braydonk @jsuereth @psx95 @ridwanmsharif
-exporter/honeycombmarkerexporter/                                @open-telemetry/collector-contrib-approvers @robbkidd @MikeGoldsmith
-exporter/influxdbexporter/                                       @open-telemetry/collector-contrib-approvers @chinmaychahar
-exporter/kafkaexporter/                                          @open-telemetry/collector-contrib-approvers @pavolloffay @MovieStoreGuy @paulojmdias
-exporter/loadbalancingexporter/                                  @open-telemetry/collector-contrib-approvers @rlankfo @iblancasa
-exporter/natsexporter/                                           @open-telemetry/collector-contrib-approvers @suckatrash @kalebpace @ChrsMark
-exporter/opensearchexporter/                                     @open-telemetry/collector-contrib-approvers @ps48 @kylehounslow
-exporter/otelarrowexporter/                                      @open-telemetry/collector-contrib-approvers @jmacd @JakeDern
-exporter/prometheusexporter/                                     @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @ArthurSens
-exporter/prometheusremotewriteexporter/                          @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @ArthurSens @ywwg
-exporter/pulsarexporter/                                         @open-telemetry/collector-contrib-approvers @dao-jun
-exporter/rabbitmqexporter/                                       @open-telemetry/collector-contrib-approvers @atoulme
-exporter/sematextexporter/                                       @open-telemetry/collector-contrib-approvers @AkhigbeEromo
-exporter/sentryexporter/                                         @open-telemetry/collector-contrib-approvers @AbhiPrasad @giortzisg
-exporter/signalfxexporter/                                       @open-telemetry/collector-contrib-approvers @crobert-1
-exporter/splunkhecexporter/                                      @open-telemetry/collector-contrib-approvers @atoulme
-exporter/stefexporter/                                           @open-telemetry/collector-contrib-approvers @tigrannajaryan
-exporter/sumologicexporter/                                      @open-telemetry/collector-contrib-approvers @rnishtala-sumo @pankaj101A @jagan2221
-exporter/syslogexporter/                                         @open-telemetry/collector-contrib-approvers @rnishtala-sumo @andrzej-stencel
-exporter/tencentcloudlogserviceexporter/                         @open-telemetry/collector-contrib-approvers @wgliang
-exporter/tinybirdexporter/                                       @open-telemetry/collector-contrib-approvers @mx-psi @MoreraAlejandro
-exporter/zipkinexporter/                                         @open-telemetry/collector-contrib-approvers @MovieStoreGuy @andrzej-stencel @crobert-1
-extension/ackextension/                                          @open-telemetry/collector-contrib-approvers @splunkericl
-extension/asapauthextension/                                     @open-telemetry/collector-contrib-approvers @jamesmoessis @MovieStoreGuy
-extension/awsproxy/                                              @open-telemetry/collector-contrib-approvers @Aneurysm9 @mxiamxia
-extension/azureauthextension/                                    @open-telemetry/collector-contrib-approvers @constanca-m @dyl10s
-extension/basicauthextension/                                    @open-telemetry/collector-contrib-approvers @frzifus
-extension/bearertokenauthextension/                              @open-telemetry/collector-contrib-approvers @frzifus
-extension/cgroupruntimeextension/                                @open-telemetry/collector-contrib-approvers @mx-psi @rogercoll
-extension/datadogextension/                                      @open-telemetry/collector-contrib-approvers @dineshg13 @IbraheemA @jade-guiton-dd @mx-psi @songy23
-extension/dbauth/                                                @open-telemetry/collector-contrib-approvers @XSAM
-extension/dbauth/awsiamdbauthextension/                          @open-telemetry/collector-contrib-approvers @XSAM
-extension/encoding/                                              @open-telemetry/collector-contrib-approvers @atoulme @dao-jun @MovieStoreGuy @VihasMakwana
-extension/encoding/awscloudwatchmetricstreamsencodingextension/  @open-telemetry/collector-contrib-approvers @constanca-m @Kavindu-Dodan
-extension/encoding/awslogsencodingextension/                     @open-telemetry/collector-contrib-approvers @constanca-m @Kavindu-Dodan @MichaelKatsoulis
-extension/encoding/azureencodingextension/                       @open-telemetry/collector-contrib-approvers @constanca-m
-extension/encoding/googlecloudlogentryencodingextension/         @open-telemetry/collector-contrib-approvers @constanca-m
-extension/encoding/jaegerencodingextension/                      @open-telemetry/collector-contrib-approvers @MovieStoreGuy @atoulme
-extension/encoding/jsonlogencodingextension/                     @open-telemetry/collector-contrib-approvers @VihasMakwana @atoulme
-extension/encoding/otlpencodingextension/                        @open-telemetry/collector-contrib-approvers @dao-jun @VihasMakwana
-extension/encoding/skywalkingencodingextension/                  @open-telemetry/collector-contrib-approvers @JaredTan95
-extension/encoding/textencodingextension/                        @open-telemetry/collector-contrib-approvers @MovieStoreGuy @atoulme
-extension/encoding/zipkinencodingextension/                      @open-telemetry/collector-contrib-approvers @MovieStoreGuy @dao-jun
-extension/filetelemetrypolicyextension/                          @open-telemetry/collector-contrib-approvers @dashpole @jaronoff97 @mx-psi
-extension/fleettracker/redisfleettrackerextension/               @open-telemetry/collector-contrib-approvers @MikeGoldsmith @jmacd
-extension/googleclientauthextension/                             @open-telemetry/collector-contrib-approvers @dashpole @aabmass @braydonk @jsuereth @psx95 @ridwanmsharif
-extension/headerssetterextension/                                @open-telemetry/collector-contrib-approvers @VihasMakwana
-extension/healthcheckextension/                                  @open-telemetry/collector-contrib-approvers @evan-bradley @mwear
-extension/healthcheckv2extension/                                @open-telemetry/collector-contrib-approvers @evan-bradley @mwear
-extension/httpforwarderextension/                                @open-telemetry/collector-contrib-approvers @atoulme @SatoshiKamiyama
-extension/jaegerremotesampling/                                  @open-telemetry/collector-contrib-approvers @yurishkuro @frzifus
-extension/k8sleaderelector/                                      @open-telemetry/collector-contrib-approvers @rakesh-garimella @jinja2
-extension/mcp/                                                   @open-telemetry/collector-contrib-approvers @pavolloffay @codeboten
-extension/oauth2clientauthextension/                             @open-telemetry/collector-contrib-approvers @pavankrish123
-extension/observer/                                              @open-telemetry/collector-contrib-approvers @jinja2 @pjanotti
-extension/observer/cfgardenobserver/                             @open-telemetry/collector-contrib-approvers @crobert-1 @jriguera
-extension/observer/dockerobserver/                               @open-telemetry/collector-contrib-approvers @MovieStoreGuy
-extension/observer/ecsobserver/                                  @open-telemetry/collector-contrib-approvers @pjanotti
-extension/observer/hostobserver/                                 @open-telemetry/collector-contrib-approvers @MovieStoreGuy
-extension/observer/k8sobserver/                                  @open-telemetry/collector-contrib-approvers @ChrsMark @jinja2
-extension/oidcauthextension/                                     @open-telemetry/collector-contrib-approvers @asweet-confluent
-extension/opampcustommessages/                                   @open-telemetry/collector-contrib-approvers @evan-bradley @douglascamata @dpaasman00
-extension/opampextension/                                        @open-telemetry/collector-contrib-approvers @portertech @evan-bradley @tigrannajaryan @douglascamata @dpaasman00
-extension/pprofextension/                                        @open-telemetry/collector-contrib-approvers @MovieStoreGuy
-extension/remotetapextension/                                    @open-telemetry/collector-contrib-approvers @atoulme
-extension/sdnotifyextension/                                     @open-telemetry/collector-contrib-approvers @VihasMakwana @iypetrov
-extension/sigv4authextension/                                    @open-telemetry/collector-contrib-approvers @Aneurysm9
-extension/solarwindsapmsettingsextension/                        @open-telemetry/collector-contrib-approvers @jerrytfleung @cheempz
-extension/storage/                                               @open-telemetry/collector-contrib-approvers @atoulme @swiatekm @VihasMakwana
-extension/storage/dbstorage/                                     @open-telemetry/collector-contrib-approvers @atoulme
-extension/storage/filestorage/                                   @open-telemetry/collector-contrib-approvers @swiatekm @VihasMakwana
-extension/storage/redisstorageextension/                         @open-telemetry/collector-contrib-approvers @atoulme
-extension/sumologicextension/                                    @open-telemetry/collector-contrib-approvers @rnishtala-sumo @pankaj101A @jagan2221
-extension/tailstorage/pebbletailstorageextension/                @open-telemetry/collector-contrib-approvers @carsonip @jmacd @lahsivjar
-internal/aws/                                                    @open-telemetry/collector-contrib-approvers @Aneurysm9 @mxiamxia
-internal/canonicaljson/                                          @open-telemetry/collector-contrib-approvers @hilmarf @jmacd @MJarmo
-internal/collectd/                                               @open-telemetry/collector-contrib-approvers @atoulme
-internal/common/                                                 @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
-internal/coreinternal/                                           @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
-internal/datadog/                                                @open-telemetry/collector-contrib-approvers @mx-psi @dineshg13 @liustanley @songy23 @mackjmr @jade-guiton-dd @IbraheemA
-internal/datadog/e2e/                                            @open-telemetry/collector-contrib-approvers @mx-psi @dineshg13 @liustanley @songy23 @mackjmr @jade-guiton-dd @IbraheemA
-internal/docker/                                                 @open-telemetry/collector-contrib-approvers @jamesmoessis @MovieStoreGuy
-internal/exp/metrics/                                            @open-telemetry/collector-contrib-approvers @RichieSams
-internal/filter/                                                 @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
-internal/grpcutil/                                               @open-telemetry/collector-contrib-approvers @jmacd @lquerel
-internal/healthcheck/                                            @open-telemetry/collector-contrib-approvers @evan-bradley
-internal/k8sconfig/                                              @open-telemetry/collector-contrib-approvers @jinja2
-internal/k8sinventory/                                           @open-telemetry/collector-contrib-approvers @TylerHelmuth @ChrsMark @krisztianfekete @jinja2
-internal/k8sleaderelectortest/                                   @open-telemetry/collector-contrib-approvers @rakesh-garimella @jinja2
-internal/kafka/                                                  @open-telemetry/collector-contrib-approvers @pavolloffay @MovieStoreGuy @paulojmdias
-internal/kubelet/                                                @open-telemetry/collector-contrib-approvers @dloucasfx @jinja2
-internal/metadataproviders/                                      @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
-internal/natsclient/                                             @open-telemetry/collector-contrib-approvers @suckatrash @kalebpace @ChrsMark
-internal/otelarrow/                                              @open-telemetry/collector-contrib-approvers @jmacd @JakeDern
-internal/pdatautil/                                              @open-telemetry/collector-contrib-approvers
-internal/rabbitmq/                                               @open-telemetry/collector-contrib-approvers @atoulme
-internal/sharedcomponent/                                        @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
-internal/splunk/                                                 @open-telemetry/collector-contrib-approvers @crobert-1 @dloucasfx
-internal/sqlquery/                                               @open-telemetry/collector-contrib-approvers @crobert-1
-internal/tools/                                                  @open-telemetry/collector-contrib-approvers
-pkg/batchperresourceattr/                                        @open-telemetry/collector-contrib-approvers @atoulme
-pkg/batchpersignal/                                              @open-telemetry/collector-contrib-approvers
-pkg/core/xidutils/                                               @open-telemetry/collector-contrib-approvers @odubajDT
-pkg/datadog/                                                     @open-telemetry/collector-contrib-approvers @mx-psi @dineshg13 @liustanley @songy23 @mackjmr @jade-guiton-dd @IbraheemA
-pkg/experimentalmetricmetadata/                                  @open-telemetry/collector-contrib-approvers @jinja2
-pkg/expohisto/                                                   @open-telemetry/collector-contrib-approvers @jmacd @lahsivjar
-pkg/golden/                                                      @open-telemetry/collector-contrib-approvers @atoulme
-pkg/kafka/configkafka/                                           @open-telemetry/collector-contrib-approvers @pavolloffay @MovieStoreGuy @paulojmdias
-pkg/kafka/topic/                                                 @open-telemetry/collector-contrib-approvers @pavolloffay @MovieStoreGuy
-pkg/ottl/                                                        @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta
-pkg/ottl/contexts/xprofile/                                      @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta
-pkg/ottl/contexts/xspanlink/                                     @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta
-pkg/ottl/xottl/                                                  @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta
-pkg/pdatatest/                                                   @open-telemetry/collector-contrib-approvers @singhvibhanshu @jinja2 @crobert-1
-pkg/resourcetotelemetry/                                         @open-telemetry/collector-contrib-approvers @mx-psi
-pkg/sampling/                                                    @open-telemetry/collector-contrib-approvers @kentquirk @jmacd
-pkg/semconvtest/                                                 @open-telemetry/collector-contrib-approvers @braydonk @vesari
-pkg/stanza/                                                      @open-telemetry/collector-contrib-approvers @andrzej-stencel @atoulme
-pkg/stanza/fileconsumer/                                         @open-telemetry/collector-contrib-approvers @andrzej-stencel @paulojmdias @VihasMakwana @braydonk
-pkg/stanza/operator/input/journald/                              @open-telemetry/collector-contrib-approvers @belimawr @namco1992
-pkg/stanza/operator/input/tcp/                                   @open-telemetry/collector-contrib-approvers @VihasMakwana
-pkg/status/                                                      @open-telemetry/collector-contrib-approvers @evan-bradley
-pkg/translator/azure/                                            @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers @atoulme @cparkins
-pkg/translator/azurelogs/                                        @open-telemetry/collector-contrib-approvers @atoulme @cparkins @MikeGoldsmith @constanca-m
-pkg/translator/faro/                                             @open-telemetry/collector-contrib-approvers @mar4uk @rlankfo
-pkg/translator/jaeger/                                           @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers @frzifus
-pkg/translator/loki/                                             @open-telemetry/collector-contrib-approvers @mar4uk
-pkg/translator/pprof/                                            @open-telemetry/collector-contrib-approvers @florianl
-pkg/translator/prometheus/                                       @open-telemetry/collector-contrib-approvers @dashpole @bertysentry @ArthurSens
-pkg/translator/prometheusremotewrite/                            @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole
-pkg/translator/signalfx/                                         @open-telemetry/collector-contrib-approvers @crobert-1 @dloucasfx
-pkg/translator/skywalking/                                       @open-telemetry/collector-contrib-approvers @JaredTan95
-pkg/translator/splunk/                                           @open-telemetry/collector-contrib-approvers @atoulme @crobert-1
-pkg/translator/zipkin/                                           @open-telemetry/collector-contrib-approvers @MovieStoreGuy @andrzej-stencel @crobert-1
-pkg/winperfcounters/                                             @open-telemetry/collector-contrib-approvers @dashpole @pjanotti
-pkg/xcompression/                                                @open-telemetry/collector-contrib-approvers @MovieStoreGuy
-pkg/xk8stest/                                                    @open-telemetry/collector-contrib-approvers @crobert-1
-pkg/xstreamencoding/                                             @open-telemetry/collector-contrib-approvers @Kavindu-Dodan
-processor/adaptivetailsamplingprocessor/                         @open-telemetry/collector-contrib-approvers @MikeGoldsmith @VinozzZ @jmacd @robbkidd
-processor/attributesprocessor/                                   @open-telemetry/collector-contrib-approvers @boostchicken
-processor/awsecsattributesprocessor/                             @open-telemetry/collector-contrib-approvers @povilasv @iblancasa
-processor/cardinalityguardianprocessor/                          @open-telemetry/collector-contrib-approvers @atoulme @YElayyat @jmacd
-processor/coralogixprocessor/                                    @open-telemetry/collector-contrib-approvers @crobert-1 @povilasv @iblancasa
-processor/cumulativetodeltaprocessor/                            @open-telemetry/collector-contrib-approvers @TylerHelmuth
-processor/deltatocumulativeprocessor/                            @open-telemetry/collector-contrib-approvers @RichieSams
-processor/deltatorateprocessor/                                  @open-telemetry/collector-contrib-approvers @Aneurysm9
-processor/drainprocessor/                                        @open-telemetry/collector-contrib-approvers @MikeGoldsmith @atoulme @martinjt
-processor/filterprocessor/                                       @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu
-processor/filterprocessor/xfilterprocessor/                      @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu
-processor/genainormalizerprocessor/                              @open-telemetry/collector-contrib-approvers @TylerHelmuth @kylehounslow
-processor/geoipprocessor/                                        @open-telemetry/collector-contrib-approvers @andrzej-stencel @rogercoll
-processor/groupbyattrsprocessor/                                 @open-telemetry/collector-contrib-approvers @rnishtala-sumo
-processor/groupbytraceprocessor/                                 @open-telemetry/collector-contrib-approvers @iblancasa
-processor/intervalprocessor/                                     @open-telemetry/collector-contrib-approvers @RichieSams
-processor/isolationforestprocessor/                              @open-telemetry/collector-contrib-approvers @atoulme @aarvee11
-processor/k8sattributesprocessor/                                @open-telemetry/collector-contrib-approvers @TylerHelmuth @ChrsMark @odubajDT @jinja2
-processor/logdedupprocessor/                                     @open-telemetry/collector-contrib-approvers @MikeGoldsmith
-processor/logstransformprocessor/                                @open-telemetry/collector-contrib-approvers @dehaansa
-processor/lookupprocessor/                                       @open-telemetry/collector-contrib-approvers @jsvd @dehaansa @VihasMakwana
-processor/metricsgenerationprocessor/                            @open-telemetry/collector-contrib-approvers @Aneurysm9 @crobert-1
-processor/metricstarttimeprocessor/                              @open-telemetry/collector-contrib-approvers @dashpole @ridwanmsharif
-processor/metricstransformprocessor/                             @open-telemetry/collector-contrib-approvers @himanshu130700
-processor/partitioningprocessor/                                 @open-telemetry/collector-contrib-approvers @paulojmdias @pjanotti
-processor/probabilisticsamplerprocessor/                         @open-telemetry/collector-contrib-approvers @jmacd
-processor/redactionprocessor/                                    @open-telemetry/collector-contrib-approvers @mx-psi @TylerHelmuth @iblancasa
-processor/remotetapprocessor/                                    @open-telemetry/collector-contrib-approvers @atoulme @jaronoff97
-processor/resourcedetectionprocessor/                            @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/akamai/            @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/alibaba/ecs/       @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/azure/             @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/digitalocean/      @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/dynatrace/         @open-telemetry/collector-contrib-approvers @bacherfl @evan-bradley
-processor/resourcedetectionprocessor/internal/hetzner/           @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/ibmcloud/classic/  @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/ibmcloud/vpc/      @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/openstack/nova/    @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/oraclecloud/       @open-telemetry/collector-contrib-approvers @dashpole @geekdave
-processor/resourcedetectionprocessor/internal/scaleway/          @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/tencent/cvm/       @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/upcloud/           @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
-processor/resourcedetectionprocessor/internal/vultr/             @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
-processor/resourceprocessor/                                     @open-telemetry/collector-contrib-approvers @jinja2 @jkoronaAtCisco
-processor/rollingspanlatencyprocessor/                           @open-telemetry/collector-contrib-approvers @atoulme @rnterbush @pavankrish123
-processor/schemaprocessor/                                       @open-telemetry/collector-contrib-approvers @MovieStoreGuy @ankitpatel96 @dineshg13 @MikeGoldsmith
-processor/signingprocessor/                                      @open-telemetry/collector-contrib-approvers @hilmarf @jmacd @MJarmo
-processor/spanprocessor/                                         @open-telemetry/collector-contrib-approvers @boostchicken
-processor/spanpruningprocessor/                                  @open-telemetry/collector-contrib-approvers @portertech @csmarchbanks
-processor/sumologicprocessor/                                    @open-telemetry/collector-contrib-approvers @rnishtala-sumo @pankaj101A @jagan2221
-processor/tailsamplingprocessor/                                 @open-telemetry/collector-contrib-approvers @portertech @jmacd @csmarchbanks @carsonip
-processor/telemetrypolicyprocessor/                              @open-telemetry/collector-contrib-approvers @dashpole @jaronoff97 @mx-psi
-processor/transformprocessor/                                    @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu
-processor/transformprocessor/internal/logparsingfuncs/           @open-telemetry/collector-contrib-approvers @Caleb-Hurshman @Dylan-M
-processor/transformprocessor/xtransformprocessor/                @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu
-processor/unrollprocessor/                                       @open-telemetry/collector-contrib-approvers @schmikei @rnishtala-sumo
-processor/verifyprocessor/                                       @open-telemetry/collector-contrib-approvers @hilmarf @jmacd @MJarmo
-receiver/activedirectorydsreceiver/                              @open-telemetry/collector-contrib-approvers @pjanotti
-receiver/activedirectoryinvreceiver/                             @open-telemetry/collector-contrib-approvers @pjanotti @pankaj101A @jagan2221
-receiver/aerospikereceiver/                                      @open-telemetry/collector-contrib-approvers @antonblock
-receiver/apachereceiver/                                         @open-telemetry/collector-contrib-approvers @ishleenk17 @dyl10s
-receiver/apachesparkreceiver/                                    @open-telemetry/collector-contrib-approvers @Caleb-Hurshman @mrsillydog
-receiver/awscloudwatchreceiver/                                  @open-telemetry/collector-contrib-approvers @schmikei @dyl10s
-receiver/awscontainerinsightreceiver/                            @open-telemetry/collector-contrib-approvers @Aneurysm9 @pxaws
-receiver/awsecscontainermetricsreceiver/                         @open-telemetry/collector-contrib-approvers @Aneurysm9
-receiver/awsfirehosereceiver/                                    @open-telemetry/collector-contrib-approvers @Aneurysm9
-receiver/awslambdareceiver/                                      @open-telemetry/collector-contrib-approvers @MichaelKatsoulis @Kavindu-Dodan @pjanotti
-receiver/awss3receiver/                                          @open-telemetry/collector-contrib-approvers @atoulme @adcharre
-receiver/awsxrayreceiver/                                        @open-telemetry/collector-contrib-approvers @wangzlei @srprash
-receiver/azureblobreceiver/                                      @open-telemetry/collector-contrib-approvers @mx-psi @dyl10s
-receiver/azureeventhubreceiver/                                  @open-telemetry/collector-contrib-approvers @atoulme @cparkins @dyl10s
-receiver/azurefunctionsreceiver/                                 @open-telemetry/collector-contrib-approvers @jmacd @MichaelKatsoulis @constanca-m
-receiver/azuremonitorreceiver/                                   @open-telemetry/collector-contrib-approvers @celian-garcia @ishleenk17
-receiver/carbonreceiver/                                         @open-telemetry/collector-contrib-approvers @atoulme
-receiver/chronyreceiver/                                         @open-telemetry/collector-contrib-approvers @MovieStoreGuy @jamesmoessis
-receiver/ciscoosreceiver/                                        @open-telemetry/collector-contrib-approvers @etserend
-receiver/ciscoosreceiver/internal/scraper/interfacesscraper/     @open-telemetry/collector-contrib-approvers @etserend
-receiver/ciscoosreceiver/internal/scraper/systemscraper/         @open-telemetry/collector-contrib-approvers @etserend
-receiver/cloudflarereceiver/                                     @open-telemetry/collector-contrib-approvers @dehaansa @VinozzZ
-receiver/cloudfoundryreceiver/                                   @open-telemetry/collector-contrib-approvers @crobert-1
-receiver/collectdreceiver/                                       @open-telemetry/collector-contrib-approvers @atoulme
-receiver/couchdbreceiver/                                        @open-telemetry/collector-contrib-approvers @antonblock
-receiver/datadogreceiver/                                        @open-telemetry/collector-contrib-approvers @boostchicken @MovieStoreGuy
-receiver/dnscheckreceiver/                                       @open-telemetry/collector-contrib-approvers @dloucasfx
-receiver/dockerstatsreceiver/                                    @open-telemetry/collector-contrib-approvers @jamesmoessis
-receiver/elasticsearchreceiver/                                  @open-telemetry/collector-contrib-approvers @jsirianni @VihasMakwana @rogercoll
-receiver/envoyalsreceiver/                                       @open-telemetry/collector-contrib-approvers @evan-bradley @zirain
-receiver/expvarreceiver/                                         @open-telemetry/collector-contrib-approvers @jamesmoessis @MovieStoreGuy
-receiver/faroreceiver/                                           @open-telemetry/collector-contrib-approvers @dehaansa @rlankfo @mar4uk
-receiver/filelogreceiver/                                        @open-telemetry/collector-contrib-approvers @andrzej-stencel @paulojmdias @VihasMakwana @braydonk
-receiver/filestatsreceiver/                                      @open-telemetry/collector-contrib-approvers @atoulme @singhvibhanshu
-receiver/flinkmetricsreceiver/                                   @open-telemetry/collector-contrib-approvers @Abhimanyu9988
-receiver/fluentforwardreceiver/                                  @open-telemetry/collector-contrib-approvers @evan-bradley @dyl10s
-receiver/githubreceiver/                                         @open-telemetry/collector-contrib-approvers @adrielp @crobert-1
-receiver/gitlabreceiver/                                         @open-telemetry/collector-contrib-approvers @adrielp @niwoerner
-receiver/gnmireceiver/                                           @open-telemetry/collector-contrib-approvers @atoulme
-receiver/googlecloudmonitoringreceiver/                          @open-telemetry/collector-contrib-approvers @dashpole
-receiver/googlecloudpubsubpushreceiver/                          @open-telemetry/collector-contrib-approvers @constanca-m
-receiver/googlecloudpubsubreceiver/                              @open-telemetry/collector-contrib-approvers @alexvanboxel @braydonk @dpaasman00
-receiver/googlecloudspannerreceiver/                             @open-telemetry/collector-contrib-approvers @dashpole @nsj07
-receiver/haproxyreceiver/                                        @open-telemetry/collector-contrib-approvers @atoulme @MovieStoreGuy
-receiver/hostmetricsreceiver/                                    @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/cpuscraper/        @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/diskscraper/       @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/filesystemscraper/ @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/hardwarescraper/   @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/loadscraper/       @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/memoryscraper/     @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/networkscraper/    @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/nfsscraper/        @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/pagingscraper/     @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/processesscraper/  @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/processscraper/    @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/hostmetricsreceiver/internal/scraper/systemscraper/     @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
-receiver/httpcheckreceiver/                                      @open-telemetry/collector-contrib-approvers @VenuEmmadi
-receiver/huaweicloudcesreceiver/                                 @open-telemetry/collector-contrib-approvers @vyagh
-receiver/icmpcheckreceiver/                                      @open-telemetry/collector-contrib-approvers @atoulme @jkoronaAtCisco
-receiver/iisreceiver/                                            @open-telemetry/collector-contrib-approvers @ishleenk17 @pjanotti
-receiver/influxdbreceiver/                                       @open-telemetry/collector-contrib-approvers @chinmaychahar
-receiver/jaegerreceiver/                                         @open-telemetry/collector-contrib-approvers @yurishkuro
-receiver/journaldreceiver/                                       @open-telemetry/collector-contrib-approvers @belimawr @namco1992
-receiver/k8sclusterreceiver/                                     @open-telemetry/collector-contrib-approvers @TylerHelmuth @povilasv @ChrsMark @jinja2
-receiver/k8seventsreceiver/                                      @open-telemetry/collector-contrib-approvers @TylerHelmuth @ChrsMark @jinja2
-receiver/k8sobjectsreceiver/                                     @open-telemetry/collector-contrib-approvers @TylerHelmuth @ChrsMark @krisztianfekete @jinja2
-receiver/kafkametricsreceiver/                                   @open-telemetry/collector-contrib-approvers @dloucasfx
-receiver/kafkareceiver/                                          @open-telemetry/collector-contrib-approvers @pavolloffay @MovieStoreGuy @paulojmdias
-receiver/kubeletstatsreceiver/                                   @open-telemetry/collector-contrib-approvers @TylerHelmuth @ChrsMark @jinja2 @PlateauGao @dashpole
-receiver/libhoneyreceiver/                                       @open-telemetry/collector-contrib-approvers @mterhar
-receiver/lokireceiver/                                           @open-telemetry/collector-contrib-approvers @mar4uk
-receiver/macosunifiedloggingreceiver/                            @open-telemetry/collector-contrib-approvers @Caleb-Hurshman @atoulme
-receiver/memcachedreceiver/                                      @open-telemetry/collector-contrib-approvers @jsirianni
-receiver/mongodbatlasreceiver/                                   @open-telemetry/collector-contrib-approvers @justinianvoss22 @dyl10s @ishleenk17
-receiver/mongodbreceiver/                                        @open-telemetry/collector-contrib-approvers @justinianvoss22 @dyl10s @ishleenk17 @shrenikjain38 @ebrdarSplunk @XSAM @akshays-19 @sv-splunk @splunk-shanu
-receiver/mysqlreceiver/                                          @open-telemetry/collector-contrib-approvers @antonblock @ishleenk17 @ebrdarSplunk @XSAM @akshays-19 @sv-splunk @splunk-shanu
-receiver/natsreceiver/                                           @open-telemetry/collector-contrib-approvers @suckatrash @kalebpace @ChrsMark
-receiver/netflowreceiver/                                        @open-telemetry/collector-contrib-approvers @evan-bradley @dlopes7
-receiver/nginxreceiver/                                          @open-telemetry/collector-contrib-approvers @ishleenk17 @dyl10s
-receiver/nsxtreceiver/                                           @open-telemetry/collector-contrib-approvers @dashpole @schmikei
-receiver/ntpreceiver/                                            @open-telemetry/collector-contrib-approvers @atoulme @paulojmdias
-receiver/oracledbreceiver/                                       @open-telemetry/collector-contrib-approvers @crobert-1 @atoulme @ebrdarSplunk @XSAM @akshays-19 @sv-splunk @splunk-shanu
-receiver/osqueryreceiver/                                        @open-telemetry/collector-contrib-approvers @smithclay
-receiver/otelarrowreceiver/                                      @open-telemetry/collector-contrib-approvers @jmacd @JakeDern
-receiver/otlpjsonfilereceiver/                                   @open-telemetry/collector-contrib-approvers @atoulme
-receiver/podmanreceiver/                                         @open-telemetry/collector-contrib-approvers @rogercoll
-receiver/postgresqlreceiver/                                     @open-telemetry/collector-contrib-approvers @antonblock @ishleenk17 @Caleb-Hurshman @ebrdarSplunk @XSAM @akshays-19 @sv-splunk @splunk-shanu
-receiver/pprofreceiver/                                          @open-telemetry/collector-contrib-approvers @MovieStoreGuy @atoulme
-receiver/prometheusreceiver/                                     @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @ArthurSens @krajorama
-receiver/prometheusremotewritereceiver/                          @open-telemetry/collector-contrib-approvers @dashpole @ArthurSens @perebaj @himanshu130700
-receiver/pulsarreceiver/                                         @open-telemetry/collector-contrib-approvers @dao-jun
-receiver/purefareceiver/                                         @open-telemetry/collector-contrib-approvers @chrroberts-pure
-receiver/purefbreceiver/                                         @open-telemetry/collector-contrib-approvers @chrroberts-pure
-receiver/rabbitmqreceiver/                                       @open-telemetry/collector-contrib-approvers @VenuEmmadi
-receiver/receivercreator/                                        @open-telemetry/collector-contrib-approvers @ChrsMark @pjanotti @jinja2
-receiver/redfishreceiver/                                        @open-telemetry/collector-contrib-approvers @steven-freed @khushijain21
-receiver/redisreceiver/                                          @open-telemetry/collector-contrib-approvers @crobert-1
-receiver/saphanareceiver/                                        @open-telemetry/collector-contrib-approvers @dehaansa
-receiver/simpleprometheusreceiver/                               @open-telemetry/collector-contrib-approvers @s3onghyun
-receiver/skywalkingreceiver/                                     @open-telemetry/collector-contrib-approvers @JaredTan95
-receiver/snmpreceiver/                                           @open-telemetry/collector-contrib-approvers @ajimenez1503 @svencowart
-receiver/snowflakereceiver/                                      @open-telemetry/collector-contrib-approvers @shalper2
-receiver/splunkenterprisereceiver/                               @open-telemetry/collector-contrib-approvers @shalper2 @MovieStoreGuy @greatestusername
-receiver/splunkhecreceiver/                                      @open-telemetry/collector-contrib-approvers @atoulme
-receiver/sqlqueryreceiver/                                       @open-telemetry/collector-contrib-approvers @crobert-1
-receiver/sqlserverreceiver/                                      @open-telemetry/collector-contrib-approvers @sincejune @crobert-1 @sv-splunk @ebrdarSplunk @XSAM @akshays-19 @splunk-shanu
-receiver/sshcheckreceiver/                                       @open-telemetry/collector-contrib-approvers @ishaish103
-receiver/statsdreceiver/                                         @open-telemetry/collector-contrib-approvers @jmacd
-receiver/stefreceiver/                                           @open-telemetry/collector-contrib-approvers @tigrannajaryan @MovieStoreGuy @atoulme @pjanotti @crobert-1
-receiver/syslogreceiver/                                         @open-telemetry/collector-contrib-approvers @andrzej-stencel
-receiver/systemdreceiver/                                        @open-telemetry/collector-contrib-approvers @atoulme
-receiver/tcpcheckreceiver/                                       @open-telemetry/collector-contrib-approvers @atoulme @michael-burt @chengchuanpeng
-receiver/tcplogreceiver/                                         @open-telemetry/collector-contrib-approvers @VihasMakwana
-receiver/tlscheckreceiver/                                       @open-telemetry/collector-contrib-approvers @atoulme @michael-burt
-receiver/udplogreceiver/                                         @open-telemetry/collector-contrib-approvers @VihasMakwana
-receiver/vcenterreceiver/                                        @open-telemetry/collector-contrib-approvers @schmikei @ishleenk17
-receiver/vcrreceiver/                                            @open-telemetry/collector-contrib-approvers @atoulme @robertgustafsonsplunk @garrett-splunk
-receiver/webhookeventreceiver/                                   @open-telemetry/collector-contrib-approvers @atoulme @shalper2
-receiver/windowseventlogreceiver/                                @open-telemetry/collector-contrib-approvers @mrsillydog @pjanotti
-receiver/windowsperfcountersreceiver/                            @open-telemetry/collector-contrib-approvers @dashpole @pjanotti
-receiver/windowsservicereceiver/                                 @open-telemetry/collector-contrib-approvers @pjanotti @shalper2
-receiver/yanggrpcreceiver/                                       @open-telemetry/collector-contrib-approvers @atoulme
-receiver/zipkinreceiver/                                         @open-telemetry/collector-contrib-approvers @MovieStoreGuy @andrzej-stencel @crobert-1
-receiver/zookeeperreceiver/                                      @open-telemetry/collector-contrib-approvers @antonblock @akats7
-scraper/zookeeperscraper/                                        @open-telemetry/collector-contrib-approvers @antonblock @akats7
-testbed/                                                         @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
-testbed/integrationtests/elasticsearch/                          @open-telemetry/collector-contrib-approvers @JaredTan95 @blakerouse @carsonip @lahsivjar
-testbed/mockdatasenders/mockdatadogagentexporter/                @open-telemetry/collector-contrib-approvers @boostchicken
+cmd/codecovgen/                                                      @open-telemetry/collector-contrib-approvers @mx-psi
+cmd/codecovgen/go.*                                                  @open-telemetry/collector-contrib-approvers
+cmd/golden/                                                          @open-telemetry/collector-contrib-approvers @atoulme
+cmd/golden/go.*                                                      @open-telemetry/collector-contrib-approvers
+cmd/opampsupervisor/                                                 @open-telemetry/collector-contrib-approvers @evan-bradley @atoulme @tigrannajaryan @douglascamata @dpaasman00
+cmd/opampsupervisor/go.*                                             @open-telemetry/collector-contrib-approvers
+cmd/otelcontribcol/                                                  @open-telemetry/collector-contrib-approvers
+cmd/otelcontribcol/go.*                                              @open-telemetry/collector-contrib-approvers
+cmd/oteltestbedcol/                                                  @open-telemetry/collector-contrib-approvers
+cmd/oteltestbedcol/go.*                                              @open-telemetry/collector-contrib-approvers
+cmd/telemetrygen/                                                    @open-telemetry/collector-contrib-approvers @mx-psi @codeboten @Erog38 @bogdan-st
+cmd/telemetrygen/go.*                                                @open-telemetry/collector-contrib-approvers
+config/configdbauth/                                                 @open-telemetry/collector-contrib-approvers @XSAM
+config/configdbauth/go.*                                             @open-telemetry/collector-contrib-approvers
+config/xconfigunit/                                                  @open-telemetry/collector-contrib-approvers @MovieStoreGuy
+config/xconfigunit/go.*                                              @open-telemetry/collector-contrib-approvers
+confmap/provider/aesprovider/                                        @open-telemetry/collector-contrib-approvers @kuiperda
+confmap/provider/aesprovider/go.*                                    @open-telemetry/collector-contrib-approvers
+confmap/provider/googlesecretmanagerprovider/                        @open-telemetry/collector-contrib-approvers @aabmass @dashpole @jsuereth @psx95 @braydonk @ridwanmsharif
+confmap/provider/googlesecretmanagerprovider/go.*                    @open-telemetry/collector-contrib-approvers
+confmap/provider/s3provider/                                         @open-telemetry/collector-contrib-approvers @Aneurysm9
+confmap/provider/s3provider/go.*                                     @open-telemetry/collector-contrib-approvers
+confmap/provider/secretsmanagerprovider/                             @open-telemetry/collector-contrib-approvers @atoulme
+confmap/provider/secretsmanagerprovider/go.*                         @open-telemetry/collector-contrib-approvers
+connector/countconnector/                                            @open-telemetry/collector-contrib-approvers @akats7
+connector/countconnector/go.*                                        @open-telemetry/collector-contrib-approvers
+connector/datadogconnector/                                          @open-telemetry/collector-contrib-approvers @mx-psi @dineshg13 @jade-guiton-dd @IbraheemA
+connector/datadogconnector/go.*                                      @open-telemetry/collector-contrib-approvers
+connector/exceptionsconnector/                                       @open-telemetry/collector-contrib-approvers @marctc
+connector/exceptionsconnector/go.*                                   @open-telemetry/collector-contrib-approvers
+connector/failoverconnector/                                         @open-telemetry/collector-contrib-approvers @akats7 @khushijain21
+connector/failoverconnector/go.*                                     @open-telemetry/collector-contrib-approvers
+connector/grafanacloudconnector/                                     @open-telemetry/collector-contrib-approvers @rlankfo @jcreixell
+connector/grafanacloudconnector/go.*                                 @open-telemetry/collector-contrib-approvers
+connector/metricsaslogsconnector/                                    @open-telemetry/collector-contrib-approvers @atoulme
+connector/metricsaslogsconnector/go.*                                @open-telemetry/collector-contrib-approvers
+connector/otlpjsonconnector/                                         @open-telemetry/collector-contrib-approvers @ChrsMark
+connector/otlpjsonconnector/go.*                                     @open-telemetry/collector-contrib-approvers
+connector/roundrobinconnector/                                       @open-telemetry/collector-contrib-approvers @bogdandrutu
+connector/roundrobinconnector/go.*                                   @open-telemetry/collector-contrib-approvers
+connector/routingconnector/                                          @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu @mwear
+connector/routingconnector/go.*                                      @open-telemetry/collector-contrib-approvers
+connector/servicegraphconnector/                                     @open-telemetry/collector-contrib-approvers @mapno @JaredTan95
+connector/servicegraphconnector/go.*                                 @open-telemetry/collector-contrib-approvers
+connector/signaltometricsconnector/                                  @open-telemetry/collector-contrib-approvers @ChrsMark @lahsivjar
+connector/signaltometricsconnector/go.*                              @open-telemetry/collector-contrib-approvers
+connector/slowsqlconnector/                                          @open-telemetry/collector-contrib-approvers @JaredTan95 @Frapschen
+connector/slowsqlconnector/go.*                                      @open-telemetry/collector-contrib-approvers
+connector/spanmetricsconnector/                                      @open-telemetry/collector-contrib-approvers @portertech @Frapschen @iblancasa
+connector/spanmetricsconnector/go.*                                  @open-telemetry/collector-contrib-approvers
+connector/sumconnector/                                              @open-telemetry/collector-contrib-approvers @greatestusername @shalper2 @crobert-1
+connector/sumconnector/go.*                                          @open-telemetry/collector-contrib-approvers
+exporter/alertmanagerexporter/                                       @open-telemetry/collector-contrib-approvers @sokoide @mcube8
+exporter/alertmanagerexporter/go.*                                   @open-telemetry/collector-contrib-approvers
+exporter/alibabacloudlogserviceexporter/                             @open-telemetry/collector-contrib-approvers @vyagh
+exporter/alibabacloudlogserviceexporter/go.*                         @open-telemetry/collector-contrib-approvers
+exporter/awscloudwatchlogsexporter/                                  @open-telemetry/collector-contrib-approvers @yaten2302
+exporter/awscloudwatchlogsexporter/go.*                              @open-telemetry/collector-contrib-approvers
+exporter/awsemfexporter/                                             @open-telemetry/collector-contrib-approvers @Aneurysm9 @mxiamxia
+exporter/awsemfexporter/go.*                                         @open-telemetry/collector-contrib-approvers
+exporter/awskinesisexporter/                                         @open-telemetry/collector-contrib-approvers @Aneurysm9 @MovieStoreGuy
+exporter/awskinesisexporter/go.*                                     @open-telemetry/collector-contrib-approvers
+exporter/awss3exporter/                                              @open-telemetry/collector-contrib-approvers @atoulme @Erog38
+exporter/awss3exporter/go.*                                          @open-telemetry/collector-contrib-approvers
+exporter/awsxrayexporter/                                            @open-telemetry/collector-contrib-approvers @wangzlei @srprash
+exporter/awsxrayexporter/go.*                                        @open-telemetry/collector-contrib-approvers
+exporter/azureblobexporter/                                          @open-telemetry/collector-contrib-approvers @hgaol @MovieStoreGuy
+exporter/azureblobexporter/go.*                                      @open-telemetry/collector-contrib-approvers
+exporter/azuredataexplorerexporter/                                  @open-telemetry/collector-contrib-approvers @Abhimanyu9988 @tanmaya-panda1
+exporter/azuredataexplorerexporter/go.*                              @open-telemetry/collector-contrib-approvers
+exporter/azuremonitorexporter/                                       @open-telemetry/collector-contrib-approvers @hgaol
+exporter/azuremonitorexporter/go.*                                   @open-telemetry/collector-contrib-approvers
+exporter/bmchelixexporter/                                           @open-telemetry/collector-contrib-approvers @bertysentry @NassimBtk @MovieStoreGuy
+exporter/bmchelixexporter/go.*                                       @open-telemetry/collector-contrib-approvers
+exporter/cassandraexporter/                                          @open-telemetry/collector-contrib-approvers @atoulme @emreyalvac
+exporter/cassandraexporter/go.*                                      @open-telemetry/collector-contrib-approvers
+exporter/clickhouseexporter/                                         @open-telemetry/collector-contrib-approvers @Frapschen @SpencerTorres
+exporter/clickhouseexporter/go.*                                     @open-telemetry/collector-contrib-approvers
+exporter/coralogixexporter/                                          @open-telemetry/collector-contrib-approvers @povilasv @iblancasa @douglascamata
+exporter/coralogixexporter/go.*                                      @open-telemetry/collector-contrib-approvers
+exporter/datadogexporter/                                            @open-telemetry/collector-contrib-approvers @mx-psi @dineshg13 @liustanley @songy23 @mackjmr @jade-guiton-dd @IbraheemA
+exporter/datadogexporter/go.*                                        @open-telemetry/collector-contrib-approvers
+exporter/datasetexporter/                                            @open-telemetry/collector-contrib-approvers @atoulme
+exporter/datasetexporter/go.*                                        @open-telemetry/collector-contrib-approvers
+exporter/dorisexporter/                                              @open-telemetry/collector-contrib-approvers @joker-star-l
+exporter/dorisexporter/go.*                                          @open-telemetry/collector-contrib-approvers
+exporter/elasticsearchexporter/                                      @open-telemetry/collector-contrib-approvers @JaredTan95 @blakerouse @carsonip @lahsivjar @osullivandonal
+exporter/elasticsearchexporter/go.*                                  @open-telemetry/collector-contrib-approvers
+exporter/faroexporter/                                               @open-telemetry/collector-contrib-approvers @dehaansa @rlankfo @mar4uk
+exporter/faroexporter/go.*                                           @open-telemetry/collector-contrib-approvers
+exporter/fileexporter/                                               @open-telemetry/collector-contrib-approvers @paulojmdias
+exporter/fileexporter/go.*                                           @open-telemetry/collector-contrib-approvers
+exporter/googlecloudexporter/                                        @open-telemetry/collector-contrib-approvers @aabmass @dashpole @braydonk @jsuereth @psx95 @ridwanmsharif
+exporter/googlecloudexporter/go.*                                    @open-telemetry/collector-contrib-approvers
+exporter/googlecloudpubsubexporter/                                  @open-telemetry/collector-contrib-approvers @alexvanboxel @braydonk @dpaasman00
+exporter/googlecloudpubsubexporter/go.*                              @open-telemetry/collector-contrib-approvers
+exporter/googlecloudstorageexporter/                                 @open-telemetry/collector-contrib-approvers @constanca-m @braydonk
+exporter/googlecloudstorageexporter/go.*                             @open-telemetry/collector-contrib-approvers
+exporter/googlemanagedprometheusexporter/                            @open-telemetry/collector-contrib-approvers @aabmass @dashpole @braydonk @jsuereth @psx95 @ridwanmsharif
+exporter/googlemanagedprometheusexporter/go.*                        @open-telemetry/collector-contrib-approvers
+exporter/honeycombmarkerexporter/                                    @open-telemetry/collector-contrib-approvers @robbkidd @MikeGoldsmith
+exporter/honeycombmarkerexporter/go.*                                @open-telemetry/collector-contrib-approvers
+exporter/influxdbexporter/                                           @open-telemetry/collector-contrib-approvers @chinmaychahar
+exporter/influxdbexporter/go.*                                       @open-telemetry/collector-contrib-approvers
+exporter/kafkaexporter/                                              @open-telemetry/collector-contrib-approvers @pavolloffay @MovieStoreGuy @paulojmdias
+exporter/kafkaexporter/go.*                                          @open-telemetry/collector-contrib-approvers
+exporter/loadbalancingexporter/                                      @open-telemetry/collector-contrib-approvers @rlankfo @iblancasa
+exporter/loadbalancingexporter/go.*                                  @open-telemetry/collector-contrib-approvers
+exporter/natsexporter/                                               @open-telemetry/collector-contrib-approvers @suckatrash @kalebpace @ChrsMark
+exporter/natsexporter/go.*                                           @open-telemetry/collector-contrib-approvers
+exporter/opensearchexporter/                                         @open-telemetry/collector-contrib-approvers @ps48 @kylehounslow
+exporter/opensearchexporter/go.*                                     @open-telemetry/collector-contrib-approvers
+exporter/otelarrowexporter/                                          @open-telemetry/collector-contrib-approvers @jmacd @JakeDern
+exporter/otelarrowexporter/go.*                                      @open-telemetry/collector-contrib-approvers
+exporter/prometheusexporter/                                         @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @ArthurSens
+exporter/prometheusexporter/go.*                                     @open-telemetry/collector-contrib-approvers
+exporter/prometheusremotewriteexporter/                              @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @ArthurSens @ywwg
+exporter/prometheusremotewriteexporter/go.*                          @open-telemetry/collector-contrib-approvers
+exporter/pulsarexporter/                                             @open-telemetry/collector-contrib-approvers @dao-jun
+exporter/pulsarexporter/go.*                                         @open-telemetry/collector-contrib-approvers
+exporter/rabbitmqexporter/                                           @open-telemetry/collector-contrib-approvers @atoulme
+exporter/rabbitmqexporter/go.*                                       @open-telemetry/collector-contrib-approvers
+exporter/sematextexporter/                                           @open-telemetry/collector-contrib-approvers @AkhigbeEromo
+exporter/sematextexporter/go.*                                       @open-telemetry/collector-contrib-approvers
+exporter/sentryexporter/                                             @open-telemetry/collector-contrib-approvers @AbhiPrasad @giortzisg
+exporter/sentryexporter/go.*                                         @open-telemetry/collector-contrib-approvers
+exporter/signalfxexporter/                                           @open-telemetry/collector-contrib-approvers @crobert-1
+exporter/signalfxexporter/go.*                                       @open-telemetry/collector-contrib-approvers
+exporter/splunkhecexporter/                                          @open-telemetry/collector-contrib-approvers @atoulme
+exporter/splunkhecexporter/go.*                                      @open-telemetry/collector-contrib-approvers
+exporter/stefexporter/                                               @open-telemetry/collector-contrib-approvers @tigrannajaryan
+exporter/stefexporter/go.*                                           @open-telemetry/collector-contrib-approvers
+exporter/sumologicexporter/                                          @open-telemetry/collector-contrib-approvers @rnishtala-sumo @pankaj101A @jagan2221
+exporter/sumologicexporter/go.*                                      @open-telemetry/collector-contrib-approvers
+exporter/syslogexporter/                                             @open-telemetry/collector-contrib-approvers @rnishtala-sumo @andrzej-stencel
+exporter/syslogexporter/go.*                                         @open-telemetry/collector-contrib-approvers
+exporter/tencentcloudlogserviceexporter/                             @open-telemetry/collector-contrib-approvers @wgliang
+exporter/tencentcloudlogserviceexporter/go.*                         @open-telemetry/collector-contrib-approvers
+exporter/tinybirdexporter/                                           @open-telemetry/collector-contrib-approvers @mx-psi @MoreraAlejandro
+exporter/tinybirdexporter/go.*                                       @open-telemetry/collector-contrib-approvers
+exporter/zipkinexporter/                                             @open-telemetry/collector-contrib-approvers @MovieStoreGuy @andrzej-stencel @crobert-1
+exporter/zipkinexporter/go.*                                         @open-telemetry/collector-contrib-approvers
+extension/ackextension/                                              @open-telemetry/collector-contrib-approvers @splunkericl
+extension/ackextension/go.*                                          @open-telemetry/collector-contrib-approvers
+extension/asapauthextension/                                         @open-telemetry/collector-contrib-approvers @jamesmoessis @MovieStoreGuy
+extension/asapauthextension/go.*                                     @open-telemetry/collector-contrib-approvers
+extension/awsproxy/                                                  @open-telemetry/collector-contrib-approvers @Aneurysm9 @mxiamxia
+extension/awsproxy/go.*                                              @open-telemetry/collector-contrib-approvers
+extension/azureauthextension/                                        @open-telemetry/collector-contrib-approvers @constanca-m @dyl10s
+extension/azureauthextension/go.*                                    @open-telemetry/collector-contrib-approvers
+extension/basicauthextension/                                        @open-telemetry/collector-contrib-approvers @frzifus
+extension/basicauthextension/go.*                                    @open-telemetry/collector-contrib-approvers
+extension/bearertokenauthextension/                                  @open-telemetry/collector-contrib-approvers @frzifus
+extension/bearertokenauthextension/go.*                              @open-telemetry/collector-contrib-approvers
+extension/cgroupruntimeextension/                                    @open-telemetry/collector-contrib-approvers @mx-psi @rogercoll
+extension/cgroupruntimeextension/go.*                                @open-telemetry/collector-contrib-approvers
+extension/datadogextension/                                          @open-telemetry/collector-contrib-approvers @dineshg13 @IbraheemA @jade-guiton-dd @mx-psi @songy23
+extension/datadogextension/go.*                                      @open-telemetry/collector-contrib-approvers
+extension/dbauth/                                                    @open-telemetry/collector-contrib-approvers @XSAM
+extension/dbauth/go.*                                                @open-telemetry/collector-contrib-approvers
+extension/dbauth/awsiamdbauthextension/                              @open-telemetry/collector-contrib-approvers @XSAM
+extension/dbauth/awsiamdbauthextension/go.*                          @open-telemetry/collector-contrib-approvers
+extension/encoding/                                                  @open-telemetry/collector-contrib-approvers @atoulme @dao-jun @MovieStoreGuy @VihasMakwana
+extension/encoding/go.*                                              @open-telemetry/collector-contrib-approvers
+extension/encoding/awscloudwatchmetricstreamsencodingextension/      @open-telemetry/collector-contrib-approvers @constanca-m @Kavindu-Dodan
+extension/encoding/awscloudwatchmetricstreamsencodingextension/go.*  @open-telemetry/collector-contrib-approvers
+extension/encoding/awslogsencodingextension/                         @open-telemetry/collector-contrib-approvers @constanca-m @Kavindu-Dodan @MichaelKatsoulis
+extension/encoding/awslogsencodingextension/go.*                     @open-telemetry/collector-contrib-approvers
+extension/encoding/azureencodingextension/                           @open-telemetry/collector-contrib-approvers @constanca-m
+extension/encoding/azureencodingextension/go.*                       @open-telemetry/collector-contrib-approvers
+extension/encoding/googlecloudlogentryencodingextension/             @open-telemetry/collector-contrib-approvers @constanca-m
+extension/encoding/googlecloudlogentryencodingextension/go.*         @open-telemetry/collector-contrib-approvers
+extension/encoding/jaegerencodingextension/                          @open-telemetry/collector-contrib-approvers @MovieStoreGuy @atoulme
+extension/encoding/jaegerencodingextension/go.*                      @open-telemetry/collector-contrib-approvers
+extension/encoding/jsonlogencodingextension/                         @open-telemetry/collector-contrib-approvers @VihasMakwana @atoulme
+extension/encoding/jsonlogencodingextension/go.*                     @open-telemetry/collector-contrib-approvers
+extension/encoding/otlpencodingextension/                            @open-telemetry/collector-contrib-approvers @dao-jun @VihasMakwana
+extension/encoding/otlpencodingextension/go.*                        @open-telemetry/collector-contrib-approvers
+extension/encoding/skywalkingencodingextension/                      @open-telemetry/collector-contrib-approvers @JaredTan95
+extension/encoding/skywalkingencodingextension/go.*                  @open-telemetry/collector-contrib-approvers
+extension/encoding/textencodingextension/                            @open-telemetry/collector-contrib-approvers @MovieStoreGuy @atoulme
+extension/encoding/textencodingextension/go.*                        @open-telemetry/collector-contrib-approvers
+extension/encoding/zipkinencodingextension/                          @open-telemetry/collector-contrib-approvers @MovieStoreGuy @dao-jun
+extension/encoding/zipkinencodingextension/go.*                      @open-telemetry/collector-contrib-approvers
+extension/filetelemetrypolicyextension/                              @open-telemetry/collector-contrib-approvers @dashpole @jaronoff97 @mx-psi
+extension/filetelemetrypolicyextension/go.*                          @open-telemetry/collector-contrib-approvers
+extension/fleettracker/redisfleettrackerextension/                   @open-telemetry/collector-contrib-approvers @MikeGoldsmith @jmacd
+extension/fleettracker/redisfleettrackerextension/go.*               @open-telemetry/collector-contrib-approvers
+extension/googleclientauthextension/                                 @open-telemetry/collector-contrib-approvers @dashpole @aabmass @braydonk @jsuereth @psx95 @ridwanmsharif
+extension/googleclientauthextension/go.*                             @open-telemetry/collector-contrib-approvers
+extension/headerssetterextension/                                    @open-telemetry/collector-contrib-approvers @VihasMakwana
+extension/headerssetterextension/go.*                                @open-telemetry/collector-contrib-approvers
+extension/healthcheckextension/                                      @open-telemetry/collector-contrib-approvers @evan-bradley @mwear
+extension/healthcheckextension/go.*                                  @open-telemetry/collector-contrib-approvers
+extension/healthcheckv2extension/                                    @open-telemetry/collector-contrib-approvers @evan-bradley @mwear
+extension/healthcheckv2extension/go.*                                @open-telemetry/collector-contrib-approvers
+extension/httpforwarderextension/                                    @open-telemetry/collector-contrib-approvers @atoulme @SatoshiKamiyama
+extension/httpforwarderextension/go.*                                @open-telemetry/collector-contrib-approvers
+extension/jaegerremotesampling/                                      @open-telemetry/collector-contrib-approvers @yurishkuro @frzifus
+extension/jaegerremotesampling/go.*                                  @open-telemetry/collector-contrib-approvers
+extension/k8sleaderelector/                                          @open-telemetry/collector-contrib-approvers @rakesh-garimella @jinja2
+extension/k8sleaderelector/go.*                                      @open-telemetry/collector-contrib-approvers
+extension/mcp/                                                       @open-telemetry/collector-contrib-approvers @pavolloffay @codeboten
+extension/mcp/go.*                                                   @open-telemetry/collector-contrib-approvers
+extension/oauth2clientauthextension/                                 @open-telemetry/collector-contrib-approvers @pavankrish123
+extension/oauth2clientauthextension/go.*                             @open-telemetry/collector-contrib-approvers
+extension/observer/                                                  @open-telemetry/collector-contrib-approvers @jinja2 @pjanotti
+extension/observer/go.*                                              @open-telemetry/collector-contrib-approvers
+extension/observer/cfgardenobserver/                                 @open-telemetry/collector-contrib-approvers @crobert-1 @jriguera
+extension/observer/cfgardenobserver/go.*                             @open-telemetry/collector-contrib-approvers
+extension/observer/dockerobserver/                                   @open-telemetry/collector-contrib-approvers @MovieStoreGuy
+extension/observer/dockerobserver/go.*                               @open-telemetry/collector-contrib-approvers
+extension/observer/ecsobserver/                                      @open-telemetry/collector-contrib-approvers @pjanotti
+extension/observer/ecsobserver/go.*                                  @open-telemetry/collector-contrib-approvers
+extension/observer/hostobserver/                                     @open-telemetry/collector-contrib-approvers @MovieStoreGuy
+extension/observer/hostobserver/go.*                                 @open-telemetry/collector-contrib-approvers
+extension/observer/k8sobserver/                                      @open-telemetry/collector-contrib-approvers @ChrsMark @jinja2
+extension/observer/k8sobserver/go.*                                  @open-telemetry/collector-contrib-approvers
+extension/oidcauthextension/                                         @open-telemetry/collector-contrib-approvers @asweet-confluent
+extension/oidcauthextension/go.*                                     @open-telemetry/collector-contrib-approvers
+extension/opampcustommessages/                                       @open-telemetry/collector-contrib-approvers @evan-bradley @douglascamata @dpaasman00
+extension/opampcustommessages/go.*                                   @open-telemetry/collector-contrib-approvers
+extension/opampextension/                                            @open-telemetry/collector-contrib-approvers @portertech @evan-bradley @tigrannajaryan @douglascamata @dpaasman00
+extension/opampextension/go.*                                        @open-telemetry/collector-contrib-approvers
+extension/pprofextension/                                            @open-telemetry/collector-contrib-approvers @MovieStoreGuy
+extension/pprofextension/go.*                                        @open-telemetry/collector-contrib-approvers
+extension/remotetapextension/                                        @open-telemetry/collector-contrib-approvers @atoulme
+extension/remotetapextension/go.*                                    @open-telemetry/collector-contrib-approvers
+extension/sdnotifyextension/                                         @open-telemetry/collector-contrib-approvers @VihasMakwana @iypetrov
+extension/sdnotifyextension/go.*                                     @open-telemetry/collector-contrib-approvers
+extension/sigv4authextension/                                        @open-telemetry/collector-contrib-approvers @Aneurysm9
+extension/sigv4authextension/go.*                                    @open-telemetry/collector-contrib-approvers
+extension/solarwindsapmsettingsextension/                            @open-telemetry/collector-contrib-approvers @jerrytfleung @cheempz
+extension/solarwindsapmsettingsextension/go.*                        @open-telemetry/collector-contrib-approvers
+extension/storage/                                                   @open-telemetry/collector-contrib-approvers @atoulme @swiatekm @VihasMakwana
+extension/storage/go.*                                               @open-telemetry/collector-contrib-approvers
+extension/storage/dbstorage/                                         @open-telemetry/collector-contrib-approvers @atoulme
+extension/storage/dbstorage/go.*                                     @open-telemetry/collector-contrib-approvers
+extension/storage/filestorage/                                       @open-telemetry/collector-contrib-approvers @swiatekm @VihasMakwana
+extension/storage/filestorage/go.*                                   @open-telemetry/collector-contrib-approvers
+extension/storage/redisstorageextension/                             @open-telemetry/collector-contrib-approvers @atoulme
+extension/storage/redisstorageextension/go.*                         @open-telemetry/collector-contrib-approvers
+extension/sumologicextension/                                        @open-telemetry/collector-contrib-approvers @rnishtala-sumo @pankaj101A @jagan2221
+extension/sumologicextension/go.*                                    @open-telemetry/collector-contrib-approvers
+extension/tailstorage/pebbletailstorageextension/                    @open-telemetry/collector-contrib-approvers @carsonip @jmacd @lahsivjar
+extension/tailstorage/pebbletailstorageextension/go.*                @open-telemetry/collector-contrib-approvers
+internal/aws/                                                        @open-telemetry/collector-contrib-approvers @Aneurysm9 @mxiamxia
+internal/aws/go.*                                                    @open-telemetry/collector-contrib-approvers
+internal/canonicaljson/                                              @open-telemetry/collector-contrib-approvers @hilmarf @jmacd @MJarmo
+internal/canonicaljson/go.*                                          @open-telemetry/collector-contrib-approvers
+internal/collectd/                                                   @open-telemetry/collector-contrib-approvers @atoulme
+internal/collectd/go.*                                               @open-telemetry/collector-contrib-approvers
+internal/common/                                                     @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
+internal/common/go.*                                                 @open-telemetry/collector-contrib-approvers
+internal/coreinternal/                                               @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
+internal/coreinternal/go.*                                           @open-telemetry/collector-contrib-approvers
+internal/datadog/                                                    @open-telemetry/collector-contrib-approvers @mx-psi @dineshg13 @liustanley @songy23 @mackjmr @jade-guiton-dd @IbraheemA
+internal/datadog/go.*                                                @open-telemetry/collector-contrib-approvers
+internal/datadog/e2e/                                                @open-telemetry/collector-contrib-approvers @mx-psi @dineshg13 @liustanley @songy23 @mackjmr @jade-guiton-dd @IbraheemA
+internal/datadog/e2e/go.*                                            @open-telemetry/collector-contrib-approvers
+internal/docker/                                                     @open-telemetry/collector-contrib-approvers @jamesmoessis @MovieStoreGuy
+internal/docker/go.*                                                 @open-telemetry/collector-contrib-approvers
+internal/exp/metrics/                                                @open-telemetry/collector-contrib-approvers @RichieSams
+internal/exp/metrics/go.*                                            @open-telemetry/collector-contrib-approvers
+internal/filter/                                                     @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
+internal/filter/go.*                                                 @open-telemetry/collector-contrib-approvers
+internal/grpcutil/                                                   @open-telemetry/collector-contrib-approvers @jmacd @lquerel
+internal/grpcutil/go.*                                               @open-telemetry/collector-contrib-approvers
+internal/healthcheck/                                                @open-telemetry/collector-contrib-approvers @evan-bradley
+internal/healthcheck/go.*                                            @open-telemetry/collector-contrib-approvers
+internal/k8sconfig/                                                  @open-telemetry/collector-contrib-approvers @jinja2
+internal/k8sconfig/go.*                                              @open-telemetry/collector-contrib-approvers
+internal/k8sinventory/                                               @open-telemetry/collector-contrib-approvers @TylerHelmuth @ChrsMark @krisztianfekete @jinja2
+internal/k8sinventory/go.*                                           @open-telemetry/collector-contrib-approvers
+internal/k8sleaderelectortest/                                       @open-telemetry/collector-contrib-approvers @rakesh-garimella @jinja2
+internal/k8sleaderelectortest/go.*                                   @open-telemetry/collector-contrib-approvers
+internal/kafka/                                                      @open-telemetry/collector-contrib-approvers @pavolloffay @MovieStoreGuy @paulojmdias
+internal/kafka/go.*                                                  @open-telemetry/collector-contrib-approvers
+internal/kubelet/                                                    @open-telemetry/collector-contrib-approvers @dloucasfx @jinja2
+internal/kubelet/go.*                                                @open-telemetry/collector-contrib-approvers
+internal/metadataproviders/                                          @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
+internal/metadataproviders/go.*                                      @open-telemetry/collector-contrib-approvers
+internal/natsclient/                                                 @open-telemetry/collector-contrib-approvers @suckatrash @kalebpace @ChrsMark
+internal/natsclient/go.*                                             @open-telemetry/collector-contrib-approvers
+internal/otelarrow/                                                  @open-telemetry/collector-contrib-approvers @jmacd @JakeDern
+internal/otelarrow/go.*                                              @open-telemetry/collector-contrib-approvers
+internal/pdatautil/                                                  @open-telemetry/collector-contrib-approvers
+internal/pdatautil/go.*                                              @open-telemetry/collector-contrib-approvers
+internal/rabbitmq/                                                   @open-telemetry/collector-contrib-approvers @atoulme
+internal/rabbitmq/go.*                                               @open-telemetry/collector-contrib-approvers
+internal/sharedcomponent/                                            @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
+internal/sharedcomponent/go.*                                        @open-telemetry/collector-contrib-approvers
+internal/splunk/                                                     @open-telemetry/collector-contrib-approvers @crobert-1 @dloucasfx
+internal/splunk/go.*                                                 @open-telemetry/collector-contrib-approvers
+internal/sqlquery/                                                   @open-telemetry/collector-contrib-approvers @crobert-1
+internal/sqlquery/go.*                                               @open-telemetry/collector-contrib-approvers
+internal/tools/                                                      @open-telemetry/collector-contrib-approvers
+internal/tools/go.*                                                  @open-telemetry/collector-contrib-approvers
+pkg/batchperresourceattr/                                            @open-telemetry/collector-contrib-approvers @atoulme
+pkg/batchperresourceattr/go.*                                        @open-telemetry/collector-contrib-approvers
+pkg/batchpersignal/                                                  @open-telemetry/collector-contrib-approvers
+pkg/batchpersignal/go.*                                              @open-telemetry/collector-contrib-approvers
+pkg/core/xidutils/                                                   @open-telemetry/collector-contrib-approvers @odubajDT
+pkg/core/xidutils/go.*                                               @open-telemetry/collector-contrib-approvers
+pkg/datadog/                                                         @open-telemetry/collector-contrib-approvers @mx-psi @dineshg13 @liustanley @songy23 @mackjmr @jade-guiton-dd @IbraheemA
+pkg/datadog/go.*                                                     @open-telemetry/collector-contrib-approvers
+pkg/experimentalmetricmetadata/                                      @open-telemetry/collector-contrib-approvers @jinja2
+pkg/experimentalmetricmetadata/go.*                                  @open-telemetry/collector-contrib-approvers
+pkg/expohisto/                                                       @open-telemetry/collector-contrib-approvers @jmacd @lahsivjar
+pkg/expohisto/go.*                                                   @open-telemetry/collector-contrib-approvers
+pkg/golden/                                                          @open-telemetry/collector-contrib-approvers @atoulme
+pkg/golden/go.*                                                      @open-telemetry/collector-contrib-approvers
+pkg/kafka/configkafka/                                               @open-telemetry/collector-contrib-approvers @pavolloffay @MovieStoreGuy @paulojmdias
+pkg/kafka/configkafka/go.*                                           @open-telemetry/collector-contrib-approvers
+pkg/kafka/topic/                                                     @open-telemetry/collector-contrib-approvers @pavolloffay @MovieStoreGuy
+pkg/kafka/topic/go.*                                                 @open-telemetry/collector-contrib-approvers
+pkg/ottl/                                                            @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta
+pkg/ottl/go.*                                                        @open-telemetry/collector-contrib-approvers
+pkg/ottl/contexts/xprofile/                                          @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta
+pkg/ottl/contexts/xprofile/go.*                                      @open-telemetry/collector-contrib-approvers
+pkg/ottl/contexts/xspanlink/                                         @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta
+pkg/ottl/contexts/xspanlink/go.*                                     @open-telemetry/collector-contrib-approvers
+pkg/ottl/xottl/                                                      @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta
+pkg/ottl/xottl/go.*                                                  @open-telemetry/collector-contrib-approvers
+pkg/pdatatest/                                                       @open-telemetry/collector-contrib-approvers @singhvibhanshu @jinja2 @crobert-1
+pkg/pdatatest/go.*                                                   @open-telemetry/collector-contrib-approvers
+pkg/resourcetotelemetry/                                             @open-telemetry/collector-contrib-approvers @mx-psi
+pkg/resourcetotelemetry/go.*                                         @open-telemetry/collector-contrib-approvers
+pkg/sampling/                                                        @open-telemetry/collector-contrib-approvers @kentquirk @jmacd
+pkg/sampling/go.*                                                    @open-telemetry/collector-contrib-approvers
+pkg/semconvtest/                                                     @open-telemetry/collector-contrib-approvers @braydonk @vesari
+pkg/semconvtest/go.*                                                 @open-telemetry/collector-contrib-approvers
+pkg/stanza/                                                          @open-telemetry/collector-contrib-approvers @andrzej-stencel @atoulme
+pkg/stanza/go.*                                                      @open-telemetry/collector-contrib-approvers
+pkg/stanza/fileconsumer/                                             @open-telemetry/collector-contrib-approvers @andrzej-stencel @paulojmdias @VihasMakwana @braydonk
+pkg/stanza/fileconsumer/go.*                                         @open-telemetry/collector-contrib-approvers
+pkg/stanza/operator/input/journald/                                  @open-telemetry/collector-contrib-approvers @belimawr @namco1992
+pkg/stanza/operator/input/journald/go.*                              @open-telemetry/collector-contrib-approvers
+pkg/stanza/operator/input/tcp/                                       @open-telemetry/collector-contrib-approvers @VihasMakwana
+pkg/stanza/operator/input/tcp/go.*                                   @open-telemetry/collector-contrib-approvers
+pkg/status/                                                          @open-telemetry/collector-contrib-approvers @evan-bradley
+pkg/status/go.*                                                      @open-telemetry/collector-contrib-approvers
+pkg/translator/azure/                                                @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers @atoulme @cparkins
+pkg/translator/azure/go.*                                            @open-telemetry/collector-contrib-approvers
+pkg/translator/azurelogs/                                            @open-telemetry/collector-contrib-approvers @atoulme @cparkins @MikeGoldsmith @constanca-m
+pkg/translator/azurelogs/go.*                                        @open-telemetry/collector-contrib-approvers
+pkg/translator/faro/                                                 @open-telemetry/collector-contrib-approvers @mar4uk @rlankfo
+pkg/translator/faro/go.*                                             @open-telemetry/collector-contrib-approvers
+pkg/translator/jaeger/                                               @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers @frzifus
+pkg/translator/jaeger/go.*                                           @open-telemetry/collector-contrib-approvers
+pkg/translator/loki/                                                 @open-telemetry/collector-contrib-approvers @mar4uk
+pkg/translator/loki/go.*                                             @open-telemetry/collector-contrib-approvers
+pkg/translator/pprof/                                                @open-telemetry/collector-contrib-approvers @florianl
+pkg/translator/pprof/go.*                                            @open-telemetry/collector-contrib-approvers
+pkg/translator/prometheus/                                           @open-telemetry/collector-contrib-approvers @dashpole @bertysentry @ArthurSens
+pkg/translator/prometheus/go.*                                       @open-telemetry/collector-contrib-approvers
+pkg/translator/prometheusremotewrite/                                @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole
+pkg/translator/prometheusremotewrite/go.*                            @open-telemetry/collector-contrib-approvers
+pkg/translator/signalfx/                                             @open-telemetry/collector-contrib-approvers @crobert-1 @dloucasfx
+pkg/translator/signalfx/go.*                                         @open-telemetry/collector-contrib-approvers
+pkg/translator/skywalking/                                           @open-telemetry/collector-contrib-approvers @JaredTan95
+pkg/translator/skywalking/go.*                                       @open-telemetry/collector-contrib-approvers
+pkg/translator/splunk/                                               @open-telemetry/collector-contrib-approvers @atoulme @crobert-1
+pkg/translator/splunk/go.*                                           @open-telemetry/collector-contrib-approvers
+pkg/translator/zipkin/                                               @open-telemetry/collector-contrib-approvers @MovieStoreGuy @andrzej-stencel @crobert-1
+pkg/translator/zipkin/go.*                                           @open-telemetry/collector-contrib-approvers
+pkg/winperfcounters/                                                 @open-telemetry/collector-contrib-approvers @dashpole @pjanotti
+pkg/winperfcounters/go.*                                             @open-telemetry/collector-contrib-approvers
+pkg/xcompression/                                                    @open-telemetry/collector-contrib-approvers @MovieStoreGuy
+pkg/xcompression/go.*                                                @open-telemetry/collector-contrib-approvers
+pkg/xk8stest/                                                        @open-telemetry/collector-contrib-approvers @crobert-1
+pkg/xk8stest/go.*                                                    @open-telemetry/collector-contrib-approvers
+pkg/xstreamencoding/                                                 @open-telemetry/collector-contrib-approvers @Kavindu-Dodan
+pkg/xstreamencoding/go.*                                             @open-telemetry/collector-contrib-approvers
+processor/adaptivetailsamplingprocessor/                             @open-telemetry/collector-contrib-approvers @MikeGoldsmith @VinozzZ @jmacd @robbkidd
+processor/adaptivetailsamplingprocessor/go.*                         @open-telemetry/collector-contrib-approvers
+processor/attributesprocessor/                                       @open-telemetry/collector-contrib-approvers @boostchicken
+processor/attributesprocessor/go.*                                   @open-telemetry/collector-contrib-approvers
+processor/awsecsattributesprocessor/                                 @open-telemetry/collector-contrib-approvers @povilasv @iblancasa
+processor/awsecsattributesprocessor/go.*                             @open-telemetry/collector-contrib-approvers
+processor/cardinalityguardianprocessor/                              @open-telemetry/collector-contrib-approvers @atoulme @YElayyat @jmacd
+processor/cardinalityguardianprocessor/go.*                          @open-telemetry/collector-contrib-approvers
+processor/coralogixprocessor/                                        @open-telemetry/collector-contrib-approvers @crobert-1 @povilasv @iblancasa
+processor/coralogixprocessor/go.*                                    @open-telemetry/collector-contrib-approvers
+processor/cumulativetodeltaprocessor/                                @open-telemetry/collector-contrib-approvers @TylerHelmuth
+processor/cumulativetodeltaprocessor/go.*                            @open-telemetry/collector-contrib-approvers
+processor/deltatocumulativeprocessor/                                @open-telemetry/collector-contrib-approvers @RichieSams
+processor/deltatocumulativeprocessor/go.*                            @open-telemetry/collector-contrib-approvers
+processor/deltatorateprocessor/                                      @open-telemetry/collector-contrib-approvers @Aneurysm9
+processor/deltatorateprocessor/go.*                                  @open-telemetry/collector-contrib-approvers
+processor/drainprocessor/                                            @open-telemetry/collector-contrib-approvers @MikeGoldsmith @atoulme @martinjt
+processor/drainprocessor/go.*                                        @open-telemetry/collector-contrib-approvers
+processor/filterprocessor/                                           @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu
+processor/filterprocessor/go.*                                       @open-telemetry/collector-contrib-approvers
+processor/filterprocessor/xfilterprocessor/                          @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu
+processor/filterprocessor/xfilterprocessor/go.*                      @open-telemetry/collector-contrib-approvers
+processor/genainormalizerprocessor/                                  @open-telemetry/collector-contrib-approvers @TylerHelmuth @kylehounslow
+processor/genainormalizerprocessor/go.*                              @open-telemetry/collector-contrib-approvers
+processor/geoipprocessor/                                            @open-telemetry/collector-contrib-approvers @andrzej-stencel
+processor/geoipprocessor/go.*                                        @open-telemetry/collector-contrib-approvers
+processor/groupbyattrsprocessor/                                     @open-telemetry/collector-contrib-approvers @rnishtala-sumo
+processor/groupbyattrsprocessor/go.*                                 @open-telemetry/collector-contrib-approvers
+processor/groupbytraceprocessor/                                     @open-telemetry/collector-contrib-approvers @iblancasa
+processor/groupbytraceprocessor/go.*                                 @open-telemetry/collector-contrib-approvers
+processor/intervalprocessor/                                         @open-telemetry/collector-contrib-approvers @RichieSams
+processor/intervalprocessor/go.*                                     @open-telemetry/collector-contrib-approvers
+processor/isolationforestprocessor/                                  @open-telemetry/collector-contrib-approvers @atoulme @aarvee11
+processor/isolationforestprocessor/go.*                              @open-telemetry/collector-contrib-approvers
+processor/k8sattributesprocessor/                                    @open-telemetry/collector-contrib-approvers @TylerHelmuth @ChrsMark @odubajDT @jinja2
+processor/k8sattributesprocessor/go.*                                @open-telemetry/collector-contrib-approvers
+processor/logdedupprocessor/                                         @open-telemetry/collector-contrib-approvers @MikeGoldsmith
+processor/logdedupprocessor/go.*                                     @open-telemetry/collector-contrib-approvers
+processor/logstransformprocessor/                                    @open-telemetry/collector-contrib-approvers @dehaansa
+processor/logstransformprocessor/go.*                                @open-telemetry/collector-contrib-approvers
+processor/lookupprocessor/                                           @open-telemetry/collector-contrib-approvers @jsvd @dehaansa @VihasMakwana
+processor/lookupprocessor/go.*                                       @open-telemetry/collector-contrib-approvers
+processor/metricsgenerationprocessor/                                @open-telemetry/collector-contrib-approvers @Aneurysm9 @crobert-1
+processor/metricsgenerationprocessor/go.*                            @open-telemetry/collector-contrib-approvers
+processor/metricstarttimeprocessor/                                  @open-telemetry/collector-contrib-approvers @dashpole @ridwanmsharif
+processor/metricstarttimeprocessor/go.*                              @open-telemetry/collector-contrib-approvers
+processor/metricstransformprocessor/                                 @open-telemetry/collector-contrib-approvers @himanshu130700
+processor/metricstransformprocessor/go.*                             @open-telemetry/collector-contrib-approvers
+processor/partitioningprocessor/                                     @open-telemetry/collector-contrib-approvers @paulojmdias @pjanotti
+processor/partitioningprocessor/go.*                                 @open-telemetry/collector-contrib-approvers
+processor/probabilisticsamplerprocessor/                             @open-telemetry/collector-contrib-approvers @jmacd
+processor/probabilisticsamplerprocessor/go.*                         @open-telemetry/collector-contrib-approvers
+processor/redactionprocessor/                                        @open-telemetry/collector-contrib-approvers @mx-psi @TylerHelmuth @iblancasa
+processor/redactionprocessor/go.*                                    @open-telemetry/collector-contrib-approvers
+processor/remotetapprocessor/                                        @open-telemetry/collector-contrib-approvers @atoulme @jaronoff97
+processor/remotetapprocessor/go.*                                    @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/                                @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
+processor/resourcedetectionprocessor/go.*                            @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/akamai/                @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/akamai/go.*            @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/alibaba/ecs/           @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/alibaba/ecs/go.*       @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/azure/                 @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/azure/go.*             @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/digitalocean/          @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/digitalocean/go.*      @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/dynatrace/             @open-telemetry/collector-contrib-approvers @bacherfl @evan-bradley
+processor/resourcedetectionprocessor/internal/dynatrace/go.*         @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/hetzner/               @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/hetzner/go.*           @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/ibmcloud/classic/      @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/ibmcloud/classic/go.*  @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/ibmcloud/vpc/          @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/ibmcloud/vpc/go.*      @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/openstack/nova/        @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/openstack/nova/go.*    @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/oraclecloud/           @open-telemetry/collector-contrib-approvers @dashpole @geekdave
+processor/resourcedetectionprocessor/internal/oraclecloud/go.*       @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/scaleway/              @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/scaleway/go.*          @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/tencent/cvm/           @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/tencent/cvm/go.*       @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/upcloud/               @open-telemetry/collector-contrib-approvers @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/upcloud/go.*           @open-telemetry/collector-contrib-approvers
+processor/resourcedetectionprocessor/internal/vultr/                 @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @paulojmdias
+processor/resourcedetectionprocessor/internal/vultr/go.*             @open-telemetry/collector-contrib-approvers
+processor/resourceprocessor/                                         @open-telemetry/collector-contrib-approvers @jinja2 @jkoronaAtCisco
+processor/resourceprocessor/go.*                                     @open-telemetry/collector-contrib-approvers
+processor/rollingspanlatencyprocessor/                               @open-telemetry/collector-contrib-approvers @atoulme @rnterbush @pavankrish123
+processor/rollingspanlatencyprocessor/go.*                           @open-telemetry/collector-contrib-approvers
+processor/schemaprocessor/                                           @open-telemetry/collector-contrib-approvers @MovieStoreGuy @ankitpatel96 @dineshg13 @MikeGoldsmith
+processor/schemaprocessor/go.*                                       @open-telemetry/collector-contrib-approvers
+processor/signingprocessor/                                          @open-telemetry/collector-contrib-approvers @hilmarf @jmacd @MJarmo
+processor/signingprocessor/go.*                                      @open-telemetry/collector-contrib-approvers
+processor/spanprocessor/                                             @open-telemetry/collector-contrib-approvers @boostchicken
+processor/spanprocessor/go.*                                         @open-telemetry/collector-contrib-approvers
+processor/spanpruningprocessor/                                      @open-telemetry/collector-contrib-approvers @portertech @csmarchbanks
+processor/spanpruningprocessor/go.*                                  @open-telemetry/collector-contrib-approvers
+processor/sumologicprocessor/                                        @open-telemetry/collector-contrib-approvers @rnishtala-sumo @pankaj101A @jagan2221
+processor/sumologicprocessor/go.*                                    @open-telemetry/collector-contrib-approvers
+processor/tailsamplingprocessor/                                     @open-telemetry/collector-contrib-approvers @portertech @jmacd @csmarchbanks @carsonip
+processor/tailsamplingprocessor/go.*                                 @open-telemetry/collector-contrib-approvers
+processor/telemetrypolicyprocessor/                                  @open-telemetry/collector-contrib-approvers @dashpole @jaronoff97 @mx-psi
+processor/telemetrypolicyprocessor/go.*                              @open-telemetry/collector-contrib-approvers
+processor/transformprocessor/                                        @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu
+processor/transformprocessor/go.*                                    @open-telemetry/collector-contrib-approvers
+processor/transformprocessor/internal/logparsingfuncs/               @open-telemetry/collector-contrib-approvers @Caleb-Hurshman @Dylan-M
+processor/transformprocessor/internal/logparsingfuncs/go.*           @open-telemetry/collector-contrib-approvers
+processor/transformprocessor/xtransformprocessor/                    @open-telemetry/collector-contrib-approvers @TylerHelmuth @evan-bradley @edmocosta @bogdandrutu
+processor/transformprocessor/xtransformprocessor/go.*                @open-telemetry/collector-contrib-approvers
+processor/unrollprocessor/                                           @open-telemetry/collector-contrib-approvers @schmikei @rnishtala-sumo
+processor/unrollprocessor/go.*                                       @open-telemetry/collector-contrib-approvers
+processor/verifyprocessor/                                           @open-telemetry/collector-contrib-approvers @hilmarf @jmacd @MJarmo
+processor/verifyprocessor/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/activedirectorydsreceiver/                                  @open-telemetry/collector-contrib-approvers @pjanotti
+receiver/activedirectorydsreceiver/go.*                              @open-telemetry/collector-contrib-approvers
+receiver/activedirectoryinvreceiver/                                 @open-telemetry/collector-contrib-approvers @pjanotti @pankaj101A @jagan2221
+receiver/activedirectoryinvreceiver/go.*                             @open-telemetry/collector-contrib-approvers
+receiver/aerospikereceiver/                                          @open-telemetry/collector-contrib-approvers @antonblock
+receiver/aerospikereceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/apachereceiver/                                             @open-telemetry/collector-contrib-approvers @ishleenk17 @dyl10s
+receiver/apachereceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/apachesparkreceiver/                                        @open-telemetry/collector-contrib-approvers @Caleb-Hurshman @mrsillydog
+receiver/apachesparkreceiver/go.*                                    @open-telemetry/collector-contrib-approvers
+receiver/awscloudwatchreceiver/                                      @open-telemetry/collector-contrib-approvers @schmikei @dyl10s
+receiver/awscloudwatchreceiver/go.*                                  @open-telemetry/collector-contrib-approvers
+receiver/awscontainerinsightreceiver/                                @open-telemetry/collector-contrib-approvers @Aneurysm9 @pxaws
+receiver/awscontainerinsightreceiver/go.*                            @open-telemetry/collector-contrib-approvers
+receiver/awsecscontainermetricsreceiver/                             @open-telemetry/collector-contrib-approvers @Aneurysm9
+receiver/awsecscontainermetricsreceiver/go.*                         @open-telemetry/collector-contrib-approvers
+receiver/awsfirehosereceiver/                                        @open-telemetry/collector-contrib-approvers @Aneurysm9
+receiver/awsfirehosereceiver/go.*                                    @open-telemetry/collector-contrib-approvers
+receiver/awslambdareceiver/                                          @open-telemetry/collector-contrib-approvers @MichaelKatsoulis @Kavindu-Dodan @pjanotti
+receiver/awslambdareceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/awss3receiver/                                              @open-telemetry/collector-contrib-approvers @atoulme @adcharre
+receiver/awss3receiver/go.*                                          @open-telemetry/collector-contrib-approvers
+receiver/awsxrayreceiver/                                            @open-telemetry/collector-contrib-approvers @wangzlei @srprash
+receiver/awsxrayreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/azureblobreceiver/                                          @open-telemetry/collector-contrib-approvers @mx-psi @dyl10s
+receiver/azureblobreceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/azureeventhubreceiver/                                      @open-telemetry/collector-contrib-approvers @atoulme @cparkins @dyl10s
+receiver/azureeventhubreceiver/go.*                                  @open-telemetry/collector-contrib-approvers
+receiver/azurefunctionsreceiver/                                     @open-telemetry/collector-contrib-approvers @jmacd @MichaelKatsoulis @constanca-m
+receiver/azurefunctionsreceiver/go.*                                 @open-telemetry/collector-contrib-approvers
+receiver/azuremonitorreceiver/                                       @open-telemetry/collector-contrib-approvers @celian-garcia @ishleenk17
+receiver/azuremonitorreceiver/go.*                                   @open-telemetry/collector-contrib-approvers
+receiver/carbonreceiver/                                             @open-telemetry/collector-contrib-approvers @atoulme
+receiver/carbonreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/chronyreceiver/                                             @open-telemetry/collector-contrib-approvers @MovieStoreGuy @jamesmoessis
+receiver/chronyreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/ciscoosreceiver/                                            @open-telemetry/collector-contrib-approvers @etserend
+receiver/ciscoosreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/ciscoosreceiver/internal/scraper/interfacesscraper/         @open-telemetry/collector-contrib-approvers @etserend
+receiver/ciscoosreceiver/internal/scraper/interfacesscraper/go.*     @open-telemetry/collector-contrib-approvers
+receiver/ciscoosreceiver/internal/scraper/systemscraper/             @open-telemetry/collector-contrib-approvers @etserend
+receiver/ciscoosreceiver/internal/scraper/systemscraper/go.*         @open-telemetry/collector-contrib-approvers
+receiver/cloudflarereceiver/                                         @open-telemetry/collector-contrib-approvers @dehaansa @VinozzZ
+receiver/cloudflarereceiver/go.*                                     @open-telemetry/collector-contrib-approvers
+receiver/cloudfoundryreceiver/                                       @open-telemetry/collector-contrib-approvers @crobert-1
+receiver/cloudfoundryreceiver/go.*                                   @open-telemetry/collector-contrib-approvers
+receiver/collectdreceiver/                                           @open-telemetry/collector-contrib-approvers @atoulme
+receiver/collectdreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/couchdbreceiver/                                            @open-telemetry/collector-contrib-approvers @antonblock
+receiver/couchdbreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/datadogreceiver/                                            @open-telemetry/collector-contrib-approvers @boostchicken @MovieStoreGuy
+receiver/datadogreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/dnscheckreceiver/                                           @open-telemetry/collector-contrib-approvers @dloucasfx
+receiver/dnscheckreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/dockerstatsreceiver/                                        @open-telemetry/collector-contrib-approvers @jamesmoessis
+receiver/dockerstatsreceiver/go.*                                    @open-telemetry/collector-contrib-approvers
+receiver/elasticsearchreceiver/                                      @open-telemetry/collector-contrib-approvers @jsirianni @VihasMakwana
+receiver/elasticsearchreceiver/go.*                                  @open-telemetry/collector-contrib-approvers
+receiver/envoyalsreceiver/                                           @open-telemetry/collector-contrib-approvers @evan-bradley @zirain
+receiver/envoyalsreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/expvarreceiver/                                             @open-telemetry/collector-contrib-approvers @jamesmoessis @MovieStoreGuy
+receiver/expvarreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/faroreceiver/                                               @open-telemetry/collector-contrib-approvers @dehaansa @rlankfo @mar4uk
+receiver/faroreceiver/go.*                                           @open-telemetry/collector-contrib-approvers
+receiver/filelogreceiver/                                            @open-telemetry/collector-contrib-approvers @andrzej-stencel @paulojmdias @VihasMakwana @braydonk
+receiver/filelogreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/filestatsreceiver/                                          @open-telemetry/collector-contrib-approvers @atoulme @singhvibhanshu
+receiver/filestatsreceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/flinkmetricsreceiver/                                       @open-telemetry/collector-contrib-approvers @Abhimanyu9988
+receiver/flinkmetricsreceiver/go.*                                   @open-telemetry/collector-contrib-approvers
+receiver/fluentforwardreceiver/                                      @open-telemetry/collector-contrib-approvers @evan-bradley @dyl10s
+receiver/fluentforwardreceiver/go.*                                  @open-telemetry/collector-contrib-approvers
+receiver/githubreceiver/                                             @open-telemetry/collector-contrib-approvers @adrielp @crobert-1
+receiver/githubreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/gitlabreceiver/                                             @open-telemetry/collector-contrib-approvers @adrielp @niwoerner
+receiver/gitlabreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/gnmireceiver/                                               @open-telemetry/collector-contrib-approvers @atoulme
+receiver/gnmireceiver/go.*                                           @open-telemetry/collector-contrib-approvers
+receiver/googlecloudmonitoringreceiver/                              @open-telemetry/collector-contrib-approvers @dashpole
+receiver/googlecloudmonitoringreceiver/go.*                          @open-telemetry/collector-contrib-approvers
+receiver/googlecloudpubsubpushreceiver/                              @open-telemetry/collector-contrib-approvers @constanca-m
+receiver/googlecloudpubsubpushreceiver/go.*                          @open-telemetry/collector-contrib-approvers
+receiver/googlecloudpubsubreceiver/                                  @open-telemetry/collector-contrib-approvers @alexvanboxel @braydonk @dpaasman00
+receiver/googlecloudpubsubreceiver/go.*                              @open-telemetry/collector-contrib-approvers
+receiver/googlecloudspannerreceiver/                                 @open-telemetry/collector-contrib-approvers @dashpole @nsj07
+receiver/googlecloudspannerreceiver/go.*                             @open-telemetry/collector-contrib-approvers
+receiver/haproxyreceiver/                                            @open-telemetry/collector-contrib-approvers @atoulme @MovieStoreGuy
+receiver/haproxyreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/                                        @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/go.*                                    @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/cpuscraper/            @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/cpuscraper/go.*        @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/diskscraper/           @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/diskscraper/go.*       @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/filesystemscraper/     @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/filesystemscraper/go.* @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/hardwarescraper/       @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/hardwarescraper/go.*   @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/loadscraper/           @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/loadscraper/go.*       @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/memoryscraper/         @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/memoryscraper/go.*     @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/networkscraper/        @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/networkscraper/go.*    @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/nfsscraper/            @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/nfsscraper/go.*        @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/pagingscraper/         @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/pagingscraper/go.*     @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/processesscraper/      @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/processesscraper/go.*  @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/processscraper/        @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/processscraper/go.*    @open-telemetry/collector-contrib-approvers
+receiver/hostmetricsreceiver/internal/scraper/systemscraper/         @open-telemetry/collector-contrib-approvers @braydonk @rogercoll @pjanotti
+receiver/hostmetricsreceiver/internal/scraper/systemscraper/go.*     @open-telemetry/collector-contrib-approvers
+receiver/httpcheckreceiver/                                          @open-telemetry/collector-contrib-approvers @VenuEmmadi
+receiver/httpcheckreceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/huaweicloudcesreceiver/                                     @open-telemetry/collector-contrib-approvers @vyagh
+receiver/huaweicloudcesreceiver/go.*                                 @open-telemetry/collector-contrib-approvers
+receiver/icmpcheckreceiver/                                          @open-telemetry/collector-contrib-approvers @atoulme @jkoronaAtCisco
+receiver/icmpcheckreceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/iisreceiver/                                                @open-telemetry/collector-contrib-approvers @ishleenk17 @pjanotti
+receiver/iisreceiver/go.*                                            @open-telemetry/collector-contrib-approvers
+receiver/influxdbreceiver/                                           @open-telemetry/collector-contrib-approvers @chinmaychahar
+receiver/influxdbreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/jaegerreceiver/                                             @open-telemetry/collector-contrib-approvers @yurishkuro
+receiver/jaegerreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/journaldreceiver/                                           @open-telemetry/collector-contrib-approvers @belimawr @namco1992
+receiver/journaldreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/k8sclusterreceiver/                                         @open-telemetry/collector-contrib-approvers @TylerHelmuth @povilasv @ChrsMark @jinja2
+receiver/k8sclusterreceiver/go.*                                     @open-telemetry/collector-contrib-approvers
+receiver/k8seventsreceiver/                                          @open-telemetry/collector-contrib-approvers @TylerHelmuth @ChrsMark @jinja2
+receiver/k8seventsreceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/k8sobjectsreceiver/                                         @open-telemetry/collector-contrib-approvers @TylerHelmuth @ChrsMark @krisztianfekete @jinja2
+receiver/k8sobjectsreceiver/go.*                                     @open-telemetry/collector-contrib-approvers
+receiver/kafkametricsreceiver/                                       @open-telemetry/collector-contrib-approvers @dloucasfx
+receiver/kafkametricsreceiver/go.*                                   @open-telemetry/collector-contrib-approvers
+receiver/kafkareceiver/                                              @open-telemetry/collector-contrib-approvers @pavolloffay @MovieStoreGuy @paulojmdias
+receiver/kafkareceiver/go.*                                          @open-telemetry/collector-contrib-approvers
+receiver/kubeletstatsreceiver/                                       @open-telemetry/collector-contrib-approvers @TylerHelmuth @ChrsMark @jinja2 @PlateauGao @dashpole
+receiver/kubeletstatsreceiver/go.*                                   @open-telemetry/collector-contrib-approvers
+receiver/libhoneyreceiver/                                           @open-telemetry/collector-contrib-approvers @mterhar
+receiver/libhoneyreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/lokireceiver/                                               @open-telemetry/collector-contrib-approvers @mar4uk
+receiver/lokireceiver/go.*                                           @open-telemetry/collector-contrib-approvers
+receiver/macosunifiedloggingreceiver/                                @open-telemetry/collector-contrib-approvers @Caleb-Hurshman @atoulme
+receiver/macosunifiedloggingreceiver/go.*                            @open-telemetry/collector-contrib-approvers
+receiver/memcachedreceiver/                                          @open-telemetry/collector-contrib-approvers @jsirianni
+receiver/memcachedreceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/mongodbatlasreceiver/                                       @open-telemetry/collector-contrib-approvers @justinianvoss22 @dyl10s @ishleenk17
+receiver/mongodbatlasreceiver/go.*                                   @open-telemetry/collector-contrib-approvers
+receiver/mongodbreceiver/                                            @open-telemetry/collector-contrib-approvers @justinianvoss22 @dyl10s @ishleenk17 @shrenikjain38 @ebrdarSplunk @XSAM @akshays-19 @sv-splunk @splunk-shanu
+receiver/mongodbreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/mysqlreceiver/                                              @open-telemetry/collector-contrib-approvers @antonblock @ishleenk17 @ebrdarSplunk @XSAM @akshays-19 @sv-splunk @splunk-shanu
+receiver/mysqlreceiver/go.*                                          @open-telemetry/collector-contrib-approvers
+receiver/natsreceiver/                                               @open-telemetry/collector-contrib-approvers @suckatrash @kalebpace @ChrsMark
+receiver/natsreceiver/go.*                                           @open-telemetry/collector-contrib-approvers
+receiver/netflowreceiver/                                            @open-telemetry/collector-contrib-approvers @evan-bradley @dlopes7
+receiver/netflowreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/nginxreceiver/                                              @open-telemetry/collector-contrib-approvers @ishleenk17 @dyl10s
+receiver/nginxreceiver/go.*                                          @open-telemetry/collector-contrib-approvers
+receiver/nsxtreceiver/                                               @open-telemetry/collector-contrib-approvers @dashpole @schmikei
+receiver/nsxtreceiver/go.*                                           @open-telemetry/collector-contrib-approvers
+receiver/ntpreceiver/                                                @open-telemetry/collector-contrib-approvers @atoulme @paulojmdias
+receiver/ntpreceiver/go.*                                            @open-telemetry/collector-contrib-approvers
+receiver/oracledbreceiver/                                           @open-telemetry/collector-contrib-approvers @crobert-1 @atoulme @ebrdarSplunk @XSAM @akshays-19 @sv-splunk @splunk-shanu
+receiver/oracledbreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/osqueryreceiver/                                            @open-telemetry/collector-contrib-approvers @smithclay
+receiver/osqueryreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/otelarrowreceiver/                                          @open-telemetry/collector-contrib-approvers @jmacd @JakeDern
+receiver/otelarrowreceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/otlpjsonfilereceiver/                                       @open-telemetry/collector-contrib-approvers @atoulme
+receiver/otlpjsonfilereceiver/go.*                                   @open-telemetry/collector-contrib-approvers
+receiver/podmanreceiver/                                             @open-telemetry/collector-contrib-approvers @rogercoll
+receiver/podmanreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/postgresqlreceiver/                                         @open-telemetry/collector-contrib-approvers @antonblock @ishleenk17 @Caleb-Hurshman @ebrdarSplunk @XSAM @akshays-19 @sv-splunk @splunk-shanu
+receiver/postgresqlreceiver/go.*                                     @open-telemetry/collector-contrib-approvers
+receiver/pprofreceiver/                                              @open-telemetry/collector-contrib-approvers @MovieStoreGuy @atoulme
+receiver/pprofreceiver/go.*                                          @open-telemetry/collector-contrib-approvers
+receiver/prometheusreceiver/                                         @open-telemetry/collector-contrib-approvers @Aneurysm9 @dashpole @ArthurSens @krajorama
+receiver/prometheusreceiver/go.*                                     @open-telemetry/collector-contrib-approvers
+receiver/prometheusremotewritereceiver/                              @open-telemetry/collector-contrib-approvers @dashpole @ArthurSens @perebaj @himanshu130700
+receiver/prometheusremotewritereceiver/go.*                          @open-telemetry/collector-contrib-approvers
+receiver/pulsarreceiver/                                             @open-telemetry/collector-contrib-approvers @dao-jun
+receiver/pulsarreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/purefareceiver/                                             @open-telemetry/collector-contrib-approvers @chrroberts-pure
+receiver/purefareceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/purefbreceiver/                                             @open-telemetry/collector-contrib-approvers @chrroberts-pure
+receiver/purefbreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/rabbitmqreceiver/                                           @open-telemetry/collector-contrib-approvers @VenuEmmadi
+receiver/rabbitmqreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/receivercreator/                                            @open-telemetry/collector-contrib-approvers @ChrsMark @pjanotti @jinja2
+receiver/receivercreator/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/redfishreceiver/                                            @open-telemetry/collector-contrib-approvers @steven-freed @khushijain21
+receiver/redfishreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/redisreceiver/                                              @open-telemetry/collector-contrib-approvers @crobert-1
+receiver/redisreceiver/go.*                                          @open-telemetry/collector-contrib-approvers
+receiver/saphanareceiver/                                            @open-telemetry/collector-contrib-approvers @dehaansa
+receiver/saphanareceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/simpleprometheusreceiver/                                   @open-telemetry/collector-contrib-approvers @s3onghyun
+receiver/simpleprometheusreceiver/go.*                               @open-telemetry/collector-contrib-approvers
+receiver/skywalkingreceiver/                                         @open-telemetry/collector-contrib-approvers @JaredTan95
+receiver/skywalkingreceiver/go.*                                     @open-telemetry/collector-contrib-approvers
+receiver/snmpreceiver/                                               @open-telemetry/collector-contrib-approvers @ajimenez1503 @svencowart
+receiver/snmpreceiver/go.*                                           @open-telemetry/collector-contrib-approvers
+receiver/snowflakereceiver/                                          @open-telemetry/collector-contrib-approvers @shalper2
+receiver/snowflakereceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/splunkenterprisereceiver/                                   @open-telemetry/collector-contrib-approvers @shalper2 @MovieStoreGuy @greatestusername
+receiver/splunkenterprisereceiver/go.*                               @open-telemetry/collector-contrib-approvers
+receiver/splunkhecreceiver/                                          @open-telemetry/collector-contrib-approvers @atoulme
+receiver/splunkhecreceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/sqlqueryreceiver/                                           @open-telemetry/collector-contrib-approvers @crobert-1
+receiver/sqlqueryreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/sqlserverreceiver/                                          @open-telemetry/collector-contrib-approvers @sincejune @crobert-1 @sv-splunk @ebrdarSplunk @XSAM @akshays-19 @splunk-shanu
+receiver/sqlserverreceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+receiver/sshcheckreceiver/                                           @open-telemetry/collector-contrib-approvers @ishaish103
+receiver/sshcheckreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/statsdreceiver/                                             @open-telemetry/collector-contrib-approvers @jmacd
+receiver/statsdreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/stefreceiver/                                               @open-telemetry/collector-contrib-approvers @tigrannajaryan @MovieStoreGuy @atoulme @pjanotti @crobert-1
+receiver/stefreceiver/go.*                                           @open-telemetry/collector-contrib-approvers
+receiver/syslogreceiver/                                             @open-telemetry/collector-contrib-approvers @andrzej-stencel
+receiver/syslogreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/systemdreceiver/                                            @open-telemetry/collector-contrib-approvers @atoulme
+receiver/systemdreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/tcpcheckreceiver/                                           @open-telemetry/collector-contrib-approvers @atoulme @michael-burt @chengchuanpeng
+receiver/tcpcheckreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/tcplogreceiver/                                             @open-telemetry/collector-contrib-approvers @VihasMakwana
+receiver/tcplogreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/tlscheckreceiver/                                           @open-telemetry/collector-contrib-approvers @atoulme @michael-burt
+receiver/tlscheckreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/udplogreceiver/                                             @open-telemetry/collector-contrib-approvers @VihasMakwana
+receiver/udplogreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/vcenterreceiver/                                            @open-telemetry/collector-contrib-approvers @schmikei @ishleenk17
+receiver/vcenterreceiver/go.*                                        @open-telemetry/collector-contrib-approvers
+receiver/vcrreceiver/                                                @open-telemetry/collector-contrib-approvers @atoulme @robertgustafsonsplunk @garrett-splunk
+receiver/vcrreceiver/go.*                                            @open-telemetry/collector-contrib-approvers
+receiver/webhookeventreceiver/                                       @open-telemetry/collector-contrib-approvers @atoulme @shalper2
+receiver/webhookeventreceiver/go.*                                   @open-telemetry/collector-contrib-approvers
+receiver/windowseventlogreceiver/                                    @open-telemetry/collector-contrib-approvers @mrsillydog @pjanotti
+receiver/windowseventlogreceiver/go.*                                @open-telemetry/collector-contrib-approvers
+receiver/windowsperfcountersreceiver/                                @open-telemetry/collector-contrib-approvers @dashpole @pjanotti
+receiver/windowsperfcountersreceiver/go.*                            @open-telemetry/collector-contrib-approvers
+receiver/windowsservicereceiver/                                     @open-telemetry/collector-contrib-approvers @pjanotti @shalper2
+receiver/windowsservicereceiver/go.*                                 @open-telemetry/collector-contrib-approvers
+receiver/yanggrpcreceiver/                                           @open-telemetry/collector-contrib-approvers @atoulme
+receiver/yanggrpcreceiver/go.*                                       @open-telemetry/collector-contrib-approvers
+receiver/zipkinreceiver/                                             @open-telemetry/collector-contrib-approvers @MovieStoreGuy @andrzej-stencel @crobert-1
+receiver/zipkinreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
+receiver/zookeeperreceiver/                                          @open-telemetry/collector-contrib-approvers @antonblock @akats7
+receiver/zookeeperreceiver/go.*                                      @open-telemetry/collector-contrib-approvers
+scraper/zookeeperscraper/                                            @open-telemetry/collector-contrib-approvers @antonblock @akats7
+scraper/zookeeperscraper/go.*                                        @open-telemetry/collector-contrib-approvers
+testbed/                                                             @open-telemetry/collector-contrib-approvers @open-telemetry/collector-approvers
+testbed/go.*                                                         @open-telemetry/collector-contrib-approvers
+testbed/integrationtests/elasticsearch/                              @open-telemetry/collector-contrib-approvers @JaredTan95 @blakerouse @carsonip @lahsivjar
+testbed/integrationtests/elasticsearch/go.*                          @open-telemetry/collector-contrib-approvers
+testbed/mockdatasenders/mockdatadogagentexporter/                    @open-telemetry/collector-contrib-approvers @boostchicken
+testbed/mockdatasenders/mockdatadogagentexporter/go.*                @open-telemetry/collector-contrib-approvers
 
 # End components list
 
@@ -417,11 +790,11 @@ reports/distributions/otlp.yaml    @open-telemetry/collector-contrib-approvers
 
 # Start unmaintained components list
 
-exporter/logicmonitorexporter/                                   @open-telemetry/collector-contrib-approvers
-exporter/logzioexporter/                                         @open-telemetry/collector-contrib-approvers
-extension/encoding/avrologencodingextension/                     @open-telemetry/collector-contrib-approvers
-receiver/namedpipereceiver/                                      @open-telemetry/collector-contrib-approvers
-receiver/riakreceiver/                                           @open-telemetry/collector-contrib-approvers
-receiver/solacereceiver/                                         @open-telemetry/collector-contrib-approvers
+exporter/logicmonitorexporter/                                       @open-telemetry/collector-contrib-approvers
+exporter/logzioexporter/                                             @open-telemetry/collector-contrib-approvers
+extension/encoding/avrologencodingextension/                         @open-telemetry/collector-contrib-approvers
+receiver/namedpipereceiver/                                          @open-telemetry/collector-contrib-approvers
+receiver/riakreceiver/                                               @open-telemetry/collector-contrib-approvers
+receiver/solacereceiver/                                             @open-telemetry/collector-contrib-approvers
 
 # End unmaintained components list

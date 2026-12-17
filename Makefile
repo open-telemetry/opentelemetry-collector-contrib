@@ -139,7 +139,7 @@ stability-tests: otelcontribcol
 genlabels:
 	@echo "Generating path-to-label mappings..."
 	@echo "# This file is auto-generated. Do not edit manually." > .github/component_labels.txt
-	@grep -E '^[A-Za-z0-9/]' .github/CODEOWNERS | \
+	@grep -E '^[A-Za-z0-9/]+/ ' .github/CODEOWNERS | \
 		awk '{ print $$1 }' | \
 		sed -E 's%(.+)/$$%\1%' | \
 		while read -r COMPONENT; do \
@@ -454,7 +454,7 @@ docker-golden:
 	cd cmd/golden && docker build --platform linux/$(GOARCH) --build-arg="TARGETOS=$(GOOS)" --build-arg="TARGETARCH=$(GOARCH)" -t golden:latest .
 	rm cmd/golden/golden_*
 
-GITHUBGEN_ARGS ?= -skipgithub
+GITHUBGEN_ARGS ?= -skipgithub -default-exclude-go-mod
 
 # Updates CODEOWNERS and issue template component lists in .github
 .PHONY: gengithub
