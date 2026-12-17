@@ -116,16 +116,11 @@ func (spanLinkStatements) Context() ContextID {
 }
 
 func (s spanLinkStatements) ConsumeTraces(ctx context.Context, td ptrace.Traces, cache *pcommon.Map) error {
-	for i := 0; i < td.ResourceSpans().Len(); i++ {
-		rspans := td.ResourceSpans().At(i)
-		for j := 0; j < rspans.ScopeSpans().Len(); j++ {
-			sspans := rspans.ScopeSpans().At(j)
-			spans := sspans.Spans()
-			for k := 0; k < spans.Len(); k++ {
-				span := spans.At(k)
-				spanLinks := span.Links()
-				for n := 0; n < spanLinks.Len(); n++ {
-					tCtx := ottlspanlink.NewTransformContext(rspans, sspans, span, spanLinks.At(n), ottlspanlink.WithCache(cache))
+	for _, rspans := range td.ResourceSpans().All() {
+		for _, sspans := range rspans.ScopeSpans().All() {
+			for _, span := range sspans.Spans().All() {
+				for _, spanLink := range span.Links().All() {
+					tCtx := ottlspanlink.NewTransformContext(rspans, sspans, span, spanLink, ottlspanlink.WithCache(cache))
 					condition, err := s.Eval(ctx, tCtx)
 					if err != nil {
 						tCtx.Close()

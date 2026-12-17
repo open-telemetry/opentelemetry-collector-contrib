@@ -58,14 +58,14 @@ and allows you to configure a list of statements for the processor to execute. T
 > Support for the `profile` signal (the `profile_statements` configuration and the `profile` context) is in development and is controlled by the [`processor.transform.enableProfiles`](#processortransformenableprofiles) feature gate, which is enabled by default.
 
 > [!NOTE]
-> The `spanlink` context is experimental and subject to change or removal in the future. It requires the [`processor.transform.enableSpanLinks`](#processortransformenablespanlinks) feature gate to be enabled, and is not included in the table below.
+> The `spanlink` context is experimental and subject to change or removal in the future. It requires the [`processor.transform.enableSpanLinks`](#processortransformenablespanlinks) feature gate to be enabled.
 > See the [Span Link Context](../../pkg/ottl/contexts/xspanlink/ottlspanlink/README.md) for its paths.
 
 Within each `<signal_statements>` list, only certain OTTL Path prefixes can be used:
 
 | Signal             | Path Prefix Values                                          |
 |--------------------|-------------------------------------------------------------|
-| trace_statements   | `resource`, `scope`, `span`, and `spanevent`                |
+| trace_statements   | `resource`, `scope`, `span`, `spanevent`, and `spanlink`    |
 | metric_statements  | `resource`, `scope`, `metric`, `datapoint`, and `exemplar`  |
 | log_statements     | `resource`, `scope`, and `log`                              |
 | profile_statements | `resource`, `scope`, and `profile`                          |

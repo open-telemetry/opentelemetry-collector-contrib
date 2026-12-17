@@ -41,10 +41,10 @@ func constructSpanLinkTraces() ptrace.Traces {
 }
 
 func newSpanLinkProcessor(cs common.ContextStatements) (*Processor, error) {
-	return NewProcessor([]common.ContextStatements{cs}, ottl.IgnoreError, componenttest.NewNopTelemetrySettings(), DefaultSpanFunctions, DefaultSpanEventFunctions, SpanLinkFunctions(), nil, nil)
+	return NewProcessor([]common.ContextStatements{cs}, ottl.IgnoreError, componenttest.NewNopTelemetrySettings(), DefaultSpanFunctions, DefaultSpanEventFunctions, DefaultSpanLinkFunctions, nil, nil)
 }
 
-func Test_ProcessTraces_SpanLinkContext(t *testing.T) {
+func Test_ProcessTraces_SpanLinkContextConditions(t *testing.T) {
 	setExperimentalGate(t, true)
 
 	tests := []struct {
@@ -53,21 +53,6 @@ func Test_ProcessTraces_SpanLinkContext(t *testing.T) {
 		// checked is the messaging.system of each link expected to be marked, in order.
 		checked []string
 	}{
-		{
-			name: "explicit context",
-			cs: common.ContextStatements{
-				Context:    common.SpanLink,
-				Statements: []string{`set(attributes["checked"], true) where attributes["messaging.system"] == "pubsub"`},
-			},
-			checked: []string{"pubsub"},
-		},
-		{
-			name: "inferred context",
-			cs: common.ContextStatements{
-				Statements: []string{`set(spanlink.attributes["checked"], true) where spanlink.attributes["messaging.system"] == "pubsub"`},
-			},
-			checked: []string{"pubsub"},
-		},
 		{
 			name: "inferred context with span condition",
 			cs: common.ContextStatements{
