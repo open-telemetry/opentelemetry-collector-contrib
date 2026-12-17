@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1927,4 +1928,55 @@ func TestSkipUnmodifiedFiles(t *testing.T) {
 	require.NotNil(t, postReuseMd, "metadata should still be tracked after the skip poll")
 	assert.Equal(t, firstMtime, postReuseMd.LastObservedMtime, "mtime should be unchanged since the file was not modified")
 	assert.Equal(t, firstOffset, postReuseMd.Offset, "offset should be unchanged since no read happened")
+}
+
+// TestMakeReadersReusesStatForSpecialFileCheck verifies that when
+// skip_unmodified_files stats a path for its mtime, the resulting FileInfo is
+// reused for the special-file check instead of issuing a second os.Stat.
+// Not parallel: it overrides the statFile seam.
+func TestMakeReadersReusesStatForSpecialFileCheck(t *testing.T) {
+	tempDir := t.TempDir()
+	logPath := filepath.Join(tempDir, "reuse.log")
+	require.NoError(t, os.WriteFile(logPath, []byte("one\n"), 0o600))
+
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	cfg.SkipUnmodifiedFiles = true
+	operator, sink := testManager(t, cfg)
+
+	var mu sync.Mutex
+	stats := 0
+	orig := statFile
+	statFile = func(name string) (os.FileInfo, error) {
+		if strings.HasSuffix(name, "reuse.log") {
+			mu.Lock()
+			stats++
+			mu.Unlock()
+		}
+		return orig(name)
+	}
+	defer func() { statFile = orig }()
+
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("one"))
+	require.Equal(t, 1, stats, "mtime stat should be reused for the special-file check")
+
+	// Unmodified file: skipped by mtime, still a single stat, no new tokens.
+	operator.poll(t.Context())
+	sink.ExpectNoCalls(t)
+	require.Equal(t, 2, stats)
+
+	// Modified file: one stat, and the fingerprint path reuses the same info.
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0)
+	require.NoError(t, err)
+	_, err = f.WriteString("two\n")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	// Ensure the mtime actually changes so TryReuseByPathMtime cannot match.
+	newMtime := time.Now().Add(time.Second)
+	require.NoError(t, os.Chtimes(logPath, newMtime, newMtime))
+
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("two"))
+	require.Equal(t, 3, stats)
 }

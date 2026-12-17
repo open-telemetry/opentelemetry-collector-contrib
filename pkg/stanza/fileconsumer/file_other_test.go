@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -147,4 +148,66 @@ func TestSymlinkToRegularFileFingerprinted(t *testing.T) {
 	require.NotNil(t, fp, "expected fingerprint through symlink to regular file")
 	require.NotNil(t, file)
 	require.NoError(t, file.Close())
+}
+
+// TestMakeFingerprintWithInfoReusesProvidedStat verifies that a caller-provided
+// os.FileInfo is used for the special-file check without any additional stat
+// call, including through a symlink to a FIFO. Regular files are still opened
+// and fingerprinted, missing files still surface the open error, and a nil
+// info falls back to stat'ing the normalized path.
+// Not parallel: it overrides the statFile seam.
+func TestMakeFingerprintWithInfoReusesProvidedStat(t *testing.T) {
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	operator, _ := testManager(t, cfg)
+	operator.unreadable = make(map[string]struct{})
+
+	fifoPath := filepath.Join(tempDir, "pipe.log")
+	require.NoError(t, syscall.Mkfifo(fifoPath, 0o600))
+	fifoLink := filepath.Join(tempDir, "pipe-link.log")
+	require.NoError(t, os.Symlink(fifoPath, fifoLink))
+	logPath := filepath.Join(tempDir, "app.log")
+	require.NoError(t, os.WriteFile(logPath, []byte("abc\n"), 0o600))
+
+	orig := statFile
+	var mu sync.Mutex
+	stats := 0
+	statFile = func(name string) (os.FileInfo, error) {
+		mu.Lock()
+		stats++
+		mu.Unlock()
+		return orig(name)
+	}
+	defer func() { statFile = orig }()
+
+	// Provided FileInfo for a FIFO and a symlink to a FIFO: skipped with no stat.
+	for _, p := range []string{fifoPath, fifoLink} {
+		info, err := orig(p)
+		require.NoError(t, err)
+		fp, file := operator.makeFingerprintWithInfo(p, info)
+		require.Nil(t, fp, "expected no fingerprint for %s", p)
+		require.Nil(t, file, "expected no open file for %s", p)
+	}
+	require.Equal(t, 0, stats, "provided FileInfo must avoid the special-file stat")
+
+	// Provided FileInfo for a regular file: opened and fingerprinted, no stat.
+	info, err := orig(logPath)
+	require.NoError(t, err)
+	fp, file := operator.makeFingerprintWithInfo(logPath, info)
+	require.NotNil(t, fp)
+	require.NotNil(t, file)
+	require.NoError(t, file.Close())
+	require.Equal(t, 0, stats)
+
+	// Nil FileInfo stats the normalized path once, then opens.
+	fp, file = operator.makeFingerprint(logPath)
+	require.NotNil(t, fp)
+	require.NotNil(t, file)
+	require.NoError(t, file.Close())
+	require.Equal(t, 1, stats)
+
+	// Missing file: stat fails, open fails, both handled without panic.
+	fp, file = operator.makeFingerprintWithInfo(filepath.Join(tempDir, "missing.log"), nil)
+	require.Nil(t, fp)
+	require.Nil(t, file)
 }
