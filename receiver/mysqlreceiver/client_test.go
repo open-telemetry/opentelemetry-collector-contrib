@@ -1266,9 +1266,11 @@ func (*querySampleBadRowConn) Begin() (driver.Tx, error) { return nil, io.ErrUne
 
 type querySampleBadRowStmt struct{ rows [][]driver.Value }
 
-func (*querySampleBadRowStmt) Close() error                                 { return nil }
-func (*querySampleBadRowStmt) NumInput() int                                { return -1 }
-func (*querySampleBadRowStmt) Exec(_ []driver.Value) (driver.Result, error) { return nil, io.ErrUnexpectedEOF }
+func (*querySampleBadRowStmt) Close() error  { return nil }
+func (*querySampleBadRowStmt) NumInput() int { return -1 }
+func (*querySampleBadRowStmt) Exec(_ []driver.Value) (driver.Result, error) {
+	return nil, io.ErrUnexpectedEOF
+}
 
 func (s *querySampleBadRowStmt) Query(_ []driver.Value) (driver.Rows, error) {
 	return &querySampleBadRowRows{data: s.rows}, nil
