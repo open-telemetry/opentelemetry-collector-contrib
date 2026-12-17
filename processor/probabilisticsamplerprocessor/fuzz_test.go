@@ -15,6 +15,7 @@ import (
 )
 
 func FuzzConsumeTraces(f *testing.F) {
+	f.Add([]byte(`{"resourceSpans":[]}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		ju := &ptrace.JSONUnmarshaler{}
 		traces, err := ju.UnmarshalTraces(data)
@@ -28,11 +29,14 @@ func FuzzConsumeTraces(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = tsp.ConsumeTraces(t.Context(), traces)
+		if err := tsp.ConsumeTraces(t.Context(), traces); err != nil {
+			t.Fatal(err)
+		}
 	})
 }
 
 func FuzzConsumeLogs(f *testing.F) {
+	f.Add([]byte(`{"resourceLogs":[]}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		ju := &plog.JSONUnmarshaler{}
 		logs, err := ju.UnmarshalLogs(data)
@@ -45,6 +49,8 @@ func FuzzConsumeLogs(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = lp.ConsumeLogs(t.Context(), logs)
+		if err := lp.ConsumeLogs(t.Context(), logs); err != nil {
+			t.Fatal(err)
+		}
 	})
 }

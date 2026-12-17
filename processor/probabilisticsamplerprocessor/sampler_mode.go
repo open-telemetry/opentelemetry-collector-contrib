@@ -343,6 +343,7 @@ func randomnessFromBytes(b []byte, hashSeed uint32) sampling.Randomness {
 	// - OTel samplers make the same probabilistic decision with this r-value,
 	// - only 14 out of 56 bits are used in the sampling decision,
 	// - there are only 32 actual random bits.
+	//nolint:errcheck // The three bit fields together fit within 56 bits.
 	rnd, _ := sampling.UnsignedToRandomness(rnd56)
 	return rnd
 }
@@ -410,8 +411,7 @@ func makeSampler(cfg *Config, isLogs bool) dataSampler {
 
 	switch mode {
 	case Equalizing:
-		// The error case below is ignored, we have rounded the probability so
-		// that it is in-range
+		//nolint:errcheck // Validation rejects NaN and the ratio above is clamped to the supported range.
 		threshold, _ := sampling.ProbabilityToThresholdWithPrecision(ratio, cfg.SamplingPrecision)
 
 		return &equalizingSampler{
@@ -444,6 +444,7 @@ func makeSampler(cfg *Config, isLogs bool) dataSampler {
 		reject := numHashBuckets - scaledSamplerate
 		reject56 := uint64(reject) << 42
 
+		//nolint:errcheck // The nonzero sampling rate keeps reject below numHashBuckets, so reject56 fits in 56 bits.
 		threshold, _ := sampling.UnsignedToThreshold(reject56)
 
 		return &hashingSampler{
