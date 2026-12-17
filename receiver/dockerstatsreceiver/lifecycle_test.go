@@ -35,6 +35,7 @@ func TestLifecycle(t *testing.T) {
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig().(*Config)
 	cfg.Config.Endpoint = mockDockerEngine.URL
+	cfg.Config.DockerAPIVersion = defaultDockerAPIVersion
 
 	for range 2 {
 		rcvr, err := factory.CreateMetrics(t.Context(), receivertest.NewNopSettings(metadata.Type), cfg, consumertest.NewNop())

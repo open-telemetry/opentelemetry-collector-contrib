@@ -95,6 +95,9 @@ func createTracesExporter(ctx context.Context, params exporter.Settings, cfg com
 	if err != nil {
 		return nil, fmt.Errorf("cannot configure loadbalancing traces exporter: %w", err)
 	}
+	if c.BackOffConfig.Enabled && (exp.routingKey == traceIDRouting || exp.routingKey == randomnessRouting) {
+		return newTraceRetryExporter(ctx, params, c, exp)
+	}
 
 	options := []exporterhelper.Option{
 		exporterhelper.WithStart(exp.Start),

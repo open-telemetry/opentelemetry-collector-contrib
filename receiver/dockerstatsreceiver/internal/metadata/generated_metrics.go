@@ -1331,7 +1331,7 @@ type metricContainerCPUShares struct {
 func (m *metricContainerCPUShares) init() {
 	m.data.SetName("container.cpu.shares")
 	m.data.SetDescription("CPU shares set for the container.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{share}")
 	m.data.SetEmptyGauge()
 }
 
