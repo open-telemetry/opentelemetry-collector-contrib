@@ -142,9 +142,12 @@ func (r *Responder) composeBadDataResponse(response *stef_proto.STEFDataResponse
 	response.AckRecordId = badData.ToID
 
 	// First bad data range.
-	response.BadDataRecordIdRanges = response.BadDataRecordIdRanges[:1]
-	response.BadDataRecordIdRanges[0].FromId = badData.FromID
-	response.BadDataRecordIdRanges[0].ToId = badData.ToID
+	response.BadDataRecordIdRanges = append(
+		response.BadDataRecordIdRanges[:0], &stef_proto.STEFIDRange{
+			FromId: badData.FromID,
+			ToId:   badData.ToID,
+		},
+	)
 
 	// See if there is more bad data we can report all of it in the same response.
 	for {
