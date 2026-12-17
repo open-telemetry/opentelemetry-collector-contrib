@@ -332,7 +332,7 @@ metrics:
     stability: development
     description: Disk queue depth
     extended_documentation: Aggregate of MongoDB Metrics DISK_QUEUE_DEPTH
-    unit: "1"
+    unit: "{request}"
     attributes: []
     gauge:
       value_type: double

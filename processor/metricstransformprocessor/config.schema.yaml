@@ -71,6 +71,12 @@ properties:
                 description: Scale is a scalar to multiply the values with.
                 type: number
                 x-customType: float64
+              keep_labels:
+                description: KeepLabels configures whether to keep all labels during
+                  aggregation. Only valid when LabelSet is absent or null. When true,
+                  data points with identical label values are aggregated but all labels
+                  are preserved.
+                type: boolean
               label:
                 description: Label identifies the exact label to operate on.
                 type: string

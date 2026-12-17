@@ -40,11 +40,13 @@ type TelemetryBuilder struct {
 	KafkaReceiverPartitionClose              metric.Int64Counter
 	KafkaReceiverPartitionDataWait           metric.Float64Counter
 	KafkaReceiverPartitionInFlightRecords    metric.Int64UpDownCounter
+	KafkaReceiverPartitionPaused             metric.Int64ObservableGauge
 	KafkaReceiverPartitionStart              metric.Int64Counter
 	KafkaReceiverReadLatency                 metric.Float64Histogram
 	KafkaReceiverRecordProcessingDuration    metric.Float64Histogram
 	KafkaReceiverRecords                     metric.Int64Counter
 	KafkaReceiverRecordsDelay                metric.Float64Histogram
+	KafkaReceiverRecordsDropped              metric.Int64Counter
 	KafkaReceiverUnmarshalFailedLogRecords   metric.Int64Counter
 	KafkaReceiverUnmarshalFailedMetricPoints metric.Int64Counter
 	KafkaReceiverUnmarshalFailedProfiles     metric.Int64Counter
@@ -83,6 +85,21 @@ func (builder *TelemetryBuilder) RegisterKafkaReceiverOffsetLagCallback(cb metri
 		cb(ctx, &observerInt64{inst: builder.KafkaReceiverOffsetLag, obs: o})
 		return nil
 	}, builder.KafkaReceiverOffsetLag)
+	if err != nil {
+		return err
+	}
+	builder.mu.Lock()
+	defer builder.mu.Unlock()
+	builder.registrations = append(builder.registrations, reg)
+	return nil
+}
+
+// RegisterKafkaReceiverPartitionPausedCallback sets callback for observable KafkaReceiverPartitionPaused metric.
+func (builder *TelemetryBuilder) RegisterKafkaReceiverPartitionPausedCallback(cb metric.Int64Callback) error {
+	reg, err := builder.meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		cb(ctx, &observerInt64{inst: builder.KafkaReceiverPartitionPaused, obs: o})
+		return nil
+	}, builder.KafkaReceiverPartitionPaused)
 	if err != nil {
 		return err
 	}
@@ -199,6 +216,12 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
+	builder.KafkaReceiverPartitionPaused, err = builder.meter.Int64ObservableGauge(
+		"otelcol_kafka_receiver_partition_paused",
+		metric.WithDescription("Whether the partition is paused due to a processing error that left messages unmarked. 1 while paused, 0 otherwise. [Development]"),
+		metric.WithUnit("1"),
+	)
+	errs = errors.Join(errs, err)
 	builder.KafkaReceiverPartitionStart, err = builder.meter.Int64Counter(
 		"otelcol_kafka_receiver_partition_start",
 		metric.WithDescription("Number of started partitions [Development]"),
@@ -230,6 +253,12 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		metric.WithDescription("The time in seconds between producing and receiving a batch of records. [Development]"),
 		metric.WithUnit("s"),
 		metric.WithExplicitBucketBoundaries([]float64{0, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000}...),
+	)
+	errs = errors.Join(errs, err)
+	builder.KafkaReceiverRecordsDropped, err = builder.meter.Int64Counter(
+		"otelcol_kafka_receiver_records_dropped",
+		metric.WithDescription("Number of records skipped because message marking advanced the offset past a record the pipeline did not accept. [Development]"),
+		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.KafkaReceiverUnmarshalFailedLogRecords, err = builder.meter.Int64Counter(

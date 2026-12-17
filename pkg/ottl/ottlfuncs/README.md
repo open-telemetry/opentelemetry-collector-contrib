@@ -1142,6 +1142,10 @@ If `target` is not a string, nil, or is not valid xml, `GetXML` will return an e
 `x_path` is a string that specifies an [XPath](https://www.w3.org/TR/1999/REC-xpath-19991116/) expression that
 selects one or more elements. Currently, this converter only supports selecting elements.
 
+`GetXML` will return an error if the result is larger than 16 times the size of `target`.
+For a `target` smaller than 64 KiB, the limit is 1 MiB instead.
+This can only happen when many selected elements are nested inside each other.
+
 Examples:
 
 Get all elements at the root of the document with tag "a"
@@ -1820,19 +1824,23 @@ Examples:
 
 ### ParseJSON
 
-`ParseJSON(target)`
+`ParseJSON(target, Optional[parse_ints])`
 
 The `ParseJSON` Converter returns a `pcommon.Map` or `pcommon.Slice` struct that is a result of parsing the target string as JSON
 
 `target` is a Getter that returns a string. This string should be in json format.
 If `target` is not a string, nil, or cannot be parsed as JSON, `ParseJSON` will return an error.
 
+`parse_ints` is an optional boolean that defaults to `false`. When enabled, integer literals within the signed 64-bit range are
+preserved as `int64`. All the other numbers are converted to `float64`. Decimal and exponent forms such as `1.0` and `1e3` remain
+floats.
+
 Unmarshalling is done using [goccy/go-json](https://github.com/goccy/go-json).
 Each JSON type is converted into a `pdata.Value` using the following map:
 
 ```
 JSON boolean -> bool
-JSON number  -> float64
+JSON number  -> float64 if parse_ints is false, otherwise int64 for integer literals within int64 range and float64 otherwise
 JSON string  -> string
 JSON null    -> nil
 JSON arrays  -> pdata.SliceValue
@@ -1851,6 +1859,9 @@ Examples:
 
 
 - `ParseJSON(log.body)`
+
+
+- `ParseJSON(log.body, parse_ints=true)`
 
 ### ParseKeyValue
 

@@ -48,9 +48,9 @@ func WithConfigOptions(o ...agentcomponents.ConfigOption) Option {
 	}
 }
 
-func (f *factory) SourceProvider(set component.TelemetrySettings, configHostname string, timeout time.Duration) (source.Provider, error) {
+func (f *factory) SourceProvider(set component.TelemetrySettings, configHostname string, timeout time.Duration, detectors []string) (source.Provider, error) {
 	f.onceProvider.Do(func() {
-		f.sourceProvider, f.providerErr = hostmetadata.GetSourceProvider(set, configHostname, timeout)
+		f.sourceProvider, f.providerErr = hostmetadata.GetSourceProviderWithDetectors(set, configHostname, timeout, detectors)
 	})
 	return f.sourceProvider, f.providerErr
 }
@@ -91,6 +91,9 @@ func (*factory) createDefaultConfig() component.Config {
 			ServerConfig: serverConfig,
 			Path:         "/metadata",
 		},
+		HostnameDetection: datadogconfig.HostnameDetectionConfig{
+			Detectors: datadogconfig.DefaultHostnameDetectors(),
+		},
 	}
 }
 
@@ -100,7 +103,7 @@ func (f *factory) create(ctx context.Context, set extension.Settings, cfg compon
 		return nil, fmt.Errorf("invalid config type: %T", cfg)
 	}
 	// set timeout to 25 seconds to avoid default kube liveness probe of 10 seconds * 3 attempts
-	hostProvider, err := f.SourceProvider(set.TelemetrySettings, extensionConfig.Hostname, time.Second*25)
+	hostProvider, err := f.SourceProvider(set.TelemetrySettings, extensionConfig.Hostname, time.Second*25, extensionConfig.HostnameDetection.Detectors)
 	if err != nil {
 		return nil, err
 	}

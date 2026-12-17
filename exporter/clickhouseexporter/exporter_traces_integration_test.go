@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/proto"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
@@ -18,6 +19,7 @@ import (
 
 func testTracesExporter(t *testing.T, endpoint string) {
 	exporter := newTestTracesExporter(t, endpoint, false)
+	verifyTracesIndexType(t, exporter)
 	verifyExportTraces(t, exporter, false)
 }
 
@@ -27,6 +29,37 @@ func testTracesExporterSchemaFeatures(t *testing.T, endpoint string) {
 	}
 	exporter := newTestTracesExporter(t, endpoint, true, overrideTracesTableName)
 	verifyExportTraces(t, exporter, true)
+}
+
+// verifyTracesIndexType checks that the version-gated index set was created on the server:
+// text indexes on ClickHouse 26.2+, bloom_filter indexes on older versions, and the
+// text_index_dictionary_block_size table setting on 26.6+.
+func verifyTracesIndexType(t *testing.T, exporter *tracesExporter) {
+	sv, err := exporter.db.ServerVersion()
+	require.NoError(t, err)
+
+	expectedType := "bloom_filter"
+	if proto.CheckMinVersion(versionFullTextSearch, sv.Version) {
+		expectedType = "text"
+	}
+
+	var actualType string
+	row := exporter.db.QueryRow(t.Context(),
+		"SELECT type FROM system.data_skipping_indices WHERE database = ? AND table = ? AND name = 'idx_trace_id'",
+		exporter.cfg.database(), exporter.cfg.TracesTableName)
+	require.NoError(t, row.Scan(&actualType))
+	require.Equal(t, expectedType, actualType, "server version %s", sv.Version)
+
+	var createTableQuery string
+	row = exporter.db.QueryRow(t.Context(),
+		"SELECT create_table_query FROM system.tables WHERE database = ? AND name = ?",
+		exporter.cfg.database(), exporter.cfg.TracesTableName)
+	require.NoError(t, row.Scan(&createTableQuery))
+	if proto.CheckMinVersion(versionTextIndexDictionaryBlockSize, sv.Version) {
+		require.Contains(t, createTableQuery, "text_index_dictionary_block_size = 8192", "server version %s", sv.Version)
+	} else {
+		require.NotContains(t, createTableQuery, "text_index_dictionary_block_size", "server version %s", sv.Version)
+	}
 }
 
 func newTestTracesExporter(t *testing.T, dsn string, testSchemaFeatures bool, fns ...func(*Config)) *tracesExporter {
