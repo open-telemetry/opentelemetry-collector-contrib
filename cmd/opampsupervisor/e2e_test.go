@@ -2771,115 +2771,109 @@ func TestSupervisorWritesAgentFilesToStorageDir(t *testing.T) {
 }
 
 func TestSupervisorStopsAgentProcessWithEmptyConfigMap(t *testing.T) {
-	agentCfgChan := make(chan string, 1)
-	var healthReport atomic.Value
-	var remoteConfigStatus atomic.Value
-	server := newOpAMPServer(
-		t,
-		defaultConnectingHandler,
-		types.ConnectionCallbacks{
-			OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
-				if message.EffectiveConfig != nil {
-					config := message.EffectiveConfig.ConfigMap.ConfigMap[""]
-					if config != nil {
-						select {
-						case agentCfgChan <- string(config.Body):
-						default:
+	for _, mode := range getTestModes() {
+		t.Run(mode.name, func(t *testing.T) {
+			const healthURL = "http://localhost:13133"
+			var effectiveConfig atomic.Pointer[protobufs.AgentConfigObject]
+			var healthReport atomic.Pointer[protobufs.ComponentHealth]
+			var remoteConfigStatus atomic.Pointer[protobufs.RemoteConfigStatus]
+			server := newOpAMPServer(
+				t,
+				defaultConnectingHandler,
+				types.ConnectionCallbacks{
+					OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+						if cfg := message.GetEffectiveConfig().GetConfigMap().GetConfigMap()[""]; cfg != nil {
+							effectiveConfig.Store(cfg)
 						}
-					}
-				}
-				if message.Health != nil {
-					healthReport.Store(message.Health)
-				}
-				if message.RemoteConfigStatus != nil {
-					remoteConfigStatus.Store(message.RemoteConfigStatus)
-				}
-				return &protobufs.ServerToAgent{}
-			},
-		},
-	)
-
-	s, _ := newSupervisor(t, "healthcheck_port", map[string]string{
-		"url": server.addr,
-	})
-
-	require.NoError(t, s.Start(t.Context()))
-	defer s.Shutdown()
-
-	waitForSupervisorConnection(server.supervisorConnected, true)
-
-	cfg, hash, _, _ := createSimplePipelineCollectorConf(t)
-
-	server.sendToSupervisor(&protobufs.ServerToAgent{
-		RemoteConfig: &protobufs.AgentRemoteConfig{
-			Config: &protobufs.AgentConfigMap{
-				ConfigMap: map[string]*protobufs.AgentConfigObject{
-					"": {Body: cfg.Bytes()},
+						if message.Health != nil {
+							healthReport.Store(message.Health)
+						}
+						if message.RemoteConfigStatus != nil {
+							remoteConfigStatus.Store(message.RemoteConfigStatus)
+						}
+						return &protobufs.ServerToAgent{}
+					},
 				},
-			},
-			ConfigHash: hash,
-		},
-	})
+			)
 
-	select {
-	case <-agentCfgChan:
-	case <-time.After(1 * time.Second):
-		require.FailNow(t, "timed out waitng for agent to report its initial config")
+			extraConfigData := map[string]string{"url": server.addr}
+			if mode.UseHUPConfigReload {
+				extraConfigData["use_hup_config_reload"] = "true"
+			}
+			s, supervisorConfig := newSupervisor(t, "healthcheck_port", extraConfigData)
+			require.Equal(t, mode.UseHUPConfigReload, supervisorConfig.Agent.UseHUPConfigReload)
+
+			require.NoError(t, s.Start(t.Context()))
+			defer s.Shutdown()
+
+			waitForSupervisorConnection(server.supervisorConnected, true)
+
+			cfg, hash, _, _ := createSimplePipelineCollectorConf(t)
+			server.sendToSupervisor(&protobufs.ServerToAgent{
+				RemoteConfig: &protobufs.AgentRemoteConfig{
+					Config: &protobufs.AgentConfigMap{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
+							"": {Body: cfg.Bytes()},
+						},
+					},
+					ConfigHash: hash,
+				},
+			})
+
+			require.EventuallyWithT(t, func(tt *assert.CollectT) {
+				report := effectiveConfig.Load()
+				// The Collector's OpAMP extension sets the content type on its report.
+				require.Equal(tt, "text/yaml", report.GetContentType())
+				conf, err := config.NewConfFromYAML(report.GetBody())
+				require.NoError(tt, err)
+				assert.True(tt, conf.IsSet("service::pipelines::logs"))
+				status := remoteConfigStatus.Load()
+				assert.Equal(tt, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED, status.GetStatus())
+				assert.Equal(tt, hash, status.GetLastRemoteConfigHash())
+			}, 15*time.Second, 100*time.Millisecond, "Collector never applied and reported the logs pipeline")
+
+			healthClient := &http.Client{Timeout: time.Second}
+			require.EventuallyWithT(t, func(tt *assert.CollectT) {
+				resp, err := healthClient.Get(healthURL)
+				require.NoError(tt, err)
+				assert.NoError(tt, resp.Body.Close())
+				assert.Equal(tt, http.StatusOK, resp.StatusCode)
+			}, 15*time.Second, 100*time.Millisecond, "Collector never became reachable")
+
+			emptyHash := sha256.Sum256(nil)
+			server.sendToSupervisor(&protobufs.ServerToAgent{
+				RemoteConfig: &protobufs.AgentRemoteConfig{
+					Config:     &protobufs.AgentConfigMap{},
+					ConfigHash: emptyHash[:],
+				},
+			})
+
+			require.EventuallyWithT(t, func(tt *assert.CollectT) {
+				body := effectiveConfig.Load().GetBody()
+				require.NotEmpty(tt, body)
+				conf, err := config.NewConfFromYAML(body)
+				require.NoError(tt, err)
+				assert.True(tt, conf.IsSet("extensions::opamp"))
+				assert.False(tt, conf.IsSet("service::pipelines::logs"), "effective config still contains the old logs pipeline")
+				status := remoteConfigStatus.Load()
+				assert.Equal(tt, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED, status.GetStatus())
+				assert.Equal(tt, emptyHash[:], status.GetLastRemoteConfigHash())
+				assert.True(tt, healthReport.Load().GetHealthy())
+			}, 10*time.Second, 100*time.Millisecond, "Supervisor never reported the merged config and applied status for the stopped Collector")
+
+			require.EventuallyWithT(t, func(tt *assert.CollectT) {
+				resp, err := healthClient.Get(healthURL)
+				if resp != nil {
+					assert.NoError(tt, resp.Body.Close())
+				}
+				if runtime.GOOS != "windows" {
+					assert.ErrorContains(tt, err, "connection refused")
+				} else {
+					assert.ErrorContains(tt, err, "No connection could be made")
+				}
+			}, 3*time.Second, 250*time.Millisecond, "Collector health endpoint remained reachable")
+		})
 	}
-
-	// Use health check endpoint to determine if the collector is actually running
-	require.Eventually(t, func() bool {
-		resp, err := http.DefaultClient.Get("http://localhost:13133")
-		if err != nil {
-			t.Logf("Failed agent healthcheck request: %s", err)
-			return false
-		}
-		require.NoError(t, resp.Body.Close())
-		if resp.StatusCode >= 300 || resp.StatusCode < 200 {
-			t.Logf("Got non-2xx status code: %d", resp.StatusCode)
-			return false
-		}
-		return true
-	}, 15*time.Second, 100*time.Millisecond)
-
-	// Send empty config
-	emptyHash := sha256.Sum256([]byte{})
-	server.sendToSupervisor(&protobufs.ServerToAgent{
-		RemoteConfig: &protobufs.AgentRemoteConfig{
-			Config: &protobufs.AgentConfigMap{
-				ConfigMap: map[string]*protobufs.AgentConfigObject{},
-			},
-			ConfigHash: emptyHash[:],
-		},
-	})
-
-	select {
-	case <-agentCfgChan:
-	case <-time.After(1 * time.Second):
-		require.FailNow(t, "timed out waitng for agent to report its noop config")
-	}
-
-	// Verify the collector is not running after 250 ms by checking the healthcheck endpoint
-	require.EventuallyWithT(t, func(tt *assert.CollectT) {
-		_, err := http.DefaultClient.Get("http://localhost:12345")
-		if runtime.GOOS != "windows" {
-			assert.ErrorContains(tt, err, "connection refused")
-		} else {
-			assert.ErrorContains(tt, err, "No connection could be made")
-		}
-	}, 3*time.Second, 250*time.Millisecond)
-
-	// Verify we have a healthy status (if it was ran with the empty config it would be healthy)
-	require.Eventually(t, func() bool {
-		health, ok := healthReport.Load().(*protobufs.ComponentHealth)
-		return ok && health.Healthy
-	}, 3*time.Second, 250*time.Millisecond)
-
-	// Verify the status is set to APPLIED (if it was ran with the empty config it would be APPLIED)
-	require.Eventually(t, func() bool {
-		status, ok := remoteConfigStatus.Load().(*protobufs.RemoteConfigStatus)
-		return ok && status.Status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED
-	}, 3*time.Second, 250*time.Millisecond)
 }
 
 type logEntry struct {

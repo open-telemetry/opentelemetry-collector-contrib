@@ -153,6 +153,11 @@ type Supervisor struct {
 	// are preserved when forwarding to the OpAMP server.
 	effectiveConfig *atomic.Value
 
+	// effectiveConfigMu serializes cache invalidation for empty configs and Collector reports.
+	effectiveConfigMu       sync.Mutex
+	agentConnected          bool
+	ignoreAgentConfigReport bool
+
 	// Last received remote config.
 	remoteConfig atomic.Pointer[protobufs.AgentRemoteConfig]
 	// Last known-good remote config.
@@ -891,19 +896,11 @@ func (s *Supervisor) startOpAMPServer() error {
 
 	s.telemetrySettings.Logger.Debug("Starting OpAMP server...")
 
-	connected := &atomic.Bool{}
-
 	err = s.opampServer.Start(flattenedSettings{
-		endpoint: fmt.Sprintf("localhost:%d", s.opampServerPort),
-		onConnecting: func(*http.Request) (bool, int) {
-			// Only allow one agent to be connected the this server at a time.
-			alreadyConnected := connected.Swap(true)
-			return !alreadyConnected, http.StatusConflict
-		},
-		onMessage: s.handleAgentOpAMPMessage,
-		onConnectionClose: func(serverTypes.Connection) {
-			connected.Store(false)
-		},
+		endpoint:          fmt.Sprintf("localhost:%d", s.opampServerPort),
+		onConnecting:      s.onAgentConnecting,
+		onMessage:         s.handleAgentOpAMPMessage,
+		onConnectionClose: s.onAgentConnectionClose,
 	}.toServerSettings())
 	if err != nil {
 		return err
@@ -912,6 +909,27 @@ func (s *Supervisor) startOpAMPServer() error {
 	s.telemetrySettings.Logger.Debug("OpAMP server started.")
 
 	return nil
+}
+
+func (s *Supervisor) onAgentConnecting(*http.Request) (bool, int) {
+	s.effectiveConfigMu.Lock()
+	defer s.effectiveConfigMu.Unlock()
+
+	if s.agentConnected {
+		return false, http.StatusConflict
+	}
+	s.agentConnected = true
+	cfgState, _ := s.cfgState.Load().(*configState)
+	s.ignoreAgentConfigReport = cfgState != nil && cfgState.configMapIsEmpty
+	return true, http.StatusOK
+}
+
+func (s *Supervisor) onAgentConnectionClose(serverTypes.Connection) {
+	s.effectiveConfigMu.Lock()
+	defer s.effectiveConfigMu.Unlock()
+
+	s.agentConnected = false
+	s.ignoreAgentConfigReport = false
 }
 
 func (s *Supervisor) handleAgentOpAMPMessage(conn serverTypes.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
@@ -931,19 +949,7 @@ func (s *Supervisor) handleAgentOpAMPMessage(conn serverTypes.Connection, messag
 	}
 
 	if message.EffectiveConfig != nil {
-		configMap := message.EffectiveConfig.GetConfigMap()
-		if configMap == nil || len(configMap.GetConfigMap()) == 0 {
-			s.telemetrySettings.Logger.Debug("Received effective config with empty config map, skipping")
-		} else {
-			span.AddEvent("Received effectiveConfig")
-			s.telemetrySettings.Logger.Debug("Received effective config from agent")
-			s.effectiveConfig.Store(message.EffectiveConfig)
-			err := s.opampClient.UpdateEffectiveConfig(ctx)
-			if err != nil {
-				span.SetStatus(codes.Error, fmt.Sprintf("Could not update effective config: %s", err.Error()))
-				s.telemetrySettings.Logger.Error("The OpAMP client failed to update the effective config", zap.Error(err))
-			}
-		}
+		s.reportAgentEffectiveConfig(ctx, message.EffectiveConfig)
 	}
 
 	// Proxy client capabilities to server
@@ -987,6 +993,30 @@ func (s *Supervisor) handleAgentOpAMPMessage(conn serverTypes.Connection, messag
 	}
 
 	return &protobufs.ServerToAgent{}
+}
+
+func (s *Supervisor) reportAgentEffectiveConfig(ctx context.Context, cfg *protobufs.EffectiveConfig) {
+	if len(cfg.GetConfigMap().GetConfigMap()) == 0 {
+		s.telemetrySettings.Logger.Debug("Received effective config with empty config map, skipping")
+		return
+	}
+
+	s.effectiveConfigMu.Lock()
+	defer s.effectiveConfigMu.Unlock()
+
+	if s.ignoreAgentConfigReport {
+		s.telemetrySettings.Logger.Debug("Ignoring effective config from the stopping agent")
+		return
+	}
+
+	span := trace.SpanFromContext(ctx)
+	span.AddEvent("Received effectiveConfig")
+	s.telemetrySettings.Logger.Debug("Received effective config from agent")
+	s.effectiveConfig.Store(cfg)
+	if err := s.opampClient.UpdateEffectiveConfig(ctx); err != nil {
+		span.SetStatus(codes.Error, fmt.Sprintf("Could not update effective config: %s", err.Error()))
+		s.telemetrySettings.Logger.Error("The OpAMP client failed to update the effective config", zap.Error(err))
+	}
 }
 
 func (s *Supervisor) forwardCustomMessagesToServerLoop() {
@@ -1774,14 +1804,22 @@ func (s *Supervisor) loadLastReceivedOwnTelemetryConfig() {
 	}
 }
 
-// getEffectiveConfig returns the effective config last reported by the
-// agent. It returns nil when the ReportsEffectiveConfig capability is disabled
-// or the agent has not reported its effective config yet.
+// getEffectiveConfig returns the Collector's last report, or the Supervisor's
+// merged config when the remote config map is empty.
 func (s *Supervisor) getEffectiveConfig() *protobufs.EffectiveConfig {
 	if !s.config.Capabilities.ReportsEffectiveConfig {
 		return nil
 	}
 
+	if cfg, _ := s.cfgState.Load().(*configState); cfg != nil && cfg.configMapIsEmpty {
+		return &protobufs.EffectiveConfig{
+			ConfigMap: &protobufs.AgentConfigMap{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
+					"": {Body: []byte(cfg.mergedConfig)},
+				},
+			},
+		}
+	}
 	cfg, _ := s.effectiveConfig.Load().(*protobufs.EffectiveConfig)
 	return cfg
 }
@@ -1965,7 +2003,15 @@ func (s *Supervisor) composeMergedConfig(incomingConfig *protobufs.AgentRemoteCo
 			}
 		}
 
-		// Only store after successful validation (or if validation is disabled/skipped)
+		// Only store after successful validation (or if validation is disabled/skipped).
+		if newConfigState.configMapIsEmpty {
+			s.effectiveConfigMu.Lock()
+			defer s.effectiveConfigMu.Unlock()
+			s.effectiveConfig.Store((*protobufs.EffectiveConfig)(nil))
+			// Keep ignoring reports on this connection until it closes, even
+			// if a non-empty remote config arrives first.
+			s.ignoreAgentConfigReport = s.agentConnected
+		}
 		s.cfgState.Store(newConfigState)
 		configChanged = true
 	}
@@ -2084,11 +2130,14 @@ func (s *Supervisor) handleRestartCommand() error {
 
 func (s *Supervisor) startAgent() (agentStartStatus, error) {
 	if s.cfgState.Load().(*configState).configMapIsEmpty {
-		// Don't start the agent if there is no config to run
+		if s.commander.IsRunning() {
+			// Defer reporting APPLIED if the empty config arrived during a reload.
+			return agentStarting, nil
+		}
+
 		s.telemetrySettings.Logger.Info("No config present, not starting agent.")
-		// need to manually trigger updating effective config
-		err := s.opampClient.UpdateEffectiveConfig(s.runCtx)
-		if err != nil {
+		// Also report on startup when an empty config was loaded from disk.
+		if err := s.opampClient.UpdateEffectiveConfig(s.runCtx); err != nil {
 			s.telemetrySettings.Logger.Error("The OpAMP client failed to update the effective config", zap.Error(err))
 		}
 		return agentNotStarting, nil
@@ -2700,8 +2749,7 @@ func (s *Supervisor) onMessage(ctx context.Context, msg *types.MessageData) {
 	// Update the agent config if any messages have touched the config
 	if configChanged {
 		span.AddEvent("Config changed")
-		err := s.opampClient.UpdateEffectiveConfig(ctx)
-		if err != nil {
+		if err := s.opampClient.UpdateEffectiveConfig(ctx); err != nil {
 			s.telemetrySettings.Logger.Error("The OpAMP client failed to update the effective config", zap.Error(err))
 		}
 

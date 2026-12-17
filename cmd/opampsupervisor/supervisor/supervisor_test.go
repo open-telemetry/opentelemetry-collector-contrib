@@ -2245,6 +2245,86 @@ service:
 	})
 }
 
+func TestSupervisorReportsMergedConfigOnEmptyRemoteConfig(t *testing.T) {
+	s := newComposeMergedConfigTestSupervisor(t, "", false)
+	s.agentConn = &atomic.Value{}
+	s.persistentState.configPath = filepath.Join(s.config.Storage.Directory, "state.yaml")
+	s.config.Capabilities.ReportsEffectiveConfig = true
+
+	s.config.Agent.Executable = os.Args[0]
+	s.config.Agent.Env = map[string]string{supervisorRestartHelperEnv: "sleep"}
+	s.config.Agent.StopGracePeriod = 50 * time.Millisecond
+	cmdr, err := commander.NewCommander(zap.NewNop(), filepath.Join(s.config.Storage.Directory, agentLogFileName), s.config.Agent)
+	require.NoError(t, err)
+	s.commander = cmdr
+	require.NoError(t, cmdr.Start(t.Context()))
+	t.Cleanup(func() {
+		assert.NoError(t, cmdr.Stop(t.Context()))
+	})
+
+	var reported *protobufs.EffectiveConfig
+	var reportCount int
+	s.opampClient = &mockOpAMPClient{
+		setRemoteConfigStatusFunc: func(*protobufs.RemoteConfigStatus) error { return nil },
+		updateEffectiveConfigFunc: func(context.Context) error {
+			reported = s.getEffectiveConfig()
+			reportCount++
+			return nil
+		},
+	}
+
+	newAgentReport := func(body string) *protobufs.AgentToServer {
+		return &protobufs.AgentToServer{
+			EffectiveConfig: &protobufs.EffectiveConfig{
+				ConfigMap: &protobufs.AgentConfigMap{
+					ConfigMap: map[string]*protobufs.AgentConfigObject{"": {Body: []byte(body)}},
+				},
+			},
+		}
+	}
+	oldConn := &mockConn{}
+	accepted, _ := s.onAgentConnecting(nil)
+	require.True(t, accepted)
+	oldReport := newAgentReport("previous Collector config")
+	s.handleAgentOpAMPMessage(oldConn, oldReport)
+	require.Same(t, oldReport.EffectiveConfig, reported)
+
+	s.onMessage(t.Context(), &types.MessageData{
+		RemoteConfig: &protobufs.AgentRemoteConfig{Config: &protobufs.AgentConfigMap{}},
+	})
+	state := s.cfgState.Load().(*configState)
+	require.True(t, state.configMapIsEmpty)
+	require.True(t, cmdr.IsRunning())
+	assert.Equal(t, 2, reportCount, "the merged config should be published while the Collector is still running")
+	assert.Equal(t, state.mergedConfig, string(reported.GetConfigMap().GetConfigMap()[""].GetBody()))
+
+	// The next config arrives before the old Collector's connection closes.
+	s.onMessage(t.Context(), &types.MessageData{
+		RemoteConfig: &protobufs.AgentRemoteConfig{
+			Config: &protobufs.AgentConfigMap{
+				ConfigMap: map[string]*protobufs.AgentConfigObject{
+					"": {Body: []byte("receivers:\n  nop: {}\n")},
+				},
+			},
+		},
+	})
+	state = s.cfgState.Load().(*configState)
+	require.False(t, state.configMapIsEmpty)
+	reportsBeforeLateMessage := reportCount
+	s.handleAgentOpAMPMessage(oldConn, oldReport)
+	assert.Equal(t, reportsBeforeLateMessage, reportCount)
+	assert.Nil(t, s.getEffectiveConfig())
+	assert.Nil(t, reported)
+
+	s.onAgentConnectionClose(oldConn)
+	accepted, _ = s.onAgentConnecting(nil)
+	require.True(t, accepted)
+	newReport := newAgentReport("new Collector config")
+	s.handleAgentOpAMPMessage(&mockConn{}, newReport)
+	assert.Equal(t, reportsBeforeLateMessage+1, reportCount)
+	assert.Same(t, newReport.EffectiveConfig, reported)
+}
+
 func Test_handleAgentOpAMPMessage(t *testing.T) {
 	t.Run("CustomMessage - Custom message from agent is forwarded to server", func(t *testing.T) {
 		customMessage := &protobufs.CustomMessage{
@@ -3874,6 +3954,7 @@ func newComposeMergedConfigTestSupervisor(t *testing.T, executablePath string, v
 		hasNewConfig:                   make(chan struct{}, 1),
 		agentConfigOwnTelemetrySection: &atomic.Value{},
 		cfgState:                       &atomic.Value{},
+		effectiveConfig:                &atomic.Value{},
 		runCtx:                         t.Context(),
 	}
 	agentDesc := &atomic.Value{}
