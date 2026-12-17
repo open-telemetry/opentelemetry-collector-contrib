@@ -1,0 +1,11 @@
+change_type: enhancement
+
+component: receiver/mysql
+
+note: Add the `db.server.top_procedure`, `db.server.procedure_definition` and `db.server.procedure_statement` log events, which report per-routine performance, the obfuscated routine body and the sampled statements run inside a routine for stored procedures and functions.
+
+issues: [53405]
+
+subtext: All three events are disabled by default.
+
+change_logs: [user]
