@@ -199,9 +199,6 @@ linters:
         path: ^config/xconfigunit/
       - linters:
           - errcheck
-        path: ^connector/countconnector/
-      - linters:
-          - errcheck
         path: ^connector/signaltometricsconnector/
       - linters:
           - errcheck
