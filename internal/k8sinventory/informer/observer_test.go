@@ -447,6 +447,59 @@ func TestWatchModeModifiedEvent(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond, "expected Modified event")
 }
 
+// startResyncWatch starts a watch observer on a single unchanged pod and returns a
+// func reporting how many MODIFIED events it has received so far.
+func startResyncWatch(t *testing.T, resyncPeriod time.Duration) func() int {
+	t.Helper()
+	client, _ := newFakeClient(t, makePod("pod1"))
+	reg := NewFactoryRegistry(client, resyncPeriod)
+	t.Cleanup(reg.Shutdown)
+
+	var modified atomic.Int32
+	obs, err := NewWatch(reg, WatchConfig{
+		Config:              k8sinventory.Config{Gvr: podsGVR},
+		CacheSyncTimeout:    5 * time.Second,
+		IncludeInitialState: false,
+	}, zap.NewNop(), func(ev *apiWatch.Event) {
+		if ev.Type != apiWatch.Modified {
+			return
+		}
+		u, ok := ev.Object.(*unstructured.Unstructured)
+		if assert.True(t, ok) {
+			assert.Equal(t, "pod1", u.GetName())
+			assert.Equal(t, "1", u.GetResourceVersion())
+		}
+		modified.Add(1)
+	})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	stopCh, err := obs.Start(t.Context(), &wg)
+	require.NoError(t, err)
+	t.Cleanup(func() { close(stopCh); wg.Wait() })
+
+	return func() int { return int(modified.Load()) }
+}
+
+func TestWatchModeResyncReemitsUnchangedObjects(t *testing.T) {
+	t.Parallel()
+	modified := startResyncWatch(t, time.Second)
+
+	// The pod is never changed, so every MODIFIED event comes from a resync.
+	require.Eventually(t, func() bool {
+		return modified() >= 2
+	}, 10*time.Second, 50*time.Millisecond, "expected the unchanged pod to be re-emitted on every resync")
+}
+
+func TestWatchModeNoResyncByDefault(t *testing.T) {
+	t.Parallel()
+	modified := startResyncWatch(t, 0)
+
+	assert.Never(t, func() bool {
+		return modified() > 0
+	}, 2*time.Second, 50*time.Millisecond, "expected no MODIFIED events without a resync period")
+}
+
 func TestWatchModeDeletedEvent(t *testing.T) {
 	t.Parallel()
 	pod := makePod("pod1")
