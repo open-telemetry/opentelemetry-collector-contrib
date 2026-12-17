@@ -96,6 +96,20 @@ func TestGetStatsDetails(t *testing.T) {
 		require.EqualError(t, err, "non 200 code returned 401")
 	})
 
+	t.Run("Null response", func(t *testing.T) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, err := w.Write([]byte("null"))
+			assert.NoError(t, err)
+		}))
+		defer ts.Close()
+
+		tc := createTestClient(t, ts.URL)
+
+		stats, err := tc.GetStats(t.Context())
+		require.Nil(t, stats)
+		require.EqualError(t, err, "empty stats response")
+	})
+
 	t.Run("Successful call", func(t *testing.T) {
 		data := loadAPIResponseData(t, statsAPIResponseFile)
 

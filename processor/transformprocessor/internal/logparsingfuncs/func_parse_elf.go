@@ -10,29 +10,42 @@ import (
 	"strings"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
-	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottllog"
 )
 
+// defaultELFMaxFields is the default cap on the number of field names a single
+// #Fields directive may declare.
+const defaultELFMaxFields = 1024
+
+// maxELFFieldNameLength is the maximum length, in bytes, of a single field name
+// in a #Fields directive. Each name becomes a key in every entry map, so a long
+// name is repeated once per data line when the result is serialized.
+const maxELFFieldNameLength = 256
+
 type parseELFArguments struct {
-	Target ottl.StringGetter[*ottllog.TransformContext]
+	Target    ottl.StringGetter[*ottllog.TransformContext]
+	MaxFields ottl.Optional[int64]
 }
 
 func NewParseELFFactory() ottl.Factory[*ottllog.TransformContext] {
 	return ottl.NewFactory("ParseELF", &parseELFArguments{}, createParseELFFunction)
 }
 
-func createParseELFFunction(fCtx ottl.FunctionContext, oArgs ottl.Arguments) (ottl.ExprFunc[*ottllog.TransformContext], error) {
+func createParseELFFunction(_ ottl.FunctionContext, oArgs ottl.Arguments) (ottl.ExprFunc[*ottllog.TransformContext], error) {
 	args, ok := oArgs.(*parseELFArguments)
 	if !ok {
 		return nil, errors.New("parseELFFactory args must be of type *parseELFArguments")
 	}
-	return parseELF(args.Target, fCtx.Set.Logger), nil
+	maxFields := args.MaxFields.GetOr(defaultELFMaxFields)
+	if maxFields < 1 {
+		return nil, fmt.Errorf("invalid max_fields %d: must be greater than 0", maxFields)
+	}
+	return parseELF(args.Target, int(maxFields)), nil
 }
 
-func parseELF(target ottl.StringGetter[*ottllog.TransformContext], logger *zap.Logger) ottl.ExprFunc[*ottllog.TransformContext] {
+func parseELF(target ottl.StringGetter[*ottllog.TransformContext], maxFields int) ottl.ExprFunc[*ottllog.TransformContext] {
 	return func(ctx context.Context, tCtx *ottllog.TransformContext) (any, error) {
 		source, err := target.Get(ctx, tCtx)
 		if err != nil {
@@ -41,7 +54,7 @@ func parseELF(target ottl.StringGetter[*ottllog.TransformContext], logger *zap.L
 		if source == "" {
 			return nil, errors.New("cannot parse empty ELF message")
 		}
-		return parseELFMessage(source, logger)
+		return parseELFMessage(source, maxFields)
 	}
 }
 
@@ -84,7 +97,12 @@ func nextLine(s string, offset int) (line string, next int, ok bool) {
 //   - elf.entries    – slice of maps, one per data line, keyed by field name
 //
 // Multiple #Fields directives are supported; each applies to subsequent data lines.
-func parseELFMessage(input string, logger *zap.Logger) (pcommon.Map, error) {
+// A #Fields directive declaring more than maxFields names, or any name longer
+// than maxELFFieldNameLength bytes, is rejected. Each data
+// line must carry exactly one value per field: per the ELF spec, the producer is
+// responsible for writing "-" for missing values, so a line with too few or too
+// many values is a parse error.
+func parseELFMessage(input string, maxFields int) (pcommon.Map, error) {
 	result := pcommon.NewMap()
 	entriesSlice := result.PutEmptySlice("elf.entries")
 
@@ -119,6 +137,14 @@ func parseELFMessage(input string, logger *zap.Logger) (pcommon.Map, error) {
 				result.PutStr("elf.version", value)
 			case strings.EqualFold(key, "fields"):
 				currentFields = strings.Fields(value)
+				if len(currentFields) > maxFields {
+					return pcommon.Map{}, fmt.Errorf("invalid ELF: #Fields directive declares %d fields, exceeding the maximum of %d", len(currentFields), maxFields)
+				}
+				for i, name := range currentFields {
+					if len(name) > maxELFFieldNameLength {
+						return pcommon.Map{}, fmt.Errorf("invalid ELF: #Fields name at position %d is %d bytes, exceeding the maximum of %d", i, len(name), maxELFFieldNameLength)
+					}
+				}
 				lastFields = currentFields
 			case strings.EqualFold(key, "software"):
 				result.PutStr("elf.software", value)
@@ -143,25 +169,13 @@ func parseELFMessage(input string, logger *zap.Logger) (pcommon.Map, error) {
 		if err != nil {
 			return pcommon.Map{}, fmt.Errorf("invalid ELF: %w", err)
 		}
+		if len(values) != len(currentFields) {
+			return pcommon.Map{}, fmt.Errorf("invalid ELF: data line has %d values but #Fields declares %d fields", len(values), len(currentFields))
+		}
 		m := entriesSlice.AppendEmpty().SetEmptyMap()
 		m.EnsureCapacity(len(currentFields))
 		for i, field := range currentFields {
-			if i < len(values) {
-				m.PutStr(field, values[i])
-			} else {
-				logger.Warn("ELF data line has fewer values than fields; substituting '-'",
-					zap.String("field", field),
-					zap.Int("field_count", len(currentFields)),
-					zap.Int("value_count", len(values)),
-				)
-				m.PutStr(field, "-")
-			}
-		}
-		if len(values) > len(currentFields) {
-			logger.Warn("ELF data line has more values than fields; dropping extra values",
-				zap.Int("field_count", len(currentFields)),
-				zap.Int("value_count", len(values)),
-			)
+			m.PutStr(field, values[i])
 		}
 	}
 
