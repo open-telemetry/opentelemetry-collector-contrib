@@ -94,6 +94,7 @@ Due to a lack of specific standard or RFC for bearer token files, we parse the p
   - Empty lines are ignored
 * If a line begins with a Bash comment token (`#`) the entire line is treated as a comment and skipped in parsing
   - As a consequence of this, an opaque token of `#` is impossible to specify in a bearer token file
+* The file is reloaded when it changes. If the file is emptied while the collector is running, no tokens are accepted until tokens are added back to it
 
 ## Use as an OAuth2 token source
 
