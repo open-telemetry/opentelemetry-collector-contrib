@@ -54,7 +54,7 @@ This receiver tails and parses logs from files.
 | `max_log_size_behavior`               | `split`                              | Behavior when a log entry exceeds `max_log_size`. Options are `split` (default) which splits oversized entries into multiple log entries, or `truncate` which truncates the entry and drops the remainder.                                                       |
 | `max_concurrent_files`                | 1024                                 | The maximum number of log files from which logs will be read concurrently. If the number of files matched in the `include` pattern exceeds this number, then files will be processed in batches.                                                                |
 | `max_batches`                         | 0                                    | Only applicable when files must be batched in order to respect `max_concurrent_files`. This value limits the number of batches that will be processed during a single poll interval. A value of 0 indicates no limit.                                           |
-| `max_records_per_poll`                | 0                                    | Maximum content records read per file during one poll. Zero reads to EOF. A positive value lets backlogged files yield between polls; it does not guarantee delivery latency under downstream backpressure. Cannot be combined with `compression` or `delete_after_read`. |
+| `max_records_per_poll`                | 0                                    | Maximum content records read per file during one poll. Zero reads to EOF. A positive value lets backlogged files yield between polls; it does not guarantee delivery latency under downstream backpressure. Cannot be combined with `compression` or `delete_after_read`. On Windows, requires the `filelog.windows.keepFilesOpen` feature gate. |
 | `delete_after_read`                   | `false`                              | If `true`, each log file will be read and then immediately deleted. Requires that the `filelog.allowFileDeletion` feature gate is enabled. Must be `false` when `start_at` is set to `end`.                                                                     |
 | `acquire_fs_lock`                     | `false`                              | Whether to attempt to acquire a filesystem lock before reading a file (Unix only).                                                                                                                                                                              |
 | `file_cache_advise`                   | `false`                              | Hints the operating system to release cached file pages after they are read, helping reduce page cache usage for large sequential workloads.  (Linux only).                                                                                                                                                                              |
@@ -92,9 +92,17 @@ new files before existing backlogs reach EOF, but a lower limit can reduce backl
 throughput. It does not bypass downstream backpressure or guarantee delivery
 latency, and `max_batches` can still limit the files visited during a poll.
 
-On Unix, open handles for rotated or unlinked files are retained across polls
-until their backlogs are drained. This can increase open-handle and disk-space
-retention; unlinked tails cannot be recovered after a process restart.
+With a positive budget, files still discoverable at their original paths are
+closed between batches and resumed from checkpoints. Open handles for files
+rotated out of the selected paths or unlinked are retained until their backlogs
+and pending partial or multiline records are drained. These retained handles can
+exceed `max_concurrent_files` and retain disk space; unlinked tails cannot be
+recovered after a process restart.
+
+On Windows, a positive budget requires the `filelog.windows.keepFilesOpen`
+feature gate. The default close-between-polls behavior cannot safely preserve
+unread rotated tails. Enabling this gate can affect applications that replace
+files while handles are open; see [Feature Gates](#feature-gates).
 
 ### Operators
 

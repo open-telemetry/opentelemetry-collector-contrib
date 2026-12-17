@@ -88,13 +88,14 @@ func (r *Reader) ReadToEnd(ctx context.Context) {
 }
 
 // ReadWithLimit reads at most maxRecords content records, or to EOF when the
-// limit is zero. It reports whether reading stopped at the record limit.
+// limit is zero. It reports whether another read is needed, including when a
+// partial record is waiting for its terminator or force-flush timeout.
 // Compressed files must be read without a limit because their checkpoints use
 // compressed offsets rather than record boundaries.
-func (r *Reader) ReadWithLimit(ctx context.Context, maxRecords int) (limited bool) {
+func (r *Reader) ReadWithLimit(ctx context.Context, maxRecords int) bool {
 	if r.acquireFSLock {
 		if !r.tryLockFile() {
-			return limited
+			return true
 		}
 		defer r.unlockFile()
 	}
@@ -106,7 +107,7 @@ func (r *Reader) ReadWithLimit(ctx context.Context, maxRecords int) (limited boo
 		startOffset, startRecordNum, startSkip := r.Offset, r.RecordNum, r.decompressedBytesToSkip
 		currentEOF, err := r.createGzipReader()
 		if err != nil {
-			return limited
+			return true
 		}
 		// Offset tracking in an uncompressed file is based on the length of emitted tokens, but in this case
 		// we need to set the offset to the end of the file. A gzip stream cannot be resumed mid-stream, so
@@ -128,7 +129,7 @@ func (r *Reader) ReadWithLimit(ctx context.Context, maxRecords int) (limited boo
 
 	if _, err := r.file.Seek(r.Offset, 0); err != nil {
 		r.set.Logger.Error("failed to seek", zap.Error(err))
-		return limited
+		return true
 	}
 
 	defer func() {
@@ -140,12 +141,13 @@ func (r *Reader) ReadWithLimit(ctx context.Context, maxRecords int) (limited boo
 	if r.headerReader != nil {
 		if r.readHeader(ctx) {
 			completed = ctx.Err() == nil
-			return limited
+			return !completed
 		}
 	}
 
-	completed, limited = r.readContents(ctx, maxRecords)
-	return limited
+	var pending bool
+	completed, pending = r.readContents(ctx, maxRecords)
+	return pending
 }
 
 // createGzipReader creates gzip reader and returns the file offset
@@ -253,8 +255,15 @@ func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
 }
 
 // readContents emits through EOF or the record limit. It reports whether reading
-// completed without cancellation and whether it stopped at the limit.
-func (r *Reader) readContents(ctx context.Context, maxRecords int) (completed, limited bool) {
+// completed without cancellation and whether another read is needed.
+func (r *Reader) readContents(ctx context.Context, maxRecords int) (completed, pending bool) {
+	checkpointSkipping := r.TruncateSkipping
+	defer func() {
+		if !completed {
+			r.TruncateSkipping = checkpointSkipping
+		}
+	}()
+
 	var buf []byte
 	if r.TokenLenState.MinimumLength <= r.initialBufferSize {
 		bufPtr := r.getBufPtrFromPool()
@@ -281,7 +290,7 @@ func (r *Reader) readContents(ctx context.Context, maxRecords int) (completed, l
 	for {
 		select {
 		case <-ctx.Done():
-			return false, false
+			return false, true
 		default:
 		}
 
@@ -294,17 +303,18 @@ func (r *Reader) readContents(ctx context.Context, maxRecords int) (completed, l
 
 			if numTokensBatched > 0 {
 				if !r.emitBatch(ctx, tokenBodies[:numTokensBatched], tokenOffsets) {
-					return false, false
+					return false, true
 				}
 				r.RecordNum += int64(numTokensBatched)
-				r.Offset = s.Pos()
 			}
+			// A scan may advance past discarded oversized content without emitting a token.
+			r.Offset = s.Pos()
 
 			if scanErr == nil && r.deleteAtEOF {
 				r.delete()
 			}
 
-			return true, false
+			return true, scanErr != nil || (r.TokenLenState.MinimumLength > 0 && !r.TruncateSkipping)
 		}
 
 		raw := s.Bytes()
@@ -322,6 +332,7 @@ func (r *Reader) readContents(ctx context.Context, maxRecords int) (completed, l
 		if err != nil {
 			r.set.Logger.Error("failed to decode token", zap.Error(err))
 			r.Offset = s.Pos() // move past the bad token or we may be stuck
+			checkpointSkipping = r.TruncateSkipping
 			continue
 		}
 		numTokensBatched++
@@ -330,13 +341,14 @@ func (r *Reader) readContents(ctx context.Context, maxRecords int) (completed, l
 		atLimit := maxRecords > 0 && numTokensRead >= maxRecords
 		if atLimit || (r.maxBatchSize > 0 && numTokensBatched >= r.maxBatchSize) {
 			if !r.emitBatch(ctx, tokenBodies[:numTokensBatched], tokenOffsets) {
-				return false, false
+				return false, true
 			}
 			// We can only advance the offset and record number if the batch was successfully emitted.
 			// If the context was cancelled during the emit, the batch may not have been consumed, so we don't want to checkpoint it.
 			r.RecordNum += int64(numTokensBatched)
 			numTokensBatched = 0
 			r.Offset, tokenOffsets[0] = s.Pos(), s.Pos()
+			checkpointSkipping = r.TruncateSkipping
 			if atLimit {
 				return true, true
 			}
@@ -416,6 +428,26 @@ func (r *Reader) Validate() bool {
 
 func (r *Reader) GetFileName() string {
 	return r.fileName
+}
+
+// IsOpenAtPath reports whether the original path still refers to this open file.
+func (r *Reader) IsOpenAtPath() bool {
+	if r.file == nil {
+		return false
+	}
+	openInfo, err := r.file.Stat()
+	if err != nil {
+		r.set.Logger.Debug("failed to stat retained file", zap.Error(err))
+		return false
+	}
+	pathInfo, err := os.Stat(r.fileName)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			r.set.Logger.Debug("failed to stat retained file path", zap.Error(err))
+		}
+		return false
+	}
+	return os.SameFile(openInfo, pathInfo)
 }
 
 func (m Metadata) GetFingerprint() *fingerprint.Fingerprint {

@@ -122,8 +122,12 @@ func (c Config) Build(set component.TelemetrySettings, emit emit.Callback, opts 
 	for _, opt := range opts {
 		opt(o)
 	}
+	keepFilesOpen := keepFilesOpenBetweenPolls()
 	if c.MaxRecordsPerPoll > 0 && o.noTracking {
 		return nil, errors.New("'max_records_per_poll' requires file tracking")
+	}
+	if c.MaxRecordsPerPoll > 0 && !keepFilesOpen {
+		return nil, errors.New("'max_records_per_poll' requires the 'filelog.windows.keepFilesOpen' feature gate on Windows")
 	}
 
 	enc, err := textutils.LookupEncoding(c.Encoding)
@@ -209,7 +213,7 @@ func (c Config) Build(set component.TelemetrySettings, emit emit.Callback, opts 
 		maxRecordsPerPoll:   c.MaxRecordsPerPoll,
 		telemetryBuilder:    telemetryBuilder,
 		noTracking:          o.noTracking,
-		keepFilesOpen:       keepFilesOpenBetweenPolls(),
+		keepFilesOpen:       keepFilesOpen,
 		pollsToArchive:      c.PollsToArchive,
 		onTruncate:          c.OnTruncate,
 		skipUnmodifiedFiles: c.SkipUnmodifiedFiles,
