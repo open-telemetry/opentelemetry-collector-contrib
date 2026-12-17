@@ -30,6 +30,9 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/libhoneyreceiver/internal/libhoneyevent"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/libhoneyreceiver/internal/metadata"
@@ -1426,5 +1429,53 @@ func TestReceiverDecompressionLimits(t *testing.T) {
 			assert.Equal(t, tt.expectedStatus, resp.Code)
 			assert.Contains(t, resp.Body.String(), tt.expectedErrMatch)
 		})
+	}
+}
+
+// TestLibhoneyReceiver_HandleEvent_QueryStringNotInDatasetOrLogs verifies that the query string of the
+// request is neither used as part of the dataset (and therefore service.name) nor written to the logs.
+func TestLibhoneyReceiver_HandleEvent_QueryStringNotInDatasetOrLogs(t *testing.T) {
+	const queryValue = "query-value"
+
+	cfg := createDefaultConfig().(*Config)
+	getOrInsertDefault(t, &cfg.HTTP)
+
+	core, observed := observer.New(zapcore.DebugLevel)
+	set := receivertest.NewNopSettings(metadata.Type)
+	set.Logger = zap.New(core)
+	recv, err := newLibhoneyReceiver(cfg, &set)
+	require.NoError(t, err)
+
+	sink := &consumertest.LogsSink{}
+	recv.registerLogConsumer(sink)
+
+	// A valid body: the dataset becomes service.name as the event has no service name.
+	req := httptest.NewRequest(http.MethodPost, "/batch/my%20dataset?param="+queryValue, strings.NewReader(`[{"data":{"body":"hello"}}]`))
+	req.Header.Set("Content-Type", "application/json")
+	resp := httptest.NewRecorder()
+	recv.handleEvent(resp, req)
+	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+
+	require.Len(t, sink.AllLogs(), 1)
+	serviceName, ok := sink.AllLogs()[0].ResourceLogs().At(0).Resource().Attributes().Get("service.name")
+	require.True(t, ok)
+	assert.Equal(t, "/my dataset", serviceName.Str())
+
+	// An invalid body: the error log must have the path without the query string.
+	req = httptest.NewRequest(http.MethodPost, "/batch/my%20dataset?param="+queryValue, strings.NewReader(`[`))
+	req.Header.Set("Content-Type", "application/json")
+	resp = httptest.NewRecorder()
+	recv.handleEvent(resp, req)
+	require.Equal(t, http.StatusBadRequest, resp.Code, resp.Body.String())
+
+	failed := observed.FilterMessage("Failed to decode events").All()
+	require.Len(t, failed, 1)
+	assert.Equal(t, "/batch/my%20dataset", failed[0].ContextMap()["endpoint"])
+
+	for _, entry := range observed.All() {
+		assert.NotContains(t, entry.Message, queryValue)
+		for _, value := range entry.ContextMap() {
+			assert.NotContains(t, fmt.Sprint(value), queryValue)
+		}
 	}
 }

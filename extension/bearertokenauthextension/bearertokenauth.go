@@ -166,7 +166,9 @@ func (b *bearerTokenAuth) updateAuthorizationValues() {
 	var validTokens []string
 	scanner := bufio.NewScanner(bytes.NewReader([]byte(tokenData)))
 	for scanner.Scan() {
-		line := scanner.Text()
+		// A UTF-8 byte order mark at the start of a line is ignored, as some
+		// editors and tools write one at the start of a file.
+		line := strings.TrimPrefix(scanner.Text(), "\ufeff")
 
 		// Split by whitespace (spaces, tabs, etc.)
 		// strings.Fields handles leading/trailing whitespace and multiple spaces automatically.

@@ -216,7 +216,7 @@ func (o *Obfuscator) ObfuscateAttribute(attributeValue, attributeKey, dbSystem s
 		if !obfuscator.ShouldProcessAttribute(attributeKey) {
 			continue
 		}
-		return obfuscator.ObfuscateAttribute(attributeValue, attributeKey)
+		return obfuscator.ObfuscateWithSystem(attributeValue, dbSystem)
 	}
 
 	return attributeValue, nil
