@@ -512,6 +512,18 @@ func Test_aggregateOnAttributeValues(t *testing.T) {
 	}
 }
 
+func Test_aggregateOnAttributeValues_Summary(t *testing.T) {
+	evaluate, err := AggregateOnAttributeValue(aggregateutil.Sum, "test", []string{"hello world"}, "test_new")
+	require.NoError(t, err)
+
+	metric := getTestSummaryMetric()
+	tCtx := ottlmetric.NewTransformContext(pmetric.NewResourceMetrics(), pmetric.NewScopeMetrics(), metric)
+	defer tCtx.Close()
+	_, err = evaluate(t.Context(), tCtx)
+	require.EqualError(t, err, "aggregate_on_attribute_value does not support aggregating Summary metrics")
+	require.Equal(t, getTestSummaryMetric(), metric)
+}
+
 func Test_createAggregateOnAttributeValueFunction(t *testing.T) {
 	// invalid input arguments
 	_, err := createAggregateOnAttributeValueFunction(ottl.FunctionContext{}, nil)

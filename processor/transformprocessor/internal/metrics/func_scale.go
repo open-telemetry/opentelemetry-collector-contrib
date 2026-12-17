@@ -74,6 +74,7 @@ func scaleExemplar(ex *pmetric.Exemplar, multiplier float64) {
 		ex.SetIntValue(int64(float64(ex.IntValue()) * multiplier))
 	case pmetric.ExemplarValueTypeDouble:
 		ex.SetDoubleValue(ex.DoubleValue() * multiplier)
+	case pmetric.ExemplarValueTypeEmpty:
 	}
 }
 
