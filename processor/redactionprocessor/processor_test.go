@@ -2983,7 +2983,7 @@ func TestDBObfuscationUsesDBSystemDialectForAttributes(t *testing.T) {
 		span.Attributes().PutStr("db.statement", s.statement)
 	}
 
-	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	processor, err := newRedaction(t.Context(), cfg, newTestTelemetrySettings(t))
 	require.NoError(t, err)
 
 	outTraces, err := processor.processTraces(t.Context(), inBatch)
