@@ -173,7 +173,9 @@ For example:
 > [!WARNING]
 > The `ExponentialHistogram` column must be added to existing metrics tables, and to the mapping set in `metrics_table_json_mapping` if one is used (see [Database and Table definition scripts](#database-and-table-definition-scripts)). Otherwise, the buckets are not stored, and only the count, sum, min and max rows are kept.
 
-The following functions estimate percentiles from the stored buckets. They follow the Prometheus [`histogram_quantile`](https://prometheus.io/docs/prometheus/latest/querying/functions/#histogram_quantile) function: data points with different scales are merged at the smallest scale, values are interpolated exponentially within a bucket and linearly within the zero bucket. `ExpHistoBuckets` merges the data points of each `Key` into one list of buckets, each with a `Lower` and `Upper` boundary and a `Count`. `ExpHistoPercentiles` estimates the given percentiles, from 0 to 100, for each `Key`, from the `ExponentialHistogram` and `MetricValue` columns of the `_count` rows. It returns `NaN` for a `Key` without values. As in Prometheus, when the data points observed `NaN` values, the percentiles are counted from the lowest bucket, and those that fall among the `NaN` values are `NaN`. Prometheus also counts from the lowest bucket when the sum is `NaN` because both `+Inf` and `-Inf` were observed. The `_count` row has no sum, so in that case a percentile that falls exactly on the lower boundary of the bucket of infinite values is `NaN` rather than the upper boundary of the bucket below.
+By default, ADX stores `null` instead of a `dynamic` value larger than 1 MiB. Depending on the size of the counts, a layout needs from about a hundred thousand to several hundred thousand buckets to reach that size, far above the default maximum of 160 buckets per side of the OpenTelemetry SDKs. The functions below skip data points without a layout, so their percentiles would only cover part of the data. To store such data points, raise the limit of the column to 32 MiB with its [encoding policy](https://learn.microsoft.com/kusto/management/alter-encoding-policy): `.alter column <Metrics-Table-Name>.ExponentialHistogram policy encoding type='BigObject32'`.
+
+The following functions estimate percentiles from the stored buckets. They follow the Prometheus [`histogram_quantile`](https://prometheus.io/docs/prometheus/latest/querying/functions/#histogram_quantile) function: data points with different scales are merged at the smallest scale, values are interpolated exponentially within a bucket and linearly within the zero bucket. `ExpHistoBuckets` merges the data points of each `Key` into one list of buckets, each with a `Lower` and `Upper` boundary and a `Count`. `ExpHistoPercentiles` estimates the given percentiles, from 0 to 100, for each `Key`, from the `ExponentialHistogram` and `MetricValue` columns of the `_count` rows. It returns `NaN` for a `Key` without values. As in Prometheus, when the data points observed `NaN` values, the percentiles are counted from the lowest bucket, and those that fall among the `NaN` values are `NaN`. Prometheus also counts from the lowest bucket when the sum is `NaN` because both `+Inf` and `-Inf` were observed. The `_count` row has no sum, so in that case these functions still count from the highest bucket at or above the median, and a percentile that falls exactly between two buckets gets the lower boundary of the upper bucket rather than the upper boundary of the lower bucket.
 
 ```kql
 .create-or-alter function with (folder = "ExponentialHistogram", docstring = "Merges the exponential histogram data points of each Key into one set of buckets")
@@ -183,7 +185,7 @@ ExpHistoBuckets(T:(Key:string, ExponentialHistogram:dynamic))
         | where isnotnull(ExponentialHistogram)
         | project Key, H = ExponentialHistogram, Scale = toint(ExponentialHistogram.scale), ZeroThreshold = todouble(ExponentialHistogram.zero_threshold);
     let PerKey = Points
-        | summarize TargetScale = min(Scale), MaxZeroThreshold = max(ZeroThreshold) by Key;
+        | summarize TargetScale = min(Scale), MaxZeroThreshold = max(ZeroThreshold), ZeroCount = sum(tolong(H.zero_count)) by Key;
     // One row per non-empty bucket of each data point, with its boundaries at the scale of the data point.
     let Buckets = PerKey
         | join kind=inner Points on Key
@@ -196,8 +198,9 @@ ExpHistoBuckets(T:(Key:string, ExponentialHistogram:dynamic))
         | where Count > 0
         | extend Index = Offset + I
         | extend LowExponent = Index * exp2(-Scale), HighExponent = (Index + 1) * exp2(-Scale)
-        | extend Low = iff(LowExponent == 1024, 1.7976931348623157e308, exp2(LowExponent)),
-                 High = iff(HighExponent == 1024, 1.7976931348623157e308, exp2(HighExponent));
+        | project Key, Scale, ZeroThreshold, TargetScale, MaxZeroThreshold, Sign, Index, Count,
+                  Low = iff(LowExponent == 1024, 1.7976931348623157e308, exp2(LowExponent)),
+                  High = iff(HighExponent == 1024, 1.7976931348623157e308, exp2(HighExponent));
     // Use the largest zero threshold. As Prometheus does, if it falls within a non-empty bucket of a data point with a
     // smaller threshold, widen it to the upper boundary of that bucket, and then of any other bucket it falls within.
     let FirstWidening = Buckets
@@ -208,12 +211,11 @@ ExpHistoBuckets(T:(Key:string, ExponentialHistogram:dynamic))
             FirstWidening
             | join kind=inner Buckets on Key
             | summarize Widened = max(iff(Low < Widened, High, Widened)) by Key) on Key
-        | project Key, MergedZeroThreshold = coalesce(Widened, MaxZeroThreshold, 0.0);
+        | project Key, MergedZeroThreshold = coalesce(Widened, MaxZeroThreshold, 0.0), ZeroCount;
     let Assigned = Threshold
         | join kind=inner Buckets on Key
         | extend InZeroBucket = High <= MergedZeroThreshold;
     let ZeroBucket = Threshold
-        | join kind=leftouter (Points | summarize ZeroCount = sum(tolong(H.zero_count)) by Key) on Key
         | join kind=leftouter (Assigned | where InZeroBucket | summarize Moved = sum(Count) by Key) on Key
         | project Key, Lower = -MergedZeroThreshold, Upper = MergedZeroThreshold, Count = coalesce(ZeroCount, long(0)) + coalesce(Moved, long(0))
         | where Count > 0;
@@ -233,11 +235,13 @@ ExpHistoBuckets(T:(Key:string, ExponentialHistogram:dynamic))
 .create-or-alter function with (folder = "ExponentialHistogram", docstring = "Estimates percentiles (0 to 100) of the exponential histogram data points of each Key, like Prometheus histogram_quantile")
 ExpHistoPercentiles(T:(Key:string, ExponentialHistogram:dynamic, MetricValue:real), Percentiles:dynamic)
 {
-    let Buckets = T | invoke ExpHistoBuckets();
+    // Both are used twice, so they are computed once.
+    let Buckets = materialize(T | invoke ExpHistoBuckets());
     // The count of a data point is larger than the count of its buckets when it observed NaN values.
+    let Counts = materialize(T | where isnotnull(ExponentialHistogram) | summarize PointCount = sum(MetricValue) by Key);
     let Totals = Buckets
         | summarize Total = sum(Count), HasNegative = countif(Upper < 0) > 0, HasPositive = countif(Lower > 0) > 0 by Key
-        | join kind=inner (T | where isnotnull(ExponentialHistogram) | summarize PointCount = sum(MetricValue) by Key) on Key
+        | join kind=inner Counts on Key
         | project Key, Total, HasNegative, HasPositive, HasNaN = PointCount > Total, PointCount = max_of(PointCount, todouble(Total));
     let Estimates = Totals
         | join kind=inner Buckets on Key
@@ -262,10 +266,8 @@ ExpHistoPercentiles(T:(Key:string, ExponentialHistogram:dynamic, MetricValue:rea
             Lower > 0, exp2(log2(Lower) + (log2(Upper) - log2(Lower)) * Fraction), // Positive bucket: exponential.
             -exp2(log2(-Upper) + (log2(-Lower) - log2(-Upper)) * (1 - Fraction))) // Negative bucket: exponential, mirrored.
         | project Key, Percentile, Value;
-    T
-    | where isnotnull(ExponentialHistogram)
-    | distinct Key
-    | extend Percentile = Percentiles
+    Counts
+    | project Key, Percentile = Percentiles
     | mv-expand Percentile to typeof(real)
     | join kind=leftouter Estimates on Key, Percentile
     // Like Prometheus: -Infinity below 0, +Infinity above 100, and NaN when there are no values.
@@ -273,14 +275,15 @@ ExpHistoPercentiles(T:(Key:string, ExponentialHistogram:dynamic, MetricValue:rea
 }
 ```
 
-For example, to get the 50th, 95th and 99th percentiles of each exponential histogram metric every 5 minutes:
+`ExpHistoPercentiles` keeps intermediate results in the [`materialize()`](https://learn.microsoft.com/kusto/query/materialize-function) cache, which is limited to 5 GB per node and shared by concurrent queries, so filter its input first, for example by time range. For example, to get the 50th, 95th and 99th percentiles of each exponential histogram metric every 5 minutes over the last day:
 
 ```kql
 OTELMetrics
-| where MetricType == 'ExponentialHistogram' and MetricName endswith '_count' and ExponentialHistogram.aggregation_temporality == 'Delta'
-| extend Key = strcat(MetricName, '|', bin(Timestamp, 5m))
+| where Timestamp > ago(1d) and MetricType == 'ExponentialHistogram' and MetricName endswith '_count' and ExponentialHistogram.aggregation_temporality == 'Delta'
+| extend Key = tostring(pack_array(MetricName, MetricUnit, bin(Timestamp, 5m)))
 | invoke ExpHistoPercentiles(dynamic([50, 95, 99]))
-| extend MetricName = tostring(split(Key, '|')[0]), Timestamp = todatetime(split(Key, '|')[1])
+| extend K = parse_json(Key)
+| project MetricName = tostring(K[0]), MetricUnit = tostring(K[1]), Timestamp = todatetime(K[2]), Percentile, Value
 ```
 
 To split the results by attributes, add them to `Key`, for example with `dynamic_to_json(MetricAttributes)`. Adding up data points this way is only correct for `Delta` temporality. With `Cumulative` temporality, each data point already includes all the earlier values of its series since `start_time_unix_nano`. To get the percentiles since the start of each series, pass only its latest data point:
@@ -288,8 +291,8 @@ To split the results by attributes, add them to `Key`, for example with `dynamic
 ```kql
 OTELMetrics
 | where MetricType == 'ExponentialHistogram' and MetricName endswith '_count' and ExponentialHistogram.aggregation_temporality == 'Cumulative'
-| summarize arg_max(Timestamp, ExponentialHistogram, MetricValue) by MetricName, Host, Attributes = dynamic_to_json(MetricAttributes), Resource = dynamic_to_json(ResourceAttributes)
-| extend Key = strcat(MetricName, '|', Host, '|', Attributes, '|', Resource)
+| summarize arg_max(Timestamp, ExponentialHistogram, MetricValue) by MetricName, MetricUnit, Host, Attributes = dynamic_to_json(MetricAttributes), Resource = dynamic_to_json(ResourceAttributes)
+| extend Key = tostring(pack_array(MetricName, MetricUnit, Host, Attributes, Resource))
 | invoke ExpHistoPercentiles(dynamic([50, 95, 99]))
 ```
 
