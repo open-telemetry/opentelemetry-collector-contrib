@@ -15,7 +15,7 @@ func TestConsumeProfiles(t *testing.T) {
 	srv := newMetadataServer(t)
 	cfg := defaultTestConfig()
 	require.NoError(t, cfg.Validate())
-	p, err := newProfilesProcessor(t.Context(), newTestSettings(t), cfg, consumertest.NewNop(), staticEndpoints(srv.URL))
+	p, err := newProfilesProcessor(t.Context(), newTestSettings(t), cfg, consumertest.NewNop(), staticEndpoints(srv.URL), withAllowTestMetadataURL())
 	require.NoError(t, err)
 
 	pd := pprofile.NewProfiles()
