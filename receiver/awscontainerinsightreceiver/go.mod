@@ -3,9 +3,9 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/receiver/awscon
 go 1.26.0
 
 require (
-	github.com/aws/aws-sdk-go-v2 v1.49.0
-	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.12
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.352.0
+	github.com/aws/aws-sdk-go-v2 v1.49.1
+	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.13
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.354.0
 	github.com/google/cadvisor v0.61.1
 	github.com/google/cadvisor/lib v0.61.1
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/awsutil v0.167.0
@@ -16,38 +16,38 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/kubelet v0.167.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/component v1.73.0
-	go.opentelemetry.io/collector/component/componenttest v0.167.0
-	go.opentelemetry.io/collector/config/confighttp v1.73.0
-	go.opentelemetry.io/collector/confmap v1.73.0
-	go.opentelemetry.io/collector/consumer v1.73.0
-	go.opentelemetry.io/collector/consumer/consumertest v0.167.0
-	go.opentelemetry.io/collector/featuregate v1.73.0
-	go.opentelemetry.io/collector/pdata v1.73.0
-	go.opentelemetry.io/collector/receiver v1.73.0
-	go.opentelemetry.io/collector/receiver/receivertest v0.167.0
+	go.opentelemetry.io/collector/component v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/config/confighttp v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/confmap v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/consumer v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/consumer/consumertest v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/pdata v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/receiver v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/receiver/receivertest v0.167.1-0.20261210221126-e13c5f55ef80
 	go.uber.org/goleak v1.3.0
 	go.uber.org/zap v1.28.0
-	k8s.io/api v0.37.3
-	k8s.io/apimachinery v0.37.3
-	k8s.io/client-go v0.37.3
+	k8s.io/api v0.37.4
+	k8s.io/apimachinery v0.37.4
+	k8s.io/client-go v0.37.4
 	k8s.io/klog/v2 v2.140.0
 )
 
 require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
-	github.com/aws/aws-sdk-go-v2/config v1.33.26 // indirect
-	github.com/aws/aws-sdk-go-v2/credentials v1.21.7 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.15 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.15 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.15 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.27 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.15 // indirect
-	github.com/aws/aws-sdk-go-v2/service/signin v1.14.3 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8 // indirect
-	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0 // indirect
-	github.com/aws/smithy-go v1.28.11 // indirect
+	github.com/aws/aws-sdk-go-v2/config v1.33.30 // indirect
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.11 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.16 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.16 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.16 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.28 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.16 // indirect
+	github.com/aws/aws-sdk-go-v2/service/signin v1.15.0 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sso v1.40.0 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.45.0 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sts v1.56.1 // indirect
+	github.com/aws/smithy-go v1.29.0 // indirect
 	github.com/blang/semver/v4 v4.0.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/containerd/containerd/api v1.10.0 // indirect
@@ -130,22 +130,22 @@ require (
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
-	go.opentelemetry.io/collector/client v1.73.0 // indirect
-	go.opentelemetry.io/collector/config/configauth v1.73.0 // indirect
-	go.opentelemetry.io/collector/config/configcompression v1.73.0 // indirect
-	go.opentelemetry.io/collector/config/configmiddleware v1.73.0 // indirect
-	go.opentelemetry.io/collector/config/confignet v1.73.0 // indirect
-	go.opentelemetry.io/collector/config/configopaque v1.73.0 // indirect
-	go.opentelemetry.io/collector/config/configoptional v1.73.0 // indirect
-	go.opentelemetry.io/collector/config/configtls v1.73.0 // indirect
-	go.opentelemetry.io/collector/consumer/consumererror v0.167.0 // indirect
-	go.opentelemetry.io/collector/consumer/xconsumer v0.167.0 // indirect
-	go.opentelemetry.io/collector/extension/extensionauth v1.73.0 // indirect
-	go.opentelemetry.io/collector/extension/extensionmiddleware v0.167.0 // indirect
-	go.opentelemetry.io/collector/internal/componentalias v0.167.0 // indirect
-	go.opentelemetry.io/collector/pdata/pprofile v0.167.0 // indirect
-	go.opentelemetry.io/collector/pipeline v1.73.0 // indirect
-	go.opentelemetry.io/collector/receiver/xreceiver v0.167.0 // indirect
+	go.opentelemetry.io/collector/client v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/config/configauth v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/config/configcompression v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/config/configmiddleware v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/config/confignet v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/config/configopaque v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/config/configoptional v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/config/configtls v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/consumer/consumererror v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/consumer/xconsumer v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/extension/extensionauth v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/extension/extensionmiddleware v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/internal/componentalias v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/pipeline v1.73.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/receiver/xreceiver v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect

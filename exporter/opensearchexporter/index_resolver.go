@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.uber.org/zap"
 )
 
 // indexResolver handles dynamic index name resolution for logs and traces
@@ -17,15 +18,17 @@ type indexResolver struct {
 	defaultPrefix      string
 	defaultDataset     string
 	defaultNamespace   string
+	logger             *zap.Logger
 }
 
 // newIndexResolver creates a new index resolver instance
-func newIndexResolver(defaultPrefix, defaultDataset, defaultNamespace string) *indexResolver {
+func newIndexResolver(defaultPrefix, defaultDataset, defaultNamespace string, logger *zap.Logger) *indexResolver {
 	return &indexResolver{
 		placeholderPattern: regexp.MustCompile(`%\{([^}]+)\}`),
 		defaultPrefix:      defaultPrefix,
 		defaultDataset:     defaultDataset,
 		defaultNamespace:   defaultNamespace,
+		logger:             logger,
 	}
 }
 
@@ -101,24 +104,50 @@ func (r *indexResolver) resolveIndexName(indexPattern, fallback string, itemAttr
 			itemAttributes[key] = v.AsString()
 		}
 	}
-	indexName := r.placeholderPattern.ReplaceAllStringFunc(indexPattern, func(match string) string {
-		key := r.placeholderPattern.FindStringSubmatch(match)[1]
-		if val, ok := itemAttributes[key]; ok && isSafeIndexSegment(val) {
-			return val
-		}
-		if val, ok := scopeAttributes[key]; ok && isSafeIndexSegment(val) {
-			return val
-		}
-		if val, ok := resourceAttributes[key]; ok && isSafeIndexSegment(val) {
-			return val
-		}
-		if fallback != "" {
-			return fallback
-		}
-		return "unknown"
-	})
+	var indexName strings.Builder
+	last := 0
+	for _, m := range r.placeholderPattern.FindAllStringSubmatchIndex(indexPattern, -1) {
+		indexName.WriteString(indexPattern[last:m[0]])
+		atStart := isIndexNameStart(indexName.String())
+		indexName.WriteString(r.resolvePlaceholder(indexPattern[m[2]:m[3]], fallback, atStart, itemAttributes, scopeAttributes, resourceAttributes))
+		last = m[1]
+	}
+	indexName.WriteString(indexPattern[last:])
 
-	return indexName + timeSuffix
+	return indexName.String() + timeSuffix
+}
+
+// resolvePlaceholder returns the first valid value for key from the item, scope and
+// resource attributes (in that precedence order), or the fallback if none is valid.
+// Each value that is present but invalid is logged at debug level.
+func (r *indexResolver) resolvePlaceholder(key, fallback string, atStart bool, itemAttrs, scopeAttrs, resourceAttrs map[string]string) string {
+	levels := [...]struct {
+		name  string
+		attrs map[string]string
+	}{{"item", itemAttrs}, {"scope", scopeAttrs}, {"resource", resourceAttrs}}
+	for _, level := range levels {
+		val, ok := level.attrs[key]
+		if !ok {
+			continue
+		}
+		if isValidIndexSegment(val, atStart) {
+			return val
+		}
+		if ce := r.logger.Check(zap.DebugLevel, "Skipping attribute value that is not a valid index name segment"); ce != nil {
+			ce.Write(zap.String("key", key), zap.String("value", val), zap.String("level", level.name))
+		}
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return "unknown"
+}
+
+// isIndexNameStart reports whether a value written after prefix begins the index
+// name OpenSearch validates. A leading `<` in the pattern makes the name a
+// date-math expression, whose evaluated name starts after the `<`.
+func isIndexNameStart(prefix string) bool {
+	return prefix == "" || prefix == "<"
 }
 
 // calculateTimeSuffix calculates the time suffix string for the given format and timestamp
@@ -129,16 +158,30 @@ func (*indexResolver) calculateTimeSuffix(timeFormat string, timestamp time.Time
 	return ""
 }
 
-// isSafeIndexSegment reports whether an attribute value can be substituted into
-// an index name. It rejects only values that would target a different index than
-// intended: empty values, a leading dot (system indices, e.g. `.kibana`), and any
-// `..` sequence. Values that are invalid to OpenSearch (uppercase, spaces,
-// forbidden characters) are left to OpenSearch to reject at index time so the
-// failure stays visible rather than silently rerouting to the fallback index.
-func isSafeIndexSegment(val string) bool {
-	return val != "" &&
-		!strings.HasPrefix(val, ".") &&
-		!strings.Contains(val, "..")
+const (
+	// maxIndexNameBytes is the OpenSearch limit on the UTF-8 length of an index name.
+	maxIndexNameBytes = 255
+	// invalidIndexSegmentChars are the characters OpenSearch forbids in index
+	// names, plus `{` and `}`, which delimit date-math expressions.
+	invalidIndexSegmentChars = "\\/*?\"<>| ,#:{}"
+	// invalidIndexStartChars are the characters an index name must not start with.
+	invalidIndexStartChars = "_-+"
+)
+
+// isValidIndexSegment reports whether val passes OpenSearch's index name rules,
+// plus `{`/`}`, which delimit date math. atStart reports whether val begins the
+// index name, where the leading-character rules also apply.
+func isValidIndexSegment(val string, atStart bool) bool {
+	if val == "" || len(val) > maxIndexNameBytes {
+		return false
+	}
+	if val != strings.ToLower(val) ||
+		strings.ContainsAny(val, invalidIndexSegmentChars) ||
+		strings.Contains(val, "..") ||
+		val[0] == '.' {
+		return false
+	}
+	return !atStart || !strings.ContainsRune(invalidIndexStartChars, rune(val[0]))
 }
 
 // convertGoTimeFormat converts a Java-style date format to Go's time format

@@ -22,6 +22,7 @@ See the [Getting Started](https://app.scalyr.com/help/getting-started) guide.
 ### Required Settings
 
 - `dataset_url` (no default): The URL of the DataSet API that ingests the data. Most likely https://app.scalyr.com.
+  The exporter refuses to follow a redirect from `https` to `http`, because that would send the `api_key` in clear text. Redirects that stay on `https` or start on `http` are followed, up to 10 requests per call. If the endpoint redirects, set `dataset_url` to the final `https` URL.
 - `api_key` (no default): The "Log Write" API Key required to use API. Instructions how to get [API key](https://app.scalyr.com/help/api-keys).
 
 If you do not want to specify `api_key` in the file, you can use the [builtin functionality](https://opentelemetry.io/docs/collector/configuration/#configuration-environment-variables) and use `api_key: ${env:DATASET_API_KEY}`.
@@ -55,7 +56,7 @@ Make sure to provide the appropriate server host value in the `serverHost` attri
   - `retry_max_interval` (default = 30s): Is the upper bound on backoff.
   - `retry_max_elapsed_time` (default = 300s): Is the maximum amount of time spent trying to send a buffer.
   - `retry_shutdown_timeout` (default = 30s): The maximum time for which it will try to send data to the DataSet during shutdown. This value should be shorter than container's grace period.
-  - `max_parallel_outgoing` (default = 100): The maximum number of parallel outgoing requests.
+  - `max_parallel_outgoing` (default = 4): The maximum number of parallel outgoing requests.
 - `logs`:
     - `export_resource_info_on_event` (default = false): Include LogRecord resource information (if available) on the DataSet event.
     - `export_resource_prefix` (default = 'resource.attributes.'): A prefix string for the resource, if `export_resource_info_on_event` is enabled.
@@ -69,7 +70,7 @@ Make sure to provide the appropriate server host value in the `serverHost` attri
     - `export_separator` (default = '.'): The separator to add between keys when flattening nested structures (maps, arrays).
     - `export_distinguishing_suffix` (default = '_'): A suffix string to resolve naming collisions when flattening.
 - `server_host`:
-  - `server_host` (default = ''): Specifies the server host to be used for the events.
+  - `server_host` (default = ''): Specifies the server host to be used for the events. Required when `use_hostname` is false.
   - `use_hostname` (default = true): Determines whether the `hostname` of the node should be used as the server host for the events. When set to `true`, the node's `hostname` is automatically used.
 - `retry_on_failure`: See [retry_on_failure](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md)
 - `sending_queue`: See [sending_queue](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md)
