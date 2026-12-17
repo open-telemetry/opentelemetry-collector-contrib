@@ -196,9 +196,6 @@ linters:
         path: ^cmd/telemetrygen/
       - linters:
           - errcheck
-        path: ^config/xconfigunit/
-      - linters:
-          - errcheck
         path: ^connector/countconnector/
       - linters:
           - errcheck
@@ -323,9 +320,6 @@ linters:
       - linters:
           - errcheck
         path: ^pkg/stanza/
-      - linters:
-          - errcheck
-        path: ^pkg/translator/azure/
       - linters:
           - errcheck
         path: ^pkg/translator/azurelogs/
