@@ -596,10 +596,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^internal/datadog/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^internal/kubelet/
         text: (ReadAll)
       - linters:
