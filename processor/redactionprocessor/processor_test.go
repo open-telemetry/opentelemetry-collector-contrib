@@ -2671,6 +2671,57 @@ func TestDBObfuscationUsesDBSystemNameForAttributes(t *testing.T) {
 	assert.Equal(t, "SELECT email FROM users WHERE email = ?", stmt.Str())
 }
 
+func TestDBObfuscationUsesDBSystemDialectForAttributes(t *testing.T) {
+	cfg := &Config{
+		AllowAllKeys: true,
+		DBSanitizer: db.DBSanitizerConfig{
+			SQLConfig: db.SQLConfig{
+				Enabled:    true,
+				Attributes: []string{"db.statement"},
+			},
+		},
+	}
+
+	spans := []struct {
+		dbSystem  string
+		statement string
+		expected  string
+	}{
+		{"postgresql", `SELECT "email" FROM users WHERE id = 42`, `SELECT "email" FROM users WHERE id = ?`},
+		{"mysql", `SELECT * FROM users WHERE email = "foo@example.com"`, "SELECT * FROM users WHERE email = ?"},
+		{"postgresql", `SELECT "email" FROM users WHERE id = 42`, `SELECT "email" FROM users WHERE id = ?`},
+		{"mariadb", `SELECT * FROM users WHERE email = "foo@example.com"`, "SELECT * FROM users WHERE email = ?"},
+		{"postgresql", `SELECT * FROM users WHERE username = 'bob\' AND password = 'secret'`, "SELECT * FROM users WHERE username = ? AND password = ?"},
+		{"mysql", `SELECT 1`, "SELECT ?"},
+		{"postgresql", `SELECT data #> '{a}' FROM t WHERE email = 'dave@example.com'`, "SELECT data #> ? FROM t WHERE email = ?"},
+	}
+
+	inBatch := ptrace.NewTraces()
+	ils := inBatch.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty()
+	for _, s := range spans {
+		span := ils.Spans().AppendEmpty()
+		span.SetName(s.statement)
+		span.SetKind(ptrace.SpanKindClient)
+		span.Attributes().PutStr("db.system", s.dbSystem)
+		span.Attributes().PutStr("db.statement", s.statement)
+	}
+
+	processor, err := newRedaction(t.Context(), cfg, zaptest.NewLogger(t))
+	require.NoError(t, err)
+
+	outTraces, err := processor.processTraces(t.Context(), inBatch)
+	require.NoError(t, err)
+
+	outSpans := outTraces.ResourceSpans().At(0).ScopeSpans().At(0).Spans()
+	for i, s := range spans {
+		assert.Equal(t, s.expected, outSpans.At(i).Name())
+
+		stmt, ok := outSpans.At(i).Attributes().Get("db.statement")
+		require.True(t, ok)
+		assert.Equal(t, s.expected, stmt.Str())
+	}
+}
+
 func TestDBObfuscationConcurrentProcessingUsesLocalDBSystem(t *testing.T) {
 	cfg := &Config{
 		AllowAllKeys: true,

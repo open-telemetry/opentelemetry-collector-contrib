@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
+	"go.opentelemetry.io/collector/featuregate"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
@@ -101,15 +102,27 @@ func TestConfigValidate(t *testing.T) {
 	invalidCfg.ResourceConstantLabels.Enabled = true //nolint:staticcheck // testing deprecated field rejection
 	require.ErrorContains(t, invalidCfg.Validate(), "enabled and exclude_service_attributes are not supported under resource_constant_labels")
 
-	cfg = createDefaultConfig().(*Config)
-	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{Included: []string{"*"}}
-	require.ErrorContains(t, cfg.Validate(), "resource_to_telemetry_conversion is disabled by the exporter.prometheus.DisableResourceToTelemetryConversion feature gate")
+	err := featuregate.GlobalRegistry().Set(metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate.ID(), false)
+	if err == nil {
+		t.Cleanup(func() {
+			require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate.ID(), true))
+		})
+	}
+	require.ErrorContains(t, err, "is stable, can not be disabled")
 
-	defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate, false)()
-	require.NoError(t, cfg.Validate())
+	for _, r2t := range []resourcetotelemetry.Config{
+		{Included: []string{"*"}},
+		{Excluded: []string{"service.name"}},
+		{Enabled: true},
+		{ExcludeServiceAttributes: true},
+	} {
+		cfg = createDefaultConfig().(*Config)
+		cfg.ResourceToTelemetrySettings = r2t
+		require.ErrorContains(t, cfg.Validate(), "resource_to_telemetry_conversion is disabled by the exporter.prometheus.DisableResourceToTelemetryConversion feature gate")
+	}
 
 	cfg.ResourceConstantLabels = resourcetotelemetry.Config{Included: []string{"foo"}}
-	require.ErrorContains(t, cfg.Validate(), "cannot configure both resource_to_telemetry_conversion and resource_constant_labels")
+	require.ErrorContains(t, cfg.Validate(), "resource_to_telemetry_conversion is disabled by the exporter.prometheus.DisableResourceToTelemetryConversion feature gate")
 
 	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{}
 	require.NoError(t, cfg.Validate())
