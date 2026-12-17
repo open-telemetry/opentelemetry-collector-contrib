@@ -1,6 +1,6 @@
 version: 1
 signal: metrics
-# With EmitV1K8sConventions enabled, the v1 sums take precedence for the migrated memory metrics.
+# With EmitV1K8sConventions enabled, the v1 sums take precedence for the migrated memory and filesystem metrics.
 resources/include:
     - attributes/include:
         k8s.namespace.name: default
@@ -10,6 +10,21 @@ resources/include:
         - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version/exists: true
           metrics/include:
+            - name: container.filesystem.available
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: container.filesystem.capacity
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: container.filesystem.usage
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
             - name: container.memory.available
               type: sum
               unit: By
@@ -38,6 +53,21 @@ resources/include:
         - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version/exists: true
           metrics/include:
+            - name: k8s.pod.filesystem.available
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.pod.filesystem.capacity
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.pod.filesystem.usage
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
             - name: k8s.pod.memory.available
               type: sum
               unit: By
@@ -64,6 +94,21 @@ resources/include:
         - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version/exists: true
           metrics/include:
+            - name: k8s.node.filesystem.available
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.node.filesystem.capacity
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.node.filesystem.usage
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
             - name: k8s.node.memory.available
               type: sum
               unit: By
