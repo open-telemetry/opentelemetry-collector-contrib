@@ -119,6 +119,7 @@ func (l *logsReceiver) startListening(ctx context.Context, host component.Host) 
 		host.GetExtensions(),
 		l.telemetrySettings,
 		http.HandlerFunc(l.handleRequest),
+		confighttp.WithDecoder("gzip", l.decodeGzipBody),
 	)
 	if err != nil {
 		return err
@@ -156,6 +157,40 @@ func (l *logsReceiver) startListening(ctx context.Context, host component.Host) 
 		}
 	})
 	return nil
+}
+
+func (l *logsReceiver) decodeGzipBody(body io.ReadCloser) (io.ReadCloser, error) {
+	var payload []byte
+	var readErr error
+	err := l.gzipLeaser.LeaseReader(func(reader xcompression.ResettableReader) error {
+		if err := reader.Reset(body); err != nil {
+			return err
+		}
+		defer func() { _ = reader.Close() }()
+		// Keep the lease inside the callback and apply the decompressed limit
+		// before buffering. The server has already limited the wire body.
+		payload, readErr = io.ReadAll(http.MaxBytesReader(nil, reader, l.cfg.MaxRequestBodySize))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Preserve the distinction between a header error (handled by confighttp)
+	// and a body read error (handled by handleRequest).
+	return io.NopCloser(&decodedGzipBody{Reader: bytes.NewReader(payload), err: readErr}), nil
+}
+
+type decodedGzipBody struct {
+	*bytes.Reader
+	err error
+}
+
+func (b *decodedGzipBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err == io.EOF && b.err != nil {
+		return n, b.err
+	}
+	return n, err
 }
 
 func (l *logsReceiver) handleRequest(rw http.ResponseWriter, req *http.Request) {

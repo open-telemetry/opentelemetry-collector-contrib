@@ -15,6 +15,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/plogtest"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/cloudflarereceiver/internal/metadata"
 )
 
@@ -846,28 +848,46 @@ func TestMaxRequestBodySizeGzip(t *testing.T) {
 
 func TestMalformedGzipDoesNotPoisonLeaser(t *testing.T) {
 	consumer := &consumertest.LogsSink{}
+	addr := testutil.GetAvailableLocalAddress(t)
 	r := newReceiver(t, &Config{
 		Logs: LogsConfig{
-			Endpoint:           "localhost:0",
+			Endpoint:           addr,
 			MaxRequestBodySize: 1024,
 			TimestampField:     "EdgeStartTimestamp",
 		},
 	}, consumer)
+	leaser := &countingGzipLeaser{ReadLeaser: r.gzipLeaser}
+	r.gzipLeaser = leaser
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, r.Shutdown(t.Context())) })
 
-	request := func(body []byte) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
+	request := func(body []byte) int {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+addr, bytes.NewReader(body))
+		require.NoError(t, err)
 		req.Header.Add("Content-Encoding", "gzip")
-		rec := httptest.NewRecorder()
-		r.handleRequest(rec, req)
-		return rec
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		return resp.StatusCode
 	}
 
-	require.Equal(t, http.StatusUnprocessableEntity, request([]byte("not a gzip stream")).Code)
+	require.Equal(t, http.StatusBadRequest, request([]byte("not a gzip stream")))
 	require.Equal(t, 0, consumer.LogRecordCount())
 
 	validPayload := `{"ClientIP":"127.0.0.1","EdgeStartTimestamp":"2023-03-03T05:29:05Z"}`
-	require.Equal(t, http.StatusOK, request([]byte(gzippedMessage(validPayload))).Code)
+	require.Equal(t, http.StatusOK, request([]byte(gzippedMessage(validPayload))))
 	require.Equal(t, 1, consumer.LogRecordCount())
+	require.Equal(t, int32(2), leaser.calls.Load())
+}
+
+type countingGzipLeaser struct {
+	xcompression.ReadLeaser
+	calls atomic.Int32
+}
+
+func (l *countingGzipLeaser) LeaseReader(fn func(xcompression.ResettableReader) error) error {
+	l.calls.Add(1)
+	return l.ReadLeaser.LeaseReader(fn)
 }
 
 // TestMaxRequestBodySizeServer sends requests through the real HTTP server.
@@ -905,6 +925,13 @@ func TestMaxRequestBodySizeServer(t *testing.T) {
 			expectedStatus:     http.StatusUnprocessableEntity,
 		},
 		{
+			name:               "gzip_wire_limit_prevents_header_read",
+			maxRequestBodySize: 8,
+			bodySize:           64,
+			gzip:               true,
+			expectedStatus:     http.StatusBadRequest,
+		},
+		{
 			name:               "gzip_decompressed_exceeds_limit",
 			maxRequestBodySize: 1024,
 			bodySize:           512 * 1024,
@@ -925,8 +952,12 @@ func TestMaxRequestBodySizeServer(t *testing.T) {
 
 			if tt.gzip {
 				body = []byte(gzippedMessage(string(body)))
-				require.Less(t, int64(len(body)), tt.maxRequestBodySize,
-					"compressed body must fit under the limit for this test to exercise decompression")
+				if tt.expectedStatus == http.StatusBadRequest {
+					require.Greater(t, int64(len(body)), tt.maxRequestBodySize)
+				} else {
+					require.Less(t, int64(len(body)), tt.maxRequestBodySize,
+						"compressed body must fit under the limit for this test to exercise decompression")
+				}
 			}
 
 			addr := testutil.GetAvailableLocalAddress(t)
