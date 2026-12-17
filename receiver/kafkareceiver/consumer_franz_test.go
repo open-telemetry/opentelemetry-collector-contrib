@@ -1759,14 +1759,6 @@ func TestOffsetLagMetricSuppressedDuringPartitionInactivity(t *testing.T) {
 	}
 }
 
-type metricAssertions struct {
-	*assert.CollectT
-}
-
-func (a metricAssertions) Error(args ...any) {
-	a.Errorf("%s", fmt.Sprint(args...))
-}
-
 // TestResumePartitionsAfterRebalance verifies that partitions paused due to
 // processing errors are resumed when they are reassigned after a rebalance.
 func TestResumePartitionsAfterRebalance(t *testing.T) {
@@ -1838,13 +1830,7 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 
 	// The worker sets the flag observed by the gauge after pausing client fetches.
-	wantPaused := metricdata.Gauge[int64]{DataPoints: pausedPoint(1)}
-	require.EventuallyWithT(t, func(ct *assert.CollectT) {
-		got, metricErr := tel.GetMetric("otelcol_kafka_receiver_partition_paused")
-		if assert.NoError(ct, metricErr) {
-			metricdatatest.AssertAggregationsEqual(metricAssertions{ct}, wantPaused, got.Data, metricdatatest.IgnoreTimestamp())
-		}
-	}, 5*time.Second, 10*time.Millisecond)
+	requireGaugeSamples(t, tel, "otelcol_kafka_receiver_partition_paused", "after pause", gaugeSample{Partition: 0, Value: 1})
 
 	// Switch to success mode and simulate a cooperative-sticky rebalance:
 	// the partition is lost (revoked) and then reassigned to the same consumer.
