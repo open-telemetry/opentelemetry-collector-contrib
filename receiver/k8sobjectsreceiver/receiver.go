@@ -415,6 +415,12 @@ func (kr *k8sobjectsreceiver) start(ctx context.Context, reg *informer.FactoryRe
 // startObjects starts an observer for each object and returns their errors in object order.
 // Up to cache_sync_parallelism objects start and wait for cache sync at the same time.
 // When starting one at a time, stopOnError stops at the first error.
+//
+// Running start concurrently is safe: each goroutine owns its *K8sObjectsConfig,
+// stopperChanList is guarded by kr.mu, the registry serializes informer creation,
+// SetTransform and factory start under its own lock, each observer has its own
+// checkpointer, and the dynamic client, consumer, obsreport, storage client and
+// kr.wg are safe for concurrent use.
 func (kr *k8sobjectsreceiver) startObjects(ctx context.Context, reg *informer.FactoryRegistry, objects []*K8sObjectsConfig, stopOnError bool) []error {
 	errs := make([]error, len(objects))
 	parallelism := kr.config.CacheSyncParallelism

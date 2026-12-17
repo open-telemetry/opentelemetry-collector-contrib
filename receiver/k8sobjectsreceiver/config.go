@@ -73,7 +73,8 @@ type Config struct {
 	// watch-mode resource is re-emitted as a MODIFIED event. 0 disables resync.
 	WatchSyncPeriod time.Duration `mapstructure:"watch_sync_period"`
 	// CacheSyncParallelism is how many objects start and wait for their informer cache to
-	// sync at the same time. 1 starts them one after another; 0 is treated as 1.
+	// sync at the same time. 1 starts them one after another. It only limits starts that wait
+	// for sync: with error_mode ignore or silent, syncs run in the background without a limit.
 	CacheSyncParallelism int `mapstructure:"cache_sync_parallelism"`
 
 	K8sLeaderElector *component.ID `mapstructure:"k8s_leader_elector"`
@@ -106,11 +107,8 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	if c.CacheSyncParallelism < 0 {
-		return errors.New("cache_sync_parallelism must not be negative")
-	}
-	if c.CacheSyncParallelism == 0 {
-		c.CacheSyncParallelism = 1
+	if c.CacheSyncParallelism < 1 {
+		return errors.New("cache_sync_parallelism must be at least 1")
 	}
 	if c.CacheSyncParallelism > 1 && !metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.IsEnabled() {
 		return fmt.Errorf("cache_sync_parallelism requires the %s feature gate", metadata.ReceiverK8sobjectsUseInformerObserverFeatureGate.ID())
