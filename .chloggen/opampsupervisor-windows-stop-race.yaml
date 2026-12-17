@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: cmd/opampsupervisor
+note: Fix a spurious error on Windows when stopping a Collector that exits just as the stop grace period expires.
+issues: [53085]
+subtext:
+change_logs: [user]

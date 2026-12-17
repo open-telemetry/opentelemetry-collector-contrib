@@ -3,7 +3,7 @@
 
 // Package csv provides a CSV file-based lookup source. It supports headered and
 // headerless files, returning a single column or the whole row as a map.
-package csv // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/csv"
+package csv // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/csv"
 
 import (
 	"bytes"
