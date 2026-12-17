@@ -133,7 +133,7 @@ func (r TracesUnmarshaler) UnmarshalTraces(buf []byte) (ptrace.Traces, error) {
 
 		urlObj, urlErr := url.Parse(azureTrace.URL)
 		if urlErr != nil {
-			r.Logger.Warn("Invalid URL", zap.Error(urlErr))
+			r.Logger.Warn("Invalid URL", zap.String("spanID", azureTrace.SpanID))
 		} else {
 			span.Attributes().PutStr("http.host", urlObj.Host)
 			span.Attributes().PutStr("http.path", urlObj.Path)
