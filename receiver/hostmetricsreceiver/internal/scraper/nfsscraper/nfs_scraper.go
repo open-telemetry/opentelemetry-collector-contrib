@@ -30,8 +30,8 @@ type nfsScraper struct {
 	config   *Config
 	mb       *metadata.MetricsBuilder
 
-	getNfsStats  func() (*nfsStats, error)
-	getNfsdStats func() (*nfsdStats, error)
+	getNfsStats  func(context.Context) (*nfsStats, error)
+	getNfsdStats func(context.Context) (*nfsdStats, error)
 
 	nfsStats  *nfsStats
 	nfsdStats *nfsdStats
@@ -52,19 +52,19 @@ func (s *nfsScraper) start(context.Context, component.Host) error {
 	return nil
 }
 
-func (s *nfsScraper) scrape(context.Context) (pmetric.Metrics, error) {
+func (s *nfsScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 	var err error
 	var errs scrapererror.ScrapeErrors
 	now := pcommon.NewTimestampFromTime(time.Now())
 
-	s.nfsStats, err = s.getNfsStats()
+	s.nfsStats, err = s.getNfsStats(ctx)
 	if err == nil {
 		s.recordNfsMetrics(now)
 	} else {
 		errs.AddPartial(nfsMetricsLen, err)
 	}
 
-	s.nfsdStats, err = s.getNfsdStats()
+	s.nfsdStats, err = s.getNfsdStats(ctx)
 	if err == nil {
 		s.recordNfsdMetrics(now)
 	} else {
