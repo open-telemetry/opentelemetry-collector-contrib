@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: endpointslice-workload
+  namespace: default
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: endpointslice-workload
+  template:
+    metadata:
+      labels:
+        app: endpointslice-workload
+    spec:
+      containers:
+        - name: workload
+          command:
+            - /otelcontribcol
+            - --config=/conf/config.yaml
+          image: "otelcontribcol:latest"
+          imagePullPolicy: Never
+          ports:
+            - name: metrics
+              containerPort: 8888
+              protocol: TCP
+            - name: health
+              containerPort: 13133
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 13133
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 8888
+          resources:
+            limits:
+              cpu: 128m
+              memory: 256Mi
+          volumeMounts:
+            - mountPath: /conf
+              name: workload-config
+      volumes:
+        - name: workload-config
+          configMap:
+            name: endpointslice-workload-config

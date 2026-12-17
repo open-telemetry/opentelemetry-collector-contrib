@@ -24,12 +24,32 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/ptracetest"
 )
 
+func TestEndpointSliceSharedPodServiceAttributes(t *testing.T) {
+	defaults := createDefaultConfig().(*Config).ResourceAttributes
+	for _, svc := range []struct{ name, uid string }{{"service-1", "uid-1"}, {"service-2", "uid-2"}} {
+		ep := endpointSliceEndpoint
+		details := *ep.Details.(*observer.K8sEndpointSlice)
+		details.Service.Name, details.Service.UID = svc.name, svc.uid
+		ep.Details = &details
+		env, err := ep.Env()
+		require.NoError(t, err)
+		consumer, err := newEnhancingConsumer(defaults, nil, env, ep, nil, nil, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, svc.name, consumer.attrs["k8s.service.name"])
+		assert.Equal(t, svc.uid, consumer.attrs["k8s.service.uid"])
+	}
+}
+
 func TestNewEnhancingConsumer(t *testing.T) {
 	podEnv, err := podEndpoint.Env()
 	require.NoError(t, err)
 	portEnv, err := portEndpoint.Env()
 	require.NoError(t, err)
 	cntrEnv, err := containerEndpoint.Env()
+	require.NoError(t, err)
+	esEnv, err := endpointSliceEndpoint.Env()
+	require.NoError(t, err)
+	esNoPodEnv, err := endpointSliceEndpointNoPod.Env()
 	require.NoError(t, err)
 
 	cfg := createDefaultConfig().(*Config)
@@ -110,6 +130,50 @@ func TestNewEnhancingConsumer(t *testing.T) {
 				attrs: map[string]string{
 					"container.name":       "otel-agent",
 					"container.image.name": "otelcol",
+				},
+			},
+		},
+		{
+			name: "k8s.endpointslice endpoint",
+			args: args{
+				resources:   cfg.ResourceAttributes,
+				env:         esEnv,
+				endpoint:    endpointSliceEndpoint,
+				nextLogs:    nil,
+				nextMetrics: &consumertest.MetricsSink{},
+				nextTraces:  nil,
+			},
+			want: &enhancingConsumer{
+				logs:    nil,
+				metrics: &consumertest.MetricsSink{},
+				traces:  nil,
+				attrs: map[string]string{
+					"k8s.namespace.name": "default",
+					"k8s.service.name":   "service-1",
+					"k8s.service.uid":    "uid-1",
+					"k8s.pod.name":       "pod-1",
+					"k8s.pod.uid":        "pod-uid-1",
+				},
+			},
+		},
+		{
+			name: "k8s.endpointslice endpoint without pod",
+			args: args{
+				resources:   cfg.ResourceAttributes,
+				env:         esNoPodEnv,
+				endpoint:    endpointSliceEndpointNoPod,
+				nextLogs:    nil,
+				nextMetrics: &consumertest.MetricsSink{},
+				nextTraces:  nil,
+			},
+			want: &enhancingConsumer{
+				logs:    nil,
+				metrics: &consumertest.MetricsSink{},
+				traces:  nil,
+				attrs: map[string]string{
+					"k8s.namespace.name": "default",
+					"k8s.service.name":   "service-1",
+					"k8s.service.uid":    "uid-1",
 				},
 			},
 		},

@@ -5,6 +5,7 @@ package k8sobserver
 
 import (
 	v1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -279,5 +280,60 @@ var (
 		node := node1V1.DeepCopy()
 		node.Labels["node-version"] = "2"
 		return node
+	}()
+)
+
+// newEndpointSlice is a helper function for creating EndpointSlices for testing.
+func newEndpointSlice(name, serviceName string) *discoveryv1.EndpointSlice {
+	portName := "http"
+	portNum := int32(8080)
+	protocol := v1.ProtocolTCP
+	nodeName := "node-1"
+	zone := "us-east-1a"
+
+	return &discoveryv1.EndpointSlice{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "default",
+			Name:      name,
+			UID:       types.UID(name + "-UID"),
+			Labels: map[string]string{
+				discoveryv1.LabelServiceName: serviceName,
+			},
+		},
+		AddressType: discoveryv1.AddressTypeIPv4,
+		Endpoints: []discoveryv1.Endpoint{
+			{
+				Addresses: []string{"10.0.0.1"},
+				Conditions: discoveryv1.EndpointConditions{
+					Ready:       new(true),
+					Serving:     new(true),
+					Terminating: new(false),
+				},
+				NodeName: &nodeName,
+				Zone:     &zone,
+				TargetRef: &v1.ObjectReference{
+					Kind:      "Pod",
+					Namespace: "default",
+					Name:      "pod-1",
+					UID:       types.UID("pod-1-UID"),
+				},
+			},
+		},
+		Ports: []discoveryv1.EndpointPort{
+			{
+				Name:     &portName,
+				Port:     &portNum,
+				Protocol: &protocol,
+			},
+		},
+	}
+}
+
+var (
+	endpointSlice1   = newEndpointSlice("service-1-abc", "service-1")
+	endpointSlice1V2 = func() *discoveryv1.EndpointSlice {
+		es := endpointSlice1.DeepCopy()
+		es.Endpoints[0].Addresses = []string{"10.0.0.2"}
+		return es
 	}()
 )

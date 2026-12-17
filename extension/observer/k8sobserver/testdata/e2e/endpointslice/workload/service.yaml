@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: endpointslice-workload
+  namespace: default
+  annotations:
+    e2etest/scrape: "true"
+spec:
+  selector:
+    app: endpointslice-workload
+  ports:
+    - name: metrics
+      port: 8888
+      targetPort: 8888
+      protocol: TCP
+    - name: health
+      port: 13133
+      targetPort: 13133
+      protocol: TCP
