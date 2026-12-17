@@ -305,7 +305,7 @@ func newForwarderComponent(cfg coreconfig.Component, log corelog.Component) forw
 	keysPerDomain := map[string][]pkgconfigutils.APIKeys{
 		"https://api." + cfg.GetString("site"): {pkgconfigutils.NewAPIKeys("api_key", cfg.GetString("api_key"))},
 	}
-	forwarderOptions, _ := defaultforwarderimpl.NewOptions(cfg, log, keysPerDomain)
+	forwarderOptions, _ := defaultforwarderimpl.NewOptions(cfg, log, keysPerDomain) //nolint:errcheck // only fails if an API key has no config path
 	forwarderOptions.DisableAPIKeyChecking = true
 	return defaultforwarderimpl.NewDefaultForwarder(cfg, log, forwarderOptions)
 }
