@@ -270,9 +270,13 @@ func (*jReceiver) decodeThriftHTTPBody(r *http.Request) (*jaeger.Batch, *httpErr
 	bodyBytes, err := io.ReadAll(r.Body)
 	r.Body.Close()
 	if err != nil {
+		statusCode := http.StatusInternalServerError
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			statusCode = http.StatusRequestEntityTooLarge
+		}
 		return nil, &httpError{
 			fmt.Sprintf("Unable to process request body: %v", err),
-			http.StatusInternalServerError,
+			statusCode,
 		}
 	}
 
