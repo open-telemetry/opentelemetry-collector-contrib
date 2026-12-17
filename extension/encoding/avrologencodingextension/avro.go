@@ -34,5 +34,10 @@ func (d *avroStaticSchemaDeserializer) Deserialize(data []byte) (map[string]any,
 		return nil, fmt.Errorf("failed to deserialize avro record: %w", err)
 	}
 
-	return native.(map[string]any), nil
+	record, ok := native.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("expected avro data to decode to a record or map, got %T", native)
+	}
+
+	return record, nil
 }
