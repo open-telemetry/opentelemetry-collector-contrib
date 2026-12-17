@@ -2130,11 +2130,6 @@ func (s *Supervisor) handleRestartCommand() error {
 
 func (s *Supervisor) startAgent() (agentStartStatus, error) {
 	if s.cfgState.Load().(*configState).configMapIsEmpty {
-		if s.commander.IsRunning() {
-			// Defer reporting APPLIED if the empty config arrived during a reload.
-			return agentStarting, nil
-		}
-
 		s.telemetrySettings.Logger.Info("No config present, not starting agent.")
 		// Also report on startup when an empty config was loaded from disk.
 		if err := s.opampClient.UpdateEffectiveConfig(s.runCtx); err != nil {
