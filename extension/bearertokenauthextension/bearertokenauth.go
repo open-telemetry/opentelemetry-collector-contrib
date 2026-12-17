@@ -116,6 +116,7 @@ func newBearerTokenAuth(cfg *Config, logger *zap.Logger) *bearerTokenAuth {
 				logger.Info("refresh token", zap.String("filename", cfg.Filename))
 				a.updateAuthorizationValues()
 			}),
+			credentialsfile.WithClearOnEmpty(),
 			credentialsfile.WithRetry(cfg.RetryOnFailure),
 		)
 		if err != nil {

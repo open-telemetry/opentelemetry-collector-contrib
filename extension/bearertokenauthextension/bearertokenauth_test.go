@@ -521,6 +521,37 @@ func TestBearerTokenFileWithComments(t *testing.T) {
 	assert.NoError(t, bauth.Shutdown(t.Context()))
 }
 
+func TestBearerTokenFileEmptiedRevokesTokens(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "tokens")
+	require.NoError(t, os.WriteFile(filename, []byte("token1\ntoken2\n"), 0o600))
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.Filename = filename
+
+	bauth := newBearerTokenAuth(cfg, zaptest.NewLogger(t))
+	require.NotNil(t, bauth)
+	require.NoError(t, bauth.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { assert.NoError(t, bauth.Shutdown(t.Context())) }()
+
+	ctx := t.Context()
+	tokens := []string{"token1", "token2"}
+	assert.EventuallyWithT(t, func(c *assert.CollectT) {
+		for _, token := range tokens {
+			_, authErr := bauth.Authenticate(ctx, map[string][]string{"authorization": {"Bearer " + token}})
+			assert.NoError(c, authErr)
+		}
+	}, 5*time.Second, 50*time.Millisecond)
+
+	// Emptying the token file revokes every token.
+	require.NoError(t, os.Truncate(filename, 0))
+	assert.EventuallyWithT(t, func(c *assert.CollectT) {
+		for _, token := range append(tokens, "") {
+			_, authErr := bauth.Authenticate(ctx, map[string][]string{"authorization": {"Bearer " + token}})
+			assert.Error(c, authErr)
+		}
+	}, 5*time.Second, 50*time.Millisecond)
+}
+
 // The token file format applies to the content of `filename` only: the whole
 // inline token is the credential, not its first whitespace-delimited word.
 func TestBearerInlineTokenIsNotParsedAsTokenFile(t *testing.T) {
