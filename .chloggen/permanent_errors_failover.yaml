@@ -1,14 +1,13 @@
 # Use this changelog template to create an entry for release notes.
 
-# One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix'
+# One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix', 'telemetry'
 change_type: enhancement
 
-# The name of the component, or a single word describing the area of concern, (e.g. filelogreceiver)
+# The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
 component: connector/failover
 
-# A brief description of the change. Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Add condition.error.permanent to failover on errors by their permanent classification. When `true`, the failover connector will only failover on errors that are permanent. 
-      When `false`, the failover connector will failover on errors that are not permanent."
+# A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
+note: Add `condition.include.error` and `condition.exclude.error` to select which errors trigger failover by message (`contains`) or by class (`permanent` or `retryable`).
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [51423]

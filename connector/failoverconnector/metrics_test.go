@@ -31,7 +31,7 @@ func TestMetricsWithErrorCondition(t *testing.T) {
 	cfg := &Config{
 		PipelinePriority: [][]pipeline.ID{{firstID}, {secondID}},
 		RetryInterval:    time.Hour,
-		Condition:        configoptional.Some(ConditionsConfig{ErrorCond: &ErrorCondition{Contains: []string{"network failure", "connection refused"}}}),
+		Condition:        configoptional.Some(ConditionsConfig{Include: &ConditionMatcher{Error: &ErrorMatcher{Contains: []string{"network failure", "connection refused"}}}}),
 	}
 	router := connector.NewMetricsRouter(map[pipeline.ID]consumer.Metrics{firstID: &first, secondID: &second})
 	conn, err := NewFactory().CreateMetricsToMetrics(t.Context(), connectortest.NewNopSettings(metadata.Type), cfg, router.(consumer.Metrics))
