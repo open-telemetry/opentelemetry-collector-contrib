@@ -325,9 +325,6 @@ linters:
         path: ^pkg/stanza/
       - linters:
           - errcheck
-        path: ^pkg/translator/azure/
-      - linters:
-          - errcheck
         path: ^pkg/translator/azurelogs/
       - linters:
           - errcheck
