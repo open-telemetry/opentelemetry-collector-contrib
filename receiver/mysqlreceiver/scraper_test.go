@@ -1813,10 +1813,10 @@ func (c *mockClient) getTableStats() ([]tableStats, error) {
 		text := strings.Split(scanner.Text(), "\t")
 		s.schema = text[0]
 		s.name = text[1]
-		s.rows, _ = parseInt(text[2])
-		s.averageRowLength, _ = parseInt(text[3])
-		s.dataLength, _ = parseInt(text[4])
-		s.indexLength, _ = parseInt(text[5])
+		s.rows, _ = parseUint(text[2])
+		s.averageRowLength, _ = parseUint(text[3])
+		s.dataLength, _ = parseUint(text[4])
+		s.indexLength, _ = parseUint(text[5])
 
 		stats = append(stats, s)
 	}
@@ -1864,10 +1864,10 @@ func (c *mockClient) getTableIoWaitsStats() ([]tableIoWaitsStats, error) {
 
 		s.schema = text[0]
 		s.name = text[1]
-		s.countDelete, _ = parseInt(text[2])
-		s.countFetch, _ = parseInt(text[3])
-		s.countInsert, _ = parseInt(text[4])
-		s.countUpdate, _ = parseInt(text[5])
+		s.countDelete, _ = parseUint(text[2])
+		s.countFetch, _ = parseUint(text[3])
+		s.countInsert, _ = parseUint(text[4])
+		s.countUpdate, _ = parseUint(text[5])
 		s.timeDelete, _ = parseInt(text[6])
 		s.timeFetch, _ = parseInt(text[7])
 		s.timeInsert, _ = parseInt(text[8])
@@ -1895,10 +1895,10 @@ func (c *mockClient) getIndexIoWaitsStats() ([]indexIoWaitsStats, error) {
 		s.schema = text[0]
 		s.name = text[1]
 		s.index = text[2]
-		s.countDelete, _ = parseInt(text[3])
-		s.countFetch, _ = parseInt(text[4])
-		s.countInsert, _ = parseInt(text[5])
-		s.countUpdate, _ = parseInt(text[6])
+		s.countDelete, _ = parseUint(text[3])
+		s.countFetch, _ = parseUint(text[4])
+		s.countInsert, _ = parseUint(text[5])
+		s.countUpdate, _ = parseUint(text[6])
 		s.timeDelete, _ = parseInt(text[7])
 		s.timeFetch, _ = parseInt(text[8])
 		s.timeInsert, _ = parseInt(text[9])
@@ -1927,16 +1927,16 @@ func (c *mockClient) getStatementEventsStats() ([]statementEventStats, error) {
 		s.digest = text[1]
 		s.digestText = text[2]
 		s.sumTimerWait, _ = parseInt(text[3])
-		s.countErrors, _ = parseInt(text[4])
-		s.countWarnings, _ = parseInt(text[5])
-		s.countRowsAffected, _ = parseInt(text[6])
-		s.countRowsSent, _ = parseInt(text[7])
-		s.countRowsExamined, _ = parseInt(text[8])
-		s.countCreatedTmpDiskTables, _ = parseInt(text[9])
-		s.countCreatedTmpTables, _ = parseInt(text[10])
-		s.countSortMergePasses, _ = parseInt(text[11])
-		s.countSortRows, _ = parseInt(text[12])
-		s.countNoIndexUsed, _ = parseInt(text[13])
+		s.countErrors, _ = parseUint(text[4])
+		s.countWarnings, _ = parseUint(text[5])
+		s.countRowsAffected, _ = parseUint(text[6])
+		s.countRowsSent, _ = parseUint(text[7])
+		s.countRowsExamined, _ = parseUint(text[8])
+		s.countCreatedTmpDiskTables, _ = parseUint(text[9])
+		s.countCreatedTmpTables, _ = parseUint(text[10])
+		s.countSortMergePasses, _ = parseUint(text[11])
+		s.countSortRows, _ = parseUint(text[12])
+		s.countNoIndexUsed, _ = parseUint(text[13])
 
 		stats = append(stats, s)
 	}
@@ -1959,16 +1959,16 @@ func (c *mockClient) getTableLockWaitEventStats() ([]tableLockWaitEventStats, er
 
 		s.schema = text[0]
 		s.name = text[1]
-		s.countReadNormal, _ = parseInt(text[2])
-		s.countReadWithSharedLocks, _ = parseInt(text[3])
-		s.countReadHighPriority, _ = parseInt(text[4])
-		s.countReadNoInsert, _ = parseInt(text[5])
-		s.countReadExternal, _ = parseInt(text[6])
-		s.countWriteAllowWrite, _ = parseInt(text[7])
-		s.countWriteConcurrentInsert, _ = parseInt(text[8])
-		s.countWriteLowPriority, _ = parseInt(text[9])
-		s.countWriteNormal, _ = parseInt(text[10])
-		s.countWriteExternal, _ = parseInt(text[11])
+		s.countReadNormal, _ = parseUint(text[2])
+		s.countReadWithSharedLocks, _ = parseUint(text[3])
+		s.countReadHighPriority, _ = parseUint(text[4])
+		s.countReadNoInsert, _ = parseUint(text[5])
+		s.countReadExternal, _ = parseUint(text[6])
+		s.countWriteAllowWrite, _ = parseUint(text[7])
+		s.countWriteConcurrentInsert, _ = parseUint(text[8])
+		s.countWriteLowPriority, _ = parseUint(text[9])
+		s.countWriteNormal, _ = parseUint(text[10])
+		s.countWriteExternal, _ = parseUint(text[11])
 		s.sumTimerReadNormal, _ = parseInt(text[12])
 		s.sumTimerReadWithSharedLocks, _ = parseInt(text[13])
 		s.sumTimerReadHighPriority, _ = parseInt(text[14])
@@ -2151,7 +2151,7 @@ func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error
 		q.schemaName = text[0]
 		q.digest = text[1]
 		q.digestText = text[2]
-		q.countStar, _ = parseInt(text[3])
+		q.countStar, _ = parseUint(text[3])
 		q.sumTimerWaitNs, _ = parseInt(text[4])
 		// Fallback fixtures (MySQL <8 / MariaDB) leave this field blank since the
 		// fallback template omits query_sample_text.
@@ -2159,10 +2159,10 @@ func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error
 			q.querySampleText = text[5]
 		}
 		if len(text) > 6 {
-			q.sumRowsExamined, _ = parseInt(text[6])
+			q.sumRowsExamined, _ = parseUint(text[6])
 		}
 		if len(text) > 7 {
-			q.sumRowsSent, _ = parseInt(text[7])
+			q.sumRowsSent, _ = parseUint(text[7])
 		}
 
 		queries = append(queries, q)

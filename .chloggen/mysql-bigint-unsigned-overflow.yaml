@@ -1,0 +1,14 @@
+change_type: bug_fix
+
+component: receiver/mysqlreceiver
+
+note: >
+  Fix BIGINT UNSIGNED overflow in query samples and metrics. In-progress wait arithmetic
+  now uses CAST(... AS DECIMAL(20,0)) to prevent MySQL ERROR 1690 after ~213 days of uptime.
+  Per-row scan errors in getQuerySamples are isolated so a single bad row no longer drops
+  the whole batch. COUNT_* and row-count fields across all scrapers are now scanned as uint64
+  to match MySQL BIGINT UNSIGNED.
+
+issues: []
+
+subtext: ""
