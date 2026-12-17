@@ -521,6 +521,86 @@ func TestBearerTokenFileWithComments(t *testing.T) {
 	assert.NoError(t, bauth.Shutdown(t.Context()))
 }
 
+func TestBearerTokenFileWithByteOrderMark(t *testing.T) {
+	const bom = "\ufeff"
+
+	tests := []struct {
+		name        string
+		fileContent string
+		valid       []string
+		invalid     []string
+	}{
+		{
+			name:        "comment line",
+			fileContent: bom + "# comment line\ntoken1\n",
+			valid:       []string{"token1"},
+			invalid:     []string{bom + "#", "#"},
+		},
+		{
+			name:        "comment line with CRLF",
+			fileContent: bom + "# comment line\r\ntoken1\r\n",
+			valid:       []string{"token1"},
+			invalid:     []string{bom + "#", "#"},
+		},
+		{
+			name:        "empty line",
+			fileContent: bom + "\ntoken1\n",
+			valid:       []string{"token1"},
+			invalid:     []string{bom},
+		},
+		{
+			name:        "indented comment line",
+			fileContent: bom + "  # comment line\ntoken1\n",
+			valid:       []string{"token1"},
+			invalid:     []string{bom, bom + "#"},
+		},
+		{
+			name:        "token",
+			fileContent: bom + "token1 # primary\ntoken2\n",
+			valid:       []string{"token1", "token2"},
+			invalid:     []string{bom + "token1"},
+		},
+		{
+			name:        "comment line after a token",
+			fileContent: "token1\n" + bom + "# comment line\n",
+			valid:       []string{"token1"},
+			invalid:     []string{bom + "#", "#"},
+		},
+		{
+			name:        "byte order mark only",
+			fileContent: bom + "\n",
+			invalid:     []string{bom},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			filename := filepath.Join(t.TempDir(), "tokens")
+			require.NoError(t, os.WriteFile(filename, []byte(tt.fileContent), 0o600))
+
+			cfg := createDefaultConfig().(*Config)
+			cfg.Filename = filename
+			cfg.RetryOnFailure.Enabled = true
+			cfg.WaitForTokenFile = true
+
+			bauth := newBearerTokenAuth(cfg, zaptest.NewLogger(t))
+			require.NotNil(t, bauth)
+			require.NoError(t, bauth.Start(t.Context(), componenttest.NewNopHost()))
+			defer func() { assert.NoError(t, bauth.Shutdown(t.Context())) }()
+
+			assert.Len(t, bauth.authorizationValues(), len(tt.valid))
+			for _, token := range tt.valid {
+				_, err := bauth.Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer " + token}})
+				assert.NoError(t, err, "token %q must be accepted", token)
+			}
+			for _, token := range tt.invalid {
+				_, err := bauth.Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer " + token}})
+				assert.Error(t, err, "token %q must be rejected", token)
+			}
+		})
+	}
+}
+
 func TestBearerTokenAuthToken(t *testing.T) {
 	t.Run("inline token", func(t *testing.T) {
 		cfg := createDefaultConfig().(*Config)
