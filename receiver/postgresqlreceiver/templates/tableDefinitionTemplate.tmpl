@@ -1,7 +1,11 @@
 /* otel-collector-ignore */ WITH listed AS (
-  SELECT c.oid, c.relname, c.relowner, c.relkind, n.oid AS nspoid, n.nspname, n.nspowner
+  SELECT c.oid, c.relname, c.relkind, COALESCE(tr.rolname, '') AS table_owner,
+    n.oid AS nspoid, n.nspname, COALESCE(sr.rolname, '') AS schema_owner
   FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
+    -- rolname, not regrole::TEXT, which quotes names with uppercase or special characters.
+    LEFT JOIN pg_roles tr ON tr.oid = c.relowner
+    LEFT JOIN pg_roles sr ON sr.oid = n.nspowner
   WHERE c.relkind IN ('r', 'p', 'f')
     AND NOT c.relispartition
     AND n.nspname NOT IN ('information_schema', 'pg_catalog')
@@ -11,10 +15,10 @@
 SELECT
   l.nspoid::TEXT AS schema_oid,
   l.nspname AS schema_name,
-  l.nspowner::regrole::TEXT AS schema_owner,
+  l.schema_owner,
   l.oid::TEXT AS table_oid,
   l.relname AS table_name,
-  l.relowner::regrole::TEXT AS table_owner,
+  l.table_owner,
   l.relkind::TEXT AS relkind,
   (SELECT count(*) FROM listed) AS table_count,
   COALESCE(pg_get_partkeydef(l.oid), '') AS partition_key,

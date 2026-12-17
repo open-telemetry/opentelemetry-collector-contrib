@@ -672,7 +672,7 @@ events:
 
 ### db.server.database_definition
 
-A database listed by a schema collection, reported whether or not its tables could be read (see postgresql.schema_collection.status) and whether or not it has tables. It has the same timestamp as the database's db.server.table_definition events.
+A database listed by a schema collection, reported whether or not its tables could be read (see postgresql.schema_collection.status) and whether or not it has tables. It has the same timestamp as the database's db.server.table_definition events. Requires db.server.table_definition.
 
 #### Attributes
 

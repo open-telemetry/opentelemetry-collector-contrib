@@ -1499,9 +1499,9 @@ func tableDefinitionsFromContainerTest(pgVersion string) func(*testing.T) {
 
 			orders := definitions.tables[1]
 			assert.Equal(t, "sales", orders.schemaName)
-			assert.Equal(t, "app_owner", orders.schemaOwner)
+			assert.Equal(t, "AppOwner", orders.schemaOwner)
 			assert.Equal(t, "orders", orders.name)
-			assert.Equal(t, "app_owner", orders.owner)
+			assert.Equal(t, "AppOwner", orders.owner)
 			assert.Equal(t, metadata.AttributePostgresqlTableKindPartitioned, orders.kind)
 			assert.Equal(t, "RANGE (created_at)", orders.partitionKey)
 			assert.Equal(t, int64(2), orders.partitionCount)
