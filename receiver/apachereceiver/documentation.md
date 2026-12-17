@@ -26,7 +26,7 @@ The number of connections in different asynchronous states reported by Apache's 
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {connection} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 
@@ -191,7 +191,7 @@ The [apache scoreboard](https://metacpan.org/pod/Apache::Scoreboard#DESCRIPTION)
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
-| 1 | Sum | Int | Cumulative | false | Development |
+| {worker} | Sum | Int | Cumulative | false | Development |
 
 #### Attributes
 

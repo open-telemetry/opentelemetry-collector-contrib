@@ -16,7 +16,7 @@ sending_queue:
     storage: null              # default
     num_consumers: 10          # default
     batch:
-        enabled: true          # FEATURE(pkg.exporterhelper.queueBatchEnabled)
+        enabled: false         # true if enabling the pkg.exporterhelper.queueBatchEnabled feature gate
         flush_timeout: 200ms   # default
         sizer: items           # default
         min_size: 8192         # default
@@ -51,7 +51,7 @@ Number of heartbeats failed by the Splunk HEC exporter.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {heartbeat} | Sum | Int | true | Development |
 
 ### otelcol_exporter_splunkhec_heartbeats_sent
 
@@ -59,4 +59,4 @@ Number of heartbeats sent by the Splunk HEC exporter.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {heartbeat} | Sum | Int | true | Development |

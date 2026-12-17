@@ -36,7 +36,6 @@ import (
 	"go.opentelemetry.io/collector/config/configtelemetry"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/service/telemetry/otelconftelemetry"
 	"go.opentelemetry.io/contrib/bridges/otelzap"
 	telemetryconfig "go.opentelemetry.io/contrib/otelconf/v0.3.0"
 	"go.opentelemetry.io/otel/attribute"
@@ -46,7 +45,7 @@ import (
 	"go.uber.org/multierr"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	gyaml "go.yaml.in/yaml/v3"
+	gyaml "go.yaml.in/yaml/v4"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/internal/metadata"
@@ -65,9 +64,6 @@ var (
 
 	//go:embed templates/opampextension.yaml
 	opampextensionTpl string
-
-	//go:embed templates/owntelemetry.yaml
-	ownTelemetryTpl string
 
 	//go:embed templates/nooptelemetry.yaml
 	noopTelemetry string
@@ -140,7 +136,6 @@ type Supervisor struct {
 	noopPipelineTemplate         *template.Template
 	opampextensionTemplate       *template.Template
 	extraTelemetryConfigTemplate *template.Template
-	ownTelemetryTemplate         *template.Template
 
 	agentConn *atomic.Value
 
@@ -168,6 +163,10 @@ type Supervisor struct {
 
 	// A channel to indicate there is a new config to apply.
 	hasNewConfig chan struct{}
+	// A channel to indicate the OpAMP server sent a restart command. Commands
+	// arrive on the OpAMP client's goroutine, but only [Supervisor.runAgentProcess]
+	// starts and stops the agent process.
+	hasRestartCommand chan struct{}
 	// configApplyTimeout is the maximum time to wait for the agent to apply a new config.
 	// After this time passes without the agent reporting health as OK, the agent is considered unhealthy.
 	configApplyTimeout time.Duration
@@ -238,6 +237,7 @@ func NewSupervisor(ctx context.Context, logger *zap.Logger, cfg config.Superviso
 	s := &Supervisor{
 		pidProvider:                    defaultPIDProvider{},
 		hasNewConfig:                   make(chan struct{}, 1),
+		hasRestartCommand:              make(chan struct{}, 1),
 		agentConfigOwnTelemetrySection: &atomic.Value{},
 		cfgState:                       &atomic.Value{},
 		effectiveConfig:                &atomic.Value{},
@@ -506,9 +506,6 @@ func (s *Supervisor) createTemplates() error {
 	if s.opampextensionTemplate, err = template.New("opampextension").Parse(opampextensionTpl); err != nil {
 		return err
 	}
-	if s.ownTelemetryTemplate, err = template.New("owntelemetry").Parse(ownTelemetryTpl); err != nil {
-		return err
-	}
 
 	return nil
 }
@@ -742,7 +739,13 @@ func (s *Supervisor) startOpAMPClient() error {
 			OnCommand: func(_ context.Context, command *protobufs.ServerToAgentCommand) error {
 				cmdType := command.GetType()
 				if *cmdType.Enum() == protobufs.CommandType_CommandType_Restart {
-					return s.handleRestartCommand()
+					// The client can deliver a command before the commander is
+					// created, or while the agent is being restarted for a new
+					// config, so leave the restart to runAgentProcess.
+					select {
+					case s.hasRestartCommand <- struct{}{}:
+					default:
+					}
 				}
 				return nil
 			},
@@ -750,7 +753,7 @@ func (s *Supervisor) startOpAMPClient() error {
 				// TODO: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/21079
 			},
 			GetEffectiveConfig: func(context.Context) (*protobufs.EffectiveConfig, error) {
-				return s.createEffectiveConfigMsg(), nil
+				return s.getEffectiveConfig(), nil
 			},
 		},
 	}
@@ -1506,7 +1509,7 @@ func normalizeTelemetryResourceConfig(conf *confmap.Conf) error {
 		return nil
 	}
 
-	var resourceCfg otelconftelemetry.ResourceConfig
+	var resourceCfg config.ResourceConfig
 	if err := confmap.NewFromStringMap(resourceMap).Unmarshal(&resourceCfg); err != nil {
 		return err
 	}
@@ -1757,64 +1760,132 @@ func (s *Supervisor) loadLastReceivedOwnTelemetryConfig() {
 		if err != nil {
 			s.telemetrySettings.Logger.Error("Cannot parse last received own telemetry config", zap.Error(err))
 		} else {
+			if !s.config.Capabilities.ReportsOwnMetrics {
+				set.OwnMetrics = nil
+			}
+			if !s.config.Capabilities.ReportsOwnTraces {
+				set.OwnTraces = nil
+			}
+			if !s.config.Capabilities.ReportsOwnLogs {
+				set.OwnLogs = nil
+			}
 			s.setupOwnTelemetry(s.runCtx, set)
 		}
 	}
 }
 
-// createEffectiveConfigMsg create an EffectiveConfig with the content of the
-// current effective config.
-func (s *Supervisor) createEffectiveConfigMsg() *protobufs.EffectiveConfig {
-	if cfg, ok := s.effectiveConfig.Load().(*protobufs.EffectiveConfig); ok && cfg != nil {
-		return cfg
-	}
-
-	// Fallback: construct a single-file EffectiveConfig from the merged config
-	// (used when the agent has not yet reported its effective config).
-	cfgState, ok := s.cfgState.Load().(*configState)
-	if !ok {
+// getEffectiveConfig returns the effective config last reported by the
+// agent. It returns nil when the ReportsEffectiveConfig capability is disabled
+// or the agent has not reported its effective config yet.
+func (s *Supervisor) getEffectiveConfig() *protobufs.EffectiveConfig {
+	if !s.config.Capabilities.ReportsEffectiveConfig {
 		return nil
 	}
 
-	return &protobufs.EffectiveConfig{
-		ConfigMap: &protobufs.AgentConfigMap{
-			ConfigMap: map[string]*protobufs.AgentConfigObject{
-				"": {Body: []byte(cfgState.mergedConfig)},
-			},
-		},
-	}
+	cfg, _ := s.effectiveConfig.Load().(*protobufs.EffectiveConfig)
+	return cfg
 }
 
-func (*Supervisor) updateOwnTelemetryData(data map[string]any, signal string, settings *protobufs.TelemetryConnectionSettings) map[string]any {
-	if settings == nil || settings.DestinationEndpoint == "" {
-		return data
+// ownTelemetryConfig returns the Agent config section for the own telemetry
+// settings offered by the OpAMP server, or nil if they have no destination.
+// The section is marshaled and "$" is escaped in the offered values, so that
+// each of them is a literal string in the Agent config. Header names are not
+// escaped, because the Agent does not expand them.
+func ownTelemetryConfig(settings *protobufs.ConnectionSettingsOffers) ([]byte, error) {
+	metricsExporter, err := ownTelemetryExporter(settings.GetOwnMetrics())
+	if err != nil {
+		return nil, fmt.Errorf("own metrics settings: %w", err)
 	}
-	data[fmt.Sprintf("%sEndpoint", signal)] = settings.DestinationEndpoint
-	data[fmt.Sprintf("%sHeaders", signal)] = []protobufs.Header{}
+	logsExporter, err := ownTelemetryExporter(settings.GetOwnLogs())
+	if err != nil {
+		return nil, fmt.Errorf("own logs settings: %w", err)
+	}
+	tracesExporter, err := ownTelemetryExporter(settings.GetOwnTraces())
+	if err != nil {
+		return nil, fmt.Errorf("own traces settings: %w", err)
+	}
 
-	if settings.Headers != nil {
-		data[fmt.Sprintf("%sHeaders", signal)] = settings.Headers.Headers
+	telemetry := map[string]any{}
+	if metricsExporter != nil {
+		telemetry["metrics"] = map[string]any{
+			"readers": []any{
+				map[string]any{"periodic": map[string]any{"exporter": metricsExporter}},
+			},
+		}
 	}
-	return data
+	if logsExporter != nil {
+		telemetry["logs"] = map[string]any{
+			"processors": []any{
+				map[string]any{"batch": map[string]any{"exporter": logsExporter}},
+			},
+		}
+	}
+	if tracesExporter != nil {
+		telemetry["traces"] = map[string]any{
+			"processors": []any{
+				map[string]any{"batch": map[string]any{"exporter": tracesExporter}},
+			},
+		}
+	}
+	if len(telemetry) == 0 {
+		return nil, nil
+	}
+
+	return gyaml.Marshal(map[string]any{
+		"service": map[string]any{
+			"telemetry": telemetry,
+		},
+	})
+}
+
+// ownTelemetryExporter returns the exporter config for the own telemetry
+// settings of one signal, or nil if they have no destination.
+func ownTelemetryExporter(settings *protobufs.TelemetryConnectionSettings) (map[string]any, error) {
+	endpoint := settings.GetDestinationEndpoint()
+	if endpoint == "" {
+		return nil, nil
+	}
+
+	// The Agent does not start with an endpoint that it cannot parse. It adds
+	// a scheme to an endpoint that has none before parsing it.
+	endpointToParse := endpoint
+	if !strings.HasPrefix(endpoint, "http://") && !strings.HasPrefix(endpoint, "https://") {
+		endpointToParse = "https://" + endpoint
+	}
+	if _, err := url.ParseRequestURI(endpointToParse); err != nil {
+		return nil, errors.New("destination endpoint is not a valid URL")
+	}
+
+	otlp := map[string]any{
+		"protocol": "http/protobuf",
+		"endpoint": strings.ReplaceAll(endpoint, "$", "$$"),
+	}
+
+	if len(settings.GetHeaders().GetHeaders()) > 0 {
+		headers := map[string]any{}
+		for _, header := range settings.GetHeaders().GetHeaders() {
+			// The Agent does not start with a header that has no name.
+			if header.GetKey() == "" {
+				return nil, errors.New("header has no name")
+			}
+			headers[header.GetKey()] = strings.ReplaceAll(header.GetValue(), "$", "$$")
+		}
+		otlp["headers"] = headers
+	}
+
+	return map[string]any{"otlp": otlp}, nil
 }
 
 func (s *Supervisor) setupOwnTelemetry(_ context.Context, settings *protobufs.ConnectionSettingsOffers) (configChanged bool) {
-	var cfg bytes.Buffer
-
-	data := s.updateOwnTelemetryData(map[string]any{}, "Metrics", settings.GetOwnMetrics())
-	data = s.updateOwnTelemetryData(data, "Logs", settings.GetOwnLogs())
-	data = s.updateOwnTelemetryData(data, "Traces", settings.GetOwnTraces())
-
-	if len(data) == 0 {
-		s.telemetrySettings.Logger.Debug("Disabling own telemetry pipeline in the config")
-	} else {
-		err := s.ownTelemetryTemplate.Execute(&cfg, data)
-		if err != nil {
-			s.telemetrySettings.Logger.Error("Could not setup own telemetry", zap.Error(err))
-			return configChanged
-		}
+	cfg, cfgErr := ownTelemetryConfig(settings)
+	if cfgErr != nil {
+		s.telemetrySettings.Logger.Error("Could not setup own telemetry", zap.Error(cfgErr))
+		return configChanged
 	}
-	s.agentConfigOwnTelemetrySection.Store(cfg.String())
+	if len(cfg) == 0 {
+		s.telemetrySettings.Logger.Debug("Disabling own telemetry pipeline in the config")
+	}
+	s.agentConfigOwnTelemetrySection.Store(string(cfg))
 
 	// Need to recalculate the Agent config so that the metric config is included in it.
 	configChanged, err := s.composeMergedConfig(s.remoteConfig.Load())
@@ -2117,8 +2188,13 @@ func (s *Supervisor) runAgentProcess() {
 					}
 				}
 			}
+		case <-s.hasRestartCommand:
+			// Failures are logged by handleRestartCommand.
+			_ = s.handleRestartCommand()
+
 		case <-s.commander.Exited():
-			// the agent process exit is expected for restart command and will not attempt to restart
+			// an exit seen while the agent is being restarted or reloaded (see hupReloadAgent)
+			// is expected and will not attempt to restart
 			if s.agentRestarting.Load() {
 				s.telemetrySettings.Logger.Debug("Agent restarted")
 				continue
@@ -2711,6 +2787,12 @@ func (s *Supervisor) processRemoteConfigMessage(ctx context.Context, msg *protob
 
 // processOwnTelemetryConnSettingsMessage processes a TelemetryConnectionSettings message, returning true if the agent config has changed.
 func (s *Supervisor) processOwnTelemetryConnSettingsMessage(ctx context.Context, msg *protobufs.ConnectionSettingsOffers) bool {
+	// Settings that cannot be applied are not saved, so that they are not
+	// loaded again on the next start.
+	if _, err := ownTelemetryConfig(msg); err != nil {
+		s.telemetrySettings.Logger.Error("Could not setup own telemetry", zap.Error(err))
+		return false
+	}
 	if err := s.saveLastReceivedOwnTelemetrySettings(msg, lastRecvOwnTelemetryConfigFile); err != nil {
 		s.telemetrySettings.Logger.Error("Could not save last received own telemetry settings", zap.Error(err))
 	}

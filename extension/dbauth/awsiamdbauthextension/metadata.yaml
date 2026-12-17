@@ -1,3 +1,4 @@
+display_name: AWS IAM Database Authentication Extension
 type: aws_iam_db_auth
 
 status:

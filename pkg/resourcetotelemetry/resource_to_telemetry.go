@@ -17,15 +17,15 @@ import (
 	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 )
 
-// Settings defines configuration for converting resource attributes to telemetry attributes or constant labels.
+// Config defines configuration for converting resource attributes to telemetry attributes or constant labels.
 // When used, it is typically embedded in the exporter configuration under a key name chosen by the exporter
 // (e.g. `resource_constant_labels` for Prometheus exporters, or `resource_to_telemetry_conversion` for AWS EMF exporter):
 //
 //	type Config struct {
 //	  // ...
-//	  resourcetotelemetry.Settings `mapstructure:"resource_constant_labels"`
+//	  ResourceConstantLabels resourcetotelemetry.Config `mapstructure:"resource_constant_labels"`
 //	}
-type Settings struct {
+type Config struct {
 	// Included represents a list of patterns (supporting wildcards '*' and '?') of resource attribute keys to include.
 	// Wildcards '*' and '?' match any sequence of characters and any single character respectively (and cannot be escaped).
 	// Note: if Included is empty and Excluded is non-empty, all resource attributes except those matched by Excluded will be included.
@@ -35,33 +35,41 @@ type Settings struct {
 	Excluded []string `mapstructure:"excluded"`
 	// Enabled indicates whether to convert resource attributes to telemetry attributes. Default is `false`.
 	//
-	// Deprecated: Use Included and Excluded instead. To convert all resource attributes, set Included to ["*"].
+	// Deprecated: [v0.160.0] Use Included and Excluded instead. To convert all resource attributes, set Included to ["*"].
 	Enabled bool `mapstructure:"enabled"`
 	// ExcludeServiceAttributes indicates whether to exclude `service.name`, `service.instance.id` and `service.namespace`
 	// resource attributes from being converted to metric attributes. Default is `false`.
 	// When set to `true`, these attributes will not be added to metric labels since they are
 	// already mapped to Prometheus `job` and `instance` labels respectively.
 	//
-	// Deprecated: Use Excluded instead. To exclude service attributes, add "service.name", "service.instance.id", and "service.namespace" to Excluded.
+	// Deprecated: [v0.160.0] Use Excluded instead. To exclude service attributes, add "service.name", "service.instance.id", and "service.namespace" to Excluded.
 	ExcludeServiceAttributes bool `mapstructure:"exclude_service_attributes"`
+
+	// prevent unkeyed literal initialization
+	_ struct{}
 }
+
+// Settings is an alias for Config.
+//
+// Deprecated: [v0.167.0] Use Config instead.
+type Settings = Config
 
 // IsEmpty returns true if neither legacy fields nor Included/Excluded patterns are configured.
-func (s *Settings) IsEmpty() bool {
-	return !s.Enabled && !s.ExcludeServiceAttributes && len(s.Included) == 0 && len(s.Excluded) == 0
+func (c *Config) IsEmpty() bool {
+	return !c.Enabled && !c.ExcludeServiceAttributes && len(c.Included) == 0 && len(c.Excluded) == 0
 }
 
-// Validate checks if the Settings configuration is valid.
-func (s *Settings) Validate() error {
-	if (s.Enabled || s.ExcludeServiceAttributes) && (len(s.Included) > 0 || len(s.Excluded) > 0) {
+// Validate checks if the Config is valid.
+func (c *Config) Validate() error {
+	if (c.Enabled || c.ExcludeServiceAttributes) && (len(c.Included) > 0 || len(c.Excluded) > 0) {
 		return errors.New("cannot configure both legacy enabled/exclude_service_attributes and included/excluded patterns; enabled and exclude_service_attributes are deprecated")
 	}
-	for _, p := range s.Included {
+	for _, p := range c.Included {
 		if _, err := globToRegexp(p); err != nil {
 			return fmt.Errorf("invalid included pattern %q: %w", p, err)
 		}
 	}
-	for _, p := range s.Excluded {
+	for _, p := range c.Excluded {
 		if _, err := globToRegexp(p); err != nil {
 			return fmt.Errorf("invalid excluded pattern %q: %w", p, err)
 		}
@@ -91,18 +99,18 @@ type resourceAttributeMatcher struct {
 	excludedRegex []*regexp.Regexp
 }
 
-func newResourceAttributeMatcher(set Settings) *resourceAttributeMatcher {
+func newResourceAttributeMatcher(cfg Config) *resourceAttributeMatcher {
 	m := &resourceAttributeMatcher{
-		hasIncluded:   len(set.Included) > 0,
-		hasExcluded:   len(set.Excluded) > 0,
+		hasIncluded:   len(cfg.Included) > 0,
+		hasExcluded:   len(cfg.Excluded) > 0,
 		includedExact: make(map[string]struct{}),
 		excludedExact: make(map[string]struct{}),
 	}
-	if len(set.Included) == 1 && set.Included[0] == "*" && len(set.Excluded) == 0 {
+	if len(cfg.Included) == 1 && cfg.Included[0] == "*" && len(cfg.Excluded) == 0 {
 		m.matchAll = true
 		return m
 	}
-	for _, p := range set.Included {
+	for _, p := range cfg.Included {
 		if strings.ContainsAny(p, "*?") {
 			if re, err := globToRegexp(p); err == nil {
 				m.includedRegex = append(m.includedRegex, re)
@@ -111,7 +119,7 @@ func newResourceAttributeMatcher(set Settings) *resourceAttributeMatcher {
 			m.includedExact[p] = struct{}{}
 		}
 	}
-	for _, p := range set.Excluded {
+	for _, p := range cfg.Excluded {
 		if strings.ContainsAny(p, "*?") {
 			if re, err := globToRegexp(p); err == nil {
 				m.excludedRegex = append(m.excludedRegex, re)
@@ -162,22 +170,22 @@ func (wme *wrapperMetricsExporter) ExporterHelperBatchingEnabled() bool {
 	return ok && b.ExporterHelperBatchingEnabled()
 }
 
-// WrapMetricsExporter wraps a given exporter.Metrics and based on the given settings
+// WrapMetricsExporter wraps a given exporter.Metrics and based on the given config
 // converts incoming resource attributes to metrics attributes or constant labels.
 // If Included or Excluded patterns are set, they take precedence over the deprecated Enabled field.
-func WrapMetricsExporter(set Settings, exporter exporter.Metrics) exporter.Metrics {
-	if len(set.Included) > 0 || len(set.Excluded) > 0 {
+func WrapMetricsExporter(cfg Config, exporter exporter.Metrics) exporter.Metrics {
+	if len(cfg.Included) > 0 || len(cfg.Excluded) > 0 {
 		return &wrapperMetricsExporter{
 			Metrics:               exporter,
-			constantLabelsMatcher: newResourceAttributeMatcher(set),
+			constantLabelsMatcher: newResourceAttributeMatcher(cfg),
 		}
 	}
-	if !set.Enabled {
+	if !cfg.Enabled {
 		return exporter
 	}
 	return &wrapperMetricsExporter{
 		Metrics:                  exporter,
-		excludeServiceAttributes: set.ExcludeServiceAttributes,
+		excludeServiceAttributes: cfg.ExcludeServiceAttributes,
 	}
 }
 
