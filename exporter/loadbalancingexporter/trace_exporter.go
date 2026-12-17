@@ -13,6 +13,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/otlpexporter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -258,7 +259,7 @@ func (e *traceExporterImp) consumeTracesPerSpan(ctx context.Context, td ptrace.T
 						for exp := range dests {
 							exp.consumeWG.Done()
 						}
-						return err
+						return consumererror.NewTraces(err, td)
 					}
 					expByTID[tid] = exp
 				}
@@ -286,11 +287,57 @@ func (e *traceExporterImp) consumeTracesPerSpan(ctx context.Context, td ptrace.T
 		}
 	}
 
-	var errs error
+	var retryErrors, permanentErrors error
+	var failedDestinations map[*wrappedExporter]struct{}
 	for exp, d := range dests {
-		errs = multierr.Append(errs, e.exportToBackend(ctx, exp, d.traces))
+		spanCount := d.traces.SpanCount()
+		err := e.exportToBackend(ctx, exp, d.traces)
+		switch {
+		case err == nil:
+		case consumererror.IsPermanent(err):
+			e.telemetry.LoadbalancerPermanentlyRejectedSpans.Add(ctx, int64(spanCount))
+			permanentErrors = multierr.Append(permanentErrors, err)
+		default:
+			retryErrors = multierr.Append(retryErrors, err)
+			if failedDestinations == nil {
+				failedDestinations = make(map[*wrappedExporter]struct{})
+			}
+			failedDestinations[exp] = struct{}{}
+		}
 	}
-	return errs
+	if retryErrors == nil {
+		return permanentErrors
+	}
+	if permanentErrors != nil {
+		// Keep permanent failures in the diagnostic without marking the retryable spans permanent.
+		retryErrors = fmt.Errorf("%w (other gateways rejected data: %s)", retryErrors, permanentErrors.Error())
+	}
+
+	// Read from the original spans because child exporters may modify their batches.
+	failed := ptrace.NewTraces()
+	for _, rs := range td.ResourceSpans().All() {
+		var failedRS ptrace.ResourceSpans
+		for _, ss := range rs.ScopeSpans().All() {
+			var failedSS ptrace.ScopeSpans
+			for _, span := range ss.Spans().All() {
+				if _, retry := failedDestinations[expByTID[span.TraceID()]]; !retry {
+					continue
+				}
+				if failedSS == (ptrace.ScopeSpans{}) {
+					if failedRS == (ptrace.ResourceSpans{}) {
+						failedRS = failed.ResourceSpans().AppendEmpty()
+						rs.Resource().CopyTo(failedRS.Resource())
+						failedRS.SetSchemaUrl(rs.SchemaUrl())
+					}
+					failedSS = failedRS.ScopeSpans().AppendEmpty()
+					ss.Scope().CopyTo(failedSS.Scope())
+					failedSS.SetSchemaUrl(ss.SchemaUrl())
+				}
+				span.CopyTo(failedSS.Spans().AppendEmpty())
+			}
+		}
+	}
+	return consumererror.NewTraces(retryErrors, failed)
 }
 
 // exportToBackend sends td to one backend, records per-backend telemetry, and signals the

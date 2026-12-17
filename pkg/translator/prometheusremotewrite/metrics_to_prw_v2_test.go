@@ -19,11 +19,11 @@ import (
 
 func TestFromMetricsV2(t *testing.T) {
 	settings := Settings{
-		Namespace:         "",
-		ExternalLabels:    nil,
-		DisableTargetInfo: false,
-		AddMetricSuffixes: false,
-		SendMetadata:      false,
+		Namespace:           "",
+		ExternalLabels:      nil,
+		DisableTargetInfo:   false,
+		TranslationStrategy: "UnderscoreEscapingWithoutSuffixes",
+		SendMetadata:        false,
 	}
 
 	ts := uint64(time.Now().UnixNano())
@@ -210,11 +210,11 @@ func createSample(value float64, labels []prompb.Label) metricSample {
 
 func TestScopeAttributesV2(t *testing.T) {
 	settings := Settings{
-		Namespace:         "",
-		ExternalLabels:    nil,
-		DisableTargetInfo: false,
-		AddMetricSuffixes: false,
-		SendMetadata:      false,
+		Namespace:           "",
+		ExternalLabels:      nil,
+		DisableTargetInfo:   false,
+		TranslationStrategy: "UnderscoreEscapingWithoutSuffixes",
+		SendMetadata:        false,
 	}
 
 	// Create metrics with scope attributes
@@ -440,7 +440,7 @@ func TestFromMetricsV2_NonMonotonicSum(t *testing.T) {
 	metricNonMonotonic.CopyTo(metrics.AppendEmpty())
 	metricMonotonic.CopyTo(metrics.AppendEmpty())
 
-	tsMap, symbolsTable, err := FromMetricsV2(md, Settings{AddMetricSuffixes: true})
+	tsMap, symbolsTable, err := FromMetricsV2(md, Settings{TranslationStrategy: "UnderscoreEscapingWithSuffixes"})
 	require.NoError(t, err)
 	require.Len(t, tsMap, 2)
 
