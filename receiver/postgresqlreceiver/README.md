@@ -393,7 +393,6 @@ Each database is its own collection, and a pipeline may deliver it across severa
 
 `db.server.database_definition` is reported for every listed database, including databases with no
 tables and databases whose tables couldn't be read (`postgresql.schema_collection.status: failed`).
-A removed database is no longer reported.
 
 PostgreSQL 10 is the minimal required version.
 

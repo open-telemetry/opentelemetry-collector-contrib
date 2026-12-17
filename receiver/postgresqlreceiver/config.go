@@ -40,6 +40,10 @@ var errQueryPlanWithoutTopQuery = errors.New("`db.server.query_plan` requires `d
 
 var explainFunctionNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
 
+// db.server.database_definition counts the db.server.table_definition events of its database, so it
+// is only meaningful when they are reported.
+var errDatabaseDefinitionWithoutTableDefinition = errors.New("`db.server.database_definition` requires `db.server.table_definition` to be enabled")
+
 var (
 	errSchemaCollectionInterval   = errors.New("invalid config: 'schema_collection.collection_interval' must be positive")
 	errSchemaCollectionMaxTables  = errors.New("invalid config: 'schema_collection.max_tables' must be positive")
@@ -172,7 +176,11 @@ func (cfg *Config) Validate() error {
 		}
 	}
 
-	if cfg.LogsBuilderConfig.Events.DbServerTableDefinition.Enabled || cfg.LogsBuilderConfig.Events.DbServerDatabaseDefinition.Enabled {
+	if cfg.LogsBuilderConfig.Events.DbServerDatabaseDefinition.Enabled && !cfg.LogsBuilderConfig.Events.DbServerTableDefinition.Enabled {
+		err = multierr.Append(err, errDatabaseDefinitionWithoutTableDefinition)
+	}
+
+	if cfg.LogsBuilderConfig.Events.DbServerTableDefinition.Enabled {
 		if cfg.SchemaCollection.CollectionInterval <= 0 {
 			err = multierr.Append(err, errSchemaCollectionInterval)
 		}

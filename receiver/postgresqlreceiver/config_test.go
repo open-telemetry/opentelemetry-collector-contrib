@@ -151,15 +151,14 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
-			desc: "database definition event alone validates the schema_collection settings",
+			desc: "database definition event without table definition event",
 			defaultConfigModifier: func(cfg *Config) {
 				cfg.Username = "otel"
 				cfg.Password = "otel"
 				cfg.LogsBuilderConfig.Events.DbServerDatabaseDefinition.Enabled = true
-				cfg.SchemaCollection.MaxTables = 0
 			},
 			expected: []error{
-				errSchemaCollectionMaxTables,
+				errDatabaseDefinitionWithoutTableDefinition,
 			},
 		},
 		{

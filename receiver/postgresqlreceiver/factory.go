@@ -168,7 +168,7 @@ func createLogsReceiver(
 		opts = append(opts, opt)
 	}
 
-	if cfg.LogsBuilderConfig.Events.DbServerTableDefinition.Enabled || cfg.LogsBuilderConfig.Events.DbServerDatabaseDefinition.Enabled {
+	if cfg.LogsBuilderConfig.Events.DbServerTableDefinition.Enabled {
 		// Table definitions collection does not need cache, but we do not want to make it
 		// nil, so create one size 1 cache as a placeholder.
 		ns, err := newPostgreSQLScraper(params, cfg, clientFactory, newCache(1), newTTLCache[string](1, time.Second))
