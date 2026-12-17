@@ -22,6 +22,8 @@ subtext: |
   `receiver.kubelet_stats.EmitV1K8sConventions` enables the new metrics and `receiver.kubelet_stats.DontEmitV0K8sConventions`
   disables the legacy ones. Both gates are alpha and disabled by default, so existing output does not change.
   The new metrics are configured by their semantic conventions names, e.g. `k8s.pod.memory.limit.utilization`.
+  Unlike the earlier memory and filesystem migrations, these metrics are disabled by default, so
+  `receiver.kubelet_stats.EmitV1K8sConventions` only emits them when the legacy or the new metric is explicitly enabled in the configuration.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should mark it using the change_logs key with the value 'api'.
