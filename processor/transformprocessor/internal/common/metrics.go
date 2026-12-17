@@ -91,7 +91,6 @@ func (d dataPointStatements) ConsumeMetrics(ctx context.Context, md pmetric.Metr
 					err = d.handleExponentialHistogramDataPoints(ctx, rmetrics, smetrics, metric, metric.ExponentialHistogram().DataPoints(), cache)
 				case pmetric.MetricTypeSummary:
 					err = d.handleSummaryDataPoints(ctx, rmetrics, smetrics, metric, metric.Summary().DataPoints(), cache)
-				case pmetric.MetricTypeEmpty:
 				}
 				if err != nil {
 					return err
