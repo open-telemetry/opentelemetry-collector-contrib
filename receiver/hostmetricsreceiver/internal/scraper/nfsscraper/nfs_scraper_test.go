@@ -223,6 +223,7 @@ func TestScrape(t *testing.T) {
 			assertMetric(t, md, "nfs.server.net.count", int64(scraper.nfsdStats.nfsdNetStats.tcpCount), attrMap(map[string]any{"network.transport": "tcp"}))
 			assertMetric(t, md, "nfs.server.net.tcp.connection.accepted", int64(scraper.nfsdStats.nfsdNetStats.tcpConnectionCount), noAttrs)
 
+			assertMetric(t, md, "nfs.server.rpc.count", int64(scraper.nfsdStats.nfsdRPCStats.rpcCount), noAttrs)
 			assertMetric(t, md, "nfs.server.rpc.count", int64(scraper.nfsdStats.nfsdRPCStats.badFmtCount), attrMap(map[string]any{"error.type": "format"}))
 			assertMetric(t, md, "nfs.server.rpc.count", int64(scraper.nfsdStats.nfsdRPCStats.badAuthCount), attrMap(map[string]any{"error.type": "auth"}))
 			assertMetric(t, md, "nfs.server.rpc.count", int64(scraper.nfsdStats.nfsdRPCStats.badClientCount), attrMap(map[string]any{"error.type": "client"}))

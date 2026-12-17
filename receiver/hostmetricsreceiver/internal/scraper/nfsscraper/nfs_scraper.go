@@ -141,9 +141,10 @@ func (s *nfsScraper) recordNfsdMetrics(now pcommon.Timestamp) {
 	}
 
 	if s.nfsdStats.nfsdRPCStats != nil {
-		s.mb.RecordNfsServerRPCCountDataPoint(now, int64(s.nfsdStats.nfsdRPCStats.badFmtCount), metadata.AttributeErrorTypeFormat)
-		s.mb.RecordNfsServerRPCCountDataPoint(now, int64(s.nfsdStats.nfsdRPCStats.badAuthCount), metadata.AttributeErrorTypeAuth)
-		s.mb.RecordNfsServerRPCCountDataPoint(now, int64(s.nfsdStats.nfsdRPCStats.badClientCount), metadata.AttributeErrorTypeClient)
+		s.mb.RecordNfsServerRPCCountDataPoint(now, int64(s.nfsdStats.nfsdRPCStats.rpcCount))
+		s.mb.RecordNfsServerRPCCountDataPoint(now, int64(s.nfsdStats.nfsdRPCStats.badFmtCount), metadata.WithErrorTypeMetricAttribute(metadata.AttributeErrorTypeFormat.String()))
+		s.mb.RecordNfsServerRPCCountDataPoint(now, int64(s.nfsdStats.nfsdRPCStats.badAuthCount), metadata.WithErrorTypeMetricAttribute(metadata.AttributeErrorTypeAuth.String()))
+		s.mb.RecordNfsServerRPCCountDataPoint(now, int64(s.nfsdStats.nfsdRPCStats.badClientCount), metadata.WithErrorTypeMetricAttribute(metadata.AttributeErrorTypeClient.String()))
 	}
 
 	if s.nfsdStats.nfsdV3ProcedureStats != nil {
