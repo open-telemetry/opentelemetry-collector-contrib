@@ -121,7 +121,7 @@ BUILD_TYPE?=release
 # All source code and documents. Used in spell check.
 ALL_SRC_AND_DOC_CMD := find . -type f \( \( -name "*.md" -o -name "*.go" -o -name "*.yaml" \) -and \( -not -path '*/third_party/*' \) \) | sort
 
-ADDLICENSE_CMD := $(ADDLICENSE) -s=only -y "" -c "The OpenTelemetry Authors"
+ADDLICENSE_CMD = $(ADDLICENSE) -s=only -y "" -c "The OpenTelemetry Authors"
 
 # All source code and .sh files (evaluated when used)
 ALL_SRC_AND_SHELL_CMD := find . -type f \( \( -name "*.go" -o -name "*.sh" \) -and \( -not -path '*/third_party/*' \) \) | sort
@@ -299,7 +299,8 @@ COVERAGE_PROFILE ?= $(SRC_ROOT)/coverage.txt
 .PHONY: check-stability
 check-stability:
 ifeq ($(CURDIR),$(SRC_ROOT))
-	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="check-stability-mod" COVERAGE_PROFILE="$(SRC_ROOT)/$(GROUP)-coverage.txt"
+	@$(MAKE) $(FOR_GROUP_TARGET) TARGET="check-stability-mod" \
+		MDATAGEN="$(MDATAGEN)" COVERAGE_PROFILE="$(SRC_ROOT)/$(GROUP)-coverage.txt"
 else
 	@$(MDATAGEN) check-stability --profile=$(COVERAGE_PROFILE) $(MDATAGEN_METADATA_YAML)
 endif
@@ -317,11 +318,12 @@ check-stability-mod:
 generate:
 ifeq ($(CURDIR),$(SRC_ROOT))
 ifeq ($(GROUP),)
-	$(MAKE) for-all CMD="$(GOCMD) generate ./..."
+	$(MAKE) for-all CMD="$(GOCMD) generate ./..." MDATAGEN="$(MDATAGEN)"
 	$(MAKE) gofmt
 	$(MAKE) gogci
 else
-	$(MAKE) $(FOR_GROUP_TARGET) TARGET=generate
+	$(MAKE) $(FOR_GROUP_TARGET) TARGET=generate \
+		MDATAGEN="$(MDATAGEN)" GOFUMPT="$(GOFUMPT)" GOIMPORTS="$(GOIMPORTS)" GCI="$(GCI)"
 endif
 else
 	$(GOCMD) generate ./...

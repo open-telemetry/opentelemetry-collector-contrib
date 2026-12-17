@@ -110,5 +110,5 @@ func (z *ZapLogger) Criticalf(format string, params ...any) error {
 
 // Flush implements Logger.
 func (z *ZapLogger) Flush() {
-	_ = z.Logger.Sync()
+	_ = z.Logger.Sync() //nolint:errcheck // the Logger interface has no way to return it
 }

@@ -372,6 +372,13 @@ func (ctc *commonTestCase) start(newConsumer func() arrowRecord.ConsumerAPI, bq 
 }
 
 func (ctc *commonTestCase) startWithSignal(sig signalType, newConsumer func() arrowRecord.ConsumerAPI, bq admission2.Queue, opts ...func(*configgrpc.ServerConfig, *extensionauth.Server)) {
+	rcvr := ctc.newReceiver(newConsumer, bq, opts...)
+	go func() {
+		ctc.streamErr <- rcvr.anyStream(ctc.stream, sig)
+	}()
+}
+
+func (ctc *commonTestCase) newReceiver(newConsumer func() arrowRecord.ConsumerAPI, bq admission2.Queue, opts ...func(*configgrpc.ServerConfig, *extensionauth.Server)) *Receiver {
 	var authServer extensionauth.Server
 	var gsettings configgrpc.ServerConfig
 	for _, gf := range opts {
@@ -399,9 +406,7 @@ func (ctc *commonTestCase) startWithSignal(sig signalType, newConsumer func() ar
 		netstats.Noop{},
 	)
 	require.NoError(ctc.T, err)
-	go func() {
-		ctc.streamErr <- rcvr.anyStream(ctc.stream, sig)
-	}()
+	return rcvr
 }
 
 func requireCanceledOrCleanStatus(t *testing.T, err error) {
@@ -967,6 +972,39 @@ func TestReceiverEOF(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+func TestFlushSenderDrainsPendingResponses(t *testing.T) {
+	ctc := newCommonTestCase(t, newHealthyTestChannel(t))
+	rstream := &receiverStream{Receiver: ctc.newReceiver(ctc.newRealConsumer, defaultBQ())}
+
+	// More in-flight replies than pendingCh can hold.
+	const flights = 3
+	pendingCh := make(chan batchResp, 1)
+
+	ctc.stream.EXPECT().Send(gomock.Any()).Times(flights).Return(nil)
+
+	ctx := t.Context()
+	for i := range flights {
+		flight := rstream.newInFlightData(ctx, signalTraces, int64(i), pendingCh)
+		go func() {
+			var err error
+			flight.consumeDone(ctx, &err)
+		}()
+	}
+
+	flushErr := make(chan error, 1)
+	go func() {
+		var recvWG sync.WaitGroup
+		flushErr <- rstream.flushSender(ctc.stream, &recvWG, pendingCh)
+	}()
+
+	select {
+	case err := <-flushErr:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("flushSender did not return")
+	}
 }
 
 func TestReceiverHeadersNoAuth(t *testing.T) {

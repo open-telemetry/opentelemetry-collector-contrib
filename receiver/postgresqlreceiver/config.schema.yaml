@@ -65,6 +65,10 @@ properties:
     type: array
     items:
       type: string
+  exclude_users:
+    type: array
+    items:
+      type: string
   password:
     $ref: go.opentelemetry.io/collector/config/configopaque.string
   query_sample_collection:

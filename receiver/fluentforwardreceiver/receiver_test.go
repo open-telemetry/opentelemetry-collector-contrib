@@ -10,8 +10,10 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -395,13 +397,19 @@ func TestConnectionsOverLimitAreRefused(t *testing.T) {
 	firstConn := dial()
 	require.Eventually(t, func() bool { return connCount(fr.server) == 1 }, 5*time.Second, 10*time.Millisecond)
 
-	// The second is closed on accept, so the client sees an error rather than
-	// a connection that is never read.
-	secondConn := dial()
-	require.NoError(t, secondConn.SetReadDeadline(time.Now().Add(5*time.Second)))
-	_, err = secondConn.Read(make([]byte, 1))
-	require.Error(t, err)
-	require.False(t, isTimeout(err), "expected the refused connection to be closed, got: %v", err)
+	// The receiver resets excess connections on accept by design. A reset
+	// during dial is valid because it can arrive before Dial returns.
+	secondConn, dialErr := net.Dial("tcp", fr.listener.Addr().String())
+	if dialErr != nil {
+		require.True(t, isConnectionReset(dialErr), "expected a connection reset during dial, got: %v", dialErr)
+	} else {
+		t.Cleanup(func() { _ = secondConn.Close() })
+		require.NoError(t, secondConn.SetReadDeadline(time.Now().Add(5*time.Second)))
+		n, readErr := secondConn.Read(make([]byte, 1))
+		require.Zero(t, n)
+		require.True(t, isConnectionReset(readErr) || errors.Is(readErr, io.EOF),
+			"expected the refused connection to be closed, got: %v", readErr)
+	}
 	require.Equal(t, 1, connCount(fr.server))
 
 	// Once the slot frees, new connections are served again.
@@ -412,6 +420,14 @@ func TestConnectionsOverLimitAreRefused(t *testing.T) {
 	require.NoError(t, err)
 	resp := readACKResponse(t, thirdConn)
 	require.Equal(t, "chunk-after-refusal", resp["ack"])
+}
+
+func isConnectionReset(err error) bool {
+	// Winsock returns WSAECONNRESET, which differs from syscall.ECONNRESET.
+	// Use its numeric value because the syscall name is Windows-only.
+	const wsaECONNRESET = syscall.Errno(10054)
+	return errors.Is(err, syscall.ECONNRESET) ||
+		(runtime.GOOS == "windows" && errors.Is(err, wsaECONNRESET))
 }
 
 func TestZeroMaxConnectionsMeansNoLimit(t *testing.T) {

@@ -14,8 +14,25 @@ status:
     active: [TylerHelmuth, evan-bradley, edmocosta, bogdandrutu]
     emeritus: [boostchicken]
 
+feature_gates:
+  - id: "processor.filter.enableExperimentalFunctions"
+    description: Allow the filter processor's experimental functions to be used in conditions. When disabled, experimental functions are rejected.
+    stage: alpha
+    from_version: v0.168.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52995
+  - id: "processor.filter.enableProfiles"
+    description: Enables support for the profiles signal, including the `profile_conditions` and `profiles` configuration options.
+    stage: beta
+    from_version: v0.168.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52994
+
 tests:
   config:
+
+attributes:
+  filter:
+    description: The component ID of the filter processor instance that dropped the data, for example `filter` or `filter/drop_debug`.
+    type: string
 
 telemetry:
   metrics:
@@ -23,6 +40,7 @@ telemetry:
       enabled: true
       description: Number of metric data points dropped by the filter processor
       unit: "{datapoint}"
+      attributes: [filter]
       sum:
         value_type: int
         monotonic: true
@@ -31,6 +49,7 @@ telemetry:
       enabled: true
       description: Number of logs dropped by the filter processor
       unit: "{log}"
+      attributes: [filter]
       sum:
         value_type: int
         monotonic: true
@@ -39,6 +58,7 @@ telemetry:
       enabled: true
       description: Number of profiles dropped by the filter processor
       unit: "{profile}"
+      attributes: [filter]
       sum:
         value_type: int
         monotonic: true
@@ -47,6 +67,7 @@ telemetry:
       enabled: true
       description: Number of spans dropped by the filter processor
       unit: "{span}"
+      attributes: [filter]
       sum:
         value_type: int
         monotonic: true
