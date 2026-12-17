@@ -1497,6 +1497,110 @@ func TestCacheSyncParallelism(t *testing.T) {
 	}
 }
 
+// TestCacheSyncParallelismSharedState starts every object at once, including several that
+// share an informer and several that resolve exclude_namespaces, and checks the receiver
+// state they all write to.
+func TestCacheSyncParallelismSharedState(t *testing.T) {
+	enableInformerObserver(t)
+
+	mockClient := newMockDynamicClient()
+	mockClient.createNamespaces(
+		generateNamespace("default", "1"),
+		generateNamespace("other", "2"),
+	)
+	mockClient.createPods(
+		generatePod("pod1", "default", map[string]any{"app": "a"}, "3"),
+		generatePod("pod2", "default", map[string]any{"app": "b"}, "4"),
+		generatePod("pod3", "other", map[string]any{"app": "c"}, "5"),
+	)
+
+	var inFlight, maxInFlight atomic.Int32
+	client := slowListClient{
+		Interface:   mockClient.client,
+		delay:       100 * time.Millisecond,
+		inFlight:    &inFlight,
+		maxInFlight: &maxInFlight,
+	}
+
+	excludeOther := []strmatch.Config{{Regex: "^other$"}}
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = func() (dynamic.Interface, error) { return client, nil }
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.IncludeInitialState = true
+	rCfg.Objects = []*K8sObjectsConfig{
+		// Same GVR and scope: one shared informer, three handlers.
+		{Name: "pods", Mode: k8sinventory.WatchMode},
+		{Name: "pods", Mode: k8sinventory.WatchMode},
+		{Name: "pods", Mode: k8sinventory.WatchMode},
+		// Each lists namespaces and rewrites its own Namespaces.
+		{Name: "pods", Mode: k8sinventory.WatchMode, ExcludeNamespaces: excludeOther},
+		{Name: "pods", Mode: k8sinventory.WatchMode, ExcludeNamespaces: excludeOther},
+		{Name: "events", Mode: k8sinventory.WatchMode},
+		{Name: "myresources", Group: "group1", Mode: k8sinventory.WatchMode},
+	}
+	rCfg.CacheSyncParallelism = len(rCfg.Objects)
+
+	consumer := newMockLogConsumer()
+	r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumer)
+	require.NoError(t, err)
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+	assert.GreaterOrEqual(t, maxInFlight.Load(), int32(2), "starts did not overlap")
+
+	kr := r.(*k8sobjectsreceiver)
+	kr.mu.Lock()
+	assert.Len(t, kr.stopperChanList, len(rCfg.Objects))
+	kr.mu.Unlock()
+
+	// 3 unfiltered watchers x 3 pods, plus 2 filtered watchers x the 2 pods in "default".
+	const want = 3*3 + 2*2
+	assert.Eventually(t, func() bool { return consumer.Count() == want },
+		5*time.Second, 10*time.Millisecond, "got %d initial records", consumer.Count())
+
+	require.NoError(t, r.Shutdown(t.Context()))
+
+	// Every observer was registered for shutdown, so nothing is emitted afterwards.
+	mockClient.createPods(generatePod("pod4", "default", map[string]any{"app": "d"}, "6"))
+	time.Sleep(200 * time.Millisecond)
+	assert.Equal(t, want, consumer.Count())
+}
+
+// TestCacheSyncParallelismBackgroundSync pins the documented scope of the limit: with
+// error_mode ignore, Start does not wait for cache sync, so syncs are not limited.
+func TestCacheSyncParallelismBackgroundSync(t *testing.T) {
+	enableInformerObserver(t)
+
+	var inFlight, maxInFlight atomic.Int32
+	client := slowListClient{
+		Interface:   newMockDynamicClient().client,
+		delay:       time.Second,
+		inFlight:    &inFlight,
+		maxInFlight: &maxInFlight,
+	}
+
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = func() (dynamic.Interface, error) { return client, nil }
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.ErrorMode = IgnoreError
+	rCfg.CacheSyncParallelism = 1
+	rCfg.Objects = []*K8sObjectsConfig{
+		{Name: "pods", Mode: k8sinventory.WatchMode},
+		{Name: "events", Mode: k8sinventory.WatchMode},
+		{Name: "events", Group: "events.k8s.io", Mode: k8sinventory.WatchMode},
+	}
+
+	r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumertest.NewNop())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Shutdown(t.Context()) })
+	started := time.Now()
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+
+	// Start returned without waiting for any initial list.
+	assert.Less(t, time.Since(started), client.delay/2)
+	// And the lists overlap even though the limit is 1.
+	assert.Eventually(t, func() bool { return maxInFlight.Load() >= 2 },
+		5*time.Second, 10*time.Millisecond)
+}
+
 func TestCacheSyncParallelismReportsEveryFailure(t *testing.T) {
 	enableInformerObserver(t)
 
