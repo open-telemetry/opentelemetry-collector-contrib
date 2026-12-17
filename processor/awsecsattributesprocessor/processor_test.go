@@ -7,6 +7,9 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,11 +135,12 @@ func TestSyncMetadataFetchError(t *testing.T) {
 
 func TestFetchMetadata(t *testing.T) {
 	srv := newMetadataServer(t)
-	md, err := fetchMetadata(t.Context(), srv.URL)
+	c := newTestCore(t, defaultTestConfig(), staticEndpoints(srv.URL))
+	md, err := c.fetchMetadata(t.Context(), srv.URL)
 	require.NoError(t, err)
-	require.Equal(t, "196a0e6abfce1e33ee24b65e97875f089878dd7d1d7e9f15155d6094c8b908f5", md.DockerID)
+	require.Equal(t, testContainerID, md.DockerID)
 
-	_, err = fetchMetadata(t.Context(), "http://127.0.0.1:0/nope")
+	_, err = c.fetchMetadata(t.Context(), "http://127.0.0.1:0/nope")
 	require.Error(t, err)
 }
 
@@ -147,8 +151,146 @@ func TestFetchMetadataNon200(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	_, err := fetchMetadata(t.Context(), srv.URL)
+	c := newTestCore(t, defaultTestConfig(), staticEndpoints(srv.URL))
+	_, err := c.fetchMetadata(t.Context(), srv.URL)
 	require.ErrorContains(t, err, "status 500")
+}
+
+func TestFetchMetadataRejectsDisallowedHost(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	// Default core uses strict validateMetadataURL (169.254.170.2 only).
+	c, err := newCore(zaptestLogger(t), defaultTestConfig(), staticEndpoints(srv.URL))
+	require.NoError(t, err)
+
+	_, err = c.fetchMetadata(t.Context(), srv.URL)
+	require.ErrorContains(t, err, "unexpected metadata endpoint host")
+	require.Zero(t, hits.Load(), "disallowed host must not receive any HTTP request")
+}
+
+func TestFetchMetadataRejectsRedirect(t *testing.T) {
+	target := newMetadataServer(t)
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	t.Cleanup(redirector.Close)
+
+	c := newTestCore(t, defaultTestConfig(), staticEndpoints(redirector.URL))
+	_, err := c.fetchMetadata(t.Context(), redirector.URL)
+	require.ErrorContains(t, err, "redirects are not allowed")
+}
+
+func TestFetchMetadataRejectsOversizedBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"DockerId":"` + strings.Repeat("a", maxContainerMetadataResponseBytes+10) + `"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := newTestCore(t, defaultTestConfig(), staticEndpoints(srv.URL))
+	_, err := c.fetchMetadata(t.Context(), srv.URL)
+	require.ErrorContains(t, err, "exceeds maximum allowed size")
+}
+
+func TestSyncMetadataRejectsDockerIDMismatch(t *testing.T) {
+	srv := newMetadataServer(t)
+	const otherContainerID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	c := newTestCore(t, defaultTestConfig(), staticEndpoints(srv.URL))
+
+	require.NoError(t, c.syncMetadata(t.Context(), map[string][]string{otherContainerID: {srv.URL}}))
+	require.NotContains(t, c.metadata, otherContainerID)
+}
+
+func TestSyncMetadataDoesNotBlockCachedGet(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var closeRelease sync.Once
+	unblock := func() { closeRelease.Do(func() { close(release) }) }
+	hungSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(started)
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(func() {
+		unblock()
+		hungSrv.Close()
+	})
+
+	const slowID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	c := newTestCore(t, defaultTestConfig(), staticEndpoints(hungSrv.URL))
+	cached := pcommon.NewMap()
+	cached.PutStr("aws.ecs.cluster", "already-cached")
+	c.metadata[testContainerID] = cached
+
+	syncDone := make(chan error, 1)
+	go func() {
+		syncDone <- c.syncMetadata(t.Context(), map[string][]string{
+			testContainerID: {hungSrv.URL},
+			slowID:          {hungSrv.URL},
+		})
+	}()
+
+	<-started
+
+	// While slowID's HTTP fetch is hanging, getting an already-cached container must
+	// not wait on the sync's network I/O.
+	type getResult struct {
+		attrs pcommon.Map
+		err   error
+	}
+	gotCh := make(chan getResult, 1)
+	go func() {
+		attrs, err := c.get(t.Context(), testContainerID)
+		gotCh <- getResult{attrs: attrs, err: err}
+	}()
+
+	select {
+	case got := <-gotCh:
+		require.NoError(t, got.err)
+		v, ok := got.attrs.Get("aws.ecs.cluster")
+		require.True(t, ok)
+		require.Equal(t, "already-cached", v.AsString())
+	case <-time.After(time.Second):
+		t.Fatal("get() for an already-cached container blocked behind an in-flight metadata fetch")
+	}
+
+	unblock()
+	require.NoError(t, <-syncDone)
+}
+
+func TestSyncMetadataNegativeCacheCooldown(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		http.Error(w, "nope", http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	now := time.Now()
+	c := newTestCore(t, defaultTestConfig(), staticEndpoints(srv.URL), func(core *ecsCore) {
+		core.now = func() time.Time { return now }
+	})
+
+	// First sync attempts fetch and caches the failure.
+	_, err := c.get(t.Context(), testContainerID)
+	require.Error(t, err)
+	require.Equal(t, int32(1), hits.Load())
+
+	// Second get within cooldown does not re-fetch.
+	now = now.Add(failedFetchCooldown / 2)
+	_, err = c.get(t.Context(), testContainerID)
+	require.Error(t, err)
+	require.Equal(t, int32(1), hits.Load())
+
+	// After cooldown elapses, fetch is retried.
+	now = now.Add(failedFetchCooldown)
+	_, err = c.get(t.Context(), testContainerID)
+	require.Error(t, err)
+	require.Equal(t, int32(2), hits.Load())
 }
 
 func TestContainerIDFromAttrs(t *testing.T) {
@@ -211,4 +353,33 @@ func TestStartFatalDockerClientError(t *testing.T) {
 	c := newTestCore(t, defaultTestConfig(), staticEndpoints("http://unused"))
 	c.newDockerClient = nonRecoverableDockerClient
 	require.ErrorContains(t, c.Start(t.Context(), nil), "failed to initialize Docker API client")
+}
+
+func TestSyncMetadataConcurrentFetchesOnce(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		time.Sleep(100 * time.Millisecond)
+		_, _ = w.Write([]byte(payload))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := newTestCore(t, defaultTestConfig(), staticEndpoints(srv.URL))
+	endpoints := map[string][]string{testContainerID: {srv.URL}}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for range 8 {
+		wg.Go(func() {
+			errs <- c.syncMetadata(t.Context(), endpoints)
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+
+	require.Equal(t, int32(1), hits.Load())
+	require.Contains(t, c.metadata, testContainerID)
 }
