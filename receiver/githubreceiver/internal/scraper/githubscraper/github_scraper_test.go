@@ -648,7 +648,10 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/api/graphql" {
 					body, err := io.ReadAll(r.Body)
-					require.NoError(t, err)
+					if !assert.NoError(t, err) {
+						http.Error(w, err.Error(), http.StatusInternalServerError)
+						return
+					}
 					r.Body = io.NopCloser(bytes.NewReader(body))
 
 					var reqBody graphql.Request
