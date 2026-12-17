@@ -399,3 +399,5 @@ By default, database query sanitization also applies to span names for client sp
 This provides an additional layer of protection when collecting telemetry that includes database operations.
 
 **Trace and metric behaviour:** Database sanitization for spans and metric attributes only runs when the telemetry includes a `db.system.name` or `db.system` attribute and the span kind is `CLIENT` or `SERVER`. This prevents non-database spans from being rewritten. Logs automatically enable a sequential fallback internally, so database attributes without `db.system` can still be sanitized when they appear in log records.
+
+**SQL dialect:** SQL is parsed with the dialect from `db.system.name` or `db.system`. MariaDB uses the MySQL dialect. Log bodies and log attributes without a `db.system` are parsed with no dialect, so MySQL double-quoted strings there are not redacted.
