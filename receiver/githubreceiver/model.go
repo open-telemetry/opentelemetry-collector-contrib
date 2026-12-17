@@ -12,6 +12,7 @@ import (
 	"github.com/google/go-github/v93/github"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.uber.org/zap"
 )
 
 // model.go contains custom attributes that complement the standardized attributes
@@ -261,30 +262,33 @@ func splitRefWorkflowPath(path string) (fileName string, err error) {
 
 // getServiceName returns a generated service.name resource attribute derived
 // from 1) the service_name defined in the webhook configuration 2) a
-// service.name value set in the custom_properties section of a GitHub event, or
+// service.name string set in the custom_properties section of a GitHub event, or
 // 3) the repository name. The value returned in those cases will always be a
 // formatted string; where the string will be lowercase and underscores will be
 // replaced by hyphens. If none of these are set, it returns "unknown_service"
 // according to the semantic conventions for service.name and an error.
 // https://opentelemetry.io/docs/specs/semconv/attributes-registry/service/#service-attributes
 func (gtr *githubTracesReceiver) getServiceName(customProps any, repoName string) (string, error) {
-	switch {
-	case gtr.cfg.WebHook.ServiceName != "":
-		formatted := formatString(gtr.cfg.WebHook.ServiceName)
-		return formatted, nil
+	if gtr.cfg.WebHook.ServiceName != "" {
+		return formatString(gtr.cfg.WebHook.ServiceName), nil
+	}
+
 	// customProps would be an index map[string]interface{} passed in but should
 	// only be non-nil if the index of `service_name` exists
-	case customProps != nil:
-		formatted := formatString(customProps.(string))
-		return formatted, nil
-	case repoName != "":
-		formatted := formatString(repoName)
-		return formatted, nil
-	default:
-		// This should never happen, but in the event it does, unknown_service
-		// and an error will be returned to abide by semantic conventions.
-		return "unknown_service", errors.New("unable to generate service.name resource attribute")
+	if customProps != nil {
+		if name, ok := customProps.(string); ok {
+			return formatString(name), nil
+		}
+		gtr.logger.Warn("ignoring service_name custom property, expected a string", zap.String("type", fmt.Sprintf("%T", customProps)))
 	}
+
+	if repoName != "" {
+		return formatString(repoName), nil
+	}
+
+	// This should never happen, but in the event it does, unknown_service
+	// and an error will be returned to abide by semantic conventions.
+	return "unknown_service", errors.New("unable to generate service.name resource attribute")
 }
 
 // addCustomPropertiesToAttrs adds all custom properties from the repository as resource attributes

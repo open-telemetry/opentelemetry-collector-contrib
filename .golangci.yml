@@ -397,9 +397,6 @@ linters:
         path: ^receiver/fluentforwardreceiver/
       - linters:
           - errcheck
-        path: ^receiver/githubreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/gitlabreceiver/
       - linters:
           - errcheck
@@ -1139,9 +1136,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/fluentforwardreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/githubreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/googlecloudspannerreceiver/

@@ -4,8 +4,12 @@
 package githubreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/githubreceiver"
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -161,4 +165,34 @@ func TestHandleReq_RequiredHeaders(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHandleReq_NonStringServiceNameProperty(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "workflow-run-completed.json"))
+	require.NoError(t, err)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(data, &payload))
+	repo := payload["repository"].(map[string]any)
+	repo["name"] = "my_repo"
+	repo["custom_properties"] = map[string]any{"service_name": []string{"a", "b"}}
+	body, err := json.Marshal(payload)
+	require.NoError(t, err)
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.WebHook.ServerConfig.NetAddr.Endpoint = "localhost:0"
+	sink := new(consumertest.TracesSink)
+	r, err := newTracesReceiver(receivertest.NewNopSettings(metadata.Type), cfg, sink)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "http://localhost/events", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-GitHub-Event", "workflow_run")
+	w := httptest.NewRecorder()
+	r.handleReq(w, req)
+
+	require.Equal(t, http.StatusOK, w.Result().StatusCode)
+	require.Len(t, sink.AllTraces(), 1)
+	serviceName, ok := sink.AllTraces()[0].ResourceSpans().At(0).Resource().Attributes().Get("service.name")
+	require.True(t, ok)
+	require.Equal(t, "my-repo", serviceName.Str())
 }
