@@ -181,6 +181,23 @@ func checkReplica(ctx context.Context, provider *dbProvider, replicaID string) e
 	return nil
 }
 
+// sqlServerClusterMembersQuery lists every replica of every non-distributed AG known to
+// the seed instance. It is used by cluster discovery, not by a scraper.
+const sqlServerClusterMembersQuery = `
+SET NOCOUNT ON;
+SELECT
+	CONVERT(nvarchar(36), ag.[group_id])       AS [availability_group_id]
+	,ag.[name]                                 AS [availability_group_name]
+	,CONVERT(nvarchar(36), ar.[replica_id])    AS [replica_id]
+	,ar.[replica_server_name]                  AS [replica_server_name]
+	,ar.[endpoint_url]                         AS [endpoint_url]
+FROM sys.availability_groups AS ag WITH (NOLOCK)
+INNER JOIN sys.availability_replicas AS ar WITH (NOLOCK)
+	ON ar.[group_id] = ag.[group_id]
+WHERE ag.[is_distributed] = 0
+ORDER BY ag.[name], ar.[replica_server_name];
+`
+
 // sqlServerServerNameQuery returns the instance name, in the same form as
 // replica_server_name.
 const sqlServerServerNameQuery = `SELECT CONVERT(nvarchar(256), SERVERPROPERTY('ServerName'))`
