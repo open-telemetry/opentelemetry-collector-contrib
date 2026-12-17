@@ -304,9 +304,6 @@ linters:
         path: ^internal/k8sinventory/
       - linters:
           - errcheck
-        path: ^pkg/datadog/
-      - linters:
-          - errcheck
         path: ^pkg/expohisto/
       - linters:
           - errcheck
