@@ -15,7 +15,7 @@ import (
 func ExampleBasicConfiguration() {
 	configYAML := `
 processors:
-  isolationforest:
+  isolation_forest:
     # Basic anomaly detection for all telemetry types
     forest_size: 100
     subsample_size: 256
@@ -45,11 +45,11 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [isolationforest]
+      processors: [isolation_forest]
       exporters: [jaeger]
     metrics:
       receivers: [otlp]
-      processors: [isolationforest]
+      processors: [isolation_forest]
       exporters: [prometheus]
 `
 	fmt.Println("Basic Configuration:")
@@ -60,7 +60,7 @@ service:
 func ExampleCostOptimizationConfiguration() {
 	configYAML := `
 processors:
-  isolationforest:
+  isolation_forest:
     mode: "filter"          # Filter out normal data
     threshold: 0.6          # Lower threshold to keep more potential issues
     forest_size: 150        # Larger forest for better accuracy
@@ -93,12 +93,12 @@ service:
   pipelines:
     traces/analysis:
       receivers: [otlp]
-      processors: [isolationforest, probabilistic_sampler, batch]
+      processors: [isolation_forest, probabilistic_sampler, batch]
       exporters: [otlp_grpc/analysis]
       
     traces/alerts:
       receivers: [otlp]
-      processors: [isolationforest, batch]
+      processors: [isolation_forest, batch]
       exporters: [otlp_grpc/alerts]
 `
 	fmt.Println("Cost Optimization Configuration:")
@@ -109,7 +109,7 @@ service:
 func ExampleMultiEnvironmentConfiguration() {
 	configYAML := `
 processors:
-  isolationforest:
+  isolation_forest:
     # Multiple models for different environments and services
     models:
       - name: "production_web"
@@ -180,7 +180,7 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [isolationforest, routing]
+      processors: [isolation_forest, routing]
       
     traces/critical:
       receivers: [routing]
@@ -205,7 +205,7 @@ service:
 func ExampleHighPerformanceConfiguration() {
 	configYAML := `
 processors:
-  isolationforest:
+  isolation_forest:
     # Optimized for high throughput
     forest_size: 50         # Smaller forest for speed
     subsample_size: 128     # Smaller samples for speed
@@ -251,7 +251,7 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, isolationforest, batch]
+      processors: [memory_limiter, isolation_forest, batch]
       exporters: [otlp_grpc/fast]
 `
 	fmt.Println("High Performance Configuration:")
@@ -262,7 +262,7 @@ service:
 func ExampleDebuggingConfiguration() {
 	configYAML := `
 processors:
-  isolationforest:
+  isolation_forest:
     # Debug-friendly settings
     forest_size: 20         # Small forest for faster debugging
     threshold: 0.3          # Low threshold to catch more anomalies
@@ -316,7 +316,7 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [isolationforest, attributes]
+      processors: [isolation_forest, attributes]
       exporters: [debug, file]
 `
 	fmt.Println("Debugging Configuration:")
@@ -327,7 +327,7 @@ service:
 func ExampleAdaptiveWindowConfiguration() {
 	configYAML := `
 processors:
-  isolationforest:
+  isolation_forest:
     # Dynamic window sizing for varying traffic patterns
     forest_size: 100
     mode: "enrich"
@@ -365,7 +365,7 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [isolationforest]
+      processors: [isolation_forest]
       exporters: [prometheus]
 `
 	fmt.Println("Adaptive Window Configuration:")

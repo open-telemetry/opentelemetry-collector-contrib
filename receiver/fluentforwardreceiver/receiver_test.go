@@ -10,8 +10,10 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -305,7 +307,7 @@ func TestEventAcknowledgmentEnqueueTimeoutClosesWithoutACK(t *testing.T) {
 	defer telemetryBuilder.Shutdown()
 
 	eventCh := make(chan eventWithACK)
-	srv := newServer(eventCh, 50*time.Millisecond, zap.NewNop(), telemetryBuilder)
+	srv := newServer(eventCh, 50*time.Millisecond, 0, zap.NewNop(), telemetryBuilder)
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()
 
@@ -372,6 +374,60 @@ func TestConnectionsBoundedByLimitListener(t *testing.T) {
 	require.NoError(t, secondConn.SetReadDeadline(time.Time{}))
 	resp := readACKResponse(t, secondConn)
 	require.Equal(t, "chunk-limited", resp["ack"])
+}
+
+func TestConnectionsOverLimitAreRefused(t *testing.T) {
+	set := receivertest.NewNopSettings(metadata.Type)
+	conf := &Config{ListenAddress: "127.0.0.1:0", MaxConnections: 1, RefuseOverLimit: true}
+
+	recv, err := newFluentReceiver(set, conf, new(consumertest.LogsSink))
+	require.NoError(t, err)
+	require.NoError(t, recv.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { assert.NoError(t, recv.Shutdown(t.Context())) }()
+
+	fr := recv.(*fluentReceiver)
+	dial := func() net.Conn {
+		conn, dialErr := net.Dial("tcp", fr.listener.Addr().String())
+		require.NoError(t, dialErr)
+		t.Cleanup(func() { _ = conn.Close() })
+		return conn
+	}
+
+	// The first connection takes the only slot.
+	firstConn := dial()
+	require.Eventually(t, func() bool { return connCount(fr.server) == 1 }, 5*time.Second, 10*time.Millisecond)
+
+	// The receiver resets excess connections on accept by design. A reset
+	// during dial is valid because it can arrive before Dial returns.
+	secondConn, dialErr := net.Dial("tcp", fr.listener.Addr().String())
+	if dialErr != nil {
+		require.True(t, isConnectionReset(dialErr), "expected a connection reset during dial, got: %v", dialErr)
+	} else {
+		t.Cleanup(func() { _ = secondConn.Close() })
+		require.NoError(t, secondConn.SetReadDeadline(time.Now().Add(5*time.Second)))
+		n, readErr := secondConn.Read(make([]byte, 1))
+		require.Zero(t, n)
+		require.True(t, isConnectionReset(readErr) || errors.Is(readErr, io.EOF),
+			"expected the refused connection to be closed, got: %v", readErr)
+	}
+	require.Equal(t, 1, connCount(fr.server))
+
+	// Once the slot frees, new connections are served again.
+	require.NoError(t, firstConn.Close())
+	require.Eventually(t, func() bool { return connCount(fr.server) == 0 }, 5*time.Second, 10*time.Millisecond)
+	thirdConn := dial()
+	_, err = thirdConn.Write(makeSampleEventWithChunk("chunk-after-refusal"))
+	require.NoError(t, err)
+	resp := readACKResponse(t, thirdConn)
+	require.Equal(t, "chunk-after-refusal", resp["ack"])
+}
+
+func isConnectionReset(err error) bool {
+	// Winsock returns WSAECONNRESET, which differs from syscall.ECONNRESET.
+	// Use its numeric value because the syscall name is Windows-only.
+	const wsaECONNRESET = syscall.Errno(10054)
+	return errors.Is(err, syscall.ECONNRESET) ||
+		(runtime.GOOS == "windows" && errors.Is(err, wsaECONNRESET))
 }
 
 func TestZeroMaxConnectionsMeansNoLimit(t *testing.T) {
