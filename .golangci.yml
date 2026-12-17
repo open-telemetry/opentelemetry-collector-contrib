@@ -340,9 +340,6 @@ linters:
         path: ^pkg/translator/prometheusremotewrite/
       - linters:
           - errcheck
-        path: ^pkg/translator/splunk/
-      - linters:
-          - errcheck
         path: ^pkg/translator/zipkin/
       - linters:
           - errcheck
@@ -857,9 +854,6 @@ linters:
         path: ^pkg/translator/loki/
       - linters:
           - exhaustive
-        path: ^pkg/translator/splunk/
-      - linters:
-          - exhaustive
         path: ^pkg/translator/zipkin/
       - linters:
           - exhaustive
@@ -1064,9 +1058,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^pkg/status/
-      - linters:
-          - forcetypeassert
-        path: ^pkg/translator/splunk/
       - linters:
           - forcetypeassert
         path: ^pkg/xcompression/
