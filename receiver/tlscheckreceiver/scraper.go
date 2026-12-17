@@ -109,8 +109,11 @@ func getConnectionState(ctx context.Context, endpoint string) (tls.ConnectionSta
 		return tls.ConnectionState{}, err
 	}
 	defer conn.Close()
-	// DialContext returns a *tls.Conn on success.
-	return conn.(*tls.Conn).ConnectionState(), nil
+	tlsConn, ok := conn.(*tls.Conn)
+	if !ok {
+		return tls.ConnectionState{}, fmt.Errorf("unexpected connection type %T", conn)
+	}
+	return tlsConn.ConnectionState(), nil
 }
 
 // extractCertsMetrics records the tlscheck.time_left metric for one or more certificates from a single target

@@ -94,6 +94,7 @@ Due to a lack of specific standard or RFC for bearer token files, we parse the p
   - Empty lines are ignored
 * If a line begins with a Bash comment token (`#`) the entire line is treated as a comment and skipped in parsing
   - As a consequence of this, an opaque token of `#` is impossible to specify in a bearer token file
+* A UTF-8 byte order mark (BOM) at the start of a line is ignored
 
 ## Use as an OAuth2 token source
 
