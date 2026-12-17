@@ -447,6 +447,124 @@ func TestSupervisorStartPreservesNewRemoteConfigStatus(t *testing.T) {
 	}
 }
 
+func TestSupervisorStartDefersEarlyRestartCommand(t *testing.T) {
+	// Answer the Supervisor's first message with a restart command.
+	var commandSent atomic.Bool
+	endpoint := newRestartCommandTestServer(t, func(serverTypes.Connection, *protobufs.AgentToServer) *protobufs.ServerToAgent {
+		if !commandSent.CompareAndSwap(false, true) {
+			return &protobufs.ServerToAgent{}
+		}
+		return &protobufs.ServerToAgent{
+			Command: &protobufs.ServerToAgentCommand{Type: protobufs.CommandType_CommandType_Restart},
+		}
+	})
+
+	core, logs := observer.New(zap.DebugLevel)
+	s, err := NewSupervisor(t.Context(), zap.New(core), newRestartCommandTestConfig(t, endpoint))
+	require.NoError(t, err)
+
+	// Hold startup after the OpAMP client is started, before the commander is created.
+	s.configWriteMu.Lock()
+	unlock := sync.OnceFunc(s.configWriteMu.Unlock)
+	started := make(chan struct{})
+	var startErr error
+	go func() {
+		startErr = s.Start(t.Context())
+		close(started)
+	}()
+	t.Cleanup(func() {
+		unlock()
+		<-started
+		s.Shutdown()
+	})
+
+	require.Eventually(t, func() bool {
+		return len(s.hasRestartCommand) == 1
+	}, 10*time.Second, 10*time.Millisecond, "Supervisor did not receive the restart command during startup")
+	agentStarts := logs.FilterMessage(commander.AgentStartedLogMsg).Len()
+	unlock()
+
+	select {
+	case <-started:
+		require.NoError(t, startErr)
+	case <-time.After(10 * time.Second):
+		t.Fatal("Supervisor startup did not complete")
+	}
+	// The agent is started, then restarted once for the command.
+	require.Eventually(t, func() bool {
+		return logs.FilterMessage(commander.AgentStartedLogMsg).Len() == agentStarts+2 && s.commander.IsRunning()
+	}, 10*time.Second, 10*time.Millisecond, "agent was not restarted after startup")
+}
+
+func TestSupervisorRestartCommandAfterRemoteConfig(t *testing.T) {
+	var conn atomic.Value
+	endpoint := newRestartCommandTestServer(t, func(c serverTypes.Connection, _ *protobufs.AgentToServer) *protobufs.ServerToAgent {
+		conn.Store(c)
+		return &protobufs.ServerToAgent{}
+	})
+
+	cfg := newRestartCommandTestConfig(t, endpoint)
+	cfg.Capabilities.AcceptsRemoteConfig = true
+	core, logs := observer.New(zap.DebugLevel)
+	s, err := NewSupervisor(t.Context(), zap.New(core), cfg)
+	require.NoError(t, err)
+	require.NoError(t, s.Start(t.Context()))
+	t.Cleanup(s.Shutdown)
+
+	require.Eventually(t, func() bool {
+		return conn.Load() != nil && s.commander.IsRunning()
+	}, 10*time.Second, 10*time.Millisecond, "agent did not start")
+	c := conn.Load().(serverTypes.Connection)
+
+	for i := range 3 {
+		agentStarts := logs.FilterMessage(commander.AgentStartedLogMsg).Len()
+		body := fmt.Appendf(nil, "receivers:\n  nop/%d: {}\n", i)
+		// A new remote config and a restart command, sent back to back.
+		require.NoError(t, c.Send(t.Context(), &protobufs.ServerToAgent{
+			RemoteConfig: &protobufs.AgentRemoteConfig{
+				ConfigHash: body,
+				Config: &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{
+					"": {Body: body},
+				}},
+			},
+		}))
+		require.NoError(t, c.Send(t.Context(), &protobufs.ServerToAgent{
+			Command: &protobufs.ServerToAgentCommand{Type: protobufs.CommandType_CommandType_Restart},
+		}))
+		// The agent is restarted once for the new config and once for the command.
+		require.Eventually(t, func() bool {
+			return logs.FilterMessage(commander.AgentStartedLogMsg).Len() == agentStarts+2 && s.commander.IsRunning()
+		}, 10*time.Second, 10*time.Millisecond, "agent was not restarted for the config and the command in round %d", i)
+	}
+}
+
+func newRestartCommandTestServer(t *testing.T, onMessage func(serverTypes.Connection, *protobufs.AgentToServer) *protobufs.ServerToAgent) string {
+	t.Helper()
+	srv := server.New(newLoggerFromZap(zap.NewNop(), "test-server"))
+	require.NoError(t, srv.Start(flattenedSettings{
+		endpoint:  "127.0.0.1:0",
+		onMessage: onMessage,
+	}.toServerSettings()))
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		require.NoError(t, srv.Stop(ctx))
+	})
+	return "ws://" + srv.Addr().String() + "/v1/opamp"
+}
+
+func newRestartCommandTestConfig(t *testing.T, endpoint string) config.Supervisor {
+	t.Helper()
+	cfg := newTestSupervisorConfig(t)
+	cfg.Capabilities.AcceptsRestartCommand = true
+	cfg.Server.Endpoint = endpoint
+	cfg.Agent.Executable = os.Args[0]
+	cfg.Agent.Env = map[string]string{supervisorRestartHelperEnv: "opamp"}
+	cfg.Agent.BootstrapTimeout = 5 * time.Second
+	cfg.Agent.StopGracePeriod = 50 * time.Millisecond
+	return cfg
+}
+
 func newConfigStatusTestServer(t *testing.T) (string, <-chan *protobufs.AgentToServer) {
 	t.Helper()
 	messages := make(chan *protobufs.AgentToServer, 32)
@@ -2672,7 +2790,7 @@ func Test_handleAgentOpAMPMessage(t *testing.T) {
 		// Step 2: Supervisor builds the effective config message for the
 		// remote OpAMP server. This is what the old code would reconstruct
 		// with only the "" key, silently dropping "other.yaml" and "extra.yaml".
-		msg := s.createEffectiveConfigMsg()
+		msg := s.getEffectiveConfig()
 
 		// Step 3: Verify every key the agent reported is preserved in the
 		// message the supervisor forwards upstream.
@@ -3476,7 +3594,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 			cfgState:          &atomic.Value{},
 			telemetrySettings: newNopTelemetrySettings(),
 		}
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
 		assert.Nil(t, got)
 	})
@@ -3497,11 +3615,11 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 		})
 		s.cfgState.Store("merged")
 
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
 		assert.Equal(t, []byte("effective"), got.ConfigMap.ConfigMap[""].Body)
 	})
-	t.Run("only merged config set", func(t *testing.T) {
+	t.Run("only merged config set - nothing is reported", func(t *testing.T) {
 		s := Supervisor{
 			config:            reportingConfig,
 			effectiveConfig:   &atomic.Value{},
@@ -3511,9 +3629,9 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 
 		s.cfgState.Store(&configState{mergedConfig: "merged"})
 
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
-		assert.Equal(t, []byte("merged"), got.ConfigMap.ConfigMap[""].Body)
+		assert.Nil(t, got)
 	})
 	t.Run("stored effective config has multiple keys - preserve all", func(t *testing.T) {
 		s := Supervisor{
@@ -3532,7 +3650,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 			},
 		})
 
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
 		assert.Equal(t, []byte("instance config"), got.ConfigMap.ConfigMap[""].Body)
 		assert.Equal(t, []byte("other config"), got.ConfigMap.ConfigMap["other.yaml"].Body)
@@ -3553,7 +3671,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 			},
 		})
 
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
 		require.NotNil(t, got)
 		require.NotNil(t, got.ConfigMap)
@@ -3578,7 +3696,7 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 		})
 		s.cfgState.Store(&configState{mergedConfig: "merged"})
 
-		got := s.createEffectiveConfigMsg()
+		got := s.getEffectiveConfig()
 
 		assert.Nil(t, got)
 	})
@@ -3586,10 +3704,21 @@ func TestSupervisor_createEffectiveConfigMsg(t *testing.T) {
 
 // TestSupervisor_reportsEffectiveConfigCapability checks that the effective
 // config reaches the server only when the ReportsEffectiveConfig capability is
-// enabled, including in the first message and in a ReportFullState response.
+// enabled and the agent has reported it, including in the first message and in
+// a ReportFullState response.
 func TestSupervisor_reportsEffectiveConfigCapability(t *testing.T) {
-	for _, reportsEffectiveConfig := range []bool{true, false} {
-		t.Run(fmt.Sprintf("reports_effective_config=%t", reportsEffectiveConfig), func(t *testing.T) {
+	tests := []struct {
+		name                   string
+		reportsEffectiveConfig bool
+		agentReported          bool
+		wantSent               bool
+	}{
+		{name: "reports_effective_config=true", reportsEffectiveConfig: true, agentReported: true, wantSent: true},
+		{name: "reports_effective_config=false", reportsEffectiveConfig: false, agentReported: true, wantSent: false},
+		{name: "agent has not reported", reportsEffectiveConfig: true, agentReported: false, wantSent: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			var (
 				mu       sync.Mutex
 				messages []*protobufs.AgentToServer
@@ -3637,7 +3766,7 @@ func TestSupervisor_reportsEffectiveConfigCapability(t *testing.T) {
 				config: config.Supervisor{
 					Server: config.OpAMPServer{Endpoint: "ws://" + srv.Addr().String() + "/v1/opamp"},
 					Capabilities: config.Capabilities{
-						ReportsEffectiveConfig: reportsEffectiveConfig,
+						ReportsEffectiveConfig: tt.reportsEffectiveConfig,
 					},
 				},
 				heartbeatIntervalSeconds:       30,
@@ -3657,13 +3786,15 @@ func TestSupervisor_reportsEffectiveConfigCapability(t *testing.T) {
 				_ = s.opampClient.Stop(stopCtx)
 			})
 
-			s.effectiveConfig.Store(&protobufs.EffectiveConfig{
-				ConfigMap: &protobufs.AgentConfigMap{
-					ConfigMap: map[string]*protobufs.AgentConfigObject{
-						"": {Body: []byte("agent effective config")},
+			if tt.agentReported {
+				s.effectiveConfig.Store(&protobufs.EffectiveConfig{
+					ConfigMap: &protobufs.AgentConfigMap{
+						ConfigMap: map[string]*protobufs.AgentConfigObject{
+							"": {Body: []byte("agent effective config")},
+						},
 					},
-				},
-			})
+				})
+			}
 			s.cfgState.Store(&configState{mergedConfig: "merged config"})
 
 			require.NoError(t, s.startOpAMPClient())
@@ -3689,7 +3820,7 @@ func TestSupervisor_reportsEffectiveConfigCapability(t *testing.T) {
 					sent++
 				}
 			}
-			if reportsEffectiveConfig {
+			if tt.wantSent {
 				assert.Positive(t, sent)
 			} else {
 				assert.Zero(t, sent)
