@@ -581,8 +581,9 @@ func TestAccumulateDeltaToCumulativeHistogram(t *testing.T) {
 				expectedCounts: []uint64{4},
 			},
 			{
-				name:    "SingleBucketThenNoBuckets",
-				counts1: []uint64{5},
+				name:           "SingleBucketThenNoBuckets",
+				counts1:        []uint64{5},
+				expectedCounts: []uint64{5},
 			},
 			{
 				name:           "FewerCountsThenMoreCounts",
@@ -596,7 +597,7 @@ func TestAccumulateDeltaToCumulativeHistogram(t *testing.T) {
 				bounds:         []float64{1, 5},
 				counts1:        []uint64{1, 3, 1},
 				counts2:        []uint64{4},
-				expectedCounts: []uint64{5},
+				expectedCounts: []uint64{5, 3, 1},
 			},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
