@@ -614,9 +614,12 @@ func accumulateHistogramValues(prev, current, dest pmetric.HistogramDataPoint) {
 		dest.SetCount(newer.Count() + older.Count())
 		dest.SetSum(newer.Sum() + older.Sum())
 
-		counts := make([]uint64, newer.BucketCounts().Len())
-		for i := 0; i < newer.BucketCounts().Len(); i++ {
-			counts[i] = newer.BucketCounts().At(i) + older.BucketCounts().At(i)
+		// Matching bounds do not guarantee the same number of bucket counts (they
+		// may be omitted when there are no bounds), so only add the counts the
+		// older point has.
+		counts := newer.BucketCounts().AsRaw()
+		for i := 0; i < min(len(counts), older.BucketCounts().Len()); i++ {
+			counts[i] += older.BucketCounts().At(i)
 		}
 		dest.BucketCounts().FromRaw(counts)
 		mergeHistogramExemplars(newer.ExplicitBounds().AsRaw(), older.Exemplars(), newer.Exemplars(), dest.Exemplars())
