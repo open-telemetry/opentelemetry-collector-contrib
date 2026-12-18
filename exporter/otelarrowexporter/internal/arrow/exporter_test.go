@@ -19,9 +19,11 @@ import (
 	otelAssert "github.com/open-telemetry/otel-arrow/go/pkg/otel/assert"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.opentelemetry.io/collector/pdata/xpdata/pref"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -1048,4 +1050,256 @@ func benchmarkPrioritizer(b *testing.B, numStreams int, pname PrioritizerName) {
 			b.Errorf("send failed: %v: %v", sent, err)
 		}
 	}
+}
+
+func newPoolTestLogs(reqID, body string) plog.Logs {
+	ld := plog.NewLogs()
+	rl := ld.ResourceLogs().AppendEmpty()
+	rl.Resource().Attributes().PutStr("req-id", reqID)
+	sl := rl.ScopeLogs().AppendEmpty()
+	lr := sl.LogRecords().AppendEmpty()
+	lr.Body().SetStr(body)
+	pref.MarkPipelineOwnedLogs(ld)
+	return ld
+}
+
+func TestProtoPoolingCancellation(t *testing.T) {
+	prevPooling := pref.UseProtoPooling.IsEnabled()
+	require.NoError(t, featuregate.GlobalRegistry().Set(pref.UseProtoPooling.ID(), true))
+	t.Cleanup(func() {
+		require.NoError(t, featuregate.GlobalRegistry().Set(pref.UseProtoPooling.ID(), prevPooling))
+	})
+
+	t.Run("during_encoding", func(t *testing.T) {
+		ctc := newCommonTestCase(t, NotNoisy)
+		ctc.requestMetadataCall.AnyTimes().Return(nil, nil)
+
+		encodeStarted := make(chan struct{})
+		unblockEncode := make(chan struct{})
+		var encodeCalls atomic.Int32
+
+		newProd := func() arrowRecord.ProducerAPI {
+			mock := arrowRecordMock.NewMockProducerAPI(ctc.ctrl)
+			prod := arrowRecord.NewProducer()
+			copyLogs := copyBatch(prod.BatchArrowRecordsFromLogs)
+
+			mock.EXPECT().BatchArrowRecordsFromLogs(gomock.Any()).AnyTimes().DoAndReturn(
+				func(ld plog.Logs) (*arrowpb.BatchArrowRecords, error) {
+					if encodeCalls.Add(1) == 1 {
+						close(encodeStarted)
+						<-unblockEncode
+					}
+					return copyLogs(ld)
+				},
+			)
+			mock.EXPECT().Close().Times(1).Return(nil)
+			return mock
+		}
+
+		restart := NewDefaultStreamRestartConfig()
+		restart.InitialInterval = time.Millisecond
+		restart.MaxInterval = 10 * time.Millisecond
+		exp := NewExporter(defaultMaxStreamLifetime, restart, 1, DefaultPrioritizer, false, ctc.telset, nil, newProd, ctc.traceClient, ctc.perRPCCredentials, netstats.Noop{})
+
+		channel := newHealthyTestChannel()
+		ctc.traceCall.Times(1).DoAndReturn(ctc.returnNewStream(channel))
+
+		ctx := t.Context()
+		require.NoError(t, exp.Start(ctx))
+		t.Cleanup(func() {
+			assert.NoError(t, exp.Shutdown(t.Context()))
+		})
+
+		var serverWG sync.WaitGroup
+		received := make(chan *arrowpb.BatchArrowRecords, 2)
+		serverWG.Go(func() {
+			for range 2 {
+				b := <-channel.sendChannel()
+				received <- b
+				channel.recv <- statusOKFor(b.BatchId)
+			}
+		})
+
+		// Request 1 enters s.encode() and blocks until canceled.
+		ctx1, cancel1 := context.WithCancel(ctx)
+		defer cancel1()
+		logs1 := newPoolTestLogs("req-1", "first-log-record")
+
+		req1Done := make(chan struct{})
+		go func() {
+			defer close(req1Done)
+			_, err := exp.SendAndWait(ctx1, logs1)
+			assert.Error(t, err)
+			// Simulate pipeline consumer releasing its reference after SendAndWait times out.
+			pref.UnrefLogs(logs1)
+		}()
+
+		<-encodeStarted
+		cancel1()
+		<-req1Done
+
+		// Allocate and send Request 2 while Request 1 is still encoding.
+		// Without exporter-held pdata refs, Request 2 reuses Request 1's pooled log records.
+		logs2 := newPoolTestLogs("req-2", "second-log-record")
+		req2Done := make(chan error, 1)
+		go func() {
+			sent, err := exp.SendAndWait(ctx, logs2)
+			pref.UnrefLogs(logs2)
+			if !sent && err == nil {
+				err = errors.New("unexpected downgrade")
+			}
+			req2Done <- err
+		}()
+
+		// Give Request 2 a brief moment to populate its pooled plog.Logs before Request 1 finishes encoding.
+		time.Sleep(10 * time.Millisecond)
+		close(unblockEncode)
+
+		require.NoError(t, <-req2Done)
+		serverWG.Wait()
+
+		testCon := arrowRecord.NewConsumer()
+		gotByReqID := map[string]string{}
+		for range 2 {
+			b := <-received
+			decoded, err := testCon.LogsFrom(b)
+			require.NoError(t, err)
+			require.Len(t, decoded, 1)
+			rl := decoded[0].ResourceLogs().At(0)
+			reqIDVal, ok := rl.Resource().Attributes().Get("req-id")
+			require.True(t, ok)
+			body := rl.ScopeLogs().At(0).LogRecords().At(0).Body().Str()
+			gotByReqID[reqIDVal.Str()] = body
+		}
+
+		assert.Equal(t, "first-log-record", gotByReqID["req-1"])
+		assert.Equal(t, "second-log-record", gotByReqID["req-2"])
+	})
+
+	t.Run("before_encoding", func(t *testing.T) {
+		ctc := newCommonTestCase(t, NotNoisy)
+		ctc.requestMetadataCall.AnyTimes().Return(nil, nil)
+
+		firstEncodeStarted := make(chan struct{})
+		unblockFirstEncode := make(chan struct{})
+		var encodeCalls atomic.Int32
+
+		newProd := func() arrowRecord.ProducerAPI {
+			mock := arrowRecordMock.NewMockProducerAPI(ctc.ctrl)
+			prod := arrowRecord.NewProducer()
+			copyLogs := copyBatch(prod.BatchArrowRecordsFromLogs)
+
+			mock.EXPECT().BatchArrowRecordsFromLogs(gomock.Any()).AnyTimes().DoAndReturn(
+				func(ld plog.Logs) (*arrowpb.BatchArrowRecords, error) {
+					if encodeCalls.Add(1) == 1 {
+						close(firstEncodeStarted)
+						<-unblockFirstEncode
+					}
+					return copyLogs(ld)
+				},
+			)
+			mock.EXPECT().Close().Times(1).Return(nil)
+			return mock
+		}
+
+		restart := NewDefaultStreamRestartConfig()
+		restart.InitialInterval = time.Millisecond
+		restart.MaxInterval = 10 * time.Millisecond
+		exp := NewExporter(defaultMaxStreamLifetime, restart, 1, DefaultPrioritizer, false, ctc.telset, nil, newProd, ctc.traceClient, ctc.perRPCCredentials, netstats.Noop{})
+
+		channel := newHealthyTestChannel()
+		ctc.traceCall.Times(1).DoAndReturn(ctc.returnNewStream(channel))
+
+		ctx := t.Context()
+		require.NoError(t, exp.Start(ctx))
+		t.Cleanup(func() {
+			assert.NoError(t, exp.Shutdown(t.Context()))
+		})
+
+		var serverWG sync.WaitGroup
+		received := make(chan *arrowpb.BatchArrowRecords, 3)
+		serverWG.Go(func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case b := <-channel.sendChannel():
+					select {
+					case received <- b:
+					default:
+					}
+					channel.recv <- statusOKFor(b.BatchId)
+				}
+			}
+		})
+
+		// Block the single stream inside encode() so subsequent items queue up before encoding.
+		logs0 := newPoolTestLogs("req-0", "blocking-log-record")
+		req0Done := make(chan error, 1)
+		go func() {
+			_, err := exp.SendAndWait(ctx, logs0)
+			pref.UnrefLogs(logs0)
+			req0Done <- err
+		}()
+		<-firstEncodeStarted
+
+		// Fill the stream's buffered toWrite channel (cap 1) with an item that stays queued.
+		logsQueued := newPoolTestLogs("req-queued", "queued-log-record")
+		reqQueuedDone := make(chan error, 1)
+		go func() {
+			_, err := exp.SendAndWait(ctx, logsQueued)
+			pref.UnrefLogs(logsQueued)
+			reqQueuedDone <- err
+		}()
+		time.Sleep(10 * time.Millisecond)
+
+		// Request canceled before encoding begins (stuck in prioritizer before toWrite).
+		ctxCanceled, cancel := context.WithCancel(ctx)
+		logsCanceled := newPoolTestLogs("req-canceled", "canceled-before-encode")
+		reqCanceledDone := make(chan struct{})
+		go func() {
+			defer close(reqCanceledDone)
+			_, err := exp.SendAndWait(ctxCanceled, logsCanceled)
+			assert.Error(t, err)
+			pref.UnrefLogs(logsCanceled)
+		}()
+		time.Sleep(10 * time.Millisecond)
+		cancel()
+		<-reqCanceledDone
+
+		// Allocate a fresh pooled plog.Logs to exercise pool reuse after cancellation.
+		logsAfter := newPoolTestLogs("req-after", "after-cancel-log-record")
+		reqAfterDone := make(chan error, 1)
+		go func() {
+			_, err := exp.SendAndWait(ctx, logsAfter)
+			pref.UnrefLogs(logsAfter)
+			reqAfterDone <- err
+		}()
+
+		close(unblockFirstEncode)
+
+		require.NoError(t, <-req0Done)
+		require.NoError(t, <-reqQueuedDone)
+		require.NoError(t, <-reqAfterDone)
+
+		// Collect delivered batches and confirm after-cancel-log-record arrived intact.
+		testCon := arrowRecord.NewConsumer()
+		var bodies []string
+		deadline := time.After(2 * time.Second)
+		for len(bodies) < 3 {
+			select {
+			case b := <-received:
+				decoded, err := testCon.LogsFrom(b)
+				require.NoError(t, err)
+				require.Len(t, decoded, 1)
+				bodies = append(bodies, decoded[0].ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Body().Str())
+			case <-deadline:
+				t.Fatalf("timed out waiting for batches, got %v", bodies)
+			}
+		}
+
+		assert.Contains(t, bodies, "blocking-log-record")
+		assert.Contains(t, bodies, "queued-log-record")
+		assert.Contains(t, bodies, "after-cancel-log-record")
+	})
 }

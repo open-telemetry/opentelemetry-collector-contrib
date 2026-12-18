@@ -80,8 +80,17 @@ func newBestOfNPrioritizer(dc doneCancel, numChoices, numStreams int, lf loadFun
 }
 
 func (lp *bestOfNPrioritizer) downgrade(ctx context.Context) {
+	lp.drainRemaining()
+	go drain(lp.input, ctx.Done())
 	for _, ws := range lp.state {
 		go drain(ws.toWrite, ctx.Done())
+	}
+}
+
+func (lp *bestOfNPrioritizer) drainRemaining() {
+	drainNonBlocking(lp.input)
+	for _, ws := range lp.state {
+		drainNonBlocking(ws.toWrite)
 	}
 }
 
@@ -103,6 +112,7 @@ func (lp *bestOfNPrioritizer) sendOne(item writeItem, rnd *rand.Rand, tmp []stre
 	case <-lp.done:
 		// All other cases: signal restart.
 	}
+	item.release()
 	item.errCh <- ErrStreamRestarting
 }
 
@@ -123,8 +133,10 @@ func (lp *bestOfNPrioritizer) run() {
 func (lp *bestOfNPrioritizer) sendAndWait(ctx context.Context, errCh <-chan error, wri writeItem) error {
 	select {
 	case <-lp.done:
+		wri.release()
 		return ErrStreamRestarting
 	case <-ctx.Done():
+		wri.release()
 		return status.Errorf(codes.Canceled, "stream wait: %v", ctx.Err())
 	case lp.input <- wri:
 		return waitForWrite(ctx, errCh, lp.done)
