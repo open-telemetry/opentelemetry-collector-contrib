@@ -35,6 +35,11 @@ properties:
       values: "", "kubernetes", "bare-metal", "docker", "ecs-fargate", "eks-fargate".
       Defaults to "" (unset) if not configured.'
     type: string
+  products:
+    description: Products forwards Datadog SDK product payloads (profiles, debugger
+      snapshots, EVP, telemetry, ...) received on the SDK listener.
+    x-pointer: true
+    $ref: /pkg/datadog/productproxy.config
   remote_config:
     description: RemoteConfig configures SDK Remote Configuration.
     x-pointer: true

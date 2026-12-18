@@ -199,3 +199,58 @@ func TestTelemetryUsesListenerBodyLimit(t *testing.T) {
 	require.NoError(t, response.Body.Close())
 	require.Equal(t, http.StatusRequestEntityTooLarge, response.StatusCode)
 }
+
+func TestPrefixAndQueryRoutes(t *testing.T) {
+	named := func(name string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, name+" "+r.URL.RequestURI())
+		})
+	}
+	routes := []Route{
+		{Path: "/evp_proxy/v2/", Method: http.MethodPost, Timeout: time.Second, Prefix: true, Handler: named("evp")},
+		{Path: "/evp_proxy/v2/api/", Method: http.MethodPost, Timeout: time.Second, Prefix: true, Handler: named("evp-api")},
+		{Path: "/debugger/v1/input", Method: http.MethodPost, Timeout: time.Second, AllowQuery: true, Handler: named("debugger")},
+		{Path: "/v0.7/config", Method: http.MethodPost, Timeout: time.Second, Handler: named("rc")},
+	}
+	server, err := New(extension.Settings{TelemetrySettings: componenttest.NewNopTelemetrySettings()}, routeConfig(), routes...)
+	require.NoError(t, err)
+	address := startSDKServer(t, server.(*sdkServer))
+	for _, tc := range []struct {
+		path   string
+		status int
+		body   string
+	}{
+		{"/evp_proxy/v2/x/y", http.StatusOK, "evp /evp_proxy/v2/x/y"},
+		{"/evp_proxy/v2/api/v2/llmobs", http.StatusOK, "evp-api /evp_proxy/v2/api/v2/llmobs"},
+		{"/evp_proxy/v2/", http.StatusNotFound, ""},
+		{"/evp_proxy/v2/x?q=1", http.StatusBadRequest, ""},
+		{"/debugger/v1/input?ddtags=a:b", http.StatusOK, "debugger /debugger/v1/input?ddtags=a:b"},
+		{"/v0.7/config?q=1", http.StatusBadRequest, ""},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			response, requestErr := http.Post(address+tc.path, "application/json", http.NoBody)
+			require.NoError(t, requestErr)
+			body, readErr := io.ReadAll(response.Body)
+			require.NoError(t, readErr)
+			require.NoError(t, response.Body.Close())
+			require.Equal(t, tc.status, response.StatusCode)
+			if tc.body != "" {
+				require.Equal(t, tc.body, string(body))
+			}
+		})
+	}
+	response, err := http.Get(address + "/info")
+	require.NoError(t, err)
+	var info struct {
+		Endpoints []string `json:"endpoints"`
+	}
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&info))
+	require.NoError(t, response.Body.Close())
+	require.ElementsMatch(t, []string{"/evp_proxy/v2/", "/evp_proxy/v2/api/", "/debugger/v1/input", "/v0.7/config", telemetryDiscoveryPath}, info.Endpoints)
+}
+
+func TestPrefixRouteValidation(t *testing.T) {
+	route := Route{Path: "/evp_proxy/v2", Method: http.MethodPost, Timeout: time.Second, Prefix: true, Handler: http.NotFoundHandler()}
+	_, err := New(extension.Settings{}, routeConfig(), route)
+	require.ErrorContains(t, err, "must end with /")
+}

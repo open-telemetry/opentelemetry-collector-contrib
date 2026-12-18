@@ -26,6 +26,17 @@ type Route struct {
 	Handler http.Handler
 	// Component starts before serving and stops after requests drain.
 	Component extension.Extension
+	// Prefix matches every request path below Path, which must end with "/".
+	Prefix bool
+	// AllowQuery accepts query parameters, which are otherwise rejected.
+	AllowQuery bool
+}
+
+func (r *Route) matches(path string) bool {
+	if r.Prefix {
+		return len(path) > len(r.Path) && strings.HasPrefix(path, r.Path)
+	}
+	return path == r.Path
 }
 
 type sdkServer struct {
@@ -53,6 +64,9 @@ func New(set extension.Settings, c *Config, routes ...Route) (extension.Extensio
 		if !strings.HasPrefix(route.Path, "/") || strings.ContainsAny(route.Path, "?#") || seen[route.Path] || route.Method == "" || route.Timeout <= 0 || route.Handler == nil {
 			return nil, errors.New("SDK routes require a unique path, method, positive timeout and handler")
 		}
+		if route.Prefix && !strings.HasSuffix(route.Path, "/") {
+			return nil, errors.New("SDK prefix routes must end with /")
+		}
 		seen[route.Path] = true
 	}
 	config := *c
@@ -61,11 +75,27 @@ func New(set extension.Settings, c *Config, routes ...Route) (extension.Extensio
 	return s, nil
 }
 
-func (s *sdkServer) timeout(path string) time.Duration {
-	for _, route := range s.routes {
-		if path == route.Path {
-			return route.Timeout
+// route returns the exact match for path, or else the longest matching prefix.
+func (s *sdkServer) route(path string) *Route {
+	var selected *Route
+	for i := range s.routes {
+		route := &s.routes[i]
+		if !route.matches(path) {
+			continue
 		}
+		if !route.Prefix {
+			return route
+		}
+		if selected == nil || len(route.Path) > len(selected.Path) {
+			selected = route
+		}
+	}
+	return selected
+}
+
+func (s *sdkServer) timeout(path string) time.Duration {
+	if route := s.route(path); route != nil {
+		return route.Timeout
 	}
 	return 5 * time.Second
 }
@@ -130,27 +160,22 @@ func (s *sdkServer) Shutdown(ctx context.Context) error {
 
 func (s *sdkServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if r.URL.RawQuery != "" || r.URL.ForceQuery {
-		http.Error(w, "query parameters are not supported", http.StatusBadRequest)
-		return
-	}
 	var method string
 	var selected *Route
 	switch r.URL.Path {
 	case "/info":
 		method = http.MethodGet
 	default:
-		for i := range s.routes {
-			if r.URL.Path == s.routes[i].Path {
-				selected = &s.routes[i]
-				method = selected.Method
-				break
-			}
-		}
+		selected = s.route(r.URL.Path)
 		if selected == nil {
 			http.NotFound(w, r)
 			return
 		}
+		method = selected.Method
+	}
+	if (r.URL.RawQuery != "" || r.URL.ForceQuery) && (selected == nil || !selected.AllowQuery) {
+		http.Error(w, "query parameters are not supported", http.StatusBadRequest)
+		return
 	}
 	if r.Method != method {
 		w.Header().Set("Allow", method)

@@ -136,3 +136,37 @@ Configure the listener through `sdk_http`; `sdk_endpoint` overrides its address.
 `refresh_interval` defaults to `0`, allowing backend recommendations; explicit overrides must be at least `5s`. `request_timeout` defaults to `5s` and limits SDK-facing requests.
 
 Verified backend TLS is required, so the insecure proxy example above cannot be combined with RC. See the [adapter limitations](../../pkg/datadog/remoteconfig/README.md) for targeting and transport details.
+
+## SDK product forwarding (experimental)
+
+Datadog SDKs send some product payloads to the Agent URL rather than through OTLP. `products` forwards them from the same SDK listener to the Datadog intakes for `api.site`, authenticated with the extension's API key. Each enabled product adds its routes to `/info`, so SDKs discover them exactly as they would with an Agent. Instrumentation telemetry is not a product setting: the listener always forwards it.
+
+```yaml
+extensions:
+  datadog:
+    api:
+      key: ${env:DD_API_KEY}
+      site: datadoghq.com
+    sdk_endpoint: 0.0.0.0:8126
+    remote_config:
+      enabled: true
+      cache_directory: /var/lib/otelcol/datadog-remote-config
+    products:
+      default_env: production
+      tags: [team:apm]
+      continuous_profiling: {enabled: true}
+      live_debugging: {enabled: true}
+```
+
+| Product | SDK routes | Intake |
+| --- | --- | --- |
+| `continuous_profiling` | `/profiling/v1/input` | `intake.profile` |
+| `data_streams_monitoring` | `/v0.1/pipeline_stats` | `trace.agent` |
+| `data_jobs_monitoring` | `/openlineage/api/v1/lineage` | `data-obs-intake` |
+| `llm_observability` | `/evp_proxy/v2/`, `/evp_proxy/v4/` | `llmobs-intake`, `api` (evaluations) |
+| `ci_visibility` | `/evp_proxy/v2/`, `/evp_proxy/v4/` | `citestcycle-intake`, `citestcov-intake`, `ci-intake`, `api` |
+| `live_debugging` | `/debugger/v1/input`, `/debugger/v1/diagnostics`, `/debugger/v2/input`, `/symdb/v1/input` | `http-intake.logs`, `debugger-intake` |
+
+Every product defaults to disabled, and `products` can be used without `remote_config`. EVP requests are forwarded only to the listed subdomain and path pairs. SDK credentials, cookies and forwarding headers are dropped; the Collector adds its API key, hostname, `default_env` and `tags`. `application_key` is sent only to LLM Observability evaluation endpoints. With products enabled, the default listener body limit is 32 MiB unless `sdk_http` is configured. `request_timeout` (default `30s`) bounds each forwarded request.
+
+Traces, metrics and logs still use OTLP pipelines. Application Security and Database Monitoring also need pipeline configuration and are not forwarded here.
