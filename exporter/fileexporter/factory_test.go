@@ -14,6 +14,7 @@ import (
 	"github.com/DeRuina/timberjack"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 	"go.uber.org/zap"
@@ -25,6 +26,22 @@ func TestCreateDefaultConfig(t *testing.T) {
 	cfg := createDefaultConfig()
 	assert.NotNil(t, cfg, "failed to create default config")
 	assert.NoError(t, componenttest.CheckConfigStruct(cfg))
+}
+
+func TestCreateMetricsRejectsUnexpectedSharedComponent(t *testing.T) {
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig()
+	shared := exporters.GetOrAdd(cfg, func() component.Component {
+		return struct {
+			component.StartFunc
+			component.ShutdownFunc
+		}{}
+	})
+	t.Cleanup(func() { require.NoError(t, shared.Shutdown(t.Context())) })
+
+	exp, err := factory.CreateMetrics(t.Context(), exportertest.NewNopSettings(metadata.Type), cfg)
+	require.ErrorContains(t, err, "expected a shared file exporter")
+	require.Nil(t, exp)
 }
 
 func TestCreateMetricsError(t *testing.T) {
