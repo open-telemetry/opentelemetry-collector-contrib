@@ -1,4 +1,26 @@
 $defs:
+  claim_rule:
+    description: ClaimRule restricts which tokens are accepted, based on the value
+      of a claim. Exactly one of Values or Regex must be set.
+    type: object
+    properties:
+      claim:
+        description: Claim is the name of a top-level claim, or a JSON Pointer (RFC
+          6901) starting with "/" for a nested claim, e.g. "/kubernetes.io/namespace".
+          Required.
+        type: string
+      regex:
+        description: Regex is an RE2 regular expression the claim must match. It is
+          always anchored to the full claim value. For array claims, any element matching
+          is enough. Cannot be used with Values.
+        type: string
+      values:
+        description: Values the claim is allowed to have, compared verbatim. The rule
+          matches when the claim equals any of them. For array claims, any element
+          matching is enough. Cannot be used with Regex.
+        type: array
+        items:
+          type: string
   provider_cfg:
     type: object
     properties:
@@ -38,6 +60,13 @@ $defs:
           will happen. The file is watched for changes and keys are automatically
           reloaded on updates. Optional.
         type: string
+      required_claims:
+        description: RequiredClaims restricts the accepted tokens to those whose claims
+          match every rule. Tokens that fail a rule are rejected during authentication.
+          Optional.
+        type: array
+        items:
+          $ref: claim_rule
       username_claim:
         description: The claim to use as the username, in case the token's 'sub' isn't
           the suitable source. Optional.

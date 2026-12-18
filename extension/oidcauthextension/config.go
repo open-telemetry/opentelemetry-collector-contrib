@@ -156,6 +156,11 @@ type ProviderCfg struct {
 	// Timeout for HTTP requests to the OIDC provider, including discovery
 	// and JWKS fetches. Default: 5s.
 	HTTPTimeout time.Duration `mapstructure:"http_timeout"`
+
+	// RequiredClaims restricts the accepted tokens to those whose claims match
+	// every rule. Tokens that fail a rule are rejected during authentication.
+	// Optional.
+	RequiredClaims []ClaimRule `mapstructure:"required_claims"`
 }
 
 func (p *ProviderCfg) Validate() error {
@@ -184,6 +189,10 @@ func (p *ProviderCfg) Validate() error {
 		if _, err := parseJWKSFile(p.PublicKeysFile); err != nil {
 			return fmt.Errorf("invalid public_keys_file %q: %w", p.PublicKeysFile, err)
 		}
+	}
+
+	if _, err := compileClaimRules(p.RequiredClaims); err != nil {
+		return err
 	}
 
 	return nil

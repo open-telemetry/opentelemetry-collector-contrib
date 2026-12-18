@@ -37,6 +37,7 @@ var (
 
 type providerContainer struct {
 	providerCfg ProviderCfg
+	claimRules  []claimMatcher
 	provider    *oidc.Provider
 	verifier    *oidc.IDTokenVerifier
 	verifierMu  sync.RWMutex // protects verifier for hot-reload
@@ -240,6 +241,16 @@ func (e *oidcExtension) Authenticate(ctx context.Context, headers map[string][]s
 		return ctx, errFailedToObtainClaimsFromToken
 	}
 
+	if err = checkRequiredClaims(claims, pc.claimRules); err != nil {
+		// The error names the claim but never its value.
+		e.logger.Warn("Authentication failed: required claims not satisfied",
+			zap.String("client_ip", clientIP),
+			zap.String("issuer", unverifiedIssuer),
+			zap.Error(err),
+		)
+		return ctx, errClaimNotAllowed
+	}
+
 	subject, err := getSubjectFromClaims(claims, pc.providerCfg.UsernameClaim, idToken.Subject)
 	if err != nil {
 		e.logger.Warn("Authentication failed: could not get subject from claims",
@@ -282,8 +293,13 @@ func (e *oidcExtension) resolveProvider(issuer string) (*providerContainer, erro
 }
 
 func (e *oidcExtension) processProviderConfig(ctx context.Context, p ProviderCfg) error {
+	claimRules, compileErr := compileClaimRules(p.RequiredClaims)
+	if compileErr != nil {
+		return compileErr
+	}
 	pc := providerContainer{
 		providerCfg: p,
+		claimRules:  claimRules,
 	}
 
 	vCfg := &oidc.Config{
