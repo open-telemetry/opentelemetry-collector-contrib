@@ -134,6 +134,19 @@ processors:
         from_context: auth.claims.tenant_id
 ```
 
+## HTTP Timeout
+
+The extension makes HTTP requests to the OIDC provider during startup (OpenID Connect Discovery) and periodically to refresh keys. By default these requests time out after 5 seconds. In environments where the provider is slow to respond, such as resource-constrained nodes, the timeout can be raised per provider:
+
+```yaml
+extensions:
+  oidc:
+    providers:
+      - issuer_url: http://localhost:8080/auth/realms/opentelemetry
+        audience: account
+        http_timeout: 30s
+```
+
 ## Ignoring Issuer Validation
 
 By default, the OIDC extension verifies that the `iss` claim in each incoming JWT matches the `issuer_url` of a configured provider.

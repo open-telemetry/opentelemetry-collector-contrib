@@ -15,6 +15,8 @@ import (
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/tinybirdexporter/internal/metadata"
 )
 
 const (
@@ -37,6 +39,11 @@ func NewFactory() exporter.Factory {
 
 func createDefaultConfig() component.Config {
 	clientConfig := confighttp.NewDefaultClientConfig()
+	// Response bodies are only drained or quoted in error messages, so cap how much is read.
+	clientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{
+		MaxSize:        defaultMaxResponseBodySize,
+		MaxSizeHandler: "truncate",
+	})
 	clientConfig.Timeout = 30 * time.Second
 	// Default to zstd compression
 	clientConfig.Compression = configcompression.TypeZstd
@@ -46,7 +53,7 @@ func createDefaultConfig() component.Config {
 	return &Config{
 		ClientConfig: clientConfig,
 		RetryConfig:  configretry.NewDefaultBackOffConfig(),
-		QueueConfig:  configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueConfig:  metadata.NewDefaultSendingQueueConfig(),
 		Token:        "",
 		Metrics: metricSignalConfigs{
 			MetricsGauge:                SignalConfig{Datasource: "gauge"},
@@ -125,3 +132,6 @@ func createLogsExporter(
 		exporterhelper.WithQueue(oCfg.QueueConfig),
 	)
 }
+
+// defaultMaxResponseBodySize is the default limit, in bytes, on how much of a response body is read.
+const defaultMaxResponseBodySize = 1 << 20 // 1 MiB

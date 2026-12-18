@@ -11944,7 +11944,7 @@ type metricOracledbUserRollbacks struct {
 func (m *metricOracledbUserRollbacks) init() {
 	m.data.SetName("oracledb.user_rollbacks")
 	m.data.SetDescription("Number of times users manually issue the ROLLBACK statement or an error occurs during a user's transactions")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{rollback}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)

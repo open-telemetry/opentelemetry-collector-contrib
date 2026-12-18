@@ -6,6 +6,7 @@ package openllmetry // import "github.com/open-telemetry/opentelemetry-collector
 import (
 	"strings"
 
+	semconvai "github.com/traceloop/go-openllmetry/semconv-ai"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/genainormalizerprocessor/internal/otelsemconv"
@@ -17,7 +18,6 @@ import (
 var operationNameValues = map[string]string{
 	// traceloop.span.kind (original: lowercase)
 	"workflow": otelsemconv.GenAIOperationNameInvokeWorkflow,
-	"task":     otelsemconv.GenAIOperationNameInvokeAgent,
 	"agent":    otelsemconv.GenAIOperationNameInvokeAgent,
 	"tool":     otelsemconv.GenAIOperationNameExecuteTool,
 
@@ -42,4 +42,25 @@ func Transform(targetKey string, src, dst pcommon.Value) {
 		}
 	}
 	src.CopyTo(dst)
+}
+
+// ShouldNormalize avoids reporting non-agent workflow steps as invocations
+// and only attaches agent names to real agent or workflow spans.
+func ShouldNormalize(sourceKey string, attrs pcommon.Map) bool {
+	switch sourceKey {
+	case string(semconvai.TraceloopSpanKind), string(semconvai.LLMRequestType):
+		value, ok := attrs.Get(sourceKey)
+		if !ok || value.Type() != pcommon.ValueTypeStr {
+			return false
+		}
+		_, ok = operationNameValues[strings.ToLower(value.Str())]
+		return ok
+	case string(semconvai.TraceloopEntityName):
+		kind, ok := attrs.Get(string(semconvai.TraceloopSpanKind))
+		if !ok || kind.Type() != pcommon.ValueTypeStr {
+			return false
+		}
+		return strings.EqualFold(kind.Str(), "agent") || strings.EqualFold(kind.Str(), "workflow")
+	}
+	return true
 }

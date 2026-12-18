@@ -33,7 +33,6 @@ const (
 	ErrNoEndpoint          = "invalid config: missing endpoint"
 	// #nosec G101 - not hardcoded credentials
 	ErrPasswordAndDBAuth = "invalid config: set either 'password' or 'db_auth', not both"
-	// #nosec G101 - not hardcoded credentials
 	ErrDBAuthRequiresTLS = "invalid config: 'db_auth' requires TLS; set 'tls.insecure' to false"
 	// db.server.query_plan reports the plans collected for the statements the other two events report,
 	// so on its own it reports nothing.
@@ -45,6 +44,7 @@ type Config struct {
 	Username              string                         `mapstructure:"username,omitempty"`
 	Password              configopaque.String            `mapstructure:"password,omitempty"`
 	Database              string                         `mapstructure:"database,omitempty"`
+	ExplainProcedure      string                         `mapstructure:"explain_procedure,omitempty"`
 	AllowNativePasswords  bool                           `mapstructure:"allow_native_passwords,omitempty"`
 	AddrConfig            confignet.AddrConfig           `mapstructure:",squash"`
 	TLS                   configtls.ClientConfig         `mapstructure:"tls,omitempty"`

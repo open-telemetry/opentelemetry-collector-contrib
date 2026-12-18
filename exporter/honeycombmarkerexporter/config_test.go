@@ -27,6 +27,7 @@ func TestLoadConfig(t *testing.T) {
 	require.NoError(t, err)
 
 	clientConfig := confighttp.NewDefaultClientConfig()
+	clientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{MaxSize: defaultMaxResponseBodySize, MaxSizeHandler: "truncate"})
 	defaultQueueSettings := createDefaultConfig().(*Config).QueueSettings
 
 	tests := []struct {

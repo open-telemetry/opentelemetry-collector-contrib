@@ -35,7 +35,7 @@ Count of the completed bulk requests.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Alpha |
+| {request} | Sum | Int | true | Alpha |
 
 #### Attributes
 
@@ -59,13 +59,27 @@ Latency of Elasticsearch bulk operations in seconds.
 | outcome | The operation outcome. | Str: ``success``, ``failed_client``, ``failed_server``, ``timeout``, ``too_many``, ``failure_store``, ``internal_server_error`` | - |
 | http.response.status_code | HTTP status code. | Any Int | - |
 
+### otelcol.elasticsearch.datapoints.dropped
+
+Number of dropped datapoints.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| 1 | Sum | Int | true | Alpha |
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| error.type | The type of error that occurred when processing the documents. | Any Str | - |
+
 ### otelcol.elasticsearch.docs.processed
 
 Count of documents flushed to Elasticsearch.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Alpha |
+| {document} | Sum | Int | true | Alpha |
 
 #### Attributes
 
@@ -83,7 +97,7 @@ Count of Elasticsearch documents successfully received to be buffered.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Alpha |
+| {document} | Sum | Int | true | Alpha |
 
 ### otelcol.elasticsearch.docs.retried
 
@@ -93,7 +107,7 @@ Only document level retries are captured, whole bulk request retries are not cap
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Alpha |
+| {document} | Sum | Int | true | Alpha |
 
 ### otelcol.elasticsearch.docs.retried_http_request
 
@@ -110,7 +124,7 @@ document-specific failures such as mapping conflicts.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Alpha |
+| {document} | Sum | Int | true | Alpha |
 
 #### Attributes
 

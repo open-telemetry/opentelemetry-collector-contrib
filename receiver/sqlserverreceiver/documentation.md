@@ -116,8 +116,6 @@ This metric is available when running on Windows via PDH or when the receiver is
 
 Number of pages split as a result of overflowing index pages.
 
-This metric is only available when running on Windows.
-
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | {pages}/s | Gauge | Double | Development |
@@ -421,6 +419,22 @@ Number of execution errors.
 | ---- | ----------- | ---------- | --------- |
 | {errors} | Gauge | Int | Development |
 
+### sqlserver.database.file.size
+
+Size of database files.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server. FILESTREAM containers report a size of 0.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| By | Gauge | Int | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| file_type | The type of file being monitored. | Any Str | Recommended | - |
+
 ### sqlserver.database.full_scan.rate
 
 The number of unrestricted full table or index scans.
@@ -502,6 +516,26 @@ This metric is only available when the receiver is configured to directly connec
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | tempdb.state | The tempdb space usage category. The values are mutually exclusive and partition total tempdb space. | Str: ``free``, ``user_objects``, ``internal_objects``, ``version_store``, ``mixed_extents`` | Recommended | - |
 
+### sqlserver.database.tempdb.version_store.cleanup.rate
+
+Rate at which row versions are removed from the snapshot isolation version store in tempdb.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| By/s | Gauge | Double | Development |
+
+### sqlserver.database.tempdb.version_store.generation.rate
+
+Rate at which new row versions are added to the snapshot isolation version store in tempdb.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| By/s | Gauge | Double | Development |
+
 ### sqlserver.database.tempdb.version_store.size
 
 TempDB version store size.
@@ -509,6 +543,16 @@ TempDB version store size.
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
 | kBy | Gauge | Double | Development |
+
+### sqlserver.database.transactions.active
+
+Number of active transactions in the database.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {transactions} | Gauge | Int | Development |
 
 ### sqlserver.deadlock.rate
 
@@ -1245,6 +1289,16 @@ Time consumed in transaction delays.
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | ms | Sum | Double | Cumulative | false | Development |
+
+### sqlserver.transaction.longest_running_time
+
+Age of the longest currently-open transaction in the database.
+
+This metric is only available when the receiver is configured to directly connect to SQL Server.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| s | Gauge | Double | Development |
 
 ### sqlserver.transaction.mirror_write.rate
 

@@ -35,7 +35,8 @@ import (
 func TestPartitionUploadsGroupsSequentially(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cfg := newPartitionTestConfig(`{{ getResourceLogAttr . 0 "activity-id" }}.json`, true)
-		exporter := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+		exporter, createErr := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+		require.NoError(t, createErr)
 		require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
 
 		started := make(chan string, 3)
@@ -75,7 +76,8 @@ func TestPartitionGroupsShareRequestTime(t *testing.T) {
 		cfg.BlobNameFormat.TimeParserEnabled = true
 		// Parse only the hour, not the resource-specific prefix.
 		cfg.BlobNameFormat.TimeParserRanges = []string{"2-4"}
-		exporter := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+		exporter, createErr := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+		require.NoError(t, createErr)
 		require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
 
 		var names []string
@@ -95,26 +97,22 @@ func TestPartitionGroupsShareRequestTime(t *testing.T) {
 	})
 }
 
-// TestPartitionGroupsByResolvedBlobName verifies that resource entries whose
-// templates render differently but resolve to the same blob name are uploaded
-// together. Uploading them separately would let the second upload overwrite
-// the first.
-func TestPartitionGroupsByResolvedBlobName(t *testing.T) {
+func TestPartitionPreservesTemplateValues(t *testing.T) {
 	cfg := newPartitionTestConfig(`{{ getResourceLogAttr . 0 "activity-id" }}.json`, true)
 	cfg.AppendBlob.Enabled = false
 	cfg.BlobNameFormat.TimeParserEnabled = true
 	cfg.BlobNameFormat.Timezone = "UTC"
-	exporter := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+	exporter, createErr := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+	require.NoError(t, createErr)
 	require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
 	client := newRecordingAzBlobClient(nil)
 	exporter.client = client
 
-	// MST is the time zone layout token, so in UTC both render to UTC.json.
-	require.NoError(t, exporter.ConsumeLogs(t.Context(), generateLogsWithActivities("MST", "UTC")))
-
-	require.Len(t, client.uploads, 1)
-	require.Len(t, client.uploads["UTC.json"], 1)
-	assert.Equal(t, []string{"log for MST", "log for UTC"}, uploadedLogBodies(t, client.uploads["UTC.json"]))
+	require.NoError(t, exporter.ConsumeLogs(t.Context(), generateLogsWithActivities("MST", "UTC", "MST")))
+	require.Len(t, client.uploads, 2)
+	require.Len(t, client.uploads["MST.json"], 1)
+	assert.Equal(t, []string{"log for MST", "log for MST"}, uploadedLogBodies(t, client.uploads["MST.json"]))
+	assert.Equal(t, []string{"log for UTC"}, uploadedLogBodies(t, client.uploads["UTC.json"]))
 }
 
 func TestPartitionCancellationPreservesUnsentLogs(t *testing.T) {
@@ -131,7 +129,8 @@ func TestPartitionCancellationPreservesUnsentLogs(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := newPartitionTestConfig(`{{ getResourceLogAttr . 0 "activity-id" }}.json`, true)
-			exporter := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+			exporter, createErr := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+			require.NoError(t, createErr)
 			require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -178,7 +177,8 @@ func TestConsumeCanceledBeforePartitioning(t *testing.T) {
 		t.Run(signal.String(), func(t *testing.T) {
 			input := newPartitionSignalInput(signal, []int{1, 1, 2})
 			cfg := newPartitionTestConfig("logs.json", true)
-			exporter := newAzureBlobExporter(cfg, zaptest.NewLogger(t), signal)
+			exporter, createErr := newAzureBlobExporter(cfg, zaptest.NewLogger(t), signal)
+			require.NoError(t, createErr)
 			require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
 			client := newRecordingAzBlobClient(nil)
 			exporter.client = client
@@ -209,7 +209,8 @@ func TestConsumeCanceledBeforePartitioning(t *testing.T) {
 func TestPartitionKeepsRenderedName(t *testing.T) {
 	cfg := newPartitionTestConfig("{{ .LogRecordCount }}.json", true)
 	cfg.AppendBlob.Enabled = false
-	exporter := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+	exporter, createErr := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+	require.NoError(t, createErr)
 	require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
 	client := newRecordingAzBlobClient(nil)
 	exporter.client = client
@@ -234,7 +235,8 @@ func TestPartitionLaterResourceTemplateErrorFallsBack(t *testing.T) {
 	const nameTemplate = `{{ index (getResourceLogAttr . 0 "parts") 1 }}.json`
 	cfg := newPartitionTestConfig(nameTemplate, true)
 	core, observed := observer.New(zap.WarnLevel)
-	exporter := newAzureBlobExporter(cfg, zap.New(core), pipeline.SignalLogs)
+	exporter, createErr := newAzureBlobExporter(cfg, zap.New(core), pipeline.SignalLogs)
+	require.NoError(t, createErr)
 	require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
 	client := newRecordingAzBlobClient(nil)
 	exporter.client = client
@@ -277,7 +279,8 @@ func TestPartitionRenderedNamesAcrossSignals(t *testing.T) {
 				cfg.BlobNameFormat.TracesFormat = input.countTemplate
 				cfg.BlobNameFormat.TemplateScope = tc.scope
 				cfg.AppendBlob.Enabled = false
-				exporter := newAzureBlobExporter(cfg, zaptest.NewLogger(t), signal)
+				exporter, createErr := newAzureBlobExporter(cfg, zaptest.NewLogger(t), signal)
+				require.NoError(t, createErr)
 				require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
 				client := newRecordingAzBlobClient(nil)
 				exporter.client = client
@@ -325,7 +328,8 @@ func TestPartitionFallbackAcrossSignals(t *testing.T) {
 			cfg.BlobNameFormat.MetricsFormat = input.failingTemplate
 			cfg.BlobNameFormat.TracesFormat = input.failingTemplate
 			core, observed := observer.New(zap.WarnLevel)
-			exporter := newAzureBlobExporter(cfg, zap.New(core), signal)
+			exporter, createErr := newAzureBlobExporter(cfg, zap.New(core), signal)
+			require.NoError(t, createErr)
 			require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
 			client := newRecordingAzBlobClient(nil)
 			exporter.client = client
@@ -353,7 +357,8 @@ func TestPartitionPartialFailureCarriesOnlyFailedData(t *testing.T) {
 			cfg := newPartitionTestConfig(input.countTemplate, true)
 			cfg.BlobNameFormat.MetricsFormat = input.countTemplate
 			cfg.BlobNameFormat.TracesFormat = input.countTemplate
-			exporter := newAzureBlobExporter(cfg, zaptest.NewLogger(t), signal)
+			exporter, createErr := newAzureBlobExporter(cfg, zaptest.NewLogger(t), signal)
+			require.NoError(t, createErr)
 			require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
 			client := newRecordingAzBlobClient(map[string]int{"2.json": 1})
 			exporter.client = client
@@ -393,7 +398,7 @@ func TestPartitionPartialFailureCarriesOnlyFailedData(t *testing.T) {
 }
 
 func TestPartitionPreservesNameFormatting(t *testing.T) {
-	for _, compression := range []configcompression.Type{"", configcompression.TypeGzip, configcompression.TypeZstd} {
+	for _, compression := range []configcompression.Type{"", configcompression.TypeGzip, configcompression.TypeZstd, configcompression.TypeZlib} {
 		for _, serialBeforeExtension := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/before_extension=%t", compression, serialBeforeExtension), func(t *testing.T) {
 				cfg := newPartitionTestConfig(`{{ .LogRecordCount }}/2006.json`, true)
@@ -405,7 +410,8 @@ func TestPartitionPreservesNameFormatting(t *testing.T) {
 				cfg.BlobNameFormat.SerialNumEnabled = true
 				cfg.BlobNameFormat.SerialNumRange = 1
 				cfg.BlobNameFormat.SerialNumBeforeExtension = serialBeforeExtension
-				exporter := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+				exporter, createErr := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+				require.NoError(t, createErr)
 				require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
 				client := newRecordingAzBlobClient(nil)
 				exporter.client = client
@@ -421,6 +427,8 @@ func TestPartitionPreservesNameFormatting(t *testing.T) {
 					suffix = `\.gz`
 				case configcompression.TypeZstd:
 					suffix = `\.zst`
+				case configcompression.TypeZlib:
+					suffix = `\.zlib`
 				}
 				for name, payloads := range client.uploads {
 					pattern := `^[12]/` + yearPattern + `\.json_0` + suffix + `$`
@@ -531,4 +539,54 @@ func newPartitionSignalInput(signal pipeline.Signal, counts []int) partitionSign
 		}
 	}
 	return input
+}
+
+func TestRequestTemplateTimeFormatting(t *testing.T) {
+	const attr = `{{ getResourceLogAttr . 0 "activity-id" }}`
+	for _, tc := range []struct {
+		name, format string
+		ranges       []string
+		want         string
+	}{
+		{"literal date", attr + "/2006/01/02.json", nil, "team-3/2000/01/01.json"},
+		{"action only", attr, nil, "team-3"},
+		{"partial ranges", attr + "/2006/01/02", []string{"4-11", "0-5"}, "team-3/2000/01/02"},
+		{"defined template", `{{define "date"}}{{if .}}{{.}}/2006{{end}}{{end}}{{with getResourceLogAttr . 0 "activity-id"}}{{template "date" .}}{{end}}`, nil, "team-3/2000"},
+		{"action constant", `{{printf "%s/2006" (getResourceLogAttr . 0 "activity-id")}}/2006`, nil, "team-3/2006/2000"},
+		{"repeated text", `{{range 2}}2006/{{"Mon"}}/{{end}}`, nil, "2000/Mon/2000/Mon/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg := newPartitionTestConfig(tc.format, true)
+				cfg.BlobNameFormat.TemplateScope = TemplateScopeRequest
+				cfg.BlobNameFormat.TimeParserEnabled = true
+				cfg.BlobNameFormat.TimeParserRanges = tc.ranges
+				cfg.BlobNameFormat.Timezone = "UTC"
+				exporter, err := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+				require.NoError(t, err)
+				require.NoError(t, exporter.start(t.Context(), componenttest.NewNopHost()))
+				client := newRecordingAzBlobClient(nil)
+				exporter.client = client
+				require.NoError(t, exporter.ConsumeLogs(t.Context(), generateLogsWithActivities("team-3")))
+				require.Len(t, client.uploads, 1)
+				require.Contains(t, client.uploads, tc.want)
+				assert.Equal(t, []string{"log for team-3"}, uploadedLogBodies(t, client.uploads[tc.want]))
+			})
+		})
+	}
+}
+
+func TestTemplateSerialBeforeExtension(t *testing.T) {
+	cfg := newPartitionTestConfig(`2006/{{getResourceLogAttr . 0 "activity-id"}}`, true)
+	cfg.BlobNameFormat.TimeParserEnabled = true
+	cfg.BlobNameFormat.SerialNumEnabled = true
+	cfg.BlobNameFormat.SerialNumBeforeExtension = true
+	cfg.BlobNameFormat.SerialNumRange = 1
+	e, err := newAzureBlobExporter(cfg, zaptest.NewLogger(t), pipeline.SignalLogs)
+	require.NoError(t, err)
+	require.NoError(t, e.start(t.Context(), componenttest.NewNopHost()))
+	layout, err := e.renderBlobNameTemplate(pipeline.SignalLogs, generateLogsWithActivities("team-3.json"))
+	require.NoError(t, err)
+	name := e.resolveBlobName(time.Date(2025, time.May, 1, 0, 0, 0, 0, time.UTC), layout)
+	assert.Equal(t, "2025/team-3_0.json", e.finalizeBlobName(name))
 }
