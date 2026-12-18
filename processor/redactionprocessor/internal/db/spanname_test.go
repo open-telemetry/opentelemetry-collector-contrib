@@ -13,6 +13,24 @@ import (
 	"go.uber.org/zap/zaptest"
 )
 
+func TestObfuscationRejectsInvalidPoolEntry(t *testing.T) {
+	obfuscator := &Obfuscator{hasObfuscators: true, processAttributesEnabled: true}
+	obfuscator.obfuscatorsPool.New = func() any { return "unexpected entry" }
+
+	const query = "SELECT 1"
+	value, err := obfuscator.Obfuscate(query)
+	require.ErrorContains(t, err, "invalid database obfuscator pool entry")
+	require.Equal(t, query, value)
+
+	value, err = obfuscator.ObfuscateAttribute(query, "db.query.text", "postgresql")
+	require.ErrorContains(t, err, "invalid database obfuscator pool entry")
+	require.Equal(t, query, value)
+
+	value, err = obfuscator.ObfuscateWithSystem(query, "postgresql")
+	require.ErrorContains(t, err, "invalid database obfuscator pool entry")
+	require.Equal(t, query, value)
+}
+
 func TestSanitizeSpanNameRequiresDBSystem(t *testing.T) {
 	obfuscator := NewObfuscator(DBSanitizerConfig{
 		SQLConfig: SQLConfig{Enabled: true},

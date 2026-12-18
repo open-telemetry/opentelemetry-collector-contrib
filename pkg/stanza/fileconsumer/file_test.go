@@ -1388,8 +1388,7 @@ func TestStalePartialFingerprintDiscarded(t *testing.T) {
 	sink.ExpectToken(t, []byte(content))
 	sink.ExpectNoCalls(t)
 	operator.wg.Wait()
-	if runtime.GOOS != "windows" {
-		// On windows, we never keep files in previousPollFiles, so we don't expect to see them here
+	if operator.keepFilesOpen {
 		require.Len(t, operator.tracker.PreviousPollFiles(), 1)
 	}
 
@@ -1405,13 +1404,33 @@ func TestStalePartialFingerprintDiscarded(t *testing.T) {
 	operator.wg.Wait()
 }
 
-func TestWindowsFilesClosedImmediately(t *testing.T) {
+// TestKeepFilesOpenFeatureGate must not run in parallel because it sets a global feature gate.
+func TestKeepFilesOpenFeatureGate(t *testing.T) {
+	gate := metadata.FilelogWindowsKeepFilesOpenFeatureGate
+	enabled := gate.IsEnabled()
+	t.Cleanup(func() {
+		require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), enabled))
+	})
+
+	for _, enable := range []bool{true, false} {
+		require.NoError(t, featuregate.GlobalRegistry().Set(gate.ID(), enable))
+		operator, _ := testManager(t, NewConfig().includeDir(t.TempDir()))
+		require.Equal(t, enable || runtime.GOOS != windowsOS, operator.keepFilesOpen)
+	}
+}
+
+// TestFilesKeptOpenBetweenPolls verifies that, when keep-files-open is enabled, file
+// handles are kept open between poll cycles. It also verifies that the file can still
+// be moved while we hold the handle (made possible by opening with FILE_SHARE_DELETE on
+// Windows) and that the handle is released on the next poll once the file is no
+// longer matched, so it is never held perpetually.
+func TestFilesKeptOpenBetweenPolls(t *testing.T) {
 	t.Parallel()
 
 	tempDir := t.TempDir()
 	cfg := NewConfig().includeDir(tempDir)
 	cfg.StartAt = "beginning"
-	operator, sink := testManager(t, cfg)
+	operator, sink := testManagerKeepFilesOpen(t, cfg)
 
 	temp := filetest.OpenTemp(t, tempDir)
 	filetest.WriteString(t, temp, "testlog\n")
@@ -1419,8 +1438,48 @@ func TestWindowsFilesClosedImmediately(t *testing.T) {
 
 	operator.poll(t.Context())
 	sink.ExpectToken(t, []byte("testlog"))
+	operator.wg.Wait()
 
-	// On Windows, poll should close the file after reading it. We can test this by trying to move it.
+	// The handle should be kept open between polls so we can still read data
+	// written to files that get rotated out of the matching pattern.
+	require.Len(t, operator.tracker.PreviousPollFiles(), 1)
+
+	// Even though we hold the handle, the file can be moved out of the include
+	// pattern. On Windows this only works because we open with FILE_SHARE_DELETE.
+	newDir := t.TempDir()
+	require.NoError(t, os.Rename(temp.Name(), filepath.Join(newDir, "moved.log")))
+
+	// After the file is no longer matched, the handle should be released on the
+	// next poll rather than being held perpetually (which on Windows would leave
+	// a cross-volume move stuck in a delete-pending state).
+	operator.poll(t.Context())
+	operator.wg.Wait()
+	require.Empty(t, operator.tracker.PreviousPollFiles())
+}
+
+// TestFilesClosedImmediatelyBetweenPolls verifies the legacy behavior (keep-files-open
+// disabled, i.e. the default on Windows): file handles are closed immediately after each
+// poll, so nothing is retained between polls and the file can be moved right away.
+func TestFilesClosedImmediatelyBetweenPolls(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	operator, sink := testManagerKeepFilesClosed(t, cfg)
+
+	temp := filetest.OpenTemp(t, tempDir)
+	filetest.WriteString(t, temp, "testlog\n")
+	require.NoError(t, temp.Close())
+
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("testlog"))
+	operator.wg.Wait()
+
+	// Files are closed immediately after the poll, so nothing is retained.
+	require.Empty(t, operator.tracker.PreviousPollFiles())
+
+	// Because the handle was released, the file can be moved out of the pattern.
 	require.NoError(t, os.Rename(temp.Name(), temp.Name()+"_renamed"))
 }
 
@@ -1639,56 +1698,55 @@ func TestReadGzipCompressedLogsFromEnd(t *testing.T) {
 }
 
 func TestArchive(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Time sensitive tests disabled for now on Windows. See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/32715#issuecomment-2107737828")
-	}
-
 	t.Parallel()
-	persister := testutil.NewUnscopedMockPersister()
 
 	tempDir := t.TempDir()
 	cfg := NewConfig().includeDir(tempDir)
 	cfg.StartAt = "beginning"
 	// store metadata of last 50 poll cycles
 	cfg.PollsToArchive = 50
-	cfg.PollInterval = 50 * time.Millisecond
 
 	temp := filetest.OpenTempWithPattern(t, tempDir, "file.log")
 	filetest.WriteString(t, temp, "testlog1\n")
+	require.NoError(t, temp.Close())
 
 	operator, sink := testManager(t, cfg)
-	require.NoError(t, operator.Start(persister))
-	defer func() {
-		require.NoError(t, operator.Stop())
-	}()
+	operator.poll(t.Context())
+
+	archiveFile := func(path string) {
+		require.NoError(t, os.Remove(path))
+		// Poll until the closed reader ages out of the three known-files generations into the archive
+		for range 4 {
+			operator.poll(t.Context())
+		}
+		require.Equal(t, 0, operator.tracker.TotalReaders())
+	}
 
 	sink.ExpectCall(t, []byte("testlog1"), map[string]any{
 		attrs.LogFileName: filepath.Base(temp.Name()),
 	})
 
-	os.Remove(temp.Name())
-
-	// this will let the fileconsumer run for ~10 poll cycles (because poll interval is 50ms and we're waiting 500ms)
-	time.Sleep(500 * time.Millisecond)
+	archiveFile(temp.Name())
 
 	temp = filetest.OpenTempWithPattern(t, tempDir, "file.log")
 	filetest.WriteString(t, temp, "testlog1\n")
 	filetest.WriteString(t, temp, "testlog2\n")
+	require.NoError(t, temp.Close())
+	operator.poll(t.Context())
 
 	sink.ExpectCall(t, []byte("testlog2"), map[string]any{
 		attrs.LogFileName: filepath.Base(temp.Name()),
 	})
 
-	os.Remove(temp.Name())
-
-	// this will let the fileconsumer run for ~10 poll cycles (because poll interval is 50ms and we're waiting 500ms)
-	time.Sleep(500 * time.Millisecond)
+	archiveFile(temp.Name())
 
 	temp = filetest.OpenTempWithPattern(t, tempDir, "file.log")
 	filetest.WriteString(t, temp, "testlog1\n")
 	filetest.WriteString(t, temp, "testlog2\n")
 	filetest.WriteString(t, temp, "testlog3\n")
 	filetest.WriteString(t, temp, "testlog4\n")
+	require.NoError(t, temp.Close())
+	operator.poll(t.Context())
 
 	log3 := emit.Token{Body: []byte("testlog3"), Attributes: map[string]any{attrs.LogFileName: filepath.Base(temp.Name())}}
 	log4 := emit.Token{Body: []byte("testlog4"), Attributes: map[string]any{attrs.LogFileName: filepath.Base(temp.Name())}}
