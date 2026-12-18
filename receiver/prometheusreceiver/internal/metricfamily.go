@@ -640,9 +640,6 @@ func (mf *metricFamily) addExponentialHistogramSeries(seriesRef uint64, metricNa
 	if mg.mtype != pmetric.MetricTypeExponentialHistogram {
 		return fmt.Errorf("metric type mismatch for exponential histogram metric %v type %s", metricName, mg.mtype.String())
 	}
-	if numBuckets := exponentialHistogramBucketCount(h, fh); numBuckets > maxExponentialHistogramBuckets {
-		return fmt.Errorf("exponential histogram %v would have %d buckets, more than the maximum of %d", metricName, numBuckets, maxExponentialHistogramBuckets)
-	}
 	switch {
 	case fh != nil:
 		if mg.hValue != nil {

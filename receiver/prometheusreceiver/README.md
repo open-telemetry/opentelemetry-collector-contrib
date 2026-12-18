@@ -221,7 +221,7 @@ receivers:
 
 This feature applies to the most common integer counter histograms; gauge histograms are dropped.
 Native histogram buckets are sparse and exponential histogram buckets are not, so the empty buckets between two populated ones are filled in.
-A native histogram that would need more than 16384 exponential histogram buckets is dropped and a warning is logged.
+A native histogram that would need more than 16384 exponential histogram buckets is dropped and counted in the `otelcol_prometheus_receiver_native_histograms_dropped` metric.
 In case a metric has both the conventional (aka classic) buckets and also native histogram buckets, only the native histogram buckets will be
 taken into account to create the corresponding exponential histogram. To scrape the classic buckets instead use the
 [scrape option](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#scrape_config) `always_scrape_classic_histograms`.

@@ -49,3 +49,14 @@ feature_gates:
       This is disabled by default due to worse CPU performance with higher metric volumes.
     from_version: v0.113.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/40355
+
+telemetry:
+  metrics:
+    prometheus_receiver_native_histograms_dropped:
+      enabled: true
+      description: Number of native histograms dropped because they would convert to more than 16384 exponential histogram buckets.
+      stability: development
+      unit: "{histogram}"
+      sum:
+        value_type: int
+        monotonic: true
