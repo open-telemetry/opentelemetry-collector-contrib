@@ -5,7 +5,6 @@ package cloudflarereceiver // import "github.com/open-telemetry/opentelemetry-co
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +18,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configoptional"
@@ -30,10 +30,12 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/errorutil"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/cloudflarereceiver/internal/metadata"
 )
 
 type logsReceiver struct {
+	gzipLeaser        xcompression.ReadLeaser
 	logger            *zap.Logger
 	cfg               *LogsConfig
 	serverConfig      *confighttp.ServerConfig
@@ -57,7 +59,13 @@ func newLogsReceiver(params rcvr.Settings, cfg *Config, consumer consumer.Logs) 
 		return nil, err
 	}
 
+	gzipLeaser, err := xcompression.NewReaderFactory().NewReadLeaser(configcompression.TypeGzip, configcompression.CompressionParams{})
+	if err != nil {
+		return nil, err
+	}
+
 	recv := &logsReceiver{
+		gzipLeaser:        gzipLeaser,
 		cfg:               &cfg.Logs,
 		consumer:          consumer,
 		logger:            params.Logger,
@@ -111,6 +119,7 @@ func (l *logsReceiver) startListening(ctx context.Context, host component.Host) 
 		host.GetExtensions(),
 		l.telemetrySettings,
 		http.HandlerFunc(l.handleRequest),
+		confighttp.WithDecoder("gzip", l.decodeGzipBody),
 	)
 	if err != nil {
 		return err
@@ -150,6 +159,68 @@ func (l *logsReceiver) startListening(ctx context.Context, host component.Host) 
 	return nil
 }
 
+func (l *logsReceiver) decodeGzipBody(body io.ReadCloser) (io.ReadCloser, error) {
+	ready := make(chan xcompression.ResettableReader, 1)
+	done := make(chan error, 1)
+	release := make(chan struct{})
+	// Keep the lease active until confighttp closes the decoded request body.
+	// Reads happen on demand in the HTTP handler.
+	go func() {
+		done <- l.gzipLeaser.LeaseReader(func(reader xcompression.ResettableReader) error {
+			if err := reader.Reset(body); err != nil {
+				return err
+			}
+			ready <- reader
+			<-release
+			return reader.Close()
+		})
+	}()
+
+	select {
+	case reader := <-ready:
+		return &decodedGzipBody{body: body, reader: reader, release: release, done: done}, nil
+	case err := <-done:
+		return nil, err
+	}
+}
+
+type decodedGzipBody struct {
+	body      io.ReadCloser
+	mu        sync.Mutex
+	reader    io.Reader
+	release   chan struct{}
+	done      <-chan error
+	closeOnce sync.Once
+	closeErr  error
+}
+
+func (b *decodedGzipBody) Read(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.reader == nil {
+		return 0, io.ErrClosedPipe
+	}
+	return b.reader.Read(p)
+}
+
+func (b *decodedGzipBody) Close() error {
+	b.closeOnce.Do(func() {
+		var err error
+		if !b.mu.TryLock() {
+			// Interrupt a concurrent Read before waiting for the reader.
+			err = b.body.Close()
+			b.mu.Lock()
+		}
+		// Normal middleware cleanup runs after Read returns. Let the HTTP
+		// server manage the wire body, whose Close can drain unread bytes.
+		b.reader = nil
+		b.mu.Unlock()
+		close(b.release)
+		b.closeErr = errors.Join(err, <-b.done)
+	})
+	return b.closeErr
+}
+
 func (l *logsReceiver) handleRequest(rw http.ResponseWriter, req *http.Request) {
 	if l.cfg.Secret != "" {
 		secretHeader := req.Header.Get(secretHeaderName)
@@ -169,22 +240,23 @@ func (l *logsReceiver) handleRequest(rw http.ResponseWriter, req *http.Request) 
 
 	var payload []byte
 	if req.Header.Get("Content-Encoding") == "gzip" {
-		reader, err := gzip.NewReader(req.Body)
-		if err != nil {
-			rw.WriteHeader(http.StatusUnprocessableEntity)
-			l.logger.Debug("Got payload with gzip, but failed to read", zap.Error(err))
-			return
-		}
-		defer reader.Close()
-		// Read the decompressed response body. MaxBytesReader above bounds the
-		// compressed bytes only, so the decompressed stream needs its own limit:
-		// a small gzip payload can otherwise expand without bound. Read one byte
-		// past the limit so exceeding it can be distinguished from meeting it.
-		var decompressed io.Reader = reader
-		if l.cfg.MaxRequestBodySize > 0 {
-			decompressed = io.LimitReader(reader, l.cfg.MaxRequestBodySize+1)
-		}
-		payload, err = io.ReadAll(decompressed)
+		err := l.gzipLeaser.LeaseReader(func(reader xcompression.ResettableReader) error {
+			if resetErr := reader.Reset(req.Body); resetErr != nil {
+				return resetErr
+			}
+			defer reader.Close()
+			// Read the decompressed response body. MaxBytesReader above bounds the
+			// compressed bytes only, so the decompressed stream needs its own limit:
+			// a small gzip payload can otherwise expand without bound. Read one byte
+			// past the limit so exceeding it can be distinguished from meeting it.
+			var decompressed io.Reader = reader
+			if l.cfg.MaxRequestBodySize > 0 {
+				decompressed = io.LimitReader(reader, l.cfg.MaxRequestBodySize+1)
+			}
+			var readErr error
+			payload, readErr = io.ReadAll(decompressed)
+			return readErr
+		})
 		if err != nil {
 			rw.WriteHeader(http.StatusUnprocessableEntity)
 			l.logger.Debug("Got payload with gzip, but failed to read", zap.Error(err))
@@ -201,6 +273,11 @@ func (l *logsReceiver) handleRequest(rw http.ResponseWriter, req *http.Request) 
 		var err error
 		payload, err = io.ReadAll(req.Body)
 		if err != nil {
+			var sizeErr *http.MaxBytesError
+			if req.ProtoMajor == 1 && errors.As(err, &sizeErr) {
+				// Flush the rejection without draining the rest of the upload.
+				rw.Header().Set("Connection", "close")
+			}
 			rw.WriteHeader(http.StatusUnprocessableEntity)
 			l.logger.Debug("Failed to read alerts payload", zap.Error(err), zap.String("remote", req.RemoteAddr))
 			return
