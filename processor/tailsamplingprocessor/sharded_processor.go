@@ -186,10 +186,18 @@ func (sp *shardedProcessor) ConsumeTraces(ctx context.Context, td ptrace.Traces)
 
 	var totalSpans, totalTraces, totalResourceSpans int64
 
+	// Wait for room on every shard this request targets before touching td.
+	// The split below consumes td, so once it has run an error would make the
+	// caller's retry resend empty data. Reserving first keeps td intact when
+	// the caller's context ends while a shard is saturated, and makes the
+	// sends below non-blocking. Shards are reserved in ascending order so
+	// concurrent callers cannot deadlock each other.
+	if err := sp.reserveShards(ctx, td); err != nil {
+		return err
+	}
+
 	shardBatches := make([][]traceBatch, sp.numShards)
 
-	// The split consumes td (spans, resources and scopes), so returning an
-	// error after it would make a retry resend empty data.
 	for _, rss := range td.ResourceSpans().All() {
 		totalResourceSpans++
 		for _, batch := range splitResourceSpansByTrace(rss) {
@@ -214,6 +222,34 @@ func (sp *shardedProcessor) ConsumeTraces(ctx context.Context, td ptrace.Traces)
 		)
 	}
 
+	return nil
+}
+
+// reserveShards reserves one queue slot on each shard that holds a trace
+// from td. It leaves td untouched. If ctx ends first, it releases what it
+// reserved and returns the context's error.
+func (sp *shardedProcessor) reserveShards(ctx context.Context, td ptrace.Traces) error {
+	needed := make([]bool, sp.numShards)
+	for _, rss := range td.ResourceSpans().All() {
+		for _, ss := range rss.ScopeSpans().All() {
+			for _, span := range ss.Spans().All() {
+				needed[sp.traceIDToShard(span.TraceID())] = true
+			}
+		}
+	}
+	for i, ok := range needed {
+		if !ok {
+			continue
+		}
+		if err := sp.shards[i].reserveSlot(ctx); err != nil {
+			for j := range i {
+				if needed[j] {
+					sp.shards[j].releaseSlot()
+				}
+			}
+			return err
+		}
+	}
 	return nil
 }
 
