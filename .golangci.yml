@@ -340,9 +340,6 @@ linters:
         path: ^processor/awsecsattributesprocessor/
       - linters:
           - errcheck
-        path: ^processor/groupbytraceprocessor/
-      - linters:
-          - errcheck
         path: ^processor/isolationforestprocessor/
       - linters:
           - errcheck
