@@ -839,9 +839,6 @@ linters:
         path: ^processor/metricsgenerationprocessor/
       - linters:
           - exhaustive
-        path: ^processor/metricstarttimeprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/metricstransformprocessor/
       - linters:
           - exhaustive
