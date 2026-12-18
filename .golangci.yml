@@ -1017,9 +1017,6 @@ linters:
         path: ^internal/aws/xray/
       - linters:
           - forcetypeassert
-        path: ^internal/common/
-      - linters:
-          - forcetypeassert
         path: ^internal/docker/
       - linters:
           - forcetypeassert
