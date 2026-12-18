@@ -60,6 +60,8 @@ func OfMetric(scope Scope, m pmetric.Metric) Metric {
 		hist := m.Histogram()
 		id.monotonic = true
 		id.temporality = hist.AggregationTemporality()
+	case pmetric.MetricTypeEmpty, pmetric.MetricTypeGauge, pmetric.MetricTypeSummary:
+		// These metric types carry neither monotonicity nor temporality.
 	}
 
 	return id

@@ -820,9 +820,6 @@ linters:
         path: ^internal/coreinternal/
       - linters:
           - exhaustive
-        path: ^internal/exp/metrics/
-      - linters:
-          - exhaustive
         path: ^internal/filter/
       - linters:
           - exhaustive
@@ -1018,9 +1015,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^internal/docker/
-      - linters:
-          - forcetypeassert
-        path: ^internal/exp/metrics/
       - linters:
           - forcetypeassert
         path: ^internal/filter/
