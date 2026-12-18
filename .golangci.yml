@@ -202,9 +202,6 @@ linters:
         path: ^connector/spanmetricsconnector/
       - linters:
           - errcheck
-        path: ^connector/sumconnector/
-      - linters:
-          - errcheck
         path: ^exporter/alibabacloudlogserviceexporter/
       - linters:
           - errcheck
