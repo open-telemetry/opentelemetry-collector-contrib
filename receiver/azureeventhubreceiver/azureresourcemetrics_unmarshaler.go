@@ -234,6 +234,12 @@ func (r *azureAppMetricRecord) AppendMetrics(c azureResourceMetricsConfiger, md 
 	}
 
 	for k, v := range r.Properties {
+		// Properties are custom dimensions chosen by the telemetry sender.
+		// The resource ID identifies the origin of the record and must only
+		// be taken from the resourceId field.
+		if k == azureResourceID {
+			continue
+		}
 		resource.Attributes().PutStr(k, v)
 	}
 

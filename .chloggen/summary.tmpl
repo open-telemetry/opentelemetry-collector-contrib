@@ -67,4 +67,15 @@
 {{- end }}
 {{- end }}
 
+{{- if .Telemetry }}
+
+### 📡 Telemetry 📡
+
+{{- range $i, $change := .Telemetry }}
+{{- if eq $i 0}}
+{{end}}
+{{ template "entry" $change }}
+{{- end }}
+{{- end }}
+
 <!-- previous-version -->

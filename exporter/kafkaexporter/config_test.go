@@ -84,6 +84,10 @@ func TestLoadConfig(t *testing.T) {
 				PartitionMetricsByResourceAttributes: true,
 				PartitionLogsByResourceAttributes:    true,
 				PartitionLogsByTraceID:               false,
+				PartitionAwareBatching: PartitionAwareBatchingConfig{
+					Enabled:        true,
+					TopicCacheSize: 500,
+				},
 				RecordPartitioner: (RecordPartitionerConfig{
 					StickyKey: &StickyKeyPartitionerConfig{
 						Hasher: "sarama_compat",
@@ -103,6 +107,9 @@ func TestLoadConfig(t *testing.T) {
 				Metrics:          SignalConfig{Topic: defaultMetricsTopic, Encoding: defaultMetricsEncoding},
 				Traces:           SignalConfig{Topic: defaultTracesTopic, Encoding: defaultTracesEncoding},
 				Profiles:         SignalConfig{Topic: defaultProfilesTopic, Encoding: defaultProfilesEncoding},
+				PartitionAwareBatching: PartitionAwareBatchingConfig{
+					TopicCacheSize: defaultPartitionAwareTopicCacheSize,
+				},
 				RecordPartitioner: (RecordPartitionerConfig{
 					RoundRobin: &struct{}{},
 				}),
@@ -120,6 +127,9 @@ func TestLoadConfig(t *testing.T) {
 				Metrics:          SignalConfig{Topic: defaultMetricsTopic, Encoding: defaultMetricsEncoding},
 				Traces:           SignalConfig{Topic: defaultTracesTopic, Encoding: defaultTracesEncoding},
 				Profiles:         SignalConfig{Topic: defaultProfilesTopic, Encoding: defaultProfilesEncoding},
+				PartitionAwareBatching: PartitionAwareBatchingConfig{
+					TopicCacheSize: defaultPartitionAwareTopicCacheSize,
+				},
 				RecordPartitioner: (RecordPartitionerConfig{
 					LeastBackup: &struct{}{},
 				}),
@@ -137,6 +147,9 @@ func TestLoadConfig(t *testing.T) {
 				Metrics:          SignalConfig{Topic: defaultMetricsTopic, Encoding: defaultMetricsEncoding},
 				Traces:           SignalConfig{Topic: defaultTracesTopic, Encoding: defaultTracesEncoding},
 				Profiles:         SignalConfig{Topic: defaultProfilesTopic, Encoding: defaultProfilesEncoding},
+				PartitionAwareBatching: PartitionAwareBatchingConfig{
+					TopicCacheSize: defaultPartitionAwareTopicCacheSize,
+				},
 				RecordPartitioner: (RecordPartitionerConfig{
 					StickyKey: &StickyKeyPartitionerConfig{
 						Hasher: "sarama_compat",
@@ -156,6 +169,9 @@ func TestLoadConfig(t *testing.T) {
 				Metrics:          SignalConfig{Topic: defaultMetricsTopic, Encoding: defaultMetricsEncoding},
 				Traces:           SignalConfig{Topic: defaultTracesTopic, Encoding: defaultTracesEncoding},
 				Profiles:         SignalConfig{Topic: defaultProfilesTopic, Encoding: defaultProfilesEncoding},
+				PartitionAwareBatching: PartitionAwareBatchingConfig{
+					TopicCacheSize: defaultPartitionAwareTopicCacheSize,
+				},
 				RecordPartitioner: (RecordPartitionerConfig{
 					StickyKey: &StickyKeyPartitionerConfig{
 						Hasher: "murmur2",
@@ -191,6 +207,9 @@ func TestLoadConfig(t *testing.T) {
 				IncludeMetadataKeys: []string{
 					"metadata_key",
 				},
+				PartitionAwareBatching: PartitionAwareBatchingConfig{
+					TopicCacheSize: defaultPartitionAwareTopicCacheSize,
+				},
 				RecordPartitioner: (RecordPartitionerConfig{
 					StickyKey: &StickyKeyPartitionerConfig{
 						Hasher: "sarama_compat",
@@ -221,6 +240,9 @@ func TestLoadConfig(t *testing.T) {
 				Profiles: SignalConfig{
 					Topic:    "otlp_profiles",
 					Encoding: "per_signal_encoding",
+				},
+				PartitionAwareBatching: PartitionAwareBatchingConfig{
+					TopicCacheSize: defaultPartitionAwareTopicCacheSize,
 				},
 				RecordPartitioner: (RecordPartitionerConfig{
 					StickyKey: &StickyKeyPartitionerConfig{
@@ -266,6 +288,9 @@ func TestLoadConfig(t *testing.T) {
 					Encoding:             "otlp_proto",
 				},
 				IncludeMetadataKeys: []string{"metadata_key"},
+				PartitionAwareBatching: PartitionAwareBatchingConfig{
+					TopicCacheSize: defaultPartitionAwareTopicCacheSize,
+				},
 				RecordPartitioner: (RecordPartitionerConfig{
 					StickyKey: &StickyKeyPartitionerConfig{
 						Hasher: "sarama_compat",
@@ -298,6 +323,9 @@ func TestLoadConfig(t *testing.T) {
 						Name:  "new-key",
 						Value: configopaque.String("new-value"),
 					},
+				},
+				PartitionAwareBatching: PartitionAwareBatchingConfig{
+					TopicCacheSize: defaultPartitionAwareTopicCacheSize,
 				},
 				RecordPartitioner: (RecordPartitionerConfig{
 					StickyKey: &StickyKeyPartitionerConfig{

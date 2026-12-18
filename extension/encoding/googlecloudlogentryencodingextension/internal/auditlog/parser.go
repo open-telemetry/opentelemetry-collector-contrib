@@ -4,14 +4,14 @@
 package auditlog // import "github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/googlecloudlogentryencodingextension/internal/auditlog"
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	gojson "github.com/goccy/go-json"
 	"go.opentelemetry.io/collector/pdata/pcommon"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/googlecloudlogentryencodingextension/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/googlecloudlogentryencodingextension/internal/shared"
@@ -213,12 +213,6 @@ func isValid(log auditLog) error {
 	if log.Type != auditLogType {
 		return fmt.Errorf("expected @type to be %q, got %q", auditLogType, log.Type)
 	}
-	if log.ServiceName == "" {
-		return errors.New("missing service name")
-	}
-	if log.MethodName == "" {
-		return errors.New("missing method name")
-	}
 	return nil
 }
 
@@ -252,7 +246,7 @@ func handleStatus(s *status, attr pcommon.Map) {
 		if !metadata.ExtensionEncodingGooglecloudlogentryencodingDontEmitV0RPCConventionsFeatureGate.IsEnabled() {
 			shared.PutInt("rpc.jsonrpc.error_code", s.Code, attr)
 		}
-		shared.PutStr(string(conventions.RPCResponseStatusCodeKey), strconv.FormatInt(*s.Code, 10), attr)
+		shared.PutStr(string(conventionsv144.RPCResponseStatusCodeKey), strconv.FormatInt(*s.Code, 10), attr)
 	}
 	if !metadata.ExtensionEncodingGooglecloudlogentryencodingDontEmitV0RPCConventionsFeatureGate.IsEnabled() {
 		shared.PutStr("rpc.jsonrpc.error_message", s.Message, attr)
@@ -389,8 +383,9 @@ func ParsePayloadIntoAttributes(payload []byte, attr pcommon.Map) error {
 	if err := isValid(log); err != nil {
 		return fmt.Errorf("failed to validate audit log payload: %w", err)
 	}
-	attr.PutStr(gcpAuditServiceName, log.ServiceName)
-	attr.PutStr(gcpAuditMethodName, log.MethodName)
+	// serviceName and methodName are not always set, e.g. for some Google-generated system events
+	shared.PutStr(gcpAuditServiceName, log.ServiceName, attr)
+	shared.PutStr(gcpAuditMethodName, log.MethodName, attr)
 
 	if err := shared.AddStrAsInt(gcpAuditNumResponseItems, log.NumResponseItems, attr); err != nil {
 		return fmt.Errorf("failed to add number of response items: %w", err)

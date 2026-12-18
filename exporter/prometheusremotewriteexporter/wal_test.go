@@ -102,6 +102,40 @@ func orderByLabelValue(wreq *prompb.WriteRequest) {
 	})
 }
 
+func TestWALSegmentCacheSize(t *testing.T) {
+	tests := []struct {
+		name     string
+		config   WALConfig
+		expected int
+	}{
+		{
+			name:     "default",
+			config:   WALConfig{},
+			expected: defaultWALSegmentCacheSize,
+		},
+		{
+			name:     "not tied to buffer_size",
+			config:   WALConfig{BufferSize: 300},
+			expected: defaultWALSegmentCacheSize,
+		},
+		{
+			name:     "configured",
+			config:   WALConfig{SegmentCacheSize: 10},
+			expected: 10,
+		},
+		{
+			name:     "negative uses default",
+			config:   WALConfig{SegmentCacheSize: -1},
+			expected: defaultWALSegmentCacheSize,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, tt.config.walOptions().SegmentCacheSize)
+		})
+	}
+}
+
 func TestWALStopManyTimes(t *testing.T) {
 	tempDir := t.TempDir()
 	config := &WALConfig{

@@ -6,7 +6,10 @@ package xcompression
 import (
 	"bytes"
 	"io"
+	"runtime"
 	"testing"
+	"time"
+	"weak"
 
 	"github.com/klauspost/compress/gzip"
 	"github.com/stretchr/testify/assert"
@@ -84,6 +87,41 @@ func TestDecompressBytesClearsPooledInput(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, input)
 	require.Zero(t, input.Size(), "the pooled reader still references the compressed payload")
+}
+
+func TestZstdLeaseCloseReleasesInput(t *testing.T) {
+	t.Parallel()
+
+	params := configcompression.CompressionParams{}
+	writer, err := NewWriterFactory().NewWriter(configcompression.TypeZstd, params)
+	require.NoError(t, err)
+	payload := []byte("zstd payload")
+	var compressed bytes.Buffer
+	_, err = writer.CompressBytes(&compressed, payload)
+	require.NoError(t, err)
+
+	leaser, err := NewReaderFactory().NewReadLeaser(configcompression.TypeZstd, params)
+	require.NoError(t, err)
+	require.NoError(t, leaser.LeaseReader(func(reader ResettableReader) error {
+		// Hide the buffer methods so the decoder uses its streaming path.
+		src := &struct{ io.Reader }{bytes.NewReader(compressed.Bytes())}
+		previous := weak.Make(src)
+		require.NoError(t, reader.Reset(src))
+		_, err := io.ReadFull(reader, make([]byte, 1))
+		require.NoError(t, err)
+		require.NoError(t, reader.Close())
+
+		require.Eventually(t, func() bool {
+			runtime.GC()
+			return previous.Value() == nil
+		}, time.Second, 10*time.Millisecond)
+		require.NoError(t, reader.Reset(bytes.NewReader(compressed.Bytes())))
+		defer func() { require.NoError(t, reader.Close()) }()
+		got, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		require.Equal(t, payload, got)
+		return nil
+	}))
 }
 
 func TestLeaseReaders(t *testing.T) {

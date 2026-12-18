@@ -4,6 +4,7 @@
 package db // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/redactionprocessor/internal/db"
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 
@@ -173,7 +174,10 @@ func (o *Obfuscator) Obfuscate(s string) (string, error) {
 		return s, nil
 	}
 
-	obfuscators := o.getObfuscators()
+	obfuscators, err := o.getObfuscators()
+	if err != nil {
+		return s, err
+	}
 	defer o.putObfuscators(obfuscators)
 
 	for _, obfuscator := range *obfuscators {
@@ -191,7 +195,10 @@ func (o *Obfuscator) ObfuscateAttribute(attributeValue, attributeKey, dbSystem s
 		return attributeValue, nil
 	}
 
-	obfuscators := o.getObfuscators()
+	obfuscators, err := o.getObfuscators()
+	if err != nil {
+		return attributeValue, err
+	}
 	defer o.putObfuscators(obfuscators)
 
 	if dbSystem == "" {
@@ -209,7 +216,7 @@ func (o *Obfuscator) ObfuscateAttribute(attributeValue, attributeKey, dbSystem s
 		if !obfuscator.ShouldProcessAttribute(attributeKey) {
 			continue
 		}
-		return obfuscator.ObfuscateAttribute(attributeValue, attributeKey)
+		return obfuscator.ObfuscateWithSystem(attributeValue, dbSystem)
 	}
 
 	return attributeValue, nil
@@ -246,7 +253,10 @@ func (o *Obfuscator) ObfuscateWithSystem(val, dbSystem string) (string, error) {
 		return val, nil
 	}
 
-	obfuscators := o.getObfuscators()
+	obfuscators, err := o.getObfuscators()
+	if err != nil {
+		return val, err
+	}
 	defer o.putObfuscators(obfuscators)
 
 	lower := strings.ToLower(dbSystem)
@@ -259,8 +269,13 @@ func (o *Obfuscator) ObfuscateWithSystem(val, dbSystem string) (string, error) {
 	return val, nil
 }
 
-func (o *Obfuscator) getObfuscators() *[]databaseObfuscator {
-	return o.obfuscatorsPool.Get().(*[]databaseObfuscator)
+func (o *Obfuscator) getObfuscators() (*[]databaseObfuscator, error) {
+	value := o.obfuscatorsPool.Get()
+	obfuscators, ok := value.(*[]databaseObfuscator)
+	if !ok || obfuscators == nil {
+		return nil, fmt.Errorf("invalid database obfuscator pool entry: %T", value)
+	}
+	return obfuscators, nil
 }
 
 func (o *Obfuscator) putObfuscators(obfuscators *[]databaseObfuscator) {

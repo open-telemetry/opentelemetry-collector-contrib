@@ -10,6 +10,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"regexp"
 	"strconv"
@@ -45,10 +46,14 @@ var minMySQLPerfSchemaLogStatusVersion = version.Must(version.NewVersion("8.0.11
 // structured InnoDB redo-log status variables were added to SHOW GLOBAL STATUS.
 var minMySQLGlobalStatusRedoLogVersion = version.Must(version.NewVersion("8.0.30"))
 
-// minMySQLDataLockWaitsVersion is the first GA MySQL version with
-// performance_schema.data_lock_waits (8.0.11). Absent on MySQL <8.0.11 and all
+// minMySQLDataLockWaitsVersion is the first MySQL version on which the
+// data_lock_waits blocker query in querySample.tmpl can run. data_lock_waits
+// itself exists from 8.0.11, but the query correlates a derived table with the
+// outer thread row, and MySQL only supports outer references inside derived
+// tables from 8.0.14. On 8.0.11-8.0.13 the whole query sample statement fails
+// at prepare time with "Unknown column 'thread.thread_id'". Absent on all
 // MariaDB versions.
-var minMySQLDataLockWaitsVersion = version.Must(version.NewVersion("8.0.11"))
+var minMySQLDataLockWaitsVersion = version.Must(version.NewVersion("8.0.14"))
 
 type innodbRedoLogStatsSource int
 
@@ -132,10 +137,11 @@ func (v dbVersion) supportsProcesslist() bool {
 	return v.product == dbProductMySQL && !v.version.LessThan(minMySQLReplicaStatusVersion)
 }
 
-// supportsDataLockWaits reports whether performance_schema.data_lock_waits is
-// available (MySQL 8.0.11+ only, never on MariaDB). This gates the
+// supportsDataLockWaits reports whether the data_lock_waits blocker query can
+// run (MySQL 8.0.14+ only, never on MariaDB; see minMySQLDataLockWaitsVersion
+// for why not 8.0.11). This gates the
 // mysql.blocking.blocker.details/blocker.count attributes on
-// db.server.query_sample: on MySQL <8.0.11 and all MariaDB versions,
+// db.server.query_sample: on MySQL <8.0.14 and all MariaDB versions,
 // identifying a blocking session's thread/session ID requires
 // information_schema.INNODB_TRX/INNODB_LOCK_WAITS, both of which require the
 // global PROCESS privilege (confirmed via live testing against MySQL 5.7.44
@@ -194,24 +200,36 @@ type client interface {
 	// deprecated SHOW SLAVE STATUS is used.
 	getReplicaStatusStats(supportsReplicaStatus bool) ([]replicaStatusStats, error)
 	// supportsSampleText controls top-query template selection (MySQL 8+ vs fallback).
-	getTopQueries(topN, lookback uint64, supportsSampleText bool) ([]topQuery, error)
+	getTopQueries(topN, lookback uint64, supportsSampleText bool) ([]topQuery, int, error)
 	// supportsProcesslist controls whether the performance_schema.processlist JOIN
 	// is included to populate client.port and network.peer.port (MySQL 8.0.22+).
 	// supportsDataLockWaits controls whether mysql.blocking.blocker.details/
 	// blocker.count are populated from performance_schema.data_lock_waits
-	// (MySQL 8.0.11+ only).
+	// (MySQL 8.0.14+ only).
 	getQuerySamples(limit uint64, supportsProcesslist, supportsDataLockWaits bool) ([]querySample, error)
+	// getServerBootTime anchors the picosecond timers on query samples to wall clock.
+	getServerBootTime() (time.Time, error)
 	explainQuery(digestText, sampleStatement, schema, digest string, logger *zap.Logger) string
 	Close() error
 }
 
 type mySQLClient struct {
 	client                         *sql.DB
+	database                       string
+	explainProcedure               string
 	statementEventsDigestTextLimit int
 	statementEventsLimit           int
 	statementEventsTimeLimit       time.Duration
 	dbVersion                      dbVersion
+	// serverBootTime is zero until first resolved; see getServerBootTime.
+	serverBootTime time.Time
 }
+
+// serverBootTimeDriftTolerance is how far a new boot time reading may sit from
+// the cached one before replacing it. Readings of a running server agree to
+// microseconds, so anything near this is a restart, which invalidates the old
+// anchor.
+const serverBootTimeDriftTolerance = 2 * time.Second
 
 type ioWaitsStats struct {
 	schema      string
@@ -416,17 +434,33 @@ type querySample struct {
 	// JSON array produced by querySample.tmpl -- one entry per concurrent
 	// InnoDB row-lock blocker for this thread, unordered. "[]" when measured
 	// and not blocked, empty string when blocking isn't measurable on this
-	// engine/version (MariaDB, MySQL <8.0.11).
+	// engine/version (MariaDB, MySQL <8.0.14).
 	blockerDetails string
+	// The lock this thread is waiting to acquire, from its own pending request
+	// row in performance_schema.data_locks. Empty when not blocked or not
+	// measurable on this engine/version.
+	blockingLockMode     string
+	blockingLockType     string
+	blockingObjectSchema string
+	blockingObjectName   string
+	// blockingStatementTimerStart is picoseconds since server start at which the
+	// waiting statement began; the scraper resolves it against the boot time.
+	blockingStatementTimerStart uint64
+	// statementEventID is statement.EVENT_ID from events_statements_current:
+	// an internal counter scoped to this thread that increases monotonically
+	// and changes only when a new statement begins. Paired with threadID,
+	// forms a stable per-execution key. Distinct from eventID, which follows
+	// the current wait event rather than the statement.
+	statementEventID int64
 }
 
 type topQuery struct {
-	schemaName                string
-	digest                    string
-	digestText                string
-	countStar                 int64
-	sumTimerWaitInPicoSeconds int64
-	querySampleText           string
+	schemaName      string
+	digest          string
+	digestText      string
+	countStar       int64
+	sumTimerWaitNs  int64
+	querySampleText string
 	// sumRowsExamined and sumRowsSent are raw cumulative counters from
 	// events_statements_summary_by_digest, diffed the same way as countStar.
 	sumRowsExamined int64
@@ -1128,7 +1162,7 @@ var topQueryTemplate string
 //go:embed templates/topQueryNoSampleText.tmpl
 var topQueryNoSampleTextTemplate string
 
-func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSampleText bool) ([]topQuery, error) {
+func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSampleText bool) ([]topQuery, int, error) {
 	// Select the appropriate template based on version support.
 	// MySQL <8 and all MariaDB versions lack query_sample_text in
 	// events_statements_summary_by_digest, so we use the fallback template,
@@ -1140,7 +1174,7 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 
 	tmpl, tmplErr := template.New("topQuery").Option("missingkey=error").Parse(tmplSrc)
 	if tmplErr != nil {
-		return nil, fmt.Errorf("failed to parse top query template: %w", tmplErr)
+		return nil, 0, fmt.Errorf("failed to parse top query template: %w", tmplErr)
 	}
 	buf := bytes.Buffer{}
 
@@ -1148,18 +1182,22 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 		"topNValue":    topNValue,
 		"lookbackTime": lookbackTime,
 	}); tmplErr != nil {
-		return nil, fmt.Errorf("failed to execute template: %w", tmplErr)
+		return nil, 0, fmt.Errorf("failed to execute template: %w", tmplErr)
 	}
 
 	rows, err := c.client.Query(buf.String())
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	defer rows.Close()
 
 	// scanRow is defined once outside the loop to avoid re-evaluating
 	// supportsSampleText on every iteration.
+	//
+	// sum_timer_wait is fetched as FLOOR(sum_timer_wait / 1000) in SQL, converting
+	// picoseconds to nanoseconds and ensuring the value fits in int64 (MySQL FLOOR
+	// returns a signed BIGINT for any BIGINT UNSIGNED input divided by 1000).
 	scanRow := func(tq *topQuery) error {
 		if supportsSampleText {
 			return rows.Scan(
@@ -1167,7 +1205,7 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 				&tq.digest,
 				&tq.digestText,
 				&tq.countStar,
-				&tq.sumTimerWaitInPicoSeconds,
+				&tq.sumTimerWaitNs,
 				&tq.sumRowsExamined,
 				&tq.sumRowsSent,
 				&tq.querySampleText,
@@ -1179,26 +1217,60 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 			&tq.digest,
 			&tq.digestText,
 			&tq.countStar,
-			&tq.sumTimerWaitInPicoSeconds,
+			&tq.sumTimerWaitNs,
 			&tq.sumRowsExamined,
 			&tq.sumRowsSent,
 		)
 	}
 
 	var topQueries []topQuery
+	var scanErrs []error
 	for rows.Next() {
 		var tq topQuery
 		if err := scanRow(&tq); err != nil {
-			return nil, err
+			scanErrs = append(scanErrs, err)
+			continue
 		}
 		topQueries = append(topQueries, tq)
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
-	return topQueries, nil
+	return topQueries, len(scanErrs), errors.Join(scanErrs...)
+}
+
+// getServerBootTime returns the UTC time the server started, cached within
+// serverBootTimeDriftTolerance so derived timestamps stay stable across scrapes.
+func (c *mySQLClient) getServerBootTime() (time.Time, error) {
+	var bootEpochSeconds float64
+	// Anchored against this statement's own TIMER_START rather than the Uptime
+	// status variable, which is whole seconds: flooring it puts the anchor up to
+	// a second after the real origin, and adding a sample's picosecond timer to
+	// a late anchor dates a wait in the future. MySQL evaluates NOW(6) as of
+	// statement start, which is the instant TIMER_START records in the timer's
+	// own domain, so subtracting the two cancels exactly. Evaluated server-side,
+	// so collector clock skew doesn't matter, and UNIX_TIMESTAMP keeps it
+	// time-zone neutral. The events_statements_current consumer this reads is
+	// the same one query samples come from, so it is enabled whenever a sample
+	// carries the timer this anchors.
+	query := "/* otel-collector-ignore */ SELECT UNIX_TIMESTAMP(NOW(6)) - stmt.TIMER_START / 1e12 " +
+		"FROM performance_schema.events_statements_current AS stmt " +
+		"JOIN performance_schema.threads AS thd ON thd.THREAD_ID = stmt.THREAD_ID " +
+		"WHERE thd.PROCESSLIST_ID = CONNECTION_ID()"
+	if err := c.client.QueryRow(query).Scan(&bootEpochSeconds); err != nil {
+		return c.serverBootTime, err
+	}
+
+	whole, fraction := math.Modf(bootEpochSeconds)
+	candidate := time.Unix(int64(whole), int64(fraction*float64(time.Second))).UTC()
+
+	if c.serverBootTime.IsZero() ||
+		candidate.Sub(c.serverBootTime).Abs() > serverBootTimeDriftTolerance {
+		c.serverBootTime = candidate
+	}
+	return c.serverBootTime, nil
 }
 
 //go:embed templates/querySample.tmpl
@@ -1276,6 +1348,18 @@ func (c *mySQLClient) getQuerySamples(limit uint64, supportsProcesslist, support
 				dest = append(dest, &s.clientName)
 			case "blocker_details":
 				dest = append(dest, &s.blockerDetails)
+			case "blocking_lock_mode":
+				dest = append(dest, &s.blockingLockMode)
+			case "blocking_lock_type":
+				dest = append(dest, &s.blockingLockType)
+			case "blocking_object_schema":
+				dest = append(dest, &s.blockingObjectSchema)
+			case "blocking_object_name":
+				dest = append(dest, &s.blockingObjectName)
+			case "blocking_statement_timer_start":
+				dest = append(dest, &s.blockingStatementTimerStart)
+			case "statement_event_id":
+				dest = append(dest, &s.statementEventID)
 			default:
 				return nil, fmt.Errorf("unknown column name %q for query samples", col)
 			}
@@ -1324,15 +1408,33 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 	}
 	defer conn.Close()
 
-	if schema != "" {
-		if _, err = conn.ExecContext(ctx, fmt.Sprintf("/* otel-collector-ignore */ USE `%s`;", strings.ReplaceAll(schema, "`", "``"))); err != nil {
+	statement := strings.TrimSpace(sampleStatement)
+	query := "EXPLAIN FORMAT=json " + statement
+	var args []any
+	procedureSchema := schema
+	if procedureSchema == "" {
+		procedureSchema = c.database
+	}
+	if c.explainProcedure != "" && procedureSchema != "" {
+		// MySQL uses the procedure's database to resolve unqualified names in the sample.
+		// #nosec G202 - The identifiers are escaped and the sampled SQL is a bound argument.
+		query = "/* otel-collector-ignore */ CALL " + quoteIdentifier(procedureSchema) + "." + quoteIdentifier(c.explainProcedure) + "(?)"
+		args = []any{statement}
+	} else if schema != "" {
+		if _, err = conn.ExecContext(ctx, "/* otel-collector-ignore */ USE "+quoteIdentifier(schema)+";"); err != nil {
 			logger.Warn(fmt.Sprintf("unable to use schema: %s", schema), zap.String("digest", digest), zap.Error(err))
 			return ""
 		}
 	}
 
 	var plan string
-	if err = conn.QueryRowContext(ctx, "EXPLAIN FORMAT=json "+strings.TrimSpace(sampleStatement)).Scan(&plan); err != nil {
+	err = conn.QueryRowContext(ctx, query, args...).Scan(&plan)
+	// Only a custom procedure can return no rows, e.g. for statements it does not allow.
+	if errors.Is(err, sql.ErrNoRows) {
+		logger.Debug("explain procedure returned no plan", zap.String("digest", digest))
+		return ""
+	}
+	if err != nil {
 		logger.Warn("unable to execute explain statement", zap.String("digest", digest), zap.Error(err))
 		return ""
 	}
@@ -1340,6 +1442,10 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 		logger.Warn("explain query returned empty plan", zap.String("digest", digest))
 	}
 	return plan
+}
+
+func quoteIdentifier(name string) string {
+	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 }
 
 // This function filters out queries that are unsupported by 'EXPLAIN'
