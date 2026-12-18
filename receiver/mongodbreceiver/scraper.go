@@ -109,8 +109,9 @@ type mongodbScraper struct {
 	memberID  string
 	memberSet string
 	// memberName is set on a scraper created for one member found with cluster_discovery: the
-	// member's name in the replica set, which its resources report as server.address and
-	// server.port (see resourceAddress). It is empty for any other scraper.
+	// member's name in the replica set, or the configured endpoint of a server that is not in one,
+	// such as a mongos router. Its resources report it as server.address and server.port (see
+	// resourceAddress). It is empty for any other scraper.
 	memberName string
 	// discoverMembers is set on the scraper that collects query samples, and, with cluster_discovery,
 	// on the one that collects top queries (see newTopQueryScraper): the only ones that use member
@@ -183,21 +184,49 @@ func (s *mongodbScraper) resolveServerAddress(serverStatus bson.M) (string, int6
 }
 
 // resourceAddress returns the server.address and server.port of the node serverStatus describes. A
-// member found with cluster_discovery is passed as memberName, its name in the replica set: the host
+// member found with cluster_discovery is passed as memberName: its name in the replica set, the host
 // and port the collector connects to it at, which every scrape first checks the member still
-// answers to (see checkReaches). Members that report the same host name and port for themselves,
-// such as containers started with the same host name, are then still told apart. Any other node,
-// with an empty memberName, is described by the address it reports (see resolveServerAddress). A
-// loopback address is replaced by the collector host's name either way.
+// answers to (see checkReaches), or the configured endpoint of a server that is not in a replica
+// set, such as a mongos router. Members that report the same host name and port for themselves,
+// such as containers started with the same host name, are then still told apart. With an empty
+// memberName, a node is described by its configured endpoint when that is the only node the
+// collector can reach (see configuredEndpoint), and otherwise by the address it reports (see
+// resolveServerAddress). A loopback address is replaced by the collector host's name either way.
 func (s *mongodbScraper) resourceAddress(serverStatus bson.M, memberName string) (string, int64, error) {
-	if memberName == "" {
+	name := memberName
+	if name == "" {
+		name = s.configuredEndpoint(serverStatus)
+	}
+	if name == "" {
 		return s.resolveServerAddress(serverStatus)
 	}
-	address, port, err := parseHostPort(memberName)
+	address, port, err := parseHostPort(name)
 	if err != nil {
-		return "", 0, fmt.Errorf("member name %q: %w", memberName, err)
+		return "", 0, fmt.Errorf("resource name %q: %w", name, err)
 	}
 	return resolveLoopbackHost(address, s.collectorHostName), port, nil
+}
+
+// configuredEndpoint returns the endpoint that a server outside any replica set, such as a mongos
+// router, is reported under when the main client reaches it with cluster_discovery: the configured
+// host, when it is the only one, so that the client can reach no other server, and it is a network
+// endpoint reached by its name rather than a mongodb+srv name or a Unix domain socket. That is the
+// name cluster_discovery reports the server's metrics under, as a member of its own (see
+// clusterDiscovery.memberScrapers), so its query samples and top queries share its resource. With
+// several configured hosts, the client reaches whichever answers, so it returns "", as it does for a
+// member of a replica set and without cluster_discovery.
+func (s *mongodbScraper) configuredEndpoint(serverStatus bson.M) string {
+	if !s.config.ClusterDiscovery.Enabled || s.config.Scheme == "mongodb+srv" || len(s.config.Hosts) != 1 {
+		return ""
+	}
+	repl, _ := lookup(serverStatus, "repl")
+	if getValue[string](repl, "setName") != "" {
+		return ""
+	}
+	if host := s.config.Hosts[0].Endpoint; !isUnixSocket(host) {
+		return host
+	}
+	return ""
 }
 
 func (s *mongodbScraper) start(ctx context.Context, _ component.Host) error {

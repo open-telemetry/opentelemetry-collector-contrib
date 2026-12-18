@@ -16,7 +16,7 @@ issues: [54403]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  - Each member is reported under its name in the replica set as `server.address` and `server.port`, and every scrape checks that its connection still reaches that member.
+  - Each member is reported under its name in the replica set, and each configured `mongos` router under its configured endpoint unless it is behind a `mongodb+srv` name or a Unix domain socket, as `server.address` and `server.port`; every scrape checks that a member's connection still reaches that member.
   - Top queries come from every member only with `cluster_discovery`, and the `top_query_collection` limits apply to each member.
   - Add the `mongodb.replica_set.name`, `mongodb.replica_set.id` and `mongodb.replica_set.member.name` resource attributes, disabled by default, to group the members of a replica set, with or without `cluster_discovery`. Reading `mongodb.replica_set.id` needs the `clusterMonitor` role; it is read again every 10 minutes.
   - A replica set member that refuses reads, such as one in RECOVERING state, now reports its server and replica set metrics instead of nothing; only its per-database metrics are missing until it can serve reads again.

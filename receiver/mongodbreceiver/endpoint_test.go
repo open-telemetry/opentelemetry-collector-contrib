@@ -254,7 +254,7 @@ func TestServiceInstanceIDUnchangedForNonLoopback(t *testing.T) {
 // is named by its name in the replica set, parsed as a reported location is, and any other node by
 // the location it reports for itself.
 func TestResourceAddress(t *testing.T) {
-	s := &mongodbScraper{collectorHostName: "collector-host"}
+	s := &mongodbScraper{collectorHostName: "collector-host", config: createDefaultConfig().(*Config)}
 	reported := bson.M{"host": "mongo:27017"}
 	for _, tc := range []struct {
 		desc        string
@@ -278,5 +278,5 @@ func TestResourceAddress(t *testing.T) {
 	}
 
 	_, _, err := s.resourceAddress(reported, "mongo1:notaport")
-	require.ErrorContains(t, err, `member name "mongo1:notaport"`)
+	require.ErrorContains(t, err, `resource name "mongo1:notaport"`)
 }

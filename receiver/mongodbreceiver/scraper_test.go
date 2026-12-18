@@ -1071,6 +1071,52 @@ func TestQuerySamplesNameMembersThatReportTheSameHost(t *testing.T) {
 	}
 }
 
+// TestQuerySamplesFromTheOnlyConfiguredServerUseItsEndpoint covers query samples read over the main
+// client from a server that is not in a replica set, such as a mongos router. With cluster_discovery
+// and a single configured network endpoint, the client can reach no other server, so its samples are
+// reported under that endpoint, as its metrics are. Otherwise they keep the location the server
+// reports.
+func TestQuerySamplesFromTheOnlyConfiguredServerUseItsEndpoint(t *testing.T) {
+	router := bson.M{"host": "shared-host:27017"}
+	for _, tc := range []struct {
+		desc             string
+		clusterDiscovery bool
+		scheme           string
+		hosts            []string
+		status           bson.M
+		want             string
+	}{
+		{desc: "one configured router", clusterDiscovery: true, hosts: []string{"mongos1.example.com:27017"}, status: router, want: "mongos1.example.com"},
+		{desc: "several configured routers", clusterDiscovery: true, hosts: []string{"mongos1.example.com:27017", "mongos2.example.com:27017"}, status: router, want: "shared-host"},
+		{desc: "a mongodb+srv name", clusterDiscovery: true, scheme: "mongodb+srv", hosts: []string{"cluster0.example.mongodb.net"}, status: router, want: "shared-host"},
+		{desc: "a Unix domain socket", clusterDiscovery: true, hosts: []string{"%2Ftmp%2Fmongodb-27017.sock"}, status: router, want: "shared-host"},
+		{desc: "a replica set member", clusterDiscovery: true, hosts: []string{"mongo1.example.com:27017"}, status: bson.M{"host": "shared-host:27017", "repl": bson.M{"setName": "rs0", "me": "mongo1.example.com:27017"}}, want: "shared-host"},
+		{desc: "without cluster_discovery", hosts: []string{"mongos1.example.com:27017"}, status: router, want: "shared-host"},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+			cfg.ClusterDiscovery.Enabled = tc.clusterDiscovery
+			cfg.Scheme = tc.scheme
+			cfg.Hosts = nil
+			for _, h := range tc.hosts {
+				cfg.Hosts = append(cfg.Hosts, confignet.TCPAddrConfig{Endpoint: h})
+			}
+			fc := &fakeClient{}
+			fc.On("ServerStatus", mock.Anything, "admin").Return(tc.status, nil)
+			fc.On("CurrentOp", mock.Anything).Return([]bson.M{
+				{"ns": "mydb.orders", "op": "query", "command": bson.D{{Key: "find", Value: "orders"}}, "active": true, "microsecs_running": int64(1000)},
+			}, nil)
+			s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+			s.client = fc
+
+			logs, err := s.scrapeLogs(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, map[string]int{tc.want: 1}, logRecordsByServerAddress(t, logs))
+		})
+	}
+}
+
 func TestFindMemberHosts(t *testing.T) {
 	testCases := []struct {
 		desc          string

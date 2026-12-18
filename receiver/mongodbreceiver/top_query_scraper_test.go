@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/receiver/receivertest"
@@ -754,15 +755,19 @@ func memberTopQueryClient(host string, serverNow time.Time, millis int) *fakeCli
 	return memberTopQueryClientReporting(host, host, serverNow, millis)
 }
 
-// memberTopQueryClientReporting returns a client for member me of replica set rs0 that reports host
-// as its own location, with one slow query of the given duration in its log.
+// memberTopQueryClientReporting returns a client for member me of replica set rs0, or for a server
+// outside any replica set when me is empty, that reports host as its own location, with one slow
+// query of the given duration in its log.
 func memberTopQueryClientReporting(me, host string, serverNow time.Time, millis int) *fakeClient {
 	fc := &fakeClient{}
-	fc.On("ServerStatus", mock.Anything, "admin").Return(bson.M{
+	status := bson.M{
 		"host":      host,
 		"localTime": bson.DateTime(serverNow.UnixMilli()),
-		"repl":      bson.M{"setName": "rs0", "me": me},
-	}, nil)
+	}
+	if me != "" {
+		status["repl"] = bson.M{"setName": "rs0", "me": me}
+	}
+	fc.On("ServerStatus", mock.Anything, "admin").Return(status, nil)
 	fc.On("ListDatabaseNames", mock.Anything, bson.M{}, mock.Anything).Return([]string{"appdb"}, nil)
 	fc.On("RunCommand", mock.Anything, "appdb", bson.M{"profile": -1}).Return(bson.M{"was": int32(0)}, nil)
 	line, _ := json.Marshal(map[string]any{
@@ -957,6 +962,22 @@ func TestTopQueriesNameMembersThatReportTheSameHost(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]int{"mongo1": 1, "mongo2": 1}, logRecordsByServerAddress(t, logs))
 	require.Len(t, serviceInstanceIDs(t, logs), 2, "each member has its own service.instance.id")
+}
+
+// TestTopQueriesFromTheOnlyConfiguredServerUseItsEndpoint covers top queries read over the main
+// client from the only configured server, a mongos router outside any replica set: with
+// cluster_discovery, they are reported under its configured endpoint, as its metrics are, rather than
+// under the location it reports for itself.
+func TestTopQueriesFromTheOnlyConfiguredServerUseItsEndpoint(t *testing.T) {
+	cfg := newTopQueryTestConfig()
+	cfg.ClusterDiscovery.Enabled = true
+	cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "mongos1.example.com:27017"}}
+	s := newTopQueryScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	s.client = memberTopQueryClientReporting("", "shared-host:27017", time.Now().UTC(), 300)
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{"mongos1.example.com": 1}, logRecordsByServerAddress(t, logs))
 }
 
 // --- keysOf helper ---

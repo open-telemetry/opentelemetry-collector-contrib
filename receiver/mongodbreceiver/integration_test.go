@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -223,7 +224,20 @@ func TestIntegrationReplicaSetIdentity(t *testing.T) {
 		assert.Equal(t, member, attrs["mongodb.replica_set.member.name"], name)
 	}
 	assert.Equal(t, discovered["mongodb.replica_set.id"], manual["mongodb.replica_set.id"])
-	assert.Equal(t, discovered["service.instance.id"], manual["service.instance.id"])
+
+	// cluster_discovery reports the member under its name in the replica set, the address the
+	// collector reaches it at: here a loopback name, so the collector host's name. A receiver with
+	// direct_connection reports the location the member gives for itself, the container's host
+	// name, so the two have different service.instance.id values.
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
+	wantPort, err := strconv.ParseInt(port, 10, 64)
+	require.NoError(t, err)
+	assert.Equal(t, hostname, discovered["server.address"])
+	assert.Equal(t, wantPort, discovered["server.port"])
+	assert.Equal(t, generateInstanceID(hostname, wantPort), discovered["service.instance.id"])
+	assert.Equal(t, wantPort, manual["server.port"])
+	assert.NotEqual(t, discovered["service.instance.id"], manual["service.instance.id"])
 }
 
 // startReplicaSetMember starts a one-member replica set rs0 whose member is named localhost and the

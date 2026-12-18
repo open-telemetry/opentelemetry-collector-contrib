@@ -615,6 +615,92 @@ func TestClusterDiscoveryNamesMembersThatReportTheSameHost(t *testing.T) {
 	require.Len(t, ids, 2, "each member has its own service.instance.id")
 }
 
+// TestClusterDiscoveryReportsServersOutsideAReplicaSetUnderTheirEndpoint covers servers that are not
+// in a replica set, such as mongos routers, which discovery takes as members of their own. A server
+// reached directly at a configured network endpoint is reported under that endpoint, so routers that
+// report the same host name and port for themselves, as containers started with the same host name
+// do, stay apart. Routers behind a mongodb+srv name, and a server reached through a Unix domain
+// socket, keep the location they report.
+func TestClusterDiscoveryReportsServersOutsideAReplicaSetUnderTheirEndpoint(t *testing.T) {
+	mongos := bson.M{"isWritablePrimary": true, "msg": "isdbgrid"}
+	for _, tc := range []struct {
+		desc    string
+		hello   bson.M
+		scheme  string
+		hosts   []string
+		want    map[string]int64
+		wantIDs int
+	}{
+		{
+			desc:    "two routers that report the same host and port",
+			hello:   mongos,
+			hosts:   []string{"mongos1.example.com:27017", "mongos2.example.com:27018"},
+			want:    map[string]int64{"mongos1.example.com": 27017, "mongos2.example.com": 27018},
+			wantIDs: 2,
+		},
+		{
+			desc:    "routers behind a mongodb+srv name",
+			hello:   mongos,
+			scheme:  "mongodb+srv",
+			hosts:   []string{"cluster0.example.mongodb.net"},
+			want:    map[string]int64{"shared-host": 27017},
+			wantIDs: 1,
+		},
+		{
+			desc:    "a standalone server reached through a Unix domain socket",
+			hello:   bson.M{"isWritablePrimary": true},
+			hosts:   []string{"%2Ftmp%2Fmongodb-27017.sock"},
+			want:    map[string]int64{"shared-host": 27017},
+			wantIDs: 1,
+		},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			status, err := loadAdminStatusAsMap()
+			require.NoError(t, err)
+			delete(status, "repl")
+			status["host"] = "shared-host:27017"
+			fc := &fakeClient{}
+			fc.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).Return(tc.hello, nil)
+			fc.On("GetVersion", mock.Anything).Return(version.Must(version.NewVersion("7.0")), nil)
+			fc.On("ServerStatus", mock.Anything, adminDatabase).Return(status, nil)
+			fc.On("ListDatabaseNames", mock.Anything, mock.Anything, mock.Anything).Return([]string{}, nil)
+			fc.On("Disconnect", mock.Anything).Return(nil)
+			setNewClient(t, func(*Config, bool) (client, error) { return fc, nil })
+			cd := newTestClusterDiscovery(t, tc.hello, nil)
+			cd.cfg.Scheme = tc.scheme
+			cd.cfg.Hosts = nil
+			for _, h := range tc.hosts {
+				cd.cfg.Hosts = append(cd.cfg.Hosts, confignet.TCPAddrConfig{Endpoint: h})
+			}
+			cd.cfg.MetricsBuilderConfig = onlyNetworkRequestCount().MetricsBuilderConfig
+			members, err := cd.discover(t.Context())
+			require.NoError(t, err)
+			require.Len(t, members, len(tc.hosts))
+
+			ports := map[string]int64{}
+			ids := map[string]struct{}{}
+			for _, m := range members {
+				ms, err := cd.memberScrapers(t.Context(), m)
+				require.NoError(t, err)
+				require.NoError(t, ms.Scrapers[0].Start(t.Context(), componenttest.NewNopHost()))
+				require.NoError(t, ms.Ready(t.Context()))
+				md, err := ms.Scrapers[0].ScrapeMetrics(t.Context())
+				require.NoError(t, err)
+				require.NoError(t, ms.Scrapers[0].Shutdown(t.Context()))
+				require.Equal(t, 1, md.ResourceMetrics().Len())
+				attrs := md.ResourceMetrics().At(0).Resource().Attributes()
+				address, _ := attrs.Get("server.address")
+				port, _ := attrs.Get("server.port")
+				id, _ := attrs.Get("service.instance.id")
+				ports[address.Str()] = port.Int()
+				ids[id.Str()] = struct{}{}
+			}
+			require.Equal(t, tc.want, ports)
+			require.Len(t, ids, tc.wantIDs)
+		})
+	}
+}
+
 // TestClusterDiscoveryReachesAUnixSocketSeed covers a standalone server, or a mongos, configured as
 // a Unix domain socket, URL-encoded as a connection string requires. It is its own member, and its
 // direct connection reaches the socket the configured host stands for, as the seed's does.

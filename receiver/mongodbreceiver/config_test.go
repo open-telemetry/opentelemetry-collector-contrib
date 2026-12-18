@@ -713,3 +713,19 @@ func TestDirectConnectionsReachUnixSockets(t *testing.T) {
 	require.Equal(t, []string{"mongo1.example.com:27017", "[::1]:27017", "bad%zz:27017"}, direct.Hosts,
 		"other hosts, and a host that does not decode, are kept as configured")
 }
+
+// TestIsUnixSocket covers how a configured host is recognized as a Unix domain socket: as the
+// driver does, once the host is decoded, by an address that ends in "sock".
+func TestIsUnixSocket(t *testing.T) {
+	for host, want := range map[string]bool{
+		"%2Ftmp%2Fmongodb-27017.sock": true,
+		"/tmp/mongodb-27017.sock":     true,
+		"%2Ftmp%2Fmongodb.so%63k":     true, // ends in "sock" only once decoded
+		"mongo1.example.com:27017":    false,
+		"sock.example.com:27017":      false,
+		"[::1]:27017":                 false,
+		"bad%zz:27017":                false, // does not decode, kept as configured
+	} {
+		require.Equal(t, want, isUnixSocket(host), host)
+	}
+}

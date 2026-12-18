@@ -129,9 +129,9 @@ or configure one receiver per member with `direct_connection: true`.
 
 Members are discovered only at start; restart the collector to pick up members added to or removed from
 the set. If discovery fails at start, for example because no member is reachable, the receiver logs a
-warning and collects query samples and top queries from the configured host until it is restarted. That
-host is then reported under the location it gives for itself, which, with `cluster_discovery`, can
-differ from the name in the replica set that its metrics are reported under. The
+warning and collects query samples and top queries from the configured host until it is restarted. A
+replica set member reached that way is reported under the location it gives for itself, which, with
+`cluster_discovery`, can differ from the name in the replica set that its metrics are reported under. The
 member list is read from the primary when there is one, and otherwise from any member that answers. A
 member that is not the primary can hold an older replica set configuration, so if the collector starts
 while it reaches no primary, a member missing from that member's list is not collected from until the
@@ -195,10 +195,13 @@ member, add a receiver for it with `direct_connection: true`; with the replica s
 enabled, it is grouped with the other members. Arbiters hold no data and are not monitored.
 
 With `mongos` routers as hosts, the shards of a sharded cluster are not discovered: each configured
-`mongos` is monitored over its own connection, and the receiver logs a warning. Routers behind a
-`mongodb+srv` name are monitored through that name, as one member, as they are without
-`cluster_discovery`. To monitor the shards, configure a receiver for each shard replica set and one for
-the config server replica set; each groups its members under its own replica set name and ID.
+`mongos` is monitored over its own connection, under its configured endpoint, and the receiver logs a
+warning. Routers behind a `mongodb+srv` name are monitored through that name, as one member, as they
+are without `cluster_discovery`. Query samples and top queries come over the configured connection, as
+described above: with one configured router, under its configured endpoint, as its metrics; with
+several, from whichever router answers, under the location it reports for itself. To monitor the
+shards, configure a receiver for each shard replica set and one for the config server replica set;
+each groups its members under its own replica set name and ID.
 
 `cluster_discovery` cannot be combined with `direct_connection`, which reaches the configured host
 only. It also needs the `service.instance.id` resource attribute, or both `server.address` and
@@ -208,7 +211,10 @@ found by discovery reports its name in the replica set, the host and port the co
 at, as `server.address` and `server.port`, and `service.instance.id` is derived from them, rather than
 from the host name and port the member reports for itself. Members that report the same host name and
 port, for example containers started with the same host name, are therefore still told apart, in their
-metrics, query samples and top queries alike. See [Resource attributes](#resource-attributes).
+metrics, query samples and top queries alike. A server that is not in a replica set, such as a `mongos`
+router, is a member of its own and reports its configured endpoint the same way, so routers that report
+the same host name and port are told apart too; one reached through a `mongodb+srv` name or a Unix
+domain socket keeps the location it reports. See [Resource attributes](#resource-attributes).
 
 ```yaml
 receivers:
@@ -449,8 +455,10 @@ With `cluster_discovery`, a member found by discovery is instead described by it
 set: the host and port the collector connects to it at, which every scrape first checks the member
 still answers to. Members that report the same host name and port for themselves are then still told
 apart. With replica set horizons, such as behind a private endpoint, the name is the member's name
-under the horizon the collector connects through. Without `cluster_discovery`, every node is described
-by the location it reports, as above.
+under the horizon the collector connects through. A server that is not in a replica set, such as a
+`mongos` router, is described by its configured endpoint, unless it is reached through a
+`mongodb+srv` name or a Unix domain socket. Without `cluster_discovery`, every node is described by the
+location it reports, as above.
 
 When that address is a loopback address (`localhost`, `127.0.0.1` or `::1`), `server.address` is the
 host name of the machine running the collector. Loopback is only reachable when the instance is

@@ -287,3 +287,13 @@ func (c *Config) directHostlist() []string {
 	}
 	return hosts
 }
+
+// isUnixSocket reports whether a configured host is a Unix domain socket, as the driver decides it
+// once the host is decoded (see directHostlist): its address ends in "sock". Such a host names a
+// path on the collector's machine rather than a network location.
+func isUnixSocket(host string) bool {
+	if decoded, err := url.QueryUnescape(host); err == nil {
+		host = decoded
+	}
+	return strings.HasSuffix(host, "sock")
+}
