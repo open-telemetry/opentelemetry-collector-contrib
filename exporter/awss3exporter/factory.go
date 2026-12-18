@@ -50,7 +50,7 @@ func NewFactory() exporter.Factory {
 }
 
 func createDefaultConfig() component.Config {
-	queueCfg := configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	queueCfg := metadata.NewDefaultSendingQueueConfig()
 	timeoutCfg := exporterhelper.NewDefaultTimeoutConfig()
 
 	return &Config{
