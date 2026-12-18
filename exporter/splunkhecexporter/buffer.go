@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"sync"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/splunkhecexporter/internal/metadata"
 )
 
 var errOverCapacity = errors.New("over capacity")
@@ -145,11 +147,28 @@ func (p bufferPool) put(bf buffer) {
 	p.pool.Put(bf)
 }
 
+var _ buffer = (*directBuffer)(nil)
+
+type directBuffer struct {
+	*bytes.Buffer
+}
+
+func (d *directBuffer) Empty() bool {
+	return d.Len() == 0
+}
+
+func (d *directBuffer) Close() error {
+	return nil
+}
+
 func newBufferPool(bufCap uint, compressionEnabled bool) bufferPool {
 	return bufferPool{
 		&sync.Pool{
 			New: func() any {
 				innerBuffer := &bytes.Buffer{}
+				if metadata.ExporterSplunkhecUseRequestTypeFeatureGate.IsEnabled() {
+					return &directBuffer{innerBuffer}
+				}
 				if compressionEnabled {
 					return &cancellableGzipWriter{
 						innerBuffer: innerBuffer,
