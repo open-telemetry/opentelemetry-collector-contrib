@@ -33,6 +33,46 @@ func TestZipkinEndpointFromTagsPrefersV1ServicePeerName(t *testing.T) {
 	assert.False(t, redundantKeys["peer.service"])
 }
 
+func TestFromTracesPort(t *testing.T) {
+	tests := []struct {
+		port     string
+		wantPort uint16
+		wantTag  bool
+	}{
+		{port: "8080", wantPort: 8080},
+		{port: "65535", wantPort: 65535},
+		{port: "65536", wantTag: true},
+		{port: "-1", wantTag: true},
+		{port: "http", wantTag: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.port, func(t *testing.T) {
+			td := ptrace.NewTraces()
+			span := td.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+			span.SetTraceID(pcommon.TraceID{1})
+			span.SetSpanID(pcommon.SpanID{1})
+			span.Attributes().PutStr("network.local.address", "1.2.3.4")
+			span.Attributes().PutStr("net.host.port", tt.port)
+			span.Attributes().PutStr("network.peer.address", "5.6.7.8")
+			span.Attributes().PutStr("net.peer.port", tt.port)
+
+			zSpans, err := FromTranslator{}.FromTraces(td)
+			require.NoError(t, err)
+			require.Len(t, zSpans, 1)
+			assert.Equal(t, tt.wantPort, zSpans[0].LocalEndpoint.Port)
+			assert.Equal(t, tt.wantPort, zSpans[0].RemoteEndpoint.Port)
+
+			wantTags := map[string]string{}
+			if tt.wantTag {
+				wantTags["net.host.port"] = tt.port
+				wantTags["net.peer.port"] = tt.port
+			}
+			assert.Equal(t, wantTags, zSpans[0].Tags)
+		})
+	}
+}
+
 func TestResourceToZipkinEndpointServiceNameAndAttributeMapCloudResourceConventionsMigration(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -294,6 +334,7 @@ func zipkinOneSpan(status ptrace.StatusCode) *zipkinmodel.SpanModel {
 		spanTags["otel.status_description"] = "error message"
 		spanTags[tracetranslator.TagError] = "true"
 		spanErr = errors.New("error message")
+	default:
 	}
 
 	return &zipkinmodel.SpanModel{

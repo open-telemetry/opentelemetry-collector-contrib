@@ -316,9 +316,6 @@ linters:
         path: ^pkg/translator/splunk/
       - linters:
           - errcheck
-        path: ^pkg/translator/zipkin/
-      - linters:
-          - errcheck
         path: ^pkg/xcompression/
       - linters:
           - errcheck
@@ -803,9 +800,6 @@ linters:
       - linters:
           - exhaustive
         path: ^pkg/translator/splunk/
-      - linters:
-          - exhaustive
-        path: ^pkg/translator/zipkin/
       - linters:
           - exhaustive
         path: ^processor/deltatocumulativeprocessor/

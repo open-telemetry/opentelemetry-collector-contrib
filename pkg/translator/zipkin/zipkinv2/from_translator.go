@@ -384,8 +384,11 @@ func zipkinEndpointFromTags(
 
 	var port uint64
 	if portStr, ok := zTags[portKey]; ok {
-		port, _ = strconv.ParseUint(portStr, 10, 16)
-		redundantKeys[portKey] = true
+		// Keep the tag if the port is invalid, so the original value isn't lost.
+		if p, err := strconv.ParseUint(portStr, 10, 16); err == nil {
+			port = p
+			redundantKeys[portKey] = true
+		}
 	}
 
 	if serviceName == "" && ip == nil {
