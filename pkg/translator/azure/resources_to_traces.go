@@ -131,13 +131,15 @@ func (r TracesUnmarshaler) UnmarshalTraces(buf []byte) (ptrace.Traces, error) {
 
 		span.Attributes().PutStr("http.url", azureTrace.URL)
 
-		urlObj, _ := url.Parse(azureTrace.URL)
-		hostname := urlObj.Host
-		hostpath := urlObj.Path
-		scheme := urlObj.Scheme
+		urlObj, urlErr := url.Parse(azureTrace.URL)
+		if urlErr != nil {
+			r.Logger.Warn("Invalid URL", zap.String("spanID", azureTrace.SpanID))
+		} else {
+			span.Attributes().PutStr("http.host", urlObj.Host)
+			span.Attributes().PutStr("http.path", urlObj.Path)
+			span.Attributes().PutStr("http.scheme", urlObj.Scheme)
+		}
 
-		span.Attributes().PutStr("http.host", hostname)
-		span.Attributes().PutStr("http.path", hostpath)
 		span.Attributes().PutStr("http.response.status_code", azureTrace.ResultCode)
 		span.Attributes().PutStr("http.client_ip", azureTrace.ClientIP)
 		span.Attributes().PutStr("http.client_city", azureTrace.ClientCity)
@@ -145,7 +147,6 @@ func (r TracesUnmarshaler) UnmarshalTraces(buf []byte) (ptrace.Traces, error) {
 		span.Attributes().PutStr("http.client_state", azureTrace.ClientStateOrProvince)
 		span.Attributes().PutStr("http.client_type", azureTrace.ClientType)
 		span.Attributes().PutStr("http.client_country", azureTrace.ClientCountryOrRegion)
-		span.Attributes().PutStr("http.scheme", scheme)
 		span.Attributes().PutStr("http.method", azureTrace.Properties["HTTP Method"])
 
 		for key, value := range azureTrace.Properties {
