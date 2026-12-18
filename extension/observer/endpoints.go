@@ -209,16 +209,23 @@ type PodContainer struct {
 	Image string `mapstructure:"container_image"`
 	// ContainerID is the id of the container exposing the Endpoint
 	ContainerID string `mapstructure:"container_id"`
+	// Kind tells where the pod spec declares the container. The k8s_observer sets it to "app", "init" or
+	// "ephemeral"; other producers may leave it empty.
+	Kind string `mapstructure:"container_kind"`
+	// Running tells whether the container is in a running state.
+	Running bool `mapstructure:"container_running"`
 	// Pod is the k8s pod in which the container is running
 	Pod Pod
 }
 
 func (p *PodContainer) Env() EndpointEnv {
 	return map[string]any{
-		"container_name":  p.Name,
-		"container_id":    p.ContainerID,
-		"container_image": p.Image,
-		"pod":             p.Pod.Env(),
+		"container_name":    p.Name,
+		"container_id":      p.ContainerID,
+		"container_image":   p.Image,
+		"container_kind":    p.Kind,
+		"container_running": p.Running,
+		"pod":               p.Pod.Env(),
 	}
 }
 
