@@ -1032,9 +1032,6 @@ linters:
         path: ^internal/kubelet/
       - linters:
           - forcetypeassert
-        path: ^internal/metadataproviders/
-      - linters:
-          - forcetypeassert
         path: ^internal/otelarrow/
       - linters:
           - forcetypeassert

@@ -25,7 +25,7 @@ func NewProvider(address, token string, tlsCfg *tls.Config) Provider {
 	cl := &http.Client{}
 
 	if tlsCfg != nil {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport := newBaseTransport()
 		transport.TLSClientConfig = tlsCfg
 		cl.Transport = transport
 	}
@@ -35,6 +35,14 @@ func NewProvider(address, token string, tlsCfg *tls.Config) Provider {
 		token:   token,
 		client:  cl,
 	}
+}
+
+// newBaseTransport clones http.DefaultTransport, or starts from a plain transport if it was replaced.
+func newBaseTransport() *http.Transport {
+	if t, ok := http.DefaultTransport.(*http.Transport); ok && t != nil {
+		return t.Clone()
+	}
+	return &http.Transport{Proxy: http.ProxyFromEnvironment}
 }
 
 type openshiftProvider struct {
