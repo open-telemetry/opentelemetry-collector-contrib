@@ -277,9 +277,6 @@ linters:
         path: ^extension/healthcheckextension/
       - linters:
           - errcheck
-        path: ^extension/mcp/
-      - linters:
-          - errcheck
         path: ^extension/solarwindsapmsettingsextension/
       - linters:
           - errcheck
