@@ -6,6 +6,7 @@ package awss3exporter // import "github.com/open-telemetry/opentelemetry-collect
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
@@ -160,6 +161,21 @@ func (c *Config) Validate() error {
 		errs = multierr.Append(errs, errors.New("both access_key and secret_key must either be set together or left empty"))
 	} else if c.S3Uploader.AccessKey != "" && c.S3Uploader.RoleArn != "" {
 		errs = multierr.Append(errs, errors.New("cannot use both static credentials (access_key/secret_key) and role_arn"))
+	}
+
+	if ra := c.ResourceAttrsToS3; ra.S3Bucket != "" && ra.S3Prefix != "" &&
+		ra.S3Bucket != ra.S3Prefix && strings.EqualFold(ra.S3Bucket, ra.S3Prefix) {
+		errs = multierr.Append(errs, fmt.Errorf("resource_attrs_to_s3: s3_bucket (%q) and s3_prefix (%q) must not differ only in case", ra.S3Bucket, ra.S3Prefix))
+	}
+
+	if qs := c.QueueSettings; qs.HasValue() && qs.Get().Batch.HasValue() {
+		for _, rk := range c.ResourceAttrsToS3.routingKeys() {
+			for _, mk := range qs.Get().Batch.Get().Partition.MetadataKeys {
+				if mk != rk && strings.EqualFold(mk, rk) {
+					errs = multierr.Append(errs, fmt.Errorf("resource_attrs_to_s3 routing key %q must not differ only in case from sending_queue.batch.partition.metadata_keys entry %q", rk, mk))
+				}
+			}
+		}
 	}
 	return errs
 }

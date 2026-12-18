@@ -6,7 +6,7 @@ package awss3exporter // import "github.com/open-telemetry/opentelemetry-collect
 import (
 	"context"
 	"errors"
-	"strings"
+	"slices"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
@@ -202,10 +202,13 @@ func createTracesExporter(ctx context.Context,
 // routingKeys returns the resource attribute keys that select the S3 bucket
 // and prefix. Each request is split so that all its resources share the same
 // values for these keys, because the upload takes them from the first resource.
+//
+// Config.Validate rejects a S3Bucket/S3Prefix pair that differs only in
+// case, so an exact-match dedup here is enough to avoid a duplicate key.
 func (r ResourceAttrsToS3) routingKeys() []string {
 	var keys []string
 	for _, k := range []string{r.S3Bucket, r.S3Prefix} {
-		if k != "" && !containsFold(keys, k) {
+		if k != "" && !slices.Contains(keys, k) {
 			keys = append(keys, k)
 		}
 	}
@@ -227,22 +230,13 @@ func s3QueueSettings(cfg *Config) configoptional.Optional[exporterhelper.QueueBa
 	bCopy := *qCopy.Batch.Get()
 	keys := append([]string(nil), bCopy.Partition.MetadataKeys...)
 	for _, k := range routingKeys {
-		if !containsFold(keys, k) {
+		if !slices.Contains(keys, k) {
 			keys = append(keys, k)
 		}
 	}
 	bCopy.Partition.MetadataKeys = keys
 	qCopy.Batch = configoptional.Some(bCopy)
 	return configoptional.Some(qCopy)
-}
-
-func containsFold(list []string, s string) bool {
-	for _, v := range list {
-		if strings.EqualFold(v, s) {
-			return true
-		}
-	}
-	return false
 }
 
 // checkAndCastConfig checks the configuration type and casts it to the S3 exporter Config struct.

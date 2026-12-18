@@ -170,13 +170,27 @@ func TestS3QueueSettingsPartitionKeys(t *testing.T) {
 		cfg.ResourceAttrsToS3.S3Bucket = "s3.bucket"
 		cfg.ResourceAttrsToS3.S3Prefix = "s3.prefix"
 		enableQueueBatching(cfg)
-		cfg.QueueSettings.Get().Batch.Get().Partition.MetadataKeys = []string{"tenant", "S3.Prefix"}
+		cfg.QueueSettings.Get().Batch.Get().Partition.MetadataKeys = []string{"tenant", "s3.prefix"}
 
 		qs := s3QueueSettings(cfg)
 		got := qs.Get().Batch.Get().Partition.MetadataKeys
-		assert.Equal(t, []string{"tenant", "S3.Prefix", "s3.bucket"}, got)
+		assert.Equal(t, []string{"tenant", "s3.prefix", "s3.bucket"}, got)
 		// The user's config is not modified.
-		assert.Equal(t, []string{"tenant", "S3.Prefix"}, cfg.QueueSettings.Get().Batch.Get().Partition.MetadataKeys)
+		assert.Equal(t, []string{"tenant", "s3.prefix"}, cfg.QueueSettings.Get().Batch.Get().Partition.MetadataKeys)
+	})
+
+	t.Run("dedup is exact-match only", func(t *testing.T) {
+		// Config.Validate rejects a routing key that differs only in case from
+		// an existing metadata key, so this combination never reaches here in
+		// practice. This documents that the dedup itself no longer folds case.
+		cfg := createDefaultConfig().(*Config)
+		cfg.ResourceAttrsToS3.S3Prefix = "s3.prefix"
+		enableQueueBatching(cfg)
+		cfg.QueueSettings.Get().Batch.Get().Partition.MetadataKeys = []string{"S3.Prefix"}
+
+		qs := s3QueueSettings(cfg)
+		got := qs.Get().Batch.Get().Partition.MetadataKeys
+		assert.Equal(t, []string{"S3.Prefix", "s3.prefix"}, got)
 	})
 }
 
