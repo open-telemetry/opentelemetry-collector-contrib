@@ -331,9 +331,6 @@ linters:
         path: ^pkg/translator/zipkin/
       - linters:
           - errcheck
-        path: ^pkg/xcompression/
-      - linters:
-          - errcheck
         path: ^processor/awsecsattributesprocessor/
       - linters:
           - errcheck
@@ -1036,9 +1033,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^pkg/translator/splunk/
-      - linters:
-          - forcetypeassert
-        path: ^pkg/xcompression/
       - linters:
           - forcetypeassert
         path: ^pkg/xk8stest/

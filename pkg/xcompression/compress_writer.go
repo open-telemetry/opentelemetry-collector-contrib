@@ -8,6 +8,7 @@ import (
 	"compress/flate"
 	"compress/zlib"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 
@@ -89,7 +90,7 @@ func newGZIPCompressWriterPool(params configcompression.CompressionParams) (Writ
 		return nil, err
 	}
 	return newCompressWriterPool(func() *gzip.Writer {
-		w, _ := gzip.NewWriterLevel(io.Discard, int(params.Level))
+		w, _ := gzip.NewWriterLevel(io.Discard, int(params.Level)) //nolint:errcheck // The gzip constructor above already accepted this compression level.
 		return w
 	}), nil
 }
@@ -99,7 +100,7 @@ func newZLibCompressWriterPool(params configcompression.CompressionParams) (Writ
 		return nil, err
 	}
 	return newCompressWriterPool(func() *zlib.Writer {
-		w, _ := zlib.NewWriterLevel(io.Discard, int(params.Level))
+		w, _ := zlib.NewWriterLevel(io.Discard, int(params.Level)) //nolint:errcheck // The zlib constructor above already accepted this compression level.
 		return w
 	}), nil
 }
@@ -109,7 +110,7 @@ func newFlateCompressWriterPool(params configcompression.CompressionParams) (Wri
 		return nil, err
 	}
 	return newCompressWriterPool(func() *flate.Writer {
-		w, _ := flate.NewWriter(io.Discard, int(params.Level))
+		w, _ := flate.NewWriter(io.Discard, int(params.Level)) //nolint:errcheck // The flate constructor above already accepted this compression level.
 		return w
 	}), nil
 }
@@ -129,7 +130,7 @@ func newZSTDCompressWriterPool(params configcompression.CompressionParams) (Writ
 		return nil, err
 	}
 	return newCompressWriterPool(func() *zstd.Encoder {
-		w, _ := zstd.NewWriter(io.Discard, zstd.WithEncoderLevel(level))
+		w, _ := zstd.NewWriter(io.Discard, zstd.WithEncoderLevel(level)) //nolint:errcheck // The encoder above already accepted this level as its sole option.
 		return w
 	}), nil
 }
@@ -145,7 +146,11 @@ func newSnappyCompressWriterPool(_ configcompression.CompressionParams) (Writer,
 // returning so the output is complete. A source, write, or close error is
 // returned; errors from copying and closing are joined when both occur.
 func (pw *compressWriterPool[RW]) Compress(dst io.Writer, src io.Reader) (int64, error) {
-	w := pw.writers.Get().(RW)
+	value := pw.writers.Get()
+	w, ok := value.(RW)
+	if !ok {
+		return 0, fmt.Errorf("unexpected value in writer writers pool: %T", value)
+	}
 	defer pw.writers.Put(w)
 
 	w.Reset(dst)
@@ -156,7 +161,11 @@ func (pw *compressWriterPool[RW]) Compress(dst io.Writer, src io.Reader) (int64,
 }
 
 func (pw *compressWriterPool[RW]) CompressBytes(dst io.Writer, b []byte) (int64, error) {
-	r := pw.buffers.Get().(*bytes.Reader)
+	value := pw.buffers.Get()
+	r, ok := value.(*bytes.Reader)
+	if !ok {
+		return 0, fmt.Errorf("unexpected value in writer buffers pool: %T", value)
+	}
 	defer pw.buffers.Put(r)
 
 	r.Reset(b)
@@ -167,7 +176,11 @@ func (pw *compressWriterPool[RW]) CompressBytes(dst io.Writer, b []byte) (int64,
 // LeaseWriter calls leaser with a writer that is valid only during the callback.
 // See [WriteLeaser] for the callback's responsibilities and lifetime restrictions.
 func (pw *compressWriterPool[RW]) LeaseWriter(leaser func(rw ResettableWriter) error) error {
-	rw := pw.writers.Get().(RW)
+	value := pw.writers.Get()
+	rw, ok := value.(RW)
+	if !ok {
+		return fmt.Errorf("unexpected value in writer writers pool: %T", value)
+	}
 	defer pw.writers.Put(rw)
 
 	return leaser(rw)
