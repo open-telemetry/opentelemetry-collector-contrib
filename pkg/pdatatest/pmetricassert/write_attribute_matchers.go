@@ -6,52 +6,23 @@ package pmetricassert // import "github.com/open-telemetry/opentelemetry-collect
 import (
 	"fmt"
 	"maps"
-	"regexp"
 )
-
-type attributeRegexMatcher struct {
-	pattern string
-	re      *regexp.Regexp
-}
-
-func newAttributeRegexMatcher(key string, expectedValue any) (attributeRegexMatcher, error) {
-	pattern, ok := expectedValue.(string)
-	if !ok {
-		return attributeRegexMatcher{}, fmt.Errorf("attribute %q/regex must be a string pattern", key)
-	}
-	re, err := regexp.Compile("^(?:" + pattern + ")$")
-	if err != nil {
-		return attributeRegexMatcher{}, fmt.Errorf("attribute %q/regex has invalid pattern %q: %w", key, pattern, err)
-	}
-	return attributeRegexMatcher{pattern: pattern, re: re}, nil
-}
-
-func (m attributeRegexMatcher) validate(key string, actualValue any) error {
-	actualStr, ok := actualValue.(string)
-	if !ok {
-		return fmt.Errorf("attribute %q must be a string to match /regex (got %T)", key, actualValue)
-	}
-	if !m.re.MatchString(actualStr) {
-		return fmt.Errorf("attribute %q value %q does not match regex %q", key, actualStr, m.pattern)
-	}
-	return nil
-}
 
 type writeAttributeMatchers struct {
 	exists map[string]struct{}
-	regex  map[string]attributeRegexMatcher
+	regex  map[string]scalarMatcher
 }
 
 func newWriteAttributeMatchers(opts writeOptions) (writeAttributeMatchers, error) {
 	matchers := writeAttributeMatchers{
 		exists: opts.attributeExists,
-		regex:  make(map[string]attributeRegexMatcher, len(opts.attributeRegex)),
+		regex:  make(map[string]scalarMatcher, len(opts.attributeRegex)),
 	}
 	for key, pattern := range opts.attributeRegex {
 		if _, ok := opts.attributeExists[key]; ok {
 			return writeAttributeMatchers{}, fmt.Errorf("attribute %q cannot use both /exists and /regex", key)
 		}
-		matcher, err := newAttributeRegexMatcher(key, pattern)
+		matcher, err := newScalarMatcher(fmt.Sprintf("attribute %q", key), opRegex, pattern)
 		if err != nil {
 			return writeAttributeMatchers{}, err
 		}
@@ -102,10 +73,10 @@ func (m writeAttributeMatchers) apply(attributes map[string]any) error {
 		if !ok {
 			continue
 		}
-		if err := matcher.validate(key, actualValue); err != nil {
+		if err := matcher.match(actualValue); err != nil {
 			return err
 		}
-		if err := replaceAttributeWithMatcher(attributes, key, key+"/regex", matcher.pattern); err != nil {
+		if err := replaceAttributeWithMatcher(attributes, key, key+"/regex", matcher.value); err != nil {
 			return err
 		}
 	}

@@ -6,8 +6,6 @@ package pmetricassert // import "github.com/open-telemetry/opentelemetry-collect
 import (
 	"errors"
 	"fmt"
-	"math"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -44,7 +42,7 @@ func compareDocument(expected *document, actual *snapshot) error {
 	matched := make([]bool, len(actual.Resources))
 
 	for _, er := range expected.Resources {
-		idx := findMatchingAttributes(er.Attributes, er.AttributeMode, matched, len(actual.Resources), func(i int) map[string]any {
+		idx := findMatchingAttributes(er.AttributeMatchers, er.AttributeMode, matched, len(actual.Resources), func(i int) map[string]any {
 			return actual.Resources[i].Attributes
 		})
 		if idx < 0 {
@@ -111,39 +109,23 @@ func findMatchingScope(expected scopeAssertion, matched []bool, actual []scopeSn
 	return -1
 }
 
-func matchVersion(m versionMatcher, actual string) error {
-	switch m.op {
-	case matchExists:
-		if actual == "" {
-			return errors.New("required by /exists but not present")
-		}
-		return nil
-	case matchRegex:
-		re, err := regexp.Compile("^(?:" + m.value + ")$")
-		if err != nil {
-			return fmt.Errorf("/regex has invalid pattern %q: %w", m.value, err)
-		}
-		if !re.MatchString(actual) {
-			return fmt.Errorf("value %q does not match regex %q", actual, m.value)
-		}
-		return nil
-	default: // matchExact
-		if actual != m.value {
-			return fmt.Errorf("expected %q, got %q", m.value, actual)
-		}
-		return nil
+func matchVersion(m scalarMatcher, actual string) error {
+	// An empty scope version is an absent one.
+	if m.op == opExists && actual == "" {
+		return m.missing()
 	}
+	return m.match(actual)
 }
 
 func scopeIdentityString(s scopeAssertion) string {
 	return fmt.Sprintf("name=%q version=%s", s.Name, versionMatcherString(s.Version))
 }
 
-func versionMatcherString(m versionMatcher) string {
+func versionMatcherString(m scalarMatcher) string {
 	switch m.op {
-	case matchExists:
+	case opExists:
 		return "<exists>"
-	case matchRegex:
+	case opRegex:
 		return fmt.Sprintf("/regex %q", m.value)
 	default:
 		return fmt.Sprintf("%q", m.value)
@@ -218,7 +200,7 @@ func compareDatapoints(expected []datapointAssertion, mode collectionMode, actua
 
 	for i := range expected {
 		edp := &expected[i]
-		idx := findMatchingAttributes(edp.Attributes, edp.AttributeMode, matched, len(actual), func(k int) map[string]any {
+		idx := findMatchingAttributes(edp.AttributeMatchers, edp.AttributeMode, matched, len(actual), func(k int) map[string]any {
 			return actual[k].Attributes
 		})
 		if idx < 0 {
@@ -254,37 +236,10 @@ func compareDatapoints(expected []datapointAssertion, mode collectionMode, actua
 	return errors.Join(errs...)
 }
 
-// roundTo matches how pmetrictest's IgnoreMetricFloatPrecision rounds.
-func roundTo(v float64, n int) float64 {
-	factor := math.Pow(10, float64(n))
-	return math.Round(v*factor) / factor
-}
-
 func compareDatapointValues(expected datapointAssertion, actual datapointSnapshot) error {
 	var errs []error
-	if expected.IntValue != nil {
-		if actual.IntValue == nil {
-			errs = append(errs, errors.New("missing expected int_value"))
-		} else if *expected.IntValue != *actual.IntValue {
-			errs = append(errs, fmt.Errorf("int_value mismatch: expected %v, got %v", *expected.IntValue, *actual.IntValue))
-		}
-	}
-	if expected.DoubleValue != nil {
-		switch {
-		case actual.DoubleValue == nil:
-			errs = append(errs, errors.New("missing expected double_value"))
-		case expected.DoublePrecision != nil:
-			digits := *expected.DoublePrecision
-			if roundTo(*expected.DoubleValue, digits) != roundTo(*actual.DoubleValue, digits) {
-				errs = append(errs, fmt.Errorf("double_value mismatch at %d decimal places: expected %v, got %v", digits, *expected.DoubleValue, *actual.DoubleValue))
-			}
-		case *expected.DoubleValue != *actual.DoubleValue:
-			errs = append(errs, fmt.Errorf("double_value mismatch: expected %v, got %v", *expected.DoubleValue, *actual.DoubleValue))
-		}
-	}
-	if err := compareValueConstraints(expected.valueConstraints, actual); err != nil {
-		errs = append(errs, err)
-	}
+	errs = append(errs, matchValue(expected.IntValue, actual.IntValue)...)
+	errs = append(errs, matchValue(expected.DoubleValue, actual.DoubleValue)...)
 	if expected.Count != nil {
 		if actual.Count == nil {
 			errs = append(errs, errors.New("missing expected count"))
@@ -330,37 +285,29 @@ func compareDatapointValues(expected datapointAssertion, actual datapointSnapsho
 	return errors.Join(errs...)
 }
 
-// compareValueConstraints evaluates the /gt, /gte, /lt, /lte assertions parsed
-// from int_value/<op> and double_value/<op> keys against the actual datapoint
-// value.
-func compareValueConstraints(constraints []numericValueConstraint, actual datapointSnapshot) error {
+// matchValue applies every matcher of one datapoint value field.
+func matchValue[T int64 | float64](matchers []scalarMatcher, actual *T) []error {
 	var errs []error
-	for _, c := range constraints {
-		switch c.field {
-		case "int_value":
-			if actual.IntValue == nil {
-				errs = append(errs, fmt.Errorf("missing int_value required by /%s", c.op))
-				continue
-			}
-			if err := compareNumericOp("int_value", c.op, c.operand, *actual.IntValue); err != nil {
-				errs = append(errs, err)
-			}
-		case "double_value":
-			if actual.DoubleValue == nil {
-				errs = append(errs, fmt.Errorf("missing double_value required by /%s", c.op))
-				continue
-			}
-			if err := compareNumericOp("double_value", c.op, c.operand, *actual.DoubleValue); err != nil {
-				errs = append(errs, err)
-			}
+	for _, m := range matchers {
+		var err error
+		switch {
+		case actual != nil:
+			err = m.match(*actual)
+		case m.op == opExact || m.op == opPrecision:
+			err = fmt.Errorf("missing expected %s", m.subject)
+		default:
+			err = m.missing()
+		}
+		if err != nil {
+			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	return errs
 }
 
 // findMatchingAttributes returns the first unmatched index whose attributes
 // satisfy the expected attribute map, or -1 if none do.
-func findMatchingAttributes(expected map[string]any, mode attributeMode, matched []bool, n int, attrsAt func(int) map[string]any) int {
+func findMatchingAttributes(expected []attributeMatcher, mode attributeMode, matched []bool, n int, attrsAt func(int) map[string]any) int {
 	for i := range n {
 		if matched[i] {
 			continue
@@ -372,162 +319,30 @@ func findMatchingAttributes(expected map[string]any, mode attributeMode, matched
 	return -1
 }
 
-func compareAttributes(expected, actual map[string]any, mode attributeMode) error {
+func compareAttributes(expected []attributeMatcher, actual map[string]any, mode attributeMode) error {
 	var errs []error
-	seen := make(map[string]struct{}, len(expected))
-	for rawKey, expectedValue := range expected {
-		if key, ok := strings.CutSuffix(rawKey, "/exists"); ok {
-			seen[key] = struct{}{}
-			if expectedValue != true {
-				errs = append(errs, fmt.Errorf("attribute %q/exists must be true (the only supported value)", key))
-				continue
-			}
-			if _, exists := actual[key]; !exists {
-				errs = append(errs, fmt.Errorf("missing attribute %q required by /exists", key))
-			}
-			continue
-		}
-		if key, ok := strings.CutSuffix(rawKey, "/regex"); ok {
-			seen[key] = struct{}{}
-			actualValue, exists := actual[key]
-			if !exists {
-				errs = append(errs, fmt.Errorf("missing attribute %q required by /regex", key))
-				continue
-			}
-			if err := compareRegexAttribute(key, expectedValue, actualValue); err != nil {
-				errs = append(errs, err)
-			}
-			continue
-		}
-		if key, op, ok := cutNumericAttributeKey(rawKey); ok {
-			seen[key] = struct{}{}
-			actualValue, exists := actual[key]
-			if !exists {
-				errs = append(errs, fmt.Errorf("missing attribute %q required by /%s", key, op))
-				continue
-			}
-			if err := compareNumericOp(fmt.Sprintf("attribute %q", key), op, expectedValue, actualValue); err != nil {
-				errs = append(errs, err)
-			}
-			continue
-		}
-		// An unrecognized operator suffix falls through to exact matching on
-		// the literal key: attribute keys may legitimately contain '/' (e.g.
-		// app.kubernetes.io/name), and a mistyped operator still fails loudly
-		// via the resulting missing/unexpected attribute mismatch.
-		seen[rawKey] = struct{}{}
-		actualValue, ok := actual[rawKey]
+	for _, m := range expected {
+		actualValue, ok := actual[m.key]
 		if !ok {
-			errs = append(errs, fmt.Errorf("missing attribute %q", rawKey))
+			errs = append(errs, m.missing())
 			continue
 		}
-		if canonKey(expectedValue) != canonKey(actualValue) {
-			errs = append(errs, fmt.Errorf("attribute %q mismatch: expected %v, got %v", rawKey, expectedValue, actualValue))
+		if err := m.match(actualValue); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	// In include mode, extra actual attributes are allowed.
 	if mode != attributeModeInclude {
 		for key := range actual {
-			if _, ok := seen[key]; !ok {
+			_, ok := slices.BinarySearchFunc(expected, key, func(m attributeMatcher, key string) int {
+				return strings.Compare(m.key, key)
+			})
+			if !ok {
 				errs = append(errs, fmt.Errorf("unexpected attribute %q", key))
 			}
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// cutNumericAttributeKey splits an attribute key of the form `<key>/<op>`
-// where <op> is a numeric comparison operator, returning the bare key and the
-// operator. It reports ok=false for keys without a recognized numeric suffix.
-func cutNumericAttributeKey(rawKey string) (key, op string, ok bool) {
-	idx := strings.LastIndexByte(rawKey, '/')
-	if idx < 0 {
-		return "", "", false
-	}
-	suffix := rawKey[idx+1:]
-	if !isNumericOperator(suffix) {
-		return "", "", false
-	}
-	return rawKey[:idx], suffix, true
-}
-
-func compareRegexAttribute(key string, expectedValue, actualValue any) error {
-	matcher, err := newAttributeRegexMatcher(key, expectedValue)
-	if err != nil {
-		return err
-	}
-	return matcher.validate(key, actualValue)
-}
-
-func isNumericOperator(op string) bool {
-	switch op {
-	case "gt", "gte", "lt", "lte":
-		return true
-	}
-	return false
-}
-
-// compareNumericOp evaluates a /gt, /gte, /lt, or /lte comparison of the actual
-// value against the expected operand. Both values must be numeric. Integers are
-// compared exactly; otherwise the comparison falls back to float64.
-func compareNumericOp(keyStr, op string, expectedValue, actualValue any) error {
-	expInt, expIsInt := toInt64(expectedValue)
-	actInt, actIsInt := toInt64(actualValue)
-
-	if expIsInt && actIsInt {
-		if numericOpHolds(op, actInt > expInt, actInt >= expInt, actInt < expInt, actInt <= expInt) {
-			return nil
-		}
-		if !isNumericOperator(op) {
-			return fmt.Errorf("unsupported operator /%s for %s", op, keyStr)
-		}
-		return fmt.Errorf("%s %v is not %s %v", keyStr, actualValue, opToSymbol(op), expectedValue)
-	}
-
-	expFloat, expIsFloat := toFloat64(expectedValue)
-	actFloat, actIsFloat := toFloat64(actualValue)
-
-	if !expIsFloat {
-		return fmt.Errorf("%s/%s must be a numeric value", keyStr, op)
-	}
-	if !actIsFloat {
-		return fmt.Errorf("%s must be a numeric value to match /%s (got %T)", keyStr, op, actualValue)
-	}
-	if !isNumericOperator(op) {
-		return fmt.Errorf("unsupported operator /%s for %s", op, keyStr)
-	}
-	if numericOpHolds(op, actFloat > expFloat, actFloat >= expFloat, actFloat < expFloat, actFloat <= expFloat) {
-		return nil
-	}
-	return fmt.Errorf("%s %v is not %s %v", keyStr, actualValue, opToSymbol(op), expectedValue)
-}
-
-func numericOpHolds(op string, gt, gte, lt, lte bool) bool {
-	switch op {
-	case "gt":
-		return gt
-	case "gte":
-		return gte
-	case "lt":
-		return lt
-	case "lte":
-		return lte
-	}
-	return false
-}
-
-func opToSymbol(op string) string {
-	switch op {
-	case "gt":
-		return ">"
-	case "gte":
-		return ">="
-	case "lt":
-		return "<"
-	case "lte":
-		return "<="
-	}
-	return op
 }
 
 func toFloat64(v any) (float64, bool) {
