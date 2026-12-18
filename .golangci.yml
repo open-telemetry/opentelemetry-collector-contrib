@@ -862,9 +862,6 @@ linters:
         path: ^processor/metricstransformprocessor/
       - linters:
           - exhaustive
-        path: ^processor/partitioningprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/probabilisticsamplerprocessor/
       - linters:
           - exhaustive
