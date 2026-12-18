@@ -207,6 +207,10 @@ agent:
   startup_fallback_configs:
   - /etc/otelcol/fallback.yaml
 
+  # Keep the startup fallback configuration after connecting to the OpAMP server
+  # until a non-empty remote configuration is received. Defaults to false.
+  keep_startup_fallback_until_remote_config: false
+
 # Supervisor's internal telemetry settings.
 telemetry:
   # Logs configuration.
@@ -410,6 +414,13 @@ will merge them in order.
 fallback configurations, the Supervisor automatically switches back to the regular
 configuration (indicated by `agent::config_files`) and any potential remote configuration
 received from the OpAMP server.
+
+If `agent::keep_startup_fallback_until_remote_config` is set to `true`, the Supervisor
+does not switch back on connection. It keeps the startup fallback configuration until
+the OpAMP server sends a remote configuration with content (at least one config file with a non-blank body), so that the
+Collector keeps running the fallback configuration while the server has not assigned
+a configuration to the agent yet. An empty remote configuration does not replace the
+fallback configuration.
 
 Note that the fallback configurations are intentionally a standalone configuration files
 and is not merged with the `agent::config_files` setting. This ensures predictable fallback
