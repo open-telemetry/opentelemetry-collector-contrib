@@ -33,8 +33,23 @@ failover/condition:
     - [ traces/second ]
   retry_interval: 5m
   condition:
+    include:
+      error:
+        contains: ["network failure", "connection refused"]
+        class: retryable
+    exclude:
+      error:
+        contains: ["rate limited"]
+        class: permanent
+
+failover/deprecatederror:
+  priority_levels:
+    - [ traces/first ]
+    - [ traces/second ]
+  retry_interval: 5m
+  condition:
     error:
-      contains: ["network failure", "connection refused"]
+      contains: ["network failure"]
 
 failover/emptycondition:
   priority_levels:
@@ -49,3 +64,48 @@ failover/emptyerrorcontains:
   retry_interval: 5m
   condition:
     error: {}
+
+failover/emptyinclude:
+  priority_levels:
+    - [ traces/first ]
+    - [ traces/second ]
+  condition:
+    include: {}
+
+failover/emptyerrormatcher:
+  priority_levels:
+    - [ traces/first ]
+    - [ traces/second ]
+  condition:
+    exclude:
+      error: {}
+
+failover/emptycontainsstring:
+  priority_levels:
+    - [ traces/first ]
+    - [ traces/second ]
+  condition:
+    exclude:
+      error:
+        contains: [""]
+        class: permanent
+
+failover/invalidclass:
+  priority_levels:
+    - [ traces/first ]
+    - [ traces/second ]
+  condition:
+    include:
+      error:
+        class: fatal
+
+failover/errorandinclude:
+  priority_levels:
+    - [ traces/first ]
+    - [ traces/second ]
+  condition:
+    error:
+      contains: ["network failure"]
+    include:
+      error:
+        class: retryable

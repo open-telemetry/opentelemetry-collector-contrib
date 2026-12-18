@@ -38,13 +38,30 @@ The following settings are available:
 - `sending_queue (optional)`: queues and batches data in the connector before it is routed to a priority level. Supports the common [`sending_queue` settings][exporterhelper] and is enabled by default.
   We recommend configuring the queue here instead of on the exporters in the priority pipelines, and disabling `sending_queue` on those exporters.
   Moving the queue to the connector avoids data being stuck in the queue of an unhealthy exporter, where it cannot be failed over to another priority level.
-- `condition`: Conditional statements that decide when the connector should failover. Currently supports below types
-    - `error`: 
-       - `contains`: ["network failure", "connection refused"] (required list of non-empty, case-insensitive substrings)
+- `condition (optional)`: decides when the connector fails over. When omitted, all errors trigger failover.
+    - `include`: conditions that trigger failover. When omitted, every error that does not match `exclude` triggers failover.
+    - `exclude`: conditions that never trigger failover, even when they match `include`.
 
-  Only errors whose message contains any configured string trigger failover. Non-matching errors are returned
-  to the upstream caller without failing over, and they do not mark the pipeline level unhealthy during
-  retry sampling either. When `condition` is omitted, all errors trigger failover.
+  At least one of `include` or `exclude` must be set. Each of them supports the following condition types:
+    - `error`: matches downstream errors. At least one field must be set, and an error matches when it matches all of them.
+       - `contains`: list of non-empty, case-insensitive substrings. The error message must contain at least one of them.
+       - `class`: `permanent` matches errors marked permanent by the exporter; `retryable` matches all other errors.
+
+  Errors that do not trigger failover are returned to the upstream caller, and they do not mark the pipeline level
+  unhealthy during retry sampling either.
+
+  When a priority level has several pipelines, the data is sent to all of them and their errors are returned together.
+  Each pipeline's error is checked against `condition` separately, and the whole level fails over if even one of
+  them matches. For example, with `exclude.error.class: permanent`, a level whose pipelines return one permanent
+  error and one retryable error fails over because of the retryable error. The level does not fail over only when
+  none of the errors match.
+
+  `condition.error.contains` is deprecated and will be removed in a future release. It behaves like
+  `include.error.contains` and cannot be combined with `include`.
+
+  Conditions are evaluated against the errors returned by the priority pipelines. Exporters with `sending_queue`
+  enabled return before data is sent, so their export errors never reach the connector. Disable `sending_queue`
+  on those exporters for conditions to take effect.
 
 The connector intakes a list of `priority_levels` each of which can contain multiple pipelines.
 If any pipeline at a stable level fails, the level is considered unhealthy and the connector will move down one priority level and route all data to the new level (assuming it is stable).
@@ -79,6 +96,95 @@ service:
     traces/also_first:
       receivers: [failover]
       exporters: [otlp_grpc/fourth]
+```
+
+#### Condition Examples:
+
+Fail over on network errors, but never on permanent errors such as invalid data. When an error matches both
+`include` and `exclude`, `exclude` wins.
+
+```yaml
+connectors:
+  failover:
+    priority_levels:
+      - [traces/first]
+      - [traces/second]
+    condition:
+      include:
+        error:
+          contains: ["network failure", "connection refused"]
+      exclude:
+        error:
+          class: permanent
+```
+
+The following examples only show the `condition` block.
+
+Fail over on every error except permanent ones, so that one invalid request does not move all traffic to the next level:
+
+```yaml
+condition:
+  exclude:
+    error:
+      class: permanent
+```
+
+Fail over only on permanent errors, for example when the primary backend rejects requests it will never accept:
+
+```yaml
+condition:
+  include:
+    error:
+      class: permanent
+```
+
+Fail over only on retryable errors whose message contains `timeout`. Fields within `error` must all match:
+
+```yaml
+condition:
+  include:
+    error:
+      contains: ["timeout"]
+      class: retryable
+```
+
+Fail over on every error except throttling, which usually clears on its own:
+
+```yaml
+condition:
+  exclude:
+    error:
+      contains: ["rate limit", "too many requests"]
+```
+
+Fail over a level with several pipelines when any of them returns a network error. If `traces/first` returns
+`connection refused` and `traces/also_first` returns a non-matching error, the level still fails over to `traces/second`:
+
+```yaml
+connectors:
+  failover:
+    priority_levels:
+      - [traces/first, traces/also_first]
+      - [traces/second]
+    condition:
+      include:
+        error:
+          contains: ["connection refused"]
+```
+
+The deprecated `condition.error.contains` setting is equivalent to `condition.include.error.contains`:
+
+```yaml
+# Deprecated
+condition:
+  error:
+    contains: ["network failure"]
+
+# Replacement
+condition:
+  include:
+    error:
+      contains: ["network failure"]
 ```
 
 [Connectors README]:https://github.com/open-telemetry/opentelemetry-collector/blob/main/connector/README.md

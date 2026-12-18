@@ -73,9 +73,32 @@ func TestLoadConfig(t *testing.T) {
 				},
 				RetryInterval: 5 * time.Minute,
 				Condition: configoptional.Some(ConditionsConfig{
-					ErrorCond: &ErrorCondition{
+					Include: &ConditionMatcher{Error: &ErrorMatcher{
 						Contains: []string{"network failure", "connection refused"},
+						Class:    ErrorClassRetryable,
+					}},
+					Exclude: &ConditionMatcher{Error: &ErrorMatcher{
+						Contains: []string{"rate limited"},
+						Class:    ErrorClassPermanent,
+					}},
+				}),
+			},
+		},
+		{
+			id: component.NewIDWithName(metadata.Type, "deprecatederror"),
+			expected: &Config{
+				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				PipelinePriority: [][]pipeline.ID{
+					{
+						pipeline.NewIDWithName(pipeline.SignalTraces, "first"),
 					},
+					{
+						pipeline.NewIDWithName(pipeline.SignalTraces, "second"),
+					},
+				},
+				RetryInterval: 5 * time.Minute,
+				Condition: configoptional.Some(ConditionsConfig{
+					ErrorCond: &ErrorCondition{Contains: []string{"network failure"}},
 				}),
 			},
 		},
@@ -121,9 +144,34 @@ func TestValidateConfig(t *testing.T) {
 			err:  errNoConditionDefined,
 		},
 		{
-			name: "empty error contains string",
+			name: "empty error condition",
 			id:   component.NewIDWithName(metadata.Type, "emptyerrorcontains"),
+			err:  errEmptyErrorCondition,
+		},
+		{
+			name: "empty include block",
+			id:   component.NewIDWithName(metadata.Type, "emptyinclude"),
+			err:  errEmptyConditionMatcher,
+		},
+		{
+			name: "empty error block",
+			id:   component.NewIDWithName(metadata.Type, "emptyerrormatcher"),
+			err:  errEmptyErrorMatcher,
+		},
+		{
+			name: "empty contains string",
+			id:   component.NewIDWithName(metadata.Type, "emptycontainsstring"),
 			err:  errEmptyErrorContains,
+		},
+		{
+			name: "invalid class",
+			id:   component.NewIDWithName(metadata.Type, "invalidclass"),
+			err:  errInvalidErrorClass,
+		},
+		{
+			name: "deprecated error with include",
+			id:   component.NewIDWithName(metadata.Type, "errorandinclude"),
+			err:  errErrorAndInclude,
 		},
 	}
 

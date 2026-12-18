@@ -7,49 +7,129 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"go.opentelemetry.io/collector/consumer/consumererror"
 )
 
 var (
-	errNoConditionDefined           = errors.New("no condition is defined")
-	errTooManyConditions            = errors.New("only one failover condition can be applied")
-	errEmptyErrorContains           = errors.New("error condition must define non-empty 'contains' strings")
-	_                     Condition = (*ErrorCondition)(nil)
+	errNoConditionDefined              = errors.New("condition must define at least one of 'include' or 'exclude'")
+	errErrorAndInclude                 = errors.New("'error' is deprecated and cannot be used together with 'include'")
+	errEmptyErrorContains              = errors.New("'contains' must not contain empty strings")
+	errEmptyErrorCondition             = errors.New("error condition must define non-empty 'contains' strings")
+	errEmptyConditionMatcher           = errors.New("'include' and 'exclude' must define at least one condition, such as 'error'")
+	errEmptyErrorMatcher               = errors.New("'error' must define at least one of 'contains' or 'class'")
+	errInvalidErrorClass               = errors.New("'class' must be one of 'permanent' or 'retryable'")
+	_                        Condition = (*conditionFilter)(nil)
 )
 
-// It plugs in all the available implementations of
-// `Condition`. At most only one condition can be set
+// ErrorClass classifies downstream errors by whether retrying them can succeed.
+type ErrorClass string
+
+const (
+	// ErrorClassPermanent matches errors marked permanent with consumererror.NewPermanent.
+	ErrorClassPermanent ErrorClass = "permanent"
+	// ErrorClassRetryable matches errors that are not permanent.
+	ErrorClassRetryable ErrorClass = "retryable"
+)
+
+// ConditionsConfig decides when the connector fails over.
+// A failure triggers failover when it matches Include and does not match Exclude.
 type ConditionsConfig struct {
+	// Include lists the conditions that trigger failover. When omitted, every
+	// failure that does not match Exclude triggers failover.
+	Include *ConditionMatcher `mapstructure:"include"`
+
+	// Exclude lists the conditions that never trigger failover, even when they match Include.
+	Exclude *ConditionMatcher `mapstructure:"exclude"`
+
+	// Deprecated: [v0.168.0] Use Include.Error.Contains instead.
 	ErrorCond *ErrorCondition `mapstructure:"error"`
 
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
 
-// Validate ensures exactly one condition is set and that the
-// condition itself is valid.
+// Validate ensures at least one matcher is set and that the deprecated
+// error condition is not combined with Include.
 func (c *ConditionsConfig) Validate() error {
-	set := 0
-	if c.ErrorCond != nil {
-		set++
-	}
-	if set > 1 {
-		return errTooManyConditions
-	}
-
-	if set == 0 {
+	if c.Include == nil && c.Exclude == nil && c.ErrorCond == nil {
 		return errNoConditionDefined
 	}
-
+	if c.ErrorCond != nil && c.Include != nil {
+		return errErrorAndInclude
+	}
 	return nil
 }
 
-// All conditions must implement this interface
-type Condition interface {
-	// ShouldFailover determines if the connector should failover based on current consumer error
-	ShouldFailover(err error) bool
+// ConditionMatcher plugs in all the available condition types. A failure
+// matches when it matches any of the configured condition types.
+type ConditionMatcher struct {
+	// Error matches downstream errors.
+	Error *ErrorMatcher `mapstructure:"error"`
+
+	// prevent unkeyed literal initialization
+	_ struct{}
 }
 
-// ErrorCondition implements Condition
+// Validate ensures at least one condition type is set.
+func (m *ConditionMatcher) Validate() error {
+	if m.Error == nil {
+		return errEmptyConditionMatcher
+	}
+	return nil
+}
+
+func (m *ConditionMatcher) matches(err error) bool {
+	return m.Error != nil && m.Error.matches(err)
+}
+
+// ErrorMatcher matches downstream errors. An error matches when it matches
+// all of the configured fields.
+type ErrorMatcher struct {
+	// Contains lists case-insensitive substrings matched against the error message.
+	// The message must contain at least one of them.
+	Contains []string `mapstructure:"contains"`
+
+	// Class matches errors by their classification: "permanent" or "retryable".
+	Class ErrorClass `mapstructure:"class"`
+
+	// prevent unkeyed literal initialization
+	_ struct{}
+}
+
+// Validate ensures the matcher defines at least one usable field.
+func (m *ErrorMatcher) Validate() error {
+	if len(m.Contains) == 0 && m.Class == "" {
+		return errEmptyErrorMatcher
+	}
+	if slices.Contains(m.Contains, "") {
+		return errEmptyErrorContains
+	}
+	switch m.Class {
+	case "", ErrorClassPermanent, ErrorClassRetryable:
+	default:
+		return errInvalidErrorClass
+	}
+	return nil
+}
+
+func (m *ErrorMatcher) matches(err error) bool {
+	if m.Class != "" && consumererror.IsPermanent(err) != (m.Class == ErrorClassPermanent) {
+		return false
+	}
+	if len(m.Contains) == 0 {
+		return true
+	}
+	message := strings.ToLower(err.Error())
+	for _, value := range m.Contains {
+		if strings.Contains(message, strings.ToLower(value)) {
+			return true
+		}
+	}
+	return false
+}
+
+// ErrorCondition is the deprecated form of Include.Error.Contains.
 type ErrorCondition struct {
 	// Contains lists case-insensitive substrings matched against downstream errors.
 	// An error matching any substring triggers failover.
@@ -62,33 +142,46 @@ type ErrorCondition struct {
 // Validate ensures the error condition has a usable match string.
 func (c *ErrorCondition) Validate() error {
 	if len(c.Contains) == 0 || slices.Contains(c.Contains, "") {
-		return errEmptyErrorContains
+		return errEmptyErrorCondition
 	}
 	return nil
 }
 
+// All conditions must implement this interface
+type Condition interface {
+	// ShouldFailover determines if the connector should failover based on current consumer error
+	ShouldFailover(err error) bool
+}
+
+type conditionFilter struct {
+	include *ConditionMatcher
+	exclude *ConditionMatcher
+}
+
 // ShouldFailover reports whether err should trigger failover.
-// A nil error never triggers failover, otherwise failover happens only
-// when the error message contains the configured substring.
-func (c *ErrorCondition) ShouldFailover(err error) bool {
+// A nil error never triggers failover. A priority level with several
+// pipelines returns their errors combined; it fails over when any of them
+// should trigger failover.
+func (f *conditionFilter) ShouldFailover(err error) bool {
 	if err == nil {
 		return false
 	}
-	message := strings.ToLower(err.Error())
-	for _, value := range c.Contains {
-		if value != "" && strings.Contains(message, strings.ToLower(value)) {
-			return true
-		}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		return slices.ContainsFunc(joined.Unwrap(), f.ShouldFailover)
 	}
-	return false
+	if f.exclude != nil && f.exclude.matches(err) {
+		return false
+	}
+	return f.include == nil || f.include.matches(err)
 }
 
 func buildCondition(c *ConditionsConfig) Condition {
 	if c == nil {
 		return nil
 	}
+	include := c.Include
 	if c.ErrorCond != nil {
-		return c.ErrorCond
+		include = &ConditionMatcher{Error: &ErrorMatcher{Contains: c.ErrorCond.Contains}}
 	}
-	return nil
+	return &conditionFilter{include: include, exclude: c.Exclude}
 }
