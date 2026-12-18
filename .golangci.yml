@@ -847,9 +847,6 @@ linters:
         path: ^processor/deltatocumulativeprocessor/
       - linters:
           - exhaustive
-        path: ^processor/filterprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/genainormalizerprocessor/
       - linters:
           - exhaustive
