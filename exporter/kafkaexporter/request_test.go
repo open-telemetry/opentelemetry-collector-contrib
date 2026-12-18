@@ -9,8 +9,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exporterhelper/xexporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
@@ -18,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/testdata"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/kafkarequest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/metadata"
 )
 
@@ -81,6 +84,27 @@ func TestRequestRoundTrip_Profiles(t *testing.T) {
 	records := fetchKgoRecords(t, cluster.ListenAddrs(), config.Profiles.Topic, 1)
 	require.Len(t, records, 1)
 	assert.NotEmpty(t, records[0].Value)
+}
+
+func TestRequestPusher_MixedFailuresRetryOnlyRetriableRecords(t *testing.T) {
+	exp, cluster := newMixedFailureLogsExporter(t)
+	defer cluster.Close()
+
+	req, err := newRequestConverter(exp)(t.Context(), mixedFailureLogs())
+	require.NoError(t, err)
+	require.Equal(t, 2, req.ItemsCount())
+
+	err = newRequestPusher(exp)(t.Context(), req)
+	require.ErrorIs(t, err, kerr.MessageTooLarge)
+	require.ErrorIs(t, err, kerr.UnknownTopicOrPartition)
+	assert.False(t, consumererror.IsPermanent(err), "expected retriable error")
+
+	kr, ok := req.(*kafkarequest.Request)
+	require.True(t, ok)
+	retry, ok := kr.OnError(err).(*kafkarequest.Request)
+	require.True(t, ok)
+	require.Len(t, retry.Records(), 1)
+	assert.Equal(t, "non_existing_topic", retry.Records()[0].Topic)
 }
 
 func TestRequestConverter_NotStarted(t *testing.T) {

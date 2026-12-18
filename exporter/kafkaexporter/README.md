@@ -107,6 +107,11 @@ The following settings can be optionally configured:
   it also fails the records buffered after it for the same partition.
   `retry_on_failure` then retries only the records that failed with a retriable
   error.
+  As a result, a routine event such as a leader election can fail all records
+  buffered for a partition, so resends and reordering are more frequent.
+  Ordering is not preserved across retries.
+  With `required_acks: all`, idempotent produce stays enabled, and the Kafka
+  client skips this retry limit while it is unsure whether a batch was produced.
   - `enabled` (default = true)
   - `initial_interval` (default = 5s): Time to wait after the first failure before retrying; ignored if `enabled` is `false`
   - `randomization_factor` (default = 0.5): Is the random factor used to calculate the next backoffs.

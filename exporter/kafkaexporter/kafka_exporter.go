@@ -197,6 +197,11 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 	}
 	err := e.producer.ExportData(ctx, buf.pointers)
 	if err != nil {
+		// This path retries the whole batch, so a record that can never be
+		// produced makes the batch permanent.
+		if failed, ok := errors.AsType[*kafkaclient.FailedRecordsError](err); ok && failed.Dropped > 0 {
+			err = consumererror.NewPermanent(err)
+		}
 		logExportFailure(e.logger, len(buf.pointers), err)
 		if msgTooLarge, ok := errors.AsType[*kafkaclient.MessageTooLargeError](err); ok {
 			e.logger.Error("kafka record exceeds max message size",

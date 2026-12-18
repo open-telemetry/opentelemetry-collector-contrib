@@ -208,6 +208,8 @@ func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Recor
 			// onto the current export context so hooks observe this attempt's
 			// context rather than the converter's potentially expired context.
 			r.Context = WithPlannedPartition(ctx, partition)
+		} else {
+			r.Context = ctx
 		}
 	}
 	result := p.client.ProduceSync(ctx, records...)

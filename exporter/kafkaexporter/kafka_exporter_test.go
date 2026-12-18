@@ -6,6 +6,7 @@ package kafkaexporter
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -645,6 +646,43 @@ func TestLogsDataPusher_ctx_Kgo(t *testing.T) {
 		require.ErrorAs(t, err, &kerr.UnknownTopicOrPartition, "expected UnknownTopicOrPartition error")
 		assert.False(t, consumererror.IsPermanent(err), "expected retriable error")
 	})
+
+	// The whole batch is retried on this path, so a mix of permanent and
+	// retriable failures must be permanent.
+	t.Run("WithMixedRetriableAndNonRetriableErrors", func(t *testing.T) {
+		exp, fakeCluster := newMixedFailureLogsExporter(t)
+		defer fakeCluster.Close()
+
+		err := exp.exportData(t.Context(), mixedFailureLogs())
+		require.ErrorIs(t, err, kerr.MessageTooLarge)
+		require.ErrorIs(t, err, kerr.UnknownTopicOrPartition)
+		assert.True(t, consumererror.IsPermanent(err), "expected permanent error")
+	})
+}
+
+const mixedFailureExistingTopic = "existing_topic"
+
+// newMixedFailureLogsExporter returns a logs exporter that routes each
+// resource to the topic in its "kafka_topic" attribute and rejects records
+// larger than 512 bytes. Only mixedFailureExistingTopic exists.
+func newMixedFailureLogsExporter(t *testing.T) (*kafkaExporter[plog.Logs], *kfake.Cluster) {
+	config := createDefaultConfig().(*Config)
+	config.Producer.MaxMessageBytes = 512
+	config.TopicFromAttribute = "kafka_topic"
+	return newKgoMockLogsExporter(t, *config, componenttest.NewNopHost(), mixedFailureExistingTopic)
+}
+
+// mixedFailureLogs returns logs that produce one record that is too large
+// (permanent) and one record for a missing topic (retriable).
+func mixedFailureLogs() plog.Logs {
+	logs := plog.NewLogs()
+	tooLarge := logs.ResourceLogs().AppendEmpty()
+	tooLarge.Resource().Attributes().PutStr("kafka_topic", mixedFailureExistingTopic)
+	tooLarge.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr(strings.Repeat("x", 1024))
+	missingTopic := logs.ResourceLogs().AppendEmpty()
+	missingTopic.Resource().Attributes().PutStr("kafka_topic", "non_existing_topic")
+	missingTopic.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr("small")
+	return logs
 }
 
 func TestLogsPusher_conf_err(t *testing.T) {
