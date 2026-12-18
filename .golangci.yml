@@ -280,9 +280,6 @@ linters:
         path: ^internal/coreinternal/
       - linters:
           - errcheck
-        path: ^internal/healthcheck/
-      - linters:
-          - errcheck
         path: ^internal/k8sinventory/
       - linters:
           - errcheck
