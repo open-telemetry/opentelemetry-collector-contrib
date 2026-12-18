@@ -101,7 +101,11 @@ type Format struct {
 
 func Parser[T any](name string, fn func([]byte, *T) error) Format {
 	return Format{name: name, parse: func(file []byte, ptr any) error {
-		return fn(file, ptr.(*T))
+		dst, ok := ptr.(*T)
+		if !ok {
+			return fmt.Errorf("parser %q expects %T, got %T", name, (*T)(nil), ptr)
+		}
+		return fn(file, dst)
 	}}
 }
 
