@@ -288,6 +288,53 @@ func TestEventsScraper(t *testing.T) {
 				finished.Store(true)
 			},
 		},
+		{
+			// Both statements of the batch share one plan handle. Each top query record must carry the
+			// plan of its own statement, not the plan of the whole batch.
+			name:        "TopQueryStatementPlan",
+			clientQuery: "SELECT * FROM dbo.test_table; SELECT COUNT(*) FROM dbo.test_table;",
+			configModifyFunc: func(cfg *Config) *Config {
+				cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+				return cfg
+			},
+			validateFunc: func(t *testing.T, scraper *sqlServerScraperHelper, queryCount *atomic.Int32, finished *atomic.Bool) {
+				assert.Eventually(t, func() bool {
+					return queryCount.Load() > 1
+				}, 10*time.Second, 100*time.Millisecond, "Query did not start in time")
+				_, err := scraper.ScrapeLogs(t.Context())
+				assert.NoError(t, err)
+				currentQueriesCount := queryCount.Load()
+				assert.Eventually(t, func() bool {
+					return queryCount.Load() > currentQueriesCount+1
+				}, 10*time.Second, 2*time.Second, "Query did not execute enough times")
+
+				assert.EventuallyWithT(t, func(tt *assert.CollectT) {
+					actualLog, err := scraper.ScrapeLogs(t.Context())
+					assert.NoError(tt, err)
+					if actualLog.ResourceLogs().Len() == 0 {
+						assert.Fail(tt, "No resource logs found")
+						return
+					}
+
+					plans := map[string]string{}
+					logRecords := actualLog.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+					for i := 0; i < logRecords.Len(); i++ {
+						attributes := logRecords.At(i).Attributes().AsRaw()
+						query := attributes["db.query.text"].(string)
+						if strings.Contains(query, "dbo.test_table") {
+							plans[query], _ = attributes["sqlserver.query_plan"].(string)
+						}
+					}
+
+					assert.Len(tt, plans, 2, "Expected both statements of the batch")
+					for query, plan := range plans {
+						assert.Equal(tt, 1, strings.Count(plan, "<StmtSimple "), "Expected the plan of one statement for %q", query)
+					}
+				}, 10*time.Second, 100*time.Millisecond)
+
+				finished.Store(true)
+			},
+		},
 	}
 
 	for _, tc := range cases {
