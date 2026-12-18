@@ -82,6 +82,13 @@ func (r *reconnectState) nonTransientExpired(err error, now time.Time) bool {
 	return now.Sub(r.nonTransientSince) >= nonTransientGracePeriod
 }
 
+type noopWindowsInputTelemetry struct{}
+
+func (noopWindowsInputTelemetry) RecordEventSize(_ context.Context, _ string, _ int)      {}
+func (noopWindowsInputTelemetry) RecordChannelSize(_ context.Context, _ string, _ int64)  {}
+func (noopWindowsInputTelemetry) RecordMissedEvents(_ context.Context, _ string, _ int64) {}
+func (noopWindowsInputTelemetry) RecordBatchSize(_ context.Context, _ string, _ int64)    {}
+
 // Input is an operator that creates entries using the windows event log api.
 type Input struct {
 	helper.InputOperator
@@ -119,6 +126,9 @@ type Input struct {
 	processEvent          func(context.Context, Event) error
 	reconnect             reconnectState
 	host                  component.Host
+	telemetry             WindowsInputTelemetry
+	logHandle             uintptr
+	lastRecordID          uint64
 }
 
 var _ operator.HostSetter = (*Input)(nil)
@@ -142,6 +152,7 @@ func newInput(settings component.TelemetrySettings) *Input {
 		},
 	}
 	input.startRemoteSession = input.defaultStartRemoteSession
+	input.telemetry = noopWindowsInputTelemetry{}
 	return input
 }
 
@@ -285,6 +296,21 @@ func (i *Input) Start(persister operator.Persister) error {
 		}
 	}
 
+	if i.channel != "" {
+		// evtOpenLog opens a separate handle to the channel used exclusively for
+		// querying metadata (e.g. record count) via EvtGetLogInfo. This is not the
+		// subscription handle and does not affect event delivery. If this fails,
+		// the otelcol_receiver_windows_event_log_channel_size metric will not be
+		// recorded for the lifetime of this receiver instance.
+		if handle, err := evtOpenLog(uintptr(i.remoteSessionHandle), windows.StringToUTF16Ptr(i.channel), EvtOpenChannelPath); err != nil {
+			i.Logger().Warn("Failed to open log handle; otelcol_receiver_windows_event_log_channel_size metric will not be recorded",
+				zap.String("channel", i.channel),
+				zap.Error(err))
+		} else {
+			i.logHandle = handle
+		}
+	}
+
 	i.bookmark = NewBookmark()
 	offsetXML, err := i.getBookmarkOffset(ctx)
 	if err != nil {
@@ -391,6 +417,13 @@ func (i *Input) Stop() error {
 		errs = multierr.Append(errs, fmt.Errorf("failed to close publishers: %w", err))
 	}
 
+	if i.logHandle != 0 {
+		if err := evtClose(i.logHandle); err != nil {
+			errs = multierr.Append(errs, fmt.Errorf("failed to close log handle for %q: %w", i.channel, err))
+		}
+		i.logHandle = 0
+	}
+
 	return multierr.Append(errs, i.stopRemoteSession())
 }
 
@@ -437,6 +470,13 @@ func (i *Input) pollAndRead(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(i.pollInterval):
+			if i.channel != "" && i.logHandle != 0 {
+				var variant evtVariant
+				var bufferUsed uint32
+				if err := evtGetLogInfo(i.logHandle, EvtLogNumberOfLogRecords, &variant, &bufferUsed); err == nil {
+					i.telemetry.RecordChannelSize(ctx, i.channel, int64(variant.Value))
+				}
+			}
 			i.read(ctx)
 		}
 		if i.reconnect.gaveUp {
@@ -495,6 +535,19 @@ func (i *Input) readBatch(ctx context.Context) bool {
 	}
 
 	events, err := i.readWithRetry(maxBatchSize)
+
+	if errors.Is(err, ErrorEVTQueryResultStale) {
+		i.Logger().Warn("Windows Event Log bookmark invalidated: ring buffer overflowed and events were dropped; resubscribing",
+			zap.String("channel", i.channel),
+			zap.Uint64("last_record_id", i.lastRecordID),
+		)
+		i.lastRecordID = 0 // reset: next event establishes a new baseline to avoid a false gap warning
+		if resubErr := i.resubscribe(); resubErr != nil {
+			i.Logger().Error("Failed to resubscribe after ring-buffer overflow", zap.Error(resubErr))
+		}
+		return false
+	}
+
 	if err != nil {
 		i.logFailure(&i.reconnect.reads, "Failed to read events from subscription", err)
 		// A lost remote connection does not always surface as ERROR_INVALID_HANDLE, so resubscribe
@@ -520,6 +573,9 @@ func (i *Input) readBatch(ctx context.Context) bool {
 	}
 
 	i.eventsReadInPollCycle += len(events)
+	if len(events) > 0 {
+		i.telemetry.RecordBatchSize(ctx, i.channel, int64(len(events)))
+	}
 	return len(events) != 0
 }
 
@@ -570,6 +626,13 @@ func (i *Input) awaitAndReadEvents(ctx context.Context) {
 		}
 
 		i.eventsReadInPollCycle = 0
+		if i.channel != "" && i.logHandle != 0 {
+			var variant evtVariant
+			var bufferUsed uint32
+			if err := evtGetLogInfo(i.logHandle, EvtLogNumberOfLogRecords, &variant, &bufferUsed); err == nil {
+				i.telemetry.RecordChannelSize(ctx, i.channel, int64(variant.Value))
+			}
+		}
 		i.read(ctx)
 	}
 }
@@ -587,6 +650,31 @@ func (i *Input) getPublisherName(event Event) (name string, excluded bool) {
 	return providerName, false
 }
 
+// checkRecordIDGap logs a warning when consecutive event RecordIDs are not
+// contiguous, indicating that events were silently dropped from the ring buffer.
+// Skipped in query mode (channel == "") because events from multiple channels
+// have unrelated RecordID sequences.
+func (i *Input) checkRecordIDGap(ctx context.Context, event parsedEvent) {
+	if i.channel == "" {
+		return
+	}
+	recordID := event.getRecordID()
+	if recordID == 0 {
+		return // absent or unparseable RecordID
+	}
+	if i.lastRecordID != 0 && recordID > i.lastRecordID+1 {
+		missed := recordID - i.lastRecordID - 1
+		i.Logger().Warn("Windows Event Log gap detected; events may have been missed from the channel",
+			zap.String("channel", i.channel),
+			zap.Uint64("last_record_id", i.lastRecordID),
+			zap.Uint64("current_record_id", recordID),
+			zap.Uint64("estimated_missed", missed),
+		)
+		i.telemetry.RecordMissedEvents(ctx, i.channel, int64(missed))
+	}
+	i.lastRecordID = recordID
+}
+
 func (i *Input) renderSimpleAndSend(ctx context.Context, event Event) error {
 	render := event.RenderSimple
 	if i.raw {
@@ -596,6 +684,8 @@ func (i *Input) renderSimpleAndSend(ctx context.Context, event Event) error {
 	if err != nil {
 		return fmt.Errorf("render simple event: %w", err)
 	}
+	i.checkRecordIDGap(ctx, simpleEvent)
+	i.telemetry.RecordEventSize(ctx, i.channel, len(simpleEvent.getOriginal()))
 	return i.sendEvent(ctx, simpleEvent)
 }
 
@@ -606,6 +696,8 @@ func (i *Input) renderDeepAndSend(ctx context.Context, event Event, publisher Pu
 	}
 	deepEvent, err := render(i.buffer, publisher)
 	if err == nil {
+		i.checkRecordIDGap(ctx, deepEvent)
+		i.telemetry.RecordEventSize(ctx, i.channel, len(deepEvent.getOriginal()))
 		return i.sendEvent(ctx, deepEvent)
 	}
 	return multierr.Append(
