@@ -28,7 +28,7 @@ func (_m *mockBlobClient) readBlob(ctx context.Context, containerName, blobName 
 		r0 = v
 	case nil:
 	default:
-		panic(fmt.Sprintf("mockBlobClient: expected *blobDownload, got %T", v))
+		return nil, fmt.Errorf("mockBlobClient: expected *blobDownload, got %T", v)
 	}
 
 	var r1 error
@@ -56,7 +56,7 @@ func (_m *mockBlobClient) listBlobs(ctx context.Context, containerName string) (
 		r0 = v
 	case nil:
 	default:
-		panic(fmt.Sprintf("mockBlobClient: expected []string, got %T", v))
+		return nil, fmt.Errorf("mockBlobClient: expected []string, got %T", v)
 	}
 
 	var r1 error
