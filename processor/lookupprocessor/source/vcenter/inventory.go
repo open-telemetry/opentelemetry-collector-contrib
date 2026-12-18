@@ -29,7 +29,8 @@ const (
 )
 
 const (
-	clusterKind = "ClusterComputeResource"
+	clusterKind      = "ClusterComputeResource"
+	resourcePoolKind = "ResourcePool"
 
 	// maxAmbiguousExamples limits how many ambiguous keys are reported in the log.
 	maxAmbiguousExamples = 10
@@ -205,7 +206,10 @@ func buildEntry(vm *mo.VirtualMachine, byRef map[types.ManagedObjectReference]mo
 	if vm.Config != nil && vm.Config.InstanceUuid != "" {
 		fields[fieldVMID] = vm.Config.InstanceUuid
 	}
-	if pool := vm.ResourcePool; pool != nil {
+	// A virtual machine in a vApp points at the vApp, which is a kind of resource
+	// pool. The vCenter receiver reports a vApp under its own name, so it is left
+	// out here instead of being shown as a resource pool.
+	if pool := vm.ResourcePool; pool != nil && pool.Type == resourcePoolKind {
 		if e, ok := byRef[*pool]; ok {
 			fields[fieldResourcePool] = e.Name
 		}

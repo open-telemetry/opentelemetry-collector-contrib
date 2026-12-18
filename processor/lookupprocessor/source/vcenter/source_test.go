@@ -154,6 +154,31 @@ func TestAddVMKeys(t *testing.T) {
 	assert.NotContains(t, snap.byKey, "web-01", "a short host name is not a key")
 }
 
+func TestBuildEntryResourcePool(t *testing.T) {
+	pool := types.ManagedObjectReference{Type: "ResourcePool", Value: "pool-1"}
+	vApp := types.ManagedObjectReference{Type: "VirtualApp", Value: "app-1"}
+	byRef := map[types.ManagedObjectReference]mo.ManagedEntity{
+		pool: {Name: "gold"},
+		vApp: {Name: "billing-app"},
+	}
+
+	for name, tt := range map[string]struct {
+		ref  *types.ManagedObjectReference
+		want any
+	}{
+		"resource pool": {ref: &pool, want: "gold"},
+		"vApp":          {ref: &vApp, want: nil},
+		"none":          {ref: nil, want: nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			vm := &mo.VirtualMachine{ResourcePool: tt.ref}
+			vm.Name = "vm"
+			got := buildEntry(vm, byRef, "dc").fields[fieldResourcePool]
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestLookupBeforeStart(t *testing.T) {
 	src := &vcenterSource{cfg: &Config{}, logger: zap.NewNop()}
 	_, found, err := src.Lookup(t.Context(), "anything")
@@ -384,6 +409,10 @@ func TestVMsWithTheSameNameAreNotFound(t *testing.T) {
 		waitFound(t, src, "DC0_C0_RP0_VM1")
 
 		// The shared name is reported once, at info level, when the inventory is first loaded.
+		// The snapshot is published just before the message, so wait for the message itself.
+		require.Eventually(t, func() bool {
+			return logs.FilterMessage("loaded the vCenter inventory").Len() == 1
+		}, 20*time.Second, 20*time.Millisecond, "the source did not log that it loaded the inventory")
 		loaded := logs.FilterMessage("loaded the vCenter inventory").All()
 		require.Len(t, loaded, 1)
 		fields := loaded[0].ContextMap()
