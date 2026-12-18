@@ -880,7 +880,7 @@ type metricSnowflakeDatabaseQueryCount struct {
 func (m *metricSnowflakeDatabaseQueryCount) init() {
 	m.data.SetName("snowflake.database.query.count")
 	m.data.SetDescription("Total query count for database over the last 24 hour window.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{query}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -989,7 +989,7 @@ type metricSnowflakeLoginsTotal struct {
 func (m *metricSnowflakeLoginsTotal) init() {
 	m.data.SetName("snowflake.logins.total")
 	m.data.SetDescription("Total login attempts for account over the last 24 hour window.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{attempt}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -1177,7 +1177,7 @@ type metricSnowflakeQueryBlocked struct {
 func (m *metricSnowflakeQueryBlocked) init() {
 	m.data.SetName("snowflake.query.blocked")
 	m.data.SetDescription("Blocked query count for warehouse over the last 24 hour window.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{query}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -1922,7 +1922,7 @@ type metricSnowflakeQueryExecuted struct {
 func (m *metricSnowflakeQueryExecuted) init() {
 	m.data.SetName("snowflake.query.executed")
 	m.data.SetDescription("Executed query count for warehouse over the last 24 hour window.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{query}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -2122,7 +2122,7 @@ type metricSnowflakeQueryPartitionsScannedAvg struct {
 func (m *metricSnowflakeQueryPartitionsScannedAvg) init() {
 	m.data.SetName("snowflake.query.partitions_scanned.avg")
 	m.data.SetDescription("Number of partitions scanned during query so far over the last 24 hour window.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{partition}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -2231,7 +2231,7 @@ type metricSnowflakeQueryQueuedOverload struct {
 func (m *metricSnowflakeQueryQueuedOverload) init() {
 	m.data.SetName("snowflake.query.queued_overload")
 	m.data.SetDescription("Overloaded query count for warehouse over the last 24 hour window.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{query}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -2322,7 +2322,7 @@ type metricSnowflakeQueryQueuedProvision struct {
 func (m *metricSnowflakeQueryQueuedProvision) init() {
 	m.data.SetName("snowflake.query.queued_provision")
 	m.data.SetDescription("Number of compute resources queued for provisioning over the last 24 hour window.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{query}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
@@ -3285,7 +3285,7 @@ type metricSnowflakeSessionIDCount struct {
 func (m *metricSnowflakeSessionIDCount) init() {
 	m.data.SetName("snowflake.session_id.count")
 	m.data.SetDescription("Distinct session id's associated with snowflake username over the last 24 hour window.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{session}")
 	m.data.SetEmptyGauge()
 	m.data.Gauge().DataPoints().EnsureCapacity(m.capacity)
 	m.aggDataPoints = m.aggDataPoints[:0]
