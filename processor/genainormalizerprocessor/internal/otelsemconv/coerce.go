@@ -58,6 +58,8 @@ func coerceInt(src, dst pcommon.Value) bool {
 			dst.SetInt(i)
 			return true
 		}
+	default:
+		return false
 	}
 	return false
 }
@@ -75,6 +77,8 @@ func coerceFloat64(src, dst pcommon.Value) bool {
 			dst.SetDouble(f)
 			return true
 		}
+	default:
+		return false
 	}
 	return false
 }
@@ -87,9 +91,10 @@ func coerceString(src, dst pcommon.Value) bool {
 	case pcommon.ValueTypeBool, pcommon.ValueTypeInt, pcommon.ValueTypeDouble:
 		dst.SetStr(src.AsString())
 		return true
+	default:
+		// Caller drops the rename for unsupported types.
+		return false
 	}
-	// Map / Slice / Bytes: do not stringify. Caller drops the rename.
-	return false
 }
 
 func coerceStringSlice(src, dst pcommon.Value) bool {
@@ -107,8 +112,9 @@ func coerceStringSlice(src, dst pcommon.Value) bool {
 		}
 		ss.CopyTo(dst.SetEmptySlice())
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 func coerceBool(src, dst pcommon.Value) bool {
@@ -121,6 +127,8 @@ func coerceBool(src, dst pcommon.Value) bool {
 			dst.SetBool(b)
 			return true
 		}
+	default:
+		return false
 	}
 	return false
 }
