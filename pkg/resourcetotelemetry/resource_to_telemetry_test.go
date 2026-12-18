@@ -3,11 +3,17 @@
 package resourcetotelemetry
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/testdata"
 )
@@ -98,7 +104,7 @@ func TestConvertResourceToAttributesWithResourceConstantLabels(t *testing.T) {
 	resource.Attributes().PutStr("ignored.attribute", "ignored-value")
 
 	wme := &wrapperMetricsExporter{
-		constantLabelsMatcher: newResourceAttributeMatcher(Settings{
+		constantLabelsMatcher: newResourceAttributeMatcher(Config{
 			Included: []string{"k8s.*"},
 			Excluded: []string{"*.secret.*"},
 		}),
@@ -125,7 +131,7 @@ func TestConvertResourceToAttributesWithEmptyIncludedAndNonEmptyExcluded(t *test
 	resource.Attributes().PutStr("k8s.secret.name", "secret")
 
 	wme := &wrapperMetricsExporter{
-		constantLabelsMatcher: newResourceAttributeMatcher(Settings{
+		constantLabelsMatcher: newResourceAttributeMatcher(Config{
 			Excluded: []string{"*.secret.*"},
 		}),
 	}
@@ -138,22 +144,26 @@ func TestConvertResourceToAttributesWithEmptyIncludedAndNonEmptyExcluded(t *test
 	assert.False(t, hasSecret)
 }
 
-func TestSettings_Validate(t *testing.T) {
-	valid := Settings{Included: []string{"foo*", "bar?"}, Excluded: []string{"*secret*"}}
+func TestConfig_Validate(t *testing.T) {
+	valid := Config{Included: []string{"foo*", "bar?"}, Excluded: []string{"*secret*"}}
 	assert.NoError(t, valid.Validate())
 	assert.False(t, valid.IsEmpty())
 
-	empty := Settings{}
+	// Verify deprecated Settings type alias remains interchangeable with Config.
+	alias := Settings{Included: valid.Included, Excluded: valid.Excluded}
+	assert.Equal(t, valid, alias)
+
+	empty := Config{}
 	assert.True(t, empty.IsEmpty())
 	assert.NoError(t, empty.Validate())
 
-	invalid := Settings{Enabled: true, Included: []string{"foo*"}}
+	invalid := Config{Enabled: true, Included: []string{"foo*"}}
 	assert.Error(t, invalid.Validate())
 }
 
-func TestWrapMetricsExporterWithSettingsResourceConstantLabels(t *testing.T) {
+func TestWrapMetricsExporterWithConfigResourceConstantLabels(t *testing.T) {
 	exp := &wrapperMetricsExporter{}
-	set := Settings{
+	set := Config{
 		Included: []string{"attr1"},
 	}
 	assert.NoError(t, set.Validate())
@@ -168,8 +178,8 @@ func TestWrapMetricsExporterWithSettingsResourceConstantLabels(t *testing.T) {
 
 func TestWrapMetricsExporterDefault(t *testing.T) {
 	exp := &wrapperMetricsExporter{}
-	wrapped := WrapMetricsExporter(Settings{}, exp)
-	assert.Same(t, exp, wrapped)
+	assert.Same(t, exp, WrapMetricsExporter(Config{}, exp))
+	assert.Same(t, exp, WrapMetricsExporter(Config{ExcludeServiceAttributes: true}, exp))
 }
 
 func TestConvertResourceToAttributesWithWildcardAllAndNewline(t *testing.T) {
@@ -179,7 +189,7 @@ func TestConvertResourceToAttributesWithWildcardAllAndNewline(t *testing.T) {
 	resource.Attributes().PutStr("regular.key", "val2")
 
 	wme := &wrapperMetricsExporter{
-		constantLabelsMatcher: newResourceAttributeMatcher(Settings{
+		constantLabelsMatcher: newResourceAttributeMatcher(Config{
 			Included: []string{"*"},
 		}),
 	}
@@ -203,7 +213,7 @@ func TestConvertResourceToAttributesWithExactMatches(t *testing.T) {
 	resource.Attributes().PutStr("other.key", "val3")
 
 	wme := &wrapperMetricsExporter{
-		constantLabelsMatcher: newResourceAttributeMatcher(Settings{
+		constantLabelsMatcher: newResourceAttributeMatcher(Config{
 			Included: []string{"exact.match", "other.pattern*"},
 			Excluded: []string{"excluded.exact"},
 		}),
@@ -284,4 +294,123 @@ func initMetricAttributes(capacity, idx int) pcommon.Map {
 		dest.PutStr(fmt.Sprintf("label-name-for-index-%d", i+idx), fmt.Sprintf("label-value-for-index-%d", i+idx))
 	}
 	return dest
+}
+
+type fakeBatchingMetricsExporter struct {
+	exporter.Metrics
+	batching bool
+}
+
+func (f *fakeBatchingMetricsExporter) ExporterHelperBatchingEnabled() bool {
+	return f.batching
+}
+
+func TestWrapMetricsExporterBatchingEnabled(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		wrapped := WrapMetricsExporter(Config{Included: []string{"*"}}, &fakeBatchingMetricsExporter{batching: enabled})
+		b, ok := wrapped.(interface{ ExporterHelperBatchingEnabled() bool })
+		require.True(t, ok)
+		assert.Equal(t, enabled, b.ExporterHelperBatchingEnabled())
+	}
+}
+
+type fakeMetricsExporter struct {
+	exporter.Metrics
+	consumed pmetric.Metrics
+	err      error
+}
+
+func (f *fakeMetricsExporter) ConsumeMetrics(_ context.Context, md pmetric.Metrics) error {
+	f.consumed = md
+	return f.err
+}
+
+func TestWrapMetricsExporterConsumeAndCapabilities(t *testing.T) {
+	t.Run("included patterns", func(t *testing.T) {
+		inner := &fakeMetricsExporter{}
+		wrapped := WrapMetricsExporter(Config{
+			Included: []string{"k8s.*"},
+			Excluded: []string{"k8s.secret"},
+		}, inner)
+		assert.Equal(t, consumer.Capabilities{MutatesData: true}, wrapped.Capabilities())
+
+		md := testdata.GenerateMetricsOneMetric()
+		resAttrs := md.ResourceMetrics().At(0).Resource().Attributes()
+		resAttrs.PutStr("k8s.pod.name", "pod-1")
+		resAttrs.PutStr("k8s.secret", "hidden")
+		resAttrs.PutStr("other.attr", "ignored")
+
+		require.NoError(t, wrapped.ConsumeMetrics(t.Context(), md))
+		dpAttrs := inner.consumed.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints().At(0).Attributes()
+		val, ok := dpAttrs.Get("k8s.pod.name")
+		require.True(t, ok)
+		assert.Equal(t, "pod-1", val.Str())
+		_, ok = dpAttrs.Get("k8s.secret")
+		assert.False(t, ok)
+		_, ok = dpAttrs.Get("other.attr")
+		assert.False(t, ok)
+	})
+
+	t.Run("legacy enabled without exclude service attributes", func(t *testing.T) {
+		inner := &fakeMetricsExporter{}
+		wrapped := WrapMetricsExporter(Config{
+			Enabled: true,
+		}, inner)
+		assert.Equal(t, consumer.Capabilities{MutatesData: true}, wrapped.Capabilities())
+
+		md := testdata.GenerateMetricsOneMetric()
+		resAttrs := md.ResourceMetrics().At(0).Resource().Attributes()
+		resAttrs.PutStr("service.name", "svc")
+		resAttrs.PutStr("custom.attr", "val")
+
+		require.NoError(t, wrapped.ConsumeMetrics(t.Context(), md))
+		dpAttrs := inner.consumed.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints().At(0).Attributes()
+		svcVal, ok := dpAttrs.Get("service.name")
+		require.True(t, ok)
+		assert.Equal(t, "svc", svcVal.Str())
+		customVal, ok := dpAttrs.Get("custom.attr")
+		require.True(t, ok)
+		assert.Equal(t, "val", customVal.Str())
+	})
+
+	t.Run("legacy enabled with exclude service attributes", func(t *testing.T) {
+		inner := &fakeMetricsExporter{}
+		wrapped := WrapMetricsExporter(Config{
+			Enabled:                  true,
+			ExcludeServiceAttributes: true,
+		}, inner)
+		assert.Equal(t, consumer.Capabilities{MutatesData: true}, wrapped.Capabilities())
+
+		md := testdata.GenerateMetricsOneMetric()
+		resAttrs := md.ResourceMetrics().At(0).Resource().Attributes()
+		resAttrs.PutStr("service.name", "svc")
+		resAttrs.PutStr("custom.attr", "val")
+
+		require.NoError(t, wrapped.ConsumeMetrics(t.Context(), md))
+		dpAttrs := inner.consumed.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints().At(0).Attributes()
+		val, ok := dpAttrs.Get("custom.attr")
+		require.True(t, ok)
+		assert.Equal(t, "val", val.Str())
+		_, ok = dpAttrs.Get("service.name")
+		assert.False(t, ok)
+	})
+
+	t.Run("no matching resource attributes", func(t *testing.T) {
+		inner := &fakeMetricsExporter{}
+		wrapped := WrapMetricsExporter(Config{Included: []string{"nonexistent.*"}}, inner)
+
+		md := testdata.GenerateMetricsOneMetric()
+		require.NoError(t, wrapped.ConsumeMetrics(t.Context(), md))
+		dpAttrs := inner.consumed.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints().At(0).Attributes()
+		assert.Equal(t, 1, dpAttrs.Len())
+	})
+
+	t.Run("propagates wrapped exporter error", func(t *testing.T) {
+		wantErr := errors.New("export failed")
+		inner := &fakeMetricsExporter{err: wantErr}
+		wrapped := WrapMetricsExporter(Config{Included: []string{"*"}}, inner)
+
+		err := wrapped.ConsumeMetrics(t.Context(), testdata.GenerateMetricsOneMetric())
+		require.ErrorIs(t, err, wantErr)
+	})
 }

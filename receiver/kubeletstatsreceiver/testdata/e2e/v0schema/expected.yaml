@@ -1,0 +1,89 @@
+version: 1
+signal: metrics
+# With both gates disabled, the migrated memory and filesystem metrics are emitted as gauges.
+resources/include:
+    - attributes/include:
+        k8s.namespace.name: default
+        k8s.pod.name: kubeletstats-e2e-workload
+        k8s.container.name: workload
+      scopes/include:
+        - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
+          version/exists: true
+          metrics/include:
+            - name: container.filesystem.available
+              type: gauge
+              unit: By
+            - name: container.filesystem.capacity
+              type: gauge
+              unit: By
+            - name: container.filesystem.usage
+              type: gauge
+              unit: By
+            - name: container.memory.available
+              type: gauge
+              unit: By
+            - name: container.memory.rss
+              type: gauge
+              unit: By
+            - name: container.memory.usage
+              type: gauge
+              unit: By
+            - name: container.memory.working_set
+              type: gauge
+              unit: By
+    - attributes:
+        k8s.namespace.name: default
+        k8s.pod.name: kubeletstats-e2e-workload
+        k8s.pod.uid/exists: true
+      scopes/include:
+        - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
+          version/exists: true
+          metrics/include:
+            - name: k8s.pod.filesystem.available
+              type: gauge
+              unit: By
+            - name: k8s.pod.filesystem.capacity
+              type: gauge
+              unit: By
+            - name: k8s.pod.filesystem.usage
+              type: gauge
+              unit: By
+            - name: k8s.pod.memory.available
+              type: gauge
+              unit: By
+            - name: k8s.pod.memory.rss
+              type: gauge
+              unit: By
+            - name: k8s.pod.memory.usage
+              type: gauge
+              unit: By
+            - name: k8s.pod.memory.working_set
+              type: gauge
+              unit: By
+    - attributes:
+        k8s.node.name/exists: true
+      scopes/include:
+        - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
+          version/exists: true
+          metrics/include:
+            - name: k8s.node.filesystem.available
+              type: gauge
+              unit: By
+            - name: k8s.node.filesystem.capacity
+              type: gauge
+              unit: By
+            - name: k8s.node.filesystem.usage
+              type: gauge
+              unit: By
+            - name: k8s.node.memory.available
+              type: gauge
+              unit: By
+            - name: k8s.node.memory.rss
+              type: gauge
+              unit: By
+            - name: k8s.node.memory.usage
+              type: gauge
+              unit: By
+            - name: k8s.node.memory.working_set
+              type: gauge
+              unit: By

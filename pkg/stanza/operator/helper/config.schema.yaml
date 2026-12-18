@@ -8,7 +8,10 @@ $defs:
         additionalProperties:
           $ref: expr_string_config
   auth_config:
-    description: AuthConfig configures an optional server authenticator for connection-based stanza inputs, such as the tcp input. It is meant to be embedded by operators that accept network connections so they can delegate authentication to a standard extensionauth.Server extension.
+    description: AuthConfig configures an optional server authenticator for connection-based
+      stanza inputs, such as the tcp input. It is meant to be embedded by operators
+      that accept network connections so they can delegate authentication to a standard
+      extensionauth.Server extension.
     type: object
     allOf:
       - $ref: go.opentelemetry.io/collector/config/configauth.config
@@ -24,7 +27,8 @@ $defs:
     type: integer
     x-customType: int64
   drop_field_config:
-    description: DropFieldConfig provides configuration for dropping parsed fields from an entry.
+    description: DropFieldConfig provides configuration for dropping parsed fields
+      from an entry.
     type: object
     properties:
       drop_field:
@@ -41,14 +45,16 @@ $defs:
         additionalProperties:
           $ref: expr_string_config
   input_config:
-    description: InputConfig provides a basic implementation of an input operator config.
+    description: InputConfig provides a basic implementation of an input operator
+      config.
     type: object
     allOf:
       - $ref: attributer_config
       - $ref: identifier_config
       - $ref: writer_config
   output_config:
-    description: OutputConfig provides a basic implementation of an output operator config.
+    description: OutputConfig provides a basic implementation of an output operator
+      config.
     type: object
     allOf:
       - $ref: basic_config
@@ -85,7 +91,8 @@ $defs:
       parse_from:
         $ref: /pkg/stanza/entry.field
   severity_config:
-    description: SeverityConfig allows users to specify how to parse a severity from a field.
+    description: SeverityConfig allows users to specify how to parse a severity from
+      a field.
     type: object
     properties:
       mapping:
@@ -139,7 +146,8 @@ $defs:
         x-pointer: true
         $ref: /pkg/stanza/entry.field
   trace_parser:
-    description: TraceParser is a helper that parses trace spans (and flags) onto an entry.
+    description: TraceParser is a helper that parses trace spans (and flags) onto
+      an entry.
     type: object
     properties:
       span_id:
@@ -152,7 +160,8 @@ $defs:
         x-pointer: true
         $ref: trace_id_config
   transformer_config:
-    description: TransformerConfig provides a basic implementation of a transformer config.
+    description: TransformerConfig provides a basic implementation of a transformer
+      config.
     type: object
     properties:
       if:

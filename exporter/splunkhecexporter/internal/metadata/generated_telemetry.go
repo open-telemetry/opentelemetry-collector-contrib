@@ -26,6 +26,7 @@ type TelemetryBuilder struct {
 	mu                                       sync.Mutex
 	registrations                            []metric.Registration
 	ExporterDroppedUnsupportedProfileRecords metric.Int64Counter
+	ExporterSplunkhecApproachingCapacity     metric.Int64Counter
 	ExporterSplunkhecHeartbeatsFailed        metric.Int64Counter
 	ExporterSplunkhecHeartbeatsSent          metric.Int64Counter
 }
@@ -65,16 +66,22 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		metric.WithUnit("{record}"),
 	)
 	errs = errors.Join(errs, err)
+	builder.ExporterSplunkhecApproachingCapacity, err = builder.meter.Int64Counter(
+		"otelcol_exporter_splunkhec_approaching_capacity",
+		metric.WithDescription("Number of accepted requests for which Splunk HEC reported its queue or ack channel is approaching capacity (response codes 24 and 25). [Development]"),
+		metric.WithUnit("{request}"),
+	)
+	errs = errors.Join(errs, err)
 	builder.ExporterSplunkhecHeartbeatsFailed, err = builder.meter.Int64Counter(
 		"otelcol_exporter_splunkhec_heartbeats_failed",
 		metric.WithDescription("Number of heartbeats failed by the Splunk HEC exporter. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{heartbeat}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ExporterSplunkhecHeartbeatsSent, err = builder.meter.Int64Counter(
 		"otelcol_exporter_splunkhec_heartbeats_sent",
 		metric.WithDescription("Number of heartbeats sent by the Splunk HEC exporter. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{heartbeat}"),
 	)
 	errs = errors.Join(errs, err)
 	return &builder, errs

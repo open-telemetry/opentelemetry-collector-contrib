@@ -44,7 +44,7 @@ func TestInvalidExclude(t *testing.T) {
 	cli, err := NewDockerClient(config, zap.NewNop())
 	assert.Nil(t, cli)
 	require.Error(t, err)
-	assert.Equal(t, "could not determine docker client excluded images: invalid glob item: unexpected end of input", err.Error())
+	assert.Equal(t, "could not determine docker client excluded images: invalid glob item: glob: syntax error at 1: unexpected end of input", err.Error())
 }
 
 func TestWatchingTimeouts(t *testing.T) {

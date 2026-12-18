@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configopaque"
+	"go.opentelemetry.io/collector/config/configtelemetry"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/extension/extensiontest"
@@ -1117,11 +1118,6 @@ func TestCapabilities_SupportedCapabilities(t *testing.T) {
 				protobufs.AgentCapabilities_AgentCapabilities_ReportsRemoteConfig,
 		},
 		{
-			name:                      "Deprecated ReportsRemoteConfig has no effect",
-			capabilities:              Capabilities{ReportsRemoteConfig: true},
-			expectedAgentCapabilities: protobufs.AgentCapabilities_AgentCapabilities_ReportsStatus,
-		},
-		{
 			name: "Many capabilities",
 			capabilities: Capabilities{
 				AcceptsRemoteConfig:            true,
@@ -1132,7 +1128,6 @@ func TestCapabilities_SupportedCapabilities(t *testing.T) {
 				ReportsOwnLogs:                 true,
 				ReportsOwnTraces:               true,
 				ReportsHealth:                  true,
-				ReportsRemoteConfig:            true,
 				ReportsAvailableComponents:     true,
 				ReportsHeartbeat:               true,
 				AcceptsPackages:                true,
@@ -1159,16 +1154,6 @@ func TestCapabilities_SupportedCapabilities(t *testing.T) {
 			require.Equal(t, tc.expectedAgentCapabilities, tc.capabilities.SupportedCapabilities())
 		})
 	}
-}
-
-func TestCapabilities_Validate(t *testing.T) {
-	require.NoError(t, Capabilities{AcceptsRemoteConfig: true}.Validate())
-	require.ErrorContains(t, Capabilities{ReportsRemoteConfig: true}.Validate(), "reports_remote_config is deprecated")
-
-	// confmap.Validate at the supervisor-config root surfaces the error so NewSupervisor fails.
-	cfg := DefaultSupervisor()
-	cfg.Capabilities.ReportsRemoteConfig = true
-	require.ErrorContains(t, confmap.Validate(cfg), "reports_remote_config is deprecated")
 }
 
 func TestLoad(t *testing.T) {
@@ -1237,7 +1222,6 @@ capabilities:
   reports_own_metrics: false
   reports_health: false
   accepts_remote_config: true
-  reports_remote_config: true
   accepts_restart_command: true
   accepts_opamp_connection_settings: true
   reports_heartbeat: true
@@ -1288,7 +1272,6 @@ telemetry:
 						ReportsOwnTraces:               false,
 						ReportsHealth:                  false,
 						AcceptsRemoteConfig:            true,
-						ReportsRemoteConfig:            true,
 						AcceptsRestartCommand:          true,
 						AcceptsOpAMPConnectionSettings: true,
 						ReportsHeartbeat:               true,
@@ -1381,6 +1364,25 @@ agent:
 			},
 		},
 		{
+			desc: "Removed reports_remote_config Key",
+			testFunc: func(t *testing.T) {
+				config := `
+server:
+  endpoint: ws://localhost/v1/opamp
+
+capabilities:
+  reports_remote_config: true
+
+agent:
+  executable: %s
+`
+				config = fmt.Sprintf(config, executablePath)
+
+				cfgPath := setupSupervisorConfigFile(t, tmpDir, config)
+				runSupervisorConfigLoadTest(t, cfgPath, Supervisor{}, errors.New("has invalid keys: reports_remote_config"))
+			},
+		},
+		{
 			desc: "Nonexistent Config File",
 			testFunc: func(t *testing.T) {
 				config := `
@@ -1423,4 +1425,41 @@ func runSupervisorConfigLoadTest(t *testing.T, cfgPath string, expected Supervis
 	}
 	require.NoError(t, err)
 	require.Equal(t, expected, cfg)
+}
+
+func TestLoad_TelemetryTraces(t *testing.T) {
+	tmpDir := t.TempDir()
+	executablePath := filepath.Join(tmpDir, "binary")
+	require.NoError(t, os.WriteFile(executablePath, []byte{}, 0o600))
+
+	cfgPath := setupSupervisorConfigFile(t, tmpDir, fmt.Sprintf(`
+server:
+  endpoint: ws://localhost/v1/opamp
+
+agent:
+  executable: %s
+
+telemetry:
+  traces:
+    level: basic
+    propagators:
+      - tracecontext
+    processors:
+      - simple:
+          exporter:
+            otlp:
+              protocol: http/protobuf
+              endpoint: http://localhost:4318
+`, executablePath))
+
+	cfg, err := Load(cfgPath)
+	require.NoError(t, err)
+
+	traces := cfg.Telemetry.Traces
+	require.Equal(t, configtelemetry.LevelBasic, traces.Level)
+	require.Equal(t, []string{"tracecontext"}, traces.Propagators)
+	require.Len(t, traces.Processors, 1)
+	require.NotNil(t, traces.Processors[0].Simple)
+	require.NotNil(t, traces.Processors[0].Simple.Exporter.OTLP)
+	require.Equal(t, "http://localhost:4318", *traces.Processors[0].Simple.Exporter.OTLP.Endpoint)
 }

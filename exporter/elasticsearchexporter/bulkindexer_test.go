@@ -253,7 +253,7 @@ func TestSyncBulkIndexerRequestRetriesMetric(t *testing.T) {
 
 						return &http.Response{
 							Header:     http.Header{"X-Elastic-Product": []string{"Elasticsearch"}},
-							Body:       io.NopCloser(strings.NewReader(successResp)),
+							Body:       io.NopCloser(strings.NewReader(bulkIndexSuccessResponse(tt.docsCount, "foo"))),
 							StatusCode: http.StatusOK,
 						}, nil
 					},

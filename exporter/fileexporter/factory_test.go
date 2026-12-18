@@ -5,6 +5,9 @@ package fileexporter
 
 import (
 	"io"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -212,5 +215,24 @@ func TestNewFileWriter(t *testing.T) {
 			assert.NoError(t, err)
 			tt.validate(t, got)
 		})
+	}
+}
+
+func TestTruncateRegularFile(t *testing.T) {
+	dir := t.TempDir()
+
+	regular := filepath.Join(dir, "regular.log")
+	require.NoError(t, os.WriteFile(regular, []byte("old data"), 0o600))
+	require.NoError(t, truncateRegularFile(regular))
+	content, err := os.ReadFile(regular)
+	require.NoError(t, err)
+	assert.Empty(t, content)
+
+	assert.NoError(t, truncateRegularFile(filepath.Join(dir, "missing.log")))
+	assert.NoError(t, truncateRegularFile(dir))
+
+	if runtime.GOOS != "windows" {
+		// os.Truncate rejects device files; O_TRUNC used to ignore them.
+		assert.NoError(t, truncateRegularFile("/dev/null"))
 	}
 }

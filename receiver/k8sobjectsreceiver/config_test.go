@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	apiWatch "k8s.io/apimachinery/pkg/watch"
 
@@ -122,6 +122,21 @@ func TestLoadConfig(t *testing.T) {
 				},
 			},
 		},
+		{
+			id: component.NewIDWithName(metadata.Type, "drop_managed_fields"),
+			expected: &Config{
+				APIConfig: k8sconfig.APIConfig{
+					AuthType: k8sconfig.AuthTypeServiceAccount,
+				},
+				DropManagedFields: true,
+				Objects: []*K8sObjectsConfig{
+					{
+						Name: "pods",
+						Mode: k8sinventory.WatchMode,
+					},
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -144,9 +159,25 @@ func TestLoadConfig(t *testing.T) {
 			} else {
 				assert.NoError(t, err)
 				assert.Equal(t, tt.expected.Objects, cfg.Objects)
+				assert.Equal(t, tt.expected.DropManagedFields, cfg.DropManagedFields)
 			}
 		})
 	}
+}
+
+func TestLoadConfigWatchSyncPeriod(t *testing.T) {
+	enableInformerObserver(t)
+
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
+	require.NoError(t, err)
+
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	sub, err := cm.Sub(component.NewIDWithName(metadata.Type, "watch_sync_period").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+	require.NoError(t, cfg.Validate())
+
+	assert.Equal(t, 6*time.Hour, cfg.WatchSyncPeriod)
 }
 
 func TestValidate(t *testing.T) {
@@ -364,6 +395,67 @@ func TestValidate(t *testing.T) {
 			useInformer: true,
 			expectedErr: "cache_sync_timeout must be positive",
 		},
+		{
+			desc: "watch_sync_period is valid when informer observer is enabled",
+			cfg: &Config{
+				APIConfig:       k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:       PropagateError,
+				WatchSyncPeriod: 5 * time.Minute,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+			useInformer: true,
+		},
+		{
+			desc: "watch_sync_period of zero is valid without informer observer",
+			cfg: &Config{
+				APIConfig:       k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:       PropagateError,
+				WatchSyncPeriod: 0,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+		},
+		{
+			desc: "watch_sync_period requires informer observer",
+			cfg: &Config{
+				APIConfig:       k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:       PropagateError,
+				WatchSyncPeriod: 5 * time.Minute,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+			expectedErr: "watch_sync_period requires the receiver.k8sobjects.useInformerObserver feature gate",
+		},
+		{
+			desc: "negative watch_sync_period is invalid",
+			cfg: &Config{
+				APIConfig:       k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:       PropagateError,
+				WatchSyncPeriod: -1 * time.Second,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+			useInformer: true,
+			expectedErr: "watch_sync_period must not be negative",
+		},
+		{
+			desc: "watch_sync_period below one second is invalid",
+			cfg: &Config{
+				APIConfig:       k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:       PropagateError,
+				WatchSyncPeriod: 500 * time.Millisecond,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+			useInformer: true,
+			expectedErr: "watch_sync_period must be at least 1s",
+		},
 	}
 
 	for _, tt := range tests {
@@ -524,7 +616,7 @@ func TestConfigValidationIncludeInitialState(t *testing.T) {
 						Name:       "pods",
 						Mode:       k8sinventory.WatchMode,
 						Namespaces: []string{"default"},
-						ExcludeNamespaces: []filter.Config{{
+						ExcludeNamespaces: []strmatch.Config{{
 							Regex: "namespace-to-ignore",
 						}},
 					},

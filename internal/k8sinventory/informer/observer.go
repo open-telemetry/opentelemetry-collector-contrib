@@ -28,6 +28,9 @@ type PullConfig struct {
 	k8sinventory.Config
 	Interval         time.Duration
 	CacheSyncTimeout time.Duration
+	// OnSyncTimeout, when set, makes Start return without waiting for cache sync.
+	// Each timed out wait is reported to it and waiting continues until sync or stop.
+	OnSyncTimeout func(error)
 }
 
 // WatchConfig configures an informer-based watch observer.
@@ -37,6 +40,9 @@ type WatchConfig struct {
 	Exclude             map[apiWatch.EventType]bool
 	CacheSyncTimeout    time.Duration
 	StorageClient       storage.Client
+	// OnSyncTimeout, when set, makes Start return without waiting for cache sync.
+	// Each timed out wait is reported to it and waiting continues until sync or stop.
+	OnSyncTimeout func(error)
 }
 
 // namespacedFactory pairs a factory with its namespace (empty = cluster-wide).
@@ -51,8 +57,9 @@ type Observer struct {
 	handlerRegs      map[namespacedFactory]cache.ResourceEventHandlerRegistration
 	base             k8sinventory.Config
 	cacheSyncTimeout time.Duration
-	// Shared stop channel from the registry; closing it stops every observer at once.
-	stopCh <-chan struct{}
+	onSyncTimeout    func(error)
+	// Registry that owns the factories; its shutdown stops every observer at once.
+	reg *FactoryRegistry
 	// pull-only
 	pullHandler func(*unstructured.UnstructuredList)
 	interval    time.Duration
@@ -66,46 +73,44 @@ type Observer struct {
 
 // NewPull creates a pull-mode observer.
 func NewPull(reg *FactoryRegistry, config PullConfig, logger *zap.Logger, handler func(*unstructured.UnstructuredList)) (*Observer, error) {
-	factories, err := factoriesForConfig(reg, config.Config)
+	infs, err := informersForConfig(reg, config.Config)
 	if err != nil {
 		return nil, err
 	}
-	if len(factories) == 0 {
+	if len(infs) == 0 {
 		return nil, errors.New("at least one factory is required")
 	}
-	o := &Observer{
-		infs:             make(map[namespacedFactory]cache.SharedIndexInformer, len(factories)),
+	return &Observer{
+		infs:             infs,
 		base:             config.Config,
 		cacheSyncTimeout: config.CacheSyncTimeout,
-		stopCh:           reg.StopCh(),
+		onSyncTimeout:    config.OnSyncTimeout,
+		reg:              reg,
 		pullHandler:      handler,
 		interval:         config.Interval,
 		logger:           logger,
-	}
-	for _, nf := range factories {
-		o.infs[nf] = nf.factory.ForResource(config.Gvr).Informer()
-	}
-	return o, nil
+	}, nil
 }
 
 // NewWatch creates a watch-mode observer.
 func NewWatch(reg *FactoryRegistry, config WatchConfig, logger *zap.Logger, handler func(*apiWatch.Event)) (*Observer, error) {
-	factories, err := factoriesForConfig(reg, config.Config)
+	infs, err := informersForConfig(reg, config.Config)
 	if err != nil {
 		return nil, err
 	}
-	if len(factories) == 0 {
+	if len(infs) == 0 {
 		return nil, errors.New("at least one factory is required")
 	}
 	if config.Exclude[apiWatch.Bookmark] {
 		logger.Warn("exclude_watch_type: BOOKMARK has no effect with informer-based watching; informers never surface BOOKMARK events")
 	}
 	o := &Observer{
-		infs:             make(map[namespacedFactory]cache.SharedIndexInformer, len(factories)),
-		handlerRegs:      make(map[namespacedFactory]cache.ResourceEventHandlerRegistration, len(factories)),
+		infs:             infs,
+		handlerRegs:      make(map[namespacedFactory]cache.ResourceEventHandlerRegistration, len(infs)),
 		base:             config.Config,
 		cacheSyncTimeout: config.CacheSyncTimeout,
-		stopCh:           reg.StopCh(),
+		onSyncTimeout:    config.OnSyncTimeout,
+		reg:              reg,
 		watchHandler:     handler,
 		exclude:          config.Exclude,
 		skipInitialList:  !config.IncludeInitialState,
@@ -114,32 +119,24 @@ func NewWatch(reg *FactoryRegistry, config WatchConfig, logger *zap.Logger, hand
 	if config.StorageClient != nil {
 		o.cp = checkpoint.New(config.StorageClient, logger)
 	}
-	for _, nf := range factories {
-		o.infs[nf] = nf.factory.ForResource(config.Gvr).Informer()
-	}
 	return o, nil
 }
 
-// factoriesForConfig resolves one factory per configured namespace from the registry.
-func factoriesForConfig(reg *FactoryRegistry, config k8sinventory.Config) ([]namespacedFactory, error) {
+// informersForConfig resolves one informer per configured namespace from the registry.
+func informersForConfig(reg *FactoryRegistry, config k8sinventory.Config) (map[namespacedFactory]cache.SharedIndexInformer, error) {
 	namespaces := config.Namespaces
 	if len(namespaces) == 0 {
 		namespaces = []string{""}
 	}
-	factories := make([]namespacedFactory, 0, len(namespaces))
-	seen := make(map[string]struct{}, len(namespaces))
+	infs := make(map[namespacedFactory]cache.SharedIndexInformer, len(namespaces))
 	for _, ns := range namespaces {
-		if _, ok := seen[ns]; ok {
-			continue
-		}
-		seen[ns] = struct{}{}
-		f, err := reg.Get(ns, config.LabelSelector, config.FieldSelector)
+		f, inf, err := reg.Informer(ns, config.LabelSelector, config.FieldSelector, config.Gvr)
 		if err != nil {
 			return nil, err
 		}
-		factories = append(factories, namespacedFactory{namespace: ns, factory: f})
+		infs[namespacedFactory{namespace: ns, factory: f}] = inf
 	}
-	return factories, nil
+	return infs, nil
 }
 
 // Start starts the observer's factories, waits for cache sync, then launches workers.
@@ -171,7 +168,28 @@ func (o *Observer) Start(ctx context.Context, wg *sync.WaitGroup) (chan struct{}
 	}
 
 	for nf := range o.infs {
-		nf.factory.Start(o.stopCh)
+		o.reg.Start(nf.factory)
+	}
+
+	stopCh := make(chan struct{})
+
+	if o.onSyncTimeout != nil {
+		// Handlers stay registered while waiting, so no events are lost between waits.
+		// Their checkpoints are buffered from the start, so the flusher runs from the start too.
+		if o.watchHandler != nil {
+			wg.Add(1)
+			go o.runHandlerRemover(ctx, stopCh, wg)
+		}
+		if o.cp != nil {
+			wg.Add(1)
+			go o.runCheckpointFlusher(ctx, stopCh, wg)
+		}
+		wg.Go(func() {
+			if o.waitForCacheSyncInBackground(ctx, stopCh) {
+				o.startWorkers(ctx, stopCh, wg)
+			}
+		})
+		return stopCh, nil
 	}
 
 	if err := o.waitForCacheSync(ctx); err != nil {
@@ -179,6 +197,22 @@ func (o *Observer) Start(ctx context.Context, wg *sync.WaitGroup) (chan struct{}
 		return nil, err
 	}
 
+	// Informers keep running under the registry stopCh; unsubscribe our handlers when the observer stops.
+	if o.watchHandler != nil {
+		wg.Add(1)
+		go o.runHandlerRemover(ctx, stopCh, wg)
+	}
+
+	o.startWorkers(ctx, stopCh, wg)
+	if o.cp != nil {
+		wg.Add(1)
+		go o.runCheckpointFlusher(ctx, stopCh, wg)
+	}
+	return stopCh, nil
+}
+
+// startWorkers persists the post-sync checkpoint and launches the pull tickers.
+func (o *Observer) startWorkers(ctx context.Context, stopCh <-chan struct{}, wg *sync.WaitGroup) {
 	o.logger.Info("informer cache synced, observer ready",
 		zap.String("gvr", o.base.Gvr.String()))
 
@@ -202,27 +236,51 @@ func (o *Observer) Start(ctx context.Context, wg *sync.WaitGroup) (chan struct{}
 		}
 	}
 
-	stopCh := make(chan struct{})
-
-	// Informers keep running under the registry stopCh; unsubscribe our handlers when the observer stops.
-	if o.watchHandler != nil {
-		wg.Add(1)
-		go o.runHandlerRemover(ctx, stopCh, wg)
-	}
-
-	if o.cp != nil {
-		wg.Add(1)
-		go o.runCheckpointFlusher(ctx, stopCh, wg)
-	}
-
 	if o.pullHandler != nil {
 		for _, inf := range o.infs {
 			wg.Add(1)
 			go o.runPullTicker(ctx, inf.GetStore(), stopCh, wg)
 		}
 	}
+}
 
-	return stopCh, nil
+// waitForCacheSyncInBackground waits until every informer syncs, reporting each timeout
+// to onSyncTimeout. It returns false if ctx, stopCh or the registry stops first.
+func (o *Observer) waitForCacheSyncInBackground(ctx context.Context, stopCh <-chan struct{}) bool {
+	syncCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-stopCh:
+		case <-o.reg.StopCh():
+		case <-syncCtx.Done():
+		}
+		cancel()
+	}()
+
+	for {
+		err := o.waitForCacheSync(syncCtx)
+		// WaitForCacheSync can report synced after a stop, so check the stop signals directly.
+		if o.isStopped(ctx, stopCh) {
+			return false
+		}
+		if err == nil {
+			return true
+		}
+		o.onSyncTimeout(err)
+	}
+}
+
+// isStopped reports whether ctx, stopCh or the registry has stopped, without blocking.
+func (o *Observer) isStopped(ctx context.Context, stopCh <-chan struct{}) bool {
+	select {
+	case <-ctx.Done():
+	case <-stopCh:
+	case <-o.reg.StopCh():
+	default:
+		return false
+	}
+	return true
 }
 
 // waitForCacheSync waits for every informer (or handler, for watch observers) to sync.
@@ -265,7 +323,7 @@ func (o *Observer) runHandlerRemover(ctx context.Context, stopCh <-chan struct{}
 	select {
 	case <-stopCh:
 	case <-ctx.Done():
-	case <-o.stopCh:
+	case <-o.reg.StopCh():
 	}
 	o.removeHandlers()
 }

@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: exporter/influxdb
+note: Drop only the point that fails line protocol encoding instead of discarding the whole batch
+issues: [54490]
+subtext: The dropped point is logged at warn level.
+change_logs: [user]
