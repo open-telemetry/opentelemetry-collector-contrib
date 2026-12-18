@@ -467,6 +467,11 @@ func (i *Input) readWithRetry(maxReads int) ([]Event, error) {
 		return events, err
 	}
 
+	if maxReads <= 1 {
+		// Error is RPC_S_INVALID_BOUND, but we cannot reduce the batch size any further. Return an error to avoid infinite recursion.
+		return nil, fmt.Errorf("failed to read events from subscription with batch size 1: %w", err)
+	}
+
 	// Error is RPC_S_INVALID_BOUND. Close the subscription and reopen it with a halved batch size.
 	if closeErr := i.subscription.Close(); closeErr != nil {
 		return nil, fmt.Errorf("failed to close subscription during RPC_S_INVALID_BOUND recovery: %w", closeErr)
