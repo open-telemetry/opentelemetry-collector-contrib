@@ -141,6 +141,7 @@ func newInput(settings component.TelemetrySettings) *Input {
 				BasicOperator: basicOperator,
 			},
 		},
+		publisherCacheSize: defaultPublisherCacheSize,
 	}
 	input.startRemoteSession = input.defaultStartRemoteSession
 	return input
