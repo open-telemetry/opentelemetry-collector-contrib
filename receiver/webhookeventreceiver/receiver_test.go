@@ -169,6 +169,30 @@ func TestCreateNewLogReceiver(t *testing.T) {
 	}
 }
 
+func TestHandleGzipRequestWithUnexpectedPoolEntry(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.ServerConfig.NetAddr.Endpoint = "localhost:0"
+	sink := new(consumertest.LogsSink)
+	receiver, err := newLogsReceiver(receivertest.NewNopSettings(metadata.Type), *cfg, sink)
+	require.NoError(t, err)
+	r := receiver.(*eventReceiver)
+	r.gzipPool.New = func() any { return "unexpected entry" }
+
+	var body bytes.Buffer
+	writer := gzip.NewWriter(&body)
+	_, err = io.WriteString(writer, "test")
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	req := httptest.NewRequest(http.MethodPost, "/events", &body)
+	req.Header.Set("Content-Encoding", "gzip")
+
+	response := httptest.NewRecorder()
+	r.handleReq(response, req, nil)
+
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Len(t, sink.AllLogs(), 1)
+}
+
 // these requests should all succeed
 func TestHandleReq(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)

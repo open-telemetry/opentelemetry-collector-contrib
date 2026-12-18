@@ -1182,9 +1182,6 @@ linters:
         path: ^receiver/stefreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/webhookeventreceiver/
-      - linters:
-          - forcetypeassert
         path: ^testbed/
 
   # all available settings of specific linters
