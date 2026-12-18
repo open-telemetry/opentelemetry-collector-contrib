@@ -346,9 +346,6 @@ linters:
         path: ^processor/probabilisticsamplerprocessor/
       - linters:
           - errcheck
-        path: ^processor/resourcedetectionprocessor/
-      - linters:
-          - errcheck
         path: ^processor/tailsamplingprocessor/
       - linters:
           - errcheck
