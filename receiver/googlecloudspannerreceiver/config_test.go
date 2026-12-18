@@ -55,8 +55,9 @@ func TestLoadConfig(t *testing.T) {
 							Databases: []string{"db11", "db12"},
 						},
 						{
-							ID:        "id2",
-							Databases: []string{"db21", "db22"},
+							ID:           "id2",
+							DatabaseRole: "instance_role",
+							Databases:    []string{"db21", "db22"},
 						},
 					},
 				},

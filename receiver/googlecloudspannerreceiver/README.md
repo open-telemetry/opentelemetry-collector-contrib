@@ -88,5 +88,6 @@ Brief description of configuration properties:
     - **service_account_key** - path to service account JSON key It is highly recommended to set this property to the correct value. In case it is empty, the [Application Default Credentials](https://google.aip.dev/auth/4110) will be used for the database connection.
     - **instances** - list of Google Cloud Spanner instance for connection
         - **instance_id** - identifier of Google Cloud Spanner instance
+        - **database_role** - database role used by the Spanner client for the databases of this instance (default: empty, no database role).
         - **databases** - list of databases used from this instance
 
