@@ -933,9 +933,6 @@ linters:
         path: ^exporter/elasticsearchexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/fileexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/influxdbexporter/
       - linters:
           - forcetypeassert
