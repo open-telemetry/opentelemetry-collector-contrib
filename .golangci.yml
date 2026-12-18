@@ -334,9 +334,6 @@ linters:
         path: ^pkg/xcompression/
       - linters:
           - errcheck
-        path: ^processor/awsecsattributesprocessor/
-      - linters:
-          - errcheck
         path: ^processor/isolationforestprocessor/
       - linters:
           - errcheck
@@ -608,10 +605,6 @@ linters:
           - forbidigo
         path: ^pkg/xstreamencoding/
         text: (ReadAll|ReadBytes)
-      - linters:
-          - forbidigo
-        path: ^processor/awsecsattributesprocessor/
-        text: (ReadAll)
       - linters:
           - forbidigo
         path: ^processor/schemaprocessor/
