@@ -88,6 +88,9 @@ type Config struct {
 	// object received by this receiver from dynamically created receivers.
 	ResourceAttributes resourceAttributes `mapstructure:"resource_attributes"`
 	Discovery          DiscoveryConfig    `mapstructure:"discovery"`
+	// RemoveStorageOnEndpointRemoval removes the storage data of a receiver when its endpoint is
+	// removed, for example when its pod is deleted. The storage must be able to list its keys.
+	RemoveStorageOnEndpointRemoval bool `mapstructure:"remove_storage_on_endpoint_removal"`
 }
 
 type DiscoveryConfig struct {

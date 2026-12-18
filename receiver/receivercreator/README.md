@@ -178,6 +178,10 @@ receivers:
 
 Similar to the per-endpoint type `resource_attributes` described above but for individual receiver instances. Duplicate attribute entries (including the empty string) in this receiver-specific mapping take precedence. These attribute values also support expansion from endpoint environment content. At this time their values must be strings.
 
+**remove_storage_on_endpoint_removal**
+
+When `true` (default `false`), the data that a receiver keeps in its `storage` extension is removed when its endpoint is removed, for example when its pod is deleted. It is not removed when the receiver restarts because its config changed, nor when the collector stops. The keys are deleted through the storage client, so the storage must be able to list its keys, as `file_storage` can.
+
 ## Rule Expressions
 
 Each rule must start with `type == <endpoint_type> &&` such that the rule matches
