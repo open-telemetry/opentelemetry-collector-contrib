@@ -57,19 +57,80 @@ func isAllowedDataStreamType(dsType string) bool {
 // as outlined in https://www.elastic.co/guide/en/ecs/current/ecs-data_stream.html
 // The suffix will be appended after truncation of max bytes.
 func sanitizeDataStreamField(field, disallowed, appendSuffix string) string {
+	return sanitizeDataStreamFieldBase(field, disallowed, len(appendSuffix)) + appendSuffix
+}
+
+// sanitizeDataStreamFieldBase is sanitizeDataStreamField without appending the
+// suffix; suffixLen is only used to compute the truncation limit. Fields that
+// are already lowercase ASCII without disallowed runes are returned as is,
+// without allocating.
+func sanitizeDataStreamFieldBase(field, disallowed string, suffixLen int) string {
+	if !needsSanitize(field, disallowedTable(disallowed)) {
+		return truncateField(field, maxDataStreamBytes-suffixLen)
+	}
 	field = strings.Map(func(r rune) rune {
 		if strings.ContainsRune(disallowed, r) {
 			return '_'
 		}
 		return unicode.ToLower(r)
 	}, field)
+	return truncateField(field, maxDataStreamBytes-suffixLen)
+}
 
-	if len(field) > maxDataStreamBytes-len(appendSuffix) {
-		field = field[:maxDataStreamBytes-len(appendSuffix)]
+func truncateField(field string, limit int) string {
+	if len(field) > limit {
+		return field[:limit]
 	}
-	field += appendSuffix
-
 	return field
+}
+
+// disallowedTable returns the lookup table for one of the known disallowed rune sets.
+func disallowedTable(disallowed string) *[256]bool {
+	switch disallowed {
+	case disallowedDatasetRunes:
+		return &datasetNeedsSanitize
+	case disallowedNamespaceRunes:
+		return &namespaceNeedsSanitize
+	default:
+		return &otherNeedsSanitize
+	}
+}
+
+// needsSanitize reports whether s contains a byte that sanitizing would change
+// or that is not ASCII (such strings take the general strings.Map path).
+func needsSanitize(s string, table *[256]bool) bool {
+	for i := 0; i < len(s); i++ {
+		if table[s[i]] {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	datasetNeedsSanitize   = newNeedsSanitizeTable(disallowedDatasetRunes)
+	namespaceNeedsSanitize = newNeedsSanitizeTable(disallowedNamespaceRunes)
+	// otherNeedsSanitize marks every byte, forcing the general path for
+	// disallowed sets without a dedicated table.
+	otherNeedsSanitize = func() (t [256]bool) {
+		for i := range t {
+			t[i] = true
+		}
+		return t
+	}()
+)
+
+func newNeedsSanitizeTable(disallowed string) (t [256]bool) {
+	for i := 0x80; i < len(t); i++ {
+		t[i] = true
+	}
+	for c := 'A'; c <= 'Z'; c++ {
+		t[c] = true
+	}
+	for _, c := range disallowed {
+		t[c] = true
+	}
+	return t
 }
 
 // Sanitize the index name to apply restrictions
@@ -250,9 +311,9 @@ func routeRecord(
 		datasetSuffix += ".otel"
 	}
 
-	dataset = sanitizeDataStreamField(dataset, disallowedDatasetRunes, datasetSuffix)
-	namespace = sanitizeDataStreamField(namespace, disallowedNamespaceRunes, "")
-	return elasticsearch.NewDataStreamIndex(dsType, dataset, namespace), nil
+	dataset = sanitizeDataStreamFieldBase(dataset, disallowedDatasetRunes, len(datasetSuffix))
+	namespace = sanitizeDataStreamFieldBase(namespace, disallowedNamespaceRunes, 0)
+	return elasticsearch.NewDataStreamIndexWithSuffix(dsType, dataset, datasetSuffix, namespace), nil
 }
 
 func applyScopeRouting(scope pcommon.InstrumentationScope) (string, bool) {
