@@ -122,7 +122,7 @@ The following settings can be optionally configured:
 
   When `after` is true and a message has both kinds of failure, the receiver applies `error_backoff` if enabled and marks the message only if both settings allow it.
 - `partition_processing`:
-  - `independent` (default = false): Process each assigned topic partition sequentially in its own worker so a blocked partition does not block polling healthy partitions. Requires `autocommit.enable` to be true.
+  - `independent` (default = false): Process each assigned topic partition sequentially in its own worker so a blocked partition does not block polling healthy partitions. Requires `autocommit.enable` to be true. On a graceful revoke, and on shutdown before the receiver leaves the group, each worker starts no new calls and waits up to `session_timeout` for the calls it already started. Their offsets are committed before the partition moves, so the next owner does not consume them again. Calls still running after `session_timeout`, for example ones waiting on a downstream batch that has not flushed yet, are cancelled and their records are consumed again by the next owner. A slow downstream can therefore delay a rebalance or a shutdown by up to `session_timeout`.
   - `max_prefetch`:
     - `batches` (default = 1): Maximum number of fetched batches waiting for each partition worker. Must be greater than zero when independent processing is enabled.
     - `bytes` (default = 0, no cap): Fetching for a partition pauses once the batches waiting for its worker reach this many bytes. Bytes are counted as in `max_in_flight.bytes`. A batch that crosses the cap is still admitted, so the overshoot is at most one batch. Must not be negative. Applies only when `independent` is true and `batches` is above 1.

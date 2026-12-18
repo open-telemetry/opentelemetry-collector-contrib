@@ -38,10 +38,10 @@ func TestPartitionDataWait(t *testing.T) {
 		c, err := newFranzKafkaConsumer(cfg, set, nil, nil, nil)
 		require.NoError(t, err)
 		defer c.telemetryBuilder.Shutdown()
-		ctx, cancel := context.WithCancelCause(t.Context())
 		attrs := attribute.NewSet(attribute.String("topic", "test"), attribute.Int("partition", 0))
-		p := &pc{ctx: ctx, cancel: cancel, attrs: attrs, telemetry: newPartitionTelemetry(c.telemetryBuilder, attrs)}
-		m := newPartitionMailbox(ctx, 2, 0)
+		p := &pc{attrs: attrs, telemetry: newPartitionTelemetry(c.telemetryBuilder, attrs)}
+		p.setContext(t.Context())
+		m := newPartitionMailbox(p.ctx, 2, 0)
 		m.telemetry = p.telemetry
 		c.consumeMessage = func(context.Context, *kgo.Record, attribute.Set, *partitionTelemetry) error {
 			return errors.New("rewind required")
@@ -193,7 +193,8 @@ func TestPartitionProcessingStageTelemetry(t *testing.T) {
 					}),
 				}
 				attrs := attribute.NewSet(attribute.String("topic", "test"), attribute.Int("partition", 0))
-				p := &pc{ctx: t.Context(), attrs: attrs, telemetry: newPartitionTelemetry(c.telemetryBuilder, attrs), logger: zap.NewNop()}
+				p := &pc{attrs: attrs, telemetry: newPartitionTelemetry(c.telemetryBuilder, attrs), logger: zap.NewNop()}
+				p.setContext(t.Context())
 				p.telemetry.setWaiting(true)
 				c.consumeMessage = func(ctx context.Context, record *kgo.Record, _ attribute.Set, stages *partitionTelemetry) error {
 					return processMessage(ctx, record, cfg, set.Logger, c.telemetryBuilder, handler, attrs, stages, nil, nil)
