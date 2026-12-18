@@ -1,6 +1,0 @@
-change_type: bug_fix
-component: exporter/prometheus_remote_write
-note: Fix mutex not being released when reading from a closed WAL, which could cause a deadlock.
-issues: [54493]
-subtext:
-change_logs: [user]
