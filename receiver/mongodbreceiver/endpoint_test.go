@@ -249,3 +249,34 @@ func TestServiceInstanceIDUnchangedForNonLoopback(t *testing.T) {
 		})
 	}
 }
+
+// TestResourceAddress covers the location a resource reports: a member found with cluster_discovery
+// is named by its name in the replica set, parsed as a reported location is, and any other node by
+// the location it reports for itself.
+func TestResourceAddress(t *testing.T) {
+	s := &mongodbScraper{collectorHostName: "collector-host"}
+	reported := bson.M{"host": "mongo:27017"}
+	for _, tc := range []struct {
+		desc        string
+		memberName  string
+		wantAddress string
+		wantPort    int64
+	}{
+		{desc: "a node not found with cluster_discovery reports its own location", wantAddress: "mongo", wantPort: 27017},
+		{desc: "a member is named by its name in the replica set", memberName: "mongo1.example.com:27018", wantAddress: "mongo1.example.com", wantPort: 27018},
+		{desc: "the name keeps its case", memberName: "Mongo1:27017", wantAddress: "Mongo1", wantPort: 27017},
+		{desc: "an IPv6 member name", memberName: "[2001:db8::1]:27017", wantAddress: "2001:db8::1", wantPort: 27017},
+		{desc: "a loopback member name is the collector host", memberName: "localhost:27019", wantAddress: "collector-host", wantPort: 27019},
+		{desc: "a loopback IPv6 member name is the collector host", memberName: "[::1]:27018", wantAddress: "collector-host", wantPort: 27018},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			address, port, err := s.resourceAddress(reported, tc.memberName)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantAddress, address)
+			require.Equal(t, tc.wantPort, port)
+		})
+	}
+
+	_, _, err := s.resourceAddress(reported, "mongo1:notaport")
+	require.ErrorContains(t, err, `member name "mongo1:notaport"`)
+}

@@ -135,18 +135,24 @@ func (s *mongodbScraper) scrapeTopQueryLogs(ctx context.Context) (plog.Logs, err
 
 // newMemberTopQueryScraper returns a scraper that collects top queries from member m over the
 // member's client. The client stays owned by s, which disconnects it at shutdown; the returned
-// scraper keeps its own collection window, query plan cache and logs builder.
+// scraper keeps its own collection window, query plan cache and logs builder. Every collection
+// first checks that the client still reaches m, as a metrics scrape of a member does.
 func (s *mongodbScraper) newMemberTopQueryScraper(m *member) *mongodbScraper {
 	ms := newMongodbScraper(s.settings, s.config)
 	ms.logger = s.logger.With(zap.String("member", m.host))
 	ms.client = m.client
 	ms.memberConnection = true
+	ms.memberID, ms.memberSet = m.host, m.set
+	if s.config.ClusterDiscovery.Enabled {
+		ms.memberName = m.host
+	}
 	ms.planCache = buildPlanCache(s.config, ms.logger)
 	return ms
 }
 
 // collectTopQueries collects the top queries of the node s.client reaches, since the end of the
-// window it last collected, and returns them under that node's resource.
+// window it last collected, and returns them under that node's resource. A scraper created for one
+// member collects nothing once its client reaches another server.
 func (s *mongodbScraper) collectTopQueries(ctx context.Context) (plog.Logs, error) {
 	now := pcommon.NewTimestampFromTime(time.Now())
 
@@ -155,8 +161,11 @@ func (s *mongodbScraper) collectTopQueries(ctx context.Context) (plog.Logs, erro
 		s.logger.Debug("Failed to get server status for top_query logs", zap.Error(err))
 		return plog.NewLogs(), fmt.Errorf("failed to get server status for top_query logs: %w", err)
 	}
+	if memberErr := s.checkReachesMember(serverStatus); memberErr != nil {
+		return plog.NewLogs(), memberErr
+	}
 
-	serverAddress, serverPort, err := s.resolveServerAddress(serverStatus)
+	serverAddress, serverPort, err := s.resourceAddress(serverStatus, s.memberName)
 	if err != nil {
 		s.logger.Debug("Failed to extract server address and port for top_query logs", zap.Error(err))
 		return plog.NewLogs(), fmt.Errorf("failed to extract server address and port for top_query logs: %w", err)

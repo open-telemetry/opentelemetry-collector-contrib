@@ -24,11 +24,11 @@ resource_attributes:
     enabled: false
     type: string
   mongodb.replica_set.id:
-    description: The unique ID of the replica set the MongoDB instance is a member of, from the replica set configuration (settings.replicaSetId). Unlike the name, it differs between replica sets that share a name. Reading it needs the replSetGetConfig privilege, which the clusterMonitor role grants. Not set on a standalone instance or a mongos.
+    description: The unique ID of the replica set the MongoDB instance is a member of, generated when the replica set is initiated. Unlike the name, it differs between replica sets that share a name. Reading it needs the clusterMonitor role. Not set on a standalone instance or a mongos.
     enabled: false
     type: string
   mongodb.replica_set.member.name:
-    description: The name of the MongoDB instance in its replica set, in host:port form, as the instance reports it to the collector - its name in the replica set configuration, or with replica set horizons its name under the collector's horizon. Without horizons, the primary reports each member's replication lag under this name, in the mongodb.replica.name attribute. Not set on a standalone instance or a mongos.
+    description: The name of the MongoDB instance in its replica set, in host:port form - its name in the replica set configuration, or, with replica set horizons, its name under the horizon the collector connects through. Not set on a standalone instance or a mongos.
     enabled: false
     type: string
   mongodb.replica_set.name:

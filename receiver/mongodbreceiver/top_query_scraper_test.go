@@ -751,10 +751,17 @@ func TestScrapeTopQueryLogsResourceAttributes(t *testing.T) {
 // memberTopQueryClient returns a client for the member at host, with the profiler off and one slow
 // query on appdb in its log, read at serverNow.
 func memberTopQueryClient(host string, serverNow time.Time, millis int) *fakeClient {
+	return memberTopQueryClientReporting(host, host, serverNow, millis)
+}
+
+// memberTopQueryClientReporting returns a client for member me of replica set rs0 that reports host
+// as its own location, with one slow query of the given duration in its log.
+func memberTopQueryClientReporting(me, host string, serverNow time.Time, millis int) *fakeClient {
 	fc := &fakeClient{}
 	fc.On("ServerStatus", mock.Anything, "admin").Return(bson.M{
 		"host":      host,
 		"localTime": bson.DateTime(serverNow.UnixMilli()),
+		"repl":      bson.M{"setName": "rs0", "me": me},
 	}, nil)
 	fc.On("ListDatabaseNames", mock.Anything, bson.M{}, mock.Anything).Return([]string{"appdb"}, nil)
 	fc.On("RunCommand", mock.Anything, "appdb", bson.M{"profile": -1}).Return(bson.M{"was": int32(0)}, nil)
@@ -779,9 +786,9 @@ func newTopQueryTestConfig() *Config {
 	return cfg
 }
 
-// topQueryServerAddresses returns the server.address of each resource in logs, with its number of
-// top query events.
-func topQueryServerAddresses(t *testing.T, logs plog.Logs) map[string]int {
+// logRecordsByServerAddress returns the server.address of each resource in logs, with its number of
+// log records.
+func logRecordsByServerAddress(t *testing.T, logs plog.Logs) map[string]int {
 	t.Helper()
 	got := make(map[string]int, logs.ResourceLogs().Len())
 	for i := 0; i < logs.ResourceLogs().Len(); i++ {
@@ -795,6 +802,18 @@ func topQueryServerAddresses(t *testing.T, logs plog.Logs) map[string]int {
 		got[addr.Str()] += events
 	}
 	return got
+}
+
+// serviceInstanceIDs returns the distinct service.instance.id values of the resources in logs.
+func serviceInstanceIDs(t *testing.T, logs plog.Logs) map[string]struct{} {
+	t.Helper()
+	ids := make(map[string]struct{}, logs.ResourceLogs().Len())
+	for i := 0; i < logs.ResourceLogs().Len(); i++ {
+		id, ok := logs.ResourceLogs().At(i).Resource().Attributes().Get("service.instance.id")
+		require.True(t, ok, "service.instance.id resource attribute missing")
+		ids[id.Str()] = struct{}{}
+	}
+	return ids
 }
 
 func TestTopQueriesFromEveryMember(t *testing.T) {
@@ -814,9 +833,9 @@ func TestTopQueriesFromEveryMember(t *testing.T) {
 		return members[cfg.Hosts[0].Endpoint], nil
 	})
 
-	s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), newTopQueryTestConfig())
-	s.discoverMembers = true
-	s.collectsTopQueries = true
+	cfg := newTopQueryTestConfig()
+	cfg.ClusterDiscovery.Enabled = true
+	s := newTopQueryScraper(receivertest.NewNopSettings(metadata.Type), cfg)
 	require.NoError(t, s.start(t.Context(), componenttest.NewNopHost()))
 	require.Len(t, s.memberTopQueries, 3)
 
@@ -824,7 +843,7 @@ func TestTopQueriesFromEveryMember(t *testing.T) {
 	require.NoError(t, err)
 
 	// Each member reports the slow query it ran, under its own resource, whatever its role.
-	require.Equal(t, map[string]int{"a": 1, "b": 1, "c": 1}, topQueryServerAddresses(t, logs))
+	require.Equal(t, map[string]int{"a": 1, "b": 1, "c": 1}, logRecordsByServerAddress(t, logs))
 	// The main client, which follows the primary, would report the primary a second time.
 	main.AssertNotCalled(t, "ServerStatus", mock.Anything, mock.Anything)
 	main.AssertNotCalled(t, "GetLog", mock.Anything)
@@ -855,11 +874,89 @@ func TestTopQueriesFromOtherMembersWhenOneFails(t *testing.T) {
 
 	logs, err := s.scrapeTopQueryLogs(t.Context())
 	require.NoError(t, err, "a member that fails must not fail the scrape for the others")
-	require.Equal(t, map[string]int{"a": 1}, topQueryServerAddresses(t, logs))
+	require.Equal(t, map[string]int{"a": 1}, logRecordsByServerAddress(t, logs))
 
 	warnings := observed.FilterMessage("failed to collect from replica set member, its data is missing until it recovers").All()
 	require.Len(t, warnings, 1)
 	require.Equal(t, "b:27017", warnings[0].ContextMap()["host"])
+}
+
+// TestTopQueriesComeFromTheConfiguredHostWithoutClusterDiscovery covers a top query configuration
+// without cluster_discovery, as every configuration before it was: top queries come only from the
+// node the configured connection reaches, and no member is connected to, so its explain calls,
+// events and load on the secondaries are what they were.
+func TestTopQueriesComeFromTheConfiguredHostWithoutClusterDiscovery(t *testing.T) {
+	serverNow := time.Now().UTC()
+	main := memberTopQueryClient("main:27017", serverNow, 300)
+	main.On("RunCommand", mock.Anything, "admin", bson.M{"hello": 1}).
+		Return(bson.M{"setName": "rs0", "me": "a:27017", "hosts": bson.A{"a:27017", "b:27017", "c:27017"}}, nil)
+	setNewClient(t, func(_ *Config, secondary bool) (client, error) {
+		require.False(t, secondary, "no member is connected to")
+		return main, nil
+	})
+
+	s := newTopQueryScraper(receivertest.NewNopSettings(metadata.Type), newTopQueryTestConfig())
+	require.NoError(t, s.start(t.Context(), componenttest.NewNopHost()))
+	require.Empty(t, s.members)
+	require.Empty(t, s.memberTopQueries)
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{"main": 1}, logRecordsByServerAddress(t, logs))
+	main.AssertNotCalled(t, "RunCommand", mock.Anything, "admin", bson.M{"hello": 1})
+}
+
+// TestTopQueriesRecordNothingFromAnotherMember covers a member whose client reaches another member
+// after start, for example once its name or address is given to that member: nothing more is read
+// from that server, so its slow queries are not reported twice, and the member's failure is logged.
+func TestTopQueriesRecordNothingFromAnotherMember(t *testing.T) {
+	core, observed := observer.New(zap.WarnLevel)
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	cfg := newTopQueryTestConfig()
+	cfg.ClusterDiscovery.Enabled = true
+	s := newTopQueryScraper(settings, cfg)
+
+	serverNow := time.Now().UTC()
+	moved := memberTopQueryClient("c:27017", serverNow, 200)
+	for _, m := range []*member{
+		{host: "a:27017", set: "rs0", client: memberTopQueryClient("a:27017", serverNow, 300)},
+		{host: "b:27017", set: "rs0", client: moved},
+	} {
+		s.members = append(s.members, m)
+		s.memberTopQueries = append(s.memberTopQueries, s.newMemberTopQueryScraper(m))
+	}
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{"a": 1}, logRecordsByServerAddress(t, logs))
+	moved.AssertNotCalled(t, "ListDatabaseNames", mock.Anything, mock.Anything, mock.Anything)
+	moved.AssertNotCalled(t, "GetLog", mock.Anything)
+
+	warnings := observed.FilterMessage("failed to collect from replica set member, its data is missing until it recovers").All()
+	require.Len(t, warnings, 1)
+	require.Equal(t, "b:27017", warnings[0].ContextMap()["host"])
+	require.Contains(t, warnings[0].ContextMap()["error"], `now reaches member "c:27017" of replica set "rs0"`)
+}
+
+// TestTopQueriesNameMembersThatReportTheSameHost covers members started with the same host name, as
+// containers can be, so that they report the same location for themselves: with cluster_discovery,
+// each member's top queries are reported under its name in the replica set, apart from the others'.
+func TestTopQueriesNameMembersThatReportTheSameHost(t *testing.T) {
+	cfg := newTopQueryTestConfig()
+	cfg.ClusterDiscovery.Enabled = true
+	s := newTopQueryScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	serverNow := time.Now().UTC()
+	for _, name := range []string{"mongo1:27017", "mongo2:27017"} {
+		m := &member{host: name, set: "rs0", client: memberTopQueryClientReporting(name, "mongo:27017", serverNow, 300)}
+		s.members = append(s.members, m)
+		s.memberTopQueries = append(s.memberTopQueries, s.newMemberTopQueryScraper(m))
+	}
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{"mongo1": 1, "mongo2": 1}, logRecordsByServerAddress(t, logs))
+	require.Len(t, serviceInstanceIDs(t, logs), 2, "each member has its own service.instance.id")
 }
 
 // --- keysOf helper ---

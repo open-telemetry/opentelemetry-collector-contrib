@@ -570,6 +570,51 @@ func TestClusterDiscoveryMemberRecordsNothingFromAnotherMember(t *testing.T) {
 	member.AssertNotCalled(t, "ListDatabaseNames", mock.Anything, mock.Anything, mock.Anything)
 }
 
+// TestClusterDiscoveryNamesMembersThatReportTheSameHost covers members started with the same host
+// name, as containers can be, so that they report the same location for themselves: each member's
+// metrics are reported under its name in the replica set, so the members' resources stay apart.
+func TestClusterDiscoveryNamesMembersThatReportTheSameHost(t *testing.T) {
+	members := map[string]*fakeClient{}
+	for _, name := range []string{"mongo1:27017", "mongo2:27018"} {
+		status := replicaSetMemberStatus(t, name)
+		status["host"] = "mongo:27017"
+		fc := &fakeClient{}
+		fc.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).Return(bson.M{"setName": "rs0", "me": name}, nil)
+		fc.On("GetVersion", mock.Anything).Return(version.Must(version.NewVersion("7.0")), nil)
+		fc.On("ServerStatus", mock.Anything, adminDatabase).Return(status, nil)
+		fc.On("ListDatabaseNames", mock.Anything, mock.Anything, mock.Anything).Return([]string{}, nil)
+		fc.On("Disconnect", mock.Anything).Return(nil)
+		members[name] = fc
+	}
+	setNewClient(t, func(cfg *Config, _ bool) (client, error) { return members[cfg.Hosts[0].Endpoint], nil })
+	cd := newTestClusterDiscovery(t, bson.M{"setName": "rs0", "isWritablePrimary": true, "me": "mongo1:27017", "hosts": bson.A{"mongo1:27017", "mongo2:27018"}}, nil)
+	cd.cfg.MetricsBuilderConfig = onlyNetworkRequestCount().MetricsBuilderConfig
+	discovered, err := cd.discover(t.Context())
+	require.NoError(t, err)
+	require.Len(t, discovered, 2)
+
+	ports := map[string]int64{}
+	ids := map[string]struct{}{}
+	for _, m := range discovered {
+		ms, err := cd.memberScrapers(t.Context(), m)
+		require.NoError(t, err)
+		require.NoError(t, ms.Scrapers[0].Start(t.Context(), componenttest.NewNopHost()))
+		require.NoError(t, ms.Ready(t.Context()))
+		md, err := ms.Scrapers[0].ScrapeMetrics(t.Context())
+		require.NoError(t, err)
+		require.NoError(t, ms.Scrapers[0].Shutdown(t.Context()))
+		require.Equal(t, 1, md.ResourceMetrics().Len())
+		attrs := md.ResourceMetrics().At(0).Resource().Attributes()
+		address, _ := attrs.Get("server.address")
+		port, _ := attrs.Get("server.port")
+		id, _ := attrs.Get("service.instance.id")
+		ports[address.Str()] = port.Int()
+		ids[id.Str()] = struct{}{}
+	}
+	require.Equal(t, map[string]int64{"mongo1": 27017, "mongo2": 27018}, ports, "each member is reported under its name in the replica set")
+	require.Len(t, ids, 2, "each member has its own service.instance.id")
+}
+
 // TestClusterDiscoveryReachesAUnixSocketSeed covers a standalone server, or a mongos, configured as
 // a Unix domain socket, URL-encoded as a connection string requires. It is its own member, and its
 // direct connection reaches the socket the configured host stands for, as the seed's does.

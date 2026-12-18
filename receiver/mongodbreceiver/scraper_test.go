@@ -1000,6 +1000,77 @@ func TestScrapeLogsUnaffectedByElection(t *testing.T) {
 	}
 }
 
+// memberQuerySampleClient returns a client for member me of replica set rs0 that reports host as its
+// own location, with one operation in progress.
+func memberQuerySampleClient(me, host string) *fakeClient {
+	fc := &fakeClient{}
+	fc.On("ServerStatus", mock.Anything, "admin").Return(bson.M{"host": host, "repl": bson.M{"setName": "rs0", "me": me}}, nil)
+	fc.On("CurrentOp", mock.Anything).Return([]bson.M{
+		{"ns": "mydb.orders", "op": "query", "command": bson.D{{Key: "find", Value: "orders"}}, "active": true, "microsecs_running": int64(1000)},
+	}, nil)
+	return fc
+}
+
+// TestQuerySamplesRecordNothingFromAnotherMember covers a member whose client reaches another member
+// after start, for example once its name or address is given to that member: that server's current
+// operations are not read, so they are not reported twice, and the member's failure is logged.
+func TestQuerySamplesRecordNothingFromAnotherMember(t *testing.T) {
+	core, observed := observer.New(zap.WarnLevel)
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	cfg := createDefaultConfig().(*Config)
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+	s := newMongodbScraper(settings, cfg)
+	s.client = &fakeClient{}
+	moved := memberQuerySampleClient("c:27017", "c:27017")
+	s.members = []*member{
+		{host: "a:27017", set: "rs0", client: memberQuerySampleClient("a:27017", "a:27017")},
+		{host: "b:27017", set: "rs0", client: moved},
+	}
+
+	logs, err := s.scrapeLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{"a": 1}, logRecordsByServerAddress(t, logs))
+	moved.AssertNotCalled(t, "CurrentOp", mock.Anything)
+
+	warnings := observed.FilterMessage("failed to collect from replica set member, its data is missing until it recovers").All()
+	require.Len(t, warnings, 1)
+	require.Equal(t, "b:27017", warnings[0].ContextMap()["host"])
+	require.Contains(t, warnings[0].ContextMap()["error"], `now reaches member "c:27017" of replica set "rs0"`)
+}
+
+// TestQuerySamplesNameMembersThatReportTheSameHost covers members started with the same host name, as
+// containers can be, so that they report the same location for themselves. With cluster_discovery,
+// each member's query samples are reported under its name in the replica set, apart from the others';
+// without it, under the location the member reports, as before.
+func TestQuerySamplesNameMembersThatReportTheSameHost(t *testing.T) {
+	for _, tc := range []struct {
+		desc             string
+		clusterDiscovery bool
+		want             map[string]int
+		wantIDs          int
+	}{
+		{desc: "with cluster_discovery", clusterDiscovery: true, want: map[string]int{"mongo1": 1, "mongo2": 1}, wantIDs: 2},
+		{desc: "without cluster_discovery", want: map[string]int{"mongo": 2}, wantIDs: 1},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+			cfg.ClusterDiscovery.Enabled = tc.clusterDiscovery
+			s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+			s.client = &fakeClient{}
+			for _, name := range []string{"mongo1:27017", "mongo2:27017"} {
+				s.members = append(s.members, &member{host: name, set: "rs0", client: memberQuerySampleClient(name, "mongo:27017")})
+			}
+
+			logs, err := s.scrapeLogs(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, tc.want, logRecordsByServerAddress(t, logs))
+			require.Len(t, serviceInstanceIDs(t, logs), tc.wantIDs)
+		})
+	}
+}
+
 func TestFindMemberHosts(t *testing.T) {
 	testCases := []struct {
 		desc          string
@@ -1146,6 +1217,9 @@ func TestStartDiscoversMembers(t *testing.T) {
 			scraper.discoverMembers = tc.discoverMembers
 			require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
 			require.Equal(t, tc.expectedHosts, memberHosts(scraper))
+			for _, m := range scraper.members {
+				require.Equal(t, "rs0", m.set, "every collection from a member checks the replica set it was found in")
+			}
 			if !tc.expectHello {
 				main.AssertNotCalled(t, "RunCommand", mock.Anything, mock.Anything, mock.Anything)
 			}

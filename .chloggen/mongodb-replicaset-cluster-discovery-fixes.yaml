@@ -1,13 +1,13 @@
 # Use this changelog template to create an entry for release notes.
 
 # One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix'
-change_type: enhancement
+change_type: bug_fix
 
 # The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
 component: receiver/mongodb
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "Collect top queries (`db.server.top_query`) from every replica set member found at start, as query samples are, rather than from the primary only."
+note: "Stop waiting for a server that stops answering, and fix how the replica set members to collect query samples from are found and checked."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54403]
@@ -16,7 +16,9 @@ issues: [54403]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  Each member reports the slow queries it ran under its own resource, so a secondary that serves reads reports its top queries too.
+  - Reading index statistics now ends with the scrape, and closing a cursor that a stalled read for index metrics, query samples or top queries left open, or disconnecting at shutdown, gives up after 3 seconds.
+  - The members to collect query samples from are now discovered while the replica set has no primary, and on MongoDB 4.4.0 and 4.4.1.
+  - Query samples are no longer collected over a member's connection once it reaches another server, which reported that server twice.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

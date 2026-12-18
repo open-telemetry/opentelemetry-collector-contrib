@@ -126,12 +126,7 @@ func createLogsReceiver(_ context.Context, params receiver.Settings, rConf compo
 	}
 
 	if cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled {
-		tqms := newMongodbScraper(params, cfg)
-		tqms.planCache = buildPlanCache(cfg, params.Logger)
-		// Like query samples, top queries come from every member found at start, so a secondary
-		// that serves reads reports the slow queries it ran.
-		tqms.discoverMembers = true
-		tqms.collectsTopQueries = true
+		tqms := newTopQueryScraper(params, cfg)
 		tqs, err := scraper.NewLogs(
 			tqms.scrapeTopQueryLogs,
 			scraper.WithStart(tqms.start),
@@ -155,4 +150,18 @@ func createLogsReceiver(_ context.Context, params receiver.Settings, rConf compo
 	return scraperhelper.NewLogsController(
 		&cfg.ControllerConfig, params, consumer, opts...,
 	)
+}
+
+// newTopQueryScraper returns the scraper that collects db.server.top_query events. With
+// cluster_discovery, it collects them from every member found at start, as query samples are, so a
+// secondary that serves reads reports the slow queries it ran. Each member is read within the
+// top_query_collection limits, which multiplies the explain calls and events per interval by the
+// number of members, so this is opt-in: without cluster_discovery, top queries come from the node
+// the configured connection reaches, within those limits as before.
+func newTopQueryScraper(params receiver.Settings, cfg *Config) *mongodbScraper {
+	s := newMongodbScraper(params, cfg)
+	s.planCache = buildPlanCache(cfg, params.Logger)
+	s.discoverMembers = cfg.ClusterDiscovery.Enabled
+	s.collectsTopQueries = true
+	return s
 }

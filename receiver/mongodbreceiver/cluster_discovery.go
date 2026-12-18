@@ -160,7 +160,11 @@ func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.M
 	ms := newMongodbScraper(params, &memberCfg)
 	ms.memberConnection = direct
 	if direct && setName != "" {
+		// The member is reported under its name in the replica set, which every scrape checks it
+		// still answers to, so members that report the same host name for themselves are still
+		// told apart.
 		ms.memberID, ms.memberSet = m.ID, setName
+		ms.memberName = m.Endpoint
 	}
 	s, err := scraper.NewMetrics(ms.scrape, scraper.WithStart(ms.start), scraper.WithShutdown(ms.shutdown))
 	if err != nil {
