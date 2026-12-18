@@ -1047,9 +1047,6 @@ linters:
         path: ^pkg/stanza/
       - linters:
           - forcetypeassert
-        path: ^pkg/status/
-      - linters:
-          - forcetypeassert
         path: ^pkg/translator/splunk/
       - linters:
           - forcetypeassert

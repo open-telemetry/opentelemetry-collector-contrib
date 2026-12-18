@@ -213,8 +213,9 @@ func (a *Aggregator) Close() {
 
 	for _, subList := range a.subscriptions {
 		for el := subList.Front(); el != nil; el = el.Next() {
-			sub := el.Value.(*subscription)
-			close(sub.statusCh)
+			if sub, ok := el.Value.(*subscription); ok && sub != nil {
+				close(sub.statusCh)
+			}
 		}
 	}
 }
@@ -225,7 +226,10 @@ func (a *Aggregator) notifySubscribers(scope Scope, status *AggregateStatus) {
 		return
 	}
 	for el := subList.Front(); el != nil; el = el.Next() {
-		sub := el.Value.(*subscription)
+		sub, ok := el.Value.(*subscription)
+		if !ok || sub == nil {
+			continue
+		}
 		// clear unread events
 		select {
 		case <-sub.statusCh:
