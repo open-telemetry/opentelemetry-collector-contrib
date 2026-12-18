@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -24,6 +25,12 @@ import (
 type localFileStorage struct {
 	cfg    *Config
 	logger *zap.Logger
+
+	// fileUsersMu guards fileUsers. The removal of an empty data file holds it, so a file in use is never removed.
+	fileUsersMu sync.Mutex
+	// fileUsers counts, per data file path, the clients that have the file open and the GetClient calls
+	// that are opening it.
+	fileUsers map[string]int
 }
 
 // Ensure this storage extension implements the appropriate interface
@@ -44,8 +51,9 @@ func newLocalFileStorage(logger *zap.Logger, config *Config) (extension.Extensio
 		}
 	}
 	return &localFileStorage{
-		cfg:    config,
-		logger: logger,
+		cfg:       config,
+		logger:    logger,
+		fileUsers: map[string]int{},
 	}, nil
 }
 
@@ -76,12 +84,18 @@ func (lfs *localFileStorage) GetClient(ctx context.Context, kind component.Kind,
 	rawName = sanitize(rawName)
 	absoluteName := filepath.Join(lfs.cfg.Directory, rawName)
 
+	// The file is reserved while GetClient opens it, so that a closing client does not remove it meanwhile.
+	release := lfs.reserve(absoluteName)
+	defer release()
+
 	// Try to create client, handling panics if recreate is enabled
 	client, err := lfs.createClientWithPanicRecovery(absoluteName)
 
 	// If the error is due to filename being too long, truncate and try again
 	if errors.Is(err, syscall.ENAMETOOLONG) {
 		hashedName := filepath.Join(lfs.cfg.Directory, hash(rawName))
+		releaseHashed := lfs.reserve(hashedName)
+		defer releaseHashed()
 		lfs.logger.Warn("filename too long, using hashed filename instead",
 			zap.String("originalFile", absoluteName), zap.String("component", rawName), zap.String("hashedFileName", hashedName))
 		client, err = lfs.createClientWithPanicRecovery(hashedName)
@@ -104,7 +118,49 @@ func (lfs *localFileStorage) GetClient(ctx context.Context, kind component.Kind,
 		}
 	}
 
+	releaseClient := lfs.reserve(absoluteName)
+	client.onClose = func(empty bool) {
+		lfs.releaseClient(absoluteName, empty, releaseClient)
+	}
 	return client, nil
+}
+
+// reserve records one more user of the data file and returns the function that removes it again.
+func (lfs *localFileStorage) reserve(path string) func() {
+	lfs.fileUsersMu.Lock()
+	lfs.fileUsers[path]++
+	lfs.fileUsersMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			lfs.fileUsersMu.Lock()
+			defer lfs.fileUsersMu.Unlock()
+			lfs.fileUsers[path]--
+			if lfs.fileUsers[path] <= 0 {
+				delete(lfs.fileUsers, path)
+			}
+		})
+	}
+}
+
+// releaseClient releases a closed client of the data file at path. When the database had no keys
+// and no one else uses the file, the file is removed, so that the data file of a component whose
+// data was deleted does not stay behind. GetClient creates it again when needed.
+func (lfs *localFileStorage) releaseClient(path string, empty bool, release func()) {
+	release()
+	if !empty {
+		return
+	}
+	lfs.fileUsersMu.Lock()
+	defer lfs.fileUsersMu.Unlock()
+	if lfs.fileUsers[path] > 0 {
+		return
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		lfs.logger.Warn("failed to remove empty data file", zap.String("file", path), zap.Error(err))
+		return
+	}
+	lfs.logger.Debug("removed empty data file", zap.String("file", path))
 }
 
 func (lfs *localFileStorage) compactOnStart(ctx context.Context, client *fileStorageClient, absoluteName string) (recoveredClient *fileStorageClient, err error) {
