@@ -512,6 +512,8 @@ func (p *isolationForestProcessor) addAnomalyAttributesToMetric(metric pmetric.M
 				dp.Attributes().PutStr("anomaly.model_name", modelName)
 			}
 		}
+	case pmetric.MetricTypeEmpty:
+		// Empty metrics have no data points to annotate.
 	}
 }
 
@@ -613,6 +615,8 @@ func (mfe *metricsFeatureExtractor) ExtractFeatures(metric pmetric.Metric, _ map
 			currentValue = dp.DoubleValue()
 			timestamp = time.Unix(0, int64(dp.Timestamp()))
 		}
+	case pmetric.MetricTypeEmpty, pmetric.MetricTypeHistogram, pmetric.MetricTypeExponentialHistogram, pmetric.MetricTypeSummary:
+		// Preserve the zero-value inputs for metrics without a scalar value.
 	}
 
 	metricKey := metric.Name()
