@@ -660,6 +660,9 @@ The index template must define dynamic templates whose names match the values se
 - **OTel**: Each metric is written under the `metrics` object; the bulk action maps full field names (e.g. `metrics.my_metric`) to one of the OTel template names above based on metric type (histogram, summary, gauge, or counter) and value type.
 - **ECS**: Each metric is written as a top-level field `metric.<name>`; the bulk action maps that field name to one of the ECS/APM template names (`histogram_metrics`, `summary_metrics`, or `double_metrics` for gauges and counters).
 
+> [!NOTE]
+> In OTel mapping mode, the exporter additionally sends per-field dynamic_template_params carrying each metric's unit, which Elasticsearch stores as the field's mapping metadata (meta.unit) — matching the Elasticsearch OTLP endpoint. This is enabled automatically via version detection and requires Elasticsearch 9.3.0 or later; on older versions or when version detection is disabled, the unit is only written as the document-level unit field.
+
 ### Bulk Response Filter Path
 
 The Elasticsearch bulk API accepts a [filter_path](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/common-options#common-options-response-filtering) parameter.  This can be used to reduce the response returned by Elasticsearch.  The exporter uses a default `filter_path` that is set by the [go-docappender](https://github.com/elastic/go-docappender).  The default is currently `items.*._index,items.*.status,items.*.failure_store,items.*.error.type,items.*.error.reason` and is defined by the `DefaultFilterPath` in the [go-docappnder](https://github.com/elastic/go-docappender) package.

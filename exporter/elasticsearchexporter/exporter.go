@@ -50,10 +50,11 @@ type elasticsearchExporter struct {
 
 	telemetryBuilder *metadata.TelemetryBuilder
 
-	defaultHistogramMapping      datapoints.HistogramMapping
-	cumulativeHistogramSupported bool
-	exemplarsSupported           bool
-	exemplarsEnabled             bool
+	defaultHistogramMapping        datapoints.HistogramMapping
+	cumulativeHistogramSupported   bool
+	dynamicTemplateParamsSupported bool
+	exemplarsSupported             bool
+	exemplarsEnabled               bool
 }
 
 func newExporter(cfg *Config, set exporter.Settings, index string) (*elasticsearchExporter, error) {
@@ -100,6 +101,7 @@ func (e *elasticsearchExporter) Start(ctx context.Context, host component.Host) 
 		esVersion := getElasticsearchVersions(ctx, e.config, e.set, host)
 		e.defaultHistogramMapping = resolveDefaultHistogramMapping(e.config, esVersion)
 		e.cumulativeHistogramSupported = supportsCumulativeHistograms(esVersion)
+		e.dynamicTemplateParamsSupported = supportsDynamicTemplateParams(esVersion)
 		e.exemplarsSupported = supportsExemplars(esVersion)
 		e.exemplarsEnabled = metadata.ExporterElasticsearchExemplarsFeatureGate.IsEnabled()
 
@@ -202,7 +204,7 @@ func (e *elasticsearchExporter) pushLogRecord(
 	}
 
 	// not recycling after Add returns an error as we don't know if it's already recycled
-	return bulkIndexerSession.Add(ctx, index.Index, docID, pipeline, buf, nil, docappender.ActionCreate)
+	return bulkIndexerSession.Add(ctx, index.Index, docID, pipeline, buf, nil, nil, docappender.ActionCreate)
 }
 
 type dataPointsGroup struct {
@@ -389,7 +391,7 @@ func (e *elasticsearchExporter) pushMetricsData(ctx context.Context, metrics pme
 			encoder := e.documentEncoders[int(key.mappingMode)]
 			session := sessions.StartSession(ctx, key.mappingMode)
 
-			dynamicTemplates, err := encoder.encodeMetrics(
+			dynamicTemplates, dynamicTemplateParams, err := encoder.encodeMetrics(
 				encodingContext{
 					resource:          dpGroup.resource,
 					resourceSchemaURL: dpGroup.resourceSchemaURL,
@@ -406,7 +408,10 @@ func (e *elasticsearchExporter) pushMetricsData(ctx context.Context, metrics pme
 				errs = append(errs, err)
 				continue
 			}
-			if err := session.Add(ctx, key.index.Index, "", "", buf, dynamicTemplates, docappender.ActionCreate); err != nil {
+			if !e.dynamicTemplateParamsSupported {
+				dynamicTemplateParams = nil
+			}
+			if err := session.Add(ctx, key.index.Index, "", "", buf, dynamicTemplates, dynamicTemplateParams, docappender.ActionCreate); err != nil {
 				// not recycling after Add returns an error as we don't know if it's already recycled
 				if cerr := ctx.Err(); cerr != nil {
 					return cerr
@@ -448,7 +453,7 @@ func (e *elasticsearchExporter) pushMetricsData(ctx context.Context, metrics pme
 						validationErrs = append(validationErrs, err)
 						continue
 					}
-					if err := session.Add(ctx, exemplarsIndex.Index, "", "", ebuf, nil, docappender.ActionCreate); err != nil {
+					if err := session.Add(ctx, exemplarsIndex.Index, "", "", ebuf, nil, nil, docappender.ActionCreate); err != nil {
 						if cerr := ctx.Err(); cerr != nil {
 							return cerr
 						}
@@ -564,7 +569,7 @@ func (e *elasticsearchExporter) pushTraceRecord(
 		return fmt.Errorf("failed to encode trace record: %w", err)
 	}
 	// not recycling after Add returns an error as we don't know if it's already recycled
-	return bulkIndexerSession.Add(ctx, index.Index, docID, "", buf, nil, docappender.ActionCreate)
+	return bulkIndexerSession.Add(ctx, index.Index, docID, "", buf, nil, nil, docappender.ActionCreate)
 }
 
 func (e *elasticsearchExporter) pushSpanEvent(
@@ -593,7 +598,7 @@ func (e *elasticsearchExporter) pushSpanEvent(
 		return err
 	}
 	// not recycling after Add returns an error as we don't know if it's already recycled
-	return bulkIndexerSession.Add(ctx, index.Index, docID, "", buf, nil, docappender.ActionCreate)
+	return bulkIndexerSession.Add(ctx, index.Index, docID, "", buf, nil, nil, docappender.ActionCreate)
 }
 
 // controlAttrs holds the values of control-channel attributes the orchestrator
@@ -740,25 +745,25 @@ func (*elasticsearchExporter) pushProfileRecord(
 	return encoder.encodeProfile(ec, dic, profile, func(buf *bytes.Buffer, docID, index string) error {
 		switch index {
 		case otelserializer.StackTraceIndex, ecsserializer.StackTraceIndex:
-			return stackTracesSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
+			return stackTracesSession.Add(ctx, index, docID, "", buf, nil, nil, docappender.ActionCreate)
 		case otelserializer.StackFrameIndex, ecsserializer.StackFrameIndex:
-			return stackFramesSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
+			return stackFramesSession.Add(ctx, index, docID, "", buf, nil, nil, docappender.ActionCreate)
 		case otelserializer.AllEventsIndex, ecsserializer.AllEventsIndex:
-			return eventsSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
+			return eventsSession.Add(ctx, index, docID, "", buf, nil, nil, docappender.ActionCreate)
 		case otelserializer.ExecutablesIndex:
-			return executablesSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
+			return executablesSession.Add(ctx, index, docID, "", buf, nil, nil, docappender.ActionCreate)
 		case ecsserializer.ExecutablesIndex:
-			return executablesSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionUpdate)
+			return executablesSession.Add(ctx, index, docID, "", buf, nil, nil, docappender.ActionUpdate)
 		case ecsserializer.ExecutablesSymQueueIndex,
 			ecsserializer.LeafFramesSymQueueIndex,
 			ecsserializer.HostsMetadataIndex,
 			otelserializer.HostsMetadataIndex:
 			// These regular indices have a low write-frequency and can share the executablesSession.
-			return executablesSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
+			return executablesSession.Add(ctx, index, docID, "", buf, nil, nil, docappender.ActionCreate)
 		default:
 			// Covers the downsampled events indices (profiling-events-5powNN,
 			// profiling-events-5powNN.otel-default).
-			return defaultSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
+			return defaultSession.Add(ctx, index, docID, "", buf, nil, nil, docappender.ActionCreate)
 		}
 	})
 }
