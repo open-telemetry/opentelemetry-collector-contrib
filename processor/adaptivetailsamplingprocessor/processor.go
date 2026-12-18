@@ -919,7 +919,15 @@ func (p *adaptiveTailSamplingProcessor) decideTrace(ctx context.Context, pt *pen
 	ruleAttr := matchedRule.ruleAttrSet
 
 	upstreamTh, randomness := p.readIncomingSampling(ctx, pt.spans, pt.traceID)
-	effectiveTh, err := effectiveThreshold(upstreamTh, rate)
+	var effectiveTh sampling.Threshold
+	var err error
+	if ps, ok := matchedRule.sampler.(sampler.ProbabilitySampler); ok {
+		// Fixed-fraction samplers carry the exact configured probability; going
+		// through the integer rate would truncate it (75% would become 1-in-1).
+		effectiveTh, err = effectiveThresholdForProbability(upstreamTh, ps.Probability())
+	} else {
+		effectiveTh, err = effectiveThreshold(upstreamTh, rate)
+	}
 	if err != nil {
 		// The error path is unreachable in practice (rate is clamped to >= 1
 		// before we get here, giving a valid probability), but if it did occur
@@ -1123,7 +1131,16 @@ func effectiveThreshold(upstream sampling.Threshold, rate int) (sampling.Thresho
 	if rate <= 1 {
 		return upstream, nil
 	}
-	ours, err := sampling.ProbabilityToThreshold(1.0 / float64(rate))
+	return effectiveThresholdForProbability(upstream, 1.0/float64(rate))
+}
+
+// effectiveThresholdForProbability is effectiveThreshold for a keep
+// probability in (0, 1] rather than an integer 1-in-N rate.
+func effectiveThresholdForProbability(upstream sampling.Threshold, probability float64) (sampling.Threshold, error) {
+	if probability >= 1 {
+		return upstream, nil
+	}
+	ours, err := sampling.ProbabilityToThreshold(probability)
 	if err != nil {
 		return upstream, err
 	}

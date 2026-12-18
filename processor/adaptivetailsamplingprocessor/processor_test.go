@@ -306,6 +306,48 @@ func TestProcessor_ProbabilisticDropsAtRate(t *testing.T) {
 	assert.Less(t, count, 100, "expected fewer than ~20%%, got %d", count)
 }
 
+func TestProcessor_ProbabilisticNonIntegerRate(t *testing.T) {
+	sink := &consumertest.TracesSink{}
+	cfg := &Config{
+		TraceTimeout:  50 * time.Millisecond,
+		DecisionDelay: 50 * time.Millisecond,
+		NumTraces:     4,
+		Rules: []RuleConfig{
+			{
+				Name: "fixed",
+				Sampler: SamplerConfig{
+					Type:               Probabilistic,
+					SamplingPercentage: 75, // not expressible as 1-in-N
+				},
+			},
+		},
+	}
+	p := newTestProcessor(t, cfg, sink)
+
+	// Randomness comes from the last 7 bytes of the traceID. The four IDs sit
+	// in the middle of each quarter of the randomness space, so a 75% keep
+	// drops exactly the lowest one.
+	const dropped = byte(0x20)
+	for _, b := range []byte{dropped, 0x60, 0xA0, 0xE0} {
+		id := pcommon.TraceID([16]byte{0xC1, 0, 0, 0, 0, 0, 0, 0, 0, b})
+		require.NoError(t, p.ConsumeTraces(t.Context(), newTrace(id, ptrace.StatusCodeUnset)))
+	}
+
+	assert.Eventually(t, func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return len(p.traces) == 0
+	}, 2*time.Second, 20*time.Millisecond)
+
+	require.Equal(t, 3, sink.SpanCount(), "75%% must keep 3 of the 4 traces")
+	for _, td := range sink.AllTraces() {
+		span := td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0)
+		id := span.TraceID()
+		assert.NotEqual(t, dropped, id[9], "the lowest-randomness trace must be dropped")
+		assert.Contains(t, span.TraceState().AsRaw(), "th:4", "75%% keep must encode ot=th:4")
+	}
+}
+
 func TestProcessor_Eviction(t *testing.T) {
 	sink := &consumertest.TracesSink{}
 	cfg := &Config{
@@ -905,6 +947,32 @@ func TestEffectiveThreshold(t *testing.T) {
 			require.NoError(t, err)
 			assert.InDelta(t, tt.want.AdjustedCount(), got.AdjustedCount(), 0.01,
 				"got %v want %v", got.AdjustedCount(), tt.want.AdjustedCount())
+		})
+	}
+}
+
+func TestEffectiveThresholdForProbability(t *testing.T) {
+	th75pct, err := sampling.ProbabilityToThreshold(0.75)
+	require.NoError(t, err)
+	th50pct, err := sampling.ProbabilityToThreshold(0.50)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name        string
+		upstream    sampling.Threshold
+		probability float64
+		want        sampling.Threshold
+	}{
+		{"probability_1_returns_upstream", th50pct, 1, th50pct},
+		{"no_upstream_ours_wins", sampling.AlwaysSampleThreshold, 0.75, th75pct},
+		{"upstream_stricter_upstream_wins", th50pct, 0.75, th50pct},
+		{"upstream_looser_ours_wins", th75pct, 0.50, th50pct},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := effectiveThresholdForProbability(tt.upstream, tt.probability)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

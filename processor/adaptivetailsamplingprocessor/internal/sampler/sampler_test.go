@@ -42,6 +42,17 @@ func TestDeterministic(t *testing.T) {
 	}
 }
 
+func TestDeterministic_Probability(t *testing.T) {
+	for _, percentage := range []float64{100, 75, 60, 50, 33, 0.1} {
+		s, err := NewDeterministic(percentage)
+		require.NoError(t, err)
+
+		ps, ok := s.(ProbabilitySampler)
+		require.True(t, ok)
+		assert.InDelta(t, percentage/100, ps.Probability(), 1e-12, "percentage=%v", percentage)
+	}
+}
+
 func TestDeterministic_InvalidPercentage(t *testing.T) {
 	_, err := NewDeterministic(0)
 	assert.Error(t, err)
