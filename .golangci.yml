@@ -1002,9 +1002,6 @@ linters:
         path: ^processor/schemaprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/spanpruningprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/tailsamplingprocessor/
       - linters:
           - forcetypeassert
