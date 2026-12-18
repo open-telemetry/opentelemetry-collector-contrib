@@ -140,6 +140,32 @@ func isExplainableQuery(query string) bool {
 	return ok
 }
 
+var (
+	readStatement = regexp.MustCompile(`(?i)^\s*(SELECT|TABLE|WITH|VALUES)\b`)
+	// WITH can contain a write inside a CTE or introduce one after the last CTE.
+	cteWrite         = regexp.MustCompile(`(?i)[()]\s*(INSERT|UPDATE|DELETE|MERGE)\s`)
+	selectIntoOrLock = regexp.MustCompile(`(?i)\b(INTO|FOR\s+((NO\s+KEY\s+)?UPDATE|(KEY\s+)?SHARE))\b`)
+)
+
+// isReadOnlyQuery is a best-effort filter for EXPLAIN, not a privilege check.
+func isReadOnlyQuery(query string) bool {
+	// Comments can separate keywords. Quoted identifiers and literals can
+	// contain text that looks like a write or a locking clause.
+	var unquoted strings.Builder
+	last := 0
+	for _, span := range protectedSpans(query) {
+		unquoted.WriteString(query[last:span[0]])
+		unquoted.WriteByte(' ')
+		last = span[1]
+	}
+	if last != 0 {
+		unquoted.WriteString(query[last:])
+		query = unquoted.String()
+	}
+
+	return readStatement.MatchString(query) && !cteWrite.MatchString(query) && !selectIntoOrLock.MatchString(query)
+}
+
 // typedLiteralTypeNames is the allowlist of type names repaired in the "TYPENAME $N" position,
 // longest spelling first so a multi-word name beats the prefix it starts with. Anything unlisted,
 // including aliases such as int and bool and any user-defined type, stays unrepaired.

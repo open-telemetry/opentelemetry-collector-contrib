@@ -191,6 +191,34 @@ func TestQueryRowErrors(t *testing.T) {
 	}
 }
 
+func TestIsReadOnlyQuery(t *testing.T) {
+	for _, query := range []string{
+		"SELECT * FROM users",
+		"TABLE users",
+		"VALUES ($1)",
+		"/* UPDATE */ WITH data AS (SELECT $1) SELECT * FROM data",
+		`SELECT "into", 'FOR SHARE', $$FOR UPDATE$$ /* outer /* nested */ FOR UPDATE */`,
+		"SELECT * FROM jobs -- FOR UPDATE",
+	} {
+		assert.True(t, isReadOnlyQuery(query), query)
+	}
+	for _, query := range []string{
+		"INSERT INTO users VALUES ($1)",
+		"UPDATE users SET name = $1",
+		"DELETE FROM users",
+		"MERGE INTO users USING updates ON users.id = updates.id WHEN MATCHED THEN DELETE",
+		"SELECT * INTO users_copy FROM users",
+		"WITH removed AS (DELETE FROM users RETURNING id) SELECT * FROM removed",
+		"WITH ids AS (SELECT $1 AS id) /* batch */ UPDATE users SET active = true FROM ids",
+		"WITH jobs AS (SELECT * FROM queue FOR UPDATE SKIP LOCKED) SELECT * FROM jobs",
+		"SELECT * FROM users FOR NO KEY UPDATE OF users",
+		"SELECT * FROM users for /* lock */ share NOWAIT",
+		"SELECT * FROM users FOR KEY\nSHARE",
+	} {
+		assert.False(t, isReadOnlyQuery(query), query)
+	}
+}
+
 func TestQuoteDatabaseList(t *testing.T) {
 	tests := []struct {
 		name      string
