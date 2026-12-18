@@ -838,9 +838,6 @@ linters:
         path: ^pkg/translator/jaeger/
       - linters:
           - exhaustive
-        path: ^pkg/translator/loki/
-      - linters:
-          - exhaustive
         path: ^pkg/translator/splunk/
       - linters:
           - exhaustive
