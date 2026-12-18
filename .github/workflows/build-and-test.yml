@@ -69,12 +69,14 @@ jobs:
       matrix: ${{ steps.post.outputs.matrix }}
       direct_matrix: ${{ steps.post.outputs.direct_matrix }}
       mode: ${{ steps.post.outputs.mode }}
+      run-windows: ${{ steps.windows.outputs.enabled }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 1
       - name: Get changed files
+        if: github.event_name == 'pull_request'
         id: changes
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
@@ -144,6 +146,84 @@ jobs:
           echo "Raw direct matrix:      $RAW_DIRECT_MATRIX"
           echo "Filtered direct matrix: $direct_matrix"
           echo "Mode:                   $mode"
+      - name: Select Windows tests
+        id: windows
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_WINDOWS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'Run Windows') }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          MODE: ${{ steps.post.outputs.mode }}
+          MATRIX: ${{ steps.post.outputs.matrix }}
+        run: |
+          enabled=false
+          if [[ "$EVENT_NAME" != pull_request || ( "$BASE_REF" == main && "$MODE" == full ) ]]; then
+            enabled=true
+          elif [[ "$BASE_REF" == main ]]; then
+            if [[ "$MODE" == scoped ]]; then
+              source ./.github/workflows/scripts/component-platform.sh
+              modules=$(jq -r '.[] | split(" ")[]' <<< "$MATRIX")
+              while IFS= read -r module; do
+                if component_targets_platform "$module" windows; then
+                  echo "Windows tests enabled for $module."
+                  enabled=true
+                  break
+                fi
+              done <<< "$modules"
+            fi
+            if [[ "$enabled" == false ]]; then
+              enabled=$RUN_WINDOWS_LABEL
+              if [[ "$RUN_ATTEMPT" != 1 ]]; then
+                # A rerun uses the original event, which may have stale label data.
+                if ! enabled=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '[.labels[].name | ascii_downcase] | index("run windows") != null'); then
+                  echo "::warning::Could not read the Run Windows label. Running Windows tests."
+                  enabled=true
+                fi
+              fi
+            fi
+          fi
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+
+  arm:
+    if: ${{ github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'Skip ARM') }}
+    needs: [ci-scope]
+    permissions:
+      contents: read
+      issues: write
+    uses: $/.github/workflows/build-and-test-arm.yml
+    with:
+      matrix: ${{ needs.ci-scope.outputs.matrix }}
+
+  windows:
+    if: ${{ needs.ci-scope.outputs.run-windows == 'true' }}
+    needs: [ci-scope]
+    permissions:
+      contents: read
+      issues: write
+    uses: $/.github/workflows/build-and-test-windows.yml
+    with:
+      matrix: ${{ needs.ci-scope.outputs.matrix }}
+
+  windows-unittest:
+    # Keep the required status at the top level and report scope and unit-test failures.
+    if: >-
+      ${{ always() && github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' || github.base_ref == 'main') &&
+          (needs.ci-scope.result != 'success' || needs.ci-scope.outputs.run-windows == 'true') }}
+    needs: [ci-scope, windows]
+    runs-on: ubuntu-slim
+    steps:
+      - name: Check Windows unit tests
+        env:
+          SCOPE_RESULT: ${{ needs.ci-scope.result }}
+          UNIT_TESTS_PASSED: ${{ needs.windows.outputs.unit-tests-passed }}
+        run: |
+          echo "Scope: $SCOPE_RESULT, Windows unit tests passed: $UNIT_TESTS_PASSED"
+          [[ "$SCOPE_RESULT" == "success" && "$UNIT_TESTS_PASSED" == "true" ]]
+
   lint-matrix:
     needs: [setup-environment, ci-scope]
     if: ${{ needs.ci-scope.outputs.direct_matrix != '[]' && needs.ci-scope.outputs.direct_matrix != '' }}
@@ -315,7 +395,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: startsWith( matrix.go-version, 'oldstable' ) && github.ref == 'refs/heads/main' && github.event_name == 'push'
         with:
-          name: test-results-${{ matrix.go-version }}-${{ matrix.runner }}-${{ matrix.group }}
+          name: test-results-linux-${{ matrix.go-version }}-${{ matrix.runner }}-${{ matrix.group }}
           path: internal/tools/testresults/
           retention-days: 4
       - name: Fail workflow if tests fails
@@ -811,7 +891,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
-          pattern: test-results-*
+          pattern: test-results-linux-*
           path: ./internal/tools/testresults/
       - name: Generate Issues
         env:

@@ -256,9 +256,6 @@ linters:
         path: ^exporter/splunkhecexporter/
       - linters:
           - errcheck
-        path: ^exporter/tinybirdexporter/
-      - linters:
-          - errcheck
         path: ^extension/ackextension/
       - linters:
           - errcheck
@@ -334,16 +331,10 @@ linters:
         path: ^processor/awsecsattributesprocessor/
       - linters:
           - errcheck
-        path: ^processor/groupbytraceprocessor/
-      - linters:
-          - errcheck
         path: ^processor/isolationforestprocessor/
       - linters:
           - errcheck
         path: ^processor/probabilisticsamplerprocessor/
-      - linters:
-          - errcheck
-        path: ^processor/resourcedetectionprocessor/
       - linters:
           - errcheck
         path: ^processor/tailsamplingprocessor/
@@ -526,10 +517,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/tinybirdexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^extension/bearertokenauthextension/
         text: (NewScanner)
       - linters:
@@ -579,10 +566,6 @@ linters:
       - linters:
           - forbidigo
         path: ^internal/kubelet/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^internal/metadataproviders/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -811,9 +794,6 @@ linters:
         path: ^exporter/sumologicexporter/
       - linters:
           - exhaustive
-        path: ^exporter/tinybirdexporter/
-      - linters:
-          - exhaustive
         path: ^internal/coreinternal/
       - linters:
           - exhaustive
@@ -824,9 +804,6 @@ linters:
       - linters:
           - exhaustive
         path: ^pkg/ottl/
-      - linters:
-          - exhaustive
-        path: ^pkg/translator/jaeger/
       - linters:
           - exhaustive
         path: ^pkg/translator/loki/
@@ -853,13 +830,7 @@ linters:
         path: ^processor/metricsgenerationprocessor/
       - linters:
           - exhaustive
-        path: ^processor/metricstarttimeprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/metricstransformprocessor/
-      - linters:
-          - exhaustive
-        path: ^processor/partitioningprocessor/
       - linters:
           - exhaustive
         path: ^processor/probabilisticsamplerprocessor/
@@ -924,13 +895,7 @@ linters:
         path: ^exporter/elasticsearchexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/fileexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/influxdbexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/kafkaexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/loadbalancingexporter/
@@ -1024,9 +989,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^internal/kubelet/
-      - linters:
-          - forcetypeassert
-        path: ^internal/metadataproviders/
       - linters:
           - forcetypeassert
         path: ^internal/otelarrow/
@@ -1260,6 +1222,8 @@ linters:
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54648
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54651
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54652
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54663
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54664
             - go.opentelemetry.io/otel/semconv/v1.44.0
             - go.opentelemetry.io/otel/semconv/v1.45.0
 

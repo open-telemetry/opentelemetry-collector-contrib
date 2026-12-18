@@ -389,6 +389,8 @@ func getStatusCodeFromHTTPStatusAttr(attrVal pcommon.Value, kind ptrace.SpanKind
 			return ptrace.StatusCodeError, nil
 		case ptrace.SpanKindServer:
 			return ptrace.StatusCodeUnset, nil
+		case ptrace.SpanKindUnspecified, ptrace.SpanKindInternal, ptrace.SpanKindProducer, ptrace.SpanKindConsumer:
+			// Use the generic HTTP status mapping for other span kinds.
 		}
 	}
 
