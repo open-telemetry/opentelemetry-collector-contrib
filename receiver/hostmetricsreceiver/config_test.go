@@ -292,3 +292,14 @@ func TestLoadHardwareConfig(t *testing.T) {
 		require.ErrorContains(t, sub.Unmarshal(createDefaultConfig()), "invalid keys: hwmon_path")
 	})
 }
+
+func TestLoadInvalidConfig_UnknownToplevelKey(t *testing.T) {
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig()
+
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config-invalid-toplevel-key.yaml"))
+	require.NoError(t, err)
+
+	err = cm.Unmarshal(cfg)
+	require.ErrorContains(t, err, "has invalid keys: collection_intervall")
+}
