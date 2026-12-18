@@ -151,7 +151,7 @@ For histogram metrics, the exporter emits multiple rows per data point:
 
 For exponential histogram metrics (`MetricType` `ExponentialHistogram`), the exporter emits these rows per data point:
 - `<name>_count` — the number of observations. The bucket layout is stored on this row, in the `ExponentialHistogram` column, with the data point's exemplars.
-- `<name>_sum`, `<name>_min` and `<name>_max` — only when the data point has them
+- `<name>_sum`, `<name>_min` and `<name>_max` — only when the data point has them and they are finite. A `NaN` or infinite value fails serialization, so that row is logged as an error and not exported.
 
 There are no `<name>_bucket` rows. The `ExponentialHistogram` column holds the buckets as the [OpenTelemetry data model](https://opentelemetry.io/docs/specs/otel/metrics/data-model/#exponentialhistogram) defines them:
 

@@ -1066,7 +1066,8 @@ func Test_mapToAdxMetric_exponentialHistogram(t *testing.T) {
 
 	res := newDummyResource()
 	// rows renders each row as "name value" so a whole conversion can be compared in order.
-	rows := func(metrics []*adxMetric) []string {
+	rows := func(t *testing.T, metrics []*adxMetric) []string {
+		t.Helper()
 		out := make([]string, len(metrics))
 		for i, m := range metrics {
 			assert.Equal(t, "ExponentialHistogram", m.MetricType)
@@ -1076,7 +1077,8 @@ func Test_mapToAdxMetric_exponentialHistogram(t *testing.T) {
 		return out
 	}
 	// layout returns the JSON written to the ExponentialHistogram column, checking it is only on the _count row.
-	layout := func(metrics []*adxMetric) string {
+	layout := func(t *testing.T, metrics []*adxMetric) string {
+		t.Helper()
 		var out string
 		for _, m := range metrics {
 			if m.MetricName != "latency_count" {
@@ -1113,7 +1115,7 @@ func Test_mapToAdxMetric_exponentialHistogram(t *testing.T) {
 		dp.Exemplars().AppendEmpty().SetDoubleValue(3)
 
 		actual := mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())
-		assert.Equal(t, []string{"latency_sum 20", "latency_count 15", "latency_min -3.5", "latency_max 15"}, rows(actual))
+		assert.Equal(t, []string{"latency_sum 20", "latency_count 15", "latency_min -3.5", "latency_max 15"}, rows(t, actual))
 		assert.Len(t, actual[1].Exemplars, 1, "exemplars should be on the _count row")
 		assert.JSONEq(t, `{
 			"scale": 3,
@@ -1123,7 +1125,7 @@ func Test_mapToAdxMetric_exponentialHistogram(t *testing.T) {
 			"negative": {"offset": -2, "bucket_counts": [1, 4]},
 			"aggregation_temporality": "Delta",
 			"start_time_unix_nano": 1700000000000000000
-		}`, layout(actual))
+		}`, layout(t, actual))
 	})
 
 	t.Run("optional_fields_unset", func(t *testing.T) {
@@ -1140,7 +1142,7 @@ func Test_mapToAdxMetric_exponentialHistogram(t *testing.T) {
 		dp.Positive().BucketCounts().FromRaw([]uint64{2})
 
 		actual := mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())
-		assert.Equal(t, []string{"latency_count 2"}, rows(actual))
+		assert.Equal(t, []string{"latency_count 2"}, rows(t, actual))
 		assert.JSONEq(t, `{
 			"scale": -1,
 			"zero_count": 0,
@@ -1149,11 +1151,11 @@ func Test_mapToAdxMetric_exponentialHistogram(t *testing.T) {
 			"negative": {"offset": 0, "bucket_counts": []},
 			"aggregation_temporality": "Cumulative",
 			"start_time_unix_nano": 0
-		}`, layout(actual))
+		}`, layout(t, actual))
 
 		// A non-finite zero threshold must not fail serialization of the row.
 		dp.SetZeroThreshold(math.Inf(1))
-		assert.Contains(t, layout(mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())), `"zero_threshold":"Infinity"`)
+		assert.Contains(t, layout(t, mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())), `"zero_threshold":"Infinity"`)
 	})
 
 	t.Run("no_recorded_value", func(t *testing.T) {
@@ -1169,6 +1171,6 @@ func Test_mapToAdxMetric_exponentialHistogram(t *testing.T) {
 		dp.Attributes().PutStr("k1", "v1")
 		dp.SetCount(3)
 
-		assert.Equal(t, []string{"latency_count 3"}, rows(mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())))
+		assert.Equal(t, []string{"latency_count 3"}, rows(t, mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())))
 	})
 }
