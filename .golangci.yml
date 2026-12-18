@@ -542,10 +542,6 @@ linters:
         text: (ReadAll|ReadString)
       - linters:
           - forbidigo
-        path: ^extension/encoding/azureencodingextension/
-        text: (NewScanner)
-      - linters:
-          - forbidigo
         path: ^extension/encoding/textencodingextension/
         text: (NewScanner)
       - linters:
