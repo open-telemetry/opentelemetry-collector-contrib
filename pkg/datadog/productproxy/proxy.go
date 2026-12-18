@@ -278,7 +278,9 @@ func (p *proxy) forward(w http.ResponseWriter, r *http.Request, t target) {
 	}
 	logger.Debug("Forwarded Datadog product payload", zap.String("path", r.URL.Path), zap.String("intake", t.subdomain), zap.Int("status", response.StatusCode))
 	w.WriteHeader(status)
-	_, _ = io.Copy(w, response.Body)
+	if _, err := io.Copy(w, response.Body); err != nil {
+		logger.Debug("Could not relay the Datadog intake response", zap.String("path", r.URL.Path), zap.Error(err))
+	}
 }
 
 func requestID() string {

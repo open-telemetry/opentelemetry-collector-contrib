@@ -114,19 +114,20 @@ func (s *sdkServer) Start(ctx context.Context, host component.Host) error {
 		return err
 	}
 	lifetime, cancel := context.WithCancel(context.Background())
-	cleanup := func() {
+	cleanup := func() error {
 		cancel()
+		var errs error
 		for _, started := range slices.Backward(s.started) {
-			_ = started.Shutdown(ctx)
+			errs = errors.Join(errs, started.Shutdown(ctx))
 		}
 		s.started = nil
 		_ = listener.Close()
+		return errs
 	}
 	for _, route := range s.routes {
 		if route.Component != nil {
 			if err := route.Component.Start(lifetime, host); err != nil {
-				cleanup()
-				return err
+				return errors.Join(err, cleanup())
 			}
 			s.started = append(s.started, route.Component)
 		}
@@ -197,7 +198,7 @@ func (s *sdkServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(body)
+		_, _ = w.Write(body) //nolint:errcheck // the response is committed; a failed write means the SDK disconnected
 		return
 	}
 	selected.Handler.ServeHTTP(w, r)

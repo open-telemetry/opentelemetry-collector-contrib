@@ -37,7 +37,7 @@ properties:
     type: string
   products:
     description: Products forwards Datadog SDK product payloads (profiles, debugger
-      snapshots, EVP, telemetry, ...) received on the SDK listener.
+      snapshots, EVP, ...) received on the SDK listener.
     x-pointer: true
     $ref: /pkg/datadog/productproxy.config
   remote_config:

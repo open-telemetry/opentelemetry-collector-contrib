@@ -102,7 +102,7 @@ func (t *instrumentationTelemetry) serveHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	defer response.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096)) //nolint:errcheck // draining only allows connection reuse
 	if hint := response.Header.Get("Retry-After"); hint != "" {
 		w.Header().Set("Retry-After", hint)
 	}

@@ -83,7 +83,7 @@ func (e *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tracer := request.Client.ClientTracer
-	tracer.Service, _ = normalize.NormalizeService(tracer.Service, tracer.Language)
+	tracer.Service, _ = normalize.NormalizeService(tracer.Service, tracer.Language) //nolint:errcheck // the error only explains the fallback name it returns
 	tracer.Env = normalize.NormalizeTagValue(tracer.Env)
 	ctx, cancel := context.WithTimeout(r.Context(), e.config.RequestTimeout)
 	defer cancel()
@@ -119,5 +119,5 @@ func writeJSON(w http.ResponseWriter, value any) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(body)
+	_, _ = w.Write(body) //nolint:errcheck // the response is committed; a failed write means the SDK disconnected
 }
