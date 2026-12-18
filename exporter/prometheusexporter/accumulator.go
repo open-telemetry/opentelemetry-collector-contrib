@@ -855,21 +855,20 @@ func downscaleBucketSide(offset int32, counts []uint64, fromScale, targetScale i
 	if len(counts) == 0 || fromScale <= targetScale {
 		return offset, counts
 	}
-	shift := fromScale - targetScale
-	factor := int32(1) << shift
+	// The scale difference and the bucket indexes can exceed the int32 range, so compute them in
+	// int64. An arithmetic right shift is a floor division by 2^shift for any shift amount.
+	shift := int64(fromScale) - int64(targetScale)
 
-	first := offset
-	last := offset + int32(len(counts)) - 1
-	newOffset := floorDivInt32(first, factor)
-	newLast := floorDivInt32(last, factor)
-	newLen := int(newLast - newOffset + 1)
-	out := make([]uint64, newLen)
+	first := int64(offset)
+	last := first + int64(len(counts)) - 1
+	newOffset := first >> shift
+	newLast := last >> shift
+	out := make([]uint64, newLast-newOffset+1)
 	for i := range counts {
-		k := offset + int32(i)
-		nk := floorDivInt32(k, factor)
+		nk := (first + int64(i)) >> shift
 		out[nk-newOffset] += counts[i]
 	}
-	return newOffset, out
+	return int32(newOffset), out
 }
 
 func mergeBuckets(offsetA int32, countsA []uint64, offsetB int32, countsB []uint64) (int32, []uint64) {
@@ -882,29 +881,17 @@ func mergeBuckets(offsetA int32, countsA []uint64, offsetB int32, countsB []uint
 	if len(countsB) == 0 {
 		return offsetA, countsA
 	}
-	minOffset := min(offsetB, offsetA)
-	lastA := offsetA + int32(len(countsA)) - 1
-	lastB := offsetB + int32(len(countsB)) - 1
+	// Compute the bucket indexes in int64 so that the last index of a side can exceed the int32 range.
+	minOffset := int64(min(offsetB, offsetA))
+	lastA := int64(offsetA) + int64(len(countsA)) - 1
+	lastB := int64(offsetB) + int64(len(countsB)) - 1
 	maxLast := max(lastB, lastA)
-	newBucketLen := int(maxLast - minOffset + 1)
-	newBucketCount := make([]uint64, newBucketLen)
+	newBucketCount := make([]uint64, maxLast-minOffset+1)
 	for i := range countsA {
-		k := offsetA + int32(i)
-		newBucketCount[k-minOffset] += countsA[i]
+		newBucketCount[int64(offsetA)+int64(i)-minOffset] += countsA[i]
 	}
 	for i := range countsB {
-		k := offsetB + int32(i)
-		newBucketCount[k-minOffset] += countsB[i]
+		newBucketCount[int64(offsetB)+int64(i)-minOffset] += countsB[i]
 	}
-	return minOffset, newBucketCount
-}
-
-func floorDivInt32(a, b int32) int32 {
-	if b <= 0 {
-		return 0
-	}
-	if a >= 0 {
-		return a / b
-	}
-	return -(((-a) + b - 1) / b)
+	return int32(minOffset), newBucketCount
 }
