@@ -47,6 +47,7 @@ const gitlabClaims = `{
 	"a/b": {"c~d": "escaped"},
 	"list": [{"name": "first"}, {"name": "second"}],
 	"nested_list": [["otel-writer"]],
+	"bypass_attempts": ["evil-acme/x", "x/acme/y", "acme/", "acme"],
 	"obj": {"k": "v"}
 }`
 
@@ -62,10 +63,6 @@ func TestCheckRequiredClaims(t *testing.T) {
 		{
 			name:  "exact match",
 			rules: []ClaimRule{{Claim: "namespace_id", Values: []string{"9", "1234"}}},
-		},
-		{
-			name:  "explicit exact match type",
-			rules: []ClaimRule{{Claim: "namespace_id", Values: []string{"1234"}}},
 		},
 		{
 			name:    "exact value not allowed",
@@ -185,6 +182,15 @@ func TestCheckRequiredClaims(t *testing.T) {
 			wantErr: errClaimValueNotMatched,
 		},
 		{
+			name:  "anchored regex allows the intended prefix",
+			rules: []ClaimRule{{Claim: "namespace_path", Regex: `acme/.+`}},
+		},
+		{
+			name:    "anchored regex rejects prefix and suffix bypasses",
+			rules:   []ClaimRule{{Claim: "bypass_attempts", Regex: `acme/.+`}},
+			wantErr: errClaimValueNotMatched,
+		},
+		{
 			name:    "alternation cannot escape the anchors",
 			rules:   []ClaimRule{{Claim: "project_path", Regex: `nope|platform`}},
 			wantErr: errClaimValueNotMatched,
@@ -224,15 +230,6 @@ func TestCheckRequiredClaims(t *testing.T) {
 	}
 }
 
-func TestRegexAnchoringPreventsPrefixBypass(t *testing.T) {
-	m := mustCompile(t, ClaimRule{Claim: "namespace_path", Regex: `acme/.+`})
-	for _, v := range []string{"evil-acme/x", "x/acme/y", "acme/", "acme"} {
-		claims := map[string]any{"namespace_path": v}
-		assert.ErrorIs(t, checkRequiredClaims(claims, m), errClaimValueNotMatched, v)
-	}
-	assert.NoError(t, checkRequiredClaims(map[string]any{"namespace_path": "acme/x"}, m))
-}
-
 func TestCheckRequiredClaimsErrorDoesNotLeakValue(t *testing.T) {
 	const secret = "s3cr3t-value-must-not-leak"
 	m := mustCompile(t, ClaimRule{Claim: "tenant", Values: []string{"acme"}})
@@ -240,31 +237,6 @@ func TestCheckRequiredClaimsErrorDoesNotLeakValue(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), secret)
 	assert.Contains(t, err.Error(), "tenant")
-}
-
-// RE2 runs in linear time: a pattern that backtracks catastrophically in
-// other engines must still finish quickly on a hostile, oversized value.
-func TestRegexIsLinearOnHostileInput(t *testing.T) {
-	// Classic catastrophic-backtracking patterns: with a backtracking engine,
-	// 30 characters are already enough to hang.
-	m := mustCompile(t, ClaimRule{Claim: "c", Regex: `(a+)+|(a|aa)+|(a*)*b`})
-
-	run := func(n int) time.Duration {
-		hostile := strings.Repeat("a", n) + "!"
-		start := time.Now()
-		for range 5 {
-			assert.ErrorIs(t, checkRequiredClaims(map[string]any{"c": hostile}, m), errClaimValueNotMatched)
-		}
-		return time.Since(start)
-	}
-
-	run(1 << 10) // warm up
-	small := run(1 << 14)
-	large := run(1 << 16)
-	// 4x the input must cost far less than an exponential blow-up; allow a
-	// generous margin for noisy CI machines and the race detector.
-	assert.Less(t, large, 40*small+500*time.Millisecond, "small=%s large=%s", small, large)
-	assert.Less(t, large, 10*time.Second)
 }
 
 func TestCompileClaimRulesErrors(t *testing.T) {

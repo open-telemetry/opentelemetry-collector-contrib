@@ -189,10 +189,6 @@ func scalarToString(v any) (string, bool) {
 		return strconv.FormatBool(t), true
 	case float64:
 		return strconv.FormatFloat(t, 'f', -1, 64), true
-	case int:
-		return strconv.Itoa(t), true
-	case int64:
-		return strconv.FormatInt(t, 10), true
 	default:
 		return "", false
 	}
