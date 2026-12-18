@@ -11,7 +11,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/consumer"
@@ -51,7 +50,14 @@ func (r *clusterMetricsReceiver) Start(ctx context.Context, host component.Host)
 	if err := r.seed.start(ctx, host); err != nil {
 		return err
 	}
-	return r.Metrics.Start(ctx, host)
+	if err := r.Metrics.Start(ctx, host); err != nil {
+		// The seed connection is not left open when the receiver fails to start. Its client is
+		// cleared, so a later Shutdown does not disconnect it a second time.
+		shutdownErr := r.seed.shutdown(ctx)
+		r.seed.client = nil
+		return errors.Join(err, shutdownErr)
+	}
+	return nil
 }
 
 func (r *clusterMetricsReceiver) Shutdown(ctx context.Context) error {
@@ -77,8 +83,8 @@ func (cd *clusterDiscovery) replicaSetName() string {
 	return cd.setName
 }
 
-// discover lists the data-bearing members as hello reports them. A server that is not
-// part of a replica set is its own single member.
+// discover lists the data-bearing members as hello reports them. When the configured hosts
+// are not in a replica set, such as mongos routers, each of them is a member of its own.
 func (cd *clusterDiscovery) discover(ctx context.Context) ([]clusterscraper.Member, error) {
 	if cd.seed.client == nil {
 		return nil, errors.New("seed client not started")
@@ -94,13 +100,21 @@ func (cd *clusterDiscovery) discover(ctx context.Context) ([]clusterscraper.Memb
 	if len(hosts) == 0 {
 		if rs.mongos && !cd.warnedMongos.Swap(true) {
 			cd.params.Logger.Warn("The configured host is a mongos: cluster_discovery does not discover the " +
-				"shards of a sharded cluster, so only the mongos is monitored")
+				"shards of a sharded cluster, so only the configured hosts are monitored")
 		}
-		hosts = cd.cfg.hostlist()[:1]
+		// The seed connection reaches whichever configured host answers, so each host is
+		// scraped over its own connection rather than only the first, which may be down.
+		hosts = cd.cfg.hostlist()
 	}
 	members := make([]clusterscraper.Member, 0, len(hosts))
+	seen := make(map[string]struct{}, len(hosts))
 	for _, h := range hosts {
-		members = append(members, clusterscraper.Member{ID: strings.ToLower(h), Endpoint: h})
+		id := strings.ToLower(h)
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		members = append(members, clusterscraper.Member{ID: id, Endpoint: h})
 	}
 	return members, nil
 }
@@ -139,9 +153,9 @@ func (s *mongodbScraper) checkMember(ctx context.Context, memberID, setName stri
 	if s.client == nil {
 		return errors.New("client not started")
 	}
-	result, err := s.client.RunCommand(ctx, adminDatabase, bson.M{"hello": 1})
+	result, err := runHello(ctx, s.client)
 	if err != nil {
-		return fmt.Errorf("failed to run hello: %w", err)
+		return err
 	}
 	if setName == "" {
 		return nil

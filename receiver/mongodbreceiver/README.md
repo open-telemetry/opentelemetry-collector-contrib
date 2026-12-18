@@ -145,10 +145,27 @@ collected per member; logs and events keep the behavior described above.
 List two or three members as hosts. The member list is read through them, so with a single host that
 is down when the collector starts, no member is monitored until that host answers again.
 
+Members are reached at the names `hello` reports, which are their names in the replica set
+configuration, or under the replica set horizon that matches the configured host. When the collector
+cannot reach the members at those names, for example through NAT or a port forward without horizons,
+the member list can be read but no member can be scraped, so use one receiver per member with
+`direct_connection: true` instead, each at an address the collector can reach. The
+[replica set resource attributes](#grouping-the-members-of-a-replica-set) still group those receivers
+into one replica set.
+
+`replica_set` can be left out: discovery reads the name from the server. When it is set, it must be the
+replica set's name, or the seed connection finds no member and nothing is monitored. On a server
+without the `hello` command, discovery uses `isMaster`.
+
 Hidden members, including delayed members, which are usually hidden, are not discovered, because
-`hello` does not report them; the primary still reports their replication lag. With a `mongos` as the
-host, the shards of a sharded cluster are not discovered: only the `mongos` is monitored, and the
-receiver logs a warning.
+`hello` does not report them; the primary still reports their replication lag. To monitor a hidden
+member, add a receiver for it with `direct_connection: true`; with the replica set resource attributes
+enabled, it is grouped with the other members. Arbiters hold no data and are not monitored.
+
+With `mongos` routers as hosts, the shards of a sharded cluster are not discovered: each configured
+`mongos` is monitored over its own connection, and the receiver logs a warning. To monitor the shards,
+configure a receiver for each shard replica set and one for the config server replica set; each groups
+its members under its own replica set name and ID.
 
 `cluster_discovery` cannot be combined with `direct_connection`, which reaches the configured host
 only. It also needs the `service.instance.id` resource attribute, or both `server.address` and
@@ -160,11 +177,18 @@ receivers:
     hosts:
       - endpoint: mongo1.example.com:27017
       - endpoint: mongo2.example.com:27017
-    replica_set: rs0
     collection_interval: 10s
     cluster_discovery:
       enabled: true
       refresh_interval: 1m
+    # Group the members into their replica set; see "Grouping the members of a replica set".
+    resource_attributes:
+      mongodb.replica_set.name:
+        enabled: true
+      mongodb.replica_set.id:
+        enabled: true
+      mongodb.replica_set.member.name:
+        enabled: true
 ```
 
 ### Top Query Collection
@@ -399,6 +423,49 @@ receivers:
         enabled: false
       server.port:
         enabled: false
+```
+
+### Grouping the members of a replica set
+
+Each member of a replica set is reported as its own resource. Three resource attributes, disabled by
+default, tell which replica set a member belongs to. Each member reports them for itself, so they are
+the same whether the members are scraped through `cluster_discovery` or by one receiver per member
+with `direct_connection: true`:
+
+- `mongodb.replica_set.name`: the replica set's name. Unrelated replica sets often share a name, such
+  as `rs0`.
+- `mongodb.replica_set.id`: the replica set's unique ID (`settings.replicaSetId`), generated when the
+  replica set is initiated and never changed. Group the members of a replica set by this attribute,
+  and use the name as its label.
+- `mongodb.replica_set.member.name`: the member's name in the replica set configuration. The primary
+  reports each member's `mongodb.replica_set.lag` and `mongodb.replica_set.headroom` with that name in
+  the `mongodb.replica.name` attribute, which can differ from the member's `server.address`, so this
+  attribute links those data points to the member.
+
+Without `direct_connection` or `cluster_discovery`, the receiver scrapes whichever member is primary,
+so `mongodb.replica_set.member.name`, like `server.address`, changes when another member becomes
+primary; the replica set name and ID do not.
+
+A standalone server or a `mongos` reports none of them. The name and member name come from
+`serverStatus`, which every scrape already reads. The ID is read with `replSetGetConfig`, which the
+`clusterMonitor` role allows, and kept once read. When it cannot be read, for example on a MongoDB Atlas
+M0 or Flex cluster, the ID is not set, the receiver logs a warning, and the other data is reported as
+usual; the read is retried at the next scrape, then at most every 15 minutes. Each member's state is reported by `mongodb.replica.status`; a member that refuses
+reads in its current state, such as `RECOVERING`, still reports it, without its per-database metrics.
+
+To give a replica set a name of your own, set `override_value`. The value is reported whether or not
+the scraped server is in a replica set, so set it only on receivers that scrape that replica set:
+
+```yaml
+receivers:
+  mongodb/orders:
+    hosts:
+      - endpoint: orders-db-1.example.com:27017
+    direct_connection: true
+    resource_attributes:
+      mongodb.replica_set.name:
+        enabled: true
+        override_value: orders-prod
 ```
 
 ## Metrics

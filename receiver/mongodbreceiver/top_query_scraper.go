@@ -174,8 +174,9 @@ func (s *mongodbScraper) scrapeTopQueryLogs(ctx context.Context) (plog.Logs, err
 		s.processTopQueryEntries(ctx, allEntries, now, explainBudget)
 	}
 
+	rs := s.replicaSetIdentity(ctx, s.client, serverStatus, s.config.LogsBuilderConfig.ResourceAttributes.MongodbReplicaSetID.Enabled)
 	rb := s.lb.NewResourceBuilder()
-	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion)
+	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion, rs)
 	s.lb.EmitForResource(metadata.WithLogsResource(rb.Emit()))
 
 	s.lastScrapeTime = serverNow

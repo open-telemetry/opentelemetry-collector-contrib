@@ -16,6 +16,9 @@ func TestResourceBuilder(t *testing.T) {
 			cfg := loadResourceAttributesConfig(t, tt)
 			rb := NewResourceBuilder(cfg)
 			rb.SetDbSystemVersion("db.system.version-val")
+			rb.SetMongodbReplicaSetID("mongodb.replica_set.id-val")
+			rb.SetMongodbReplicaSetMemberName("mongodb.replica_set.member.name-val")
+			rb.SetMongodbReplicaSetName("mongodb.replica_set.name-val")
 			rb.SetServerAddress("server.address-val")
 			rb.SetServerPort(11)
 			rb.SetServiceInstanceID("service.instance.id-val")
@@ -29,7 +32,7 @@ func TestResourceBuilder(t *testing.T) {
 			case "default":
 				assert.Equal(t, 3, res.Attributes().Len())
 			case "all_set":
-				assert.Equal(t, 6, res.Attributes().Len())
+				assert.Equal(t, 9, res.Attributes().Len())
 			case "none_set":
 				assert.Equal(t, 0, res.Attributes().Len())
 				return
@@ -40,6 +43,21 @@ func TestResourceBuilder(t *testing.T) {
 			assert.Equal(t, tt == "all_set", ok)
 			if ok {
 				assert.Equal(t, "db.system.version-val", dbSystemVersionAttrVal.Str())
+			}
+			mongodbReplicaSetIDAttrVal, ok := res.Attributes().Get("mongodb.replica_set.id")
+			assert.Equal(t, tt == "all_set", ok)
+			if ok {
+				assert.Equal(t, "mongodb.replica_set.id-val", mongodbReplicaSetIDAttrVal.Str())
+			}
+			mongodbReplicaSetMemberNameAttrVal, ok := res.Attributes().Get("mongodb.replica_set.member.name")
+			assert.Equal(t, tt == "all_set", ok)
+			if ok {
+				assert.Equal(t, "mongodb.replica_set.member.name-val", mongodbReplicaSetMemberNameAttrVal.Str())
+			}
+			mongodbReplicaSetNameAttrVal, ok := res.Attributes().Get("mongodb.replica_set.name")
+			assert.Equal(t, tt == "all_set", ok)
+			if ok {
+				assert.Equal(t, "mongodb.replica_set.name-val", mongodbReplicaSetNameAttrVal.Str())
 			}
 			serverAddressAttrVal, ok := res.Attributes().Get("server.address")
 			assert.True(t, ok)
@@ -75,6 +93,9 @@ func TestResourceBuilderOverrideValue(t *testing.T) {
 	require.NoError(t, confmap.Validate(cfg))
 	rb := NewResourceBuilder(cfg)
 	rb.SetDbSystemVersion("db.system.version-val")
+	rb.SetMongodbReplicaSetID("mongodb.replica_set.id-val")
+	rb.SetMongodbReplicaSetMemberName("mongodb.replica_set.member.name-val")
+	rb.SetMongodbReplicaSetName("mongodb.replica_set.name-val")
 	rb.SetServerAddress("server.address-val")
 	rb.SetServerPort(11)
 	rb.SetServiceInstanceID("service.instance.id-val")
@@ -87,6 +108,27 @@ func TestResourceBuilderOverrideValue(t *testing.T) {
 		assert.True(t, ok, "db.system.version should be present")
 		if ok {
 			assert.Equal(t, "override-db.system.version", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("mongodb.replica_set.id")
+		assert.True(t, ok, "mongodb.replica_set.id should be present")
+		if ok {
+			assert.Equal(t, "override-mongodb.replica_set.id", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("mongodb.replica_set.member.name")
+		assert.True(t, ok, "mongodb.replica_set.member.name should be present")
+		if ok {
+			assert.Equal(t, "override-mongodb.replica_set.member.name", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("mongodb.replica_set.name")
+		assert.True(t, ok, "mongodb.replica_set.name should be present")
+		if ok {
+			assert.Equal(t, "override-mongodb.replica_set.name", val.Str())
 		}
 	}
 	{
@@ -141,6 +183,27 @@ func TestResourceBuilderOverrideWithoutSet(t *testing.T) {
 		}
 	}
 	{
+		val, ok := res.Attributes().Get("mongodb.replica_set.id")
+		assert.True(t, ok, "mongodb.replica_set.id should be present even without calling Set")
+		if ok {
+			assert.Equal(t, "override-mongodb.replica_set.id", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("mongodb.replica_set.member.name")
+		assert.True(t, ok, "mongodb.replica_set.member.name should be present even without calling Set")
+		if ok {
+			assert.Equal(t, "override-mongodb.replica_set.member.name", val.Str())
+		}
+	}
+	{
+		val, ok := res.Attributes().Get("mongodb.replica_set.name")
+		assert.True(t, ok, "mongodb.replica_set.name should be present even without calling Set")
+		if ok {
+			assert.Equal(t, "override-mongodb.replica_set.name", val.Str())
+		}
+	}
+	{
 		val, ok := res.Attributes().Get("server.address")
 		assert.True(t, ok, "server.address should be present even without calling Set")
 		if ok {
@@ -181,6 +244,9 @@ func TestResourceBuilderOverrideWithoutSet(t *testing.T) {
 func TestResourceBuilderOverrideDisabled(t *testing.T) {
 	cfg := loadResourceAttributesConfig(t, "override_set")
 	cfg.DbSystemVersion.Enabled = false
+	cfg.MongodbReplicaSetID.Enabled = false
+	cfg.MongodbReplicaSetMemberName.Enabled = false
+	cfg.MongodbReplicaSetName.Enabled = false
 	cfg.ServerAddress.Enabled = false
 	cfg.ServerPort.Enabled = false
 	cfg.ServiceInstanceID.Enabled = false
@@ -198,6 +264,9 @@ func TestResourceBuilderNoOverride(t *testing.T) {
 	cfg := loadResourceAttributesConfig(t, "all_set")
 	require.NoError(t, confmap.Validate(cfg))
 	assert.Nil(t, cfg.DbSystemVersion.OverrideValue, "OverrideValue should be nil for db.system.version")
+	assert.Nil(t, cfg.MongodbReplicaSetID.OverrideValue, "OverrideValue should be nil for mongodb.replica_set.id")
+	assert.Nil(t, cfg.MongodbReplicaSetMemberName.OverrideValue, "OverrideValue should be nil for mongodb.replica_set.member.name")
+	assert.Nil(t, cfg.MongodbReplicaSetName.OverrideValue, "OverrideValue should be nil for mongodb.replica_set.name")
 	assert.Nil(t, cfg.ServerAddress.OverrideValue, "OverrideValue should be nil for server.address")
 	assert.Nil(t, cfg.ServerPort.OverrideValue, "OverrideValue should be nil for server.port")
 	assert.Nil(t, cfg.ServiceInstanceID.OverrideValue, "OverrideValue should be nil for service.instance.id")
@@ -205,6 +274,9 @@ func TestResourceBuilderNoOverride(t *testing.T) {
 	assert.Nil(t, cfg.ServiceNamespace.OverrideValue, "OverrideValue should be nil for service.namespace")
 	rb := NewResourceBuilder(cfg)
 	rb.SetDbSystemVersion("db.system.version-val")
+	rb.SetMongodbReplicaSetID("mongodb.replica_set.id-val")
+	rb.SetMongodbReplicaSetMemberName("mongodb.replica_set.member.name-val")
+	rb.SetMongodbReplicaSetName("mongodb.replica_set.name-val")
 	rb.SetServerAddress("server.address-val")
 	rb.SetServerPort(11)
 	rb.SetServiceInstanceID("service.instance.id-val")
@@ -212,11 +284,26 @@ func TestResourceBuilderNoOverride(t *testing.T) {
 	rb.SetServiceNamespace("service.namespace-val")
 
 	res := rb.Emit()
-	assert.Equal(t, 6, res.Attributes().Len())
+	assert.Equal(t, 9, res.Attributes().Len())
 	dbSystemVersionAttrVal, ok := res.Attributes().Get("db.system.version")
 	assert.True(t, ok)
 	if ok {
 		assert.Equal(t, "db.system.version-val", dbSystemVersionAttrVal.Str())
+	}
+	mongodbReplicaSetIDAttrVal, ok := res.Attributes().Get("mongodb.replica_set.id")
+	assert.True(t, ok)
+	if ok {
+		assert.Equal(t, "mongodb.replica_set.id-val", mongodbReplicaSetIDAttrVal.Str())
+	}
+	mongodbReplicaSetMemberNameAttrVal, ok := res.Attributes().Get("mongodb.replica_set.member.name")
+	assert.True(t, ok)
+	if ok {
+		assert.Equal(t, "mongodb.replica_set.member.name-val", mongodbReplicaSetMemberNameAttrVal.Str())
+	}
+	mongodbReplicaSetNameAttrVal, ok := res.Attributes().Get("mongodb.replica_set.name")
+	assert.True(t, ok)
+	if ok {
+		assert.Equal(t, "mongodb.replica_set.name-val", mongodbReplicaSetNameAttrVal.Str())
 	}
 	serverAddressAttrVal, ok := res.Attributes().Get("server.address")
 	assert.True(t, ok)

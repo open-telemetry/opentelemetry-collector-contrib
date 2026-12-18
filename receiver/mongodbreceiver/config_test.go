@@ -420,6 +420,26 @@ func TestLoadConfigSRV(t *testing.T) {
 	require.Equal(t, expected, cfg)
 }
 
+func TestLoadConfigClusterDiscovery(t *testing.T) {
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
+	require.NoError(t, err)
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	sub, err := cm.Sub(component.NewIDWithName(metadata.Type, "cluster_discovery").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+
+	require.Equal(t, ClusterDiscovery{Enabled: true, RefreshInterval: 30 * time.Second}, cfg.ClusterDiscovery)
+	require.Equal(t, []string{"mongo1.example.com:27017", "mongo2.example.com:27017"}, cfg.hostlist())
+	// resource_attributes configures metrics and logs alike, so both carry the same identity.
+	for _, ra := range []metadata.ResourceAttributesConfig{cfg.MetricsBuilderConfig.ResourceAttributes, cfg.LogsBuilderConfig.ResourceAttributes} {
+		require.True(t, ra.MongodbReplicaSetName.Enabled)
+		require.True(t, ra.MongodbReplicaSetID.Enabled)
+		require.True(t, ra.MongodbReplicaSetMemberName.Enabled)
+		require.True(t, ra.ServiceInstanceID.Enabled, "the members are still told apart by default")
+	}
+	require.NoError(t, cfg.Validate())
+}
+
 // defaultTopQueryCollection returns a fully-populated TopQueryCollection
 // matching the factory defaults, so validation-focused unit tests can vary
 // one field at a time.

@@ -4,12 +4,16 @@
 package mongodbreceiver
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
@@ -32,6 +36,16 @@ func newTestClusterDiscovery(t *testing.T, hello bson.M, helloErr error) *cluste
 	fc.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).Return(hello, helloErr)
 	seed.client = fc
 	return &clusterDiscovery{params: params, cfg: cfg, seed: seed}
+}
+
+// setNewClient replaces how clients are connected, for the rest of the test.
+func setNewClient(t *testing.T, connect func(cfg *Config, secondary bool) (client, error)) {
+	t.Helper()
+	orig := newClient
+	t.Cleanup(func() { newClient = orig })
+	newClient = func(_ context.Context, cfg *Config, _ *zap.Logger, secondary bool) (client, error) {
+		return connect(cfg, secondary)
+	}
 }
 
 func TestClusterDiscoveryListsReplicaSetMembers(t *testing.T) {
@@ -162,4 +176,107 @@ func TestValidateClusterDiscovery(t *testing.T) {
 	cfg.ClusterDiscovery.RefreshInterval = 0
 	cfg.ClusterDiscovery.Enabled = false
 	require.NoError(t, cfg.Validate(), "refresh_interval is only checked when discovery is enabled")
+}
+
+func TestClusterDiscoveryMonitorsEveryConfiguredMongos(t *testing.T) {
+	cd := newTestClusterDiscovery(t, bson.M{"isWritablePrimary": true, "msg": "isdbgrid"}, nil)
+	cd.cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "mongos1:27017"}, {Endpoint: "Mongos2:27017"}, {Endpoint: "mongos2:27017"}}
+
+	members, err := cd.discover(t.Context())
+	require.NoError(t, err)
+	// The seed connection reaches whichever mongos answers, so each one is scraped over its own
+	// connection rather than only the first, which may be the one that is down. A host listed
+	// twice is scraped once.
+	require.Equal(t, []clusterscraper.Member{
+		{ID: "mongos1:27017", Endpoint: "mongos1:27017"},
+		{ID: "mongos2:27017", Endpoint: "Mongos2:27017"},
+	}, members)
+}
+
+// helloNotFound is the error of a server too old to have the hello command.
+var helloNotFound = mongo.CommandError{Code: 59, Name: "CommandNotFound", Message: "no such command: 'hello'"}
+
+func TestClusterDiscoveryFallsBackToIsMaster(t *testing.T) {
+	cd := newTestClusterDiscovery(t, nil, helloNotFound)
+	cd.seed.client.(*fakeClient).On("RunCommand", mock.Anything, adminDatabase, bson.M{"isMaster": 1}).Return(bson.M{
+		"setName": "rs0",
+		"me":      "mongo1:27017",
+		"hosts":   bson.A{"mongo1:27017", "mongo2:27017"},
+	}, nil)
+
+	members, err := cd.discover(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []clusterscraper.Member{
+		{ID: "mongo1:27017", Endpoint: "mongo1:27017"},
+		{ID: "mongo2:27017", Endpoint: "mongo2:27017"},
+	}, members)
+	require.Equal(t, "rs0", cd.replicaSetName())
+}
+
+func TestCheckMemberFallsBackToIsMaster(t *testing.T) {
+	s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), createDefaultConfig().(*Config))
+	fc := &fakeClient{}
+	fc.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).Return(nil, helloNotFound)
+	fc.On("RunCommand", mock.Anything, adminDatabase, bson.M{"isMaster": 1}).Return(bson.M{"setName": "rs0", "me": "mongo1:27017"}, nil)
+	s.client = fc
+	require.NoError(t, s.checkMember(t.Context(), "mongo1:27017", "rs0"))
+}
+
+func TestRunHelloOnlyFallsBackWhenHelloIsMissing(t *testing.T) {
+	fc := &fakeClient{}
+	fc.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).
+		Return(nil, mongo.CommandError{Code: 13, Name: "Unauthorized", Message: "not authorized"})
+	_, err := runHello(t.Context(), fc)
+	require.ErrorContains(t, err, "not authorized")
+	fc.AssertNotCalled(t, "RunCommand", mock.Anything, adminDatabase, bson.M{"isMaster": 1})
+}
+
+// failingStart is a receiver that fails to start.
+type failingStart struct{ component.ShutdownFunc }
+
+func (failingStart) Start(context.Context, component.Host) error { return errors.New("start failed") }
+
+func TestClusterMetricsReceiverClosesTheSeedWhenStartFails(t *testing.T) {
+	seedClient := &fakeClient{}
+	seedClient.On("Disconnect", mock.Anything).Return(nil).Once()
+	setNewClient(t, func(*Config, bool) (client, error) { return seedClient, nil })
+	cfg := createDefaultConfig().(*Config)
+	cfg.ClusterDiscovery.Enabled = true
+	r := &clusterMetricsReceiver{Metrics: failingStart{}, seed: newMongodbScraper(receivertest.NewNopSettings(metadata.Type), cfg)}
+
+	require.ErrorContains(t, r.Start(t.Context(), componenttest.NewNopHost()), "start failed")
+	seedClient.AssertNumberOfCalls(t, "Disconnect", 1)
+	// A Shutdown after the failed start does not disconnect the seed a second time.
+	require.NoError(t, r.Shutdown(t.Context()))
+	seedClient.AssertNumberOfCalls(t, "Disconnect", 1)
+}
+
+func TestClusterDiscoveryMemberScrapersConnectDirectlyToTheMember(t *testing.T) {
+	type connection struct {
+		hosts      []string
+		replicaSet string
+		discovery  bool
+		direct     bool
+	}
+	var connections []connection
+	member := &fakeClient{}
+	member.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).Return(bson.M{"setName": "rs0", "me": "Mongo2:27017"}, nil)
+	member.On("Disconnect", mock.Anything).Return(nil)
+	setNewClient(t, func(cfg *Config, secondary bool) (client, error) {
+		connections = append(connections, connection{cfg.hostlist(), cfg.ReplicaSet, cfg.ClusterDiscovery.Enabled, secondary})
+		return member, nil
+	})
+	cd := newTestClusterDiscovery(t, bson.M{"setName": "rs0", "me": "mongo1:27017", "hosts": bson.A{"mongo1:27017", "Mongo2:27017"}}, nil)
+	cd.cfg.ReplicaSet = "rs0"
+	_, err := cd.discover(t.Context())
+	require.NoError(t, err)
+
+	ms, err := cd.memberScrapers(t.Context(), clusterscraper.Member{ID: "mongo2:27017", Endpoint: "Mongo2:27017"})
+	require.NoError(t, err)
+	require.NoError(t, ms.Scrapers[0].Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, ms.Ready(t.Context()), "the member's own hello names it, in the set discovery found")
+	require.NoError(t, ms.Scrapers[0].Shutdown(t.Context()))
+
+	// One direct connection to the member's endpoint, outside any replica set topology.
+	require.Equal(t, []connection{{hosts: []string{"Mongo2:27017"}, direct: true}}, connections)
 }

@@ -172,6 +172,12 @@ all_set:
   resource_attributes:
     db.system.version:
       enabled: true
+    mongodb.replica_set.id:
+      enabled: true
+    mongodb.replica_set.member.name:
+      enabled: true
+    mongodb.replica_set.name:
+      enabled: true
     server.address:
       enabled: true
     server.port:
@@ -354,6 +360,12 @@ reaggregate_set:
       enabled: true
   resource_attributes:
     db.system.version:
+      enabled: true
+    mongodb.replica_set.id:
+      enabled: true
+    mongodb.replica_set.member.name:
+      enabled: true
+    mongodb.replica_set.name:
       enabled: true
     server.address:
       enabled: true
@@ -538,6 +550,12 @@ none_set:
   resource_attributes:
     db.system.version:
       enabled: false
+    mongodb.replica_set.id:
+      enabled: false
+    mongodb.replica_set.member.name:
+      enabled: false
+    mongodb.replica_set.name:
+      enabled: false
     server.address:
       enabled: false
     server.port:
@@ -553,6 +571,15 @@ override_set:
     db.system.version:
       enabled: true
       override_value: "override-db.system.version"
+    mongodb.replica_set.id:
+      enabled: true
+      override_value: "override-mongodb.replica_set.id"
+    mongodb.replica_set.member.name:
+      enabled: true
+      override_value: "override-mongodb.replica_set.member.name"
+    mongodb.replica_set.name:
+      enabled: true
+      override_value: "override-mongodb.replica_set.name"
     server.address:
       enabled: true
       override_value: "override-server.address"
@@ -571,6 +598,24 @@ override_set:
 filter_set_include:
   resource_attributes:
     db.system.version:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
+      events_include:
+        - regexp: ".*"
+    mongodb.replica_set.id:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
+      events_include:
+        - regexp: ".*"
+    mongodb.replica_set.member.name:
+      enabled: true
+      metrics_include:
+        - regexp: ".*"
+      events_include:
+        - regexp: ".*"
+    mongodb.replica_set.name:
       enabled: true
       metrics_include:
         - regexp: ".*"
@@ -614,6 +659,24 @@ filter_set_exclude:
         - strict: "db.system.version-val"
       events_exclude:
         - strict: "db.system.version-val"
+    mongodb.replica_set.id:
+      enabled: true
+      metrics_exclude:
+        - strict: "mongodb.replica_set.id-val"
+      events_exclude:
+        - strict: "mongodb.replica_set.id-val"
+    mongodb.replica_set.member.name:
+      enabled: true
+      metrics_exclude:
+        - strict: "mongodb.replica_set.member.name-val"
+      events_exclude:
+        - strict: "mongodb.replica_set.member.name-val"
+    mongodb.replica_set.name:
+      enabled: true
+      metrics_exclude:
+        - strict: "mongodb.replica_set.name-val"
+      events_exclude:
+        - strict: "mongodb.replica_set.name-val"
     server.address:
       enabled: true
       metrics_exclude:

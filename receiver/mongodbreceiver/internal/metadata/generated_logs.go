@@ -167,6 +167,24 @@ func NewLogsBuilder(lbc LogsBuilderConfig, settings receiver.Settings) *LogsBuil
 	if lbc.ResourceAttributes.DbSystemVersion.EventsExclude != nil {
 		lb.resourceAttributeExcludeFilter["db.system.version"] = strmatch.New(lbc.ResourceAttributes.DbSystemVersion.EventsExclude)
 	}
+	if lbc.ResourceAttributes.MongodbReplicaSetID.EventsInclude != nil {
+		lb.resourceAttributeIncludeFilter["mongodb.replica_set.id"] = strmatch.New(lbc.ResourceAttributes.MongodbReplicaSetID.EventsInclude)
+	}
+	if lbc.ResourceAttributes.MongodbReplicaSetID.EventsExclude != nil {
+		lb.resourceAttributeExcludeFilter["mongodb.replica_set.id"] = strmatch.New(lbc.ResourceAttributes.MongodbReplicaSetID.EventsExclude)
+	}
+	if lbc.ResourceAttributes.MongodbReplicaSetMemberName.EventsInclude != nil {
+		lb.resourceAttributeIncludeFilter["mongodb.replica_set.member.name"] = strmatch.New(lbc.ResourceAttributes.MongodbReplicaSetMemberName.EventsInclude)
+	}
+	if lbc.ResourceAttributes.MongodbReplicaSetMemberName.EventsExclude != nil {
+		lb.resourceAttributeExcludeFilter["mongodb.replica_set.member.name"] = strmatch.New(lbc.ResourceAttributes.MongodbReplicaSetMemberName.EventsExclude)
+	}
+	if lbc.ResourceAttributes.MongodbReplicaSetName.EventsInclude != nil {
+		lb.resourceAttributeIncludeFilter["mongodb.replica_set.name"] = strmatch.New(lbc.ResourceAttributes.MongodbReplicaSetName.EventsInclude)
+	}
+	if lbc.ResourceAttributes.MongodbReplicaSetName.EventsExclude != nil {
+		lb.resourceAttributeExcludeFilter["mongodb.replica_set.name"] = strmatch.New(lbc.ResourceAttributes.MongodbReplicaSetName.EventsExclude)
+	}
 	if lbc.ResourceAttributes.ServerAddress.EventsInclude != nil {
 		lb.resourceAttributeIncludeFilter["server.address"] = strmatch.New(lbc.ResourceAttributes.ServerAddress.EventsInclude)
 	}

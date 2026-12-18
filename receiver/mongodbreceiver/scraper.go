@@ -122,6 +122,11 @@ type mongodbScraper struct {
 
 	// disconnectTimeout bounds shutdown (see defaultDisconnectTimeout).
 	disconnectTimeout time.Duration
+
+	// replicaSetID caches the ID reported in the mongodb.replica_set.id resource attribute.
+	replicaSetID replicaSetIDCache
+	// refusingReads records that the last scrape found a replica set member that refuses reads.
+	refusingReads bool
 }
 
 func newMongodbScraper(settings receiver.Settings, config *Config) *mongodbScraper {
@@ -306,7 +311,7 @@ func (s *mongodbScraper) scrapeLogs(ctx context.Context) (plog.Logs, error) {
 		snapshots[i] = fetchCurrentOp(ctx, m.client)
 	})
 	for i, m := range s.members {
-		s.recordMemberHealth(m, s.emitCurrentOp(snapshots[i], now))
+		s.recordMemberHealth(m, s.emitCurrentOp(ctx, m.client, snapshots[i], now))
 	}
 
 	return s.lb.Emit(), nil
@@ -347,14 +352,15 @@ func (s *mongodbScraper) scrapeLogsFromClient(ctx context.Context, c client, now
 		s.logger.Error("Failed to get current operations", zap.Error(snap.opErr))
 		return
 	}
-	if err := s.emitCurrentOp(snap, now); err != nil {
+	if err := s.emitCurrentOp(ctx, c, snap, now); err != nil {
 		s.logger.Debug("Failed to extract server address and port for logs", zap.Error(err))
 	}
 }
 
-// emitCurrentOp turns a snapshot into query sample log records. It returns the snapshot's error, or
-// the error resolving the node's address, without logging it; callers decide how to report it.
-func (s *mongodbScraper) emitCurrentOp(snap currentOpSnapshot, now pcommon.Timestamp) error {
+// emitCurrentOp turns a snapshot read through c into query sample log records. It returns the
+// snapshot's error, or the error resolving the node's address, without logging it; callers decide
+// how to report it.
+func (s *mongodbScraper) emitCurrentOp(ctx context.Context, c client, snap currentOpSnapshot, now pcommon.Timestamp) error {
 	if snap.statusErr != nil {
 		return fmt.Errorf("failed to get server status: %w", snap.statusErr)
 	}
@@ -369,8 +375,9 @@ func (s *mongodbScraper) emitCurrentOp(snap currentOpSnapshot, now pcommon.Times
 
 	s.processCurrentOp(snap.operations, now)
 
+	rs := s.replicaSetIdentity(ctx, c, snap.serverStatus, s.config.LogsBuilderConfig.ResourceAttributes.MongodbReplicaSetID.Enabled)
 	rb := s.lb.NewResourceBuilder()
-	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion)
+	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion, rs)
 	s.lb.EmitForResource(metadata.WithLogsResource(rb.Emit()))
 	return nil
 }
@@ -736,7 +743,7 @@ func clientAddressAndPort(clientAddr string) (string, int64) {
 	return host, parsedPort
 }
 
-func setResourceAttributes(rb *metadata.ResourceBuilder, serverAddress string, serverPort int64, mongoVersion *version.Version) {
+func setResourceAttributes(rb *metadata.ResourceBuilder, serverAddress string, serverPort int64, mongoVersion *version.Version, rs replicaSetIdentity) {
 	rb.SetServerAddress(serverAddress)
 	rb.SetServerPort(serverPort)
 	rb.SetServiceInstanceID(generateInstanceID(serverAddress, serverPort))
@@ -745,15 +752,19 @@ func setResourceAttributes(rb *metadata.ResourceBuilder, serverAddress string, s
 	if mongoVersion != nil && !mongoVersion.Equal(unknownVersion()) {
 		rb.SetDbSystemVersion(mongoVersion.String())
 	}
+	// A server that is not in a replica set reports none of these, rather than empty values.
+	if rs.name != "" {
+		rb.SetMongodbReplicaSetName(rs.name)
+	}
+	if rs.id != "" {
+		rb.SetMongodbReplicaSetID(rs.id)
+	}
+	if rs.member != "" {
+		rb.SetMongodbReplicaSetMemberName(rs.member)
+	}
 }
 
 func (s *mongodbScraper) collectMetrics(ctx context.Context, errs *scrapererror.ScrapeErrors) {
-	dbNames, err := s.client.ListDatabaseNames(ctx, bson.D{})
-	if err != nil {
-		errs.AddPartial(1, fmt.Errorf("failed to fetch database names: %w", err))
-		return
-	}
-
 	serverStatus, sErr := s.client.ServerStatus(ctx, "admin")
 	if sErr != nil {
 		errs.Add(fmt.Errorf("failed to fetch server status: %w", sErr))
@@ -765,9 +776,32 @@ func (s *mongodbScraper) collectMetrics(ctx context.Context, errs *scrapererror.
 		return
 	}
 
+	// The replica set ID, when it is not cached yet, is read now rather than after the databases,
+	// while the scrape still has all of its time.
+	rs := s.replicaSetIdentity(ctx, s.client, serverStatus, s.config.MetricsBuilderConfig.ResourceAttributes.MongodbReplicaSetID.Enabled)
+
+	// A replica set member that is neither primary nor secondary, for example in RECOVERING,
+	// STARTUP2 or ROLLBACK state, refuses reads, so its databases cannot be listed. Its server
+	// and replica set metrics are still collected, so it reports its state rather than nothing
+	// while it cannot serve reads. Asking it for its databases would also make the driver stop
+	// using the connection until it checked the member again.
+	var dbNames []string
+	refusing := refusesReads(serverStatus)
+	s.recordReadability(refusing)
+	if !refusing {
+		var err error
+		dbNames, err = s.client.ListDatabaseNames(ctx, bson.D{})
+		if err != nil {
+			errs.AddPartial(1, fmt.Errorf("failed to fetch database names: %w", err))
+			return
+		}
+	}
+
 	now := pcommon.NewTimestampFromTime(time.Now())
 
-	s.mb.RecordMongodbDatabaseCountDataPoint(now, int64(len(dbNames)))
+	if !refusing {
+		s.mb.RecordMongodbDatabaseCountDataPoint(now, int64(len(dbNames)))
+	}
 	s.recordAdminStats(now, serverStatus, errs)
 	s.collectTopStats(ctx, now, errs)
 	s.collectReplicaSetMetrics(ctx, now, errs)
@@ -788,7 +822,7 @@ func (s *mongodbScraper) collectMetrics(ctx context.Context, errs *scrapererror.
 
 	// Emit single resource for the server
 	rb := s.mb.NewResourceBuilder()
-	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion)
+	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion, rs)
 	s.mb.EmitForResource(metadata.WithResource(rb.Emit()))
 }
 
@@ -848,6 +882,38 @@ func isReplicationUnavailable(err error) bool {
 		return false
 	}
 	return slices.ContainsFunc(replicationUnavailableCodes, srvErr.HasErrorCode)
+}
+
+// refusesReads reports whether the server that serverStatus describes is a replica set member that
+// is neither primary nor secondary, so it refuses reads. A server that is not in a replica set, or
+// that does not report its role, is taken to serve reads. MongoDB 4.4 reports a primary as ismaster.
+func refusesReads(serverStatus bson.M) bool {
+	repl, ok := lookup(serverStatus, "repl")
+	if !ok {
+		return false
+	}
+	primaryValue, hasPrimary := lookup(repl, "isWritablePrimary")
+	if !hasPrimary {
+		primaryValue = getValue[any](repl, "ismaster")
+	}
+	primary, primaryKnown := primaryValue.(bool)
+	secondary, secondaryKnown := getValue[any](repl, "secondary").(bool)
+	return primaryKnown && secondaryKnown && !primary && !secondary
+}
+
+// recordReadability logs when the server starts or stops refusing reads, rather than at every
+// scrape: the state can last hours, for example during an initial sync.
+func (s *mongodbScraper) recordReadability(refusing bool) {
+	if refusing == s.refusingReads {
+		return
+	}
+	s.refusingReads = refusing
+	if refusing {
+		s.logger.Info("The replica set member refuses reads in its current state, so its database metrics " +
+			"are not collected until it is primary or secondary again")
+		return
+	}
+	s.logger.Info("The replica set member serves reads again, so its database metrics are collected")
 }
 
 // reportReplicationError records err as a partial scrape failure, unless it only means the
@@ -1203,12 +1269,33 @@ type replicaSet struct {
 	mongos bool
 }
 
+// commandNotFoundCode is the server error code for a command the server does not have.
+const commandNotFoundCode = 59
+
+// runHello runs hello on the client's server, or isMaster on a server too old to have hello. Both
+// report the replica set with the same fields.
+func runHello(ctx context.Context, c client) (bson.M, error) {
+	result, err := c.RunCommand(ctx, adminDatabase, bson.M{"hello": 1})
+	var srvErr mongo.ServerError
+	if errors.As(err, &srvErr) && srvErr.HasErrorCode(commandNotFoundCode) {
+		result, err = c.RunCommand(ctx, adminDatabase, bson.M{"isMaster": 1})
+		if err != nil {
+			return nil, fmt.Errorf("failed to run isMaster, as the server has no hello: %w", err)
+		}
+		return result, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to run hello: %w", err)
+	}
+	return result, nil
+}
+
 // findReplicaSet reads the replica set of the client's server and its members with hello; see
 // findMemberHosts.
 func (s *mongodbScraper) findReplicaSet(ctx context.Context) (replicaSet, error) {
-	result, err := s.client.RunCommand(ctx, adminDatabase, bson.M{"hello": 1})
+	result, err := runHello(ctx, s.client)
 	if err != nil {
-		return replicaSet{}, fmt.Errorf("failed to run hello: %w", err)
+		return replicaSet{}, err
 	}
 	setName, _ := result["setName"].(string)
 	if setName == "" {

@@ -281,7 +281,10 @@ func TestScraperScrape(t *testing.T) {
 				fc := &fakeClient{}
 				mongo40, err := version.NewVersion("4.0")
 				require.NoError(t, err)
+				adminStatus, err := loadAdminStatusAsMap()
+				require.NoError(t, err)
 				fc.On("GetVersion", mock.Anything).Return(mongo40, nil)
+				fc.On("ServerStatus", mock.Anything, "admin").Return(adminStatus, nil)
 				fc.On("ListDatabaseNames", mock.Anything, mock.Anything, mock.Anything).Return([]string{}, errors.New("some database names error"))
 				return fc
 			},
@@ -1074,6 +1077,26 @@ func TestFindMemberHosts(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestFindMemberHostsWithoutHello covers MongoDB 4.4.0 and 4.4.1, which have no hello command:
+// members are found with isMaster instead.
+func TestFindMemberHostsWithoutHello(t *testing.T) {
+	fc := &fakeClient{}
+	fc.On("RunCommand", mock.Anything, "admin", bson.M{"hello": 1}).
+		Return(nil, mongo.CommandError{Code: 59, Name: "CommandNotFound", Message: "no such command: 'hello'"})
+	fc.On("RunCommand", mock.Anything, "admin", bson.M{"isMaster": 1}).
+		Return(bson.M{"setName": "rs0", "me": "a:1", "hosts": bson.A{"a:1", "b:1"}}, nil).Once()
+	scraper := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), createDefaultConfig().(*Config))
+	scraper.client = fc
+
+	hosts, err := scraper.findMemberHosts(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []string{"a:1", "b:1"}, hosts)
+
+	fc.On("RunCommand", mock.Anything, "admin", bson.M{"isMaster": 1}).Return(nil, errors.New("connection reset"))
+	_, err = scraper.findMemberHosts(t.Context())
+	require.ErrorContains(t, err, "failed to run isMaster, as the server has no hello: connection reset")
 }
 
 func TestStartDiscoversMembers(t *testing.T) {
@@ -1978,7 +2001,7 @@ func TestResourceAttributeDbSystemVersion(t *testing.T) {
 	mongo50, err := version.NewVersion("5.0.0")
 	require.NoError(t, err)
 
-	setResourceAttributes(rb, "localhost", 27017, mongo50)
+	setResourceAttributes(rb, "localhost", 27017, mongo50, replicaSetIdentity{})
 	res := rb.Emit()
 
 	dbSystemVersion, ok := res.Attributes().Get("db.system.version")
@@ -1990,7 +2013,7 @@ func TestResourceAttributeDbSystemVersion(t *testing.T) {
 	cfg2.DbSystemVersion.Enabled = false
 	rb2 := metadata.NewResourceBuilder(cfg2)
 
-	setResourceAttributes(rb2, "localhost", 27017, mongo50)
+	setResourceAttributes(rb2, "localhost", 27017, mongo50, replicaSetIdentity{})
 	res2 := rb2.Emit()
 
 	_, ok = res2.Attributes().Get("db.system.version")
@@ -2001,7 +2024,7 @@ func TestResourceAttributeDbSystemVersion(t *testing.T) {
 	cfg3.DbSystemVersion.Enabled = true
 	rb3 := metadata.NewResourceBuilder(cfg3)
 
-	setResourceAttributes(rb3, "localhost", 27017, nil)
+	setResourceAttributes(rb3, "localhost", 27017, nil, replicaSetIdentity{})
 	res3 := rb3.Emit()
 
 	_, ok = res3.Attributes().Get("db.system.version")

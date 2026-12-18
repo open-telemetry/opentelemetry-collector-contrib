@@ -2581,6 +2581,111 @@ func (rac *DbSystemVersionResourceAttributeConfig) Unmarshal(parser *confmap.Con
 	return nil
 }
 
+// MongodbReplicaSetIDResourceAttributeConfig provides config for the mongodb.replica_set.id resource attribute.
+type MongodbReplicaSetIDResourceAttributeConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+	// OverrideValue allows users to override the value of this resource attribute.
+	OverrideValue *string `mapstructure:"override_value"`
+	// Experimental: MetricsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
+	// Experimental: MetricsExclude defines a list of filters for attribute values.
+	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
+	// MetricsInclude has higher priority than MetricsExclude.
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
+	// Experimental: EventsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only events with matching resource attribute values will be emitted.
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
+	// Experimental: EventsExclude defines a list of filters for attribute values.
+	// If the list is not empty, events with matching resource attribute values will not be emitted.
+	// EventsInclude has higher priority than EventsExclude.
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
+
+	enabledSetByUser bool
+}
+
+func (rac *MongodbReplicaSetIDResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+	err := parser.Unmarshal(rac)
+	if err != nil {
+		return err
+	}
+	rac.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MongodbReplicaSetMemberNameResourceAttributeConfig provides config for the mongodb.replica_set.member.name resource attribute.
+type MongodbReplicaSetMemberNameResourceAttributeConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+	// OverrideValue allows users to override the value of this resource attribute.
+	OverrideValue *string `mapstructure:"override_value"`
+	// Experimental: MetricsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
+	// Experimental: MetricsExclude defines a list of filters for attribute values.
+	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
+	// MetricsInclude has higher priority than MetricsExclude.
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
+	// Experimental: EventsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only events with matching resource attribute values will be emitted.
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
+	// Experimental: EventsExclude defines a list of filters for attribute values.
+	// If the list is not empty, events with matching resource attribute values will not be emitted.
+	// EventsInclude has higher priority than EventsExclude.
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
+
+	enabledSetByUser bool
+}
+
+func (rac *MongodbReplicaSetMemberNameResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+	err := parser.Unmarshal(rac)
+	if err != nil {
+		return err
+	}
+	rac.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+// MongodbReplicaSetNameResourceAttributeConfig provides config for the mongodb.replica_set.name resource attribute.
+type MongodbReplicaSetNameResourceAttributeConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+	// OverrideValue allows users to override the value of this resource attribute.
+	OverrideValue *string `mapstructure:"override_value"`
+	// Experimental: MetricsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
+	// Experimental: MetricsExclude defines a list of filters for attribute values.
+	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
+	// MetricsInclude has higher priority than MetricsExclude.
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
+	// Experimental: EventsInclude defines a list of filters for attribute values.
+	// If the list is not empty, only events with matching resource attribute values will be emitted.
+	EventsInclude []strmatch.Config `mapstructure:"events_include"`
+	// Experimental: EventsExclude defines a list of filters for attribute values.
+	// If the list is not empty, events with matching resource attribute values will not be emitted.
+	// EventsInclude has higher priority than EventsExclude.
+	EventsExclude []strmatch.Config `mapstructure:"events_exclude"`
+
+	enabledSetByUser bool
+}
+
+func (rac *MongodbReplicaSetNameResourceAttributeConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+	err := parser.Unmarshal(rac)
+	if err != nil {
+		return err
+	}
+	rac.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // ServerAddressResourceAttributeConfig provides config for the server.address resource attribute.
 type ServerAddressResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
@@ -2758,17 +2863,29 @@ func (rac *ServiceNamespaceResourceAttributeConfig) Unmarshal(parser *confmap.Co
 
 // ResourceAttributesConfig provides config for mongodb resource attributes.
 type ResourceAttributesConfig struct {
-	DbSystemVersion   DbSystemVersionResourceAttributeConfig   `mapstructure:"db.system.version"`
-	ServerAddress     ServerAddressResourceAttributeConfig     `mapstructure:"server.address"`
-	ServerPort        ServerPortResourceAttributeConfig        `mapstructure:"server.port"`
-	ServiceInstanceID ServiceInstanceIDResourceAttributeConfig `mapstructure:"service.instance.id"`
-	ServiceName       ServiceNameResourceAttributeConfig       `mapstructure:"service.name"`
-	ServiceNamespace  ServiceNamespaceResourceAttributeConfig  `mapstructure:"service.namespace"`
+	DbSystemVersion             DbSystemVersionResourceAttributeConfig             `mapstructure:"db.system.version"`
+	MongodbReplicaSetID         MongodbReplicaSetIDResourceAttributeConfig         `mapstructure:"mongodb.replica_set.id"`
+	MongodbReplicaSetMemberName MongodbReplicaSetMemberNameResourceAttributeConfig `mapstructure:"mongodb.replica_set.member.name"`
+	MongodbReplicaSetName       MongodbReplicaSetNameResourceAttributeConfig       `mapstructure:"mongodb.replica_set.name"`
+	ServerAddress               ServerAddressResourceAttributeConfig               `mapstructure:"server.address"`
+	ServerPort                  ServerPortResourceAttributeConfig                  `mapstructure:"server.port"`
+	ServiceInstanceID           ServiceInstanceIDResourceAttributeConfig           `mapstructure:"service.instance.id"`
+	ServiceName                 ServiceNameResourceAttributeConfig                 `mapstructure:"service.name"`
+	ServiceNamespace            ServiceNamespaceResourceAttributeConfig            `mapstructure:"service.namespace"`
 }
 
 func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 	return ResourceAttributesConfig{
 		DbSystemVersion: DbSystemVersionResourceAttributeConfig{
+			Enabled: false,
+		},
+		MongodbReplicaSetID: MongodbReplicaSetIDResourceAttributeConfig{
+			Enabled: false,
+		},
+		MongodbReplicaSetMemberName: MongodbReplicaSetMemberNameResourceAttributeConfig{
+			Enabled: false,
+		},
+		MongodbReplicaSetName: MongodbReplicaSetNameResourceAttributeConfig{
 			Enabled: false,
 		},
 		ServerAddress: ServerAddressResourceAttributeConfig{
@@ -2795,6 +2912,15 @@ func DefaultResourceAttributesConfig() ResourceAttributesConfig {
 func (rac *ResourceAttributesConfig) applyOverrideValues(res pcommon.Resource) {
 	if rac.DbSystemVersion.Enabled && rac.DbSystemVersion.OverrideValue != nil {
 		res.Attributes().PutStr("db.system.version", *rac.DbSystemVersion.OverrideValue)
+	}
+	if rac.MongodbReplicaSetID.Enabled && rac.MongodbReplicaSetID.OverrideValue != nil {
+		res.Attributes().PutStr("mongodb.replica_set.id", *rac.MongodbReplicaSetID.OverrideValue)
+	}
+	if rac.MongodbReplicaSetMemberName.Enabled && rac.MongodbReplicaSetMemberName.OverrideValue != nil {
+		res.Attributes().PutStr("mongodb.replica_set.member.name", *rac.MongodbReplicaSetMemberName.OverrideValue)
+	}
+	if rac.MongodbReplicaSetName.Enabled && rac.MongodbReplicaSetName.OverrideValue != nil {
+		res.Attributes().PutStr("mongodb.replica_set.name", *rac.MongodbReplicaSetName.OverrideValue)
 	}
 	if rac.ServerAddress.Enabled && rac.ServerAddress.OverrideValue != nil {
 		res.Attributes().PutStr("server.address", *rac.ServerAddress.OverrideValue)
