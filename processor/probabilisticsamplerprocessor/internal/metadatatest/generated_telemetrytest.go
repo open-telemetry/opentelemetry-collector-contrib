@@ -25,7 +25,7 @@ func AssertEqualProcessorProbabilisticSamplerCountLogsSampled(t *testing.T, tt *
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_probabilistic_sampler_count_logs_sampled",
 		Description: "Count of logs that were sampled or not [Development]",
-		Unit:        "1",
+		Unit:        "{log}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -41,7 +41,7 @@ func AssertEqualProcessorProbabilisticSamplerCountSpansProcessed(t *testing.T, t
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_probabilistic_sampler_count_spans_processed",
 		Description: "Count of spans that were sampled or not [Development]",
-		Unit:        "1",
+		Unit:        "{span}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
@@ -57,7 +57,7 @@ func AssertEqualProcessorProbabilisticSamplerCountTracesSampled(t *testing.T, tt
 	want := metricdata.Metrics{
 		Name:        "otelcol_processor_probabilistic_sampler_count_traces_sampled",
 		Description: "[DEPRECATED] Count of spans that were sampled or not [Deprecated]",
-		Unit:        "1",
+		Unit:        "{span}",
 		Data: metricdata.Sum[int64]{
 			Temporality: metricdata.CumulativeTemporality,
 			IsMonotonic: true,
