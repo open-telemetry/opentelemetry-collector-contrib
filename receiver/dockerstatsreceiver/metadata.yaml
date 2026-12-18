@@ -234,7 +234,7 @@ metrics:
     enabled: false
     stability: development
     description: "CPU shares set for the container."
-    unit: "1"
+    unit: "{share}"
     gauge:
       value_type: int
   container.cpu.throttling_data.periods:
