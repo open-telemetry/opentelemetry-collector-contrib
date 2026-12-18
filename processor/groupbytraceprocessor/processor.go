@@ -267,7 +267,7 @@ func (sp *groupByTraceProcessor) onTraceExpired(traceID pcommon.TraceID, worker 
 	sp.logger.Debug("marking the trace as released", zap.Stringer("traceID", traceID))
 	go func() {
 		if err := sp.markAsReleased(traceID, worker.fire); err != nil {
-			sp.logger.Error("failed to mark the trace as released", zap.Error(err))
+			sp.logger.Warn("failed to mark the trace as released", zap.Error(err))
 		}
 	}()
 
