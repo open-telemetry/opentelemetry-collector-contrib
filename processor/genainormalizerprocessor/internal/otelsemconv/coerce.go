@@ -49,19 +49,21 @@ func coerceInt(src, dst pcommon.Value) bool {
 		// Lossless only for integral-valued doubles.
 		f := src.Double()
 		i := int64(f)
-		if float64(i) == f {
-			dst.SetInt(i)
-			return true
+		if float64(i) != f {
+			return false
 		}
+		dst.SetInt(i)
+		return true
 	case pcommon.ValueTypeStr:
-		if i, err := strconv.ParseInt(src.Str(), 10, 64); err == nil {
-			dst.SetInt(i)
-			return true
+		i, err := strconv.ParseInt(src.Str(), 10, 64)
+		if err != nil {
+			return false
 		}
+		dst.SetInt(i)
+		return true
 	default:
 		return false
 	}
-	return false
 }
 
 func coerceFloat64(src, dst pcommon.Value) bool {
@@ -73,14 +75,15 @@ func coerceFloat64(src, dst pcommon.Value) bool {
 		dst.SetDouble(float64(src.Int()))
 		return true
 	case pcommon.ValueTypeStr:
-		if f, err := strconv.ParseFloat(src.Str(), 64); err == nil {
-			dst.SetDouble(f)
-			return true
+		f, err := strconv.ParseFloat(src.Str(), 64)
+		if err != nil {
+			return false
 		}
+		dst.SetDouble(f)
+		return true
 	default:
 		return false
 	}
-	return false
 }
 
 func coerceString(src, dst pcommon.Value) bool {
@@ -123,12 +126,13 @@ func coerceBool(src, dst pcommon.Value) bool {
 		dst.SetBool(src.Bool())
 		return true
 	case pcommon.ValueTypeStr:
-		if b, err := strconv.ParseBool(src.Str()); err == nil {
-			dst.SetBool(b)
-			return true
+		b, err := strconv.ParseBool(src.Str())
+		if err != nil {
+			return false
 		}
+		dst.SetBool(b)
+		return true
 	default:
 		return false
 	}
-	return false
 }
