@@ -21,6 +21,11 @@ type: object
 properties:
   discovery:
     $ref: discovery_config
+  remove_storage_on_endpoint_removal:
+    description: RemoveStorageOnEndpointRemoval removes the storage data of a receiver
+      when its endpoint is removed, for example when its pod is deleted. The storage
+      must be able to list its keys.
+    type: boolean
   resource_attributes:
     description: ResourceAttributes is a map of default resource attributes to add
       to each resource object received by this receiver from dynamically created receivers.
