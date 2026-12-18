@@ -337,9 +337,6 @@ linters:
         path: ^processor/awsecsattributesprocessor/
       - linters:
           - errcheck
-        path: ^processor/groupbytraceprocessor/
-      - linters:
-          - errcheck
         path: ^processor/isolationforestprocessor/
       - linters:
           - errcheck
@@ -865,9 +862,6 @@ linters:
         path: ^processor/metricstransformprocessor/
       - linters:
           - exhaustive
-        path: ^processor/partitioningprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/probabilisticsamplerprocessor/
       - linters:
           - exhaustive
@@ -928,9 +922,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/elasticsearchexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/fileexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/influxdbexporter/
