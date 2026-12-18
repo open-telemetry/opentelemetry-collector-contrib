@@ -5,6 +5,7 @@ package sqlserverreceiver // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -14,6 +15,12 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/config/configdbauth"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/sqlserverreceiver/internal/metadata"
 )
+
+// maxDatabaseFilterNames bounds the names databases and exclude_databases hold
+// together. A filtered query binds one parameter per name plus up to two of its
+// own, and SQL Server rejects a request with more than 2100 parameters, counting
+// the ones sp_executesql takes itself; 2000 leaves a margin below that.
+const maxDatabaseFilterNames = 2000
 
 type QuerySample struct {
 	MaxRowsPerQuery uint64 `mapstructure:"max_rows_per_query"`
@@ -169,6 +176,10 @@ func (cfg *Config) Validate() error {
 
 	if slices.Contains(cfg.ExcludeDatabases, "") {
 		return errors.New("`exclude_databases` must not contain an empty name")
+	}
+
+	if len(cfg.Databases)+len(cfg.ExcludeDatabases) > maxDatabaseFilterNames {
+		return fmt.Errorf("`databases` and `exclude_databases` must not list more than %d names together", maxDatabaseFilterNames)
 	}
 
 	cfg.isDirectDBConnectionEnabled, err = directDBConnectionEnabled(cfg)
