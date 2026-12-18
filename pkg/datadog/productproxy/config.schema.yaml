@@ -1,0 +1,40 @@
+$defs:
+  config:
+    description: Config selects the Datadog SDK products whose payloads the SDK listener
+      forwards. Every product is disabled by default.
+    type: object
+    properties:
+      application_key:
+        description: ApplicationKey is sent only to LLM Observability evaluation endpoints.
+        $ref: go.opentelemetry.io/collector/config/configopaque.string
+      ci_visibility:
+        $ref: product_config
+      continuous_profiling:
+        $ref: product_config
+      data_jobs_monitoring:
+        $ref: product_config
+      data_streams_monitoring:
+        $ref: product_config
+      default_env:
+        description: DefaultEnv is reported to Datadog for payloads without an env
+          tag.
+        type: string
+      live_debugging:
+        $ref: product_config
+      llm_observability:
+        $ref: product_config
+      request_timeout:
+        description: RequestTimeout bounds each forwarded request. Defaults to 30s.
+        type: string
+        format: duration
+      tags:
+        description: Tags are added to every forwarded payload, for example "env:prod".
+        type: array
+        items:
+          type: string
+  product_config:
+    description: ProductConfig enables forwarding for one Datadog product.
+    type: object
+    properties:
+      enabled:
+        type: boolean
