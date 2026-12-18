@@ -982,6 +982,106 @@ func TestMergeBuckets(t *testing.T) {
 	}
 }
 
+func TestAccumulateExponentialHistogramValuesBucketLimit(t *testing.T) {
+	t.Parallel()
+	start := time.Unix(1, 0)
+	point := func(ts time.Time, scale, posOffset int32, pos []uint64, negOffset int32, neg []uint64) pmetric.ExponentialHistogramDataPoint {
+		dp := pmetric.NewExponentialHistogramDataPoint()
+		dp.SetStartTimestamp(pcommon.NewTimestampFromTime(ts.Add(-time.Second)))
+		dp.SetTimestamp(pcommon.NewTimestampFromTime(ts))
+		dp.SetScale(scale)
+		dp.Positive().SetOffset(posOffset)
+		dp.Positive().BucketCounts().FromRaw(pos)
+		dp.Negative().SetOffset(negOffset)
+		dp.Negative().BucketCounts().FromRaw(neg)
+		for _, counts := range [][]uint64{pos, neg} {
+			for _, c := range counts {
+				dp.SetCount(dp.Count() + c)
+			}
+		}
+		return dp
+	}
+	ones := func(n int) []uint64 {
+		counts := make([]uint64, n)
+		for i := range counts {
+			counts[i] = 1
+		}
+		return counts
+	}
+	total := func(buckets pmetric.ExponentialHistogramDataPointBuckets) (n uint64) {
+		for _, c := range buckets.BucketCounts().All() {
+			n += c
+		}
+		return n
+	}
+
+	for _, tt := range []struct {
+		name          string
+		prev, current pmetric.ExponentialHistogramDataPoint
+		wantScale     int32
+		wantPosOffset int32
+		wantPosLen    int
+		wantNegOffset int32
+		wantNegLen    int
+	}{
+		{
+			name:      "range fits at the lower input scale",
+			prev:      point(start, 3, -5, []uint64{1, 2}, 0, nil),
+			current:   point(start.Add(time.Second), 3, 150, []uint64{3}, 0, nil),
+			wantScale: 3, wantPosOffset: -5, wantPosLen: 156,
+		},
+		{
+			name:      "positive buckets far apart",
+			prev:      point(start, 20, 0, []uint64{1}, 0, nil),
+			current:   point(start.Add(time.Second), 20, 10449882, []uint64{2}, 0, nil),
+			wantScale: 4, wantPosOffset: 0, wantPosLen: 160,
+		},
+		{
+			name:      "negative buckets far apart at different scales",
+			prev:      point(start, 20, 0, nil, -10449883, []uint64{1}),
+			current:   point(start.Add(time.Second), 12, 0, nil, 40000, []uint64{2}),
+			wantScale: 3, wantNegOffset: -80, wantNegLen: 159,
+		},
+		{
+			name:      "input wider than the default limit keeps its resolution",
+			prev:      point(start, 3, 0, ones(1000), 0, nil),
+			current:   point(start.Add(time.Second), 3, 999, []uint64{1}, 0, nil),
+			wantScale: 3, wantPosOffset: 0, wantPosLen: 1000,
+		},
+		{
+			name:      "input wider than the default limit is downscaled when the range grows",
+			prev:      point(start, 3, 0, ones(1000), 0, nil),
+			current:   point(start.Add(time.Second), 3, 1000, []uint64{1}, 0, nil),
+			wantScale: 2, wantPosOffset: 0, wantPosLen: 501,
+		},
+		{
+			name:      "no scale is low enough, the newer point is kept",
+			prev:      point(start, math.MinInt32, math.MinInt32, []uint64{1}, 0, nil),
+			current:   point(start.Add(time.Second), math.MinInt32, math.MaxInt32, []uint64{2}, 0, nil),
+			wantScale: math.MinInt32, wantPosOffset: math.MaxInt32, wantPosLen: 1,
+		},
+		{
+			name:      "side past the largest index would be downscaled, the newer point is kept",
+			prev:      point(start, 0, math.MaxInt32, ones(100), 0, []uint64{1}),
+			current:   point(start.Add(time.Second), 0, 0, nil, 10000, []uint64{1}),
+			wantScale: 0, wantNegOffset: 10000, wantNegLen: 1,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dest := pmetric.NewExponentialHistogramDataPoint()
+			accumulateExponentialHistogramValues(tt.prev, tt.current, dest)
+
+			require.Equal(t, tt.wantScale, dest.Scale())
+			require.Equal(t, tt.wantPosOffset, dest.Positive().Offset())
+			require.Equal(t, tt.wantPosLen, dest.Positive().BucketCounts().Len())
+			require.Equal(t, tt.wantNegOffset, dest.Negative().Offset())
+			require.Equal(t, tt.wantNegLen, dest.Negative().BucketCounts().Len())
+			require.Equal(t, dest.Count(), dest.ZeroCount()+total(dest.Positive())+total(dest.Negative()))
+		})
+	}
+}
+
 func TestAccumulateExponentialHistogramZeroThresholds(t *testing.T) {
 	appendDeltaNativeWithZeroThreshold := func(startTs, ts time.Time, scale, posOff int32, pos []uint64, negOff int32, neg []uint64,
 		zeroCount, count uint64, sum, zeroThreshold float64, metrics pmetric.MetricSlice,
