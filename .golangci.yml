@@ -865,9 +865,6 @@ linters:
         path: ^processor/metricstarttimeprocessor/
       - linters:
           - exhaustive
-        path: ^processor/metricstransformprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/partitioningprocessor/
       - linters:
           - exhaustive
