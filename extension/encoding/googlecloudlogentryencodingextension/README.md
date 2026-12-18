@@ -378,11 +378,11 @@ Application Load Balancer logs (both [Global External](https://docs.cloud.google
 | `cacheId` | `gcp.load_balancing.cache.id` |
 | `cacheDecision` | `gcp.load_balancing.cache.decision` |
 | `backendNetworkName` | `gcp.load_balancing.backend_network_name` |
-| `authPolicyInfo.result` | `gcp.load_balancing.auth_policy_info.result` |
-| `authPolicyInfo.policies` | `gcp.load_balancing.auth_policy_info.policies` |
-| `authPolicyInfo.policies.name` | `gcp.load_balancing.auth_policy_info.policies.name` |
-| `authPolicyInfo.policies.result` | `gcp.load_balancing.auth_policy_info.policies.result` |
-| `authPolicyInfo.policies.details` | `gcp.load_balancing.auth_policy_info.policies.details` |
+| `authzPolicyInfo.result` | `gcp.load_balancing.authz_policy_info.result` |
+| `authzPolicyInfo.policies` | `gcp.load_balancing.authz_policy_info.policies` |
+| `authzPolicyInfo.policies.name` | `gcp.load_balancing.authz_policy_info.policies.name` |
+| `authzPolicyInfo.policies.result` | `gcp.load_balancing.authz_policy_info.policies.result` |
+| `authzPolicyInfo.policies.details` | `gcp.load_balancing.authz_policy_info.policies.details` |
 | `tls.earlyDataRequest` | `tls.early_data_request` |
 | `tls.protocol` | `tls.protocol.name` |
 | `tls.cipher` | `tls.cipher` |

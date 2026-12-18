@@ -68,6 +68,24 @@ resourceLogs:
                       - key: tls.cipher
                         value:
                           stringValue: TLS_CHACHA20_POLY1305_SHA256
+              - key: gcp.load_balancing.authz_policy_info.result
+                value:
+                  stringValue: DENIED
+              - key: gcp.load_balancing.authz_policy_info.policies
+                value:
+                  arrayValue:
+                    values:
+                      - kvlistValue:
+                          values:
+                            - key: name
+                              value:
+                                stringValue: projects/8560181848/locations/europe-southwest1/authzPolicies/gcp-fixture-authz-policy
+                            - key: result
+                              value:
+                                stringValue: DENIED
+                            - key: details
+                              value:
+                                stringValue: denied_by_authz_extension
               - key: http.request.method
                 value:
                   stringValue: GET

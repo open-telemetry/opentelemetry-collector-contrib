@@ -102,10 +102,10 @@ func TestHandleRequestMetadata(t *testing.T) {
 	}
 }
 
-func TestHandleAuthPolicyInfo(t *testing.T) {
+func TestHandleAuthzPolicyInfo(t *testing.T) {
 	tests := []struct {
 		name     string
-		info     *authPolicyInfo
+		info     *authzPolicyInfo
 		expected map[string]any
 	}{
 		{
@@ -115,17 +115,17 @@ func TestHandleAuthPolicyInfo(t *testing.T) {
 		},
 		{
 			name: "auth policy with result only",
-			info: &authPolicyInfo{
+			info: &authzPolicyInfo{
 				OverallResult: "ALLOW",
 				Policies:      []policyInfo{},
 			},
 			expected: map[string]any{
-				gcpLoadBalancingAuthPolicyInfoResult: "ALLOW",
+				gcpLoadBalancingAuthzPolicyInfoResult: "ALLOW",
 			},
 		},
 		{
 			name: "auth policy with single policy",
-			info: &authPolicyInfo{
+			info: &authzPolicyInfo{
 				OverallResult: "DENY",
 				Policies: []policyInfo{
 					{
@@ -136,19 +136,19 @@ func TestHandleAuthPolicyInfo(t *testing.T) {
 				},
 			},
 			expected: map[string]any{
-				gcpLoadBalancingAuthPolicyInfoResult: "DENY",
-				gcpLoadBalancingAuthPolicyInfoPolicies: []any{
+				gcpLoadBalancingAuthzPolicyInfoResult: "DENY",
+				gcpLoadBalancingAuthzPolicyInfoPolicies: []any{
 					map[string]any{
-						gcpLoadBalancingAuthPolicyName:    "policy-1",
-						gcpLoadBalancingAuthPolicyResult:  "DENY",
-						gcpLoadBalancingAuthPolicyDetails: "blocked by rule",
+						gcpLoadBalancingAuthzPolicyName:    "policy-1",
+						gcpLoadBalancingAuthzPolicyResult:  "DENY",
+						gcpLoadBalancingAuthzPolicyDetails: "blocked by rule",
 					},
 				},
 			},
 		},
 		{
 			name: "auth policy with multiple policies",
-			info: &authPolicyInfo{
+			info: &authzPolicyInfo{
 				OverallResult: "ALLOW",
 				Policies: []policyInfo{
 					{
@@ -164,17 +164,17 @@ func TestHandleAuthPolicyInfo(t *testing.T) {
 				},
 			},
 			expected: map[string]any{
-				gcpLoadBalancingAuthPolicyInfoResult: "ALLOW",
-				gcpLoadBalancingAuthPolicyInfoPolicies: []any{
+				gcpLoadBalancingAuthzPolicyInfoResult: "ALLOW",
+				gcpLoadBalancingAuthzPolicyInfoPolicies: []any{
 					map[string]any{
-						gcpLoadBalancingAuthPolicyName:    "policy-1",
-						gcpLoadBalancingAuthPolicyResult:  "DENY",
-						gcpLoadBalancingAuthPolicyDetails: "denied",
+						gcpLoadBalancingAuthzPolicyName:    "policy-1",
+						gcpLoadBalancingAuthzPolicyResult:  "DENY",
+						gcpLoadBalancingAuthzPolicyDetails: "denied",
 					},
 					map[string]any{
-						gcpLoadBalancingAuthPolicyName:    "policy-2",
-						gcpLoadBalancingAuthPolicyResult:  "ALLOW",
-						gcpLoadBalancingAuthPolicyDetails: "allowed",
+						gcpLoadBalancingAuthzPolicyName:    "policy-2",
+						gcpLoadBalancingAuthzPolicyResult:  "ALLOW",
+						gcpLoadBalancingAuthzPolicyDetails: "allowed",
 					},
 				},
 			},
@@ -184,7 +184,7 @@ func TestHandleAuthPolicyInfo(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			attr := pcommon.NewMap()
-			handleAuthPolicyInfo(tt.info, attr)
+			handleAuthzPolicyInfo(tt.info, attr)
 			assert.Equal(t, tt.expected, attr.AsRaw())
 		})
 	}
@@ -461,7 +461,7 @@ func TestParsePayloadIntoAttributes(t *testing.T) {
 				"@type": "type.googleapis.com/google.cloud.loadbalancing.type.LoadBalancerLogEntry",
 				"statusDetails": "ok",
 				"remoteIp": "172.16.0.1",
-				"authPolicyInfo": {
+				"authzPolicyInfo": {
 					"result": "DENY",
 					"policies": [
 						{
@@ -473,14 +473,14 @@ func TestParsePayloadIntoAttributes(t *testing.T) {
 				}
 			}`,
 			expected: map[string]any{
-				gcpLoadBalancingStatusDetails:        "ok",
-				"network.peer.address":               "172.16.0.1",
-				gcpLoadBalancingAuthPolicyInfoResult: "DENY",
-				gcpLoadBalancingAuthPolicyInfoPolicies: []any{
+				gcpLoadBalancingStatusDetails:         "ok",
+				"network.peer.address":                "172.16.0.1",
+				gcpLoadBalancingAuthzPolicyInfoResult: "DENY",
+				gcpLoadBalancingAuthzPolicyInfoPolicies: []any{
 					map[string]any{
-						gcpLoadBalancingAuthPolicyName:    "policy-1",
-						gcpLoadBalancingAuthPolicyResult:  "DENY",
-						gcpLoadBalancingAuthPolicyDetails: "blocked",
+						gcpLoadBalancingAuthzPolicyName:    "policy-1",
+						gcpLoadBalancingAuthzPolicyResult:  "DENY",
+						gcpLoadBalancingAuthzPolicyDetails: "blocked",
 					},
 				},
 			},
