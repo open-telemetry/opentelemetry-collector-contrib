@@ -5,22 +5,15 @@ package oauth2clientauthextension // import "github.com/open-telemetry/opentelem
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/url"
-	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"go.uber.org/multierr"
 	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/clientcredentials"
 )
-
-// errMissingAccessToken is returned when a successful token response has no
-// access_token, which RFC 6749 section 5.1 requires.
-var errMissingAccessToken = errors.New("oauth2: server response missing access_token")
 
 // parseSigningMethod returns the RSA signing method for the configured
 // algorithm name, defaulting to RS256.
@@ -106,51 +99,31 @@ func (s *jwtSigner) sign(claims jwt.MapClaims, typ string) (string, error) {
 	return token.SignedString(pk)
 }
 
-// postTokenRequest sends a form-encoded token request to tokenURL using the
-// HTTP client from ctx. endpointParams are merged into v; they may override
-// grant_type but no other parameter already set in v.
-func postTokenRequest(ctx context.Context, tokenURL string, v, endpointParams url.Values) (*oauth2.Token, error) {
+// postTokenRequest sends a token request with x/oauth2's client credentials
+// implementation, so the response is parsed the same way as with a client
+// secret. params holds the fields for the grant or client authentication
+// method, and may override grant_type. No client secret is sent, and
+// client_id is only sent when it is not empty. endpointParams are merged into
+// params; they may override grant_type but no other parameter set by the
+// extension.
+func postTokenRequest(ctx context.Context, tokenURL, clientID string, scopes []string, params, endpointParams url.Values) (*oauth2.Token, error) {
+	v := maps.Clone(params)
 	for k, p := range endpointParams {
 		// Allow grant_type to be overridden to allow interoperability with
 		// non-compliant implementations.
-		if _, ok := v[k]; ok && k != "grant_type" {
+		_, set := v[k]
+		if (set && k != "grant_type") || (k == "client_id" && clientID != "") {
 			return nil, fmt.Errorf("oauth2: cannot overwrite parameter %q", k)
 		}
 		v[k] = p
 	}
 
-	hc := oauth2.NewClient(ctx, nil)
-	resp, err := hc.PostForm(tokenURL, v)
-	if err != nil {
-		return nil, fmt.Errorf("oauth2: cannot fetch token: %w", err)
+	conf := &clientcredentials.Config{
+		ClientID:       clientID,
+		TokenURL:       tokenURL,
+		Scopes:         scopes,
+		EndpointParams: v,
+		AuthStyle:      oauth2.AuthStyleInParams,
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, fmt.Errorf("oauth2: cannot fetch token: %w", err)
-	}
-	if resp.StatusCode/100 != 2 {
-		return nil, &oauth2.RetrieveError{
-			Response: resp,
-			Body:     body,
-		}
-	}
-	// tokenRes is the JSON response body.
-	var tokenRes struct {
-		oauth2.Token
-	}
-	if err := json.Unmarshal(body, &tokenRes); err != nil {
-		return nil, fmt.Errorf("oauth2: cannot fetch token: %w", err)
-	}
-	if tokenRes.AccessToken == "" {
-		return nil, errMissingAccessToken
-	}
-	token := &oauth2.Token{
-		AccessToken: tokenRes.AccessToken,
-		TokenType:   tokenRes.TokenType,
-	}
-	if secs := tokenRes.ExpiresIn; secs > 0 {
-		token.Expiry = time.Now().Add(time.Duration(secs) * time.Second)
-	}
-	return token, nil
+	return conf.Token(ctx)
 }

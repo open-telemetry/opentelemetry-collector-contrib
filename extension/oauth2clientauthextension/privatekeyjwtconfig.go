@@ -6,7 +6,6 @@ package oauth2clientauthextension // import "github.com/open-telemetry/opentelem
 import (
 	"context"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -96,13 +95,8 @@ func (s privateKeyJWTSource) Token() (*oauth2.Token, error) {
 	}
 
 	v := url.Values{}
-	v.Set("grant_type", grantTypeClientCredentials)
-	v.Set("client_id", clientID)
 	v.Set("client_assertion_type", clientAssertionTypeJWTBearer)
 	v.Set("client_assertion", assertion)
-	if len(s.conf.scopes) > 0 {
-		v.Set("scope", strings.Join(s.conf.scopes, " "))
-	}
 
-	return postTokenRequest(s.ctx, s.conf.tokenURL, v, s.conf.endpointParams)
+	return postTokenRequest(s.ctx, s.conf.tokenURL, clientID, s.conf.scopes, v, s.conf.endpointParams)
 }

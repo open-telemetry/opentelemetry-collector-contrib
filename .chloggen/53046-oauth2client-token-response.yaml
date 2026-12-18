@@ -7,7 +7,7 @@ change_type: bug_fix
 component: extension/oauth2client
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Reject token responses without an `access_token` when using the jwt-bearer grant or `private_key_jwt`.
+note: The jwt-bearer grant now parses token responses the same way as the client_credentials grant, accepting a string `expires_in` and form-encoded responses, reporting RFC 6749 error fields and rejecting a response without `access_token`.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [53046]

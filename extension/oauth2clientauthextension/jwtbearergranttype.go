@@ -129,9 +129,7 @@ func (js jwtSource) Token() (*oauth2.Token, error) {
 	v := url.Values{}
 	v.Set("grant_type", grantTypeJWTBearer)
 	v.Set("assertion", payload)
-	if scopes != "" {
-		v.Set("scope", scopes)
-	}
 
-	return postTokenRequest(js.ctx, js.conf.TokenURL, v, js.conf.EndpointParams)
+	// No client_id: the jwt-bearer grant does not authenticate the client.
+	return postTokenRequest(js.ctx, js.conf.TokenURL, "", js.conf.Scopes, v, js.conf.EndpointParams)
 }
