@@ -171,7 +171,7 @@ func (e *kafkaExporter[T]) Close(ctx context.Context) (err error) {
 
 func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 	buf, ok := e.recordsPool.Get().(*recordsBuffer)
-	if !ok || buf == nil {
+	if !ok {
 		buf = &recordsBuffer{}
 	}
 	buf.space = buf.space[:0]
