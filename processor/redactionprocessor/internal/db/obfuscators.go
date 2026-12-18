@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/DataDog/datadog-agent/pkg/obfuscate"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 )
 
@@ -67,8 +67,13 @@ func (o *sqlObfuscator) ObfuscateWithSystem(s, dbSystem string) (string, error) 
 }
 
 func sqlDialect(dbSystem string) string {
-	if dbSystem == conventions.DBSystemNameMariaDB.Value.AsString() {
+	switch dbSystem {
+	case conventions.DBSystemNameMariaDB.Value.AsString():
 		return conventions.DBSystemNameMySQL.Value.AsString()
+	case conventions.DBSystemNameMicrosoftSQLServer.Value.AsString():
+		return obfuscate.DBMSSQLServer
+	case conventions.DBSystemNameOracleDB.Value.AsString():
+		return obfuscate.DBMSOracle
 	}
 	return dbSystem
 }

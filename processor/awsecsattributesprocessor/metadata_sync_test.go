@@ -46,15 +46,48 @@ func TestContainerMetadataCacheKey(t *testing.T) {
 func TestParseMetadataEndpoints(t *testing.T) {
 	env := []string{
 		"PATH=/usr/bin",
-		"ECS_CONTAINER_METADATA_URI_V4=http://169.254.170.2/v4/abc",
 		"ECS_CONTAINER_METADATA_URI=http://169.254.170.2/v3/abc",
+		"ECS_CONTAINER_METADATA_URI_V4=http://169.254.170.2/v4/abc",
 	}
 	endpoints := parseMetadataEndpoints(env)
-	require.Len(t, endpoints, 2)
-	require.Contains(t, endpoints, "http://169.254.170.2/v4/abc")
-	require.Contains(t, endpoints, "http://169.254.170.2/v3/abc")
+	// V4 is preferred over V3 regardless of environment variable ordering.
+	require.Equal(t, []string{
+		"http://169.254.170.2/v4/abc",
+		"http://169.254.170.2/v3/abc",
+	}, endpoints)
 
 	require.Empty(t, parseMetadataEndpoints([]string{"PATH=/usr/bin"}))
+
+	// Only the exact variable names are endpoints: a name that ends in one of
+	// them, a value that contains one, empty values, or values containing
+	// newlines must not be picked up.
+	env = []string{
+		"NOTE_ECS_CONTAINER_METADATA_URI=http://example.com/suffix",
+		"NOTE_ECS_CONTAINER_METADATA_URI_V4=http://example.com/suffix-v4",
+		"NOTE=ECS_CONTAINER_METADATA_URI=http://example.com/value",
+		"ECS_CONTAINER_METADATA_URI=",
+		"ECS_CONTAINER_METADATA_URI=http://169.254.170.2/v3/bad\nline",
+		"ECS_CONTAINER_METADATA_URI_V4=http://169.254.170.2/v4/abc",
+	}
+	require.Equal(t, []string{"http://169.254.170.2/v4/abc"}, parseMetadataEndpoints(env))
+}
+
+func TestValidateMetadataURL(t *testing.T) {
+	require.NoError(t, validateMetadataURL("http://169.254.170.2/v4/abc"))
+	require.NoError(t, validateMetadataURL("http://169.254.170.2/v3/abc"))
+
+	rejected := []string{
+		"http://127.0.0.1:8080/forged",
+		"http://169.254.169.254/latest/meta-data/",
+		"http://example.com/forged",
+		"https://169.254.170.2/v4/abc",
+		"http://user:pass@169.254.170.2/v4/abc",
+		"file:///etc/passwd",
+		"://bad-url",
+	}
+	for _, raw := range rejected {
+		require.Error(t, validateMetadataURL(raw), "expected %q to be rejected", raw)
+	}
 }
 
 func TestMergeIntoMetadataCache(t *testing.T) {
