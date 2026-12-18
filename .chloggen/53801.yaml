@@ -1,0 +1,16 @@
+# Use this changelog template to create an entry for release notes.
+#
+# If your change doesn't affect end users, you should instead start
+# your pull request title with `[chore]` or use the "Skip Changelog" label.
+#
+# One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix'
+change_type: bug_fix
+
+# The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
+component: pkg/stanza/operator/input/journald
+
+# A brief description of the change. Surround your text with quotes (") if it needs to start with a backtick (`).
+note: Allow digits in `matches` field names, matching systemd's field name validation. Field names must still start with an uppercase letter or underscore and be at most 64 characters.
+
+# One or more tracking issues related to the change. You can use the PR number here if no issue exists.
+issues: [53801]
