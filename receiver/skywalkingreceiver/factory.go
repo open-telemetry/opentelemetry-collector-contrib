@@ -83,8 +83,12 @@ func createTracesReceiver(
 		return newSkywalkingReceiver(c, set)
 	})
 
-	err = r.Unwrap().(*swReceiver).registerTraceConsumer(nextConsumer)
-	if err != nil {
+	underlying := r.Unwrap()
+	sw, ok := underlying.(*swReceiver)
+	if !ok || sw == nil {
+		return nil, fmt.Errorf("expected a non-nil SkyWalking receiver, got %T", underlying)
+	}
+	if err := sw.registerTraceConsumer(nextConsumer); err != nil {
 		return nil, err
 	}
 
@@ -111,8 +115,12 @@ func createMetricsReceiver(
 		return newSkywalkingReceiver(c, set)
 	})
 
-	err = r.Unwrap().(*swReceiver).registerMetricsConsumer(nextConsumer)
-	if err != nil {
+	underlying := r.Unwrap()
+	sw, ok := underlying.(*swReceiver)
+	if !ok || sw == nil {
+		return nil, fmt.Errorf("expected a non-nil SkyWalking receiver, got %T", underlying)
+	}
+	if err := sw.registerMetricsConsumer(nextConsumer); err != nil {
 		return nil, err
 	}
 
