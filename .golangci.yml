@@ -193,9 +193,6 @@ linters:
         path: ^cmd/opampsupervisor/
       - linters:
           - errcheck
-        path: ^cmd/telemetrygen/
-      - linters:
-          - errcheck
         path: ^connector/signaltometricsconnector/
       - linters:
           - errcheck
