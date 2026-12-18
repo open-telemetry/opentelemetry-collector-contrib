@@ -1,7 +1,7 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
-package vcenter // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/vcenter"
+package vcenter // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/vcenter"
 
 import (
 	"context"

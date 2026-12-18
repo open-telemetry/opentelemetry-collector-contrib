@@ -1,7 +1,7 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
-package vcenter // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/vcenter"
+package vcenter // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/vcenter"
 
 import (
 	"context"
@@ -181,7 +181,7 @@ func addVM(b *snapshotBuilder, vm *mo.VirtualMachine, byRef map[types.ManagedObj
 func destroyView(ctx context.Context, v *view.ContainerView, timeout time.Duration) {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
-	_ = v.Destroy(cleanupCtx)
+	_ = v.Destroy(cleanupCtx) //nolint:errcheck // best effort, vCenter drops the view when the session ends
 }
 
 // retrieve reads properties of all objects of the given kinds below container.

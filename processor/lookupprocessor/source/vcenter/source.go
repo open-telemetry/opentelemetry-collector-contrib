@@ -3,7 +3,7 @@
 
 // Package vcenter provides a lookup source that maps virtual machine
 // identities to their vSphere placement (ESXi host, cluster, datacenter, ...).
-package vcenter // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/vcenter"
+package vcenter // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/vcenter"
 
 import (
 	"context"
@@ -148,7 +148,7 @@ func (s *vcenterSource) Start(ctx context.Context, _ component.Host) error {
 		waitErr = fmt.Errorf("%w: %s", waitErr, last)
 	}
 	// The collector does not call Shutdown for a component that failed to start.
-	_ = s.Shutdown(ctx)
+	_ = s.Shutdown(ctx) //nolint:errcheck // best effort, the start error is returned instead
 	return waitErr
 }
 
@@ -338,7 +338,7 @@ func (s *vcenterSource) watch(ctx context.Context) (loaded bool, _ error) {
 		// Destroying the collector releases the filter on vCenter, and with it any wait left over from a cancelled call.
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cleanupTimeout)
 		defer cancel()
-		_ = pc.Destroy(cleanupCtx)
+		_ = pc.Destroy(cleanupCtx) //nolint:errcheck // best effort, vCenter drops the filter when the session ends
 	}()
 
 	_, err = pc.CreateFilter(setupCtx, types.CreateFilter{Spec: types.PropertyFilterSpec{
