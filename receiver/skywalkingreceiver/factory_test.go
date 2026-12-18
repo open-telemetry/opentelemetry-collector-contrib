@@ -59,6 +59,28 @@ func TestCreateReceiver(t *testing.T) {
 	assert.NotNil(t, mReceiver, "metric receiver creation failed")
 }
 
+func TestCreateReceiverRejectsUnexpectedSharedComponent(t *testing.T) {
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig()
+	shared := receivers.GetOrAdd(cfg, func() component.Component {
+		return struct {
+			component.StartFunc
+			component.ShutdownFunc
+		}{}
+	})
+	t.Cleanup(func() { require.NoError(t, shared.Shutdown(t.Context())) })
+	settings := receivertest.NewNopSettings(metadata.Type)
+	next := consumertest.NewNop()
+
+	traces, err := factory.CreateTraces(t.Context(), settings, cfg, next)
+	require.ErrorContains(t, err, "expected a non-nil SkyWalking receiver")
+	require.Nil(t, traces)
+
+	metrics, err := factory.CreateMetrics(t.Context(), settings, cfg, next)
+	require.ErrorContains(t, err, "expected a non-nil SkyWalking receiver")
+	require.Nil(t, metrics)
+}
+
 func TestCreateReceiverGeneralConfig(t *testing.T) {
 	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
 	require.NoError(t, err)
