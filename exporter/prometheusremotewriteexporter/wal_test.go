@@ -1143,3 +1143,75 @@ func TestWALCountsOnlyRejectedRequests(t *testing.T) {
 	require.NoError(t, pwal.exportThenFrontTruncateWAL(ctx, reqL))
 	assertSendFailed(t, tel, 1, 3)
 }
+
+func TestWAL_PersistAfterStop(t *testing.T) {
+	pwal, err := newWAL(&WALConfig{Directory: t.TempDir()}, exportertest.NewNopSettings(metadata.Type), doNothingExportSink)
+	require.NoError(t, err)
+	require.NoError(t, pwal.retrieveWALIndices())
+	require.NoError(t, pwal.stop())
+
+	err = pwal.persistToWAL(t.Context(), []*prompb.WriteRequest{{}})
+	require.ErrorIs(t, err, errNilWAL)
+	assert.Zero(t, pwal.wWALIndex.Load())
+}
+
+func TestWAL_PersistAfterReopenFails(t *testing.T) {
+	dir := t.TempDir()
+	pwal, err := newWAL(&WALConfig{Directory: dir}, exportertest.NewNopSettings(metadata.Type), doNothingExportSink)
+	require.NoError(t, err)
+	require.NoError(t, pwal.retrieveWALIndices())
+	t.Cleanup(func() { _ = pwal.stop() })
+	reqL := []*prompb.WriteRequest{{Timeseries: []prompb.TimeSeries{{Labels: []prompb.Label{{Name: "a", Value: "b"}}}}}}
+	require.NoError(t, pwal.persistToWAL(t.Context(), reqL))
+
+	// A half-written entry at the end of the segment, as after a full disk.
+	segment := filepath.Join(dir, "prom_remotewrite", "00000000000000000001")
+	f, err := os.OpenFile(segment, os.O_APPEND|os.O_WRONLY, 0)
+	require.NoError(t, err)
+	_, err = f.Write([]byte{0xff, 0xff, 0xff})
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+
+	// The reader reopens the WAL after a failed export. The reopen fails and leaves the WAL nil.
+	require.Error(t, pwal.retrieveWALIndices())
+
+	err = pwal.persistToWAL(t.Context(), reqL)
+	require.ErrorIs(t, err, errNilWAL)
+	assert.Equal(t, uint64(1), pwal.wWALIndex.Load())
+}
+
+func TestShutdownWaitsForInFlightPushBeforeClosingWAL(t *testing.T) {
+	pwal, err := newWAL(&WALConfig{Directory: t.TempDir()}, exportertest.NewNopSettings(metadata.Type), doNothingExportSink)
+	require.NoError(t, err)
+	require.NoError(t, pwal.retrieveWALIndices())
+	prwe := &prwExporter{
+		wg:        new(sync.WaitGroup),
+		closeChan: make(chan struct{}),
+		wal:       pwal,
+	}
+	walClosed := func() bool {
+		pwal.mu.Lock()
+		defer pwal.mu.Unlock()
+		return pwal.wal == nil
+	}
+
+	// Stands for a PushMetrics call that is still running.
+	prwe.wg.Add(1)
+	done := make(chan error, 1)
+	go func() { done <- prwe.Shutdown(t.Context()) }()
+	require.Eventually(t, func() bool {
+		select {
+		case <-prwe.closeChan:
+			return true
+		default:
+			return false
+		}
+	}, 5*time.Second, time.Millisecond)
+
+	require.Never(t, walClosed, 100*time.Millisecond, 5*time.Millisecond, "the WAL was closed during a PushMetrics call")
+	require.NoError(t, pwal.persistToWAL(t.Context(), []*prompb.WriteRequest{{}}))
+
+	prwe.wg.Done()
+	require.NoError(t, <-done)
+	assert.True(t, walClosed())
+}
