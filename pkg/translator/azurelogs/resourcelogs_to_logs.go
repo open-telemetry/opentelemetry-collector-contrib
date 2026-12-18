@@ -19,7 +19,8 @@ import (
 	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.uber.org/zap"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/azurelogs/internal/metadata"
+	// Keeps the stable feature gates registered until their removal.
+	_ "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/azurelogs/internal/metadata"
 )
 
 const (
@@ -68,34 +69,12 @@ const (
 	identityClaimEmailAddress          = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"
 )
 
-var (
-	errMissingTimestamp    = errors.New("missing timestamp")
-	errInvalidFeatureGates = errors.New("pkg.translator.azurelogs.DontEmitV0LogConventions cannot be enabled without enabling pkg.translator.azurelogs.EmitV1LogConventions")
-)
+var errMissingTimestamp = errors.New("missing timestamp")
 
-// CheckFeatureGates returns an error if the semantic conventions migration
-// feature gates are set to an unsupported combination, and logs a warning
-// while the deprecated v0 attributes are still emitted. Components using
-// ResourceLogsUnmarshaler should call it once at startup.
-func CheckFeatureGates(logger *zap.Logger) error {
-	if err := validateFeatureGates(); err != nil {
-		return err
-	}
-	if !metadata.PkgTranslatorAzurelogsDontEmitV0LogConventionsFeatureGate.IsEnabled() {
-		logger.Warn(
-			"Azure resource logs emit deprecated semconv attributes (code.function, code.filepath). " +
-				"They will no longer be emitted once the pkg.translator.azurelogs.EmitV1LogConventions and " +
-				"pkg.translator.azurelogs.DontEmitV0LogConventions feature gates become stable.",
-		)
-	}
-	return nil
-}
-
-func validateFeatureGates() error {
-	if metadata.PkgTranslatorAzurelogsDontEmitV0LogConventionsFeatureGate.IsEnabled() &&
-		!metadata.PkgTranslatorAzurelogsEmitV1LogConventionsFeatureGate.IsEnabled() {
-		return errInvalidFeatureGates
-	}
+// CheckFeatureGates always returns nil.
+//
+// Deprecated: [v0.168.0] The feature gates are stable and can no longer be disabled.
+func CheckFeatureGates(*zap.Logger) error {
 	return nil
 }
 

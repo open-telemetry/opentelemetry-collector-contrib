@@ -7,8 +7,6 @@ import (
 	"strings"
 
 	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
-
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/azurelogs/internal/metadata"
 )
 
 // az.service_request_id was removed from semconv in v1.36.0 without a replacement
@@ -118,19 +116,9 @@ func handleAppServiceAppLogs(field string, value any, attrs, attrsProps map[stri
 	case "Host":
 		attrs[string(conventions.HostIDKey)] = value
 	case "Method":
-		if !metadata.PkgTranslatorAzurelogsDontEmitV0LogConventionsFeatureGate.IsEnabled() {
-			attrs["code.function"] = value
-		}
-		if metadata.PkgTranslatorAzurelogsEmitV1LogConventionsFeatureGate.IsEnabled() {
-			attrs[string(conventions.CodeFunctionNameKey)] = value
-		}
+		attrs[string(conventions.CodeFunctionNameKey)] = value
 	case "Source":
-		if !metadata.PkgTranslatorAzurelogsDontEmitV0LogConventionsFeatureGate.IsEnabled() {
-			attrs["code.filepath"] = value
-		}
-		if metadata.PkgTranslatorAzurelogsEmitV1LogConventionsFeatureGate.IsEnabled() {
-			attrs[string(conventions.CodeFilePathKey)] = value
-		}
+		attrs[string(conventions.CodeFilePathKey)] = value
 	case "Stacktrace", "StackTrace":
 		attrs[string(conventions.ExceptionStacktraceKey)] = value
 	default:
