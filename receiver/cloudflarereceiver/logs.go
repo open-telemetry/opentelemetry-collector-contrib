@@ -205,9 +205,14 @@ func (b *decodedGzipBody) Read(p []byte) (int, error) {
 
 func (b *decodedGzipBody) Close() error {
 	b.closeOnce.Do(func() {
-		// Closing the source first interrupts a Read that holds mu.
-		err := b.body.Close()
-		b.mu.Lock()
+		var err error
+		if !b.mu.TryLock() {
+			// Interrupt a concurrent Read before waiting for the reader.
+			err = b.body.Close()
+			b.mu.Lock()
+		}
+		// Normal middleware cleanup runs after Read returns. Let the HTTP
+		// server manage the wire body, whose Close can drain unread bytes.
 		b.reader = nil
 		b.mu.Unlock()
 		close(b.release)
@@ -268,6 +273,11 @@ func (l *logsReceiver) handleRequest(rw http.ResponseWriter, req *http.Request) 
 		var err error
 		payload, err = io.ReadAll(req.Body)
 		if err != nil {
+			var sizeErr *http.MaxBytesError
+			if req.ProtoMajor == 1 && errors.As(err, &sizeErr) {
+				// Flush the rejection without draining the rest of the upload.
+				rw.Header().Set("Connection", "close")
+			}
 			rw.WriteHeader(http.StatusUnprocessableEntity)
 			l.logger.Debug("Failed to read alerts payload", zap.Error(err), zap.String("remote", req.RemoteAddr))
 			return

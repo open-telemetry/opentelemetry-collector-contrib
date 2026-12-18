@@ -4,12 +4,14 @@
 package cloudflarereceiver
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
@@ -860,7 +862,7 @@ func TestMalformedGzipDoesNotPoisonLeaser(t *testing.T) {
 	leaser := &countingGzipLeaser{ReadLeaser: r.gzipLeaser}
 	r.gzipLeaser = leaser
 	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
-	t.Cleanup(func() { require.NoError(t, r.Shutdown(t.Context())) })
+	defer func() { require.NoError(t, r.Shutdown(t.Context())) }()
 
 	request := func(body []byte, secret string) int {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+addr, bytes.NewReader(body))
@@ -934,6 +936,39 @@ func (s *gzipSourceWithReadSignal) Read(p []byte) (int, error) {
 		close(s.reading)
 	}
 	return s.ReadCloser.Read(p)
+}
+
+func TestOversizedIncompleteGzipRequest(t *testing.T) {
+	addr := testutil.GetAvailableLocalAddress(t)
+	r := newReceiver(t, &Config{Logs: LogsConfig{
+		Endpoint: addr, MaxRequestBodySize: 128,
+	}}, consumertest.NewNop())
+	leaser := &countingGzipLeaser{ReadLeaser: r.gzipLeaser}
+	r.gzipLeaser = leaser
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { require.NoError(t, r.Shutdown(t.Context())) }()
+
+	var body bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&body, gzip.NoCompression)
+	require.NoError(t, err)
+	_, err = zw.Write(make([]byte, 256))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+	_, err = fmt.Fprintf(conn, "POST / HTTP/1.1\r\nHost: %s\r\nContent-Encoding: gzip\r\nContent-Length: 4096\r\n\r\n", addr)
+	require.NoError(t, err)
+	_, err = conn.Write(body.Bytes())
+	require.NoError(t, err)
+
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+	require.Equal(t, int32(1), leaser.completed.Load())
 }
 
 type countingGzipLeaser struct {
