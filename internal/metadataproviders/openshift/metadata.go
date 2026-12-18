@@ -8,10 +8,14 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
+
+// maxResponseSize is above the 1.5 MiB etcd limit on a stored Kubernetes object.
+const maxResponseSize = 2 << 20
 
 // Provider gets cluster metadata from Openshift.
 type Provider interface {
@@ -68,7 +72,7 @@ func (o *openshiftProvider) OpenShiftClusterVersion(ctx context.Context) (string
 		return "", fmt.Errorf("OpenShift API returned status %s", resp.Status)
 	}
 	res := ocpClusterVersionAPIResponse{}
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+	if err := json.NewDecoder(boundedio.LimitReader(resp.Body, maxResponseSize)).Decode(&res); err != nil {
 		return "", err
 	}
 	return res.Status.Desired.Version, nil
@@ -88,7 +92,7 @@ func (o *openshiftProvider) Infrastructure(ctx context.Context) (*Infrastructure
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("OpenShift API returned status %s", resp.Status)
 	}
-	data, err := io.ReadAll(resp.Body)
+	data, err := boundedio.ReadAll(resp.Body, maxResponseSize)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +125,7 @@ func (o *openshiftProvider) K8SClusterVersion(ctx context.Context) (string, erro
 		return "", fmt.Errorf("Kubernetes API returned status %s", resp.Status)
 	}
 	res := k8sClusterVersionAPIResponse{}
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+	if err := json.NewDecoder(boundedio.LimitReader(resp.Body, maxResponseSize)).Decode(&res); err != nil {
 		return "", err
 	}
 	version := res.GitVersion

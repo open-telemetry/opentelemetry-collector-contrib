@@ -582,10 +582,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^internal/metadataproviders/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^internal/otelarrow/
         text: (NewReader)
       - linters:
