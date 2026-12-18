@@ -23,6 +23,7 @@ type Provider interface {
 }
 
 // maxMetadataSize is far above the size of any IMDS value this package reads.
+// The IMDS SDK has already buffered the response, so this only rejects oversized values.
 const maxMetadataSize = 1 << 20
 
 type metadataClient struct {
