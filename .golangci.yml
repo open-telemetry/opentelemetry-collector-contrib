@@ -283,9 +283,6 @@ linters:
         path: ^internal/k8sinventory/
       - linters:
           - errcheck
-        path: ^pkg/expohisto/
-      - linters:
-          - errcheck
         path: ^pkg/ottl/
       - linters:
           - errcheck
