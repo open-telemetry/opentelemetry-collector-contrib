@@ -1,0 +1,26 @@
+# Use this changelog template to create an entry for release notes.
+
+# One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix'
+change_type: bug_fix
+
+# The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
+component: processor/redaction
+
+# A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
+note: Sanitize SQL attributes with the dialect of the span's `db.system` and lex MariaDB statements as MySQL.
+
+# Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
+issues: [54544]
+
+# (Optional) One or more lines of additional information to render under the main note.
+# These lines will be padded with 2 spaces and then inserted directly into the document.
+# Use pipe (|) for multiline entries.
+subtext: |
+  Before, SQL attributes such as `db.statement` were sanitized with no dialect, or with the
+  dialect of the last span name the processor handled. This could leave MySQL double-quoted
+  strings and some PostgreSQL literals in place while the span name was sanitized.
+  MySQL and MariaDB double-quoted tokens in attributes now become `?`, as they already do in span names.
+
+# If your change doesn't affect end users or the exported elements of any package,
+# you should mark this entry as 'user'. Valid values are: user, api
+change_logs: [user]
