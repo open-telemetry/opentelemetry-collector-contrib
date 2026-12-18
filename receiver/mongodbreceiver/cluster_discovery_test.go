@@ -6,12 +6,18 @@ package mongodbreceiver
 import (
 	"context"
 	"errors"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/hashicorp/go-version"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
@@ -51,11 +57,12 @@ func setNewClient(t *testing.T, connect func(cfg *Config, secondary bool) (clien
 
 func TestClusterDiscoveryListsReplicaSetMembers(t *testing.T) {
 	cd := newTestClusterDiscovery(t, bson.M{
-		"setName":  "rs0",
-		"me":       "Mongo2:27017",
-		"hosts":    bson.A{"mongo1:27017", "Mongo2:27017", "mongo3:27017"},
-		"passives": bson.A{"mongo4:27017"},
-		"arbiters": bson.A{"arbiter:27017"},
+		"setName":           "rs0",
+		"isWritablePrimary": true,
+		"me":                "Mongo2:27017",
+		"hosts":             bson.A{"mongo1:27017", "Mongo2:27017", "mongo3:27017"},
+		"passives":          bson.A{"mongo4:27017"},
+		"arbiters":          bson.A{"arbiter:27017"},
 	}, nil)
 
 	members, err := cd.discover(t.Context())
@@ -200,9 +207,10 @@ var helloNotFound = mongo.CommandError{Code: 59, Name: "CommandNotFound", Messag
 func TestClusterDiscoveryFallsBackToIsMaster(t *testing.T) {
 	cd := newTestClusterDiscovery(t, nil, helloNotFound)
 	cd.seed.client.(*fakeClient).On("RunCommand", mock.Anything, adminDatabase, bson.M{"isMaster": 1}).Return(bson.M{
-		"setName": "rs0",
-		"me":      "mongo1:27017",
-		"hosts":   bson.A{"mongo1:27017", "mongo2:27017"},
+		"setName":  "rs0",
+		"ismaster": true,
+		"me":       "mongo1:27017",
+		"hosts":    bson.A{"mongo1:27017", "mongo2:27017"},
 	}, nil)
 
 	members, err := cd.discover(t.Context())
@@ -267,7 +275,7 @@ func TestClusterDiscoveryMemberScrapersConnectDirectlyToTheMember(t *testing.T) 
 		connections = append(connections, connection{cfg.hostlist(), cfg.ReplicaSet, cfg.ClusterDiscovery.Enabled, secondary})
 		return member, nil
 	})
-	cd := newTestClusterDiscovery(t, bson.M{"setName": "rs0", "me": "mongo1:27017", "hosts": bson.A{"mongo1:27017", "Mongo2:27017"}}, nil)
+	cd := newTestClusterDiscovery(t, bson.M{"setName": "rs0", "isWritablePrimary": true, "me": "mongo1:27017", "hosts": bson.A{"mongo1:27017", "Mongo2:27017"}}, nil)
 	cd.cfg.ReplicaSet = "rs0"
 	_, err := cd.discover(t.Context())
 	require.NoError(t, err)
@@ -285,22 +293,57 @@ func TestClusterDiscoveryMemberScrapersConnectDirectlyToTheMember(t *testing.T) 
 // TestClusterDiscoveryDoesNotNeedAPrimary covers a collector that starts while the replica set has
 // no primary, for example while too few members are up to elect one: hello, and isMaster on a
 // server without hello, run on whichever member answers rather than on the primary only, so the
-// members that are up are still found and scraped.
+// members that are up are still found and scraped. A secondary's list is incomplete, so the members
+// it lists are started and none is stopped (see TestClusterDiscoveryKeepsMembersAStaleSecondaryLeavesOut).
 func TestClusterDiscoveryDoesNotNeedAPrimary(t *testing.T) {
-	secondary := bson.M{"setName": "rs0", "me": "mongo3:27017", "secondary": true, "hosts": bson.A{"mongo1:27017", "mongo2:27017", "mongo3:27017"}}
+	secondary := bson.M{"setName": "rs0", "isWritablePrimary": false, "secondary": true, "me": "mongo3:27017", "hosts": bson.A{"mongo1:27017", "mongo2:27017", "mongo3:27017"}}
 	cd := newTestClusterDiscovery(t, secondary, nil)
 	members, err := cd.discover(t.Context())
-	require.NoError(t, err)
+	require.ErrorIs(t, err, clusterscraper.ErrIncompleteDiscovery)
 	require.Len(t, members, 3)
 	seed := cd.seed.client.(*fakeClient)
 	require.Equal(t, readpref.PrimaryPreferredMode.String(), seed.readPreference("hello"))
 
+	isMasterSecondary := bson.M{"setName": "rs0", "ismaster": false, "secondary": true, "me": "mongo3:27017", "hosts": bson.A{"mongo1:27017", "mongo2:27017", "mongo3:27017"}}
 	cd = newTestClusterDiscovery(t, nil, helloNotFound)
 	seed = cd.seed.client.(*fakeClient)
-	seed.On("RunCommand", mock.Anything, adminDatabase, bson.M{"isMaster": 1}).Return(secondary, nil)
-	_, err = cd.discover(t.Context())
-	require.NoError(t, err)
+	seed.On("RunCommand", mock.Anything, adminDatabase, bson.M{"isMaster": 1}).Return(isMasterSecondary, nil)
+	members, err = cd.discover(t.Context())
+	require.ErrorIs(t, err, clusterscraper.ErrIncompleteDiscovery)
+	require.Len(t, members, 3)
 	require.Equal(t, readpref.PrimaryPreferredMode.String(), seed.readPreference("isMaster"))
+}
+
+// TestClusterDiscoveryOnlyThePrimaryListIsComplete covers which member lists are complete, so that
+// a running member they leave out is stopped: the primary's, whether hello or isMaster reports it,
+// and the configured hosts of a seed outside a replica set. Any other member can hold an older
+// replica set configuration.
+func TestClusterDiscoveryOnlyThePrimaryListIsComplete(t *testing.T) {
+	hosts := bson.A{"mongo1:27017", "mongo2:27017"}
+	for name, tc := range map[string]struct {
+		hello    bson.M
+		complete bool
+	}{
+		"primary":                  {hello: bson.M{"setName": "rs0", "isWritablePrimary": true, "me": "mongo1:27017", "hosts": hosts}, complete: true},
+		"secondary":                {hello: bson.M{"setName": "rs0", "isWritablePrimary": false, "secondary": true, "me": "mongo2:27017", "hosts": hosts}},
+		"isMaster, primary":        {hello: bson.M{"setName": "rs0", "ismaster": true, "me": "mongo1:27017", "hosts": hosts}, complete: true},
+		"isMaster, secondary":      {hello: bson.M{"setName": "rs0", "ismaster": false, "secondary": true, "me": "mongo2:27017", "hosts": hosts}},
+		"no role reported":         {hello: bson.M{"setName": "rs0", "me": "mongo2:27017", "hosts": hosts}},
+		"standalone":               {hello: bson.M{"isWritablePrimary": true}, complete: true},
+		"mongos":                   {hello: bson.M{"isWritablePrimary": true, "msg": "isdbgrid"}, complete: true},
+		"not in a replica set yet": {hello: bson.M{"isWritablePrimary": false}, complete: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			members, err := newTestClusterDiscovery(t, tc.hello, nil).discover(t.Context())
+			require.NotEmpty(t, members)
+			if tc.complete {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, clusterscraper.ErrIncompleteDiscovery)
+			require.ErrorContains(t, err, "mongo2:27017", "names the member the list was read from")
+		})
+	}
 }
 
 // TestClusterDiscoveryReachesMongosBehindSRVThroughTheName covers mongos routers behind a
@@ -344,4 +387,215 @@ func TestClusterDiscoveryReachesMongosBehindSRVThroughTheName(t *testing.T) {
 		{scheme: "mongodb+srv", hosts: []string{"Cluster0.example.mongodb.net"}},
 		{scheme: "mongodb+srv", hosts: []string{"shard-00-00.example.mongodb.net:27017"}, direct: true},
 	}, connections)
+}
+
+// TestClusterDiscoveryKeepsMembersAStaleSecondaryLeavesOut covers member lists read from
+// secondaries, through the controller that runs discovery. While the replica set has no primary, a
+// secondary's list starts the members it lists. A secondary can hold an older replica set
+// configuration than the primary, for example while it is cut off from the primary, so a running
+// member its list leaves out is kept; it is stopped once the primary's list leaves it out too.
+func TestClusterDiscoveryKeepsMembersAStaleSecondaryLeavesOut(t *testing.T) {
+	seed := &switchingSeed{fakeClient: &fakeClient{}}
+	var mu sync.Mutex
+	members := map[string]*trackedMember{}
+	setNewClient(t, func(cfg *Config, member bool) (client, error) {
+		if !member {
+			return seed, nil
+		}
+		host := strings.ToLower(cfg.hostlist()[0])
+		m := &trackedMember{fakeClient: &fakeClient{}}
+		m.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).Return(bson.M{"setName": "rs0", "me": host}, nil)
+		mu.Lock()
+		defer mu.Unlock()
+		members[host] = m
+		return m, nil
+	})
+	running := func(hosts ...string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, h := range hosts {
+			if m := members[h]; m == nil || m.stopped.Load() {
+				return false
+			}
+		}
+		return true
+	}
+	stopped := func(host string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		m := members[host]
+		return m != nil && m.stopped.Load()
+	}
+	memberList := func(fromPrimary bool, self string, hosts ...string) bson.M {
+		list := bson.A{}
+		for _, h := range hosts {
+			list = append(list, h)
+		}
+		return bson.M{"setName": "rs0", "isWritablePrimary": fromPrimary, "secondary": !fromPrimary, "me": self, "hosts": list}
+	}
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "mongo2:27017"}}
+	cfg.ClusterDiscovery.Enabled = true
+	cfg.ClusterDiscovery.RefreshInterval = 100 * time.Millisecond
+	// Nothing is scraped during the test, which is about the members that run.
+	cfg.ControllerConfig.InitialDelay = time.Hour
+	cfg.ControllerConfig.CollectionInterval = time.Hour
+	r, err := createClusterMetricsReceiver(receivertest.NewNopSettings(metadata.Type), cfg, consumertest.NewNop())
+	require.NoError(t, err)
+
+	// The collector starts while the replica set has no primary.
+	seed.answer(memberList(false, "mongo2:27017", "mongo1:27017", "mongo2:27017", "mongo3:27017"))
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { require.NoError(t, r.Shutdown(t.Context())) }()
+	require.Eventually(t, func() bool { return running("mongo1:27017", "mongo2:27017", "mongo3:27017") },
+		10*time.Second, 10*time.Millisecond, "a secondary's list starts the members it lists")
+
+	// A secondary with an older configuration leaves mongo3 out, over several refreshes.
+	seed.answer(memberList(false, "mongo2:27017", "mongo1:27017", "mongo2:27017"))
+	refreshes := seed.hellos.Load()
+	require.Eventually(t, func() bool { return seed.hellos.Load() >= refreshes+3 }, 10*time.Second, 10*time.Millisecond)
+	require.True(t, running("mongo1:27017", "mongo2:27017", "mongo3:27017"), "a secondary's list stops no member")
+
+	// The primary's list is complete: mongo3 has left the replica set.
+	seed.answer(memberList(true, "mongo1:27017", "mongo1:27017", "mongo2:27017"))
+	require.Eventually(t, func() bool { return stopped("mongo3:27017") }, 10*time.Second, 10*time.Millisecond,
+		"a member the primary's list leaves out is stopped")
+	require.True(t, running("mongo1:27017", "mongo2:27017"))
+}
+
+// switchingSeed is a seed connection whose hello answer a test changes while discovery runs.
+type switchingSeed struct {
+	*fakeClient
+	hello  atomic.Pointer[bson.M]
+	hellos atomic.Int64
+}
+
+func (s *switchingSeed) answer(hello bson.M) { s.hello.Store(&hello) }
+
+func (s *switchingSeed) RunCommand(context.Context, string, any, ...options.Lister[options.RunCmdOptions]) (bson.M, error) {
+	s.hellos.Add(1)
+	return *s.hello.Load(), nil
+}
+
+func (*switchingSeed) Disconnect(context.Context) error { return nil }
+
+// trackedMember is a member's connection that records whether its scraper was stopped.
+type trackedMember struct {
+	*fakeClient
+	stopped atomic.Bool
+}
+
+func (m *trackedMember) Disconnect(context.Context) error {
+	m.stopped.Store(true)
+	return nil
+}
+
+// TestClusterDiscoveryWarnsOnceAboutAListFromANonPrimary covers the log of a member list read from
+// a member that is not the primary: a warning when that starts, not at every refresh, and an info
+// message once the primary's list is read again.
+func TestClusterDiscoveryWarnsOnceAboutAListFromANonPrimary(t *testing.T) {
+	cd := newTestClusterDiscovery(t, nil, nil)
+	seed := &switchingSeed{fakeClient: &fakeClient{}}
+	cd.seed.client = seed
+	core, logs := observer.New(zapcore.InfoLevel)
+	cd.params.Logger = zap.New(core)
+	hosts := bson.A{"mongo1:27017", "mongo2:27017"}
+
+	seed.answer(bson.M{"setName": "rs0", "isWritablePrimary": false, "secondary": true, "me": "mongo2:27017", "hosts": hosts})
+	for range 3 {
+		_, err := cd.discover(t.Context())
+		require.ErrorIs(t, err, clusterscraper.ErrIncompleteDiscovery)
+	}
+	warnings := logs.FilterMessageSnippet("not the primary").All()
+	require.Len(t, warnings, 1, "warned about once, not at every refresh")
+	require.Equal(t, zapcore.WarnLevel, warnings[0].Level)
+	require.Equal(t, "mongo2:27017", warnings[0].ContextMap()["read_from"])
+
+	seed.answer(bson.M{"setName": "rs0", "isWritablePrimary": true, "me": "mongo1:27017", "hosts": hosts})
+	for range 2 {
+		_, err := cd.discover(t.Context())
+		require.NoError(t, err)
+	}
+	require.Equal(t, 1, logs.FilterMessageSnippet("from the primary again").Len())
+	require.Equal(t, 1, logs.FilterMessageSnippet("not the primary").Len())
+}
+
+func TestCheckReachesMember(t *testing.T) {
+	status := func(set, me string) bson.M {
+		if set == "" {
+			return bson.M{"host": "standalone:27017"}
+		}
+		return bson.M{"repl": bson.M{"setName": set, "me": me}}
+	}
+	s := &mongodbScraper{memberID: "mongo2:27017", memberSet: "rs0"}
+	require.NoError(t, s.checkReachesMember(status("rs0", "Mongo2:27017")), "member names compare without case")
+	require.ErrorContains(t, s.checkReachesMember(status("rs0", "mongo3:27017")), `now reaches member "mongo3:27017" of replica set "rs0"`)
+	require.ErrorContains(t, s.checkReachesMember(status("rs1", "mongo2:27017")), `of replica set "rs1"`)
+	require.ErrorContains(t, s.checkReachesMember(status("", "")), "not in a replica set")
+	noConfig := bson.M{"repl": bson.M{"isreplicaset": true, "info": "Does not have a valid replica set config"}}
+	require.ErrorContains(t, s.checkReachesMember(noConfig), "has no valid replica set configuration",
+		"a member that starts, or was removed, is not mistaken for a server outside any replica set")
+	require.NoError(t, (&mongodbScraper{}).checkReachesMember(status("rs1", "mongo3:27017")),
+		"a scraper not created for one discovered member checks nothing")
+}
+
+// TestClusterDiscoveryMemberRecordsNothingFromAnotherMember covers a member whose endpoint reaches
+// another member after it started, for example once its name or address is given to that member:
+// its scrapes record nothing, so the other member is not reported twice, under its own resource.
+func TestClusterDiscoveryMemberRecordsNothingFromAnotherMember(t *testing.T) {
+	member := &fakeClient{}
+	member.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).Return(bson.M{"setName": "rs0", "me": "mongo2:27017"}, nil)
+	member.On("GetVersion", mock.Anything).Return(version.Must(version.NewVersion("7.0")), nil)
+	member.On("ServerStatus", mock.Anything, adminDatabase).Return(replicaSetMemberStatus(t, "mongo3:27017"), nil)
+	member.On("ListDatabaseNames", mock.Anything, mock.Anything, mock.Anything).Return([]string{}, nil)
+	member.On("Disconnect", mock.Anything).Return(nil)
+	setNewClient(t, func(*Config, bool) (client, error) { return member, nil })
+	cd := newTestClusterDiscovery(t, bson.M{"setName": "rs0", "isWritablePrimary": true, "me": "mongo1:27017", "hosts": bson.A{"mongo1:27017", "mongo2:27017", "mongo3:27017"}}, nil)
+	// Only metrics that serverStatus alone provides, so that a scrape without the check would
+	// record them, rather than stop at a command this test does not answer.
+	cd.cfg.MetricsBuilderConfig = onlyNetworkRequestCount().MetricsBuilderConfig
+	_, err := cd.discover(t.Context())
+	require.NoError(t, err)
+
+	ms, err := cd.memberScrapers(t.Context(), clusterscraper.Member{ID: "mongo2:27017", Endpoint: "mongo2:27017"})
+	require.NoError(t, err)
+	require.NoError(t, ms.Scrapers[0].Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { require.NoError(t, ms.Scrapers[0].Shutdown(t.Context())) }()
+	require.NoError(t, ms.Ready(t.Context()), "the member's endpoint reached it when it started")
+
+	md, err := ms.Scrapers[0].ScrapeMetrics(t.Context())
+	require.ErrorContains(t, err, `endpoint of member "mongo2:27017" of replica set "rs0" now reaches member "mongo3:27017"`)
+	require.Zero(t, md.ResourceMetrics().Len(), "nothing is recorded from the other member")
+	member.AssertNotCalled(t, "ListDatabaseNames", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// TestClusterDiscoveryReachesAUnixSocketSeed covers a standalone server, or a mongos, configured as
+// a Unix domain socket, URL-encoded as a connection string requires. It is its own member, and its
+// direct connection reaches the socket the configured host stands for, as the seed's does.
+func TestClusterDiscoveryReachesAUnixSocketSeed(t *testing.T) {
+	var memberCfg *Config
+	member := &fakeClient{}
+	member.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).Return(bson.M{"isWritablePrimary": true}, nil)
+	member.On("Disconnect", mock.Anything).Return(nil)
+	setNewClient(t, func(cfg *Config, direct bool) (client, error) {
+		require.True(t, direct)
+		memberCfg = cfg
+		return member, nil
+	})
+	cd := newTestClusterDiscovery(t, bson.M{"isWritablePrimary": true}, nil)
+	cd.cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "%2Ftmp%2Fmongodb-27017.sock"}}
+
+	members, err := cd.discover(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []clusterscraper.Member{{ID: "%2ftmp%2fmongodb-27017.sock", Endpoint: "%2Ftmp%2Fmongodb-27017.sock"}}, members)
+	ms, err := cd.memberScrapers(t.Context(), members[0])
+	require.NoError(t, err)
+	require.NoError(t, ms.Scrapers[0].Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, ms.Ready(t.Context()))
+	require.NoError(t, ms.Scrapers[0].Shutdown(t.Context()))
+
+	opts, err := memberCfg.ClientOptions(true)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/tmp/mongodb-27017.sock"}, opts.Hosts)
 }

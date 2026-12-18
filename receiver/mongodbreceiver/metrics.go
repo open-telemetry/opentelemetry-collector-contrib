@@ -952,9 +952,9 @@ func (s *mongodbScraper) recordReplicaSetHeadroom(now pcommon.Timestamp, lags []
 // reportsReplicaSetMemberCount reports whether this scraper records mongodb.replica_set.member.count.
 // A scraper for one discovered member shares the replica set with the scrapers of the other
 // members, and every member returns the same member list, so only the primary records the
-// count. While no member is primary (an election, or the primary is down), every member records
-// it, so the count is not lost when it matters most. A scraper not created by cluster discovery
-// always records it.
+// count. While a member sees no primary (an election, or the primary is down), it records the
+// count too. While the collector cannot reach a primary that the members still see, no member
+// records it. A scraper not created by cluster discovery always records it.
 func (s *mongodbScraper) reportsReplicaSetMemberCount(members bson.A) bool {
 	if !s.memberConnection {
 		return true

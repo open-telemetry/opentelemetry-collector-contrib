@@ -102,6 +102,11 @@ type mongodbScraper struct {
 	// memberConnection is set on a scraper created for one discovered member: its client connects
 	// directly to that member, whatever its role.
 	memberConnection bool
+	// memberID and memberSet are the member a scraper created by discovery for one replica set
+	// member is for, and its replica set. Every scrape checks that it still reaches that member
+	// (see checkReachesMember). Both are empty for any other scraper.
+	memberID  string
+	memberSet string
 	// discoverMembers is set on the scraper that collects query samples, the only one that uses
 	// member clients.
 	discoverMembers       bool
@@ -270,6 +275,37 @@ func (s *mongodbScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 	return s.mb.Emit(), errs.Combine()
 }
 
+// checkReachesMember confirms, at every scrape, that a scraper discovery created for one replica set
+// member still reaches that member. Its Ready check confirms it when the member starts, but the
+// endpoint can reach another server later, for example once its name or address is given to
+// another member. The resource is built from what the server reports, so that server would be
+// reported twice, once by its own scraper, and this member not at all. serverStatus reports the
+// replica set and the member's name in it as hello does, for the same connection, so the check
+// sends no command of its own. Nothing is recorded from a server that is not the member.
+func (s *mongodbScraper) checkReachesMember(serverStatus bson.M) error {
+	if s.memberSet == "" {
+		return nil
+	}
+	repl, inReplicaSet := lookup(serverStatus, "repl")
+	gotSet := getValue[string](repl, "setName")
+	gotMember := getValue[string](repl, "me")
+	if gotSet == s.memberSet && strings.EqualFold(gotMember, s.memberID) {
+		return nil
+	}
+	if !inReplicaSet {
+		return fmt.Errorf("the endpoint of member %q of replica set %q now reaches a server that is not in a replica set; nothing is recorded until it reaches the member again",
+			s.memberID, s.memberSet)
+	}
+	if gotSet == "" {
+		// A member started with a replica set reports no set name while it has no valid replica
+		// set configuration: as it starts, before it has loaded one, or once it was removed.
+		return fmt.Errorf("member %q of replica set %q has no valid replica set configuration, as while it starts or once it is removed from the replica set; nothing is recorded until it has one",
+			s.memberID, s.memberSet)
+	}
+	return fmt.Errorf("the endpoint of member %q of replica set %q now reaches member %q of replica set %q; nothing is recorded until it reaches the member again",
+		s.memberID, s.memberSet, gotMember, gotSet)
+}
+
 // memberScrapeTimeout bounds one member's share of a scrape. Members are scraped concurrently and
 // each gets its own deadline, so a member that hangs (for example one being removed from the set)
 // delays only its own data rather than every member's.
@@ -306,22 +342,25 @@ func (s *mongodbScraper) scrapeLogs(ctx context.Context) (plog.Logs, error) {
 		return s.lb.Emit(), nil
 	}
 
-	// Reading each member's current operations is the slow, network-bound part, so it runs
-	// concurrently; turning them into log records shares the logs builder and stays sequential.
+	// Reading each member's current operations, and its replica set ID when a read is due, is the
+	// slow, network-bound part, so it runs concurrently, each member within its own deadline;
+	// turning them into log records shares the logs builder and stays sequential.
 	snapshots := make([]currentOpSnapshot, len(s.members))
 	s.forEachMember(ctx, func(ctx context.Context, i int, m *member) {
-		snapshots[i] = fetchCurrentOp(ctx, m.client)
+		snapshots[i] = s.fetchCurrentOp(ctx, m.client)
 	})
 	for i, m := range s.members {
-		s.recordMemberHealth(m, s.emitCurrentOp(ctx, m.client, snapshots[i], now))
+		s.recordMemberHealth(m, s.emitCurrentOp(snapshots[i], now))
 	}
 
 	return s.lb.Emit(), nil
 }
 
-// currentOpSnapshot is one node's server status and in-progress operations, read for query samples.
+// currentOpSnapshot is one node's server status, replica set identity and in-progress operations,
+// read for query samples.
 type currentOpSnapshot struct {
 	serverStatus bson.M
+	identity     replicaSetIdentity
 	operations   []bson.M
 	// statusErr and opErr record which of the two reads failed, so each is logged at the level the
 	// receiver has always used for it.
@@ -329,7 +368,7 @@ type currentOpSnapshot struct {
 	opErr     error
 }
 
-func fetchCurrentOp(ctx context.Context, c client) currentOpSnapshot {
+func (s *mongodbScraper) fetchCurrentOp(ctx context.Context, c client) currentOpSnapshot {
 	serverStatus, err := c.ServerStatus(ctx, "admin")
 	if err != nil {
 		return currentOpSnapshot{statusErr: err}
@@ -338,14 +377,15 @@ func fetchCurrentOp(ctx context.Context, c client) currentOpSnapshot {
 	if err != nil {
 		return currentOpSnapshot{opErr: err}
 	}
-	return currentOpSnapshot{serverStatus: serverStatus, operations: operations}
+	identity := s.replicaSetIdentity(ctx, c, serverStatus, readsReplicaSetID(s.config.LogsBuilderConfig.ResourceAttributes.MongodbReplicaSetID))
+	return currentOpSnapshot{serverStatus: serverStatus, identity: identity, operations: operations}
 }
 
 // scrapeLogsFromClient collects query samples from the node the main client is connected to and logs
 // any failure itself: that node has no member health tracking, so a failure that is only returned
 // would never be seen.
 func (s *mongodbScraper) scrapeLogsFromClient(ctx context.Context, c client, now pcommon.Timestamp) {
-	snap := fetchCurrentOp(ctx, c)
+	snap := s.fetchCurrentOp(ctx, c)
 	switch {
 	case snap.statusErr != nil:
 		s.logger.Debug("Failed to get server status for logs", zap.Error(snap.statusErr))
@@ -354,15 +394,14 @@ func (s *mongodbScraper) scrapeLogsFromClient(ctx context.Context, c client, now
 		s.logger.Error("Failed to get current operations", zap.Error(snap.opErr))
 		return
 	}
-	if err := s.emitCurrentOp(ctx, c, snap, now); err != nil {
+	if err := s.emitCurrentOp(snap, now); err != nil {
 		s.logger.Debug("Failed to extract server address and port for logs", zap.Error(err))
 	}
 }
 
-// emitCurrentOp turns a snapshot read through c into query sample log records. It returns the
-// snapshot's error, or the error resolving the node's address, without logging it; callers decide
-// how to report it.
-func (s *mongodbScraper) emitCurrentOp(ctx context.Context, c client, snap currentOpSnapshot, now pcommon.Timestamp) error {
+// emitCurrentOp turns a snapshot into query sample log records. It returns the snapshot's error,
+// or the error resolving the node's address, without logging it; callers decide how to report it.
+func (s *mongodbScraper) emitCurrentOp(snap currentOpSnapshot, now pcommon.Timestamp) error {
 	if snap.statusErr != nil {
 		return fmt.Errorf("failed to get server status: %w", snap.statusErr)
 	}
@@ -377,9 +416,8 @@ func (s *mongodbScraper) emitCurrentOp(ctx context.Context, c client, snap curre
 
 	s.processCurrentOp(snap.operations, now)
 
-	rs := s.replicaSetIdentity(ctx, c, snap.serverStatus, s.config.LogsBuilderConfig.ResourceAttributes.MongodbReplicaSetID.Enabled)
 	rb := s.lb.NewResourceBuilder()
-	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion, rs)
+	setResourceAttributes(rb, serverAddress, serverPort, s.mongoVersion, snap.identity)
 	s.lb.EmitForResource(metadata.WithLogsResource(rb.Emit()))
 	return nil
 }
@@ -772,15 +810,15 @@ func (s *mongodbScraper) collectMetrics(ctx context.Context, errs *scrapererror.
 		errs.Add(fmt.Errorf("failed to fetch server status: %w", sErr))
 		return
 	}
+	if err := s.checkReachesMember(serverStatus); err != nil {
+		errs.Add(err)
+		return
+	}
 	serverAddress, serverPort, aErr := s.resolveServerAddress(serverStatus)
 	if aErr != nil {
 		errs.Add(fmt.Errorf("failed to fetch server address and port: %w", aErr))
 		return
 	}
-
-	// The replica set ID, when it is not cached yet, is read now rather than after the databases,
-	// while the scrape still has all of its time.
-	rs := s.replicaSetIdentity(ctx, s.client, serverStatus, s.config.MetricsBuilderConfig.ResourceAttributes.MongodbReplicaSetID.Enabled)
 
 	// A replica set member that is neither primary nor secondary, for example in RECOVERING,
 	// STARTUP2 or ROLLBACK state, refuses reads, so its databases cannot be listed. Its server
@@ -821,6 +859,10 @@ func (s *mongodbScraper) collectMetrics(ctx context.Context, errs *scrapererror.
 			s.collectIndexStats(ctx, now, dbName, collectionName, errs)
 		}
 	}
+
+	// The replica set ID, when a read is due, is read last, so a server slow to answer it cannot
+	// use up the time the metrics need: the read can only leave the ID unset.
+	rs := s.replicaSetIdentity(ctx, s.client, serverStatus, readsReplicaSetID(s.config.MetricsBuilderConfig.ResourceAttributes.MongodbReplicaSetID))
 
 	// Emit single resource for the server
 	rb := s.mb.NewResourceBuilder()
@@ -1267,18 +1309,36 @@ type replicaSet struct {
 	name string
 	// hosts are the data-bearing members (see findMemberHosts).
 	hosts []string
+	// self is the member that answered, as it names itself in hosts. It and primary are only set
+	// when name is not empty.
+	self string
+	// primary reports that the member that answered is the primary, whose member list is
+	// authoritative. Another member can hold an older replica set configuration.
+	primary bool
 	// mongos reports that the server is a mongos router of a sharded cluster.
 	mongos bool
+}
+
+// isWritablePrimary reports whether a hello response, or an isMaster response from a server
+// without hello, comes from the primary.
+func isWritablePrimary(result bson.M) bool {
+	if primary, ok := result["isWritablePrimary"].(bool); ok {
+		return primary
+	}
+	primary, _ := result["ismaster"].(bool)
+	return primary
 }
 
 // commandNotFoundCode is the server error code for a command the server does not have.
 const commandNotFoundCode = 59
 
 // helloReadPreference runs hello on the primary when there is one, and otherwise on any member
-// that answers. Every member reports the replica set's members the same way, so they can be
-// discovered while the replica set has no primary, for example during an election, or when the
-// collector starts while too few members are up to elect one. The driver's default for a command,
-// the primary only, would find no member then.
+// that answers. Every member reports the replica set's members, so they can be discovered while
+// the replica set has no primary, for example during an election, or when the collector starts
+// while too few members are up to elect one. The driver's default for a command, the primary
+// only, would find no member then. A member that is not the primary can report an older member
+// list: cluster discovery takes it as incomplete (see clusterDiscovery.discover), and the members
+// to collect query samples from are read from it once, at start.
 var helloReadPreference = options.RunCmd().SetReadPreference(readpref.PrimaryPreferred())
 
 // runHello runs hello on the client's server, or isMaster on a server too old to have hello. Both
@@ -1337,5 +1397,5 @@ func (s *mongodbScraper) findReplicaSet(ctx context.Context) (replicaSet, error)
 			add(host)
 		}
 	}
-	return replicaSet{name: setName, hosts: hosts}, nil
+	return replicaSet{name: setName, hosts: hosts, self: self, primary: isWritablePrimary(result)}, nil
 }

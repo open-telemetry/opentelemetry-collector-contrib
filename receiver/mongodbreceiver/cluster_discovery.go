@@ -75,6 +75,9 @@ type clusterDiscovery struct {
 	setName string
 	// warnedMongos records that a mongos seed was warned about.
 	warnedMongos atomic.Bool
+	// fromNonPrimary records that the last member list was read from a member that is not the
+	// primary, so that the change is logged once rather than at every refresh.
+	fromNonPrimary atomic.Bool
 }
 
 func (cd *clusterDiscovery) replicaSetName() string {
@@ -85,6 +88,12 @@ func (cd *clusterDiscovery) replicaSetName() string {
 
 // discover lists the data-bearing members as hello reports them. When the configured hosts
 // are not in a replica set, such as mongos routers, each of them is a member of its own.
+//
+// Only the primary's list is complete. hello runs on any member that answers while the
+// replica set has no primary, or none the seed connection reaches, and a member that is not
+// the primary can hold an older replica set configuration, for example while it is cut off
+// from the primary. Its list is returned as incomplete: the members it lists are started, and
+// a running member it leaves out is kept until the primary's list leaves it out too.
 func (cd *clusterDiscovery) discover(ctx context.Context) ([]clusterscraper.Member, error) {
 	if cd.seed.client == nil {
 		return nil, errors.New("seed client not started")
@@ -116,6 +125,17 @@ func (cd *clusterDiscovery) discover(ctx context.Context) ([]clusterscraper.Memb
 		seen[id] = struct{}{}
 		members = append(members, clusterscraper.Member{ID: id, Endpoint: h})
 	}
+	if rs.name != "" && !rs.primary {
+		if !cd.fromNonPrimary.Swap(true) {
+			cd.params.Logger.Warn("No primary is reachable, so the replica set member list was read from a member that is "+
+				"not the primary, which can hold an older configuration: the members it lists are monitored, and a member "+
+				"it leaves out is only dropped once the primary's list leaves it out too", zap.String("read_from", rs.self))
+		}
+		return members, fmt.Errorf("member list read from %s, which is not the primary: %w", rs.self, clusterscraper.ErrIncompleteDiscovery)
+	}
+	if cd.fromNonPrimary.Swap(false) {
+		cd.params.Logger.Info("The replica set member list is read from the primary again")
+	}
 	return members, nil
 }
 
@@ -139,6 +159,9 @@ func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.M
 	setName := cd.replicaSetName()
 	ms := newMongodbScraper(params, &memberCfg)
 	ms.memberConnection = direct
+	if direct && setName != "" {
+		ms.memberID, ms.memberSet = m.ID, setName
+	}
 	s, err := scraper.NewMetrics(ms.scrape, scraper.WithStart(ms.start), scraper.WithShutdown(ms.shutdown))
 	if err != nil {
 		return clusterscraper.MemberScrapers[scraper.Metrics]{}, err

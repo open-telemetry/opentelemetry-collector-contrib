@@ -17,9 +17,15 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/address"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/x/bsonx/bsoncore"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/description"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/drivertest"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/mnet"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/wiremessage"
 	"go.uber.org/zap"
 )
 
@@ -525,7 +531,8 @@ func loadTestFileAsMap(filePath string) (bson.M, error) {
 
 // TestIndexStatsHonorsItsContext covers a member that stops answering during an index scrape: the
 // $indexStats aggregation must end with the scrape's context, rather than run on past its deadline
-// and hold up the scrape and a shutdown waiting for it. The cursor read takes the same context.
+// and hold up the scrape and a shutdown waiting for it. TestCursorReadsStopWaitingForAServerThatStopsAnswering
+// covers the reads that follow it.
 func TestIndexStatsHonorsItsContext(t *testing.T) {
 	indexStatsReply := bson.D{
 		{Key: "ok", Value: 1},
@@ -539,9 +546,9 @@ func TestIndexStatsHonorsItsContext(t *testing.T) {
 	opts := options.Client()
 	//nolint:staticcheck // Using deprecated Deployment field for testing purposes
 	opts.Deployment = mont
-	driver, err := mongo.Connect(opts)
+	mc, err := mongo.Connect(opts)
 	require.NoError(t, err)
-	c := &mongodbClient{Client: driver, logger: zap.NewNop()}
+	c := &mongodbClient{Client: mc, logger: zap.NewNop()}
 
 	mont.AddResponses(indexStatsReply)
 	stats, err := c.IndexStats(t.Context(), "db", "orders")
@@ -553,4 +560,233 @@ func TestIndexStatsHonorsItsContext(t *testing.T) {
 	mont.AddResponses(indexStatsReply)
 	_, err = c.IndexStats(ctx, "db", "orders")
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// TestCursorReadsStopWaitingForAServerThatStopsAnswering covers a read whose context ends, for
+// example at shutdown, while the server holds more of the cursor's documents and has stopped
+// answering. The read ends with its context, and closing the cursor, which asks the server to free
+// it, gives up after the client's cursor close timeout rather than waiting for the server, as the
+// driver's Cursor.All would.
+func TestCursorReadsStopWaitingForAServerThatStopsAnswering(t *testing.T) {
+	reads := map[string]func(context.Context, *mongodbClient) error{
+		"index statistics": func(ctx context.Context, c *mongodbClient) error {
+			_, err := c.IndexStats(ctx, "db", "orders")
+			return err
+		},
+		"current operations": func(ctx context.Context, c *mongodbClient) error {
+			_, err := c.CurrentOp(ctx)
+			return err
+		},
+		"profiler entries": func(ctx context.Context, c *mongodbClient) error {
+			_, err := c.FindProfileDocs(ctx, "db", time.Time{}, time.Now(), 500)
+			return err
+		},
+	}
+	for name, read := range reads {
+		t.Run(name, func(t *testing.T) {
+			// The first batch leaves the cursor open on the server, so reading on sends getMore,
+			// which the server never answers; nor does it answer the killCursors that closing
+			// the cursor sends.
+			deployment := newStallingDeployment(bson.D{
+				{Key: "ok", Value: 1},
+				{Key: "cursor", Value: bson.D{
+					{Key: "id", Value: int64(42)},
+					{Key: "ns", Value: "db.orders"},
+					{Key: "firstBatch", Value: bson.A{bson.D{{Key: "name", Value: "_id_"}}}},
+				}},
+			})
+			opts := options.Client()
+			//nolint:staticcheck // Using deprecated Deployment field for testing purposes
+			opts.Deployment = deployment
+			mc, err := mongo.Connect(opts)
+			require.NoError(t, err)
+			c := &mongodbClient{Client: mc, logger: zap.NewNop(), cursorCloseTimeout: 100 * time.Millisecond}
+
+			// The scrape's context ends once getMore is waiting for the server.
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			deployment.conn.onStall = cancel
+			done := make(chan error, 1)
+			start := time.Now()
+			go func() { done <- read(ctx, c) }()
+			select {
+			case err = <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the read is still waiting for the server after its context ended")
+			}
+			require.Less(t, time.Since(start), 2*time.Second,
+				"closing the cursor gives up after the client's close timeout, not the default")
+			require.ErrorIs(t, err, context.Canceled)
+			require.Equal(t, []string{"aggregate", "getMore", "killCursors"}, deployment.conn.sent(),
+				"the cursor is closed, so the server can free it")
+		})
+	}
+}
+
+// stallingDeployment is a mock deployment whose server answers with the replies queued on it, one
+// per command, and then stops answering: reading the reply to any later command waits until that
+// command's context ends, as with a server that hangs.
+type stallingDeployment struct {
+	*drivertest.MockDeployment
+	conn *stallingConn
+}
+
+func newStallingDeployment(replies ...bson.D) *stallingDeployment {
+	return &stallingDeployment{MockDeployment: drivertest.NewMockDeployment(), conn: &stallingConn{replies: replies}}
+}
+
+func (d *stallingDeployment) SelectServer(context.Context, description.ServerSelector) (driver.Server, error) {
+	return d, nil
+}
+
+func (d *stallingDeployment) Connection(context.Context) (*mnet.Connection, error) {
+	return mnet.NewConnection(d.conn), nil
+}
+
+// stallingConn is the connection of a stallingDeployment. It records the name of each command sent.
+type stallingConn struct {
+	// onStall, when set, runs each time a reply is read after the queued replies have run out.
+	onStall func()
+
+	mu       sync.Mutex
+	replies  []bson.D
+	commands []string
+}
+
+// sent returns the names of the commands sent so far, in order.
+func (c *stallingConn) sent() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.commands...)
+}
+
+func (c *stallingConn) Write(_ context.Context, wm []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.commands = append(c.commands, commandName(wm))
+	return nil
+}
+
+func (c *stallingConn) Read(ctx context.Context) ([]byte, error) {
+	c.mu.Lock()
+	if len(c.replies) == 0 {
+		c.mu.Unlock()
+		if c.onStall != nil {
+			c.onStall()
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	reply := c.replies[0]
+	c.replies = c.replies[1:]
+	c.mu.Unlock()
+
+	doc, err := bson.Marshal(reply)
+	if err != nil {
+		return nil, err
+	}
+	start, wm := wiremessage.AppendHeaderStart(nil, wiremessage.NextRequestID(), 0, wiremessage.OpMsg)
+	wm = wiremessage.AppendMsgFlags(wm, 0)
+	wm = wiremessage.AppendMsgSectionType(wm, wiremessage.SingleDocument)
+	wm = append(wm, doc...)
+	return bsoncore.UpdateLength(wm, start, int32(len(wm[start:]))), nil
+}
+
+// commandName returns the name of the command an OP_MSG wire message sends.
+func commandName(wm []byte) string {
+	_, _, _, _, rem, ok := wiremessage.ReadHeader(wm)
+	if !ok {
+		return ""
+	}
+	if _, rem, ok = wiremessage.ReadMsgFlags(rem); !ok {
+		return ""
+	}
+	if _, rem, ok = wiremessage.ReadMsgSectionType(rem); !ok {
+		return ""
+	}
+	doc, _, ok := wiremessage.ReadMsgSectionSingleDocument(rem)
+	if !ok {
+		return ""
+	}
+	first, err := doc.IndexErr(0)
+	if err != nil {
+		return ""
+	}
+	return first.Key()
+}
+
+func (*stallingConn) Close() error                    { return nil }
+func (*stallingConn) Description() description.Server { return drivertest.MockDescription }
+func (*stallingConn) ID() string                      { return "stalling" }
+func (*stallingConn) ServerConnectionID() *int64      { id := int64(1); return &id }
+func (*stallingConn) DriverConnectionID() int64       { return 1 }
+func (*stallingConn) Address() address.Address        { return drivertest.MockDescription.CanonicalAddr }
+func (*stallingConn) Stale() bool                     { return false }
+func (*stallingConn) OIDCTokenGenID() uint64          { return 0 }
+func (*stallingConn) SetOIDCTokenGenID(uint64)        {}
+
+func TestCloseTimeout(t *testing.T) {
+	require.Equal(t, defaultCursorCloseTimeout, (&mongodbClient{}).closeTimeout())
+	require.Equal(t, defaultCursorCloseTimeout, (&mongodbClient{cursorCloseTimeout: -time.Second}).closeTimeout())
+	require.Equal(t, time.Second, (&mongodbClient{cursorCloseTimeout: time.Second}).closeTimeout())
+}
+
+// TestReadAllClosesOnlyAnOpenCursor covers readAll's other ends: a cursor read to its end over
+// several batches is exhausted on the server, so closing it sends nothing, while a read that fails
+// on a document leaves the cursor open, and closing it asks the server to free it.
+func TestReadAllClosesOnlyAnOpenCursor(t *testing.T) {
+	type entry struct {
+		N int32 `bson:"n"`
+	}
+	firstBatch := func(docs ...bson.D) bson.D {
+		return bson.D{{Key: "ok", Value: 1}, {Key: "cursor", Value: bson.D{
+			{Key: "id", Value: int64(42)}, {Key: "ns", Value: "db.c"}, {Key: "firstBatch", Value: docs},
+		}}}
+	}
+	for name, tc := range map[string]struct {
+		replies  []bson.D
+		want     []entry
+		wantErr  bool
+		commands []string
+	}{
+		"read to its end": {
+			replies: []bson.D{
+				firstBatch(bson.D{{Key: "n", Value: int32(1)}}),
+				{{Key: "ok", Value: 1}, {Key: "cursor", Value: bson.D{
+					{Key: "id", Value: int64(0)}, {Key: "ns", Value: "db.c"}, {Key: "nextBatch", Value: bson.A{bson.D{{Key: "n", Value: int32(2)}}}},
+				}}},
+			},
+			want:     []entry{{N: 1}, {N: 2}},
+			commands: []string{"aggregate", "getMore"},
+		},
+		"a document that does not decode": {
+			replies: []bson.D{
+				firstBatch(bson.D{{Key: "n", Value: "not a number"}}),
+				{{Key: "ok", Value: 1}, {Key: "cursorsKilled", Value: bson.A{int64(42)}}},
+			},
+			wantErr:  true,
+			commands: []string{"aggregate", "killCursors"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			deployment := newStallingDeployment(tc.replies...)
+			opts := options.Client()
+			//nolint:staticcheck // Using deprecated Deployment field for testing purposes
+			opts.Deployment = deployment
+			mc, err := mongo.Connect(opts)
+			require.NoError(t, err)
+			c := &mongodbClient{Client: mc, logger: zap.NewNop()}
+
+			cursor, err := mc.Database("db").Collection("c").Aggregate(t.Context(), mongo.Pipeline{})
+			require.NoError(t, err)
+			got, err := readAll[entry](t.Context(), c, cursor)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, tc.want, got)
+			}
+			require.Equal(t, tc.commands, deployment.conn.sent())
+		})
+	}
 }

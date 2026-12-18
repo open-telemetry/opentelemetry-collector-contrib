@@ -17,7 +17,7 @@ issues: [54403]
 # Use pipe (|) for multiline entries.
 subtext: |
   They are reported by each member for itself, with or without `cluster_discovery`.
-  `mongodb.replica_set.id` is read with `replSetGetConfig`, which the `clusterMonitor` role allows, and kept once read.
+  `mongodb.replica_set.id` is read with `replSetGetConfig`, which the `clusterMonitor` role allows, and read again every 10 minutes.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.

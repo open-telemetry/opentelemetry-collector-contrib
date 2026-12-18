@@ -752,3 +752,38 @@ func keysOf(d bson.D) []string {
 	}
 	return out
 }
+
+// TestTopQueriesDoNotReadTheIDUnderOverride covers an override_value for mongodb.replica_set.id
+// on top queries: it replaces whatever would be read, so replSetGetConfig is not sent.
+func TestTopQueriesDoNotReadTheIDUnderOverride(t *testing.T) {
+	fc := &fakeClient{}
+	serverNow := time.Now().UTC()
+	fc.On("ServerStatus", mock.Anything, "admin").Return(bson.M{
+		"host":      "mongo-host:27017",
+		"localTime": bson.DateTime(serverNow.UnixMilli()),
+		"repl":      bson.M{"setName": "rs0", "me": "mongo-host:27017"},
+	}, nil)
+	fc.On("ListDatabaseNames", mock.Anything, bson.M{}, mock.Anything).Return([]string{"appdb"}, nil)
+	fc.On("RunCommand", mock.Anything, "appdb", bson.M{"profile": -1}).Return(bson.M{"was": int32(0)}, nil)
+	logEntry, _ := json.Marshal(map[string]any{
+		"t":    map[string]any{"$date": serverNow.Add(-3 * time.Second).Format(time.RFC3339Nano)},
+		"msg":  "Slow query",
+		"attr": map[string]any{"ns": "appdb.col", "type": "command", "durationMillis": float64(300), "command": map[string]any{"find": "col"}},
+	})
+	fc.On("GetLog", mock.Anything).Return(bson.A{string(logEntry)}, nil)
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+	cfg.TopQueryCollection.MaxExplainEachInterval = 0
+	cfg.LogsBuilderConfig.ResourceAttributes.MongodbReplicaSetID.Enabled = true
+	cfg.LogsBuilderConfig.ResourceAttributes.MongodbReplicaSetID.OverrideValue = new("fixed-id")
+	s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	s.client = fc
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, logs.ResourceLogs().Len())
+	id, _ := logs.ResourceLogs().At(0).Resource().Attributes().Get("mongodb.replica_set.id")
+	require.Equal(t, "fixed-id", id.Str())
+	fc.AssertNotCalled(t, "RunCommand", mock.Anything, adminDatabase, bson.M{"replSetGetConfig": 1})
+}

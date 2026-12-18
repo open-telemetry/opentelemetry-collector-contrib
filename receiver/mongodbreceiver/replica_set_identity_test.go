@@ -4,8 +4,10 @@
 package mongodbreceiver
 
 import (
+	"context"
 	"errors"
 	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/collector/scraper/scrapererror"
@@ -158,7 +161,7 @@ func TestReplicaSetIdentityWithoutTheIDIsNotAFailure(t *testing.T) {
 		{after: time.Minute, reads: 4},      // 2 minutes after the third failure
 		{after: 3 * time.Minute, reads: 4},  // within the 4 minute delay
 		{after: 15 * time.Minute, reads: 5}, // the read succeeds
-		{after: 15 * time.Minute, reads: 5}, // and is not repeated
+		{after: 5 * time.Minute, reads: 5},  // and is not repeated within the refresh interval
 	} {
 		rs := scrape(step.after)
 		if step.reads < 5 {
@@ -411,4 +414,300 @@ func TestReadReplicaSetID(t *testing.T) {
 			require.Equal(t, bson.ObjectID{1}.Hex(), id)
 		})
 	}
+}
+
+// TestReplicaSetIDIsReadAgainPeriodically covers a replica set created again under the same name,
+// for example at the same addresses: it gets a new ID, which a periodic read picks up. A periodic
+// read that fails keeps the ID read before.
+func TestReplicaSetIDIsReadAgainPeriodically(t *testing.T) {
+	s := newIdentityTestScraper(t)
+	core, logs := observer.New(zapcore.InfoLevel)
+	s.logger = zap.New(core)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.replicaSetID.now = func() time.Time { return now }
+	first, second := bson.NewObjectID(), bson.NewObjectID()
+	fc := &fakeClient{}
+	fc.On("RunCommand", mock.Anything, adminDatabase, replSetGetConfigCommand).Return(replSetConfig(first), nil).Once()
+	fc.On("RunCommand", mock.Anything, adminDatabase, replSetGetConfigCommand).Return(replSetConfig(second), nil).Once()
+	fc.On("RunCommand", mock.Anything, adminDatabase, replSetGetConfigCommand).Return(nil, errors.New("connection reset")).Once()
+	status := bson.M{"repl": bson.M{"setName": "rs0", "me": "mongo1:27017"}}
+	id := func(after time.Duration) string {
+		now = now.Add(after)
+		return s.replicaSetIdentity(t.Context(), fc, status, true).id
+	}
+
+	require.Equal(t, first.Hex(), id(0))
+	require.Equal(t, first.Hex(), id(replicaSetIDRefreshInterval-time.Second), "not read again before the refresh interval")
+	fc.AssertNumberOfCalls(t, "RunCommand", 1)
+	require.Equal(t, second.Hex(), id(time.Second), "the replica set was created again")
+	require.Equal(t, 1, logs.FilterMessageSnippet("replica set ID changed").Len())
+	require.Equal(t, second.Hex(), id(replicaSetIDRefreshInterval), "a failed read keeps the ID read before")
+	fc.AssertNumberOfCalls(t, "RunCommand", 3)
+}
+
+// blockingConfig is a client whose replSetGetConfig answers only once release is closed or its
+// context ends, counting the reads it receives.
+type blockingConfig struct {
+	*fakeClient
+	release chan struct{}
+	started chan struct{}
+	reads   atomic.Int64
+	id      bson.ObjectID
+}
+
+func (b *blockingConfig) RunCommand(ctx context.Context, _ string, _ any, _ ...options.Lister[options.RunCmdOptions]) (bson.M, error) {
+	if b.reads.Add(1) == 1 && b.started != nil {
+		close(b.started)
+	}
+	select {
+	case <-b.release:
+		return replSetConfig(b.id), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// TestReplicaSetIDReadGivesUp covers a server slow to answer replSetGetConfig: the read gives up
+// after its own timeout, however long the scrape has left, and leaves only the ID unset.
+func TestReplicaSetIDReadGivesUp(t *testing.T) {
+	s := newIdentityTestScraper(t)
+	s.replicaSetID.readTimeout = 50 * time.Millisecond
+	bc := &blockingConfig{fakeClient: &fakeClient{}, release: make(chan struct{})}
+	status := bson.M{"repl": bson.M{"setName": "rs0", "me": "mongo1:27017"}}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	rs := s.replicaSetIdentity(ctx, bc, status, true)
+	require.Less(t, time.Since(start), 2*time.Second, "the read gives up after its own timeout, not the scrape's")
+	require.Equal(t, replicaSetIdentity{name: "rs0", member: "mongo1:27017"}, rs)
+	require.EqualValues(t, 1, bc.reads.Load())
+}
+
+// TestReplicaSetIDReadIsShared covers members whose query samples are read concurrently: one read
+// of the ID serves them all, and a member whose own deadline ends while it waits for that read
+// goes on without the ID.
+func TestReplicaSetIDReadIsShared(t *testing.T) {
+	s := newIdentityTestScraper(t)
+	waiting := make(chan struct{}, 2)
+	s.replicaSetID.onWait = func() { waiting <- struct{}{} }
+	bc := &blockingConfig{fakeClient: &fakeClient{}, release: make(chan struct{}), started: make(chan struct{}), id: bson.NewObjectID()}
+	status := bson.M{"repl": bson.M{"setName": "rs0", "me": "mongo1:27017"}}
+
+	first := make(chan string, 1)
+	go func() { first <- s.replicaSetIdentity(t.Context(), bc, status, true).id }()
+	<-bc.started
+
+	expired, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	require.Empty(t, s.replicaSetIdentity(expired, bc, status, true).id, "a waiter whose deadline ends goes on without the ID")
+	<-waiting
+
+	second := make(chan string, 1)
+	go func() { second <- s.replicaSetIdentity(t.Context(), bc, status, true).id }()
+	<-waiting // the second caller waits for the read in progress before it is answered
+	close(bc.release)
+	require.Equal(t, bc.id.Hex(), <-first)
+	require.Equal(t, bc.id.Hex(), <-second, "a waiter gets the ID the shared read returned")
+	require.EqualValues(t, 1, bc.reads.Load(), "one read for all")
+}
+
+// TestReplicaSetIDOfAnotherSetIsReadAfterTheReadInProgress covers a caller for another replica set
+// that finds a read in progress: that read does not answer it, so it reads its own set's ID once
+// that read ends.
+func TestReplicaSetIDOfAnotherSetIsReadAfterTheReadInProgress(t *testing.T) {
+	s := newIdentityTestScraper(t)
+	waiting := make(chan struct{}, 1)
+	s.replicaSetID.onWait = func() { waiting <- struct{}{} }
+	bc := &blockingConfig{fakeClient: &fakeClient{}, release: make(chan struct{}), started: make(chan struct{}), id: bson.NewObjectID()}
+
+	first := make(chan string, 1)
+	go func() {
+		first <- s.replicaSetIdentity(t.Context(), bc, bson.M{"repl": bson.M{"setName": "rs0"}}, true).id
+	}()
+	<-bc.started
+	other := make(chan string, 1)
+	go func() {
+		other <- s.replicaSetIdentity(t.Context(), bc, bson.M{"repl": bson.M{"setName": "rs1"}}, true).id
+	}()
+	<-waiting
+	close(bc.release)
+	require.Equal(t, bc.id.Hex(), <-first)
+	require.Equal(t, bc.id.Hex(), <-other, "read for its own replica set, not left without an ID")
+	require.EqualValues(t, 2, bc.reads.Load())
+}
+
+// TestReplicaSetIDReadEndedByTheScrape covers a read that the scrape ends: a cancellation, for
+// example at shutdown, says nothing about the server, so the ID is read at the next scrape without
+// a warning, while a deadline that ends the read is a failed read, which backs off and is logged.
+func TestReplicaSetIDReadEndedByTheScrape(t *testing.T) {
+	for name, tc := range map[string]struct {
+		end        func(context.CancelFunc)
+		ctx        func(context.Context) (context.Context, context.CancelFunc)
+		wantWarned bool
+	}{
+		"canceled": {
+			ctx: context.WithCancel,
+			end: func(cancel context.CancelFunc) { cancel() },
+		},
+		"deadline": {
+			ctx: func(parent context.Context) (context.Context, context.CancelFunc) {
+				return context.WithTimeout(parent, 20*time.Millisecond)
+			},
+			end:        func(context.CancelFunc) {},
+			wantWarned: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newIdentityTestScraper(t)
+			core, logs := observer.New(zapcore.DebugLevel)
+			s.logger = zap.New(core)
+			bc := &blockingConfig{fakeClient: &fakeClient{}, release: make(chan struct{}), started: make(chan struct{}), id: bson.NewObjectID()}
+			status := bson.M{"repl": bson.M{"setName": "rs0"}}
+
+			ctx, cancel := tc.ctx(t.Context())
+			defer cancel()
+			done := make(chan string, 1)
+			go func() { done <- s.replicaSetIdentity(ctx, bc, status, true).id }()
+			<-bc.started
+			tc.end(cancel)
+			require.Empty(t, <-done)
+			require.Equal(t, tc.wantWarned, logs.FilterMessageSnippet("Failed to read the replica set ID").Len() == 1)
+
+			close(bc.release)
+			require.Equal(t, bc.id.Hex(), s.replicaSetIdentity(t.Context(), bc, status, true).id,
+				"read again at the next scrape")
+		})
+	}
+}
+
+func TestReadsReplicaSetID(t *testing.T) {
+	require.False(t, readsReplicaSetID(metadata.MongodbReplicaSetIDResourceAttributeConfig{}))
+	require.True(t, readsReplicaSetID(metadata.MongodbReplicaSetIDResourceAttributeConfig{Enabled: true}))
+	require.False(t, readsReplicaSetID(metadata.MongodbReplicaSetIDResourceAttributeConfig{Enabled: true, OverrideValue: new("fixed")}),
+		"an override_value replaces whatever would be read")
+}
+
+// ctxHonoringClient is a fakeClient whose database list fails once its context has ended, as the
+// driver's does, and whose replSetGetConfig answers only once its context ends.
+type ctxHonoringClient struct {
+	*fakeClient
+}
+
+func (c *ctxHonoringClient) ListDatabaseNames(ctx context.Context, filters any, opts ...options.Lister[options.ListDatabasesOptions]) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return c.fakeClient.ListDatabaseNames(ctx, filters, opts...)
+}
+
+func (*ctxHonoringClient) RunCommand(ctx context.Context, _ string, _ any, _ ...options.Lister[options.RunCmdOptions]) (bson.M, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// TestSlowReplicaSetIDReadDoesNotCostTheScrape covers a server slow to answer replSetGetConfig
+// during a scrape with a short deadline: the ID is read after the metrics, so the read can only
+// leave the ID unset, rather than use up the time the database list needs and lose the scrape.
+func TestSlowReplicaSetIDReadDoesNotCostTheScrape(t *testing.T) {
+	cfg := onlyNetworkRequestCount()
+	enableReplicaSetAttributes(cfg)
+	s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	fc := &fakeClient{}
+	fc.On("GetVersion", mock.Anything).Return(version.Must(version.NewVersion("7.0")), nil)
+	fc.On("ServerStatus", mock.Anything, adminDatabase).Return(replicaSetMemberStatus(t, "mongo2:27017"), nil)
+	fc.On("ListDatabaseNames", mock.Anything, mock.Anything, mock.Anything).Return([]string{}, nil)
+	s.client = &ctxHonoringClient{fakeClient: fc}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	md, err := s.scrape(ctx)
+	require.NoError(t, err)
+	attrs := resourceAttributes(t, md)
+	require.Equal(t, "mongo2:27017", attrs["mongodb.replica_set.member.name"])
+	require.NotContains(t, attrs, "mongodb.replica_set.id")
+	require.Positive(t, md.DataPointCount(), "the metrics are reported")
+}
+
+// TestReplicaSetIDIsNotReadUnderOverride covers an override_value for mongodb.replica_set.id: it
+// replaces whatever would be read, so replSetGetConfig is not sent.
+func TestReplicaSetIDIsNotReadUnderOverride(t *testing.T) {
+	cfg := onlyNetworkRequestCount()
+	enableReplicaSetAttributes(cfg)
+	cfg.MetricsBuilderConfig.ResourceAttributes.MongodbReplicaSetID.OverrideValue = new("fixed-id")
+	s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	fc := &fakeClient{}
+	fc.On("GetVersion", mock.Anything).Return(version.Must(version.NewVersion("7.0")), nil)
+	fc.On("ServerStatus", mock.Anything, adminDatabase).Return(replicaSetMemberStatus(t, "mongo2:27017"), nil)
+	fc.On("ListDatabaseNames", mock.Anything, mock.Anything, mock.Anything).Return([]string{}, nil)
+	s.client = fc
+
+	md, err := s.scrape(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "fixed-id", resourceAttributes(t, md)["mongodb.replica_set.id"])
+	fc.AssertNotCalled(t, "RunCommand", mock.Anything, adminDatabase, replSetGetConfigCommand)
+}
+
+// TestQuerySamplesDoNotReadTheIDUnderOverride covers an override_value for mongodb.replica_set.id
+// on query samples: it replaces whatever would be read, so replSetGetConfig is not sent.
+func TestQuerySamplesDoNotReadTheIDUnderOverride(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+	enableReplicaSetAttributes(cfg)
+	cfg.LogsBuilderConfig.ResourceAttributes.MongodbReplicaSetID.OverrideValue = new("fixed-id")
+	s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	fc := &fakeClient{}
+	fc.On("ServerStatus", mock.Anything, adminDatabase).Return(bson.M{"host": "a:27017", "repl": bson.M{"setName": "rs0", "me": "a:27017"}}, nil)
+	fc.On("CurrentOp", mock.Anything).Return([]bson.M{
+		{"ns": "mydb.orders", "op": "query", "command": bson.D{{Key: "find", Value: "orders"}}, "active": true, "microsecs_running": int64(1000)},
+	}, nil)
+	s.client = &fakeClient{}
+	s.members = []*member{{host: "a:27017", client: fc}}
+
+	logs, err := s.scrapeLogs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, logs.ResourceLogs().Len())
+	id, _ := logs.ResourceLogs().At(0).Resource().Attributes().Get("mongodb.replica_set.id")
+	require.Equal(t, "fixed-id", id.Str())
+	fc.AssertNotCalled(t, "RunCommand", mock.Anything, adminDatabase, replSetGetConfigCommand)
+}
+
+// slowConfigMember is a member client whose replSetGetConfig answers only once its context ends.
+type slowConfigMember struct {
+	*fakeClient
+}
+
+func (*slowConfigMember) RunCommand(ctx context.Context, _ string, _ any, _ ...options.Lister[options.RunCmdOptions]) (bson.M, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// TestQuerySampleIDReadsRunWithinEachMembersDeadline covers a member slow to answer
+// replSetGetConfig: the ID is read within each member's own deadline, concurrently with the other
+// members, so the scrape takes about one member's deadline, and every member is still reported.
+func TestQuerySampleIDReadsRunWithinEachMembersDeadline(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+	enableReplicaSetAttributes(cfg)
+	cfg.Timeout = 200 * time.Millisecond
+	s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), cfg)
+	memberClient := func(host string) *fakeClient {
+		fc := &fakeClient{}
+		fc.On("ServerStatus", mock.Anything, adminDatabase).Return(bson.M{"host": host, "repl": bson.M{"setName": "rs0", "me": host}}, nil)
+		fc.On("CurrentOp", mock.Anything).Return([]bson.M{
+			{"ns": "mydb.orders", "op": "query", "command": bson.D{{Key: "find", Value: "orders"}}, "active": true, "microsecs_running": int64(1000)},
+		}, nil)
+		return fc
+	}
+	s.client = &fakeClient{}
+	s.members = []*member{
+		{host: "a:27017", client: &slowConfigMember{fakeClient: memberClient("a:27017")}},
+		{host: "b:27017", client: &slowConfigMember{fakeClient: memberClient("b:27017")}},
+	}
+
+	start := time.Now()
+	logs, err := s.scrapeLogs(t.Context())
+	require.NoError(t, err)
+	require.Less(t, time.Since(start), 1500*time.Millisecond, "not one read timeout after another")
+	require.Equal(t, 2, logs.ResourceLogs().Len(), "every member is reported, without the ID")
 }

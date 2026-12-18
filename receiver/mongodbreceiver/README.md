@@ -89,7 +89,7 @@ The following settings are optional:
 - `timeout`: (default = `1m`) The timeout of running commands against mongo. When set, it also bounds each scrape.
 - `tls`: TLS control. [By default, insecure settings are rejected and certificate verification is on](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md).
 - `direct_connection`: If true, the receiver connects only to the configured host and does not discover other replica set members. Use it when you configure one receiver per member; it cannot be combined with the `mongodb+srv` scheme.
-- `cluster_discovery`: (experimental) Collect metrics from every replica set member. Cannot be combined with `direct_connection`. See [Per-member metrics](#per-member-metrics-cluster_discovery).
+- `cluster_discovery`: Collect metrics from every replica set member. Cannot be combined with `direct_connection`. See [Per-member metrics](#per-member-metrics-cluster_discovery).
   - `enabled`: (default = `false`)
   - `refresh_interval`: (default = `1m`) How often the member list is read again.
 - `query_sample_collection`: Additional configuration for query sample collection (`db.server.query_sample` event):
@@ -120,7 +120,10 @@ connection, that is the current primary. To collect metrics from every member, e
 
 Members are discovered only at start; restart the collector to pick up members added to or removed from
 the set. If discovery fails at start, for example because no member is reachable, the receiver logs a
-warning and collects query samples from the configured host until it is restarted.
+warning and collects query samples from the configured host until it is restarted. The member list is
+read from the primary when there is one, and otherwise from any member that answers. A member that is
+not the primary can hold an older replica set configuration, so if the collector starts while it reaches
+no primary, a member missing from that member's list is not sampled until the collector restarts.
 
 Members are scraped concurrently, each within the shorter of `timeout` and `collection_interval`, so a
 member that cannot be reached only delays its own data. `timeout` also bounds how long the receiver waits
@@ -131,18 +134,24 @@ Sharded clusters are not discovered: with a `mongos` host, only the configured h
 
 ### Per-member metrics (`cluster_discovery`)
 
-With `cluster_discovery` enabled (experimental), the receiver uses the configured hosts only to list the
-data-bearing members, as described above, and scrapes the metrics of each member over its own direct
-connection, so every member reports its own metrics under its own `server.address` and `server.port`
-whichever member is primary. An election changes no connection.
+With `cluster_discovery` enabled, the receiver uses the configured hosts only to list the data-bearing
+members, as described above, and scrapes the metrics of each member over its own direct connection, so
+every member reports its own metrics under its own `server.address` and `server.port` whichever member
+is primary. An election changes no connection.
 
 The member list is read again every `refresh_interval`: members added to the set are scraped from the
 next refresh, removed members are dropped, and the current members are kept when the list cannot be
 read. The list is read from the primary when there is one, and otherwise from any member that
-answers, so the members that are up are monitored even while the replica set has no primary. Each
-member's scrapes are bounded by `timeout` when you set it, and by `collection_interval` otherwise, so
-a member that stops answering does not block its later scrapes. Only metrics are collected per
-member; logs and events keep the behavior described above.
+answers, so the members that are up are monitored even while the replica set has no primary. A
+member that is not the primary can hold an older replica set configuration, so its list only adds
+members: a member it leaves out is dropped once the primary's list leaves it out too. While the
+collector reaches no primary, for example when only some members are reachable from it, a member
+removed from the replica set therefore stays monitored; the receiver logs a warning the first time it
+reads the list from a member that is not the primary, and an info message once it reads the primary's
+list again. Each member's scrapes are bounded by `timeout` when you
+set it, and by `collection_interval` otherwise, plus up to 3 seconds to close a cursor that a stalled
+read left open, so a member that stops answering does not block its later scrapes. Only metrics are
+collected per member; logs and events keep the behavior described above.
 
 List two or three members as hosts. The member list is read through them, so with a single host that
 is down when the collector starts, no member is monitored until that host answers again.
@@ -154,6 +163,14 @@ the member list can be read but no member can be scraped, so use one receiver pe
 `direct_connection: true` instead, each at an address the collector can reach. The
 [replica set resource attributes](#grouping-the-members-of-a-replica-set) still group those receivers
 into one replica set.
+
+Every scrape of a member checks that its connection still reaches that member: the replica set and
+member name it reports must be the ones discovery found. If the member's name or address comes to
+reach another server, for example once it is given to another member, the scrape records nothing and
+fails until it reaches the member again, rather than report the other member twice. A member whose
+name changes in the replica set configuration is a new member to the receiver: once the primary's
+list has the new name, the old name is dropped and the new one started, so the member is not
+monitored while the collector cannot reach it at its new name.
 
 `replica_set` can be left out: discovery reads the name from the server. When it is set, it must be the
 replica set's name, or the seed connection finds no member and nothing is monitored. On a server
@@ -173,7 +190,10 @@ the config server replica set; each groups its members under its own replica set
 `cluster_discovery` cannot be combined with `direct_connection`, which reaches the configured host
 only. It also needs the `service.instance.id` resource attribute, or both `server.address` and
 `server.port`, enabled without an `override_value`, to tell the members apart: an `override_value`
-gives every member the same value. The receiver rejects a configuration that leaves neither.
+gives every member the same value. The receiver rejects a configuration that leaves neither. These
+attributes come from the host name and port each member reports for itself, so members that report the
+same ones, for example containers started with the same host name, still get the same values; enable
+`mongodb.replica_set.member.name`, which comes from the replica set configuration, to tell them apart.
 
 ```yaml
 receivers:
@@ -401,8 +421,9 @@ The default Kerberos service name is `mongodb`. Users can authenticate with an e
 ## Resource attributes
 
 `server.address` and `server.port` identify the monitored instance and are emitted by default. They
-describe the location each scraped node reports for itself, not the configured `hosts` entry, so a
-replica set emits a distinct pair per member. A node reports its port only when it is not the
+describe the location each scraped node reports for itself, not the configured `hosts` entry, so the
+members of a replica set emit distinct pairs, unless they report the same host name and port, for
+example containers started with the same host name. A node reports its port only when it is not the
 default, so `server.port` is `27017` whenever no port is reported. Two instances on one machine
 listening on different ports are therefore still told apart.
 
@@ -441,10 +462,13 @@ with `direct_connection: true`:
 - `mongodb.replica_set.id`: the replica set's unique ID (`settings.replicaSetId`), generated when the
   replica set is initiated and never changed. Group the members of a replica set by this attribute,
   and use the name as its label.
-- `mongodb.replica_set.member.name`: the member's name in the replica set configuration. The primary
-  reports each member's `mongodb.replica_set.lag` and `mongodb.replica_set.headroom` with that name in
-  the `mongodb.replica.name` attribute, which can differ from the member's `server.address`, so this
-  attribute links those data points to the member.
+- `mongodb.replica_set.member.name`: the member's name in the replica set, as the member reports it to
+  the collector: its name in the replica set configuration, or, with replica set horizons, such as
+  behind a private endpoint, its name under the horizon the collector connects through. The primary
+  reports each member's `mongodb.replica_set.lag` and `mongodb.replica_set.headroom` with the
+  configuration name in the `mongodb.replica.name` attribute, which can differ from the member's
+  `server.address`. Without horizons, this attribute is that name, so it links those data points to
+  the member; with horizons, it is the horizon name, which differs.
 
 Without `direct_connection` or `cluster_discovery`, the receiver scrapes whichever member is primary,
 so `mongodb.replica_set.member.name`, like `server.address`, changes when another member becomes
@@ -452,10 +476,15 @@ primary; the replica set name and ID do not.
 
 A standalone server or a `mongos` reports none of them. The name and member name come from
 `serverStatus`, which every scrape already reads. The ID is read with `replSetGetConfig`, which the
-`clusterMonitor` role allows, and kept once read. When it cannot be read, for example on a MongoDB Atlas
-M0 or Flex cluster, the ID is not set, the receiver logs a warning, and the other data is reported as
-usual; the read is retried at the next scrape, then at most every 15 minutes. Each member's state is reported by `mongodb.replica.status`; a member that refuses
-reads in its current state, such as `RECOVERING`, still reports it, without its per-database metrics.
+`clusterMonitor` role allows, after the scrape's other reads. It is read again every 10 minutes, as a
+replica set created again under the same name gets a new ID, and not at all when an `override_value`
+is set. When it cannot be read within 2 seconds, or at all, for example on a MongoDB Atlas M0 or Flex
+cluster, the ID read before is kept, or the ID is not set, the receiver logs a warning the first time,
+and the other data is reported as usual; the read is retried at the next scrape, then at most every
+15 minutes.
+
+Each member's state is reported by `mongodb.replica.status`; a member that refuses reads in its
+current state, such as `RECOVERING`, still reports it, without its per-database metrics.
 
 To give a replica set a name of your own, set `override_value`. The value is reported whether or not
 the scraped server is in a replica set, so set it only on receivers that scrape that replica set:
@@ -494,7 +523,8 @@ every other member's replication progress.
 
 `mongodb.replica_set.member.count` describes the whole replica set, so every scraped member reports
 the same value. Do not sum it across members. With `cluster_discovery`, only the primary reports it,
-or every member while no member is primary.
+or every member that sees no primary, for example during an election. While the collector cannot
+reach a primary that the members still see, no member reports it.
 
 With `cluster_discovery`, every member also reports its own copy of the data, so storage and database
 metrics such as `mongodb.data.size`, `mongodb.storage.size`, `mongodb.object.count`,

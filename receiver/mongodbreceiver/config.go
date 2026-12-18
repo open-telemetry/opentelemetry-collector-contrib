@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -171,7 +172,7 @@ func (c *Config) ClientOptions(secondary bool) (*options.ClientOptions, error) {
 	if secondary {
 		// For secondary nodes, create a direct connection
 		clientOptions := options.Client().
-			SetHosts(c.hostlist()).
+			SetHosts(c.directHostlist()).
 			SetDirect(true).
 			SetReadPreference(readpref.SecondaryPreferred())
 
@@ -268,6 +269,21 @@ func (c *Config) hostlist() []string {
 	var hosts []string
 	for _, ep := range c.Hosts {
 		hosts = append(hosts, ep.Endpoint)
+	}
+	return hosts
+}
+
+// directHostlist returns the configured hosts as the driver reads them from a connection string,
+// the way the main client gets them. A Unix domain socket is configured URL-encoded, such as
+// %2Ftmp%2Fmongodb-27017.sock, as a connection string requires, but a direct connection takes
+// hosts as they are, so each host is decoded here as the driver decodes it. A host that does not
+// decode is kept as configured.
+func (c *Config) directHostlist() []string {
+	hosts := c.hostlist()
+	for i, host := range hosts {
+		if decoded, err := url.QueryUnescape(host); err == nil {
+			hosts[i] = decoded
+		}
 	}
 	return hosts
 }

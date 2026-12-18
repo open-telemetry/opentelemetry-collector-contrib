@@ -693,3 +693,23 @@ func TestValidateClusterDiscoveryConfig(t *testing.T) {
 		})
 	}
 }
+
+// TestDirectConnectionsReachUnixSockets covers a Unix domain socket host, URL-encoded as a
+// connection string requires: a direct connection reaches the same socket as the main client,
+// which reads its hosts from a connection string, and other hosts are taken as they are.
+func TestDirectConnectionsReachUnixSockets(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "%2Ftmp%2Fmongodb-27017.sock"}}
+	direct, err := cfg.ClientOptions(true)
+	require.NoError(t, err)
+	viaConnectionString, err := cfg.ClientOptions(false)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/tmp/mongodb-27017.sock"}, direct.Hosts)
+	require.Equal(t, viaConnectionString.Hosts, direct.Hosts)
+
+	cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "mongo1.example.com:27017"}, {Endpoint: "[::1]:27017"}, {Endpoint: "bad%zz:27017"}}
+	direct, err = cfg.ClientOptions(true)
+	require.NoError(t, err)
+	require.Equal(t, []string{"mongo1.example.com:27017", "[::1]:27017", "bad%zz:27017"}, direct.Hosts,
+		"other hosts, and a host that does not decode, are kept as configured")
+}
