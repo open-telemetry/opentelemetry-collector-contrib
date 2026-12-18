@@ -340,9 +340,6 @@ linters:
         path: ^processor/isolationforestprocessor/
       - linters:
           - errcheck
-        path: ^processor/probabilisticsamplerprocessor/
-      - linters:
-          - errcheck
         path: ^processor/resourcedetectionprocessor/
       - linters:
           - errcheck
