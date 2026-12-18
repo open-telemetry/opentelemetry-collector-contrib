@@ -581,6 +581,24 @@ metrics:
       monotonic: true
       aggregation_temporality: cumulative
     attributes: [db.namespace]
+  postgresql.replica.replay.delay:
+    description: The time since the last transaction replayed on the standby, or 0 when the standby has replayed all the WAL it received.
+    extended_documentation: |
+      Only reported on a standby. While the standby is behind and has not replayed any transaction yet, no value is reported.
+    stability: development
+    enabled: false
+    unit: s
+    gauge:
+      value_type: double
+  postgresql.replica.replay.pending:
+    description: The amount of WAL received from the primary that the standby has not yet replayed.
+    extended_documentation: |
+      Only reported on a standby that has received WAL from a primary.
+    stability: development
+    enabled: false
+    unit: By
+    gauge:
+      value_type: int
   postgresql.replication.data_delay:
     attributes: [replication_client]
     description: The amount of data delayed in replication.

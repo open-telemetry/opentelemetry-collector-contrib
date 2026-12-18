@@ -70,6 +70,7 @@ type client interface {
 	getReplicationStats(ctx context.Context) ([]replicationStats, error)
 	getLatestWalAgeSeconds(ctx context.Context) (int64, error)
 	getMaxConnections(ctx context.Context) (int64, error)
+	getReplicaReplayStats(ctx context.Context) (*replicaReplayStats, error)
 	getIndexStats(ctx context.Context, database string) (map[indexIdentifer]indexStat, error)
 	getFunctionStats(ctx context.Context, database string) (map[functionIdentifer]functionStat, error)
 	getVectorSearchStats(ctx context.Context) ([]vectorSearchStat, error)
@@ -1344,6 +1345,33 @@ func (c *postgreSQLClient) getMaxConnections(ctx context.Context) (int64, error)
 	var maxConns int64
 	err := row.Scan(&maxConns)
 	return maxConns, err
+}
+
+// replicaReplayStats holds how far WAL replay on a standby is behind. A value is
+// not valid when the standby has nothing to measure it from yet.
+type replicaReplayStats struct {
+	delaySeconds sql.NullFloat64
+	pendingBytes sql.NullInt64
+}
+
+// getReplicaReplayStats returns nil when the server is not a standby.
+func (c *postgreSQLClient) getReplicaReplayStats(ctx context.Context) (*replicaReplayStats, error) {
+	query := `SELECT
+	CASE WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0
+	WHEN pg_last_xact_replay_timestamp() IS NULL THEN NULL
+	ELSE GREATEST(0, extract(epoch FROM now() - pg_last_xact_replay_timestamp())) END,
+	GREATEST(0, pg_wal_lsn_diff(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn()))::bigint
+	WHERE pg_is_in_recovery()
+	`
+	var s replicaReplayStats
+	err := c.client.QueryRowContext(ctx, query).Scan(&s.delaySeconds, &s.pendingBytes)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("unable to query the replica replay state: %w", err)
+	}
+	return &s, nil
 }
 
 type replicationStats struct {

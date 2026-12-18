@@ -302,6 +302,7 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 	p.collectWalAge(ctx, now, listClient, &errs)
 	p.collectReplicationStats(ctx, now, listClient, &errs)
 	p.collectMaxConnections(ctx, now, listClient, &errs)
+	p.collectReplicaReplayStats(ctx, now, listClient, &errs)
 	p.collectServerScopedLocks(ctx, now, listClient, &errs)
 
 	if p.useOTelSemconv {
@@ -1228,6 +1229,38 @@ func (p *postgreSQLScraper) collectMaxConnections(
 		return
 	}
 	p.mb.RecordPostgresqlConnectionMaxDataPoint(now, mc)
+}
+
+func (p *postgreSQLScraper) replicaReplayMetricsEnabled() bool {
+	m := p.config.MetricsBuilderConfig.Metrics
+	return m.PostgresqlReplicaReplayDelay.Enabled ||
+		m.PostgresqlReplicaReplayPending.Enabled
+}
+
+func (p *postgreSQLScraper) collectReplicaReplayStats(
+	ctx context.Context,
+	now pcommon.Timestamp,
+	client client,
+	errs *errsMux,
+) {
+	if !p.replicaReplayMetricsEnabled() {
+		return
+	}
+
+	stats, err := client.getReplicaReplayStats(ctx)
+	if err != nil {
+		errs.addPartial(err)
+		return
+	}
+	if stats == nil {
+		return
+	}
+	if stats.delaySeconds.Valid {
+		p.mb.RecordPostgresqlReplicaReplayDelayDataPoint(now, stats.delaySeconds.Float64)
+	}
+	if stats.pendingBytes.Valid {
+		p.mb.RecordPostgresqlReplicaReplayPendingDataPoint(now, stats.pendingBytes.Int64)
+	}
 }
 
 // wal.delay/wal.lag naming depends on a feature gate; both are checked here.
