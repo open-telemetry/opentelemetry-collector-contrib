@@ -30,8 +30,8 @@ It represents a list of associations that are executed in the specified order un
 ## Configuration
 
 The processor stores the list of running pods and the associated metadata. When it sees a datapoint (log, trace or metric), it will try to associate the datapoint
-to the pod from where the datapoint originated, so we can add the relevant pod metadata to the datapoint. By default, it associates the incoming connection IP
-to the Pod IP. But for cases where this approach doesn't work (sending through a proxy, etc.), a custom association rule can be specified.
+to the pod from where the datapoint originated, so we can add the relevant pod metadata to the datapoint. By default, it matches a pod IP found on the datapoint's
+resource, or else the incoming connection IP, to the Pod IP. But for cases where this approach doesn't work (sending through a proxy, etc.), a custom association rule can be specified.
 
 Each association is specified as a list of sources of associations. The maximum number of sources within an association is 4.
 A source is a rule that matches metadata from the datapoint to pod metadata.
@@ -61,7 +61,24 @@ pod_association:
         name: k8s.namespace.name
 ```
 
-If Pod association rules are not configured, resources are associated with metadata only by connection's IP Address.
+If Pod association rules are not configured, the processor uses the first of these values that is set, and matches it to the Pod IP:
+
+1. The `k8s.pod.ip` resource attribute.
+2. The `ip` resource attribute.
+3. The connection's IP address.
+4. The `host.name` resource attribute, if it is an IP address.
+
+The resource attributes come first so that a gateway can associate telemetry forwarded by agents running in passthrough mode
+(see [As a gateway](#as-a-gateway)). This means that telemetry that already carries `k8s.pod.ip` or `ip` is associated with the pod
+that has that IP, not with the pod the connection came from. To associate telemetry only by the connection's IP address, configure:
+
+```yaml
+pod_association:
+  - sources:
+      - from: connection
+```
+
+The processor does not overwrite resource attributes that are already set on the datapoint.
 
 Which metadata to collect is determined by `metadata` configuration that defines list of resource attributes
 to be added. Items in the list called exactly the same as the resource attributes that will be added.
@@ -416,7 +433,7 @@ processors:
         - k8s.pod.uid
         - k8s.deployment.name
         - k8s.node.name
-    # Default connection-based pod association
+    # Associate only by the connection IP
     pod_association:
       - sources:
           - from: connection
