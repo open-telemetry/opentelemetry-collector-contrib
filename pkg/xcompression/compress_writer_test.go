@@ -19,6 +19,25 @@ import (
 	"go.opentelemetry.io/collector/config/configcompression"
 )
 
+func TestCompressBytesClearsPooledInput(t *testing.T) {
+	t.Parallel()
+
+	writer, err := flate.NewWriter(io.Discard, flate.DefaultCompression)
+	require.NoError(t, err)
+	pool := newCompressWriterPool(func() *flate.Writer { return writer })
+	// Capture the reader supplied to this call. A later Get may allocate a different reader.
+	var input *bytes.Reader
+	pool.buffers.New = func() any {
+		input = new(bytes.Reader)
+		return input
+	}
+
+	_, err = pool.CompressBytes(io.Discard, bytes.Repeat([]byte("payload"), 32*1024))
+	require.NoError(t, err)
+	require.NotNil(t, input)
+	require.Zero(t, input.Size(), "the pooled reader still references the uncompressed payload")
+}
+
 func TestNewCompressorWriterPools(t *testing.T) {
 	t.Parallel()
 
