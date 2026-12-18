@@ -138,9 +138,11 @@ whichever member is primary. An election changes no connection.
 
 The member list is read again every `refresh_interval`: members added to the set are scraped from the
 next refresh, removed members are dropped, and the current members are kept when the list cannot be
-read. Each member's scrapes are bounded by `timeout` when you set it, and by `collection_interval`
-otherwise, so a member that stops answering does not block its later scrapes. Only metrics are
-collected per member; logs and events keep the behavior described above.
+read. The list is read from the primary when there is one, and otherwise from any member that
+answers, so the members that are up are monitored even while the replica set has no primary. Each
+member's scrapes are bounded by `timeout` when you set it, and by `collection_interval` otherwise, so
+a member that stops answering does not block its later scrapes. Only metrics are collected per
+member; logs and events keep the behavior described above.
 
 List two or three members as hosts. The member list is read through them, so with a single host that
 is down when the collector starts, no member is monitored until that host answers again.
@@ -163,13 +165,15 @@ member, add a receiver for it with `direct_connection: true`; with the replica s
 enabled, it is grouped with the other members. Arbiters hold no data and are not monitored.
 
 With `mongos` routers as hosts, the shards of a sharded cluster are not discovered: each configured
-`mongos` is monitored over its own connection, and the receiver logs a warning. To monitor the shards,
-configure a receiver for each shard replica set and one for the config server replica set; each groups
-its members under its own replica set name and ID.
+`mongos` is monitored over its own connection, and the receiver logs a warning. Routers behind a
+`mongodb+srv` name are monitored through that name, as one member, as they are without
+`cluster_discovery`. To monitor the shards, configure a receiver for each shard replica set and one for
+the config server replica set; each groups its members under its own replica set name and ID.
 
 `cluster_discovery` cannot be combined with `direct_connection`, which reaches the configured host
 only. It also needs the `service.instance.id` resource attribute, or both `server.address` and
-`server.port`, to tell the members apart; the receiver rejects a configuration that disables them.
+`server.port`, enabled without an `override_value`, to tell the members apart: an `override_value`
+gives every member the same value. The receiver rejects a configuration that leaves neither.
 
 ```yaml
 receivers:

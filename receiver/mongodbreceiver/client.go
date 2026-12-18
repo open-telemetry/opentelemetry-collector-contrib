@@ -28,8 +28,9 @@ type client interface {
 	IndexStats(ctx context.Context, DBName, collectionName string) ([]bson.M, error)
 	OplogStats(ctx context.Context) (bson.M, error)
 	OplogBounds(ctx context.Context) (bson.Timestamp, bson.Timestamp, error)
-	// RunCommand accepts any BSON-serializable command (bson.M or bson.D).
-	RunCommand(ctx context.Context, db string, command any) (bson.M, error)
+	// RunCommand accepts any BSON-serializable command (bson.M or bson.D). It runs on the primary
+	// unless opts sets another read preference.
+	RunCommand(ctx context.Context, db string, command any, opts ...options.Lister[options.RunCmdOptions]) (bson.M, error)
 	CurrentOp(ctx context.Context) ([]bson.M, error)
 	FindProfileDocs(ctx context.Context, dbName string, sinceTime, upperBound time.Time, maxRows int64) ([]slowQueryEntry, error)
 	GetLog(ctx context.Context) (bson.A, error)
@@ -62,9 +63,9 @@ var newClient = func(_ context.Context, config *Config, logger *zap.Logger, seco
 
 // RunCommand executes a command against a database. Accepts bson.M or bson.D —
 // use bson.D when key ordering matters (e.g. the explain command wrapping a bson.D value).
-func (c *mongodbClient) RunCommand(ctx context.Context, database string, command any) (bson.M, error) {
+func (c *mongodbClient) RunCommand(ctx context.Context, database string, command any, opts ...options.Lister[options.RunCmdOptions]) (bson.M, error) {
 	db := c.Database(database)
-	result := db.RunCommand(ctx, command)
+	result := db.RunCommand(ctx, command, opts...)
 
 	var document bson.M
 	err := result.Decode(&document)
@@ -102,14 +103,16 @@ func (c *mongodbClient) ListCollectionNames(ctx context.Context, database string
 func (c *mongodbClient) IndexStats(ctx context.Context, database, collectionName string) ([]bson.M, error) {
 	db := c.Database(database)
 	collection := db.Collection(collectionName)
-	cursor, err := collection.Aggregate(context.Background(), mongo.Pipeline{bson.D{bson.E{Key: "$indexStats", Value: bson.M{}}}})
+	// Both reads honor ctx, so a server that stops answering cannot hold the scrape, or a shutdown
+	// waiting for it, past the scrape's deadline.
+	cursor, err := collection.Aggregate(ctx, mongo.Pipeline{bson.D{bson.E{Key: "$indexStats", Value: bson.M{}}}})
 	if err != nil {
 		return nil, err
 	}
 	defer cursor.Close(ctx)
 
 	var indexStats []bson.M
-	err = cursor.All(context.Background(), &indexStats)
+	err = cursor.All(ctx, &indexStats)
 	if err != nil {
 		return nil, err
 	}

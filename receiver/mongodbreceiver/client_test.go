@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/drivertest"
 	"go.uber.org/zap"
 )
@@ -24,7 +26,21 @@ import (
 // fakeClient is a mocked client of the scraper
 // was not able to optimize scraping multiple databases via goroutines
 // while also testing with exclusively mtest.
-type fakeClient struct{ mock.Mock }
+type fakeClient struct {
+	mock.Mock
+
+	// readPreferences records the read preference each command last ran with, by command name.
+	readPreferencesMu sync.Mutex
+	readPreferences   map[string]string
+}
+
+// readPreference returns the read preference command last ran with, "primary" when none was set,
+// as for the driver.
+func (fc *fakeClient) readPreference(command string) string {
+	fc.readPreferencesMu.Lock()
+	defer fc.readPreferencesMu.Unlock()
+	return fc.readPreferences[command]
+}
 
 func (fc *fakeClient) ListDatabaseNames(ctx context.Context, filters any, opts ...options.Lister[options.ListDatabasesOptions]) ([]string, error) {
 	args := fc.Called(ctx, filters, opts)
@@ -84,7 +100,35 @@ func (fc *fakeClient) OplogBounds(ctx context.Context) (bson.Timestamp, bson.Tim
 	return args.Get(0).(bson.Timestamp), args.Get(1).(bson.Timestamp), args.Error(2)
 }
 
-func (fc *fakeClient) RunCommand(ctx context.Context, db string, command any) (bson.M, error) {
+func (fc *fakeClient) RunCommand(ctx context.Context, db string, command any, opts ...options.Lister[options.RunCmdOptions]) (bson.M, error) {
+	var runOpts options.RunCmdOptions
+	for _, o := range opts {
+		for _, set := range o.List() {
+			_ = set(&runOpts)
+		}
+	}
+	mode := readpref.PrimaryMode.String()
+	if runOpts.ReadPreference != nil {
+		mode = runOpts.ReadPreference.Mode().String()
+	}
+	var name string
+	switch c := command.(type) {
+	case bson.M:
+		for k := range c {
+			name = k
+		}
+	case bson.D:
+		if len(c) > 0 {
+			name = c[0].Key
+		}
+	}
+	fc.readPreferencesMu.Lock()
+	if fc.readPreferences == nil {
+		fc.readPreferences = map[string]string{}
+	}
+	fc.readPreferences[name] = mode
+	fc.readPreferencesMu.Unlock()
+
 	args := fc.Called(ctx, db, command)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
@@ -477,4 +521,36 @@ func loadTestFileAsMap(filePath string) (bson.M, error) {
 		return nil, err
 	}
 	return doc, nil
+}
+
+// TestIndexStatsHonorsItsContext covers a member that stops answering during an index scrape: the
+// $indexStats aggregation must end with the scrape's context, rather than run on past its deadline
+// and hold up the scrape and a shutdown waiting for it. The cursor read takes the same context.
+func TestIndexStatsHonorsItsContext(t *testing.T) {
+	indexStatsReply := bson.D{
+		{Key: "ok", Value: 1},
+		{Key: "cursor", Value: bson.D{
+			{Key: "id", Value: int64(0)},
+			{Key: "ns", Value: "db.orders"},
+			{Key: "firstBatch", Value: bson.A{bson.D{{Key: "name", Value: "_id_"}}}},
+		}},
+	}
+	mont := drivertest.NewMockDeployment()
+	opts := options.Client()
+	//nolint:staticcheck // Using deprecated Deployment field for testing purposes
+	opts.Deployment = mont
+	driver, err := mongo.Connect(opts)
+	require.NoError(t, err)
+	c := &mongodbClient{Client: driver, logger: zap.NewNop()}
+
+	mont.AddResponses(indexStatsReply)
+	stats, err := c.IndexStats(t.Context(), "db", "orders")
+	require.NoError(t, err)
+	require.Len(t, stats, 1)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	mont.AddResponses(indexStatsReply)
+	_, err = c.IndexStats(ctx, "db", "orders")
+	require.ErrorIs(t, err, context.Canceled)
 }

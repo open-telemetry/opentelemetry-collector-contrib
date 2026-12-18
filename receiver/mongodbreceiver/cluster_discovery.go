@@ -123,15 +123,22 @@ func (cd *clusterDiscovery) discover(ctx context.Context) ([]clusterscraper.Memb
 // connected directly to it. The scraper's shutdown disconnects that client.
 func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.Member) (clusterscraper.MemberScrapers[scraper.Metrics], error) {
 	memberCfg := *cd.cfg
-	memberCfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: m.Endpoint}}
-	memberCfg.ReplicaSet = ""
 	memberCfg.ClusterDiscovery = ClusterDiscovery{}
+	// The configured mongodb+srv name stands for the nodes its DNS record lists, not for one
+	// node, so a direct connection to it reaches nothing. It is a member only when the seed is
+	// not in a replica set, such as mongos routers behind the name: that member is then reached
+	// the way the seed is, through the name, as without cluster_discovery.
+	direct := !cd.isSRVName(m.Endpoint)
+	if direct {
+		memberCfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: m.Endpoint}}
+		memberCfg.ReplicaSet = ""
+	}
 
 	params := cd.params
 	params.Logger = cd.params.Logger.With(zap.String("member", m.ID))
 	setName := cd.replicaSetName()
 	ms := newMongodbScraper(params, &memberCfg)
-	ms.memberConnection = true
+	ms.memberConnection = direct
 	s, err := scraper.NewMetrics(ms.scrape, scraper.WithStart(ms.start), scraper.WithShutdown(ms.shutdown))
 	if err != nil {
 		return clusterscraper.MemberScrapers[scraper.Metrics]{}, err
@@ -141,6 +148,11 @@ func (cd *clusterDiscovery) memberScrapers(_ context.Context, m clusterscraper.M
 		Scrapers: []scraper.Metrics{s},
 		Ready:    func(ctx context.Context) error { return ms.checkMember(ctx, m.ID, setName) },
 	}, nil
+}
+
+// isSRVName reports whether endpoint is the configured mongodb+srv name.
+func (cd *clusterDiscovery) isSRVName(endpoint string) bool {
+	return cd.cfg.Scheme == "mongodb+srv" && len(cd.cfg.Hosts) == 1 && strings.EqualFold(endpoint, cd.cfg.Hosts[0].Endpoint)
 }
 
 // checkMember confirms that the scraper's client reaches the member discovery

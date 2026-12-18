@@ -646,6 +646,36 @@ func TestValidateClusterDiscoveryConfig(t *testing.T) {
 		"server.address and server.port": {
 			modify: func(c *Config) { c.MetricsBuilderConfig.ResourceAttributes.ServiceInstanceID.Enabled = false },
 		},
+		// An override_value gives every member the same value, so their data would be merged.
+		"service.instance.id overridden, server attributes disabled": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServerAddress.Enabled, ra.ServerPort.Enabled = false, false
+				ra.ServiceInstanceID.OverrideValue = new("mongo-prod")
+			},
+			wantErr: "enabled without override_value",
+		},
+		"server.address overridden, service.instance.id disabled": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServiceInstanceID.Enabled = false
+				ra.ServerAddress.OverrideValue = new("mongo.example.com")
+			},
+			wantErr: "enabled without override_value",
+		},
+		"server.port overridden, service.instance.id disabled": {
+			modify: func(c *Config) {
+				ra := &c.MetricsBuilderConfig.ResourceAttributes
+				ra.ServiceInstanceID.Enabled = false
+				ra.ServerPort.OverrideValue = new(int64(27017))
+			},
+			wantErr: "enabled without override_value",
+		},
+		"service.instance.id overridden, server attributes per member": {
+			modify: func(c *Config) {
+				c.MetricsBuilderConfig.ResourceAttributes.ServiceInstanceID.OverrideValue = new("mongo-prod")
+			},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := createDefaultConfig().(*Config)

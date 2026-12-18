@@ -135,11 +135,15 @@ func (c *Config) Validate() error {
 			err = multierr.Append(err, errors.New("cluster_discovery cannot be combined with direct_connection"))
 		}
 		// The members' data can only be told apart by these resource attributes.
-		// server.address alone is not enough: two members can share a host.
+		// server.address alone is not enough: two members can share a host. An override_value
+		// gives every member the same value, so an overridden attribute tells nothing apart.
 		ra := c.MetricsBuilderConfig.ResourceAttributes
-		if !ra.ServiceInstanceID.Enabled && (!ra.ServerAddress.Enabled || !ra.ServerPort.Enabled) {
+		instanceID := ra.ServiceInstanceID.Enabled && ra.ServiceInstanceID.OverrideValue == nil
+		addressAndPort := ra.ServerAddress.Enabled && ra.ServerAddress.OverrideValue == nil &&
+			ra.ServerPort.Enabled && ra.ServerPort.OverrideValue == nil
+		if !instanceID && !addressAndPort {
 			err = multierr.Append(err, errors.New("cluster_discovery needs the service.instance.id resource attribute, "+
-				"or server.address and server.port, to tell the members apart"))
+				"or server.address and server.port, enabled without override_value, to tell the members apart"))
 		}
 	}
 

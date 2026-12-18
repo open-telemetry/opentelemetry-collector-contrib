@@ -20,6 +20,8 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2/expirable"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -1272,13 +1274,20 @@ type replicaSet struct {
 // commandNotFoundCode is the server error code for a command the server does not have.
 const commandNotFoundCode = 59
 
+// helloReadPreference runs hello on the primary when there is one, and otherwise on any member
+// that answers. Every member reports the replica set's members the same way, so they can be
+// discovered while the replica set has no primary, for example during an election, or when the
+// collector starts while too few members are up to elect one. The driver's default for a command,
+// the primary only, would find no member then.
+var helloReadPreference = options.RunCmd().SetReadPreference(readpref.PrimaryPreferred())
+
 // runHello runs hello on the client's server, or isMaster on a server too old to have hello. Both
 // report the replica set with the same fields.
 func runHello(ctx context.Context, c client) (bson.M, error) {
-	result, err := c.RunCommand(ctx, adminDatabase, bson.M{"hello": 1})
+	result, err := c.RunCommand(ctx, adminDatabase, bson.M{"hello": 1}, helloReadPreference)
 	var srvErr mongo.ServerError
 	if errors.As(err, &srvErr) && srvErr.HasErrorCode(commandNotFoundCode) {
-		result, err = c.RunCommand(ctx, adminDatabase, bson.M{"isMaster": 1})
+		result, err = c.RunCommand(ctx, adminDatabase, bson.M{"isMaster": 1}, helloReadPreference)
 		if err != nil {
 			return nil, fmt.Errorf("failed to run isMaster, as the server has no hello: %w", err)
 		}

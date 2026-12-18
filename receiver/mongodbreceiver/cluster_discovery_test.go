@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confignet"
@@ -279,4 +280,68 @@ func TestClusterDiscoveryMemberScrapersConnectDirectlyToTheMember(t *testing.T) 
 
 	// One direct connection to the member's endpoint, outside any replica set topology.
 	require.Equal(t, []connection{{hosts: []string{"Mongo2:27017"}, direct: true}}, connections)
+}
+
+// TestClusterDiscoveryDoesNotNeedAPrimary covers a collector that starts while the replica set has
+// no primary, for example while too few members are up to elect one: hello, and isMaster on a
+// server without hello, run on whichever member answers rather than on the primary only, so the
+// members that are up are still found and scraped.
+func TestClusterDiscoveryDoesNotNeedAPrimary(t *testing.T) {
+	secondary := bson.M{"setName": "rs0", "me": "mongo3:27017", "secondary": true, "hosts": bson.A{"mongo1:27017", "mongo2:27017", "mongo3:27017"}}
+	cd := newTestClusterDiscovery(t, secondary, nil)
+	members, err := cd.discover(t.Context())
+	require.NoError(t, err)
+	require.Len(t, members, 3)
+	seed := cd.seed.client.(*fakeClient)
+	require.Equal(t, readpref.PrimaryPreferredMode.String(), seed.readPreference("hello"))
+
+	cd = newTestClusterDiscovery(t, nil, helloNotFound)
+	seed = cd.seed.client.(*fakeClient)
+	seed.On("RunCommand", mock.Anything, adminDatabase, bson.M{"isMaster": 1}).Return(secondary, nil)
+	_, err = cd.discover(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, readpref.PrimaryPreferredMode.String(), seed.readPreference("isMaster"))
+}
+
+// TestClusterDiscoveryReachesMongosBehindSRVThroughTheName covers mongos routers behind a
+// mongodb+srv name. The name stands for the routers its DNS record lists, so the member is reached
+// through it, as the seed is, rather than by connecting directly to the name as if it were one
+// router. A replica set member found through the name is still reached directly.
+func TestClusterDiscoveryReachesMongosBehindSRVThroughTheName(t *testing.T) {
+	type connection struct {
+		scheme string
+		hosts  []string
+		direct bool
+	}
+	var connections []connection
+	mongos := &fakeClient{}
+	mongos.On("RunCommand", mock.Anything, adminDatabase, bson.M{"hello": 1}).Return(bson.M{"isWritablePrimary": true, "msg": "isdbgrid"}, nil)
+	mongos.On("Disconnect", mock.Anything).Return(nil)
+	setNewClient(t, func(cfg *Config, secondary bool) (client, error) {
+		connections = append(connections, connection{cfg.Scheme, cfg.hostlist(), secondary})
+		return mongos, nil
+	})
+	cd := newTestClusterDiscovery(t, bson.M{"isWritablePrimary": true, "msg": "isdbgrid"}, nil)
+	cd.cfg.Scheme = "mongodb+srv"
+	cd.cfg.Hosts = []confignet.TCPAddrConfig{{Endpoint: "Cluster0.example.mongodb.net"}}
+
+	members, err := cd.discover(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []clusterscraper.Member{{ID: "cluster0.example.mongodb.net", Endpoint: "Cluster0.example.mongodb.net"}}, members)
+	ms, err := cd.memberScrapers(t.Context(), members[0])
+	require.NoError(t, err)
+	require.NoError(t, ms.Scrapers[0].Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, ms.Ready(t.Context()))
+	require.NoError(t, ms.Scrapers[0].Shutdown(t.Context()))
+
+	node := clusterscraper.Member{ID: "shard-00-00.example.mongodb.net:27017", Endpoint: "shard-00-00.example.mongodb.net:27017"}
+	ms, err = cd.memberScrapers(t.Context(), node)
+	require.NoError(t, err)
+	require.NoError(t, ms.Scrapers[0].Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, ms.Scrapers[0].Shutdown(t.Context()))
+
+	require.Equal(t, []connection{
+		{scheme: "mongodb+srv", hosts: []string{"Cluster0.example.mongodb.net"}},
+		{scheme: "mongodb+srv", hosts: []string{"shard-00-00.example.mongodb.net:27017"}, direct: true},
+	}, connections)
 }
