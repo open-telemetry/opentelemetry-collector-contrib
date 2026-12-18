@@ -49,6 +49,7 @@ type k8seventsReceiver struct {
 	telemetry       *metadata.TelemetryBuilder
 	mu              sync.Mutex
 	client          dynamic.Interface
+	host            component.Host
 	storageClient   storage.Client
 	wg              sync.WaitGroup
 	// dedupCache holds the last-emit time per Event UID. nil unless dedup_interval > 0.
@@ -104,17 +105,17 @@ func (kr *k8seventsReceiver) Start(ctx context.Context, host component.Host) err
 		return err
 	}
 	kr.client = client
-
-	// Initialize storage client for resource version persistence if storage is configured.
-	if kr.config.Storage != nil {
-		storageClient, storageErr := getStorageClient(ctx, host, kr.config.Storage, kr.settings.ID)
-		if storageErr != nil {
-			return fmt.Errorf("failed to get storage client: %w", storageErr)
-		}
-		kr.storageClient = storageClient
-	}
+	kr.host = host
 
 	if kr.config.K8sLeaderElector != nil {
+		// Only the leader opens storage: replicas sharing a volume use the same
+		// storage file, and a standby cannot open it while the leader holds it.
+		// See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54268.
+		if kr.config.Storage != nil {
+			if _, storageErr := getStorageExtension(host, kr.config.Storage); storageErr != nil {
+				return fmt.Errorf("failed to get storage client: %w", storageErr)
+			}
+		}
 		k8sLeaderElector := host.GetExtensions()[*kr.config.K8sLeaderElector]
 		if k8sLeaderElector == nil {
 			return fmt.Errorf("unknown k8s leader elector %q", kr.config.K8sLeaderElector)
@@ -140,17 +141,26 @@ func (kr *k8seventsReceiver) Start(ctx context.Context, host component.Host) err
 				kr.cancel = cancel
 				kr.ctx = cctx
 				kr.mu.Unlock()
+				if storageErr := kr.openStorage(cctx); storageErr != nil {
+					kr.settings.Logger.Error("failed to get storage client, watching without a checkpoint", zap.Error(storageErr))
+				}
 				kr.settings.Logger.Info("Events Receiver started as leader")
 				kr.startWatchers()
 			},
 			func() {
 				// Tear down watches on leader loss so a leadership regain
-				// can restart cleanly. Stays reversible: does not close storage or telemetry.
+				// can restart cleanly. Storage is closed so the next leader can open it;
+				// telemetry stays open.
 				kr.settings.Logger.Info("no longer leader, stopping")
 				kr.stopWatches()
+				kr.closeStorage(context.Background())
 			},
 		)
 		return nil
+	}
+
+	if err := kr.openStorage(ctx); err != nil {
+		return fmt.Errorf("failed to get storage client: %w", err)
 	}
 
 	// No leader election: start immediately.
@@ -165,13 +175,7 @@ func (kr *k8seventsReceiver) Shutdown(ctx context.Context) error {
 	kr.mu.Unlock()
 
 	kr.stopWatches()
-
-	// Close storage client if it exists.
-	if kr.storageClient != nil {
-		if err := kr.storageClient.Close(ctx); err != nil {
-			kr.settings.Logger.Error("failed to close storage client", zap.Error(err))
-		}
-	}
+	kr.closeStorage(ctx)
 
 	if kr.telemetry != nil {
 		kr.telemetry.Shutdown()
@@ -208,9 +212,51 @@ func (kr *k8seventsReceiver) stopWatches() {
 	kr.mu.Unlock()
 }
 
+// openStorage opens the storage client when storage is configured. A client
+// opened after Shutdown is closed instead of kept.
+func (kr *k8seventsReceiver) openStorage(ctx context.Context) error {
+	if kr.config.Storage == nil {
+		return nil
+	}
+	storageClient, err := getStorageClient(ctx, kr.host, kr.config.Storage, kr.settings.ID)
+	if err != nil {
+		return err
+	}
+
+	kr.mu.Lock()
+	defer kr.mu.Unlock()
+	if kr.stopped {
+		if closeErr := storageClient.Close(ctx); closeErr != nil {
+			kr.settings.Logger.Error("failed to close storage client", zap.Error(closeErr))
+		}
+		return nil
+	}
+	kr.storageClient = storageClient
+	return nil
+}
+
+// closeStorage closes the storage client, if open.
+func (kr *k8seventsReceiver) closeStorage(ctx context.Context) {
+	kr.mu.Lock()
+	storageClient := kr.storageClient
+	kr.storageClient = nil
+	kr.mu.Unlock()
+
+	if storageClient == nil {
+		return
+	}
+	if err := storageClient.Close(ctx); err != nil {
+		kr.settings.Logger.Error("failed to close storage client", zap.Error(err))
+	}
+}
+
 // startWatchers creates and starts the k8sinventory watch observer
 func (kr *k8seventsReceiver) startWatchers() {
 	kr.initDedupCache()
+
+	kr.mu.Lock()
+	storageClient := kr.storageClient
+	kr.mu.Unlock()
 
 	// Events GVR (GroupVersionResource)
 	eventsGVR := schema.GroupVersionResource{
@@ -235,7 +281,7 @@ func (kr *k8seventsReceiver) startWatchers() {
 			Exclude:             map[apiWatch.EventType]bool{apiWatch.Deleted: true}, // Skip DELETED events (matches old Informer behavior)
 		},
 		kr.settings.Logger,
-		kr.storageClient,
+		storageClient,
 		func(event *apiWatch.Event) {
 			// The k8sinventory watch observer uses dynamic client which returns unstructured objects
 			// We need to convert them to corev1.Event
@@ -345,6 +391,19 @@ func getStorageClient(ctx context.Context, host component.Host, storageID *compo
 		return storage.NewNopClient(), nil
 	}
 
+	storageExtension, err := getStorageExtension(host, storageID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Make storage immune to component renames that add underscores to the component type.
+	// This is a workaround for https://github.com/open-telemetry/opentelemetry-collector/issues/14988.
+	normalizedComponentType := strings.ReplaceAll(componentID.Type().String(), "_", "")
+	normalizedComponentID := component.MustNewIDWithName(normalizedComponentType, componentID.Name())
+	return storageExtension.GetClient(ctx, component.KindReceiver, normalizedComponentID, "")
+}
+
+func getStorageExtension(host component.Host, storageID *component.ID) (storage.Extension, error) {
 	extension, ok := host.GetExtensions()[*storageID]
 	if !ok {
 		return nil, fmt.Errorf("storage extension '%s' not found", storageID)
@@ -354,10 +413,5 @@ func getStorageClient(ctx context.Context, host component.Host, storageID *compo
 	if !ok {
 		return nil, fmt.Errorf("non-storage extension '%s' found", storageID)
 	}
-
-	// Make storage immune to component renames that add underscores to the component type.
-	// This is a workaround for https://github.com/open-telemetry/opentelemetry-collector/issues/14988.
-	normalizedComponentType := strings.ReplaceAll(componentID.Type().String(), "_", "")
-	normalizedComponentID := component.MustNewIDWithName(normalizedComponentType, componentID.Name())
-	return storageExtension.GetClient(ctx, component.KindReceiver, normalizedComponentID, "")
+	return storageExtension, nil
 }
