@@ -13,6 +13,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exporterhelper/xexporterhelper"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/kafkaclient"
 )
 
 var (
@@ -76,10 +78,15 @@ func (r *Request) MergeSplit(
 	}
 }
 
-// OnError implements RequestErrorHandler. PoC stub: returns r unchanged.
-// Per-record retry requires surfacing kgo per-record errors from the producer;
-// tracked as follow-up.
-func (r *Request) OnError(_ error) xexporterhelper.Request { return r }
+// OnError implements RequestErrorHandler. If err reports which records failed,
+// the returned Request holds only those records; otherwise it returns r.
+func (r *Request) OnError(err error) xexporterhelper.Request {
+	failed, ok := errors.AsType[*kafkaclient.FailedRecordsError](err)
+	if !ok || len(failed.Records) >= len(r.records) {
+		return r
+	}
+	return New(failed.Records)
+}
 
 func sumRecordSize(records []*kgo.Record) int {
 	var total int

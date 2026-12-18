@@ -17,6 +17,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
@@ -190,9 +191,108 @@ func TestExportData_MessageTooLarge(t *testing.T) {
 	assert.Equal(t, len(largeValue), msgTooLarge.RecordBytes)
 	assert.Equal(t, maxMessageBytes, msgTooLarge.MaxMessageBytes)
 
+	var failedErr *FailedRecordsError
+	require.ErrorAs(t, err, &failedErr)
+	assert.Empty(t, failedErr.Records)
+	assert.Equal(t, 1, failedErr.Dropped)
+
 	// Verify sizes appear in the error string for pipeline-level visibility.
 	assert.Contains(t, err.Error(), "record size")
 	assert.Contains(t, err.Error(), "exceeds max")
+}
+
+func TestExportData_FailedRecords(t *testing.T) {
+	const (
+		topic           = "test-topic"
+		missingTopic    = "missing-topic"
+		maxMessageBytes = 512
+	)
+	cluster, err := kfake.NewCluster(kfake.SeedTopics(1, topic))
+	require.NoError(t, err)
+	t.Cleanup(cluster.Close)
+
+	client, err := kgo.NewClient(
+		kgo.SeedBrokers(cluster.ListenAddrs()...),
+		kgo.ProducerBatchMaxBytes(int32(maxMessageBytes)),
+		kgo.UnknownTopicRetries(0),
+	)
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	producer := NewFranzSyncProducer(client, nil, nil, maxMessageBytes, nil)
+
+	t.Run("only_retriable_failures_are_returned", func(t *testing.T) {
+		produced := &kgo.Record{Topic: topic, Value: []byte("ok")}
+		failed1 := &kgo.Record{Topic: missingTopic, Value: []byte("missing-1")}
+		failed2 := &kgo.Record{Topic: missingTopic, Value: []byte("missing-2")}
+
+		err := producer.ExportData(t.Context(), []*kgo.Record{failed1, produced, failed2})
+		require.ErrorIs(t, err, kerr.UnknownTopicOrPartition)
+		assert.False(t, consumererror.IsPermanent(err))
+
+		var failedErr *FailedRecordsError
+		require.ErrorAs(t, err, &failedErr)
+		assert.Equal(t, []*kgo.Record{failed1, failed2}, failedErr.Records)
+		assert.Zero(t, failedErr.Dropped)
+	})
+
+	t.Run("permanent_failures_do_not_stop_retriable_ones_from_being_retried", func(t *testing.T) {
+		tooLarge := &kgo.Record{Topic: topic, Value: []byte(strings.Repeat("x", maxMessageBytes*2))}
+		failed := &kgo.Record{Topic: missingTopic, Value: []byte("missing")}
+
+		err := producer.ExportData(t.Context(), []*kgo.Record{tooLarge, failed})
+		require.ErrorIs(t, err, kerr.MessageTooLarge)
+		require.ErrorIs(t, err, kerr.UnknownTopicOrPartition)
+		assert.False(t, consumererror.IsPermanent(err))
+
+		var failedErr *FailedRecordsError
+		require.ErrorAs(t, err, &failedErr)
+		assert.Equal(t, []*kgo.Record{failed}, failedErr.Records)
+		assert.Equal(t, 1, failedErr.Dropped)
+	})
+}
+
+// This test ensures that the context of the retried records is not a cancelled context.
+func TestRetriedRecordsHaveCorrectContext(t *testing.T) {
+	const topic = "late-topic"
+	cluster, err := kfake.NewCluster(kfake.NumBrokers(1))
+	require.NoError(t, err)
+	t.Cleanup(cluster.Close)
+
+	client, err := kgo.NewClient(
+		kgo.SeedBrokers(cluster.ListenAddrs()...),
+		kgo.UnknownTopicRetries(0),
+		kgo.MetadataMinAge(10*time.Millisecond),
+	)
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	producer := NewFranzSyncProducer(client, nil, nil, 1024*1024, nil)
+	records := []*kgo.Record{
+		{Topic: topic, Value: []byte("a")},
+		{Topic: topic, Value: []byte("b")},
+	}
+
+	firstCtx, cancelFirst := context.WithCancel(t.Context())
+	err = producer.ExportData(firstCtx, records)
+	cancelFirst()
+	require.ErrorIs(t, err, kerr.UnknownTopicOrPartition)
+	require.False(t, consumererror.IsPermanent(err))
+	var failedErr *FailedRecordsError
+	require.ErrorAs(t, err, &failedErr)
+	require.Equal(t, records, failedErr.Records)
+
+	createReq := kmsg.NewPtrCreateTopicsRequest()
+	createTopic := kmsg.NewCreateTopicsRequestTopic()
+	createTopic.Topic = topic
+	createTopic.NumPartitions = 1
+	createTopic.ReplicationFactor = 1
+	createReq.Topics = append(createReq.Topics, createTopic)
+	createResp, err := createReq.RequestWith(t.Context(), client)
+	require.NoError(t, err)
+	require.NoError(t, kerr.ErrorForCode(createResp.Topics[0].ErrorCode))
+
+	require.NoError(t, producer.ExportData(t.Context(), failedErr.Records))
 }
 
 func TestPlannedPartitionContext(t *testing.T) {

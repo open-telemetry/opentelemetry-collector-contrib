@@ -54,6 +54,7 @@ func newRequestPusher[T any](exp *kafkaExporter[T]) xexporterhelper.RequestConsu
 		if err == nil {
 			return nil
 		}
+		logExportFailure(exp.logger, len(kr.Records()), err)
 		if msgTooLarge, ok := errors.AsType[*kafkaclient.MessageTooLargeError](err); ok {
 			exp.logger.Error("kafka record exceeds max message size",
 				zap.Int("actual_message_bytes", msgTooLarge.RecordBytes),

@@ -9,7 +9,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kerr"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exporterhelper/xexporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
@@ -17,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/testdata"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/kafkarequest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/kafkaexporter/internal/metadata"
 )
 
@@ -82,6 +86,27 @@ func TestRequestRoundTrip_Profiles(t *testing.T) {
 	assert.NotEmpty(t, records[0].Value)
 }
 
+func TestRequestPusher_MixedFailuresRetryOnlyRetriableRecords(t *testing.T) {
+	exp, cluster := newMixedFailureLogsExporter(t)
+	defer cluster.Close()
+
+	req, err := newRequestConverter(exp)(t.Context(), mixedFailureLogs())
+	require.NoError(t, err)
+	require.Equal(t, 2, req.ItemsCount())
+
+	err = newRequestPusher(exp)(t.Context(), req)
+	require.ErrorIs(t, err, kerr.MessageTooLarge)
+	require.ErrorIs(t, err, kerr.UnknownTopicOrPartition)
+	assert.False(t, consumererror.IsPermanent(err), "expected retriable error")
+
+	kr, ok := req.(*kafkarequest.Request)
+	require.True(t, ok)
+	retry, ok := kr.OnError(err).(*kafkarequest.Request)
+	require.True(t, ok)
+	require.Len(t, retry.Records(), 1)
+	assert.Equal(t, "non_existing_topic", retry.Records()[0].Topic)
+}
+
 func TestRequestConverter_NotStarted(t *testing.T) {
 	exp := newTracesExporter(*createDefaultConfig().(*Config), exportertest.NewNopSettings(metadata.Type))
 	_, err := newRequestConverter(exp)(t.Context(), testdata.GenerateTraces(1))
@@ -144,4 +169,27 @@ func TestCreateExporters_RequestTypeGateEnabled(t *testing.T) {
 		require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
 		require.NoError(t, exp.Shutdown(t.Context()))
 	})
+}
+
+func TestRecordRetriesOpts(t *testing.T) {
+	defaultClient, err := kgo.NewClient()
+	require.NoError(t, err)
+	t.Cleanup(defaultClient.Close)
+	defaultRetries := defaultClient.OptValue(kgo.RecordRetries)
+
+	for name, tc := range map[string]struct {
+		gate    bool
+		retries any
+	}{
+		"gate_disabled": {gate: false, retries: defaultRetries},
+		"gate_enabled":  {gate: true, retries: int64(recordRetries)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setUseRequestTypeFeatureGate(t, tc.gate)
+			client, err := kgo.NewClient(recordRetriesOpts()...)
+			require.NoError(t, err)
+			t.Cleanup(client.Close)
+			assert.Equal(t, tc.retries, client.OptValue(kgo.RecordRetries))
+		})
+	}
 }
