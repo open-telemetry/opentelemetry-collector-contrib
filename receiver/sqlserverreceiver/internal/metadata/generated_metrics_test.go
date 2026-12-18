@@ -161,9 +161,9 @@ func TestMetricsBuilder(t *testing.T) {
 			allMetricsCount++
 			mb.RecordSqlserverAvailabilityGroupReplicaRoleDataPoint(ts, 1, "sqlserver.availability_group.name-val", "sqlserver.availability_group.id-val", "sqlserver.replica.name-val", AttributeSqlserverAvailabilityGroupReplicaRolePrimary)
 			if tt.name == "reaggregate_set" {
-				mb.RecordSqlserverAvailabilityGroupReplicaRoleDataPoint(ts, 3, "sqlserver.availability_group.name-val-2", "sqlserver.availability_group.id-val-2", "sqlserver.replica.name-val-2", AttributeSqlserverAvailabilityGroupReplicaRoleSecondary)
+				mb.RecordSqlserverAvailabilityGroupReplicaRoleDataPoint(ts, 3, "sqlserver.availability_group.name-val-2", "sqlserver.availability_group.id-val-2", "sqlserver.replica.name-val-2", AttributeSqlserverAvailabilityGroupReplicaRolePrimary)
 				// a different timestamp is a different key: must not merge with the above.
-				mb.RecordSqlserverAvailabilityGroupReplicaRoleDataPoint(ts+1, 3, "sqlserver.availability_group.name-val-2", "sqlserver.availability_group.id-val-2", "sqlserver.replica.name-val-2", AttributeSqlserverAvailabilityGroupReplicaRoleSecondary)
+				mb.RecordSqlserverAvailabilityGroupReplicaRoleDataPoint(ts+1, 3, "sqlserver.availability_group.name-val-2", "sqlserver.availability_group.id-val-2", "sqlserver.replica.name-val-2", AttributeSqlserverAvailabilityGroupReplicaRolePrimary)
 				assert.Equal(t, 2, mb.metricSqlserverAvailabilityGroupReplicaRole.data.Gauge().DataPoints().Len())
 			}
 			defaultMetricsCount++
@@ -1053,7 +1053,7 @@ func TestMetricsBuilder(t *testing.T) {
 						_, ok = dp.Attributes().Get("sqlserver.replica.name")
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("sqlserver.availability_group.replica.role")
-						assert.False(t, ok)
+						assert.True(t, ok)
 					}
 				case "sqlserver.batch.request.rate":
 					assert.False(t, validatedMetrics["sqlserver.batch.request.rate"], "Found a duplicate in the metrics slice: sqlserver.batch.request.rate")

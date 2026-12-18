@@ -299,7 +299,7 @@ This metric is only available when the receiver is configured to directly connec
 
 Whether the local availability replica is connected to the primary (1) or not (0).
 
-Reported by each replica for itself, from sys.dm_hadr_availability_replica_states where is_local = 1.
+Reported by each replica for itself.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
@@ -310,14 +310,14 @@ Reported by each replica for itself, from sys.dm_hadr_availability_replica_state
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | sqlserver.availability_group.name | The name of the SQL Server Availability Group. | Any Str | Recommended | - |
-| sqlserver.availability_group.id | The unique ID (group_id GUID) of the SQL Server Availability Group. Shared by every replica of the group. | Any Str | Recommended | - |
+| sqlserver.availability_group.id | The unique ID (a GUID) of the SQL Server Availability Group. Shared by every replica of the group. | Any Str | Recommended | - |
 | sqlserver.replica.name | The name of the SQL Server Availability Group replica. | Any Str | Recommended | - |
 
 ### sqlserver.availability_group.replica.role
 
 The current role of the local availability replica. The value is 1 for the current role and 0 otherwise.
 
-Reported by each replica for itself, from sys.dm_hadr_availability_replica_states where is_local = 1.
+Reported by each replica for itself.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
@@ -328,9 +328,9 @@ Reported by each replica for itself, from sys.dm_hadr_availability_replica_state
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | sqlserver.availability_group.name | The name of the SQL Server Availability Group. | Any Str | Recommended | - |
-| sqlserver.availability_group.id | The unique ID (group_id GUID) of the SQL Server Availability Group. Shared by every replica of the group. | Any Str | Recommended | - |
+| sqlserver.availability_group.id | The unique ID (a GUID) of the SQL Server Availability Group. Shared by every replica of the group. | Any Str | Recommended | - |
 | sqlserver.replica.name | The name of the SQL Server Availability Group replica. | Any Str | Recommended | - |
-| sqlserver.availability_group.replica.role | The current role of the availability replica. | Str: ``primary``, ``secondary``, ``resolving`` | Recommended | - |
+| sqlserver.availability_group.replica.role | The current role of the availability replica. | Str: ``primary``, ``secondary``, ``resolving`` | Required | - |
 
 ### sqlserver.clr.execution.time
 

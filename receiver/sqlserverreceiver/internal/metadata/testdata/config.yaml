@@ -315,7 +315,7 @@ reaggregate_set:
       attributes: []
     sqlserver.availability_group.replica.role:
       enabled: true
-      attributes: []
+      attributes: ["sqlserver.availability_group.replica.role"]
     sqlserver.batch.request.rate:
       enabled: true
     sqlserver.batch.sql_compilation.rate:

@@ -4,6 +4,7 @@ package metadata
 
 import (
 	"fmt"
+	"slices"
 
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -289,6 +290,9 @@ func (ms *SqlserverAvailabilityGroupReplicaRoleMetricConfig) Validate() error {
 		default:
 			return fmt.Errorf("metric sqlserver.availability_group.replica.role doesn't have an attribute %v, valid attributes: [sqlserver.availability_group.name, sqlserver.availability_group.id, sqlserver.replica.name, sqlserver.availability_group.replica.role]", val)
 		}
+	}
+	if !slices.Contains(ms.EnabledAttributes, SqlserverAvailabilityGroupReplicaRoleMetricAttributeKeySqlserverAvailabilityGroupReplicaRole) {
+		return fmt.Errorf("sqlserver.availability_group.replica.role is a required attribute for sqlserver.availability_group.replica.role metric and must be included")
 	}
 
 	switch ms.AggregationStrategy {

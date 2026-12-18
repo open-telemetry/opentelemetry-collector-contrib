@@ -171,7 +171,7 @@ attributes:
     requirement_level: required
     enum: [free_space, probe, range]
   sqlserver.availability_group.id:
-    description: The unique ID (group_id GUID) of the SQL Server Availability Group. Shared by every replica of the group.
+    description: The unique ID (a GUID) of the SQL Server Availability Group. Shared by every replica of the group.
     type: string
     requirement_level: recommended
   sqlserver.availability_group.name:
@@ -186,7 +186,7 @@ attributes:
   sqlserver.availability_group.replica.role:
     description: The current role of the availability replica.
     type: string
-    requirement_level: recommended
+    requirement_level: required
     enum: [primary, secondary, resolving]
   sqlserver.blocking.start_time:
     description: Timestamp of when the current blocking wait began (ISO 8601 format).
@@ -692,7 +692,7 @@ metrics:
     gauge:
       value_type: int
     attributes: [sqlserver.availability_group.name, sqlserver.availability_group.id, sqlserver.replica.name]
-    extended_documentation: Reported by each replica for itself, from sys.dm_hadr_availability_replica_states where is_local = 1.
+    extended_documentation: Reported by each replica for itself.
   sqlserver.availability_group.replica.role:
     enabled: false
     description: The current role of the local availability replica. The value is 1 for the current role and 0 otherwise.
@@ -701,7 +701,7 @@ metrics:
     gauge:
       value_type: int
     attributes: [sqlserver.availability_group.name, sqlserver.availability_group.id, sqlserver.replica.name, sqlserver.availability_group.replica.role]
-    extended_documentation: Reported by each replica for itself, from sys.dm_hadr_availability_replica_states where is_local = 1.
+    extended_documentation: Reported by each replica for itself.
   sqlserver.batch.request.rate:
     enabled: true
     description: Number of batch requests received by SQL Server.
