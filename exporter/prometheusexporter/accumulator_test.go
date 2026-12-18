@@ -567,6 +567,68 @@ func TestAccumulateDeltaToCumulativeHistogram(t *testing.T) {
 			require.Equal(t, m2.ExplicitBounds().At(i), v.ExplicitBounds().At(i))
 		}
 	})
+	t.Run("BucketCountsLengthMismatch", func(t *testing.T) {
+		for _, tt := range []struct {
+			name           string
+			bounds         []float64
+			counts1        []uint64
+			counts2        []uint64
+			expectedCounts []uint64
+		}{
+			{
+				name:           "NoBucketsThenSingleBucket",
+				counts2:        []uint64{4},
+				expectedCounts: []uint64{4},
+			},
+			{
+				name:           "SingleBucketThenNoBuckets",
+				counts1:        []uint64{5},
+				expectedCounts: []uint64{5},
+			},
+			{
+				name:           "FewerCountsThenMoreCounts",
+				bounds:         []float64{1, 5},
+				counts1:        []uint64{5},
+				counts2:        []uint64{1, 2, 1},
+				expectedCounts: []uint64{6, 2, 1},
+			},
+			{
+				name:           "MoreCountsThenFewerCounts",
+				bounds:         []float64{1, 5},
+				counts1:        []uint64{1, 3, 1},
+				counts2:        []uint64{4},
+				expectedCounts: []uint64{5, 3, 1},
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				startTs := time.Now().Add(-5 * time.Second)
+				ts1 := time.Now().Add(-4 * time.Second)
+				ts2 := time.Now().Add(-3 * time.Second)
+				resourceMetrics := pmetric.NewResourceMetrics()
+				ilm := resourceMetrics.ScopeMetrics().AppendEmpty()
+				ilm.Scope().SetName("test")
+				appendDeltaHistogram(startTs, ts1, 5, 2.5, tt.counts1, tt.bounds, ilm.Metrics())
+				appendDeltaHistogram(ts1, ts2, 4, 8.3, tt.counts2, tt.bounds, ilm.Metrics())
+
+				m1 := ilm.Metrics().At(0).Histogram().DataPoints().At(0)
+				m2 := ilm.Metrics().At(1).Histogram().DataPoints().At(0)
+				signature := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), m2.Attributes(), pcommon.NewMap())
+
+				a := newAccumulator(zap.NewNop(), 1*time.Hour).(*lastValueAccumulator)
+				n := a.Accumulate(resourceMetrics)
+				require.Equal(t, 2, n)
+
+				m, ok := a.registeredMetrics.Load(signature)
+				require.True(t, ok)
+				v := m.(*accumulatedValue).value.Histogram().DataPoints().At(0)
+
+				require.Equal(t, m1.Sum()+m2.Sum(), v.Sum())
+				require.Equal(t, m1.Count()+m2.Count(), v.Count())
+				require.Equal(t, tt.expectedCounts, v.BucketCounts().AsRaw())
+				require.Equal(t, m2.ExplicitBounds().AsRaw(), v.ExplicitBounds().AsRaw())
+			})
+		}
+	})
 }
 
 func TestAccumulateDroppedMetrics(t *testing.T) {
