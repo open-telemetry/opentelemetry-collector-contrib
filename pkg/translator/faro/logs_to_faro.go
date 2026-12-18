@@ -949,6 +949,9 @@ func parseStacktraceFromString(stacktraceStr, exceptionType, exceptionValue stri
 	for frameStr := range framesAsArrayOfStrings {
 		frame, err := parseFrameFromString(frameStr)
 		if err != nil {
+			if len(frames) == 0 {
+				return &faroTypes.Stacktrace{Raw: stacktraceStr}, nil
+			}
 			return nil, err
 		}
 		if frame != nil {

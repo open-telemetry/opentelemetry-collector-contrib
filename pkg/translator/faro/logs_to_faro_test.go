@@ -965,11 +965,13 @@ func Test_parseStacktraceFromString(t *testing.T) {
 		stacktrace string
 		wantErr    bool
 		wantFrames int
+		wantRaw    string
 	}{
 		{name: "empty"},
 		{name: "exception header only", stacktrace: "Error: failure"},
 		{name: "valid frame", stacktrace: "Error: failure\n  at " + validFrame, wantFrames: 1},
-		{name: "unparseable frame", stacktrace: "Error: failure\n  at invalid", wantErr: true},
+		{name: "unparseable frame keeps raw", stacktrace: "Error: failure\n  at invalid", wantRaw: "Error: failure\n  at invalid"},
+		{name: "unparseable multi-line stack keeps raw", stacktrace: "java.lang.RuntimeException: boom\n\tat com.example.Main.run(Main.java:10)", wantRaw: "java.lang.RuntimeException: boom\n\tat com.example.Main.run(Main.java:10)"},
 		{name: "unparseable frame after valid frame", stacktrace: "Error: failure\n  at " + validFrame + "\n  at invalid", wantErr: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -982,6 +984,7 @@ func Test_parseStacktraceFromString(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, stacktrace)
 			assert.Len(t, stacktrace.Frames, tt.wantFrames)
+			assert.Equal(t, tt.wantRaw, stacktrace.Raw)
 		})
 	}
 }

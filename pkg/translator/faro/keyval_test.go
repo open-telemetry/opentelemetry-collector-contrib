@@ -5,9 +5,11 @@ package faro // import "github.com/open-telemetry/opentelemetry-collector-contri
 
 import (
 	"testing"
+	"time"
 
 	faroTypes "github.com/grafana/faro/pkg/go"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestExceptionToKeyVal_Category(t *testing.T) {
@@ -88,4 +90,31 @@ func TestExceptionToString_RawStacktrace(t *testing.T) {
 			assert.Equal(t, tt.want, exceptionToString(&e))
 		})
 	}
+}
+
+func TestExceptionCategoryAndRawRoundTrip(t *testing.T) {
+	raw := "java.lang.RuntimeException: boom\n\tat com.example.Main.run(Main.java:10)"
+	payload := faroTypes.Payload{
+		Exceptions: []faroTypes.Exception{{
+			Type:       "java.lang.RuntimeException",
+			Value:      "boom",
+			Timestamp:  time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC),
+			Category:   faroTypes.ExceptionCategoryCrash,
+			Stacktrace: &faroTypes.Stacktrace{Raw: raw},
+		}},
+	}
+
+	logs, err := TranslateToLogs(t.Context(), payload)
+	require.NoError(t, err)
+
+	payloads, err := TranslateFromLogs(t.Context(), logs)
+	require.NoError(t, err)
+	require.Len(t, payloads, 1)
+	require.Len(t, payloads[0].Exceptions, 1)
+
+	got := payloads[0].Exceptions[0]
+	assert.Equal(t, faroTypes.ExceptionCategoryCrash, got.Category)
+	require.NotNil(t, got.Stacktrace)
+	assert.Empty(t, got.Stacktrace.Frames)
+	assert.Equal(t, raw, got.Stacktrace.Raw)
 }
