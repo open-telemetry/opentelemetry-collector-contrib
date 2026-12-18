@@ -10,6 +10,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configoptional"
+	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/connector"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/exporter"
@@ -32,7 +33,37 @@ func createDefaultConfig() component.Config {
 	return &Config{
 		QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
 		RetryInterval: 10 * time.Minute,
+		RetrySettings: defaultRetrySettings(),
 	}
+}
+
+func defaultRetrySettings() configretry.BackOffConfig {
+	retry := configretry.NewDefaultBackOffConfig()
+	retry.Enabled = false
+	return retry
+}
+
+// exporterHelperOptions returns the exporterhelper options for the configured queue and retry,
+// or nil if neither is enabled and the connector does not need to be wrapped.
+func exporterHelperOptions(cfg *Config) []exporterhelper.Option {
+	if !cfg.QueueSettings.HasValue() && !cfg.RetrySettings.Enabled {
+		return nil
+	}
+
+	// Explicitly disable exporterhelper's default 5s timeout: any context deadline it imposes
+	// would silently cap downstream exporters' configured timeouts.
+	// See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48567.
+	opts := []exporterhelper.Option{
+		exporterhelper.WithCapabilities(consumer.Capabilities{MutatesData: false}),
+		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
+	}
+	if cfg.QueueSettings.HasValue() {
+		opts = append(opts, exporterhelper.WithQueue(cfg.QueueSettings))
+	}
+	if cfg.RetrySettings.Enabled {
+		opts = append(opts, exporterhelper.WithRetry(cfg.RetrySettings))
+	}
+	return opts
 }
 
 func createTracesToTraces(
@@ -51,23 +82,13 @@ func createTracesToTraces(
 		BuildInfo:         set.BuildInfo,
 	}
 
-	oCfg := cfg.(*Config)
-
-	// If queue is disabled, return the raw failover connector
-	if !oCfg.QueueSettings.HasValue() {
+	// If queue and retry are disabled, return the raw failover connector
+	opts := exporterHelperOptions(cfg.(*Config))
+	if opts == nil {
 		return t, nil
 	}
 
-	// If queue is enabled, wrap with exporterhelper.
-	// Explicitly disable exporterhelper's default 5s timeout: this wrapper exists only to provide
-	// the sending_queue, and any context deadline it imposes would silently cap downstream
-	// exporters' configured timeouts. See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/48567.
-	wrapped, err := exporterhelper.NewTraces(ctx, expSettings, cfg,
-		t.ConsumeTraces,
-		exporterhelper.WithCapabilities(consumer.Capabilities{MutatesData: false}),
-		exporterhelper.WithQueue(oCfg.QueueSettings),
-		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
-	)
+	wrapped, err := exporterhelper.NewTraces(ctx, expSettings, cfg, t.ConsumeTraces, opts...)
 	if err != nil {
 		return nil, errors.Join(err, t.Shutdown(ctx))
 	}
@@ -92,20 +113,13 @@ func createMetricsToMetrics(
 		BuildInfo:         set.BuildInfo,
 	}
 
-	oCfg := cfg.(*Config)
-
-	// If queue is disabled, return the raw failover connector directly (original behavior)
-	if !oCfg.QueueSettings.HasValue() {
+	// If queue and retry are disabled, return the raw failover connector
+	opts := exporterHelperOptions(cfg.(*Config))
+	if opts == nil {
 		return t, nil
 	}
 
-	// If queue is enabled, wrap with exporterhelper. See WithTimeout note in createTracesToTraces.
-	wrapped, err := exporterhelper.NewMetrics(ctx, expSettings, cfg,
-		t.ConsumeMetrics,
-		exporterhelper.WithCapabilities(consumer.Capabilities{MutatesData: false}),
-		exporterhelper.WithQueue(oCfg.QueueSettings),
-		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
-	)
+	wrapped, err := exporterhelper.NewMetrics(ctx, expSettings, cfg, t.ConsumeMetrics, opts...)
 	if err != nil {
 		return nil, errors.Join(err, t.Shutdown(ctx))
 	}
@@ -130,20 +144,13 @@ func createLogsToLogs(
 		BuildInfo:         set.BuildInfo,
 	}
 
-	oCfg := cfg.(*Config)
-
-	// If queue is disabled, return the raw failover connector directly (original behavior)
-	if !oCfg.QueueSettings.HasValue() {
+	// If queue and retry are disabled, return the raw failover connector
+	opts := exporterHelperOptions(cfg.(*Config))
+	if opts == nil {
 		return t, nil
 	}
 
-	// If queue is enabled, wrap with exporterhelper. See WithTimeout note in createTracesToTraces.
-	wrapped, err := exporterhelper.NewLogs(ctx, expSettings, cfg,
-		t.ConsumeLogs,
-		exporterhelper.WithCapabilities(consumer.Capabilities{MutatesData: false}),
-		exporterhelper.WithQueue(oCfg.QueueSettings),
-		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
-	)
+	wrapped, err := exporterhelper.NewLogs(ctx, expSettings, cfg, t.ConsumeLogs, opts...)
 	if err != nil {
 		return nil, errors.Join(err, t.Shutdown(ctx))
 	}

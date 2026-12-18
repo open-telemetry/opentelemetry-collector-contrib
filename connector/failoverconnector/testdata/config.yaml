@@ -36,6 +36,26 @@ failover/condition:
     error:
       contains: ["network failure", "connection refused"]
 
+failover/retry:
+  priority_levels:
+    - [ traces/first ]
+    - [ traces/second ]
+  condition:
+    error:
+      contains: ["connection refused"]
+  retry_on_failure:
+    enabled: true
+    initial_interval: 1s
+    max_interval: 10s
+    max_elapsed_time: 1m
+
+failover/retrynocondition:
+  priority_levels:
+    - [ traces/first ]
+    - [ traces/second ]
+  retry_on_failure:
+    enabled: true
+
 failover/emptycondition:
   priority_levels:
     - [ traces/first ]

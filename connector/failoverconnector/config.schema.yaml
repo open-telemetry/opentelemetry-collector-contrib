@@ -12,7 +12,7 @@ $defs:
     type: object
     properties:
       contains:
-        description: Contains lists case-insensitive substrings matched against downstream
+        description: A list of case-insensitive substrings matched against downstream
           errors. An error matching any substring triggers failover.
         type: array
         items:
@@ -39,6 +39,11 @@ properties:
       attempt to recover by going over all levels below the current
     type: string
     format: duration
+  retry_on_failure:
+    description: RetrySettings retries errors that do not match Condition on the current
+      priority level instead of failing over. It can only be enabled when Condition
+      is set.
+    $ref: go.opentelemetry.io/collector/config/configretry.back_off_config
   sending_queue:
     description: QueueSettings use the exporterhelper sending_queue to move the queue
       to the connector to avoid data being stuck in the queue of an unhealthy exporter

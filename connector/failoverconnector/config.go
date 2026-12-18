@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/config/configoptional"
+	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/pipeline"
 )
@@ -15,12 +16,17 @@ import (
 var (
 	errNoPipelinePriority    = errors.New("No pipelines are defined in the priority list")
 	errInvalidRetryIntervals = errors.New("Retry interval must be positive")
+	errRetryRequiresCond     = errors.New("retry_on_failure can only be enabled when condition is set")
 )
 
 type Config struct {
 	// QueueSettings use the exporterhelper sending_queue to move the queue to the connector to avoid data being stuck
 	// in the queue of an unhealthy exporter
 	QueueSettings configoptional.Optional[exporterhelper.QueueBatchConfig] `mapstructure:"sending_queue"`
+
+	// RetrySettings retries errors that do not match Condition on the current priority level
+	// instead of failing over. It can only be enabled when Condition is set.
+	RetrySettings configretry.BackOffConfig `mapstructure:"retry_on_failure"`
 
 	// PipelinePriority is the list of pipeline level priorities in a 1 - n configuration, multiple pipelines can
 	// sit at a single priority level and will be routed in a fanout. If any pipeline at a level fails, the
@@ -46,6 +52,9 @@ func (c *Config) Validate() error {
 	}
 	if c.RetryInterval <= 0 {
 		return errInvalidRetryIntervals
+	}
+	if c.RetrySettings.Enabled && !c.Condition.HasValue() {
+		return errRetryRequiresCond
 	}
 
 	return nil
