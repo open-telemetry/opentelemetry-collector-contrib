@@ -193,16 +193,10 @@ linters:
         path: ^cmd/opampsupervisor/
       - linters:
           - errcheck
-        path: ^cmd/telemetrygen/
-      - linters:
-          - errcheck
         path: ^connector/signaltometricsconnector/
       - linters:
           - errcheck
         path: ^connector/spanmetricsconnector/
-      - linters:
-          - errcheck
-        path: ^connector/sumconnector/
       - linters:
           - errcheck
         path: ^exporter/alibabacloudlogserviceexporter/
@@ -272,9 +266,6 @@ linters:
       - linters:
           - errcheck
         path: ^extension/healthcheckextension/
-      - linters:
-          - errcheck
-        path: ^extension/mcp/
       - linters:
           - errcheck
         path: ^extension/solarwindsapmsettingsextension/
@@ -530,10 +521,6 @@ linters:
           - forbidigo
         path: ^extension/encoding/awslogsencodingextension/
         text: (ReadAll|ReadString)
-      - linters:
-          - forbidigo
-        path: ^extension/encoding/azureencodingextension/
-        text: (NewScanner)
       - linters:
           - forbidigo
         path: ^extension/encoding/textencodingextension/
@@ -833,9 +820,6 @@ linters:
         path: ^processor/isolationforestprocessor/
       - linters:
           - exhaustive
-        path: ^processor/metricsgenerationprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/metricstransformprocessor/
       - linters:
           - exhaustive
@@ -1055,9 +1039,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/awscontainerinsightreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/azureblobreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/azureeventhubreceiver/
