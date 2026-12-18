@@ -846,9 +846,6 @@ linters:
         path: ^connector/failoverconnector/
       - linters:
           - forcetypeassert
-        path: ^connector/roundrobinconnector/
-      - linters:
-          - forcetypeassert
         path: ^connector/servicegraphconnector/
       - linters:
           - forcetypeassert
