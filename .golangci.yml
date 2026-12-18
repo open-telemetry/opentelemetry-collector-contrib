@@ -337,9 +337,6 @@ linters:
         path: ^processor/awsecsattributesprocessor/
       - linters:
           - errcheck
-        path: ^processor/groupbytraceprocessor/
-      - linters:
-          - errcheck
         path: ^processor/isolationforestprocessor/
       - linters:
           - errcheck
@@ -865,9 +862,6 @@ linters:
         path: ^processor/metricstransformprocessor/
       - linters:
           - exhaustive
-        path: ^processor/partitioningprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/transformprocessor/
       - linters:
           - exhaustive
@@ -925,9 +919,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/elasticsearchexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/fileexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/influxdbexporter/
@@ -1263,6 +1254,8 @@ linters:
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54648
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54651
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54652
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54663
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54664
             - go.opentelemetry.io/otel/semconv/v1.44.0
             - go.opentelemetry.io/otel/semconv/v1.45.0
 
