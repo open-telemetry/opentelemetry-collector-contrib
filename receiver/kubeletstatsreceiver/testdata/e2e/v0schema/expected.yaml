@@ -1,6 +1,6 @@
 version: 1
 signal: metrics
-# With both gates disabled, the migrated memory metrics are emitted as gauges.
+# With both gates disabled, the migrated memory and filesystem metrics are emitted as gauges.
 # Only the migrated memory metrics and the pod and container
 # {cpu,memory} {limit,request} utilization metrics are asserted; the rest of
 # the metric set is covered by the all-groups case.
@@ -13,6 +13,15 @@ resources/include:
         - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version/exists: true
           metrics/include:
+            - name: container.filesystem.available
+              type: gauge
+              unit: By
+            - name: container.filesystem.capacity
+              type: gauge
+              unit: By
+            - name: container.filesystem.usage
+              type: gauge
+              unit: By
             - name: container.memory.available
               type: gauge
               unit: By
@@ -56,6 +65,15 @@ resources/include:
         - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version/exists: true
           metrics/include:
+            - name: k8s.pod.filesystem.available
+              type: gauge
+              unit: By
+            - name: k8s.pod.filesystem.capacity
+              type: gauge
+              unit: By
+            - name: k8s.pod.filesystem.usage
+              type: gauge
+              unit: By
             - name: k8s.pod.memory.available
               type: gauge
               unit: By
@@ -95,6 +113,15 @@ resources/include:
         - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version/exists: true
           metrics/include:
+            - name: k8s.node.filesystem.available
+              type: gauge
+              unit: By
+            - name: k8s.node.filesystem.capacity
+              type: gauge
+              unit: By
+            - name: k8s.node.filesystem.usage
+              type: gauge
+              unit: By
             - name: k8s.node.memory.available
               type: gauge
               unit: By

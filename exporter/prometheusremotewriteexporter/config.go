@@ -71,13 +71,7 @@ type Config struct {
 	// DisableScopeInfo allows disabling the export of the scope info labels
 	DisableScopeInfo bool `mapstructure:"disable_scope_info"`
 
-	// AddMetricSuffixes controls whether unit and type suffixes are added to metrics on export
-	//
-	// Deprecated: Use TranslationStrategy instead. It will be removed in v0.153.0.
-	AddMetricSuffixes bool `mapstructure:"add_metric_suffixes"`
-
 	// TranslationStrategy controls how OTLP metric and attribute names are translated into Prometheus metric and label names.
-	// When set, this takes precedence over AddMetricSuffixes.
 	TranslationStrategy translationStrategy `mapstructure:"translation_strategy"`
 
 	// SendMetadata controls whether prometheus metadata will be generated and sent, this option is ignored when using PRW 2.0, which always includes metadata.

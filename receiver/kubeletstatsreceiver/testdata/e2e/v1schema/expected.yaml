@@ -1,6 +1,6 @@
 version: 1
 signal: metrics
-# With both gates enabled, the migrated memory metrics are emitted as v1 sums.
+# With both gates enabled, the migrated memory and filesystem metrics are emitted as v1 sums.
 # Only the migrated memory metrics and the pod and container
 # {cpu,memory} {limit,request} utilization metrics are asserted; the rest of
 # the metric set is covered by the all-groups case.
@@ -13,6 +13,21 @@ resources/include:
         - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version/exists: true
           metrics/include:
+            - name: container.filesystem.available
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: container.filesystem.capacity
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: container.filesystem.usage
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
             - name: container.memory.available
               type: sum
               unit: By
@@ -63,6 +78,21 @@ resources/include:
         - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version/exists: true
           metrics/include:
+            - name: k8s.pod.filesystem.available
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.pod.filesystem.capacity
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.pod.filesystem.usage
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
             - name: k8s.pod.memory.available
               type: sum
               unit: By
@@ -109,6 +139,21 @@ resources/include:
         - name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
           version/exists: true
           metrics/include:
+            - name: k8s.node.filesystem.available
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.node.filesystem.capacity
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
+            - name: k8s.node.filesystem.usage
+              type: sum
+              unit: By
+              temporality: cumulative
+              monotonic: false
             - name: k8s.node.memory.available
               type: sum
               unit: By
