@@ -3,7 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/receiver/farore
 go 1.26.0
 
 require (
-	github.com/grafana/faro/pkg/go v0.0.0-20261103171555-9657d2ceff41
+	github.com/grafana/faro/pkg/go v0.0.0-20261214174807-f707fa810502
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component/componentstatus v0.167.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/config/confighttp v1.73.1-0.20261210221126-e13c5f55ef80

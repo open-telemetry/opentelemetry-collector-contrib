@@ -819,6 +819,26 @@ func Test_extractExceptionFromKeyVal_Fatal(t *testing.T) {
 	}
 }
 
+func Test_extractExceptionFromKeyVal_Category(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		extra        map[string]string
+		wantCategory faroTypes.ExceptionCategory
+	}{
+		{name: "category absent"},
+		{name: "category crash", extra: map[string]string{"category": "crash"}, wantCategory: faroTypes.ExceptionCategoryCrash},
+		{name: "category handled_error", extra: map[string]string{"category": "handled_error"}, wantCategory: faroTypes.ExceptionCategoryHandledError},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			kv := map[string]string{"type": "Error", "value": "boom"}
+			maps.Copy(kv, tt.extra)
+			exception, err := extractExceptionFromKeyVal(kv)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCategory, exception.Category)
+		})
+	}
+}
+
 func Test_parseFrameFromString(t *testing.T) {
 	testcases := []struct {
 		name     string
