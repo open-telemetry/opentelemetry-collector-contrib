@@ -466,7 +466,7 @@ The deprecated `num_workers` and `flush` settings have been removed. Existing co
   - `initial_interval` (default=100ms): Initial waiting time if a HTTP request failed.
   - `max_interval` (default=1m): Max waiting time if a HTTP request failed.
   - `retry_on_status` (default=[400, 401, 403, 404, 409, 429, 500, 502, 503, 504]): Status codes that retry the whole bulk HTTP request. Version detection reuses this list and excludes `401` and `403`.
-  - `retry_on_document_status` (default=[429, 500, 502, 503, 504]): Status codes that retry failed documents in a successful bulk HTTP response. Set to `[]` to disable document level retries by status code.
+  - `retry_on_document_status` (default=[429, 500, 502, 503, 504]): Status codes that retry failed documents in a successful bulk HTTP response. Set to `[]` to disable document level retries by status code. A document that still has one of these statuses once its retries run out makes the export fail with a retryable error, even if another bulk request in the same export failed permanently. When `sending_queue::wait_for_result` is `true` or the queue is disabled, the caller receives that error and can replay documents that were already stored.
 - `sending_queue`: Configures the queueing and batching behaviour. Below are the defaults (which may vary from standard defaults), for full configuration check the [`exporterhelper` docs][exporterhelper].
   - `enabled` (default=true): Enable queueing and batching behaviour.
   - `num_consumers` (default=10): Number of consumers that dequeue batches.
