@@ -4,6 +4,7 @@
 package oidcauthextension
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -500,34 +501,159 @@ func TestOIDCProviderForConfigWithTLS(t *testing.T) {
 	assert.NotNil(t, e.providerContainers[oidcServer.URL].transport)
 }
 
-func TestOIDCLoadIssuerCAFromPath(t *testing.T) {
-	// prepare
-	cert := x509.Certificate{
-		SerialNumber: big.NewInt(9447457), // some number
-		IsCA:         true,
+func TestOIDCProviderTrustsEveryCertificateInIssuerCAFile(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		signer       int
+		wantStartErr bool
+	}{
+		{name: "signer is the first of three", signer: 0},
+		{name: "signer is the second of three", signer: 1},
+		{name: "signer is the last of three", signer: 2},
+		{name: "signer is not in the file", signer: signerNotInBundle, wantStartErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			caPath, serverCert := newCABundle(t, 3, tc.signer)
+			oidcServer, err := newOIDCServer()
+			require.NoError(t, err)
+			oidcServer.TLS = &tls.Config{Certificates: []tls.Certificate{serverCert}}
+			oidcServer.StartTLS()
+			t.Cleanup(oidcServer.Close)
+
+			ext := newTestExtension(t, &Config{Providers: []ProviderCfg{{
+				IssuerURL:    oidcServer.URL,
+				IssuerCAPath: caPath,
+				Audience:     "unit-test",
+			}}})
+			t.Cleanup(func() { require.NoError(t, ext.Shutdown(context.WithoutCancel(t.Context()))) })
+			err = ext.Start(t.Context(), componenttest.NewNopHost())
+			if tc.wantStartErr {
+				require.ErrorContains(t, err, "certificate signed by unknown authority")
+				return
+			}
+			require.NoError(t, err)
+
+			payload, err := json.Marshal(map[string]any{
+				"sub": "jdoe@example.com",
+				"iss": oidcServer.URL,
+				"aud": "unit-test",
+				"exp": time.Now().Add(time.Minute).Unix(),
+			})
+			require.NoError(t, err)
+			token, err := oidcServer.token(payload)
+			require.NoError(t, err)
+			_, err = ext.(extensionauth.Server).Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer " + token}})
+			require.NoError(t, err)
+		})
 	}
-	priv, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+}
 
-	x509Cert, err := x509.CreateCertificate(rand.Reader, &cert, &cert, &priv.PublicKey, priv)
-	require.NoError(t, err)
-
-	file, err := os.CreateTemp(os.TempDir(), "cert")
-	require.NoError(t, err)
-	defer os.Remove(file.Name())
-
-	err = pem.Encode(file, &pem.Block{
-		Type:  "CERTIFICATE",
-		Bytes: x509Cert,
-	})
-	require.NoError(t, err)
+func TestOIDCLoadIssuerCAFromPath(t *testing.T) {
+	t.Parallel()
+	// prepare: a file with two CA certificates
+	var rawCA []byte
+	expected := x509.NewCertPool()
+	for _, name := range []string{"CA A", "CA B"} {
+		cert, _ := newTestCA(t, name)
+		rawCA = append(rawCA, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})...)
+		expected.AddCert(cert)
+	}
+	caPath := filepath.Join(t.TempDir(), "ca.pem")
+	require.NoError(t, os.WriteFile(caPath, rawCA, 0o600))
 
 	// test
-	loaded, err := getIssuerCACertFromPath(file.Name())
+	loaded, err := getIssuerCAPoolFromPath(caPath)
 
 	// verify
-	assert.NoError(t, err)
-	assert.Equal(t, cert.SerialNumber, loaded.SerialNumber)
+	require.NoError(t, err)
+	assert.True(t, expected.Equal(loaded), "the pool must hold every certificate of the file")
+}
+
+func TestOIDCLoadIssuerCAFromPathBlockFormats(t *testing.T) {
+	t.Parallel()
+	caA, key := newTestCA(t, "CA A")
+	caB, _ := newTestCA(t, "CA B")
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	_, keyParseErr := x509.ParseCertificate(keyDER)
+	require.Error(t, keyParseErr)
+	// OpenSSL appends its trust settings after the certificate in a TRUSTED CERTIFICATE block.
+	caBWithTrust := append(append([]byte{}, caB.Raw...), 0x30, 0x00)
+
+	for _, tc := range []struct {
+		name      string
+		blocks    []*pem.Block
+		want      []*x509.Certificate // nil: an error is expected
+		wantCause error
+	}{
+		{
+			name:   "legacy X509 CERTIFICATE label",
+			blocks: []*pem.Block{{Type: "X509 CERTIFICATE", Bytes: caA.Raw}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:   "CERTIFICATE block with headers",
+			blocks: []*pem.Block{{Type: "CERTIFICATE", Headers: map[string]string{"Comment": "test"}, Bytes: caA.Raw}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:   "TRUSTED CERTIFICATE without trust settings",
+			blocks: []*pem.Block{{Type: "TRUSTED CERTIFICATE", Bytes: caA.Raw}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:   "legacy label followed by a CERTIFICATE block",
+			blocks: []*pem.Block{{Type: "X509 CERTIFICATE", Bytes: caA.Raw}, {Type: "CERTIFICATE", Bytes: caB.Raw}},
+			want:   []*x509.Certificate{caA, caB},
+		},
+		{
+			name:   "CERTIFICATE followed by a private key",
+			blocks: []*pem.Block{{Type: "CERTIFICATE", Bytes: caA.Raw}, {Type: "PRIVATE KEY", Bytes: keyDER}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:   "private key followed by a CERTIFICATE",
+			blocks: []*pem.Block{{Type: "PRIVATE KEY", Bytes: keyDER}, {Type: "CERTIFICATE", Bytes: caA.Raw}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:   "TRUSTED CERTIFICATE with trust settings is not trusted",
+			blocks: []*pem.Block{{Type: "CERTIFICATE", Bytes: caA.Raw}, {Type: "TRUSTED CERTIFICATE", Bytes: caBWithTrust}},
+			want:   []*x509.Certificate{caA},
+		},
+		{
+			name:      "private key only",
+			blocks:    []*pem.Block{{Type: "PRIVATE KEY", Bytes: keyDER}},
+			wantCause: keyParseErr,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var rawCA []byte
+			for _, block := range tc.blocks {
+				rawCA = append(rawCA, pem.EncodeToMemory(block)...)
+			}
+			caPath := filepath.Join(t.TempDir(), "ca.pem")
+			require.NoError(t, os.WriteFile(caPath, rawCA, 0o600))
+
+			loaded, err := getIssuerCAPoolFromPath(caPath)
+
+			if tc.want == nil {
+				require.ErrorContains(t, err, fmt.Sprintf("%q", caPath), "the error must name the file")
+				require.ErrorContains(t, err, tc.wantCause.Error(), "the error must keep why the block is not a certificate")
+				assert.Nil(t, loaded)
+				return
+			}
+			require.NoError(t, err)
+			expected := x509.NewCertPool()
+			for _, cert := range tc.want {
+				expected.AddCert(cert)
+			}
+			assert.True(t, expected.Equal(loaded), "the pool must hold exactly the certificates of the file")
+		})
+	}
 }
 
 func TestOIDCFailedToLoadIssuerCAFromPathEmptyCert(t *testing.T) {
@@ -537,7 +663,7 @@ func TestOIDCFailedToLoadIssuerCAFromPathEmptyCert(t *testing.T) {
 	defer os.Remove(file.Name())
 
 	// test
-	loaded, err := getIssuerCACertFromPath(file.Name()) // the file exists, but the contents isn't a cert
+	loaded, err := getIssuerCAPoolFromPath(file.Name()) // the file exists, but the contents isn't a cert
 
 	// verify
 	assert.Error(t, err)
@@ -546,7 +672,7 @@ func TestOIDCFailedToLoadIssuerCAFromPathEmptyCert(t *testing.T) {
 
 func TestOIDCFailedToLoadIssuerCAFromPathMissingFile(t *testing.T) {
 	// test
-	loaded, err := getIssuerCACertFromPath("some-non-existing-file")
+	loaded, err := getIssuerCAPoolFromPath("some-non-existing-file")
 
 	// verify
 	assert.Error(t, err)
@@ -572,7 +698,8 @@ func TestOIDCFailedToLoadIssuerCAFromPathInvalidContent(t *testing.T) {
 	err = e.processProviderConfig(t.Context(), *config.getLegacyProviderConfig())
 
 	// verify
-	assert.Error(t, err)
+	require.ErrorContains(t, err, fmt.Sprintf("%q", file.Name()), "the error must name the file")
+	assert.NotContains(t, err.Error(), "%!", "the error text must not contain a misused format verb")
 	assert.Empty(t, e.providerContainers)
 }
 

@@ -196,12 +196,6 @@ linters:
         path: ^cmd/telemetrygen/
       - linters:
           - errcheck
-        path: ^config/xconfigunit/
-      - linters:
-          - errcheck
-        path: ^connector/countconnector/
-      - linters:
-          - errcheck
         path: ^connector/signaltometricsconnector/
       - linters:
           - errcheck
@@ -224,9 +218,6 @@ linters:
       - linters:
           - errcheck
         path: ^exporter/clickhouseexporter/
-      - linters:
-          - errcheck
-        path: ^exporter/datadogexporter/
       - linters:
           - errcheck
         path: ^exporter/datasetexporter/
@@ -307,9 +298,6 @@ linters:
         path: ^internal/k8sinventory/
       - linters:
           - errcheck
-        path: ^pkg/datadog/
-      - linters:
-          - errcheck
         path: ^pkg/expohisto/
       - linters:
           - errcheck
@@ -323,9 +311,6 @@ linters:
       - linters:
           - errcheck
         path: ^pkg/stanza/
-      - linters:
-          - errcheck
-        path: ^pkg/translator/azure/
       - linters:
           - errcheck
         path: ^pkg/translator/azurelogs/
@@ -593,10 +578,6 @@ linters:
       - linters:
           - forbidigo
         path: ^internal/coreinternal/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^internal/datadog/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -1093,9 +1074,6 @@ linters:
         path: ^processor/lookupprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/redactionprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/remotetapprocessor/
       - linters:
           - forcetypeassert
@@ -1281,11 +1259,13 @@ linters:
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47548
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47551
             - go.opentelemetry.io/otel/semconv/v1.38.0
-            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47543
-            - go.opentelemetry.io/otel/semconv/v1.39.0
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52328
             - go.opentelemetry.io/otel/semconv/v1.40.0
             - go.opentelemetry.io/otel/semconv/v1.43.0
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54647
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54648
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54651
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54652
             - go.opentelemetry.io/otel/semconv/v1.44.0
             - go.opentelemetry.io/otel/semconv/v1.45.0
 
