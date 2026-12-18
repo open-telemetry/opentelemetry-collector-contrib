@@ -132,7 +132,8 @@ func (sp *groupByTraceProcessor) Shutdown(ctx context.Context) error {
 		for _, w := range sp.eventMachine.workers {
 			w.stopSubtraceTimer()
 			for _, id := range w.subSt.subtraceIDs() {
-				calls, _ := w.subSt.deleteSubtrace(id)
+				calls, err := w.subSt.deleteSubtrace(id)
+				errs = multierr.Append(errs, err)
 				for _, call := range calls {
 					sp.releaseSubtrace(ctx, assemble(call))
 				}
@@ -265,7 +266,9 @@ func (sp *groupByTraceProcessor) onTraceExpired(traceID pcommon.TraceID, worker 
 	// this might block, but we don't need to wait
 	sp.logger.Debug("marking the trace as released", zap.Stringer("traceID", traceID))
 	go func() {
-		_ = sp.markAsReleased(traceID, worker.fire)
+		if err := sp.markAsReleased(traceID, worker.fire); err != nil {
+			sp.logger.Warn("failed to mark the trace as released", zap.Error(err))
+		}
 	}()
 
 	return nil
