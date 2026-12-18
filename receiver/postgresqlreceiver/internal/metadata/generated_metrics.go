@@ -393,6 +393,9 @@ var MetricsInfo = metricsInfo{
 		Name:       "postgresql.blocks_read",
 		Attributes: []string{"source", "db.namespace", "db.collection.name"},
 	},
+	PostgresqlChecksumEnabled: metricInfo{
+		Name: "postgresql.checksum.enabled",
+	},
 	PostgresqlCommits: metricInfo{
 		Name:       "postgresql.commits",
 		Attributes: []string{"db.namespace"},
@@ -495,6 +498,9 @@ var MetricsInfo = metricsInfo{
 		Name:       "postgresql.tup_updated",
 		Attributes: []string{"db.namespace"},
 	},
+	PostgresqlUptime: metricInfo{
+		Name: "postgresql.uptime",
+	},
 	PostgresqlVectorInsertDuration: metricInfo{
 		Name:       "postgresql.vector.insert.duration",
 		Attributes: []string{"db.namespace"},
@@ -538,6 +544,7 @@ type metricsInfo struct {
 	PostgresqlBlksHit                  metricInfo
 	PostgresqlBlksRead                 metricInfo
 	PostgresqlBlocksRead               metricInfo
+	PostgresqlChecksumEnabled          metricInfo
 	PostgresqlCommits                  metricInfo
 	PostgresqlConnectionMax            metricInfo
 	PostgresqlDatabaseCount            metricInfo
@@ -564,6 +571,7 @@ type metricsInfo struct {
 	PostgresqlTupInserted              metricInfo
 	PostgresqlTupReturned              metricInfo
 	PostgresqlTupUpdated               metricInfo
+	PostgresqlUptime                   metricInfo
 	PostgresqlVectorInsertDuration     metricInfo
 	PostgresqlVectorInsertRows         metricInfo
 	PostgresqlVectorSearchCalls        metricInfo
@@ -1341,6 +1349,56 @@ func (m *metricPostgresqlBlocksRead) emit(metrics pmetric.MetricSlice) {
 
 func newMetricPostgresqlBlocksRead(cfg PostgresqlBlocksReadMetricConfig) metricPostgresqlBlocksRead {
 	m := metricPostgresqlBlocksRead{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricPostgresqlChecksumEnabled struct {
+	data     pmetric.Metric                        // data buffer for generated metric.
+	config   PostgresqlChecksumEnabledMetricConfig // metric config provided by user.
+	capacity int                                   // max observed number of data points added to the metric.
+}
+
+// init fills postgresql.checksum.enabled metric with initial data.
+func (m *metricPostgresqlChecksumEnabled) init() {
+	m.data.SetName("postgresql.checksum.enabled")
+	m.data.SetDescription("Whether data checksums are enabled for the cluster, 1 if they are and 0 if they are not.")
+	m.data.SetUnit("1")
+	m.data.SetEmptyGauge()
+}
+
+func (m *metricPostgresqlChecksumEnabled) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Gauge().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlChecksumEnabled) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlChecksumEnabled) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlChecksumEnabled(cfg PostgresqlChecksumEnabledMetricConfig) metricPostgresqlChecksumEnabled {
+	m := metricPostgresqlChecksumEnabled{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -3725,6 +3783,56 @@ func newMetricPostgresqlTupUpdated(cfg PostgresqlTupUpdatedMetricConfig) metricP
 	return m
 }
 
+type metricPostgresqlUptime struct {
+	data     pmetric.Metric               // data buffer for generated metric.
+	config   PostgresqlUptimeMetricConfig // metric config provided by user.
+	capacity int                          // max observed number of data points added to the metric.
+}
+
+// init fills postgresql.uptime metric with initial data.
+func (m *metricPostgresqlUptime) init() {
+	m.data.SetName("postgresql.uptime")
+	m.data.SetDescription("The time the server has been running since it was last started.")
+	m.data.SetUnit("s")
+	m.data.SetEmptyGauge()
+}
+
+func (m *metricPostgresqlUptime) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64) {
+	if !m.config.Enabled {
+		return
+	}
+	dp := m.data.Gauge().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetIntValue(val)
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricPostgresqlUptime) updateCapacity() {
+	if m.data.Gauge().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Gauge().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricPostgresqlUptime) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Gauge().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricPostgresqlUptime(cfg PostgresqlUptimeMetricConfig) metricPostgresqlUptime {
+	m := metricPostgresqlUptime{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
 type metricPostgresqlVectorInsertDuration struct {
 	data          pmetric.Metric                             // data buffer for generated metric.
 	config        PostgresqlVectorInsertDurationMetricConfig // metric config provided by user.
@@ -4456,6 +4564,7 @@ type MetricsBuilder struct {
 	metricPostgresqlBlksHit                  metricPostgresqlBlksHit
 	metricPostgresqlBlksRead                 metricPostgresqlBlksRead
 	metricPostgresqlBlocksRead               metricPostgresqlBlocksRead
+	metricPostgresqlChecksumEnabled          metricPostgresqlChecksumEnabled
 	metricPostgresqlCommits                  metricPostgresqlCommits
 	metricPostgresqlConnectionMax            metricPostgresqlConnectionMax
 	metricPostgresqlDatabaseCount            metricPostgresqlDatabaseCount
@@ -4482,6 +4591,7 @@ type MetricsBuilder struct {
 	metricPostgresqlTupInserted              metricPostgresqlTupInserted
 	metricPostgresqlTupReturned              metricPostgresqlTupReturned
 	metricPostgresqlTupUpdated               metricPostgresqlTupUpdated
+	metricPostgresqlUptime                   metricPostgresqlUptime
 	metricPostgresqlVectorInsertDuration     metricPostgresqlVectorInsertDuration
 	metricPostgresqlVectorInsertRows         metricPostgresqlVectorInsertRows
 	metricPostgresqlVectorSearchCalls        metricPostgresqlVectorSearchCalls
@@ -4524,6 +4634,7 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricPostgresqlBlksHit:                  newMetricPostgresqlBlksHit(mbc.Metrics.PostgresqlBlksHit),
 		metricPostgresqlBlksRead:                 newMetricPostgresqlBlksRead(mbc.Metrics.PostgresqlBlksRead),
 		metricPostgresqlBlocksRead:               newMetricPostgresqlBlocksRead(mbc.Metrics.PostgresqlBlocksRead),
+		metricPostgresqlChecksumEnabled:          newMetricPostgresqlChecksumEnabled(mbc.Metrics.PostgresqlChecksumEnabled),
 		metricPostgresqlCommits:                  newMetricPostgresqlCommits(mbc.Metrics.PostgresqlCommits),
 		metricPostgresqlConnectionMax:            newMetricPostgresqlConnectionMax(mbc.Metrics.PostgresqlConnectionMax),
 		metricPostgresqlDatabaseCount:            newMetricPostgresqlDatabaseCount(mbc.Metrics.PostgresqlDatabaseCount),
@@ -4550,6 +4661,7 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricPostgresqlTupInserted:              newMetricPostgresqlTupInserted(mbc.Metrics.PostgresqlTupInserted),
 		metricPostgresqlTupReturned:              newMetricPostgresqlTupReturned(mbc.Metrics.PostgresqlTupReturned),
 		metricPostgresqlTupUpdated:               newMetricPostgresqlTupUpdated(mbc.Metrics.PostgresqlTupUpdated),
+		metricPostgresqlUptime:                   newMetricPostgresqlUptime(mbc.Metrics.PostgresqlUptime),
 		metricPostgresqlVectorInsertDuration:     newMetricPostgresqlVectorInsertDuration(mbc.Metrics.PostgresqlVectorInsertDuration),
 		metricPostgresqlVectorInsertRows:         newMetricPostgresqlVectorInsertRows(mbc.Metrics.PostgresqlVectorInsertRows),
 		metricPostgresqlVectorSearchCalls:        newMetricPostgresqlVectorSearchCalls(mbc.Metrics.PostgresqlVectorSearchCalls),
@@ -4699,6 +4811,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricPostgresqlBlksHit.emit(ils.Metrics())
 	mb.metricPostgresqlBlksRead.emit(ils.Metrics())
 	mb.metricPostgresqlBlocksRead.emit(ils.Metrics())
+	mb.metricPostgresqlChecksumEnabled.emit(ils.Metrics())
 	mb.metricPostgresqlCommits.emit(ils.Metrics())
 	mb.metricPostgresqlConnectionMax.emit(ils.Metrics())
 	mb.metricPostgresqlDatabaseCount.emit(ils.Metrics())
@@ -4725,6 +4838,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricPostgresqlTupInserted.emit(ils.Metrics())
 	mb.metricPostgresqlTupReturned.emit(ils.Metrics())
 	mb.metricPostgresqlTupUpdated.emit(ils.Metrics())
+	mb.metricPostgresqlUptime.emit(ils.Metrics())
 	mb.metricPostgresqlVectorInsertDuration.emit(ils.Metrics())
 	mb.metricPostgresqlVectorInsertRows.emit(ils.Metrics())
 	mb.metricPostgresqlVectorSearchCalls.emit(ils.Metrics())
@@ -4807,6 +4921,11 @@ func (mb *MetricsBuilder) RecordPostgresqlBlksReadDataPoint(ts pcommon.Timestamp
 // RecordPostgresqlBlocksReadDataPoint adds a data point to postgresql.blocks_read metric.
 func (mb *MetricsBuilder) RecordPostgresqlBlocksReadDataPoint(ts pcommon.Timestamp, val int64, sourceAttributeValue AttributeSource, dbNamespaceAttributeValue string, dbCollectionNameAttributeValue string) {
 	mb.metricPostgresqlBlocksRead.recordDataPoint(mb.startTime, ts, val, sourceAttributeValue.String(), dbNamespaceAttributeValue, dbCollectionNameAttributeValue)
+}
+
+// RecordPostgresqlChecksumEnabledDataPoint adds a data point to postgresql.checksum.enabled metric.
+func (mb *MetricsBuilder) RecordPostgresqlChecksumEnabledDataPoint(ts pcommon.Timestamp, val int64) {
+	mb.metricPostgresqlChecksumEnabled.recordDataPoint(mb.startTime, ts, val)
 }
 
 // RecordPostgresqlCommitsDataPoint adds a data point to postgresql.commits metric.
@@ -4937,6 +5056,11 @@ func (mb *MetricsBuilder) RecordPostgresqlTupReturnedDataPoint(ts pcommon.Timest
 // RecordPostgresqlTupUpdatedDataPoint adds a data point to postgresql.tup_updated metric.
 func (mb *MetricsBuilder) RecordPostgresqlTupUpdatedDataPoint(ts pcommon.Timestamp, val int64, dbNamespaceAttributeValue string) {
 	mb.metricPostgresqlTupUpdated.recordDataPoint(mb.startTime, ts, val, dbNamespaceAttributeValue)
+}
+
+// RecordPostgresqlUptimeDataPoint adds a data point to postgresql.uptime metric.
+func (mb *MetricsBuilder) RecordPostgresqlUptimeDataPoint(ts pcommon.Timestamp, val int64) {
+	mb.metricPostgresqlUptime.recordDataPoint(mb.startTime, ts, val)
 }
 
 // RecordPostgresqlVectorInsertDurationDataPoint adds a data point to postgresql.vector.insert.duration metric.

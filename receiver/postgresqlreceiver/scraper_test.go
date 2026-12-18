@@ -2832,6 +2832,11 @@ func (m *mockClient) getMaxConnections(ctx context.Context) (int64, error) {
 	return args.Get(0).(int64), args.Error(1)
 }
 
+func (m *mockClient) getServerState(ctx context.Context) (serverState, error) {
+	args := m.Called(ctx)
+	return args.Get(0).(serverState), args.Error(1)
+}
+
 func (m *mockClient) getLatestWalAgeSeconds(ctx context.Context) (int64, error) {
 	args := m.Called(ctx)
 	return args.Get(0).(int64), args.Error(1)
@@ -3261,6 +3266,12 @@ func TestScraperSkipsServerWideQueriesForDisabledMetrics(t *testing.T) {
 			mockMethod:     "getMaxConnections",
 		},
 		{
+			// The server state metrics are disabled by default, so nothing needs to be turned off.
+			name:           "getServerState skipped when the server state metrics are disabled",
+			disableMetrics: func(*Config) {},
+			mockMethod:     "getServerState",
+		},
+		{
 			name: "getReplicationStats skipped when data_delay and both wal lag metrics are disabled",
 			disableMetrics: func(cfg *Config) {
 				cfg.MetricsBuilderConfig.Metrics.PostgresqlReplicationDataDelay.Enabled = false
@@ -3456,6 +3467,9 @@ var queryGuards = []queryGuard{
 	}},
 	{"replicationMetricsEnabled", (*postgreSQLScraper).replicationMetricsEnabled, []string{
 		"PostgresqlReplicationDataDelay", "PostgresqlWalDelay", "PostgresqlWalLag",
+	}},
+	{"serverStateMetricsEnabled", (*postgreSQLScraper).serverStateMetricsEnabled, []string{
+		"PostgresqlChecksumEnabled", "PostgresqlUptime",
 	}},
 }
 
@@ -3949,4 +3963,174 @@ func TestServerEndpointUnresolvedOmitsAttributes(t *testing.T) {
 
 	_, ok = res.Attributes().Get("server.port")
 	assert.False(t, ok)
+}
+
+func newServerStateTestScraper(t *testing.T, enable func(*metadata.MetricsConfig)) *postgreSQLScraper {
+	t.Helper()
+	cfg := createDefaultConfig().(*Config)
+	enable(&cfg.MetricsBuilderConfig.Metrics)
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+	return scraper
+}
+
+func TestCollectServerState(t *testing.T) {
+	tests := []struct {
+		name     string
+		state    serverState
+		checksum int64
+	}{
+		{name: "checksums enabled", state: serverState{uptimeSeconds: 3600, checksumsEnabled: true}, checksum: 1},
+		{name: "checksums disabled", state: serverState{uptimeSeconds: 12, checksumsEnabled: false}, checksum: 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := new(mockClient)
+			c.On("getServerState", mock.Anything).Return(tc.state, nil)
+			scraper := newServerStateTestScraper(t, func(m *metadata.MetricsConfig) {
+				m.PostgresqlChecksumEnabled.Enabled = true
+				m.PostgresqlUptime.Enabled = true
+			})
+
+			var errs errsMux
+			scraper.collectServerState(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+			require.NoError(t, errs.combine())
+
+			got := map[string]int64{}
+			unit := map[string]string{}
+			sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+			for i := 0; i < sms.Len(); i++ {
+				metric := sms.At(i)
+				require.Equal(t, 1, metric.Gauge().DataPoints().Len())
+				got[metric.Name()] = metric.Gauge().DataPoints().At(0).IntValue()
+				unit[metric.Name()] = metric.Unit()
+			}
+			assert.Equal(t, map[string]int64{
+				"postgresql.uptime":           tc.state.uptimeSeconds,
+				"postgresql.checksum.enabled": tc.checksum,
+			}, got)
+			assert.Equal(t, "s", unit["postgresql.uptime"])
+			assert.Equal(t, "1", unit["postgresql.checksum.enabled"])
+		})
+	}
+}
+
+func TestCollectServerStateOnlyEnabledMetricEmitted(t *testing.T) {
+	tests := []struct {
+		name     string
+		enable   func(*metadata.MetricsConfig)
+		expected string
+		value    int64
+	}{
+		{
+			name:     "only uptime",
+			enable:   func(m *metadata.MetricsConfig) { m.PostgresqlUptime.Enabled = true },
+			expected: "postgresql.uptime",
+			value:    90,
+		},
+		{
+			name:     "only checksum enabled",
+			enable:   func(m *metadata.MetricsConfig) { m.PostgresqlChecksumEnabled.Enabled = true },
+			expected: "postgresql.checksum.enabled",
+			value:    1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := new(mockClient)
+			c.On("getServerState", mock.Anything).Return(serverState{uptimeSeconds: 90, checksumsEnabled: true}, nil)
+			scraper := newServerStateTestScraper(t, tc.enable)
+
+			var errs errsMux
+			scraper.collectServerState(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+			require.NoError(t, errs.combine())
+
+			sms := scraper.mb.Emit().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+			require.Equal(t, 1, sms.Len())
+			assert.Equal(t, tc.expected, sms.At(0).Name())
+			assert.Equal(t, tc.value, sms.At(0).Gauge().DataPoints().At(0).IntValue())
+		})
+	}
+}
+
+func TestCollectServerStateError(t *testing.T) {
+	c := new(mockClient)
+	c.On("getServerState", mock.Anything).Return(serverState{}, errors.New("some error"))
+	scraper := newServerStateTestScraper(t, func(m *metadata.MetricsConfig) { m.PostgresqlUptime.Enabled = true })
+
+	var errs errsMux
+	scraper.collectServerState(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
+	require.True(t, scrapererror.IsPartialScrapeError(errs.combine()))
+	assert.Equal(t, 0, scraper.mb.Emit().ResourceMetrics().Len())
+}
+
+func TestGetServerState(t *testing.T) {
+	tests := []struct {
+		setting  string
+		expected bool
+	}{
+		{setting: "on", expected: true},
+		{setting: "off", expected: false},
+		// Only "on" counts as enabled, so any other value is not enabled.
+		{setting: "inprogress-on", expected: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.setting, func(t *testing.T) {
+			db, mockDB, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+			c := &postgreSQLClient{client: db}
+
+			mockDB.ExpectQuery("pg_postmaster_start_time").WillReturnRows(
+				sqlmock.NewRows([]string{"uptime", "data_checksums"}).AddRow(7200, tc.setting),
+			)
+
+			state, err := c.getServerState(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, serverState{uptimeSeconds: 7200, checksumsEnabled: tc.expected}, state)
+			require.NoError(t, mockDB.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestGetServerStateQuery(t *testing.T) {
+	db, mockDB, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery(`(?s)floor\(extract\(epoch FROM now\(\) - pg_postmaster_start_time\(\)\)\).*current_setting\('data_checksums'\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"uptime", "data_checksums"}).AddRow(1, "off"))
+
+	_, err = c.getServerState(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestGetServerStateError(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("pg_postmaster_start_time").WillReturnError(errors.New("connection refused"))
+
+	state, err := c.getServerState(t.Context())
+	require.ErrorContains(t, err, "unable to query the server state")
+	assert.Equal(t, serverState{}, state)
+}
+
+func TestGetServerStateScanError(t *testing.T) {
+	db, mockDB, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	c := &postgreSQLClient{client: db}
+
+	mockDB.ExpectQuery("pg_postmaster_start_time").WillReturnRows(
+		sqlmock.NewRows([]string{"uptime", "data_checksums"}).AddRow("not-a-number", "on"),
+	)
+
+	state, err := c.getServerState(t.Context())
+	require.ErrorContains(t, err, "unable to query the server state")
+	assert.Equal(t, serverState{}, state)
 }

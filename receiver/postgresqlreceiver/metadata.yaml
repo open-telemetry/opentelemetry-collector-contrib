@@ -466,6 +466,13 @@ metrics:
       monotonic: true
       aggregation_temporality: cumulative
     attributes: [source, db.namespace, db.collection.name]
+  postgresql.checksum.enabled:
+    description: Whether data checksums are enabled for the cluster, 1 if they are and 0 if they are not.
+    stability: development
+    enabled: false
+    unit: "1"
+    gauge:
+      value_type: int
   postgresql.commits:
     enabled: true
     description: The number of commits.
@@ -722,6 +729,13 @@ metrics:
       monotonic: true
       aggregation_temporality: cumulative
     attributes: [db.namespace]
+  postgresql.uptime:
+    description: The time the server has been running since it was last started.
+    stability: development
+    enabled: false
+    unit: s
+    gauge:
+      value_type: int
   postgresql.vector.insert.duration:
     attributes: [db.namespace]
     description: The cumulative execution time of statements that insert vectors into pgvector tables.

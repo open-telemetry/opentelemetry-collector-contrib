@@ -182,6 +182,9 @@ func TestMetricsBuilder(t *testing.T) {
 				mb.RecordPostgresqlBlocksReadDataPoint(ts+1, 3, AttributeSourceHeapHit, "db.namespace-val-2", "db.collection.name-val-2")
 				assert.Equal(t, 2, mb.metricPostgresqlBlocksRead.data.Sum().DataPoints().Len())
 			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlChecksumEnabledDataPoint(ts, 1)
 			defaultMetricsCount++
 			allMetricsCount++
 			mb.RecordPostgresqlCommitsDataPoint(ts, 1, "db.namespace-val")
@@ -404,6 +407,9 @@ func TestMetricsBuilder(t *testing.T) {
 				mb.RecordPostgresqlTupUpdatedDataPoint(ts+1, 3, "db.namespace-val-2")
 				assert.Equal(t, 2, mb.metricPostgresqlTupUpdated.data.Sum().DataPoints().Len())
 			}
+
+			allMetricsCount++
+			mb.RecordPostgresqlUptimeDataPoint(ts, 1)
 
 			allMetricsCount++
 			mb.RecordPostgresqlVectorInsertDurationDataPoint(ts, 1, "db.namespace-val")
@@ -916,6 +922,18 @@ func TestMetricsBuilder(t *testing.T) {
 						_, ok = dp.Attributes().Get("db.collection.name")
 						assert.False(t, ok)
 					}
+				case "postgresql.checksum.enabled":
+					assert.False(t, validatedMetrics["postgresql.checksum.enabled"], "Found a duplicate in the metrics slice: postgresql.checksum.enabled")
+					validatedMetrics["postgresql.checksum.enabled"] = true
+					assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+					assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
+					assert.Equal(t, "Whether data checksums are enabled for the cluster, 1 if they are and 0 if they are not.", mi.Description())
+					assert.Equal(t, "1", mi.Unit())
+					dp := mi.Gauge().DataPoints().At(0)
+					assert.Equal(t, start, dp.StartTimestamp())
+					assert.Equal(t, ts, dp.Timestamp())
+					assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+					assert.Equal(t, int64(1), dp.IntValue())
 				case "postgresql.commits":
 					if tt.name != "reaggregate_set" {
 						assert.False(t, validatedMetrics["postgresql.commits"], "Found a duplicate in the metrics slice: postgresql.commits")
@@ -2114,6 +2132,18 @@ func TestMetricsBuilder(t *testing.T) {
 						_, ok := dp.Attributes().Get("db.namespace")
 						assert.False(t, ok)
 					}
+				case "postgresql.uptime":
+					assert.False(t, validatedMetrics["postgresql.uptime"], "Found a duplicate in the metrics slice: postgresql.uptime")
+					validatedMetrics["postgresql.uptime"] = true
+					assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
+					assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
+					assert.Equal(t, "The time the server has been running since it was last started.", mi.Description())
+					assert.Equal(t, "s", mi.Unit())
+					dp := mi.Gauge().DataPoints().At(0)
+					assert.Equal(t, start, dp.StartTimestamp())
+					assert.Equal(t, ts, dp.Timestamp())
+					assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+					assert.Equal(t, int64(1), dp.IntValue())
 				case "postgresql.vector.insert.duration":
 					if tt.name != "reaggregate_set" {
 						assert.False(t, validatedMetrics["postgresql.vector.insert.duration"], "Found a duplicate in the metrics slice: postgresql.vector.insert.duration")

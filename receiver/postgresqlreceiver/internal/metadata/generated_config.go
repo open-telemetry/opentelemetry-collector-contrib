@@ -391,6 +391,26 @@ func (ms *PostgresqlBlocksReadMetricConfig) Validate() error {
 	return nil
 }
 
+// PostgresqlChecksumEnabledMetricConfig provides config for the postgresql.checksum.enabled metric.
+type PostgresqlChecksumEnabledMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *PostgresqlChecksumEnabledMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // PostgresqlCommitsMetricAttributeKey specifies the key of an attribute for the postgresql.commits metric.
 type PostgresqlCommitsMetricAttributeKey string
 
@@ -1599,6 +1619,26 @@ func (ms *PostgresqlTupUpdatedMetricConfig) Validate() error {
 	return nil
 }
 
+// PostgresqlUptimeMetricConfig provides config for the postgresql.uptime metric.
+type PostgresqlUptimeMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *PostgresqlUptimeMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // PostgresqlVectorInsertDurationMetricAttributeKey specifies the key of an attribute for the postgresql.vector.insert.duration metric.
 type PostgresqlVectorInsertDurationMetricAttributeKey string
 
@@ -1971,6 +2011,7 @@ type MetricsConfig struct {
 	PostgresqlBlksHit                  PostgresqlBlksHitMetricConfig                  `mapstructure:"postgresql.blks_hit"`
 	PostgresqlBlksRead                 PostgresqlBlksReadMetricConfig                 `mapstructure:"postgresql.blks_read"`
 	PostgresqlBlocksRead               PostgresqlBlocksReadMetricConfig               `mapstructure:"postgresql.blocks_read"`
+	PostgresqlChecksumEnabled          PostgresqlChecksumEnabledMetricConfig          `mapstructure:"postgresql.checksum.enabled"`
 	PostgresqlCommits                  PostgresqlCommitsMetricConfig                  `mapstructure:"postgresql.commits"`
 	PostgresqlConnectionMax            PostgresqlConnectionMaxMetricConfig            `mapstructure:"postgresql.connection.max"`
 	PostgresqlDatabaseCount            PostgresqlDatabaseCountMetricConfig            `mapstructure:"postgresql.database.count"`
@@ -1997,6 +2038,7 @@ type MetricsConfig struct {
 	PostgresqlTupInserted              PostgresqlTupInsertedMetricConfig              `mapstructure:"postgresql.tup_inserted"`
 	PostgresqlTupReturned              PostgresqlTupReturnedMetricConfig              `mapstructure:"postgresql.tup_returned"`
 	PostgresqlTupUpdated               PostgresqlTupUpdatedMetricConfig               `mapstructure:"postgresql.tup_updated"`
+	PostgresqlUptime                   PostgresqlUptimeMetricConfig                   `mapstructure:"postgresql.uptime"`
 	PostgresqlVectorInsertDuration     PostgresqlVectorInsertDurationMetricConfig     `mapstructure:"postgresql.vector.insert.duration"`
 	PostgresqlVectorInsertRows         PostgresqlVectorInsertRowsMetricConfig         `mapstructure:"postgresql.vector.insert.rows"`
 	PostgresqlVectorSearchCalls        PostgresqlVectorSearchCallsMetricConfig        `mapstructure:"postgresql.vector.search.calls"`
@@ -2049,6 +2091,9 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []PostgresqlBlocksReadMetricAttributeKey{PostgresqlBlocksReadMetricAttributeKeySource, PostgresqlBlocksReadMetricAttributeKeyDbNamespace, PostgresqlBlocksReadMetricAttributeKeyDbCollectionName},
+		},
+		PostgresqlChecksumEnabled: PostgresqlChecksumEnabledMetricConfig{
+			Enabled: false,
 		},
 		PostgresqlCommits: PostgresqlCommitsMetricConfig{
 			Enabled:             true,
@@ -2175,6 +2220,9 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             false,
 			AggregationStrategy: AggregationStrategySum,
 			EnabledAttributes:   []PostgresqlTupUpdatedMetricAttributeKey{PostgresqlTupUpdatedMetricAttributeKeyDbNamespace},
+		},
+		PostgresqlUptime: PostgresqlUptimeMetricConfig{
+			Enabled: false,
 		},
 		PostgresqlVectorInsertDuration: PostgresqlVectorInsertDurationMetricConfig{
 			Enabled:             false,
