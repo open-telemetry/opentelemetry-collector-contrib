@@ -6,14 +6,32 @@ package googlecloudpubsubreceiver // import "github.com/open-telemetry/opentelem
 import (
 	"context"
 	"fmt"
+	"time"
 
 	pubsub "cloud.google.com/go/pubsub/v2/apiv1"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/googlecloudpubsubreceiver/internal"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/googlecloudpubsubreceiver/internal/metadata"
 )
+
+// keepaliveParams enables gRPC keepalive pings so a silently dropped connection is
+// detected and the stream is recovered, instead of waiting for the OS TCP keepalive
+// (2 hours by default on Linux). This matches cloud.google.com/go/pubsub/v2.NewClient.
+// It is a variable so tests can shorten it.
+var keepaliveParams = keepalive.ClientParameters{Time: 5 * time.Minute}
+
+// keepaliveDialOptions returns the gRPC dial options enabling keepalive, or none when the
+// receiver.googlecloudpubsub.grpcKeepalive feature gate is disabled.
+func keepaliveDialOptions() []grpc.DialOption {
+	if !metadata.ReceiverGooglecloudpubsubGrpcKeepaliveFeatureGate.IsEnabled() {
+		return nil
+	}
+	return []grpc.DialOption{grpc.WithKeepaliveParams(keepaliveParams)}
+}
 
 // wrappedSubscriberClient allows to override the close function
 type wrappedSubscriberClient struct {
@@ -61,7 +79,7 @@ func generateClientOptions(config *Config, userAgent string) ([]option.ClientOpt
 	}
 	if config.Endpoint != "" {
 		if config.Insecure {
-			var dialOpts []grpc.DialOption
+			dialOpts := keepaliveDialOptions()
 			if userAgent != "" {
 				dialOpts = append(dialOpts, grpc.WithUserAgent(userAgent))
 			}
@@ -73,6 +91,13 @@ func generateClientOptions(config *Config, userAgent string) ([]option.ClientOpt
 			closeFn = client.Close // we need to be able to properly close the grpc client otherwise it'll leak goroutines
 		} else {
 			copts = append(copts, option.WithEndpoint(config.Endpoint))
+		}
+	}
+	// option.WithGRPCDialOption is ignored when option.WithGRPCConn is set, which is why
+	// the insecure connection above sets the keepalive on its own dial options.
+	if closeFn == nil {
+		for _, dialOpt := range keepaliveDialOptions() {
+			copts = append(copts, option.WithGRPCDialOption(dialOpt))
 		}
 	}
 	return copts, closeFn, nil

@@ -7,6 +7,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"net"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +28,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+	"google.golang.org/grpc/keepalive"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/googlecloudpubsubreceiver/internal/metadata"
 )
@@ -567,4 +571,199 @@ func TestHandleLogEncodingErrorIgnored(t *testing.T) {
 	entry := debugLogs.All()[0]
 	assert.Equal(t, "failed to decode pubsub message for logs", entry.Message)
 	assert.Equal(t, "msg-ignored-001", entry.ContextMap()["message_id"])
+}
+
+// TestReceiverRecoversFromSilentlyDroppedConnection verifies that the gRPC keepalive detects a
+// connection that died without the client being notified, so the stream gets restarted. Without
+// the keepalive, the stream hangs until the OS TCP keepalive kicks in (2 hours by default on Linux).
+func TestReceiverRecoversFromSilentlyDroppedConnection(t *testing.T) {
+	setKeepaliveFeatureGate(t, true)
+	// 10s is the minimum ping interval allowed by grpc-go.
+	defaultKeepaliveParams := keepaliveParams
+	keepaliveParams = keepalive.ClientParameters{Time: 10 * time.Second, Timeout: time.Second}
+	t.Cleanup(func() { keepaliveParams = defaultKeepaliveParams })
+
+	ctx := t.Context()
+	srv := pstest.NewServer()
+	t.Cleanup(func() { assert.NoError(t, srv.Close()) })
+	_, err := srv.GServer.CreateTopic(ctx, &pb.Topic{
+		Name: "projects/my-project/topics/otlp",
+	})
+	require.NoError(t, err)
+	_, err = srv.GServer.CreateSubscription(ctx, &pb.Subscription{
+		Topic:              "projects/my-project/topics/otlp",
+		Name:               "projects/my-project/subscriptions/otlp",
+		AckDeadlineSeconds: 10,
+	})
+	require.NoError(t, err)
+	proxy := newBlackholeProxy(t, srv.Addr)
+
+	settings := receivertest.NewNopSettings(metadata.Type)
+	obsrecv, err := receiverhelper.NewObsReport(receiverhelper.ObsReportSettings{
+		ReceiverID:             component.NewID(metadata.Type),
+		Transport:              reportTransport,
+		ReceiverCreateSettings: settings,
+	})
+	require.NoError(t, err)
+	logSink := new(consumertest.LogsSink)
+	receiver := &pubsubReceiver{
+		settings:  settings,
+		obsrecv:   obsrecv,
+		userAgent: "test-user-agent",
+		config: &Config{
+			Endpoint:     proxy.addr(),
+			Insecure:     true,
+			ProjectID:    "my-project",
+			Subscription: "projects/my-project/subscriptions/otlp",
+			FlowControlConfig: FlowControlConfig{
+				StreamAckDeadline:       10 * time.Second,
+				TriggerAckBatchDuration: 100 * time.Millisecond,
+			},
+		},
+		logsConsumer: logSink,
+	}
+	require.NoError(t, receiver.Start(ctx, fakeHost{}))
+	defer func() {
+		// Close the proxied connections first: if the dead connection wasn't detected, the
+		// shutdown would otherwise block on it and the test would hang instead of failing.
+		proxy.close()
+		assert.NoError(t, receiver.Shutdown(ctx))
+	}()
+
+	logAttributes := map[string]string{
+		"ce-type":      "org.opentelemetry.otlp.logs.v1",
+		"content-type": "application/protobuf",
+	}
+	firstID := srv.Publish("projects/my-project/topics/otlp", createLogExport(), logAttributes)
+	require.Eventually(t, func() bool {
+		return srv.Message(firstID).Acks == 1
+	}, 10*time.Second, 10*time.Millisecond)
+
+	proxy.blackhole()
+	// The keepalive closes the dead connection after Time+Timeout without reads, and the
+	// stream is then restarted on a new connection.
+	require.Eventually(t, func() bool {
+		return proxy.acceptedConns() >= 2
+	}, 30*time.Second, 100*time.Millisecond, "the receiver did not reconnect after the connection was dropped")
+
+	secondID := srv.Publish("projects/my-project/topics/otlp", createLogExport(), logAttributes)
+	assert.Eventually(t, func() bool {
+		return srv.Message(secondID).Acks == 1
+	}, 30*time.Second, 10*time.Millisecond)
+	assert.Len(t, logSink.AllLogs(), 2)
+}
+
+// blackholeProxy is a TCP proxy that can silently drop its connections: after blackhole is
+// called, the bytes of the connections open at that time are discarded in both directions while
+// the sockets stay open. This simulates a connection dying without a FIN or RST reaching the
+// client, e.g. when a NAT or sandbox drops it.
+type blackholeProxy struct {
+	listener net.Listener
+	target   string
+	wg       sync.WaitGroup
+	once     sync.Once
+
+	mu       sync.Mutex
+	conns    []*proxiedConn
+	accepted int
+	closed   bool
+}
+
+type proxiedConn struct {
+	client, upstream net.Conn
+	dropped          atomic.Bool
+}
+
+func (c *proxiedConn) close() {
+	_ = c.client.Close()
+	_ = c.upstream.Close()
+}
+
+func newBlackholeProxy(t *testing.T, target string) *blackholeProxy {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	p := &blackholeProxy{listener: listener, target: target}
+	p.wg.Add(1)
+	go p.acceptLoop()
+	t.Cleanup(p.close)
+	return p
+}
+
+// close stops the proxy and closes all its connections.
+func (p *blackholeProxy) close() {
+	p.once.Do(func() {
+		_ = p.listener.Close()
+		p.mu.Lock()
+		p.closed = true
+		for _, c := range p.conns {
+			c.close()
+		}
+		p.mu.Unlock()
+		p.wg.Wait()
+	})
+}
+
+func (p *blackholeProxy) addr() string {
+	return p.listener.Addr().String()
+}
+
+func (p *blackholeProxy) acceptLoop() {
+	defer p.wg.Done()
+	for {
+		client, err := p.listener.Accept()
+		if err != nil {
+			return
+		}
+		upstream, err := net.Dial("tcp", p.target)
+		if err != nil {
+			_ = client.Close()
+			continue
+		}
+		c := &proxiedConn{client: client, upstream: upstream}
+		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			c.close()
+			return
+		}
+		p.conns = append(p.conns, c)
+		p.accepted++
+		p.wg.Add(2)
+		p.mu.Unlock()
+		go p.pipe(c, client, upstream)
+		go p.pipe(c, upstream, client)
+	}
+}
+
+// pipe copies src to dst until either side is closed, discarding the bytes once c is dropped.
+func (p *blackholeProxy) pipe(c *proxiedConn, src, dst net.Conn) {
+	defer p.wg.Done()
+	defer c.close()
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := src.Read(buf)
+		if err != nil {
+			return
+		}
+		if c.dropped.Load() {
+			continue
+		}
+		if _, err := dst.Write(buf[:n]); err != nil {
+			return
+		}
+	}
+}
+
+func (p *blackholeProxy) blackhole() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range p.conns {
+		c.dropped.Store(true)
+	}
+}
+
+func (p *blackholeProxy) acceptedConns() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.accepted
 }
