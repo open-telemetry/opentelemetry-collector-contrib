@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -527,59 +528,53 @@ func timeseriesSignature(scopeName, scopeVersion, scopeSchemaURL string, scopeAt
 		attributeBufferPool.Put(attrBuf)
 	}()
 
-	// Build signature from metric name and type
-	sb.WriteString(metric.Name())
-	sb.WriteString("*")
-	sb.WriteString(metric.Type().String())
-	sb.WriteString("*")
-	sb.WriteString(scopeName)
-	sb.WriteString("*")
-	sb.WriteString(scopeVersion)
-	sb.WriteString("*")
-	sb.WriteString(scopeSchemaURL)
-	sb.WriteString("*")
+	// Every field is an arbitrary string, so each one is written with its
+	// length in front of it. Joining them with a separator alone would let two
+	// different time series end up with the same signature.
+	writeSignatureField(sb, metric.Name())
+	writeSignatureField(sb, metric.Type().String())
+	writeSignatureField(sb, scopeName)
+	writeSignatureField(sb, scopeVersion)
+	writeSignatureField(sb, scopeSchemaURL)
 
-	// Add scope attributes in sorted order for consistency
-	if scopeAttributes.Len() > 0 {
-		attrBuf.attrs = attrBuf.attrs[:0]
-		for k, v := range scopeAttributes.All() {
-			attrBuf.attrs = append(attrBuf.attrs, k+"*"+v.AsString())
-		}
-		sort.Strings(attrBuf.attrs)
-		for _, attr := range attrBuf.attrs {
-			sb.WriteString(attr)
-			sb.WriteString("*")
-		}
-	}
-
-	// Add metric attributes in sorted order
-	if attributes.Len() > 0 {
-		attrBuf.attrs = attrBuf.attrs[:0]
-		for k, v := range attributes.All() {
-			attrBuf.attrs = append(attrBuf.attrs, k+"*"+v.AsString())
-		}
-		sort.Strings(attrBuf.attrs)
-		for _, attr := range attrBuf.attrs {
-			sb.WriteString(attr)
-			sb.WriteString("*")
-		}
-	}
+	// Add scope attributes, then metric attributes, each in sorted order
+	writeSignatureAttributes(sb, attrBuf, scopeAttributes)
+	writeSignatureAttributes(sb, attrBuf, attributes)
 
 	// Add job and instance labels
 	if job, ok := extractJob(resourceAttrs); ok {
-		sb.WriteString(model.JobLabel)
-		sb.WriteString("*")
-		sb.WriteString(job)
-		sb.WriteString("*")
+		writeSignatureField(sb, model.JobLabel)
+		writeSignatureField(sb, job)
 	}
 	if instance, ok := extractInstance(resourceAttrs); ok {
-		sb.WriteString(model.InstanceLabel)
-		sb.WriteString("*")
-		sb.WriteString(instance)
-		sb.WriteString("*")
+		writeSignatureField(sb, model.InstanceLabel)
+		writeSignatureField(sb, instance)
 	}
 
 	return sb.String()
+}
+
+// writeSignatureField writes field to the signature, preceded by its length.
+func writeSignatureField(sb *strings.Builder, field string) {
+	sb.WriteString(strconv.Itoa(len(field)))
+	sb.WriteByte(':')
+	sb.WriteString(field)
+}
+
+// writeSignatureAttributes writes the number of attributes to the signature,
+// followed by each key and value, length-prefixed, in sorted order.
+func writeSignatureAttributes(sb *strings.Builder, attrBuf *attributeBuffer, attributes pcommon.Map) {
+	attrBuf.attrs = attrBuf.attrs[:0]
+	for k, v := range attributes.All() {
+		val := v.AsString()
+		attrBuf.attrs = append(attrBuf.attrs, strconv.Itoa(len(k))+":"+k+strconv.Itoa(len(val))+":"+val)
+	}
+	sort.Strings(attrBuf.attrs)
+	sb.WriteString(strconv.Itoa(len(attrBuf.attrs)))
+	sb.WriteByte('#')
+	for _, attr := range attrBuf.attrs {
+		sb.WriteString(attr)
+	}
 }
 
 func copyMetricMetadata(metric pmetric.Metric) pmetric.Metric {
@@ -860,21 +855,20 @@ func downscaleBucketSide(offset int32, counts []uint64, fromScale, targetScale i
 	if len(counts) == 0 || fromScale <= targetScale {
 		return offset, counts
 	}
-	shift := fromScale - targetScale
-	factor := int32(1) << shift
+	// The scale difference and the bucket indexes can exceed the int32 range, so compute them in
+	// int64. An arithmetic right shift is a floor division by 2^shift for any shift amount.
+	shift := int64(fromScale) - int64(targetScale)
 
-	first := offset
-	last := offset + int32(len(counts)) - 1
-	newOffset := floorDivInt32(first, factor)
-	newLast := floorDivInt32(last, factor)
-	newLen := int(newLast - newOffset + 1)
-	out := make([]uint64, newLen)
+	first := int64(offset)
+	last := first + int64(len(counts)) - 1
+	newOffset := first >> shift
+	newLast := last >> shift
+	out := make([]uint64, newLast-newOffset+1)
 	for i := range counts {
-		k := offset + int32(i)
-		nk := floorDivInt32(k, factor)
+		nk := (first + int64(i)) >> shift
 		out[nk-newOffset] += counts[i]
 	}
-	return newOffset, out
+	return int32(newOffset), out
 }
 
 func mergeBuckets(offsetA int32, countsA []uint64, offsetB int32, countsB []uint64) (int32, []uint64) {
@@ -887,29 +881,17 @@ func mergeBuckets(offsetA int32, countsA []uint64, offsetB int32, countsB []uint
 	if len(countsB) == 0 {
 		return offsetA, countsA
 	}
-	minOffset := min(offsetB, offsetA)
-	lastA := offsetA + int32(len(countsA)) - 1
-	lastB := offsetB + int32(len(countsB)) - 1
+	// Compute the bucket indexes in int64 so that the last index of a side can exceed the int32 range.
+	minOffset := int64(min(offsetB, offsetA))
+	lastA := int64(offsetA) + int64(len(countsA)) - 1
+	lastB := int64(offsetB) + int64(len(countsB)) - 1
 	maxLast := max(lastB, lastA)
-	newBucketLen := int(maxLast - minOffset + 1)
-	newBucketCount := make([]uint64, newBucketLen)
+	newBucketCount := make([]uint64, maxLast-minOffset+1)
 	for i := range countsA {
-		k := offsetA + int32(i)
-		newBucketCount[k-minOffset] += countsA[i]
+		newBucketCount[int64(offsetA)+int64(i)-minOffset] += countsA[i]
 	}
 	for i := range countsB {
-		k := offsetB + int32(i)
-		newBucketCount[k-minOffset] += countsB[i]
+		newBucketCount[int64(offsetB)+int64(i)-minOffset] += countsB[i]
 	}
-	return minOffset, newBucketCount
-}
-
-func floorDivInt32(a, b int32) int32 {
-	if b <= 0 {
-		return 0
-	}
-	if a >= 0 {
-		return a / b
-	}
-	return -(((-a) + b - 1) / b)
+	return int32(minOffset), newBucketCount
 }

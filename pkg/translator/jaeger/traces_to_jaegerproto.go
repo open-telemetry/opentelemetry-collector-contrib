@@ -357,6 +357,8 @@ func getTagFromStatusCode(statusCode ptrace.StatusCode) (model.KeyValue, bool) {
 			VType: model.ValueType_STRING,
 			VStr:  statusOk,
 		}, true
+	case ptrace.StatusCodeUnset:
+		// Unset status does not produce a tag.
 	}
 	return model.KeyValue{}, false
 }

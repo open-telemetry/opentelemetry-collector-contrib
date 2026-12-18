@@ -39,7 +39,10 @@ func createTracesProcessor(
 	cfg component.Config,
 	next consumer.Traces,
 ) (processor.Traces, error) {
-	oCfg := cfg.(*Config)
+	oCfg, ok := cfg.(*Config)
+	if !ok || oCfg == nil {
+		return nil, fmt.Errorf("redaction processor requires a non-nil *Config, got %T", cfg)
+	}
 
 	redaction, err := newRedaction(ctx, oCfg, set.TelemetrySettings)
 	if err != nil {
@@ -64,7 +67,10 @@ func createLogsProcessor(
 	cfg component.Config,
 	next consumer.Logs,
 ) (processor.Logs, error) {
-	oCfg := cfg.(*Config)
+	oCfg, ok := cfg.(*Config)
+	if !ok || oCfg == nil {
+		return nil, fmt.Errorf("redaction processor requires a non-nil *Config, got %T", cfg)
+	}
 	logCfg := *oCfg
 	// Attributes are defined for metrics and traces:
 	// https://opentelemetry.io/docs/specs/semconv/database/
@@ -94,7 +100,10 @@ func createMetricsProcessor(
 	cfg component.Config,
 	next consumer.Metrics,
 ) (processor.Metrics, error) {
-	oCfg := cfg.(*Config)
+	oCfg, ok := cfg.(*Config)
+	if !ok || oCfg == nil {
+		return nil, fmt.Errorf("redaction processor requires a non-nil *Config, got %T", cfg)
+	}
 
 	red, err := newRedaction(ctx, oCfg, set.TelemetrySettings)
 	if err != nil {
