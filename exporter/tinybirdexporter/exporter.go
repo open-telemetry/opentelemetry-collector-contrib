@@ -24,11 +24,17 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/tinybirdexporter/internal"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 const (
 	headerRetryAfter  = "Retry-After"
 	contentTypeNDJSON = "application/x-ndjson"
+
+	// maxErrorBodySize bounds the error reply kept in the error message; Tinybird sends short JSON objects.
+	maxErrorBodySize = 4 << 10
+	// maxDrainSize bounds the drain, which lets a connection be reused for any reasonable reply.
+	maxDrainSize = 64 << 10
 )
 
 type tinybirdExporter struct {
@@ -153,8 +159,8 @@ func (e *tinybirdExporter) export(ctx context.Context, dataSource string, body i
 		return err
 	}
 	defer func() {
-		// Drain the response body to avoid leaking resources.
-		_, _ = io.Copy(io.Discard, resp.Body)
+		// Drain the response body so the connection can be reused.
+		_, _ = io.CopyN(io.Discard, resp.Body, maxDrainSize) //nolint:errcheck // a failed drain only prevents reuse
 		resp.Body.Close()
 	}()
 
@@ -164,8 +170,8 @@ func (e *tinybirdExporter) export(ctx context.Context, dataSource string, body i
 	}
 
 	// Read error response
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
+	respBody, err := boundedio.ReadAll(resp.Body, maxErrorBodySize)
+	if err != nil && !errors.Is(err, boundedio.ErrTooLarge) {
 		return fmt.Errorf("failed to read response body: %w", err)
 	}
 	formattedErr := fmt.Errorf("error exporting items, request to %s responded with HTTP Status Code %d, Message=%s",
