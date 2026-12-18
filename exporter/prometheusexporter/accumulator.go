@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -527,59 +528,53 @@ func timeseriesSignature(scopeName, scopeVersion, scopeSchemaURL string, scopeAt
 		attributeBufferPool.Put(attrBuf)
 	}()
 
-	// Build signature from metric name and type
-	sb.WriteString(metric.Name())
-	sb.WriteString("*")
-	sb.WriteString(metric.Type().String())
-	sb.WriteString("*")
-	sb.WriteString(scopeName)
-	sb.WriteString("*")
-	sb.WriteString(scopeVersion)
-	sb.WriteString("*")
-	sb.WriteString(scopeSchemaURL)
-	sb.WriteString("*")
+	// Every field is an arbitrary string, so each one is written with its
+	// length in front of it. Joining them with a separator alone would let two
+	// different time series end up with the same signature.
+	writeSignatureField(sb, metric.Name())
+	writeSignatureField(sb, metric.Type().String())
+	writeSignatureField(sb, scopeName)
+	writeSignatureField(sb, scopeVersion)
+	writeSignatureField(sb, scopeSchemaURL)
 
-	// Add scope attributes in sorted order for consistency
-	if scopeAttributes.Len() > 0 {
-		attrBuf.attrs = attrBuf.attrs[:0]
-		for k, v := range scopeAttributes.All() {
-			attrBuf.attrs = append(attrBuf.attrs, k+"*"+v.AsString())
-		}
-		sort.Strings(attrBuf.attrs)
-		for _, attr := range attrBuf.attrs {
-			sb.WriteString(attr)
-			sb.WriteString("*")
-		}
-	}
-
-	// Add metric attributes in sorted order
-	if attributes.Len() > 0 {
-		attrBuf.attrs = attrBuf.attrs[:0]
-		for k, v := range attributes.All() {
-			attrBuf.attrs = append(attrBuf.attrs, k+"*"+v.AsString())
-		}
-		sort.Strings(attrBuf.attrs)
-		for _, attr := range attrBuf.attrs {
-			sb.WriteString(attr)
-			sb.WriteString("*")
-		}
-	}
+	// Add scope attributes, then metric attributes, each in sorted order
+	writeSignatureAttributes(sb, attrBuf, scopeAttributes)
+	writeSignatureAttributes(sb, attrBuf, attributes)
 
 	// Add job and instance labels
 	if job, ok := extractJob(resourceAttrs); ok {
-		sb.WriteString(model.JobLabel)
-		sb.WriteString("*")
-		sb.WriteString(job)
-		sb.WriteString("*")
+		writeSignatureField(sb, model.JobLabel)
+		writeSignatureField(sb, job)
 	}
 	if instance, ok := extractInstance(resourceAttrs); ok {
-		sb.WriteString(model.InstanceLabel)
-		sb.WriteString("*")
-		sb.WriteString(instance)
-		sb.WriteString("*")
+		writeSignatureField(sb, model.InstanceLabel)
+		writeSignatureField(sb, instance)
 	}
 
 	return sb.String()
+}
+
+// writeSignatureField writes field to the signature, preceded by its length.
+func writeSignatureField(sb *strings.Builder, field string) {
+	sb.WriteString(strconv.Itoa(len(field)))
+	sb.WriteByte(':')
+	sb.WriteString(field)
+}
+
+// writeSignatureAttributes writes the number of attributes to the signature,
+// followed by each key and value, length-prefixed, in sorted order.
+func writeSignatureAttributes(sb *strings.Builder, attrBuf *attributeBuffer, attributes pcommon.Map) {
+	attrBuf.attrs = attrBuf.attrs[:0]
+	for k, v := range attributes.All() {
+		val := v.AsString()
+		attrBuf.attrs = append(attrBuf.attrs, strconv.Itoa(len(k))+":"+k+strconv.Itoa(len(val))+":"+val)
+	}
+	sort.Strings(attrBuf.attrs)
+	sb.WriteString(strconv.Itoa(len(attrBuf.attrs)))
+	sb.WriteByte('#')
+	for _, attr := range attrBuf.attrs {
+		sb.WriteString(attr)
+	}
 }
 
 func copyMetricMetadata(metric pmetric.Metric) pmetric.Metric {

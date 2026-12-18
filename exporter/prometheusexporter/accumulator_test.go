@@ -1129,6 +1129,190 @@ func TestTimeseriesSignatureNotMutating(t *testing.T) {
 	require.Equal(t, origAttrs, attrs) // make sure attrs are not mutated
 }
 
+func TestTimeseriesSignatureUnambiguous(t *testing.T) {
+	type series struct {
+		name                             string
+		metricType                       pmetric.MetricType
+		scopeName, scopeVersion          string
+		scopeAttrs, attrs, resourceAttrs map[string]any
+	}
+	signature := func(t *testing.T, s series) string {
+		metric := pmetric.NewMetric()
+		metric.SetName(s.name)
+		switch s.metricType {
+		case pmetric.MetricTypeSum:
+			metric.SetEmptySum()
+		default:
+			metric.SetEmptyGauge()
+		}
+		scopeAttrs, attrs, resourceAttrs := pcommon.NewMap(), pcommon.NewMap(), pcommon.NewMap()
+		require.NoError(t, scopeAttrs.FromRaw(s.scopeAttrs))
+		require.NoError(t, attrs.FromRaw(s.attrs))
+		require.NoError(t, resourceAttrs.FromRaw(s.resourceAttrs))
+		return timeseriesSignature(s.scopeName, s.scopeVersion, "", scopeAttrs, metric, attrs, resourceAttrs)
+	}
+
+	tests := []struct {
+		name string
+		a, b series
+	}{
+		{
+			name: "metric name and attribute value spanning the type",
+			a:    series{name: "a", metricType: pmetric.MetricTypeGauge, scopeName: "s", scopeVersion: "v", attrs: map[string]any{"k": "v*Sum*s*v*"}},
+			b:    series{name: "a*Gauge*s*v**k*v", metricType: pmetric.MetricTypeSum, scopeName: "s", scopeVersion: "v"},
+		},
+		{
+			name: "scope name and scope version",
+			a:    series{name: "a", scopeName: "s*v"},
+			b:    series{name: "a", scopeName: "s", scopeVersion: "v*"},
+		},
+		{
+			name: "attribute key and value containing the separator",
+			a:    series{name: "a", attrs: map[string]any{"k*1": "2"}},
+			b:    series{name: "a", attrs: map[string]any{"k": "1*2"}},
+		},
+		{
+			name: "attribute key and value boundary",
+			a:    series{name: "a", attrs: map[string]any{"ab": "c"}},
+			b:    series{name: "a", attrs: map[string]any{"a": "bc"}},
+		},
+		{
+			name: "one attribute and two attributes",
+			a:    series{name: "a", attrs: map[string]any{"k1": "1*k2*2"}},
+			b:    series{name: "a", attrs: map[string]any{"k1": "1", "k2": "2"}},
+		},
+		{
+			name: "scope attribute and metric attribute",
+			a:    series{name: "a", scopeAttrs: map[string]any{"k": "1"}},
+			b:    series{name: "a", attrs: map[string]any{"k": "1"}},
+		},
+		{
+			name: "job label and instance label",
+			a:    series{name: "a", resourceAttrs: map[string]any{"service.name": "j*instance*i"}},
+			b:    series{name: "a", resourceAttrs: map[string]any{"service.name": "j", "service.instance.id": "i"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NotEqual(t, signature(t, tt.a), signature(t, tt.b))
+		})
+	}
+
+	t.Run("attribute order does not matter", func(t *testing.T) {
+		metric := pmetric.NewMetric()
+		metric.SetName("a")
+		metric.SetEmptyGauge()
+		forward, reverse := pcommon.NewMap(), pcommon.NewMap()
+		forward.PutStr("k1", "1")
+		forward.PutStr("k2", "2")
+		reverse.PutStr("k2", "2")
+		reverse.PutStr("k1", "1")
+		require.Equal(t,
+			timeseriesSignature("s", "v", "", pcommon.NewMap(), metric, forward, pcommon.NewMap()),
+			timeseriesSignature("s", "v", "", pcommon.NewMap(), metric, reverse, pcommon.NewMap()))
+	})
+}
+
+func TestAccumulateSeparatorInMetricName(t *testing.T) {
+	tests := []struct {
+		metricType pmetric.MetricType
+		fill       func(pmetric.Metric, pcommon.Timestamp)
+	}{
+		{
+			metricType: pmetric.MetricTypeSum,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				sum := m.SetEmptySum()
+				sum.SetIsMonotonic(true)
+				sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				dp := sum.DataPoints().AppendEmpty()
+				dp.SetIntValue(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+		{
+			metricType: pmetric.MetricTypeHistogram,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				h := m.SetEmptyHistogram()
+				h.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				dp := h.DataPoints().AppendEmpty()
+				dp.SetCount(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+		{
+			metricType: pmetric.MetricTypeExponentialHistogram,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				h := m.SetEmptyExponentialHistogram()
+				h.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				dp := h.DataPoints().AppendEmpty()
+				dp.SetCount(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+		{
+			metricType: pmetric.MetricTypeSummary,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				dp := m.SetEmptySummary().DataPoints().AppendEmpty()
+				dp.SetCount(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.metricType.String(), func(t *testing.T) {
+			ts := pcommon.NewTimestampFromTime(time.Now())
+			rm := pmetric.NewResourceMetrics()
+			sm := rm.ScopeMetrics().AppendEmpty()
+			sm.Scope().SetName("s")
+			sm.Scope().SetVersion("v")
+
+			// A gauge and a metric of another type whose name and attribute
+			// values contain "*" are still two different time series.
+			gauge := sm.Metrics().AppendEmpty()
+			gauge.SetName("a")
+			gaugeDP := gauge.SetEmptyGauge().DataPoints().AppendEmpty()
+			gaugeDP.SetIntValue(1)
+			gaugeDP.SetTimestamp(ts)
+			gaugeDP.Attributes().PutStr("k", "v*"+tt.metricType.String()+"*s*v*")
+
+			other := sm.Metrics().AppendEmpty()
+			other.SetName("a*Gauge*s*v**k*v")
+			tt.fill(other, ts)
+
+			a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+			require.Equal(t, 2, a.Accumulate(rm))
+
+			metrics, _, _, _, _, _ := a.Collect()
+			require.Len(t, metrics, 2)
+		})
+	}
+}
+
+func TestAccumulateSeparatorInAttributeValue(t *testing.T) {
+	ts := pcommon.NewTimestampFromTime(time.Now())
+	rm := pmetric.NewResourceMetrics()
+	gauge := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	gauge.SetName("a")
+	dps := gauge.SetEmptyGauge().DataPoints()
+
+	one := dps.AppendEmpty()
+	one.SetIntValue(1)
+	one.SetTimestamp(ts)
+	one.Attributes().PutStr("k1", "1*k2*2")
+
+	two := dps.AppendEmpty()
+	two.SetIntValue(2)
+	two.SetTimestamp(ts)
+	two.Attributes().PutStr("k1", "1")
+	two.Attributes().PutStr("k2", "2")
+
+	a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+	require.Equal(t, 2, a.Accumulate(rm))
+
+	metrics, _, _, _, _, _ := a.Collect()
+	require.Len(t, metrics, 2)
+}
+
 func getMetricProperties(metric pmetric.Metric) (
 	attributes pcommon.Map,
 	ts time.Time,
