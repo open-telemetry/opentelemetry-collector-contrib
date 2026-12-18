@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 func TestNewProvider(t *testing.T) {
@@ -364,4 +367,38 @@ func TestK8SClusterVersion_Non200Status(t *testing.T) {
 	_, err := provider.K8SClusterVersion(t.Context())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "401")
+}
+
+func TestResponseSizeLimit(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		size    int
+		wantErr bool
+	}{
+		{name: "at limit", size: maxResponseSize},
+		{name: "over limit", size: maxResponseSize + 1, wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			value := strings.Repeat("a", tt.size-len(`{"gitVersion":""}`))
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprintf(w, `{"gitVersion":"%s"}`, value)
+			}))
+			defer ts.Close()
+			provider := &openshiftProvider{address: ts.URL, token: "test", client: &http.Client{}}
+
+			version, err := provider.K8SClusterVersion(t.Context())
+			_, ocpErr := provider.OpenShiftClusterVersion(t.Context())
+			_, infraErr := provider.Infrastructure(t.Context())
+			if tt.wantErr {
+				require.ErrorIs(t, err, boundedio.ErrTooLarge)
+				require.ErrorIs(t, ocpErr, boundedio.ErrTooLarge)
+				require.ErrorIs(t, infraErr, boundedio.ErrTooLarge)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, ocpErr)
+			require.NoError(t, infraErr)
+			assert.Equal(t, value, version)
+		})
+	}
 }

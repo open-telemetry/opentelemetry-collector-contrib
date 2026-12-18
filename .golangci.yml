@@ -256,9 +256,6 @@ linters:
         path: ^exporter/splunkhecexporter/
       - linters:
           - errcheck
-        path: ^exporter/tinybirdexporter/
-      - linters:
-          - errcheck
         path: ^extension/ackextension/
       - linters:
           - errcheck
@@ -526,10 +523,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/tinybirdexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^extension/bearertokenauthextension/
         text: (NewScanner)
       - linters:
@@ -579,10 +572,6 @@ linters:
       - linters:
           - forbidigo
         path: ^internal/kubelet/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^internal/metadataproviders/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -811,9 +800,6 @@ linters:
         path: ^exporter/sumologicexporter/
       - linters:
           - exhaustive
-        path: ^exporter/tinybirdexporter/
-      - linters:
-          - exhaustive
         path: ^internal/coreinternal/
       - linters:
           - exhaustive
@@ -827,9 +813,6 @@ linters:
       - linters:
           - exhaustive
         path: ^pkg/pdatatest/
-      - linters:
-          - exhaustive
-        path: ^pkg/translator/jaeger/
       - linters:
           - exhaustive
         path: ^pkg/translator/loki/
@@ -1254,6 +1237,8 @@ linters:
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54648
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54651
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54652
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54663
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54664
             - go.opentelemetry.io/otel/semconv/v1.44.0
             - go.opentelemetry.io/otel/semconv/v1.45.0
 
