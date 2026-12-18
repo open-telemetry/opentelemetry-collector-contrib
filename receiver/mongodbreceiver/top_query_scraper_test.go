@@ -12,9 +12,12 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/mongodbreceiver/internal/metadata"
 )
@@ -741,6 +744,122 @@ func TestScrapeTopQueryLogsResourceAttributes(t *testing.T) {
 	svcNS, ok := attrs.Get("service.namespace")
 	require.True(t, ok, "service.namespace resource attribute missing")
 	require.Empty(t, svcNS.Str())
+}
+
+// --- top queries from every member ---
+
+// memberTopQueryClient returns a client for the member at host, with the profiler off and one slow
+// query on appdb in its log, read at serverNow.
+func memberTopQueryClient(host string, serverNow time.Time, millis int) *fakeClient {
+	fc := &fakeClient{}
+	fc.On("ServerStatus", mock.Anything, "admin").Return(bson.M{
+		"host":      host,
+		"localTime": bson.DateTime(serverNow.UnixMilli()),
+	}, nil)
+	fc.On("ListDatabaseNames", mock.Anything, bson.M{}, mock.Anything).Return([]string{"appdb"}, nil)
+	fc.On("RunCommand", mock.Anything, "appdb", bson.M{"profile": -1}).Return(bson.M{"was": int32(0)}, nil)
+	line, _ := json.Marshal(map[string]any{
+		"t":   map[string]any{"$date": serverNow.Add(-3 * time.Second).Format(time.RFC3339Nano)},
+		"msg": "Slow query",
+		"attr": map[string]any{
+			"ns":             "appdb.orders",
+			"type":           "command",
+			"durationMillis": float64(millis),
+			"command":        map[string]any{"find": "orders"},
+		},
+	})
+	fc.On("GetLog", mock.Anything).Return(bson.A{string(line)}, nil)
+	return fc
+}
+
+func newTopQueryTestConfig() *Config {
+	cfg := createDefaultConfig().(*Config)
+	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+	cfg.TopQueryCollection.MaxExplainEachInterval = 0
+	return cfg
+}
+
+// topQueryServerAddresses returns the server.address of each resource in logs, with its number of
+// top query events.
+func topQueryServerAddresses(t *testing.T, logs plog.Logs) map[string]int {
+	t.Helper()
+	got := make(map[string]int, logs.ResourceLogs().Len())
+	for i := 0; i < logs.ResourceLogs().Len(); i++ {
+		rl := logs.ResourceLogs().At(i)
+		addr, ok := rl.Resource().Attributes().Get("server.address")
+		require.True(t, ok, "server.address resource attribute missing")
+		events := 0
+		for j := 0; j < rl.ScopeLogs().Len(); j++ {
+			events += rl.ScopeLogs().At(j).LogRecords().Len()
+		}
+		got[addr.Str()] += events
+	}
+	return got
+}
+
+func TestTopQueriesFromEveryMember(t *testing.T) {
+	serverNow := time.Now().UTC()
+	main := &fakeClient{}
+	main.On("RunCommand", mock.Anything, "admin", bson.M{"hello": 1}).
+		Return(bson.M{"setName": "rs0", "me": "a:27017", "hosts": bson.A{"a:27017", "b:27017", "c:27017"}}, nil)
+	members := map[string]*fakeClient{
+		"a:27017": memberTopQueryClient("a:27017", serverNow, 300),
+		"b:27017": memberTopQueryClient("b:27017", serverNow, 200),
+		"c:27017": memberTopQueryClient("c:27017", serverNow, 100),
+	}
+	setNewClient(t, func(cfg *Config, secondary bool) (client, error) {
+		if !secondary {
+			return main, nil
+		}
+		return members[cfg.Hosts[0].Endpoint], nil
+	})
+
+	s := newMongodbScraper(receivertest.NewNopSettings(metadata.Type), newTopQueryTestConfig())
+	s.discoverMembers = true
+	s.collectsTopQueries = true
+	require.NoError(t, s.start(t.Context(), componenttest.NewNopHost()))
+	require.Len(t, s.memberTopQueries, 3)
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err)
+
+	// Each member reports the slow query it ran, under its own resource, whatever its role.
+	require.Equal(t, map[string]int{"a": 1, "b": 1, "c": 1}, topQueryServerAddresses(t, logs))
+	// The main client, which follows the primary, would report the primary a second time.
+	main.AssertNotCalled(t, "ServerStatus", mock.Anything, mock.Anything)
+	main.AssertNotCalled(t, "GetLog", mock.Anything)
+	// Each member keeps its own collection window.
+	for _, ms := range s.memberTopQueries {
+		require.False(t, ms.lastScrapeTime.IsZero())
+	}
+	require.False(t, s.lastTopQueryExecution.IsZero())
+}
+
+func TestTopQueriesFromOtherMembersWhenOneFails(t *testing.T) {
+	core, observed := observer.New(zap.WarnLevel)
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	s := newMongodbScraper(settings, newTopQueryTestConfig())
+	s.collectsTopQueries = true
+
+	serverNow := time.Now().UTC()
+	down := &fakeClient{}
+	down.On("ServerStatus", mock.Anything, "admin").Return(bson.M(nil), errors.New("connection refused"))
+	for _, m := range []*member{
+		{host: "a:27017", client: memberTopQueryClient("a:27017", serverNow, 300)},
+		{host: "b:27017", client: down},
+	} {
+		s.members = append(s.members, m)
+		s.memberTopQueries = append(s.memberTopQueries, s.newMemberTopQueryScraper(m))
+	}
+
+	logs, err := s.scrapeTopQueryLogs(t.Context())
+	require.NoError(t, err, "a member that fails must not fail the scrape for the others")
+	require.Equal(t, map[string]int{"a": 1}, topQueryServerAddresses(t, logs))
+
+	warnings := observed.FilterMessage("failed to collect from replica set member, its data is missing until it recovers").All()
+	require.Len(t, warnings, 1)
+	require.Equal(t, "b:27017", warnings[0].ContextMap()["host"])
 }
 
 // --- keysOf helper ---

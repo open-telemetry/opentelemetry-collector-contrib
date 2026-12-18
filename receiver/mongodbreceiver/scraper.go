@@ -96,8 +96,9 @@ type mongodbScraper struct {
 	config *Config
 	client client
 	// members are the replica set members found at start, each with a client pinned to that node.
-	// When there are any, query samples come only from them, so an election cannot make the main
-	// client, which follows the primary, report a node that a member client already reports.
+	// When there are any, query samples and top queries come only from them, so an election cannot
+	// make the main client, which follows the primary, report a node that a member client already
+	// reports.
 	members []*member
 	// memberConnection is set on a scraper created for one discovered member: its client connects
 	// directly to that member, whatever its role.
@@ -107,9 +108,18 @@ type mongodbScraper struct {
 	// (see checkReachesMember). Both are empty for any other scraper.
 	memberID  string
 	memberSet string
-	// discoverMembers is set on the scraper that collects query samples, the only one that uses
-	// member clients.
-	discoverMembers       bool
+	// discoverMembers is set on the scrapers that collect query samples and top queries, the only
+	// ones that use member clients.
+	discoverMembers bool
+	// collectsTopQueries is set on the scraper that collects db.server.top_query events. When it
+	// finds members at start, it collects top queries from every member through memberTopQueries.
+	collectsTopQueries bool
+	// memberTopQueries collect top queries from members, one for the member at the same index, each
+	// over that member's client and with its own collection window, query plan cache and logs
+	// builder, so members can be collected concurrently.
+	memberTopQueries []*mongodbScraper
+	// settings creates the scrapers in memberTopQueries.
+	settings              receiver.Settings
 	mongoVersion          *version.Version
 	mb                    *metadata.MetricsBuilder
 	lb                    *metadata.LogsBuilder
@@ -139,6 +149,7 @@ type mongodbScraper struct {
 func newMongodbScraper(settings receiver.Settings, config *Config) *mongodbScraper {
 	return &mongodbScraper{
 		logger:             settings.Logger,
+		settings:           settings,
 		config:             config,
 		mb:                 metadata.NewMetricsBuilder(config.MetricsBuilderConfig, settings),
 		lb:                 metadata.NewLogsBuilder(config.LogsBuilderConfig, settings),
@@ -199,6 +210,13 @@ func (s *mongodbScraper) start(ctx context.Context, _ component.Host) error {
 		}
 		s.members = append(s.members, &member{host: h, client: c})
 		s.logger.Info("scraping discovered replica set member", zap.String("host", h))
+	}
+
+	if s.collectsTopQueries {
+		s.memberTopQueries = make([]*mongodbScraper, len(s.members))
+		for i, m := range s.members {
+			s.memberTopQueries[i] = s.newMemberTopQueryScraper(m)
+		}
 	}
 	return nil
 }
@@ -1338,7 +1356,7 @@ const commandNotFoundCode = 59
 // while too few members are up to elect one. The driver's default for a command, the primary
 // only, would find no member then. A member that is not the primary can report an older member
 // list: cluster discovery takes it as incomplete (see clusterDiscovery.discover), and the members
-// to collect query samples from are read from it once, at start.
+// to collect query samples and top queries from are read from it once, at start.
 var helloReadPreference = options.RunCmd().SetReadPreference(readpref.PrimaryPreferred())
 
 // runHello runs hello on the client's server, or isMaster on a server too old to have hello. Both

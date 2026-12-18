@@ -1123,7 +1123,7 @@ func TestStartDiscoversMembers(t *testing.T) {
 			expectHello:     true,
 		},
 		{
-			desc:          "metrics and top query scrapers do not discover",
+			desc:          "metrics scrapers do not discover",
 			hello:         validHello,
 			expectedHosts: []string{},
 		},

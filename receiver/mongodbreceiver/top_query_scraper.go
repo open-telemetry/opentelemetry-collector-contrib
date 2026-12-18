@@ -103,6 +103,51 @@ func (s *mongodbScraper) scrapeTopQueryLogs(ctx context.Context) (plog.Logs, err
 		}
 	}
 
+	if len(s.memberTopQueries) == 0 {
+		logs, err := s.collectTopQueries(ctx)
+		if err != nil {
+			return logs, err
+		}
+		s.lastTopQueryExecution = time.Now()
+		return logs, nil
+	}
+
+	// Each member reports the slow queries it ran itself, read over its own client. Members are
+	// read concurrently, each within its own deadline, so a member that does not answer delays only
+	// its own data. A member's failure is logged through its health, as for query samples, rather
+	// than failing the scrape for the others.
+	results := make([]plog.Logs, len(s.memberTopQueries))
+	errs := make([]error, len(s.memberTopQueries))
+	for i := range results {
+		results[i] = plog.NewLogs()
+	}
+	s.forEachMember(ctx, func(ctx context.Context, i int, _ *member) {
+		results[i], errs[i] = s.memberTopQueries[i].collectTopQueries(ctx)
+	})
+	logs := plog.NewLogs()
+	for i, m := range s.members {
+		s.recordMemberHealth(m, errs[i])
+		results[i].ResourceLogs().MoveAndAppendTo(logs.ResourceLogs())
+	}
+	s.lastTopQueryExecution = time.Now()
+	return logs, nil
+}
+
+// newMemberTopQueryScraper returns a scraper that collects top queries from member m over the
+// member's client. The client stays owned by s, which disconnects it at shutdown; the returned
+// scraper keeps its own collection window, query plan cache and logs builder.
+func (s *mongodbScraper) newMemberTopQueryScraper(m *member) *mongodbScraper {
+	ms := newMongodbScraper(s.settings, s.config)
+	ms.logger = s.logger.With(zap.String("member", m.host))
+	ms.client = m.client
+	ms.memberConnection = true
+	ms.planCache = buildPlanCache(s.config, ms.logger)
+	return ms
+}
+
+// collectTopQueries collects the top queries of the node s.client reaches, since the end of the
+// window it last collected, and returns them under that node's resource.
+func (s *mongodbScraper) collectTopQueries(ctx context.Context) (plog.Logs, error) {
 	now := pcommon.NewTimestampFromTime(time.Now())
 
 	serverStatus, err := s.client.ServerStatus(ctx, "admin")
@@ -180,7 +225,6 @@ func (s *mongodbScraper) scrapeTopQueryLogs(ctx context.Context) (plog.Logs, err
 	s.lb.EmitForResource(metadata.WithLogsResource(rb.Emit()))
 
 	s.lastScrapeTime = serverNow
-	s.lastTopQueryExecution = time.Now()
 
 	return s.lb.Emit(), nil
 }

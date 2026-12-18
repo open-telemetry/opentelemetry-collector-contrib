@@ -75,7 +75,7 @@ The following settings are optional:
 
 - `hosts` (default: `[{endpoint: "localhost:27017"}]`): list of objects with an `endpoint` field set to `host:port` or a unix domain socket path. The `transport` option is no longer available.
   - For standalone MongoDB deployments this is the hostname and port of the mongod instance
-  - For replica sets specify the hostnames and ports of the mongod instances that are in the replica set configuration. The receiver discovers the members to collect query samples from; see [Replica set member discovery](#replica-set-member-discovery).
+  - For replica sets specify the hostnames and ports of the mongod instances that are in the replica set configuration. The receiver discovers the members to collect query samples and top queries from; see [Replica set member discovery](#replica-set-member-discovery).
   - For a sharded MongoDB deployment, please specify a list of the `mongos` hosts.
 - `scheme` (default: `mongodb`): connection scheme. Use `mongodb+srv` for clusters that use SRV DNS records (e.g. MongoDB Atlas). When using `mongodb+srv`, exactly one host must be specified. Connections to the replica set members the receiver discovers use TLS, as the `mongodb+srv` scheme requires.
 - `username`: If authentication is required, the user can with `clusterMonitor` permissions can be provided here.
@@ -107,23 +107,25 @@ connection, so a deployment behind a private endpoint or other address translati
 horizons, such as MongoDB Atlas, reports its members under the names the collector can reach. This works
 with both the `mongodb` and `mongodb+srv` schemes.
 
-Discovered members are used for `db.server.query_sample` events only. The receiver opens a direct
-connection to each member and collects query samples from every member over that connection, so each
-member is reported once, under its own `server.address` and `server.port`, whichever member is primary.
-When no members are discovered (a standalone server, a `mongos`, or a node that reports no valid replica
-set configuration), query samples come from the configured host.
+Discovered members are used for `db.server.query_sample` and `db.server.top_query` events. The receiver
+opens direct connections to each member and collects query samples and top queries from every member over
+them, so each member is reported once, under its own `server.address` and `server.port`, whichever member
+is primary, and a secondary that serves reads reports the slow queries it ran. Each member's top queries
+are read from its own profiler or log, with their own collection window, and `max_explain_each_interval`
+applies to each member. When no members are discovered (a standalone server, a `mongos`, or a node that
+reports no valid replica set configuration), both come from the configured host.
 
-Metrics and `db.server.top_query` events always come from the configured host. With a replica set
-connection, that is the current primary. To collect metrics from every member, enable
-[`cluster_discovery`](#per-member-metrics-cluster_discovery), or configure one receiver per member with
-`direct_connection: true`.
+Metrics always come from the configured host. With a replica set connection, that is the current primary.
+To collect metrics from every member, enable [`cluster_discovery`](#per-member-metrics-cluster_discovery),
+or configure one receiver per member with `direct_connection: true`.
 
 Members are discovered only at start; restart the collector to pick up members added to or removed from
 the set. If discovery fails at start, for example because no member is reachable, the receiver logs a
-warning and collects query samples from the configured host until it is restarted. The member list is
-read from the primary when there is one, and otherwise from any member that answers. A member that is
-not the primary can hold an older replica set configuration, so if the collector starts while it reaches
-no primary, a member missing from that member's list is not sampled until the collector restarts.
+warning and collects query samples and top queries from the configured host until it is restarted. The
+member list is read from the primary when there is one, and otherwise from any member that answers. A
+member that is not the primary can hold an older replica set configuration, so if the collector starts
+while it reaches no primary, a member missing from that member's list is not collected from until the
+collector restarts.
 
 Members are scraped concurrently, each within the shorter of `timeout` and `collection_interval`, so a
 member that cannot be reached only delays its own data. `timeout` also bounds how long the receiver waits

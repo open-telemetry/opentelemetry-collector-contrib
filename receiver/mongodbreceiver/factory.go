@@ -128,6 +128,10 @@ func createLogsReceiver(_ context.Context, params receiver.Settings, rConf compo
 	if cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled {
 		tqms := newMongodbScraper(params, cfg)
 		tqms.planCache = buildPlanCache(cfg, params.Logger)
+		// Like query samples, top queries come from every member found at start, so a secondary
+		// that serves reads reports the slow queries it ran.
+		tqms.discoverMembers = true
+		tqms.collectsTopQueries = true
 		tqs, err := scraper.NewLogs(
 			tqms.scrapeTopQueryLogs,
 			scraper.WithStart(tqms.start),
