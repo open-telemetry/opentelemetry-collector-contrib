@@ -170,7 +170,8 @@ Names match case-insensitively. The filter applies to:
   events. It is applied in the query, so `max_query_sample_count`, `max_rows_per_query` and
   `max_procedure_sample_count` count only rows of the allowed databases. A query whose database SQL Server
   does not resolve has an empty database name, which `exclude_databases` keeps and `databases` drops.
-  Idle sessions that block a reported query sample are reported whatever their database.
+  Sessions that block a reported query sample, directly or through other blockers, are reported whatever
+  their database.
 - the per-database metrics: database IO, availability group replica, index physical stats, and the
   `SQLServer:Databases` performance counters. Index physical stats are only scanned in the allowed
   databases, except on Azure SQL Database, where the connected database is scanned.

@@ -419,6 +419,169 @@ func TestSharedConnectionPool(t *testing.T) {
 		"open connections must be bounded by the single shared pool")
 }
 
+// openSession opens a single connection to database as myuser and returns it with its session id.
+func openSession(t *testing.T, port, database string) (*sql.Conn, int64) {
+	connStr := fmt.Sprintf("Server=localhost,%s;Database=%s;User Id=myuser;Password=UserStrongPass1;", port, database)
+	db, err := sql.Open("sqlserver", connStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+
+	conn, err := db.Conn(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	var sessionID int64
+	require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT @@SPID").Scan(&sessionID))
+	return conn, sessionID
+}
+
+// TestQuerySampleBlockingChain checks that query samples report every session of a blocking chain,
+// whatever its database: an idle session in mydb holds a lock, a session running in otherdb waits
+// on it while holding a lock of its own, and a session in mydb waits on that one.
+func TestQuerySampleBlockingChain(t *testing.T) {
+	ci, err := setupContainer()
+	require.NoError(t, err)
+	require.NoError(t, ci.Start(t.Context()))
+	defer testcontainers.CleanupContainer(t, ci)
+
+	p, err := ci.MappedPort(t.Context(), "1433")
+	require.NoError(t, err)
+	portNumber, err := strconv.Atoi(p.Port())
+	require.NoError(t, err)
+
+	// SQL Server lists requests by session id, so opening the waiting session first puts it in the
+	// row limit of the main query.
+	waiting, waitingID := openSession(t, p.Port(), "mydb")
+	running, runningID := openSession(t, p.Port(), "otherdb")
+	root, rootID := openSession(t, p.Port(), "mydb")
+
+	rootTx, err := root.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	_, err = rootTx.ExecContext(t.Context(), "UPDATE mydb.dbo.test_table SET name = N'root' WHERE id = 1")
+	require.NoError(t, err)
+
+	runningTx, err := running.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	_, err = runningTx.ExecContext(t.Context(), "UPDATE otherdb.dbo.test_table SET name = N'running' WHERE id = 1")
+	require.NoError(t, err)
+
+	// Both statements wait until the root transaction ends.
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{}, 2)
+	go func() {
+		_, _ = runningTx.ExecContext(ctx, "UPDATE mydb.dbo.test_table SET name = N'running' WHERE id = 1")
+		done <- struct{}{}
+	}()
+	go func() {
+		_, _ = waiting.ExecContext(ctx, "SELECT name FROM otherdb.dbo.test_table WHERE id = 1")
+		done <- struct{}{}
+	}()
+	defer func() {
+		cancel()
+		assert.NoError(t, rootTx.Rollback())
+		<-done
+		<-done
+		_ = runningTx.Rollback()
+	}()
+
+	type sample struct {
+		database          string
+		command           string
+		requestStatus     string
+		blockingSessionID int64
+	}
+	expected := map[int64]sample{
+		waitingID: {database: "mydb", command: "SELECT", requestStatus: "suspended", blockingSessionID: runningID},
+		runningID: {database: "otherdb", command: "UPDATE", requestStatus: "suspended", blockingSessionID: rootID},
+		rootID:    {database: "mydb", command: "IDLE_BLOCKER", requestStatus: "", blockingSessionID: 0},
+	}
+
+	filters := []struct {
+		name      string
+		configure func(*Config)
+		// always lists the sessions every scrape must report.
+		always []int64
+	}{
+		{
+			name:      "no filter",
+			configure: func(*Config) {},
+			always:    []int64{waitingID, runningID, rootID},
+		},
+		{
+			name:      "databases",
+			configure: func(cfg *Config) { cfg.Databases = []string{"mydb"} },
+			always:    []int64{waitingID, runningID, rootID},
+		},
+		{
+			name:      "exclude_databases",
+			configure: func(cfg *Config) { cfg.ExcludeDatabases = []string{"otherdb"} },
+			always:    []int64{waitingID, runningID, rootID},
+		},
+		{
+			// The main query returns one of the two waiting sessions; the blockers of that one
+			// are fetched whatever the row limit.
+			name:      "max_rows_per_query 1",
+			configure: func(cfg *Config) { cfg.QuerySample.MaxRowsPerQuery = 1 },
+			always:    []int64{runningID, rootID},
+		},
+	}
+
+	settings := receiver.Settings{
+		TelemetrySettings: component.TelemetrySettings{
+			Logger: zap.Must(zap.NewProduction()),
+		},
+	}
+
+	for _, filter := range filters {
+		t.Run(filter.name, func(t *testing.T) {
+			cfg := basicConfig(uint(portNumber))
+			cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+			filter.configure(cfg)
+
+			scrapers, provider := setupSQLServerLogsScrapers(settings, cfg)
+			require.Len(t, scrapers, 1)
+			scraper := scrapers[0]
+			require.NoError(t, scraper.Start(t.Context(), componenttest.NewNopHost()))
+			defer func() {
+				assert.NoError(t, scraper.Shutdown(t.Context()))
+				assert.NoError(t, provider.close())
+			}()
+
+			assert.EventuallyWithT(t, func(tt *assert.CollectT) {
+				logs, scrapeErr := scraper.ScrapeLogs(t.Context())
+				require.NoError(tt, scrapeErr)
+
+				reported := make(map[int64][]sample)
+				for i := 0; i < logs.ResourceLogs().Len(); i++ {
+					scopeLogs := logs.ResourceLogs().At(i).ScopeLogs()
+					for j := 0; j < scopeLogs.Len(); j++ {
+						records := scopeLogs.At(j).LogRecords()
+						for k := 0; k < records.Len(); k++ {
+							attrs := records.At(k).Attributes().AsRaw()
+							sessionID := attrs["sqlserver.session_id"].(int64)
+							if _, ok := expected[sessionID]; !ok {
+								continue
+							}
+							reported[sessionID] = append(reported[sessionID], sample{
+								database:          attrs["db.namespace"].(string),
+								command:           attrs["sqlserver.command"].(string),
+								requestStatus:     attrs["sqlserver.request_status"].(string),
+								blockingSessionID: attrs["sqlserver.blocking_session_id"].(int64),
+							})
+						}
+					}
+				}
+				for _, sessionID := range filter.always {
+					assert.Contains(tt, reported, sessionID)
+				}
+				for sessionID, samples := range reported {
+					assert.Equal(tt, []sample{expected[sessionID]}, samples, "session %d", sessionID)
+				}
+			}, time.Minute, time.Second)
+		})
+	}
+}
+
 // startWorkload runs query against database in a loop until the test ends,
 // simulating a client of that database.
 func startWorkload(t *testing.T, port, database, query string) {
