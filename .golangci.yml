@@ -862,9 +862,6 @@ linters:
         path: ^processor/probabilisticsamplerprocessor/
       - linters:
           - exhaustive
-        path: ^processor/transformprocessor/
-      - linters:
-          - exhaustive
         path: ^receiver/datadogreceiver/
       - linters:
           - exhaustive
@@ -1072,9 +1069,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^processor/tailsamplingprocessor/
-      - linters:
-          - forcetypeassert
-        path: ^processor/transformprocessor/
       - linters:
           - forcetypeassert
         path: ^receiver/activedirectoryinvreceiver/

@@ -126,3 +126,8 @@ func TestResourceScopeStatements_PropagateError(t *testing.T) {
 		})
 	}
 }
+
+func TestToConsumer_UnexpectedType(t *testing.T) {
+	_, err := toConsumer[string](resourceStatements{})
+	require.EqualError(t, err, "unexpected type common.resourceStatements for resource statements")
+}
