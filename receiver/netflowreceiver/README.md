@@ -154,3 +154,10 @@ The log record timestamps will be:
 * `flow_sample` and `flow_sample_expanded` are supported.
 * `counter_sample` and `counter_sample_expanded` are NOT yet supported.
 * Mapping of custom fields is not yet supported
+
+## Warnings
+
+- [Statefulness](https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/standard-warnings.md#statefulness): NetFlow v9 and IPFIX templates are kept in memory. Flow records that arrive before their template are dropped and a warning is logged. Templates are lost when the Collector restarts, so records are dropped until each device sends its templates again.
+- **Custom fields are not mapped:** Only the attributes listed in [Data format](#data-format) are extracted, for NetFlow, IPFIX, and sFlow.
+- **sFlow counter samples are not supported:** Only `flow_sample` and `flow_sample_expanded` are processed.
+- **Solaris is not supported.**
