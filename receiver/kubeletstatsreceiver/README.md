@@ -467,6 +467,15 @@ but have a different type, they cannot be emitted side by side: enabling `receiv
 alone already replaces the legacy version with the new one, and a warning is logged at startup.
 Dashboards and alerts that rely on these metrics being Gauges should be reviewed before enabling the feature gate.
 
+`k8s.node.network.errors` and `k8s.pod.network.errors` stay monotonic cumulative sums. The unit changes from `1` to `{error}`, and the data point attributes are renamed:
+
+| Legacy attribute | Semantic convention attribute |
+| --- | --- |
+| `interface` | `network.interface.name` |
+| `direction` | `network.io.direction` |
+
+The direction values stay `receive` and `transmit`. With only `EmitV1K8sConventions` enabled, each data point carries both attribute sets and uses the unit `{error}`. With both gates enabled, each data point carries only the semantic convention attributes.
+
 To switch to the new schema, enable both feature gates:
 `--feature-gates=receiver.kubelet_stats.EmitV1K8sConventions,receiver.kubelet_stats.DontEmitV0K8sConventions`
 
