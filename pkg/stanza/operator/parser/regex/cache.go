@@ -5,7 +5,6 @@ package regex // import "github.com/open-telemetry/opentelemetry-collector-contr
 
 import (
 	"maps"
-	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -164,7 +163,7 @@ func (l *atomicLimiter) init() {
 		go func() {
 			// During every interval period, reduce the counter
 			// by 10%
-			x := math.Round(-0.10 * float64(l.max))
+			decay := max(uint64(1), (l.max+5)/10)
 			ticker := time.NewTicker(l.interval)
 			for {
 				select {
@@ -172,8 +171,10 @@ func (l *atomicLimiter) init() {
 					ticker.Stop()
 					return
 				case <-ticker.C:
-					if l.currentCount() > 0 {
-						l.count.Add(^uint64(x))
+					for count := l.count.Load(); count > 0; count = l.count.Load() {
+						if l.count.CompareAndSwap(count, count-min(count, decay)) {
+							break
+						}
 					}
 				}
 			}
