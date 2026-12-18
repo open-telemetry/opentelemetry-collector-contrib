@@ -924,9 +924,6 @@ linters:
         path: ^extension/jaegerremotesampling/
       - linters:
           - forcetypeassert
-        path: ^extension/oauth2clientauthextension/
-      - linters:
-          - forcetypeassert
         path: ^extension/observer/
       - linters:
           - forcetypeassert
