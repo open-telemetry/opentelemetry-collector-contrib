@@ -18,14 +18,10 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/sqlquery"
 )
 
-// sqlServerFedAuthParameter is the connection parameter that selects the
-// driver's own federated authentication. msdsn.Parse stores parameter names in
-// lower case, so this matches however the user capitalized it.
+// msdsn.Parse lowercases parameter names.
 const sqlServerFedAuthParameter = "fedauth"
 
-// SQLServerUsesFedAuth reports whether the connection settings in cfg ask the
-// SQL Server driver for its own federated authentication, as the driver itself
-// parses them.
+// SQLServerUsesFedAuth reports whether cfg enables the driver's own federated authentication.
 func SQLServerUsesFedAuth(cfg sqlquery.Config) (bool, error) {
 	dsnConfig, err := parseSQLServerDataSource(cfg)
 	if err != nil {
@@ -34,8 +30,6 @@ func SQLServerUsesFedAuth(cfg sqlquery.Config) (bool, error) {
 	return strings.TrimSpace(dsnConfig.Parameters[sqlServerFedAuthParameter]) != "", nil
 }
 
-// parseSQLServerDataSource builds the data source for cfg and parses it the
-// way the SQL Server driver does.
 func parseSQLServerDataSource(cfg sqlquery.Config) (msdsn.Config, error) {
 	dataSource, err := sqlquery.BuildDataSourceString(cfg)
 	if err != nil {
@@ -48,22 +42,14 @@ func parseSQLServerDataSource(cfg sqlquery.Config) (msdsn.Config, error) {
 	return dsnConfig, nil
 }
 
-// newSQLServerCredentialConnector returns a connector that logs in to SQL Server
-// with an access token requested from the configured provider every time a
-// physical connection opens, so expiring tokens are refreshed.
 func newSQLServerCredentialConnector(cfg sqlquery.Config, getProvider CredentialProviderFunc) (driver.Connector, error) {
 	dsnConfig, err := parseSQLServerDataSource(cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	endpoint := dsnConfig.Host
-	if dsnConfig.Port != 0 {
-		endpoint = net.JoinHostPort(dsnConfig.Host, strconv.FormatUint(dsnConfig.Port, 10))
-	}
-	username := dsnConfig.User
 	connector, err := mssql.NewSecurityTokenConnector(dsnConfig, func(ctx context.Context) (string, error) {
-		return sqlServerToken(ctx, endpoint, username, getProvider)
+		return sqlServerToken(ctx, dsnConfig, getProvider)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create SQL Server connector: %w", err)
@@ -71,10 +57,14 @@ func newSQLServerCredentialConnector(cfg sqlquery.Config, getProvider Credential
 	return connector, nil
 }
 
-func sqlServerToken(ctx context.Context, endpoint, username string, getProvider CredentialProviderFunc) (string, error) {
+func sqlServerToken(ctx context.Context, dsnConfig msdsn.Config, getProvider CredentialProviderFunc) (string, error) {
+	endpoint := dsnConfig.Host
+	if dsnConfig.Port != 0 {
+		endpoint = net.JoinHostPort(dsnConfig.Host, strconv.FormatUint(dsnConfig.Port, 10))
+	}
 	credential, err := requestCredential(ctx, getProvider, dbauth.Request{
 		Endpoint: endpoint,
-		Username: username,
+		Username: dsnConfig.User,
 	})
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve SQL Server credential: %w", err)

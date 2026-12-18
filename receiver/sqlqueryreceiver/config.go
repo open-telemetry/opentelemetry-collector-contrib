@@ -44,8 +44,6 @@ func (cfg *Config) Validate() error {
 	return cfg.validateDBAuth()
 }
 
-// validateDBAuth checks that the driver and connection settings can be used
-// with a 'db_auth' extension. It does nothing when 'db_auth' is not set.
 func (cfg *Config) validateDBAuth() error {
 	if cfg.DBAuth.IsEmpty() {
 		return nil

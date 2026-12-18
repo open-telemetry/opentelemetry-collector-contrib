@@ -7,6 +7,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/microsoft/go-mssqldb/msdsn"
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/dbauth"
@@ -14,16 +15,28 @@ import (
 )
 
 func TestSQLServerTokenUsesProviderCredential(t *testing.T) {
-	provider := &staticCredentialProvider{
-		credential: &dbauth.Credential{Secret: "short-lived-token"},
+	tests := []struct {
+		name         string
+		port         uint64
+		wantEndpoint string
+	}{
+		{name: "with port", port: 1433, wantEndpoint: "example.database.windows.net:1433"},
+		{name: "without port", wantEndpoint: "example.database.windows.net"},
 	}
-
-	token, err := sqlServerToken(t.Context(), "example.database.windows.net:1433", "collector",
-		func() dbauth.Provider { return provider })
-	require.NoError(t, err)
-	require.Equal(t, "short-lived-token", token)
-	require.Equal(t, "example.database.windows.net:1433", provider.request.Endpoint)
-	require.Equal(t, "collector", provider.request.Username)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			provider := &staticCredentialProvider{
+				credential: &dbauth.Credential{Secret: "short-lived-token"},
+			}
+			token, err := sqlServerToken(t.Context(),
+				msdsn.Config{Host: "example.database.windows.net", Port: tt.port, User: "collector"},
+				func() dbauth.Provider { return provider })
+			require.NoError(t, err)
+			require.Equal(t, "short-lived-token", token)
+			require.Equal(t, tt.wantEndpoint, provider.request.Endpoint)
+			require.Equal(t, "collector", provider.request.Username)
+		})
+	}
 }
 
 var errTokenAcquisition = errors.New("token acquisition failed")
@@ -48,7 +61,7 @@ func TestSQLServerTokenErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := sqlServerToken(t.Context(), "localhost:1433", "", func() dbauth.Provider { return tt.provider })
+			_, err := sqlServerToken(t.Context(), msdsn.Config{Host: "localhost", Port: 1433}, func() dbauth.Provider { return tt.provider })
 			require.ErrorIs(t, err, tt.wantErr)
 			require.ErrorContains(t, err, "failed to resolve SQL Server credential")
 		})

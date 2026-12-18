@@ -17,9 +17,6 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/sqlquery"
 )
 
-// newPostgreSQLCredentialConnector returns a connector that logs in to
-// PostgreSQL with a password requested from the configured provider every time
-// a physical connection opens, so expiring credentials are refreshed.
 func newPostgreSQLCredentialConnector(cfg sqlquery.Config, getProvider CredentialProviderFunc) (driver.Connector, error) {
 	return &postgresCredentialConnector{config: cfg, getProvider: getProvider}, nil
 }
