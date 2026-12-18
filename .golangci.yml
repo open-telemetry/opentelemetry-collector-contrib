@@ -1011,9 +1011,6 @@ linters:
         path: ^internal/aws/metrics/
       - linters:
           - forcetypeassert
-        path: ^internal/aws/proxy/
-      - linters:
-          - forcetypeassert
         path: ^internal/aws/xray/
       - linters:
           - forcetypeassert

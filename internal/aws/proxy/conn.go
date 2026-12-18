@@ -157,12 +157,16 @@ func getRegionFromECSMetadata() (string, error) {
 			return "", fmt.Errorf("invalid json in read ECS metadata file content, path: %s, error: %w",
 				metadataFilePath, err)
 		}
-		taskArn, err := arn.Parse(dat["TaskARN"].(string))
+		taskARN, ok := dat["TaskARN"].(string)
+		if !ok {
+			return "", fmt.Errorf("TaskARN is missing or not a string in ECS metadata file, path: %s", metadataFilePath)
+		}
+		parsedARN, err := arn.Parse(taskARN)
 		if err != nil {
 			return "", err
 		}
 
-		return taskArn.Region, nil
+		return parsedARN.Region, nil
 	}
 	return "", errors.New("ECS metadata endpoint is inaccessible")
 }
