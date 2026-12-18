@@ -832,9 +832,6 @@ linters:
         path: ^pkg/pdatatest/
       - linters:
           - exhaustive
-        path: ^pkg/translator/jaeger/
-      - linters:
-          - exhaustive
         path: ^pkg/translator/loki/
       - linters:
           - exhaustive
