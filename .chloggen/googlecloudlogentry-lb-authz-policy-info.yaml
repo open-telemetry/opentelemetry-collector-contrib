@@ -7,7 +7,7 @@ change_type: bug_fix
 component: extension/google_cloud_logentry_encoding
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Read the authorization policy result of Application Load Balancer logs from `authzPolicyInfo` and write it to the `gcp.load_balancing.authz_policy_info.*` attributes. The parser read `authPolicyInfo`, which does not exist, so it never set the former `gcp.load_balancing.auth_policy_info.*` attributes.
+note: Read the authorization policy result of Application Load Balancer logs from `authzPolicyInfo` and write it to the `gcp.load_balancing.authz_policy_info.*` attributes.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54480]
