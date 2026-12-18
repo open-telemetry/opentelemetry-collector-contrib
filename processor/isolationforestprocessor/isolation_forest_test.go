@@ -71,6 +71,30 @@ func TestOnlineIsolationForestCreationWithAdaptive(t *testing.T) {
 	assert.Equal(t, 1000, forest.velocityTracker.maxSamples, "Velocity tracker should have max samples")
 }
 
+func TestAdaptiveStabilityCheckInterval(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		interval string
+		want     time.Duration
+	}{
+		{name: "valid", interval: "2m", want: 2 * time.Minute},
+		{name: "zero", interval: "0s", want: 5 * time.Minute},
+		{name: "empty", interval: "", want: 5 * time.Minute},
+		{name: "invalid", interval: "invalid", want: 5 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &AdaptiveWindowConfig{
+				Enabled:                true,
+				MinWindowSize:          50,
+				MaxWindowSize:          500,
+				StabilityCheckInterval: tc.interval,
+			}
+			forest := newOnlineIsolationForestWithAdaptive(5, 100, 6, cfg, 0.1, 10)
+			assert.Equal(t, tc.want, forest.stabilityChecker.checkInterval)
+		})
+	}
+}
+
 // Test adaptive forest creation with disabled config
 func TestOnlineIsolationForestCreationWithDisabledAdaptive(t *testing.T) {
 	adaptiveConfig := &AdaptiveWindowConfig{
