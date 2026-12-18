@@ -14,6 +14,14 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/exp/metrics/identity"
 )
 
+func TestHeapQueueRejectsInvalidItem(t *testing.T) {
+	var queue heapQueue
+	require.PanicsWithValue(t, "staleness: heap requires a non-nil *queueItem", func() {
+		queue.Push("invalid item")
+	})
+	require.Empty(t, queue)
+}
+
 func TestPriorityQueueImpl(t *testing.T) {
 	t.Parallel()
 

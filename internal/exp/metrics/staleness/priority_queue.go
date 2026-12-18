@@ -48,7 +48,10 @@ func (pq heapQueue) Swap(i, j int) {
 
 func (pq *heapQueue) Push(x any) {
 	n := len(*pq)
-	item := x.(*queueItem)
+	item, ok := x.(*queueItem)
+	if !ok || item == nil {
+		panic("staleness: heap requires a non-nil *queueItem")
+	}
 	item.index = n
 	*pq = append(*pq, item)
 }
@@ -101,7 +104,8 @@ func (pq *heapPriorityQueue) Peek() (identity.Stream, time.Time) {
 }
 
 func (pq *heapPriorityQueue) Pop() (identity.Stream, time.Time) {
-	val := heap.Pop(&pq.inner).(*queueItem)
+	val := pq.inner[0]
+	heap.Pop(&pq.inner)
 	delete(pq.itemLookup, val.key)
 	return val.key, val.prio
 }
