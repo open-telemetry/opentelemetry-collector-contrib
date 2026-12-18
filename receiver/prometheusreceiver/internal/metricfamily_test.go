@@ -991,6 +991,103 @@ func TestAddExponentialHistogramSeries_RejectMixedIntFloat(t *testing.T) {
 	})
 }
 
+func TestAddExponentialHistogramSeries_BucketLimit(t *testing.T) {
+	const metricName = "request_duration_seconds"
+	lbls := labels.FromMap(map[string]string{"a": "A"})
+	// Two populated buckets with gap empty buckets between them.
+	spans := func(gap int32) []histogram.Span {
+		return []histogram.Span{{Offset: 0, Length: 1}, {Offset: gap, Length: 1}}
+	}
+	const fits = maxExponentialHistogramBuckets - 2
+	// Far over the limit, but still cheap to convert if the limit is not applied.
+	const tooSparse = 1 << 20
+
+	tests := []struct {
+		name        string
+		h           *histogram.Histogram
+		fh          *histogram.FloatHistogram
+		wantBuckets int
+		wantErr     bool
+	}{
+		{
+			name:        "integer positive spans at the limit",
+			h:           &histogram.Histogram{Count: 2, Sum: 1, PositiveSpans: spans(fits), PositiveBuckets: []int64{1, 0}},
+			wantBuckets: maxExponentialHistogramBuckets,
+		},
+		{
+			name:        "float negative spans at the limit",
+			fh:          &histogram.FloatHistogram{Count: 2, Sum: 1, NegativeSpans: spans(fits), NegativeBuckets: []float64{1, 1}},
+			wantBuckets: maxExponentialHistogramBuckets,
+		},
+		{
+			name:        "negative offset after the first span adds no buckets",
+			h:           &histogram.Histogram{Count: 2, Sum: 1, PositiveSpans: spans(-tooSparse), PositiveBuckets: []int64{1, 0}},
+			wantBuckets: 2,
+		},
+		{
+			name:    "integer positive spans over the limit",
+			h:       &histogram.Histogram{Count: 2, Sum: 1, PositiveSpans: spans(fits + 1), PositiveBuckets: []int64{1, 0}},
+			wantErr: true,
+		},
+		{
+			name:    "integer negative spans over the limit",
+			h:       &histogram.Histogram{Count: 2, Sum: 1, NegativeSpans: spans(tooSparse), NegativeBuckets: []int64{1, 0}},
+			wantErr: true,
+		},
+		{
+			name:    "float positive spans over the limit",
+			fh:      &histogram.FloatHistogram{Count: 2, Sum: 1, PositiveSpans: spans(tooSparse), PositiveBuckets: []float64{1, 1}},
+			wantErr: true,
+		},
+		{
+			name:    "float negative spans over the limit",
+			fh:      &histogram.FloatHistogram{Count: 2, Sum: 1, NegativeSpans: spans(fits + 1), NegativeBuckets: []float64{1, 1}},
+			wantErr: true,
+		},
+		{
+			name: "both ranges together over the limit",
+			h: &histogram.Histogram{
+				Count:           3,
+				Sum:             1,
+				PositiveSpans:   spans(fits),
+				PositiveBuckets: []int64{1, 0},
+				NegativeSpans:   []histogram.Span{{Offset: 0, Length: 1}},
+				NegativeBuckets: []int64{1},
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mp := newMetricFamily(metricName, mc, zap.NewNop(), true, false)
+			sRef, _ := getSeriesRefWithoutScopeLabels(nil, lbls, mp.mtype)
+			err := mp.addExponentialHistogramSeries(sRef, metricName, lbls, 11, tt.h, tt.fh)
+
+			sl := pmetric.NewMetricSlice()
+			mp.appendMetric(sl, false)
+
+			if tt.wantErr {
+				require.ErrorContains(t, err, "more than the maximum of 16384")
+				require.Zero(t, sl.Len())
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, 1, sl.Len())
+			point := sl.At(0).ExponentialHistogram().DataPoints().At(0)
+			require.Equal(t, tt.wantBuckets, point.Positive().BucketCounts().Len()+point.Negative().BucketCounts().Len())
+		})
+	}
+}
+
+func TestExponentialHistogramBucketCount(t *testing.T) {
+	maxSpans := []histogram.Span{{Offset: math.MaxInt32, Length: math.MaxUint32}, {Offset: math.MaxInt32, Length: math.MaxUint32}}
+	want := int64(math.MaxInt32) + 2*int64(math.MaxUint32)
+	require.Equal(t, 2*want, exponentialHistogramBucketCount(&histogram.Histogram{PositiveSpans: maxSpans, NegativeSpans: maxSpans}, nil))
+	require.Equal(t, 2*want, exponentialHistogramBucketCount(nil, &histogram.FloatHistogram{PositiveSpans: maxSpans, NegativeSpans: maxSpans}))
+	require.Zero(t, exponentialHistogramBucketCount(nil, nil))
+}
+
 func TestMetricGroupData_toSummaryUnitTest(t *testing.T) {
 	type scrape struct {
 		at     int64

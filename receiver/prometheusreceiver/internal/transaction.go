@@ -63,7 +63,16 @@ type transaction struct {
 	obsrecv               *receiverhelper.ObsReport
 	// Used as buffer to calculate series ref hash.
 	bufBytes []byte
+	// histogramBucketBudget is what is left of maxExponentialHistogramBucketsPerScrape.
+	histogramBucketBudget int64
 }
+
+// maxExponentialHistogramBucketsPerScrape bounds the dense OTLP buckets all native histograms of
+// one scrape may expand into together. The per data point limit does not bound a scrape on its own,
+// because every data point of the scrape is held in memory until it is passed to the pipeline.
+// This is 32MiB of bucket counts, 256 times the per data point limit, and the same limit the
+// prometheusremotewrite receiver applies to one request.
+const maxExponentialHistogramBucketsPerScrape = 4 * 1024 * 1024
 
 var emptyScopeID scopeID
 
@@ -96,6 +105,8 @@ func newTransaction(
 		obsrecv:        obsrecv,
 		bufBytes:       make([]byte, 0, 1024),
 		nodeResources:  make(map[resourceKey]pcommon.Resource, 1),
+
+		histogramBucketBudget: maxExponentialHistogramBucketsPerScrape,
 	}
 }
 
@@ -318,7 +329,19 @@ func (t *transaction) addHistogramDatapoint(rKey resourceKey, ls labels.Labels, 
 	if schema == histogram.CustomBucketsSchema {
 		err = curMF.addNHCBSeries(seriesRef, metricName, ls, atMs, h, fh)
 	} else {
+		numBuckets := exponentialHistogramBucketCount(h, fh)
+		// A data point over the per data point limit is rejected by addExponentialHistogramSeries.
+		if numBuckets <= maxExponentialHistogramBuckets && numBuckets > t.histogramBucketBudget {
+			t.logger.Warn("dropping native histogram that exceeds the bucket limit for one scrape",
+				zap.String("metric_name", metricName), zap.Any("labels", ls),
+				zap.Int64("buckets", numBuckets), zap.Int64("remaining_buckets", t.histogramBucketBudget),
+				zap.Int64("max_buckets", maxExponentialHistogramBucketsPerScrape))
+			return 0, nil, 0
+		}
 		err = curMF.addExponentialHistogramSeries(seriesRef, metricName, ls, atMs, h, fh)
+		if err == nil {
+			t.histogramBucketBudget -= numBuckets
+		}
 	}
 	if err != nil {
 		t.logger.Warn("failed to add histogram datapoint", zap.Error(err), zap.String("metric_name", metricName), zap.Any("labels", ls))

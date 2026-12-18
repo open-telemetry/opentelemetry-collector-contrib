@@ -6,6 +6,7 @@ package internal
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -285,6 +286,107 @@ func testTransactionAppendHistogramNoLe(t *testing.T) {
 
 	assert.NoError(t, tr.Commit())
 	assert.Empty(t, sink.AllMetrics())
+}
+
+func TestTransactionAppendNativeHistogramBucketLimits(t *testing.T) {
+	newTestTransaction := func(t *testing.T) (*transaction, *consumertest.MetricsSink, *observer.ObservedLogs) {
+		sink := new(consumertest.MetricsSink)
+		receiverSettings := receivertest.NewNopSettings(receivertest.NopType)
+		core, observedLogs := observer.New(zap.InfoLevel)
+		receiverSettings.Logger = zap.New(core)
+		return newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receiverSettings, nopObsRecv(t), false, true), sink, observedLogs
+	}
+	seriesLabels := func(series string) labels.Labels {
+		return labels.FromStrings(
+			model.InstanceLabel, "0.0.0.0:8855",
+			model.JobLabel, "test",
+			model.MetricNameLabel, "hist_test",
+			"series", series,
+		)
+	}
+	// Two populated buckets with gap empty buckets between them.
+	sparseHistogram := func(gap int32) *histogram.Histogram {
+		return &histogram.Histogram{
+			Count:           2,
+			Sum:             1,
+			PositiveSpans:   []histogram.Span{{Offset: 0, Length: 1}, {Offset: gap, Length: 1}},
+			PositiveBuckets: []int64{1, 0},
+		}
+	}
+	exportedSeries := func(t *testing.T, sink *consumertest.MetricsSink) []string {
+		mds := sink.AllMetrics()
+		require.Len(t, mds, 1)
+		var series []string
+		dps := mds[0].ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).ExponentialHistogram().DataPoints()
+		for i := 0; i < dps.Len(); i++ {
+			v, ok := dps.At(i).Attributes().Get("series")
+			require.True(t, ok)
+			series = append(series, v.Str())
+		}
+		return series
+	}
+
+	t.Run("data point over the limit is dropped", func(t *testing.T) {
+		tr, sink, observedLogs := newTestTransaction(t)
+
+		_, err := tr.Append(0, seriesLabels("sparse"), 0, 1917, 0, sparseHistogram(1<<20), nil, storage.AOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, 1, observedLogs.FilterMessage("failed to add histogram datapoint").Len())
+
+		_, err = tr.Append(0, seriesLabels("ordinary"), 0, 1917, 0, tsdbutil.GenerateTestHistogram(1), nil, storage.AOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, 1, observedLogs.Len())
+
+		require.NoError(t, tr.Commit())
+		assert.Equal(t, []string{"ordinary"}, exportedSeries(t, sink))
+	})
+
+	t.Run("data points over the limit for one scrape are dropped", func(t *testing.T) {
+		tr, sink, observedLogs := newTestTransaction(t)
+
+		const fitting = maxExponentialHistogramBucketsPerScrape / maxExponentialHistogramBuckets
+		want := make([]string, 0, fitting)
+		for i := range fitting {
+			series := strconv.Itoa(i)
+			want = append(want, series)
+			_, err := tr.Append(0, seriesLabels(series), 0, 1917, 0, sparseHistogram(maxExponentialHistogramBuckets-2), nil, storage.AOptions{})
+			require.NoError(t, err)
+		}
+		assert.Zero(t, observedLogs.Len())
+
+		for _, series := range []string{"over", "small"} {
+			h := sparseHistogram(maxExponentialHistogramBuckets - 2)
+			if series == "small" {
+				h = tsdbutil.GenerateTestHistogram(1)
+			}
+			_, err := tr.Append(0, seriesLabels(series), 0, 1917, 0, h, nil, storage.AOptions{})
+			require.NoError(t, err)
+		}
+		assert.Equal(t, 2, observedLogs.FilterMessage("dropping native histogram that exceeds the bucket limit for one scrape").Len())
+		assert.Equal(t, 2, observedLogs.Len())
+
+		require.NoError(t, tr.Commit())
+		assert.ElementsMatch(t, want, exportedSeries(t, sink))
+	})
+
+	t.Run("data point over its own limit is not counted against the scrape", func(t *testing.T) {
+		tr, sink, observedLogs := newTestTransaction(t)
+		tr.histogramBucketBudget = maxExponentialHistogramBuckets
+
+		_, err := tr.Append(0, seriesLabels("sparse"), 0, 1917, 0, sparseHistogram(1<<20), nil, storage.AOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, 1, observedLogs.FilterMessage("failed to add histogram datapoint").Len())
+
+		_, err = tr.Append(0, seriesLabels("fits"), 0, 1917, 0, sparseHistogram(maxExponentialHistogramBuckets-2), nil, storage.AOptions{})
+		require.NoError(t, err)
+		_, err = tr.Append(0, seriesLabels("over"), 0, 1917, 0, tsdbutil.GenerateTestHistogram(1), nil, storage.AOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, 1, observedLogs.FilterMessage("dropping native histogram that exceeds the bucket limit for one scrape").Len())
+		assert.Equal(t, 2, observedLogs.Len())
+
+		require.NoError(t, tr.Commit())
+		assert.Equal(t, []string{"fits"}, exportedSeries(t, sink))
+	})
 }
 
 func TestTransactionAppendSummaryNoQuantile(t *testing.T) {
