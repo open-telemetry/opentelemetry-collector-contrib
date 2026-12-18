@@ -57,7 +57,7 @@ type TopProcedureCollection struct {
 
 // ClusterDiscovery configures discovery of Always On availability group replicas from
 // one seed (a listener or any replica). Each discovered replica is monitored over its
-// own direct connection. Experimental.
+// own direct connection.
 type ClusterDiscovery struct {
 	// Enabled turns on replica discovery. The configured server becomes the seed.
 	Enabled bool `mapstructure:"enabled"`

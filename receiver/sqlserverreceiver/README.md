@@ -267,7 +267,7 @@ Top query collection enabled:
           max_rows_per_query: 1450
 ```
 
-### Always On availability group discovery (experimental)
+### Always On availability group discovery
 
 With `cluster_discovery` enabled, `server` is used as a seed: a listener or any replica of an
 availability group. The receiver reads the replicas of every availability group the seed belongs

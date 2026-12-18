@@ -2,7 +2,7 @@ $defs:
   cluster_discovery:
     description: ClusterDiscovery configures discovery of Always On availability group
       replicas from one seed (a listener or any replica). Each discovered replica
-      is monitored over its own direct connection. Experimental.
+      is monitored over its own direct connection.
     type: object
     properties:
       address_overrides:
