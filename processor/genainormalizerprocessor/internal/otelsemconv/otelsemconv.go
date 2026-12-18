@@ -10,7 +10,8 @@
 //
 // Adding a new attribute: prefer typed(conventions.GenAIFooBar) — the typed
 // constructor's argument type drives Coerce, which is what enforces spec
-// types at write time. For keys whose spec type is "any" (e.g.
+// types at write time. Use typedVariadic for variadic constructors.
+// For keys whose spec type is "any" (e.g.
 // gen_ai.input.messages, gen_ai.operation.name) the semconv library exposes
 // only a *Key constant; convert it with string(conventions.GenAIFooBarKey).
 // Values for these keys pass through Coerce verbatim, with no type
@@ -27,7 +28,7 @@ import (
 // SchemaURL is the OTel semconv schema URL for the targeted version.
 const SchemaURL = conventions.SchemaURL
 
-// targetTypes maps each gen_ai.* key registered via typed() to the Go type
+// targetTypes maps each gen_ai.* key registered via typed or typedVariadic to the Go type
 // the corresponding semconv constructor accepts. Variadic constructors (e.g.
 // ...string) yield a slice type. Keys whose spec type is "any" are not
 // registered (their declarations use string(...) directly); Coerce treats
@@ -41,23 +42,16 @@ var targetTypes = map[string]reflect.Type{}
 //
 // Both the key string and the type registration come from the same ctor
 // symbol — there's no separate *Key constant to drift.
-func typed(ctor any) string {
-	t := reflect.TypeOf(ctor)
-	if t.Kind() != reflect.Func || t.NumIn() != 1 || t.NumOut() != 1 {
-		panic("otelsemconv: typed expects a 1-arg, 1-return semconv constructor")
-	}
-	in := t.In(0)
-	var out []reflect.Value
-	if t.IsVariadic() {
-		// Variadic ...T: param type already arrives as []T. CallSlice passes
-		// the slice as the variadic arg.
-		out = reflect.ValueOf(ctor).CallSlice([]reflect.Value{reflect.MakeSlice(in, 0, 0)})
-	} else {
-		out = reflect.ValueOf(ctor).Call([]reflect.Value{reflect.Zero(in)})
-	}
-	kv := out[0].Interface().(attribute.KeyValue)
-	name := string(kv.Key)
-	targetTypes[name] = in
+func typed[T any](ctor func(T) attribute.KeyValue) string {
+	var zero T
+	name := string(ctor(zero).Key)
+	targetTypes[name] = reflect.TypeFor[T]()
+	return name
+}
+
+func typedVariadic[T any](ctor func(...T) attribute.KeyValue) string {
+	name := string(ctor().Key)
+	targetTypes[name] = reflect.TypeFor[[]T]()
 	return name
 }
 
@@ -70,7 +64,7 @@ func enumValue(kv attribute.KeyValue) string {
 }
 
 // GenAI attribute keys, grouped by subnamespace. Adding a new attribute is
-// one line: typed(conventions.GenAIFoo) for keys with a typed constructor,
+// one line using typed or typedVariadic for keys with a typed constructor,
 // or string(conventions.GenAIFooKey) for keys whose spec type is "any".
 //
 //nolint:gochecknoglobals // canonical key registry
@@ -101,13 +95,13 @@ var (
 	GenAIRequestMaxTokens        = typed(conventions.GenAIRequestMaxTokens)
 	GenAIRequestModel            = typed(conventions.GenAIRequestModel)
 	GenAIRequestPresencePenalty  = typed(conventions.GenAIRequestPresencePenalty)
-	GenAIRequestStopSequences    = typed(conventions.GenAIRequestStopSequences)
+	GenAIRequestStopSequences    = typedVariadic(conventions.GenAIRequestStopSequences)
 	GenAIRequestTemperature      = typed(conventions.GenAIRequestTemperature)
 	GenAIRequestTopK             = typed(conventions.GenAIRequestTopK)
 	GenAIRequestTopP             = typed(conventions.GenAIRequestTopP)
 
 	// gen_ai.response.*
-	GenAIResponseFinishReasons = typed(conventions.GenAIResponseFinishReasons)
+	GenAIResponseFinishReasons = typedVariadic(conventions.GenAIResponseFinishReasons)
 	GenAIResponseModel         = typed(conventions.GenAIResponseModel)
 
 	// gen_ai.tool.*

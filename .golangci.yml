@@ -984,9 +984,6 @@ linters:
         path: ^processor/deltatocumulativeprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/genainormalizerprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/groupbytraceprocessor/
       - linters:
           - forcetypeassert
