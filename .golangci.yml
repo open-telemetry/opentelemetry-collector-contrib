@@ -256,9 +256,6 @@ linters:
         path: ^exporter/splunkhecexporter/
       - linters:
           - errcheck
-        path: ^exporter/tinybirdexporter/
-      - linters:
-          - errcheck
         path: ^extension/ackextension/
       - linters:
           - errcheck
@@ -523,10 +520,6 @@ linters:
       - linters:
           - forbidigo
         path: ^exporter/splunkhecexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^exporter/tinybirdexporter/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -805,9 +798,6 @@ linters:
       - linters:
           - exhaustive
         path: ^exporter/sumologicexporter/
-      - linters:
-          - exhaustive
-        path: ^exporter/tinybirdexporter/
       - linters:
           - exhaustive
         path: ^internal/coreinternal/
