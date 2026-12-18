@@ -859,9 +859,6 @@ linters:
         path: ^processor/isolationforestprocessor/
       - linters:
           - exhaustive
-        path: ^processor/metricsgenerationprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/metricstarttimeprocessor/
       - linters:
           - exhaustive
