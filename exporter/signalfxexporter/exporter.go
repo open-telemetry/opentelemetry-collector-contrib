@@ -336,11 +336,6 @@ var deprecatedMetrics = []struct {
 	replacement string
 }{
 	{"container_cpu_utilization", `"container.cpu.usage"`},
-	{"memory.total", `"system.memory.limit" (disabled by default in the hostmetrics receiver)`},
-	{"process.cpu_time_seconds", `"process.cpu.time" summed across the "user" and "system" states`},
-	{"system.disk.operations.total", `"system.disk.operations" summed across "device"`},
-	{"system.network.io.total", `"system.network.io" summed across "device"`},
-	{"system.network.packets.total", `"system.network.packets" (excluded by default) summed across "device"`},
 }
 
 // Log deprecation warning for any "include_metrics" entry that's deprecated on collector startup
