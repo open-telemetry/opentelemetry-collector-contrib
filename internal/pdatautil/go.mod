@@ -7,7 +7,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/pdata v0.0.0-20261217215202-eff20899636c
-	go.opentelemetry.io/collector/pdata/xpdata v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/pdata/xpdata v0.0.0-20261217215202-eff20899636c
 )
 
 require (

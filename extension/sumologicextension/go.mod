@@ -8,7 +8,7 @@ require (
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v0.0.0-20261217215202-eff20899636c
-	go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/component/componenttest v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/config/confighttp v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/config/configopaque v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/confmap v0.0.0-20261217215202-eff20899636c
@@ -59,9 +59,9 @@ require (
 	go.opentelemetry.io/collector/config/confignet v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/config/configoptional v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/config/configtls v0.0.0-20261217215202-eff20899636c // indirect
-	go.opentelemetry.io/collector/extension/extensionmiddleware v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/extension/extensionmiddleware v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/featuregate v0.0.0-20261217215202-eff20899636c // indirect
-	go.opentelemetry.io/collector/internal/componentalias v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/internal/componentalias v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/pdata v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect

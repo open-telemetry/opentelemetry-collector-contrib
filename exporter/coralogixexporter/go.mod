@@ -6,7 +6,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v0.0.0-20261217215202-eff20899636c
-	go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/component/componenttest v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/config/configcompression v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/config/configgrpc v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/config/confighttp v0.0.0-20261217215202-eff20899636c
@@ -16,15 +16,15 @@ require (
 	go.opentelemetry.io/collector/config/configtls v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/confmap v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/consumer v0.0.0-20261217215202-eff20899636c
-	go.opentelemetry.io/collector/consumer/consumererror v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/consumer/consumererror v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/exporter v0.0.0-20261217215202-eff20899636c
-	go.opentelemetry.io/collector/exporter/exporterhelper v0.167.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/exporter/exporterhelper/xexporterhelper v0.167.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/exporter/exportertest v0.167.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/exporter/xexporter v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/exporter/exporterhelper v0.0.0-20261217215202-eff20899636c
+	go.opentelemetry.io/collector/exporter/exporterhelper/xexporterhelper v0.0.0-20261217215202-eff20899636c
+	go.opentelemetry.io/collector/exporter/exportertest v0.0.0-20261217215202-eff20899636c
+	go.opentelemetry.io/collector/exporter/xexporter v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/featuregate v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/pdata v0.0.0-20261217215202-eff20899636c
-	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/pdata/pprofile v0.0.0-20261217215202-eff20899636c
 	go.uber.org/goleak v1.3.0
 	go.uber.org/zap v1.28.0
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc
@@ -65,22 +65,22 @@ require (
 	go.opentelemetry.io/collector/config/configauth v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/config/configmiddleware v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/config/confignet v0.0.0-20261217215202-eff20899636c // indirect
-	go.opentelemetry.io/collector/config/configstorage v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/consumer/consumererror/xconsumererror v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/consumer/consumertest v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/consumer/xconsumer v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/config/configstorage v0.0.0-20261217215202-eff20899636c // indirect
+	go.opentelemetry.io/collector/consumer/consumererror/xconsumererror v0.0.0-20261217215202-eff20899636c // indirect
+	go.opentelemetry.io/collector/consumer/consumertest v0.0.0-20261217215202-eff20899636c // indirect
+	go.opentelemetry.io/collector/consumer/xconsumer v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/extension v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/extension/extensionauth v0.0.0-20261217215202-eff20899636c // indirect
-	go.opentelemetry.io/collector/extension/extensionmiddleware v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/extension/xextension v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/internal/componentalias v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/internal/telemetry v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/pdata/xpdata v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/extension/extensionmiddleware v0.0.0-20261217215202-eff20899636c // indirect
+	go.opentelemetry.io/collector/extension/xextension v0.0.0-20261217215202-eff20899636c // indirect
+	go.opentelemetry.io/collector/internal/componentalias v0.0.0-20261217215202-eff20899636c // indirect
+	go.opentelemetry.io/collector/internal/telemetry v0.0.0-20261217215202-eff20899636c // indirect
+	go.opentelemetry.io/collector/pdata/xpdata v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/pipeline v0.0.0-20261217215202-eff20899636c // indirect
-	go.opentelemetry.io/collector/pipeline/xpipeline v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/pipeline/xpipeline v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/receiver v0.0.0-20261217215202-eff20899636c // indirect
-	go.opentelemetry.io/collector/receiver/receivertest v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
-	go.opentelemetry.io/collector/receiver/xreceiver v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/receiver/receivertest v0.0.0-20261217215202-eff20899636c // indirect
+	go.opentelemetry.io/collector/receiver/xreceiver v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect

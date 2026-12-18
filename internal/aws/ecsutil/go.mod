@@ -6,7 +6,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v0.0.0-20261217215202-eff20899636c
-	go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/component/componenttest v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/collector/config/confighttp v0.0.0-20261217215202-eff20899636c
 	go.uber.org/goleak v1.3.0
 	go.uber.org/zap v1.28.0
@@ -49,7 +49,7 @@ require (
 	go.opentelemetry.io/collector/config/configtls v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/confmap v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/extension/extensionauth v0.0.0-20261217215202-eff20899636c // indirect
-	go.opentelemetry.io/collector/extension/extensionmiddleware v0.167.1-0.20261210221126-e13c5f55ef80 // indirect
+	go.opentelemetry.io/collector/extension/extensionmiddleware v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/featuregate v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/collector/pdata v0.0.0-20261217215202-eff20899636c // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect

@@ -9,7 +9,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/zeebo/xxh3 v1.2.0
 	go.opentelemetry.io/collector/pdata v0.0.0-20261217215202-eff20899636c
-	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/pdata/pprofile v0.0.0-20261217215202-eff20899636c
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/proto/slim/otlp v1.12.0
 	go.opentelemetry.io/proto/slim/otlp/profiles/v1development v0.5.0
