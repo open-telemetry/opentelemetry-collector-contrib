@@ -73,7 +73,8 @@ func TestDatabaseFilterAllows(t *testing.T) {
 }
 
 func TestDatabaseFilterApply(t *testing.T) {
-	const query = "SELECT * FROM t AS st{database_filter WHERE DB_NAME(st.dbid)};\nSELECT * FROM u WHERE x = 1{database_filter AND [name]};"
+	const query = "SELECT * FROM t AS st{database_filter WHERE DB_NAME(st.dbid)};\nSELECT * FROM u WHERE x = 1{database_filter AND [name]};\n" +
+		"SELECT * FROM v{database_id_filter WHERE v.database_id};"
 	tests := []struct {
 		name     string
 		filter   databaseFilter
@@ -82,27 +83,31 @@ func TestDatabaseFilterApply(t *testing.T) {
 	}{
 		{
 			name:     "no filter removes the placeholders",
-			expected: "SELECT * FROM t AS st;\nSELECT * FROM u WHERE x = 1;",
+			expected: "SELECT * FROM t AS st;\nSELECT * FROM u WHERE x = 1;\nSELECT * FROM v;",
 		},
 		{
 			name:   "include only",
 			filter: newDatabaseFilter(&Config{Databases: []string{"Sales", "hr"}}),
 			expected: "SELECT * FROM t AS st WHERE LOWER(ISNULL(DB_NAME(st.dbid), N'')) IN (@includeDatabase0, @includeDatabase1);\n" +
-				"SELECT * FROM u WHERE x = 1 AND LOWER(ISNULL([name], N'')) IN (@includeDatabase0, @includeDatabase1);",
+				"SELECT * FROM u WHERE x = 1 AND LOWER(ISNULL([name], N'')) IN (@includeDatabase0, @includeDatabase1);\n" +
+				"SELECT * FROM v WHERE v.database_id IN (SELECT database_id FROM sys.databases WHERE LOWER(DB_NAME(database_id)) IN (@includeDatabase0, @includeDatabase1));",
 			args: []any{sql.Named("includeDatabase0", "sales"), sql.Named("includeDatabase1", "hr")},
 		},
 		{
 			name:   "exclude only",
 			filter: newDatabaseFilter(&Config{ExcludeDatabases: []string{"rdsadmin"}}),
 			expected: "SELECT * FROM t AS st WHERE LOWER(ISNULL(DB_NAME(st.dbid), N'')) NOT IN (@excludeDatabase0);\n" +
-				"SELECT * FROM u WHERE x = 1 AND LOWER(ISNULL([name], N'')) NOT IN (@excludeDatabase0);",
+				"SELECT * FROM u WHERE x = 1 AND LOWER(ISNULL([name], N'')) NOT IN (@excludeDatabase0);\n" +
+				"SELECT * FROM v WHERE (v.database_id IS NULL OR v.database_id NOT IN (SELECT database_id FROM sys.databases WHERE LOWER(DB_NAME(database_id)) IN (@excludeDatabase0)));",
 			args: []any{sql.Named("excludeDatabase0", "rdsadmin")},
 		},
 		{
 			name:   "include and exclude",
 			filter: newDatabaseFilter(&Config{Databases: []string{"sales"}, ExcludeDatabases: []string{"it's"}}),
 			expected: "SELECT * FROM t AS st WHERE LOWER(ISNULL(DB_NAME(st.dbid), N'')) IN (@includeDatabase0) AND LOWER(ISNULL(DB_NAME(st.dbid), N'')) NOT IN (@excludeDatabase0);\n" +
-				"SELECT * FROM u WHERE x = 1 AND LOWER(ISNULL([name], N'')) IN (@includeDatabase0) AND LOWER(ISNULL([name], N'')) NOT IN (@excludeDatabase0);",
+				"SELECT * FROM u WHERE x = 1 AND LOWER(ISNULL([name], N'')) IN (@includeDatabase0) AND LOWER(ISNULL([name], N'')) NOT IN (@excludeDatabase0);\n" +
+				"SELECT * FROM v WHERE v.database_id IN (SELECT database_id FROM sys.databases WHERE LOWER(DB_NAME(database_id)) IN (@includeDatabase0)) AND " +
+				"(v.database_id IS NULL OR v.database_id NOT IN (SELECT database_id FROM sys.databases WHERE LOWER(DB_NAME(database_id)) IN (@excludeDatabase0)));",
 			args: []any{sql.Named("includeDatabase0", "sales"), sql.Named("excludeDatabase0", "it's")},
 		},
 	}
@@ -128,7 +133,7 @@ func TestDatabaseFilteredQueries(t *testing.T) {
 		{
 			name:      "top query",
 			query:     getSQLServerQueryTextAndPlanQuery(),
-			condition: "AS st1 WHERE LOWER(ISNULL(DB_NAME(st1.dbid), N'')) NOT IN (@excludeDatabase0)\n",
+			condition: "AS st1 WHERE (st1.dbid IS NULL OR st1.dbid NOT IN (SELECT database_id FROM sys.databases WHERE LOWER(DB_NAME(database_id)) IN (@excludeDatabase0)))\n",
 		},
 		{
 			name:      "query sample",

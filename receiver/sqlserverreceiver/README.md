@@ -165,7 +165,7 @@ sql_server:
   exclude_databases: [rdsadmin]
 ```
 
-Names match case-insensitively. The filter applies to:
+Names match case-insensitively. The two lists can hold at most 2000 names together. The filter applies to:
 - the `db.server.top_query`, `db.server.query_plan`, `db.server.query_sample` and `db.server.top_procedure`
   events. It is applied in the query, so `max_query_sample_count`, `max_rows_per_query` and
   `max_procedure_sample_count` count only rows of the allowed databases. A query whose database SQL Server

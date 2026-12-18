@@ -16,11 +16,12 @@ const (
 	excludeDatabaseParam = "excludeDatabase"
 )
 
-// databaseFilterPlaceholder matches the {database_filter <keyword> <expression>}
-// placeholder a query template puts where the database filter belongs: keyword
-// joins the filter condition to the query, and expression gives the database
-// name of a row.
-var databaseFilterPlaceholder = regexp.MustCompile(`\{database_filter (WHERE|AND) ([^}]+)\}`)
+// databaseFilterPlaceholder matches the placeholder a query template puts where
+// the database filter belongs: {database_filter <keyword> <expression>}, where
+// expression gives the database name of a row, or {database_id_filter <keyword>
+// <expression>}, where expression gives the database ID of a row. Keyword joins
+// the filter condition to the query.
+var databaseFilterPlaceholder = regexp.MustCompile(`\{database_(id_)?filter (WHERE|AND) ([^}]+)\}`)
 
 // databaseFilter decides which databases are reported on, from the databases and
 // exclude_databases settings. Names match case-insensitively, as they do under
@@ -61,15 +62,18 @@ func (f databaseFilter) allows(database string) bool {
 func (f databaseFilter) apply(query string) string {
 	return databaseFilterPlaceholder.ReplaceAllStringFunc(query, func(placeholder string) string {
 		match := databaseFilterPlaceholder.FindStringSubmatch(placeholder)
-		condition := f.condition(match[2])
+		condition := f.nameCondition(match[3])
+		if match[1] != "" {
+			condition = f.idCondition(match[3])
+		}
 		if condition == "" {
 			return ""
 		}
-		return " " + match[1] + " " + condition
+		return " " + match[2] + " " + condition
 	})
 }
 
-func (f databaseFilter) condition(expression string) string {
+func (f databaseFilter) nameCondition(expression string) string {
 	// A row whose database cannot be resolved has a NULL name, which NOT IN would
 	// drop as well, so it is compared as an empty name: kept by exclude_databases,
 	// dropped by databases.
@@ -82,6 +86,27 @@ func (f databaseFilter) condition(expression string) string {
 		conditions = append(conditions, name+" NOT IN ("+parameterList(excludeDatabaseParam, len(f.exclude))+")")
 	}
 	return strings.Join(conditions, " AND ")
+}
+
+// idCondition resolves the names to database IDs once, from sys.databases, so a
+// query over many rows compares IDs instead of resolving the database name of
+// every row and comparing it with each name. A row whose database ID is NULL or
+// names no database has no name: kept by exclude_databases, dropped by databases.
+func (f databaseFilter) idCondition(expression string) string {
+	var conditions []string
+	if len(f.include) > 0 {
+		conditions = append(conditions, expression+" IN ("+databaseIDs(includeDatabaseParam, len(f.include))+")")
+	}
+	if len(f.exclude) > 0 {
+		conditions = append(conditions, "("+expression+" IS NULL OR "+expression+" NOT IN ("+databaseIDs(excludeDatabaseParam, len(f.exclude))+"))")
+	}
+	return strings.Join(conditions, " AND ")
+}
+
+// databaseIDs selects the IDs of the databases whose lowercased name is bound to
+// one of count parameters named after prefix.
+func databaseIDs(prefix string, count int) string {
+	return "SELECT database_id FROM sys.databases WHERE LOWER(DB_NAME(database_id)) IN (" + parameterList(prefix, count) + ")"
 }
 
 func parameterList(prefix string, count int) string {
