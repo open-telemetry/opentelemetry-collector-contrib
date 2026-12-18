@@ -66,7 +66,7 @@ type state struct {
 
 // HealthCheck provides an HTTP endpoint that returns the health status of the service
 type HealthCheck struct {
-	state     atomic.Value // stores state struct
+	state     atomic.Pointer[state]
 	logger    *zap.Logger
 	responses map[Status]healthCheckResponse
 }
@@ -86,7 +86,7 @@ func New() *HealthCheck {
 			},
 		},
 	}
-	hc.state.Store(state{status: Unavailable})
+	hc.state.Store(&state{status: Unavailable})
 	return hc
 }
 
@@ -127,7 +127,7 @@ func (hc *HealthCheck) Set(status Status) {
 			newState.upSince = time.Now()
 		}
 	}
-	hc.state.Store(newState)
+	hc.state.Store(&newState)
 	hc.logger.Info("Health Check state change", zap.Stringer("status", status))
 }
 
@@ -137,7 +137,7 @@ func (hc *HealthCheck) Get() Status {
 }
 
 func (hc *HealthCheck) getState() state {
-	return hc.state.Load().(state)
+	return *hc.state.Load()
 }
 
 // Ready is a shortcut for Set(Ready) (kept for backwards compatibility)
