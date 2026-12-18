@@ -853,9 +853,6 @@ linters:
         path: ^processor/genainormalizerprocessor/
       - linters:
           - exhaustive
-        path: ^processor/isolationforestprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/metricsgenerationprocessor/
       - linters:
           - exhaustive
