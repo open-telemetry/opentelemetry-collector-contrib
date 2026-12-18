@@ -823,9 +823,6 @@ linters:
         path: ^internal/exp/metrics/
       - linters:
           - exhaustive
-        path: ^internal/filter/
-      - linters:
-          - exhaustive
         path: ^pkg/ottl/
       - linters:
           - exhaustive
@@ -1021,9 +1018,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^internal/exp/metrics/
-      - linters:
-          - forcetypeassert
-        path: ^internal/filter/
       - linters:
           - forcetypeassert
         path: ^internal/healthcheck/
