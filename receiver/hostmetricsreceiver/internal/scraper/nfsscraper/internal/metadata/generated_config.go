@@ -516,20 +516,10 @@ func (ms *NfsServerRepcacheRequestsMetricConfig) Validate() error {
 	return nil
 }
 
-// NfsServerRPCCountMetricAttributeKey specifies the key of an attribute for the nfs.server.rpc.count metric.
-type NfsServerRPCCountMetricAttributeKey string
-
-const (
-	NfsServerRPCCountMetricAttributeKeyErrorType NfsServerRPCCountMetricAttributeKey = "error.type"
-)
-
 // NfsServerRPCCountMetricConfig provides config for the nfs.server.rpc.count metric.
 type NfsServerRPCCountMetricConfig struct {
 	Enabled          bool `mapstructure:"enabled"`
 	enabledSetByUser bool
-
-	AggregationStrategy string                                `mapstructure:"aggregation_strategy"`
-	EnabledAttributes   []NfsServerRPCCountMetricAttributeKey `mapstructure:"attributes"`
 }
 
 func (ms *NfsServerRPCCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
@@ -543,24 +533,6 @@ func (ms *NfsServerRPCCountMetricConfig) Unmarshal(parser *confmap.Conf) error {
 	}
 
 	ms.enabledSetByUser = parser.IsSet("enabled")
-	return nil
-}
-
-func (ms *NfsServerRPCCountMetricConfig) Validate() error {
-	for _, val := range ms.EnabledAttributes {
-		switch val {
-		case NfsServerRPCCountMetricAttributeKeyErrorType:
-		default:
-			return fmt.Errorf("metric nfs.server.rpc.count doesn't have an attribute %v, valid attributes: [error.type]", val)
-		}
-	}
-
-	switch ms.AggregationStrategy {
-	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
-	default:
-		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
-	}
-
 	return nil
 }
 
@@ -665,9 +637,7 @@ func DefaultMetricsConfig() MetricsConfig {
 			EnabledAttributes:   []NfsServerRepcacheRequestsMetricAttributeKey{NfsServerRepcacheRequestsMetricAttributeKeyNfsServerRepcacheStatus},
 		},
 		NfsServerRPCCount: NfsServerRPCCountMetricConfig{
-			Enabled:             true,
-			AggregationStrategy: AggregationStrategySum,
-			EnabledAttributes:   []NfsServerRPCCountMetricAttributeKey{NfsServerRPCCountMetricAttributeKeyErrorType},
+			Enabled: true,
 		},
 		NfsServerThreadCount: NfsServerThreadCountMetricConfig{
 			Enabled: true,
