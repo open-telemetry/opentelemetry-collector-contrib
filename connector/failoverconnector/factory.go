@@ -6,6 +6,7 @@ package failoverconnector // import "github.com/open-telemetry/opentelemetry-col
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -35,6 +36,13 @@ func createDefaultConfig() component.Config {
 	}
 }
 
+func unexpectedConnectorType(ctx context.Context, conn component.Component) error {
+	if conn == nil {
+		return errors.New("expected a failover connector, got nil")
+	}
+	return errors.Join(fmt.Errorf("unexpected failover connector type %T", conn), conn.Shutdown(ctx))
+}
+
 func createTracesToTraces(
 	ctx context.Context,
 	set connector.Settings,
@@ -58,6 +66,11 @@ func createTracesToTraces(
 		return t, nil
 	}
 
+	core, ok := t.(*tracesFailover)
+	if !ok {
+		return nil, unexpectedConnectorType(ctx, t)
+	}
+
 	// If queue is enabled, wrap with exporterhelper.
 	// Explicitly disable exporterhelper's default 5s timeout: this wrapper exists only to provide
 	// the sending_queue, and any context deadline it imposes would silently cap downstream
@@ -73,7 +86,7 @@ func createTracesToTraces(
 	}
 
 	// Return testable wrapper that exposes internal failover router
-	return newWrappedTracesConnector(wrapped, t), nil
+	return newWrappedTracesConnector(wrapped, core), nil
 }
 
 func createMetricsToMetrics(
@@ -99,6 +112,11 @@ func createMetricsToMetrics(
 		return t, nil
 	}
 
+	core, ok := t.(*metricsFailover)
+	if !ok {
+		return nil, unexpectedConnectorType(ctx, t)
+	}
+
 	// If queue is enabled, wrap with exporterhelper. See WithTimeout note in createTracesToTraces.
 	wrapped, err := exporterhelper.NewMetrics(ctx, expSettings, cfg,
 		t.ConsumeMetrics,
@@ -111,7 +129,7 @@ func createMetricsToMetrics(
 	}
 
 	// Return testable wrapper that exposes internal failover router
-	return newWrappedMetricsConnector(wrapped, t), nil
+	return newWrappedMetricsConnector(wrapped, core), nil
 }
 
 func createLogsToLogs(
@@ -137,6 +155,11 @@ func createLogsToLogs(
 		return t, nil
 	}
 
+	core, ok := t.(*logsFailover)
+	if !ok {
+		return nil, unexpectedConnectorType(ctx, t)
+	}
+
 	// If queue is enabled, wrap with exporterhelper. See WithTimeout note in createTracesToTraces.
 	wrapped, err := exporterhelper.NewLogs(ctx, expSettings, cfg,
 		t.ConsumeLogs,
@@ -149,5 +172,5 @@ func createLogsToLogs(
 	}
 
 	// Return testable wrapper that exposes internal failover router
-	return newWrappedLogsConnector(wrapped, t), nil
+	return newWrappedLogsConnector(wrapped, core), nil
 }
