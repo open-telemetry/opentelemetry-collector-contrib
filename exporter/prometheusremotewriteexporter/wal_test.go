@@ -1164,20 +1164,37 @@ func TestWAL_PersistAfterReopenFails(t *testing.T) {
 	reqL := []*prompb.WriteRequest{{Timeseries: []prompb.TimeSeries{{Labels: []prompb.Label{{Name: "a", Value: "b"}}}}}}
 	require.NoError(t, pwal.persistToWAL(t.Context(), reqL))
 
-	// A half-written entry at the end of the segment, as after a full disk.
-	segment := filepath.Join(dir, "prom_remotewrite", "00000000000000000001")
-	f, err := os.OpenFile(segment, os.O_APPEND|os.O_WRONLY, 0)
-	require.NoError(t, err)
-	_, err = f.Write([]byte{0xff, 0xff, 0xff})
-	require.NoError(t, err)
-	require.NoError(t, f.Close())
-
-	// The reader reopens the WAL after a failed export. The reopen fails and leaves the WAL nil.
+	// The reader reopens the WAL after a failed export. Make the reopen fail by pointing
+	// the directory at a regular file, so wal.Open fails before it opens any segment.
+	notADir := filepath.Join(dir, "not-a-dir")
+	require.NoError(t, os.WriteFile(notADir, nil, 0o600))
+	pwal.walConfig.Directory = notADir
 	require.Error(t, pwal.retrieveWALIndices())
 
 	err = pwal.persistToWAL(t.Context(), reqL)
 	require.ErrorIs(t, err, errNilWAL)
 	assert.Equal(t, uint64(1), pwal.wWALIndex.Load())
+}
+
+func TestWAL_StopDuringPersist(t *testing.T) {
+	pwal, err := newWAL(&WALConfig{Directory: t.TempDir()}, exportertest.NewNopSettings(metadata.Type), doNothingExportSink)
+	require.NoError(t, err)
+	require.NoError(t, pwal.retrieveWALIndices())
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			err := pwal.persistToWAL(t.Context(), []*prompb.WriteRequest{{}})
+			if errors.Is(err, errNilWAL) {
+				return
+			}
+			if !assert.NoError(t, err) {
+				return
+			}
+		}
+	})
+	require.NoError(t, pwal.stop())
+	wg.Wait()
 }
 
 func TestShutdownWaitsForInFlightPushBeforeClosingWAL(t *testing.T) {
