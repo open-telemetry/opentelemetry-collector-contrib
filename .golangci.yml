@@ -915,9 +915,6 @@ linters:
         path: ^extension/encoding/avrologencodingextension/
       - linters:
           - forcetypeassert
-        path: ^extension/encoding/awslogsencodingextension/
-      - linters:
-          - forcetypeassert
         path: ^extension/healthcheckextension/
       - linters:
           - forcetypeassert
