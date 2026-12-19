@@ -1035,9 +1035,6 @@ linters:
         path: ^receiver/filestatsreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/fluentforwardreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/githubreceiver/
       - linters:
           - forcetypeassert

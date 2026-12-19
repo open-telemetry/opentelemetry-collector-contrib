@@ -402,12 +402,12 @@ func (pfe *packedForwardEventLogRecords) parseEntries(entriesRaw []byte, isGzipp
 	reader = bytes.NewReader(entriesRaw)
 
 	if isGzipped {
-		var err error
-		reader, err = gzip.NewReader(reader)
+		gzipReader, err := gzip.NewReader(reader)
 		if err != nil {
 			return err
 		}
-		defer reader.(*gzip.Reader).Close()
+		defer gzipReader.Close()
+		reader = gzipReader
 	}
 
 	msgpReader := msgp.NewReader(reader)
