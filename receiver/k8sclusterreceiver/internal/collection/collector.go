@@ -16,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/exp/metrics/identity"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sclusterreceiver/internal/clusterresourcequota"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sclusterreceiver/internal/cronjob"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sclusterreceiver/internal/daemonset"
@@ -47,6 +48,7 @@ type DataCollector struct {
 	allocatableTypesToReport []string
 	metricsBuilder           *metadata.MetricsBuilder
 	podContainerMetricsCfg   pod.ContainerMetricsConfig
+	staleTracker             *staleTracker
 }
 
 // NewDataCollector returns a DataCollector.
@@ -62,6 +64,11 @@ func NewDataCollector(set receiver.Settings, ms *metadata.Store,
 		metricsBuilder:           metadata.NewMetricsBuilder(metricsBuilderConfig, set),
 		podContainerMetricsCfg:   podContainerMetricsCfg,
 	}
+}
+
+// EmitStaleMarkers makes CollectMetricData mark the series that are no longer emitted as stale.
+func (dc *DataCollector) EmitStaleMarkers() {
+	dc.staleTracker = &staleTracker{previous: pmetric.NewMetrics()}
 }
 
 func (dc *DataCollector) CollectMetricData(currentTime time.Time) pmetric.Metrics {
@@ -129,6 +136,9 @@ func (dc *DataCollector) CollectMetricData(currentTime time.Time) pmetric.Metric
 
 	m := dc.metricsBuilder.Emit()
 	customRMs.MoveAndAppendTo(m.ResourceMetrics())
+	if dc.staleTracker != nil {
+		dc.staleTracker.markStale(m, ts)
+	}
 	return m
 }
 
@@ -195,4 +205,62 @@ func (dc *DataCollector) calculateServiceEndpointCounts() map[string]service.End
 	})
 
 	return uidBasedCounts
+}
+
+// staleTracker keeps the previous collection, so that its series that are not emitted again can be marked stale.
+type staleTracker struct {
+	previous pmetric.Metrics
+}
+
+func (st *staleTracker) markStale(md pmetric.Metrics, ts pcommon.Timestamp) {
+	// The copy is what the next collection compares with, so the consumer can change md freely.
+	next := pmetric.NewMetrics()
+	md.CopyTo(next)
+	emitted := map[identity.Stream]bool{}
+	removeIf(next, func(id identity.Stream, _ pmetric.NumberDataPoint) bool {
+		emitted[id] = true
+		return false
+	})
+
+	stale := st.previous
+	removeIf(stale, func(id identity.Stream, dp pmetric.NumberDataPoint) bool {
+		if emitted[id] {
+			return true
+		}
+		marker := pmetric.NewNumberDataPoint()
+		dp.Attributes().CopyTo(marker.Attributes())
+		marker.SetTimestamp(ts)
+		marker.SetFlags(marker.Flags().WithNoRecordedValue(true))
+		marker.MoveTo(dp)
+		return false
+	})
+	stale.ResourceMetrics().MoveAndAppendTo(md.ResourceMetrics())
+	st.previous = next
+}
+
+// removeIf removes the gauge and sum data points of md for which f returns true, and what is left empty.
+// Metrics of other types are removed too, since the receiver does not emit any.
+func removeIf(md pmetric.Metrics, f func(identity.Stream, pmetric.NumberDataPoint) bool) {
+	md.ResourceMetrics().RemoveIf(func(rm pmetric.ResourceMetrics) bool {
+		rm.ScopeMetrics().RemoveIf(func(sm pmetric.ScopeMetrics) bool {
+			sm.Metrics().RemoveIf(func(m pmetric.Metric) bool {
+				var dps pmetric.NumberDataPointSlice
+				switch m.Type() {
+				case pmetric.MetricTypeGauge:
+					dps = m.Gauge().DataPoints()
+				case pmetric.MetricTypeSum:
+					dps = m.Sum().DataPoints()
+				default:
+					return true
+				}
+				metricID := identity.OfResourceMetric(rm.Resource(), sm.Scope(), m)
+				dps.RemoveIf(func(dp pmetric.NumberDataPoint) bool {
+					return f(identity.OfStream(metricID, dp), dp)
+				})
+				return dps.Len() == 0
+			})
+			return sm.Metrics().Len() == 0
+		})
+		return rm.ScopeMetrics().Len() == 0
+	})
 }

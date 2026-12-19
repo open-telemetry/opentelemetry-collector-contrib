@@ -1,0 +1,11 @@
+change_type: enhancement
+
+component: receiver/k8s_cluster
+
+note: Add `emit_stale_markers` to mark the series that are no longer sent, such as those of a deleted pod, as stale.
+
+issues: [54410]
+
+subtext:
+
+change_logs: [user]
