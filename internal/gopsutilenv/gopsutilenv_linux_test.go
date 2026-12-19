@@ -7,10 +7,12 @@ package gopsutilenv
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/shirou/gopsutil/v4/common"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRootPaths(t *testing.T) {
@@ -102,5 +104,25 @@ func TestSetGoPsutilEnvVarsInvalidRootPath(t *testing.T) {
 	err := ValidateRootPath("invalidpath")
 	assert.EqualError(t, err, "invalid root_path: stat invalidpath: no such file or directory")
 
+	t.Cleanup(func() { SetGlobalRootPath("") })
+}
+
+func TestSetGoPsutilEnvVarsEmptyHostEnvKeepsRootPath(t *testing.T) {
+	t.Setenv(string(common.HostProcEnvKey), "")
+	envMap := SetGoPsutilEnvVars("testdata")
+	assert.Equal(t, filepath.Join("testdata", "proc"), envMap[common.HostProcEnvKey])
+	ctx := context.WithValue(t.Context(), common.EnvKey, envMap)
+	assert.Equal(t, filepath.Join("testdata", "proc"), GetEnvWithContext(ctx, string(common.HostProcEnvKey), "/proc"))
+	t.Cleanup(func() { SetGlobalRootPath("") })
+}
+
+func TestSetGoPsutilEnvVarsNonEmptyHostEnvOverridesRootPath(t *testing.T) {
+	custom := t.TempDir()
+	t.Setenv(string(common.HostProcEnvKey), custom)
+	envMap := SetGoPsutilEnvVars("testdata")
+	_, present := envMap[common.HostProcEnvKey]
+	require.False(t, present)
+	ctx := context.WithValue(t.Context(), common.EnvKey, envMap)
+	assert.Equal(t, custom, GetEnvWithContext(ctx, string(common.HostProcEnvKey), "/proc"))
 	t.Cleanup(func() { SetGlobalRootPath("") })
 }
