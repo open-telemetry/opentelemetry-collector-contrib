@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/gopsutilenv"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/filesystemscraper/internal/metadata"
 )
 
@@ -173,11 +174,9 @@ func (f *fsFilter) includeMountPoint(mountPoint string) bool {
 
 // translateMountsRootPath translates a mountpoint from the host perspective to the chrooted perspective.
 func translateMountpoint(ctx context.Context, rootPath, mountpoint string) string {
-	if env, ok := ctx.Value(common.EnvKey).(common.EnvMap); ok {
-		mountInfo := env[common.EnvKeyType("HOST_PROC_MOUNTINFO")]
-		if mountInfo != "" {
-			return mountpoint
-		}
+	// gopsutil takes HOST_PROC_MOUNTINFO from the context env map or, failing that, from the OS environment.
+	if gopsutilenv.GetEnvWithContext(ctx, string(common.HostProcMountinfo), "") != "" {
+		return mountpoint
 	}
 
 	// gopsutil first reads <rootPath>/proc/1/mountinfo, and if this fails it reads <rootPath>/proc/self/mountinfo as a fallback.
