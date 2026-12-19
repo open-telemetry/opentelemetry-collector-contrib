@@ -1,6 +1,6 @@
 change_type: bug_fix
 
-component: awsxray
+component: receiver/awsxray
 
 note: Prevent a panic when a received X-Ray segment contains a subsegment without a name or an exception without an id
 
