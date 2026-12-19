@@ -5,6 +5,7 @@ go 1.26.0
 require (
 	github.com/moby/moby/api v1.57.1
 	github.com/moby/moby/client v0.6.4
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.1-0.20261210221126-e13c5f55ef80
 	go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261210221126-e13c5f55ef80
@@ -68,3 +69,5 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/common => ../../internal/common
