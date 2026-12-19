@@ -83,6 +83,7 @@ type Config struct {
 	PollInterval            time.Duration   `mapstructure:"poll_interval,omitempty"`
 	MaxConcurrentFiles      int             `mapstructure:"max_concurrent_files,omitempty"`
 	MaxBatches              int             `mapstructure:"max_batches,omitempty"`
+	MaxRecordsPerPoll       int             `mapstructure:"max_records_per_poll,omitempty"`
 	StartAt                 string          `mapstructure:"start_at,omitempty"`
 	FingerprintSize         helper.ByteSize `mapstructure:"fingerprint_size,omitempty"`
 	InitialBufferSize       helper.ByteSize `mapstructure:"initial_buffer_size,omitempty"`
@@ -120,6 +121,13 @@ func (c Config) Build(set component.TelemetrySettings, emit emit.Callback, opts 
 	o := new(options)
 	for _, opt := range opts {
 		opt(o)
+	}
+	keepFilesOpen := keepFilesOpenBetweenPolls()
+	if c.MaxRecordsPerPoll > 0 && o.noTracking {
+		return nil, errors.New("'max_records_per_poll' requires file tracking")
+	}
+	if c.MaxRecordsPerPoll > 0 && !keepFilesOpen {
+		return nil, errors.New("'max_records_per_poll' requires the 'filelog.windows.keepFilesOpen' feature gate on Windows")
 	}
 
 	enc, err := textutils.LookupEncoding(c.Encoding)
@@ -202,9 +210,10 @@ func (c Config) Build(set component.TelemetrySettings, emit emit.Callback, opts 
 		pollInterval:        c.PollInterval,
 		maxBatchFiles:       maxBatchFiles,
 		maxBatches:          c.MaxBatches,
+		maxRecordsPerPoll:   c.MaxRecordsPerPoll,
 		telemetryBuilder:    telemetryBuilder,
 		noTracking:          o.noTracking,
-		keepFilesOpen:       keepFilesOpenBetweenPolls(),
+		keepFilesOpen:       keepFilesOpen,
 		pollsToArchive:      c.PollsToArchive,
 		onTruncate:          c.OnTruncate,
 		skipUnmodifiedFiles: c.SkipUnmodifiedFiles,
@@ -234,6 +243,15 @@ func (c Config) validate() error {
 
 	if c.MaxBatches < 0 {
 		return errors.New("'max_batches' must not be negative")
+	}
+	if c.MaxRecordsPerPoll < 0 {
+		return errors.New("'max_records_per_poll' must not be negative")
+	}
+	if c.MaxRecordsPerPoll > 0 && c.Compression != "" {
+		return errors.New("'max_records_per_poll' cannot be used with 'compression'")
+	}
+	if c.MaxRecordsPerPoll > 0 && c.DeleteAfterRead {
+		return errors.New("'max_records_per_poll' cannot be used with 'delete_after_read'")
 	}
 
 	switch c.MaxLogSizeBehavior {
