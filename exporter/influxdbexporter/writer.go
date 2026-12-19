@@ -7,8 +7,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -23,7 +23,12 @@ import (
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
+
+// maxResponseBodySize bounds how much of a reply is read; the body only appears in error messages.
+const maxResponseBodySize = 1 << 20
 
 var _ otel2influx.InfluxWriter = (*influxHTTPWriter)(nil)
 
@@ -40,6 +45,14 @@ type influxHTTPWriter struct {
 	logger common.Logger
 }
 
+// newEncoder returns an encoder with the settings every pooled encoder uses.
+func newEncoder() *lineprotocol.Encoder {
+	e := new(lineprotocol.Encoder)
+	e.SetLax(false)
+	e.SetPrecision(lineprotocol.Nanosecond)
+	return e
+}
+
 func newInfluxHTTPWriter(logger common.Logger, config *Config, telemetrySettings component.TelemetrySettings) (*influxHTTPWriter, error) {
 	writeURL, err := composeWriteURL(config)
 	if err != nil {
@@ -48,12 +61,7 @@ func newInfluxHTTPWriter(logger common.Logger, config *Config, telemetrySettings
 
 	return &influxHTTPWriter{
 		encoderPool: sync.Pool{
-			New: func() any {
-				e := new(lineprotocol.Encoder)
-				e.SetLax(false)
-				e.SetPrecision(lineprotocol.Nanosecond)
-				return e
-			},
+			New: func() any { return newEncoder() },
 		},
 		httpClientSettings: config.ClientConfig,
 		telemetrySettings:  telemetrySettings,
@@ -142,7 +150,11 @@ func newInfluxHTTPWriterBatch(w *influxHTTPWriter) *influxHTTPWriterBatch {
 // A point that fails to encode is dropped; the other points are kept.
 func (b *influxHTTPWriterBatch) EnqueuePoint(ctx context.Context, measurement string, tags map[string]string, fields map[string]any, ts time.Time, _ common.InfluxMetricValueType) error {
 	if b.encoder == nil {
-		b.encoder = b.encoderPool.Get().(*lineprotocol.Encoder)
+		encoder, ok := b.encoderPool.Get().(*lineprotocol.Encoder)
+		if !ok {
+			encoder = newEncoder()
+		}
+		b.encoder = encoder
 	}
 
 	b.encoder.StartLine(measurement)
@@ -199,8 +211,8 @@ func (b *influxHTTPWriterBatch) WriteBatch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	body, err := io.ReadAll(res.Body)
-	if err != nil {
+	body, err := boundedio.ReadAll(res.Body, maxResponseBodySize)
+	if err != nil && !errors.Is(err, boundedio.ErrTooLarge) {
 		return err
 	}
 	err = res.Body.Close()
