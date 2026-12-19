@@ -795,10 +795,10 @@ func (m *mySQLScraper) scrapeTableStats(now pcommon.Timestamp, errs *scrapererro
 	for i := range tableStats {
 		s := tableStats[i]
 		// counts
-		m.mb.RecordMysqlTableRowsDataPoint(now, s.rows, s.name, s.schema)
-		m.mb.RecordMysqlTableAverageRowLengthDataPoint(now, s.averageRowLength, s.name, s.schema)
-		m.mb.RecordMysqlTableSizeDataPoint(now, s.dataLength, s.name, s.schema, metadata.AttributeTableSizeTypeData)
-		m.mb.RecordMysqlTableSizeDataPoint(now, s.indexLength, s.name, s.schema, metadata.AttributeTableSizeTypeIndex)
+		m.mb.RecordMysqlTableRowsDataPoint(now, safeInt64(s.rows), s.name, s.schema)
+		m.mb.RecordMysqlTableAverageRowLengthDataPoint(now, safeInt64(s.averageRowLength), s.name, s.schema)
+		m.mb.RecordMysqlTableSizeDataPoint(now, safeInt64(s.dataLength), s.name, s.schema, metadata.AttributeTableSizeTypeData)
+		m.mb.RecordMysqlTableSizeDataPoint(now, safeInt64(s.indexLength), s.name, s.schema, metadata.AttributeTableSizeTypeIndex)
 	}
 }
 
@@ -947,10 +947,10 @@ func (m *mySQLScraper) scrapeTableIoWaitsStats(now pcommon.Timestamp, errs *scra
 	for i := range tableIoWaitsStats {
 		s := tableIoWaitsStats[i]
 		// counts
-		m.mb.RecordMysqlTableIoWaitCountDataPoint(now, s.countDelete, metadata.AttributeIoWaitsOperationsDelete, s.name, s.schema)
-		m.mb.RecordMysqlTableIoWaitCountDataPoint(now, s.countFetch, metadata.AttributeIoWaitsOperationsFetch, s.name, s.schema)
-		m.mb.RecordMysqlTableIoWaitCountDataPoint(now, s.countInsert, metadata.AttributeIoWaitsOperationsInsert, s.name, s.schema)
-		m.mb.RecordMysqlTableIoWaitCountDataPoint(now, s.countUpdate, metadata.AttributeIoWaitsOperationsUpdate, s.name, s.schema)
+		m.mb.RecordMysqlTableIoWaitCountDataPoint(now, safeInt64(s.countDelete), metadata.AttributeIoWaitsOperationsDelete, s.name, s.schema)
+		m.mb.RecordMysqlTableIoWaitCountDataPoint(now, safeInt64(s.countFetch), metadata.AttributeIoWaitsOperationsFetch, s.name, s.schema)
+		m.mb.RecordMysqlTableIoWaitCountDataPoint(now, safeInt64(s.countInsert), metadata.AttributeIoWaitsOperationsInsert, s.name, s.schema)
+		m.mb.RecordMysqlTableIoWaitCountDataPoint(now, safeInt64(s.countUpdate), metadata.AttributeIoWaitsOperationsUpdate, s.name, s.schema)
 
 		// times
 		m.mb.RecordMysqlTableIoWaitTimeDataPoint(
@@ -983,10 +983,10 @@ func (m *mySQLScraper) scrapeIndexIoWaitsStats(now pcommon.Timestamp, errs *scra
 	for i := range indexIoWaitsStats {
 		s := indexIoWaitsStats[i]
 		// counts
-		m.mb.RecordMysqlIndexIoWaitCountDataPoint(now, s.countDelete, metadata.AttributeIoWaitsOperationsDelete, s.name, s.schema, s.index)
-		m.mb.RecordMysqlIndexIoWaitCountDataPoint(now, s.countFetch, metadata.AttributeIoWaitsOperationsFetch, s.name, s.schema, s.index)
-		m.mb.RecordMysqlIndexIoWaitCountDataPoint(now, s.countInsert, metadata.AttributeIoWaitsOperationsInsert, s.name, s.schema, s.index)
-		m.mb.RecordMysqlIndexIoWaitCountDataPoint(now, s.countUpdate, metadata.AttributeIoWaitsOperationsUpdate, s.name, s.schema, s.index)
+		m.mb.RecordMysqlIndexIoWaitCountDataPoint(now, safeInt64(s.countDelete), metadata.AttributeIoWaitsOperationsDelete, s.name, s.schema, s.index)
+		m.mb.RecordMysqlIndexIoWaitCountDataPoint(now, safeInt64(s.countFetch), metadata.AttributeIoWaitsOperationsFetch, s.name, s.schema, s.index)
+		m.mb.RecordMysqlIndexIoWaitCountDataPoint(now, safeInt64(s.countInsert), metadata.AttributeIoWaitsOperationsInsert, s.name, s.schema, s.index)
+		m.mb.RecordMysqlIndexIoWaitCountDataPoint(now, safeInt64(s.countUpdate), metadata.AttributeIoWaitsOperationsUpdate, s.name, s.schema, s.index)
 
 		// times
 		m.mb.RecordMysqlIndexIoWaitTimeDataPoint(
@@ -1018,16 +1018,16 @@ func (m *mySQLScraper) scrapeStatementEventsStats(now pcommon.Timestamp, errs *s
 
 	for i := range statementEventsStats {
 		s := statementEventsStats[i]
-		m.mb.RecordMysqlStatementEventCountDataPoint(now, s.countCreatedTmpDiskTables, s.schema, s.digest, s.digestText, metadata.AttributeEventStateCreatedTmpDiskTables)
-		m.mb.RecordMysqlStatementEventCountDataPoint(now, s.countCreatedTmpTables, s.schema, s.digest, s.digestText, metadata.AttributeEventStateCreatedTmpTables)
-		m.mb.RecordMysqlStatementEventCountDataPoint(now, s.countErrors, s.schema, s.digest, s.digestText, metadata.AttributeEventStateErrors)
-		m.mb.RecordMysqlStatementEventCountDataPoint(now, s.countNoIndexUsed, s.schema, s.digest, s.digestText, metadata.AttributeEventStateNoIndexUsed)
-		m.mb.RecordMysqlStatementEventCountDataPoint(now, s.countRowsAffected, s.schema, s.digest, s.digestText, metadata.AttributeEventStateRowsAffected)
-		m.mb.RecordMysqlStatementEventCountDataPoint(now, s.countRowsExamined, s.schema, s.digest, s.digestText, metadata.AttributeEventStateRowsExamined)
-		m.mb.RecordMysqlStatementEventCountDataPoint(now, s.countRowsSent, s.schema, s.digest, s.digestText, metadata.AttributeEventStateRowsSent)
-		m.mb.RecordMysqlStatementEventCountDataPoint(now, s.countSortMergePasses, s.schema, s.digest, s.digestText, metadata.AttributeEventStateSortMergePasses)
-		m.mb.RecordMysqlStatementEventCountDataPoint(now, s.countSortRows, s.schema, s.digest, s.digestText, metadata.AttributeEventStateSortRows)
-		m.mb.RecordMysqlStatementEventCountDataPoint(now, s.countWarnings, s.schema, s.digest, s.digestText, metadata.AttributeEventStateWarnings)
+		m.mb.RecordMysqlStatementEventCountDataPoint(now, safeInt64(s.countCreatedTmpDiskTables), s.schema, s.digest, s.digestText, metadata.AttributeEventStateCreatedTmpDiskTables)
+		m.mb.RecordMysqlStatementEventCountDataPoint(now, safeInt64(s.countCreatedTmpTables), s.schema, s.digest, s.digestText, metadata.AttributeEventStateCreatedTmpTables)
+		m.mb.RecordMysqlStatementEventCountDataPoint(now, safeInt64(s.countErrors), s.schema, s.digest, s.digestText, metadata.AttributeEventStateErrors)
+		m.mb.RecordMysqlStatementEventCountDataPoint(now, safeInt64(s.countNoIndexUsed), s.schema, s.digest, s.digestText, metadata.AttributeEventStateNoIndexUsed)
+		m.mb.RecordMysqlStatementEventCountDataPoint(now, safeInt64(s.countRowsAffected), s.schema, s.digest, s.digestText, metadata.AttributeEventStateRowsAffected)
+		m.mb.RecordMysqlStatementEventCountDataPoint(now, safeInt64(s.countRowsExamined), s.schema, s.digest, s.digestText, metadata.AttributeEventStateRowsExamined)
+		m.mb.RecordMysqlStatementEventCountDataPoint(now, safeInt64(s.countRowsSent), s.schema, s.digest, s.digestText, metadata.AttributeEventStateRowsSent)
+		m.mb.RecordMysqlStatementEventCountDataPoint(now, safeInt64(s.countSortMergePasses), s.schema, s.digest, s.digestText, metadata.AttributeEventStateSortMergePasses)
+		m.mb.RecordMysqlStatementEventCountDataPoint(now, safeInt64(s.countSortRows), s.schema, s.digest, s.digestText, metadata.AttributeEventStateSortRows)
+		m.mb.RecordMysqlStatementEventCountDataPoint(now, safeInt64(s.countWarnings), s.schema, s.digest, s.digestText, metadata.AttributeEventStateWarnings)
 
 		m.mb.RecordMysqlStatementEventWaitTimeDataPoint(now, s.sumTimerWait, s.schema, s.digest, s.digestText)
 	}
@@ -1076,11 +1076,11 @@ func (m *mySQLScraper) scrapeTableLockWaitEventStats(now pcommon.Timestamp, errs
 	for i := range tableLockWaitEventStats {
 		s := tableLockWaitEventStats[i]
 		// read data points
-		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, s.countReadNormal, s.schema, s.name, metadata.AttributeReadLockTypeNormal)
-		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, s.countReadWithSharedLocks, s.schema, s.name, metadata.AttributeReadLockTypeWithSharedLocks)
-		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, s.countReadHighPriority, s.schema, s.name, metadata.AttributeReadLockTypeHighPriority)
-		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, s.countReadNoInsert, s.schema, s.name, metadata.AttributeReadLockTypeNoInsert)
-		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, s.countReadExternal, s.schema, s.name, metadata.AttributeReadLockTypeExternal)
+		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, safeInt64(s.countReadNormal), s.schema, s.name, metadata.AttributeReadLockTypeNormal)
+		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, safeInt64(s.countReadWithSharedLocks), s.schema, s.name, metadata.AttributeReadLockTypeWithSharedLocks)
+		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, safeInt64(s.countReadHighPriority), s.schema, s.name, metadata.AttributeReadLockTypeHighPriority)
+		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, safeInt64(s.countReadNoInsert), s.schema, s.name, metadata.AttributeReadLockTypeNoInsert)
+		m.mb.RecordMysqlTableLockWaitReadCountDataPoint(now, safeInt64(s.countReadExternal), s.schema, s.name, metadata.AttributeReadLockTypeExternal)
 
 		// read time data points
 		m.mb.RecordMysqlTableLockWaitReadTimeDataPoint(now, s.sumTimerReadNormal, s.schema, s.name, metadata.AttributeReadLockTypeNormal)
@@ -1090,11 +1090,11 @@ func (m *mySQLScraper) scrapeTableLockWaitEventStats(now pcommon.Timestamp, errs
 		m.mb.RecordMysqlTableLockWaitReadTimeDataPoint(now, s.sumTimerReadExternal, s.schema, s.name, metadata.AttributeReadLockTypeExternal)
 
 		// write data points
-		m.mb.RecordMysqlTableLockWaitWriteCountDataPoint(now, s.countWriteAllowWrite, s.schema, s.name, metadata.AttributeWriteLockTypeAllowWrite)
-		m.mb.RecordMysqlTableLockWaitWriteCountDataPoint(now, s.countWriteConcurrentInsert, s.schema, s.name, metadata.AttributeWriteLockTypeConcurrentInsert)
-		m.mb.RecordMysqlTableLockWaitWriteCountDataPoint(now, s.countWriteLowPriority, s.schema, s.name, metadata.AttributeWriteLockTypeLowPriority)
-		m.mb.RecordMysqlTableLockWaitWriteCountDataPoint(now, s.countWriteNormal, s.schema, s.name, metadata.AttributeWriteLockTypeNormal)
-		m.mb.RecordMysqlTableLockWaitWriteCountDataPoint(now, s.countWriteExternal, s.schema, s.name, metadata.AttributeWriteLockTypeExternal)
+		m.mb.RecordMysqlTableLockWaitWriteCountDataPoint(now, safeInt64(s.countWriteAllowWrite), s.schema, s.name, metadata.AttributeWriteLockTypeAllowWrite)
+		m.mb.RecordMysqlTableLockWaitWriteCountDataPoint(now, safeInt64(s.countWriteConcurrentInsert), s.schema, s.name, metadata.AttributeWriteLockTypeConcurrentInsert)
+		m.mb.RecordMysqlTableLockWaitWriteCountDataPoint(now, safeInt64(s.countWriteLowPriority), s.schema, s.name, metadata.AttributeWriteLockTypeLowPriority)
+		m.mb.RecordMysqlTableLockWaitWriteCountDataPoint(now, safeInt64(s.countWriteNormal), s.schema, s.name, metadata.AttributeWriteLockTypeNormal)
+		m.mb.RecordMysqlTableLockWaitWriteCountDataPoint(now, safeInt64(s.countWriteExternal), s.schema, s.name, metadata.AttributeWriteLockTypeExternal)
 
 		// write time data points
 		m.mb.RecordMysqlTableLockWaitWriteTimeDataPoint(now, s.sumTimerWriteAllowWrite, s.schema, s.name, metadata.AttributeWriteLockTypeAllowWrite)
@@ -1206,16 +1206,16 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 
 		sumTimerWaitVal := float64(sumTimerWaitNsDiff[i]) / 1_000_000_000.0 // convert nanoseconds to seconds
 
-		cached, countStarVal := m.cacheAndDiff(q.schemaName, q.digest, "count_star", q.countStar)
+		cached, countStarVal := m.cacheAndDiff(q.schemaName, q.digest, "count_star", safeInt64(q.countStar))
 		if !cached {
 			countStarVal = 0
 		}
 
-		cachedExamined, rowsExaminedVal := m.cacheAndDiff(q.schemaName, q.digest, "sum_rows_examined", q.sumRowsExamined)
+		cachedExamined, rowsExaminedVal := m.cacheAndDiff(q.schemaName, q.digest, "sum_rows_examined", safeInt64(q.sumRowsExamined))
 		if !cachedExamined {
 			rowsExaminedVal = 0
 		}
-		cachedSent, rowsSentVal := m.cacheAndDiff(q.schemaName, q.digest, "sum_rows_sent", q.sumRowsSent)
+		cachedSent, rowsSentVal := m.cacheAndDiff(q.schemaName, q.digest, "sum_rows_sent", safeInt64(q.sumRowsSent))
 		if !cachedSent {
 			rowsSentVal = 0
 		}
@@ -1277,7 +1277,9 @@ func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timesta
 	if err != nil {
 		m.logger.Error("Failed to fetch query samples", zap.Error(err))
 		errs.AddPartial(1, err)
-		return
+		if len(samples) == 0 {
+			return
+		}
 	}
 
 	droppedSamples := 0
@@ -1648,6 +1650,20 @@ func (m *mySQLScraper) recordDataUsage(now pcommon.Timestamp, globalStats map[st
 // parseInt converts string to int64.
 func parseInt(value string) (int64, error) {
 	return strconv.ParseInt(value, 10, 64)
+}
+
+func parseUint(value string) (uint64, error) {
+	return strconv.ParseUint(value, 10, 64)
+}
+
+// safeInt64 converts a uint64 to int64, capping at math.MaxInt64 when the
+// value exceeds the signed range. OTel integer data points are int64-only,
+// so this is the correct boundary to enforce at emission time.
+func safeInt64(v uint64) int64 {
+	if v > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(v)
 }
 
 // cacheAndDiff store row(in int) with schema name and digest variables

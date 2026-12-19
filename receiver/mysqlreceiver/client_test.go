@@ -1218,3 +1218,78 @@ func TestGetTopQueriesSkipsBadRows(t *testing.T) {
 	assert.Equal(t, "db1", queries[0].schemaName)
 	assert.Equal(t, "db3", queries[1].schemaName)
 }
+
+var (
+	registerQuerySampleBadRowDriverOnce sync.Once
+	sharedQuerySampleBadRowDriver       *querySampleBadRowDriver
+)
+
+// TestGetQuerySamplesBadRowIsolation verifies that a scan error on one row does not
+// discard the whole query-sample batch.
+func TestGetQuerySamplesBadRowIsolation(t *testing.T) {
+	const driverName = "mysql-querysample-badrow-test"
+	registerQuerySampleBadRowDriverOnce.Do(func() {
+		sharedQuerySampleBadRowDriver = &querySampleBadRowDriver{}
+		sql.Register(driverName, sharedQuerySampleBadRowDriver)
+	})
+
+	sharedQuerySampleBadRowDriver.rows = [][]driver.Value{
+		// Row 1: session_id is "not_a_number" — will fail to scan into int64.
+		{[]byte("not_a_number"), int64(1)},
+		// Row 2: fully valid — must still be returned.
+		{int64(7), int64(99)},
+	}
+	db, err := sql.Open(driverName, "")
+	require.NoError(t, err)
+	defer db.Close()
+
+	c := &mySQLClient{client: db}
+	samples, err := c.getQuerySamples(10, false, false)
+	require.Error(t, err, "bad row must surface a scan error")
+	require.Len(t, samples, 1, "good row must still be returned when first row is bad")
+	assert.Equal(t, int64(7), samples[0].sessionID)
+}
+
+type querySampleBadRowDriver struct{ rows [][]driver.Value }
+
+func (d *querySampleBadRowDriver) Open(_ string) (driver.Conn, error) {
+	return &querySampleBadRowConn{rows: d.rows}, nil
+}
+
+type querySampleBadRowConn struct{ rows [][]driver.Value }
+
+func (c *querySampleBadRowConn) Prepare(_ string) (driver.Stmt, error) {
+	return &querySampleBadRowStmt{rows: c.rows}, nil
+}
+func (*querySampleBadRowConn) Close() error              { return nil }
+func (*querySampleBadRowConn) Begin() (driver.Tx, error) { return nil, io.ErrUnexpectedEOF }
+
+type querySampleBadRowStmt struct{ rows [][]driver.Value }
+
+func (*querySampleBadRowStmt) Close() error  { return nil }
+func (*querySampleBadRowStmt) NumInput() int { return -1 }
+func (*querySampleBadRowStmt) Exec(_ []driver.Value) (driver.Result, error) {
+	return nil, io.ErrUnexpectedEOF
+}
+
+func (s *querySampleBadRowStmt) Query(_ []driver.Value) (driver.Rows, error) {
+	return &querySampleBadRowRows{data: s.rows}, nil
+}
+
+type querySampleBadRowRows struct {
+	data [][]driver.Value
+	pos  int
+}
+
+func (*querySampleBadRowRows) Columns() []string {
+	return []string{"session_id", "internal_thread_id"}
+}
+func (*querySampleBadRowRows) Close() error { return nil }
+func (r *querySampleBadRowRows) Next(dest []driver.Value) error {
+	if r.pos >= len(r.data) {
+		return io.EOF
+	}
+	copy(dest, r.data[r.pos])
+	r.pos++
+	return nil
+}
