@@ -4,6 +4,7 @@
 package translator // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/awsxrayreceiver/internal/translator"
 
 import (
+	"errors"
 	"fmt"
 
 	"go.opentelemetry.io/collector/pdata/ptrace"
@@ -18,6 +19,12 @@ const (
 )
 
 func addNameAndNamespace(seg *awsxray.Segment, span ptrace.Span) error {
+	// Only the root segment is checked by Segment.Validate(); embedded
+	// subsegments reach here unvalidated, so a subsegment without a "name"
+	// would otherwise dereference a nil pointer and crash the collector.
+	if seg.Name == nil {
+		return errors.New(`segment "name" cannot be nil`)
+	}
 	// https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/c615d2db351929b99e46f7b427f39c12afe15b54/exporter/awsxrayexporter/translator/segment.go#L160
 	span.SetName(*seg.Name)
 
