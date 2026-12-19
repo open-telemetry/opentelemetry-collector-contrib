@@ -400,9 +400,6 @@ linters:
         path: ^receiver/oracledbreceiver/
       - linters:
           - errcheck
-        path: ^receiver/otlpjsonfilereceiver/
-      - linters:
-          - errcheck
         path: ^receiver/postgresqlreceiver/
       - linters:
           - errcheck

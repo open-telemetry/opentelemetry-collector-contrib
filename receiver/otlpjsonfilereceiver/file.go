@@ -223,6 +223,14 @@ func createTracesReceiver(_ context.Context, settings receiver.Settings, configu
 
 func createProfilesReceiver(_ context.Context, settings receiver.Settings, configuration component.Config, profiles xconsumer.Profiles) (xreceiver.Profiles, error) {
 	profilesUnmarshaler := &pprofile.JSONUnmarshaler{}
+	obsrecv, err := receiverhelper.NewObsReport(receiverhelper.ObsReportSettings{
+		ReceiverID:             settings.ID,
+		Transport:              transport,
+		ReceiverCreateSettings: settings,
+	})
+	if err != nil {
+		return nil, err
+	}
 	cfg := configuration.(*Config)
 	opts := make([]fileconsumer.Option, 0)
 	if cfg.ReplayFile {
@@ -230,11 +238,14 @@ func createProfilesReceiver(_ context.Context, settings receiver.Settings, confi
 	}
 	input, err := cfg.Config.Build(settings.TelemetrySettings, func(ctx context.Context, tokens [][]byte, attributes map[string]any, _ int64, _ []int64) error {
 		for _, token := range tokens {
-			p, err := profilesUnmarshaler.UnmarshalProfiles(token)
-			if err != nil {
-				settings.Logger.Warn("Failed to unmarshal profiles", zap.Error(err))
+			opCtx := obsrecv.StartProfilesOp(ctx)
+			p, opErr := profilesUnmarshaler.UnmarshalProfiles(token)
+			if opErr != nil {
+				settings.Logger.Warn("Failed to unmarshal profiles", zap.Error(opErr))
+				obsrecv.EndProfilesOp(opCtx, metadata.Type.String(), 0, opErr)
 				continue
 			}
+			sampleCount := p.SampleCount()
 			if p.ResourceProfiles().Len() != 0 {
 				// Appends token.Attributes
 				dic := p.Dictionary()
@@ -244,14 +255,15 @@ func createProfilesReceiver(_ context.Context, settings receiver.Settings, confi
 						scopeProfile := resourceProfile.ScopeProfiles().At(j)
 						for k := 0; k < scopeProfile.Profiles().Len(); k++ {
 							profile := scopeProfile.Profiles().At(k)
-							if err := appendToProfile(attributes, dic, profile); err != nil {
-								settings.Logger.Warn("Failed to append file attributes to profile", zap.Error(err))
+							if appendErr := appendToProfile(attributes, dic, profile); appendErr != nil {
+								settings.Logger.Warn("Failed to append file attributes to profile", zap.Error(appendErr))
 							}
 						}
 					}
 				}
-				_ = profiles.ConsumeProfiles(ctx, p)
+				opErr = profiles.ConsumeProfiles(opCtx, p)
 			}
+			obsrecv.EndProfilesOp(opCtx, metadata.Type.String(), sampleCount, opErr)
 		}
 		return nil
 	}, opts...)
