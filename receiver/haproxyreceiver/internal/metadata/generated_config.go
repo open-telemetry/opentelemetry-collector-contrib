@@ -484,7 +484,7 @@ func (ms *HaproxyRequestsTotalMetricConfig) Validate() error {
 		switch val {
 		case HaproxyRequestsTotalMetricAttributeKeyStatusCode:
 		default:
-			return fmt.Errorf("metric haproxy.requests.total doesn't have an attribute %v, valid attributes: [status_code]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "haproxy.requests.total", val, "status_code")
 		}
 	}
 
