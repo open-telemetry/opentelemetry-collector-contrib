@@ -769,9 +769,6 @@ linters:
         path: ^exporter/datasetexporter/
       - linters:
           - exhaustive
-        path: ^exporter/elasticsearchexporter/
-      - linters:
-          - exhaustive
         path: ^exporter/prometheusexporter/
       - linters:
           - exhaustive
@@ -865,9 +862,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/azuremonitorexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/elasticsearchexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/influxdbexporter/
