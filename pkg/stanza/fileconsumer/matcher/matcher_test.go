@@ -511,6 +511,25 @@ func TestMatcher(t *testing.T) {
 			expected: []string{"err.a.123456789.log", "err.a.123456788.log", "err.a.123456787.log", "err.a.123456786.log", "err.b.123456789.log", "err.b.123456788.log"},
 		},
 		{
+			name:    "Numeric Sorting with grouping, one group without a file matching the regex",
+			files:   []string{"err.a.1.log", "err.a.2.log", "err.b.x.log"},
+			include: []string{"err.*.log"},
+			filterCriteria: OrderingCriteria{
+				TopN:    new(6),
+				GroupBy: `err\.(?P<value>[a-z]+).*log`,
+				Regex:   `err\.[a-z]\.(?P<value>\d+).*log`,
+				SortBy: []Sort{
+					{
+						SortType:  sortTypeNumeric,
+						RegexKey:  "value",
+						Ascending: false,
+					},
+				},
+			},
+			expectErr: "'err.b.x.log' does not match regex",
+			expected:  []string{"err.a.2.log", "err.a.1.log"},
+		},
+		{
 			name:    "Grouping",
 			files:   []string{"err.a.123456788.log", "err.a.123456789.log", "err.a.123456787.log", "err.b.123456788.log", "err.a.123456786.log", "err.b.123456789.log"},
 			include: []string{"err.*.log"},
@@ -969,6 +988,32 @@ func TestMtimeSortWithTopNZeroReturnsAllFiles(t *testing.T) {
 	result, err := m.MatchFiles()
 	require.NoError(t, err)
 	assert.ElementsMatch(t, files, result, "mtime sort with top_n=0 should return all files")
+}
+
+// TestGroupByExcludeOlderThanEmptyGroup is regression coverage for #54194:
+// when every file of one group_by group is older than exclude_older_than,
+// the files of the other groups must still be matched.
+func TestGroupByExcludeOlderThanEmptyGroup(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	for _, f := range []string{"err.a.1.log", "err.b.1.log"} {
+		require.NoError(t, os.WriteFile(f, []byte(f), 0o600))
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	require.NoError(t, os.Chtimes("err.b.1.log", old, old))
+
+	m, err := New(Criteria{
+		Include:          []string{"err.*.log"},
+		ExcludeOlderThan: time.Hour,
+		OrderingCriteria: OrderingCriteria{
+			GroupBy: `err\.(?P<value>[a-z]+).*log`,
+		},
+	})
+	require.NoError(t, err)
+
+	result, err := m.MatchFiles()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"err.a.1.log"}, result)
 }
 
 func enableSortByMTimeFeature(t *testing.T) {

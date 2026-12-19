@@ -220,7 +220,8 @@ func (m Matcher) MatchFiles() ([]string, error) {
 	for _, groupedFiles := range groups {
 		groupResult, err := filter.Filter(groupedFiles, m.regex, m.filterOpts...)
 		if len(groupResult) == 0 {
-			return groupResult, multierr.Append(err, errs)
+			errs = multierr.Append(errs, err)
+			continue
 		}
 		result = append(result, groupResult...)
 	}
