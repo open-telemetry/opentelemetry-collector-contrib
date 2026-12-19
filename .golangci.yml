@@ -689,10 +689,6 @@ linters:
         text: (NewReader|ReadFrom)
       - linters:
           - forbidigo
-        path: ^receiver/mongodbatlasreceiver/
-        text: (NewReader|NewScanner|ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/nsxtreceiver/
         text: (ReadAll)
       - linters:

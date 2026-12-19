@@ -6,8 +6,10 @@ package mongodbatlasreceiver
 import (
 	"bytes"
 	"compress/gzip"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -666,4 +668,100 @@ func TestDecodeAuditNotGzip(t *testing.T) {
 	entries, err := decodeAuditJSON(zaptest.NewLogger(t), bytes.NewBuffer([]byte("Not compressed log")))
 	require.ErrorContains(t, err, "gzip: invalid header")
 	require.Nil(t, entries)
+}
+
+func gzipLines(t *testing.T, lines ...string) *bytes.Buffer {
+	t.Helper()
+	buf := &bytes.Buffer{}
+	w := gzip.NewWriter(buf)
+	_, err := w.Write([]byte(strings.Join(lines, "\n")))
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	return buf
+}
+
+func TestDecodeLineSizes(t *testing.T) {
+	decoders := map[string]struct {
+		line   func(msgSize int) string
+		decode func(*testing.T, io.Reader) ([]string, error)
+	}{
+		"json": {
+			line: func(n int) string {
+				return `{"t":{"$date":"2022-09-11T18:53:14.675+00:00"},"s":"I","c":"COMMAND","ctx":"conn1","msg":"` + strings.Repeat("a", n) + `"}`
+			},
+			decode: func(t *testing.T, r io.Reader) ([]string, error) {
+				entries, err := decodeLogs(zaptest.NewLogger(t), "5.0", r)
+				raws := make([]string, 0, len(entries))
+				for _, e := range entries {
+					raws = append(raws, e.Raw)
+				}
+				return raws, err
+			},
+		},
+		"4.2": {
+			line: func(n int) string {
+				return "2022-09-11T18:53:02.541+0000 I  COMMAND  [conn1] " + strings.Repeat("a", n)
+			},
+			decode: func(t *testing.T, r io.Reader) ([]string, error) {
+				entries, err := decodeLogs(zaptest.NewLogger(t), mongoDBMajorVersion4_2, r)
+				raws := make([]string, 0, len(entries))
+				for _, e := range entries {
+					raws = append(raws, e.Raw)
+				}
+				return raws, err
+			},
+		},
+		"audit": {
+			line: func(n int) string {
+				return `{"atype":"authCheck","param":{"command":"` + strings.Repeat("a", n) + `"}}`
+			},
+			decode: func(t *testing.T, r io.Reader) ([]string, error) {
+				entries, err := decodeAuditJSON(zaptest.NewLogger(t), r)
+				raws := make([]string, 0, len(entries))
+				for _, e := range entries {
+					raws = append(raws, e.Raw)
+				}
+				return raws, err
+			},
+		},
+	}
+
+	for name, d := range decoders {
+		short1, short2, short3 := d.line(1), d.line(2), d.line(3)
+
+		t.Run(name+"/line over 64 KiB is kept", func(t *testing.T) {
+			long := d.line(100 * 1024)
+			raws, err := d.decode(t, gzipLines(t, short1, long, short2))
+			require.NoError(t, err)
+			assert.Equal(t, []string{short1, long, short2}, raws)
+		})
+
+		t.Run(name+"/line over the limit is skipped", func(t *testing.T) {
+			raws, err := d.decode(t, gzipLines(t, short1, d.line(maxLogLineSize), short2))
+			require.NoError(t, err)
+			assert.Equal(t, []string{short1, short2}, raws)
+		})
+
+		t.Run(name+"/last line over the limit is skipped", func(t *testing.T) {
+			raws, err := d.decode(t, gzipLines(t, short1, d.line(maxLogLineSize)))
+			require.NoError(t, err)
+			assert.Equal(t, []string{short1}, raws)
+		})
+
+		t.Run(name+"/CRLF line endings are trimmed", func(t *testing.T) {
+			raws, err := d.decode(t, gzipLines(t, short1+"\r", short2+"\r", ""))
+			require.NoError(t, err)
+			assert.Equal(t, []string{short1, short2}, raws)
+		})
+
+		t.Run(name+"/download over the limit keeps the lines before it", func(t *testing.T) {
+			old := maxDecompressedLogSize
+			maxDecompressedLogSize = int64(len(short1) + len(short2) + 2 + 5)
+			t.Cleanup(func() { maxDecompressedLogSize = old })
+
+			raws, err := d.decode(t, gzipLines(t, short1, short2, short3))
+			require.NoError(t, err)
+			assert.Equal(t, []string{short1, short2}, raws)
+		})
+	}
 }
