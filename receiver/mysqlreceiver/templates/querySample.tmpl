@@ -337,6 +337,39 @@ WHERE
     -- have no statement text at all, and NULL NOT LIKE ... is NULL, which would
     -- filter the row back out.
     AND COALESCE(statement.sql_text, thread.PROCESSLIST_info, '') NOT LIKE '/* otel-collector-ignore */%'
+    {{- with databaseFilter "thread.processlist_db" }}
+    -- The filter applies in SQL so that excluded databases do not use up the
+    -- LIMIT. A thread that blocks a thread of an allowed database, directly or
+    -- through a chain of waiting threads, is still sampled whatever its own
+    -- database: the waiter names its blocker, which would otherwise be an
+    -- unknown session, and the root of the chain is what holds the rest up.
+    -- blocker_chain follows data_lock_waits from the waiters of allowed
+    -- databases up to {{ $.maxBlockerChainDepth }} blockers deep. The bound is what ends the
+    -- recursion around a lock cycle, which InnoDB leaves in place when
+    -- innodb_deadlock_detect is off; without it the cycle would repeat until
+    -- cte_max_recursion_depth failed the query. Recursive CTEs exist from MySQL
+    -- 8.0.1, before every version this branch is rendered for. The scraper
+    -- does not explain the statement of a thread whose database is not allowed.
+    AND (
+        ({{ . }})
+        {{- if $.supportsDataLockWaits }}
+        OR thread.thread_id IN (
+            WITH RECURSIVE blocker_chain (thread_id, depth) AS (
+                SELECT filtered_wait.BLOCKING_THREAD_ID, 1
+                FROM performance_schema.data_lock_waits AS filtered_wait
+                JOIN performance_schema.threads AS waiter ON waiter.THREAD_ID = filtered_wait.REQUESTING_THREAD_ID
+                WHERE {{ databaseFilter "waiter.processlist_db" }}
+                UNION
+                SELECT chain_wait.BLOCKING_THREAD_ID, blocker_chain.depth + 1
+                FROM blocker_chain
+                JOIN performance_schema.data_lock_waits AS chain_wait ON chain_wait.REQUESTING_THREAD_ID = blocker_chain.thread_id
+                WHERE blocker_chain.depth < {{ $.maxBlockerChainDepth }}
+            )
+            SELECT blocker_chain.thread_id FROM blocker_chain
+        )
+        {{- end }}
+    )
+    {{- end }}
 {{- if .supportsDataLockWaits}}
 -- Without an ordering, which rows survive LIMIT is the optimizer's choice, and
 -- sampling a victim while dropping its blocker leaves consumers with an

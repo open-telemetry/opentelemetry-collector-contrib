@@ -725,7 +725,8 @@ func TestGetActiveSessionCount(t *testing.T) {
 func TestQuerySampleTemplateBlockingBranches(t *testing.T) {
 	render := func(t *testing.T, supportsDataLockWaits bool) string {
 		t.Helper()
-		tmpl := template.Must(template.New("querySample").Option("missingkey=error").Parse(querySampleTemplate))
+		funcs, _ := (&mySQLClient{}).templateFuncs()
+		tmpl := template.Must(template.New("querySample").Option("missingkey=error").Funcs(funcs).Parse(querySampleTemplate))
 		buf := bytes.Buffer{}
 		require.NoError(t, tmpl.Execute(&buf, map[string]any{
 			"limit":                 uint64(100),
