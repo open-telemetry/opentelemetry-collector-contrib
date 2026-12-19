@@ -994,6 +994,8 @@ func TestUseTargetURLForServerAddressWithRelabeling(t *testing.T) {
 
 	tlsURL, err := url.Parse(tlsSrv.URL)
 	require.NoError(t, err)
+	wantPort, err := strconv.ParseInt(tlsURL.Port(), 10, 64)
+	require.NoError(t, err)
 
 	yamlCfg := fmt.Sprintf(`
 scrape_configs:
@@ -1026,7 +1028,7 @@ scrape_configs:
 			wantAttributes: map[string]any{
 				"service.name":        "target1",
 				"service.instance.id": "logical-instance-1",
-				"server.port":         tlsURL.Port(),
+				"server.port":         wantPort,
 				"url.scheme":          "https",
 			},
 		},
@@ -1037,7 +1039,6 @@ scrape_configs:
 				"service.name":        "target1",
 				"service.instance.id": "logical-instance-1",
 				"server.address":      "logical-instance-1",
-				"server.port":         "",
 				"url.scheme":          "http",
 			},
 		},
@@ -1154,7 +1155,6 @@ func TestEmitServerPortAsInt(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
 			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, tt.useTargetURL))
 
 			yamlCfg := fmt.Sprintf(`

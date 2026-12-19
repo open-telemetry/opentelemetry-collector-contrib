@@ -2378,7 +2378,7 @@ func TestTransactionInitWithUseTargetURLFeatureGate(t *testing.T) {
 				"service.name":        "my-job",
 				"service.instance.id": "logical-instance-1",
 				"server.address":      "example.com",
-				"server.port":         "8443",
+				"server.port":         int64(8443),
 				"url.scheme":          "https",
 			},
 		},
@@ -2389,7 +2389,6 @@ func TestTransactionInitWithUseTargetURLFeatureGate(t *testing.T) {
 				"service.name":        "my-job",
 				"service.instance.id": "logical-instance-1",
 				"server.address":      "logical-instance-1",
-				"server.port":         "",
 				"url.scheme":          "http",
 			},
 		},
@@ -2479,7 +2478,6 @@ func TestTransactionInitWithEmitServerPortAsIntFeatureGate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Cleanup(testutil.SetFeatureGateForTest(t, mdata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
 			t.Cleanup(testutil.SetFeatureGateForTest(t, mdata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, tt.useTargetURL))
 
 			relabeledTarget := scrape.NewTarget(
