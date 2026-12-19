@@ -4,6 +4,7 @@
 package k8sobjectsreceiver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	apiWatch "k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/dynamic/fake"
 	k8s_testing "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/cache"
@@ -1410,4 +1412,220 @@ func TestDropManagedFields(t *testing.T) {
 			}
 		})
 	}
+}
+
+// slowListClient delays every List and records how many overlap. The fake client serializes
+// its reactors, so the delay has to sit outside it.
+type slowListClient struct {
+	dynamic.Interface
+	delay                 time.Duration
+	inFlight, maxInFlight *atomic.Int32
+}
+
+// IsWatchListSemanticsUnSupported passes on the fake client's marker, so informers list
+// instead of waiting for a streamed initial list the fake never sends.
+func (slowListClient) IsWatchListSemanticsUnSupported() bool { return true }
+
+func (c slowListClient) Resource(gvr schema.GroupVersionResource) dynamic.NamespaceableResourceInterface {
+	return slowListResource{NamespaceableResourceInterface: c.Interface.Resource(gvr), c: c}
+}
+
+type slowListResource struct {
+	dynamic.NamespaceableResourceInterface
+	c slowListClient
+}
+
+func (r slowListResource) Namespace(ns string) dynamic.ResourceInterface {
+	return slowListNamespaced{ResourceInterface: r.NamespaceableResourceInterface.Namespace(ns), c: r.c}
+}
+
+type slowListNamespaced struct {
+	dynamic.ResourceInterface
+	c slowListClient
+}
+
+func (r slowListNamespaced) List(ctx context.Context, opts metav1.ListOptions) (*unstructured.UnstructuredList, error) {
+	n := r.c.inFlight.Add(1)
+	defer r.c.inFlight.Add(-1)
+	for {
+		m := r.c.maxInFlight.Load()
+		if n <= m || r.c.maxInFlight.CompareAndSwap(m, n) {
+			break
+		}
+	}
+	time.Sleep(r.c.delay)
+	return r.ResourceInterface.List(ctx, opts)
+}
+
+func TestCacheSyncParallelism(t *testing.T) {
+	for _, parallelism := range []int{1, 2, 4} {
+		t.Run(fmt.Sprintf("parallelism=%d", parallelism), func(t *testing.T) {
+			enableInformerObserver(t)
+
+			var inFlight, maxInFlight atomic.Int32
+			client := slowListClient{
+				Interface:   newMockDynamicClient().client,
+				delay:       300 * time.Millisecond,
+				inFlight:    &inFlight,
+				maxInFlight: &maxInFlight,
+			}
+
+			rCfg := createDefaultConfig().(*Config)
+			rCfg.makeDynamicClient = func() (dynamic.Interface, error) { return client, nil }
+			rCfg.makeDiscoveryClient = getMockDiscoveryClient
+			rCfg.CacheSyncParallelism = parallelism
+			rCfg.Objects = []*K8sObjectsConfig{
+				{Name: "pods", Mode: k8sinventory.WatchMode},
+				{Name: "events", Mode: k8sinventory.WatchMode},
+				{Name: "events", Group: "events.k8s.io", Mode: k8sinventory.WatchMode},
+				{Name: "myresources", Group: "group1", Mode: k8sinventory.PullMode, Interval: time.Hour},
+			}
+
+			r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumertest.NewNop())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = r.Shutdown(t.Context()) })
+			require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+
+			// Each object's initial list overlaps only with the others started alongside it.
+			assert.LessOrEqual(t, maxInFlight.Load(), int32(parallelism))
+			if parallelism == 1 {
+				assert.Equal(t, int32(1), maxInFlight.Load())
+			} else {
+				assert.GreaterOrEqual(t, maxInFlight.Load(), int32(2))
+			}
+		})
+	}
+}
+
+// TestCacheSyncParallelismSharedState starts every object at once, including several that
+// share an informer and several that resolve exclude_namespaces, and checks the receiver
+// state they all write to.
+func TestCacheSyncParallelismSharedState(t *testing.T) {
+	enableInformerObserver(t)
+
+	mockClient := newMockDynamicClient()
+	mockClient.createNamespaces(
+		generateNamespace("default", "1"),
+		generateNamespace("other", "2"),
+	)
+	mockClient.createPods(
+		generatePod("pod1", "default", map[string]any{"app": "a"}, "3"),
+		generatePod("pod2", "default", map[string]any{"app": "b"}, "4"),
+		generatePod("pod3", "other", map[string]any{"app": "c"}, "5"),
+	)
+
+	var inFlight, maxInFlight atomic.Int32
+	client := slowListClient{
+		Interface:   mockClient.client,
+		delay:       100 * time.Millisecond,
+		inFlight:    &inFlight,
+		maxInFlight: &maxInFlight,
+	}
+
+	excludeOther := []strmatch.Config{{Regex: "^other$"}}
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = func() (dynamic.Interface, error) { return client, nil }
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.IncludeInitialState = true
+	rCfg.Objects = []*K8sObjectsConfig{
+		// Same GVR and scope: one shared informer, three handlers.
+		{Name: "pods", Mode: k8sinventory.WatchMode},
+		{Name: "pods", Mode: k8sinventory.WatchMode},
+		{Name: "pods", Mode: k8sinventory.WatchMode},
+		// Each lists namespaces and rewrites its own Namespaces.
+		{Name: "pods", Mode: k8sinventory.WatchMode, ExcludeNamespaces: excludeOther},
+		{Name: "pods", Mode: k8sinventory.WatchMode, ExcludeNamespaces: excludeOther},
+		{Name: "events", Mode: k8sinventory.WatchMode},
+		{Name: "myresources", Group: "group1", Mode: k8sinventory.WatchMode},
+	}
+	rCfg.CacheSyncParallelism = len(rCfg.Objects)
+
+	consumer := newMockLogConsumer()
+	r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumer)
+	require.NoError(t, err)
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+	assert.GreaterOrEqual(t, maxInFlight.Load(), int32(2), "starts did not overlap")
+
+	kr := r.(*k8sobjectsreceiver)
+	kr.mu.Lock()
+	assert.Len(t, kr.stopperChanList, len(rCfg.Objects))
+	kr.mu.Unlock()
+
+	// 3 unfiltered watchers x 3 pods, plus 2 filtered watchers x the 2 pods in "default".
+	const want = 3*3 + 2*2
+	assert.Eventually(t, func() bool { return consumer.Count() == want },
+		5*time.Second, 10*time.Millisecond, "got %d initial records", consumer.Count())
+
+	require.NoError(t, r.Shutdown(t.Context()))
+
+	// Every observer was registered for shutdown, so nothing is emitted afterwards.
+	mockClient.createPods(generatePod("pod4", "default", map[string]any{"app": "d"}, "6"))
+	time.Sleep(200 * time.Millisecond)
+	assert.Equal(t, want, consumer.Count())
+}
+
+// TestCacheSyncParallelismBackgroundSync pins the documented scope of the limit: with
+// error_mode ignore, Start does not wait for cache sync, so syncs are not limited.
+func TestCacheSyncParallelismBackgroundSync(t *testing.T) {
+	enableInformerObserver(t)
+
+	var inFlight, maxInFlight atomic.Int32
+	client := slowListClient{
+		Interface:   newMockDynamicClient().client,
+		delay:       time.Second,
+		inFlight:    &inFlight,
+		maxInFlight: &maxInFlight,
+	}
+
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = func() (dynamic.Interface, error) { return client, nil }
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.ErrorMode = IgnoreError
+	rCfg.CacheSyncParallelism = 1
+	rCfg.Objects = []*K8sObjectsConfig{
+		{Name: "pods", Mode: k8sinventory.WatchMode},
+		{Name: "events", Mode: k8sinventory.WatchMode},
+		{Name: "events", Group: "events.k8s.io", Mode: k8sinventory.WatchMode},
+	}
+
+	r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumertest.NewNop())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Shutdown(t.Context()) })
+	started := time.Now()
+	require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+
+	// Start returned without waiting for any initial list.
+	assert.Less(t, time.Since(started), client.delay/2)
+	// And the lists overlap even though the limit is 1.
+	assert.Eventually(t, func() bool { return maxInFlight.Load() >= 2 },
+		5*time.Second, 10*time.Millisecond)
+}
+
+func TestCacheSyncParallelismReportsEveryFailure(t *testing.T) {
+	enableInformerObserver(t)
+
+	mockClient := newMockDynamicClient()
+	mockClient.client.(*fake.FakeDynamicClient).PrependReactor("list", "*", func(_ k8s_testing.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("simulated apiserver failure")
+	})
+
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = mockClient.getMockDynamicClient
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.ErrorMode = PropagateError
+	rCfg.CacheSyncTimeout = 50 * time.Millisecond
+	rCfg.CacheSyncParallelism = 2
+	rCfg.Objects = []*K8sObjectsConfig{
+		{Name: "pods", Mode: k8sinventory.WatchMode},
+		{Name: "events", Group: "events.k8s.io", Mode: k8sinventory.WatchMode},
+	}
+
+	r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumertest.NewNop())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Shutdown(t.Context()) })
+
+	err = r.Start(t.Context(), componenttest.NewNopHost())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "pods")
+	assert.Contains(t, err.Error(), "events.k8s.io")
 }
