@@ -796,9 +796,6 @@ linters:
         path: ^pkg/translator/zipkin/
       - linters:
           - exhaustive
-        path: ^processor/deltatocumulativeprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/filterprocessor/
       - linters:
           - exhaustive
