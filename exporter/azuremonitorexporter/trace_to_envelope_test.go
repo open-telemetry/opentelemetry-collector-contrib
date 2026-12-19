@@ -535,6 +535,24 @@ func TestRPCResponseStatusCode(t *testing.T) {
 	assert.Equal(t, "14", data.ResultCode)
 }
 
+func TestRPCStatusCode(t *testing.T) {
+	span := getDefaultRPCClientSpan()
+	spanAttributes := span.Attributes()
+
+	spanAttributes.PutStr("client.address", "foo")
+	spanAttributes.PutInt("client.port", 81)
+	span.Status().SetCode(ptrace.StatusCodeError)
+	spanAttributes.PutInt("rpc.grpc.status_code", 8)
+	spanAttributes.PutStr("rpc.response.status_code", "14")
+	spanAttributes.PutStr("rpc.status_code", "2")
+
+	envelopes, _ := spanToEnvelopes(defaultResource, defaultInstrumentationLibrary, span, true, httpStatusCodeSuccessConfig{}, nil, zap.NewNop())
+	envelope := envelopes[0]
+	data := envelope.Data.(*contracts.Data).BaseData.(*contracts.RemoteDependencyData)
+
+	assert.Equal(t, "2", data.ResultCode)
+}
+
 // Tests proper assignment for a Database client span
 func TestDatabaseClientSpanToRemoteDependencyData(t *testing.T) {
 	span := getDefaultDatabaseClientSpan()
