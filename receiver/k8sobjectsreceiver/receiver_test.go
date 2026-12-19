@@ -646,6 +646,45 @@ func testReceiverWithLeaderElection(t *testing.T) {
 	assert.NoError(t, r.Shutdown(t.Context()))
 }
 
+func TestExcludeNamespacesStableAcrossLeaderTerms(t *testing.T) {
+	fakeLeaderElection := &k8sleaderelectortest.FakeLeaderElection{}
+	fakeHost := &k8sleaderelectortest.FakeHost{FakeLeaderElection: fakeLeaderElection}
+	leaderElectorID := component.MustNewID("k8s_leader_elector")
+
+	mockClient := newMockDynamicClient()
+	mockClient.createNamespaces(
+		generateNamespace("default", "1"),
+		generateNamespace("default_ignore", "2"),
+	)
+
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = mockClient.getMockDynamicClient
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.ErrorMode = PropagateError
+	rCfg.Objects = []*K8sObjectsConfig{
+		{
+			Name:              "pods",
+			Mode:              k8sinventory.PullMode,
+			Interval:          30 * time.Second,
+			ExcludeNamespaces: []strmatch.Config{{Regex: "default_ignore"}},
+		},
+	}
+	rCfg.K8sLeaderElector = &leaderElectorID
+
+	r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumertest.NewNop())
+	require.NoError(t, err)
+	kr := r.(*k8sobjectsreceiver)
+	require.NoError(t, kr.Start(t.Context(), fakeHost))
+
+	for range 3 {
+		fakeLeaderElection.InvokeOnLeading()
+		assert.Equal(t, []string{"default"}, kr.objects[0].Namespaces)
+		fakeLeaderElection.InvokeOnStopping()
+	}
+
+	assert.NoError(t, r.Shutdown(t.Context()))
+}
+
 func TestNamespaceDenyListWatchObject(t *testing.T) {
 	t.Parallel()
 
