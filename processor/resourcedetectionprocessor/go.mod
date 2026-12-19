@@ -41,32 +41,32 @@ require (
 	go.opentelemetry.io/collector/processor/xprocessor v0.167.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/receiver/receivertest v0.167.1-0.20261218190251-85ffb9cdea48
-	go.opentelemetry.io/contrib/detectors/akamai v0.0.0-20261106092722-ca27f49bc143
-	go.opentelemetry.io/contrib/detectors/alibaba/ecs v0.0.0-20261106092722-ca27f49bc143
-	go.opentelemetry.io/contrib/detectors/aws/elasticbeanstalk v0.19.0
+	go.opentelemetry.io/contrib/detectors/akamai v0.20.0
+	go.opentelemetry.io/contrib/detectors/alibaba/ecs v0.20.0
+	go.opentelemetry.io/contrib/detectors/aws/elasticbeanstalk v0.20.0
 	go.opentelemetry.io/contrib/detectors/aws/lambda v0.72.1-0.20261123093453-857c9bedc28f
-	go.opentelemetry.io/contrib/detectors/azure/azureaks v0.0.0-20261106092722-ca27f49bc143
-	go.opentelemetry.io/contrib/detectors/azure/azureappservice v0.19.0
-	go.opentelemetry.io/contrib/detectors/azure/azurecontainerapps v0.19.0
-	go.opentelemetry.io/contrib/detectors/azure/azurefunctions v0.19.0
-	go.opentelemetry.io/contrib/detectors/azure/azurevm v0.19.1-0.20261116111143-95d7d47ab65a
-	go.opentelemetry.io/contrib/detectors/consul v0.0.0-20261106092722-ca27f49bc143
-	go.opentelemetry.io/contrib/detectors/digitalocean v0.0.0-20261125100424-e9f7990aef3b
-	go.opentelemetry.io/contrib/detectors/docker v0.19.1-0.20261106092722-ca27f49bc143
-	go.opentelemetry.io/contrib/detectors/dynatrace v0.0.0-20261106092722-ca27f49bc143
+	go.opentelemetry.io/contrib/detectors/azure/azureaks v0.20.0
+	go.opentelemetry.io/contrib/detectors/azure/azureappservice v0.20.0
+	go.opentelemetry.io/contrib/detectors/azure/azurecontainerapps v0.20.0
+	go.opentelemetry.io/contrib/detectors/azure/azurefunctions v0.20.0
+	go.opentelemetry.io/contrib/detectors/azure/azurevm v0.20.0
+	go.opentelemetry.io/contrib/detectors/consul v0.20.0
+	go.opentelemetry.io/contrib/detectors/digitalocean v0.20.0
+	go.opentelemetry.io/contrib/detectors/docker v0.20.0
+	go.opentelemetry.io/contrib/detectors/dynatrace v0.20.0
 	go.opentelemetry.io/contrib/detectors/gcp v1.48.0
-	go.opentelemetry.io/contrib/detectors/heroku v0.0.0-20261202091459-fa906a78c4cf
-	go.opentelemetry.io/contrib/detectors/hetzner v0.19.0
-	go.opentelemetry.io/contrib/detectors/ibmcloud/classic v0.0.0-20261106092722-ca27f49bc143
-	go.opentelemetry.io/contrib/detectors/ibmcloud/vpc v0.19.1-0.20261106092722-ca27f49bc143
-	go.opentelemetry.io/contrib/detectors/k8sapi v0.19.1-0.20261123093453-857c9bedc28f
-	go.opentelemetry.io/contrib/detectors/kubeadm v0.19.0
-	go.opentelemetry.io/contrib/detectors/openshift v0.19.0
-	go.opentelemetry.io/contrib/detectors/openstack/nova v0.0.0-20261106092722-ca27f49bc143
-	go.opentelemetry.io/contrib/detectors/scaleway v0.0.0-20261106092722-ca27f49bc143
-	go.opentelemetry.io/contrib/detectors/tencent/cvm v0.0.0-20261123093453-857c9bedc28f
-	go.opentelemetry.io/contrib/detectors/upcloud v0.0.0-20261125100424-e9f7990aef3b
-	go.opentelemetry.io/contrib/detectors/vultr v0.19.0
+	go.opentelemetry.io/contrib/detectors/heroku v0.20.0
+	go.opentelemetry.io/contrib/detectors/hetzner v0.20.0
+	go.opentelemetry.io/contrib/detectors/ibmcloud/classic v0.20.0
+	go.opentelemetry.io/contrib/detectors/ibmcloud/vpc v0.20.0
+	go.opentelemetry.io/contrib/detectors/k8sapi v0.20.0
+	go.opentelemetry.io/contrib/detectors/kubeadm v0.20.0
+	go.opentelemetry.io/contrib/detectors/openshift v0.20.0
+	go.opentelemetry.io/contrib/detectors/openstack/nova v0.20.0
+	go.opentelemetry.io/contrib/detectors/scaleway v0.20.0
+	go.opentelemetry.io/contrib/detectors/tencent/cvm v0.20.0
+	go.opentelemetry.io/contrib/detectors/upcloud v0.20.0
+	go.opentelemetry.io/contrib/detectors/vultr v0.20.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/metric v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
