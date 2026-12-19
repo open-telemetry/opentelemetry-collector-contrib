@@ -252,6 +252,62 @@ var MapAttributePostgresqlDistanceFunctionName = map[string]AttributePostgresqlD
 	"jaccard":       AttributePostgresqlDistanceFunctionNameJaccard,
 }
 
+// AttributePostgresqlSchemaCollectionStatus specifies the value postgresql.schema_collection.status attribute.
+type AttributePostgresqlSchemaCollectionStatus int
+
+const (
+	_ AttributePostgresqlSchemaCollectionStatus = iota
+	AttributePostgresqlSchemaCollectionStatusOk
+	AttributePostgresqlSchemaCollectionStatusFailed
+)
+
+// String returns the string representation of the AttributePostgresqlSchemaCollectionStatus.
+func (av AttributePostgresqlSchemaCollectionStatus) String() string {
+	switch av {
+	case AttributePostgresqlSchemaCollectionStatusOk:
+		return "ok"
+	case AttributePostgresqlSchemaCollectionStatusFailed:
+		return "failed"
+	}
+	return ""
+}
+
+// MapAttributePostgresqlSchemaCollectionStatus is a helper map of string to AttributePostgresqlSchemaCollectionStatus attribute value.
+var MapAttributePostgresqlSchemaCollectionStatus = map[string]AttributePostgresqlSchemaCollectionStatus{
+	"ok":     AttributePostgresqlSchemaCollectionStatusOk,
+	"failed": AttributePostgresqlSchemaCollectionStatusFailed,
+}
+
+// AttributePostgresqlTableKind specifies the value postgresql.table.kind attribute.
+type AttributePostgresqlTableKind int
+
+const (
+	_ AttributePostgresqlTableKind = iota
+	AttributePostgresqlTableKindOrdinary
+	AttributePostgresqlTableKindPartitioned
+	AttributePostgresqlTableKindForeign
+)
+
+// String returns the string representation of the AttributePostgresqlTableKind.
+func (av AttributePostgresqlTableKind) String() string {
+	switch av {
+	case AttributePostgresqlTableKindOrdinary:
+		return "ordinary"
+	case AttributePostgresqlTableKindPartitioned:
+		return "partitioned"
+	case AttributePostgresqlTableKindForeign:
+		return "foreign"
+	}
+	return ""
+}
+
+// MapAttributePostgresqlTableKind is a helper map of string to AttributePostgresqlTableKind attribute value.
+var MapAttributePostgresqlTableKind = map[string]AttributePostgresqlTableKind{
+	"ordinary":    AttributePostgresqlTableKindOrdinary,
+	"partitioned": AttributePostgresqlTableKindPartitioned,
+	"foreign":     AttributePostgresqlTableKindForeign,
+}
+
 // AttributeSource specifies the value source attribute.
 type AttributeSource int
 

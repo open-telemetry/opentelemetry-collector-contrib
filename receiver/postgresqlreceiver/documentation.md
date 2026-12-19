@@ -670,6 +670,25 @@ events:
     enabled: true
 ```
 
+### db.server.database_definition
+
+A database listed by a schema collection, reported whether or not its tables could be read (see postgresql.schema_collection.status) and whether or not it has tables. It has the same timestamp as the database's db.server.table_definition events. Requires db.server.table_definition.
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| db.system.name | The database management system (DBMS) product as identified by the client instrumentation. | Str: ``postgresql`` | - |
+| db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | - |
+| postgresql.database.name | The name of the database. | Any Str | - |
+| postgresql.database.id | The object identifier (OID) of the database. | Any Str | - |
+| postgresql.database.owner.name | The name of the role that owns the database. | Any Str | - |
+| postgresql.database.encoding | The character set encoding of the database (e.g. UTF8). | Any Str | - |
+| postgresql.database.table_count | The number of tables in the database. | Any Int | - |
+| postgresql.database.reported_table_count | The number of db.server.table_definition events reported for the database in this collection. | Any Int | - |
+| postgresql.schema_collection.interval | The schema collection interval, in seconds. | Any Int | - |
+| postgresql.schema_collection.status | Whether the database's tables could be read in this collection. | Str: ``ok``, ``failed`` | - |
+
 ### db.server.query_plan
 
 The execution plan for a query.
@@ -717,6 +736,37 @@ query sample
 | postgresql.blocking.lock.type | The type of lock resource being waited on (e.g. relation, transactionid, tuple). Empty string when not blocked. | Any Str | - |
 | postgresql.blocking.lock.relation | The name of the relation (table) being waited on. Empty string when not blocked or when lock is not on a relation. | Any Str | - |
 | postgresql.blocking.transaction.start_time | UTC timestamp (RFC3339) when the current transaction started. Empty string when no active transaction. | Any Str | - |
+
+### db.server.table_definition
+
+The definition of a table read from the system catalog: its database, schema, columns, indexes and foreign keys. One event is reported per table on each schema collection. All events of one database's collection have the same timestamp.
+
+#### Attributes
+
+| Name | Description | Values | Semantic Convention |
+| ---- | ----------- | ------ | ------------------- |
+| db.system.name | The database management system (DBMS) product as identified by the client instrumentation. | Str: ``postgresql`` | - |
+| db.namespace | The database namespace, following the `{database}|{schema}` format defined by OpenTelemetry semantic conventions for PostgreSQL. | Any Str | - |
+| db.collection.name | The name of the table within the database. | Any Str | - |
+| postgresql.database.name | The name of the database. | Any Str | - |
+| postgresql.database.id | The object identifier (OID) of the database. | Any Str | - |
+| postgresql.database.owner.name | The name of the role that owns the database. | Any Str | - |
+| postgresql.database.encoding | The character set encoding of the database (e.g. UTF8). | Any Str | - |
+| postgresql.database.table_count | The number of tables in the database. | Any Int | - |
+| postgresql.database.reported_table_count | The number of db.server.table_definition events reported for the database in this collection. | Any Int | - |
+| postgresql.table.id | The object identifier (OID) of the table. | Any Str | - |
+| postgresql.table.owner.name | The name of the role that owns the table. | Any Str | - |
+| postgresql.table.kind | The kind of table. | Str: ``ordinary``, ``partitioned``, ``foreign`` | - |
+| postgresql.table.partition_key | The partition key definition of a partitioned table, or an empty string otherwise. | Any Str | - |
+| postgresql.table.partition_count | The number of partitions (or inheritance children) of the table. 0 when it has none. | Any Int | - |
+| postgresql.table.columns | The columns of the table in definition order, each a map with `name`, `data_type`, `nullable` and `default` (empty when the column has no default). Limited by `schema_collection.max_columns`. | Any Slice | - |
+| postgresql.table.indexes | The indexes of the table, each a map with `name`, `definition` and the `pg_index` flags `is_unique`, `is_exclusion`, `is_immediate`, `is_clustered`, `is_valid`, `is_checkxmin`, `is_ready`, `is_live`, `is_replident` and `is_partial`. | Any Slice | - |
+| postgresql.table.foreign_keys | The foreign key constraints of the table, each a map with `name` and `definition`. | Any Slice | - |
+| postgresql.table.column_count | The number of columns in the table. | Any Int | - |
+| postgresql.schema.name | The name of the schema. | Any Str | - |
+| postgresql.schema.id | The object identifier (OID) of the schema. | Any Str | - |
+| postgresql.schema.owner.name | The name of the role that owns the schema. | Any Str | - |
+| postgresql.schema_collection.interval | The schema collection interval, in seconds. | Any Int | - |
 
 ### db.server.top_query
 

@@ -211,6 +211,24 @@ attributes:
       - bufferpin
       - deadlock
     requirement_level: recommended
+  postgresql.database.encoding:
+    description: The character set encoding of the database (e.g. UTF8).
+    type: string
+  postgresql.database.id:
+    description: The object identifier (OID) of the database.
+    type: string
+  postgresql.database.name:
+    description: The name of the database.
+    type: string
+  postgresql.database.owner.name:
+    description: The name of the role that owns the database.
+    type: string
+  postgresql.database.reported_table_count:
+    description: The number of db.server.table_definition events reported for the database in this collection.
+    type: int
+  postgresql.database.table_count:
+    description: The number of tables in the database.
+    type: int
   postgresql.distance.function.name:
     description: The vector distance (similarity) function used by the query, one of the pgvector distance functions.
     type: string
@@ -241,6 +259,22 @@ attributes:
   postgresql.rows:
     description: Total number of rows retrieved or affected by the statement, reported in delta value.
     type: int
+  postgresql.schema.id:
+    description: The object identifier (OID) of the schema.
+    type: string
+  postgresql.schema.name:
+    description: The name of the schema.
+    type: string
+  postgresql.schema.owner.name:
+    description: The name of the role that owns the schema.
+    type: string
+  postgresql.schema_collection.interval:
+    description: The schema collection interval, in seconds.
+    type: int
+  postgresql.schema_collection.status:
+    description: Whether the database's tables could be read in this collection.
+    type: string
+    enum: [ok, failed]
   postgresql.shared_blks_dirtied:
     description: Total number of shared blocks dirtied by the statement, reported in delta value.
     type: int
@@ -255,6 +289,40 @@ attributes:
     type: int
   postgresql.state:
     description: Current overall state of this backend
+    type: string
+  postgresql.table.column_count:
+    description: The number of columns in the table.
+    type: int
+  postgresql.table.columns:
+    description: >-
+      The columns of the table in definition order, each a map with `name`, `data_type`,
+      `nullable` and `default` (empty when the column has no default). Limited by
+      `schema_collection.max_columns`.
+    type: slice
+  postgresql.table.foreign_keys:
+    description: The foreign key constraints of the table, each a map with `name` and `definition`.
+    type: slice
+  postgresql.table.id:
+    description: The object identifier (OID) of the table.
+    type: string
+  postgresql.table.indexes:
+    description: >-
+      The indexes of the table, each a map with `name`, `definition` and the `pg_index` flags
+      `is_unique`, `is_exclusion`, `is_immediate`, `is_clustered`, `is_valid`, `is_checkxmin`,
+      `is_ready`, `is_live`, `is_replident` and `is_partial`.
+    type: slice
+  postgresql.table.kind:
+    description: The kind of table.
+    type: string
+    enum: [ordinary, partitioned, foreign]
+  postgresql.table.owner.name:
+    description: The name of the role that owns the table.
+    type: string
+  postgresql.table.partition_count:
+    description: The number of partitions (or inheritance children) of the table. 0 when it has none.
+    type: int
+  postgresql.table.partition_key:
+    description: The partition key definition of a partitioned table, or an empty string otherwise.
     type: string
   postgresql.temp_blks_read:
     description: Total number of temp blocks read by the statement, reported in delta value.
@@ -313,6 +381,24 @@ attributes:
     enum: [flush, replay, write]
     requirement_level: recommended
 events:
+  db.server.database_definition:
+    enabled: false
+    description: >-
+      A database listed by a schema collection, reported whether or not its tables could be read
+      (see postgresql.schema_collection.status) and whether or not it has tables. It has the same
+      timestamp as the database's db.server.table_definition events. Requires db.server.table_definition.
+    attributes:
+      - db.system.name
+      - db.namespace
+      - postgresql.database.name
+      - postgresql.database.id
+      - postgresql.database.owner.name
+      - postgresql.database.encoding
+      - postgresql.database.table_count
+      - postgresql.database.reported_table_count
+      - postgresql.schema_collection.interval
+      - postgresql.schema_collection.status
+
   db.server.query_plan:
     enabled: false
     description: The execution plan for a query.
@@ -352,6 +438,36 @@ events:
       - postgresql.blocking.lock.type
       - postgresql.blocking.lock.relation
       - postgresql.blocking.transaction.start_time
+  db.server.table_definition:
+    enabled: false
+    description: >-
+      The definition of a table read from the system catalog: its database, schema, columns,
+      indexes and foreign keys. One event is reported per table on each schema collection. All
+      events of one database's collection have the same timestamp.
+    attributes:
+      - db.system.name
+      - db.namespace
+      - db.collection.name
+      - postgresql.database.name
+      - postgresql.database.id
+      - postgresql.database.owner.name
+      - postgresql.database.encoding
+      - postgresql.database.table_count
+      - postgresql.database.reported_table_count
+      - postgresql.table.id
+      - postgresql.table.owner.name
+      - postgresql.table.kind
+      - postgresql.table.partition_key
+      - postgresql.table.partition_count
+      - postgresql.table.columns
+      - postgresql.table.indexes
+      - postgresql.table.foreign_keys
+      - postgresql.table.column_count
+      - postgresql.schema.name
+      - postgresql.schema.id
+      - postgresql.schema.owner.name
+      - postgresql.schema_collection.interval
+
   db.server.top_query:
     enabled: false
     description: top query
