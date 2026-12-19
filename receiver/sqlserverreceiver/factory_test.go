@@ -77,6 +77,20 @@ func TestGetDBConnectionStringWithDBAuth(t *testing.T) {
 	require.NotContains(t, dsn, "static-secret")
 }
 
+func TestGetDBConnectionStringWithReadTimeout(t *testing.T) {
+	cfg := &Config{Server: "sql1", Username: "user", Password: "secret", Port: 1433}
+	require.NotContains(t, getDBConnectionString(cfg), "connection timeout", "no read timeout unless set for a discovered replica")
+
+	cfg.readTimeout = 9500 * time.Millisecond
+	require.Equal(t, "server=sql1;user id=user;password=secret;port=1433;connection timeout=10", getDBConnectionString(cfg))
+
+	cfg.DBAuth = configdbauth.ID(component.MustNewID("azure_auth"))
+	require.Equal(t, "server=sql1;user id=user;port=1433;connection timeout=10", getDBConnectionString(cfg))
+
+	cfg.DataSource = "server=other;connection timeout=3"
+	require.Equal(t, "server=other;connection timeout=3", getDBConnectionString(cfg), "a user data source is used as is")
+}
+
 func TestHasFedAuth(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -137,6 +151,9 @@ func TestFactory(t *testing.T) {
 						MaxProcedureSampleCount: 1000,
 						TopProcedureCount:       250,
 						CollectionInterval:      time.Minute,
+					},
+					ClusterDiscovery: ClusterDiscovery{
+						RefreshInterval: time.Minute,
 					},
 					MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
 					LogsBuilderConfig:    metadata.DefaultLogsBuilderConfig(),
@@ -621,7 +638,7 @@ func TestSetupQueries(t *testing.T) {
 
 	metricsMetadata, ok := metadata["metrics"].(map[string]any)
 	require.True(t, ok)
-	require.Len(t, metricsMetadata, 108, "Every time metrics are added or removed, the function `setupQueries` must "+
+	require.Len(t, metricsMetadata, 110, "Every time metrics are added or removed, the function `setupQueries` must "+
 		"be modified to properly account for the change. Please update `setupQueries` and then, "+
 		"and only then, update the expected metric count here.")
 }

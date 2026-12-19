@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -74,6 +75,9 @@ func createDefaultConfig() component.Config {
 			TopProcedureCount:       250,
 			CollectionInterval:      time.Minute,
 		},
+		ClusterDiscovery: ClusterDiscovery{
+			RefreshInterval: time.Minute,
+		},
 	}
 }
 
@@ -82,6 +86,11 @@ func setupQueries(cfg *Config) []string {
 
 	if isAvailabilityGroupQueryEnabled(&cfg.MetricsBuilderConfig.Metrics) {
 		queries = append(queries, getSQLServerAvailabilityGroupQuery())
+	}
+
+	if cfg.MetricsBuilderConfig.Metrics.SqlserverAvailabilityGroupReplicaRole.Enabled ||
+		cfg.MetricsBuilderConfig.Metrics.SqlserverAvailabilityGroupReplicaConnected.Enabled {
+		queries = append(queries, getSQLServerAvailabilityReplicaStateQuery())
 	}
 
 	if isDatabaseIOQueryEnabled(&cfg.MetricsBuilderConfig.Metrics) {
@@ -164,12 +173,16 @@ func getDBConnectionString(config *Config) string {
 	if config.DataSource != "" {
 		return string(config.DataSource)
 	}
-	if !config.DBAuth.IsEmpty() {
-		// The credential provider supplies secrets at connection time. Keep the
-		// username in the DSN because providers may use it as mint input.
-		return fmt.Sprintf("server=%s;user id=%s;port=%d", config.Server, config.Username, config.Port)
+	dsn := fmt.Sprintf("server=%s;user id=%s;port=%d", config.Server, config.Username, config.Port)
+	if config.DBAuth.IsEmpty() {
+		dsn = fmt.Sprintf("server=%s;user id=%s;password=%s;port=%d", config.Server, config.Username, string(config.Password), config.Port)
 	}
-	return fmt.Sprintf("server=%s;user id=%s;password=%s;port=%d", config.Server, config.Username, string(config.Password), config.Port)
+	// Otherwise the credential provider supplies secrets at connection time. The username
+	// stays in the DSN because providers may use it as mint input.
+	if config.readTimeout > 0 {
+		dsn += fmt.Sprintf(";connection timeout=%d", int64(math.Ceil(config.readTimeout.Seconds())))
+	}
+	return dsn
 }
 
 // sqlServerMetricsReceiver wraps the scraper controller so that the shared
@@ -561,9 +574,25 @@ func setupSQLServerLogsScrapers(params receiver.Settings, cfg *Config) ([]*sqlSe
 // as this receiver can still get information on Windows from performance counters without a direct
 // connection. Messages will be logged at the INFO level in such cases.
 func setupScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.ControllerOption, *dbProvider, error) {
+	scrapers, provider, err := setupMetricsScrapers(params, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	opts := make([]scraperhelper.ControllerOption, 0, len(scrapers))
+	for _, s := range scrapers {
+		opts = append(opts, scraperhelper.AddMetricsScraper(metadata.Type, s))
+	}
+
+	return opts, provider, nil
+}
+
+// setupMetricsScrapers creates the metrics scrapers and the provider of the
+// connection pool they share.
+func setupMetricsScrapers(params receiver.Settings, cfg *Config) ([]scraper.Metrics, *dbProvider, error) {
 	sqlServerScrapers, provider := setupSQLServerScrapers(params, cfg)
 
-	var opts []scraperhelper.ControllerOption
+	scrapers := make([]scraper.Metrics, 0, len(sqlServerScrapers))
 	for _, sqlScraper := range sqlServerScrapers {
 		s, err := scraper.NewMetrics(sqlScraper.ScrapeMetrics,
 			scraper.WithStart(sqlScraper.Start),
@@ -573,12 +602,10 @@ func setupScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.Contr
 			// when receiver construction fails before Shutdown can run.
 			return nil, nil, errors.Join(err, provider.close())
 		}
-
-		opt := scraperhelper.AddMetricsScraper(metadata.Type, s)
-		opts = append(opts, opt)
+		scrapers = append(scrapers, s)
 	}
 
-	return opts, provider, nil
+	return scrapers, provider, nil
 }
 
 // Note: This method will fail silently if there is no work to do. This is an acceptable use case
