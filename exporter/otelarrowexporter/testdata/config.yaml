@@ -38,7 +38,8 @@ arrow:
     multiplier: 2
     max_interval: 8s
   num_streams: 2
-  disabled: false
+  enabled: true
+  downgrade_enabled: false
   max_stream_lifetime: 2h
   payload_compression: "zstd"
   prioritizer: leastloaded8

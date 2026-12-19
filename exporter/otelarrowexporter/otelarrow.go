@@ -133,7 +133,7 @@ func (e *baseExporter) start(ctx context.Context, host component.Host) (err erro
 		grpc.WaitForReady(e.config.ClientConfig.WaitForReady),
 	}
 
-	if !e.config.Arrow.Disabled {
+	if arrowCfg := e.config.Arrow.Get(); arrowCfg != nil {
 		// Note this sets static outgoing context for all future stream requests.
 		ctx := e.enhanceContext(context.Background())
 
@@ -151,18 +151,18 @@ func (e *baseExporter) start(ctx context.Context, host component.Host) (err erro
 			}
 		}
 
-		arrowOpts := e.config.Arrow.toArrowProducerOptions()
+		arrowOpts := arrowCfg.toArrowProducerOptions()
 
 		arrowCallOpts := e.callOptions
 
 		if e.config.ClientConfig.Compression == configcompression.TypeZstd {
 			// ignore the error below b/c Validate() was called
-			_ = zstd.SetEncoderConfig(e.config.Arrow.Zstd)
+			_ = zstd.SetEncoderConfig(arrowCfg.Zstd)
 			// use the configured compressor.
-			arrowCallOpts = append(arrowCallOpts, e.config.Arrow.Zstd.CallOption())
+			arrowCallOpts = append(arrowCallOpts, arrowCfg.Zstd.CallOption())
 		}
 
-		e.arrow = arrow.NewExporter(e.config.Arrow.MaxStreamLifetime, e.config.Arrow.StreamRestartBackOff, e.config.Arrow.NumStreams, e.config.Arrow.Prioritizer, e.config.Arrow.DisableDowngrade, e.settings.TelemetrySettings, arrowCallOpts, func() arrowRecord.ProducerAPI {
+		e.arrow = arrow.NewExporter(arrowCfg.MaxStreamLifetime, arrowCfg.StreamRestartBackOff, arrowCfg.NumStreams, arrowCfg.Prioritizer, !arrowCfg.DowngradeEnabled, e.settings.TelemetrySettings, arrowCallOpts, func() arrowRecord.ProducerAPI {
 			return arrowRecord.NewProducerWithOptions(arrowOpts...)
 		}, e.streamClientFactory(e.clientConn), perRPCCreds, e.netReporter)
 

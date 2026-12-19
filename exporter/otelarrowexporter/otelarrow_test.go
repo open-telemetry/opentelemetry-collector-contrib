@@ -323,7 +323,7 @@ func TestSendTraces(t *testing.T) {
 	// This test fails w/ Arrow enabled because the function
 	// passed to newTestAuthExtension() below requires it the
 	// caller's context, and the newStream doesn't have it.
-	cfg.Arrow.Disabled = true
+	cfg.Arrow = configoptional.None[ArrowConfig]()
 
 	set := exportertest.NewNopSettings(factory.Type())
 	set.BuildInfo.Description = "Collector"
@@ -465,7 +465,7 @@ func TestSendTracesWhenEndpointHasHttpScheme(t *testing.T) {
 			cfg := factory.CreateDefaultConfig().(*Config)
 			cfg.ClientConfig = test.gRPCClientSettings
 			cfg.ClientConfig.Endpoint = test.scheme + ln.Addr().String()
-			cfg.Arrow.MaxStreamLifetime = 100 * time.Second
+			cfg.Arrow.Get().MaxStreamLifetime = 100 * time.Second
 			if test.useTLS {
 				cfg.ClientConfig.TLS.InsecureSkipVerify = true
 			}
@@ -523,7 +523,7 @@ func TestSendMetrics(t *testing.T) {
 			{Name: "header", Value: "header-value"},
 		},
 	}
-	cfg.Arrow.MaxStreamLifetime = 100 * time.Second
+	cfg.Arrow.Get().MaxStreamLifetime = 100 * time.Second
 	set := exportertest.NewNopSettings(factory.Type())
 	set.BuildInfo.Description = "Collector"
 	set.BuildInfo.Version = "1.2.3test"
@@ -622,7 +622,7 @@ func TestSendTraceDataServerDownAndUp(t *testing.T) {
 		// Do not rely on external retry logic here, if that is intended set InitialInterval to 100ms.
 		WaitForReady: true,
 	}
-	cfg.Arrow.MaxStreamLifetime = 100 * time.Second
+	cfg.Arrow.Get().MaxStreamLifetime = 100 * time.Second
 	set := exportertest.NewNopSettings(factory.Type())
 	exp, err := factory.CreateTraces(t.Context(), set, cfg)
 	require.NoError(t, err)
@@ -680,7 +680,7 @@ func TestSendTraceDataServerStartWhileRequest(t *testing.T) {
 			Insecure: true,
 		},
 	}
-	cfg.Arrow.MaxStreamLifetime = 100 * time.Second
+	cfg.Arrow.Get().MaxStreamLifetime = 100 * time.Second
 	set := exportertest.NewNopSettings(factory.Type())
 	exp, err := factory.CreateTraces(t.Context(), set, cfg)
 	require.NoError(t, err)
@@ -734,7 +734,7 @@ func TestSendTracesOnResourceExhaustion(t *testing.T) {
 			Insecure: true,
 		},
 	}
-	cfg.Arrow.MaxStreamLifetime = 100 * time.Second
+	cfg.Arrow.Get().MaxStreamLifetime = 100 * time.Second
 	set := exportertest.NewNopSettings(factory.Type())
 	set.Logger = zaptest.NewLogger(t)
 	exp, err := factory.CreateTraces(t.Context(), set, cfg)
@@ -818,7 +818,7 @@ func TestSendLogData(t *testing.T) {
 			Insecure: true,
 		},
 	}
-	cfg.Arrow.MaxStreamLifetime = 100 * time.Second
+	cfg.Arrow.Get().MaxStreamLifetime = 100 * time.Second
 	set := exportertest.NewNopSettings(factory.Type())
 	set.BuildInfo.Description = "Collector"
 	set.BuildInfo.Version = "1.2.3test"
@@ -931,8 +931,8 @@ func testSendArrowTraces(t *testing.T, clientWaitForReady, streamServiceAvailabl
 		}),
 	}
 	// Arrow client is enabled, but the server doesn't support it.
-	cfg.Arrow.NumStreams = 1
-	cfg.Arrow.MaxStreamLifetime = 100 * time.Second
+	cfg.Arrow.Get().NumStreams = 1
+	cfg.Arrow.Get().MaxStreamLifetime = 100 * time.Second
 	cfg.QueueSettings = configoptional.Default(*cfg.QueueSettings.Get())
 
 	set := exportertest.NewNopSettings(factory.Type())
@@ -1097,10 +1097,8 @@ func TestSendArrowFailedTraces(t *testing.T) {
 		WaitForReady: true,
 	}
 	// Arrow client is enabled, but the server doesn't support it.
-	cfg.Arrow = ArrowConfig{
-		NumStreams:        1,
-		MaxStreamLifetime: 100 * time.Second,
-	}
+	cfg.Arrow.Get().NumStreams = 1
+	cfg.Arrow.Get().MaxStreamLifetime = 100 * time.Second
 	cfg.QueueSettings = configoptional.Default(*cfg.QueueSettings.Get())
 
 	set := exportertest.NewNopSettings(factory.Type())
@@ -1157,7 +1155,7 @@ func TestUserDialOptions(t *testing.T) {
 		},
 		WaitForReady: true,
 	}
-	cfg.Arrow.Disabled = true
+	cfg.Arrow = configoptional.None[ArrowConfig]()
 	cfg.QueueSettings = configoptional.Default(*cfg.QueueSettings.Get())
 
 	const testAgent = "test-user-agent (release=:+1:)"

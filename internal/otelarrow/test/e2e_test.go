@@ -143,9 +143,10 @@ func basicTestConfig(t *testing.T, tp testParams, cfgF CfgFunc) (*testConsumer, 
 	exporterCfg.TimeoutSettings.Timeout = time.Minute
 	exporterCfg.QueueSettings = configoptional.None[exporterhelper.QueueBatchConfig]()
 	exporterCfg.RetryConfig.Enabled = true
-	exporterCfg.Arrow.NumStreams = 1
-	exporterCfg.Arrow.MaxStreamLifetime = 5 * time.Second
-	exporterCfg.Arrow.DisableDowngrade = true
+	arrowCfg := exporterCfg.Arrow.Get()
+	arrowCfg.NumStreams = 1
+	arrowCfg.MaxStreamLifetime = 5 * time.Second
+	arrowCfg.DowngradeEnabled = false
 
 	if cfgF != nil {
 		cfgF(exporterCfg, receiverCfg)
@@ -479,7 +480,7 @@ func TestIntegrationTracesSimple(t *testing.T) {
 			}
 
 			testIntegrationTraces(ctx, t, params, func(ecfg *ExpConfig, _ *RecvConfig) {
-				ecfg.Arrow.NumStreams = n
+				ecfg.Arrow.Get().NumStreams = n
 			}, func() GenFunc { return makeTestTraces }, consumerSuccess, standardEnding)
 		})
 	}
@@ -536,14 +537,14 @@ func TestIntegrationMemoryLimited(t *testing.T) {
 
 	testIntegrationTraces(ctx, t, params, func(ecfg *ExpConfig, rcfg *RecvConfig) {
 		rcfg.Protocols.Arrow.MemoryLimitMiB = 1
-		ecfg.Arrow.NumStreams = 10
+		ecfg.Arrow.Get().NumStreams = 10
 		// Shorten timeouts for this test, because we intend
 		// for it to fail and don't want to wait for retries.
 		ecfg.TimeoutSettings.Timeout = 5 * time.Second
 		ecfg.RetryConfig.InitialInterval = 1 * time.Second
 		ecfg.RetryConfig.MaxInterval = 2 * time.Second
 		ecfg.RetryConfig.MaxElapsedTime = 30 * time.Second
-		ecfg.Arrow.MaxStreamLifetime = 5 * time.Second
+		ecfg.Arrow.Get().MaxStreamLifetime = 5 * time.Second
 	}, bulkyGenFunc(), consumerFailure, failureMemoryLimitEnding)
 }
 
@@ -641,14 +642,14 @@ func TestIntegrationAdmissionLimited(t *testing.T) {
 				rcfg.Admission.RequestLimitMiB = admitLimit
 				rcfg.Admission.WaitingLimitMiB = waitingLimit
 
-				ecfg.Arrow.NumStreams = 10
+				ecfg.Arrow.Get().NumStreams = 10
 
 				// Disable export timeout and retry,
 				// because we expect progress to be
 				// slow for this test.
 				ecfg.TimeoutSettings.Timeout = 0
 				ecfg.RetryConfig.Enabled = false
-				ecfg.Arrow.MaxStreamLifetime = 5 * time.Second
+				ecfg.Arrow.Get().MaxStreamLifetime = 5 * time.Second
 			}, nearLimitGenFunc(), consumerFailure, ending)
 		})
 	}

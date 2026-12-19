@@ -40,15 +40,15 @@ func TestCreateDefaultConfig(t *testing.T) {
 
 	assert.Equal(t, ocfg.TimeoutSettings, exporterhelper.NewDefaultTimeoutConfig())
 	assert.Equal(t, configcompression.TypeZstd, ocfg.ClientConfig.Compression)
-	assert.Equal(t, ArrowConfig{
+	assert.Equal(t, configoptional.Some(ArrowConfig{
 		StreamRestartBackOff: arrow.NewDefaultStreamRestartConfig(),
-		Disabled:             false,
+		DowngradeEnabled:     true,
 		NumStreams:           max(1, runtime.NumCPU()/2),
 		MaxStreamLifetime:    30 * time.Second,
 		PayloadCompression:   "zstd",
 		Zstd:                 zstd.DefaultEncoderConfig(),
 		Prioritizer:          arrow.DefaultPrioritizer,
-	}, ocfg.Arrow)
+	}), ocfg.Arrow)
 }
 
 func TestCreateMetrics(t *testing.T) {
@@ -232,9 +232,7 @@ func TestCreateArrowTracesExporter(t *testing.T) {
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig().(*Config)
 	cfg.ClientConfig.Endpoint = testutil.GetAvailableLocalAddress(t)
-	cfg.Arrow = ArrowConfig{
-		NumStreams: 1,
-	}
+	cfg.Arrow.Get().NumStreams = 1
 	set := exportertest.NewNopSettings(metadata.Type)
 	oexp, err := factory.CreateTraces(t.Context(), set, cfg)
 	require.NoError(t, err)

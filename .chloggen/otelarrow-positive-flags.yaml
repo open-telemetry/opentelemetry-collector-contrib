@@ -1,0 +1,5 @@
+change_type: deprecation
+component: exporter/otelarrow
+note: Deprecate `arrow.disabled` and `arrow.disable_downgrade` in favor of `arrow.enabled` and `arrow.downgrade_enabled`. Invert the values when migrating.
+issues: [33008]
+change_logs: [user]
