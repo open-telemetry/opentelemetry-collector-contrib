@@ -134,6 +134,8 @@ func (a *Aggregator[K]) Aggregate(
 				v, v,
 			))
 		}
+	default:
+		// Summaries can't be configured, so there is nothing to aggregate.
 	}
 	return nil
 }
@@ -183,6 +185,8 @@ func (a *Aggregator[K]) Finalize(mds []model.MetricDef[K]) {
 				destExplicitHist = destMetric.SetEmptyHistogram()
 				destExplicitHist.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
 				destExplicitHist.DataPoints().EnsureCapacity(len(dpMap))
+			default:
+				// Only histograms are stored in valueCounts.
 			}
 			for _, dp := range dpMap {
 				dp.Copy(

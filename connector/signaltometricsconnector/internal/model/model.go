@@ -281,7 +281,10 @@ func (md *MetricDef[K]) MatchAttributes(attrs pcommon.Map) bool {
 // alphabetically by key (guaranteed by both resolveEntries and the
 // pre-sorted sortedStaticAttrs).
 func (*MetricDef[K]) ComputeAttributesHash(attrs pcommon.Map, resolved []AttributeKeyValue) [16]byte {
-	hb := attrHashBufPool.Get().(*attrHashBuf)
+	hb, ok := attrHashBufPool.Get().(*attrHashBuf)
+	if !ok {
+		hb = &attrHashBuf{buf: make([]byte, 0, 256)}
+	}
 	hb.buf = hb.buf[:0]
 	for _, kv := range resolved {
 		v, ok := attrs.Get(kv.Key)
