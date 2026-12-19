@@ -528,90 +528,62 @@ func (p *adaptiveTailSamplingProcessor) ConsumeTraces(ctx context.Context, td pt
 	// dropped trace skip the LRU lookup within a batch.
 	dropped := make(map[pcommon.TraceID]struct{})
 
+	// Split outside the lock: it touches only the caller's batch.
+	buckets := splitByTrace(td)
+
 	p.mu.Lock()
-	for _, rs := range td.ResourceSpans().All() {
-		// Split the batch by traceID and by decision-cache status so we can
-		// stamp sampled-cache hits with the original rule annotations once per
-		// batch.
-		pendingBuckets := make(map[pcommon.TraceID]*scopeSpansBuilder)
-		lateBuckets := make(map[pcommon.TraceID]struct {
-			builder *scopeSpansBuilder
-			md      cachedDecision
-		})
-		for scopeIndex, ss := range rs.ScopeSpans().All() {
-			for _, span := range ss.Spans().All() {
-				id := span.TraceID()
-				// The pending map is checked before the decision cache: spans
-				// of buffered traces (the common case) would otherwise pay
-				// two guaranteed-miss LRU lookups, and the caches never hold
-				// a trace that is still pending.
-				pt, exists := p.traces[id]
-				if !exists {
-					if b, ok := lateBuckets[id]; ok {
-						b.builder.appendSpan(scopeIndex, ss, span)
-						continue
-					}
-					if _, ok := dropped[id]; ok {
-						continue
-					}
-					md, sampled, found := p.cache.lookup(id)
-					if found {
-						if !sampled {
-							dropped[id] = struct{}{}
-							continue
-						}
-						b := struct {
-							builder *scopeSpansBuilder
-							md      cachedDecision
-						}{builder: newScopeSpansBuilder(rs), md: md}
-						lateBuckets[id] = b
-						b.builder.appendSpan(scopeIndex, ss, span)
-						continue
-					}
-					pt = &pendingTrace{
-						traceID:   id,
-						firstSeen: now,
-					}
-					p.traces[id] = pt
-					p.arrival = append(p.arrival, id)
-					newTraces = append(newTraces, id)
+	for _, b := range buckets {
+		id := b.traceID
+		// The pending map is checked before the decision cache: spans of
+		// buffered traces (the common case) would otherwise pay two
+		// guaranteed-miss LRU lookups, and the caches never hold a trace
+		// that is still pending.
+		pt, exists := p.traces[id]
+		if !exists {
+			if _, ok := dropped[id]; ok {
+				continue
+			}
+			md, sampled, found := p.cache.lookup(id)
+			if found {
+				if !sampled {
+					dropped[id] = struct{}{}
+					continue
 				}
+				out := ptrace.NewTraces()
+				b.rs.MoveTo(out.ResourceSpans().AppendEmpty())
+				lateForwards = append(lateForwards, lateSampled{traceID: id, md: md, td: out})
+				continue
+			}
+			pt = &pendingTrace{
+				traceID:   id,
+				firstSeen: now,
+			}
+			p.traces[id] = pt
+			p.arrival = append(p.arrival, id)
+			newTraces = append(newTraces, id)
+		}
+		for _, ss := range b.rs.ScopeSpans().All() {
+			for _, span := range ss.Spans().All() {
 				pt.spanCount++
-				if p.evalRootSpanCondition(ctx, rs, ss, span) {
+				if p.evalRootSpanCondition(ctx, b.rs, ss, span) {
 					pt.rootSpanConditionMatches++
 				}
-				b, ok := pendingBuckets[id]
-				if !ok {
-					b = newScopeSpansBuilder(rs)
-					pendingBuckets[id] = b
-				}
-				b.appendSpan(scopeIndex, ss, span)
 			}
 		}
-		for id, b := range pendingBuckets {
-			if pt, ok := p.traces[id]; ok {
-				pt.spans = append(pt.spans, b.rs)
-				// The span-limit check runs before the root-span check so a
-				// trace that crosses the limit decides immediately rather
-				// than waiting decision_delay; the check sits after the
-				// batch attach so the decision covers every span already
-				// received, including the ones in this batch.
-				if p.cfg.SpanLimit > 0 && !pt.triggered && pt.spanCount >= p.cfg.SpanLimit {
-					if p.trigger(id, triggerSpanLimit) {
-						triggered[id] = struct{}{}
-					}
-				}
-				if pt.rootSpanConditionMatches > 0 && !pt.triggered {
-					if p.trigger(id, triggerRootSpan) {
-						triggered[id] = struct{}{}
-					}
-				}
+		pt.spans = append(pt.spans, b.rs)
+		// The span-limit check runs before the root-span check so a trace
+		// that crosses the limit decides immediately rather than waiting
+		// decision_delay; the check sits after the attach so the decision
+		// covers every span already received, including this bucket's.
+		if p.cfg.SpanLimit > 0 && !pt.triggered && pt.spanCount >= p.cfg.SpanLimit {
+			if p.trigger(id, triggerSpanLimit) {
+				triggered[id] = struct{}{}
 			}
 		}
-		for id, b := range lateBuckets {
-			out := ptrace.NewTraces()
-			b.builder.rs.MoveTo(out.ResourceSpans().AppendEmpty())
-			lateForwards = append(lateForwards, lateSampled{traceID: id, md: b.md, td: out})
+		if pt.rootSpanConditionMatches > 0 && !pt.triggered {
+			if p.trigger(id, triggerRootSpan) {
+				triggered[id] = struct{}{}
+			}
 		}
 	}
 
@@ -848,6 +820,65 @@ func (p *adaptiveTailSamplingProcessor) stampLateBatch(ctx context.Context, td p
 			}
 		}
 	}
+}
+
+// traceBucket holds one trace's spans from one source ResourceSpans.
+type traceBucket struct {
+	traceID pcommon.TraceID
+	rs      ptrace.ResourceSpans
+}
+
+// splitByTrace moves td's spans into one bucket per (traceID, source
+// ResourceSpans), in arrival order. A ResourceSpans holding a single trace is
+// moved whole, so its resource is not copied.
+func splitByTrace(td ptrace.Traces) []traceBucket {
+	buckets := make([]traceBucket, 0, td.ResourceSpans().Len())
+	for _, rs := range td.ResourceSpans().All() {
+		if id, ok := singleTraceID(rs); ok {
+			whole := ptrace.NewResourceSpans()
+			rs.MoveTo(whole)
+			buckets = append(buckets, traceBucket{traceID: id, rs: whole})
+			continue
+		}
+		builders := make(map[pcommon.TraceID]*scopeSpansBuilder)
+		first := len(buckets)
+		for scopeIndex, ss := range rs.ScopeSpans().All() {
+			for _, span := range ss.Spans().All() {
+				id := span.TraceID()
+				b, ok := builders[id]
+				if !ok {
+					b = newScopeSpansBuilder(rs)
+					builders[id] = b
+					buckets = append(buckets, traceBucket{traceID: id})
+				}
+				b.appendSpan(scopeIndex, ss, span)
+			}
+		}
+		for i := first; i < len(buckets); i++ {
+			buckets[i].rs = builders[buckets[i].traceID].rs
+		}
+	}
+	return buckets
+}
+
+// singleTraceID returns the traceID shared by every span in rs. It reports
+// false when rs has no spans, an empty scope, or spans of more than one trace.
+func singleTraceID(rs ptrace.ResourceSpans) (pcommon.TraceID, bool) {
+	var id pcommon.TraceID
+	found := false
+	for _, ss := range rs.ScopeSpans().All() {
+		if ss.Spans().Len() == 0 {
+			return pcommon.TraceID{}, false
+		}
+		for _, span := range ss.Spans().All() {
+			if !found {
+				id, found = span.TraceID(), true
+			} else if span.TraceID() != id {
+				return pcommon.TraceID{}, false
+			}
+		}
+	}
+	return id, found
 }
 
 // scopeSpansBuilder collects one trace's spans from one source ResourceSpans.
