@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -368,6 +369,11 @@ func (kr *k8sobjectsreceiver) start(ctx context.Context, reg *informer.FactoryRe
 	// Handle exclude_namespaces: compile regexes and filter namespaces
 	// TODO: when using informers, we should find a way to get just the metadata.name of the namespace, and then filter on that
 	if len(object.ExcludeNamespaces) > 0 {
+		// Work on a copy so the namespaces resolved for this start are not
+		// appended to the shared config and carried into the next leader term.
+		objectCopy := *object
+		objectCopy.Namespaces = slices.Clone(object.Namespaces)
+		object = &objectCopy
 		allNamespaces, err := kr.client.Resource(schema.GroupVersionResource{Group: "", Version: "v1", Resource: "namespaces"}).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			kr.setting.Logger.Error("failed to list namespaces", zap.Error(err))
