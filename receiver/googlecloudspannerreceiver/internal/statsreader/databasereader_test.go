@@ -42,7 +42,7 @@ func TestNewDatabaseReader(t *testing.T) {
 	logger := zaptest.NewLogger(t)
 	var parsedMetadata []*metadata.MetricsMetadata
 
-	reader, err := NewDatabaseReader(ctx, parsedMetadata, databaseID, serviceAccountPath, readerConfig, logger)
+	reader, err := NewDatabaseReader(ctx, parsedMetadata, databaseID, serviceAccountPath, "", readerConfig, logger)
 
 	assert.NoError(t, err)
 
@@ -64,7 +64,7 @@ func TestNewDatabaseReaderWithError(t *testing.T) {
 	logger := zaptest.NewLogger(t)
 	var parsedMetadata []*metadata.MetricsMetadata
 
-	reader, err := NewDatabaseReader(ctx, parsedMetadata, databaseID, serviceAccountPath, readerConfig, logger)
+	reader, err := NewDatabaseReader(ctx, parsedMetadata, databaseID, serviceAccountPath, "", readerConfig, logger)
 
 	assert.Error(t, err)
 	// Do not call executeShutdown() here because reader hasn't been created

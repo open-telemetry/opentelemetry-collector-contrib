@@ -25,27 +25,23 @@ func (database *Database) DatabaseID() *DatabaseID {
 	return database.databaseID
 }
 
-func NewDatabase(ctx context.Context, databaseID *DatabaseID, credentialsFilePath string) (*Database, error) {
-	var client *spanner.Client
-	var err error
+func NewDatabase(ctx context.Context, databaseID *DatabaseID, credentialsFilePath, databaseRole string) (*Database, error) {
+	var opts []option.ClientOption
 
 	if credentialsFilePath != "" {
-		var credentialsJSON []byte
-		credentialsJSON, err = os.ReadFile(credentialsFilePath)
+		credentialsJSON, err := os.ReadFile(credentialsFilePath)
 		if err != nil {
 			return nil, err
 		}
-		var creds *google.Credentials
-		creds, err = google.CredentialsFromJSONWithType(ctx, credentialsJSON, google.ServiceAccount, spanner.Scope)
+		creds, err := google.CredentialsFromJSONWithType(ctx, credentialsJSON, google.ServiceAccount, spanner.Scope)
 		if err != nil {
 			return nil, err
 		}
-		client, err = spanner.NewClient(ctx, databaseID.ID(), option.WithCredentials(creds))
-	} else {
-		// Fallback to Application Default Credentials(https://google.aip.dev/auth/4110)
-		client, err = spanner.NewClient(ctx, databaseID.ID())
+		opts = append(opts, option.WithCredentials(creds))
 	}
 
+	// Fallback to Application Default Credentials(https://google.aip.dev/auth/4110)
+	client, err := spanner.NewClientWithConfig(ctx, databaseID.ID(), spanner.ClientConfig{DatabaseRole: databaseRole}, opts...)
 	if err != nil {
 		return nil, err
 	}
