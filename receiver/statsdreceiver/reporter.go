@@ -24,8 +24,10 @@ type reporter struct {
 }
 
 var (
-	parseSuccessAttr = attribute.String("parse_success", "true")
-	parseFailureAttr = attribute.String("parse_success", "false")
+	parseSuccessAttr  = attribute.String("parse_success", "true")
+	parseFailureAttr  = attribute.String("parse_success", "false")
+	actionDroppedAttr = attribute.String("action", "dropped")
+	actionLoggedAttr  = attribute.String("action", "logged")
 )
 
 func newReporter(set receiver.Settings) (*reporter, error) {
@@ -67,4 +69,35 @@ func (r *reporter) RecordParseSuccess(count int64) {
 			parseSuccessAttr,
 		),
 	)
+}
+
+func (r *reporter) RecordRateLimited(count int64, enforced bool) {
+	actionAttr := actionLoggedAttr
+	if enforced {
+		actionAttr = actionDroppedAttr
+	}
+	r.telemetryBuilder.ReceiverStatsdRateLimitedMetrics.Add(
+		context.Background(),
+		count,
+		metric.WithAttributes(
+			r.receiverAttr,
+			actionAttr,
+		),
+	)
+}
+
+func (r *reporter) ReportRateLimited(enforced bool, summary rateLimitSummary) {
+	if summary.totalExceeded == 0 {
+		return
+	}
+	r.RecordRateLimited(summary.totalExceeded, enforced)
+	if ce := r.logger.Check(zap.InfoLevel, "statsd rate limit exceeded"); ce != nil {
+		ce.Write(
+			zap.Bool("enforced", enforced),
+			zap.Int64("exceeded_lines", summary.totalExceeded),
+			zap.Int("offending_clients", summary.offendingClients),
+			zap.Int64("overflow_exceeded", summary.overflowExceeded),
+			zap.Strings("top_clients", formatClientOffenders(summary.topClients)),
+		)
+	}
 }
