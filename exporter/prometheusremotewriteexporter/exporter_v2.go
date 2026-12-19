@@ -94,7 +94,7 @@ func (prwe *prwExporter) handleExportV2(ctx context.Context, symbolsTable writev
 		return nil
 	}
 
-	state := prwe.batchStatePool.Get().(*batchTimeSeriesState)
+	state := prwe.getBatchState()
 	defer prwe.batchStatePool.Put(state)
 	requests, err := batchTimeSeriesV2(tsMap, symbolsTable, prwe.maxBatchSizeBytes, state)
 	if err != nil {

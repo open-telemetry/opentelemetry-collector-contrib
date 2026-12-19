@@ -481,13 +481,20 @@ func validateAndSanitizeExternalLabels(cfg *Config) (map[string]string, error) {
 	return sanitizedLabels, nil
 }
 
+func (prwe *prwExporter) getBatchState() *batchTimeSeriesState {
+	if state, ok := prwe.batchStatePool.Get().(*batchTimeSeriesState); ok {
+		return state
+	}
+	return newBatchTimeServicesState()
+}
+
 func (prwe *prwExporter) handleExport(ctx context.Context, tsMap map[string]*prompb.TimeSeries, m []*prompb.MetricMetadata) error {
 	// There are no metrics to export, so return.
 	if len(tsMap) == 0 {
 		return nil
 	}
 
-	state := prwe.batchStatePool.Get().(*batchTimeSeriesState)
+	state := prwe.getBatchState()
 	defer prwe.batchStatePool.Put(state)
 	// Calls the helper function to convert and batch the TsMap to the desired format
 	requests, err := batchTimeSeries(tsMap, prwe.maxBatchSizeBytes, m, state)
