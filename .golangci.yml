@@ -825,9 +825,6 @@ linters:
           - exhaustive
         path: ^receiver/prometheusremotewritereceiver/
       - linters:
-          - exhaustive
-        path: ^receiver/yanggrpcreceiver/
-      - linters:
           - forcetypeassert
         path: _test\.go
       - linters:
