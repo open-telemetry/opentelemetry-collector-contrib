@@ -77,7 +77,7 @@ func newLogsReceiver(
 		settings: settings,
 		createConnection: func() (*sql.DB, error) {
 			if !config.DBAuth.IsEmpty() {
-				return internal.NewPostgreSQLCredentialDB(config.Config, config.MaxOpenConn, dbAuth.getProvider), nil
+				return internal.NewCredentialDB(config.Config, config.MaxOpenConn, dbAuth.getProvider)
 			}
 			return sqlOpenerFunc(config.Config.Driver, dataSource)
 		},
