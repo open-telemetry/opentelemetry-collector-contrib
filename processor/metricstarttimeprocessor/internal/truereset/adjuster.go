@@ -187,7 +187,7 @@ func (*Adjuster) adjustMetricExponentialHistogram(tsm *datapointstorage.Timeseri
 }
 
 func (*Adjuster) adjustMetricSum(tsm *datapointstorage.TimeseriesMap, current pmetric.Metric) {
-	if current.Sum().AggregationTemporality() == pmetric.AggregationTemporalityDelta {
+	if current.Sum().AggregationTemporality() != pmetric.AggregationTemporalityCumulative {
 		return
 	}
 	currentPoints := current.Sum().DataPoints()

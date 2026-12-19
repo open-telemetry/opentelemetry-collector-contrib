@@ -79,7 +79,7 @@ func (a *Adjuster) AdjustMetrics(_ context.Context, metrics pmetric.Metrics) (pm
 					continue
 
 				case pmetric.MetricTypeSum:
-					if metric.Sum().AggregationTemporality() == pmetric.AggregationTemporalityDelta {
+					if metric.Sum().AggregationTemporality() != pmetric.AggregationTemporalityCumulative {
 						continue
 					}
 					dataPoints := metric.Sum().DataPoints()
@@ -119,7 +119,7 @@ func (a *Adjuster) AdjustMetrics(_ context.Context, metrics pmetric.Metrics) (pm
 					}
 
 				case pmetric.MetricTypeHistogram:
-					if metric.Histogram().AggregationTemporality() == pmetric.AggregationTemporalityDelta {
+					if metric.Histogram().AggregationTemporality() != pmetric.AggregationTemporalityCumulative {
 						continue
 					}
 					dataPoints := metric.Histogram().DataPoints()
@@ -141,7 +141,7 @@ func (a *Adjuster) AdjustMetrics(_ context.Context, metrics pmetric.Metrics) (pm
 					}
 
 				case pmetric.MetricTypeExponentialHistogram:
-					if metric.ExponentialHistogram().AggregationTemporality() == pmetric.AggregationTemporalityDelta {
+					if metric.ExponentialHistogram().AggregationTemporality() != pmetric.AggregationTemporalityCumulative {
 						continue
 					}
 					dataPoints := metric.ExponentialHistogram().DataPoints()
