@@ -147,9 +147,10 @@ func countEventLogs(allLogs []plog.Logs, eventName string) int {
 	return count
 }
 
-// TestE2EDedup uses a pod whose readiness probe always fails so the kubelet
-// PATCHes the same Unhealthy Event on every failure, producing the MODIFIED
-// watch notifications dedup_interval is meant to throttle.
+// TestE2EDedup runs a pod with an always-failing readiness probe so the kubelet
+// (legacy core/v1 recorder) PATCHes the same Unhealthy Event repeatedly. The
+// receiver reads it via events.k8s.io/v1, where count and timestamps live in the
+// deprecated* fields, and dedup_interval must throttle the MODIFIED notifications.
 func TestE2EDedup(t *testing.T) {
 	k8sClient, err := k8stest.NewK8sClient(testKubeConfig)
 	require.NoError(t, err)
@@ -206,26 +207,31 @@ func TestE2EDedup(t *testing.T) {
 	// the receiver has seen many real PATCHes by the time we assert.
 	const targetEventCount = 25
 
-	eventsGVR := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "events"}
+	eventsGVR := schema.GroupVersionResource{Group: "events.k8s.io", Version: "v1", Resource: "events"}
 	evClient := k8sClient.DynamicClient.Resource(eventsGVR).Namespace("test-k8sevents-dedup")
 
+	// Kubelet emits via the legacy recorder, so the repeat count is in
+	// deprecatedCount rather than series.count.
 	maxEventCount := func() (int64, string) {
-		evList, err := evClient.List(context.Background(), metav1.ListOptions{
-			FieldSelector: "involvedObject.name=failing-readiness,reason=Unhealthy",
-		})
+		evList, err := evClient.List(context.Background(), metav1.ListOptions{})
 		if err != nil {
 			return 0, ""
 		}
-		var max int64
+		var maxCount int64
 		var name string
 		for _, e := range evList.Items {
-			cnt, ok, _ := unstructured.NestedInt64(e.Object, "count")
-			if ok && cnt > max {
-				max = cnt
+			regName, _, _ := unstructured.NestedString(e.Object, "regarding", "name")
+			reason, _, _ := unstructured.NestedString(e.Object, "reason")
+			if regName != "failing-readiness" || reason != "Unhealthy" {
+				continue
+			}
+			cnt, ok, _ := unstructured.NestedInt64(e.Object, "deprecatedCount")
+			if ok && cnt > maxCount {
+				maxCount = cnt
 				name = e.GetName()
 			}
 		}
-		return max, name
+		return maxCount, name
 	}
 
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
@@ -239,12 +245,12 @@ func TestE2EDedup(t *testing.T) {
 	time.Sleep(3 * time.Second)
 	apiCount, eventName := maxEventCount()
 	receiverCount := countEventLogs(logsConsumer.AllLogs(), eventName)
-	t.Logf("dedup — Event.count=%d  receiver records=%d  dedup_interval=5s",
+	t.Logf("dedup — deprecatedCount=%d  receiver records=%d  dedup_interval=5s",
 		apiCount, receiverCount)
 
 	require.GreaterOrEqual(t, receiverCount, 1, "expected at least the ADDED record")
 	require.Lessf(t, int64(receiverCount), apiCount,
-		"dedup didn't throttle: Event.count=%d but receiver emitted %d records",
+		"dedup didn't throttle: deprecatedCount=%d but receiver emitted %d records",
 		apiCount, receiverCount)
 
 	// The receiver pushes its internal metrics via the configured periodic

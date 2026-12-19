@@ -5,10 +5,15 @@ package k8seventsreceiver
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8seventsreceiver/internal/metadata"
 )
@@ -65,12 +70,25 @@ func TestK8sEventToLogData(t *testing.T) {
 	attrs := lr.LogRecords().At(0).Attributes()
 	assert.Equal(t, 1, ld.ResourceLogs().Len())
 	assert.Equal(t, 7, resourceAttrs.Len())
-	assert.Equal(t, 9, attrs.Len())
+	assert.Equal(t, 8, attrs.Len())
 
-	// Count attribute will not be present in the LogData
-	k8sEvent.Count = 0
+	// k8s.namespace.name describes the regarding object: resource attribute only.
+	ns, ok := resourceAttrs.Get("k8s.namespace.name")
+	assert.True(t, ok)
+	assert.Equal(t, k8sEvent.Regarding.Namespace, ns.Str())
+	_, ok = attrs.Get("k8s.namespace.name")
+	assert.False(t, ok)
+
+	// k8s.node.name was removed (it described the reporter, not the regarding object).
+	_, ok = resourceAttrs.Get("k8s.node.name")
+	assert.False(t, ok)
+	_, ok = attrs.Get("k8s.node.name")
+	assert.False(t, ok)
+
+	// Count attribute will not be present in the LogData when Series is nil.
+	k8sEvent.Series = nil
 	ld = k8sEventToLogData(zap.NewNop(), k8sEvent, "latest")
-	assert.Equal(t, 8, ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes().Len())
+	assert.Equal(t, 7, ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes().Len())
 }
 
 func TestK8sEventToLogDataWithApiAndResourceVersion(t *testing.T) {
@@ -87,7 +105,7 @@ func TestK8sEventToLogDataWithApiAndResourceVersion(t *testing.T) {
 	assert.Empty(t, attr.AsString())
 
 	// add ResourceVersion
-	k8sEvent.InvolvedObject.ResourceVersion = "7387066320"
+	k8sEvent.Regarding.ResourceVersion = "7387066320"
 	ld = k8sEventToLogData(zap.NewNop(), k8sEvent, "latest")
 	attrs = ld.ResourceLogs().At(0).Resource().Attributes()
 	attr, ok = attrs.Get("k8s.object.resource_version")
@@ -108,6 +126,24 @@ func TestExposingReportingControllerAndInstance(t *testing.T) {
 	value, ok = logEntry.Attributes().Get("k8s.event.reporting_instance")
 	assert.True(t, ok)
 	assert.Equal(t, "some-instance", value.Str())
+}
+
+func TestReportingFallbackToDeprecatedSource(t *testing.T) {
+	k8sEvent := getEvent("Normal")
+	k8sEvent.ReportingController = ""
+	k8sEvent.ReportingInstance = ""
+	k8sEvent.DeprecatedSource = corev1.EventSource{Component: "kubelet", Host: "node-1"}
+
+	ld := k8sEventToLogData(zap.NewNop(), k8sEvent, "latest")
+	attrs := ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes()
+
+	value, ok := attrs.Get("k8s.event.reporting_controller")
+	assert.True(t, ok)
+	assert.Equal(t, "kubelet", value.Str())
+
+	value, ok = attrs.Get("k8s.event.reporting_instance")
+	assert.True(t, ok)
+	assert.Equal(t, "node-1", value.Str())
 }
 
 func TestUnknownSeverity(t *testing.T) {
@@ -131,4 +167,26 @@ func TestScopeNameAndVersion(t *testing.T) {
 
 	assert.Equal(t, metadata.ScopeName, sl.Scope().Name())
 	assert.Equal(t, version, sl.Scope().Version())
+}
+
+func TestK8sEventToLogDataLegacyRecorderFallback(t *testing.T) {
+	first := time.Now().Add(-time.Hour).Truncate(time.Second)
+	last := time.Now().Truncate(time.Second)
+
+	k8sEvent := getEvent("Normal")
+	k8sEvent.Series = nil
+	k8sEvent.EventTime = metav1.MicroTime{}
+	k8sEvent.DeprecatedFirstTimestamp = metav1.Time{Time: first}
+	k8sEvent.DeprecatedLastTimestamp = metav1.Time{Time: last}
+	k8sEvent.DeprecatedCount = 5
+
+	lr := k8sEventToLogData(zap.NewNop(), k8sEvent, "latest").ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+	assert.Equal(t, pcommon.NewTimestampFromTime(last), lr.Timestamp())
+	count, ok := lr.Attributes().Get("k8s.event.count")
+	require.True(t, ok)
+	assert.Equal(t, int64(5), count.Int())
+
+	k8sEvent.DeprecatedLastTimestamp = metav1.Time{}
+	lr = k8sEventToLogData(zap.NewNop(), k8sEvent, "latest").ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+	assert.Equal(t, pcommon.NewTimestampFromTime(first), lr.Timestamp())
 }
