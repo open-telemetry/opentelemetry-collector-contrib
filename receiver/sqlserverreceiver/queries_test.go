@@ -227,7 +227,30 @@ func TestQuerySampleQueriesHandleMARSConnections(t *testing.T) {
 			"idle blocker query must select exactly one connection row per session.")
 		require.Contains(t, query, "WHERE conn.session_id = s.session_id",
 			"idle blocker query must correlate the connection lookup to the session.")
+		require.Contains(t, query, "AND (r.connection_id IS NULL OR conn.connection_id = r.connection_id)",
+			"blocker query must use a running request's own connection.")
 	})
+}
+
+// TestBlockingSessionsQueryReportsRequests checks that the query fetching the blockers missing from
+// the query sample reports a running blocker with its request instead of as an idle session.
+func TestBlockingSessionsQueryReportsRequests(t *testing.T) {
+	query := getSQLServerIdleBlockingSessionsQuery()
+
+	require.Contains(t, query, "LEFT JOIN sys.dm_exec_requests r ON r.session_id = s.session_id",
+		"blocker query must read the blocker's request, if it has one.")
+	require.Contains(t, query, "ISNULL(r.command, 'IDLE_BLOCKER') AS command",
+		"only a blocker without a request is an idle blocker.")
+	require.Contains(t, query, "ISNULL(r.blocking_session_id, 0) AS blocking_session_id",
+		"a running blocker must report its own blocker so the chain can be followed.")
+	require.Contains(t, query, "ISNULL(r.wait_type, '') AS wait_type",
+		"a running blocker must report its wait.")
+	require.Contains(t, query, "sys.dm_exec_sql_text(CASE WHEN r.session_id IS NULL THEN c.most_recent_sql_handle ELSE r.sql_handle END)",
+		"a running blocker must report the text of its request.")
+	require.NotContains(t, query, "database_filter",
+		"blockers are reported whatever their database.")
+	require.NotContains(t, query, "query_plan AS",
+		"blocker rows carry no query plan.")
 }
 
 func TestGetSQLServerIdleBlockingSessionsQuery(t *testing.T) {
