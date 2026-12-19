@@ -760,9 +760,6 @@ linters:
         path: ^exporter/awsxrayexporter/
       - linters:
           - exhaustive
-        path: ^exporter/azuredataexplorerexporter/
-      - linters:
-          - exhaustive
         path: ^exporter/azuremonitorexporter/
       - linters:
           - exhaustive
