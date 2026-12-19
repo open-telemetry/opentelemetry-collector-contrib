@@ -22,8 +22,16 @@ WHERE
   datname IS NOT NULL
   AND query != '<insufficient privilege>'
   AND query NOT LIKE '/* otel-collector-ignore */%'
+  {{- if .includedDatabasePatterns }}
+  AND ({{ if .includedDatabases }}datname IN ({{ .includedDatabases }}) OR {{ end }}{{ range $i, $p := .includedDatabasePatterns }}{{ if $i }} OR {{ end }}datname LIKE {{ $p }} ESCAPE E'\\'{{ end }})
+  {{- else if .includedDatabases }}
+  AND datname IN ({{ .includedDatabases }})
+  {{- end }}
   {{- if .excludedDatabases }}
   AND datname NOT IN ({{ .excludedDatabases }})
+  {{- end }}
+  {{- if .excludedDatabasePatterns }}
+  AND NOT ({{ range $i, $p := .excludedDatabasePatterns }}{{ if $i }} OR {{ end }}datname LIKE {{ $p }} ESCAPE E'\\'{{ end }})
   {{- end }}
   {{- if .excludedUsers }}
   {{/* COALESCE: rolname is NULL when the role was dropped, and a bare NOT IN would drop those rows */}}

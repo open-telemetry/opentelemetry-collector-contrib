@@ -57,9 +57,20 @@ WHERE
     AND sa.pid != pg_backend_pid()
     {{/* Require query_start to be set -- rows without it have no meaningful timestamp */}}
     AND sa.query_start IS NOT NULL
+    {{- if .includedDatabasePatterns }}
+    {{/* databases: a NULL datname (background workers) matches neither IN nor LIKE, so it is dropped */}}
+    AND ({{ if .includedDatabases }}sa.datname IN ({{ .includedDatabases }}) OR {{ end }}{{ range $i, $p := .includedDatabasePatterns }}{{ if $i }} OR {{ end }}sa.datname LIKE {{ $p }} ESCAPE E'\\'{{ end }})
+    {{- else if .includedDatabases }}
+    {{/* databases: a NULL datname (background workers) does not match IN, so it is dropped */}}
+    AND sa.datname IN ({{ .includedDatabases }})
+    {{- end }}
     {{- if .excludedDatabases }}
     {{/* COALESCE: datname is NULL for background workers, and a bare NOT IN would drop them */}}
     AND COALESCE(sa.datname, '') NOT IN ({{ .excludedDatabases }})
+    {{- end }}
+    {{- if .excludedDatabasePatterns }}
+    {{/* datname is NULL for background workers; a pattern such as * must not drop them either */}}
+    AND (sa.datname IS NULL OR NOT ({{ range $i, $p := .excludedDatabasePatterns }}{{ if $i }} OR {{ end }}sa.datname LIKE {{ $p }} ESCAPE E'\\'{{ end }}))
     {{- end }}
     {{- if .excludedUsers }}
     {{/* COALESCE: usename is NULL for background workers, and a bare NOT IN would drop them */}}
