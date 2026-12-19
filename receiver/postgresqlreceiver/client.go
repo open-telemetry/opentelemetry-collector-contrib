@@ -588,6 +588,7 @@ func (c *postgreSQLClient) getDatabaseStats(ctx context.Context, databases []str
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 
 	var errs error
 	dbStats := map[databaseName]databaseStats{}
@@ -617,7 +618,7 @@ func (c *postgreSQLClient) getDatabaseStats(ctx context.Context, databases []str
 			}
 		}
 	}
-	return dbStats, errs
+	return dbStats, multierr.Append(errs, rows.Err())
 }
 
 // getExecutionTimeStats returns, per database, the cumulative time (in seconds) spent executing
@@ -757,7 +758,7 @@ func (c *postgreSQLClient) queryDatabaseLocks(ctx context.Context, query string)
 			locks:    locks,
 		})
 	}
-	return dl, multierr.Combine(errs...)
+	return dl, multierr.Combine(append(errs, rows.Err())...)
 }
 
 // backendStateCount is the number of backends in one database that share the grouped column values.
@@ -828,7 +829,7 @@ func (c *postgreSQLClient) getBackends(ctx context.Context, databases []string, 
 			ars[db] = append(ars[db], bsc)
 		}
 	}
-	return ars, errors
+	return ars, multierr.Append(errors, rows.Err())
 }
 
 func (c *postgreSQLClient) getDatabaseSize(ctx context.Context, databases []string) (map[databaseName]int64, error) {
@@ -852,7 +853,7 @@ func (c *postgreSQLClient) getDatabaseSize(ctx context.Context, databases []stri
 			sizes[databaseName(datname)] = size
 		}
 	}
-	return sizes, errors
+	return sizes, multierr.Append(errors, rows.Err())
 }
 
 // tableStats contains a result for a row of the getDatabaseTableMetrics result
@@ -1135,7 +1136,7 @@ SELECT s.schemaname,
 			calls:    calls,
 		}
 	}
-	return stats, multierr.Combine(errs...)
+	return stats, multierr.Combine(append(errs, rows.Err())...)
 }
 
 // vectorSearchStat holds the aggregated pgvector search statistics for a single distance function.
@@ -1392,7 +1393,7 @@ func (c *postgreSQLClient) getDeprecatedReplicationStats(ctx context.Context) ([
 		})
 	}
 
-	return rs, errors
+	return rs, multierr.Append(errors, rows.Err())
 }
 
 func (c *postgreSQLClient) getReplicationStats(ctx context.Context) ([]replicationStats, error) {
@@ -1433,7 +1434,7 @@ func (c *postgreSQLClient) getReplicationStats(ctx context.Context) ([]replicati
 		})
 	}
 
-	return rs, errors
+	return rs, multierr.Append(errors, rows.Err())
 }
 
 func (c *postgreSQLClient) getLatestWalAgeSeconds(ctx context.Context) (int64, error) {
@@ -1475,7 +1476,7 @@ func (c *postgreSQLClient) listDatabases(ctx context.Context) ([]string, error) 
 
 		databases = append(databases, database)
 	}
-	return databases, nil
+	return databases, rows.Err()
 }
 
 func (c *postgreSQLClient) getVersion(ctx context.Context) (string, error) {
