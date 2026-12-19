@@ -954,9 +954,6 @@ linters:
         path: ^internal/exp/metrics/
       - linters:
           - forcetypeassert
-        path: ^internal/healthcheck/
-      - linters:
-          - forcetypeassert
         path: ^internal/kubelet/
       - linters:
           - forcetypeassert
