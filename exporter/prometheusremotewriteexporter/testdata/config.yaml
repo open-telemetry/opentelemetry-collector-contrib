@@ -12,7 +12,6 @@ prometheus_remote_write/2:
   tls:
     ca_file: "/var/lib/mycert.pem"
   write_buffer_size: 524288
-  add_metric_suffixes: false
   headers:
     Prometheus-Remote-Write-Version: "0.1.0"
     X-Scope-OrgID: "234"

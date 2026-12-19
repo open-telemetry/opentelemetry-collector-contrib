@@ -63,6 +63,7 @@ type htpasswdMatcher struct {
 }
 
 func newHtpasswdMatcher(content string) (*htpasswdMatcher, error) {
+	content = htpasswdEntries(content)
 	htp, err := htpasswd.NewFromReader(strings.NewReader(content), htpasswd.DefaultSystems, nil)
 	if err != nil {
 		return nil, err
@@ -74,6 +75,22 @@ func newHtpasswdMatcher(content string) (*htpasswdMatcher, error) {
 		}
 	}
 	return m, nil
+}
+
+// htpasswdEntries returns content without its comment lines. As in Apache
+// httpd, a line whose first non-whitespace character is '#' is a comment. The
+// htpasswd library has no comment syntax of its own. A UTF-8 byte order mark
+// at the start of a line is ignored.
+func htpasswdEntries(content string) string {
+	var entries strings.Builder
+	for line := range strings.Lines(content) {
+		line = strings.TrimPrefix(line, "\ufeff")
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		entries.WriteString(line)
+	}
+	return entries.String()
 }
 
 func (m *htpasswdMatcher) verify(username, password string) bool {

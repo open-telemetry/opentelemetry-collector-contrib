@@ -75,6 +75,8 @@ func (a *Adjuster) AdjustMetrics(_ context.Context, metrics pmetric.Metrics) (pm
 
 				case pmetric.MetricTypeExponentialHistogram:
 					adjustMetricExponentialHistogram(previousValueTsm, metric)
+				case pmetric.MetricTypeEmpty, pmetric.MetricTypeGauge:
+					// There is no initial cumulative value to subtract.
 				}
 			}
 		}
