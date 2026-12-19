@@ -4,6 +4,8 @@
 package nfsscraper
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -130,8 +132,8 @@ func getExpectedOSNfsStats() *nfsStats {
 		{nfsVersion: 4, nfsCallName: "SEQUENCE", nfsCallCount: 1550},
 		{nfsVersion: 4, nfsCallName: "GET_LEASE_TIME", nfsCallCount: 6200},
 		{nfsVersion: 4, nfsCallName: "RECLAIM_COMPLETE", nfsCallCount: 354},
-		{nfsVersion: 4, nfsCallName: "GETDEVICEINFO", nfsCallCount: 959},
-		{nfsVersion: 4, nfsCallName: "LAYOUTGET", nfsCallCount: 9650},
+		{nfsVersion: 4, nfsCallName: "LAYOUTGET", nfsCallCount: 959},
+		{nfsVersion: 4, nfsCallName: "GETDEVICEINFO", nfsCallCount: 9650},
 		{nfsVersion: 4, nfsCallName: "LAYOUTCOMMIT", nfsCallCount: 986},
 		{nfsVersion: 4, nfsCallName: "LAYOUTRETURN", nfsCallCount: 526},
 		{nfsVersion: 4, nfsCallName: "SECINFO_NO_NAME", nfsCallCount: 3670},
@@ -147,9 +149,9 @@ func getExpectedOSNfsStats() *nfsStats {
 		{nfsVersion: 4, nfsCallName: "CLONE", nfsCallCount: 7900},
 		{nfsVersion: 4, nfsCallName: "COPY", nfsCallCount: 333},
 		{nfsVersion: 4, nfsCallName: "OFFLOAD_CANCEL", nfsCallCount: 455},
-		{nfsVersion: 4, nfsCallName: "COPY_NOTIFY", nfsCallCount: 115},
-		{nfsVersion: 4, nfsCallName: "LOOKUPP", nfsCallCount: 155},
-		{nfsVersion: 4, nfsCallName: "LAYOUTERROR", nfsCallCount: 884},
+		{nfsVersion: 4, nfsCallName: "LOOKUPP", nfsCallCount: 115},
+		{nfsVersion: 4, nfsCallName: "LAYOUTERROR", nfsCallCount: 155},
+		{nfsVersion: 4, nfsCallName: "COPY_NOTIFY", nfsCallCount: 884},
 		{nfsVersion: 4, nfsCallName: "GETXATTR", nfsCallCount: 571},
 		{nfsVersion: 4, nfsCallName: "SETXATTR", nfsCallCount: 409},
 		{nfsVersion: 4, nfsCallName: "LISTXATTRS", nfsCallCount: 540},
@@ -371,6 +373,63 @@ func TestOSScrape(t *testing.T) {
 
 			assert.ElementsMatch(t, expectedNfsdStats.nfsdV3ProcedureStats, nfsdStats.nfsdV3ProcedureStats)
 			assert.ElementsMatch(t, expectedNfsdStats.nfsdV4OperationStats, nfsdStats.nfsdV4OperationStats)
+		})
+	}
+}
+
+func TestParseNfsStatsProc4Versions(t *testing.T) {
+	expectedV4 := getExpectedOSNfsStats().nfsV4OperationStats
+	baseNames := make([]string, len(expectedV4))
+	for i, cs := range expectedV4 {
+		baseNames[i] = cs.nfsCallName
+	}
+
+	names70 := slices.Concat(baseNames, []string{"OFFLOAD_STATUS"})
+	names71 := slices.Insert(slices.Clone(names70), 57, "ZERO_RANGE")
+
+	buildProc4Input := func(n int) string {
+		var b strings.Builder
+		b.WriteString("net 0 0 0 0\n")
+		b.WriteString("rpc 100 0 100\n")
+		b.WriteString("proc3 22 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n")
+		fmt.Fprintf(&b, "proc4 %d", n)
+		for i := range n {
+			fmt.Fprintf(&b, " %d", 1000+i)
+		}
+		b.WriteByte('\n')
+		return b.String()
+	}
+
+	testCases := []struct {
+		name          string
+		expectedNames []string
+	}{
+		{
+			name:          "Linux 6.15 (70 counters)",
+			expectedNames: names70,
+		},
+		{
+			name:          "Linux 6.16+ (71 counters)",
+			expectedNames: names71,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := buildProc4Input(len(tc.expectedNames))
+
+			stats, err := parseNfsStats(strings.NewReader(input))
+			require.NoError(t, err)
+
+			expectedStats := make([]callStats, len(tc.expectedNames))
+			for i, name := range tc.expectedNames {
+				expectedStats[i] = callStats{
+					nfsVersion:   4,
+					nfsCallName:  name,
+					nfsCallCount: uint64(1000 + i),
+				}
+			}
+			assert.Equal(t, expectedStats, stats.nfsV4OperationStats)
 		})
 	}
 }
