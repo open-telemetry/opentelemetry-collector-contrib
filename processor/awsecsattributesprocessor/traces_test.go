@@ -15,7 +15,7 @@ func TestConsumeTraces(t *testing.T) {
 	srv := newMetadataServer(t)
 	cfg := defaultTestConfig()
 	require.NoError(t, cfg.Validate())
-	p, err := newTracesProcessor(t.Context(), newTestSettings(t), cfg, consumertest.NewNop(), staticEndpoints(srv.URL))
+	p, err := newTracesProcessor(t.Context(), newTestSettings(t), cfg, consumertest.NewNop(), staticEndpoints(srv.URL), withAllowTestMetadataURL())
 	require.NoError(t, err)
 
 	td := ptrace.NewTraces()

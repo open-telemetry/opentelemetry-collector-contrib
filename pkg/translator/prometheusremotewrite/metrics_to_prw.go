@@ -22,7 +22,6 @@ type Settings struct {
 	ExternalLabels      map[string]string
 	DisableTargetInfo   bool
 	DisableScopeInfo    bool
-	AddMetricSuffixes   bool
 	TranslationStrategy string
 	SendMetadata        bool
 	// ConvertExplicitHistogramsToNHCB converts explicit-bucket histograms to NHCB (schema -53) instead of classic series.
@@ -55,16 +54,7 @@ type prometheusConverter struct {
 }
 
 func getTranslationConfiguration(settings Settings) (withSuffixes, utf8Allowed bool) {
-	withSuffixes = settings.AddMetricSuffixes
-	utf8Allowed = false
-
-	if settings.TranslationStrategy == "" {
-		return withSuffixes, utf8Allowed
-	}
-
 	switch settings.TranslationStrategy {
-	case "UnderscoreEscapingWithSuffixes":
-		return true, false
 	case "UnderscoreEscapingWithoutSuffixes":
 		return false, false
 	case "NoUTF8EscapingWithSuffixes":
@@ -72,7 +62,8 @@ func getTranslationConfiguration(settings Settings) (withSuffixes, utf8Allowed b
 	case "NoTranslation":
 		return false, true
 	default:
-		return withSuffixes, utf8Allowed
+		// Default to UnderscoreEscapingWithSuffixes.
+		return true, false
 	}
 }
 
@@ -91,6 +82,10 @@ func newPrometheusConverter(settings Settings) *prometheusConverter {
 // fromMetrics converts pmetric.Metrics to Prometheus remote write format.
 func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings) (errs error) {
 	resourceMetricsSlice := md.ResourceMetrics()
+	var targetInfoCandidates []targetInfoCandidate
+	if !settings.DisableTargetInfo && resourceMetricsSlice.Len() > 1 {
+		targetInfoCandidates = make([]targetInfoCandidate, 0, resourceMetricsSlice.Len())
+	}
 	for i := 0; i < resourceMetricsSlice.Len(); i++ {
 		resourceMetrics := resourceMetricsSlice.At(i)
 		resource := resourceMetrics.Resource()
@@ -107,7 +102,6 @@ func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings)
 			// TODO: decide if instrumentation library information should be exported as labels
 			for k := 0; k < metricSlice.Len(); k++ {
 				metric := metricSlice.At(k)
-				mostRecentTimestamp = max(mostRecentTimestamp, mostRecentTimestampInMetric(metric))
 
 				if !isValidAggregationTemporality(metric) {
 					errs = multierr.Append(errs, fmt.Errorf("invalid temporality and type combination for metric %q", metric.Name()))
@@ -119,6 +113,8 @@ func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings)
 					errs = multierr.Append(errs, err)
 					continue
 				}
+
+				mostRecentTimestamp = max(mostRecentTimestamp, mostRecentTimestampInMetric(metric))
 
 				// handle individual metrics based on type
 				//exhaustive:enforce
@@ -174,7 +170,19 @@ func (c *prometheusConverter) fromMetrics(md pmetric.Metrics, settings Settings)
 				}
 			}
 		}
-		errs = multierr.Append(errs, c.addResourceTargetInfo(resource, settings, mostRecentTimestamp))
+		if !settings.DisableTargetInfo && mostRecentTimestamp != 0 {
+			if resourceMetricsSlice.Len() == 1 {
+				errs = multierr.Append(errs, c.addResourceTargetInfo(resource, settings, mostRecentTimestamp))
+			} else {
+				targetInfoCandidates = append(targetInfoCandidates, targetInfoCandidate{
+					resource:  resource,
+					timestamp: mostRecentTimestamp,
+				})
+			}
+		}
+	}
+	for _, cand := range selectTargetInfoResources(targetInfoCandidates, settings) {
+		errs = multierr.Append(errs, c.addResourceTargetInfo(cand.resource, settings, cand.timestamp))
 	}
 
 	return errs
