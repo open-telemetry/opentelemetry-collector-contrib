@@ -666,6 +666,9 @@ exclusions:
       - name: receiver.datadogreceiver.EnableMultiTagParsing
         validation:
           enabled: false
+      - name: receiver.datadogreceiver.EnableSamplingThreshold
+        validation:
+          enabled: false
     # Skip lifecycle tests since there are multiple receivers that run on the same port
     lifecycle_test:
       enabled: false
