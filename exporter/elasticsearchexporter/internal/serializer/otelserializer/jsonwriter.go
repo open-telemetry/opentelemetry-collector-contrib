@@ -33,8 +33,13 @@ func (w *jsonWriter) writeTimestampField(key string, timestamp pcommon.Timestamp
 	b := strconv.AppendUint(w.Buf.AvailableBuffer(), msec, 10)
 	w.Buf.Write(b)
 	w.Buf.WriteByte('.')
-	b = strconv.AppendUint(w.Buf.AvailableBuffer(), nsec, 10)
-	w.Buf.Write(b)
+	// Each nanosecond is a millionth of a millisecond. Keep exact milliseconds as ".0".
+	var digits [6]byte
+	fraction := strconv.AppendUint(digits[:0], nsec, 10)
+	if nsec != 0 {
+		w.Buf.WriteString("000000"[:len(digits)-len(fraction)])
+	}
+	w.Buf.Write(fraction)
 	w.Buf.WriteByte('"')
 	return first
 }
