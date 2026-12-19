@@ -5,10 +5,12 @@ package awscloudwatchreceiver // import "github.com/open-telemetry/opentelemetry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1241,6 +1243,11 @@ func (mc *mockClient) DescribeLogGroups(ctx context.Context, input *cloudwatchlo
 	return args.Get(0).(*cloudwatchlogs.DescribeLogGroupsOutput), args.Error(1)
 }
 
+func (mc *mockClient) ListLogGroups(ctx context.Context, input *cloudwatchlogs.ListLogGroupsInput, opts ...func(options *cloudwatchlogs.Options)) (*cloudwatchlogs.ListLogGroupsOutput, error) {
+	args := mc.Called(ctx, input, opts)
+	return args.Get(0).(*cloudwatchlogs.ListLogGroupsOutput), args.Error(1)
+}
+
 func (mc *mockClient) FilterLogEvents(ctx context.Context, input *cloudwatchlogs.FilterLogEventsInput, opts ...func(options *cloudwatchlogs.Options)) (*cloudwatchlogs.FilterLogEventsOutput, error) {
 	args := mc.Called(ctx, input, opts)
 	return args.Get(0).(*cloudwatchlogs.FilterLogEventsOutput), args.Error(1)
@@ -1354,5 +1361,150 @@ func TestLogsDelaySkipsEmptyWindow(t *testing.T) {
 			mc.AssertNotCalled(t, "FilterLogEvents", mock.Anything, mock.Anything, mock.Anything)
 			require.Equal(t, start, r.groupNextStartTimes["group"])
 		})
+	}
+}
+
+func newTagDiscoveryReceiver(mc *mockClient, auto *AutodiscoverConfig) *logsReceiver {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Region = "us-west-1"
+	cfg.Logs.Groups = GroupConfig{AutodiscoverConfig: auto}
+	r := newLogsReceiver(cfg, receiver.Settings{
+		TelemetrySettings: component.TelemetrySettings{Logger: zap.NewNop()},
+	}, &consumertest.LogsSink{})
+	r.client = mc
+	return r
+}
+
+func TestAutodiscoverByTag(t *testing.T) {
+	mc := &mockClient{}
+	mc.On("ListLogGroups", mock.Anything, mock.MatchedBy(func(in *cloudwatchlogs.ListLogGroupsInput) bool {
+		return reflect.DeepEqual(in.LogGroupTags, []types.TagFilter{
+			{Key: aws.String("env"), Values: []string{"prod", "staging"}},
+			{Key: aws.String("team")},
+		}) && in.Limit != nil && *in.Limit == 10 && in.NextToken == nil &&
+			in.IncludeLinkedAccounts != nil && *in.IncludeLinkedAccounts &&
+			slices.Contains(in.AccountIdentifiers, "123456789012")
+	}), mock.Anything).Return(&cloudwatchlogs.ListLogGroupsOutput{
+		LogGroups: []types.LogGroupSummary{{LogGroupName: aws.String("/a")}, {LogGroupName: aws.String("/b")}},
+	}, nil)
+
+	auto := &AutodiscoverConfig{
+		Limit:                 10,
+		AccountIdentifiers:    []string{"123456789012"},
+		IncludeLinkedAccounts: aws.Bool(true),
+		Tags:                  map[string][]string{"team": nil, "env": {"prod", "staging"}},
+	}
+	r := newTagDiscoveryReceiver(mc, auto)
+
+	grs, err := r.discoverGroupsByTag(t.Context(), auto)
+	require.NoError(t, err)
+	require.Len(t, grs, 2)
+	require.Equal(t, "/a", grs[0].groupName())
+	require.Equal(t, "/b", grs[1].groupName())
+	mc.AssertExpectations(t)
+	mc.AssertNotCalled(t, "DescribeLogGroups", mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestAutodiscoverByTagPaginationAndLimit(t *testing.T) {
+	mc := &mockClient{}
+	mc.On("ListLogGroups", mock.Anything, mock.MatchedBy(func(in *cloudwatchlogs.ListLogGroupsInput) bool {
+		return in.NextToken == nil && *in.Limit == 3
+	}), mock.Anything).Return(&cloudwatchlogs.ListLogGroupsOutput{
+		LogGroups: []types.LogGroupSummary{{LogGroupName: aws.String("/1")}, {LogGroupName: aws.String("/2")}},
+		NextToken: aws.String("t1"),
+	}, nil).Once()
+	mc.On("ListLogGroups", mock.Anything, mock.MatchedBy(func(in *cloudwatchlogs.ListLogGroupsInput) bool {
+		return in.NextToken != nil && *in.NextToken == "t1" && *in.Limit == 1
+	}), mock.Anything).Return(&cloudwatchlogs.ListLogGroupsOutput{
+		LogGroups: []types.LogGroupSummary{{LogGroupName: aws.String("/3")}, {LogGroupName: aws.String("/4")}},
+		NextToken: aws.String("t2"),
+	}, nil).Once()
+
+	auto := &AutodiscoverConfig{Limit: 3, Tags: map[string][]string{"env": {"prod"}}}
+	r := newTagDiscoveryReceiver(mc, auto)
+
+	grs, err := r.discoverGroupsByTag(t.Context(), auto)
+	require.NoError(t, err)
+	require.Len(t, grs, 3)
+	mc.AssertExpectations(t)
+}
+
+func TestAutodiscoverByTagPageSizeCapped(t *testing.T) {
+	mc := &mockClient{}
+	mc.On("ListLogGroups", mock.Anything, mock.MatchedBy(func(in *cloudwatchlogs.ListLogGroupsInput) bool {
+		return *in.Limit == maxListLogGroupsPerPage
+	}), mock.Anything).Return(&cloudwatchlogs.ListLogGroupsOutput{}, nil)
+
+	auto := &AutodiscoverConfig{Limit: 5000, Tags: map[string][]string{"env": nil}}
+	r := newTagDiscoveryReceiver(mc, auto)
+	grs, err := r.discoverGroupsByTag(t.Context(), auto)
+	require.NoError(t, err)
+	require.Empty(t, grs)
+	mc.AssertExpectations(t)
+}
+
+func TestAutodiscoverByTagStreams(t *testing.T) {
+	mc := &mockClient{}
+	mc.On("ListLogGroups", mock.Anything, mock.Anything, mock.Anything).Return(&cloudwatchlogs.ListLogGroupsOutput{
+		LogGroups: []types.LogGroupSummary{{LogGroupName: aws.String("/a")}},
+	}, nil)
+
+	auto := &AutodiscoverConfig{
+		Limit: 5,
+		Tags:  map[string][]string{"env": nil},
+		Streams: StreamConfig{
+			Prefixes: []*string{aws.String("p1"), aws.String("p2")},
+			Names:    []*string{aws.String("n1")},
+		},
+	}
+	r := newTagDiscoveryReceiver(mc, auto)
+	grs, err := r.discoverGroupsByTag(t.Context(), auto)
+	require.NoError(t, err)
+	require.Len(t, grs, 3)
+	require.IsType(t, &streamPrefix{}, grs[0])
+	require.IsType(t, &streamPrefix{}, grs[1])
+	require.IsType(t, &streamNames{}, grs[2])
+	require.Equal(t, []*string{aws.String("n1")}, grs[2].(*streamNames).names)
+}
+
+func TestAutodiscoverByTagError(t *testing.T) {
+	mc := &mockClient{}
+	mc.On("ListLogGroups", mock.Anything, mock.Anything, mock.Anything).
+		Return(&cloudwatchlogs.ListLogGroupsOutput{}, errors.New("boom"))
+	auto := &AutodiscoverConfig{Limit: 5, Tags: map[string][]string{"env": nil}}
+	r := newTagDiscoveryReceiver(mc, auto)
+	_, err := r.discoverGroupsByTag(t.Context(), auto)
+	require.ErrorContains(t, err, "boom")
+}
+
+func TestStartPollingDispatchesOnTags(t *testing.T) {
+	for _, withTags := range []bool{true, false} {
+		mc := &mockClient{}
+		var called atomic.Bool
+		auto := &AutodiscoverConfig{Limit: 5}
+		if withTags {
+			auto.Tags = map[string][]string{"env": nil}
+			mc.On("ListLogGroups", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(mock.Arguments) { called.Store(true) }).
+				Return(&cloudwatchlogs.ListLogGroupsOutput{}, nil)
+		} else {
+			mc.On("DescribeLogGroups", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(mock.Arguments) { called.Store(true) }).
+				Return(&cloudwatchlogs.DescribeLogGroupsOutput{}, nil)
+		}
+		r := newTagDiscoveryReceiver(mc, auto)
+		r.autodiscover = auto
+		r.pollInterval = 10 * time.Millisecond
+		ctx, cancel := context.WithCancel(t.Context())
+		r.wg.Add(1)
+		go r.startPolling(ctx)
+		require.Eventually(t, called.Load, 2*time.Second, 5*time.Millisecond)
+		cancel()
+		r.wg.Wait()
+		if withTags {
+			mc.AssertNotCalled(t, "DescribeLogGroups", mock.Anything, mock.Anything, mock.Anything)
+		} else {
+			mc.AssertNotCalled(t, "ListLogGroups", mock.Anything, mock.Anything, mock.Anything)
+		}
 	}
 }

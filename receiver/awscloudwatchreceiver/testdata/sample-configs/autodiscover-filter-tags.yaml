@@ -1,0 +1,11 @@
+receivers:
+  aws_cloudwatch:
+    region: us-west-1
+    logs:
+      poll_interval: 1m
+      groups:
+        autodiscover:
+          limit: 100
+          tags:
+            env: [prod, staging]
+            team: []

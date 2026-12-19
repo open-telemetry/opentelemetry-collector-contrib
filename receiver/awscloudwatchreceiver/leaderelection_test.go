@@ -210,6 +210,10 @@ type blockingClient struct {
 	once    sync.Once
 }
 
+func (*blockingClient) ListLogGroups(context.Context, *cloudwatchlogs.ListLogGroupsInput, ...func(*cloudwatchlogs.Options)) (*cloudwatchlogs.ListLogGroupsOutput, error) {
+	return &cloudwatchlogs.ListLogGroupsOutput{}, nil
+}
+
 func (*blockingClient) DescribeLogGroups(context.Context, *cloudwatchlogs.DescribeLogGroupsInput, ...func(*cloudwatchlogs.Options)) (*cloudwatchlogs.DescribeLogGroupsOutput, error) {
 	return &cloudwatchlogs.DescribeLogGroupsOutput{}, nil
 }
@@ -364,6 +368,10 @@ func (c *cancelAwareStorageClient) Set(ctx context.Context, key string, value []
 // cancellation lands after events were emitted but before the poll finishes.
 type pagingClient struct {
 	emitted chan struct{}
+}
+
+func (*pagingClient) ListLogGroups(context.Context, *cloudwatchlogs.ListLogGroupsInput, ...func(*cloudwatchlogs.Options)) (*cloudwatchlogs.ListLogGroupsOutput, error) {
+	return &cloudwatchlogs.ListLogGroupsOutput{}, nil
 }
 
 func (*pagingClient) DescribeLogGroups(context.Context, *cloudwatchlogs.DescribeLogGroupsInput, ...func(*cloudwatchlogs.Options)) (*cloudwatchlogs.DescribeLogGroupsOutput, error) {
