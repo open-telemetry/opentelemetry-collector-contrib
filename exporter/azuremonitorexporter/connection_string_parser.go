@@ -86,6 +86,7 @@ func parseConnectionString(exporterConfig *Config) (*connectionVars, error) {
 func getIngestionURL(ingestionEndpoint string) string {
 	ingestionURL, err := url.Parse(ingestionEndpoint)
 	if err != nil {
+		//nolint:errcheck // The default ingestion endpoint is a valid constant URL.
 		ingestionURL, _ = url.Parse(DefaultIngestionEndpoint)
 	}
 

@@ -30,6 +30,23 @@ import (
 // An inappropriate config
 type badConfig struct{}
 
+func TestCreateTracesRejectsUnexpectedSharedComponent(t *testing.T) {
+	settings := exportertest.NewNopSettings(metadata.Type)
+	settings.ID = component.NewIDWithName(metadata.Type, "unexpected-shared-component")
+	shared := exporters.GetOrAdd(settings.ID, func() component.Component {
+		return struct {
+			component.StartFunc
+			component.ShutdownFunc
+		}{}
+	})
+	t.Cleanup(func() { require.NoError(t, shared.Shutdown(t.Context())) })
+
+	f := &factory{}
+	exp, err := f.createTracesExporter(t.Context(), settings, createDefaultConfig())
+	require.ErrorContains(t, err, "expected a non-nil Azure Monitor exporter")
+	require.Nil(t, exp)
+}
+
 func TestCreateTracesUsingSpecificTransportChannel(t *testing.T) {
 	// mock transport channel creation
 	f := &factory{}

@@ -8,6 +8,7 @@ package azuremonitorexporter // import "github.com/open-telemetry/opentelemetry-
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -73,12 +74,14 @@ func (f *factory) createTracesExporter(
 ) (exporter.Traces, error) {
 	f.initLogger(set.Logger)
 	config, ok := cfg.(*Config)
-	if !ok {
+	if !ok || config == nil {
 		return nil, errUnexpectedConfigurationType
 	}
-	ame := getOrCreateAzureMonitorExporter(cfg, set)
-	origComp := ame.Unwrap().(*azureMonitorExporter)
-	shutdown := newSharedShutdown(ame)
+	ame, origComp, err := getOrCreateAzureMonitorExporter(config, set)
+	if err != nil {
+		return nil, err
+	}
+	shutdown := newSharedShutdown(ame, origComp)
 
 	exp, err := exporterhelper.NewTraces(
 		ctx,
@@ -102,12 +105,14 @@ func (f *factory) createLogsExporter(
 ) (exporter.Logs, error) {
 	f.initLogger(set.Logger)
 	config, ok := cfg.(*Config)
-	if !ok {
+	if !ok || config == nil {
 		return nil, errUnexpectedConfigurationType
 	}
-	ame := getOrCreateAzureMonitorExporter(cfg, set)
-	origComp := ame.Unwrap().(*azureMonitorExporter)
-	shutdown := newSharedShutdown(ame)
+	ame, origComp, err := getOrCreateAzureMonitorExporter(config, set)
+	if err != nil {
+		return nil, err
+	}
+	shutdown := newSharedShutdown(ame, origComp)
 
 	exp, err := exporterhelper.NewLogs(
 		ctx,
@@ -131,12 +136,14 @@ func (f *factory) createMetricsExporter(
 ) (exporter.Metrics, error) {
 	f.initLogger(set.Logger)
 	config, ok := cfg.(*Config)
-	if !ok {
+	if !ok || config == nil {
 		return nil, errUnexpectedConfigurationType
 	}
-	ame := getOrCreateAzureMonitorExporter(cfg, set)
-	origComp := ame.Unwrap().(*azureMonitorExporter)
-	shutdown := newSharedShutdown(ame)
+	ame, origComp, err := getOrCreateAzureMonitorExporter(config, set)
+	if err != nil {
+		return nil, err
+	}
+	shutdown := newSharedShutdown(ame, origComp)
 
 	exp, err := exporterhelper.NewMetrics(
 		ctx,
@@ -153,8 +160,7 @@ func (f *factory) createMetricsExporter(
 	return exp, nil
 }
 
-func getOrCreateAzureMonitorExporter(cfg component.Config, set exporter.Settings) *sharedcomponent.SharedComponent {
-	conf := cfg.(*Config)
+func getOrCreateAzureMonitorExporter(conf *Config, set exporter.Settings) (*sharedcomponent.SharedComponent, *azureMonitorExporter, error) {
 	ame := exporters.GetOrAdd(set.ID, func() component.Component {
 		return &azureMonitorExporter{
 			config:   conf,
@@ -164,7 +170,12 @@ func getOrCreateAzureMonitorExporter(cfg component.Config, set exporter.Settings
 		}
 	})
 
-	return ame
+	underlying := ame.Unwrap()
+	exp, ok := underlying.(*azureMonitorExporter)
+	if !ok || exp == nil {
+		return nil, nil, fmt.Errorf("expected a non-nil Azure Monitor exporter, got %T", underlying)
+	}
+	return ame, exp, nil
 }
 
 // newSharedShutdown registers one more signal exporter as a user of the shared
@@ -172,8 +183,7 @@ func getOrCreateAzureMonitorExporter(cfg component.Config, set exporter.Settings
 // transport channel it owns, only shuts down once its last user has. The
 // service stops each signal's exporter in turn, and each one flushes its queue
 // and batch into the channel before its Shutdown func runs.
-func newSharedShutdown(ame *sharedcomponent.SharedComponent) component.ShutdownFunc {
-	exp := ame.Unwrap().(*azureMonitorExporter)
+func newSharedShutdown(ame *sharedcomponent.SharedComponent, exp *azureMonitorExporter) component.ShutdownFunc {
 	exp.users.Add(1)
 	var once sync.Once
 	return func(ctx context.Context) error {

@@ -937,6 +937,8 @@ func assertAttributesCopiedToProperties(
 			assert.Equal(t, strconv.FormatInt(v.Int(), 10), p)
 		case pcommon.ValueTypeDouble:
 			assert.Equal(t, strconv.FormatFloat(v.Double(), 'f', -1, 64), p)
+		default:
+			t.Errorf("unexpected attribute type for %q: %v", k, v.Type())
 		}
 	}
 }
