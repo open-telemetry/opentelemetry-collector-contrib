@@ -23,7 +23,8 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	oteltrace "go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
@@ -187,7 +188,7 @@ func processGRPCSpan(span spanView, newSpan *ptrace.Span) {
 	// it's ddSpan.error that indicates holds the gRPC status code numeric value
 	newSpan.Attributes().PutStr(string(conventions.RPCSystemNameKey), conventions.RPCSystemNameGRPC.Value.AsString())
 	if span.errCode != nil {
-		newSpan.Attributes().PutStr(string(conventions.RPCResponseStatusCodeKey), strconv.Itoa(int(*span.errCode)))
+		newSpan.Attributes().PutStr(string(conventionsv144.RPCResponseStatusCodeKey), strconv.Itoa(int(*span.errCode)))
 	}
 
 	method := ""
