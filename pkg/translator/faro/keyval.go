@@ -116,6 +116,9 @@ func exceptionToKeyVal(e *faroTypes.Exception) *keyVal {
 	if e.Fatal {
 		keyValAdd(kv, faroExceptionFatal, strconv.FormatBool(e.Fatal))
 	}
+	if e.Category != "" {
+		keyValAdd(kv, faroExceptionCategory, string(e.Category))
+	}
 	keyValAdd(kv, faroExceptionStacktrace, exceptionToString(e))
 	mergeKeyVal(kv, traceToKeyVal(e.Trace))
 	mergeKeyValWithPrefix(kv, keyValFromMap(e.Context), faroContextPrefix)
@@ -130,6 +133,9 @@ func exceptionMessage(e *faroTypes.Exception) string {
 
 // exceptionToString is the string representation of an Exception
 func exceptionToString(e *faroTypes.Exception) string {
+	if e.Stacktrace != nil && len(e.Stacktrace.Frames) == 0 && e.Stacktrace.Raw != "" {
+		return e.Stacktrace.Raw
+	}
 	var stacktrace strings.Builder
 	stacktrace.WriteString(exceptionMessage(e))
 	if e.Stacktrace != nil {
