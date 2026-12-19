@@ -158,7 +158,7 @@ type documentEncoder interface {
 	// should be written to. Encoders that do not produce a document return an empty buffer;
 	// encoders that need custom routing return a different index than the one passed in.
 	encodeSpanEvent(encodingContext, ptrace.Span, ptrace.SpanEvent, elasticsearch.Index, *bytes.Buffer) (elasticsearch.Index, error)
-	encodeMetrics(_ encodingContext, _ []datapoints.DataPoint, validationErrors *[]error, _ elasticsearch.Index, _ *bytes.Buffer) (map[string]string, error)
+	encodeMetrics(_ encodingContext, _ []datapoints.DataPoint, validationErrors *[]error, _ elasticsearch.Index, _ *bytes.Buffer) (map[string]string, map[string]map[string]string, error)
 	encodeExemplar(_ encodingContext, _ pmetric.Metric, _ string, _ pmetric.Exemplar, _ pcommon.Map, _ elasticsearch.Index, _ *bytes.Buffer) error
 	encodeProfile(_ encodingContext, _ pprofile.ProfilesDictionary, _ pprofile.Profile, _ func(*bytes.Buffer, string, string) error) error
 }
@@ -427,7 +427,7 @@ func (e otelModeEncoder) encodeMetrics(
 	validationErrors *[]error,
 	idx elasticsearch.Index,
 	buf *bytes.Buffer,
-) (map[string]string, error) {
+) (map[string]string, map[string]map[string]string, error) {
 	return e.serializer.SerializeMetrics(
 		ec.resource, ec.resourceSchemaURL,
 		ec.scope, ec.scopeSchemaURL,
@@ -493,8 +493,8 @@ func (e metricsUnsupportedEncoder) encodeMetrics(
 	_ *[]error,
 	_ elasticsearch.Index,
 	_ *bytes.Buffer,
-) (map[string]string, error) {
-	return nil, fmt.Errorf("mapping mode %q (%d) does not support metrics", e.mode, int(e.mode))
+) (map[string]string, map[string]map[string]string, error) {
+	return nil, nil, fmt.Errorf("mapping mode %q (%d) does not support metrics", e.mode, int(e.mode))
 }
 
 type profilesUnsupportedEncoder struct {
@@ -558,7 +558,7 @@ func (ecsDataPointsEncoder) encodeMetrics(
 	validationErrors *[]error,
 	idx elasticsearch.Index,
 	buf *bytes.Buffer,
-) (map[string]string, error) {
+) (map[string]string, map[string]map[string]string, error) {
 	dp0 := dataPoints[0]
 	var document objmodel.Document
 
@@ -591,7 +591,7 @@ func (ecsDataPointsEncoder) encodeMetrics(
 	}
 	err := document.Serialize(buf, true, metricsProtectedFields)
 
-	return document.DynamicTemplates(), err
+	return document.DynamicTemplates(), map[string]map[string]string{}, err
 }
 
 func addDataStreamAttributes(document *objmodel.Document, key string, idx elasticsearch.Index) {

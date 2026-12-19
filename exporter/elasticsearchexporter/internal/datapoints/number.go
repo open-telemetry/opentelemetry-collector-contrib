@@ -114,6 +114,18 @@ func (dp Number) DynamicTemplate(metric pmetric.Metric, mode DynamicTemplateMode
 	}
 }
 
+func (dp Number) DynamicTemplateParams(_ pmetric.Metric, mode DynamicTemplateMode) DynamicTemplateParam {
+	if mode == DynamicTemplateModeECS {
+		return nil
+	}
+
+	unit := dp.Metric().Unit()
+	if unit == "" {
+		return nil
+	}
+	return unitParams(unit)
+}
+
 func (dp Number) Temporality() string {
 	if dp.metric.Type() != pmetric.MetricTypeSum {
 		return ""

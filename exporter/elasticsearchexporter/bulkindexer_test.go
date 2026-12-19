@@ -121,7 +121,7 @@ func TestSyncBulkIndexer(t *testing.T) {
 			info := client.Info{Metadata: client.NewMetadata(map[string][]string{"x-test": {"test"}})}
 			ctx := client.NewContext(t.Context(), info)
 			session := bi.StartSession(ctx)
-			assert.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo": "bar"}`), nil, docappender.ActionCreate))
+			assert.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo": "bar"}`), nil, nil, docappender.ActionCreate))
 			assert.Equal(t, int64(0), reqCnt.Load()) // requests will not flush unless flush is called explicitly
 			assert.NoError(t, session.Flush(ctx))
 			assert.Equal(t, int64(1), reqCnt.Load())
@@ -278,7 +278,7 @@ func TestSyncBulkIndexerRequestRetriesMetric(t *testing.T) {
 
 			// Add multiple documents to test batch retry count
 			for i := 0; i < tt.docsCount; i++ {
-				assert.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo": "bar"}`), nil, docappender.ActionCreate))
+				assert.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo": "bar"}`), nil, nil, docappender.ActionCreate))
 			}
 
 			assert.Equal(t, int64(0), reqCnt.Load()) // requests will not flush unless flush is called explicitly
@@ -352,7 +352,7 @@ func TestSyncBulkIndexerFlushErrorPermanence(t *testing.T) {
 			bi := newSyncBulkIndexer(esClient, &cfg, false, tb, zap.NewNop(), nil)
 
 			session := bi.StartSession(t.Context())
-			require.NoError(t, session.Add(t.Context(), "foo", "", "", strings.NewReader(`{"foo":"bar"}`), nil, docappender.ActionCreate))
+			require.NoError(t, session.Add(t.Context(), "foo", "", "", strings.NewReader(`{"foo":"bar"}`), nil, nil, docappender.ActionCreate))
 
 			err = session.Flush(t.Context())
 			require.Error(t, err)
@@ -408,9 +408,9 @@ func TestBulkIndexerLogsStatusCode(t *testing.T) {
 	ctx := t.Context()
 	session := bi.StartSession(ctx)
 	// Add initial document to ensure we have at least one document to process.
-	require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo": "bar"}`), nil, docappender.ActionCreate))
+	require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo": "bar"}`), nil, nil, docappender.ActionCreate))
 	for range statuses {
-		require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo": "bar"}`), nil, docappender.ActionCreate))
+		require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo": "bar"}`), nil, nil, docappender.ActionCreate))
 	}
 	require.NoError(t, session.Flush(ctx))
 	session.End()
@@ -474,7 +474,7 @@ func TestBulkIndexerFailedDocLogFieldsDoNotAccumulate(t *testing.T) {
 	ctx := t.Context()
 	session := bi.StartSession(ctx)
 	for _, b := range bodies {
-		require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(b), nil, docappender.ActionCreate))
+		require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(b), nil, nil, docappender.ActionCreate))
 	}
 	require.NoError(t, session.Flush(ctx))
 	session.End()
@@ -609,7 +609,7 @@ func TestBulkResponseFilterPath(t *testing.T) {
 			syncBI := newSyncBulkIndexer(esClient, cfg, false, tb, zaptest.NewLogger(t), nil)
 			ctx := t.Context()
 			session := syncBI.StartSession(ctx)
-			require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo": "bar"}`), nil, docappender.ActionCreate))
+			require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{"foo": "bar"}`), nil, nil, docappender.ActionCreate))
 			require.NoError(t, session.Flush(ctx))
 			session.End()
 			require.NoError(t, syncBI.Close(ctx))
@@ -805,7 +805,7 @@ func TestSyncBulkIndexer_SuppressConflictErrors(t *testing.T) {
 
 			ctx := t.Context()
 			session := bi.StartSession(ctx)
-			require.NoError(t, session.Add(ctx, tt.index, "", "", strings.NewReader(`{"foo": "bar"}`), nil, docappender.ActionCreate))
+			require.NoError(t, session.Add(ctx, tt.index, "", "", strings.NewReader(`{"foo": "bar"}`), nil, nil, docappender.ActionCreate))
 
 			require.NoError(t, session.Flush(ctx))
 			session.End()
@@ -883,7 +883,7 @@ func TestSyncBulkIndexerDestinationIndex(t *testing.T) {
 			})
 			session := bi.StartSession(ctx)
 			for range 5 {
-				require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{}`), nil, docappender.ActionCreate))
+				require.NoError(t, session.Add(ctx, "foo", "", "", strings.NewReader(`{}`), nil, nil, docappender.ActionCreate))
 			}
 			require.NoError(t, session.Flush(ctx))
 
