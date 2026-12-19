@@ -11,7 +11,8 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	awsxray "github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/xray"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/xray/telemetry"
@@ -171,7 +172,7 @@ func populateSpan(seg *awsxray.Segment, traceID, parentID *string, isSubsegment 
 	addStartTime(seg.StartTime, span)
 	addEndTime(seg.EndTime, span)
 	addBool(seg.InProgress, awsxray.AWSXRayInProgressAttribute, attrs)
-	addString(seg.User, string(conventions.EnduserIDKey), attrs)
+	addString(seg.User, string(conventionsv144.EnduserIDKey), attrs)
 
 	addHTTP(seg, span)
 	addCause(seg, span)

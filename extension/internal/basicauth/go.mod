@@ -4,8 +4,8 @@ go 1.26.0
 
 require (
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/client v1.72.1-0.20261202074122-3e0413406cee
-	google.golang.org/grpc v1.85.0
+	go.opentelemetry.io/collector/client v1.73.1-0.20261218190251-85ffb9cdea48
+	google.golang.org/grpc v1.86.0
 )
 
 require (
