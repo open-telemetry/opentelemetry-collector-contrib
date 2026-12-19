@@ -41,6 +41,10 @@ clickhouse/batch:
 clickhouse/json:
   endpoint: clickhouse://127.0.0.1:9000
   json: true
+clickhouse/json-complex-attributes-as-strings:
+  endpoint: clickhouse://127.0.0.1:9000
+  json: true
+  json_complex_attributes_as_strings: true
 clickhouse/invalid-endpoint:
   endpoint: 127.0.0.1:9000
 

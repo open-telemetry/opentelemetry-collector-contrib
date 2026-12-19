@@ -112,6 +112,19 @@ func TestLoadConfig(t *testing.T) {
 		expected: jsonCfg,
 	})
 
+	jsonComplexAttributesAsStringsCfg := createDefaultConfig()
+	jsonComplexAttributesAsStringsCfg.(*Config).Endpoint = defaultEndpoint
+	jsonComplexAttributesAsStringsCfg.(*Config).JSON = true
+	jsonComplexAttributesAsStringsCfg.(*Config).JSONComplexAttributesAsStrings = true
+
+	tests = append(tests, struct {
+		id       component.ID
+		expected component.Config
+	}{
+		id:       component.NewIDWithName(metadata.Type, "json-complex-attributes-as-strings"),
+		expected: jsonComplexAttributesAsStringsCfg,
+	})
+
 	batchCfg := withDefaultConfig(func(cfg *Config) {
 		cfg.Endpoint = defaultEndpoint
 		cfg.QueueSettings = configoptional.Some(func() exporterhelper.QueueBatchConfig {
