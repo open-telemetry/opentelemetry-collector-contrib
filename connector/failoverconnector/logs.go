@@ -58,6 +58,9 @@ func (f *logsRouter) consumeByHealthyPipeline(ctx context.Context, ld plog.Logs)
 		}
 		if err := tc.ConsumeLogs(ctx, data); err != nil {
 			if f.shouldFailoverOnError(err) {
+				if f.cfg.FailoverMode == FailoverModeBatch {
+					return f.failoverBatch(idx, err, consumeLogsFunc(ctx, ld))
+				}
 				f.reportConsumerError(idx, err)
 				continue
 			}
@@ -88,6 +91,19 @@ func (f *logsRouter) sampleRetryConsumers(ctx context.Context, ld plog.Logs) (bo
 		}
 	}
 	return false, nil
+}
+
+// consumeLogsFunc returns a function that sends ld to a level, copying it first
+// if the level mutates data.
+func consumeLogsFunc(ctx context.Context, ld plog.Logs) func(consumer.Logs) error {
+	return func(c consumer.Logs) error {
+		data := ld
+		if c.Capabilities().MutatesData {
+			data = plog.NewLogs()
+			ld.CopyTo(data)
+		}
+		return c.ConsumeLogs(ctx, data)
+	}
 }
 
 type logsFailover struct {
