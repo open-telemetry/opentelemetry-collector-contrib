@@ -851,6 +851,9 @@ Note: when database profiling is disabled, the receiver falls back to MongoDB's 
 | Name | Description | Values | Enabled | Semantic Convention | Stability |
 | ---- | ----------- | ------ | ------- | ------------------- | --------- |
 | db.system.version | The database version of the instance. Examples include "5.0.0", "6.0.4". | Any Str | false | - | - |
+| mongodb.replica_set.id | The unique ID of the replica set the MongoDB instance is a member of, generated when the replica set is initiated. Unlike the name, it differs between replica sets that share a name. Reading it needs the clusterMonitor role. Not set on a standalone instance or a mongos. | Any Str | false | - | - |
+| mongodb.replica_set.member.name | The name of the MongoDB instance in its replica set, in host:port form - its name in the replica set configuration, or, with replica set horizons, its name under the horizon the collector connects through. Not set on a standalone instance or a mongos. | Any Str | false | - | - |
+| mongodb.replica_set.name | The name of the replica set the MongoDB instance is a member of. Unrelated replica sets can share a name, such as rs0; mongodb.replica_set.id tells them apart. Not set on a standalone instance or a mongos. | Any Str | false | - | - |
 | server.address | The address of the monitored MongoDB instance. A loopback address (for example localhost or 127.0.0.1) is reported as the host name of the machine running the collector, since the instance is co-located with it. | Any Str | true | - | - |
 | server.port | The port of the monitored MongoDB instance, defaulting to 27017 when the instance does not report one. | Any Int | true | - | - |
 | service.instance.id | A unique identifier of the MongoDB instance as a UUID v5, derived from the address and port using the OTel namespace. The address is resolved the same way as server.address. | Any Str | true | - | - |

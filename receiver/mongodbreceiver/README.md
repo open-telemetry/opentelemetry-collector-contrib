@@ -75,7 +75,7 @@ The following settings are optional:
 
 - `hosts` (default: `[{endpoint: "localhost:27017"}]`): list of objects with an `endpoint` field set to `host:port` or a unix domain socket path. The `transport` option is no longer available.
   - For standalone MongoDB deployments this is the hostname and port of the mongod instance
-  - For replica sets specify the hostnames and ports of the mongod instances that are in the replica set configuration. The receiver discovers the members to collect query samples from; see [Replica set member discovery](#replica-set-member-discovery).
+  - For replica sets specify the hostnames and ports of the mongod instances that are in the replica set configuration. The receiver discovers the members to collect query samples, and with `cluster_discovery` metrics and top queries, from; see [Replica set member discovery](#replica-set-member-discovery).
   - For a sharded MongoDB deployment, please specify a list of the `mongos` hosts.
 - `scheme` (default: `mongodb`): connection scheme. Use `mongodb+srv` for clusters that use SRV DNS records (e.g. MongoDB Atlas). When using `mongodb+srv`, exactly one host must be specified. Connections to the replica set members the receiver discovers use TLS, as the `mongodb+srv` scheme requires.
 - `username`: If authentication is required, the user can with `clusterMonitor` permissions can be provided here.
@@ -86,9 +86,12 @@ The following settings are optional:
 - `collection_interval`: (default = `1m`): This receiver collects metrics on an interval. This value must be a string readable by Golang's [time.ParseDuration](https://pkg.go.dev/time#ParseDuration). Valid time units are `ns`, `us` (or `µs`), `ms`, `s`, `m`, `h`.
 - `initial_delay` (default = `1s`): defines how long this receiver waits before starting.
 - `replica_set`: The replica set name, when the deployment is a replica set.
-- `timeout`: (default = `1m`) The timeout of running commands against mongo.
+- `timeout`: (default = `1m`) The timeout of running commands against mongo. When set, it also bounds each scrape.
 - `tls`: TLS control. [By default, insecure settings are rejected and certificate verification is on](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md).
 - `direct_connection`: If true, the receiver connects only to the configured host and does not discover other replica set members. Use it when you configure one receiver per member; it cannot be combined with the `mongodb+srv` scheme.
+- `cluster_discovery`: Collect metrics from every replica set member. Cannot be combined with `direct_connection`. See [Per-member metrics](#per-member-metrics-cluster_discovery).
+  - `enabled`: (default = `false`)
+  - `refresh_interval`: (default = `1m`) How often the member list is read again.
 - `query_sample_collection`: Additional configuration for query sample collection (`db.server.query_sample` event):
   - `max_rows_per_query`: (default = `100`) The maximum number of eligible query samples to emit per `$currentOp` query. Must be greater than `0`.
 
@@ -104,19 +107,35 @@ connection, so a deployment behind a private endpoint or other address translati
 horizons, such as MongoDB Atlas, reports its members under the names the collector can reach. This works
 with both the `mongodb` and `mongodb+srv` schemes.
 
-Discovered members are used for `db.server.query_sample` events only. The receiver opens a direct
-connection to each member and collects query samples from every member over that connection, so each
-member is reported once, under its own `server.address` and `server.port`, whichever member is primary.
-When no members are discovered (a standalone server, a `mongos`, or a node that reports no valid replica
-set configuration), query samples come from the configured host.
+Discovered members are used for `db.server.query_sample` events, and, with
+[`cluster_discovery`](#per-member-metrics-cluster_discovery), for `db.server.top_query` events. The
+receiver opens direct connections to each member and collects query samples from every member over them,
+so each member is reported once, under its own `server.address` and `server.port`, whichever member is
+primary. Each collection from a member first checks that its connection still reaches that member, as a
+`cluster_discovery` scrape does: one that reaches another server records nothing until it reaches the
+member again, rather than report that server twice.
 
-Metrics and `db.server.top_query` events always come from the configured host. With a replica set
-connection, that is the current primary. To collect them from every member, configure one receiver per
-member with `direct_connection: true`.
+With `cluster_discovery`, top queries also come from every member, so a secondary that serves reads
+reports the slow queries it ran. Each member's top queries are read from that member, with their own
+collection window, and the `top_query_collection` limits apply to each member: with three
+members, up to three times `max_explain_each_interval` explain calls and `top_query_count` events per
+interval. Without `cluster_discovery`, top queries come from the configured host, as metrics do. When no
+members are discovered (a standalone server, a `mongos`, or a node that reports no valid replica set
+configuration), query samples and top queries come from the configured host.
+
+Metrics always come from the configured host. With a replica set connection, that is the current primary.
+To collect metrics from every member, enable [`cluster_discovery`](#per-member-metrics-cluster_discovery),
+or configure one receiver per member with `direct_connection: true`.
 
 Members are discovered only at start; restart the collector to pick up members added to or removed from
 the set. If discovery fails at start, for example because no member is reachable, the receiver logs a
-warning and collects query samples from the configured host until it is restarted.
+warning and collects query samples and top queries from the configured host until it is restarted. A
+replica set member reached that way is reported under the location it gives for itself, which, with
+`cluster_discovery`, can differ from the name in the replica set that its metrics are reported under. The
+member list is read from the primary when there is one, and otherwise from any member that answers. A
+member that is not the primary can hold an older replica set configuration, so if the collector starts
+while it reaches no primary, a member missing from that member's list is not collected from until the
+collector restarts.
 
 Members are scraped concurrently, each within the shorter of `timeout` and `collection_interval`, so a
 member that cannot be reached only delays its own data. `timeout` also bounds how long the receiver waits
@@ -124,6 +143,98 @@ to reach a member. The receiver logs a warning when collection from a
 member starts failing and an info message when it recovers.
 
 Sharded clusters are not discovered: with a `mongos` host, only the configured host is scraped.
+
+### Per-member metrics (`cluster_discovery`)
+
+With `cluster_discovery` enabled, the receiver uses the configured hosts only to list the data-bearing
+members, as described above, and scrapes the metrics of each member over its own direct connection, so
+every member reports its own metrics under its own `server.address` and `server.port`, its name in the
+replica set, whichever member is primary. An election changes no connection.
+
+The member list is read again every `refresh_interval`: members added to the set are scraped from the
+next refresh, removed members are dropped, and the current members are kept when the list cannot be
+read. The list is read from the primary when there is one, and otherwise from any member that
+answers, so the members that are up are monitored even while the replica set has no primary. A
+member that is not the primary can hold an older replica set configuration, so its list only adds
+members: a member it leaves out is dropped once the primary's list leaves it out too. While the
+collector reaches no primary, for example when only some members are reachable from it, a member
+removed from the replica set therefore stays monitored; the receiver logs a warning the first time it
+reads the list from a member that is not the primary, and an info message once it reads the primary's
+list again. Each member's scrapes are bounded by `timeout` when you
+set it, and by `collection_interval` otherwise, plus up to 3 seconds to close a cursor that a stalled
+read left open, so a member that stops answering does not block its later scrapes. Query samples and
+top queries come from the members found at start, as described above, rather than from the members each
+refresh finds.
+
+List two or three members as hosts. The member list is read through them, so with a single host that
+is down when the collector starts, no member is monitored until that host answers again.
+
+Members are reached at their names in the replica set configuration, or under the replica set horizon
+that matches the configured host. When the collector
+cannot reach the members at those names, for example through NAT or a port forward without horizons,
+the member list can be read but no member can be scraped, so use one receiver per member with
+`direct_connection: true` instead, each at an address the collector can reach. The
+[replica set resource attributes](#grouping-the-members-of-a-replica-set) still group those receivers
+into one replica set.
+
+Every scrape of a member checks that its connection still reaches that member: the replica set and
+member name it reports must be the ones discovery found. If the member's name or address comes to
+reach another server, for example once it is given to another member, the scrape records nothing and
+fails until it reaches the member again, rather than report the other member twice. A member whose
+name changes in the replica set configuration is a new member to the receiver: once the primary's
+list has the new name, the old name is dropped and the new one started, so the member is not
+monitored while the collector cannot reach it at its new name.
+
+`replica_set` can be left out: discovery reads the name from the server. When it is set, it must be the
+replica set's name, or the seed connection finds no member and nothing is monitored. Discovery works on
+every supported MongoDB version, 4.4.0 and 4.4.1 included.
+
+Hidden members, including delayed members, which are usually hidden, are not discovered, because the
+replica set does not advertise them to clients; the primary still reports their replication lag. To monitor a hidden
+member, add a receiver for it with `direct_connection: true`; with the replica set resource attributes
+enabled, it is grouped with the other members. Arbiters hold no data and are not monitored.
+
+With `mongos` routers as hosts, the shards of a sharded cluster are not discovered: each configured
+`mongos` is monitored over its own connection, under its configured endpoint, and the receiver logs a
+warning. Routers behind a `mongodb+srv` name are monitored through that name, as one member, as they
+are without `cluster_discovery`. Query samples and top queries come over the configured connection, as
+described above: with one configured router, under its configured endpoint, as its metrics; with
+several, from whichever router answers, under the location it reports for itself. To monitor the
+shards, configure a receiver for each shard replica set and one for the config server replica set;
+each groups its members under its own replica set name and ID.
+
+`cluster_discovery` cannot be combined with `direct_connection`, which reaches the configured host
+only. It also needs the `service.instance.id` resource attribute, or both `server.address` and
+`server.port`, enabled without an `override_value`, to tell the members apart: an `override_value`
+gives every member the same value. The receiver rejects a configuration that leaves neither. A member
+found by discovery reports its name in the replica set, the host and port the collector connects to it
+at, as `server.address` and `server.port`, and `service.instance.id` is derived from them, rather than
+from the host name and port the member reports for itself. Members that report the same host name and
+port, for example containers started with the same host name, are therefore still told apart, in their
+metrics, query samples and top queries alike. A server that is not in a replica set, such as a `mongos`
+router, is a member of its own and reports its configured endpoint the same way, so routers that report
+the same host name and port are told apart too; one reached through a `mongodb+srv` name or a Unix
+domain socket keeps the location it reports. See [Resource attributes](#resource-attributes).
+
+```yaml
+receivers:
+  mongodb:
+    hosts:
+      - endpoint: mongo1.example.com:27017
+      - endpoint: mongo2.example.com:27017
+    collection_interval: 10s
+    cluster_discovery:
+      enabled: true
+      refresh_interval: 1m
+    # Group the members into their replica set; see "Grouping the members of a replica set".
+    resource_attributes:
+      mongodb.replica_set.name:
+        enabled: true
+      mongodb.replica_set.id:
+        enabled: true
+      mongodb.replica_set.member.name:
+        enabled: true
+```
 
 ### Top Query Collection
 
@@ -149,6 +260,9 @@ The following options are available under `top_query_collection`:
 - `max_explain_each_interval`: (default = `250`) The maximum number of server-side `explain` calls to issue per scrape interval. Set to `0` to disable explain plan collection entirely.
 - `query_plan_cache_size`: (default = `500`) The number of query shapes whose explain plans are cached. Set to `0` to disable caching.
 - `query_plan_cache_ttl`: (default = `10m`) How long a cached explain plan is considered valid.
+
+With `cluster_discovery`, top queries are collected from every replica set member, and these limits apply
+to each member; see [Replica set member discovery](#replica-set-member-discovery).
 
 ### Example Configuration
 
@@ -331,12 +445,22 @@ The default Kerberos service name is `mongodb`. Users can authenticate with an e
 ## Resource attributes
 
 `server.address` and `server.port` identify the monitored instance and are emitted by default. They
-describe the location each scraped node reports for itself, not the configured `hosts` entry, so a
-replica set emits a distinct pair per member. A node reports its port only when it is not the
+describe the location each scraped node reports for itself, not the configured `hosts` entry, so the
+members of a replica set emit distinct pairs, unless they report the same host name and port, for
+example containers started with the same host name. A node reports its port only when it is not the
 default, so `server.port` is `27017` whenever no port is reported. Two instances on one machine
 listening on different ports are therefore still told apart.
 
-When a node reports a loopback address (`localhost`, `127.0.0.1` or `::1`), `server.address` is the
+With `cluster_discovery`, a member found by discovery is instead described by its name in the replica
+set: the host and port the collector connects to it at, which every scrape first checks the member
+still answers to. Members that report the same host name and port for themselves are then still told
+apart. With replica set horizons, such as behind a private endpoint, the name is the member's name
+under the horizon the collector connects through. A server that is not in a replica set, such as a
+`mongos` router, is described by its configured endpoint, unless it is reached through a
+`mongodb+srv` name or a Unix domain socket. Without `cluster_discovery`, every node is described by the
+location it reports, as above.
+
+When that address is a loopback address (`localhost`, `127.0.0.1` or `::1`), `server.address` is the
 host name of the machine running the collector. Loopback is only reachable when the instance is
 co-located with the collector, so the collector host's name is the instance's real network identity;
 reported verbatim, every monitored host would emit the same address. Any other address is reported
@@ -357,6 +481,62 @@ receivers:
         enabled: false
       server.port:
         enabled: false
+```
+
+### Grouping the members of a replica set
+
+Each member of a replica set is reported as its own resource. Three resource attributes, disabled by
+default, tell which replica set a member belongs to. Each member reports them for itself, so they are
+the same whether the members are scraped through `cluster_discovery` or by one receiver per member
+with `direct_connection: true`:
+
+- `mongodb.replica_set.name`: the replica set's name. Unrelated replica sets often share a name, such
+  as `rs0`.
+- `mongodb.replica_set.id`: the replica set's unique ID, generated when the replica set is initiated
+  and never changed. Group the members of a replica set by this attribute,
+  and use the name as its label.
+- `mongodb.replica_set.member.name`: the member's name in the replica set, as the member reports it to
+  the collector: its name in the replica set configuration, or, with replica set horizons, such as
+  behind a private endpoint, its name under the horizon the collector connects through. The primary
+  reports each member's `mongodb.replica_set.lag` and `mongodb.replica_set.headroom` with the
+  configuration name in the `mongodb.replica.name` attribute, which can differ from the member's
+  `server.address`. Without horizons, this attribute is that name, so it links those data points to
+  the member; with horizons, it is the horizon name, which differs.
+
+`server.address`, `server.port` and `service.instance.id` can differ between those two ways of scraping
+the members: with `cluster_discovery`, each member is reported under its name in the replica set, and
+with `direct_connection`, under the location it reports for itself (see
+[Resource attributes](#resource-attributes)).
+
+Without `direct_connection` or `cluster_discovery`, the receiver scrapes whichever member is primary,
+so `mongodb.replica_set.member.name`, like `server.address`, changes when another member becomes
+primary; the replica set name and ID do not.
+
+A standalone server or a `mongos` reports none of them. The name and member name come with the data
+every scrape already reads. Reading the ID needs the `clusterMonitor` role, and is done after the
+scrape's other reads. It is read again every 10 minutes, as a
+replica set created again under the same name gets a new ID, and not at all when an `override_value`
+is set. When it cannot be read within 2 seconds, or at all, for example on a MongoDB Atlas M0 or Flex
+cluster, the ID read before is kept, or the ID is not set, the receiver logs a warning the first time,
+and the other data is reported as usual; the read is retried at the next scrape, then at most every
+15 minutes.
+
+Each member's state is reported by `mongodb.replica.status`; a member that refuses reads in its
+current state, such as `RECOVERING`, still reports it, without its per-database metrics.
+
+To give a replica set a name of your own, set `override_value`. The value is reported whether or not
+the scraped server is in a replica set, so set it only on receivers that scrape that replica set:
+
+```yaml
+receivers:
+  mongodb/orders:
+    hosts:
+      - endpoint: orders-db-1.example.com:27017
+    direct_connection: true
+    resource_attributes:
+      mongodb.replica_set.name:
+        enabled: true
+        override_value: orders-prod
 ```
 
 ## Metrics
@@ -380,7 +560,14 @@ emitted when the scraped member is the primary, which is the only member with an
 every other member's replication progress.
 
 `mongodb.replica_set.member.count` describes the whole replica set, so every scraped member reports
-the same value. Do not sum it across members.
+the same value. Do not sum it across members. With `cluster_discovery`, only the primary reports it,
+or every member that sees no primary, for example during an election. While the collector cannot
+reach a primary that the members still see, no member reports it.
+
+With `cluster_discovery`, every member also reports its own copy of the data, so storage and database
+metrics such as `mongodb.data.size`, `mongodb.storage.size`, `mongodb.object.count`,
+`mongodb.collection.count` and `mongodb.index.size` describe that member's copy. Do not sum them
+across members either.
 
 Details about the metrics produced by this receiver can be found in [metadata.yaml](./metadata.yaml)
 

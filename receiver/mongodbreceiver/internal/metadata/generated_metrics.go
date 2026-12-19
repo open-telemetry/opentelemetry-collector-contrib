@@ -5684,6 +5684,24 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 	if mbc.ResourceAttributes.DbSystemVersion.MetricsExclude != nil {
 		mb.resourceAttributeExcludeFilter["db.system.version"] = strmatch.New(mbc.ResourceAttributes.DbSystemVersion.MetricsExclude)
 	}
+	if mbc.ResourceAttributes.MongodbReplicaSetID.MetricsInclude != nil {
+		mb.resourceAttributeIncludeFilter["mongodb.replica_set.id"] = strmatch.New(mbc.ResourceAttributes.MongodbReplicaSetID.MetricsInclude)
+	}
+	if mbc.ResourceAttributes.MongodbReplicaSetID.MetricsExclude != nil {
+		mb.resourceAttributeExcludeFilter["mongodb.replica_set.id"] = strmatch.New(mbc.ResourceAttributes.MongodbReplicaSetID.MetricsExclude)
+	}
+	if mbc.ResourceAttributes.MongodbReplicaSetMemberName.MetricsInclude != nil {
+		mb.resourceAttributeIncludeFilter["mongodb.replica_set.member.name"] = strmatch.New(mbc.ResourceAttributes.MongodbReplicaSetMemberName.MetricsInclude)
+	}
+	if mbc.ResourceAttributes.MongodbReplicaSetMemberName.MetricsExclude != nil {
+		mb.resourceAttributeExcludeFilter["mongodb.replica_set.member.name"] = strmatch.New(mbc.ResourceAttributes.MongodbReplicaSetMemberName.MetricsExclude)
+	}
+	if mbc.ResourceAttributes.MongodbReplicaSetName.MetricsInclude != nil {
+		mb.resourceAttributeIncludeFilter["mongodb.replica_set.name"] = strmatch.New(mbc.ResourceAttributes.MongodbReplicaSetName.MetricsInclude)
+	}
+	if mbc.ResourceAttributes.MongodbReplicaSetName.MetricsExclude != nil {
+		mb.resourceAttributeExcludeFilter["mongodb.replica_set.name"] = strmatch.New(mbc.ResourceAttributes.MongodbReplicaSetName.MetricsExclude)
+	}
 	if mbc.ResourceAttributes.ServerAddress.MetricsInclude != nil {
 		mb.resourceAttributeIncludeFilter["server.address"] = strmatch.New(mbc.ResourceAttributes.ServerAddress.MetricsInclude)
 	}

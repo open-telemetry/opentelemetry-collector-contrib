@@ -28,6 +28,27 @@ func (rb *ResourceBuilder) SetDbSystemVersion(val string) {
 	}
 }
 
+// SetMongodbReplicaSetID sets provided value as "mongodb.replica_set.id" attribute.
+func (rb *ResourceBuilder) SetMongodbReplicaSetID(val string) {
+	if rb.config.MongodbReplicaSetID.Enabled {
+		rb.res.Attributes().PutStr("mongodb.replica_set.id", val)
+	}
+}
+
+// SetMongodbReplicaSetMemberName sets provided value as "mongodb.replica_set.member.name" attribute.
+func (rb *ResourceBuilder) SetMongodbReplicaSetMemberName(val string) {
+	if rb.config.MongodbReplicaSetMemberName.Enabled {
+		rb.res.Attributes().PutStr("mongodb.replica_set.member.name", val)
+	}
+}
+
+// SetMongodbReplicaSetName sets provided value as "mongodb.replica_set.name" attribute.
+func (rb *ResourceBuilder) SetMongodbReplicaSetName(val string) {
+	if rb.config.MongodbReplicaSetName.Enabled {
+		rb.res.Attributes().PutStr("mongodb.replica_set.name", val)
+	}
+}
+
 // SetServerAddress sets provided value as "server.address" attribute.
 func (rb *ResourceBuilder) SetServerAddress(val string) {
 	if rb.config.ServerAddress.Enabled {
