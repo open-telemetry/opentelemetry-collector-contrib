@@ -4,7 +4,10 @@
 package k8sobjectsreceiver
 
 import (
+	"errors"
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,8 +16,10 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/strmatch"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	apiWatch "k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/discovery"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sinventory"
@@ -696,4 +701,35 @@ func TestCreateDefaultConfigAPIRateLimit(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	assert.Equal(t, k8sconfig.DefaultKubeAPIQPS, cfg.APIConfig.KubeAPIQPS)
 	assert.Equal(t, k8sconfig.DefaultKubeAPIBurst, cfg.APIConfig.KubeAPIBurst)
+}
+
+func TestGetValidObjectsDiscoveryErrors(t *testing.T) {
+	t.Parallel()
+
+	pods := []*metav1.APIResourceList{{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods"}}}}
+	groupErr := &discovery.ErrGroupDiscoveryFailed{Groups: map[schema.GroupVersion]error{{Group: "metrics.k8s.io", Version: "v1beta1"}: errors.New("unavailable")}}
+
+	tests := []struct {
+		name        string
+		disc        *failingDiscovery
+		wantObjects []string
+		wantErr     string
+	}{
+		{name: "server unreachable", disc: &failingDiscovery{err: errors.New("connection refused")}, wantErr: "connection refused"},
+		{name: "one group unavailable", disc: &failingDiscovery{resources: pods, err: groupErr}, wantObjects: []string{"pods"}},
+		{name: "group discovery failed without result", disc: &failingDiscovery{err: groupErr}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := &Config{makeDiscoveryClient: func() (discovery.ServerResourcesInterface, error) { return tt.disc, nil }}
+			objects, err := cfg.getValidObjects()
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tt.wantObjects, slices.Collect(maps.Keys(objects)))
+		})
+	}
 }
