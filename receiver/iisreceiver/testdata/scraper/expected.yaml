@@ -210,7 +210,7 @@ resourceMetrics:
   - resource: {}
     scopeMetrics:
       - metrics:
-          - description: Current number of active threads.
+          - description: Current number of active threads of IIS worker processes.
             name: iis.thread.active
             sum:
               aggregationTemporality: 2

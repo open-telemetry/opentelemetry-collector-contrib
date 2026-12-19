@@ -29,9 +29,9 @@ func TestBuildTotalPerfCounterRecordersFromConfig(t *testing.T) {
 
 		recorders := buildTotalPerfCounterRecordersFromConfig(metricsConfig)
 		require.Len(t, recorders, 1)
-		require.Equal(t, "Process", recorders[0].object)
+		require.Equal(t, "W3SVC_W3WP", recorders[0].object)
 		require.Equal(t, "_Total", recorders[0].instance)
-		require.Equal(t, []string{"Thread Count"}, sortedRecorderNames(recorders[0].recorders))
+		require.Equal(t, []string{"Active Threads Count"}, sortedRecorderNames(recorders[0].recorders))
 	})
 }
 
