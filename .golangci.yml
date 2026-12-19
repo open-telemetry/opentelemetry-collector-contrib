@@ -823,9 +823,6 @@ linters:
         path: ^receiver/prometheusreceiver/
       - linters:
           - exhaustive
-        path: ^receiver/prometheusremotewritereceiver/
-      - linters:
-          - exhaustive
         path: ^receiver/yanggrpcreceiver/
       - linters:
           - forcetypeassert
@@ -1072,9 +1069,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/postgresqlreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/prometheusremotewritereceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/receivercreator/

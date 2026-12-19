@@ -469,7 +469,10 @@ func (prw *prometheusRemoteWriteReceiver) handlePRW(w http.ResponseWriter, req *
 
 	// confighttp's server middleware validates Content-Encoding and decompresses the request body
 	// before handlePRW runs.
-	buf := prw.bodyBufferPool.Get().(*bytes.Buffer)
+	buf, ok := prw.bodyBufferPool.Get().(*bytes.Buffer)
+	if !ok {
+		buf = bytes.NewBuffer(make([]byte, 0, 4*1024))
+	}
 	buf.Reset()
 	defer prw.bodyBufferPool.Put(buf)
 	_, err = buf.ReadFrom(req.Body)

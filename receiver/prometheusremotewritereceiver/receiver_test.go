@@ -561,6 +561,8 @@ func TestExemplarsAreClaimedByOneMetricOnly(t *testing.T) {
 							for d := 0; d < dps.Len(); d++ {
 								attached += dps.At(d).Exemplars().Len()
 							}
+						default:
+							// The test only sends gauges, sums and classic histograms.
 						}
 					}
 				}
