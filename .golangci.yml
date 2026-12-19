@@ -933,9 +933,6 @@ linters:
         path: ^extension/sumologicextension/
       - linters:
           - forcetypeassert
-        path: ^internal/aws/cwlogs/
-      - linters:
-          - forcetypeassert
         path: ^internal/aws/k8s/
       - linters:
           - forcetypeassert
