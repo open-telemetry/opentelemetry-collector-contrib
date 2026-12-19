@@ -51,17 +51,21 @@ func NewCacheableProvider(provider Provider, cooldown time.Duration, limit int, 
 func (p *CacheableProvider) Retrieve(ctx context.Context, key string) (string, error) {
 	// Check if the key is in the cache.
 	if value, found := p.cache.Get(key); found {
-		p.telemetryBuilder.ProcessorSchemaCacheHits.Add(ctx, 1)
-		return value.(string), nil
+		if s, ok := value.(string); ok {
+			p.telemetryBuilder.ProcessorSchemaCacheHits.Add(ctx, 1)
+			return s, nil
+		}
 	}
 
 	p.mu.Lock()
 
 	// Check if the key is in the cache again in case it was added while waiting for the lock.
 	if value, found := p.cache.Get(key); found {
-		p.mu.Unlock()
-		p.telemetryBuilder.ProcessorSchemaCacheHits.Add(ctx, 1)
-		return value.(string), nil
+		if s, ok := value.(string); ok {
+			p.mu.Unlock()
+			p.telemetryBuilder.ProcessorSchemaCacheHits.Add(ctx, 1)
+			return s, nil
+		}
 	}
 
 	// Check if the function is currently rate-limited

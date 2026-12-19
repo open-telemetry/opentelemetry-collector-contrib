@@ -999,9 +999,6 @@ linters:
         path: ^processor/remotetapprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/schemaprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/spanpruningprocessor/
       - linters:
           - forcetypeassert
