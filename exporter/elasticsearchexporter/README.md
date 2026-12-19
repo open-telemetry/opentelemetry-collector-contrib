@@ -106,6 +106,41 @@ sending_queue:
 
 The default configurations are chosen to be closer to the defaults with the exporter's previous inbuilt batching feature. The [`exporterhelper` documentation][exporterhelper] provides more details on the `sending_queue` settings.
 
+#### Exact batch sizing
+
+By default, the sending queue holds data in the OTLP data model, which is encoded into Elasticsearch
+documents only when a batch is sent. The sizes of the sending queue and of its batches in bytes are
+therefore sizes of OTLP data, which differ from the sizes of the bulk requests sent to Elasticsearch.
+
+With the feature gate `exporter.elasticsearch.ExactBatchSizing` (alpha, disabled by default), logs and
+traces are encoded into Elasticsearch bulk request format as soon as the exporter receives them, before
+they enter the sending queue.
+
+When the feature gate is enabled:
+
+- For logs and traces, the sizes in bytes of `sending_queue` and of `sending_queue::batch` (`sizer: bytes`)
+  are the exact sizes of the uncompressed bodies of the bulk requests. A bulk request is never larger
+  than `sending_queue::batch::max_size`, unless a single document is larger than that. Such a document
+  is sent in a bulk request of its own, and a warning is logged when it is received.
+- For logs and traces, the items of the sending queue are Elasticsearch documents. With `sizer: items`,
+  and in the `otelcol_exporter_*` metrics of the collector, a span event counts in addition to its span,
+  and log records and spans that are not indexed do not count.
+- Metrics and profiles are not affected.
+- A persistent sending queue (`sending_queue::storage`) is not supported yet for logs and traces:
+  creating the exporter fails when the feature gate is enabled.
+- The [mapping mode](#elasticsearch-document-mapping) is resolved when data is received. The
+  `X-Elastic-Mapping-Mode` client metadata is honored even when batches are merged and it is not
+  listed in `metadata_keys`.
+- Data that requests a mapping mode that is invalid or not allowed, in the `X-Elastic-Mapping-Mode`
+  client metadata or in the `elastic.mapping.mode` scope attribute, is rejected with a permanent error
+  when it is received, so the component that sent it sees the error. Without the feature gate, the data
+  is accepted into the sending queue and fails later, when its batch is sent.
+- Log records, spans and span events that cannot be encoded are dropped and logged when they are received,
+  instead of failing the batch that they are in. They are counted in the
+  `otelcol.elasticsearch.docs.dropped` metric.
+- With `logstash_format::enabled`, the date in the index name is the date at which data was received,
+  instead of the date at which its batch was sent.
+
 ### Elasticsearch document routing
 
 Documents are statically or dynamically routed to the target index / data stream in the following order. The first routing mode that applies will be used.
@@ -476,7 +511,7 @@ The deprecated `num_workers` and `flush` settings have been removed. Existing co
   - `queue_size` (default=10): Maximum size the queue can accept.
   - `batch`:
     - `flush_timeout` (default=10s): Time after which batch is exported irrespective of other settings.
-    - `sizer` (default=bytes): Size batches by bytes. Note that bytes here are based on the pdata model and not on the NDJSON docs that will constitute the bulk indexer requests. To address this discrepancy, the bulk indexers could also flush when their size exceeds the configured max_size due to size of pdata model being smaller than their corresponding NDJSON encoding.
+    - `sizer` (default=bytes): Size batches by bytes. Note that bytes here are based on the pdata model and not on the NDJSON docs that will constitute the bulk indexer requests. To address this discrepancy, the bulk indexers could also flush when their size exceeds the configured max_size due to size of pdata model being smaller than their corresponding NDJSON encoding. See [Exact batch sizing](#exact-batch-sizing) to size batches of logs and traces by the NDJSON docs.
     - `min_size` (default=1MB): Min size of the batch.
     - `max_size` (default=5MB): Max size of the batch. This value should be much lower than [Elasticsearch's `http.max_content_length`](https://www.elastic.co/guide/en/elasticsearch/reference/current/modules-network.html#http-settings) config to avoid HTTP 413 Entity Too Large error. It is recommended to keep this value under 5MB.
 
