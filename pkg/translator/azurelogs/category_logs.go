@@ -13,7 +13,8 @@ import (
 
 	gojson "github.com/goccy/go-json"
 	"go.opentelemetry.io/collector/pdata/plog"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 const (
@@ -946,7 +947,7 @@ func addSecurityLogProperties(data []byte, record plog.LogRecord) error {
 	}
 	putStr(string(conventions.ProcessExecutablePathKey), properties.ProcessName, record)
 	putStr(string(conventions.ProcessOwnerKey), properties.UserName, record)
-	putStr(string(conventions.EnduserIDKey), properties.UserSID, record)
+	putStr(string(conventionsv144.EnduserIDKey), properties.UserSID, record)
 
 	// Azure-specific fields that don't have OTel equivalents
 	putStr(attributeAzureSecurityAccountLogonID, properties.AccountLogonID, record)

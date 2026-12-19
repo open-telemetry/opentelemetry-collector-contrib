@@ -282,7 +282,6 @@ func newPRWExporter(cfg *Config, set exporter.Settings) (*prwExporter, error) {
 			ExternalLabels:                  sanitizedLabels,
 			DisableTargetInfo:               !cfg.TargetInfo.Enabled,
 			DisableScopeInfo:                cfg.DisableScopeInfo,
-			AddMetricSuffixes:               cfg.AddMetricSuffixes,
 			TranslationStrategy:             string(cfg.TranslationStrategy),
 			SendMetadata:                    cfg.SendMetadata,
 			ConvertExplicitHistogramsToNHCB: cfg.ConvertExplicitHistogramsToNHCB,
