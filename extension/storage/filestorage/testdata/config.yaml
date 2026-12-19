@@ -16,3 +16,4 @@ file_storage/all_settings:
     cleanup_on_start: true
   timeout: 2s
   fsync: true
+  cleanup_unused_files_after: 24h
