@@ -31,8 +31,6 @@ import (
 	prometheustranslator "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheus"
 )
 
-var separatorString = string([]byte{model.SeparatorByte})
-
 type collector struct {
 	accumulator accumulator
 	logger      *zap.Logger
@@ -791,14 +789,14 @@ func (c *collector) createTargetInfoMetrics(resourceAttrs []pcommon.Map) ([]prom
 
 	// deduplicate resourceAttrs by job and instance
 	deduplicatedResourceAttrs := make([]pcommon.Map, 0, len(resourceAttrs))
-	seenResource := map[string]struct{}{}
+	seenResource := map[targetKey]struct{}{}
 	for _, attrs := range resourceAttrs {
-		sig := resourceSignature(attrs)
-		if sig == "" {
+		key, ok := extractTargetKey(attrs)
+		if !ok {
 			continue
 		}
-		if _, ok := seenResource[sig]; !ok {
-			seenResource[sig] = struct{}{}
+		if _, ok := seenResource[key]; !ok {
+			seenResource[key] = struct{}{}
 			deduplicatedResourceAttrs = append(deduplicatedResourceAttrs, attrs)
 		}
 	}
@@ -863,10 +861,10 @@ Reporting
 func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	c.logger.Debug("collect called")
 
-	inMetrics, resourceAttrs, scopeNames, scopeVersions, scopeSchemaURLs, scopeAttributes := c.accumulator.Collect()
+	inMetrics, resourceAttrs, scopeNames, scopeVersions, scopeSchemaURLs, scopeAttributes, targetInfos := c.accumulator.Collect()
 
 	var droppedSeries int64
-	targetMetrics, targetDropped, err := c.createTargetInfoMetrics(resourceAttrs)
+	targetMetrics, targetDropped, err := c.createTargetInfoMetrics(targetInfos)
 	droppedSeries += int64(targetDropped)
 	if err != nil {
 		if ce := c.logger.Check(zap.DebugLevel, "failed to convert metric"); ce != nil {
