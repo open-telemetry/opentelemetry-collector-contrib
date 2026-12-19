@@ -277,6 +277,9 @@ func (m *Manager) consume(ctx context.Context, paths []string) {
 	m.telemetryBuilder.FileconsumerOpenFiles.Add(ctx, int64(0-m.tracker.EndConsume()))
 }
 
+// statFile is os.Stat, indirected so tests can count filesystem calls.
+var statFile = os.Stat
+
 // makeReader take a file path, then creates reader,
 // discarding any that have a duplicate fingerprint to other files that have already
 // been read this polling interval
@@ -284,12 +287,14 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 	skipByMtime := m.skipUnmodifiedFiles
 	for _, path := range paths {
 		var statMtime time.Time
+		var statInfo os.FileInfo
 		haveMtime := false
 		if skipByMtime {
 			// os.Stat (not Lstat) so symlinks resolve to the same file that
 			// the subsequent os.Open would target; otherwise a modification to
 			// the symlink target wouldn't invalidate the skip.
-			if info, err := os.Stat(path); err == nil {
+			if info, err := statFile(path); err == nil {
+				statInfo = info
 				statMtime = info.ModTime()
 				haveMtime = true
 				if m.tracker.TryReuseByPathMtime(path, statMtime) {
@@ -299,7 +304,7 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 			}
 			// Stat failure falls through to the regular open path, which will surface the real error.
 		}
-		fp, file := m.makeFingerprint(path)
+		fp, file := m.makeFingerprintWithInfo(path, statInfo)
 		if fp == nil {
 			continue
 		}
@@ -337,11 +342,34 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 // makeFingerprint opens `path` and computes a fingerprint for the file
 // and contains logic to only log file permission errors once per file per startup
 func (m *Manager) makeFingerprint(path string) (*fingerprint.Fingerprint, *os.File) {
+	return m.makeFingerprintWithInfo(path, nil)
+}
+
+// makeFingerprintWithInfo is makeFingerprint with an optional os.FileInfo the
+// caller already obtained (for example the skip_unmodified_files mtime stat),
+// avoiding a duplicate stat for the special-file check. A nil info stats the
+// normalized path itself. Note that a successful stat does not guarantee the
+// file cannot be replaced by a FIFO before openFile runs.
+func (m *Manager) makeFingerprintWithInfo(path string, info os.FileInfo) (*fingerprint.Fingerprint, *os.File) {
 	// Normalize the path to handle Windows UNC paths correctly
 	normalizedPath, wasCorrupted := normalizePath(path)
 	if wasCorrupted {
 		m.set.Logger.Debug("Detected and repaired corrupted UNC path", zap.String("original_path", path), zap.String("normalized_path", normalizedPath))
 	}
+	// Skip FIFOs, sockets, and devices before opening. Opening a FIFO with no
+	// writer blocks the poller. os.Stat follows symlinks, so links to regular
+	// files are still read.
+	if info == nil {
+		var err error
+		if info, err = statFile(normalizedPath); err != nil {
+			info = nil
+		}
+	}
+	if info != nil && info.Mode()&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice) != 0 {
+		m.set.Logger.Debug("Skipping special file", zap.String("path", path))
+		return nil, nil
+	}
+
 	file, err := openFile(normalizedPath)
 	if err != nil {
 		// If a file is unreadable due to permissions error, store path in map and log error once (unless in debug mode)
