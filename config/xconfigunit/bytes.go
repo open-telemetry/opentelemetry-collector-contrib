@@ -55,8 +55,12 @@ var (
 
 // AppendText appends ByteSize as concatenated byte units to b.
 func (bs ByteSize) AppendText(b []byte) ([]byte, error) {
+	return bs.appendText(b), nil
+}
+
+func (bs ByteSize) appendText(b []byte) []byte {
 	if bs == 0 {
-		return append(b, '0', 'B'), nil
+		return append(b, '0', 'B')
 	}
 	if bs < 0 {
 		bs, b = -bs, append(b, '-')
@@ -71,7 +75,7 @@ func (bs ByteSize) AppendText(b []byte) ([]byte, error) {
 			bs -= ByteSize(n) * u
 		}
 	}
-	return b, nil
+	return b
 }
 
 // MarshalText returns ByteSize as concatenated byte units.
@@ -81,8 +85,7 @@ func (bs ByteSize) MarshalText() ([]byte, error) {
 
 // String returns ByteSize as concatenated byte units.
 func (bs ByteSize) String() string {
-	v, _ := bs.AppendText(nil)
-	return string(v)
+	return string(bs.appendText(nil))
 }
 
 // UnmarshalText parses a signed value expressed as concatenated byte units.

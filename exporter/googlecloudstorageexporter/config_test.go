@@ -90,7 +90,8 @@ func TestLoadConfig(t *testing.T) {
 				}()
 				cfg.TimeoutSettings.Timeout = 3 * time.Second
 				cfg.QueueSettings = configoptional.Some(func() exporterhelper.QueueBatchConfig {
-					queue := exporterhelper.NewDefaultQueueConfig()
+					defaultQueue := metadata.NewDefaultSendingQueueConfig()
+					queue := *defaultQueue.Get()
 					queue.NumConsumers = 7
 					queue.QueueSize = 123
 					return queue
