@@ -183,7 +183,7 @@ func (ms *SystemMemoryLinuxHugepagesUsageMetricConfig) Validate() error {
 		switch val {
 		case SystemMemoryLinuxHugepagesUsageMetricAttributeKeySystemMemoryLinuxHugepagesState:
 		default:
-			return fmt.Errorf("metric system.memory.linux.hugepages.usage doesn't have an attribute %v, valid attributes: [system.memory.linux.hugepages.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.memory.linux.hugepages.usage", val, "system.memory.linux.hugepages.state")
 		}
 	}
 
@@ -231,7 +231,7 @@ func (ms *SystemMemoryLinuxHugepagesUtilizationMetricConfig) Validate() error {
 		switch val {
 		case SystemMemoryLinuxHugepagesUtilizationMetricAttributeKeySystemMemoryLinuxHugepagesState:
 		default:
-			return fmt.Errorf("metric system.memory.linux.hugepages.utilization doesn't have an attribute %v, valid attributes: [system.memory.linux.hugepages.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.memory.linux.hugepages.utilization", val, "system.memory.linux.hugepages.state")
 		}
 	}
 
@@ -319,7 +319,7 @@ func (ms *SystemMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case SystemMemoryUsageMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric system.memory.usage doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.memory.usage", val, "state")
 		}
 	}
 
@@ -367,7 +367,7 @@ func (ms *SystemMemoryUtilizationMetricConfig) Validate() error {
 		switch val {
 		case SystemMemoryUtilizationMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric system.memory.utilization doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.memory.utilization", val, "state")
 		}
 	}
 
