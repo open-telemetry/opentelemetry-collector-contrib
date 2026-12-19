@@ -1029,9 +1029,6 @@ linters:
         path: ^receiver/datadogreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/faroreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/filestatsreceiver/
       - linters:
           - forcetypeassert
