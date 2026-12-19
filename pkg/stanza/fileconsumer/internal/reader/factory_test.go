@@ -87,6 +87,18 @@ type testFactoryCfg struct {
 	compression          string
 }
 
+func withEncoding(enc encoding.Encoding) testFactoryOpt {
+	return func(c *testFactoryCfg) {
+		c.encoding = enc
+	}
+}
+
+func withTrimFunc(fn trim.Func) testFactoryOpt {
+	return func(c *testFactoryCfg) {
+		c.trimFunc = fn
+	}
+}
+
 func withFingerprintSize(size int) testFactoryOpt {
 	return func(c *testFactoryCfg) {
 		c.fingerprintSize = size

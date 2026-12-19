@@ -162,7 +162,8 @@ func (f *Factory) NewReaderFromMetadata(file *os.File, m *Metadata) (r *Reader, 
 	} else {
 		lengthLimitedFunc = trim.ToLength(flushFunc, f.MaxLogSize)
 	}
-	r.contentSplitFunc = trim.WithFunc(lengthLimitedFunc, f.TrimFunc)
+	r.splitFunc = lengthLimitedFunc
+	r.trimFunc = f.TrimFunc
 
 	if f.HeaderConfig != nil && !m.HeaderFinalized {
 		r.headerSplitFunc = f.HeaderConfig.SplitFunc

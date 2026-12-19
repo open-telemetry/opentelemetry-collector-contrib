@@ -19,6 +19,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/featuregate"
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/unicode"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/attrs"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/emit"
@@ -1027,6 +1029,87 @@ func TestEncodings(t *testing.T) {
 			"big5",
 			[][]byte{{230, 138, 152}},
 		},
+		{
+			"UTF8BOM",
+			[]byte("\xef\xbb\xbffirst\nsecond\n"),
+			"utf-8",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			"UTF8BOMRawPreserved",
+			[]byte("\xef\xbb\xbffirst\nsecond\n"),
+			"utf-8-raw",
+			[][]byte{[]byte("\xef\xbb\xbffirst"), []byte("second")},
+		},
+		{
+			// nop encoding does not split lines; the whole file is one token.
+			"UTF8BOMNopPreserved",
+			[]byte("\xef\xbb\xbffirst\nsecond\n"),
+			"nop",
+			[][]byte{[]byte("\xef\xbb\xbffirst\nsecond\n")},
+		},
+		{
+			"UTF8MidFileBOMPreserved",
+			[]byte("first\n\xef\xbb\xbfsecond\n"),
+			"utf-8",
+			[][]byte{[]byte("first"), []byte("\xef\xbb\xbfsecond")},
+		},
+		{
+			// The BOM is stripped before whitespace trimming so the spaces
+			// after it are trimmed like any other leading whitespace.
+			"UTF8BOMLeadingWhitespace",
+			[]byte("\xef\xbb\xbf  first\nsecond\n"),
+			"utf-8",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			"UTF8MidFileBOMWhitespacePreserved",
+			[]byte("first\n\xef\xbb\xbf  second\n"),
+			"utf-8",
+			[][]byte{[]byte("first"), []byte("\xef\xbb\xbf  second")},
+		},
+		{
+			"UTF8BOMWhitespaceRawPreserved",
+			[]byte("\xef\xbb\xbf  first\nsecond\n"),
+			"utf-8-raw",
+			[][]byte{[]byte("\xef\xbb\xbf  first"), []byte("second")},
+		},
+		{
+			// nop encoding does not split lines; the whole file is one token.
+			"UTF8BOMWhitespaceNopPreserved",
+			[]byte("\xef\xbb\xbf  first\nsecond\n"),
+			"nop",
+			[][]byte{[]byte("\xef\xbb\xbf  first\nsecond\n")},
+		},
+		{
+			// UTF-16LE BOM (FF FE) followed by "first\nsecond\n"
+			"UTF16LEBOM",
+			[]byte{0xff, 0xfe, 0x66, 0x00, 0x69, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x0a, 0x00, 0x73, 0x00, 0x65, 0x00, 0x63, 0x00, 0x6f, 0x00, 0x6e, 0x00, 0x64, 0x00, 0x0a, 0x00},
+			"utf-16le",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			// Same bytes as UTF16LEBOM; "utf-16" is configured as UTF-16LE.
+			"UTF16BOM",
+			[]byte{0xff, 0xfe, 0x66, 0x00, 0x69, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x0a, 0x00, 0x73, 0x00, 0x65, 0x00, 0x63, 0x00, 0x6f, 0x00, 0x6e, 0x00, 0x64, 0x00, 0x0a, 0x00},
+			"utf-16",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			// UTF-16BE BOM (FE FF) followed by "first\nsecond\n"
+			"UTF16BEBOM",
+			[]byte{0xfe, 0xff, 0x00, 0x66, 0x00, 0x69, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x0a, 0x00, 0x73, 0x00, 0x65, 0x00, 0x63, 0x00, 0x6f, 0x00, 0x6e, 0x00, 0x64, 0x00, 0x0a},
+			"utf-16be",
+			[][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			// UTF-16LE BOM, then "a\n", then a mid-file U+FEFF (FF FE) before "b\n".
+			// Only the leading BOM is stripped; the mid-file one is preserved.
+			"UTF16LEMidFileBOMPreserved",
+			[]byte{0xff, 0xfe, 0x61, 0x00, 0x0a, 0x00, 0xff, 0xfe, 0x62, 0x00, 0x0a, 0x00},
+			"utf-16le",
+			[][]byte{[]byte("a"), []byte("\ufeffb")},
+		},
 	}
 
 	for _, tc := range cases {
@@ -1052,6 +1135,137 @@ func TestEncodings(t *testing.T) {
 			sink.ExpectTokens(t, tc.expected...)
 		})
 	}
+}
+
+// TestBOMWhitespaceTrimming verifies that a leading BOM is removed before
+// whitespace trimming for UTF-8, so whitespace after the BOM is trimmed like
+// any other. UTF-16 whitespace trimming operates on raw bytes and cannot see
+// UTF-16 spaces, so the spaces after a UTF-16 BOM are preserved while the BOM
+// itself is still stripped after decoding.
+func TestBOMWhitespaceTrimming(t *testing.T) {
+	t.Parallel()
+
+	utf16le := unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM)
+	utf16be := unicode.UTF16(unicode.BigEndian, unicode.IgnoreBOM)
+
+	cases := []struct {
+		name             string
+		encoding         string
+		contentEncoding  encoding.Encoding
+		contents         string
+		preserveLeading  bool
+		preserveTrailing bool
+		expected         [][]byte
+	}{
+		{
+			name:     "utf-8 default trim",
+			encoding: "utf-8",
+			contents: "\ufeff  first\nsecond\n",
+			expected: [][]byte{[]byte("first"), []byte("second")},
+		},
+		{
+			name:            "utf-8 preserve leading",
+			encoding:        "utf-8",
+			contents:        "\ufeff  first \nsecond\n",
+			preserveLeading: true,
+			expected:        [][]byte{[]byte("  first"), []byte("second")},
+		},
+		{
+			name:             "utf-8 preserve trailing",
+			encoding:         "utf-8",
+			contents:         "\ufeff  first \nsecond\n",
+			preserveTrailing: true,
+			expected:         [][]byte{[]byte("first "), []byte("second")},
+		},
+		{
+			name:             "utf-8 preserve both",
+			encoding:         "utf-8",
+			contents:         "\ufeff  first \nsecond\n",
+			preserveLeading:  true,
+			preserveTrailing: true,
+			expected:         [][]byte{[]byte("  first "), []byte("second")},
+		},
+		{
+			name:            "utf-16le bom followed by whitespace",
+			encoding:        "utf-16le",
+			contentEncoding: utf16le,
+			contents:        "\ufeff  first\nsecond\n",
+			expected:        [][]byte{[]byte("  first"), []byte("second")},
+		},
+		{
+			name:            "utf-16be bom followed by whitespace",
+			encoding:        "utf-16be",
+			contentEncoding: utf16be,
+			contents:        "\ufeff  first\nsecond\n",
+			expected:        [][]byte{[]byte("  first"), []byte("second")},
+		},
+		{
+			name:     "utf-8-raw preserves bom and whitespace",
+			encoding: "utf-8-raw",
+			contents: "\ufeff  first\nsecond\n",
+			expected: [][]byte{[]byte("\ufeff  first"), []byte("second")},
+		},
+		{
+			name:     "nop preserves bom and whitespace",
+			encoding: "nop",
+			contents: "\ufeff  first\nsecond\n",
+			expected: [][]byte{[]byte("\ufeff  first\nsecond\n")},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			tempDir := t.TempDir()
+			cfg := NewConfig().includeDir(tempDir)
+			cfg.StartAt = "beginning"
+			cfg.Encoding = tc.encoding
+			cfg.TrimConfig.PreserveLeading = tc.preserveLeading
+			cfg.TrimConfig.PreserveTrailing = tc.preserveTrailing
+			operator, sink := testManager(t, cfg)
+
+			temp := filetest.OpenTemp(t, tempDir)
+			var contents []byte
+			if tc.contentEncoding != nil {
+				var err error
+				contents, err = tc.contentEncoding.NewEncoder().Bytes([]byte(tc.contents))
+				require.NoError(t, err)
+			} else {
+				contents = []byte(tc.contents)
+			}
+			_, err := temp.Write(contents)
+			require.NoError(t, err)
+
+			operator.poll(t.Context())
+			sink.ExpectTokens(t, tc.expected...)
+			sink.ExpectNoCalls(t)
+		})
+	}
+}
+
+// TestBOMWhitespaceResumedRead verifies that a BOM appearing after a
+// nonzero resume offset is not treated as a file-start BOM: it and the
+// whitespace after it are preserved.
+func TestBOMWhitespaceResumedRead(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	cfg.Encoding = "utf-8"
+	operator, sink := testManager(t, cfg)
+
+	temp := filetest.OpenTemp(t, tempDir)
+	filetest.WriteString(t, temp, "a\n")
+
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("a"))
+
+	filetest.WriteString(t, temp, "\ufeff  b\n")
+	operator.poll(t.Context())
+	sink.ExpectToken(t, []byte("\ufeff  b"))
+	sink.ExpectNoCalls(t)
 }
 
 func TestDeleteAfterRead(t *testing.T) {
@@ -1209,6 +1423,62 @@ func TestReadExistingLogsWithHeader(t *testing.T) {
 		"header_value":    "headerValue",
 		attrs.LogFileName: filepath.Base(temp.Name()),
 	})
+}
+
+// TestReadExistingLogsWithHeaderAndBOM tests that a leading BOM does not
+// prevent an anchored header pattern from matching the first line.
+func TestReadExistingLogsWithHeaderAndBOM(t *testing.T) {
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	cfg.Encoding = "utf-8"
+	cfg = cfg.withHeader("^#", "(?P<header_key>[A-z]+): (?P<header_value>[A-z]+)")
+
+	operator, sink := testManager(t, cfg)
+
+	temp := filetest.OpenTemp(t, tempDir)
+	filetest.WriteString(t, temp, "\ufeff#headerField: headerValue\ntestlog\n")
+
+	require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
+	defer func() {
+		require.NoError(t, operator.Stop())
+	}()
+
+	sink.ExpectCall(t, []byte("testlog"), map[string]any{
+		"header_key":      "headerField",
+		"header_value":    "headerValue",
+		attrs.LogFileName: filepath.Base(temp.Name()),
+	})
+}
+
+// TestResumedReadPreservesBOM verifies that a BOM appended mid-file is
+// preserved when a later poll resumes reading from a nonzero offset.
+func TestResumedReadPreservesBOM(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	cfg.Encoding = "utf-8"
+	operator, sink := testManager(t, cfg)
+
+	temp := filetest.OpenTemp(t, tempDir)
+	filetest.WriteString(t, temp, "a\n")
+
+	require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
+	defer func() {
+		require.NoError(t, operator.Stop())
+	}()
+
+	// Let the background poller deliver the first record.
+	sink.ExpectToken(t, []byte("a"))
+
+	// The resumed read starts at a nonzero offset, so the U+FEFF is data,
+	// not a file-start marker, and must be preserved.
+	filetest.WriteString(t, temp, "\ufeffb\n")
+
+	sink.ExpectToken(t, []byte("\ufeffb"))
+	sink.ExpectNoCalls(t)
 }
 
 func TestDeleteAfterRead_SkipPartials(t *testing.T) {
