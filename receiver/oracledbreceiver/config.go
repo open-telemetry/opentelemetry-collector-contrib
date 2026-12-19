@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
@@ -72,6 +74,11 @@ var (
 	errMaxProcedureSampleCount = errors.New("`max_procedure_sample_count` must be between 1 and 10000")
 	// Ceiling is higher than top_query_count: a database has far fewer program units than cached statements.
 	errTopProcedureCount = errors.New("`top_procedure_count` must be between 1 and 1000 and less than or equal to `max_procedure_sample_count`")
+
+	errEmptyPDBName          = errors.New("`pdbs` must not contain an empty name")
+	errEmptyExcludePDBName   = errors.New("`exclude_pdbs` must not contain an empty name")
+	errInvalidPDBName        = errors.New("`pdbs` must contain only valid UTF-8 names")
+	errInvalidExcludePDBName = errors.New("`exclude_pdbs` must contain only valid UTF-8 names")
 )
 
 type TopQueryCollection struct {
@@ -151,6 +158,16 @@ type Config struct {
 	QuerySample        QuerySample        `mapstructure:"query_sample_collection"`
 	SessionWaitEvent   SessionWaitEvent   `mapstructure:"session_wait_event_collection"`
 	ProcedureMetrics   ProcedureMetrics   `mapstructure:"top_procedure_collection"`
+
+	// PDBs limits the per-PDB metrics and the events to the listed containers:
+	// pluggable databases, or CDB$ROOT. A name may contain the wildcards *, any
+	// run of characters, and ?, exactly one character. Empty reports on every
+	// container.
+	PDBs []string `mapstructure:"pdbs"`
+	// ExcludePDBs lists containers left out of the per-PDB metrics and the
+	// events, with the same wildcards as PDBs. A container both lists match is
+	// excluded.
+	ExcludePDBs []string `mapstructure:"exclude_pdbs"`
 }
 
 func (c Config) Validate() error {
@@ -250,6 +267,20 @@ func (c Config) Validate() error {
 			c.ProcedureMetrics.TopProcedureCount > c.ProcedureMetrics.MaxProcedureSampleCount {
 			allErrs = multierr.Append(allErrs, errTopProcedureCount)
 		}
+	}
+	if slices.Contains(c.PDBs, "") {
+		allErrs = multierr.Append(allErrs, errEmptyPDBName)
+	}
+	if slices.Contains(c.ExcludePDBs, "") {
+		allErrs = multierr.Append(allErrs, errEmptyExcludePDBName)
+	}
+	// Names are upper-cased and written into the query text, which must be valid UTF-8.
+	notUTF8 := func(name string) bool { return !utf8.ValidString(name) }
+	if slices.ContainsFunc(c.PDBs, notUTF8) {
+		allErrs = multierr.Append(allErrs, errInvalidPDBName)
+	}
+	if slices.ContainsFunc(c.ExcludePDBs, notUTF8) {
+		allErrs = multierr.Append(allErrs, errInvalidExcludePDBName)
 	}
 	return allErrs
 }
