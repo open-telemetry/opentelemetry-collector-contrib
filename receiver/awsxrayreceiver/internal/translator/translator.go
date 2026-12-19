@@ -11,7 +11,6 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
-	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
 	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	awsxray "github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/xray"
@@ -172,7 +171,8 @@ func populateSpan(seg *awsxray.Segment, traceID, parentID *string, isSubsegment 
 	addStartTime(seg.StartTime, span)
 	addEndTime(seg.EndTime, span)
 	addBool(seg.InProgress, awsxray.AWSXRayInProgressAttribute, attrs)
-	addString(seg.User, string(conventionsv144.EnduserIDKey), attrs)
+	// enduser.id was removed from semconv v1.45; keep emitting it for compatibility.
+	addString(seg.User, "enduser.id", attrs)
 
 	addHTTP(seg, span)
 	addCause(seg, span)
