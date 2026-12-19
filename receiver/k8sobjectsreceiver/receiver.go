@@ -397,6 +397,11 @@ func (kr *k8sobjectsreceiver) start(ctx context.Context, reg *informer.FactoryRe
 			}
 		}
 		object.Namespaces = namespaces
+		// Observers read an empty list as all namespaces, which would include the excluded ones.
+		if len(namespaces) == 0 {
+			kr.setting.Logger.Warn("No namespaces left after exclude_namespaces, skipping object", zap.String("object", object.Name))
+			return nil
+		}
 
 		kr.setting.Logger.Info("Collecting from namespaces", zap.Strings("namespaces", object.Namespaces))
 	}

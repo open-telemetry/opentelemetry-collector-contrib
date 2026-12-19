@@ -4,6 +4,7 @@
 package k8sobjectsreceiver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -36,6 +37,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/storagetest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sinventory"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sinventory/checkpoint"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sinventory/informer"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sleaderelectortest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sobjectsreceiver/internal/metadata"
 )
@@ -682,6 +684,55 @@ func TestExcludeNamespacesStableAcrossLeaderTerms(t *testing.T) {
 		fakeLeaderElection.InvokeOnStopping()
 	}
 
+	assert.NoError(t, r.Shutdown(t.Context()))
+}
+
+func TestExcludeNamespacesSkipsObserverWhenNoNamespaceLeft(t *testing.T) {
+	fakeLeaderElection := &k8sleaderelectortest.FakeLeaderElection{}
+	fakeHost := &k8sleaderelectortest.FakeHost{FakeLeaderElection: fakeLeaderElection}
+	leaderElectorID := component.MustNewID("k8s_leader_elector")
+
+	mockClient := newMockDynamicClient()
+	mockClient.createNamespaces(
+		generateNamespace("default", "1"),
+		generateNamespace("default_ignore", "2"),
+	)
+
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = mockClient.getMockDynamicClient
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.ErrorMode = PropagateError
+	rCfg.Objects = []*K8sObjectsConfig{
+		{
+			Name:              "pods",
+			Mode:              k8sinventory.PullMode,
+			Interval:          30 * time.Second,
+			ExcludeNamespaces: []strmatch.Config{{Regex: "default_ignore"}},
+		},
+	}
+	rCfg.K8sLeaderElector = &leaderElectorID
+
+	r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumertest.NewNop())
+	require.NoError(t, err)
+	kr := r.(*k8sobjectsreceiver)
+	var observedNamespaces [][]string
+	observerFunc := kr.observerFunc
+	kr.observerFunc = func(ctx context.Context, reg *informer.FactoryRegistry, object *K8sObjectsConfig) (k8sinventory.Observer, error) {
+		observedNamespaces = append(observedNamespaces, object.Namespaces)
+		return observerFunc(ctx, reg, object)
+	}
+	require.NoError(t, kr.Start(t.Context(), fakeHost))
+
+	fakeLeaderElection.InvokeOnLeading()
+	fakeLeaderElection.InvokeOnStopping()
+
+	// The last allowed namespace goes away between leader terms; an empty list
+	// would make the observer watch every namespace, excluded ones included.
+	require.NoError(t, mockClient.client.Resource(schema.GroupVersionResource{Version: "v1", Resource: "namespaces"}).
+		Delete(t.Context(), "default", metav1.DeleteOptions{}))
+	fakeLeaderElection.InvokeOnLeading()
+
+	assert.Equal(t, [][]string{{"default"}}, observedNamespaces)
 	assert.NoError(t, r.Shutdown(t.Context()))
 }
 

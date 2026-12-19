@@ -7,7 +7,7 @@ change_type: bug_fix
 component: receiver/k8s_objects
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Stop `exclude_namespaces` from adding duplicate namespaces each time the receiver regains leadership.
+note: Stop `exclude_namespaces` from adding duplicate namespaces each time the receiver regains leadership, and skip the object instead of collecting from all namespaces when every namespace is excluded.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [54163]
