@@ -32,7 +32,7 @@ resourceMetrics:
                 - asInt: "4"
             name: k8s.pod.phase
             unit: ""
-          - description: Current status reason of the pod (1 - Evicted, 2 - NodeAffinity, 3 - NodeLost, 4 - Shutdown, 5 - UnexpectedAdmissionError, 6 - Unknown)
+          - description: Current status reason of the pod (1 - Evicted, 2 - NodeAffinity, 3 - NodeLost, 4 - Shutdown, 5 - UnexpectedAdmissionError, 6 - Unknown, 7 - OutOfcpu, 8 - OutOfmemory)
             gauge:
               dataPoints:
                 - asInt: "1"

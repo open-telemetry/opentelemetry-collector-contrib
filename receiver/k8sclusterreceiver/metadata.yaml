@@ -885,7 +885,7 @@ metrics:
     entity: k8s.pod
   k8s.pod.status_reason:
     enabled: false
-    description: Current status reason of the pod (1 - Evicted, 2 - NodeAffinity, 3 - NodeLost, 4 - Shutdown, 5 - UnexpectedAdmissionError, 6 - Unknown)
+    description: Current status reason of the pod (1 - Evicted, 2 - NodeAffinity, 3 - NodeLost, 4 - Shutdown, 5 - UnexpectedAdmissionError, 6 - Unknown, 7 - OutOfcpu, 8 - OutOfmemory)
     unit: ""
     stability: development
     gauge:
