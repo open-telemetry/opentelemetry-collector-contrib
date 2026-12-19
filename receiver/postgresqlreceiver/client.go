@@ -76,8 +76,8 @@ type client interface {
 	getVectorInsertStats(ctx context.Context) ([]vectorInsertStat, error)
 	listDatabases(ctx context.Context) ([]string, error)
 	getVersion(ctx context.Context) (string, error)
-	getQuerySamples(ctx context.Context, limit int64, newestQueryTimestamp float64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, float64, error)
-	getTopQuery(ctx context.Context, limit int64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, time.Time, error)
+	getQuerySamples(ctx context.Context, limit int64, newestQueryTimestamp float64, includedDatabases, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, float64, error)
+	getTopQuery(ctx context.Context, limit int64, includedDatabases, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, time.Time, error)
 	explainQuery(ctx context.Context, query, queryID, explainFunction string, logger *zap.Logger) (string, error)
 	probeExplainFunction(ctx context.Context, quotedFunctionName string) error
 }
@@ -1569,13 +1569,16 @@ var querySampleTemplate string
 
 var querySampleTmpl = template.Must(template.New("querySample").Option("missingkey=error").Parse(querySampleTemplate))
 
-func (c *postgreSQLClient) getQuerySamples(ctx context.Context, limit int64, newestQueryTimestamp float64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, float64, error) {
+func (c *postgreSQLClient) getQuerySamples(ctx context.Context, limit int64, newestQueryTimestamp float64, includedDatabases, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, float64, error) {
 	buf := bytes.Buffer{}
 
+	includedLiterals, includedPatterns := splitDatabasePatterns(includedDatabases)
 	excludedLiterals, excludedPatterns := splitDatabasePatterns(excludedDatabases)
 	if tmplErr := querySampleTmpl.Execute(&buf, map[string]any{
 		"limit":                    limit,
 		"newestQueryTimestamp":     newestQueryTimestamp,
+		"includedDatabases":        quoteDatabaseList(includedLiterals),
+		"includedDatabasePatterns": quoteLikePatterns(includedPatterns),
 		"excludedDatabases":        quoteDatabaseList(excludedLiterals),
 		"excludedDatabasePatterns": quoteLikePatterns(excludedPatterns),
 		"excludedUsers":            quoteDatabaseList(excludedUsers),
@@ -1752,7 +1755,7 @@ func (c *postgreSQLClient) getStatStatementsState(ctx context.Context) (time.Tim
 }
 
 // getTopQuery implements client.
-func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, time.Time, error) {
+func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, includedDatabases, excludedDatabases, excludedUsers []string, logger *zap.Logger) ([]map[string]any, time.Time, error) {
 	statsReset, toplevel, err := c.getStatStatementsState(ctx)
 	if err != nil {
 		return nil, time.Time{}, err
@@ -1763,10 +1766,13 @@ func (c *postgreSQLClient) getTopQuery(ctx context.Context, limit int64, exclude
 	// TODO: Only get query after the oldest query we got from the previous sample query colelction.
 	// For instance, if from the last sample query we got queries executed between 8:00 ~ 8:15,
 	// in this query, we should only gather query after 8:15
+	includedLiterals, includedPatterns := splitDatabasePatterns(includedDatabases)
 	excludedLiterals, excludedPatterns := splitDatabasePatterns(excludedDatabases)
 	if err = topQueryTmpl.Execute(&buf, map[string]any{
 		"limit":                    limit,
 		"toplevel":                 toplevel,
+		"includedDatabases":        quoteDatabaseList(includedLiterals),
+		"includedDatabasePatterns": quoteLikePatterns(includedPatterns),
 		"excludedDatabases":        quoteDatabaseList(excludedLiterals),
 		"excludedDatabasePatterns": quoteLikePatterns(excludedPatterns),
 		"excludedUsers":            quoteDatabaseList(excludedUsers),
