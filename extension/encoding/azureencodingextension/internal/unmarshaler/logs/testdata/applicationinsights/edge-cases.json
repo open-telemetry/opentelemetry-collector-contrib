@@ -1,0 +1,26 @@
+{
+  "records": [
+    {
+      "timestamp": "2026-12-09T23:31:09Z",
+      "ResourceId": "/SUBSCRIPTIONS/AAAA0A0A-BB1B-CC2C-DD3D-EEEEEE4E4E4E/RESOURCEGROUPS/RG-001/PROVIDERS/MICROSOFT.INSIGHTS/COMPONENTS/APPI1",
+      "location": "eastus",
+      "type": "AppRequests",
+      "message": "Request done",
+      "SeverityLevel": "3",
+      "OperationName": "GET /a",
+      "DurationMs": 15.0645,
+      "Properties": {
+        "OperationName": "Method1",
+        "LogLevel": "Error"
+      }
+    },
+    {
+      "time": "2026-12-09T23:31:10Z",
+      "resourceId": "/RESOURCE_ID-1",
+      "Type": "AppExceptions",
+      "SeverityLevel": "unknown",
+      "Level": "Warning",
+      "DurationMs": 12
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+resourceLogs:
+  - resource:
+      attributes:
+        - key: cloud.provider
+          value:
+            stringValue: azure
+        - key: cloudevents.event_source
+          value:
+            stringValue: azure.resource.log
+        - key: cloud.resource_id
+          value:
+            stringValue: /SUBSCRIPTIONS/AAAA0A0A-BB1B-CC2C-DD3D-EEEEEE4E4E4E/RESOURCEGROUPS/RG-001/PROVIDERS/MICROSOFT.INSIGHTS/COMPONENTS/APPI1
+    scopeLogs:
+      - logRecords:
+          - attributes:
+              - key: azure.category
+                value:
+                  stringValue: AppTraces
+              - key: RequestId
+                value:
+                  stringValue: "43"
+              - key: AppRoleName
+                value:
+                  stringValue: worker
+              - key: ResourceGUID
+                value:
+                  stringValue: 5a8ae607-2224-40e4-9e47-619dbde5daac
+            body:
+              stringValue: Processed request 43
+            severityNumber: 13
+            severityText: Warning
+            timeUnixNano: "1796859067000000000"
+        scope:
+          attributes:
+            - key: encoding.format
+              value:
+                stringValue: azure.generic
+          name: github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension
+          version: test-version
