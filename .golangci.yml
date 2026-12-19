@@ -754,9 +754,6 @@ linters:
         path: ^connector/signaltometricsconnector/
       - linters:
           - exhaustive
-        path: ^connector/spanmetricsconnector/
-      - linters:
-          - exhaustive
         path: ^exporter/awsxrayexporter/
       - linters:
           - exhaustive
@@ -853,9 +850,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^connector/signaltometricsconnector/
-      - linters:
-          - forcetypeassert
-        path: ^connector/spanmetricsconnector/
       - linters:
           - forcetypeassert
         path: ^exporter/awsemfexporter/
