@@ -9,6 +9,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl v1.6.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xspanlink v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.1-0.20261210221126-e13c5f55ef80
@@ -116,5 +117,7 @@ replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/conte
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto => ../../pkg/expohisto
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/common => ../../internal/common
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xspanlink => ../../pkg/ottl/contexts/xspanlink
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/xottl => ../../pkg/ottl/xottl

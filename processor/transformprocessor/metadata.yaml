@@ -24,6 +24,11 @@ feature_gates:
     stage: beta
     from_version: v0.166.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/40489
+  - id: "processor.transform.enableSpanLinks"
+    description: Enables support for the experimental `spanlink` context in `trace_statements`. When disabled, statements using the `spanlink` context are rejected.
+    stage: alpha
+    from_version: v0.168.0
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/26660
   - id: "transform.flatten.logs"
     description: Flatten log data prior to transformation so every record has a unique copy of the resource and scope. Regroups logs based on resource and scope after transformations.
     stage: alpha

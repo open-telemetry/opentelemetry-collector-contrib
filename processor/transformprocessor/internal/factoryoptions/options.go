@@ -14,6 +14,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspanevent"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlprofile"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xspanlink/ottlspanlink"
 )
 
 // Options holds the OTTL functions registered with the transform processor factory.
@@ -28,6 +29,7 @@ type Options struct {
 	LogFunctions                        map[string]ottl.Factory[*ottllog.TransformContext]
 	MetricFunctions                     map[string]ottl.Factory[*ottlmetric.TransformContext]
 	SpanEventFunctions                  map[string]ottl.Factory[*ottlspanevent.TransformContext]
+	SpanLinkFunctions                   map[string]ottl.Factory[*ottlspanlink.TransformContext]
 	SpanFunctions                       map[string]ottl.Factory[*ottlspan.TransformContext]
 	ProfileFunctions                    map[string]ottl.Factory[*ottlprofile.TransformContext]
 	DefaultResourceFunctionsOverridden  bool
@@ -37,6 +39,7 @@ type Options struct {
 	DefaultLogFunctionsOverridden       bool
 	DefaultMetricFunctionsOverridden    bool
 	DefaultSpanEventFunctionsOverridden bool
+	DefaultSpanLinkFunctionsOverridden  bool
 	DefaultSpanFunctionsOverridden      bool
 	DefaultProfileFunctionsOverridden   bool
 }

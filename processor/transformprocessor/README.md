@@ -57,11 +57,15 @@ and allows you to configure a list of statements for the processor to execute. T
 > [!NOTE]
 > Support for the `profile` signal (the `profile_statements` configuration and the `profile` context) is in development and is controlled by the [`processor.transform.enableProfiles`](#processortransformenableprofiles) feature gate, which is enabled by default.
 
+> [!NOTE]
+> The `spanlink` context is experimental and subject to change or removal in the future. It requires the [`processor.transform.enableSpanLinks`](#processortransformenablespanlinks) feature gate to be enabled.
+> See the [Span Link Context](../../pkg/ottl/contexts/xspanlink/ottlspanlink/README.md) for its paths.
+
 Within each `<signal_statements>` list, only certain OTTL Path prefixes can be used:
 
 | Signal             | Path Prefix Values                                          |
 |--------------------|-------------------------------------------------------------|
-| trace_statements   | `resource`, `scope`, `span`, and `spanevent`                |
+| trace_statements   | `resource`, `scope`, `span`, `spanevent`, and `spanlink`    |
 | metric_statements  | `resource`, `scope`, `metric`, `datapoint`, and `exemplar`  |
 | log_statements     | `resource`, `scope`, and `log`                              |
 | profile_statements | `resource`, `scope`, and `profile`                          |
@@ -1192,6 +1196,12 @@ The Transform Processor uses the [OpenTelemetry Transformation Language](https:/
 The `processor.transform.enableProfiles` [feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md#collector-feature-gates) enables support for the `profile` signal and is enabled by default. While it is disabled, configuring `profile_statements` fails validation and the processor can't be used in a profiles pipeline.
 
 To disable it, run the collector with `--feature-gates=-processor.transform.enableProfiles`.
+
+### `processor.transform.enableSpanLinks`
+
+The `processor.transform.enableSpanLinks` [feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md#collector-feature-gates) enables the experimental `spanlink` context in `trace_statements`. This gate is `alpha` and disabled by default; while it is disabled, configuring a `spanlink` context fails validation.
+
+To enable it, run the collector with `--feature-gates=processor.transform.enableSpanLinks`.
 
 ### `transform.flatten.logs`
 

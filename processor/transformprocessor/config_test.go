@@ -517,7 +517,7 @@ func Test_Validate_ProfileStatementsGateDisabledSkipsParsing(t *testing.T) {
 }
 
 func TestContextID_UnmarshalText(t *testing.T) {
-	valid := []ContextID{ContextIDResource, ContextIDScope, ContextIDSpan, ContextIDSpanEvent, ContextIDMetric, ContextIDDataPoint, ContextIDExemplar, ContextIDLog, ContextIDProfile}
+	valid := []ContextID{ContextIDResource, ContextIDScope, ContextIDSpan, ContextIDSpanEvent, ContextIDSpanLink, ContextIDMetric, ContextIDDataPoint, ContextIDExemplar, ContextIDLog, ContextIDProfile}
 	for _, want := range valid {
 		t.Run(string(want), func(t *testing.T) {
 			var got ContextID
