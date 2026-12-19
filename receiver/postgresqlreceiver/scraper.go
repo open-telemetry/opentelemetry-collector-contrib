@@ -73,7 +73,7 @@ type postgreSQLScraper struct {
 	excludedDatabases []string
 	excludes          databaseFilter
 	cache             *lru.Cache[string, float64]
-	// includes matches config.Databases entries; see metricDatabases.
+	// includes matches config.Databases entries; see metricDatabases and isIncluded.
 	includes databaseFilter
 	// if enabled, uses a separated attribute for the schema
 	separateSchemaAttr     bool
@@ -169,6 +169,12 @@ var semconvModeMetricAttributeNames = [...]string{
 // isExcluded reports whether the database matches an exclude_databases entry.
 func (p *postgreSQLScraper) isExcluded(database string) bool {
 	return p.excludes.matches(database)
+}
+
+// isIncluded reports whether the database matches a databases entry, or
+// databases is empty.
+func (p *postgreSQLScraper) isIncluded(database string) bool {
+	return len(p.config.Databases) == 0 || p.includes.matches(database)
 }
 
 // metricDatabases resolves the databases to collect metrics for. Without
@@ -438,7 +444,7 @@ func attrFloat64(atts map[string]any, key string) float64 {
 func (p *postgreSQLScraper) collectQuerySamples(ctx context.Context, dbClient client, limit int64, mux *errsMux, logger *zap.Logger) {
 	timestamp := pcommon.NewTimestampFromTime(time.Now())
 
-	attributes, newestQueryTimestamp, err := dbClient.getQuerySamples(ctx, limit, p.newestQueryTimestamp, p.excludedDatabases, p.config.ExcludeUsers, logger)
+	attributes, newestQueryTimestamp, err := dbClient.getQuerySamples(ctx, limit, p.newestQueryTimestamp, p.config.Databases, p.excludedDatabases, p.config.ExcludeUsers, logger)
 	p.newestQueryTimestamp = newestQueryTimestamp
 	if err != nil {
 		mux.addPartial(err)
@@ -497,7 +503,7 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 
 	p.ensureDBVersion(ctx, defaultDbClient)
 
-	rows, err := defaultDbClient.getTopQuery(ctx, limit, p.excludedDatabases, p.config.ExcludeUsers, logger)
+	rows, err := defaultDbClient.getTopQuery(ctx, limit, p.config.Databases, p.excludedDatabases, p.config.ExcludeUsers, logger)
 	if err != nil {
 		logger.Error("failed to get top query", zap.Error(err))
 		mux.addPartial(err)
@@ -528,9 +534,9 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 	pq := make(priorityqueue.PriorityQueue[map[string]any, float64], 0)
 
 	for i, row := range rows {
-		// The template filters excluded databases server side; this guards the EXPLAIN
+		// The template filters the databases server side; this guards the EXPLAIN
 		// connection below in case a row slips through, before the row touches the cache.
-		if database, _ := row[string(conventions.DBNamespaceKey)].(string); p.isExcluded(database) {
+		if database, _ := row[string(conventions.DBNamespaceKey)].(string); !p.isIncluded(database) || p.isExcluded(database) {
 			continue
 		}
 

@@ -52,9 +52,9 @@ properties:
   connection_pool:
     $ref: connection_pool
   databases:
-    description: Databases scopes metric collection; empty means all non-template
-      databases. Entries may use the wildcards `*` (any run of characters) and `?`
-      (one character).
+    description: Databases scopes metrics, query samples and top queries; empty means
+      all non-template databases. Entries may use the wildcards `*` (any run of characters)
+      and `?` (one character).
     type: array
     items:
       type: string

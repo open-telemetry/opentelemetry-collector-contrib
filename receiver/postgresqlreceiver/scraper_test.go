@@ -1443,6 +1443,8 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 			params: map[string]any{
 				"limit":                    int64(50),
 				"newestQueryTimestamp":     999999.555,
+				"includedDatabases":        "",
+				"includedDatabasePatterns": []string(nil),
 				"excludedDatabases":        "",
 				"excludedDatabasePatterns": []string(nil),
 				"excludedUsers":            "",
@@ -1453,6 +1455,8 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 			params: map[string]any{
 				"limit":                    int64(10),
 				"newestQueryTimestamp":     float64(0),
+				"includedDatabases":        "",
+				"includedDatabasePatterns": []string(nil),
 				"excludedDatabases":        "",
 				"excludedDatabasePatterns": []string(nil),
 				"excludedUsers":            "",
@@ -1463,6 +1467,8 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 			params: map[string]any{
 				"limit":                    int64(10),
 				"newestQueryTimestamp":     float64(0),
+				"includedDatabases":        "",
+				"includedDatabasePatterns": []string(nil),
 				"excludedDatabases":        quoteDatabaseList([]string{"rdsadmin", "template0"}),
 				"excludedDatabasePatterns": []string(nil),
 				"excludedUsers":            "",
@@ -1475,6 +1481,8 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 			params: map[string]any{
 				"limit":                    int64(10),
 				"newestQueryTimestamp":     float64(0),
+				"includedDatabases":        "",
+				"includedDatabasePatterns": []string(nil),
 				"excludedDatabases":        "",
 				"excludedDatabasePatterns": []string(nil),
 				"excludedUsers":            quoteDatabaseList([]string{"otel_monitor", "o'brien"}),
@@ -1487,11 +1495,53 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 			params: map[string]any{
 				"limit":                    int64(10),
 				"newestQueryTimestamp":     float64(0),
+				"includedDatabases":        "",
+				"includedDatabasePatterns": []string(nil),
 				"excludedDatabases":        "",
 				"excludedDatabasePatterns": quoteLikePatterns([]string{"azure_*", "tmp?"}),
 				"excludedUsers":            "",
 			},
 			expectedClause: `AND (sa.datname IS NULL OR NOT (sa.datname LIKE E'azure\\_%' ESCAPE E'\\' OR sa.datname LIKE 'tmp_' ESCAPE E'\\'))`,
+		},
+		{
+			// An IN without LIKE, which drops the NULL datname of background workers.
+			name: "renders databases filter with exact names only",
+			params: map[string]any{
+				"limit":                    int64(10),
+				"newestQueryTimestamp":     float64(0),
+				"includedDatabases":        quoteDatabaseList([]string{"app1", "o'brien"}),
+				"includedDatabasePatterns": []string(nil),
+				"excludedDatabases":        "",
+				"excludedDatabasePatterns": []string(nil),
+				"excludedUsers":            "",
+			},
+			expectedClause: "AND sa.datname IN ('app1','o''brien')\n",
+		},
+		{
+			name: "renders databases filter with patterns only",
+			params: map[string]any{
+				"limit":                    int64(10),
+				"newestQueryTimestamp":     float64(0),
+				"includedDatabases":        "",
+				"includedDatabasePatterns": quoteLikePatterns([]string{"app_*", "tmp?"}),
+				"excludedDatabases":        "",
+				"excludedDatabasePatterns": []string(nil),
+				"excludedUsers":            "",
+			},
+			expectedClause: `AND (sa.datname LIKE E'app\\_%' ESCAPE E'\\' OR sa.datname LIKE 'tmp_' ESCAPE E'\\')`,
+		},
+		{
+			name: "renders databases filter with exact names and patterns",
+			params: map[string]any{
+				"limit":                    int64(10),
+				"newestQueryTimestamp":     float64(0),
+				"includedDatabases":        quoteDatabaseList([]string{"app1"}),
+				"includedDatabasePatterns": quoteLikePatterns([]string{"app?"}),
+				"excludedDatabases":        "",
+				"excludedDatabasePatterns": []string(nil),
+				"excludedUsers":            "",
+			},
+			expectedClause: `AND (sa.datname IN ('app1') OR sa.datname LIKE 'app_' ESCAPE E'\\')`,
 		},
 	}
 
@@ -1519,6 +1569,7 @@ func TestQuerySampleTemplateRendering(t *testing.T) {
 				assert.NotContains(t, rendered, "sa.datname, '') NOT IN (", "no database filter should be emitted without excludes")
 				assert.NotContains(t, rendered, "sa.usename, '') NOT IN (", "no user filter should be emitted without excludes")
 				assert.NotContains(t, rendered, "LIKE E'", "no database pattern filter should be emitted without excludes")
+				assert.NotContains(t, rendered, "sa.datname IN (", "no databases filter should be emitted without databases")
 			} else {
 				assert.Contains(t, rendered, tc.expectedClause)
 			}
@@ -1531,6 +1582,7 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 
 	tests := []struct {
 		name           string
+		includes       []string
 		excludes       []string
 		excludedUsers  []string
 		expectedClause string
@@ -1554,14 +1606,33 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 			excludes:       []string{"rdsadmin", "*_maint?", "100%*"},
 			expectedClause: "AND datname NOT IN ('rdsadmin')\n  AND NOT (datname LIKE E'%\\\\_maint_' ESCAPE E'\\\\' OR datname LIKE E'100\\\\%%' ESCAPE E'\\\\')",
 		},
+		{
+			name:           "exact databases are an IN without LIKE",
+			includes:       []string{"app1", "app2"},
+			expectedClause: "AND datname IN ('app1','app2')\nORDER BY",
+		},
+		{
+			name:           "database patterns are filtered server side",
+			includes:       []string{"app_*"},
+			expectedClause: "AND (datname LIKE E'app\\\\_%' ESCAPE E'\\\\')",
+		},
+		{
+			name:           "exact databases and patterns are combined, and exclude_databases still applies",
+			includes:       []string{"app1", "app?"},
+			excludes:       []string{"app2", "*_x"},
+			expectedClause: "AND (datname IN ('app1') OR datname LIKE 'app_' ESCAPE E'\\\\')\n  AND datname NOT IN ('app2')\n  AND NOT (datname LIKE E'%\\\\_x' ESCAPE E'\\\\')",
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := bytes.Buffer{}
+			includedLiterals, includedPatterns := splitDatabasePatterns(tc.includes)
 			literals, patterns := splitDatabasePatterns(tc.excludes)
 			err := tmpl.Execute(&buf, map[string]any{
 				"limit":                    int64(10),
+				"includedDatabases":        quoteDatabaseList(includedLiterals),
+				"includedDatabasePatterns": quoteLikePatterns(includedPatterns),
 				"excludedDatabases":        quoteDatabaseList(literals),
 				"excludedDatabasePatterns": quoteLikePatterns(patterns),
 				"excludedUsers":            quoteDatabaseList(tc.excludedUsers),
@@ -1575,6 +1646,7 @@ func TestTopQueryTemplateRendering(t *testing.T) {
 				assert.NotContains(t, rendered, "datname NOT IN (", "no database filter should be emitted without excludes")
 				assert.NotContains(t, rendered, "rolname, '') NOT IN (", "no user filter should be emitted without excludes")
 				assert.NotContains(t, rendered, "LIKE E'", "no database pattern filter should be emitted without excludes")
+				assert.NotContains(t, rendered, "datname IN (", "no databases filter should be emitted without databases")
 			} else {
 				assert.Contains(t, rendered, tc.expectedClause)
 			}
@@ -1590,6 +1662,8 @@ func TestTemplatesCombineDatabaseAndUserExclusions(t *testing.T) {
 	params := map[string]any{
 		"limit":                    int64(10),
 		"newestQueryTimestamp":     float64(0),
+		"includedDatabases":        "",
+		"includedDatabasePatterns": []string(nil),
 		"excludedDatabases":        quoteDatabaseList([]string{"rdsadmin"}),
 		"excludedDatabasePatterns": quoteLikePatterns([]string{"azure_*"}),
 		"excludedUsers":            quoteDatabaseList([]string{"otel_monitor"}),
@@ -2080,6 +2154,69 @@ func TestScrapeQuerySamplesHonorsExcludeDatabases(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestScrapeQuerySamplesHonorsDatabases(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Databases = []string{"app1", "app_*"}
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, mockSimpleClientFactory{db: db}, newCache(30), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	// The filter happens server side only, so the clause is the assertion.
+	mock.ExpectQuery(`AND \(sa\.datname IN \('app1'\) OR sa\.datname LIKE E'app\\\\_%' ESCAPE E'\\\\'\)`).
+		WillReturnRows(sqlmock.NewRows(querySampleColumns))
+
+	_, err = scraper.scrapeQuerySamples(t.Context(), 30)
+	require.NoError(t, err)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestScrapeTopQueriesHonorsDatabases(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Databases = []string{"app?"}
+	cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	factory := &recordingClientFactory{mockSimpleClientFactory: mockSimpleClientFactory{db: db}}
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(30), newTTLCache[string](1, time.Second))
+	require.NoError(t, err)
+
+	// The server filters this row out; return it anyway to exercise the EXPLAIN guard.
+	mock.ExpectQuery(`AND \(datname LIKE 'app_' ESCAPE E'\\\\'\)`).
+		WillReturnRows(newSQLMockRows(topQueryColumns, map[string]any{
+			callsColumnName:             "123",
+			"datname":                   "other",
+			sharedBlksDirtiedColumnName: "1111",
+			sharedBlksHitColumnName:     "1112",
+			sharedBlksReadColumnName:    "1113",
+			sharedBlksWrittenColumnName: "1114",
+			tempBlksReadColumnName:      "1115",
+			tempBlksWrittenColumnName:   "1116",
+			"query":                     "select * from t",
+			queryidColumnName:           "114514",
+			"rolname":                   "app",
+			rowsColumnName:              "30",
+			totalExecTimeColumnName:     "11000",
+			totalPlanTimeColumnName:     "12000",
+		}))
+
+	actualLogs, err := scraper.scrapeTopQuery(t.Context(), 31, 32, 33, time.Minute)
+	require.NoError(t, err)
+
+	require.NoError(t, mock.ExpectationsWereMet())
+	// No EXPLAIN connection to a database databases does not list.
+	require.Equal(t, []string{defaultPostgreSQLDatabase}, factory.requestedDatabases)
+	assert.Equal(t, 0, actualLogs.LogRecordCount())
 }
 
 //go:embed testdata/scraper/top-query/expectedSql.sql
@@ -3000,7 +3137,7 @@ func (*mockClient) explainQuery(context.Context, string, string, *zap.Logger) (s
 }
 
 // getTopQuery implements client.
-func (*mockClient) getTopQuery(context.Context, int64, []string, []string, *zap.Logger) ([]map[string]any, error) {
+func (*mockClient) getTopQuery(context.Context, int64, []string, []string, []string, *zap.Logger) ([]map[string]any, error) {
 	panic("unimplemented")
 }
 
@@ -3034,7 +3171,7 @@ func (m *recordingClientFactory) getClient(ctx context.Context, database string)
 }
 
 // getQuerySamples implements client.
-func (*mockClient) getQuerySamples(context.Context, int64, float64, []string, []string, *zap.Logger) ([]map[string]any, float64, error) {
+func (*mockClient) getQuerySamples(context.Context, int64, float64, []string, []string, []string, *zap.Logger) ([]map[string]any, float64, error) {
 	panic("this should not be invoked")
 }
 

@@ -59,7 +59,8 @@ type Config struct {
 	ControllerConfig scraperhelper.ControllerConfig `mapstructure:",squash"`
 	Username         string                         `mapstructure:"username"`
 	Password         configopaque.String            `mapstructure:"password"`
-	// Databases scopes metric collection; empty means all non-template databases.
+	// Databases scopes metrics, query samples and top queries; empty means all
+	// non-template databases.
 	// Entries may use the wildcards `*` (any run of characters) and `?` (one character).
 	Databases []string `mapstructure:"databases"`
 	// ExcludeDatabases lists databases left out of metrics, query samples and top queries.

@@ -713,7 +713,7 @@ func TestScrapeLogsFromContainer(t *testing.T) {
 	defer db.Close()
 
 	cfg := Config{
-		Databases:       []string{"postgres"},
+		Databases:       []string{"otel2"},
 		Username:        "otelu",
 		Password:        "otelp",
 		ConnectDatabase: "postgres",
@@ -966,21 +966,26 @@ func TestDatabasePatternsFromContainer(t *testing.T) {
 		}
 
 		for _, tc := range []struct {
+			databases        []string
 			excludeDatabases []string
 			expected         bool
 		}{
 			{excludeDatabases: []string{"nomatch*", "x?"}, expected: true},
 			{excludeDatabases: []string{"otel?"}, expected: false},
 			{excludeDatabases: []string{"rdsadmin", "*2"}, expected: false},
+			{databases: []string{"otel2"}, expected: true},
+			{databases: []string{"otel"}, expected: false},
+			{databases: []string{"otel", "otel?"}, expected: true},
+			{databases: []string{"ot*"}, excludeDatabases: []string{"otel2"}, expected: false},
 		} {
-			ns := newScraper(t, nil, tc.excludeDatabases)
+			ns := newScraper(t, tc.databases, tc.excludeDatabases)
 			samples, err := ns.scrapeQuerySamples(t.Context(), 30)
 			require.NoError(t, err)
-			assert.Equal(t, tc.expected, hasOtel2Query(samples), "query samples with exclude_databases %q", tc.excludeDatabases)
+			assert.Equal(t, tc.expected, hasOtel2Query(samples), "query samples with databases %q, exclude_databases %q", tc.databases, tc.excludeDatabases)
 
 			topQueries, err := ns.scrapeTopQuery(t.Context(), 30, 30, 30, time.Minute)
 			require.NoError(t, err)
-			assert.Equal(t, tc.expected, hasOtel2Query(topQueries), "top queries with exclude_databases %q", tc.excludeDatabases)
+			assert.Equal(t, tc.expected, hasOtel2Query(topQueries), "top queries with databases %q, exclude_databases %q", tc.databases, tc.excludeDatabases)
 			require.NoError(t, ns.shutdown(t.Context()))
 		}
 	})
