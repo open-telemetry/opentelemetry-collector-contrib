@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: processor/transform
+note: "Fix ParseELF edge cases for trailing characters after closing quotes and empty/prefix-matched #Fields and #Version directives."
+issues: [54764]
+subtext: ""
+change_logs: [user]
