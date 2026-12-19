@@ -129,6 +129,8 @@ func mapLogRecordSevNumToDataSetSeverity(sevNum plog.SeverityNumber) int {
 	case 21, 22, 23, 24:
 		// FATAL / CRITICAL / EMERGENCY
 		dataSetSeverity = dataSetLogLevelFatal
+	default:
+		// Unknown severity numbers keep the default DataSet severity.
 	}
 
 	return dataSetSeverity

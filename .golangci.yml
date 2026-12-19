@@ -214,9 +214,6 @@ linters:
         path: ^exporter/clickhouseexporter/
       - linters:
           - errcheck
-        path: ^exporter/datasetexporter/
-      - linters:
-          - errcheck
         path: ^exporter/elasticsearchexporter/
       - linters:
           - errcheck
@@ -764,9 +761,6 @@ linters:
       - linters:
           - exhaustive
         path: ^exporter/azuremonitorexporter/
-      - linters:
-          - exhaustive
-        path: ^exporter/datasetexporter/
       - linters:
           - exhaustive
         path: ^exporter/elasticsearchexporter/
