@@ -772,9 +772,6 @@ linters:
         path: ^exporter/elasticsearchexporter/
       - linters:
           - exhaustive
-        path: ^exporter/prometheusexporter/
-      - linters:
-          - exhaustive
         path: ^exporter/sumologicexporter/
       - linters:
           - exhaustive

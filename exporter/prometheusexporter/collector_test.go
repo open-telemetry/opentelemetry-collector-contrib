@@ -154,6 +154,8 @@ func TestConvertMetric(t *testing.T) {
 				metric.SetEmptySum().DataPoints().AppendEmpty()
 			case pmetric.MetricTypeHistogram:
 				metric.SetEmptyHistogram().DataPoints().AppendEmpty()
+			default:
+				t.Fatalf("unsupported metric type %v", tt.mType)
 			}
 			c := newCollector(&Config{}, zap.NewNop(), nil)
 			for k, v := range tt.mapVals {
