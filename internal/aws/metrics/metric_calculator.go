@@ -29,8 +29,15 @@ func calculateDelta(prev *MetricValue, val any, _ time.Time) (any, bool) {
 	if prev == nil {
 		return deltaValue, false
 	}
-	deltaValue = val.(float64) - prev.RawValue.(float64)
-	return deltaValue, true
+	cur, ok := val.(float64)
+	if !ok {
+		return deltaValue, false
+	}
+	prevValue, ok := prev.RawValue.(float64)
+	if !ok {
+		return deltaValue, false
+	}
+	return cur - prevValue, true
 }
 
 // MetricCalculator is a calculator used to adjust metric values based on its previous record.

@@ -939,9 +939,6 @@ linters:
         path: ^internal/aws/k8s/
       - linters:
           - forcetypeassert
-        path: ^internal/aws/metrics/
-      - linters:
-          - forcetypeassert
         path: ^internal/aws/proxy/
       - linters:
           - forcetypeassert
