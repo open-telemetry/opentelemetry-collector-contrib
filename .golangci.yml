@@ -757,9 +757,6 @@ linters:
         path: ^connector/spanmetricsconnector/
       - linters:
           - exhaustive
-        path: ^exporter/awsxrayexporter/
-      - linters:
-          - exhaustive
         path: ^exporter/azuredataexplorerexporter/
       - linters:
           - exhaustive
@@ -859,9 +856,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/awsemfexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/awsxrayexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/azuremonitorexporter/

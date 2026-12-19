@@ -113,7 +113,7 @@ func newTracesExporterWithClient(ctx context.Context, cfg *Config, set exporter.
 	)
 }
 
-func extractResourceSpans(config component.Config, logger *zap.Logger, td ptrace.Traces) []string {
+func extractResourceSpans(config *Config, logger *zap.Logger, td ptrace.Traces) []string {
 	documents := make([]string, 0, td.SpanCount())
 
 	for i := 0; i < td.ResourceSpans().Len(); i++ {
@@ -124,10 +124,10 @@ func extractResourceSpans(config component.Config, logger *zap.Logger, td ptrace
 			for k := 0; k < spans.Len(); k++ {
 				documentsForSpan, localErr := translator.MakeSegmentDocuments(
 					spans.At(k), resource,
-					config.(*Config).IndexedAttributes,
-					config.(*Config).IndexAllAttributes,
-					config.(*Config).LogGroupNames,
-					config.(*Config).skipTimestampValidation,
+					config.IndexedAttributes,
+					config.IndexAllAttributes,
+					config.LogGroupNames,
+					config.skipTimestampValidation,
 				)
 
 				if localErr != nil {
