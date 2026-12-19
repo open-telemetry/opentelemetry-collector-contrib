@@ -289,9 +289,6 @@ linters:
         path: ^pkg/ottl/
       - linters:
           - errcheck
-        path: ^pkg/pdatatest/
-      - linters:
-          - errcheck
         path: ^pkg/semconvtest/
       - linters:
           - errcheck
@@ -785,9 +782,6 @@ linters:
       - linters:
           - exhaustive
         path: ^pkg/ottl/
-      - linters:
-          - exhaustive
-        path: ^pkg/pdatatest/
       - linters:
           - exhaustive
         path: ^pkg/translator/loki/

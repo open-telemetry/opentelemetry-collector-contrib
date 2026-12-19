@@ -176,6 +176,8 @@ func buildMetricSnapshot(metric pmetric.Metric) metricSnapshot {
 		s.Temporality = temporalityString(metric.Histogram().AggregationTemporality())
 	case pmetric.MetricTypeExponentialHistogram:
 		s.Temporality = temporalityString(metric.ExponentialHistogram().AggregationTemporality())
+	case pmetric.MetricTypeEmpty, pmetric.MetricTypeGauge, pmetric.MetricTypeSummary:
+		// These types have no aggregation temporality or monotonicity.
 	}
 	return s
 }
