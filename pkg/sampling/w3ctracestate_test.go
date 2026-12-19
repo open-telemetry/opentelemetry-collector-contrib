@@ -120,6 +120,14 @@ func TestParseW3CTraceState(t *testing.T) {
 			"unknown": "value",
 		}, nil},
 
+		// duplicate keys are rejected; the left-most entry wins
+		{"ot=th:8,ot=rv:ffffffffffffff", ns, "8", nil, ErrDuplicateKey},
+		{"ot=rv:ffffffffffffff,ot=th:8", "ffffffffffffff", ns, nil, ErrDuplicateKey},
+		{"ot=th:invalid,ot=rv:ffffffffffffff", ns, ns, nil, ErrDuplicateKey},
+		{"foo=1,foo=2,ot=rv:ffffffffffffff", "ffffffffffffff", ns, map[string]string{
+			"foo": "1",
+		}, ErrDuplicateKey},
+
 		// syntax errors
 		{"-1=2", ns, ns, nil, strconv.ErrSyntax}, // invalid key char
 		{"=", ns, ns, nil, strconv.ErrSyntax},    // invalid empty key
