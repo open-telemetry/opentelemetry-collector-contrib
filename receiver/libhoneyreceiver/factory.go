@@ -93,7 +93,11 @@ func createLogs(
 		return nil, err
 	}
 
-	r.Unwrap().(*libhoneyReceiver).registerLogConsumer(nextConsumer)
+	lh, ok := r.Unwrap().(*libhoneyReceiver)
+	if !ok {
+		return nil, fmt.Errorf("unexpected receiver type %T", r.Unwrap())
+	}
+	lh.registerLogConsumer(nextConsumer)
 	return r, nil
 }
 
@@ -117,7 +121,11 @@ func createTraces(
 		return nil, err
 	}
 
-	r.Unwrap().(*libhoneyReceiver).registerTraceConsumer(nextConsumer)
+	lh, ok := r.Unwrap().(*libhoneyReceiver)
+	if !ok {
+		return nil, fmt.Errorf("unexpected receiver type %T", r.Unwrap())
+	}
+	lh.registerTraceConsumer(nextConsumer)
 	return r, nil
 }
 
