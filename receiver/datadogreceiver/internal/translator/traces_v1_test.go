@@ -133,7 +133,7 @@ func TestToTracesV1GRPCStatusCode(t *testing.T) {
 
 			attrs := traces.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Attributes().AsRaw()
 			assert.Equal(t, "grpc", attrs["rpc.system.name"], "the span is still processed as a gRPC span")
-			assert.Equal(t, tc.want, attrs["rpc.response.status_code"])
+			assert.Equal(t, tc.want, attrs["rpc.status_code"])
 		})
 	}
 }
