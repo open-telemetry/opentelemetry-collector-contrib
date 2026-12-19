@@ -64,6 +64,11 @@ func TestLogsSampling(t *testing.T) {
 	// use of factory-supplied defaults. Therefore, we explicitly
 	// set FailClosed: true in cases where the legacy test
 	// included coverage of data with missing randomness.
+	//
+	// Records with no source of randomness receive generated
+	// randomness.  These tests use alternatingSource, which
+	// returns 0 (sampled only at 100%) and then the maximum value
+	// (always sampled), so the counts below are deterministic.
 	tests := []struct {
 		name     string
 		cfg      *Config
@@ -96,10 +101,9 @@ func TestLogsSampling(t *testing.T) {
 				Mode:               HashSeed,
 				FailClosed:         true,
 			},
-			// Note: This count excludes one empty TraceID
-			// that fails closed.  If this test had been
-			// written for 63% or greater, it would have been
-			// counted.
+			// Note: This count excludes one empty TraceID,
+			// which receives generated randomness 0 from
+			// alternatingSource and is not sampled at 50%.
 			received: 45,
 		},
 		{
@@ -222,7 +226,7 @@ func TestLogsSampling(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sink := new(consumertest.LogsSink)
-			processor, err := newLogsProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), sink, tt.cfg)
+			processor, err := newLogsProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), sink, tt.cfg, withRandomSource(alternatingSource()))
 			require.NoError(t, err)
 			logs := plog.NewLogs()
 			lr := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
@@ -497,33 +501,37 @@ func TestLogsSamplingState(t *testing.T) {
 	}
 }
 
+// TestLogsMissingRandomness covers records with an invalid TraceID and
+// an empty from_attribute value.  These records formerly reported
+// missing randomness and were dropped or kept according to
+// fail_closed.  They now receive generated randomness and are sampled
+// at the configured probability whatever fail_closed says.  The
+// generated value is fixed here at exactly 50% (0x80000000000000) or
+// just below it, so each outcome is deterministic.
 func TestLogsMissingRandomness(t *testing.T) {
 	type test struct {
 		pct        float32
 		source     AttributeSource
 		failClosed bool
+		rnd        uint64
 		sampled    bool
 	}
+	const half = uint64(1) << 55
 
 	for _, mode := range AllModes {
-		for _, tt := range []test{
-			{0, recordAttributeSource, true, false},
-			{50, recordAttributeSource, true, false},
-			{100, recordAttributeSource, true, false},
-
-			{0, recordAttributeSource, false, false},
-			{50, recordAttributeSource, false, true},
-			{100, recordAttributeSource, false, true},
-
-			{0, traceIDAttributeSource, true, false},
-			{50, traceIDAttributeSource, true, false},
-			{100, traceIDAttributeSource, true, false},
-
-			{0, traceIDAttributeSource, false, false},
-			{50, traceIDAttributeSource, false, true},
-			{100, traceIDAttributeSource, false, true},
-		} {
-			t.Run(fmt.Sprint(tt.pct, "_", tt.source, "_", tt.failClosed, "_", mode), func(t *testing.T) {
+		var tests []test
+		for _, source := range []AttributeSource{recordAttributeSource, traceIDAttributeSource} {
+			for _, failClosed := range []bool{true, false} {
+				tests = append(tests,
+					test{0, source, failClosed, half, false},
+					test{50, source, failClosed, half - 1, false},
+					test{50, source, failClosed, half, true},
+					test{100, source, failClosed, 0, true},
+				)
+			}
+		}
+		for _, tt := range tests {
+			t.Run(fmt.Sprint(tt.pct, "_", tt.source, "_", tt.failClosed, "_", tt.rnd, "_", mode), func(t *testing.T) {
 				ctx := t.Context()
 				logs := plog.NewLogs()
 				record := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
@@ -541,12 +549,10 @@ func TestLogsMissingRandomness(t *testing.T) {
 
 				sink := new(consumertest.LogsSink)
 				set := processortest.NewNopSettings(metadata.Type)
-				// Note: there is a debug-level log we are expecting when FailClosed
-				// causes a drop.
 				logger, observed := observer.New(zap.DebugLevel)
 				set.Logger = zap.New(logger)
 
-				lp, err := newLogsProcessor(ctx, set, sink, cfg)
+				lp, err := newLogsProcessor(ctx, set, sink, cfg, withRandomSource(constantSource(tt.rnd)))
 				require.NoError(t, err)
 
 				err = lp.ConsumeLogs(ctx, logs)
@@ -556,19 +562,19 @@ func TestLogsMissingRandomness(t *testing.T) {
 				if tt.sampled {
 					require.Len(t, sampledData, 1)
 					assert.Equal(t, 1, sink.LogRecordCount())
+					attrs := sampledData[0].ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes()
+					rv, ok := attrs.Get("sampling.randomness")
+					require.True(t, ok)
+					assert.Equal(t, fmt.Sprintf("%014x", tt.rnd), rv.Str())
+					_, ok = attrs.Get("sampling.threshold")
+					require.True(t, ok)
 				} else {
 					require.Empty(t, sampledData)
 					assert.Equal(t, 0, sink.LogRecordCount())
 				}
 
-				if tt.pct != 0 {
-					// pct==0 bypasses the randomness check
-					require.Len(t, observed.All(), 1, "should have one log: %v", observed.All())
-					require.Contains(t, observed.All()[0].Message, "logs sampler")
-					require.ErrorContains(t, observed.All()[0].Context[0].Interface.(error), "missing randomness")
-				} else {
-					require.Empty(t, observed.All(), "should have no logs: %v", observed.All())
-				}
+				// Generated randomness is not an error.
+				require.Empty(t, observed.All(), "should have no logs: %v", observed.All())
 			})
 		}
 	}
