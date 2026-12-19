@@ -162,7 +162,7 @@ $defs:
       keytab_file:
         type: string
       password:
-        type: string
+        $ref: go.opentelemetry.io/collector/config/configopaque.string
       realm:
         type: string
       service_name:
@@ -214,7 +214,7 @@ $defs:
     type: object
     properties:
       password:
-        type: string
+        $ref: go.opentelemetry.io/collector/config/configopaque.string
       username:
         type: string
   producer_config:
@@ -292,7 +292,7 @@ $defs:
         x-customType: go.opentelemetry.io/collector/component.ID
       password:
         description: Password to be used on authentication
-        type: string
+        $ref: go.opentelemetry.io/collector/config/configopaque.string
       username:
         description: Username to be used on authentication
         type: string
