@@ -6,6 +6,8 @@ package lookupprocessor
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -812,4 +814,120 @@ func TestExtractValue(t *testing.T) {
 			assert.Equal(t, tt.expectedVal, val)
 		})
 	}
+}
+
+func TestProcessorAddAllFields(t *testing.T) {
+	mappings := map[string]any{
+		"user001": map[string]any{
+			"user.id": "user001",
+			"name":    "Alice Johnson",
+			"age":     int64(42),
+		},
+		"scalar": "just a string",
+	}
+
+	tests := []struct {
+		name         string
+		lookup       LookupConfig
+		key          string
+		wantRecord   map[string]any
+		wantResource map[string]any
+	}{
+		{
+			name:       "record context",
+			lookup:     LookupConfig{Key: `log.attributes["user.id"]`},
+			key:        "user001",
+			wantRecord: map[string]any{"user.id": "user001", "name": "Alice Johnson", "age": int64(42)},
+		},
+		{
+			name:         "resource context",
+			lookup:       LookupConfig{Key: `log.attributes["user.id"]`, Context: ContextResource},
+			key:          "user001",
+			wantRecord:   map[string]any{"user.id": "user001"},
+			wantResource: map[string]any{"name": "Alice Johnson", "age": int64(42), "user.id": "user001"},
+		},
+		{
+			name:       "exclude_fields key field",
+			lookup:     LookupConfig{Key: `log.attributes["user.id"]`, ExcludeFields: []string{"user.id", "age"}},
+			key:        "user001",
+			wantRecord: map[string]any{"user.id": "user001", "name": "Alice Johnson"},
+		},
+		{
+			name:       "not found writes nothing",
+			lookup:     LookupConfig{Key: `log.attributes["user.id"]`},
+			key:        "missing",
+			wantRecord: map[string]any{"user.id": "missing"},
+		},
+		{
+			name:       "scalar result writes nothing",
+			lookup:     LookupConfig{Key: `log.attributes["user.id"]`},
+			key:        "scalar",
+			wantRecord: map[string]any{"user.id": "scalar"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			factory := NewFactoryWithOptions(WithSources(mockMapSourceFactory(mappings)))
+			cfg := &Config{
+				Source:  SourceConfig{Type: "mockmap"},
+				Lookups: []LookupConfig{tt.lookup},
+			}
+			require.NoError(t, cfg.Validate())
+
+			sink := &consumertest.LogsSink{}
+			proc, err := factory.CreateLogs(t.Context(), processortest.NewNopSettings(metadata.Type), cfg, sink)
+			require.NoError(t, err)
+			require.NoError(t, proc.Start(t.Context(), componenttest.NewNopHost()))
+			defer func() { _ = proc.Shutdown(t.Context()) }()
+
+			logs := plog.NewLogs()
+			rl := logs.ResourceLogs().AppendEmpty()
+			rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Attributes().PutStr("user.id", tt.key)
+
+			require.NoError(t, proc.ConsumeLogs(t.Context(), logs))
+
+			out := sink.AllLogs()[0].ResourceLogs().At(0)
+			assert.Equal(t, tt.wantRecord, out.ScopeLogs().At(0).LogRecords().At(0).Attributes().AsRaw())
+			wantResource := tt.wantResource
+			if wantResource == nil {
+				wantResource = map[string]any{}
+			}
+			assert.Equal(t, wantResource, out.Resource().Attributes().AsRaw())
+		})
+	}
+}
+
+// TestProcessorAddAllFieldsCSVExcludeKey covers the common CSV case: write
+// every column of the matched row except the key column.
+func TestProcessorAddAllFieldsCSVExcludeKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stores.csv")
+	require.NoError(t, os.WriteFile(path, []byte("store_id,store_state,region\n1010,closed_store,NL\n"), 0o600))
+
+	cfg := &Config{
+		Source: SourceConfig{Type: "csv", Config: map[string]any{"path": path, "key_column": "store_id"}},
+		Lookups: []LookupConfig{{
+			Key:           `resource.attributes["store_id"]`,
+			ExcludeFields: []string{"store_id"},
+		}},
+	}
+	require.NoError(t, cfg.Validate())
+
+	sink := &consumertest.LogsSink{}
+	proc, err := NewFactory().CreateLogs(t.Context(), processortest.NewNopSettings(metadata.Type), cfg, sink)
+	require.NoError(t, err)
+	require.NoError(t, proc.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { _ = proc.Shutdown(t.Context()) }()
+
+	logs := plog.NewLogs()
+	rl := logs.ResourceLogs().AppendEmpty()
+	rl.Resource().Attributes().PutStr("store_id", "1010")
+	rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+
+	require.NoError(t, proc.ConsumeLogs(t.Context(), logs))
+
+	assert.Equal(t,
+		map[string]any{"store_state": "closed_store", "region": "NL"},
+		sink.AllLogs()[0].ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes().AsRaw(),
+	)
 }

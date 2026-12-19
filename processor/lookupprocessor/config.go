@@ -74,8 +74,14 @@ type LookupConfig struct {
 	Context ContextID `mapstructure:"context"`
 
 	// Attributes defines where to write lookup results.
-	// Required: at least one mapping.
+	// Optional. When empty, every field of a map result is written to the
+	// lookup's context under its own name.
 	Attributes []AttributeMapping `mapstructure:"attributes"`
+
+	// ExcludeFields lists map result fields to skip when Attributes is empty, such
+	// as the key column of a CSV row.
+	// Optional.
+	ExcludeFields []string `mapstructure:"exclude_fields"`
 }
 
 // AttributeMapping defines where to write a lookup result.
@@ -111,8 +117,8 @@ func (cfg *Config) Validate() error {
 		if lookup.Key == "" {
 			return fmt.Errorf("lookups[%d]: key is required", i)
 		}
-		if len(lookup.Attributes) == 0 {
-			return fmt.Errorf("lookups[%d]: at least one attribute mapping is required", i)
+		if len(lookup.ExcludeFields) > 0 && len(lookup.Attributes) > 0 {
+			return fmt.Errorf("lookups[%d]: exclude_fields applies only when attributes is empty", i)
 		}
 		for j, attr := range lookup.Attributes {
 			if attr.Destination == "" {

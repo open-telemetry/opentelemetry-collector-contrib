@@ -267,9 +267,10 @@ func (f *lookupProcessorFactory) createMetricsProcessor(
 
 // parsedLookup holds a lookup config with its pre-parsed OTTL key expression.
 type parsedLookup[T any] struct {
-	keyExpr    *ottl.ValueExpression[T]
-	context    ContextID
-	attributes []AttributeMapping
+	keyExpr       *ottl.ValueExpression[T]
+	context       ContextID
+	attributes    []AttributeMapping
+	excludeFields []string
 }
 
 func parseLookups[T any](parser ottl.Parser[T], configs []LookupConfig) ([]parsedLookup[T], error) {
@@ -280,9 +281,10 @@ func parseLookups[T any](parser ottl.Parser[T], configs []LookupConfig) ([]parse
 			return nil, fmt.Errorf("lookups[%d]: failed to parse key expression %q: %w", i, cfg.Key, err)
 		}
 		lookups[i] = parsedLookup[T]{
-			keyExpr:    keyExpr,
-			context:    cfg.GetContext(),
-			attributes: cfg.Attributes,
+			keyExpr:       keyExpr,
+			context:       cfg.GetContext(),
+			attributes:    cfg.Attributes,
+			excludeFields: cfg.ExcludeFields,
 		}
 	}
 	return lookups, nil

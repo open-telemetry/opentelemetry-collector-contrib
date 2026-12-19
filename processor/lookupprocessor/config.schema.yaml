@@ -26,8 +26,9 @@ $defs:
     type: object
     properties:
       attributes:
-        description: 'Attributes defines where to write lookup results. Required:
-          at least one mapping.'
+        description: Attributes defines where to write lookup results. Optional. When
+          empty, every field of a map result is written to the lookup's context under
+          its own name.
         type: array
         items:
           $ref: attribute_mapping
@@ -35,6 +36,12 @@ $defs:
         description: 'Context is the default context for destination attributes. Valid
           values: "record", "resource". Default: "record"'
         $ref: context_id
+      exclude_fields:
+        description: ExcludeFields lists map result fields to skip when Attributes
+          is empty, such as the key column of a CSV row. Optional.
+        type: array
+        items:
+          type: string
       key:
         description: 'Key is an OTTL value expression for extracting the lookup key.
           Examples: attributes["user.id"], Trim(attributes["raw.id"]), resource.attributes["service.name"]
