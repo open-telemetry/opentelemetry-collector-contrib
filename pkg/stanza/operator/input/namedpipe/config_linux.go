@@ -30,14 +30,14 @@ func (c *Config) Build(set component.TelemetrySettings) (operator.Operator, erro
 		return nil, fmt.Errorf("failed to lookup encoding %q: %w", c.Encoding, err)
 	}
 
-	splitFunc, err := c.SplitConfig.Func(enc, true, DefaultMaxLogSize)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create split function: %w", err)
-	}
-
 	maxLogSize := c.MaxLogSize
 	if maxLogSize == 0 {
 		maxLogSize = DefaultMaxLogSize
+	}
+
+	splitFunc, err := c.SplitConfig.Func(enc, true, maxLogSize)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create split function: %w", err)
 	}
 
 	return &Input{
