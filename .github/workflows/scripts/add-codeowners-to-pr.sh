@@ -107,6 +107,10 @@ main () {
     declare -A REVIEWED
     declare -A REVIEWER_SET
 
+    if grep -qxE 'cmd/otelcontribcol/builder-config\.yaml|(.*/)?go\.mod' <<< "${FILES}"; then
+        NEEDS_AIX=1
+    fi
+
     for REVIEWER in ${REVIEW_LOGINS}; do
         # GitHub adds "app/" in front of user logins. The API docs don't make
         # it clear what this means or whether it will always be present. The
