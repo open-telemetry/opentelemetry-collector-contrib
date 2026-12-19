@@ -18,29 +18,14 @@ data:
         "canonicalRegionName": "us-phoenix-1",
         "availabilityDomain": "uyTH:PHX-AD-1",
         "metadata": {
-            "oke-cluster-display-name": "test-oke-cluster",
-            "realm": "oc999"
+            "oke-cluster-display-name": "test-oke-cluster"
+        },
+        "regionInfo": {
+            "realmKey": "oc999"
         }
     }
 
     class Handler(BaseHTTPRequestHandler):
-        def do_HEAD(self):
-            # Oracle Cloud IMDS requires Authorization header
-            auth = self.headers.get("Authorization", "")
-            if auth != "Bearer Oracle":
-                self.send_response(401)
-                self.end_headers()
-                return
-
-            # Health check or instance endpoint probe
-            if self.path == "/opc/v2/instance/" or self.path == "/healthz":
-                self.send_response(200)
-                self.end_headers()
-                return
-
-            self.send_response(404)
-            self.end_headers()
-
         def do_GET(self):
             # Health check endpoint (no auth required)
             if self.path == "/healthz":

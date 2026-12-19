@@ -1,0 +1,7 @@
+change_type: bug_fix
+component: processor/resource_detection
+note: Delegate the Oracle Cloud detector to `go.opentelemetry.io/contrib/detectors/oraclecloud`, fixing `cloud.platform` on non-OKE compute instances (`oracle_cloud_compute`), `oracle_cloud.realm` detection (`regionInfo.realmKey`), HTTP proxy bypass for IMDS requests, and `fail_on_missing_metadata` behavior outside OCI.
+issues: [48159]
+subtext: |
+  `fail_on_missing_metadata` now reports `oraclecloud metadata unavailable` when the Collector is not running on OCI.
+change_logs: [user]

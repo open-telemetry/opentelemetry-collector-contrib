@@ -7,73 +7,81 @@ package oraclecloud // import "github.com/open-telemetry/opentelemetry-collector
 
 import (
 	"context"
-	"fmt"
+	"errors"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/processor"
+	ocidetector "go.opentelemetry.io/contrib/detectors/oraclecloud"
+	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/metadataproviders/oraclecloud"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/oraclecloud/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/sdkbridge"
 )
 
 var _ internal.Detector = (*Detector)(nil)
 
-// Detector is an Oracle Cloud metadata detector
+// newResourceDetector is overridden in tests to substitute a fake SDK detector.
+var newResourceDetector = func() sdkresource.Detector {
+	return ocidetector.NewResourceDetector()
+}
+
+// Detector is an Oracle Cloud metadata detector. Detection is delegated to the upstream
+// SDK detector so that the attributes reported here match the ones the collector's own
+// telemetry reports.
 type Detector struct {
-	provider              oraclecloud.Provider
+	detector              sdkresource.Detector
 	logger                *zap.Logger
-	rb                    *metadata.ResourceBuilder
+	resourceAttributes    metadata.ResourceAttributesConfig
 	failOnMissingMetadata bool
 }
 
-// NewDetector creates a new Oracle Cloud metadata detector
+// NewDetector creates a new Oracle Cloud metadata detector.
 func NewDetector(p processor.Settings, dcfg internal.DetectorConfig, failOnMissingMetadata bool) (internal.Detector, error) {
 	cfg := dcfg.(Config)
 
 	return &Detector{
-		provider:              oraclecloud.NewProvider(),
+		detector:              newResourceDetector(),
 		logger:                p.Logger,
-		rb:                    metadata.NewResourceBuilder(cfg.ResourceAttributes),
+		resourceAttributes:    cfg.ResourceAttributes,
 		failOnMissingMetadata: failOnMissingMetadata,
 	}, nil
 }
 
-// Detect detects system metadata and returns a resource with the available ones
-func (d *Detector) Detect(ctx context.Context) (resource pcommon.Resource, schemaURL string, err error) {
-	// 1. Fast probe for Oracle Cloud platform
-	if !oraclecloud.IsRunningOnOracleCloudFunc(ctx) {
-		d.logger.Debug("Oracle Cloud platform probe failed – not running on Oracle Cloud. Returning empty resource.")
-		return pcommon.NewResource(), "", nil
-	}
-
-	// 2. After positive probe, attempt to fetch metadata
-	compute, err := d.provider.Metadata(ctx)
+// Detect detects Oracle Cloud metadata and returns a resource with the available attributes.
+func (d *Detector) Detect(ctx context.Context) (pcommon.Resource, string, error) {
+	res, schemaURL, err := sdkbridge.Detect(ctx, d.detector)
 	if err != nil {
-		d.logger.Debug("Oracle Cloud detected but failed to retrieve metadata!", zap.Error(err))
+		d.logger.Debug("Oracle Cloud metadata unavailable", zap.Error(err))
 		if d.failOnMissingMetadata {
-			return pcommon.NewResource(), "", fmt.Errorf("failed to get Oracle Cloud metadata: %w", err)
+			return pcommon.NewResource(), "", err
 		}
 		return pcommon.NewResource(), "", nil
 	}
 
-	d.rb.SetCloudProvider(conventions.CloudProviderOracleCloud.Value.AsString())
-	d.rb.SetCloudPlatform(conventions.CloudPlatformOracleCloudOKE.Value.AsString())
+	// The SDK detector reports an empty resource and no error when not running on Oracle Cloud.
+	if res.Attributes().Len() == 0 {
+		d.logger.Debug("Oracle Cloud detector: not running on Oracle Cloud")
+		if d.failOnMissingMetadata {
+			return pcommon.NewResource(), "", errors.New("oraclecloud metadata unavailable")
+		}
+		return pcommon.NewResource(), "", nil
+	}
 
-	d.rb.SetCloudRegion(compute.RegionID)
-	d.rb.SetCloudResourceID(compute.HostID)
-	d.rb.SetCloudAvailabilityZone(compute.AvailabilityDomain)
-	d.rb.SetHostID(compute.HostID)
-	d.rb.SetHostName(compute.HostDisplayName)
-	d.rb.SetHostType(compute.HostType)
+	// Preserve the legacy cloud.resource_id fan-out from host.id before filtering may drop host.id.
+	if d.resourceAttributes.CloudResourceID.Enabled {
+		attrs := res.Attributes()
+		if _, exists := attrs.Get(string(conventions.CloudResourceIDKey)); !exists {
+			if hostID, ok := attrs.Get(string(conventions.HostIDKey)); ok {
+				if id := hostID.Str(); id != "" {
+					attrs.PutStr(string(conventions.CloudResourceIDKey), id)
+				}
+			}
+		}
+	}
 
-	d.rb.SetK8sClusterName(compute.Metadata.OKEClusterDisplayName)
-
-	d.rb.SetOracleCloudRealm(compute.Metadata.Realm)
-
-	res := d.rb.Emit()
-
-	return res, conventions.SchemaURL, nil
+	sdkbridge.RemoveDisabledAttributes(res, d.resourceAttributes)
+	return res, schemaURL, nil
 }
