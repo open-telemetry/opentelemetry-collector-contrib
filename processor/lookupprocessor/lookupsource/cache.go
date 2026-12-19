@@ -11,6 +11,7 @@ import (
 	"time"
 )
 
+// CacheConfig configures the lookup result cache.
 type CacheConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 
@@ -24,6 +25,7 @@ type CacheConfig struct {
 	NegativeTTL time.Duration `mapstructure:"negative_ttl"`
 }
 
+// Validate checks the cache configuration.
 func (c CacheConfig) Validate() error {
 	if !c.Enabled {
 		return nil
@@ -55,6 +57,7 @@ func (e *cacheEntry) isExpired() bool {
 	return time.Now().After(e.expiresAt)
 }
 
+// Cache holds lookup results in memory.
 type Cache struct {
 	config  CacheConfig
 	mu      sync.RWMutex
@@ -62,6 +65,7 @@ type Cache struct {
 	order   *list.List
 }
 
+// NewCache creates a cache from cfg.
 func NewCache(cfg CacheConfig) *Cache {
 	return &Cache{
 		config:  cfg,
@@ -150,6 +154,7 @@ func (c *Cache) Clear() {
 	c.order.Init()
 }
 
+// Size returns the number of entries held in memory.
 func (c *Cache) Size() int {
 	c.mu.RLock()
 	defer c.mu.RUnlock()

@@ -17,6 +17,7 @@ import (
 
 const sourceType = "dns"
 
+// RecordType is the DNS record type a lookup resolves.
 type RecordType string
 
 const (
@@ -28,6 +29,7 @@ const (
 	RecordTypeAAAA RecordType = "AAAA"
 )
 
+// Config is the configuration for the DNS lookup source.
 type Config struct {
 	// RecordType specifies the DNS record type to look up: "PTR", "A", or "AAAA".
 	// - PTR: reverse lookup, resolves IP address to hostname(s)
@@ -55,6 +57,7 @@ type Config struct {
 	Cache lookupsource.CacheConfig `mapstructure:"cache"`
 }
 
+// Validate implements lookupsource.SourceConfig.
 func (c *Config) Validate() error {
 	switch c.RecordType {
 	case "", RecordTypePTR, RecordTypeA, RecordTypeAAAA:
@@ -67,13 +70,10 @@ func (c *Config) Validate() error {
 		return errors.New("timeout must be greater than 0")
 	}
 
-	if err := c.Cache.Validate(); err != nil {
-		return err
-	}
-
-	return nil
+	return c.Cache.Validate()
 }
 
+// NewFactory creates a factory for the DNS source.
 func NewFactory() lookupsource.SourceFactory {
 	return lookupsource.NewSourceFactory(
 		sourceType,

@@ -32,8 +32,10 @@ import (
 
 var processorCapabilities = consumer.Capabilities{MutatesData: true}
 
+// Type is the lookup processor component type.
 var Type = metadata.Type
 
+// FactoryOption configures a factory created by NewFactoryWithOptions.
 type FactoryOption func(*lookupProcessorFactory)
 
 // WithSources registers custom source factories and removes the built-in
@@ -96,6 +98,7 @@ func defaultSources() map[string]lookupsource.SourceFactory {
 	}
 }
 
+// NewFactory creates a factory for the lookup processor with the built-in sources.
 func NewFactory() processor.Factory {
 	return NewFactoryWithOptions()
 }

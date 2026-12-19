@@ -62,6 +62,7 @@ $defs:
       type:
         description: Type is the source type identifier (e.g., "noop", "yaml").
         type: string
+description: Config is the configuration for the lookup processor.
 type: object
 properties:
   lookups:

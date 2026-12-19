@@ -9,17 +9,21 @@ import (
 	"go.opentelemetry.io/collector/component"
 )
 
+// SourceConfig is the configuration of a source type.
 type SourceConfig interface {
 	Validate() error
 }
 
+// CreateSettings carries what a source needs from the processor that creates it.
 type CreateSettings struct {
 	TelemetrySettings component.TelemetrySettings
 	BuildInfo         component.BuildInfo
 }
 
+// CreateSourceFunc creates a source from its configuration.
 type CreateSourceFunc func(ctx context.Context, settings CreateSettings, cfg SourceConfig) (Source, error)
 
+// CreateDefaultConfigFunc returns a source type's default configuration.
 type CreateDefaultConfigFunc func() SourceConfig
 
 // SourceFactory creates Source instances from configuration.
