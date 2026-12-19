@@ -9,6 +9,7 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	conventions "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventionsv145 "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 /*
@@ -224,7 +225,9 @@ type rpcAttributes struct {
 	RPCMethod  string
 	// rpc.grpc.status_code (deprecated) — integer status code
 	RPCGRPCStatusCode int64
-	// rpc.response.status_code (v1.39.0+) — string status code
+	// rpc.status_code (v1.45.0+) — string status code
+	RPCStatusCode string
+	// rpc.response.status_code (deprecated) — string status code
 	RPCResponseStatusCode string
 
 	ClientAttributes  clientAttributes
@@ -248,9 +251,11 @@ func (attrs *rpcAttributes) MapAttribute(k string, v pcommon.Value) bool {
 		attrs.RPCMethod = v.Str()
 	case string(conventions.RPCResponseStatusCodeKey):
 		attrs.RPCResponseStatusCode = v.Str()
+	case string(conventionsv145.RPCStatusCodeKey):
+		attrs.RPCStatusCode = v.Str()
 	case "rpc.grpc.status_code":
 		// Only use deprecated key if the new key hasn't been set
-		if attrs.RPCResponseStatusCode == "" {
+		if attrs.RPCStatusCode == "" && attrs.RPCResponseStatusCode == "" {
 			attrs.RPCGRPCStatusCode = v.Int()
 		}
 
