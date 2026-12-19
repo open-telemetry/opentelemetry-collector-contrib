@@ -275,6 +275,8 @@ func ConvertMetrics(md pmetric.Metrics, sumEncoder, gaugeEncoder, histogramEncod
 							return err
 						}
 					}
+				default:
+					// Tinybird has no data source for summaries, so they are skipped.
 				}
 			}
 		}

@@ -37,7 +37,7 @@ func TestLoadConfig(t *testing.T) {
 	e := cfg.Exporters[component.MustNewID("awss3")].(*Config)
 	encoding := component.MustNewIDWithName("foo", "bar")
 
-	queueCfg := configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	queueCfg := metadata.NewDefaultSendingQueueConfig()
 	timeoutCfg := exporterhelper.NewDefaultTimeoutConfig()
 
 	backoffConfig := configretry.NewDefaultBackOffConfig()
@@ -76,7 +76,8 @@ func TestConfig(t *testing.T) {
 	require.NotNil(t, cfg)
 
 	queueCfg := configoptional.Some(func() exporterhelper.QueueBatchConfig {
-		queue := exporterhelper.NewDefaultQueueConfig()
+		defaultQueue := metadata.NewDefaultSendingQueueConfig()
+		queue := *defaultQueue.Get()
 		queue.NumConsumers = 23
 		queue.QueueSize = 42
 		return queue
@@ -131,7 +132,7 @@ func TestConfigS3StorageClass(t *testing.T) {
 	require.NotNil(t, cfg)
 
 	e := cfg.Exporters[component.MustNewID("awss3")].(*Config)
-	queueCfg := configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	queueCfg := metadata.NewDefaultSendingQueueConfig()
 	timeoutCfg := exporterhelper.NewDefaultTimeoutConfig()
 
 	assert.Equal(t, &Config{
@@ -169,7 +170,7 @@ func TestConfigS3ACL(t *testing.T) {
 	require.NotNil(t, cfg)
 
 	e := cfg.Exporters[component.MustNewID("awss3")].(*Config)
-	queueCfg := configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	queueCfg := metadata.NewDefaultSendingQueueConfig()
 	timeoutCfg := exporterhelper.NewDefaultTimeoutConfig()
 
 	assert.Equal(t, &Config{
@@ -208,7 +209,7 @@ func TestConfigS3ACLDefined(t *testing.T) {
 	require.NotNil(t, cfg)
 
 	e := cfg.Exporters[component.MustNewID("awss3")].(*Config)
-	queueCfg := configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	queueCfg := metadata.NewDefaultSendingQueueConfig()
 	timeoutCfg := exporterhelper.NewDefaultTimeoutConfig()
 
 	assert.Equal(t, &Config{
@@ -245,7 +246,7 @@ func TestConfigForS3CompatibleSystems(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 
-	queueCfg := configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	queueCfg := metadata.NewDefaultSendingQueueConfig()
 	timeoutCfg := exporterhelper.NewDefaultTimeoutConfig()
 
 	e := cfg.Exporters[component.MustNewID("awss3")].(*Config)
@@ -465,7 +466,7 @@ func TestMarshallerName(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 
-	queueCfg := configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	queueCfg := metadata.NewDefaultSendingQueueConfig()
 	timeoutCfg := exporterhelper.NewDefaultTimeoutConfig()
 
 	e := cfg.Exporters[component.MustNewID("awss3")].(*Config)
@@ -520,7 +521,7 @@ func TestCompressionName(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 
-	queueCfg := configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	queueCfg := metadata.NewDefaultSendingQueueConfig()
 	timeoutCfg := exporterhelper.NewDefaultTimeoutConfig()
 
 	e := cfg.Exporters[component.MustNewID("awss3")].(*Config)
@@ -643,7 +644,7 @@ func TestResourceAttrsToS3(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 
-	queueCfg := configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	queueCfg := metadata.NewDefaultSendingQueueConfig()
 	timeoutCfg := exporterhelper.NewDefaultTimeoutConfig()
 
 	e := cfg.Exporters[component.MustNewID("awss3")].(*Config)
@@ -685,7 +686,7 @@ func TestRetry(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 
-	queueCfg := configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	queueCfg := metadata.NewDefaultSendingQueueConfig()
 	timeoutCfg := exporterhelper.NewDefaultTimeoutConfig()
 
 	e := cfg.Exporters[component.MustNewID("awss3")].(*Config)
@@ -725,7 +726,7 @@ func TestConfigS3UniqueKeyFunc(t *testing.T) {
 	require.NotNil(t, cfg)
 
 	e := cfg.Exporters[component.MustNewID("awss3")].(*Config)
-	queueCfg := configoptional.Some(exporterhelper.NewDefaultQueueConfig())
+	queueCfg := metadata.NewDefaultSendingQueueConfig()
 	timeoutCfg := exporterhelper.NewDefaultTimeoutConfig()
 
 	assert.Equal(t, &Config{
