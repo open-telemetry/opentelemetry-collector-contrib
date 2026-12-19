@@ -325,7 +325,7 @@ func (kr *k8seventsReceiver) shouldEmitModified(ev *corev1.Event) bool {
 		return true
 	}
 
-	if time.Since(val.(time.Time)) < interval {
+	if last, ok := val.(time.Time); ok && time.Since(last) < interval {
 		return false
 	}
 	kr.dedupCache.Put(uid, time.Now())
