@@ -1032,9 +1032,6 @@ linters:
         path: ^receiver/faroreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/filestatsreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/fluentforwardreceiver/
       - linters:
           - forcetypeassert
