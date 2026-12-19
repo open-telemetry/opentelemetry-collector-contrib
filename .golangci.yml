@@ -948,9 +948,6 @@ linters:
         path: ^internal/aws/xray/
       - linters:
           - forcetypeassert
-        path: ^internal/docker/
-      - linters:
-          - forcetypeassert
         path: ^internal/exp/metrics/
       - linters:
           - forcetypeassert
