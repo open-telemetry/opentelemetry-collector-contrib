@@ -632,11 +632,12 @@ func (prw *prometheusRemoteWriteReceiver) translateV2WithStagedCache(ctx context
 		targetInfoModified     = make(map[uint64]bool)
 
 		// histogramSeriesAccepted tracks exemplar keys whose fate may depend on histogram drops:
-		// true means at least one dropped-by-design entry (classic histogram samples, summary
-		// samples, or float/gauge native histograms) accepted the series while leaving its
-		// exemplars in exemplarMap (translated samples and integer native histograms consume and
-		// delete exemplarMap[key] directly); false means every native histogram seen so far for
-		// the series was refused or dropped due to schema/representation/budget limits.
+		// true means at least one dropped-by-design entry (classic histogram samples, classic gauge
+		// histogram samples, summary samples, or float/gauge native histograms) accepted the series
+		// while leaving its exemplars in exemplarMap (translated samples and integer native
+		// histograms consume and delete exemplarMap[key] directly); false means every native
+		// histogram seen so far for the series was refused or dropped due to
+		// schema/representation/budget limits.
 		histogramSeriesAccepted = make(map[exemplarKey]bool)
 		// bucketBudget bounds what every Native Histogram in this request may expand into
 		// together, since all of it stays in memory until the request has been translated.
@@ -730,12 +731,20 @@ func (prw *prometheusRemoteWriteReceiver) translateV2WithStagedCache(ctx context
 
 		// Handle histograms separately due to their complex mixed-schema processing
 		if ts.Metadata.Type == writev2.Metadata_METRIC_TYPE_HISTOGRAM ||
+			ts.Metadata.Type == writev2.Metadata_METRIC_TYPE_GAUGEHISTOGRAM ||
 			(ts.Metadata.Type == writev2.Metadata_METRIC_TYPE_UNSPECIFIED && len(ts.Histograms) > 0) {
+			droppedGaugeSeries := false
 			if len(ts.Samples) != 0 {
-				// A histogram series carrying samples is a classic histogram.
 				stats.Samples += len(ts.Samples)
-				droppedSeries.classicHistogram++
-				prw.logDroppedSeries(ls, "classic_histogram")
+				if ts.Metadata.Type == writev2.Metadata_METRIC_TYPE_GAUGEHISTOGRAM {
+					droppedSeries.gaugeHistogram++
+					prw.logDroppedSeries(ls, "gauge_histogram")
+					droppedGaugeSeries = true
+				} else {
+					// A histogram series carrying samples is a classic histogram.
+					droppedSeries.classicHistogram++
+					prw.logDroppedSeries(ls, "classic_histogram")
+				}
 				if len(exemplarMap) > 0 {
 					key := makeExemplarKey(ls)
 					if _, ok := exemplarMap[key]; ok {
@@ -749,8 +758,7 @@ func (prw *prometheusRemoteWriteReceiver) translateV2WithStagedCache(ctx context
 			if len(ts.Histograms) == 0 {
 				continue
 			}
-			si := prw.extractScopeInfo(ls)
-			if err := prw.processHistogramTimeSeries(otelMetrics, ls, ts, si, metricName, unit, description, metricCache, scopeCache, &stats, modifiedResourceMetric, exemplarMap, histogramSeriesAccepted, &bucketBudget, &droppedSeries); err != nil {
+			if err := prw.processHistogramTimeSeries(otelMetrics, ls, ts, metricName, unit, description, metricCache, scopeCache, &stats, modifiedResourceMetric, exemplarMap, histogramSeriesAccepted, &bucketBudget, &droppedSeries, droppedGaugeSeries); err != nil {
 				badRequestErrors = errors.Join(badRequestErrors, err)
 			}
 			continue
@@ -1055,12 +1063,12 @@ func (prw *prometheusRemoteWriteReceiver) logDroppedSeries(ls labels.Labels, met
 }
 
 // processHistogramTimeSeries handles all histogram processing, including validation and mixed schemas.
-// Classic histogram samples have already been dropped by the caller, so only ts.Histograms are processed here.
+// Classic histogram samples and classic gauge histogram samples have already been dropped by the
+// caller, so only ts.Histograms are processed here.
 func (prw *prometheusRemoteWriteReceiver) processHistogramTimeSeries(
 	otelMetrics pmetric.Metrics,
 	ls labels.Labels,
 	ts *writev2.TimeSeries,
-	si scopeInfo,
 	metricName, unit, description string,
 	metricCache map[uint64]pmetric.Metric,
 	scopeCache map[scopeCacheKey]pmetric.ScopeMetrics,
@@ -1070,6 +1078,7 @@ func (prw *prometheusRemoteWriteReceiver) processHistogramTimeSeries(
 	histogramSeriesAccepted map[exemplarKey]bool,
 	bucketBudget *histogramBucketBudget,
 	droppedSeries *droppedSeriesCounts,
+	droppedGaugeSeries bool,
 ) error {
 	// One TimeSeries is one series, so every histogram below shares the key its exemplars were
 	// collected under.
@@ -1087,6 +1096,7 @@ func (prw *prometheusRemoteWriteReceiver) processHistogramTimeSeries(
 
 	var (
 		attrs        pcommon.Map
+		si           scopeInfo
 		hashedLabels uint64
 		scopeID      identity.Scope
 		scope        pmetric.ScopeMetrics
@@ -1122,9 +1132,11 @@ func (prw *prometheusRemoteWriteReceiver) processHistogramTimeSeries(
 		}
 
 		// The compatibility specification requires native histograms of the float or gauge flavors
-		// to be dropped. Validate non-stale inputs first so malformed payloads still fail with 400;
-		// valid and stale payloads are dropped by design and counted as written.
-		isGauge := histogram.ResetHint == writev2.Histogram_RESET_HINT_GAUGE
+		// to be dropped (including any native histogram carrying METRIC_TYPE_GAUGEHISTOGRAM
+		// metadata, regardless of its ResetHint). Validate non-stale inputs first so malformed
+		// payloads still fail with 400; valid and stale payloads are dropped by design and counted
+		// as written.
+		isGauge := ts.Metadata.Type == writev2.Metadata_METRIC_TYPE_GAUGEHISTOGRAM || histogram.ResetHint == writev2.Histogram_RESET_HINT_GAUGE
 		isFloat := isFloatFlavored(histogram)
 		if isGauge || isFloat {
 			if !value.IsStaleNaN(histogram.Sum) {
@@ -1204,6 +1216,7 @@ func (prw *prometheusRemoteWriteReceiver) processHistogramTimeSeries(
 
 		if hashedLabels == 0 {
 			attrs = extractAttributes(ls)
+			si = prw.extractScopeInfo(ls)
 			rm, hashedLabels = prw.getOrCreateRM(ls, otelMetrics, modifiedRM)
 			resourceID := identity.OfResource(rm.Resource())
 			is := pcommon.NewInstrumentationScope()
@@ -1254,9 +1267,9 @@ func (prw *prometheusRemoteWriteReceiver) processHistogramTimeSeries(
 			case writev2.Metadata_METRIC_TYPE_UNSPECIFIED:
 				histMetric.Metadata().PutStr(prometheus.MetricMetadataTypeKey, "unknown")
 			default:
-				// This default case should not be reached as this function is only called when:
-				// 1. ts.Metadata.Type == METRIC_TYPE_HISTOGRAM, or
-				// 2. ts.Metadata.Type == METRIC_TYPE_UNSPECIFIED && len(ts.Histograms) > 0
+				// This default case cannot be reached: METRIC_TYPE_GAUGEHISTOGRAM histograms are
+				// always dropped above regardless of ResetHint, and only METRIC_TYPE_HISTOGRAM
+				// and METRIC_TYPE_UNSPECIFIED reach metric creation.
 			}
 		} else if len(histMetric.Description()) < len(description) {
 			// When the new description is longer than the existing one, we should update the metric description.
@@ -1297,8 +1310,10 @@ func (prw *prometheusRemoteWriteReceiver) processHistogramTimeSeries(
 		haveExemplars = false
 	}
 	if droppedGauge {
-		droppedSeries.gaugeHistogram++
-		prw.logDroppedSeries(ls, "gauge_histogram")
+		if !droppedGaugeSeries {
+			droppedSeries.gaugeHistogram++
+			prw.logDroppedSeries(ls, "gauge_histogram")
+		}
 	} else if droppedFloat {
 		droppedSeries.floatHistogram++
 		prw.logDroppedSeries(ls, "float_histogram")
