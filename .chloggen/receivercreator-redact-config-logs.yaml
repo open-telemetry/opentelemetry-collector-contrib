@@ -4,7 +4,7 @@
 change_type: bug_fix
 
 # The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
-component: receivercreator
+component: receiver/receiver_creator
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
 note: "Stop logging resolved sub-receiver config values at debug level; log only the field names so credentials are not written to logs"
