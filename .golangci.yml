@@ -461,10 +461,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/coralogixexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^exporter/dorisexporter/
         text: (ReadAll)
       - linters:
