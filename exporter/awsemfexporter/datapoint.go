@@ -299,11 +299,30 @@ func (dps exponentialHistogramDataPointSlice) CalculateDeltaDatapoints(idx int, 
 		}}, true
 	}
 
-	// Override the min and max values of the first and last splits with the raw data of the metric.
-	datapoints[0].value.(*cWMetricHistogram).Max = metric.Max()
-	datapoints[len(datapoints)-1].value.(*cWMetricHistogram).Min = metric.Min()
+	// Override the min and max values of the first and last splits with the raw data of the metric if present.
+	if metric.HasMax() {
+		datapoints[0].value.(*cWMetricHistogram).Max = metric.Max()
+	}
+	if metric.HasMin() {
+		datapoints[len(datapoints)-1].value.(*cWMetricHistogram).Min = metric.Min()
+	}
 
 	return datapoints, true
+}
+
+func exponentialHistogramBucketBound(index int64, scale int32) float64 {
+	// Beyond these scales, the result has already saturated or rounded to one.
+	scale = min(max(scale, -2048), 2048)
+	// Apply the bucket index in the exponent so the base cannot overflow first.
+	return math.Min(math.Exp2(math.Ldexp(float64(index), -int(scale))), math.MaxFloat64)
+}
+
+func exponentialHistogramBucketMidpoint(begin, end float64) float64 {
+	sum := begin + end
+	if math.IsInf(sum, 0) {
+		return begin/2 + end/2
+	}
+	return sum / 2
 }
 
 func collectDatapointsWithPositiveBuckets(split *dataPointSplit, metric pmetric.ExponentialHistogramDataPoint, currentBucketIndex, currentPositiveIndex int) (int, int) {
@@ -312,7 +331,6 @@ func collectDatapointsWithPositiveBuckets(split *dataPointSplit, metric pmetric.
 	}
 
 	scale := metric.Scale()
-	base := math.Pow(2, math.Pow(2, float64(-scale)))
 	positiveBuckets := metric.Positive()
 	positiveOffset := positiveBuckets.Offset()
 	positiveBucketCounts := positiveBuckets.BucketCounts()
@@ -320,14 +338,14 @@ func collectDatapointsWithPositiveBuckets(split *dataPointSplit, metric pmetric.
 	bucketEnd := 0.0
 
 	for !split.isFull() && currentPositiveIndex >= 0 {
-		index := currentPositiveIndex + int(positiveOffset)
+		index := int64(currentPositiveIndex) + int64(positiveOffset)
 		if bucketEnd == 0 {
-			bucketEnd = math.Pow(base, float64(index+1))
+			bucketEnd = exponentialHistogramBucketBound(index+1, scale)
 		} else {
 			bucketEnd = bucketBegin
 		}
-		bucketBegin = math.Pow(base, float64(index))
-		metricVal := (bucketBegin + bucketEnd) / 2
+		bucketBegin = exponentialHistogramBucketBound(index, scale)
+		metricVal := exponentialHistogramBucketMidpoint(bucketBegin, bucketEnd)
 		count := positiveBucketCounts.At(currentPositiveIndex)
 		if count > 0 {
 			split.appendMetricData(metricVal, count)
@@ -336,9 +354,7 @@ func collectDatapointsWithPositiveBuckets(split *dataPointSplit, metric pmetric.
 			if split.length == 1 {
 				split.setMax(bucketEnd)
 			}
-			if split.isFull() {
-				split.setMin(bucketBegin)
-			}
+			split.setMin(bucketBegin)
 		}
 		currentBucketIndex++
 		currentPositiveIndex--
@@ -355,9 +371,7 @@ func collectDatapointsWithZeroBucket(split *dataPointSplit, metric pmetric.Expon
 		if split.length == 1 {
 			split.setMax(0)
 		}
-		if split.isFull() {
-			split.setMin(0)
-		}
+		split.setMin(0)
 		currentZeroIndex++
 		currentBucketIndex++
 	}
@@ -376,7 +390,6 @@ func collectDatapointsWithNegativeBuckets(split *dataPointSplit, metric pmetric.
 	}
 
 	scale := metric.Scale()
-	base := math.Pow(2, math.Pow(2, float64(-scale)))
 	negativeBuckets := metric.Negative()
 	negativeOffset := negativeBuckets.Offset()
 	negativeBucketCounts := negativeBuckets.BucketCounts()
@@ -384,14 +397,14 @@ func collectDatapointsWithNegativeBuckets(split *dataPointSplit, metric pmetric.
 	bucketEnd := 0.0
 
 	for !split.isFull() && currentNegativeIndex < metric.Negative().BucketCounts().Len() {
-		index := currentNegativeIndex + int(negativeOffset)
+		index := int64(currentNegativeIndex) + int64(negativeOffset)
 		if bucketEnd == 0 {
-			bucketEnd = -math.Pow(base, float64(index))
+			bucketEnd = -exponentialHistogramBucketBound(index, scale)
 		} else {
 			bucketEnd = bucketBegin
 		}
-		bucketBegin = -math.Pow(base, float64(index+1))
-		metricVal := (bucketBegin + bucketEnd) / 2
+		bucketBegin = -exponentialHistogramBucketBound(index+1, scale)
+		metricVal := exponentialHistogramBucketMidpoint(bucketBegin, bucketEnd)
 		count := negativeBucketCounts.At(currentNegativeIndex)
 		if count > 0 {
 			split.appendMetricData(metricVal, count)
@@ -400,9 +413,7 @@ func collectDatapointsWithNegativeBuckets(split *dataPointSplit, metric pmetric.
 			if split.length == 1 {
 				split.setMax(bucketEnd)
 			}
-			if split.isFull() {
-				split.setMin(bucketBegin)
-			}
+			split.setMin(bucketBegin)
 		}
 		currentBucketIndex++
 		currentNegativeIndex++
