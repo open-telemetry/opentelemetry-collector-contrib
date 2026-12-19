@@ -56,7 +56,8 @@ The following settings are optional:
   acknowledgements (for example `require_ack_response true` in Fluentd's
   `out_forward`, or `Require_ack_response On` in Fluent Bit). A chunk written
   before the connection is refused is otherwise lost, because the client has no
-  way to know it was dropped.
+  way to know it was dropped. Refusals are counted by
+  `otelcol_fluent_refused_connections`.
 
 ## Data Conversion
 
