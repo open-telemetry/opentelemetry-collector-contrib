@@ -62,9 +62,14 @@ main () {
     LABELS=""
     NEEDS_WINDOWS=""
     NEEDS_DARWIN=""
+    NEEDS_AIX=""
     declare -A PROCESSED_COMPONENTS
     declare -A REVIEWED
     declare -A REVIEWER_SET
+
+    if grep -qxE 'cmd/otelcontribcol/builder-config\.yaml|(.*/)?go\.mod' <<< "${FILES}"; then
+        NEEDS_AIX=1
+    fi
 
     for REVIEWER in ${REVIEW_LOGINS}; do
         # GitHub adds "app/" in front of user logins. The API docs don't make
@@ -110,6 +115,10 @@ main () {
                 NEEDS_DARWIN=1
             fi
 
+            if [[ -z "${NEEDS_AIX}" ]] && component_targets_platform "${COMPONENT}" aix; then
+                NEEDS_AIX=1
+            fi
+
             OWNERS=$(COMPONENT="${COMPONENT}" bash "${CUR_DIRECTORY}/get-codeowners.sh")
 
             for OWNER in ${OWNERS}; do
@@ -143,6 +152,10 @@ main () {
 
     if [[ -n "${NEEDS_DARWIN}" ]]; then
         LABELS+=",Run Darwin"
+    fi
+
+    if [[ -n "${NEEDS_AIX}" ]]; then
+        LABELS+=",Run AIX"
     fi
 
     if [[ -n "${LABELS}" ]]; then
