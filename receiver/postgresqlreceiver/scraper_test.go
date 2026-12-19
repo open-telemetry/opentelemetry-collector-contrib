@@ -3392,6 +3392,8 @@ func dataPointCounts(md pmetric.Metrics) map[string]int {
 					counts[m.Name()] += m.Sum().DataPoints().Len()
 				case pmetric.MetricTypeGauge:
 					counts[m.Name()] += m.Gauge().DataPoints().Len()
+				default:
+					// The receiver only emits sums and gauges.
 				}
 			}
 		}
