@@ -1,4 +1,4 @@
-change_type: bug_fix
+change_type: enhancement
 component: processor/resource_detection
 note: Use the upstream `go.opentelemetry.io/contrib/detectors/oraclecloud` SDK detector for the `oraclecloud` detector.
 issues: [48159]
