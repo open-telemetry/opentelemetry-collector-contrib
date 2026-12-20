@@ -45,7 +45,7 @@ func (ms *SaphanaAlertCountMetricConfig) Validate() error {
 		switch val {
 		case SaphanaAlertCountMetricAttributeKeyAlertRating:
 		default:
-			return fmt.Errorf("metric saphana.alert.count doesn't have an attribute %v, valid attributes: [rating]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.alert.count", val, "rating")
 		}
 	}
 
@@ -114,7 +114,7 @@ func (ms *SaphanaColumnMemoryUsedMetricConfig) Validate() error {
 		switch val {
 		case SaphanaColumnMemoryUsedMetricAttributeKeyColumnMemoryType, SaphanaColumnMemoryUsedMetricAttributeKeyColumnMemorySubtype:
 		default:
-			return fmt.Errorf("metric saphana.column.memory.used doesn't have an attribute %v, valid attributes: [type, subtype]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.column.memory.used", val, "type, subtype")
 		}
 	}
 
@@ -162,7 +162,7 @@ func (ms *SaphanaComponentMemoryUsedMetricConfig) Validate() error {
 		switch val {
 		case SaphanaComponentMemoryUsedMetricAttributeKeyComponent:
 		default:
-			return fmt.Errorf("metric saphana.component.memory.used doesn't have an attribute %v, valid attributes: [component]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.component.memory.used", val, "component")
 		}
 	}
 
@@ -210,7 +210,7 @@ func (ms *SaphanaConnectionCountMetricConfig) Validate() error {
 		switch val {
 		case SaphanaConnectionCountMetricAttributeKeyConnectionStatus:
 		default:
-			return fmt.Errorf("metric saphana.connection.count doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.connection.count", val, "status")
 		}
 	}
 
@@ -258,7 +258,7 @@ func (ms *SaphanaCPUUsedMetricConfig) Validate() error {
 		switch val {
 		case SaphanaCPUUsedMetricAttributeKeyCPUType:
 		default:
-			return fmt.Errorf("metric saphana.cpu.used doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.cpu.used", val, "type")
 		}
 	}
 
@@ -308,7 +308,7 @@ func (ms *SaphanaDiskSizeCurrentMetricConfig) Validate() error {
 		switch val {
 		case SaphanaDiskSizeCurrentMetricAttributeKeyPath, SaphanaDiskSizeCurrentMetricAttributeKeyDiskUsageType, SaphanaDiskSizeCurrentMetricAttributeKeyDiskStateUsedFree:
 		default:
-			return fmt.Errorf("metric saphana.disk.size.current doesn't have an attribute %v, valid attributes: [path, usage_type, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.disk.size.current", val, "path, usage_type, state")
 		}
 	}
 
@@ -356,7 +356,7 @@ func (ms *SaphanaHostMemoryCurrentMetricConfig) Validate() error {
 		switch val {
 		case SaphanaHostMemoryCurrentMetricAttributeKeyMemoryStateUsedFree:
 		default:
-			return fmt.Errorf("metric saphana.host.memory.current doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.host.memory.current", val, "state")
 		}
 	}
 
@@ -404,7 +404,7 @@ func (ms *SaphanaHostSwapCurrentMetricConfig) Validate() error {
 		switch val {
 		case SaphanaHostSwapCurrentMetricAttributeKeyHostSwapState:
 		default:
-			return fmt.Errorf("metric saphana.host.swap.current doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.host.swap.current", val, "state")
 		}
 	}
 
@@ -472,7 +472,7 @@ func (ms *SaphanaInstanceMemoryCurrentMetricConfig) Validate() error {
 		switch val {
 		case SaphanaInstanceMemoryCurrentMetricAttributeKeyMemoryStateUsedFree:
 		default:
-			return fmt.Errorf("metric saphana.instance.memory.current doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.instance.memory.current", val, "state")
 		}
 	}
 
@@ -640,7 +640,7 @@ func (ms *SaphanaNetworkRequestCountMetricConfig) Validate() error {
 		switch val {
 		case SaphanaNetworkRequestCountMetricAttributeKeyActivePendingRequestState:
 		default:
-			return fmt.Errorf("metric saphana.network.request.count doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.network.request.count", val, "state")
 		}
 	}
 
@@ -688,7 +688,7 @@ func (ms *SaphanaNetworkRequestFinishedCountMetricConfig) Validate() error {
 		switch val {
 		case SaphanaNetworkRequestFinishedCountMetricAttributeKeyInternalExternalRequestType:
 		default:
-			return fmt.Errorf("metric saphana.network.request.finished.count doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.network.request.finished.count", val, "type")
 		}
 	}
 
@@ -739,7 +739,7 @@ func (ms *SaphanaReplicationAverageTimeMetricConfig) Validate() error {
 		switch val {
 		case SaphanaReplicationAverageTimeMetricAttributeKeyPrimaryHost, SaphanaReplicationAverageTimeMetricAttributeKeySecondaryHost, SaphanaReplicationAverageTimeMetricAttributeKeyPort, SaphanaReplicationAverageTimeMetricAttributeKeyReplicationMode:
 		default:
-			return fmt.Errorf("metric saphana.replication.average_time doesn't have an attribute %v, valid attributes: [primary, secondary, port, mode]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.replication.average_time", val, "primary, secondary, port, mode")
 		}
 	}
 
@@ -790,7 +790,7 @@ func (ms *SaphanaReplicationBacklogSizeMetricConfig) Validate() error {
 		switch val {
 		case SaphanaReplicationBacklogSizeMetricAttributeKeyPrimaryHost, SaphanaReplicationBacklogSizeMetricAttributeKeySecondaryHost, SaphanaReplicationBacklogSizeMetricAttributeKeyPort, SaphanaReplicationBacklogSizeMetricAttributeKeyReplicationMode:
 		default:
-			return fmt.Errorf("metric saphana.replication.backlog.size doesn't have an attribute %v, valid attributes: [primary, secondary, port, mode]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.replication.backlog.size", val, "primary, secondary, port, mode")
 		}
 	}
 
@@ -841,7 +841,7 @@ func (ms *SaphanaReplicationBacklogTimeMetricConfig) Validate() error {
 		switch val {
 		case SaphanaReplicationBacklogTimeMetricAttributeKeyPrimaryHost, SaphanaReplicationBacklogTimeMetricAttributeKeySecondaryHost, SaphanaReplicationBacklogTimeMetricAttributeKeyPort, SaphanaReplicationBacklogTimeMetricAttributeKeyReplicationMode:
 		default:
-			return fmt.Errorf("metric saphana.replication.backlog.time doesn't have an attribute %v, valid attributes: [primary, secondary, port, mode]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.replication.backlog.time", val, "primary, secondary, port, mode")
 		}
 	}
 
@@ -889,7 +889,7 @@ func (ms *SaphanaRowStoreMemoryUsedMetricConfig) Validate() error {
 		switch val {
 		case SaphanaRowStoreMemoryUsedMetricAttributeKeyRowMemoryType:
 		default:
-			return fmt.Errorf("metric saphana.row_store.memory.used doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.row_store.memory.used", val, "type")
 		}
 	}
 
@@ -938,7 +938,7 @@ func (ms *SaphanaSchemaMemoryUsedCurrentMetricConfig) Validate() error {
 		switch val {
 		case SaphanaSchemaMemoryUsedCurrentMetricAttributeKeySchema, SaphanaSchemaMemoryUsedCurrentMetricAttributeKeySchemaMemoryType:
 		default:
-			return fmt.Errorf("metric saphana.schema.memory.used.current doesn't have an attribute %v, valid attributes: [schema, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.schema.memory.used.current", val, "schema, type")
 		}
 	}
 
@@ -986,7 +986,7 @@ func (ms *SaphanaSchemaMemoryUsedMaxMetricConfig) Validate() error {
 		switch val {
 		case SaphanaSchemaMemoryUsedMaxMetricAttributeKeySchema:
 		default:
-			return fmt.Errorf("metric saphana.schema.memory.used.max doesn't have an attribute %v, valid attributes: [schema]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.schema.memory.used.max", val, "schema")
 		}
 	}
 
@@ -1035,7 +1035,7 @@ func (ms *SaphanaSchemaOperationCountMetricConfig) Validate() error {
 		switch val {
 		case SaphanaSchemaOperationCountMetricAttributeKeySchema, SaphanaSchemaOperationCountMetricAttributeKeySchemaOperationType:
 		default:
-			return fmt.Errorf("metric saphana.schema.operation.count doesn't have an attribute %v, valid attributes: [schema, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.schema.operation.count", val, "schema, type")
 		}
 	}
 
@@ -1083,7 +1083,7 @@ func (ms *SaphanaSchemaRecordCompressedCountMetricConfig) Validate() error {
 		switch val {
 		case SaphanaSchemaRecordCompressedCountMetricAttributeKeySchema:
 		default:
-			return fmt.Errorf("metric saphana.schema.record.compressed.count doesn't have an attribute %v, valid attributes: [schema]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.schema.record.compressed.count", val, "schema")
 		}
 	}
 
@@ -1132,7 +1132,7 @@ func (ms *SaphanaSchemaRecordCountMetricConfig) Validate() error {
 		switch val {
 		case SaphanaSchemaRecordCountMetricAttributeKeySchema, SaphanaSchemaRecordCountMetricAttributeKeySchemaRecordType:
 		default:
-			return fmt.Errorf("metric saphana.schema.record.count doesn't have an attribute %v, valid attributes: [schema, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.schema.record.count", val, "schema, type")
 		}
 	}
 
@@ -1180,7 +1180,7 @@ func (ms *SaphanaServiceCodeSizeMetricConfig) Validate() error {
 		switch val {
 		case SaphanaServiceCodeSizeMetricAttributeKeyService:
 		default:
-			return fmt.Errorf("metric saphana.service.code_size doesn't have an attribute %v, valid attributes: [service]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.service.code_size", val, "service")
 		}
 	}
 
@@ -1228,7 +1228,7 @@ func (ms *SaphanaServiceCountMetricConfig) Validate() error {
 		switch val {
 		case SaphanaServiceCountMetricAttributeKeyServiceStatus:
 		default:
-			return fmt.Errorf("metric saphana.service.count doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.service.count", val, "status")
 		}
 	}
 
@@ -1276,7 +1276,7 @@ func (ms *SaphanaServiceMemoryCompactorsAllocatedMetricConfig) Validate() error 
 		switch val {
 		case SaphanaServiceMemoryCompactorsAllocatedMetricAttributeKeyService:
 		default:
-			return fmt.Errorf("metric saphana.service.memory.compactors.allocated doesn't have an attribute %v, valid attributes: [service]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.service.memory.compactors.allocated", val, "service")
 		}
 	}
 
@@ -1324,7 +1324,7 @@ func (ms *SaphanaServiceMemoryCompactorsFreeableMetricConfig) Validate() error {
 		switch val {
 		case SaphanaServiceMemoryCompactorsFreeableMetricAttributeKeyService:
 		default:
-			return fmt.Errorf("metric saphana.service.memory.compactors.freeable doesn't have an attribute %v, valid attributes: [service]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.service.memory.compactors.freeable", val, "service")
 		}
 	}
 
@@ -1372,7 +1372,7 @@ func (ms *SaphanaServiceMemoryEffectiveLimitMetricConfig) Validate() error {
 		switch val {
 		case SaphanaServiceMemoryEffectiveLimitMetricAttributeKeyService:
 		default:
-			return fmt.Errorf("metric saphana.service.memory.effective_limit doesn't have an attribute %v, valid attributes: [service]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.service.memory.effective_limit", val, "service")
 		}
 	}
 
@@ -1421,7 +1421,7 @@ func (ms *SaphanaServiceMemoryHeapCurrentMetricConfig) Validate() error {
 		switch val {
 		case SaphanaServiceMemoryHeapCurrentMetricAttributeKeyService, SaphanaServiceMemoryHeapCurrentMetricAttributeKeyMemoryStateUsedFree:
 		default:
-			return fmt.Errorf("metric saphana.service.memory.heap.current doesn't have an attribute %v, valid attributes: [service, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.service.memory.heap.current", val, "service, state")
 		}
 	}
 
@@ -1469,7 +1469,7 @@ func (ms *SaphanaServiceMemoryLimitMetricConfig) Validate() error {
 		switch val {
 		case SaphanaServiceMemoryLimitMetricAttributeKeyService:
 		default:
-			return fmt.Errorf("metric saphana.service.memory.limit doesn't have an attribute %v, valid attributes: [service]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.service.memory.limit", val, "service")
 		}
 	}
 
@@ -1518,7 +1518,7 @@ func (ms *SaphanaServiceMemorySharedCurrentMetricConfig) Validate() error {
 		switch val {
 		case SaphanaServiceMemorySharedCurrentMetricAttributeKeyService, SaphanaServiceMemorySharedCurrentMetricAttributeKeyMemoryStateUsedFree:
 		default:
-			return fmt.Errorf("metric saphana.service.memory.shared.current doesn't have an attribute %v, valid attributes: [service, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.service.memory.shared.current", val, "service, state")
 		}
 	}
 
@@ -1567,11 +1567,11 @@ func (ms *SaphanaServiceMemoryUsedMetricConfig) Validate() error {
 		switch val {
 		case SaphanaServiceMemoryUsedMetricAttributeKeyService, SaphanaServiceMemoryUsedMetricAttributeKeyServiceMemoryUsedType:
 		default:
-			return fmt.Errorf("metric saphana.service.memory.used doesn't have an attribute %v, valid attributes: [service, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.service.memory.used", val, "service, type")
 		}
 	}
 	if !slices.Contains(ms.EnabledAttributes, SaphanaServiceMemoryUsedMetricAttributeKeyServiceMemoryUsedType) {
-		return fmt.Errorf("type is a required attribute for saphana.service.memory.used metric and must be included")
+		return fmt.Errorf("%s is a required attribute for %s metric and must be included", "type", "saphana.service.memory.used")
 	}
 
 	switch ms.AggregationStrategy {
@@ -1618,7 +1618,7 @@ func (ms *SaphanaServiceStackSizeMetricConfig) Validate() error {
 		switch val {
 		case SaphanaServiceStackSizeMetricAttributeKeyService:
 		default:
-			return fmt.Errorf("metric saphana.service.stack_size doesn't have an attribute %v, valid attributes: [service]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.service.stack_size", val, "service")
 		}
 	}
 
@@ -1666,7 +1666,7 @@ func (ms *SaphanaServiceThreadCountMetricConfig) Validate() error {
 		switch val {
 		case SaphanaServiceThreadCountMetricAttributeKeyThreadStatus:
 		default:
-			return fmt.Errorf("metric saphana.service.thread.count doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.service.thread.count", val, "status")
 		}
 	}
 
@@ -1734,7 +1734,7 @@ func (ms *SaphanaTransactionCountMetricConfig) Validate() error {
 		switch val {
 		case SaphanaTransactionCountMetricAttributeKeyTransactionType:
 		default:
-			return fmt.Errorf("metric saphana.transaction.count doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.transaction.count", val, "type")
 		}
 	}
 
@@ -1804,7 +1804,7 @@ func (ms *SaphanaVolumeOperationCountMetricConfig) Validate() error {
 		switch val {
 		case SaphanaVolumeOperationCountMetricAttributeKeyPath, SaphanaVolumeOperationCountMetricAttributeKeyDiskUsageType, SaphanaVolumeOperationCountMetricAttributeKeyVolumeOperationType:
 		default:
-			return fmt.Errorf("metric saphana.volume.operation.count doesn't have an attribute %v, valid attributes: [path, usage_type, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.volume.operation.count", val, "path, usage_type, type")
 		}
 	}
 
@@ -1854,7 +1854,7 @@ func (ms *SaphanaVolumeOperationSizeMetricConfig) Validate() error {
 		switch val {
 		case SaphanaVolumeOperationSizeMetricAttributeKeyPath, SaphanaVolumeOperationSizeMetricAttributeKeyDiskUsageType, SaphanaVolumeOperationSizeMetricAttributeKeyVolumeOperationType:
 		default:
-			return fmt.Errorf("metric saphana.volume.operation.size doesn't have an attribute %v, valid attributes: [path, usage_type, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.volume.operation.size", val, "path, usage_type, type")
 		}
 	}
 
@@ -1904,7 +1904,7 @@ func (ms *SaphanaVolumeOperationTimeMetricConfig) Validate() error {
 		switch val {
 		case SaphanaVolumeOperationTimeMetricAttributeKeyPath, SaphanaVolumeOperationTimeMetricAttributeKeyDiskUsageType, SaphanaVolumeOperationTimeMetricAttributeKeyVolumeOperationType:
 		default:
-			return fmt.Errorf("metric saphana.volume.operation.time doesn't have an attribute %v, valid attributes: [path, usage_type, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "saphana.volume.operation.time", val, "path, usage_type, type")
 		}
 	}
 

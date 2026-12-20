@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -25,19 +26,53 @@ const (
 	ecsContainerMetadataURIv4 = "ECS_CONTAINER_METADATA_URI_V4"
 	ecsContainerMetadataURI   = "ECS_CONTAINER_METADATA_URI"
 
+	// ecsMetadataHost is the link-local IP address used by the AWS ECS agent
+	// metadata endpoint (V3 and V4).
+	ecsMetadataHost = "169.254.170.2"
+
+	// maxTaskMetadataResponseBytes bounds the size of an ECS /task metadata response.
+	maxTaskMetadataResponseBytes = 10 << 20
+
+	// maxMetadataErrorBodyBytes bounds how much of a non-200 body is included in error logs.
+	maxMetadataErrorBodyBytes = 512
+
 	// syncInterval is how often the metadata cache is refreshed in the background.
 	syncInterval = 60 * time.Second
 )
 
-var (
-	// ecsMetadataReg matches a container environment variable that exposes an ECS
-	// metadata endpoint, capturing the endpoint URL.
-	ecsMetadataReg = regexp.MustCompile(fmt.Sprintf("(?:%s|%s)=(.*)", ecsContainerMetadataURI, ecsContainerMetadataURIv4))
+// idReg matches a full-length (64 hex char) Docker/container ID, used to
+// normalize IDs read from resource attributes (e.g. stripping a -json.log suffix).
+var idReg = regexp.MustCompile(`[a-z0-9]{64}`)
 
-	// idReg matches a full-length (64 hex char) Docker/container ID, used to
-	// normalize IDs read from resource attributes (e.g. stripping a -json.log suffix).
-	idReg = regexp.MustCompile(`[a-z0-9]{64}`)
-)
+// validateMetadataURL enforces that a discovered container metadata URL targets
+// the link-local AWS ECS agent metadata host over plain HTTP without userinfo.
+func validateMetadataURL(rawURL string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid metadata endpoint URL: %w", err)
+	}
+	if u.Scheme != "http" {
+		return fmt.Errorf("unsupported metadata endpoint scheme %q", u.Scheme)
+	}
+	if u.User != nil {
+		return errors.New("metadata endpoint URL must not contain userinfo")
+	}
+	if u.Hostname() != ecsMetadataHost {
+		return fmt.Errorf("unexpected metadata endpoint host %q", u.Hostname())
+	}
+	return nil
+}
+
+// newMetadataHTTPClient returns an HTTP client configured with a bounded timeout
+// and redirects disabled so metadata fetches cannot be redirected elsewhere.
+func newMetadataHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errors.New("redirects are not allowed for metadata endpoints")
+		},
+	}
+}
 
 // endpointsFn discovers the per-container ECS metadata endpoints on the host. It
 // returns a map of cache-key -> endpoint URLs and, when the data is sourced from
@@ -151,20 +186,24 @@ func (e *ecsCore) mergeIntoMetadataCache(preload []containerMetadata) {
 }
 
 // parseMetadataEndpoints extracts ECS metadata endpoint URLs from a container's
-// environment variable list.
+// environment variable list. Only the exact variable names set by the ECS agent
+// match, and V4 endpoints are always returned before V3 endpoints regardless of
+// list order.
 func parseMetadataEndpoints(env []string) []string {
-	var endpoints []string
+	var v4, v3 []string
 	for _, e := range env {
-		if !ecsMetadataReg.MatchString(e) {
+		k, val, ok := strings.Cut(e, "=")
+		if !ok || val == "" || strings.ContainsAny(val, "\r\n") {
 			continue
 		}
-		matches := ecsMetadataReg.FindStringSubmatch(e)
-		if len(matches) < 2 {
-			continue
+		switch k {
+		case ecsContainerMetadataURIv4:
+			v4 = append(v4, val)
+		case ecsContainerMetadataURI:
+			v3 = append(v3, val)
 		}
-		endpoints = append(endpoints, matches[1])
 	}
-	return endpoints
+	return append(v4, v3...)
 }
 
 // ecsMetadataEndpointsFromTask queries the ECS task metadata endpoint and returns
@@ -183,7 +222,7 @@ func ecsMetadataEndpointsFromTask(ctx context.Context, logger *zap.Logger) (map[
 		return nil, nil, fmt.Errorf("ecs task metadata request: %w", err)
 	}
 
-	hc := &http.Client{Timeout: 15 * time.Second}
+	hc := newMetadataHTTPClient(metadataHTTPTimeout)
 	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, nil, fmt.Errorf("ecs task metadata GET: %w", err)
@@ -191,12 +230,20 @@ func ecsMetadataEndpointsFromTask(ctx context.Context, logger *zap.Logger) (map[
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxMetadataErrorBodyBytes))
 		return nil, nil, fmt.Errorf("ecs task metadata: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxTaskMetadataResponseBytes+1))
+	if err != nil {
+		return nil, nil, fmt.Errorf("ecs task metadata read: %w", err)
+	}
+	if len(body) > maxTaskMetadataResponseBytes {
+		return nil, nil, errors.New("ecs task metadata response exceeds maximum allowed size")
+	}
+
 	var task ecsTaskMetadataV4Response
-	if err := json.NewDecoder(resp.Body).Decode(&task); err != nil {
+	if err := json.Unmarshal(body, &task); err != nil {
 		return nil, nil, fmt.Errorf("ecs task metadata decode: %w", err)
 	}
 
