@@ -43,6 +43,21 @@ func TestSingleValue(t *testing.T) {
 	assert.Equal(t, map[string]any{"foo": 123}, metric.GetMetricValues())
 }
 
+func TestNonStringMetricName(t *testing.T) {
+	for _, name := range []any{float64(123), true, nil} {
+		ev := Event{
+			Event:  "any value",
+			Fields: map[string]any{"metric_name": name, "_value": 1},
+		}
+		assert.Empty(t, ev.GetMetricValues())
+		assert.False(t, ev.IsMetric())
+
+		ev.Fields["metric_name:foo"] = 2
+		assert.Equal(t, map[string]any{"foo": 2}, ev.GetMetricValues())
+		assert.True(t, ev.IsMetric())
+	}
+}
+
 func TestIsMetric(t *testing.T) {
 	ev := Event{
 		Event: map[string]any{},
