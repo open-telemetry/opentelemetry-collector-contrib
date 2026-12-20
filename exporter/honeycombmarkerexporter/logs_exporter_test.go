@@ -5,6 +5,7 @@ package honeycombmarkerexporter
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -335,23 +336,27 @@ func TestExportMarkers_Error(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			markerServer := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
-				rw.WriteHeader(tt.responseCode)
-			}))
-			defer markerServer.Close()
-
 			config := tt.config
-			config.APIURL = markerServer.URL
+			config.APIURL = "http://example.com"
 
-			f := NewFactory()
-			exp, err := f.CreateLogs(t.Context(), exportertest.NewNopSettings(metadata.Type), &config)
+			exp, err := newHoneycombLogsExporter(
+				exportertest.NewNopSettings(metadata.Type), &config,
+			)
 			require.NoError(t, err)
 
-			err = exp.Start(t.Context(), componenttest.NewNopHost())
-			assert.NoError(t, err)
+			exp.client = &http.Client{
+				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					require.NoError(t, req.Body.Close())
+					return &http.Response{
+						StatusCode: tt.responseCode,
+						Status:     fmt.Sprintf("%d %s", tt.responseCode, http.StatusText(tt.responseCode)),
+						Body:       http.NoBody,
+					}, nil
+				}),
+			}
 
 			logs := constructLogs(map[string]string{}, time.Time{}, time.Time{})
-			err = exp.ConsumeLogs(t.Context(), logs)
+			err = exp.exportMarkers(t.Context(), logs)
 			assert.ErrorContains(t, err, tt.errorMessage)
 		})
 	}
