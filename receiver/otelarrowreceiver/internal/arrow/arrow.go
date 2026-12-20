@@ -606,12 +606,12 @@ func (r *receiverStream) recvOne(streamCtx context.Context, serverStream anyStre
 
 	// Authorize the request, if configured, prior to acquiring resources.
 	if r.authServer != nil {
-		var authErr error
-		inflightCtx, authErr = r.authServer.Authenticate(inflightCtx, authHdrs)
+		authCtx, authErr := r.authServer.Authenticate(inflightCtx, authHdrs)
 		if authErr != nil {
 			flight.replyToCaller(inflightCtx, status.Error(codes.Unauthenticated, authErr.Error()))
 			return nil
 		}
+		inflightCtx = authCtx
 	}
 
 	var callerCancel context.CancelFunc
