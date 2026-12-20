@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -48,6 +49,9 @@ type cloudWatchMetricsScraper struct {
 	metrics            []MetricQuery
 	discovery          *MetricsDiscoveryConfig
 	client             metricsClient
+
+	// emptyFilters tracks discovery filters already warned about, so a zero-match filter logs once, not every scrape.
+	emptyFilters sync.Map
 }
 
 type metricsClient interface {
@@ -309,7 +313,10 @@ func (s *cloudWatchMetricsScraper) listMetrics(ctx context.Context) ([]MetricQue
 				break
 			}
 		}
-		if matched == 0 {
+		warnKey := fmt.Sprintf("%s\x00%s\x00%s", aws.ToString(input.Namespace), aws.ToString(input.MetricName), strings.Join(dimensionNames(input.Dimensions), "\x00"))
+		if matched > 0 {
+			s.emptyFilters.Delete(warnKey)
+		} else if _, warned := s.emptyFilters.LoadOrStore(warnKey, struct{}{}); !warned {
 			s.settings.Logger.Warn("discovery filter matched no metrics",
 				zap.String("namespace", aws.ToString(input.Namespace)),
 				zap.String("metric_name", aws.ToString(input.MetricName)),

@@ -1168,3 +1168,32 @@ func TestListMetrics_WarnsWhenFilterMatchesNothing(t *testing.T) {
 	require.Equal(t, "UnHealthyHostCount", fields["metric_name"])
 	require.Equal(t, []any{"LoadBalancer"}, fields["dimensions"])
 }
+
+func TestListMetrics_WarnsOncePerEmptyFilterUntilItMatches(t *testing.T) {
+	const ns = "AWS/ApplicationELB"
+	empty := &cloudwatch.ListMetricsOutput{Metrics: []types.Metric{metricWithDims(ns, "M", "LoadBalancer", "TargetGroup")}}
+	match := &cloudwatch.ListMetricsOutput{Metrics: []types.Metric{metricWithDims(ns, "M", "LoadBalancer")}}
+	mc := &mockMetricsClient{}
+	mc.On("ListMetrics", mock.Anything, mock.Anything, mock.Anything).Return(empty, nil).Twice()
+	mc.On("ListMetrics", mock.Anything, mock.Anything, mock.Anything).Return(match, nil).Once()
+	mc.On("ListMetrics", mock.Anything, mock.Anything, mock.Anything).Return(empty, nil).Once()
+
+	cfg := &Config{Region: "us-east-1", Metrics: MetricsConfig{Discovery: &MetricsDiscoveryConfig{
+		Limit: 100,
+		Filters: []MetricsDiscoveryFilter{{
+			Namespace: ns, MetricNames: []string{"M"}, Dimensions: []string{"LoadBalancer"},
+		}},
+	}}}
+	core, logs := observer.New(zap.WarnLevel)
+	scr := newCloudWatchMetricsScraper(cfg, receiver.Settings{
+		TelemetrySettings: component.TelemetrySettings{Logger: zap.New(core)},
+	})
+	scr.client = mc
+
+	for range 4 {
+		_, err := scr.listMetrics(t.Context())
+		require.NoError(t, err)
+	}
+	// scrapes 1 and 2 are empty (one warning), 3 matches (re-arms), 4 is empty again (second warning)
+	require.Equal(t, 2, logs.FilterMessage("discovery filter matched no metrics").Len())
+}
