@@ -144,6 +144,49 @@ func TestInternalCacheLimit(t *testing.T) {
 	assert.NotContains(t, receivedTraceIDs, traceIDs[0])
 }
 
+func TestEvictionDoesNotBlockOnFullEventQueue(t *testing.T) {
+	// prepare
+	config := Config{
+		WaitDuration: time.Hour, // nothing is released during this test
+		NumTraces:    1,
+		NumWorkers:   1,
+	}
+	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	st := newMemoryStorage(p.telemetryBuilder)
+	p.st = st
+
+	// The event machine is not started, so nothing reads the worker's queue.
+	// An unbuffered queue with no reader is always full.
+	worker := p.eventMachine.workers[0]
+	worker.events = make(chan event)
+
+	first := pcommon.TraceID([16]byte{1, 2, 3, 4})
+	second := pcommon.TraceID([16]byte{2, 3, 4, 5})
+	require.NoError(t, p.onTraceReceived(tracesWithID{id: first, td: simpleTracesWithID(first)}, worker))
+
+	// test
+	done := make(chan error, 1)
+	go func() {
+		done <- p.onTraceReceived(tracesWithID{id: second, td: simpleTracesWithID(second)}, worker)
+	}()
+
+	// verify
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("onTraceReceived is blocked sending the eviction to its own worker's full event queue")
+	}
+
+	evicted, err := st.get(first)
+	require.NoError(t, err)
+	assert.Nil(t, evicted)
+
+	kept, err := st.get(second)
+	require.NoError(t, err)
+	assert.NotNil(t, kept)
+}
+
 func TestProcessorCapabilities(t *testing.T) {
 	// prepare
 	config := Config{
@@ -1129,6 +1172,34 @@ func TestSubtrace_ShutdownWaitsForInFlightRelease(t *testing.T) {
 
 	counts := spanIDCounts(next.sink.AllTraces())
 	assert.Equal(t, map[pcommon.SpanID]int{spanIDAt(1): 1}, counts)
+}
+
+type failingSubtraceDrainStorage struct {
+	subtraceStorage
+	err error
+}
+
+func (*failingSubtraceDrainStorage) subtraceIDs() []subtraceID {
+	return []subtraceID{{}}
+}
+
+func (s *failingSubtraceDrainStorage) deleteSubtrace(subtraceID) ([][]*bufferedSpan, error) {
+	return nil, s.err
+}
+
+func TestSubtrace_ShutdownReturnsDrainError(t *testing.T) {
+	p := newUnstartedSubtraceProcessor(t, Config{
+		NumTraces:    100,
+		NumWorkers:   1,
+		WaitDuration: 10 * time.Second,
+		EmitStrategy: EmitStrategyService,
+	}, new(consumertest.TracesSink))
+	worker := p.eventMachine.workers[0]
+	drainErr := errors.New("could not drain subtrace")
+	worker.subSt = &failingSubtraceDrainStorage{subtraceStorage: worker.subSt, err: drainErr}
+	require.NoError(t, p.Start(t.Context(), nil))
+
+	require.ErrorIs(t, p.Shutdown(t.Context()), drainErr)
 }
 
 func TestSubtrace_ShutdownFlushesBufferedSpans(t *testing.T) {

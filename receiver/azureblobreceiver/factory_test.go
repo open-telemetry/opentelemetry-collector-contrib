@@ -94,3 +94,18 @@ func TestCreateCoordinatedEventHubHandler(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateAfterFailedCreate(t *testing.T) {
+	f := NewFactory()
+	cfg := f.CreateDefaultConfig().(*Config)
+	cfg.ConnectionString = "invalid"
+	set := receivertest.NewNopSettings(metadata.Type)
+
+	_, err := f.CreateLogs(t.Context(), set, cfg, consumertest.NewNop())
+	require.Error(t, err)
+	// The failed creation is cached, so the second signal gets no receiver.
+	_, err = f.CreateTraces(t.Context(), set, cfg, consumertest.NewNop())
+	require.ErrorContains(t, err, "unexpected receiver type")
+	_, err = f.CreateLogs(t.Context(), set, cfg, consumertest.NewNop())
+	require.ErrorContains(t, err, "unexpected receiver type")
+}

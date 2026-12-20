@@ -69,7 +69,11 @@ func (f *blobReceiverFactory) createLogsReceiver(
 		return nil, err
 	}
 
-	receiver.(logsDataConsumer).setNextLogsConsumer(nextConsumer)
+	logsReceiver, ok := receiver.(logsDataConsumer)
+	if !ok {
+		return nil, fmt.Errorf("unexpected receiver type %T", receiver)
+	}
+	logsReceiver.setNextLogsConsumer(nextConsumer)
 
 	return receiver, nil
 }
@@ -86,7 +90,11 @@ func (f *blobReceiverFactory) createTracesReceiver(
 		return nil, err
 	}
 
-	receiver.(tracesDataConsumer).setNextTracesConsumer(nextConsumer)
+	tracesReceiver, ok := receiver.(tracesDataConsumer)
+	if !ok {
+		return nil, fmt.Errorf("unexpected receiver type %T", receiver)
+	}
+	tracesReceiver.setNextTracesConsumer(nextConsumer)
 	return receiver, nil
 }
 
