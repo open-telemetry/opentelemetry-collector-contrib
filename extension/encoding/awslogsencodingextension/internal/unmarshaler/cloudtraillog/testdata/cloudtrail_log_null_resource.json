@@ -1,0 +1,21 @@
+{
+  "Records": [
+    {
+      "eventVersion": "1.08",
+      "eventTime": "2024-01-01T00:00:00Z",
+      "eventSource": "s3.amazonaws.com",
+      "eventName": "GetObject",
+      "awsRegion": "us-west-2",
+      "recipientAccountId": "111122223333",
+      "resources": [
+        null,
+        {
+          "ARN": "arn:aws:s3:::bucket",
+          "accountId": "111122223333",
+          "type": "AWS::S3::Bucket"
+        },
+        null
+      ]
+    }
+  ]
+}

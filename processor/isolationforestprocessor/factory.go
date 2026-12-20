@@ -15,21 +15,22 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/processor"
+	"go.opentelemetry.io/collector/processor/xprocessor"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/isolationforestprocessor/internal/metadata"
 )
 
-const (
-	typeStr   = "isolationforest"
-	stability = component.StabilityLevelAlpha
-)
+const stability = component.StabilityLevelAlpha
 
 func NewFactory() processor.Factory {
-	return processor.NewFactory(
-		component.MustNewType(typeStr),
+	return xprocessor.NewFactory(
+		metadata.Type,
 		createDefaultConfig,
-		processor.WithTraces(createTracesProcessor, stability),
-		processor.WithMetrics(createMetricsProcessor, stability),
-		processor.WithLogs(createLogsProcessor, stability),
+		xprocessor.WithTraces(createTracesProcessor, stability),
+		xprocessor.WithMetrics(createMetricsProcessor, stability),
+		xprocessor.WithLogs(createLogsProcessor, stability),
+		xprocessor.WithDeprecatedTypeAlias(metadata.DeprecatedType),
 	)
 }
 

@@ -13,7 +13,7 @@ status:
   distributions: [contrib, k8s]
   warnings: [Other]
   codeowners:
-    active: [TylerHelmuth, ChrsMark, jinja2]
+    active: [TylerHelmuth, ChrsMark, jinja2, PlateauGao, dashpole]
     emeritus: [dmitryax]
 
 sem_conv_version: 1.45.0
@@ -91,7 +91,9 @@ metrics:
     enabled: true
     description: "Total CPU usage (sum of all cores per second) averaged over the sample window"
     unit: "{cpu}"
-    stability: development
+    stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containercpuusage
     gauge:
       value_type: double
     attributes: []
@@ -103,6 +105,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: container.filesystem.available@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  container.filesystem.available@v1:
+    enabled: false
+    description: "Container filesystem available bytes."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containerfilesystemavailable
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   container.filesystem.capacity:
     enabled: true
     description: "Container filesystem capacity"
@@ -111,6 +130,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: container.filesystem.capacity@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  container.filesystem.capacity@v1:
+    enabled: false
+    description: "Container filesystem capacity."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containerfilesystemcapacity
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   container.filesystem.usage:
     enabled: true
     description: "Container filesystem usage"
@@ -118,6 +154,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: container.filesystem.usage@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  container.filesystem.usage@v1:
+    enabled: false
+    description: "Container filesystem usage."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containerfilesystemusage
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   container.memory.available:
     enabled: true
@@ -137,6 +190,8 @@ metrics:
     description: "Container memory available."
     unit: By
     stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containermemoryavailable
     sum:
       value_type: int
       monotonic: false
@@ -176,6 +231,8 @@ metrics:
     description: "Container memory RSS."
     unit: By
     stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containermemoryrss
     sum:
       value_type: int
       monotonic: false
@@ -199,6 +256,8 @@ metrics:
     description: "Memory usage of the container."
     unit: By
     stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containermemoryusage
     sum:
       value_type: int
       monotonic: false
@@ -222,6 +281,8 @@ metrics:
     description: "Container memory working set."
     unit: By
     stability: beta
+    semantic_convention:
+      ref: system/container-metrics.md#metric-containermemoryworking_set
     sum:
       value_type: int
       monotonic: false
@@ -315,7 +376,9 @@ metrics:
     enabled: true
     description: "Total CPU usage (sum of all cores per second) averaged over the sample window"
     unit: "{cpu}"
-    stability: development
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodecpuusage
     gauge:
       value_type: double
     attributes: []
@@ -327,6 +390,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.node.filesystem.available@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.filesystem.available@v1:
+    enabled: false
+    description: "Node filesystem available bytes."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodefilesystemavailable
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.node.filesystem.capacity:
     enabled: true
     description: "Node filesystem capacity"
@@ -335,11 +415,30 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.node.filesystem.capacity@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.filesystem.capacity@v1:
+    enabled: false
+    description: "Node filesystem capacity."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodefilesystemcapacity
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.node.filesystem.inode.count:
     enabled: false
     description: "Total number of inodes in the node's root filesystem."
     unit: "{inode}"
-    stability: development
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodefilesysteminodecount
     sum:
       value_type: int
       aggregation_temporality: cumulative
@@ -349,7 +448,9 @@ metrics:
     enabled: false
     description: "Number of free inodes in the node's root filesystem."
     unit: "{inode}"
-    stability: development
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodefilesysteminodefree
     sum:
       value_type: int
       aggregation_temporality: cumulative
@@ -363,6 +464,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.node.filesystem.usage@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.filesystem.usage@v1:
+    enabled: false
+    description: "Node filesystem usage."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodefilesystemusage
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.node.memory.available:
     enabled: true
     description: "Node memory available"
@@ -370,6 +488,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: k8s.node.memory.available@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.memory.available@v1:
+    enabled: false
+    description: "Node memory available."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodememoryavailable
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   k8s.node.memory.major_page_faults:
     enabled: true
@@ -395,6 +530,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.node.memory.rss@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.memory.rss@v1:
+    enabled: false
+    description: "Node memory RSS."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodememoryrss
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.node.memory.usage:
     enabled: true
     description: "Node memory usage"
@@ -403,6 +555,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.node.memory.usage@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.memory.usage@v1:
+    enabled: false
+    description: "Memory usage of the Node."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodememoryusage
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.node.memory.working_set:
     enabled: true
     description: "Node memory working_set"
@@ -410,6 +579,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: k8s.node.memory.working_set@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.node.memory.working_set@v1:
+    enabled: false
+    description: "Node memory working set."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8snodememoryworking_set
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   k8s.node.network.errors:
     enabled: true
@@ -528,7 +714,9 @@ metrics:
     enabled: true
     description: "Total CPU usage (sum of all cores per second) averaged over the sample window"
     unit: "{cpu}"
-    stability: development
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodcpuusage
     gauge:
       value_type: double
     attributes: []
@@ -556,6 +744,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.pod.filesystem.available@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.filesystem.available@v1:
+    enabled: false
+    description: "Pod filesystem available bytes."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodfilesystemavailable
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.pod.filesystem.capacity:
     enabled: true
     description: "Pod filesystem capacity"
@@ -563,6 +768,36 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: k8s.pod.filesystem.capacity@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.filesystem.capacity@v1:
+    enabled: false
+    description: "Pod filesystem capacity."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodfilesystemcapacity
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
+  k8s.pod.filesystem.inode.used:
+    enabled: false
+    description: >-
+      Number of inodes used by the pod's ephemeral storage.
+      Derived from the Kubelet Summary API (PodStats.EphemeralStorage.InodesUsed), which sums the inodes
+      used by the pod's container root filesystems, logs and local volumes.
+    unit: "{inode}"
+    stability: development
+    sum:
+      value_type: int
+      aggregation_temporality: cumulative
+      monotonic: false
     attributes: []
   k8s.pod.filesystem.usage:
     enabled: true
@@ -572,6 +807,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.pod.filesystem.usage@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.filesystem.usage@v1:
+    enabled: false
+    description: "Pod filesystem usage."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodfilesystemusage
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.pod.memory.available:
     enabled: true
     description: "Pod memory available"
@@ -579,6 +831,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: k8s.pod.memory.available@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.memory.available@v1:
+    enabled: false
+    description: "Pod memory available."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodmemoryavailable
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   k8s.pod.memory.major_page_faults:
     enabled: true
@@ -614,6 +883,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.pod.memory.rss@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.memory.rss@v1:
+    enabled: false
+    description: "Pod memory RSS."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodmemoryrss
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.pod.memory.usage:
     enabled: true
     description: "Pod memory usage"
@@ -622,6 +908,23 @@ metrics:
     gauge:
       value_type: int
     attributes: []
+    migration:
+      to: k8s.pod.memory.usage@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.memory.usage@v1:
+    enabled: false
+    description: "Memory usage of the Pod."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodmemoryusage
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: []
   k8s.pod.memory.working_set:
     enabled: true
     description: "Pod memory working_set"
@@ -629,6 +932,23 @@ metrics:
     stability: development
     gauge:
       value_type: int
+    attributes: []
+    migration:
+      to: k8s.pod.memory.working_set@v1
+      through_gates:
+        disable_old: receiver.kubelet_stats.DontEmitV0K8sConventions
+        enable_new: receiver.kubelet_stats.EmitV1K8sConventions
+  k8s.pod.memory.working_set@v1:
+    enabled: false
+    description: "Pod memory working set."
+    unit: By
+    stability: beta
+    semantic_convention:
+      ref: system/k8s-metrics.md#metric-k8spodmemoryworking_set
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
     attributes: []
   k8s.pod.memory_limit_utilization:
     enabled: false
@@ -752,7 +1072,7 @@ feature_gates:
     from_version: v0.165.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47988
   - id: receiver.kubeletstats.cpuUsageScrapeBased
-    stage: beta
+    stage: stable
     description: >-
       When enabled, container.cpu.usage, k8s.pod.cpu.usage and k8s.node.cpu.usage
       (and the cpu utilization metrics derived from them) are calculated by the
@@ -760,6 +1080,7 @@ feature_gates:
       consecutive scrapes, instead of being read directly from the kubelet's
       UsageNanoCores value.
     from_version: v0.156.0
+    to_version: v0.170.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49477
 
 tests:

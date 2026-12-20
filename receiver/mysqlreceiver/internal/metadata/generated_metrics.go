@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/filter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 const (
@@ -1550,7 +1550,7 @@ type metricMysqlBufferPoolDataPages struct {
 func (m *metricMysqlBufferPoolDataPages) init() {
 	m.data.SetName("mysql.buffer_pool.data_pages")
 	m.data.SetDescription("The number of data pages in the InnoDB buffer pool.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{page}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -1695,7 +1695,7 @@ type metricMysqlBufferPoolOperations struct {
 func (m *metricMysqlBufferPoolOperations) init() {
 	m.data.SetName("mysql.buffer_pool.operations")
 	m.data.SetDescription("The number of operations on the InnoDB buffer pool.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{operation}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -1786,7 +1786,7 @@ type metricMysqlBufferPoolPageFlushes struct {
 func (m *metricMysqlBufferPoolPageFlushes) init() {
 	m.data.SetName("mysql.buffer_pool.page_flushes")
 	m.data.SetDescription("The number of requests to flush pages from the InnoDB buffer pool.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{request}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -1840,7 +1840,7 @@ type metricMysqlBufferPoolPages struct {
 func (m *metricMysqlBufferPoolPages) init() {
 	m.data.SetName("mysql.buffer_pool.pages")
 	m.data.SetDescription("The number of pages in the InnoDB buffer pool.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{page}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -2119,7 +2119,7 @@ type metricMysqlCommands struct {
 func (m *metricMysqlCommands) init() {
 	m.data.SetName("mysql.commands")
 	m.data.SetDescription("The number of times each type of command has been executed.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{command}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -2210,7 +2210,7 @@ type metricMysqlConnectionCount struct {
 func (m *metricMysqlConnectionCount) init() {
 	m.data.SetName("mysql.connection.count")
 	m.data.SetDescription("The number of connection attempts (successful or not) to the MySQL server.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{connection}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -2264,7 +2264,7 @@ type metricMysqlConnectionErrors struct {
 func (m *metricMysqlConnectionErrors) init() {
 	m.data.SetName("mysql.connection.errors")
 	m.data.SetDescription("Errors that occur during the client connection process.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{error}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -2448,7 +2448,7 @@ type metricMysqlFileOpen struct {
 func (m *metricMysqlFileOpen) init() {
 	m.data.SetName("mysql.file.open")
 	m.data.SetDescription("The number of currently open files.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{file}")
 	m.data.SetEmptyGauge()
 }
 
@@ -2500,7 +2500,7 @@ type metricMysqlHandlers struct {
 func (m *metricMysqlHandlers) init() {
 	m.data.SetName("mysql.handlers")
 	m.data.SetDescription("The number of requests to various MySQL handlers.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{request}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -2593,7 +2593,7 @@ type metricMysqlIndexIoWaitCount struct {
 func (m *metricMysqlIndexIoWaitCount) init() {
 	m.data.SetName("mysql.index.io.wait.count")
 	m.data.SetDescription("The total count of I/O wait events for an index.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{event}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -2940,7 +2940,7 @@ type metricMysqlInnodbOperationPending struct {
 func (m *metricMysqlInnodbOperationPending) init() {
 	m.data.SetName("mysql.innodb.operation.pending")
 	m.data.SetDescription("The number of pending InnoDB data file operations.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{operation}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -3433,7 +3433,7 @@ type metricMysqlJoins struct {
 func (m *metricMysqlJoins) init() {
 	m.data.SetName("mysql.joins")
 	m.data.SetDescription("The number of joins that perform table scans.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{join}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -3526,7 +3526,7 @@ type metricMysqlLocks struct {
 func (m *metricMysqlLocks) init() {
 	m.data.SetName("mysql.locks")
 	m.data.SetDescription("The number of MySQL locks.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{lock}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -3619,7 +3619,7 @@ type metricMysqlLogOperations struct {
 func (m *metricMysqlLogOperations) init() {
 	m.data.SetName("mysql.log_operations")
 	m.data.SetDescription("The number of InnoDB log operations.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{operation}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -3710,7 +3710,7 @@ type metricMysqlMaxUsedConnections struct {
 func (m *metricMysqlMaxUsedConnections) init() {
 	m.data.SetName("mysql.max_used_connections")
 	m.data.SetDescription("Maximum number of connections used simultaneously since the server started.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{connection}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -4050,7 +4050,7 @@ type metricMysqlMysqlxConnections struct {
 func (m *metricMysqlMysqlxConnections) init() {
 	m.data.SetName("mysql.mysqlx_connections")
 	m.data.SetDescription("The number of mysqlx connections.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{connection}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -4143,7 +4143,7 @@ type metricMysqlMysqlxWorkerThreads struct {
 func (m *metricMysqlMysqlxWorkerThreads) init() {
 	m.data.SetName("mysql.mysqlx_worker_threads")
 	m.data.SetDescription("The number of worker threads available.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{thread}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -4236,7 +4236,7 @@ type metricMysqlOpenedResources struct {
 func (m *metricMysqlOpenedResources) init() {
 	m.data.SetName("mysql.opened_resources")
 	m.data.SetDescription("The number of opened resources.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{resource}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -4329,7 +4329,7 @@ type metricMysqlOperations struct {
 func (m *metricMysqlOperations) init() {
 	m.data.SetName("mysql.operations")
 	m.data.SetDescription("The number of InnoDB operations.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{operation}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -4422,7 +4422,7 @@ type metricMysqlPageOperations struct {
 func (m *metricMysqlPageOperations) init() {
 	m.data.SetName("mysql.page_operations")
 	m.data.SetDescription("The number of InnoDB page operations.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{operation}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -4567,7 +4567,7 @@ type metricMysqlPreparedStatements struct {
 func (m *metricMysqlPreparedStatements) init() {
 	m.data.SetName("mysql.prepared_statements")
 	m.data.SetDescription("The number of times each type of prepared statement command has been issued.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{command}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -4658,7 +4658,7 @@ type metricMysqlQueryClientCount struct {
 func (m *metricMysqlQueryClientCount) init() {
 	m.data.SetName("mysql.query.client.count")
 	m.data.SetDescription("The number of statements executed by the server. This includes only statements sent to the server by clients.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{statement}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -4710,7 +4710,7 @@ type metricMysqlQueryCount struct {
 func (m *metricMysqlQueryCount) init() {
 	m.data.SetName("mysql.query.count")
 	m.data.SetDescription("The number of statements executed by the server.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{statement}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -4814,7 +4814,7 @@ type metricMysqlQuerySlowCount struct {
 func (m *metricMysqlQuerySlowCount) init() {
 	m.data.SetName("mysql.query.slow.count")
 	m.data.SetDescription("The number of slow queries.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{statement}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -5209,7 +5209,7 @@ type metricMysqlRowOperations struct {
 func (m *metricMysqlRowOperations) init() {
 	m.data.SetName("mysql.row_operations")
 	m.data.SetDescription("The number of InnoDB row operations.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{operation}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -6083,7 +6083,7 @@ type metricMysqlTableIoWaitCount struct {
 func (m *metricMysqlTableIoWaitCount) init() {
 	m.data.SetName("mysql.table.io.wait.count")
 	m.data.SetDescription("The total count of I/O wait events for a table.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{event}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -6281,7 +6281,7 @@ type metricMysqlTableLockWaitReadCount struct {
 func (m *metricMysqlTableLockWaitReadCount) init() {
 	m.data.SetName("mysql.table.lock_wait.read.count")
 	m.data.SetDescription("The total table lock wait read events.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{event}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -6479,7 +6479,7 @@ type metricMysqlTableLockWaitWriteCount struct {
 func (m *metricMysqlTableLockWaitWriteCount) init() {
 	m.data.SetName("mysql.table.lock_wait.write.count")
 	m.data.SetDescription("The total table lock wait write events.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{event}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -6675,7 +6675,7 @@ type metricMysqlTableOpen struct {
 func (m *metricMysqlTableOpen) init() {
 	m.data.SetName("mysql.table.open")
 	m.data.SetDescription("The number of currently open tables.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{table}")
 	m.data.SetEmptyGauge()
 }
 
@@ -6727,7 +6727,7 @@ type metricMysqlTableRows struct {
 func (m *metricMysqlTableRows) init() {
 	m.data.SetName("mysql.table.rows")
 	m.data.SetDescription("The number of rows for a given table.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{row}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -6922,7 +6922,7 @@ type metricMysqlTableOpenCache struct {
 func (m *metricMysqlTableOpenCache) init() {
 	m.data.SetName("mysql.table_open_cache")
 	m.data.SetDescription("The number of hits, misses or overflows for open tables cache lookups.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{event}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -7013,7 +7013,7 @@ type metricMysqlThreadSlowLaunch struct {
 func (m *metricMysqlThreadSlowLaunch) init() {
 	m.data.SetName("mysql.thread.slow_launch")
 	m.data.SetDescription("The number of threads that have taken more than slow_launch_time seconds to create.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{thread}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -7067,7 +7067,7 @@ type metricMysqlThreads struct {
 func (m *metricMysqlThreads) init() {
 	m.data.SetName("mysql.threads")
 	m.data.SetDescription("The state of MySQL threads.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{thread}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -7160,7 +7160,7 @@ type metricMysqlTmpResources struct {
 func (m *metricMysqlTmpResources) init() {
 	m.data.SetName("mysql.tmp_resources")
 	m.data.SetDescription("The number of created temporary resources.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{resource}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(true)
 	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
@@ -7301,8 +7301,8 @@ type MetricsBuilder struct {
 	metricsCapacity                               int                  // maximum observed number of metrics per resource.
 	metricsBuffer                                 pmetric.Metrics      // accumulates metrics data before emitting.
 	buildInfo                                     component.BuildInfo  // contains version information.
-	resourceAttributeIncludeFilter                map[string]filter.Filter
-	resourceAttributeExcludeFilter                map[string]filter.Filter
+	resourceAttributeIncludeFilter                map[string]strmatch.Matcher
+	resourceAttributeExcludeFilter                map[string]strmatch.Matcher
 	metricMysqlBufferPoolDataPages                metricMysqlBufferPoolDataPages
 	metricMysqlBufferPoolLimit                    metricMysqlBufferPoolLimit
 	metricMysqlBufferPoolOperations               metricMysqlBufferPoolOperations
@@ -7476,56 +7476,56 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		metricMysqlThreads:                            newMetricMysqlThreads(mbc.Metrics.MysqlThreads),
 		metricMysqlTmpResources:                       newMetricMysqlTmpResources(mbc.Metrics.MysqlTmpResources),
 		metricMysqlUptime:                             newMetricMysqlUptime(mbc.Metrics.MysqlUptime),
-		resourceAttributeIncludeFilter:                make(map[string]filter.Filter),
-		resourceAttributeExcludeFilter:                make(map[string]filter.Filter),
+		resourceAttributeIncludeFilter:                make(map[string]strmatch.Matcher),
+		resourceAttributeExcludeFilter:                make(map[string]strmatch.Matcher),
 	}
 	if mbc.ResourceAttributes.DbSystemName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["db.system.name"] = filter.CreateFilter(mbc.ResourceAttributes.DbSystemName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["db.system.name"] = strmatch.New(mbc.ResourceAttributes.DbSystemName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.DbSystemName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["db.system.name"] = filter.CreateFilter(mbc.ResourceAttributes.DbSystemName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["db.system.name"] = strmatch.New(mbc.ResourceAttributes.DbSystemName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.DbSystemVersion.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["db.system.version"] = filter.CreateFilter(mbc.ResourceAttributes.DbSystemVersion.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["db.system.version"] = strmatch.New(mbc.ResourceAttributes.DbSystemVersion.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.DbSystemVersion.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["db.system.version"] = filter.CreateFilter(mbc.ResourceAttributes.DbSystemVersion.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["db.system.version"] = strmatch.New(mbc.ResourceAttributes.DbSystemVersion.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.MysqlInstanceEndpoint.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["mysql.instance.endpoint"] = filter.CreateFilter(mbc.ResourceAttributes.MysqlInstanceEndpoint.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["mysql.instance.endpoint"] = strmatch.New(mbc.ResourceAttributes.MysqlInstanceEndpoint.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.MysqlInstanceEndpoint.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["mysql.instance.endpoint"] = filter.CreateFilter(mbc.ResourceAttributes.MysqlInstanceEndpoint.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["mysql.instance.endpoint"] = strmatch.New(mbc.ResourceAttributes.MysqlInstanceEndpoint.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServerAddress.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["server.address"] = filter.CreateFilter(mbc.ResourceAttributes.ServerAddress.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["server.address"] = strmatch.New(mbc.ResourceAttributes.ServerAddress.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServerAddress.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["server.address"] = filter.CreateFilter(mbc.ResourceAttributes.ServerAddress.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["server.address"] = strmatch.New(mbc.ResourceAttributes.ServerAddress.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServerPort.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["server.port"] = filter.CreateFilter(mbc.ResourceAttributes.ServerPort.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["server.port"] = strmatch.New(mbc.ResourceAttributes.ServerPort.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServerPort.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["server.port"] = filter.CreateFilter(mbc.ResourceAttributes.ServerPort.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["server.port"] = strmatch.New(mbc.ResourceAttributes.ServerPort.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServiceInstanceID.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["service.instance.id"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceInstanceID.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["service.instance.id"] = strmatch.New(mbc.ResourceAttributes.ServiceInstanceID.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServiceInstanceID.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["service.instance.id"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceInstanceID.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["service.instance.id"] = strmatch.New(mbc.ResourceAttributes.ServiceInstanceID.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServiceName.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["service.name"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceName.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["service.name"] = strmatch.New(mbc.ResourceAttributes.ServiceName.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServiceName.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["service.name"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceName.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["service.name"] = strmatch.New(mbc.ResourceAttributes.ServiceName.MetricsExclude)
 	}
 	if mbc.ResourceAttributes.ServiceNamespace.MetricsInclude != nil {
-		mb.resourceAttributeIncludeFilter["service.namespace"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceNamespace.MetricsInclude)
+		mb.resourceAttributeIncludeFilter["service.namespace"] = strmatch.New(mbc.ResourceAttributes.ServiceNamespace.MetricsInclude)
 	}
 	if mbc.ResourceAttributes.ServiceNamespace.MetricsExclude != nil {
-		mb.resourceAttributeExcludeFilter["service.namespace"] = filter.CreateFilter(mbc.ResourceAttributes.ServiceNamespace.MetricsExclude)
+		mb.resourceAttributeExcludeFilter["service.namespace"] = strmatch.New(mbc.ResourceAttributes.ServiceNamespace.MetricsExclude)
 	}
 
 	for _, op := range options {
