@@ -71,12 +71,13 @@ The endpoints produced by this observer carry data that is set by whoever can cr
 Kubernetes resources, and the [receiver creator](../../../receiver/receivercreator/README.md#security-considerations)
 can use that data when creating receivers:
 
-| Endpoint type                      | Data set by resource authors                                                                                        |
-|------------------------------------|---------------------------------------------------------------------------------------------------------------------|
-| `pod`, `port`, `pod.container`     | Pod labels and annotations, container names, images, and declared ports                                             |
-| `k8s.service`                      | Service labels, annotations, name, and namespace                                                                    |
-| `k8s.ingress`                      | Ingress labels and annotations, and the `host` and `path` of each rule, which are used to build the endpoint target |
-| `k8s.node`                         | Node labels and annotations. Node addresses are reported by the kubelet.                                            |
+| Endpoint type                  | Data set by resource authors                                                                                                                                                            |
+|--------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `pod`, `port`, `pod.container` | Pod labels and annotations, container names, images, and declared ports                                                                                                                 |
+| `pod.container` (ephemeral)    | Ephemeral container names and images, set by whoever can patch or update `pods/ephemeralcontainers`, which `kubectl debug` uses. Kubernetes RBAC grants this separately from pod edits. |
+| `k8s.service`                  | Service labels, annotations, name, and namespace                                                                                                                                        |
+| `k8s.ingress`                  | Ingress labels and annotations, and the `host` and `path` of each rule, which are used to build the endpoint target                                                                     |
+| `k8s.node`                     | Node labels and annotations. Node addresses are reported by the kubelet.                                                                                                                |
 
 Steps to consider when configuring this observer:
 
@@ -107,7 +108,7 @@ All fields are optional.
 | auth_type         | string    | `serviceAccount` | How to authenticate to the K8s API server.  This can be one of `none` (for no auth), `serviceAccount` (to use the standard service account token provided to the agent pod), or `kubeConfig` to use credentials from `~/.kube/config`. |
 | node              | string    | <no value>       | The node name to limit the discovery of pod, port, and node endpoints. Providing no value (the default) results in discovering endpoints for all available nodes. |
 | observe_pods      | bool      | `true`           | Whether to report observer pod and port endpoints. If `true` and `node` is specified it will only discover pod and port endpoints whose `spec.nodeName` matches the provided node name. If `true` and `node` isn't specified, it will discover all available pod and port endpoints. Please note that Collector connectivity to pods from other nodes is dependent on your cluster configuration and isn't guaranteed. | 
-| observe_ephemeral_containers | bool | `false` | Whether to also report pod container endpoints for ephemeral containers, such as the ones `kubectl debug` adds. Requires `observe_pods`. As for the other containers, only ephemeral containers that are in a running state are reported. The `container_kind` field of a pod container endpoint is `ephemeral` for them and `app` for the other containers. |
+| observe_ephemeral_containers | bool | `false` | Whether to also report pod container endpoints for ephemeral containers, such as the ones `kubectl debug` adds. Requires `observe_pods`. As for the other containers, only ephemeral containers that are in a running state and whose pod is `Running` are reported. The `container_kind` field of a pod container endpoint is `ephemeral` for them and `app` for the other containers. |
 | observe_nodes     | bool      | `false`          | Whether to report observer k8s.node endpoints. If `true` and `node` is specified it will only discover node endpoints whose `metadata.name` matches the provided node name. If `true` and `node` isn't specified, it will discover all available node endpoints. Please note that Collector connectivity to nodes is dependent on your cluster configuration and isn't guaranteed.| 
 | observe_services  | bool      | `false`          | Whether to report observer k8s.service endpoints.|
 | observe_ingresses | bool      | `false`          | Whether to report observer k8s.ingress endpoints.|
