@@ -1828,7 +1828,9 @@ func TestResumePartitionsAfterRebalance(t *testing.T) {
 		paused := c.client.PauseFetchPartitions(nil)
 		assert.NotEmpty(ct, paused, "expected partition to be paused")
 	}, 5*time.Second, 10*time.Millisecond)
-	metadatatest.AssertEqualKafkaReceiverPartitionPaused(t, tel, pausedPoint(1), metricdatatest.IgnoreTimestamp())
+
+	// The worker sets the flag observed by the gauge after pausing client fetches.
+	requireGaugeSamples(t, tel, "otelcol_kafka_receiver_partition_paused", "after pause", gaugeSample{Partition: 0, Value: 1})
 
 	// Switch to success mode and simulate a cooperative-sticky rebalance:
 	// the partition is lost (revoked) and then reassigned to the same consumer.

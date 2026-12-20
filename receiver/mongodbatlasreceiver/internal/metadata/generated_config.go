@@ -44,7 +44,7 @@ func (ms *MongodbatlasDbCountsMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasDbCountsMetricAttributeKeyObjectType:
 		default:
-			return fmt.Errorf("metric mongodbatlas.db.counts doesn't have an attribute %v, valid attributes: [object_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.db.counts", val, "object_type")
 		}
 	}
 
@@ -92,7 +92,7 @@ func (ms *MongodbatlasDbSizeMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasDbSizeMetricAttributeKeyObjectType:
 		default:
-			return fmt.Errorf("metric mongodbatlas.db.size doesn't have an attribute %v, valid attributes: [object_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.db.size", val, "object_type")
 		}
 	}
 
@@ -140,7 +140,7 @@ func (ms *MongodbatlasDiskPartitionIopsAverageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasDiskPartitionIopsAverageMetricAttributeKeyDiskDirection:
 		default:
-			return fmt.Errorf("metric mongodbatlas.disk.partition.iops.average doesn't have an attribute %v, valid attributes: [disk_direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.disk.partition.iops.average", val, "disk_direction")
 		}
 	}
 
@@ -188,7 +188,7 @@ func (ms *MongodbatlasDiskPartitionIopsMaxMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasDiskPartitionIopsMaxMetricAttributeKeyDiskDirection:
 		default:
-			return fmt.Errorf("metric mongodbatlas.disk.partition.iops.max doesn't have an attribute %v, valid attributes: [disk_direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.disk.partition.iops.max", val, "disk_direction")
 		}
 	}
 
@@ -236,7 +236,7 @@ func (ms *MongodbatlasDiskPartitionLatencyAverageMetricConfig) Validate() error 
 		switch val {
 		case MongodbatlasDiskPartitionLatencyAverageMetricAttributeKeyDiskDirection:
 		default:
-			return fmt.Errorf("metric mongodbatlas.disk.partition.latency.average doesn't have an attribute %v, valid attributes: [disk_direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.disk.partition.latency.average", val, "disk_direction")
 		}
 	}
 
@@ -284,7 +284,7 @@ func (ms *MongodbatlasDiskPartitionLatencyMaxMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasDiskPartitionLatencyMaxMetricAttributeKeyDiskDirection:
 		default:
-			return fmt.Errorf("metric mongodbatlas.disk.partition.latency.max doesn't have an attribute %v, valid attributes: [disk_direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.disk.partition.latency.max", val, "disk_direction")
 		}
 	}
 
@@ -352,7 +352,7 @@ func (ms *MongodbatlasDiskPartitionSpaceAverageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasDiskPartitionSpaceAverageMetricAttributeKeyDiskStatus:
 		default:
-			return fmt.Errorf("metric mongodbatlas.disk.partition.space.average doesn't have an attribute %v, valid attributes: [disk_status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.disk.partition.space.average", val, "disk_status")
 		}
 	}
 
@@ -400,7 +400,7 @@ func (ms *MongodbatlasDiskPartitionSpaceMaxMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasDiskPartitionSpaceMaxMetricAttributeKeyDiskStatus:
 		default:
-			return fmt.Errorf("metric mongodbatlas.disk.partition.space.max doesn't have an attribute %v, valid attributes: [disk_status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.disk.partition.space.max", val, "disk_status")
 		}
 	}
 
@@ -448,7 +448,7 @@ func (ms *MongodbatlasDiskPartitionThroughputMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasDiskPartitionThroughputMetricAttributeKeyDiskDirection:
 		default:
-			return fmt.Errorf("metric mongodbatlas.disk.partition.throughput doesn't have an attribute %v, valid attributes: [disk_direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.disk.partition.throughput", val, "disk_direction")
 		}
 	}
 
@@ -496,7 +496,7 @@ func (ms *MongodbatlasDiskPartitionUsageAverageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasDiskPartitionUsageAverageMetricAttributeKeyDiskStatus:
 		default:
-			return fmt.Errorf("metric mongodbatlas.disk.partition.usage.average doesn't have an attribute %v, valid attributes: [disk_status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.disk.partition.usage.average", val, "disk_status")
 		}
 	}
 
@@ -544,7 +544,7 @@ func (ms *MongodbatlasDiskPartitionUsageMaxMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasDiskPartitionUsageMaxMetricAttributeKeyDiskStatus:
 		default:
-			return fmt.Errorf("metric mongodbatlas.disk.partition.usage.max doesn't have an attribute %v, valid attributes: [disk_status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.disk.partition.usage.max", val, "disk_status")
 		}
 	}
 
@@ -632,7 +632,7 @@ func (ms *MongodbatlasProcessAssertsMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessAssertsMetricAttributeKeyAssertType:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.asserts doesn't have an attribute %v, valid attributes: [assert_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.asserts", val, "assert_type")
 		}
 	}
 
@@ -700,7 +700,7 @@ func (ms *MongodbatlasProcessCacheIoMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessCacheIoMetricAttributeKeyCacheDirection:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cache.io doesn't have an attribute %v, valid attributes: [cache_direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cache.io", val, "cache_direction")
 		}
 	}
 
@@ -748,7 +748,7 @@ func (ms *MongodbatlasProcessCacheRatioMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessCacheRatioMetricAttributeKeyCacheRatioType:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cache.ratio doesn't have an attribute %v, valid attributes: [cache_ratio_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cache.ratio", val, "cache_ratio_type")
 		}
 	}
 
@@ -796,7 +796,7 @@ func (ms *MongodbatlasProcessCacheSizeMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessCacheSizeMetricAttributeKeyCacheStatus:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cache.size doesn't have an attribute %v, valid attributes: [cache_status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cache.size", val, "cache_status")
 		}
 	}
 
@@ -864,7 +864,7 @@ func (ms *MongodbatlasProcessCPUChildrenNormalizedUsageAverageMetricConfig) Vali
 		switch val {
 		case MongodbatlasProcessCPUChildrenNormalizedUsageAverageMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cpu.children.normalized.usage.average doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cpu.children.normalized.usage.average", val, "cpu_state")
 		}
 	}
 
@@ -912,7 +912,7 @@ func (ms *MongodbatlasProcessCPUChildrenNormalizedUsageMaxMetricConfig) Validate
 		switch val {
 		case MongodbatlasProcessCPUChildrenNormalizedUsageMaxMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cpu.children.normalized.usage.max doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cpu.children.normalized.usage.max", val, "cpu_state")
 		}
 	}
 
@@ -960,7 +960,7 @@ func (ms *MongodbatlasProcessCPUChildrenUsageAverageMetricConfig) Validate() err
 		switch val {
 		case MongodbatlasProcessCPUChildrenUsageAverageMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cpu.children.usage.average doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cpu.children.usage.average", val, "cpu_state")
 		}
 	}
 
@@ -1008,7 +1008,7 @@ func (ms *MongodbatlasProcessCPUChildrenUsageMaxMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessCPUChildrenUsageMaxMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cpu.children.usage.max doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cpu.children.usage.max", val, "cpu_state")
 		}
 	}
 
@@ -1056,7 +1056,7 @@ func (ms *MongodbatlasProcessCPUNormalizedUsageAverageMetricConfig) Validate() e
 		switch val {
 		case MongodbatlasProcessCPUNormalizedUsageAverageMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cpu.normalized.usage.average doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cpu.normalized.usage.average", val, "cpu_state")
 		}
 	}
 
@@ -1104,7 +1104,7 @@ func (ms *MongodbatlasProcessCPUNormalizedUsageMaxMetricConfig) Validate() error
 		switch val {
 		case MongodbatlasProcessCPUNormalizedUsageMaxMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cpu.normalized.usage.max doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cpu.normalized.usage.max", val, "cpu_state")
 		}
 	}
 
@@ -1152,7 +1152,7 @@ func (ms *MongodbatlasProcessCPUUsageAverageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessCPUUsageAverageMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cpu.usage.average doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cpu.usage.average", val, "cpu_state")
 		}
 	}
 
@@ -1200,7 +1200,7 @@ func (ms *MongodbatlasProcessCPUUsageMaxMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessCPUUsageMaxMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cpu.usage.max doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cpu.usage.max", val, "cpu_state")
 		}
 	}
 
@@ -1248,7 +1248,7 @@ func (ms *MongodbatlasProcessCursorsMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessCursorsMetricAttributeKeyCursorState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.cursors doesn't have an attribute %v, valid attributes: [cursor_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.cursors", val, "cursor_state")
 		}
 	}
 
@@ -1296,7 +1296,7 @@ func (ms *MongodbatlasProcessDbDocumentRateMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessDbDocumentRateMetricAttributeKeyDocumentStatus:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.db.document.rate doesn't have an attribute %v, valid attributes: [document_status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.db.document.rate", val, "document_status")
 		}
 	}
 
@@ -1345,7 +1345,7 @@ func (ms *MongodbatlasProcessDbOperationsRateMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessDbOperationsRateMetricAttributeKeyOperation, MongodbatlasProcessDbOperationsRateMetricAttributeKeyClusterRole:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.db.operations.rate doesn't have an attribute %v, valid attributes: [operation, cluster_role]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.db.operations.rate", val, "operation, cluster_role")
 		}
 	}
 
@@ -1393,7 +1393,7 @@ func (ms *MongodbatlasProcessDbOperationsTimeMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessDbOperationsTimeMetricAttributeKeyExecutionType:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.db.operations.time doesn't have an attribute %v, valid attributes: [execution_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.db.operations.time", val, "execution_type")
 		}
 	}
 
@@ -1441,7 +1441,7 @@ func (ms *MongodbatlasProcessDbQueryExecutorScannedMetricConfig) Validate() erro
 		switch val {
 		case MongodbatlasProcessDbQueryExecutorScannedMetricAttributeKeyScannedType:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.db.query_executor.scanned doesn't have an attribute %v, valid attributes: [scanned_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.db.query_executor.scanned", val, "scanned_type")
 		}
 	}
 
@@ -1489,7 +1489,7 @@ func (ms *MongodbatlasProcessDbQueryTargetingScannedPerReturnedMetricConfig) Val
 		switch val {
 		case MongodbatlasProcessDbQueryTargetingScannedPerReturnedMetricAttributeKeyScannedType:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.db.query_targeting.scanned_per_returned doesn't have an attribute %v, valid attributes: [scanned_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.db.query_targeting.scanned_per_returned", val, "scanned_type")
 		}
 	}
 
@@ -1537,7 +1537,7 @@ func (ms *MongodbatlasProcessDbStorageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessDbStorageMetricAttributeKeyStorageStatus:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.db.storage doesn't have an attribute %v, valid attributes: [storage_status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.db.storage", val, "storage_status")
 		}
 	}
 
@@ -1585,7 +1585,7 @@ func (ms *MongodbatlasProcessGlobalLockMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessGlobalLockMetricAttributeKeyGlobalLockState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.global_lock doesn't have an attribute %v, valid attributes: [global_lock_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.global_lock", val, "global_lock_state")
 		}
 	}
 
@@ -1653,7 +1653,7 @@ func (ms *MongodbatlasProcessIndexCountersMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessIndexCountersMetricAttributeKeyBtreeCounterType:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.index.counters doesn't have an attribute %v, valid attributes: [btree_counter_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.index.counters", val, "btree_counter_type")
 		}
 	}
 
@@ -1761,7 +1761,7 @@ func (ms *MongodbatlasProcessMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessMemoryUsageMetricAttributeKeyMemoryState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.memory.usage doesn't have an attribute %v, valid attributes: [memory_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.memory.usage", val, "memory_state")
 		}
 	}
 
@@ -1809,7 +1809,7 @@ func (ms *MongodbatlasProcessNetworkIoMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessNetworkIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.network.io doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.network.io", val, "direction")
 		}
 	}
 
@@ -1897,7 +1897,7 @@ func (ms *MongodbatlasProcessOplogTimeMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessOplogTimeMetricAttributeKeyOplogType:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.oplog.time doesn't have an attribute %v, valid attributes: [oplog_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.oplog.time", val, "oplog_type")
 		}
 	}
 
@@ -1945,7 +1945,7 @@ func (ms *MongodbatlasProcessPageFaultsMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessPageFaultsMetricAttributeKeyMemoryIssueType:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.page_faults doesn't have an attribute %v, valid attributes: [memory_issue_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.page_faults", val, "memory_issue_type")
 		}
 	}
 
@@ -2013,7 +2013,7 @@ func (ms *MongodbatlasProcessTicketsMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasProcessTicketsMetricAttributeKeyTicketType:
 		default:
-			return fmt.Errorf("metric mongodbatlas.process.tickets doesn't have an attribute %v, valid attributes: [ticket_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.process.tickets", val, "ticket_type")
 		}
 	}
 
@@ -2061,7 +2061,7 @@ func (ms *MongodbatlasSystemCPUNormalizedUsageAverageMetricConfig) Validate() er
 		switch val {
 		case MongodbatlasSystemCPUNormalizedUsageAverageMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.cpu.normalized.usage.average doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.cpu.normalized.usage.average", val, "cpu_state")
 		}
 	}
 
@@ -2109,7 +2109,7 @@ func (ms *MongodbatlasSystemCPUNormalizedUsageMaxMetricConfig) Validate() error 
 		switch val {
 		case MongodbatlasSystemCPUNormalizedUsageMaxMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.cpu.normalized.usage.max doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.cpu.normalized.usage.max", val, "cpu_state")
 		}
 	}
 
@@ -2157,7 +2157,7 @@ func (ms *MongodbatlasSystemCPUUsageAverageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemCPUUsageAverageMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.cpu.usage.average doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.cpu.usage.average", val, "cpu_state")
 		}
 	}
 
@@ -2205,7 +2205,7 @@ func (ms *MongodbatlasSystemCPUUsageMaxMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemCPUUsageMaxMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.cpu.usage.max doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.cpu.usage.max", val, "cpu_state")
 		}
 	}
 
@@ -2253,7 +2253,7 @@ func (ms *MongodbatlasSystemFtsCPUNormalizedUsageMetricConfig) Validate() error 
 		switch val {
 		case MongodbatlasSystemFtsCPUNormalizedUsageMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.fts.cpu.normalized.usage doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.fts.cpu.normalized.usage", val, "cpu_state")
 		}
 	}
 
@@ -2301,7 +2301,7 @@ func (ms *MongodbatlasSystemFtsCPUUsageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemFtsCPUUsageMetricAttributeKeyCPUState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.fts.cpu.usage doesn't have an attribute %v, valid attributes: [cpu_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.fts.cpu.usage", val, "cpu_state")
 		}
 	}
 
@@ -2369,7 +2369,7 @@ func (ms *MongodbatlasSystemFtsMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemFtsMemoryUsageMetricAttributeKeyMemoryState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.fts.memory.usage doesn't have an attribute %v, valid attributes: [memory_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.fts.memory.usage", val, "memory_state")
 		}
 	}
 
@@ -2417,7 +2417,7 @@ func (ms *MongodbatlasSystemMemoryUsageAverageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemMemoryUsageAverageMetricAttributeKeyMemoryStatus:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.memory.usage.average doesn't have an attribute %v, valid attributes: [memory_status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.memory.usage.average", val, "memory_status")
 		}
 	}
 
@@ -2465,7 +2465,7 @@ func (ms *MongodbatlasSystemMemoryUsageMaxMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemMemoryUsageMaxMetricAttributeKeyMemoryStatus:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.memory.usage.max doesn't have an attribute %v, valid attributes: [memory_status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.memory.usage.max", val, "memory_status")
 		}
 	}
 
@@ -2513,7 +2513,7 @@ func (ms *MongodbatlasSystemNetworkIoAverageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemNetworkIoAverageMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.network.io.average doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.network.io.average", val, "direction")
 		}
 	}
 
@@ -2561,7 +2561,7 @@ func (ms *MongodbatlasSystemNetworkIoMaxMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemNetworkIoMaxMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.network.io.max doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.network.io.max", val, "direction")
 		}
 	}
 
@@ -2609,7 +2609,7 @@ func (ms *MongodbatlasSystemPagingIoAverageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemPagingIoAverageMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.paging.io.average doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.paging.io.average", val, "direction")
 		}
 	}
 
@@ -2657,7 +2657,7 @@ func (ms *MongodbatlasSystemPagingIoMaxMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemPagingIoMaxMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.paging.io.max doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.paging.io.max", val, "direction")
 		}
 	}
 
@@ -2705,7 +2705,7 @@ func (ms *MongodbatlasSystemPagingUsageAverageMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemPagingUsageAverageMetricAttributeKeyMemoryState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.paging.usage.average doesn't have an attribute %v, valid attributes: [memory_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.paging.usage.average", val, "memory_state")
 		}
 	}
 
@@ -2753,7 +2753,7 @@ func (ms *MongodbatlasSystemPagingUsageMaxMetricConfig) Validate() error {
 		switch val {
 		case MongodbatlasSystemPagingUsageMaxMetricAttributeKeyMemoryState:
 		default:
-			return fmt.Errorf("metric mongodbatlas.system.paging.usage.max doesn't have an attribute %v, valid attributes: [memory_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodbatlas.system.paging.usage.max", val, "memory_state")
 		}
 	}
 
