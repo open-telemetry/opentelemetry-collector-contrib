@@ -17,20 +17,20 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 
-	rdpmetadata "github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/metadata"
-	ocimetadata "github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/oraclecloud/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/oraclecloud/internal/metadata"
 )
 
 const testSchemaURL = "https://opentelemetry.io/schemas/1.45.0"
 
+// fakeDetector stands in for the upstream SDK detector, whose metadata endpoint is
+// not injectable.
 type fakeDetector struct {
-	schemaURL string
-	attrs     []attribute.KeyValue
-	err       error
+	attrs []attribute.KeyValue
+	err   error
 }
 
 func (f fakeDetector) Detect(context.Context) (*sdkresource.Resource, error) {
-	return sdkresource.NewWithAttributes(f.schemaURL, f.attrs...), f.err
+	return sdkresource.NewWithAttributes(testSchemaURL, f.attrs...), f.err
 }
 
 func withFakeDetector(t *testing.T, f fakeDetector) {
@@ -70,9 +70,19 @@ func fullWant() map[string]any {
 }
 
 func computeAttributes() []attribute.KeyValue {
-	attrs := fullAttributes()
-	attrs[1] = attribute.String("cloud.platform", "oracle_cloud_compute")
-	return append(attrs[:7], attrs[8])
+	full := fullAttributes()
+	attrs := make([]attribute.KeyValue, 0, len(full)-1)
+	for _, kv := range full {
+		switch kv.Key {
+		case attribute.Key("cloud.platform"):
+			attrs = append(attrs, attribute.String("cloud.platform", "oracle_cloud_compute"))
+		case attribute.Key("k8s.cluster.name"):
+			continue
+		default:
+			attrs = append(attrs, kv)
+		}
+	}
+	return attrs
 }
 
 func computeWant() map[string]any {
@@ -83,9 +93,7 @@ func computeWant() map[string]any {
 }
 
 func TestNewDetector(t *testing.T) {
-	withFakeDetector(t, fakeDetector{})
-
-	d, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), CreateDefaultConfig(), false)
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), false)
 	require.NoError(t, err)
 	assert.NotNil(t, d)
 }
@@ -110,9 +118,9 @@ func TestDetect_OK(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			withFakeDetector(t, fakeDetector{schemaURL: testSchemaURL, attrs: tt.attrs})
+			withFakeDetector(t, fakeDetector{attrs: tt.attrs})
 
-			d, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), CreateDefaultConfig(), false)
+			d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), false)
 			require.NoError(t, err)
 
 			res, schemaURL, err := d.Detect(t.Context())
@@ -124,11 +132,11 @@ func TestDetect_OK(t *testing.T) {
 }
 
 func TestDetect_DisabledAttributeRemoved(t *testing.T) {
-	withFakeDetector(t, fakeDetector{schemaURL: testSchemaURL, attrs: fullAttributes()})
+	withFakeDetector(t, fakeDetector{attrs: fullAttributes()})
 
 	cfg := CreateDefaultConfig()
 	cfg.ResourceAttributes.K8sClusterName.Enabled = false
-	d, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), cfg, false)
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
 	require.NoError(t, err)
 
 	res, schemaURL, err := d.Detect(t.Context())
@@ -202,12 +210,12 @@ func TestDetect_CloudResourceID(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			withFakeDetector(t, fakeDetector{schemaURL: testSchemaURL, attrs: tt.attrs})
+			withFakeDetector(t, fakeDetector{attrs: tt.attrs})
 
 			cfg := CreateDefaultConfig()
 			cfg.ResourceAttributes.CloudResourceID.Enabled = tt.resourceIDEnabled
 			cfg.ResourceAttributes.HostID.Enabled = tt.hostIDEnabled
-			d, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), cfg, false)
+			d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
 			require.NoError(t, err)
 
 			res, _, err := d.Detect(t.Context())
@@ -228,9 +236,9 @@ func TestDetect_EmptyResult(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			withFakeDetector(t, fakeDetector{schemaURL: testSchemaURL})
+			withFakeDetector(t, fakeDetector{})
 
-			d, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), CreateDefaultConfig(), tt.failOnMissingMetadata)
+			d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), tt.failOnMissingMetadata)
 			require.NoError(t, err)
 
 			res, schemaURL, err := d.Detect(t.Context())
@@ -246,11 +254,11 @@ func TestDetect_EmptyResult(t *testing.T) {
 }
 
 func TestDetect_AllAttributesDisabledFailOnMissingMetadata(t *testing.T) {
-	withFakeDetector(t, fakeDetector{schemaURL: testSchemaURL, attrs: fullAttributes()})
+	withFakeDetector(t, fakeDetector{attrs: fullAttributes()})
 
 	cfg := CreateDefaultConfig()
-	cfg.ResourceAttributes = ocimetadata.ResourceAttributesConfig{}
-	d, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), cfg, true)
+	cfg.ResourceAttributes = metadata.ResourceAttributesConfig{}
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, true)
 	require.NoError(t, err)
 
 	res, _, err := d.Detect(t.Context())
@@ -271,9 +279,9 @@ func TestDetect_Error(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			withFakeDetector(t, fakeDetector{schemaURL: testSchemaURL, err: errBoom})
+			withFakeDetector(t, fakeDetector{err: errBoom})
 
-			d, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), CreateDefaultConfig(), tt.failOnMissingMetadata)
+			d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), CreateDefaultConfig(), tt.failOnMissingMetadata)
 			require.NoError(t, err)
 
 			res, schemaURL, err := d.Detect(t.Context())
@@ -290,7 +298,6 @@ func TestDetect_Error(t *testing.T) {
 
 func TestDetect_PartialResult(t *testing.T) {
 	withFakeDetector(t, fakeDetector{
-		schemaURL: testSchemaURL,
 		attrs: []attribute.KeyValue{
 			attribute.String("cloud.provider", "oracle_cloud"),
 			attribute.String("cloud.platform", "oracle_cloud_compute"),
@@ -301,7 +308,7 @@ func TestDetect_PartialResult(t *testing.T) {
 
 	cfg := CreateDefaultConfig()
 	cfg.ResourceAttributes.CloudResourceID.Enabled = true
-	d, err := NewDetector(processortest.NewNopSettings(rdpmetadata.Type), cfg, true)
+	d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, true)
 	require.NoError(t, err)
 
 	res, schemaURL, err := d.Detect(t.Context())

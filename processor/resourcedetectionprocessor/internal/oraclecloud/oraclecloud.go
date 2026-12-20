@@ -52,6 +52,11 @@ func NewDetector(p processor.Settings, dcfg internal.DetectorConfig, failOnMissi
 
 // Detect detects Oracle Cloud metadata and returns a resource with the available attributes.
 func (d *Detector) Detect(ctx context.Context) (pcommon.Resource, string, error) {
+	// Detection runs unfiltered so that an empty result answers "is this process on Oracle
+	// Cloud?" and host.id remains available for cloud.resource_id fan-out before disabled
+	// attributes are removed. A partial result still came from a reachable metadata service,
+	// so the bridge keeps what it did return; fail_on_missing_metadata covers an unusable
+	// metadata service, not individual fields absent from its response.
 	res, schemaURL, err := sdkbridge.Detect(ctx, d.detector)
 	if err != nil {
 		d.logger.Debug("Oracle Cloud metadata unavailable", zap.Error(err))
