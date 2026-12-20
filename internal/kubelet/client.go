@@ -9,10 +9,12 @@ import (
 	"crypto/x509"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -49,7 +51,8 @@ var _ ContextClient = (*clientImpl)(nil)
 type ClientProviderOption func(*clientProviderOptions)
 
 type clientProviderOptions struct {
-	telemetry *component.TelemetrySettings
+	telemetry     *component.TelemetrySettings
+	dialerTimeout time.Duration
 }
 
 // WithTelemetrySettings instruments the HTTP transport of the built clients
@@ -59,6 +62,15 @@ type clientProviderOptions struct {
 func WithTelemetrySettings(set component.TelemetrySettings) ClientProviderOption {
 	return func(o *clientProviderOptions) {
 		o.telemetry = &set
+	}
+}
+
+// WithDialerTimeout sets the TCP dial timeout used by the kubelet HTTP
+// transport. When timeout is 0, the cloned http.DefaultTransport dialer is
+// left unchanged (30s).
+func WithDialerTimeout(timeout time.Duration) ClientProviderOption {
+	return func(o *clientProviderOptions) {
+		o.dialerTimeout = timeout
 	}
 }
 
@@ -176,6 +188,7 @@ type readOnlyClientProvider struct {
 
 func (p *readOnlyClientProvider) BuildClient() (Client, error) {
 	tr := defaultTransport()
+	applyDialerTimeout(tr, p.opts.dialerTimeout)
 	endpoint, err := buildEndpoint(p.endpoint, false, p.logger)
 	if err != nil {
 		return nil, err
@@ -196,25 +209,15 @@ type tlsClientProvider struct {
 }
 
 func (p *tlsClientProvider) BuildClient() (Client, error) {
-	rootCAs, err := systemCertPoolPlusPath(p.cfg.CAFile)
+	tlsCfg, err := loadKubeletTLSConfig(p.cfg, "", true)
 	if err != nil {
 		return nil, err
 	}
-	clientCert, err := tls.LoadX509KeyPair(p.cfg.CertFile, p.cfg.KeyFile)
+	client, err := defaultTLSClientFromConfig(p.endpoint, tlsCfg, nil, p.logger)
 	if err != nil {
 		return nil, err
 	}
-	client, err := defaultTLSClient(
-		p.endpoint,
-		p.cfg.InsecureSkipVerify,
-		rootCAs,
-		[]tls.Certificate{clientCert},
-		nil,
-		p.logger,
-	)
-	if err != nil {
-		return nil, err
-	}
+	applyDialerTimeout(client.httpClient.Transport.(*http.Transport), p.opts.dialerTimeout)
 	client.httpClient.Transport = p.opts.instrument(client.httpClient.Transport)
 	return client, nil
 }
@@ -229,11 +232,7 @@ type saClientProvider struct {
 }
 
 func (p *saClientProvider) BuildClient() (Client, error) {
-	caCertPath := p.caCertPath
-	if p.cfg.CAFile != "" {
-		caCertPath = p.cfg.CAFile
-	}
-	rootCAs, err := systemCertPoolPlusPath(caCertPath)
+	tlsCfg, err := loadKubeletTLSConfig(p.cfg, p.caCertPath, false)
 	if err != nil {
 		return nil, err
 	}
@@ -242,10 +241,8 @@ func (p *saClientProvider) BuildClient() (Client, error) {
 		return nil, fmt.Errorf("unable to read token file %s: %w", p.tokenPath, err)
 	}
 	tr := defaultTransport()
-	tr.TLSClientConfig = &tls.Config{
-		RootCAs:            rootCAs,
-		InsecureSkipVerify: p.cfg.InsecureSkipVerify,
-	}
+	applyDialerTimeout(tr, p.opts.dialerTimeout)
+	tr.TLSClientConfig = tlsCfg
 	endpoint, err := buildEndpoint(p.endpoint, true, p.logger)
 	if err != nil {
 		return nil, err
@@ -273,12 +270,21 @@ func defaultTLSClient(
 	tok []byte,
 	logger *zap.Logger,
 ) (*clientImpl, error) {
-	tr := defaultTransport()
-	tr.TLSClientConfig = &tls.Config{
+	return defaultTLSClientFromConfig(endpoint, &tls.Config{
 		RootCAs:            rootCAs,
 		Certificates:       certificates,
 		InsecureSkipVerify: insecureSkipVerify,
-	}
+	}, tok, logger)
+}
+
+func defaultTLSClientFromConfig(
+	endpoint string,
+	tlsCfg *tls.Config,
+	tok []byte,
+	logger *zap.Logger,
+) (*clientImpl, error) {
+	tr := defaultTransport()
+	tr.TLSClientConfig = tlsCfg
 	endpoint, err := buildEndpoint(endpoint, true, logger)
 	if err != nil {
 		return nil, err
@@ -324,6 +330,13 @@ func buildEndpoint(endpoint string, useSecurePort bool, logger *zap.Logger) (str
 
 func defaultTransport() *http.Transport {
 	return http.DefaultTransport.(*http.Transport).Clone()
+}
+
+func applyDialerTimeout(tr *http.Transport, timeout time.Duration) {
+	if timeout <= 0 {
+		return
+	}
+	tr.DialContext = (&net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}).DialContext
 }
 
 // clientImpl

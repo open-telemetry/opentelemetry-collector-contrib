@@ -4,35 +4,48 @@
 package kubelet // import "github.com/open-telemetry/opentelemetry-collector-contrib/internal/kubelet"
 
 import (
-	"crypto/x509"
+	"context"
+	"crypto/tls"
 	"errors"
-	"fmt"
-	"os"
 	"runtime"
+
+	"go.opentelemetry.io/collector/config/configtls"
 )
 
-func systemCertPoolPlusPath(certPath string) (*x509.CertPool, error) {
-	var sysCerts *x509.CertPool
-	var err error
-	if runtime.GOOS == "windows" {
-		sysCerts, err = x509.NewCertPool(), nil
-	} else {
-		sysCerts, err = x509.SystemCertPool()
+func loadKubeletTLSConfig(cfg *ClientConfig, fallbackCAFile string, requireClientCert bool) (*tls.Config, error) {
+	tlsCfg := cfg.Config
+	if tlsCfg.CAFile == "" && len(tlsCfg.CAPem) == 0 {
+		if fallbackCAFile == "" {
+			return nil, errors.New("kubelet TLS requires a CA certificate (ca_file or ca_pem)")
+		}
+		tlsCfg.CAFile = fallbackCAFile
 	}
-	if err != nil {
-		return nil, fmt.Errorf("could not load system x509 cert pool: %w", err)
+	if requireClientCert {
+		hasCert := tlsCfg.CertFile != "" || len(tlsCfg.CertPem) != 0
+		hasKey := tlsCfg.KeyFile != "" || len(tlsCfg.KeyPem) != 0
+		if !hasCert && !hasKey {
+			return nil, errors.New("kubelet TLS auth requires a client certificate and key (cert_file/cert_pem and key_file/key_pem)")
+		}
 	}
-	return certPoolPlusPath(sysCerts, certPath)
-}
+	if runtime.GOOS != "windows" {
+		tlsCfg.IncludeSystemCACertsPool = true
+	}
 
-func certPoolPlusPath(certPool *x509.CertPool, certPath string) (*x509.CertPool, error) {
-	certBytes, err := os.ReadFile(certPath)
+	loaded, err := configtls.ClientConfig{
+		Config:             tlsCfg,
+		InsecureSkipVerify: cfg.InsecureSkipVerify,
+	}.LoadTLSConfig(context.Background())
 	if err != nil {
-		return nil, fmt.Errorf("cert path %s could not be read: %w", certPath, err)
+		return nil, err
 	}
-	ok := certPool.AppendCertsFromPEM(certBytes)
-	if !ok {
-		return nil, errors.New("AppendCertsFromPEM failed")
+
+	// Preserve previous kubelet defaults: crypto/tls curve and min-version
+	// defaults rather than LoadTLSConfig's explicit lists / TLS 1.2 floor.
+	if len(cfg.CurvePreferences) == 0 {
+		loaded.CurvePreferences = nil
 	}
-	return certPool, nil
+	if cfg.MinVersion == "" {
+		loaded.MinVersion = 0
+	}
+	return loaded, nil
 }

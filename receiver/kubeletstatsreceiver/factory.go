@@ -79,7 +79,13 @@ func createMetricsReceiver(
 }
 
 func restClient(set component.TelemetrySettings, cfg *Config) (kubelet.RestClient, error) {
-	clientProvider, err := kube.NewClientProvider(cfg.TCPAddrConfig.Endpoint, &cfg.ClientConfig, set.Logger, kube.WithTelemetrySettings(set))
+	clientProvider, err := kube.NewClientProvider(
+		cfg.TCPAddrConfig.Endpoint,
+		&cfg.ClientConfig,
+		set.Logger,
+		kube.WithTelemetrySettings(set),
+		kube.WithDialerTimeout(cfg.TCPAddrConfig.DialerConfig.Timeout),
+	)
 	if err != nil {
 		return nil, err
 	}
