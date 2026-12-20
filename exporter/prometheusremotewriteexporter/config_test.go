@@ -83,11 +83,11 @@ func TestLoadConfig(t *testing.T) {
 					QueueSize:    2000,
 					NumConsumers: 10,
 				},
-				AddMetricSuffixes: false,
-				Namespace:         "test-space",
-				ExternalLabels:    map[string]string{"key1": "value1", "key2": "value2"},
-				ClientConfig:      confighttp.ClientConfig{},
-				HTTP:              clientConfigWithHeaders,
+				TranslationStrategy: underscoreEscapingWithSuffixes,
+				Namespace:           "test-space",
+				ExternalLabels:      map[string]string{"key1": "value1", "key2": "value2"},
+				ClientConfig:        confighttp.ClientConfig{},
+				HTTP:                clientConfigWithHeaders,
 				//nolint:staticcheck // test deprecated field
 				ResourceToTelemetrySettings: resourcetotelemetry.Config{Enabled: true},
 				TargetInfo: TargetInfo{
@@ -116,7 +116,6 @@ func TestLoadConfig(t *testing.T) {
 					NumConsumers: 5,
 				},
 				ExternalLabels:      map[string]string{},
-				AddMetricSuffixes:   true,
 				TranslationStrategy: "NoTranslation",
 				ClientConfig:        confighttp.ClientConfig{},
 				HTTP: func() confighttp.ClientConfig {
@@ -199,7 +198,7 @@ func TestLoadConfig(t *testing.T) {
 				},
 				IncludeMetadataKeys: []string{"target-id", "x-org-id"},
 				ExternalLabels:      map[string]string{},
-				AddMetricSuffixes:   true,
+				TranslationStrategy: underscoreEscapingWithSuffixes,
 				ClientConfig:        confighttp.ClientConfig{},
 				HTTP: func() confighttp.ClientConfig {
 					cc := confighttp.NewDefaultClientConfig()
@@ -494,4 +493,18 @@ func TestResourceConstantLabelsValidation(t *testing.T) {
 
 	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{}
 	require.NoError(t, cfg.Validate())
+}
+
+func TestUnmarshal_AddMetricSuffixesRejected(t *testing.T) {
+	t.Parallel()
+
+	cfg := createDefaultConfig().(*Config)
+	cm := confmap.NewFromStringMap(map[string]any{
+		"http": map[string]any{
+			"endpoint": "http://localhost:8888",
+		},
+		"add_metric_suffixes": false,
+	})
+	err := cm.Unmarshal(cfg)
+	require.ErrorContains(t, err, "add_metric_suffixes")
 }
