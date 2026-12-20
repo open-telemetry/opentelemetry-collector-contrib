@@ -304,7 +304,7 @@ func (ms *RedisClusterStateMetricConfig) Validate() error {
 		switch val {
 		case RedisClusterStateMetricAttributeKeyClusterState:
 		default:
-			return fmt.Errorf("metric redis.cluster.state doesn't have an attribute %v, valid attributes: [cluster_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.cluster.state", val, "cluster_state")
 		}
 	}
 
@@ -412,7 +412,7 @@ func (ms *RedisCmdCallsMetricConfig) Validate() error {
 		switch val {
 		case RedisCmdCallsMetricAttributeKeyCmd:
 		default:
-			return fmt.Errorf("metric redis.cmd.calls doesn't have an attribute %v, valid attributes: [cmd]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.cmd.calls", val, "cmd")
 		}
 	}
 
@@ -461,7 +461,7 @@ func (ms *RedisCmdLatencyMetricConfig) Validate() error {
 		switch val {
 		case RedisCmdLatencyMetricAttributeKeyCmd, RedisCmdLatencyMetricAttributeKeyPercentile:
 		default:
-			return fmt.Errorf("metric redis.cmd.latency doesn't have an attribute %v, valid attributes: [cmd, percentile]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.cmd.latency", val, "cmd, percentile")
 		}
 	}
 
@@ -509,7 +509,7 @@ func (ms *RedisCmdUsecMetricConfig) Validate() error {
 		switch val {
 		case RedisCmdUsecMetricAttributeKeyCmd:
 		default:
-			return fmt.Errorf("metric redis.cmd.usec doesn't have an attribute %v, valid attributes: [cmd]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.cmd.usec", val, "cmd")
 		}
 	}
 
@@ -637,7 +637,7 @@ func (ms *RedisCPUTimeMetricConfig) Validate() error {
 		switch val {
 		case RedisCPUTimeMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric redis.cpu.time doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.cpu.time", val, "state")
 		}
 	}
 
@@ -685,7 +685,7 @@ func (ms *RedisDbAvgTTLMetricConfig) Validate() error {
 		switch val {
 		case RedisDbAvgTTLMetricAttributeKeyDb:
 		default:
-			return fmt.Errorf("metric redis.db.avg_ttl doesn't have an attribute %v, valid attributes: [db]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.db.avg_ttl", val, "db")
 		}
 	}
 
@@ -733,7 +733,7 @@ func (ms *RedisDbExpiresMetricConfig) Validate() error {
 		switch val {
 		case RedisDbExpiresMetricAttributeKeyDb:
 		default:
-			return fmt.Errorf("metric redis.db.expires doesn't have an attribute %v, valid attributes: [db]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.db.expires", val, "db")
 		}
 	}
 
@@ -781,7 +781,7 @@ func (ms *RedisDbKeysMetricConfig) Validate() error {
 		switch val {
 		case RedisDbKeysMetricAttributeKeyDb:
 		default:
-			return fmt.Errorf("metric redis.db.keys doesn't have an attribute %v, valid attributes: [db]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.db.keys", val, "db")
 		}
 	}
 
@@ -1089,7 +1089,7 @@ func (ms *RedisModeMetricConfig) Validate() error {
 		switch val {
 		case RedisModeMetricAttributeKeyMode:
 		default:
-			return fmt.Errorf("metric redis.mode doesn't have an attribute %v, valid attributes: [mode]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.mode", val, "mode")
 		}
 	}
 
@@ -1177,7 +1177,7 @@ func (ms *RedisPubsubChannelStatusMetricConfig) Validate() error {
 		switch val {
 		case RedisPubsubChannelStatusMetricAttributeKeyRedisPubsubChannelState:
 		default:
-			return fmt.Errorf("metric redis.pubsub.channel.status doesn't have an attribute %v, valid attributes: [redis.pubsub.channel.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.pubsub.channel.status", val, "redis.pubsub.channel.state")
 		}
 	}
 
@@ -1245,7 +1245,7 @@ func (ms *RedisPubsubPatternStatusMetricConfig) Validate() error {
 		switch val {
 		case RedisPubsubPatternStatusMetricAttributeKeyRedisPubsubPatternState:
 		default:
-			return fmt.Errorf("metric redis.pubsub.pattern.status doesn't have an attribute %v, valid attributes: [redis.pubsub.pattern.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.pubsub.pattern.status", val, "redis.pubsub.pattern.state")
 		}
 	}
 
@@ -1373,7 +1373,7 @@ func (ms *RedisRoleMetricConfig) Validate() error {
 		switch val {
 		case RedisRoleMetricAttributeKeyRole:
 		default:
-			return fmt.Errorf("metric redis.role doesn't have an attribute %v, valid attributes: [role]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "redis.role", val, "role")
 		}
 	}
 

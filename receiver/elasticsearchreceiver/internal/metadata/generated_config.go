@@ -44,7 +44,7 @@ func (ms *ElasticsearchBreakerMemoryEstimatedMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchBreakerMemoryEstimatedMetricAttributeKeyCircuitBreakerName:
 		default:
-			return fmt.Errorf("metric elasticsearch.breaker.memory.estimated doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.breaker.memory.estimated", val, "name")
 		}
 	}
 
@@ -92,7 +92,7 @@ func (ms *ElasticsearchBreakerMemoryLimitMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchBreakerMemoryLimitMetricAttributeKeyCircuitBreakerName:
 		default:
-			return fmt.Errorf("metric elasticsearch.breaker.memory.limit doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.breaker.memory.limit", val, "name")
 		}
 	}
 
@@ -140,7 +140,7 @@ func (ms *ElasticsearchBreakerTrippedMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchBreakerTrippedMetricAttributeKeyCircuitBreakerName:
 		default:
-			return fmt.Errorf("metric elasticsearch.breaker.tripped doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.breaker.tripped", val, "name")
 		}
 	}
 
@@ -208,7 +208,7 @@ func (ms *ElasticsearchClusterHealthMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchClusterHealthMetricAttributeKeyHealthStatus:
 		default:
-			return fmt.Errorf("metric elasticsearch.cluster.health doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.cluster.health", val, "status")
 		}
 	}
 
@@ -276,7 +276,7 @@ func (ms *ElasticsearchClusterIndicesCacheEvictionsMetricConfig) Validate() erro
 		switch val {
 		case ElasticsearchClusterIndicesCacheEvictionsMetricAttributeKeyCacheName:
 		default:
-			return fmt.Errorf("metric elasticsearch.cluster.indices.cache.evictions doesn't have an attribute %v, valid attributes: [cache_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.cluster.indices.cache.evictions", val, "cache_name")
 		}
 	}
 
@@ -364,7 +364,7 @@ func (ms *ElasticsearchClusterPublishedStatesDifferencesMetricConfig) Validate()
 		switch val {
 		case ElasticsearchClusterPublishedStatesDifferencesMetricAttributeKeyClusterPublishedDifferenceState:
 		default:
-			return fmt.Errorf("metric elasticsearch.cluster.published_states.differences doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.cluster.published_states.differences", val, "state")
 		}
 	}
 
@@ -432,7 +432,7 @@ func (ms *ElasticsearchClusterShardsMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchClusterShardsMetricAttributeKeyShardState:
 		default:
-			return fmt.Errorf("metric elasticsearch.cluster.shards doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.cluster.shards", val, "state")
 		}
 	}
 
@@ -480,7 +480,7 @@ func (ms *ElasticsearchClusterStateQueueMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchClusterStateQueueMetricAttributeKeyClusterStateQueueState:
 		default:
-			return fmt.Errorf("metric elasticsearch.cluster.state_queue doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.cluster.state_queue", val, "state")
 		}
 	}
 
@@ -528,7 +528,7 @@ func (ms *ElasticsearchClusterStateUpdateCountMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchClusterStateUpdateCountMetricAttributeKeyClusterStateUpdateState:
 		default:
-			return fmt.Errorf("metric elasticsearch.cluster.state_update.count doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.cluster.state_update.count", val, "state")
 		}
 	}
 
@@ -577,7 +577,7 @@ func (ms *ElasticsearchClusterStateUpdateTimeMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchClusterStateUpdateTimeMetricAttributeKeyClusterStateUpdateState, ElasticsearchClusterStateUpdateTimeMetricAttributeKeyClusterStateUpdateType:
 		default:
-			return fmt.Errorf("metric elasticsearch.cluster.state_update.time doesn't have an attribute %v, valid attributes: [state, type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.cluster.state_update.time", val, "state, type")
 		}
 	}
 
@@ -626,7 +626,7 @@ func (ms *ElasticsearchIndexCacheEvictionsMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexCacheEvictionsMetricAttributeKeyCacheName, ElasticsearchIndexCacheEvictionsMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.cache.evictions doesn't have an attribute %v, valid attributes: [cache_name, aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.cache.evictions", val, "cache_name, aggregation")
 		}
 	}
 
@@ -675,7 +675,7 @@ func (ms *ElasticsearchIndexCacheMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexCacheMemoryUsageMetricAttributeKeyCacheName, ElasticsearchIndexCacheMemoryUsageMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.cache.memory.usage doesn't have an attribute %v, valid attributes: [cache_name, aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.cache.memory.usage", val, "cache_name, aggregation")
 		}
 	}
 
@@ -723,7 +723,7 @@ func (ms *ElasticsearchIndexCacheSizeMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexCacheSizeMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.cache.size doesn't have an attribute %v, valid attributes: [aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.cache.size", val, "aggregation")
 		}
 	}
 
@@ -772,7 +772,7 @@ func (ms *ElasticsearchIndexDocumentsMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexDocumentsMetricAttributeKeyDocumentState, ElasticsearchIndexDocumentsMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.documents doesn't have an attribute %v, valid attributes: [state, aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.documents", val, "state, aggregation")
 		}
 	}
 
@@ -821,7 +821,7 @@ func (ms *ElasticsearchIndexOperationsCompletedMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexOperationsCompletedMetricAttributeKeyOperation, ElasticsearchIndexOperationsCompletedMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.operations.completed doesn't have an attribute %v, valid attributes: [operation, aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.operations.completed", val, "operation, aggregation")
 		}
 	}
 
@@ -869,7 +869,7 @@ func (ms *ElasticsearchIndexOperationsMergeCurrentMetricConfig) Validate() error
 		switch val {
 		case ElasticsearchIndexOperationsMergeCurrentMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.operations.merge.current doesn't have an attribute %v, valid attributes: [aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.operations.merge.current", val, "aggregation")
 		}
 	}
 
@@ -917,7 +917,7 @@ func (ms *ElasticsearchIndexOperationsMergeDocsCountMetricConfig) Validate() err
 		switch val {
 		case ElasticsearchIndexOperationsMergeDocsCountMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.operations.merge.docs_count doesn't have an attribute %v, valid attributes: [aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.operations.merge.docs_count", val, "aggregation")
 		}
 	}
 
@@ -965,7 +965,7 @@ func (ms *ElasticsearchIndexOperationsMergeSizeMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexOperationsMergeSizeMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.operations.merge.size doesn't have an attribute %v, valid attributes: [aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.operations.merge.size", val, "aggregation")
 		}
 	}
 
@@ -1014,7 +1014,7 @@ func (ms *ElasticsearchIndexOperationsTimeMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexOperationsTimeMetricAttributeKeyOperation, ElasticsearchIndexOperationsTimeMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.operations.time doesn't have an attribute %v, valid attributes: [operation, aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.operations.time", val, "operation, aggregation")
 		}
 	}
 
@@ -1062,7 +1062,7 @@ func (ms *ElasticsearchIndexSegmentsCountMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexSegmentsCountMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.segments.count doesn't have an attribute %v, valid attributes: [aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.segments.count", val, "aggregation")
 		}
 	}
 
@@ -1111,7 +1111,7 @@ func (ms *ElasticsearchIndexSegmentsMemoryMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexSegmentsMemoryMetricAttributeKeyIndexAggregationType, ElasticsearchIndexSegmentsMemoryMetricAttributeKeySegmentsMemoryObjectType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.segments.memory doesn't have an attribute %v, valid attributes: [aggregation, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.segments.memory", val, "aggregation, object")
 		}
 	}
 
@@ -1159,7 +1159,7 @@ func (ms *ElasticsearchIndexSegmentsSizeMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexSegmentsSizeMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.segments.size doesn't have an attribute %v, valid attributes: [aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.segments.size", val, "aggregation")
 		}
 	}
 
@@ -1207,7 +1207,7 @@ func (ms *ElasticsearchIndexShardsSizeMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexShardsSizeMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.shards.size doesn't have an attribute %v, valid attributes: [aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.shards.size", val, "aggregation")
 		}
 	}
 
@@ -1255,7 +1255,7 @@ func (ms *ElasticsearchIndexTranslogOperationsMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexTranslogOperationsMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.translog.operations doesn't have an attribute %v, valid attributes: [aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.translog.operations", val, "aggregation")
 		}
 	}
 
@@ -1303,7 +1303,7 @@ func (ms *ElasticsearchIndexTranslogSizeMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchIndexTranslogSizeMetricAttributeKeyIndexAggregationType:
 		default:
-			return fmt.Errorf("metric elasticsearch.index.translog.size doesn't have an attribute %v, valid attributes: [aggregation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.index.translog.size", val, "aggregation")
 		}
 	}
 
@@ -1411,7 +1411,7 @@ func (ms *ElasticsearchMemoryIndexingPressureMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchMemoryIndexingPressureMetricAttributeKeyIndexingPressureStage:
 		default:
-			return fmt.Errorf("metric elasticsearch.memory.indexing_pressure doesn't have an attribute %v, valid attributes: [stage]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.memory.indexing_pressure", val, "stage")
 		}
 	}
 
@@ -1459,7 +1459,7 @@ func (ms *ElasticsearchNodeCacheCountMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeCacheCountMetricAttributeKeyQueryCacheCountType:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.cache.count doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.cache.count", val, "type")
 		}
 	}
 
@@ -1507,7 +1507,7 @@ func (ms *ElasticsearchNodeCacheEvictionsMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeCacheEvictionsMetricAttributeKeyCacheName:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.cache.evictions doesn't have an attribute %v, valid attributes: [cache_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.cache.evictions", val, "cache_name")
 		}
 	}
 
@@ -1555,7 +1555,7 @@ func (ms *ElasticsearchNodeCacheMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeCacheMemoryUsageMetricAttributeKeyCacheName:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.cache.memory.usage doesn't have an attribute %v, valid attributes: [cache_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.cache.memory.usage", val, "cache_name")
 		}
 	}
 
@@ -1643,7 +1643,7 @@ func (ms *ElasticsearchNodeClusterIoMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeClusterIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.cluster.io doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.cluster.io", val, "direction")
 		}
 	}
 
@@ -1731,7 +1731,7 @@ func (ms *ElasticsearchNodeDocumentsMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeDocumentsMetricAttributeKeyDocumentState:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.documents doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.documents", val, "state")
 		}
 	}
 
@@ -1939,7 +1939,7 @@ func (ms *ElasticsearchNodeOperationsCompletedMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeOperationsCompletedMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.operations.completed doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.operations.completed", val, "operation")
 		}
 	}
 
@@ -1987,7 +1987,7 @@ func (ms *ElasticsearchNodeOperationsCurrentMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeOperationsCurrentMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.operations.current doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.operations.current", val, "operation")
 		}
 	}
 
@@ -2035,7 +2035,7 @@ func (ms *ElasticsearchNodeOperationsGetCompletedMetricConfig) Validate() error 
 		switch val {
 		case ElasticsearchNodeOperationsGetCompletedMetricAttributeKeyGetResult:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.operations.get.completed doesn't have an attribute %v, valid attributes: [result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.operations.get.completed", val, "result")
 		}
 	}
 
@@ -2083,7 +2083,7 @@ func (ms *ElasticsearchNodeOperationsGetTimeMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeOperationsGetTimeMetricAttributeKeyGetResult:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.operations.get.time doesn't have an attribute %v, valid attributes: [result]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.operations.get.time", val, "result")
 		}
 	}
 
@@ -2131,7 +2131,7 @@ func (ms *ElasticsearchNodeOperationsTimeMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeOperationsTimeMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.operations.time doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.operations.time", val, "operation")
 		}
 	}
 
@@ -2179,7 +2179,7 @@ func (ms *ElasticsearchNodePipelineIngestDocumentsCurrentMetricConfig) Validate(
 		switch val {
 		case ElasticsearchNodePipelineIngestDocumentsCurrentMetricAttributeKeyIngestPipelineName:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.pipeline.ingest.documents.current doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.pipeline.ingest.documents.current", val, "name")
 		}
 	}
 
@@ -2227,7 +2227,7 @@ func (ms *ElasticsearchNodePipelineIngestDocumentsPreprocessedMetricConfig) Vali
 		switch val {
 		case ElasticsearchNodePipelineIngestDocumentsPreprocessedMetricAttributeKeyIngestPipelineName:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.pipeline.ingest.documents.preprocessed doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.pipeline.ingest.documents.preprocessed", val, "name")
 		}
 	}
 
@@ -2275,7 +2275,7 @@ func (ms *ElasticsearchNodePipelineIngestOperationsFailedMetricConfig) Validate(
 		switch val {
 		case ElasticsearchNodePipelineIngestOperationsFailedMetricAttributeKeyIngestPipelineName:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.pipeline.ingest.operations.failed doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.pipeline.ingest.operations.failed", val, "name")
 		}
 	}
 
@@ -2383,7 +2383,7 @@ func (ms *ElasticsearchNodeSegmentsMemoryMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeSegmentsMemoryMetricAttributeKeySegmentsMemoryObjectType:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.segments.memory doesn't have an attribute %v, valid attributes: [object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.segments.memory", val, "object")
 		}
 	}
 
@@ -2492,7 +2492,7 @@ func (ms *ElasticsearchNodeThreadPoolTasksFinishedMetricConfig) Validate() error
 		switch val {
 		case ElasticsearchNodeThreadPoolTasksFinishedMetricAttributeKeyThreadPoolName, ElasticsearchNodeThreadPoolTasksFinishedMetricAttributeKeyTaskState:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.thread_pool.tasks.finished doesn't have an attribute %v, valid attributes: [thread_pool_name, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.thread_pool.tasks.finished", val, "thread_pool_name, state")
 		}
 	}
 
@@ -2540,7 +2540,7 @@ func (ms *ElasticsearchNodeThreadPoolTasksQueuedMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeThreadPoolTasksQueuedMetricAttributeKeyThreadPoolName:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.thread_pool.tasks.queued doesn't have an attribute %v, valid attributes: [thread_pool_name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.thread_pool.tasks.queued", val, "thread_pool_name")
 		}
 	}
 
@@ -2589,7 +2589,7 @@ func (ms *ElasticsearchNodeThreadPoolThreadsMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchNodeThreadPoolThreadsMetricAttributeKeyThreadPoolName, ElasticsearchNodeThreadPoolThreadsMetricAttributeKeyThreadState:
 		default:
-			return fmt.Errorf("metric elasticsearch.node.thread_pool.threads doesn't have an attribute %v, valid attributes: [thread_pool_name, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.node.thread_pool.threads", val, "thread_pool_name, state")
 		}
 	}
 
@@ -2777,7 +2777,7 @@ func (ms *ElasticsearchOsMemoryMetricConfig) Validate() error {
 		switch val {
 		case ElasticsearchOsMemoryMetricAttributeKeyMemoryState:
 		default:
-			return fmt.Errorf("metric elasticsearch.os.memory doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "elasticsearch.os.memory", val, "state")
 		}
 	}
 
@@ -2905,7 +2905,7 @@ func (ms *JvmGcCollectionsCountMetricConfig) Validate() error {
 		switch val {
 		case JvmGcCollectionsCountMetricAttributeKeyCollectorName:
 		default:
-			return fmt.Errorf("metric jvm.gc.collections.count doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "jvm.gc.collections.count", val, "name")
 		}
 	}
 
@@ -2953,7 +2953,7 @@ func (ms *JvmGcCollectionsElapsedMetricConfig) Validate() error {
 		switch val {
 		case JvmGcCollectionsElapsedMetricAttributeKeyCollectorName:
 		default:
-			return fmt.Errorf("metric jvm.gc.collections.elapsed doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "jvm.gc.collections.elapsed", val, "name")
 		}
 	}
 
@@ -3121,7 +3121,7 @@ func (ms *JvmMemoryPoolMaxMetricConfig) Validate() error {
 		switch val {
 		case JvmMemoryPoolMaxMetricAttributeKeyMemoryPoolName:
 		default:
-			return fmt.Errorf("metric jvm.memory.pool.max doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "jvm.memory.pool.max", val, "name")
 		}
 	}
 
@@ -3169,7 +3169,7 @@ func (ms *JvmMemoryPoolUsedMetricConfig) Validate() error {
 		switch val {
 		case JvmMemoryPoolUsedMetricAttributeKeyMemoryPoolName:
 		default:
-			return fmt.Errorf("metric jvm.memory.pool.used doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "jvm.memory.pool.used", val, "name")
 		}
 	}
 

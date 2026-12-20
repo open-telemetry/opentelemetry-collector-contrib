@@ -5,6 +5,7 @@ package priorityqueue // import "github.com/open-telemetry/opentelemetry-collect
 
 import (
 	"cmp"
+	"fmt"
 )
 
 type PriorityValueType cmp.Ordered
@@ -31,7 +32,10 @@ func (pq PriorityQueue[V, P]) Swap(i, j int) {
 
 func (pq *PriorityQueue[V, P]) Push(x any) {
 	n := len(*pq)
-	item := x.(*QueueItem[V, P])
+	item, ok := x.(*QueueItem[V, P])
+	if !ok {
+		panic(fmt.Sprintf("priorityqueue: expected %T, got %T", item, x))
+	}
 	item.Index = n
 	*pq = append(*pq, item)
 }

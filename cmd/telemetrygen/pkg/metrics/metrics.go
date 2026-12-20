@@ -17,7 +17,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/resource"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
 
@@ -67,6 +67,11 @@ func run(c *Config, expF exporterFunc, logger *zap.Logger) error {
 	running := &atomic.Bool{}
 	running.Store(true)
 
+	exemplars, err := exemplarsFromConfig(c)
+	if err != nil {
+		return err
+	}
+
 	for i := 0; i < c.WorkerCount; i++ {
 		wg.Add(1)
 		w := worker{
@@ -75,7 +80,7 @@ func run(c *Config, expF exporterFunc, logger *zap.Logger) error {
 			metricName:             c.MetricName,
 			metricType:             c.MetricType,
 			aggregationTemporality: c.AggregationTemporality,
-			exemplars:              exemplarsFromConfig(c),
+			exemplars:              exemplars,
 			limitPerSecond:         limit,
 			totalDuration:          c.TotalDuration,
 			running:                running,
@@ -84,6 +89,7 @@ func run(c *Config, expF exporterFunc, logger *zap.Logger) error {
 			index:                  i,
 			clock:                  &realClock{},
 			batchSize:              c.BatchSize,
+			batchTimeout:           c.EffectiveBatchTimeout(),
 			batch:                  c.Batch,
 			metricBuffer:           make([]metricdata.ResourceMetrics, 0),
 			bufferMutex:            sync.Mutex{},
@@ -154,7 +160,7 @@ func createExporter(cfg *Config, logger *zap.Logger) (sdkmetric.Exporter, error)
 	return exp, err
 }
 
-func exemplarsFromConfig(c *Config) []metricdata.Exemplar[int64] {
+func exemplarsFromConfig(c *Config) ([]metricdata.Exemplar[int64], error) {
 	if c.TraceID != "" || c.SpanID != "" {
 		var exemplars []metricdata.Exemplar[int64]
 
@@ -164,18 +170,22 @@ func exemplarsFromConfig(c *Config) []metricdata.Exemplar[int64] {
 		}
 
 		if c.TraceID != "" {
-			// we validated this already during the Validate() function for config
-			traceID, _ := hex.DecodeString(c.TraceID)
+			traceID, err := hex.DecodeString(c.TraceID)
+			if err != nil {
+				return nil, fmt.Errorf("invalid trace ID: %w", err)
+			}
 			exemplar.TraceID = traceID
 		}
 
 		if c.SpanID != "" {
-			// we validated this already during the Validate() function for config
-			spanID, _ := hex.DecodeString(c.SpanID)
+			spanID, err := hex.DecodeString(c.SpanID)
+			if err != nil {
+				return nil, fmt.Errorf("invalid span ID: %w", err)
+			}
 			exemplar.SpanID = spanID
 		}
 
-		return append(exemplars, exemplar)
+		return append(exemplars, exemplar), nil
 	}
-	return nil
+	return nil, nil
 }

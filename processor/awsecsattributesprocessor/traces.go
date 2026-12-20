@@ -15,8 +15,8 @@ import (
 // newTracesProcessor builds a traces processor that enriches each resource with
 // ECS metadata. processorhelper wraps the enrichment function with the standard
 // capabilities and Start/Shutdown lifecycle used across the collector.
-func newTracesProcessor(ctx context.Context, set processor.Settings, cfg *Config, next consumer.Traces, endpoints endpointsFn) (processor.Traces, error) {
-	core, err := newCore(set.Logger, cfg, endpoints)
+func newTracesProcessor(ctx context.Context, set processor.Settings, cfg *Config, next consumer.Traces, endpoints endpointsFn, opts ...coreOption) (processor.Traces, error) {
+	core, err := newCore(set.Logger, cfg, endpoints, opts...)
 	if err != nil {
 		return nil, err
 	}
