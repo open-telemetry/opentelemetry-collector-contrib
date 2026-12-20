@@ -200,11 +200,11 @@ func TestMetricsBuilder(t *testing.T) {
 			}
 			defaultMetricsCount++
 			allMetricsCount++
-			mb.RecordSplunkHealthDataPoint(ts, 1, "splunk.feature-val", "splunk.feature.health-val", "splunk.splunkd.build-val", "splunk.splunkd.version-val")
+			mb.RecordSplunkHealthDataPoint(ts, 1, "splunk.feature-val", "splunk.splunkd.build-val", "splunk.splunkd.version-val")
 			if tt.name == "reaggregate_set" {
-				mb.RecordSplunkHealthDataPoint(ts, 3, "splunk.feature-val-2", "splunk.feature.health-val-2", "splunk.splunkd.build-val-2", "splunk.splunkd.version-val-2")
+				mb.RecordSplunkHealthDataPoint(ts, 3, "splunk.feature-val-2", "splunk.splunkd.build-val-2", "splunk.splunkd.version-val-2")
 				// a different timestamp is a different key: must not merge with the above.
-				mb.RecordSplunkHealthDataPoint(ts+1, 3, "splunk.feature-val-2", "splunk.feature.health-val-2", "splunk.splunkd.build-val-2", "splunk.splunkd.version-val-2")
+				mb.RecordSplunkHealthDataPoint(ts+1, 3, "splunk.feature-val-2", "splunk.splunkd.build-val-2", "splunk.splunkd.version-val-2")
 				assert.Equal(t, 2, mb.metricSplunkHealth.data.Gauge().DataPoints().Len())
 			}
 
@@ -1152,8 +1152,8 @@ func TestMetricsBuilder(t *testing.T) {
 						validatedMetrics["splunk.health"] = true
 						assert.Equal(t, pmetric.MetricTypeGauge, mi.Type())
 						assert.Equal(t, 1, mi.Gauge().DataPoints().Len())
-						assert.Equal(t, "The status ('red', 'yellow', or 'green') of the Splunk server. Health of 'red' produces a 0 while all other colors produce a 1.", mi.Description())
-						assert.Equal(t, "{status}", mi.Unit())
+						assert.Equal(t, "Gauge value containing the health status of a Splunk feature.", mi.Description())
+						assert.Equal(t, "1", mi.Unit())
 						dp := mi.Gauge().DataPoints().At(0)
 						assert.Equal(t, start, dp.StartTimestamp())
 						assert.Equal(t, ts, dp.Timestamp())
@@ -1162,9 +1162,6 @@ func TestMetricsBuilder(t *testing.T) {
 						splunkFeatureAttrVal, ok := dp.Attributes().Get("splunk.feature")
 						assert.True(t, ok)
 						assert.Equal(t, "splunk.feature-val", splunkFeatureAttrVal.Str())
-						splunkFeatureHealthAttrVal, ok := dp.Attributes().Get("splunk.feature.health")
-						assert.True(t, ok)
-						assert.Equal(t, "splunk.feature.health-val", splunkFeatureHealthAttrVal.Str())
 						splunkSplunkdBuildAttrVal, ok := dp.Attributes().Get("splunk.splunkd.build")
 						assert.True(t, ok)
 						assert.Equal(t, "splunk.splunkd.build-val", splunkSplunkdBuildAttrVal.Str())
@@ -1178,8 +1175,8 @@ func TestMetricsBuilder(t *testing.T) {
 						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
 						assert.Equal(t, 2, mi.Gauge().DataPoints().Len())
 						assert.Equal(t, ts+1, mi.Gauge().DataPoints().At(1).Timestamp())
-						assert.Equal(t, "The status ('red', 'yellow', or 'green') of the Splunk server. Health of 'red' produces a 0 while all other colors produce a 1.", mi.Description())
-						assert.Equal(t, "{status}", mi.Unit())
+						assert.Equal(t, "Gauge value containing the health status of a Splunk feature.", mi.Description())
+						assert.Equal(t, "1", mi.Unit())
 						dp := mi.Gauge().DataPoints().At(0)
 						assert.Equal(t, start, dp.StartTimestamp())
 						assert.Equal(t, ts, dp.Timestamp())
@@ -1195,8 +1192,6 @@ func TestMetricsBuilder(t *testing.T) {
 							assert.Equal(t, int64(3), dp.IntValue())
 						}
 						_, ok := dp.Attributes().Get("splunk.feature")
-						assert.False(t, ok)
-						_, ok = dp.Attributes().Get("splunk.feature.health")
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("splunk.splunkd.build")
 						assert.False(t, ok)

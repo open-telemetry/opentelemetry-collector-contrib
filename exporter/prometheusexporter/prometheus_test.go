@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -128,7 +129,7 @@ func TestPrometheusExporter_WithTLS(t *testing.T) {
 		ServerConfig:     serverConfig,
 		SendTimestamps:   true,
 		MetricExpiration: 120 * time.Minute,
-		ResourceConstantLabels: resourcetotelemetry.Settings{
+		ResourceConstantLabels: resourcetotelemetry.Config{
 			Included: []string{"*"},
 		},
 	}
@@ -423,7 +424,7 @@ func TestPrometheusExporter_endToEndWithResource(t *testing.T) {
 		ServerConfig:     serverConfig,
 		SendTimestamps:   true,
 		MetricExpiration: 120 * time.Minute,
-		ResourceConstantLabels: resourcetotelemetry.Settings{
+		ResourceConstantLabels: resourcetotelemetry.Config{
 			Included: []string{"*"},
 		},
 	}
@@ -517,7 +518,7 @@ func TestPrometheusExporter_TranslationStrategies(t *testing.T) {
 			config: &Config{},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where_bytes_total Extra ones
 # TYPE this_one_there_where_bytes_total counter
 this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -527,11 +528,11 @@ this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-s
 		{
 			name: "UnderscoreEscapingWithSuffixes",
 			config: &Config{
-				TranslationStrategy: underscoreEscapingWithSuffixes,
+				TranslationStrategy: TranslationStrategyUnderscoreEscapingWithSuffixes,
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where_bytes_total Extra ones
 # TYPE this_one_there_where_bytes_total counter
 this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -541,11 +542,11 @@ this_one_there_where_bytes_total{arch="x86",instance="test-instance",job="test-s
 		{
 			name: "UnderscoreEscapingWithoutSuffixes",
 			config: &Config{
-				TranslationStrategy: underscoreEscapingWithoutSuffixes,
+				TranslationStrategy: TranslationStrategyUnderscoreEscapingWithoutSuffixes,
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where Extra ones
 # TYPE this_one_there_where counter
 this_one_there_where{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -555,14 +556,14 @@ this_one_there_where{arch="x86",instance="test-instance",job="test-service",os="
 		{
 			name: "NoUTF8EscapingWithSuffixes/escaping=allow-utf-8",
 			config: &Config{
-				TranslationStrategy: noUTF8EscapingWithSuffixes,
+				TranslationStrategy: TranslationStrategyNoUTF8EscapingWithSuffixes,
 			},
 			extraHeaders: map[string]string{
 				"Accept": "application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.6,application/openmetrics-text;version=0.0.1;q=0.5,text/plain;version=1.0.0;escaping=allow-utf-8;q=0.4,text/plain;version=0.0.4;q=0.3,*/*;q=0.2",
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service","service.instance.id"="test-instance","service.name"="test-service"} 1
 # HELP "this/one/there(where)_bytes_total" Extra ones
 # TYPE "this/one/there(where)_bytes_total" counter
 {"this/one/there(where)_bytes_total",arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -572,14 +573,14 @@ target_info{instance="test-instance",job="test-service"} 1
 		{
 			name: "NoUTF8EscapingWithSuffixes/escaping=underscores",
 			config: &Config{
-				TranslationStrategy: noUTF8EscapingWithSuffixes,
+				TranslationStrategy: TranslationStrategyNoUTF8EscapingWithSuffixes,
 			},
 			extraHeaders: map[string]string{
 				"Accept": "application/openmetrics-text;version=1.0.0;escaping=underscores;q=0.5,application/openmetrics-text;version=0.0.1;q=0.4,text/plain;version=1.0.0;escaping=underscores;q=0.3,text/plain;version=0.0.4;q=0.2,/;q=0.1",
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where__bytes_total Extra ones
 # TYPE this_one_there_where__bytes_total counter
 this_one_there_where__bytes_total{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -589,14 +590,14 @@ this_one_there_where__bytes_total{arch="x86",instance="test-instance",job="test-
 		{
 			name: "NoTranslation/escaping=allow-utf-8",
 			config: &Config{
-				TranslationStrategy: noTranslation,
+				TranslationStrategy: TranslationStrategyNoTranslation,
 			},
 			extraHeaders: map[string]string{
 				"Accept": "application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.6,application/openmetrics-text;version=0.0.1;q=0.5,text/plain;version=1.0.0;escaping=allow-utf-8;q=0.4,text/plain;version=0.0.4;q=0.3,*/*;q=0.2",
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service","service.instance.id"="test-instance","service.name"="test-service"} 1
 # HELP "this/one/there(where)" Extra ones
 # TYPE "this/one/there(where)" counter
 {"this/one/there(where)",arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -606,14 +607,14 @@ target_info{instance="test-instance",job="test-service"} 1
 		{
 			name: "NoTranslation/escaping=underscores",
 			config: &Config{
-				TranslationStrategy: noTranslation,
+				TranslationStrategy: TranslationStrategyNoTranslation,
 			},
 			extraHeaders: map[string]string{
 				"Accept": "application/openmetrics-text;version=1.0.0;escaping=underscores;q=0.5,application/openmetrics-text;version=0.0.1;q=0.4,text/plain;version=1.0.0;escaping=underscores;q=0.3,text/plain;version=0.0.4;q=0.2,/;q=0.1",
 			},
 			want: `# HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{instance="test-instance",job="test-service"} 1
+target_info{instance="test-instance",job="test-service",service_instance_id="test-instance",service_name="test-service"} 1
 # HELP this_one_there_where_ Extra ones
 # TYPE this_one_there_where_ counter
 this_one_there_where_{arch="x86",instance="test-instance",job="test-service",os="linux",otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""} 100
@@ -714,7 +715,7 @@ func TestPrometheusExporter_ContentNegotiation(t *testing.T) {
 			wantContentType: "text/plain; version=0.0.4; charset=utf-8; escaping=underscores",
 		},
 	}
-	for _, strategy := range []translationStrategy{noUTF8EscapingWithSuffixes, noTranslation} {
+	for _, strategy := range []TranslationStrategy{TranslationStrategyNoUTF8EscapingWithSuffixes, TranslationStrategyNoTranslation} {
 		t.Run(string(strategy), func(t *testing.T) {
 			for _, tt := range tests {
 				t.Run(tt.name, func(t *testing.T) {
@@ -751,7 +752,7 @@ func TestPrometheusExporter_ContentNegotiation(t *testing.T) {
 					if tt.wantUTF8 {
 						wantName, wantLabel = "foo.bar", `"my.label"`
 					}
-					if strategy == noUTF8EscapingWithSuffixes {
+					if strategy == TranslationStrategyNoUTF8EscapingWithSuffixes {
 						wantName += "_bytes_total"
 					}
 					wantSamplePrefix := wantName + "{"
@@ -773,7 +774,7 @@ func TestPrometheusExporter_ContentNegotiation(t *testing.T) {
 func TestPrometheusExporter_BackgroundCleanup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		expiration := 5 * time.Minute
-		c := newCollector(&Config{MetricExpiration: expiration}, zap.NewNop())
+		c := newCollector(&Config{MetricExpiration: expiration}, zap.NewNop(), nil)
 		a := c.accumulator.(*lastValueAccumulator)
 
 		staleMetric := pmetric.NewMetric()
@@ -851,7 +852,7 @@ func TestPrometheusExporterResourceConstantLabels(t *testing.T) {
 		ServerConfig:           serverConfig,
 		SendTimestamps:         true,
 		MetricExpiration:       120 * time.Minute,
-		ResourceConstantLabels: resourcetotelemetry.Settings{Included: []string{"k8s.pod.*", "selected.attr"}},
+		ResourceConstantLabels: resourcetotelemetry.Config{Included: []string{"k8s.pod.*", "selected.attr"}},
 	}
 
 	factory := NewFactory()
@@ -887,60 +888,129 @@ func TestPrometheusExporterResourceConstantLabels(t *testing.T) {
 	assert.NotContains(t, body, `ignored_attr="should-be-ignored"`)
 }
 
-func TestPrometheusExporterDisableResourceToTelemetryConversion(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		gateEnabled bool
-		wantAttr    bool
-	}{
-		{name: "enabled_by_default", gateEnabled: true, wantAttr: false},
-		{name: "disabled", gateEnabled: false, wantAttr: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate, tc.gateEnabled)()
-
-			addr := testutil.GetAvailableLocalAddress(t)
-			serverConfig := confighttp.NewDefaultServerConfig()
-			serverConfig.NetAddr.Endpoint = addr
-
-			cfg := &Config{
-				ServerConfig:     serverConfig,
-				SendTimestamps:   true,
-				MetricExpiration: 120 * time.Minute,
-				//nolint:staticcheck // test deprecated field
-				ResourceToTelemetrySettings: resourcetotelemetry.Settings{
-					Enabled: true,
-				},
-			}
-
-			factory := NewFactory()
-			set := exportertest.NewNopSettings(metadata.Type)
-			exp, err := factory.CreateMetrics(t.Context(), set, cfg)
-			require.NoError(t, err)
-
-			defer func() {
-				require.NoError(t, exp.Shutdown(t.Context()))
-			}()
-
-			require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
-
-			md := testdata.GenerateMetricsOneMetric()
-			require.NoError(t, exp.ConsumeMetrics(t.Context(), md))
-
-			rsp, err := http.Get("http://" + addr + "/metrics")
-			require.NoError(t, err)
-			defer rsp.Body.Close()
-			assert.Equal(t, http.StatusOK, rsp.StatusCode)
-
-			blob, err := io.ReadAll(rsp.Body)
-			require.NoError(t, err)
-
-			body := string(blob)
-			if tc.wantAttr {
-				assert.Contains(t, body, `resource_attr="resource-attr-val-1"`)
-			} else {
-				assert.NotContains(t, body, `resource_attr="resource-attr-val-1"`)
-			}
-		})
+func TestPrometheusExporterResourceConstantLabelsCollisions(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.ServerConfig.NetAddr.Endpoint = "localhost:8889"
+	cfg.MetricExpiration = 120 * time.Minute
+	cfg.ConstLabels = map[string]string{
+		"env":        "const-env",
+		"const_only": "kept",
 	}
+	cfg.ResourceConstantLabels = resourcetotelemetry.Config{
+		Included: []string{"*"},
+	}
+
+	factory := NewFactory()
+	set := exportertest.NewNopSettings(metadata.Type)
+	exp, err := factory.CreateMetrics(t.Context(), set, cfg)
+	require.NoError(t, err)
+
+	md := pmetric.NewMetrics()
+	rm := md.ResourceMetrics().AppendEmpty()
+	resAttrs := rm.Resource().Attributes()
+	resAttrs.PutStr("service.name", "otel-collector")
+	resAttrs.PutStr("service.instance.id", "localhost:8888")
+	resAttrs.PutStr("job", "scraped-job")
+	resAttrs.PutStr("k8s_pod_name", "pod-b")
+	resAttrs.PutStr("k8s.pod.name", "pod-a")
+	resAttrs.PutStr("env", "res-env")
+
+	sm := rm.ScopeMetrics().AppendEmpty()
+	sm.Scope().SetName("my-scope")
+	sm.Scope().Attributes().PutStr("schema.url", "dropped")
+
+	metric := sm.Metrics().AppendEmpty()
+	metric.SetName("test_requests")
+	dp := metric.SetEmptyGauge().DataPoints().AppendEmpty()
+	dp.SetIntValue(5)
+
+	require.NoError(t, exp.ConsumeMetrics(t.Context(), md))
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody)
+	res := httptest.NewRecorder()
+	exp.(*wrapMetricsExporter).exporter.handler.ServeHTTP(res, req)
+	require.Equal(t, http.StatusOK, res.Code)
+
+	body := res.Body.String()
+	assert.Contains(t, body, `test_requests{const_only="kept",env="res-env",instance="localhost:8888",job="otel-collector",k8s_pod_name="pod-a;pod-b",otel_scope_name="my-scope",otel_scope_schema_url="",otel_scope_version="",service_instance_id="localhost:8888",service_name="otel-collector"} 5`)
+	assert.Contains(t, body, `target_info{env="res-env",instance="localhost:8888",job="otel-collector",k8s_pod_name="pod-a;pod-b",service_instance_id="localhost:8888",service_name="otel-collector"} 1`)
+}
+
+func TestPrometheusExporterDisableResourceToTelemetryConversion(t *testing.T) {
+	addr := testutil.GetAvailableLocalAddress(t)
+	serverConfig := confighttp.NewDefaultServerConfig()
+	serverConfig.NetAddr.Endpoint = addr
+
+	cfg := &Config{
+		ServerConfig:     serverConfig,
+		SendTimestamps:   true,
+		MetricExpiration: 120 * time.Minute,
+		//nolint:staticcheck // test deprecated field
+		ResourceToTelemetrySettings: resourcetotelemetry.Config{
+			Enabled: true,
+		},
+	}
+
+	factory := NewFactory()
+	set := exportertest.NewNopSettings(metadata.Type)
+	exp, err := factory.CreateMetrics(t.Context(), set, cfg)
+	require.NoError(t, err)
+
+	defer func() {
+		require.NoError(t, exp.Shutdown(t.Context()))
+	}()
+
+	require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+
+	md := testdata.GenerateMetricsOneMetric()
+	require.NoError(t, exp.ConsumeMetrics(t.Context(), md))
+
+	rsp, err := http.Get("http://" + addr + "/metrics")
+	require.NoError(t, err)
+	defer rsp.Body.Close()
+	assert.Equal(t, http.StatusOK, rsp.StatusCode)
+
+	blob, err := io.ReadAll(rsp.Body)
+	require.NoError(t, err)
+
+	body := string(blob)
+	// ResourceToTelemetrySettings is disabled unconditionally, so the metric is exported without resource_attr.
+	assert.Contains(t, body, "counter_int_total")
+	assert.NotContains(t, body, `resource_attr="resource-attr-val-1"`)
+}
+
+func TestPrometheusExporter_OpenMetricsExemplarFilteredAttributes(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.ServerConfig.NetAddr.Endpoint = "localhost:8889"
+	cfg.EnableOpenMetrics = true
+	exp, err := newPrometheusExporter(cfg, exportertest.NewNopSettings(metadata.Type))
+	require.NoError(t, err)
+
+	md := pmetric.NewMetrics()
+	metric := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	metric.SetName("requests")
+	sum := metric.SetEmptySum()
+	sum.SetIsMonotonic(true)
+	sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	dp := sum.DataPoints().AppendEmpty()
+	dp.SetIntValue(5)
+	ex := dp.Exemplars().AppendEmpty()
+	ex.SetIntValue(1)
+	ex.SetTimestamp(pcommon.NewTimestampFromTime(time.Unix(1700000000, 0)))
+	ex.FilteredAttributes().PutStr("http.status_code", "200")
+	ex.FilteredAttributes().PutStr("..ignored", "bad")
+
+	require.NoError(t, exp.ConsumeMetrics(t.Context(), md))
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody)
+	req.Header.Set("Accept", "application/openmetrics-text;version=1.0.0")
+	res := httptest.NewRecorder()
+	exp.handler.ServeHTTP(res, req)
+	require.Equal(t, http.StatusOK, res.Code)
+
+	body := res.Body.String()
+	assert.Contains(t, body, `# {http_status_code="200"} 1.0 1.7e+09`)
+	assert.NotContains(t, body, `http.status_code`)
+	assert.NotContains(t, body, `ignored`)
+	assert.True(t, strings.HasSuffix(body, "# EOF\n"))
 }

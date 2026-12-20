@@ -8,8 +8,8 @@ import (
 	"net"
 	"testing"
 	"time"
+	"unicode/utf8"
 
-	"github.com/lightstep/go-expohisto/mapping/logarithm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/metricstestutil"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto/mapping/logarithm"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/statsdreceiver/protocol"
 )
 
@@ -1975,7 +1976,7 @@ func TestStatsDParser_AggregateTimerWithHistogram(t *testing.T) {
 				dp.SetMin(0)
 				dp.SetMax(0)
 				dp.SetZeroCount(4)
-				dp.SetScale(0)
+				dp.SetScale(logarithm.MaxScale)
 				return data
 			}(),
 			mapping: normalMapping,
@@ -2460,4 +2461,132 @@ func TestStatsDParser_DiscardInvalidValues(t *testing.T) {
 	gaugeMetrics := scopeMetrics.At(0).Metrics()
 	assert.Equal(t, 1, gaugeMetrics.Len())
 	assert.Equal(t, "test.valid", gaugeMetrics.At(0).Name())
+}
+
+func TestStatsDParser_DiscardInvalidUTF8(t *testing.T) {
+	p := &StatsDParser{}
+	require.NoError(t, p.Initialize(false, true, false, false, false, nil, protocol.CounterTypeInt))
+	addr, err := net.ResolveUDPAddr("udp", "1.2.3.4:5678")
+	require.NoError(t, err)
+
+	invalidPackets := []struct {
+		name   string
+		packet string
+	}{
+		{name: "counter metric name", packet: "bad\xff.counter:1|c"},
+		{name: "gauge metric name", packet: "bad\xff.gauge:42|g"},
+		{name: "histogram metric name", packet: "bad\xff.hist:10|h"},
+		{name: "timer metric name", packet: "bad\xff.timer:15|ms"},
+		{name: "distribution metric name", packet: "bad\xff.dist:5|d"},
+		{name: "tag key", packet: "valid.with_bad_tag_key:1|c|#bad\xffkey:val"},
+		{name: "tag value", packet: "valid.with_bad_tag_val:1|c|#key:bad\xffval"},
+		{name: "simple tag", packet: "valid.with_bad_simple_tag:1|c|#bad\xfftag"},
+		{name: "container id", packet: "valid.with_bad_cid:1|c|c:bad\xffcid"},
+	}
+
+	for _, tc := range invalidPackets {
+		t.Run(tc.name, func(t *testing.T) {
+			aggErr := p.Aggregate(tc.packet, addr)
+			require.Error(t, aggErr)
+			assert.True(t, utf8.ValidString(aggErr.Error()))
+		})
+	}
+
+	require.NoError(t, p.Aggregate("valid.counter:2|c|#env:prod", addr))
+	require.NoError(t, p.Aggregate("valid.gauge:42.5|g", addr))
+	require.NoError(t, p.Aggregate("valid.ütf8:3|c|#règion:日本語", addr))
+
+	batches := p.GetMetrics()
+	require.Len(t, batches, 1)
+	assert.Equal(t, 3, batches[0].Metrics.MetricCount())
+
+	scopeMetrics := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+	var names []string
+	for i := 0; i < scopeMetrics.Len(); i++ {
+		metrics := scopeMetrics.At(i).Metrics()
+		for j := 0; j < metrics.Len(); j++ {
+			m := metrics.At(j)
+			assert.True(t, utf8.ValidString(m.Name()))
+			names = append(names, m.Name())
+		}
+	}
+	assert.ElementsMatch(t, []string{"valid.counter", "valid.gauge", "valid.ütf8"}, names)
+
+	marshaler := &pmetric.ProtoMarshaler{}
+	buf, err := marshaler.MarshalMetrics(batches[0].Metrics)
+	require.NoError(t, err)
+	unmarshaler := &pmetric.ProtoUnmarshaler{}
+	_, err = unmarshaler.UnmarshalMetrics(buf)
+	require.NoError(t, err)
+}
+
+func TestStatsDParser_HistogramMaxSizePerType(t *testing.T) {
+	// Values spanning 1.5..512.5 fit in 10 buckets only at scale 0,
+	// and in 160 buckets at scale 4.
+	values := []string{"1.5", "2.5", "4.5", "8.5", "16.5", "32.5", "64.5", "128.5", "256.5", "512.5"}
+
+	timingMapping := protocol.TimerHistogramMapping{
+		StatsdType:   protocol.TimingTypeName,
+		ObserverType: protocol.HistogramObserver,
+		Histogram:    protocol.HistogramConfig{MaxSize: 160},
+	}
+	observedMapping := func(statsdType protocol.TypeName) protocol.TimerHistogramMapping {
+		return protocol.TimerHistogramMapping{
+			StatsdType:   statsdType,
+			ObserverType: protocol.HistogramObserver,
+			Histogram:    protocol.HistogramConfig{MaxSize: 10},
+		}
+	}
+
+	tests := []struct {
+		name       string
+		mapping    []protocol.TimerHistogramMapping
+		statsdType string
+	}{
+		{
+			name:       "histogram after timing",
+			mapping:    []protocol.TimerHistogramMapping{timingMapping, observedMapping(protocol.HistogramTypeName)},
+			statsdType: "h",
+		},
+		{
+			name:       "histogram before timing",
+			mapping:    []protocol.TimerHistogramMapping{observedMapping(protocol.HistogramTypeName), timingMapping},
+			statsdType: "h",
+		},
+		{
+			name:       "distribution after timing",
+			mapping:    []protocol.TimerHistogramMapping{timingMapping, observedMapping(protocol.DistributionTypeName)},
+			statsdType: "d",
+		},
+	}
+
+	addr, _ := net.ResolveUDPAddr("udp", "1.2.3.4:5678")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &StatsDParser{}
+			require.NoError(t, p.Initialize(false, false, false, false, false, tt.mapping, protocol.CounterTypeInt))
+
+			for _, v := range values {
+				require.NoError(t, p.Aggregate("observed.metric:"+v+"|"+tt.statsdType, addr))
+				require.NoError(t, p.Aggregate("timer.metric:"+v+"|ms", addr))
+			}
+
+			batches := p.GetMetrics()
+			require.Len(t, batches, 1)
+			scales := map[string]int32{}
+			scopeMetrics := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+			for i := range scopeMetrics.Len() {
+				metrics := scopeMetrics.At(i).Metrics()
+				for j := range metrics.Len() {
+					m := metrics.At(j)
+					require.Equal(t, pmetric.MetricTypeExponentialHistogram, m.Type())
+					scales[m.Name()] = m.ExponentialHistogram().DataPoints().At(0).Scale()
+				}
+			}
+
+			require.Len(t, scales, 2)
+			assert.Equal(t, int32(0), scales["observed.metric"], "%s must use its own max_size (10)", tt.statsdType)
+			assert.Equal(t, int32(4), scales["timer.metric"], "timer must keep its own max_size (160)")
+		})
+	}
 }

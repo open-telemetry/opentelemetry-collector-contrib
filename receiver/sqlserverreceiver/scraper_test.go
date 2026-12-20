@@ -127,8 +127,11 @@ func configureAllScraperMetricsAndEvents(cfg *Config, enabled bool) {
 	cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionLogGrowthCount.Enabled = enabled
 	cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionLogShrinkCount.Enabled = enabled
 	cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionLogUsage.Enabled = enabled
+	cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionLongestRunningTime.Enabled = enabled
 	cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionMirrorWriteRate.Enabled = enabled
 	cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionRate.Enabled = enabled
+	cfg.MetricsBuilderConfig.Metrics.SqlserverDatabaseTempdbVersionStoreCleanupRate.Enabled = enabled
+	cfg.MetricsBuilderConfig.Metrics.SqlserverDatabaseTempdbVersionStoreGenerationRate.Enabled = enabled
 	cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionWriteRate.Enabled = enabled
 	cfg.MetricsBuilderConfig.Metrics.SqlserverUserConnectionCount.Enabled = enabled
 	cfg.MetricsBuilderConfig.Metrics.SqlserverHostMemoryLimit.Enabled = enabled
@@ -388,6 +391,8 @@ func TestSuccessfulScrape(t *testing.T) {
 					expectedFile = filepath.Join("testdata", "expectedTempDBFile.yaml")
 				case getSQLServerDatabaseSizeQuery():
 					expectedFile = filepath.Join("testdata", "expectedDatabaseSize.yaml")
+				case getSQLServerLongestRunningTransactionQuery():
+					expectedFile = filepath.Join("testdata", "expectedLongestRunningTransaction.yaml")
 				}
 
 				// Uncomment line below to re-generate expected metrics.
@@ -1326,6 +1331,8 @@ func (mc mockClient) QueryRows(context.Context, ...any) ([]sqlquery.StringMap, e
 		queryResults, err = readFile("tempDBFileQueryData.txt")
 	case getSQLServerDatabaseSizeQuery():
 		queryResults, err = readFile("databaseSizeQueryData.txt")
+	case getSQLServerLongestRunningTransactionQuery():
+		queryResults, err = readFile("longestRunningTransactionQueryData.txt")
 	case getSQLServerQueryTextAndPlanQuery():
 		queryResults, err = readFile("queryTextAndPlanQueryData.txt")
 	case getSQLServerQuerySamplesQuery():
@@ -2567,6 +2574,46 @@ func TestIsWorkerThreadsQueryEnabled(t *testing.T) {
 	assert.True(t, isWorkerThreadsQueryEnabled(metrics))
 }
 
+func TestIsPerfCounterQueryEnabledForVersionStoreRateMetrics(t *testing.T) {
+	tests := []struct {
+		name     string
+		metrics  *metadata.MetricsConfig
+		enable   func(*metadata.MetricsConfig)
+		expected bool
+	}{
+		{
+			name:     "nil config",
+			expected: false,
+		},
+		{
+			name:     "no metrics enabled",
+			metrics:  &metadata.MetricsConfig{},
+			expected: false,
+		},
+		{
+			name:     "cleanup rate enabled",
+			metrics:  &metadata.MetricsConfig{},
+			enable:   func(m *metadata.MetricsConfig) { m.SqlserverDatabaseTempdbVersionStoreCleanupRate.Enabled = true },
+			expected: true,
+		},
+		{
+			name:     "generation rate enabled",
+			metrics:  &metadata.MetricsConfig{},
+			enable:   func(m *metadata.MetricsConfig) { m.SqlserverDatabaseTempdbVersionStoreGenerationRate.Enabled = true },
+			expected: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.enable != nil {
+				tt.enable(tt.metrics)
+			}
+			assert.Equal(t, tt.expected, isPerfCounterQueryEnabled(tt.metrics))
+		})
+	}
+}
+
 func TestRecordDatabaseStatusMetricsUsesResourceBuilderForMetrics(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.DataSource = "sqlserver://testuser:testpass@datasource-host.example.com:1434?database=testdb"
@@ -2906,6 +2953,61 @@ func TestRecordTempDBFileMetrics(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 2, totalDP)
+}
+
+func TestRecordLongestRunningTransactionMetrics(t *testing.T) {
+	tests := []struct {
+		name             string
+		excludeDatabases []string
+		expectedDP       int
+	}{
+		{
+			name:       "database included",
+			expectedDP: 1,
+		},
+		{
+			name:             "database excluded",
+			excludeDatabases: []string{"testdb"},
+			expectedDP:       0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.Username = "sa"
+			cfg.Password = "password"
+			cfg.Server = "0.0.0.0"
+			cfg.Port = 1433
+			cfg.ExcludeDatabases = tt.excludeDatabases
+			require.NoError(t, cfg.Validate())
+			cfg.MetricsBuilderConfig.Metrics.SqlserverTransactionLongestRunningTime.Enabled = true
+
+			scrapers, provider := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+			require.NotEmpty(t, scrapers)
+			defer func() { assert.NoError(t, provider.close()) }()
+
+			var longestRunningScraper *sqlServerScraperHelper
+			for _, s := range scrapers {
+				if s.sqlQuery == getSQLServerLongestRunningTransactionQuery() {
+					longestRunningScraper = s
+					break
+				}
+			}
+			require.NotNil(t, longestRunningScraper, "longest running transaction scraper should be present")
+
+			require.NoError(t, longestRunningScraper.Start(t.Context(), componenttest.NewNopHost()))
+			defer func() { assert.NoError(t, longestRunningScraper.Shutdown(t.Context())) }()
+
+			longestRunningScraper.client = mockClient{
+				SQL: longestRunningScraper.sqlQuery,
+			}
+
+			actualMetrics, err := longestRunningScraper.ScrapeMetrics(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedDP, actualMetrics.DataPointCount())
+		})
+	}
 }
 
 func TestIsTempDBQueryEnabled(t *testing.T) {

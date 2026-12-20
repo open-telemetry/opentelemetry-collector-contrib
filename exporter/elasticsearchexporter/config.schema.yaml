@@ -39,6 +39,12 @@ $defs:
     properties:
       enabled:
         type: boolean
+  load_balance_settings:
+    type: object
+    properties:
+      enabled:
+        description: Enabled allows users to disable load balancing.
+        type: boolean
   logstash_format_settings:
     type: object
     properties:
@@ -160,6 +166,11 @@ properties:
       themselves.'
     x-pointer: true
     type: boolean
+  loadbalance:
+    description: LoadBalance configures whether data sent will be load balanced among
+      endpoints, configured or discovered. When disabled, data is routed to one host
+      at a time, if connection fails, a new target is selected.
+    $ref: load_balance_settings
   logs_dynamic_id:
     description: LogsDynamicID configures whether log record attribute `elasticsearch.document_id`
       is set as the document ID in ES.
