@@ -186,56 +186,56 @@ func exponentialToNativeHistogram(p pmetric.ExponentialHistogramDataPoint) (prom
 //
 // scaleDown is the factor by which the buckets are scaled down. In other words 2^scaleDown buckets will be merged into one.
 func convertBucketsLayout(buckets pmetric.ExponentialHistogramDataPointBuckets, scaleDown int32) ([]prompb.BucketSpan, []int64) {
+	var spans []prompb.BucketSpan
+	deltas := convertBuckets(buckets, scaleDown, func(offset int32) {
+		spans = append(spans, prompb.BucketSpan{Offset: offset})
+	}, func() {
+		spans[len(spans)-1].Length++
+	})
+	return spans, deltas
+}
+
+// convertBuckets translates OTel Exponential Histogram dense buckets into
+// Prometheus Native Histogram sparse spans and delta-encoded counts.
+//
+// addSpan appends a new zero-length span with the given offset, and incSpanLen
+// increments the length of the most recently added span.
+func convertBuckets(
+	buckets pmetric.ExponentialHistogramDataPointBuckets,
+	scaleDown int32,
+	addSpan func(offset int32),
+	incSpanLen func(),
+) []int64 {
 	bucketCounts := buckets.BucketCounts()
-	if bucketCounts.Len() == 0 {
-		return nil, nil
+	numBuckets := bucketCounts.Len()
+	if numBuckets == 0 {
+		return nil
 	}
 
+	offset := buckets.Offset()
 	var (
-		spans     []prompb.BucketSpan
-		deltas    []int64
-		count     int64
-		prevCount int64
+		deltas          []int64
+		count           int64
+		prevCount       int64
+		hasSpan         bool
+		nextExpectedIdx int32
 	)
 
-	appendDelta := func(count int64) {
-		spans[len(spans)-1].Length++
-		deltas = append(deltas, count-prevCount)
-		prevCount = count
+	appendDelta := func(c int64) {
+		incSpanLen()
+		deltas = append(deltas, c-prevCount)
+		prevCount = c
 	}
 
-	// Let the compiler figure out that this is const during this function by
-	// moving it into a local variable.
-	numBuckets := bucketCounts.Len()
-
-	// The offset is scaled and adjusted by 1 as described above.
-	bucketIdx := buckets.Offset()>>scaleDown + 1
-	spans = append(spans, prompb.BucketSpan{
-		Offset: bucketIdx,
-		Length: 0,
-	})
-
-	for i := range numBuckets {
-		// The offset is scaled and adjusted by 1 as described above.
-		nextBucketIdx := (int32(i)+buckets.Offset())>>scaleDown + 1
-		if bucketIdx == nextBucketIdx { // We have not collected enough buckets to merge yet.
-			count += int64(bucketCounts.At(i))
-			continue
-		}
-		if count == 0 {
-			count = int64(bucketCounts.At(i))
-			continue
-		}
-
-		gap := nextBucketIdx - bucketIdx - 1
-		if gap > 2 {
+	emit := func(targetIdx int32, targetCount int64) {
+		if !hasSpan {
+			addSpan(targetIdx)
+			hasSpan = true
+		} else if gap := targetIdx - nextExpectedIdx; gap > 2 {
 			// We have to create a new span, because we have found a gap
 			// of more than two buckets. The constant 2 is copied from the logic in
 			// https://github.com/prometheus/client_golang/blob/27f0506d6ebbb117b6b697d0552ee5be2502c5f2/prometheus/histogram.go#L1296
-			spans = append(spans, prompb.BucketSpan{
-				Offset: gap,
-				Length: 0,
-			})
+			addSpan(gap)
 		} else {
 			// We have found a small gap (or no gap at all).
 			// Insert empty buckets as needed.
@@ -243,28 +243,27 @@ func convertBucketsLayout(buckets pmetric.ExponentialHistogramDataPointBuckets, 
 				appendDelta(0)
 			}
 		}
-		appendDelta(count)
-		count = int64(bucketCounts.At(i))
-		bucketIdx = nextBucketIdx
+		appendDelta(targetCount)
+		nextExpectedIdx = targetIdx + 1
 	}
-	// Need to use the last item's index. The offset is scaled and adjusted by 1 as described above.
-	gap := (int32(numBuckets)+buckets.Offset()-1)>>scaleDown + 1 - bucketIdx
-	if gap > 2 {
-		// We have to create a new span, because we have found a gap
-		// of more than two buckets. The constant 2 is copied from the logic in
-		// https://github.com/prometheus/client_golang/blob/27f0506d6ebbb117b6b697d0552ee5be2502c5f2/prometheus/histogram.go#L1296
-		spans = append(spans, prompb.BucketSpan{
-			Offset: gap,
-			Length: 0,
-		})
-	} else {
-		// We have found a small gap (or no gap at all).
-		// Insert empty buckets as needed.
-		for range gap {
-			appendDelta(0)
-		}
-	}
-	appendDelta(count)
 
-	return spans, deltas
+	// The offset is scaled and adjusted by 1 as described above.
+	bucketIdx := int32(int64(offset)>>scaleDown + 1)
+	for i := range numBuckets {
+		// The offset is scaled and adjusted by 1 as described above.
+		nextBucketIdx := int32((int64(i)+int64(offset))>>scaleDown + 1)
+		if nextBucketIdx != bucketIdx {
+			if count != 0 {
+				emit(bucketIdx, count)
+				count = 0
+			}
+			bucketIdx = nextBucketIdx
+		}
+		count += int64(bucketCounts.At(i))
+	}
+	if count != 0 {
+		emit(bucketIdx, count)
+	}
+
+	return deltas
 }
