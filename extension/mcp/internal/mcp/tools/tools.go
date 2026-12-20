@@ -42,12 +42,14 @@ func GetAllTools() ([]Tool, error) {
 	return tools, nil
 }
 
-func parseArgs(req *mcp.CallToolRequest) map[string]any {
+func parseArgs(req *mcp.CallToolRequest) (map[string]any, error) {
 	var args map[string]any
 	if req.Params != nil && len(req.Params.Arguments) > 0 {
-		_ = json.Unmarshal(req.Params.Arguments, &args)
+		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+			return nil, err
+		}
 	}
-	return args
+	return args, nil
 }
 
 func textResult(text string) *mcp.CallToolResult {
@@ -129,7 +131,10 @@ func getCollectorComponentsTool(schemaManager *collectorschema.SchemaManager, la
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		componentKind, ok := requireStringArg(args, "kind")
 		if !ok {
 			return errResult("kind argument is required"), nil
@@ -158,7 +163,10 @@ func getCollectorReadmeTool(schemaManager *collectorschema.SchemaManager, latest
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		componentKind, ok := requireStringArg(args, "kind")
 		if !ok {
 			return errResult("kind argument is required"), nil
@@ -191,7 +199,10 @@ func getCollectorChangelogTool(schemaManager *collectorschema.SchemaManager, lat
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		version := stringArg(args, "version", latestCollectorVersion)
 
 		changelog, err := schemaManager.GetChangelog(version)
@@ -216,7 +227,10 @@ func getCollectorSchemaGetTool(schemaManager *collectorschema.SchemaManager, lat
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		componentKind, ok := requireStringArg(args, "kind")
 		if !ok {
 			return errResult("kind argument is required"), nil
@@ -249,7 +263,10 @@ func getCollectorSchemaValidationTool(schemaManager *collectorschema.SchemaManag
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		componentKind, ok := requireStringArg(args, "kind")
 		if !ok {
 			return errResult("kind argument is required"), nil
@@ -291,7 +308,10 @@ func getCollectorComponentDeprecatedTool(schemaManager *collectorschema.SchemaMa
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		componentKind, ok := requireStringArg(args, "kind")
 		if !ok {
 			return errResult("kind argument is required"), nil
@@ -338,7 +358,10 @@ func getCollectorDocumentationRAG(schemaManager *collectorschema.SchemaManager, 
 	}
 
 	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := parseArgs(req)
+		args, err := parseArgs(req)
+		if err != nil {
+			return errResult("invalid tool arguments: %v", err), nil
+		}
 		query, ok := requireStringArg(args, "query")
 		if !ok {
 			return errResult("query argument is required"), nil

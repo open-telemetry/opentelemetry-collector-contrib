@@ -23,6 +23,44 @@ func TestNewProvider(t *testing.T) {
 	assert.NotNil(t, provider2)
 }
 
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestNewProviderWithReplacedDefaultTransport(t *testing.T) {
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, err := fmt.Fprint(w, `{"gitVersion": "v1.30.2"}`)
+		assert.NoError(t, err)
+	}))
+	defer ts.Close()
+	serverTransport, ok := ts.Client().Transport.(*http.Transport)
+	require.True(t, ok)
+	tlsCfg := serverTransport.TLSClientConfig
+
+	original := http.DefaultTransport
+	for name, rt := range map[string]http.RoundTripper{
+		"custom round tripper": roundTripperFunc(func(*http.Request) (*http.Response, error) {
+			return nil, assert.AnError
+		}),
+		"nil transport": (*http.Transport)(nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			http.DefaultTransport = rt
+			t.Cleanup(func() { http.DefaultTransport = original })
+			provider, ok := NewProvider(ts.URL, "test", tlsCfg).(*openshiftProvider)
+			require.True(t, ok)
+			transport, ok := provider.client.Transport.(*http.Transport)
+			require.True(t, ok)
+			assert.Equal(t, tlsCfg, transport.TLSClientConfig)
+			assert.NotNil(t, transport.Proxy)
+
+			version, err := provider.K8SClusterVersion(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, "v1.30.2", version)
+		})
+	}
+}
+
 func TestQueryEndpointFailed(t *testing.T) {
 	ts := httptest.NewServer(http.NotFoundHandler())
 	defer ts.Close()
