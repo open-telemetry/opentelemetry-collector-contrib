@@ -85,6 +85,7 @@ func TestLoadConfig(t *testing.T) {
 				},
 				TranslationStrategy: underscoreEscapingWithSuffixes,
 				Namespace:           "test-space",
+				SampleAgeLimit:      time.Hour,
 				ExternalLabels:      map[string]string{"key1": "value1", "key2": "value2"},
 				ClientConfig:        confighttp.ClientConfig{},
 				HTTP:                clientConfigWithHeaders,
@@ -172,6 +173,10 @@ func TestLoadConfig(t *testing.T) {
 		{
 			id:           component.NewIDWithName(metadata.Type, "negative_max_batch_size_bytes"),
 			errorMessage: "max_batch_size_bytes must be greater than 0",
+		},
+		{
+			id:           component.NewIDWithName(metadata.Type, "negative_sample_age_limit"),
+			errorMessage: "sample_age_limit can't be negative",
 		},
 		{
 			id:           component.NewIDWithName(metadata.Type, "negative_wal_segment_cache_size"),

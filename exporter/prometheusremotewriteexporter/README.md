@@ -68,6 +68,12 @@ The following settings can be optionally configured:
 - `resource_to_telemetry_conversion` **[Deprecated: use `resource_constant_labels` instead]**: Disabled by default via the `exporter.prometheusremotewrite.DisableResourceToTelemetryConversion` feature gate.
   - `enabled` (default = false): If `enabled` is `true`, all the resource attributes will be converted to metric labels by default. **[Deprecated]**: When using `resource_constant_labels`, the equivalent configuration is setting `included: ["*"]`.
   - `exclude_service_attributes` (default = false): If set to `true`, the `service.name`, `service.instance.id` and `service.namespace` resource attributes, which are already converted to `job` and `instance` labels respectively, will be excluded from the final metrics. **[Deprecated]**: When using `resource_constant_labels`, the equivalent configuration is adding `service.name`, `service.instance.id`, and `service.namespace` to `excluded`.
+- If your backend rejects data older than an hour, set `sample_age_limit: 1h`. The default (`0s`) disables expiration.
+  The exporter drops a request only if its newest sample or native histogram exceeds the age limit, including during retries and WAL replay.
+  It sends mixed-age requests in full and keeps metadata-only requests.
+
+  Monitor `otelcol_exporter_prometheusremotewrite_expired_batches` and `otelcol_exporter_prometheusremotewrite_expired_samples` to track drops.
+  The age limit doesn't cap WAL disk usage.
 - `wal`: Write-Ahead-Log settings for the exporter.
   - `directory` (default = ``): The directory to store the WAL in.
   - `buffer_size` (default = `300`): Count of elements to be read from the WAL before truncating.

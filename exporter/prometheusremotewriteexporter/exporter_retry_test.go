@@ -208,7 +208,7 @@ func TestAttemptTimeout(t *testing.T) {
 	prwe := newTestPRWExporter(t, retryTestConfig(server.URL, timeout, 30*time.Second))
 
 	start := time.Now()
-	require.NoError(t, prwe.execute(t.Context(), emptyRequestBuffer(t)))
+	require.NoError(t, prwe.execute(t.Context(), emptyRequestBuffer(t), requestSamples{}))
 	assert.Less(t, time.Since(start), 5*time.Second, "attempts must be cut by the timeout, not by the HTTP client timeout")
 
 	assert.Equal(t, int64(1), delivery.Load())
@@ -238,7 +238,7 @@ func TestAttemptTimeoutRetryDisabled(t *testing.T) {
 	prwe := newTestPRWExporter(t, cfg)
 
 	start := time.Now()
-	err := prwe.execute(t.Context(), emptyRequestBuffer(t))
+	err := prwe.execute(t.Context(), emptyRequestBuffer(t), requestSamples{})
 	require.Error(t, err)
 	assert.Less(t, time.Since(start), 5*time.Second)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
@@ -285,7 +285,7 @@ func TestRetryBackoffGrows(t *testing.T) {
 	cfg.BackOffConfig.MaxInterval = time.Second
 	prwe := newTestPRWExporter(t, cfg)
 
-	require.Error(t, prwe.execute(t.Context(), emptyRequestBuffer(t)))
+	require.Error(t, prwe.execute(t.Context(), emptyRequestBuffer(t), requestSamples{}))
 
 	// Waits of 20, 40, 80, 160, 320 and 640ms: 6 attempts fit in 1s. With a constant 20ms delay
 	// there would be about 50.
@@ -304,7 +304,7 @@ func TestRetryStopped(t *testing.T) {
 	prwe.startShutdown(t.Context())
 	prwe.startShutdown(t.Context()) // must be safe to call twice
 
-	err := prwe.execute(t.Context(), emptyRequestBuffer(t))
+	err := prwe.execute(t.Context(), emptyRequestBuffer(t), requestSamples{})
 	require.Error(t, err)
 	assertNonPermanentError(t, err)
 	assert.Equal(t, int64(1), server.attempts.Load())
@@ -323,7 +323,7 @@ func TestShutdownInterruptsRetries(t *testing.T) {
 	// The request is counted like in PushMetrics, so that the shutdown waits for the attempt in
 	// flight instead of canceling it, which made the attempt fail with context.Canceled. The test
 	// context stops the retries if the shutdown does not.
-	prwe.wg.Go(func() { errCh <- prwe.execute(t.Context(), buf) })
+	prwe.wg.Go(func() { errCh <- prwe.execute(t.Context(), buf, requestSamples{}) })
 
 	require.Eventually(t, func() bool { return server.attempts.Load() >= 2 }, 5*time.Second, 5*time.Millisecond)
 
@@ -377,7 +377,7 @@ func TestPermanentErrorsAreNotRetried(t *testing.T) {
 	})
 	prwe := newTestPRWExporter(t, retryTestConfig(server.URL, time.Second, time.Hour))
 
-	err := prwe.execute(t.Context(), emptyRequestBuffer(t))
+	err := prwe.execute(t.Context(), emptyRequestBuffer(t), requestSamples{})
 	require.Error(t, err)
 	assert.True(t, consumererror.IsPermanent(err))
 	assert.Equal(t, int64(1), server.attempts.Load())
@@ -403,7 +403,7 @@ func TestParentCancelDuringBackoff(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background()) //nolint:usetesting // the test cancels it itself
 	defer cancel()
 	errCh := make(chan error, 1)
-	go func() { errCh <- prwe.execute(ctx, buf) }()
+	go func() { errCh <- prwe.execute(ctx, buf, requestSamples{}) }()
 	require.Eventually(t, func() bool { return server.attempts.Load() >= 1 }, 5*time.Second, 5*time.Millisecond)
 	cancel()
 
@@ -429,14 +429,14 @@ func TestRetriesDoNotLeakGoroutines(t *testing.T) {
 	buf := emptyRequestBuffer(t)
 
 	// Warm up the connections, so that their goroutines are part of the baseline.
-	require.NoError(t, prweHealthy.execute(context.Background(), buf)) //nolint:usetesting // never canceled on purpose
-	require.Error(t, prweRejecting.execute(context.Background(), buf)) //nolint:usetesting // never canceled on purpose
+	require.NoError(t, prweHealthy.execute(context.Background(), buf, requestSamples{})) //nolint:usetesting // never canceled on purpose
+	require.Error(t, prweRejecting.execute(context.Background(), buf, requestSamples{})) //nolint:usetesting // never canceled on purpose
 	time.Sleep(50 * time.Millisecond)
 	before := runtime.NumGoroutine()
 
 	for range 50 {
-		require.NoError(t, prweHealthy.execute(context.Background(), buf)) //nolint:usetesting // never canceled on purpose
-		require.Error(t, prweRejecting.execute(context.Background(), buf)) //nolint:usetesting // never canceled on purpose
+		require.NoError(t, prweHealthy.execute(context.Background(), buf, requestSamples{})) //nolint:usetesting // never canceled on purpose
+		require.Error(t, prweRejecting.execute(context.Background(), buf, requestSamples{})) //nolint:usetesting // never canceled on purpose
 	}
 	assert.Eventually(t, func() bool { return runtime.NumGoroutine() <= before+10 }, 3*time.Second, 20*time.Millisecond,
 		"goroutines before: %d, now: %d", before, runtime.NumGoroutine())
@@ -465,7 +465,7 @@ func TestAttemptTimeoutAndHTTPTimeout(t *testing.T) {
 			prwe := newTestPRWExporter(t, cfg)
 
 			start := time.Now()
-			require.NoError(t, prwe.execute(t.Context(), emptyRequestBuffer(t)))
+			require.NoError(t, prwe.execute(t.Context(), emptyRequestBuffer(t), requestSamples{}))
 			assert.Less(t, time.Since(start), 5*time.Second)
 			assert.Equal(t, int64(1), delivered.Load())
 		})
@@ -480,7 +480,7 @@ func TestMaxElapsedTimeZeroRetriesUntilShutdown(t *testing.T) {
 	buf := emptyRequestBuffer(t)
 
 	errCh := make(chan error, 1)
-	go func() { errCh <- prwe.execute(context.Background(), buf) }() //nolint:usetesting // must outlive the test context
+	go func() { errCh <- prwe.execute(context.Background(), buf, requestSamples{}) }() //nolint:usetesting // must outlive the test context
 	time.Sleep(500 * time.Millisecond)
 	select {
 	case err := <-errCh:

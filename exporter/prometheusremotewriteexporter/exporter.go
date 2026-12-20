@@ -41,6 +41,7 @@ type prwTelemetry interface {
 	recordTranslationFailure(ctx context.Context)
 	recordTranslatedTimeSeries(ctx context.Context, numTS int)
 	recordRemoteWriteSentBatch(ctx context.Context)
+	recordExpired(ctx context.Context, batches, samples int64)
 	setNumberConsumer(ctx context.Context, n int64)
 	recordWrittenSamples(ctx context.Context, numSamples int64)
 	recordWrittenHistograms(ctx context.Context, numHistograms int64)
@@ -58,6 +59,12 @@ func (p *prwTelemetryOtel) setNumberConsumer(ctx context.Context, n int64) {
 
 func (p *prwTelemetryOtel) recordRemoteWriteSentBatch(ctx context.Context) {
 	p.telemetryBuilder.ExporterPrometheusremotewriteSentBatches.Add(ctx, 1, metric.WithAttributes(p.otelAttrs...))
+}
+
+func (p *prwTelemetryOtel) recordExpired(ctx context.Context, batches, samples int64) {
+	attrs := metric.WithAttributes(p.otelAttrs...)
+	p.telemetryBuilder.ExporterPrometheusremotewriteExpiredBatches.Add(ctx, batches, attrs)
+	p.telemetryBuilder.ExporterPrometheusremotewriteExpiredSamples.Add(ctx, samples, attrs)
 }
 
 func (p *prwTelemetryOtel) recordTranslationFailure(ctx context.Context) {
@@ -138,6 +145,7 @@ type prwExporter struct {
 	concurrency         int
 	userAgentHeader     string
 	maxBatchSizeBytes   int
+	sampleAgeLimit      time.Duration
 	clientSettings      *confighttp.ClientConfig
 	settings            component.TelemetrySettings
 	retrySettings       configretry.BackOffConfig
@@ -267,6 +275,7 @@ func newPRWExporter(cfg *Config, set exporter.Settings) (*prwExporter, error) {
 		cancelShutdownCtx:   cancelShutdownCtx,
 		userAgentHeader:     userAgentHeader,
 		maxBatchSizeBytes:   cfg.MaxBatchSizeBytes,
+		sampleAgeLimit:      cfg.SampleAgeLimit,
 		concurrency:         concurrency,
 		encodeBuffers:       newEncodeBuffers(encoders),
 		clientSettings:      &cfg.HTTP,
@@ -296,6 +305,10 @@ func newPRWExporter(cfg *Config, set exporter.Settings) (*prwExporter, error) {
 	prwe.wal, err = newWAL(cfg.WAL.Get(), set, prwe.export)
 	if err != nil {
 		return nil, err
+	}
+	if prwe.wal != nil {
+		prwe.wal.sampleAgeLimit = cfg.SampleAgeLimit
+		prwe.wal.recordExpired = telemetry.recordExpired
 	}
 	return prwe, nil
 }
@@ -578,16 +591,23 @@ func (prwe *prwExporter) handleRequests(ctx context.Context, input chan *prompb.
 		if !ok {
 			return errs
 		}
+		var samples requestSamples
+		if prwe.sampleAgeLimit > 0 {
+			samples = samplesV1(request)
+			if prwe.dropExpired(ctx, samples) {
+				continue
+			}
+		} else {
+			samples.count = writeRequestSampleCount(request)
+		}
 		reqBuf, errMarshal := prwe.encodeRequest(ctx, request)
 		if errMarshal != nil {
 			return multierr.Append(errs, errMarshal)
 		}
 		// The request is not used after this point: the attempts send reqBuf.
-		sampleCount := writeRequestSampleCount(request)
-
-		if errExecute := prwe.execute(ctx, reqBuf); errExecute != nil {
+		if errExecute := prwe.execute(ctx, reqBuf, samples); errExecute != nil {
 			if rejected, ok := errors.AsType[*payloadRejectionError](errExecute); ok {
-				rejected.sampleCount = sampleCount
+				rejected.sampleCount = samples.count
 			}
 			errs = multierr.Append(errs, errExecute)
 		}
@@ -635,10 +655,27 @@ func writeRequestSampleCount(req *prompb.WriteRequest) int {
 	return n
 }
 
-func (prwe *prwExporter) execute(ctx context.Context, buf []byte) error {
+func (prwe *prwExporter) dropExpired(ctx context.Context, samples requestSamples) bool {
+	if !samples.expired(prwe.sampleAgeLimit) {
+		return false
+	}
+	// Only v1 uses the WAL. A failed WAL export replays the whole batch.
+	if prwe.walEnabled() && prwe.RemoteWriteProtoMsg == remoteapi.WriteV1MessageType {
+		prwe.wal.addExpired(samples.count)
+	} else {
+		prwe.telemetry.recordExpired(ctx, 1, int64(samples.count))
+	}
+	return true
+}
+
+func (prwe *prwExporter) execute(ctx context.Context, buf []byte, samples requestSamples) error {
 	retryCount := 0
 	// executeFunc can be used for backoff and non backoff scenarios.
 	executeFunc := func() (int, error) {
+		// A request can expire during encoding or backoff.
+		if prwe.dropExpired(ctx, samples) {
+			return 0, nil
+		}
 		retryCount++
 		// The timeout applies to each attempt, so that the time spent retrying is bounded by
 		// retry_on_failure.max_elapsed_time instead of by the timeout.
