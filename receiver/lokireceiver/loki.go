@@ -35,15 +35,16 @@ const (
 const ErrAtLeastOneEntryFailedToProcess = "at least one entry in the push request failed to process"
 
 type lokiReceiver struct {
-	conf         *Config
-	nextConsumer consumer.Logs
-	settings     receiver.Settings
-	httpMux      *http.ServeMux
-	serverHTTP   *http.Server
-	serverGRPC   *grpc.Server
-	shutdownWG   sync.WaitGroup
-	httpAddr     string
-	grpcAddr     string
+	requestParser *internal.RequestParser
+	conf          *Config
+	nextConsumer  consumer.Logs
+	settings      receiver.Settings
+	httpMux       *http.ServeMux
+	serverHTTP    *http.Server
+	serverGRPC    *grpc.Server
+	shutdownWG    sync.WaitGroup
+	httpAddr      string
+	grpcAddr      string
 
 	obsrepGRPC *receiverhelper.ObsReport
 	obsrepHTTP *receiverhelper.ObsReport
@@ -75,6 +76,10 @@ func newLokiReceiver(conf *Config, nextConsumer consumer.Logs, settings receiver
 	}
 
 	if conf.Protocols.HTTP != nil {
+		r.requestParser, err = internal.NewRequestParser()
+		if err != nil {
+			return nil, err
+		}
 		r.httpMux = http.NewServeMux()
 		r.httpMux.HandleFunc("/loki/api/v1/push", func(resp http.ResponseWriter, req *http.Request) {
 			if req.Method != http.MethodPost {
@@ -214,7 +219,7 @@ func writeResponse(w http.ResponseWriter, contentType string, statusCode int, ms
 }
 
 func handleLogs(resp http.ResponseWriter, req *http.Request, r *lokiReceiver) {
-	pushRequest, err := internal.ParseRequest(req, r.maxRequestBodySize())
+	pushRequest, err := r.requestParser.ParseRequest(req, r.maxRequestBodySize())
 	if err != nil {
 		http.Error(resp, err.Error(), http.StatusBadRequest)
 		return

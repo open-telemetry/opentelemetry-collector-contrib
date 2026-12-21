@@ -736,9 +736,6 @@ linters:
         path: ^exporter/awsxrayexporter/
       - linters:
           - exhaustive
-        path: ^exporter/azuredataexplorerexporter/
-      - linters:
-          - exhaustive
         path: ^exporter/azuremonitorexporter/
       - linters:
           - exhaustive
@@ -782,9 +779,6 @@ linters:
       - linters:
           - exhaustive
         path: ^receiver/datadogreceiver/
-      - linters:
-          - exhaustive
-        path: ^receiver/postgresqlreceiver/
       - linters:
           - exhaustive
         path: ^receiver/prometheusreceiver/
@@ -951,12 +945,6 @@ linters:
         path: ^processor/schemaprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/spanpruningprocessor/
-      - linters:
-          - forcetypeassert
-        path: ^processor/tailsamplingprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/transformprocessor/
       - linters:
           - forcetypeassert
@@ -1006,9 +994,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/mongodbatlasreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/mysqlreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/natsreceiver/
