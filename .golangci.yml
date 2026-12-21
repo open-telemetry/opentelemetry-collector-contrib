@@ -226,9 +226,6 @@ linters:
         path: ^exporter/loadbalancingexporter/
       - linters:
           - errcheck
-        path: ^exporter/logzioexporter/
-      - linters:
-          - errcheck
         path: ^exporter/opensearchexporter/
       - linters:
           - errcheck
@@ -874,9 +871,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/loadbalancingexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/logzioexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/natsexporter/

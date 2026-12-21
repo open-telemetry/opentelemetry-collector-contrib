@@ -311,3 +311,13 @@ func TestMergeMapEntries(tester *testing.T) {
 	mergedMap := mergeMapEntries(firstMap, secondMap)
 	assert.Equal(tester, expectedMap.AsRaw(), mergedMap.AsRaw())
 }
+
+func TestMergeMapEntriesWithDuplicateBytes(t *testing.T) {
+	first := pcommon.NewMap()
+	first.PutEmptyBytes("data").FromRaw([]byte{1, 2})
+	second := pcommon.NewMap()
+	second.PutEmptyBytes("data").FromRaw([]byte{3})
+
+	merged := mergeMapEntries(first, second)
+	assert.Equal(t, map[string]any{"data": []any{[]byte{1, 2}, []byte{3}}}, merged.AsRaw())
+}

@@ -10,6 +10,10 @@ import (
 	"go.uber.org/zap"
 )
 
+func TestArgsToFieldsSkipsMalformedPairs(t *testing.T) {
+	assert.Equal(t, []zap.Field{zap.String("valid", "42")}, argsToFields(123, "invalid", "valid", 42, "unpaired"))
+}
+
 func TestLoggerConfigs(tester *testing.T) {
 	zapLogger := zap.NewExample()
 	exporterLogger := hclog2ZapLogger{
