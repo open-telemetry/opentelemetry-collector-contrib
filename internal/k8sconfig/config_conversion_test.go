@@ -4,6 +4,8 @@
 package k8sconfig
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -85,6 +87,73 @@ func TestFromConfigTypes(t *testing.T) {
 			assert.NoError(t, converted.Validate())
 		})
 	}
+}
+
+func TestCustomKubeconfigPath(t *testing.T) {
+	const (
+		defaultServer = "https://default-kubeconfig.example:6443"
+		customServer  = "https://custom-kubeconfig.example:6443"
+	)
+
+	// Write two kubeconfigs pointing at distinct servers, one acting as the
+	// default and one as the custom path. Both live in temp dirs so existing
+	// kubeconfig setups are left untouched.
+	defaultPath := filepath.Join(t.TempDir(), "config")
+	writeKubeconfig(t, defaultPath, defaultServer)
+	customPath := filepath.Join(t.TempDir(), "config")
+	writeKubeconfig(t, customPath, customServer)
+
+	tests := []struct {
+		name           string
+		kubeConfigPath string
+		wantServer     string
+	}{
+		{
+			name:           "default kubeconfig",
+			kubeConfigPath: "",
+			wantServer:     defaultServer,
+		},
+		{
+			name:           "custom kubeconfig",
+			kubeConfigPath: customPath,
+			wantServer:     customServer,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("KUBECONFIG", defaultPath)
+
+			restConfig, err := CreateRestConfig(APIConfig{
+				AuthType:       AuthTypeKubeConfig,
+				KubeConfigPath: tt.kubeConfigPath,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantServer, restConfig.Host,
+				"CreateRestConfig must load the server from the expected kubeconfig")
+		})
+	}
+}
+
+func writeKubeconfig(t *testing.T, path, server string) {
+	t.Helper()
+	contents := `apiVersion: v1
+kind: Config
+clusters:
+- name: test
+  cluster:
+    server: ` + server + `
+contexts:
+- name: test
+  context:
+    cluster: test
+    user: test
+current-context: test
+users:
+- name: test
+  user:
+    token: fake-token
+`
+	require.NoError(t, os.WriteFile(path, []byte(contents), 0o600))
 }
 
 func TestFromConfigTypesPreservesValidation(t *testing.T) {
