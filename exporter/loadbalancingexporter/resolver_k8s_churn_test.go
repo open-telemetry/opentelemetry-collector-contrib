@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -143,6 +144,24 @@ func newTestHandler(t *testing.T, returnNames bool) (handler, *sync.Map) {
 		callback:    func(context.Context) ([]string, error) { return nil, nil },
 	}
 	return h, store
+}
+
+func TestK8sHandlerLogsResolutionErrors(t *testing.T) {
+	h, store := newTestHandler(t, false)
+	core, logs := observer.New(zap.WarnLevel)
+	h.logger = zap.New(core)
+	h.callback = func(context.Context) ([]string, error) {
+		return nil, assert.AnError
+	}
+
+	first := mkSlice(epNamed("pod-a", "10.0.0.1"))
+	second := mkSlice(epNamed("pod-b", "10.0.0.2"))
+	h.OnAdd(first, false)
+	h.OnUpdate(first, second)
+	h.OnDelete(second)
+
+	require.Len(t, logs.FilterMessage("Failed to resolve Kubernetes endpoints").All(), 3)
+	require.Empty(t, storeKeys(store))
 }
 
 func storeKeys(m *sync.Map) []string {

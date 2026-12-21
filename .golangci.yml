@@ -223,9 +223,6 @@ linters:
         path: ^exporter/googlecloudpubsubexporter/
       - linters:
           - errcheck
-        path: ^exporter/loadbalancingexporter/
-      - linters:
-          - errcheck
         path: ^exporter/logzioexporter/
       - linters:
           - errcheck
