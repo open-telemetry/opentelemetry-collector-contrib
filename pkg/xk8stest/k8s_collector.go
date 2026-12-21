@@ -207,7 +207,7 @@ func logContainerLogs(t *testing.T, client *K8sClient, namespace, podName, conta
 	tailLines := int64(25)
 	for _, previous := range []bool{false, true} {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		logStr := fetchContainerLogs(ctx, coreClient, namespace, podName, containerName, previous, &tailLines)
+		logStr := fetchContainerLogs(ctx, coreClient, namespace, podName, containerName, previous, &tailLines, maxPodLogSize)
 		cancel()
 		if logStr != "" {
 			for line := range strings.SplitSeq(logStr, "\n") {
@@ -222,7 +222,7 @@ func logContainerLogs(t *testing.T, client *K8sClient, namespace, podName, conta
 // maxPodLogSize bounds how much of a pod's log is read.
 const maxPodLogSize = 16 << 20
 
-func fetchContainerLogs(ctx context.Context, coreClient corev1client.CoreV1Interface, namespace, podName, containerName string, previous bool, tailLines *int64) string {
+func fetchContainerLogs(ctx context.Context, coreClient corev1client.CoreV1Interface, namespace, podName, containerName string, previous bool, tailLines *int64, maxSize int64) string {
 	stream, err := coreClient.Pods(namespace).GetLogs(podName, &v1.PodLogOptions{
 		Container: containerName,
 		Previous:  previous,
@@ -234,7 +234,7 @@ func fetchContainerLogs(ctx context.Context, coreClient corev1client.CoreV1Inter
 	defer stream.Close()
 
 	// Keep the start of an oversized log; FetchPodLogs callers check lines written at startup.
-	logs, err := boundedio.ReadAll(stream, maxPodLogSize)
+	logs, err := boundedio.ReadAll(stream, maxSize)
 	if err != nil && !errors.Is(err, boundedio.ErrTooLarge) {
 		return ""
 	}
@@ -259,5 +259,5 @@ func FetchPodLogs(t *testing.T, client *K8sClient, namespace string, podLabels m
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	return fetchContainerLogs(ctx, coreClient, namespace, podName, "", false, nil)
+	return fetchContainerLogs(ctx, coreClient, namespace, podName, "", false, nil, maxPodLogSize)
 }
