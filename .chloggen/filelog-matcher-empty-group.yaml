@@ -1,6 +1,6 @@
 change_type: bug_fix
 
-component: fileconsumer/matcher
+component: pkg/fileconsumer
 
 note: "Keep matching files from other groups when one `group_by` group filters down to zero files"
 
