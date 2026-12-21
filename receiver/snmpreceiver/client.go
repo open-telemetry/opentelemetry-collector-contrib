@@ -6,6 +6,7 @@ package snmpreceiver // import "github.com/open-telemetry/opentelemetry-collecto
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -221,6 +222,10 @@ func (c *snmpClient) GetScalarData(oids []string, scraperErrors *scrapererror.Sc
 
 		// For each piece of data in a returned packet
 		for _, data := range packets.Variables {
+			if !slices.Contains(oidChunk, data.Name) {
+				scraperErrors.AddPartial(1, fmt.Errorf("problem with getting scalar data: OID %q was not requested in this GET", data.Name))
+				continue
+			}
 			// If there is no value, then ignore
 			if data.Value == nil {
 				scraperErrors.AddPartial(1, fmt.Errorf("problem with getting scalar data: data for OID '%s' not found", data.Name))
