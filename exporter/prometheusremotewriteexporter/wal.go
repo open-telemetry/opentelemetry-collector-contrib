@@ -331,6 +331,11 @@ func (prweWAL *prweWAL) recordLagLoop(ctx context.Context) {
 	}
 }
 
+// continuallyPopWALThenExport reads a prompb.WriteRequest proto encoded blob from the WAL, and moves
+// the WAL's front index forward until either the read buffer period expires or the maximum
+// buffer size is exceeded. When either of the two conditions are matched, it then exports
+// the requests to the Remote-Write endpoint, and then truncates the head of the WAL to where
+// it last read from.
 func (prweWAL *prweWAL) continuallyPopWALThenExport(ctx context.Context, signalStart func()) (err error) {
 	var reqL []*prompb.WriteRequest
 	prweWAL.expiredBatches.Store(0)
@@ -338,6 +343,11 @@ func (prweWAL *prweWAL) continuallyPopWALThenExport(ctx context.Context, signalS
 	// Expired entries still count toward the truncation threshold.
 	buffered := 0
 	defer func() {
+		// Keeping it within a closure to ensure that the later
+		// updated value of reqL is always flushed to disk.
+		// Skip the export when the loop returned with an error, as the export of these requests
+		// is what failed, or once the context is done, like exportThenFrontTruncateWAL does. The
+		// requests were not truncated, so they are read again when the loop restarts.
 		if err != nil || ctx.Err() != nil || len(reqL) == 0 {
 			return
 		}
@@ -346,9 +356,16 @@ func (prweWAL *prweWAL) continuallyPopWALThenExport(ctx context.Context, signalS
 		}
 	}()
 
-	interval := prweWAL.walConfig.truncateFrequency()
-	timer := time.NewTimer(interval)
-	defer timer.Stop()
+	freshTimer := func() *time.Timer {
+		return time.NewTimer(prweWAL.walConfig.truncateFrequency())
+	}
+
+	timer := freshTimer()
+	defer func() {
+		// Added in a closure to ensure we capture the later
+		// updated value of timer when changed in the loop below.
+		timer.Stop()
+	}()
 
 	signalStart()
 
@@ -364,39 +381,60 @@ func (prweWAL *prweWAL) continuallyPopWALThenExport(ctx context.Context, signalS
 
 		var req *prompb.WriteRequest
 		req, err = prweWAL.readPrompbFromWAL(ctx, prweWAL.rWALIndex.Load())
-		switch {
-		case errors.Is(err, errWALTimeout):
+		if errors.Is(err, errWALTimeout) {
+			// Read timed out waiting for new data. Flush any buffered entries
+			// if the truncation timer has fired.
 			err = nil
-			if buffered == 0 {
-				continue
+			if buffered > 0 {
+				select {
+				case <-timer.C:
+					timer = freshTimer()
+					if errT := prweWAL.exportThenFrontTruncateWAL(ctx, reqL); errT != nil {
+						return errT
+					}
+					clear(reqL)
+					reqL = reqL[:0]
+					buffered = 0
+				default:
+				}
 			}
-		case err != nil:
+			continue
+		}
+		if err != nil {
 			return err
-		default:
-			buffered++
-			var samples requestSamples
-			if prweWAL.sampleAgeLimit > 0 {
-				samples = samplesV1(req)
-			}
-			if samples.expired(prweWAL.sampleAgeLimit) {
-				prweWAL.addExpired(samples.count)
-			} else {
-				reqL = append(reqL, req)
-			}
+		}
+		buffered++
+		var samples requestSamples
+		if prweWAL.sampleAgeLimit > 0 {
+			samples = samplesV1(req)
+		}
+		if samples.expired(prweWAL.sampleAgeLimit) {
+			prweWAL.addExpired(samples.count)
+		} else {
+			reqL = append(reqL, req)
 		}
 
+		var shouldExport bool
 		select {
 		case <-timer.C:
+			shouldExport = true
 		default:
-			if buffered < maxCountPerUpload {
-				continue
-			}
+			shouldExport = buffered >= maxCountPerUpload
 		}
-		timer.Reset(interval)
+
+		if !shouldExport {
+			continue
+		}
+
+		// Otherwise, it is time to export, flush and then truncate the WAL, but also to kill the timer!
+		timer.Stop()
+		timer = freshTimer()
+
 		err = prweWAL.exportThenFrontTruncateWAL(ctx, reqL)
 		if err != nil {
 			return err
 		}
+		// Reset but reuse the write requests slice.
 		clear(reqL)
 		reqL = reqL[:0]
 		buffered = 0

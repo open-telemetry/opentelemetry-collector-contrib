@@ -659,7 +659,8 @@ func (prwe *prwExporter) dropExpired(ctx context.Context, samples requestSamples
 	if !samples.expired(prwe.sampleAgeLimit) {
 		return false
 	}
-	// Only v1 uses the WAL. A failed WAL export replays the whole batch.
+	// v1 WAL drops are counted after successful truncation to avoid counting replay twice.
+	// v2 bypasses the WAL, so its drops are recorded immediately, even when WAL is configured.
 	if prwe.walEnabled() && prwe.RemoteWriteProtoMsg == remoteapi.WriteV1MessageType {
 		prwe.wal.addExpired(samples.count)
 	} else {
