@@ -6,6 +6,7 @@ package azureblobreceiver // import "github.com/open-telemetry/opentelemetry-col
 import (
 	bytes "bytes"
 	context "context"
+	"fmt"
 	"io"
 
 	mock "github.com/stretchr/testify/mock"
@@ -20,10 +21,14 @@ func (_m *mockBlobClient) readBlob(ctx context.Context, containerName, blobName 
 	ret := _m.Called(ctx, containerName, blobName)
 
 	var r0 *blobDownload
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) *blobDownload); ok {
-		r0 = rf(ctx, containerName, blobName)
-	} else if ret.Get(0) != nil {
-		r0 = ret.Get(0).(*blobDownload)
+	switch v := ret.Get(0).(type) {
+	case func(context.Context, string, string) *blobDownload:
+		r0 = v(ctx, containerName, blobName)
+	case *blobDownload:
+		r0 = v
+	case nil:
+	default:
+		return nil, fmt.Errorf("mockBlobClient: expected *blobDownload, got %T", v)
 	}
 
 	var r1 error
@@ -44,10 +49,14 @@ func (_m *mockBlobClient) listBlobs(ctx context.Context, containerName string) (
 	ret := _m.Called(ctx, containerName)
 
 	var r0 []string
-	if rf, ok := ret.Get(0).(func(context.Context, string) []string); ok {
-		r0 = rf(ctx, containerName)
-	} else if ret.Get(0) != nil {
-		r0 = ret.Get(0).([]string)
+	switch v := ret.Get(0).(type) {
+	case func(context.Context, string) []string:
+		r0 = v(ctx, containerName)
+	case []string:
+		r0 = v
+	case nil:
+	default:
+		return nil, fmt.Errorf("mockBlobClient: expected []string, got %T", v)
 	}
 
 	var r1 error

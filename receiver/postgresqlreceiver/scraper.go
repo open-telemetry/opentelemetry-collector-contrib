@@ -29,7 +29,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper/scrapererror"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/priorityqueue"
@@ -77,6 +77,7 @@ type postgreSQLScraper struct {
 	separateSchemaAttr     bool
 	useOTelSemconv         bool
 	queryPlanCache         *expirable.LRU[string, string]
+	explainFunctionCache   *lru.Cache[string, explainSetupState]
 	newestQueryTimestamp   float64
 	serviceInstanceID      string
 	serverEndpoint         serverEndpoint
@@ -143,21 +144,23 @@ func newPostgreSQLScraper(
 	}
 	endpoint := newServerEndpoint(config, settings.Logger)
 	mbConfig := metricsBuilderConfigForFeatureGate(config.MetricsBuilderConfig, useOTelSemconv)
+	explainFunctionCache, _ := lru.New[string, explainSetupState](max(1, config.TopQueryCollection.QueryPlanCacheSize))
 	return &postgreSQLScraper{
-		logger:             settings.Logger,
-		config:             config,
-		clientFactory:      clientFactory,
-		mb:                 metadata.NewMetricsBuilder(mbConfig, settings),
-		lb:                 metadata.NewLogsBuilder(config.LogsBuilderConfig, settings),
-		excludedDatabases:  excludedDatabases,
-		excludes:           excludes,
-		cache:              cache,
-		queryPlanCache:     queryPlanCache,
-		separateSchemaAttr: separateSchemaAttr,
-		serviceInstanceID:  serviceInstanceID,
-		serverEndpoint:     endpoint,
-		useOTelSemconv:     useOTelSemconv,
-		backendGrouping:    backendGroupingFor(mbConfig.Metrics.PostgresqlBackends.EnabledAttributes),
+		logger:               settings.Logger,
+		config:               config,
+		clientFactory:        clientFactory,
+		mb:                   metadata.NewMetricsBuilder(mbConfig, settings),
+		lb:                   metadata.NewLogsBuilder(config.LogsBuilderConfig, settings),
+		excludedDatabases:    excludedDatabases,
+		excludes:             excludes,
+		cache:                cache,
+		queryPlanCache:       queryPlanCache,
+		explainFunctionCache: explainFunctionCache,
+		separateSchemaAttr:   separateSchemaAttr,
+		serviceInstanceID:    serviceInstanceID,
+		serverEndpoint:       endpoint,
+		useOTelSemconv:       useOTelSemconv,
+		backendGrouping:      backendGroupingFor(mbConfig.Metrics.PostgresqlBackends.EnabledAttributes),
 	}, nil
 }
 
@@ -599,7 +602,8 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 		if !ok && explained < maxExplainEachInterval {
 			dbClient, err := clientFactory.getClient(ctx, database)
 			if err == nil {
-				plan, err = dbClient.explainQuery(ctx, rawQuery, queryID, logger)
+				explainFunction := p.explainFunction(ctx, database, dbClient)
+				plan, err = dbClient.explainQuery(ctx, rawQuery, queryID, explainFunction, logger)
 				if err != nil {
 					logger.Error("failed to explain query", zap.String("query", rawQuery), zap.Error(err))
 				}

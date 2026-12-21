@@ -25,6 +25,22 @@ func TestRunExprError(t *testing.T) {
 	require.False(t, matched)
 }
 
+func TestMatchMetricWithUnexpectedPoolEntry(t *testing.T) {
+	originalPool := vmPool
+	vmPool = &sync.Pool{New: func() any { return "unexpected entry" }}
+	t.Cleanup(func() { vmPool = originalPool })
+
+	matcher, err := NewMatcher(`MetricName == 'my.metric'`)
+	require.NoError(t, err)
+	metric := pmetric.NewMetric()
+	metric.SetName("my.metric")
+	metric.SetEmptyGauge().DataPoints().AppendEmpty()
+
+	matched, err := matcher.MatchMetric(metric)
+	require.NoError(t, err)
+	require.True(t, matched)
+}
+
 func TestUnknownDataType(t *testing.T) {
 	matcher, err := NewMatcher(`MetricName == 'my.metric'`)
 	require.NoError(t, err)

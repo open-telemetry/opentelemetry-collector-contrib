@@ -47,7 +47,7 @@ func (ms *OracledbAsmDiskErrorsMetricConfig) Validate() error {
 		switch val {
 		case OracledbAsmDiskErrorsMetricAttributeKeyOracledbAsmDiskGroupName, OracledbAsmDiskErrorsMetricAttributeKeyOracledbAsmDiskName, OracledbAsmDiskErrorsMetricAttributeKeyDiskIoDirection:
 		default:
-			return fmt.Errorf("metric oracledb.asm.disk.errors doesn't have an attribute %v, valid attributes: [oracledb.asm.disk_group.name, oracledb.asm.disk.name, disk.io.direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.asm.disk.errors", val, "oracledb.asm.disk_group.name, oracledb.asm.disk.name, disk.io.direction")
 		}
 	}
 
@@ -95,7 +95,7 @@ func (ms *OracledbAsmDiskGroupCapacityMetricConfig) Validate() error {
 		switch val {
 		case OracledbAsmDiskGroupCapacityMetricAttributeKeyOracledbAsmDiskGroupName:
 		default:
-			return fmt.Errorf("metric oracledb.asm.disk_group.capacity doesn't have an attribute %v, valid attributes: [oracledb.asm.disk_group.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.asm.disk_group.capacity", val, "oracledb.asm.disk_group.name")
 		}
 	}
 
@@ -143,7 +143,7 @@ func (ms *OracledbAsmDiskGroupFreeMetricConfig) Validate() error {
 		switch val {
 		case OracledbAsmDiskGroupFreeMetricAttributeKeyOracledbAsmDiskGroupName:
 		default:
-			return fmt.Errorf("metric oracledb.asm.disk_group.free doesn't have an attribute %v, valid attributes: [oracledb.asm.disk_group.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.asm.disk_group.free", val, "oracledb.asm.disk_group.name")
 		}
 	}
 
@@ -191,7 +191,7 @@ func (ms *OracledbAsmDiskGroupOfflineDisksMetricConfig) Validate() error {
 		switch val {
 		case OracledbAsmDiskGroupOfflineDisksMetricAttributeKeyOracledbAsmDiskGroupName:
 		default:
-			return fmt.Errorf("metric oracledb.asm.disk_group.offline_disks doesn't have an attribute %v, valid attributes: [oracledb.asm.disk_group.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.asm.disk_group.offline_disks", val, "oracledb.asm.disk_group.name")
 		}
 	}
 
@@ -239,7 +239,7 @@ func (ms *OracledbAsmDiskGroupUsableFreeMetricConfig) Validate() error {
 		switch val {
 		case OracledbAsmDiskGroupUsableFreeMetricAttributeKeyOracledbAsmDiskGroupName:
 		default:
-			return fmt.Errorf("metric oracledb.asm.disk_group.usable_free doesn't have an attribute %v, valid attributes: [oracledb.asm.disk_group.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.asm.disk_group.usable_free", val, "oracledb.asm.disk_group.name")
 		}
 	}
 
@@ -287,7 +287,7 @@ func (ms *OracledbBufferInspectedMetricConfig) Validate() error {
 		switch val {
 		case OracledbBufferInspectedMetricAttributeKeyOracledbBufferState:
 		default:
-			return fmt.Errorf("metric oracledb.buffer.inspected doesn't have an attribute %v, valid attributes: [oracledb.buffer.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.buffer.inspected", val, "oracledb.buffer.state")
 		}
 	}
 
@@ -375,7 +375,7 @@ func (ms *OracledbBufferCacheBlockChangesRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbBufferCacheBlockChangesRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.buffer_cache.block.changes.rate doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.buffer_cache.block.changes.rate", val, "oracle.db.pdb")
 		}
 	}
 
@@ -443,7 +443,7 @@ func (ms *OracledbBufferCacheUtilizationMetricConfig) Validate() error {
 		switch val {
 		case OracledbBufferCacheUtilizationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.buffer_cache.utilization doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.buffer_cache.utilization", val, "oracle.db.pdb")
 		}
 	}
 
@@ -491,7 +491,7 @@ func (ms *OracledbCallCountMetricConfig) Validate() error {
 		switch val {
 		case OracledbCallCountMetricAttributeKeyOracledbCallType:
 		default:
-			return fmt.Errorf("metric oracledb.call.count doesn't have an attribute %v, valid attributes: [oracledb.call.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.call.count", val, "oracledb.call.type")
 		}
 	}
 
@@ -599,7 +599,7 @@ func (ms *OracledbConsistentGetsMetricConfig) Validate() error {
 		switch val {
 		case OracledbConsistentGetsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.consistent_gets doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.consistent_gets", val, "oracle.db.pdb")
 		}
 	}
 
@@ -647,7 +647,7 @@ func (ms *OracledbCPUUsageRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbCPUUsageRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.cpu.usage.rate doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.cpu.usage.rate", val, "oracle.db.pdb")
 		}
 	}
 
@@ -695,7 +695,7 @@ func (ms *OracledbCPUTimeMetricConfig) Validate() error {
 		switch val {
 		case OracledbCPUTimeMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.cpu_time doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.cpu_time", val, "oracle.db.pdb")
 		}
 	}
 
@@ -783,7 +783,7 @@ func (ms *OracledbCursorCacheUtilizationMetricConfig) Validate() error {
 		switch val {
 		case OracledbCursorCacheUtilizationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.cursor.cache.utilization doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.cursor.cache.utilization", val, "oracle.db.pdb")
 		}
 	}
 
@@ -851,7 +851,7 @@ func (ms *OracledbCursorOpenRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbCursorOpenRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.cursor.open.rate doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.cursor.open.rate", val, "oracle.db.pdb")
 		}
 	}
 
@@ -919,7 +919,7 @@ func (ms *OracledbDatabaseCPUUtilizationMetricConfig) Validate() error {
 		switch val {
 		case OracledbDatabaseCPUUtilizationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.database.cpu.utilization doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.database.cpu.utilization", val, "oracle.db.pdb")
 		}
 	}
 
@@ -967,7 +967,7 @@ func (ms *OracledbDatabaseWaitUtilizationMetricConfig) Validate() error {
 		switch val {
 		case OracledbDatabaseWaitUtilizationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.database.wait.utilization doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.database.wait.utilization", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1015,7 +1015,7 @@ func (ms *OracledbDbTimeMetricConfig) Validate() error {
 		switch val {
 		case OracledbDbTimeMetricAttributeKeyOracledbSessionType:
 		default:
-			return fmt.Errorf("metric oracledb.db.time doesn't have an attribute %v, valid attributes: [oracledb.session.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.db.time", val, "oracledb.session.type")
 		}
 	}
 
@@ -1063,7 +1063,7 @@ func (ms *OracledbDbBlockGetsMetricConfig) Validate() error {
 		switch val {
 		case OracledbDbBlockGetsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.db_block_gets doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.db_block_gets", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1111,7 +1111,7 @@ func (ms *OracledbDdlStatementsParallelizedMetricConfig) Validate() error {
 		switch val {
 		case OracledbDdlStatementsParallelizedMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.ddl_statements_parallelized doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.ddl_statements_parallelized", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1199,7 +1199,7 @@ func (ms *OracledbDmlStatementsParallelizedMetricConfig) Validate() error {
 		switch val {
 		case OracledbDmlStatementsParallelizedMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.dml_statements_parallelized doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.dml_statements_parallelized", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1247,7 +1247,7 @@ func (ms *OracledbEnqueueDeadlocksRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbEnqueueDeadlocksRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.enqueue.deadlocks.rate doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.enqueue.deadlocks.rate", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1295,7 +1295,7 @@ func (ms *OracledbEnqueueOperationsMetricConfig) Validate() error {
 		switch val {
 		case OracledbEnqueueOperationsMetricAttributeKeyOracledbEnqueueType:
 		default:
-			return fmt.Errorf("metric oracledb.enqueue.operations doesn't have an attribute %v, valid attributes: [oracledb.enqueue.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.enqueue.operations", val, "oracledb.enqueue.type")
 		}
 	}
 
@@ -1343,7 +1343,7 @@ func (ms *OracledbEnqueueTimeoutsRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbEnqueueTimeoutsRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.enqueue.timeouts.rate doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.enqueue.timeouts.rate", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1391,7 +1391,7 @@ func (ms *OracledbEnqueueDeadlocksMetricConfig) Validate() error {
 		switch val {
 		case OracledbEnqueueDeadlocksMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.enqueue_deadlocks doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.enqueue_deadlocks", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1519,7 +1519,7 @@ func (ms *OracledbExchangeDeadlocksMetricConfig) Validate() error {
 		switch val {
 		case OracledbExchangeDeadlocksMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.exchange_deadlocks doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.exchange_deadlocks", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1568,7 +1568,7 @@ func (ms *OracledbExecutionUtilizationMetricConfig) Validate() error {
 		switch val {
 		case OracledbExecutionUtilizationMetricAttributeKeyOracledbParseType, OracledbExecutionUtilizationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.execution.utilization doesn't have an attribute %v, valid attributes: [oracledb.parse.type, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.execution.utilization", val, "oracledb.parse.type, oracle.db.pdb")
 		}
 	}
 
@@ -1616,7 +1616,7 @@ func (ms *OracledbExecutionsMetricConfig) Validate() error {
 		switch val {
 		case OracledbExecutionsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.executions doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.executions", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1664,7 +1664,7 @@ func (ms *OracledbExecutionsRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbExecutionsRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.executions.rate doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.executions.rate", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1712,7 +1712,7 @@ func (ms *OracledbGcCurrentBlockTimeMetricConfig) Validate() error {
 		switch val {
 		case OracledbGcCurrentBlockTimeMetricAttributeKeyNetworkIoDirection:
 		default:
-			return fmt.Errorf("metric oracledb.gc.current_block.time doesn't have an attribute %v, valid attributes: [network.io.direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.gc.current_block.time", val, "network.io.direction")
 		}
 	}
 
@@ -1760,7 +1760,7 @@ func (ms *OracledbHardParsesMetricConfig) Validate() error {
 		switch val {
 		case OracledbHardParsesMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.hard_parses doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.hard_parses", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1808,7 +1808,7 @@ func (ms *OracledbHardParsesRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbHardParsesRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.hard_parses.rate doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.hard_parses.rate", val, "oracle.db.pdb")
 		}
 	}
 
@@ -1876,7 +1876,7 @@ func (ms *OracledbHostCPUUtilizationMetricConfig) Validate() error {
 		switch val {
 		case OracledbHostCPUUtilizationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.host.cpu.utilization doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.host.cpu.utilization", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2044,7 +2044,7 @@ func (ms *OracledbLibraryCacheUtilizationMetricConfig) Validate() error {
 		switch val {
 		case OracledbLibraryCacheUtilizationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.library_cache.utilization doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.library_cache.utilization", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2092,7 +2092,7 @@ func (ms *OracledbLobOperationsMetricConfig) Validate() error {
 		switch val {
 		case OracledbLobOperationsMetricAttributeKeyDiskIoDirection:
 		default:
-			return fmt.Errorf("metric oracledb.lob.operations doesn't have an attribute %v, valid attributes: [disk.io.direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.lob.operations", val, "disk.io.direction")
 		}
 	}
 
@@ -2141,7 +2141,7 @@ func (ms *OracledbLockTimeMetricConfig) Validate() error {
 		switch val {
 		case OracledbLockTimeMetricAttributeKeyOracleDbPdb, OracledbLockTimeMetricAttributeKeyOracledbSessionType:
 		default:
-			return fmt.Errorf("metric oracledb.lock.time doesn't have an attribute %v, valid attributes: [oracle.db.pdb, oracledb.session.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.lock.time", val, "oracle.db.pdb, oracledb.session.type")
 		}
 	}
 
@@ -2189,7 +2189,7 @@ func (ms *OracledbLogicalReadsMetricConfig) Validate() error {
 		switch val {
 		case OracledbLogicalReadsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.logical_reads doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.logical_reads", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2237,7 +2237,7 @@ func (ms *OracledbLogicalReadsRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbLogicalReadsRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.logical_reads.rate doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.logical_reads.rate", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2285,7 +2285,7 @@ func (ms *OracledbLogonsMetricConfig) Validate() error {
 		switch val {
 		case OracledbLogonsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.logons doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.logons", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2333,7 +2333,7 @@ func (ms *OracledbLogonsRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbLogonsRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.logons.rate doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.logons.rate", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2401,7 +2401,7 @@ func (ms *OracledbParallelOperationsDowngraded1To25PctMetricConfig) Validate() e
 		switch val {
 		case OracledbParallelOperationsDowngraded1To25PctMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.parallel_operations_downgraded_1_to_25_pct doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.parallel_operations_downgraded_1_to_25_pct", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2449,7 +2449,7 @@ func (ms *OracledbParallelOperationsDowngraded25To50PctMetricConfig) Validate() 
 		switch val {
 		case OracledbParallelOperationsDowngraded25To50PctMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.parallel_operations_downgraded_25_to_50_pct doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.parallel_operations_downgraded_25_to_50_pct", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2497,7 +2497,7 @@ func (ms *OracledbParallelOperationsDowngraded50To75PctMetricConfig) Validate() 
 		switch val {
 		case OracledbParallelOperationsDowngraded50To75PctMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.parallel_operations_downgraded_50_to_75_pct doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.parallel_operations_downgraded_50_to_75_pct", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2545,7 +2545,7 @@ func (ms *OracledbParallelOperationsDowngraded75To99PctMetricConfig) Validate() 
 		switch val {
 		case OracledbParallelOperationsDowngraded75To99PctMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.parallel_operations_downgraded_75_to_99_pct doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.parallel_operations_downgraded_75_to_99_pct", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2593,7 +2593,7 @@ func (ms *OracledbParallelOperationsDowngradedToSerialMetricConfig) Validate() e
 		switch val {
 		case OracledbParallelOperationsDowngradedToSerialMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.parallel_operations_downgraded_to_serial doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.parallel_operations_downgraded_to_serial", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2641,7 +2641,7 @@ func (ms *OracledbParallelOperationsNotDowngradedMetricConfig) Validate() error 
 		switch val {
 		case OracledbParallelOperationsNotDowngradedMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.parallel_operations_not_downgraded doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.parallel_operations_not_downgraded", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2730,7 +2730,7 @@ func (ms *OracledbParseRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbParseRateMetricAttributeKeyOracledbParseResult, OracledbParseRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.parse.rate doesn't have an attribute %v, valid attributes: [oracledb.parse.result, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.parse.rate", val, "oracledb.parse.result, oracle.db.pdb")
 		}
 	}
 
@@ -2778,7 +2778,7 @@ func (ms *OracledbParseUtilizationMetricConfig) Validate() error {
 		switch val {
 		case OracledbParseUtilizationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.parse.utilization doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.parse.utilization", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2826,7 +2826,7 @@ func (ms *OracledbParseCallsMetricConfig) Validate() error {
 		switch val {
 		case OracledbParseCallsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.parse_calls doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.parse_calls", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2894,7 +2894,7 @@ func (ms *OracledbPgaMemoryMetricConfig) Validate() error {
 		switch val {
 		case OracledbPgaMemoryMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.pga_memory doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.pga_memory", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2942,7 +2942,7 @@ func (ms *OracledbPhysicalIoCacheWritesMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalIoCacheWritesMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_io.cache_writes doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_io.cache_writes", val, "oracle.db.pdb")
 		}
 	}
 
@@ -2992,7 +2992,7 @@ func (ms *OracledbPhysicalIoRequestsMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalIoRequestsMetricAttributeKeyDiskIoDirection, OracledbPhysicalIoRequestsMetricAttributeKeyDiskIoBlockSize, OracledbPhysicalIoRequestsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_io.requests doesn't have an attribute %v, valid attributes: [disk.io.direction, disk.io.block_size, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_io.requests", val, "disk.io.direction, disk.io.block_size, oracle.db.pdb")
 		}
 	}
 
@@ -3041,7 +3041,7 @@ func (ms *OracledbPhysicalIoRequestsRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalIoRequestsRateMetricAttributeKeyDiskIoDirection, OracledbPhysicalIoRequestsRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_io.requests.rate doesn't have an attribute %v, valid attributes: [disk.io.direction, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_io.requests.rate", val, "disk.io.direction, oracle.db.pdb")
 		}
 	}
 
@@ -3091,7 +3091,7 @@ func (ms *OracledbPhysicalIoTransferredMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalIoTransferredMetricAttributeKeyDiskIoDirection, OracledbPhysicalIoTransferredMetricAttributeKeyDiskIoType, OracledbPhysicalIoTransferredMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_io.transferred doesn't have an attribute %v, valid attributes: [disk.io.direction, disk.io.type, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_io.transferred", val, "disk.io.direction, disk.io.type, oracle.db.pdb")
 		}
 	}
 
@@ -3140,7 +3140,7 @@ func (ms *OracledbPhysicalIoTransferredRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalIoTransferredRateMetricAttributeKeyDiskIoDirection, OracledbPhysicalIoTransferredRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_io.transferred.rate doesn't have an attribute %v, valid attributes: [disk.io.direction, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_io.transferred.rate", val, "disk.io.direction, oracle.db.pdb")
 		}
 	}
 
@@ -3189,7 +3189,7 @@ func (ms *OracledbPhysicalOperationsRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalOperationsRateMetricAttributeKeyDiskIoDirection, OracledbPhysicalOperationsRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_operations.rate doesn't have an attribute %v, valid attributes: [disk.io.direction, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_operations.rate", val, "disk.io.direction, oracle.db.pdb")
 		}
 	}
 
@@ -3237,7 +3237,7 @@ func (ms *OracledbPhysicalReadIoRequestsMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalReadIoRequestsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_read_io_requests doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_read_io_requests", val, "oracle.db.pdb")
 		}
 	}
 
@@ -3285,7 +3285,7 @@ func (ms *OracledbPhysicalReadsMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalReadsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_reads doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_reads", val, "oracle.db.pdb")
 		}
 	}
 
@@ -3333,7 +3333,7 @@ func (ms *OracledbPhysicalReadsDirectMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalReadsDirectMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_reads_direct doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_reads_direct", val, "oracle.db.pdb")
 		}
 	}
 
@@ -3381,7 +3381,7 @@ func (ms *OracledbPhysicalWriteIoRequestsMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalWriteIoRequestsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_write_io_requests doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_write_io_requests", val, "oracle.db.pdb")
 		}
 	}
 
@@ -3429,7 +3429,7 @@ func (ms *OracledbPhysicalWritesMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalWritesMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_writes doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_writes", val, "oracle.db.pdb")
 		}
 	}
 
@@ -3477,7 +3477,7 @@ func (ms *OracledbPhysicalWritesDirectMetricConfig) Validate() error {
 		switch val {
 		case OracledbPhysicalWritesDirectMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.physical_writes_direct doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.physical_writes_direct", val, "oracle.db.pdb")
 		}
 	}
 
@@ -3565,7 +3565,7 @@ func (ms *OracledbQueriesParallelizedMetricConfig) Validate() error {
 		switch val {
 		case OracledbQueriesParallelizedMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.queries_parallelized doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.queries_parallelized", val, "oracle.db.pdb")
 		}
 	}
 
@@ -3653,7 +3653,7 @@ func (ms *OracledbRedoBlocksMetricConfig) Validate() error {
 		switch val {
 		case OracledbRedoBlocksMetricAttributeKeyDiskIoDirection:
 		default:
-			return fmt.Errorf("metric oracledb.redo.blocks doesn't have an attribute %v, valid attributes: [disk.io.direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.redo.blocks", val, "disk.io.direction")
 		}
 	}
 
@@ -3701,7 +3701,7 @@ func (ms *OracledbRedoOperationsMetricConfig) Validate() error {
 		switch val {
 		case OracledbRedoOperationsMetricAttributeKeyDiskIoDirection:
 		default:
-			return fmt.Errorf("metric oracledb.redo.operations doesn't have an attribute %v, valid attributes: [disk.io.direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.redo.operations", val, "disk.io.direction")
 		}
 	}
 
@@ -3749,7 +3749,7 @@ func (ms *OracledbRedoRequestsMetricConfig) Validate() error {
 		switch val {
 		case OracledbRedoRequestsMetricAttributeKeyOracledbRedoRequestType:
 		default:
-			return fmt.Errorf("metric oracledb.redo.requests doesn't have an attribute %v, valid attributes: [oracledb.redo.request.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.redo.requests", val, "oracledb.redo.request.type")
 		}
 	}
 
@@ -3797,7 +3797,7 @@ func (ms *OracledbRedoRetriesMetricConfig) Validate() error {
 		switch val {
 		case OracledbRedoRetriesMetricAttributeKeyOracledbRedoRetryType:
 		default:
-			return fmt.Errorf("metric oracledb.redo.retries doesn't have an attribute %v, valid attributes: [oracledb.redo.retry.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.redo.retries", val, "oracledb.redo.retry.type")
 		}
 	}
 
@@ -3865,7 +3865,7 @@ func (ms *OracledbRedoSizeRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbRedoSizeRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.redo.size.rate doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.redo.size.rate", val, "oracle.db.pdb")
 		}
 	}
 
@@ -3913,7 +3913,7 @@ func (ms *OracledbRedoTimeMetricConfig) Validate() error {
 		switch val {
 		case OracledbRedoTimeMetricAttributeKeyOracledbRedoType:
 		default:
-			return fmt.Errorf("metric oracledb.redo.time doesn't have an attribute %v, valid attributes: [oracledb.redo.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.redo.time", val, "oracledb.redo.type")
 		}
 	}
 
@@ -3961,7 +3961,7 @@ func (ms *OracledbRedoAllocationUtilizationMetricConfig) Validate() error {
 		switch val {
 		case OracledbRedoAllocationUtilizationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.redo_allocation.utilization doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.redo_allocation.utilization", val, "oracle.db.pdb")
 		}
 	}
 
@@ -4010,7 +4010,7 @@ func (ms *OracledbScanCountMetricConfig) Validate() error {
 		switch val {
 		case OracledbScanCountMetricAttributeKeyOracledbScanType, OracledbScanCountMetricAttributeKeyOracledbScanMode:
 		default:
-			return fmt.Errorf("metric oracledb.scan.count doesn't have an attribute %v, valid attributes: [oracledb.scan.type, oracledb.scan.mode]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.scan.count", val, "oracledb.scan.type, oracledb.scan.mode")
 		}
 	}
 
@@ -4079,7 +4079,7 @@ func (ms *OracledbSessionAverageMetricConfig) Validate() error {
 		switch val {
 		case OracledbSessionAverageMetricAttributeKeySessionStatus, OracledbSessionAverageMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.session.average doesn't have an attribute %v, valid attributes: [session_status, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.session.average", val, "session_status, oracle.db.pdb")
 		}
 	}
 
@@ -4127,7 +4127,7 @@ func (ms *OracledbSessionStoredProcedureMemoryMetricConfig) Validate() error {
 		switch val {
 		case OracledbSessionStoredProcedureMemoryMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.session.stored_procedure.memory doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.session.stored_procedure.memory", val, "oracle.db.pdb")
 		}
 	}
 
@@ -4176,7 +4176,7 @@ func (ms *OracledbSessionWaitTimeMetricConfig) Validate() error {
 		switch val {
 		case OracledbSessionWaitTimeMetricAttributeKeyOracledbSessionWaitState, OracledbSessionWaitTimeMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.session.wait.time doesn't have an attribute %v, valid attributes: [oracledb.session.wait.state, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.session.wait.time", val, "oracledb.session.wait.state, oracle.db.pdb")
 		}
 	}
 
@@ -4225,7 +4225,7 @@ func (ms *OracledbSessionWaitsMetricConfig) Validate() error {
 		switch val {
 		case OracledbSessionWaitsMetricAttributeKeyOracledbSessionWaitState, OracledbSessionWaitsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.session.waits doesn't have an attribute %v, valid attributes: [oracledb.session.wait.state, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.session.waits", val, "oracledb.session.wait.state, oracle.db.pdb")
 		}
 	}
 
@@ -4295,7 +4295,7 @@ func (ms *OracledbSessionsUsageMetricConfig) Validate() error {
 		switch val {
 		case OracledbSessionsUsageMetricAttributeKeySessionType, OracledbSessionsUsageMetricAttributeKeySessionStatus, OracledbSessionsUsageMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.sessions.usage doesn't have an attribute %v, valid attributes: [session_type, session_status, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.sessions.usage", val, "session_type, session_status, oracle.db.pdb")
 		}
 	}
 
@@ -4363,7 +4363,7 @@ func (ms *OracledbSgaUsageMetricConfig) Validate() error {
 		switch val {
 		case OracledbSgaUsageMetricAttributeKeyOracledbSgaComponentName:
 		default:
-			return fmt.Errorf("metric oracledb.sga.usage doesn't have an attribute %v, valid attributes: [oracledb.sga.component.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.sga.usage", val, "oracledb.sga.component.name")
 		}
 	}
 
@@ -4411,7 +4411,7 @@ func (ms *OracledbSharedPoolUtilizationMetricConfig) Validate() error {
 		switch val {
 		case OracledbSharedPoolUtilizationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.shared_pool.utilization doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.shared_pool.utilization", val, "oracle.db.pdb")
 		}
 	}
 
@@ -4459,7 +4459,7 @@ func (ms *OracledbSmonPostsMetricConfig) Validate() error {
 		switch val {
 		case OracledbSmonPostsMetricAttributeKeyOracledbSmonType:
 		default:
-			return fmt.Errorf("metric oracledb.smon.posts doesn't have an attribute %v, valid attributes: [oracledb.smon.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.smon.posts", val, "oracledb.smon.type")
 		}
 	}
 
@@ -4507,7 +4507,7 @@ func (ms *OracledbSortOperationsMetricConfig) Validate() error {
 		switch val {
 		case OracledbSortOperationsMetricAttributeKeyOracledbSortType:
 		default:
-			return fmt.Errorf("metric oracledb.sort.operations doesn't have an attribute %v, valid attributes: [oracledb.sort.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.sort.operations", val, "oracledb.sort.type")
 		}
 	}
 
@@ -4556,7 +4556,7 @@ func (ms *OracledbSortRatioMetricConfig) Validate() error {
 		switch val {
 		case OracledbSortRatioMetricAttributeKeyOracledbSortType, OracledbSortRatioMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.sort.ratio doesn't have an attribute %v, valid attributes: [oracledb.sort.type, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.sort.ratio", val, "oracledb.sort.type, oracle.db.pdb")
 		}
 	}
 
@@ -4624,7 +4624,7 @@ func (ms *OracledbSQLServiceResponseDurationMetricConfig) Validate() error {
 		switch val {
 		case OracledbSQLServiceResponseDurationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.sql_service.response.duration doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.sql_service.response.duration", val, "oracle.db.pdb")
 		}
 	}
 
@@ -4674,7 +4674,7 @@ func (ms *OracledbSqlnetIoTransferredMetricConfig) Validate() error {
 		switch val {
 		case OracledbSqlnetIoTransferredMetricAttributeKeyNetworkIoDirection, OracledbSqlnetIoTransferredMetricAttributeKeyDestinationType, OracledbSqlnetIoTransferredMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.sqlnet.io.transferred doesn't have an attribute %v, valid attributes: [network.io.direction, destination.type, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.sqlnet.io.transferred", val, "network.io.direction, destination.type, oracle.db.pdb")
 		}
 	}
 
@@ -4823,7 +4823,7 @@ func (ms *OracledbTablespaceLimitMetricConfig) Validate() error {
 		switch val {
 		case OracledbTablespaceLimitMetricAttributeKeyTablespaceName, OracledbTablespaceLimitMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.tablespace.limit doesn't have an attribute %v, valid attributes: [tablespace_name, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.tablespace.limit", val, "tablespace_name, oracle.db.pdb")
 		}
 	}
 
@@ -4873,7 +4873,7 @@ func (ms *OracledbTablespaceStatusMetricConfig) Validate() error {
 		switch val {
 		case OracledbTablespaceStatusMetricAttributeKeyTablespaceName, OracledbTablespaceStatusMetricAttributeKeyOracledbTablespaceState, OracledbTablespaceStatusMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.tablespace.status doesn't have an attribute %v, valid attributes: [tablespace_name, oracledb.tablespace.state, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.tablespace.status", val, "tablespace_name, oracledb.tablespace.state, oracle.db.pdb")
 		}
 	}
 
@@ -4922,7 +4922,7 @@ func (ms *OracledbTablespaceUtilizationMetricConfig) Validate() error {
 		switch val {
 		case OracledbTablespaceUtilizationMetricAttributeKeyTablespaceName, OracledbTablespaceUtilizationMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.tablespace.utilization doesn't have an attribute %v, valid attributes: [tablespace_name, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.tablespace.utilization", val, "tablespace_name, oracle.db.pdb")
 		}
 	}
 
@@ -4971,7 +4971,7 @@ func (ms *OracledbTablespaceSizeLimitMetricConfig) Validate() error {
 		switch val {
 		case OracledbTablespaceSizeLimitMetricAttributeKeyTablespaceName, OracledbTablespaceSizeLimitMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.tablespace_size.limit doesn't have an attribute %v, valid attributes: [tablespace_name, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.tablespace_size.limit", val, "tablespace_name, oracle.db.pdb")
 		}
 	}
 
@@ -5020,7 +5020,7 @@ func (ms *OracledbTablespaceSizeUsageMetricConfig) Validate() error {
 		switch val {
 		case OracledbTablespaceSizeUsageMetricAttributeKeyTablespaceName, OracledbTablespaceSizeUsageMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.tablespace_size.usage doesn't have an attribute %v, valid attributes: [tablespace_name, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.tablespace_size.usage", val, "tablespace_name, oracle.db.pdb")
 		}
 	}
 
@@ -5068,7 +5068,7 @@ func (ms *OracledbTransactionResponseTimeMetricConfig) Validate() error {
 		switch val {
 		case OracledbTransactionResponseTimeMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.transaction.response.time doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.transaction.response.time", val, "oracle.db.pdb")
 		}
 	}
 
@@ -5116,7 +5116,7 @@ func (ms *OracledbTransactionRollbacksMetricConfig) Validate() error {
 		switch val {
 		case OracledbTransactionRollbacksMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.transaction.rollbacks doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.transaction.rollbacks", val, "oracle.db.pdb")
 		}
 	}
 
@@ -5185,7 +5185,7 @@ func (ms *OracledbTransactionsRateMetricConfig) Validate() error {
 		switch val {
 		case OracledbTransactionsRateMetricAttributeKeyOracledbTransactionType, OracledbTransactionsRateMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.transactions.rate doesn't have an attribute %v, valid attributes: [oracledb.transaction.type, oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.transactions.rate", val, "oracledb.transaction.type, oracle.db.pdb")
 		}
 	}
 
@@ -5253,7 +5253,7 @@ func (ms *OracledbUserCommitsMetricConfig) Validate() error {
 		switch val {
 		case OracledbUserCommitsMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.user_commits doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.user_commits", val, "oracle.db.pdb")
 		}
 	}
 
@@ -5301,7 +5301,7 @@ func (ms *OracledbUserRollbacksMetricConfig) Validate() error {
 		switch val {
 		case OracledbUserRollbacksMetricAttributeKeyOracleDbPdb:
 		default:
-			return fmt.Errorf("metric oracledb.user_rollbacks doesn't have an attribute %v, valid attributes: [oracle.db.pdb]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "oracledb.user_rollbacks", val, "oracle.db.pdb")
 		}
 	}
 
