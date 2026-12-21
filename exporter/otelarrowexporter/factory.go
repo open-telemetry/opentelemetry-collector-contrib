@@ -5,6 +5,8 @@ package otelarrowexporter // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	arrowpb "github.com/open-telemetry/otel-arrow/go/api/experimental/arrow/v1"
@@ -24,6 +26,31 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/otelarrow/netstats"
 )
 
+func queueSettingsWithMetadataKeys(cfg *Config) configoptional.Optional[exporterhelper.QueueBatchConfig] {
+	if len(cfg.MetadataKeys) == 0 || !cfg.QueueSettings.HasValue() {
+		return cfg.QueueSettings
+	}
+	queueCfg := *cfg.QueueSettings.Get()
+	if !queueCfg.Batch.HasValue() {
+		return cfg.QueueSettings
+	}
+	batchCfg := *queueCfg.Batch.Get()
+	seen := make(map[string]struct{}, len(batchCfg.Partition.MetadataKeys))
+	for _, k := range batchCfg.Partition.MetadataKeys {
+		seen[strings.ToLower(k)] = struct{}{}
+	}
+	partitionKeys := slices.Clone(batchCfg.Partition.MetadataKeys)
+	for _, k := range cfg.MetadataKeys {
+		if _, ok := seen[strings.ToLower(k)]; !ok {
+			seen[strings.ToLower(k)] = struct{}{}
+			partitionKeys = append(partitionKeys, k)
+		}
+	}
+	batchCfg.Partition.MetadataKeys = partitionKeys
+	queueCfg.Batch = configoptional.Some(batchCfg)
+	return configoptional.Some(queueCfg)
+}
+
 // NewFactory creates a factory for OTLP exporter.
 func NewFactory() exporter.Factory {
 	return exporter.NewFactory(
@@ -42,12 +69,11 @@ func createDefaultConfig() component.Config {
 	queueCfg := exporterhelper.NewDefaultQueueConfig()
 	queueCfg.BlockOnOverflow = true
 	queueCfg.Sizer = exporterhelper.RequestSizerTypeItems
-	queueCfg.Batch = configoptional.Some(exporterhelper.BatchConfig{
-		FlushTimeout: time.Second,
-		MinSize:      1000,
-		MaxSize:      1500,
-		Sizer:        exporterhelper.RequestSizerTypeItems,
-	})
+	batch := queueCfg.Batch.GetOrInsertDefault()
+	batch.FlushTimeout = time.Second
+	batch.MinSize = 1000
+	batch.MaxSize = 1500
+	batch.Sizer = exporterhelper.RequestSizerTypeItems
 	// The default is configured in items, this value represents
 	// 60-100 concurrent batches.
 	queueCfg.QueueSize = 100000
@@ -74,8 +100,9 @@ func createDefaultConfig() component.Config {
 			BalancerName: "round_robin",
 		},
 		Arrow: ArrowConfig{
-			NumStreams:        arrow.DefaultNumStreams,
-			MaxStreamLifetime: arrow.DefaultMaxStreamLifetime,
+			StreamRestartBackOff: arrow.NewDefaultStreamRestartConfig(),
+			NumStreams:           arrow.DefaultNumStreams,
+			MaxStreamLifetime:    arrow.DefaultMaxStreamLifetime,
 
 			Zstd:        zstd.DefaultEncoderConfig(),
 			Prioritizer: arrow.DefaultPrioritizer,
@@ -92,7 +119,7 @@ func helperOptions(e exp) []exporterhelper.Option {
 		exporterhelper.WithCapabilities(consumer.Capabilities{MutatesData: false}),
 		exporterhelper.WithTimeout(cfg.TimeoutSettings),
 		exporterhelper.WithRetry(cfg.RetryConfig),
-		exporterhelper.WithQueue(cfg.QueueSettings),
+		exporterhelper.WithQueue(queueSettingsWithMetadataKeys(cfg)),
 		exporterhelper.WithStart(e.start),
 		exporterhelper.WithShutdown(e.shutdown),
 	}

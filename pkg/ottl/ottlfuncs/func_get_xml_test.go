@@ -5,6 +5,7 @@ package ottlfuncs // import "github.com/open-telemetry/opentelemetry-collector-c
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -57,6 +58,24 @@ func Test_GetXML(t *testing.T) {
 			want:     `<x env="prod">1</x><x env="prod">3</x>`,
 		},
 		{
+			name:     "get nested elements",
+			document: `<a><a><a></a></a></a>`,
+			xPath:    "//a",
+			want:     `<a><a><a></a></a></a><a><a></a></a><a></a>`,
+		},
+		{
+			name:     "get nested elements with mixed content",
+			document: `<a>x<a>y</a>z</a>`,
+			xPath:    "//a",
+			want:     `<a>x<a>y</a>z</a><a>y</a>`,
+		},
+		{
+			name:     "get nested elements with inner element first",
+			document: `<r><a><b/></a></r>`,
+			xPath:    "//b/ancestor::*",
+			want:     `<a><b></b></a><r><a><b></b></a></r>`,
+		},
+		{
 			name:     "ignore empty",
 			document: ``,
 			xPath:    "/",
@@ -98,7 +117,7 @@ func Test_GetXML(t *testing.T) {
 			factory := NewGetXMLFactory[any]()
 			exprFunc, err := factory.CreateFunction(
 				ottl.FunctionContext{},
-				&GetXMLArguments[any]{
+				&getXMLArguments[any]{
 					Target: ottl.StandardStringGetter[any]{
 						Getter: func(context.Context, any) (any, error) {
 							return tt.document, nil
@@ -116,6 +135,70 @@ func Test_GetXML(t *testing.T) {
 	}
 }
 
+func Test_GetXML_ResultSizeLimit(t *testing.T) {
+	quotes := strings.Repeat(`"`, 100_000)
+	tests := []struct {
+		name     string
+		document string
+		xPath    string
+		wantLen  int
+		wantErr  bool
+	}{
+		{
+			// 7 bytes per element, 500*501/2 elements, below the 1 MiB minimum limit
+			name:     "nested elements below limit",
+			document: strings.Repeat("<a>", 500) + strings.Repeat("</a>", 500),
+			xPath:    "//a",
+			wantLen:  7 * 500 * 501 / 2,
+		},
+		{
+			// 600*601/2 elements, above the 1 MiB minimum limit
+			name:     "nested elements above limit",
+			document: strings.Repeat("<a>", 600) + strings.Repeat("</a>", 600),
+			xPath:    "//a",
+			wantErr:  true,
+		},
+		{
+			// 20,000 levels: 140,000 bytes of input, limit of 16 times that
+			name:     "deeply nested elements above limit",
+			document: strings.Repeat("<a>", 20_000) + strings.Repeat("</a>", 20_000),
+			xPath:    "//a",
+			wantErr:  true,
+		},
+		{
+			name:     "single element larger than minimum limit",
+			document: "<a>" + strings.Repeat("x", 2<<20) + "</a>",
+			xPath:    "/a",
+			wantLen:  7 + 2<<20,
+		},
+		{
+			// the attribute value is escaped and returned three times: in <a>, in <b> and on its own
+			name:     "escaped attribute returned with its elements",
+			document: `<a><b x='` + quotes + `'/></a>`,
+			xPath:    "//@x | //*",
+			wantLen:  15*len(quotes) + 2*len(`<b x=""></b>`) + len(`<a></a>`),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			exprFunc := getXML[any](ottl.StandardStringGetter[any]{
+				Getter: func(context.Context, any) (any, error) {
+					return tt.document, nil
+				},
+			}, tt.xPath)
+
+			result, err := exprFunc(t.Context(), nil)
+			if tt.wantErr {
+				require.ErrorContains(t, err, "GetXML result exceeds maximum size")
+				assert.Nil(t, result)
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, result, tt.wantLen)
+		})
+	}
+}
+
 func TestCreateGetXMLFunc(t *testing.T) {
 	factory := NewGetXMLFactory[any]()
 	fCtx := ottl.FunctionContext{}
@@ -127,7 +210,7 @@ func TestCreateGetXMLFunc(t *testing.T) {
 
 	// Invalid XPath should error on function creation
 	exprFunc, err = factory.CreateFunction(
-		fCtx, &GetXMLArguments[any]{
+		fCtx, &getXMLArguments[any]{
 			XPath: "!",
 		},
 	)
@@ -136,7 +219,7 @@ func TestCreateGetXMLFunc(t *testing.T) {
 
 	// Invalid XML should error on function execution
 	exprFunc, err = factory.CreateFunction(
-		fCtx, &GetXMLArguments[any]{
+		fCtx, &getXMLArguments[any]{
 			Target: invalidXMLGetter(),
 			XPath:  "/",
 		},
@@ -157,14 +240,14 @@ func Test_GetXMLFactory(t *testing.T) {
 		factory := NewGetXMLFactory[any]()
 		args := factory.CreateDefaultArguments()
 
-		assert.IsType(t, &GetXMLArguments[any]{}, args)
+		assert.IsType(t, &getXMLArguments[any]{}, args)
 		assertArgumentFieldNames(t, args, []string{"Target", "XPath"})
 	})
 
 	t.Run("function creation", func(t *testing.T) {
 		factory := NewGetXMLFactory[any]()
 		args := factory.CreateDefaultArguments()
-		getXMLArgs, ok := args.(*GetXMLArguments[any])
+		getXMLArgs, ok := args.(*getXMLArguments[any])
 		require.True(t, ok)
 		getXMLArgs.Target = &ottl.StandardStringGetter[any]{
 			Getter: func(context.Context, any) (any, error) {
@@ -182,4 +265,19 @@ func Test_GetXMLFactory(t *testing.T) {
 		_, err := createGetXMLFunction[any](ottl.FunctionContext{}, "invalid args")
 		assert.ErrorContains(t, err, "GetXML args must be of type *GetXMLAguments[K]")
 	})
+}
+
+func BenchmarkGetXML(b *testing.B) {
+	exprFunc := getXML[any](ottl.StandardStringGetter[any]{
+		Getter: func(context.Context, any) (any, error) {
+			return `<a><x>1</x><b><x>2</x></b><d><e><f><x>3</x></f></e></d></a>`, nil
+		},
+	}, "/a//x")
+	ctx := b.Context()
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := exprFunc(ctx, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

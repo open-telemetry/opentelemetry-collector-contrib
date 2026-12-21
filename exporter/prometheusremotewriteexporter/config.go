@@ -57,10 +57,10 @@ type Config struct {
 	// which are already converted to `job` and `instance` labels respectively, will be excluded from the final metrics.
 	//
 	// Deprecated: Use ResourceConstantLabels instead.
-	ResourceToTelemetrySettings resourcetotelemetry.Settings `mapstructure:"resource_to_telemetry_conversion"`
+	ResourceToTelemetrySettings resourcetotelemetry.Config `mapstructure:"resource_to_telemetry_conversion"`
 
 	// ResourceConstantLabels controls which resource attributes are added as constant labels on Prometheus metrics.
-	ResourceConstantLabels resourcetotelemetry.Settings `mapstructure:"resource_constant_labels"`
+	ResourceConstantLabels resourcetotelemetry.Config `mapstructure:"resource_constant_labels"`
 
 	// WAL enables persisting metrics to a write-ahead-log before sending to the remote storage.
 	WAL configoptional.Optional[WALConfig] `mapstructure:"wal"`
@@ -71,13 +71,7 @@ type Config struct {
 	// DisableScopeInfo allows disabling the export of the scope info labels
 	DisableScopeInfo bool `mapstructure:"disable_scope_info"`
 
-	// AddMetricSuffixes controls whether unit and type suffixes are added to metrics on export
-	//
-	// Deprecated: Use TranslationStrategy instead. It will be removed in v0.153.0.
-	AddMetricSuffixes bool `mapstructure:"add_metric_suffixes"`
-
 	// TranslationStrategy controls how OTLP metric and attribute names are translated into Prometheus metric and label names.
-	// When set, this takes precedence over AddMetricSuffixes.
 	TranslationStrategy translationStrategy `mapstructure:"translation_strategy"`
 
 	// SendMetadata controls whether prometheus metadata will be generated and sent, this option is ignored when using PRW 2.0, which always includes metadata.
@@ -193,6 +187,18 @@ func (cfg *Config) Unmarshal(conf *confmap.Conf) error {
 		cfg.ClientConfig = confighttp.ClientConfig{}
 	}
 
+	// The exporter timeout bounds each attempt to send a request, and so does the timeout of the
+	// HTTP client. When only one of them is set, the other one follows it instead of staying at
+	// its default, which would otherwise cap the attempts at the default. A timeout of 0 disables
+	// only the one it is set on, so that an attempt keeps the other bound.
+	timeoutSet, httpTimeoutSet := conf.IsSet("timeout"), conf.IsSet("http::timeout")
+	switch {
+	case timeoutSet && !httpTimeoutSet && cfg.TimeoutSettings.Timeout > 0:
+		cfg.HTTP.Timeout = cfg.TimeoutSettings.Timeout
+	case httpTimeoutSet && !timeoutSet && cfg.HTTP.Timeout > 0:
+		cfg.TimeoutSettings.Timeout = cfg.HTTP.Timeout
+	}
+
 	if metadata.ExporterPrometheusremotewritexporterRemoveTopLevelHTTPSettingsFeatureGate.IsEnabled() {
 		// When the remove-top-level gate is enabled, reject deprecated flat HTTP client keys.
 		if hasTopLevelHTTPClientSettings(conf) {
@@ -238,6 +244,10 @@ func (cfg *Config) Validate() error {
 
 	if cfg.RemoteWriteQueue.NumConsumers < 0 {
 		return errors.New("remote write consumer number can't be negative")
+	}
+
+	if cfg.WAL.HasValue() && cfg.WAL.Get().SegmentCacheSize < 0 {
+		return errors.New("wal.segment_cache_size can't be negative")
 	}
 
 	if cfg.MaxBatchSizeBytes < 0 {

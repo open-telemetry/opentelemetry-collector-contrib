@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,6 +60,9 @@ func TestScrape(t *testing.T) {
 		cfg.MetricsBuilderConfig.Metrics.MysqlTableRows.Enabled = true
 		cfg.MetricsBuilderConfig.Metrics.MysqlTableAverageRowLength.Enabled = true
 		cfg.MetricsBuilderConfig.Metrics.MysqlTableSize.Enabled = true
+		cfg.MetricsBuilderConfig.Metrics.MysqlTableAutoIncrementLimit.Enabled = true
+		cfg.MetricsBuilderConfig.Metrics.MysqlTableAutoIncrementUsage.Enabled = true
+		cfg.MetricsBuilderConfig.Metrics.MysqlTableAutoIncrementUtilization.Enabled = true
 
 		cfg.MetricsBuilderConfig.Metrics.MysqlClientNetworkIo.Enabled = true
 		cfg.MetricsBuilderConfig.Metrics.MysqlPreparedStatements.Enabled = true
@@ -98,6 +102,7 @@ func TestScrape(t *testing.T) {
 			tableIoWaitsFile:            "table_io_waits_stats",
 			indexIoWaitsFile:            "index_io_waits_stats",
 			tableStatsFile:              "table_stats",
+			autoIncrementStatsFile:      "auto_increment_stats",
 			statementEventsFile:         "statement_events",
 			tableLockWaitEventStatsFile: "table_lock_wait_event_stats",
 			replicaStatusFile:           "replica_stats",
@@ -116,6 +121,7 @@ func TestScrape(t *testing.T) {
 
 		require.NoError(t, pmetrictest.CompareMetrics(expectedMetrics, actualMetrics,
 			pmetrictest.IgnoreMetricDataPointsOrder(), pmetrictest.IgnoreStartTimestamp(), pmetrictest.IgnoreTimestamp(),
+			pmetrictest.IgnoreResourceAttributeValue("server.address"),
 			pmetrictest.IgnoreResourceAttributeValue("service.instance.id")))
 
 		actualQuerySamples, err := scraper.scrapeQuerySampleFunc(t.Context())
@@ -128,6 +134,7 @@ func TestScrape(t *testing.T) {
 
 		require.NoError(t, plogtest.CompareLogs(expectedQuerySample, actualQuerySamples,
 			plogtest.IgnoreTimestamp(),
+			plogtest.IgnoreResourceAttributeValue("server.address"),
 			plogtest.IgnoreResourceAttributeValue("service.instance.id")))
 		assertLogsHaveInstanceEndpoint(t, actualQuerySamples, cfg.AddrConfig.Endpoint)
 
@@ -144,6 +151,7 @@ func TestScrape(t *testing.T) {
 
 		require.NoError(t, plogtest.CompareLogs(expectedTopQueries, actualTopQueries,
 			plogtest.IgnoreTimestamp(),
+			plogtest.IgnoreResourceAttributeValue("server.address"),
 			plogtest.IgnoreResourceAttributeValue("service.instance.id")))
 		assertLogsHaveInstanceEndpoint(t, actualTopQueries, cfg.AddrConfig.Endpoint)
 	})
@@ -182,7 +190,9 @@ func TestScrape(t *testing.T) {
 		require.NoError(t, err)
 		assert.NoError(t, pmetrictest.CompareMetrics(expectedMetrics, actualMetrics,
 			pmetrictest.IgnoreMetricDataPointsOrder(), pmetrictest.IgnoreStartTimestamp(),
-			pmetrictest.IgnoreTimestamp(), pmetrictest.IgnoreResourceAttributeValue("service.instance.id")))
+			pmetrictest.IgnoreTimestamp(),
+			pmetrictest.IgnoreResourceAttributeValue("server.address"),
+			pmetrictest.IgnoreResourceAttributeValue("service.instance.id")))
 
 		var partialError scrapererror.PartialScrapeError
 		require.ErrorAs(t, scrapeErr, &partialError, "returned error was not PartialScrapeError")
@@ -984,6 +994,7 @@ func TestScrapeBufferPoolPagesMiscOutOfBounds(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, pmetrictest.CompareMetrics(expectedMetrics, actualMetrics,
 		pmetrictest.IgnoreMetricDataPointsOrder(), pmetrictest.IgnoreStartTimestamp(), pmetrictest.IgnoreTimestamp(),
+		pmetrictest.IgnoreResourceAttributeValue("server.address"),
 		pmetrictest.IgnoreResourceAttributeValue("service.instance.id")))
 }
 
@@ -1138,6 +1149,386 @@ func TestScrapeQuerySamplesTraceparent(t *testing.T) {
 	})
 }
 
+func TestScrapeQuerySamplesClientName(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+
+	t.Run("reports the client's reported driver identity", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_client_name"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().Len())
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		val, ok := record.Attributes().Get("mysql.client.name")
+		require.True(t, ok, "mysql.client.name must be present")
+		assert.Equal(t, "MySQL Connector/J", val.Str())
+	})
+
+	t.Run("defaults to empty string when the client reported no connect attrs", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_no_traceparent"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().Len())
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		val, ok := record.Attributes().Get("mysql.client.name")
+		require.True(t, ok, "mysql.client.name must be present")
+		assert.Empty(t, val.Str())
+	})
+}
+
+func TestScrapeQuerySamplesBlockers(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+
+	t.Run("unblocked session reports an empty blockers array and zero count", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_unblocked"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		blockersVal, ok := record.Attributes().Get("mysql.blocking.blocker.details")
+		require.True(t, ok, "mysql.blocking.blocker.details must be present")
+		assert.Equal(t, "[]", blockersVal.Str())
+
+		countVal, ok := record.Attributes().Get("mysql.blocking.blocker.count")
+		require.True(t, ok, "mysql.blocking.blocker.count must be present")
+		assert.Equal(t, int64(0), countVal.Int())
+	})
+
+	t.Run("engine without data_lock_waits reports not-measured, distinct from measured-and-empty", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_no_traceparent"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		blockersVal, ok := record.Attributes().Get("mysql.blocking.blocker.details")
+		require.True(t, ok, "mysql.blocking.blocker.details must be present")
+		assert.Empty(t, blockersVal.Str(), "not-measured must stay empty string, not normalize to \"[]\"")
+
+		countVal, ok := record.Attributes().Get("mysql.blocking.blocker.count")
+		require.True(t, ok, "mysql.blocking.blocker.count must be present")
+		assert.Equal(t, int64(0), countVal.Int())
+	})
+
+	t.Run("single blocker reports a one-element array and count 1", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_blocked"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		blockersVal, ok := record.Attributes().Get("mysql.blocking.blocker.details")
+		require.True(t, ok, "mysql.blocking.blocker.details must be present")
+		assert.JSONEq(t, `[{"thread_id":42,"session_id":99}]`, blockersVal.Str())
+
+		countVal, ok := record.Attributes().Get("mysql.blocking.blocker.count")
+		require.True(t, ok, "mysql.blocking.blocker.count must be present")
+		assert.Equal(t, int64(1), countVal.Int())
+	})
+
+	t.Run("multiple concurrent blockers are all preserved, in whatever order the query returned them", func(t *testing.T) {
+		// query_samples_multi_blocker.txt encodes three concurrent blockers
+		// for one thread -- unordered, since the receiver does not sort this
+		// array (that required information_schema.INNODB_TRX, which needs the
+		// PROCESS privilege). The only guarantee is that all blockers are
+		// present with the correct thread_id/session_id -- not any particular
+		// order.
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_multi_blocker"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		blockersVal, ok := record.Attributes().Get("mysql.blocking.blocker.details")
+		require.True(t, ok, "mysql.blocking.blocker.details must be present")
+		assert.JSONEq(t, `[{"thread_id":58,"session_id":23},{"thread_id":99,"session_id":77},{"thread_id":42,"session_id":17}]`, blockersVal.Str(),
+			"all three blockers must be preserved, in the order the query returned them")
+
+		countVal, ok := record.Attributes().Get("mysql.blocking.blocker.count")
+		require.True(t, ok, "mysql.blocking.blocker.count must be present")
+		assert.Equal(t, int64(3), countVal.Int())
+	})
+
+	t.Run("a blocker whose session could not be resolved is preserved, not dropped", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_blocker_unresolved"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		blockersVal, ok := record.Attributes().Get("mysql.blocking.blocker.details")
+		require.True(t, ok, "mysql.blocking.blocker.details must be present")
+		assert.JSONEq(t, `[{"thread_id":42,"session_id":null}]`, blockersVal.Str(), "the unresolved blocker must remain visible, not silently dropped")
+
+		countVal, ok := record.Attributes().Get("mysql.blocking.blocker.count")
+		require.True(t, ok, "mysql.blocking.blocker.count must be present")
+		assert.Equal(t, int64(1), countVal.Int(), "still counts as one blocker even though its session couldn't be resolved")
+	})
+}
+
+func TestScrapeQuerySamplesStatementEventID(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+
+	t.Run("reports the statement's EVENT_ID value", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_event_id"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().Len())
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		val, ok := record.Attributes().Get("mysql.events_statements_current.event_id")
+		require.True(t, ok, "mysql.events_statements_current.event_id must be present")
+		assert.Equal(t, int64(98765), val.Int())
+	})
+
+	t.Run("defaults to zero when the fixture omits the column", func(t *testing.T) {
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_no_traceparent"}
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().Len())
+		record := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		val, ok := record.Attributes().Get("mysql.events_statements_current.event_id")
+		require.True(t, ok, "mysql.events_statements_current.event_id must be present")
+		assert.Equal(t, int64(0), val.Int())
+	})
+}
+
+func TestScrapeQuerySamplesLockWaitDetail(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+
+	// query_samples_lock_wait.txt encodes a session waiting on an exclusive
+	// record lock, with a statement that started 90061 seconds (25h 1m 1s)
+	// after the server booted.
+	bootTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	newScraper := func(t *testing.T, mc *mockClient) *mySQLScraper {
+		t.Helper()
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		scraper.sqlclient = mc
+		return scraper
+	}
+
+	t.Run("lock mode, type and object are reported for a waiting session", func(t *testing.T) {
+		scraper := newScraper(t, &mockClient{querySamplesFile: "query_samples_lock_wait", serverBootTime: bootTime})
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		attrs := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes()
+
+		for key, want := range map[string]string{
+			"mysql.blocking.lock.mode":     "X,REC_NOT_GAP",
+			"mysql.blocking.lock.type":     "RECORD",
+			"mysql.blocking.object.schema": "adventureworks",
+			"mysql.blocking.object.name":   "t",
+		} {
+			val, ok := attrs.Get(key)
+			require.True(t, ok, "%s must be present", key)
+			assert.Equal(t, want, val.Str(), key)
+		}
+	})
+
+	t.Run("start time is the statement timer resolved against the server boot time", func(t *testing.T) {
+		mc := &mockClient{querySamplesFile: "query_samples_lock_wait", serverBootTime: bootTime}
+		scraper := newScraper(t, mc)
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		attrs := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes()
+
+		startVal, ok := attrs.Get("mysql.blocking.start_time")
+		require.True(t, ok, "mysql.blocking.start_time must be present")
+		assert.Equal(t, "2026-01-02T01:01:01Z", startVal.Str())
+		assert.Equal(t, 1, mc.serverBootTimeCallCount, "the boot time anchors the whole batch, so it is resolved once per scrape")
+	})
+
+	t.Run("start time is empty when the boot time could not be resolved", func(t *testing.T) {
+		mc := &mockClient{
+			querySamplesFile:  "query_samples_lock_wait",
+			serverBootTimeErr: errors.New("no SELECT on performance_schema.global_status"),
+		}
+		scraper := newScraper(t, mc)
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err, "an unresolvable boot time must not fail the scrape")
+		attrs := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes()
+
+		startVal, ok := attrs.Get("mysql.blocking.start_time")
+		require.True(t, ok, "mysql.blocking.start_time must still be present")
+		assert.Empty(t, startVal.Str())
+
+		// The rest of the lock detail does not depend on the boot time.
+		modeVal, ok := attrs.Get("mysql.blocking.lock.mode")
+		require.True(t, ok)
+		assert.Equal(t, "X,REC_NOT_GAP", modeVal.Str())
+	})
+
+	t.Run("a session that is not waiting on a lock reports empty detail and no boot time lookup", func(t *testing.T) {
+		mc := &mockClient{querySamplesFile: "query_samples_blocked", serverBootTime: bootTime}
+		scraper := newScraper(t, mc)
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		attrs := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes()
+
+		startVal, ok := attrs.Get("mysql.blocking.start_time")
+		require.True(t, ok, "mysql.blocking.start_time must be present")
+		assert.Empty(t, startVal.Str())
+		assert.Zero(t, mc.serverBootTimeCallCount, "no sample carries a lock wait, so the lookup is not worth a round trip")
+	})
+}
+
+// TestScrapeQuerySamplesIdleBlockerWithoutText covers the idle blocker whose
+// last command carries no SQL_TEXT -- the normal ending for a prepared
+// statement (COM_STMT_CLOSE) and for USE <db> (COM_INIT_DB). It must survive
+// the missing-text filter, or waiters name a blocker that resolves to nothing.
+func TestScrapeQuerySamplesIdleBlockerWithoutText(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+
+	// The fixture holds three rows: an idle blocker with no text, an ordinary
+	// session with no text, and a waiter that names the blocker.
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+	require.NoError(t, err)
+	scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_idle_blocker_no_text"}
+
+	result, err := scraper.scrapeQuerySampleFunc(t.Context())
+	require.NoError(t, err)
+
+	records := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+	byStatus := map[string]pcommon.Map{}
+	for i := 0; i < records.Len(); i++ {
+		attrs := records.At(i).Attributes()
+		status, ok := attrs.Get("mysql.session.status")
+		require.True(t, ok, "mysql.session.status must be present")
+		byStatus[status.Str()] = attrs
+	}
+
+	// Only the idle blocker is exempt from the missing-text filter.
+	assert.Equal(t, 2, records.Len(), "the idle blocker and the waiter are reported, the text-less ordinary session is dropped")
+	require.Contains(t, byStatus, "idle_blocker", "a text-less idle blocker must still be reported")
+	require.Contains(t, byStatus, "waiting")
+	assert.NotContains(t, byStatus, "other", "a text-less session that is not an idle blocker carries no activity worth reporting")
+
+	// Reported with empty text, but with the identity waiters reference.
+	blocker := byStatus["idle_blocker"]
+	queryText, ok := blocker.Get("db.query.text")
+	require.True(t, ok, "db.query.text must be present")
+	assert.Empty(t, queryText.Str(), "no text is available for this blocker, and none must be invented")
+
+	sessionID, ok := blocker.Get("mysql.session.id")
+	require.True(t, ok, "the blocker's session id must be present, as that is what waiters reference")
+	assert.Equal(t, int64(99), sessionID.Int())
+
+	user, ok := blocker.Get("user.name")
+	require.True(t, ok)
+	assert.Equal(t, "myuser", user.Str())
+}
+
+func TestDeriveBlockingStartTime(t *testing.T) {
+	bootTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	// Two days of uptime, so a statement timer anywhere inside that window
+	// resolves to a time at or before the scrape.
+	scrapeTime := bootTime.Add(48 * time.Hour)
+
+	tests := []struct {
+		name                string
+		bootTime            time.Time
+		statementTimerStart uint64
+		want                string
+	}{
+		{
+			name:                "picosecond timer resolves to an absolute RFC3339 UTC timestamp",
+			bootTime:            bootTime,
+			statementTimerStart: 90_061_000_000_000_000,
+			want:                "2026-01-02T01:01:01Z",
+		},
+		{
+			name:                "sub-second remainder is truncated, not rounded up",
+			bootTime:            bootTime,
+			statementTimerStart: 1_999_000_000_000,
+			want:                "2026-01-01T00:00:01Z",
+		},
+		{
+			name:                "not waiting on a lock",
+			bootTime:            bootTime,
+			statementTimerStart: 0,
+			want:                "",
+		},
+		{
+			name:                "boot time unresolved",
+			bootTime:            time.Time{},
+			statementTimerStart: 90_061_000_000_000_000,
+			want:                "",
+		},
+		{
+			name:                "modest skew against the server clock is tolerated",
+			bootTime:            bootTime,
+			statementTimerStart: uint64((48*time.Hour + 30*time.Second) / time.Nanosecond * 1000),
+			want:                "2026-01-03T00:00:30Z",
+		},
+		{
+			// A timer further ahead than the skew allowance means the anchor and
+			// the timer disagree -- a clock step moved the anchor, or the
+			// picosecond timer wrapped.
+			name:                "a start time implausibly past the scrape is dropped",
+			bootTime:            bootTime,
+			statementTimerStart: uint64((72 * time.Hour) / time.Nanosecond * 1000),
+			want:                "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, deriveBlockingStartTime(tt.bootTime, scrapeTime, tt.statementTimerStart))
+		})
+	}
+}
+
 func TestScrapeTopQueryInterval(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.Username = "otel"
@@ -1270,12 +1661,15 @@ type mockClient struct {
 	tableIoWaitsFile             string
 	indexIoWaitsFile             string
 	tableStatsFile               string
+	autoIncrementStatsFile       string
 	statementEventsFile          string
 	tableLockWaitEventStatsFile  string
 	replicaStatusFile            string
 	replicaStatusStats           []replicaStatusStats
 	querySamplesFile             string
 	topQueriesFile               string
+	topQueriesErr                error
+	topQueriesSkipped            int
 	checkDBAvailabilityErr       error
 	checkDBAvailabilityCallCount int
 	queryExecutionTime           float64
@@ -1284,6 +1678,12 @@ type mockClient struct {
 	activeSessionCount           int64
 	activeSessionErr             error
 	activeSessionCountCallCount  int
+	// serverBootTime anchors the picosecond statement timers carried by
+	// query-sample fixtures. The zero value stands for "could not be
+	// resolved", which blanks mysql.blocking.start_time.
+	serverBootTime          time.Time
+	serverBootTimeErr       error
+	serverBootTimeCallCount int
 	// dbVersionOverride allows tests to simulate MySQL <8 or MariaDB.
 	// Nil means "MySQL 8.0.27" (default, preserves all existing test behavior).
 	dbVersionOverride *dbVersion
@@ -1292,6 +1692,18 @@ type mockClient struct {
 	explainQueryCallCount int
 	// explainQueryCalls records the digestText and sampleStatement args for each call.
 	explainQueryCalls []explainQueryCall
+
+	// Call-count fields let tests assert that a query-issuing method was (or
+	// was not) invoked, independent of whether the underlying fixture file
+	// exists or parses successfully.
+	tableStatsCallCount         int
+	autoIncrementStatsCallCount int
+	statementEventsCallCount    int
+	tableLockWaitEventCallCount int
+	replicaStatusCallCount      int
+	innodbStatsCallCount        int
+	tableIoWaitsCallCount       int
+	indexIoWaitsCallCount       int
 }
 
 type queryPlanSpyClient struct {
@@ -1302,12 +1714,12 @@ type queryPlanSpyClient struct {
 	explainPlan  string
 }
 
-func (c *queryPlanSpyClient) getQuerySamples(uint64, bool) ([]querySample, error) {
+func (c *queryPlanSpyClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) {
 	return c.querySamples, nil
 }
 
-func (c *queryPlanSpyClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
-	return c.topQueries, nil
+func (c *queryPlanSpyClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error) {
+	return c.topQueries, 0, nil
 }
 
 func (c *queryPlanSpyClient) explainQuery(_, _, _, _ string, _ *zap.Logger) string {
@@ -1356,6 +1768,7 @@ func (c *mockClient) getGlobalStats() (map[string]string, error) {
 }
 
 func (c *mockClient) getInnodbStats() (map[string]string, error) {
+	c.innodbStatsCallCount++
 	return readFile(c.innodbStatsFile)
 }
 
@@ -1386,6 +1799,7 @@ func (c *mockClient) getInnodbRedoLogStatsFromLogStatus() (innodbRedoLogStats, e
 }
 
 func (c *mockClient) getTableStats() ([]tableStats, error) {
+	c.tableStatsCallCount++
 	var stats []tableStats
 	file, err := os.Open(filepath.Join("testdata", "scraper", c.tableStatsFile+".txt"))
 	if err != nil {
@@ -1409,7 +1823,33 @@ func (c *mockClient) getTableStats() ([]tableStats, error) {
 	return stats, nil
 }
 
+func (c *mockClient) getAutoIncrementStats() ([]autoIncrementStats, error) {
+	c.autoIncrementStatsCallCount++
+	var stats []autoIncrementStats
+	file, err := os.Open(filepath.Join("testdata", "scraper", c.autoIncrementStatsFile+".txt"))
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		var s autoIncrementStats
+		text := strings.Split(scanner.Text(), "\t")
+		s.schema = text[0]
+		s.table = text[1]
+		s.column = text[2]
+		s.currentValue, _ = strconv.ParseFloat(text[3], 64)
+		s.maxValue, _ = strconv.ParseFloat(text[4], 64)
+		s.utilizationRatio, _ = strconv.ParseFloat(text[5], 64)
+
+		stats = append(stats, s)
+	}
+	return stats, nil
+}
+
 func (c *mockClient) getTableIoWaitsStats() ([]tableIoWaitsStats, error) {
+	c.tableIoWaitsCallCount++
 	var stats []tableIoWaitsStats
 	file, err := os.Open(filepath.Join("testdata", "scraper", c.tableIoWaitsFile+".txt"))
 	if err != nil {
@@ -1439,6 +1879,7 @@ func (c *mockClient) getTableIoWaitsStats() ([]tableIoWaitsStats, error) {
 }
 
 func (c *mockClient) getIndexIoWaitsStats() ([]indexIoWaitsStats, error) {
+	c.indexIoWaitsCallCount++
 	var stats []indexIoWaitsStats
 	file, err := os.Open(filepath.Join("testdata", "scraper", c.indexIoWaitsFile+".txt"))
 	if err != nil {
@@ -1469,6 +1910,7 @@ func (c *mockClient) getIndexIoWaitsStats() ([]indexIoWaitsStats, error) {
 }
 
 func (c *mockClient) getStatementEventsStats() ([]statementEventStats, error) {
+	c.statementEventsCallCount++
 	var stats []statementEventStats
 	file, err := os.Open(filepath.Join("testdata", "scraper", c.statementEventsFile+".txt"))
 	if err != nil {
@@ -1502,6 +1944,7 @@ func (c *mockClient) getStatementEventsStats() ([]statementEventStats, error) {
 }
 
 func (c *mockClient) getTableLockWaitEventStats() ([]tableLockWaitEventStats, error) {
+	c.tableLockWaitEventCallCount++
 	var stats []tableLockWaitEventStats
 	file, err := os.Open(filepath.Join("testdata", "scraper", c.tableLockWaitEventStatsFile+".txt"))
 	if err != nil {
@@ -1543,6 +1986,7 @@ func (c *mockClient) getTableLockWaitEventStats() ([]tableLockWaitEventStats, er
 }
 
 func (c *mockClient) getReplicaStatusStats(_ bool) ([]replicaStatusStats, error) {
+	c.replicaStatusCallCount++
 	if c.replicaStatusStats != nil {
 		return c.replicaStatusStats, nil
 	}
@@ -1627,8 +2071,13 @@ func (c *mockClient) getReplicaStatusStats(_ bool) ([]replicaStatusStats, error)
 	return stats, nil
 }
 
+func (c *mockClient) getServerBootTime() (time.Time, error) {
+	c.serverBootTimeCallCount++
+	return c.serverBootTime, c.serverBootTimeErr
+}
+
 // Generate a function for getQuerySamples to read data from a static file
-func (c *mockClient) getQuerySamples(uint64, bool) ([]querySample, error) {
+func (c *mockClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) {
 	var samples []querySample
 	file, err := os.Open(filepath.Join("testdata", "scraper", c.querySamplesFile+".txt"))
 	if err != nil {
@@ -1655,11 +2104,29 @@ func (c *mockClient) getQuerySamples(uint64, bool) ([]querySample, error) {
 		s.digest = text[10]
 		s.eventID, _ = parseInt(text[11])
 		s.sessionStatus = text[12]
-		s.waitEvent = text[13]
-		s.waitTime, _ = strconv.ParseFloat(text[14], 64)
-		s.statementTimerWait, _ = strconv.ParseFloat(text[15], 64)
-		if len(text) > 16 {
-			s.traceparent = text[16]
+		s.waitType = text[13]
+		s.waitEventType = text[14]
+		s.waitEvent = text[15]
+		s.waitTime, _ = strconv.ParseFloat(text[16], 64)
+		s.statementTimerWait, _ = strconv.ParseFloat(text[17], 64)
+		if len(text) > 18 {
+			s.traceparent = text[18]
+		}
+		if len(text) > 19 {
+			s.clientName = text[19]
+		}
+		if len(text) > 20 {
+			s.blockerDetails = text[20]
+		}
+		if len(text) > 25 {
+			s.blockingLockMode = text[21]
+			s.blockingLockType = text[22]
+			s.blockingObjectSchema = text[23]
+			s.blockingObjectName = text[24]
+			s.blockingStatementTimerStart, _ = strconv.ParseUint(text[25], 10, 64)
+		}
+		if len(text) > 26 {
+			s.statementEventID, _ = parseInt(text[26])
 		}
 
 		samples = append(samples, s)
@@ -1668,11 +2135,11 @@ func (c *mockClient) getQuerySamples(uint64, bool) ([]querySample, error) {
 	return samples, nil
 }
 
-func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
+func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error) {
 	var queries []topQuery
 	file, err := os.Open(filepath.Join("testdata", "scraper", c.topQueriesFile+".txt"))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer file.Close()
 
@@ -1685,16 +2152,23 @@ func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, error) {
 		q.digest = text[1]
 		q.digestText = text[2]
 		q.countStar, _ = parseInt(text[3])
-		q.sumTimerWaitInPicoSeconds, _ = parseInt(text[4])
-		// 5-column fixtures (MySQL <8 / MariaDB fallback) omit querySampleText.
+		q.sumTimerWaitNs, _ = parseInt(text[4])
+		// Fallback fixtures (MySQL <8 / MariaDB) leave this field blank since the
+		// fallback template omits query_sample_text.
 		if len(text) > 5 {
 			q.querySampleText = text[5]
+		}
+		if len(text) > 6 {
+			q.sumRowsExamined, _ = parseInt(text[6])
+		}
+		if len(text) > 7 {
+			q.sumRowsSent, _ = parseInt(text[7])
 		}
 
 		queries = append(queries, q)
 	}
 
-	return queries, nil
+	return queries, c.topQueriesSkipped, c.topQueriesErr
 }
 
 func (c *mockClient) explainQuery(digestText, sampleStatement, _, _ string, _ *zap.Logger) string {
@@ -1751,17 +2225,17 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 					digest:             digest,
 					eventID:            1,
 					sessionStatus:      "waiting",
-					waitEvent:          "CPU",
+					waitType:           "CPU",
 				},
 			},
 			topQueries: []topQuery{
 				{
-					schemaName:                schema,
-					digest:                    digest,
-					digestText:                "SELECT * FROM t",
-					querySampleText:           "SELECT * FROM t",
-					countStar:                 10,
-					sumTimerWaitInPicoSeconds: 200,
+					schemaName:      schema,
+					digest:          digest,
+					digestText:      "SELECT * FROM t",
+					querySampleText: "SELECT * FROM t",
+					countStar:       10,
+					sumTimerWaitNs:  200,
 				},
 			},
 			explainPlan: `{"query_block":{"select_id":1}}`,
@@ -1795,17 +2269,17 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 					digest:             digest,
 					eventID:            1,
 					sessionStatus:      "waiting",
-					waitEvent:          "CPU",
+					waitType:           "CPU",
 				},
 			},
 			topQueries: []topQuery{
 				{
-					schemaName:                schema,
-					digest:                    digest,
-					digestText:                "SELECT * FROM t",
-					querySampleText:           "SELECT * FROM t",
-					countStar:                 10,
-					sumTimerWaitInPicoSeconds: 200,
+					schemaName:      schema,
+					digest:          digest,
+					digestText:      "SELECT * FROM t",
+					querySampleText: "SELECT * FROM t",
+					countStar:       10,
+					sumTimerWaitNs:  200,
 				},
 			},
 			explainPlan: ``,
@@ -1849,17 +2323,17 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 					digest:             digest,
 					eventID:            1,
 					sessionStatus:      "waiting",
-					waitEvent:          "CPU",
+					waitType:           "CPU",
 				},
 			},
 			topQueries: []topQuery{
 				{
-					schemaName:                schema,
-					digest:                    digest,
-					digestText:                "SELECT * FROM t",
-					querySampleText:           "SELECT * FROM t",
-					countStar:                 10,
-					sumTimerWaitInPicoSeconds: 200,
+					schemaName:      schema,
+					digest:          digest,
+					digestText:      "SELECT * FROM t",
+					querySampleText: "SELECT * FROM t",
+					countStar:       10,
+					sumTimerWaitNs:  200,
 				},
 			},
 			explainPlan: `{"query_block":{"select_id":1}}`,
@@ -1875,6 +2349,318 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 
 		require.Equal(t, 1, spy.explainCalls, "query plan should be fetched only once across both flows")
 	})
+}
+
+const (
+	topQueryEvent    = "db.server.top_query"
+	querySampleEvent = "db.server.query_sample"
+	queryPlanEvent   = "db.server.query_plan"
+)
+
+// newQueryPlanEventScraper creates a mySQLScraper with the named events enabled. The events have to be
+// configured before the scraper is built, because the logs builder captures their enabled state at
+// construction.
+func newQueryPlanEventScraper(t *testing.T, c client, enabledEvents ...string) *mySQLScraper {
+	t.Helper()
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
+	for _, event := range enabledEvents {
+		switch event {
+		case topQueryEvent:
+			cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+		case querySampleEvent:
+			cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+		case queryPlanEvent:
+			cfg.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled = true
+		default:
+			t.Fatalf("unknown event %q", event)
+		}
+	}
+	// A finite plan cache TTL starts a non-terminating goroutine, which goleak reports.
+	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](100, 0))
+	require.NoError(t, err)
+	s.sqlclient = c
+	s.detectedVersion = c.getDBVersion()
+	return s
+}
+
+// recordsByEvent groups emitted log records by event name.
+func recordsByEvent(logs plog.Logs) map[string][]plog.LogRecord {
+	byEvent := map[string][]plog.LogRecord{}
+	resourceLogs := logs.ResourceLogs()
+	for i := 0; i < resourceLogs.Len(); i++ {
+		scopeLogs := resourceLogs.At(i).ScopeLogs()
+		for j := 0; j < scopeLogs.Len(); j++ {
+			logRecords := scopeLogs.At(j).LogRecords()
+			for k := 0; k < logRecords.Len(); k++ {
+				record := logRecords.At(k)
+				byEvent[record.EventName()] = append(byEvent[record.EventName()], record)
+			}
+		}
+	}
+	return byEvent
+}
+
+func TestQueryPlanEvents(t *testing.T) {
+	const (
+		schema     = "adventureworks"
+		digest     = "digest-shared"
+		digestText = "SELECT * FROM t"
+		plan       = `{"query_block":{"select_id":1}}`
+	)
+
+	topQueries := func(schemas ...string) []topQuery {
+		queries := make([]topQuery, 0, len(schemas))
+		for _, s := range schemas {
+			queries = append(queries, topQuery{
+				schemaName:      s,
+				digest:          digest,
+				digestText:      digestText,
+				querySampleText: digestText,
+				countStar:       10,
+				sumTimerWaitNs:  200,
+			})
+		}
+		return queries
+	}
+
+	querySamples := func(databases ...string) []querySample {
+		samples := make([]querySample, 0, len(databases))
+		for i, db := range databases {
+			samples = append(samples, querySample{
+				processlistDB:      db,
+				processlistHost:    "192.168.1.80:1234",
+				processlistUser:    "myuser",
+				processlistCommand: "Query",
+				processlistState:   "executing",
+				digestText:         digestText,
+				sqlText:            digestText,
+				digest:             digest,
+				eventID:            int64(i + 1),
+				sessionStatus:      "running",
+				waitType:           "CPU",
+			})
+		}
+		return samples
+	}
+
+	seedDiffCache := func(s *mySQLScraper, schemas ...string) {
+		// Top query events are emitted only when the value is already cached and increases.
+		for _, schemaName := range schemas {
+			s.cacheAndDiff(schemaName, digest, "count_star", 9)
+			s.cacheAndDiff(schemaName, digest, "sum_timer_wait", 199)
+		}
+	}
+
+	namespacesOf := func(t *testing.T, records []plog.LogRecord) []string {
+		t.Helper()
+		namespaces := make([]string, 0, len(records))
+		for _, record := range records {
+			namespaceAttr, ok := record.Attributes().Get("db.namespace")
+			require.True(t, ok)
+			namespaces = append(namespaces, namespaceAttr.Str())
+		}
+		return namespaces
+	}
+
+	t.Run("db.server.top_query keeps its plan while its query plan event is disabled", func(t *testing.T) {
+		spy := &queryPlanSpyClient{topQueries: topQueries(schema), explainPlan: plan}
+		s := newQueryPlanEventScraper(t, spy, topQueryEvent)
+		seedDiffCache(s, schema)
+
+		logs, err := s.scrapeTopQueryFunc(t.Context())
+		require.NoError(t, err)
+
+		byEvent := recordsByEvent(logs)
+		require.Len(t, byEvent[topQueryEvent], 1)
+		require.Empty(t, byEvent[queryPlanEvent])
+
+		assertStrAttr(t, byEvent[topQueryEvent][0], "mysql.query_plan", plan)
+	})
+
+	t.Run("db.server.query_sample keeps its plan while its query plan event is disabled", func(t *testing.T) {
+		spy := &queryPlanSpyClient{querySamples: querySamples(schema), explainPlan: plan}
+		s := newQueryPlanEventScraper(t, spy, querySampleEvent)
+
+		logs, err := s.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+
+		byEvent := recordsByEvent(logs)
+		require.Len(t, byEvent[querySampleEvent], 1)
+		require.Empty(t, byEvent[queryPlanEvent])
+
+		assertStrAttr(t, byEvent[querySampleEvent][0], "mysql.query_plan", plan)
+	})
+
+	t.Run("db.server.query_plan reports the plan of a top query", func(t *testing.T) {
+		spy := &queryPlanSpyClient{topQueries: topQueries(schema), explainPlan: plan}
+		s := newQueryPlanEventScraper(t, spy, topQueryEvent, queryPlanEvent)
+		seedDiffCache(s, schema)
+
+		logs, err := s.scrapeTopQueryFunc(t.Context())
+		require.NoError(t, err)
+
+		byEvent := recordsByEvent(logs)
+		require.Len(t, byEvent[topQueryEvent], 1)
+		require.Len(t, byEvent[queryPlanEvent], 1)
+
+		topQueryRecord := byEvent[topQueryEvent][0]
+		_, hasPlan := topQueryRecord.Attributes().Get("mysql.query_plan")
+		assert.False(t, hasPlan, "db.server.top_query must not carry the plan once its query plan event reports it")
+		planHashAttr, ok := topQueryRecord.Attributes().Get("mysql.query_plan.hash")
+		require.True(t, ok, "the plan hash stays on db.server.top_query as the join key")
+
+		planRecord := byEvent[queryPlanEvent][0]
+		assertStrAttr(t, planRecord, "mysql.query_plan", plan)
+		assertStrAttr(t, planRecord, "mysql.query_plan.hash", planHashAttr.Str())
+		assertStrAttr(t, planRecord, "db.namespace", schema)
+		assertStrAttr(t, planRecord, "db.system.name", "mysql")
+		assertStrAttr(t, planRecord, "mysql.query_plan.source", topQueryEvent)
+	})
+
+	t.Run("db.server.query_plan reports the plan of a sampled statement", func(t *testing.T) {
+		spy := &queryPlanSpyClient{querySamples: querySamples(schema), explainPlan: plan}
+		s := newQueryPlanEventScraper(t, spy, querySampleEvent, queryPlanEvent)
+
+		logs, err := s.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+
+		byEvent := recordsByEvent(logs)
+		require.Len(t, byEvent[querySampleEvent], 1)
+		require.Len(t, byEvent[queryPlanEvent], 1)
+
+		sampleRecord := byEvent[querySampleEvent][0]
+		_, hasPlan := sampleRecord.Attributes().Get("mysql.query_plan")
+		assert.False(t, hasPlan, "db.server.query_sample must not carry the plan once its query plan event reports it")
+		planHashAttr, ok := sampleRecord.Attributes().Get("mysql.query_plan.hash")
+		require.True(t, ok, "the plan hash stays on db.server.query_sample as the join key")
+
+		planRecord := byEvent[queryPlanEvent][0]
+		assertStrAttr(t, planRecord, "mysql.query_plan", plan)
+		assertStrAttr(t, planRecord, "mysql.query_plan.hash", planHashAttr.Str())
+		assertStrAttr(t, planRecord, "db.namespace", schema)
+		assertStrAttr(t, planRecord, "mysql.query_plan.source", querySampleEvent)
+	})
+
+	// One event carries plans from both collections, so mysql.query_plan.source is what tells a
+	// consumer which one a record came from.
+	t.Run("mysql.query_plan.source names the collection the plan came from", func(t *testing.T) {
+		spy := &queryPlanSpyClient{
+			topQueries:   topQueries(schema),
+			querySamples: querySamples(schema),
+			explainPlan:  plan,
+		}
+		s := newQueryPlanEventScraper(t, spy, topQueryEvent, querySampleEvent, queryPlanEvent)
+		seedDiffCache(s, schema)
+
+		topQueryLogs, err := s.scrapeTopQueryFunc(t.Context())
+		require.NoError(t, err)
+		sampleLogs, err := s.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+
+		topQueryByEvent := recordsByEvent(topQueryLogs)
+		require.Len(t, topQueryByEvent[queryPlanEvent], 1)
+		assertStrAttr(t, topQueryByEvent[queryPlanEvent][0], "mysql.query_plan.source", topQueryEvent)
+		_, topQueryHasPlan := topQueryByEvent[topQueryEvent][0].Attributes().Get("mysql.query_plan")
+		assert.False(t, topQueryHasPlan)
+
+		sampleByEvent := recordsByEvent(sampleLogs)
+		require.Len(t, sampleByEvent[queryPlanEvent], 1)
+		assertStrAttr(t, sampleByEvent[queryPlanEvent][0], "mysql.query_plan.source", querySampleEvent)
+		_, sampleHasPlan := sampleByEvent[querySampleEvent][0].Attributes().Get("mysql.query_plan")
+		assert.False(t, sampleHasPlan)
+	})
+
+	t.Run("sample plans are recorded once per scrape", func(t *testing.T) {
+		spy := &queryPlanSpyClient{querySamples: querySamples(schema, schema, schema), explainPlan: plan}
+		s := newQueryPlanEventScraper(t, spy, querySampleEvent, queryPlanEvent)
+
+		logs, err := s.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+
+		byEvent := recordsByEvent(logs)
+		require.Len(t, byEvent[querySampleEvent], 3)
+		assert.Len(t, byEvent[queryPlanEvent], 1,
+			"sessions running one statement share a plan, so the plan is reported once rather than per sample")
+	})
+
+	t.Run("no plan produces no query plan record", func(t *testing.T) {
+		spy := &queryPlanSpyClient{
+			topQueries:   topQueries(schema),
+			querySamples: querySamples(schema),
+			explainPlan:  "",
+		}
+		s := newQueryPlanEventScraper(t, spy, topQueryEvent, querySampleEvent, queryPlanEvent)
+		seedDiffCache(s, schema)
+
+		topQueryLogs, err := s.scrapeTopQueryFunc(t.Context())
+		require.NoError(t, err)
+		sampleLogs, err := s.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+
+		require.Len(t, recordsByEvent(topQueryLogs)[topQueryEvent], 1)
+		require.Len(t, recordsByEvent(sampleLogs)[querySampleEvent], 1)
+		assert.Empty(t, recordsByEvent(topQueryLogs)[queryPlanEvent], "a statement with no plan gets no record rather than one carrying an empty plan")
+		assert.Empty(t, recordsByEvent(sampleLogs)[queryPlanEvent])
+	})
+
+	t.Run("one record per database when a digest runs in several databases", func(t *testing.T) {
+		other := "northwind"
+
+		spy := &queryPlanSpyClient{topQueries: topQueries(schema, other), explainPlan: plan}
+		s := newQueryPlanEventScraper(t, spy, topQueryEvent, queryPlanEvent)
+		seedDiffCache(s, schema, other)
+
+		topQueryLogs, err := s.scrapeTopQueryFunc(t.Context())
+		require.NoError(t, err)
+		topQueryByEvent := recordsByEvent(topQueryLogs)
+		require.Len(t, topQueryByEvent[topQueryEvent], 2)
+		assert.ElementsMatch(t, []string{schema, other}, namespacesOf(t, topQueryByEvent[queryPlanEvent]),
+			"db.namespace distinguishes plans for the same digest collected in different schemas")
+		// Two top query records for one digest are otherwise identical, so db.namespace is what pairs
+		// each of them with its own plan record.
+		assert.ElementsMatch(t, []string{schema, other}, namespacesOf(t, topQueryByEvent[topQueryEvent]))
+
+		sampleSpy := &queryPlanSpyClient{querySamples: querySamples(schema, other), explainPlan: plan}
+		sampleScraper := newQueryPlanEventScraper(t, sampleSpy, querySampleEvent, queryPlanEvent)
+
+		sampleLogs, err := sampleScraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		sampleByEvent := recordsByEvent(sampleLogs)
+		require.Len(t, sampleByEvent[querySampleEvent], 2)
+		assert.ElementsMatch(t, []string{schema, other}, namespacesOf(t, sampleByEvent[queryPlanEvent]))
+	})
+}
+
+// TestTopQueryPlanEventGolden covers the split against the same top query fixture as TestScrape, so it
+// is exercised on a plan of realistic size.
+func TestTopQueryPlanEventGolden(t *testing.T) {
+	s := newQueryPlanEventScraper(t, &mockClient{topQueriesFile: "top_queries"}, topQueryEvent, queryPlanEvent)
+	s.cacheAndDiff("mysql", "c16f24f908846019a741db580f6545a5933e9435a7cf1579c50794a6ca287739", "count_star", 1)
+	s.cacheAndDiff("mysql", "c16f24f908846019a741db580f6545a5933e9435a7cf1579c50794a6ca287739", "sum_timer_wait", 1)
+
+	logs, err := s.scrapeTopQueryFunc(t.Context())
+	require.NoError(t, err)
+
+	expectedFile := filepath.Join("testdata", "scraper", "expectedTopQueriesWithQueryPlanEvent.yaml")
+	// Uncomment this to regenerate the expected logs file
+	// golden.WriteLogs(t, expectedFile, logs)
+	expectedLogs, err := golden.ReadLogs(expectedFile)
+	require.NoError(t, err)
+
+	require.NoError(t, plogtest.CompareLogs(expectedLogs, logs,
+		plogtest.IgnoreTimestamp(),
+		plogtest.IgnoreResourceAttributeValue("server.address"),
+		plogtest.IgnoreResourceAttributeValue("service.instance.id")))
+}
+
+func assertStrAttr(t *testing.T, record plog.LogRecord, key, expected string) {
+	t.Helper()
+	attr, ok := record.Attributes().Get(key)
+	require.True(t, ok, "%s is missing", key)
+	assert.Equal(t, expected, attr.Str(), key)
 }
 
 // mustDBVersion is a test helper that builds a dbVersion from a raw version
@@ -1972,6 +2758,129 @@ func TestScrapeTopQueriesMariaDB(t *testing.T) {
 	if hasHash {
 		assert.Empty(t, hashVal.Str(), "mysql.query_plan.hash should be empty when no plan is available")
 	}
+}
+
+// TestScrapeTopQueriesSkipsEmptyDigestText verifies that the digest-overflow row (NULL schema,
+// digest and digest_text) is dropped before ranking: it is neither emitted nor passed to the
+// obfuscator, and it does not take a top_query_count slot from a real query.
+func TestScrapeTopQueriesSkipsEmptyDigestText(t *testing.T) {
+	const schema = "mysql"
+	const digest = "c16f24f908846019a741db580f6545a5933e9435a7cf1579c50794a6ca287739"
+
+	mc := &mockClient{topQueriesFile: "top_queries_null_digest"}
+	s := newTopQueryScraper(t, mc)
+	s.config.TopQueryCollection.TopQueryCount = 1
+	core, observed := observer.New(zapcore.DebugLevel)
+	s.logger = zap.New(core)
+
+	// Prime both rows so each has a positive diff; the overflow row has the larger one and
+	// would win the single slot if it were ranked.
+	s.cacheAndDiff(schema, digest, "count_star", 1)
+	s.cacheAndDiff(schema, digest, "sum_timer_wait", 1)
+	s.cacheAndDiff("", "", "count_star", 1)
+	s.cacheAndDiff("", "", "sum_timer_wait", 1)
+
+	logs, err := s.scrapeTopQueryFunc(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, logs.LogRecordCount())
+
+	lr := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+	gotDigest, ok := lr.Attributes().Get("mysql.events_statements_summary_by_digest.digest")
+	require.True(t, ok)
+	assert.Equal(t, digest, gotDigest.Str())
+
+	assert.Zero(t, observed.FilterLevelExact(zapcore.ErrorLevel).Len(), "no error must be logged for the overflow row")
+	dropped := observed.FilterMessage("dropped top queries due to missing digest_text").All()
+	require.Len(t, dropped, 1)
+	assert.Equal(t, zapcore.DebugLevel, dropped[0].Level)
+	assert.Equal(t, int64(1), dropped[0].ContextMap()["count"])
+}
+
+// TestScrapeTopQueriesPartialScanError verifies that when getTopQueries returns both
+// rows and an error (some rows were skipped due to scan failures), the scraper logs a
+// warning and continues processing the good rows instead of aborting.
+func TestScrapeTopQueriesPartialScanError(t *testing.T) {
+	const schema = "mysql"
+	const digest = "c16f24f908846019a741db580f6545a5933e9435a7cf1579c50794a6ca287739"
+
+	mc := &mockClient{
+		topQueriesFile:    "top_queries",
+		topQueriesErr:     errors.New("scan error on row 2: value out of range"),
+		topQueriesSkipped: 1,
+	}
+	s := newTopQueryScraper(t, mc)
+	core, observed := observer.New(zapcore.WarnLevel)
+	s.logger = zap.New(core)
+
+	s.cacheAndDiff(schema, digest, "count_star", 1)
+	s.cacheAndDiff(schema, digest, "sum_timer_wait", 1)
+
+	logs, err := s.scrapeTopQueryFunc(t.Context())
+	require.Error(t, err, "partial scan error should be reported")
+	assert.Positive(t, logs.LogRecordCount(), "good rows must still be emitted despite the error")
+
+	warnLogs := observed.FilterMessage("some top query rows were skipped").All()
+	require.Len(t, warnLogs, 1, "expected one warning log for the skipped row")
+	assert.Equal(t, zapcore.WarnLevel, warnLogs[0].Level)
+	assert.Equal(t, int64(1), warnLogs[0].ContextMap()["skipped_rows"], "skipped_rows field must be present in warning")
+}
+
+// TestScrapeTopQueriesRowsExaminedSent verifies that SUM_ROWS_EXAMINED/SUM_ROWS_SENT
+// are diffed per scrape cycle exactly like count_star, on both the with-sample-text
+// and no-sample-text (MariaDB/MySQL<8) template paths.
+func TestScrapeTopQueriesRowsExaminedSent(t *testing.T) {
+	const schema = "mysql"
+	const digest = "c16f24f908846019a741db580f6545a5933e9435a7cf1579c50794a6ca287739"
+
+	t.Run("with sample text", func(t *testing.T) {
+		mc := &mockClient{topQueriesFile: "top_queries_rows_examined_sent"}
+		s := newTopQueryScraper(t, mc)
+
+		s.cacheAndDiff(schema, digest, "count_star", 1)
+		s.cacheAndDiff(schema, digest, "sum_timer_wait", 1)
+		s.cacheAndDiff(schema, digest, "sum_rows_examined", 100)
+		s.cacheAndDiff(schema, digest, "sum_rows_sent", 50)
+
+		logs, err := s.scrapeTopQueryFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, logs.ResourceLogs().Len())
+		lr := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		examinedVal, ok := lr.Attributes().Get("mysql.events_statements_summary_by_digest.examined_rows")
+		require.True(t, ok, "mysql.events_statements_summary_by_digest.examined_rows must be present")
+		assert.Equal(t, int64(1), examinedVal.Int(), "must be the per-cycle delta (101-100), not the raw cumulative fixture value")
+
+		sentVal, ok := lr.Attributes().Get("mysql.events_statements_summary_by_digest.returned_rows")
+		require.True(t, ok, "mysql.events_statements_summary_by_digest.returned_rows must be present")
+		assert.Equal(t, int64(1), sentVal.Int(), "must be the per-cycle delta (51-50), not the raw cumulative fixture value")
+	})
+
+	t.Run("no sample text (MariaDB/MySQL<8 fallback)", func(t *testing.T) {
+		v57 := mustDBVersion(t, "5.7.38")
+		mc := &mockClient{
+			topQueriesFile:    "top_queries_no_sample_text_rows_examined_sent",
+			dbVersionOverride: &v57,
+		}
+		s := newTopQueryScraper(t, mc)
+
+		s.cacheAndDiff(schema, digest, "count_star", 1)
+		s.cacheAndDiff(schema, digest, "sum_timer_wait", 1)
+		s.cacheAndDiff(schema, digest, "sum_rows_examined", 100)
+		s.cacheAndDiff(schema, digest, "sum_rows_sent", 50)
+
+		logs, err := s.scrapeTopQueryFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, logs.ResourceLogs().Len())
+		lr := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+
+		examinedVal, ok := lr.Attributes().Get("mysql.events_statements_summary_by_digest.examined_rows")
+		require.True(t, ok, "mysql.events_statements_summary_by_digest.examined_rows must be present")
+		assert.Equal(t, int64(1), examinedVal.Int())
+
+		sentVal, ok := lr.Attributes().Get("mysql.events_statements_summary_by_digest.returned_rows")
+		require.True(t, ok, "mysql.events_statements_summary_by_digest.returned_rows must be present")
+		assert.Equal(t, int64(1), sentVal.Int())
+	})
 }
 
 // TestScrapeQuerySamplesExplainPlan verifies that scrapeQuerySamples emits the
@@ -2212,7 +3121,7 @@ func TestScrapeQuerySampleFuncResourceAttributes(t *testing.T) {
 }
 
 // TestScrapeTopQueryFuncScanRowWithSampleText verifies that when MySQL 8 is detected
-// (supportsSampleText=true), the 6-column scanRow path is used and querySampleText
+// (supportsSampleText=true), the primary scanRow path is used and querySampleText
 // is passed as the sampleStatement argument to explainQuery.
 func TestScrapeTopQueryFuncScanRowWithSampleText(t *testing.T) {
 	v8 := mustDBVersion(t, "8.0.27")
@@ -2298,4 +3207,307 @@ func TestScrapeTopQueryFuncNoDetectedVersion(t *testing.T) {
 	endpoint, ok := attrs.Get("mysql.instance.endpoint")
 	assert.True(t, ok, "mysql.instance.endpoint resource attribute missing")
 	assert.Equal(t, "localhost:3306", endpoint.Str())
+}
+
+// queryGuardGroup describes one of the seven query-gated scrape groups: the
+// set of metric.MetricsConfig fields whose queries are all served by a single
+// underlying SQL query, the guard method that ORs their Enabled bits
+// together, and how to read the corresponding mock call count.
+type queryGuardGroup struct {
+	name      string
+	fields    []string
+	guard     func(*mySQLScraper) bool
+	callCount func(*mockClient) int
+}
+
+var queryGuardGroups = []queryGuardGroup{
+	{
+		name:      "autoIncrementStats",
+		fields:    []string{"MysqlTableAutoIncrementLimit", "MysqlTableAutoIncrementUsage", "MysqlTableAutoIncrementUtilization"},
+		guard:     (*mySQLScraper).autoIncrementStatsMetricsEnabled,
+		callCount: func(c *mockClient) int { return c.autoIncrementStatsCallCount },
+	},
+	{
+		name:      "tableStats",
+		fields:    []string{"MysqlTableRows", "MysqlTableAverageRowLength", "MysqlTableSize"},
+		guard:     (*mySQLScraper).tableStatsMetricsEnabled,
+		callCount: func(c *mockClient) int { return c.tableStatsCallCount },
+	},
+	{
+		name:      "statementEvents",
+		fields:    []string{"MysqlStatementEventCount", "MysqlStatementEventWaitTime"},
+		guard:     (*mySQLScraper).statementEventsMetricsEnabled,
+		callCount: func(c *mockClient) int { return c.statementEventsCallCount },
+	},
+	{
+		name: "tableLockWaitEvent",
+		fields: []string{
+			"MysqlTableLockWaitReadCount", "MysqlTableLockWaitReadTime",
+			"MysqlTableLockWaitWriteCount", "MysqlTableLockWaitWriteTime",
+		},
+		guard:     (*mySQLScraper).tableLockWaitEventMetricsEnabled,
+		callCount: func(c *mockClient) int { return c.tableLockWaitEventCallCount },
+	},
+	{
+		name:      "replicaStatus",
+		fields:    []string{"MysqlReplicaTimeBehindSource", "MysqlReplicaSQLDelay", "MysqlReplicaThreadRunning"},
+		guard:     (*mySQLScraper).replicaStatusMetricsEnabled,
+		callCount: func(c *mockClient) int { return c.replicaStatusCallCount },
+	},
+	{
+		name:      "innodbStats",
+		fields:    []string{"MysqlBufferPoolLimit"},
+		guard:     (*mySQLScraper).innodbStatsMetricsEnabled,
+		callCount: func(c *mockClient) int { return c.innodbStatsCallCount },
+	},
+	{
+		name:      "tableIoWaits",
+		fields:    []string{"MysqlTableIoWaitCount", "MysqlTableIoWaitTime"},
+		guard:     (*mySQLScraper).tableIoWaitsMetricsEnabled,
+		callCount: func(c *mockClient) int { return c.tableIoWaitsCallCount },
+	},
+	{
+		name:      "indexIoWaits",
+		fields:    []string{"MysqlIndexIoWaitCount", "MysqlIndexIoWaitTime"},
+		guard:     (*mySQLScraper).indexIoWaitsMetricsEnabled,
+		callCount: func(c *mockClient) int { return c.indexIoWaitsCallCount },
+	},
+}
+
+// setMetricEnabled sets the Enabled field of the named metric under
+// cfg.MetricsBuilderConfig.Metrics via reflection. fieldName must name an
+// exported field of metadata.MetricsConfig whose value type has an exported
+// bool field named "Enabled" (true of every generated *MetricConfig type).
+func setMetricEnabled(t *testing.T, cfg *Config, fieldName string, enabled bool) {
+	t.Helper()
+	metricsVal := reflect.ValueOf(&cfg.MetricsBuilderConfig.Metrics).Elem()
+	field := metricsVal.FieldByName(fieldName)
+	require.True(t, field.IsValid(), "no such MetricsConfig field: %s", fieldName)
+	enabledField := field.FieldByName("Enabled")
+	require.True(t, enabledField.IsValid(), "MetricsConfig field %s has no Enabled field", fieldName)
+	enabledField.SetBool(enabled)
+}
+
+// newQueryGuardMockClient returns a mockClient wired up with fixture files
+// covering every query-issuing scrape path, so a full scraper.scrape() call
+// can be exercised without error regardless of which metrics are enabled.
+func newQueryGuardMockClient() *mockClient {
+	return &mockClient{
+		globalStatsFile:             "global_stats",
+		innodbStatsFile:             "innodb_stats_empty",
+		tableIoWaitsFile:            "table_io_waits_stats_empty",
+		indexIoWaitsFile:            "index_io_waits_stats_empty",
+		tableStatsFile:              "table_stats_empty",
+		autoIncrementStatsFile:      "auto_increment_stats_empty",
+		statementEventsFile:         "statement_events_empty",
+		tableLockWaitEventStatsFile: "table_lock_wait_event_stats_empty",
+		replicaStatusFile:           "replica_stats_empty",
+	}
+}
+
+// newQueryGuardScraper builds a scraper backed by a fresh mockClient for the
+// given config, returning both so the test can inspect call counts after
+// scraping.
+func newQueryGuardScraper(t *testing.T, cfg *Config) (*mySQLScraper, *mockClient) {
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+	require.NoError(t, err)
+	mc := newQueryGuardMockClient()
+	scraper.sqlclient = mc
+	return scraper, mc
+}
+
+// TestScraperSkipsQueriesForDisabledMetrics verifies that when every metric
+// fed by a given query-issuing scrape function is disabled, that function's
+// underlying client call is never made.
+func TestScraperSkipsQueriesForDisabledMetrics(t *testing.T) {
+	for _, group := range queryGuardGroups {
+		t.Run(group.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			for _, field := range group.fields {
+				setMetricEnabled(t, cfg, field, false)
+			}
+
+			scraper, mc := newQueryGuardScraper(t, cfg)
+			_, err := scraper.scrape(t.Context())
+			require.NoError(t, err)
+
+			assert.Equal(t, 0, group.callCount(mc),
+				"expected query for group %q to be skipped when all its metrics are disabled", group.name)
+		})
+	}
+}
+
+// TestScraperRunsQueryWhenAnyFedMetricEnabled verifies that enabling exactly
+// one metric fed by a given query-issuing scrape function causes that
+// function's underlying client call to run exactly once.
+func TestScraperRunsQueryWhenAnyFedMetricEnabled(t *testing.T) {
+	for _, group := range queryGuardGroups {
+		t.Run(group.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			for _, field := range group.fields {
+				setMetricEnabled(t, cfg, field, false)
+			}
+			setMetricEnabled(t, cfg, group.fields[0], true)
+
+			scraper, mc := newQueryGuardScraper(t, cfg)
+			_, err := scraper.scrape(t.Context())
+			require.NoError(t, err)
+
+			assert.Equal(t, 1, group.callCount(mc),
+				"expected query for group %q to run exactly once when %s is enabled", group.name, group.fields[0])
+		})
+	}
+}
+
+// TestQueryGuardsCoverEveryMetric is a reflection-based completeness check
+// ensuring every metric.MetricsConfig field is accounted for: either it is
+// covered by one of the seven query guards above (and that guard correctly
+// reports enabled when only that field is turned on), or it is explicitly
+// documented in notQueryGated as intentionally ungated.
+func TestQueryGuardsCoverEveryMetric(t *testing.T) {
+	// fieldToGuard maps every MetricsConfig field name covered by a query
+	// guard to that guard, expressed as a plain (unbound) method value -
+	// e.g. (*mySQLScraper).tableStatsMetricsEnabled - rather than going
+	// through reflect.Value.MethodByName, which cannot see unexported
+	// methods.
+	fieldToGuard := make(map[string]func(*mySQLScraper) bool)
+	groupSiblings := make(map[string][]string)
+	for _, group := range queryGuardGroups {
+		for _, field := range group.fields {
+			fieldToGuard[field] = group.guard
+			groupSiblings[field] = group.fields
+		}
+	}
+
+	// notQueryGated lists every MetricsConfig field NOT covered by a query
+	// guard, with a one-line reason each.
+	notQueryGated := map[string]string{
+		"MysqlBufferPoolDataPages":                "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlBufferPoolOperations":               "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlBufferPoolPageFlushes":              "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlBufferPoolPages":                    "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlBufferPoolUsage":                    "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlClientNetworkIo":                    "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlCommands":                           "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlConnectionCount":                    "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlConnectionErrors":                   "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlDoubleWrites":                       "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlFileOpen":                           "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlHandlers":                           "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlInnodbDataFileIo":                   "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlInnodbHistoryListLength":            "gated by its own inline check inside scrapeInnodbTransactionStats, independent of this fix's guard set",
+		"MysqlInnodbOperationPending":             "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlInnodbRedoLogCheckpointAge":         "gated by its own inline check inside scrapeInnodbRedoLogStats (hasEnabledInnodbRedoLogMetric), independent of this fix's guard set",
+		"MysqlInnodbRedoLogLsnCheckpoint":         "gated by its own inline check inside scrapeInnodbRedoLogStats (hasEnabledInnodbRedoLogMetric), independent of this fix's guard set",
+		"MysqlInnodbRedoLogLsnCurrent":            "gated by its own inline check inside scrapeInnodbRedoLogStats (hasEnabledInnodbRedoLogMetric), independent of this fix's guard set",
+		"MysqlInnodbRowLockWaitCount":             "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlInnodbRowLockWaitDurationAvg":       "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlInnodbRowLockWaitDurationMax":       "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlInnodbTransactionActiveCount":       "gated by its own inline check inside scrapeInnodbTransactionStats, independent of this fix's guard set",
+		"MysqlInnodbTransactionActiveDurationMax": "gated by its own inline check inside scrapeInnodbTransactionStats, independent of this fix's guard set",
+		"MysqlJoins":                              "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlLocks":                              "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlLogOperations":                      "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlMaxUsedConnections":                 "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlMyisamKeyCacheBlockUnused":          "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlMyisamKeyCacheBlockUsedMax":         "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlMyisamKeyCacheDiskOperation":        "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlMyisamKeyCacheRequest":              "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlMysqlxConnections":                  "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlMysqlxWorkerThreads":                "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlOpenedResources":                    "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlOperations":                         "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlPageOperations":                     "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlPageSize":                           "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlPreparedStatements":                 "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlQueryClientCount":                   "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlQueryCount":                         "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlQueryExecutionTime":                 "gated by its own inline check inside scrapeQueryExecutionTime, independent of this fix's guard set",
+		"MysqlQuerySlowCount":                     "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlReplicaTempTableOpen":               "fed by scrapeGlobalStats via a record-time gate on MysqlReplicaTempTableOpen.Enabled alone, not query-gated at the query level either",
+		"MysqlRowLocks":                           "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlRowOperations":                      "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlServerHealthy":                      "gated by its own inline check inside scrapeHealth, independent of this fix's guard set",
+		"MysqlSessionActiveCount":                 "gated by its own inline check inside scrapeActiveSessionCount, independent of this fix's guard set",
+		"MysqlSorts":                              "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlTableOpen":                          "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlTableOpenCache":                     "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlThreadSlowLaunch":                   "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlThreads":                            "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlTmpResources":                       "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+		"MysqlUptime":                             "fed by always-run scrapeGlobalStats; not query-gated per scope decision",
+	}
+
+	metricsType := reflect.TypeFor[metadata.MetricsConfig]()
+	totalFields := metricsType.NumField()
+
+	seen := make(map[string]bool)
+	for i := range totalFields {
+		fieldName := metricsType.Field(i).Name
+		seen[fieldName] = true
+
+		guard, isGated := fieldToGuard[fieldName]
+		reason, isDocumentedUngated := notQueryGated[fieldName]
+
+		require.True(t, isGated || isDocumentedUngated,
+			"MetricsConfig field %q is neither covered by a query guard nor listed in notQueryGated - update this test", fieldName)
+		require.False(t, isGated && isDocumentedUngated,
+			"MetricsConfig field %q is both query-gated and listed in notQueryGated - pick one", fieldName)
+
+		if !isGated {
+			assert.NotEmpty(t, reason, "notQueryGated entry for %q must have a non-empty reason", fieldName)
+			continue
+		}
+
+		// Build a config where only this field (among its guard siblings) is
+		// enabled, and confirm the guard reports true.
+		cfg := createDefaultConfig().(*Config)
+		for _, sibling := range groupSiblings[fieldName] {
+			setMetricEnabled(t, cfg, sibling, false)
+		}
+		setMetricEnabled(t, cfg, fieldName, true)
+
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+		require.NoError(t, err)
+		assert.True(t, guard(scraper), "guard for field %q did not report enabled when only that field was turned on", fieldName)
+	}
+
+	// Every field on the live metadata.MetricsConfig struct must appear in
+	// exactly one of the two sets above - no gaps, no overlaps.
+	for fieldName := range fieldToGuard {
+		assert.True(t, seen[fieldName], "fieldToGuard references %q, which no longer exists on metadata.MetricsConfig", fieldName)
+	}
+	for fieldName := range notQueryGated {
+		assert.True(t, seen[fieldName], "notQueryGated references %q, which no longer exists on metadata.MetricsConfig", fieldName)
+	}
+	assert.Equal(t, totalFields, len(fieldToGuard)+len(notQueryGated),
+		"every metadata.MetricsConfig field must be covered by exactly one of fieldToGuard or notQueryGated")
+}
+
+func TestSanitizeWaitTime(t *testing.T) {
+	scraper := &mySQLScraper{logger: zap.NewNop()}
+
+	t.Run("plausible wait time passes through unchanged", func(t *testing.T) {
+		assert.InDelta(t, 2.5, scraper.sanitizeWaitTime(2.5), 0.0001)
+	})
+
+	t.Run("plausible long lock wait passes through unchanged", func(t *testing.T) {
+		assert.InDelta(t, 3600.0, scraper.sanitizeWaitTime(3600.0), 0.0001)
+	})
+
+	t.Run("exactly at the ceiling passes through unchanged", func(t *testing.T) {
+		assert.InDelta(t, maxPlausibleWaitSeconds, scraper.sanitizeWaitTime(maxPlausibleWaitSeconds), 0.0001)
+	})
+
+	t.Run("just past the ceiling is discarded", func(t *testing.T) {
+		assert.Equal(t, 0.0, scraper.sanitizeWaitTime(maxPlausibleWaitSeconds+0.001))
+	})
+
+	t.Run("the reported Aurora overflow value is discarded", func(t *testing.T) {
+		assert.Equal(t, 0.0, scraper.sanitizeWaitTime(18446744.073709551616))
+	})
+
+	t.Run("zero passes through unchanged", func(t *testing.T) {
+		assert.Equal(t, 0.0, scraper.sanitizeWaitTime(0))
+	})
 }

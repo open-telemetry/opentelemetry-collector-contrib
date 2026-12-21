@@ -6,6 +6,7 @@ package lookupprocessor // import "github.com/open-telemetry/opentelemetry-colle
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/go-viper/mapstructure/v2"
 	"go.opentelemetry.io/collector/component"
@@ -19,12 +20,14 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlspan"
 	xprofilefuncs "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/xprofile/ottlfuncs"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/ottlfuncs"
+	xottlfuncs "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/xottl/ottlfuncs"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/metadata"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/csv"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/dns"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/noop"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/source/yaml"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/lookupsource"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/csv"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/dns"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/json"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/noop"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/yaml"
 )
 
 var processorCapabilities = consumer.Capabilities{MutatesData: true}
@@ -33,9 +36,13 @@ var Type = metadata.Type
 
 type FactoryOption func(*lookupProcessorFactory)
 
-// WithSources adds custom source factories to the processor.
-// This REPLACES the default sources on first call, then MERGES on subsequent calls.
+// WithSources registers custom source factories and removes the built-in
+// sources (noop, yaml, csv, dns), so only explicitly registered sources are
+// available. Subsequent calls merge with the previously registered sources.
 // (Same pattern as transform processor's WithXxxFunctions)
+//
+// Sources registered with WithAdditionalSources are kept regardless of the
+// order in which the two options are applied.
 //
 // Example:
 //
@@ -44,25 +51,46 @@ type FactoryOption func(*lookupProcessorFactory)
 //	)
 func WithSources(factories ...lookupsource.SourceFactory) FactoryOption {
 	return func(f *lookupProcessorFactory) {
-		if !f.defaultSourcesOverridden {
-			f.sources = make(map[string]lookupsource.SourceFactory)
-			f.defaultSourcesOverridden = true
-		}
-		for _, factory := range factories {
-			f.sources[factory.Type()] = factory
-		}
+		f.defaultSourcesOverridden = true
+		f.registerSources(factories)
+	}
+}
+
+// WithAdditionalSources registers custom source factories alongside the
+// built-in sources instead of replacing them. A factory whose type matches a
+// built-in source replaces that built-in. When the same type is registered more
+// than once, by either WithAdditionalSources or WithSources, the last
+// registration wins.
+//
+// Example:
+//
+//	lookupprocessor.NewFactoryWithOptions(
+//	    lookupprocessor.WithAdditionalSources(httplookup.NewFactory()),
+//	)
+func WithAdditionalSources(factories ...lookupsource.SourceFactory) FactoryOption {
+	return func(f *lookupProcessorFactory) {
+		f.registerSources(factories)
 	}
 }
 
 type lookupProcessorFactory struct {
+	// sources is the effective set of sources, built once all options are applied.
 	sources                  map[string]lookupsource.SourceFactory
+	customSources            map[string]lookupsource.SourceFactory
 	defaultSourcesOverridden bool
+}
+
+func (f *lookupProcessorFactory) registerSources(factories []lookupsource.SourceFactory) {
+	for _, factory := range factories {
+		f.customSources[factory.Type()] = factory
+	}
 }
 
 func defaultSources() map[string]lookupsource.SourceFactory {
 	return map[string]lookupsource.SourceFactory{
 		"noop": noop.NewFactory(),
 		"yaml": yaml.NewFactory(),
+		"json": json.NewFactory(),
 		"csv":  csv.NewFactory(),
 		"dns":  dns.NewFactory(),
 	}
@@ -86,11 +114,16 @@ func NewFactory() processor.Factory {
 //	)
 func NewFactoryWithOptions(options ...FactoryOption) processor.Factory {
 	f := &lookupProcessorFactory{
-		sources: defaultSources(),
+		customSources: make(map[string]lookupsource.SourceFactory),
 	}
 	for _, opt := range options {
 		opt(f)
 	}
+	f.sources = defaultSources()
+	if f.defaultSourcesOverridden {
+		clear(f.sources)
+	}
+	maps.Copy(f.sources, f.customSources)
 
 	return processor.NewFactory(
 		metadata.Type,
@@ -123,7 +156,7 @@ func (f *lookupProcessorFactory) createLogsProcessor(
 	}
 
 	parser, err := ottllog.NewParser(
-		xprofilefuncs.WithProfileConverters(ottlfuncs.StandardConverters[*ottllog.TransformContext]()),
+		xottlfuncs.WithExperimentalConverters(xprofilefuncs.WithProfileConverters(ottlfuncs.StandardConverters[*ottllog.TransformContext]())),
 		set.TelemetrySettings,
 		ottllog.EnablePathContextNames(),
 	)
@@ -164,7 +197,7 @@ func (f *lookupProcessorFactory) createTracesProcessor(
 	}
 
 	parser, err := ottlspan.NewParser(
-		xprofilefuncs.WithProfileConverters(ottlfuncs.StandardConverters[*ottlspan.TransformContext]()),
+		xottlfuncs.WithExperimentalConverters(xprofilefuncs.WithProfileConverters(ottlfuncs.StandardConverters[*ottlspan.TransformContext]())),
 		set.TelemetrySettings,
 		ottlspan.EnablePathContextNames(),
 	)
@@ -205,7 +238,7 @@ func (f *lookupProcessorFactory) createMetricsProcessor(
 	}
 
 	parser, err := ottldatapoint.NewParser(
-		xprofilefuncs.WithProfileConverters(ottlfuncs.StandardConverters[*ottldatapoint.TransformContext]()),
+		xottlfuncs.WithExperimentalConverters(xprofilefuncs.WithProfileConverters(ottlfuncs.StandardConverters[*ottldatapoint.TransformContext]())),
 		set.TelemetrySettings,
 		ottldatapoint.EnablePathContextNames(),
 	)

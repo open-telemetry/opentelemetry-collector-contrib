@@ -5,6 +5,7 @@ package memoryscraper // import "github.com/open-telemetry/opentelemetry-collect
 
 import (
 	"context"
+	"runtime"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/scraper"
@@ -31,6 +32,8 @@ func createMetricsScraper(
 	config component.Config,
 ) (scraper.Metrics, error) {
 	cfg := config.(*Config)
+	validatePlatformEnabledMetrics(runtime.GOOS, cfg, settings.Logger)
+
 	s := newMemoryScraper(ctx, settings, cfg)
 
 	return scraper.NewMetrics(s.scrape, scraper.WithStart(s.start))

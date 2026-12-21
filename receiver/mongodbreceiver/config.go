@@ -5,6 +5,7 @@ package mongodbreceiver // import "github.com/open-telemetry/opentelemetry-colle
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"strings"
@@ -117,7 +118,24 @@ func (c *Config) Validate() error {
 	return err
 }
 
-func (c *Config) ClientOptions(secondary bool) *options.ClientOptions {
+// secondaryDiscoverySkipReason reports why replica set secondary discovery should be skipped for
+// this configuration, or an empty string when it should proceed.
+func (c *Config) secondaryDiscoverySkipReason() string {
+	if c.DirectConnection {
+		return "direct_connection is enabled"
+	}
+	return ""
+}
+
+// ClientOptions returns the driver options for the configured host, or for one discovered replica
+// set member when secondary is true. It returns an error when the TLS configuration cannot be
+// loaded, so a connection is never made with TLS settings other than the configured ones.
+func (c *Config) ClientOptions(secondary bool) (*options.ClientOptions, error) {
+	tlsConfig, err := c.ClientConfig.LoadTLSConfig(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("failed to load TLS configuration: %w", err)
+	}
+
 	if secondary {
 		// For secondary nodes, create a direct connection
 		clientOptions := options.Client().
@@ -127,6 +145,14 @@ func (c *Config) ClientOptions(secondary bool) *options.ClientOptions {
 
 		if c.Timeout > 0 {
 			clientOptions.SetConnectTimeout(c.Timeout)
+			// A secondary that connects but stops responding would otherwise stall a scrape
+			// indefinitely, because the scrape context carries no deadline unless one is
+			// configured. The driver honors an operation's own deadline over this value, so
+			// a configured scrape timeout still wins.
+			clientOptions.SetTimeout(c.Timeout)
+			// Waiting for an unreachable member is bounded by the same timeout as its commands.
+			// Members are scraped concurrently, so the wait delays only that member's data.
+			clientOptions.SetServerSelectionTimeout(c.Timeout)
 		}
 
 		// Set up authentication if username/password are provided or if an auth mechanism is specified
@@ -136,7 +162,18 @@ func (c *Config) ClientOptions(secondary bool) *options.ClientOptions {
 			clientOptions.SetAuth(credential)
 		}
 
-		return clientOptions
+		// Secondaries are members of the same deployment as the primary, so they need the
+		// same transport security.
+		if tlsConfig != nil {
+			clientOptions.SetTLSConfig(tlsConfig)
+		} else if c.Scheme == "mongodb+srv" {
+			// tls.insecure is set, which leaves tlsConfig nil, but the driver turns TLS on for a
+			// mongodb+srv URI anyway. Members are reached by host and port rather than through
+			// that URI, so apply the same default here instead of connecting in plaintext.
+			clientOptions.SetTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12})
+		}
+
+		return clientOptions, nil
 	}
 	clientOptions := options.Client()
 	scheme := c.Scheme
@@ -150,8 +187,7 @@ func (c *Config) ClientOptions(secondary bool) *options.ClientOptions {
 		clientOptions.SetConnectTimeout(c.Timeout)
 	}
 
-	tlsConfig, err := c.ClientConfig.LoadTLSConfig(context.Background())
-	if err == nil && tlsConfig != nil {
+	if tlsConfig != nil {
 		clientOptions.SetTLSConfig(tlsConfig)
 	}
 
@@ -170,7 +206,7 @@ func (c *Config) ClientOptions(secondary bool) *options.ClientOptions {
 		clientOptions.SetAuth(credential)
 	}
 
-	return clientOptions
+	return clientOptions, nil
 }
 
 func (c *Config) buildCredential() options.Credential {

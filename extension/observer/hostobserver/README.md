@@ -4,7 +4,7 @@
 | ------------- |-----------|
 | Stability     | [beta]  |
 | Distributions | [contrib], [k8s] |
-| Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aextension%2Fhostobserver%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aextension%2Fhostobserver) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aextension%2Fhostobserver%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aextension%2Fhostobserver) |
+| Issues        | [![Open issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aopen%20label%3Aextension%2Fobserver%2Fhostobserver%20&label=open&color=orange&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aopen+is%3Aissue+label%3Aextension%2Fobserver%2Fhostobserver) [![Closed issues](https://img.shields.io/github/issues-search/open-telemetry/opentelemetry-collector-contrib?query=is%3Aissue%20is%3Aclosed%20label%3Aextension%2Fobserver%2Fhostobserver%20&label=closed&color=blue&logo=opentelemetry)](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues?q=is%3Aclosed+is%3Aissue+label%3Aextension%2Fobserver%2Fhostobserver) |
 | Code coverage | [![codecov](https://codecov.io/github/open-telemetry/opentelemetry-collector-contrib/graph/main/badge.svg?component=extension_hostobserver)](https://app.codecov.io/gh/open-telemetry/opentelemetry-collector-contrib/tree/main/?components%5B0%5D=extension_hostobserver&displayType=list) |
 | [Code Owners](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CONTRIBUTING.md#becoming-a-code-owner)    | [@MovieStoreGuy](https://www.github.com/MovieStoreGuy) |
 
@@ -26,6 +26,21 @@ It uses the /proc filesystem and requires the SYS_PTRACE and DAC_READ_SEARCH cap
 Determines how often to look for changes in endpoints.
 
 default: `10s`
+
+### Security considerations
+
+The observer exposes the listening ports found on the host together with the name and command of the process that
+owns each port. These values can be influenced by any user able to start processes on the host. The
+[receiver creator](../../../receiver/receivercreator/README.md#security-considerations) can use them in rules and in
+the configuration of the receivers it starts.
+
+Steps to consider when configuring this observer:
+
+- Use it on hosts where the processes that can open listening ports are trusted, or write receiver creator rules that
+  match on specific ports and commands.
+- Grant the `SYS_PTRACE` and `DAC_READ_SEARCH` capabilities only to the Collector process, and avoid sharing the
+  Collector's process namespace with untrusted workloads.
+- Avoid using the process name or command in sensitive receiver settings such as paths, URLs, or credentials.
 
 ### Endpoint Variables
 

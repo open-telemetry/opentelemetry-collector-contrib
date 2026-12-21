@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/elastic/go-docappender/v2"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
@@ -19,6 +20,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.opentelemetry.io/otel/attribute"
+	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 
@@ -27,6 +30,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/metricgroup"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/pool"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/serializer/ecsserializer"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/serializer/otelserializer"
 )
 
@@ -45,6 +49,11 @@ type elasticsearchExporter struct {
 	spanEventDocumentRouters [NumMappingModes]documentRouter
 
 	telemetryBuilder *metadata.TelemetryBuilder
+
+	defaultHistogramMapping      datapoints.HistogramMapping
+	cumulativeHistogramSupported bool
+	exemplarsSupported           bool
+	exemplarsEnabled             bool
 }
 
 func newExporter(cfg *Config, set exporter.Settings, index string) (*elasticsearchExporter, error) {
@@ -86,6 +95,17 @@ func newExporter(cfg *Config, set exporter.Settings, index string) (*elasticsear
 func (e *elasticsearchExporter) Start(ctx context.Context, host component.Host) error {
 	if err := e.bulkIndexers.start(ctx, e.config, e.set, host, e.allowedMappingModes); err != nil {
 		return fmt.Errorf("error starting bulk indexers: %w", err)
+	}
+	if e.config.VersionDetection.Enabled {
+		esVersion := getElasticsearchVersions(ctx, e.config, e.set, host)
+		e.defaultHistogramMapping = resolveDefaultHistogramMapping(e.config, esVersion)
+		e.cumulativeHistogramSupported = supportsCumulativeHistograms(esVersion)
+		e.exemplarsSupported = supportsExemplars(esVersion)
+		e.exemplarsEnabled = metadata.ExporterElasticsearchExemplarsFeatureGate.IsEnabled()
+
+		if e.exemplarsEnabled && !e.exemplarsSupported {
+			e.set.Logger.Warn("exemplar feature gate is enabled but Elasticsearch < 9.6.0; exemplars will be dropped")
+		}
 	}
 	return nil
 }
@@ -268,39 +288,84 @@ func (e *elasticsearchExporter) pushMetricsData(ctx context.Context, metrics pme
 					return nil
 				}
 
+				validateNumberDP := func(ndp datapoints.Number) error {
+					if err := ndp.Validate(); err != nil {
+						e.telemetryBuilder.ElasticsearchDatapointsDropped.Add(ctx, 1,
+							otelmetric.WithAttributes(attribute.String("error.type", datapoints.ErrorType(err))))
+						return err
+					}
+					return nil
+				}
+
 				switch metric.Type() {
 				case pmetric.MetricTypeSum:
 					for _, dp := range metric.Sum().DataPoints().All() {
-						if err := upsertDataPoint(datapoints.NewNumber(metric, dp)); err != nil {
+						ndp := datapoints.NewNumber(metric, dp)
+						if err := validateNumberDP(ndp); err != nil {
+							validationErrs = append(validationErrs, err)
+							continue
+						}
+
+						if err := upsertDataPoint(ndp); err != nil {
 							validationErrs = append(validationErrs, err)
 							continue
 						}
 					}
 				case pmetric.MetricTypeGauge:
 					for _, dp := range metric.Gauge().DataPoints().All() {
-						if err := upsertDataPoint(datapoints.NewNumber(metric, dp)); err != nil {
+						ndp := datapoints.NewNumber(metric, dp)
+						if err := validateNumberDP(ndp); err != nil {
+							validationErrs = append(validationErrs, err)
+							continue
+						}
+
+						if err := upsertDataPoint(ndp); err != nil {
 							validationErrs = append(validationErrs, err)
 							continue
 						}
 					}
 				case pmetric.MetricTypeExponentialHistogram:
 					if metric.ExponentialHistogram().AggregationTemporality() == pmetric.AggregationTemporalityCumulative {
-						validationErrs = append(validationErrs, fmt.Errorf("dropping cumulative temporality exponential histogram %q", metric.Name()))
-						continue
+						if !e.cumulativeHistogramSupported {
+							validationErrs = append(validationErrs,
+								fmt.Errorf("dropping cumulative temporality exponential histogram %q: requires Elasticsearch >= 9.5.0", metric.Name()))
+							continue
+						}
+					}
+					hm := e.defaultHistogramMapping
+					if mappingMode != MappingOTel {
+						hm = datapoints.HistogramMappingTDigest
 					}
 					for _, dp := range metric.ExponentialHistogram().DataPoints().All() {
-						if err := upsertDataPoint(datapoints.NewExponentialHistogram(metric, dp)); err != nil {
+						expDp := datapoints.NewExponentialHistogram(metric, dp, hm)
+						if err := expDp.Validate(); err != nil {
+							validationErrs = append(validationErrs, err)
+							continue
+						}
+						if err := upsertDataPoint(expDp); err != nil {
 							validationErrs = append(validationErrs, err)
 							continue
 						}
 					}
 				case pmetric.MetricTypeHistogram:
 					if metric.Histogram().AggregationTemporality() == pmetric.AggregationTemporalityCumulative {
-						validationErrs = append(validationErrs, fmt.Errorf("dropping cumulative temporality histogram %q", metric.Name()))
-						continue
+						if !e.cumulativeHistogramSupported {
+							validationErrs = append(validationErrs,
+								fmt.Errorf("dropping cumulative temporality histogram %q: requires Elasticsearch >= 9.5.0", metric.Name()))
+							continue
+						}
+					}
+					hm := e.defaultHistogramMapping
+					if mappingMode != MappingOTel {
+						hm = datapoints.HistogramMappingTDigest
 					}
 					for _, dp := range metric.Histogram().DataPoints().All() {
-						if err := upsertDataPoint(datapoints.NewHistogram(metric, dp)); err != nil {
+						hdp := datapoints.NewHistogram(metric, dp, hm)
+						if err := hdp.Validate(); err != nil {
+							validationErrs = append(validationErrs, err)
+							continue
+						}
+						if err := upsertDataPoint(hdp); err != nil {
 							validationErrs = append(validationErrs, err)
 							continue
 						}
@@ -317,6 +382,7 @@ func (e *elasticsearchExporter) pushMetricsData(ctx context.Context, metrics pme
 		}
 	}
 
+	var exemplarsDroppedGateOff bool
 	for key, groupedDataPoints := range groupedDataPointsByIndex {
 		for _, dpGroup := range groupedDataPoints {
 			buf := e.bufferPool.NewPooledBuffer()
@@ -347,10 +413,61 @@ func (e *elasticsearchExporter) pushMetricsData(ctx context.Context, metrics pme
 				}
 				errs = append(errs, err)
 			}
+
+			exemplarsIndex := elasticsearch.NewDataStreamIndex("exemplars", key.index.Dataset, key.index.Namespace)
+			for _, dp := range dpGroup.dataPoints {
+				if dp.Exemplars().Len() == 0 {
+					continue
+				}
+				// We have exemplars but the feature gate is off and ES supports them.
+				if !e.exemplarsEnabled && e.exemplarsSupported {
+					exemplarsDroppedGateOff = true
+					break
+				}
+				// We have exemplars but the ES version doesn't support them.
+				if !e.exemplarsSupported {
+					break
+				}
+				for _, exemplar := range dp.Exemplars().All() {
+					ebuf := e.bufferPool.NewPooledBuffer()
+					if err := encoder.encodeExemplar(
+						encodingContext{
+							resource:          dpGroup.resource,
+							resourceSchemaURL: dpGroup.resourceSchemaURL,
+							scope:             dpGroup.scope,
+							scopeSchemaURL:    dpGroup.scopeSchemaURL,
+						},
+						dp.Metric(),
+						dp.Temporality(),
+						exemplar,
+						dp.Attributes(),
+						exemplarsIndex,
+						ebuf.Buffer,
+					); err != nil {
+						ebuf.Recycle()
+						validationErrs = append(validationErrs, err)
+						continue
+					}
+					if err := session.Add(ctx, exemplarsIndex.Index, "", "", ebuf, nil, docappender.ActionCreate); err != nil {
+						if cerr := ctx.Err(); cerr != nil {
+							return cerr
+						}
+						errs = append(errs, err)
+					}
+				}
+			}
 		}
 	}
+
 	if len(validationErrs) > 0 {
 		e.set.Logger.Warn("validation errors", zap.Error(errors.Join(validationErrs...)))
+	}
+
+	if exemplarsDroppedGateOff {
+		e.set.Logger.Debug(
+			"dropping exemplars: enable the feature gate to ingest them",
+			zap.String("feature_gate", "exporter.elasticsearch.Exemplars"),
+		)
 	}
 
 	if err := sessions.Flush(ctx); err != nil {
@@ -359,6 +476,7 @@ func (e *elasticsearchExporter) pushMetricsData(ctx context.Context, metrics pme
 		}
 		errs = append(errs, err)
 	}
+
 	return errors.Join(errs...)
 }
 
@@ -602,6 +720,12 @@ func (e *elasticsearchExporter) pushProfilesData(ctx context.Context, pd pprofil
 		}
 		errs = append(errs, err)
 	}
+	if err := scopeMappingModeSessions.Flush(ctx); err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
 }
 
@@ -615,20 +739,25 @@ func (*elasticsearchExporter) pushProfileRecord(
 ) error {
 	return encoder.encodeProfile(ec, dic, profile, func(buf *bytes.Buffer, docID, index string) error {
 		switch index {
-		case otelserializer.StackTraceIndex:
+		case otelserializer.StackTraceIndex, ecsserializer.StackTraceIndex:
 			return stackTracesSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
-		case otelserializer.StackFrameIndex:
+		case otelserializer.StackFrameIndex, ecsserializer.StackFrameIndex:
 			return stackFramesSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
-		case otelserializer.AllEventsIndex:
+		case otelserializer.AllEventsIndex, ecsserializer.AllEventsIndex:
 			return eventsSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
 		case otelserializer.ExecutablesIndex:
+			return executablesSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
+		case ecsserializer.ExecutablesIndex:
 			return executablesSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionUpdate)
-		case otelserializer.ExecutablesSymQueueIndex,
-			otelserializer.LeafFramesSymQueueIndex,
+		case ecsserializer.ExecutablesSymQueueIndex,
+			ecsserializer.LeafFramesSymQueueIndex,
+			ecsserializer.HostsMetadataIndex,
 			otelserializer.HostsMetadataIndex:
 			// These regular indices have a low write-frequency and can share the executablesSession.
 			return executablesSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
 		default:
+			// Covers the downsampled events indices (profiling-events-5powNN,
+			// profiling-events-5powNN.otel-default).
 			return defaultSession.Add(ctx, index, docID, "", buf, nil, docappender.ActionCreate)
 		}
 	})
@@ -731,4 +860,11 @@ func newDataPointHasher(mode MappingMode) metricgroup.DataPointHasher {
 		// Defaults to ECS for backward compatibility
 		return &metricgroup.ECSDataPointHasher{}
 	}
+}
+
+func resolveDefaultHistogramMapping(cfg *Config, v *semver.Version) datapoints.HistogramMapping {
+	if cfg != nil && cfg.VersionDetection.Enabled && supportsExponentialHistograms(v) {
+		return datapoints.HistogramMappingExponential
+	}
+	return datapoints.HistogramMappingTDigest
 }

@@ -49,7 +49,7 @@ func createDefaultConfig() component.Config {
 		Protocol: Protocol{
 			OTLP: *otlpDefaultCfg,
 		},
-		QueueSettings: configoptional.Default(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
 	}
 }
 
@@ -94,6 +94,9 @@ func createTracesExporter(ctx context.Context, params exporter.Settings, cfg com
 	exp, err := newTracesExporter(params, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("cannot configure loadbalancing traces exporter: %w", err)
+	}
+	if c.BackOffConfig.Enabled && (exp.routingKey == traceIDRouting || exp.routingKey == randomnessRouting) {
+		return newTraceRetryExporter(ctx, params, c, exp)
 	}
 
 	options := []exporterhelper.Option{

@@ -11,11 +11,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.uber.org/zap/zapcore"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/cachetest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/ctxdatapoint"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/ctxexemplar"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/internal/ctxmetric"
@@ -230,7 +232,7 @@ func Test_newPathGetSetter(t *testing.T) {
 				return testCache
 			}
 
-			accessor, err := pathExpressionParser(cacheGetter)(tt.path)
+			accessor, err := pathExpressionParser(cacheGetter, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			rm, sm, metric, dp, exemplar := createTelemetry()
@@ -264,12 +266,12 @@ func Test_newPathGetSetter(t *testing.T) {
 }
 
 func Test_newPathGetSetter_InvalidPath(t *testing.T) {
-	_, err := pathExpressionParser(getCache)(&pathtest.Path[*TransformContext]{N: "unknown_field"})
+	_, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(&pathtest.Path[*TransformContext]{N: "unknown_field"})
 	assert.Error(t, err)
 }
 
 func Test_newPathGetSetter_NilPath(t *testing.T) {
-	_, err := pathExpressionParser(getCache)(nil)
+	_, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(nil)
 	assert.Error(t, err)
 }
 
@@ -362,7 +364,7 @@ func Test_newPathGetSetter_higherContextPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			accessor, err := pathExpressionParser(getCache)(tt.path)
+			accessor, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(tt.path)
 			require.NoError(t, err)
 
 			got, err := accessor.Get(t.Context(), ctx)
@@ -393,7 +395,7 @@ func TestHigherContextCacheAccessError(t *testing.T) {
 				FullPath: fmt.Sprintf("%s.cache[key]", higherContext),
 			}
 
-			_, err := pathExpressionParser(getCache)(path)
+			_, err := pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings())(path)
 			require.Error(t, err)
 			expectError := fmt.Sprintf(`replace "%s.cache[key]" with "exemplar.cache[key]"`, higherContext)
 			require.ErrorContains(t, err, expectError)
@@ -443,4 +445,21 @@ func createTelemetry() (pmetric.ResourceMetrics, pmetric.ScopeMetrics, pmetric.M
 	exemplar.FilteredAttributes().PutInt("int", 10)
 
 	return rm, sm, metric, dp, exemplar
+}
+
+func Test_WithCache(t *testing.T) {
+	cachetest.TestWithCache(t, cachetest.Context[*TransformContext, TransformContextOption]{
+		Name:                 ContextName,
+		PathExpressionParser: pathExpressionParser(getCache, componenttest.NewNopTelemetrySettings()),
+		NewTransformContext: func(options ...TransformContextOption) *TransformContext {
+			return NewTransformContext(pmetric.NewResourceMetrics(), pmetric.NewScopeMetrics(), pmetric.NewMetric(), pmetric.NewNumberDataPoint(), pmetric.NewExemplar(), options...)
+		},
+		WithCache: WithCache,
+		LocalCache: func(tCtx *TransformContext) pcommon.Map {
+			return tCtx.cache
+		},
+		ExternalCache: func(tCtx *TransformContext) *pcommon.Map {
+			return tCtx.externalCache
+		},
+	})
 }

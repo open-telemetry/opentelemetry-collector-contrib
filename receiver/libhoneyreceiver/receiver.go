@@ -186,7 +186,8 @@ func writeLibhoneyError(resp http.ResponseWriter, enc codec.Encoder, errorMsg st
 
 // decompressBody handles decompression based on Content-Encoding header
 // Returns an io.ReadCloser that must be closed by the caller
-func decompressBody(body io.ReadCloser, contentEncoding string) (io.ReadCloser, error) {
+// Added maxSize int64 to the arguments
+func decompressBody(body io.ReadCloser, contentEncoding string, maxSize int64) (io.ReadCloser, error) {
 	switch contentEncoding {
 	case "", "identity":
 		// No compression
@@ -200,11 +201,14 @@ func decompressBody(body io.ReadCloser, contentEncoding string) (io.ReadCloser, 
 	case "deflate":
 		return flate.NewReader(body), nil
 	case "zstd":
-		zstdReader, err := zstd.NewReader(body)
+		// Pass the maxSize to WithDecoderMaxMemory
+		zstdReader, err := zstd.NewReader(body, zstd.WithDecoderMaxMemory(uint64(maxSize)))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create zstd reader: %w", err)
 		}
+
 		return zstdReader.IOReadCloser(), nil
+
 	default:
 		return nil, fmt.Errorf("unsupported content encoding: %s", contentEncoding)
 	}
@@ -216,9 +220,13 @@ func (r *libhoneyReceiver) handleEvent(resp http.ResponseWriter, req *http.Reque
 		return
 	}
 
-	dataset, err := parser.GetDatasetFromRequest(req.RequestURI)
+	// Use the URL path only. req.RequestURI also carries the query string, which
+	// is not part of the dataset name.
+	requestPath := req.URL.EscapedPath()
+
+	dataset, err := parser.GetDatasetFromRequest(requestPath)
 	if err != nil {
-		r.settings.Logger.Info("No dataset found in URL", zap.String("req.RequestURI", req.RequestURI))
+		r.settings.Logger.Info("No dataset found in URL", zap.String("path", requestPath))
 	}
 
 	httpCfg := r.cfg.HTTP.Get()
@@ -257,21 +265,26 @@ func (r *libhoneyReceiver) handleEvent(resp http.ResponseWriter, req *http.Reque
 			zap.String("content-encoding", contentEncoding),
 			zap.String("content-type", req.Header.Get("Content-Type")),
 			zap.Int64("content-length", req.ContentLength),
-			zap.String("endpoint", req.RequestURI),
+			zap.String("endpoint", requestPath),
 			zap.String("api-key-masked", maskedKey))
 		writeLibhoneyError(resp, enc, "failed to read request body")
 		return
 	}
 
-	// Now decompress from the complete buffered data
-	bodyReader, err := decompressBody(io.NopCloser(bytes.NewReader(compressedBody)), contentEncoding)
+	maxDecodedBodySize := r.cfg.HTTP.Get().ServerConfig.MaxRequestBodySize
+	if maxDecodedBodySize == 0 {
+		maxDecodedBodySize = 20 * 1024 * 1024
+	}
+
+	// Now decompress from the complete buffered data.
+	bodyReader, err := decompressBody(io.NopCloser(bytes.NewReader(compressedBody)), contentEncoding, maxDecodedBodySize)
 	if err != nil {
 		r.settings.Logger.Error("Failed to decompress request body",
 			zap.Error(err),
 			zap.String("content-encoding", contentEncoding),
 			zap.String("content-type", req.Header.Get("Content-Type")),
 			zap.Int("compressed-size", len(compressedBody)),
-			zap.String("endpoint", req.RequestURI),
+			zap.String("endpoint", requestPath),
 			zap.String("api-key-masked", maskedKey))
 		writeLibhoneyError(resp, enc, "failed to decompress request body")
 		return
@@ -292,12 +305,18 @@ func (r *libhoneyReceiver) handleEvent(resp http.ResponseWriter, req *http.Reque
 					zap.String("content-encoding", contentEncoding),
 					zap.String("content-type", req.Header.Get("Content-Type")),
 					zap.Int("compressed-size", len(compressedBody)),
-					zap.String("endpoint", req.RequestURI),
+					zap.String("endpoint", requestPath),
 					zap.String("api-key-masked", maskedKey))
 				err = errors.New("failed to decompress: panic during decompression")
 			}
 		}()
-		body, err = io.ReadAll(bodyReader)
+
+		limitedReader := io.LimitReader(bodyReader, maxDecodedBodySize+1)
+		body, err = io.ReadAll(limitedReader)
+
+		if err == nil && int64(len(body)) > maxDecodedBodySize {
+			err = fmt.Errorf("decoded request body exceeds limit of %d bytes", maxDecodedBodySize)
+		}
 	}()
 
 	if err != nil {
@@ -306,9 +325,9 @@ func (r *libhoneyReceiver) handleEvent(resp http.ResponseWriter, req *http.Reque
 			zap.String("content-encoding", contentEncoding),
 			zap.String("content-type", req.Header.Get("Content-Type")),
 			zap.Int("compressed-size", len(compressedBody)),
-			zap.String("endpoint", req.RequestURI),
+			zap.String("endpoint", requestPath),
 			zap.String("api-key-masked", maskedKey))
-		writeLibhoneyError(resp, enc, "failed to decompress request body")
+		writeLibhoneyError(resp, enc, err.Error())
 		return
 	}
 	func() {
@@ -335,7 +354,7 @@ func (r *libhoneyReceiver) handleEvent(resp http.ResponseWriter, req *http.Reque
 		r.settings.Logger.Error("Failed to decode events",
 			zap.Error(err),
 			zap.String("content-type", req.Header.Get("Content-Type")),
-			zap.String("endpoint", req.RequestURI),
+			zap.String("endpoint", requestPath),
 			zap.String("api-key-masked", maskedKey))
 		writeLibhoneyError(resp, enc, fmt.Sprintf("failed to decode events: %v", err))
 		return

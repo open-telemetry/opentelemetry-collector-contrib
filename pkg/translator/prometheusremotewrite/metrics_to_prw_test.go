@@ -232,7 +232,7 @@ func TestFromMetrics_NonMonotonicSum(t *testing.T) {
 	metricNonMonotonic.CopyTo(metrics.AppendEmpty())
 	metricMonotonic.CopyTo(metrics.AppendEmpty())
 
-	tsMap, err := FromMetrics(md, Settings{AddMetricSuffixes: true})
+	tsMap, err := FromMetrics(md, Settings{TranslationStrategy: "UnderscoreEscapingWithSuffixes"})
 	require.NoError(t, err)
 	require.Len(t, tsMap, 2)
 
@@ -267,6 +267,20 @@ func TestFromMetrics_TranslationStrategies(t *testing.T) {
 		metricFunc   func() pmetric.Metric
 		expectedName string
 	}{
+		{
+			name:     "empty strategy defaults to UnderscoreEscapingWithSuffixes",
+			strategy: "",
+			metricFunc: func() pmetric.Metric {
+				m := pmetric.NewMetric()
+				m.SetName("test.counter")
+				m.SetUnit("By")
+				m.SetEmptySum().SetIsMonotonic(true)
+				m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				m.Sum().DataPoints().AppendEmpty().SetDoubleValue(1.23)
+				return m
+			},
+			expectedName: "test_counter_bytes_total",
+		},
 		{
 			name:     "NoTranslation",
 			strategy: "NoTranslation",
@@ -327,7 +341,17 @@ func TestFromMetrics_TranslationStrategies(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			md := pmetric.NewMetrics()
 			metrics := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics()
-			tt.metricFunc().CopyTo(metrics.AppendEmpty())
+			metric := tt.metricFunc()
+			var attrs pcommon.Map
+			if metric.Type() == pmetric.MetricTypeGauge {
+				attrs = metric.Gauge().DataPoints().At(0).Attributes()
+			} else {
+				attrs = metric.Sum().DataPoints().At(0).Attributes()
+			}
+			attrs.PutStr("_foo", "leading")
+			attrs.PutStr("a__b", "consecutive")
+			attrs.PutStr("__custom__", "reserved")
+			metric.CopyTo(metrics.AppendEmpty())
 
 			tsMap, err := FromMetrics(md, Settings{TranslationStrategy: tt.strategy})
 			require.NoError(t, err)
@@ -339,6 +363,9 @@ func TestFromMetrics_TranslationStrategies(t *testing.T) {
 				break
 			}
 			require.NotNil(t, tsFound)
+			assert.Contains(t, tsFound.Labels, prompb.Label{Name: "_foo", Value: "leading"})
+			assert.Contains(t, tsFound.Labels, prompb.Label{Name: "a__b", Value: "consecutive"})
+			assert.Contains(t, tsFound.Labels, prompb.Label{Name: "__custom__", Value: "reserved"})
 
 			var nameFound bool
 			for _, l := range tsFound.Labels {

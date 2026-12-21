@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configtls"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.uber.org/zap"
@@ -126,6 +127,8 @@ func TestIntegration(t *testing.T) {
 				),
 				scraperinttest.WithCompareOptions(
 					pmetrictest.IgnoreResourceAttributeValue("mysql.instance.endpoint"),
+					pmetrictest.IgnoreResourceAttributeValue("server.address"),
+					pmetrictest.IgnoreResourceAttributeValue("server.port"),
 					pmetrictest.IgnoreResourceAttributeValue("service.instance.id"),
 					pmetrictest.IgnoreMetricValues(),
 					pmetrictest.IgnoreMetricDataPointsOrder(),
@@ -156,6 +159,89 @@ func containerConfig(host, port string) *Config {
 	cfg.LogsBuilderConfig.ResourceAttributes.DbSystemName.Enabled = true
 	cfg.LogsBuilderConfig.ResourceAttributes.DbSystemVersion.Enabled = true
 	return cfg
+}
+
+func TestIntegrationExplainProcedure(t *testing.T) {
+	ctx := t.Context()
+	ctr, err := testcontainers.Run(ctx, "mysql:8.0.33",
+		testcontainers.WithEnv(map[string]string{
+			"MYSQL_ROOT_PASSWORD": "otel",
+			"MYSQL_DATABASE":      "otel",
+		}),
+		testcontainers.WithExposedPorts(mysqlPort),
+		testcontainers.WithWaitStrategy(wait.ForListeningPort(mysqlPort).WithStartupTimeout(2*time.Minute)),
+	)
+	testcontainers.CleanupContainer(t, ctr)
+	require.NoError(t, err)
+	host, err := ctr.Host(ctx)
+	require.NoError(t, err)
+	port, err := ctr.MappedPort(ctx, mysqlPort)
+	require.NoError(t, err)
+
+	cfg := containerConfig(host, port.Port())
+	admin, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, admin.Close()) })
+	adminDB := admin.(*mySQLClient).client
+
+	const statement = "UPDATE plan_target SET value = 'updated' WHERE id = 1"
+	for _, query := range []string{
+		"CREATE TABLE otel.plan_target (id INT PRIMARY KEY, value VARCHAR(10))",
+		"INSERT INTO otel.plan_target VALUES (1, 'original')",
+		"CREATE USER 'monitor'@'%' IDENTIFIED BY 'otel'",
+		"CREATE USER 'plan_definer'@'%' ACCOUNT LOCK",
+		"GRANT SELECT ON otel.plan_target TO 'monitor'@'%'",
+		"GRANT SELECT, UPDATE ON otel.plan_target TO 'plan_definer'@'%'",
+		`CREATE DEFINER = 'plan_definer'@'%' PROCEDURE otel.explain_plan(IN statement_text LONGTEXT)
+			SQL SECURITY DEFINER
+			BEGIN
+				IF CAST(statement_text AS BINARY) = 'UPDATE plan_target SET value = ''updated'' WHERE id = 1' THEN
+					SET @otel_explain = CONCAT('EXPLAIN FORMAT=JSON ', statement_text);
+					PREPARE otel_explain FROM @otel_explain;
+					EXECUTE otel_explain;
+					DEALLOCATE PREPARE otel_explain;
+				END IF;
+			END`,
+		"GRANT EXECUTE ON PROCEDURE otel.explain_plan TO 'plan_definer'@'%'",
+		"GRANT EXECUTE ON PROCEDURE otel.explain_plan TO 'monitor'@'%'",
+	} {
+		_, err = adminDB.ExecContext(ctx, query)
+		require.NoError(t, err)
+	}
+
+	cfg.Username = "monitor"
+	direct, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, direct.Close()) })
+
+	logger := zap.NewNop()
+	const digest = "UPDATE plan_target SET value = ? WHERE id = ?"
+	require.Empty(t, direct.explainQuery(digest, statement, "otel", "digest", logger))
+	_, err = direct.(*mySQLClient).client.ExecContext(ctx, "UPDATE otel.plan_target SET value = 'updated' WHERE id = 1")
+	require.ErrorContains(t, err, "UPDATE command denied")
+
+	require.NoError(t, cfg.Unmarshal(confmap.NewFromStringMap(map[string]any{
+		"explain_procedure": "explain_plan",
+		"database":          "otel",
+	})))
+	withProcedure, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, withProcedure.Close()) })
+
+	for _, schema := range []string{"otel", ""} {
+		plan := withProcedure.explainQuery(digest, statement, schema, "digest", logger)
+		require.Contains(t, plan, `"query_block"`)
+		require.Contains(t, plan, `"table_name": "plan_target"`)
+	}
+
+	// The procedure returns no rows for statements it does not approve.
+	core, logs := observer.New(zapcore.WarnLevel)
+	require.Empty(t, withProcedure.explainQuery(digest, "UPDATE plan_target SET value = 'other' WHERE id = 1", "otel", "digest", zap.New(core)))
+	require.Empty(t, logs.All())
+
+	var value string
+	require.NoError(t, adminDB.QueryRowContext(ctx, "SELECT value FROM otel.plan_target WHERE id = 1").Scan(&value))
+	require.Equal(t, "original", value)
 }
 
 // runWorkloadSetup creates a minimal table in the otel schema so that
@@ -234,8 +320,8 @@ func runPerfSchemaSetup(t *testing.T, cfg *Config) {
 // end-to-end against real database containers:
 //
 //   - getDBVersion() correctly identifies MySQL vs MariaDB
-//   - scrapeTopQueryFunc uses the 6-column template on MySQL 8+ (query_sample_text present)
-//     and the 5-column fallback on MariaDB (no query_sample_text column)
+//   - scrapeTopQueryFunc uses the primary template on MySQL 8+ (query_sample_text
+//     present) and the fallback template on MariaDB (no query_sample_text column)
 //   - The shared plan cache is populated by scrapeTopQueryFunc so that
 //     scrapeQuerySampleFunc reuses cached plans without a second EXPLAIN call
 //
@@ -502,7 +588,7 @@ func TestIntegrationLogScraper(t *testing.T) {
 // TestVersionCompatibility verifies that getDBVersion() correctly identifies
 // MySQL and MariaDB flavors, and that getTopQueries() and getQuerySamples() select
 // the right query templates:
-//   - getTopQueries: 6-column (query_sample_text) for MySQL 8+, 5-column fallback otherwise
+//   - getTopQueries: primary template (with query_sample_text) for MySQL 8+, fallback otherwise
 //
 // This test manages containers directly with testcontainers.GenericContainer rather
 // than using scraperinttest.NewIntegrationTest. scraperinttest validates metrics
@@ -515,10 +601,11 @@ func TestVersionCompatibility(t *testing.T) {
 		name              string
 		image             string
 		wantProduct       dbProduct
-		wantSampleTextCol bool // true ↔ 6-column top-query template used
+		wantSampleTextCol bool // true ↔ primary top-query template (with query_sample_text) used
 		wantReplicaStatus bool // true ↔ SHOW REPLICA STATUS used instead of SHOW SLAVE STATUS
 		wantRedoLogStats  bool // true ↔ InnoDB redo-log LSN metrics are supported
 		wantBackupAdmin   bool // true ↔ redo-log metrics require BACKUP_ADMIN
+		wantDataLockWaits bool // true ↔ mysql.blocking.blocker.details is populated from performance_schema.data_lock_waits
 	}{
 		{
 			name:              "MySQL 8.0.33",
@@ -528,6 +615,33 @@ func TestVersionCompatibility(t *testing.T) {
 			wantReplicaStatus: true,
 			wantRedoLogStats:  true,
 			wantBackupAdmin:   false,
+			wantDataLockWaits: true,
+		},
+		{
+			// Last version before the data_lock_waits blocker query can run: it
+			// needs outer references in derived tables (MySQL 8.0.14+), so with
+			// the gate at 8.0.11 the whole query sample statement failed here.
+			// No official ARM64 image; skipped on ARM hosts like MySQL 5.7.
+			name:              "MySQL 8.0.13",
+			image:             "mysql:8.0.13",
+			wantProduct:       dbProductMySQL,
+			wantSampleTextCol: true,
+			wantReplicaStatus: false,
+			wantRedoLogStats:  true,
+			wantBackupAdmin:   true,
+			wantDataLockWaits: false,
+		},
+		{
+			// First version on which the data_lock_waits blocker query runs.
+			// No official ARM64 image; skipped on ARM hosts like MySQL 5.7.
+			name:              "MySQL 8.0.14",
+			image:             "mysql:8.0.14",
+			wantProduct:       dbProductMySQL,
+			wantSampleTextCol: true,
+			wantReplicaStatus: false,
+			wantRedoLogStats:  true,
+			wantBackupAdmin:   true,
+			wantDataLockWaits: true,
 		},
 		{
 			// mysql:5.7 has no official ARM64 image; this case is skipped on
@@ -539,6 +653,7 @@ func TestVersionCompatibility(t *testing.T) {
 			wantReplicaStatus: false,
 			wantRedoLogStats:  false,
 			wantBackupAdmin:   false,
+			wantDataLockWaits: false,
 		},
 		{
 			name:              "MariaDB 10.11",
@@ -548,6 +663,7 @@ func TestVersionCompatibility(t *testing.T) {
 			wantReplicaStatus: false,
 			wantRedoLogStats:  false,
 			wantBackupAdmin:   false,
+			wantDataLockWaits: false,
 		},
 		{
 			name:              "MariaDB 11.4",
@@ -557,6 +673,7 @@ func TestVersionCompatibility(t *testing.T) {
 			wantReplicaStatus: false,
 			wantRedoLogStats:  false,
 			wantBackupAdmin:   false,
+			wantDataLockWaits: false,
 		},
 	}
 
@@ -620,16 +737,17 @@ func TestVersionCompatibility(t *testing.T) {
 			assert.Equal(t, tc.wantReplicaStatus, dv.supportsReplicaStatus(), "supportsReplicaStatus mismatch")
 			assert.Equal(t, tc.wantRedoLogStats, dv.supportsInnodbRedoLogStats(), "supportsInnodbRedoLogStats mismatch")
 			assert.Equal(t, tc.wantBackupAdmin, dv.requiresBackupAdminForInnodbRedoLogStats(), "requiresBackupAdminForInnodbRedoLogStats mismatch")
+			assert.Equal(t, tc.wantDataLockWaits, dv.supportsDataLockWaits(), "supportsDataLockWaits mismatch")
 
 			// --- getTopQueries: must succeed without error ---
 			// No workload is running, so the result may be empty, but the query
 			// itself must execute without error — which proves the correct template
-			// (5-column vs 6-column) was chosen for this server version.
-			queries, err := c.getTopQueries(10, 60, dv.supportsQuerySampleText())
+			// (primary vs fallback) was chosen for this server version.
+			queries, _, err := c.getTopQueries(10, 60, dv.supportsQuerySampleText())
 			require.NoError(t, err, "getTopQueries should not fail (wrong template would cause 'unknown column' error)")
 
 			// For MySQL 8+, any top queries returned must have querySampleText
-			// populated (non-empty string is only possible with the 6-column query).
+			// populated (non-empty string is only possible with the primary query).
 			// For MySQL <8 / MariaDB, querySampleText must always be empty string
 			// because the fallback template omits the column.
 			for _, q := range queries {
@@ -644,9 +762,23 @@ func TestVersionCompatibility(t *testing.T) {
 			}
 
 			// --- getQuerySamples: must succeed without error ---
-			// Result may be empty if no active sessions.
-			_, err = c.getQuerySamples(10, dv.supportsProcesslist())
+			// Result may be empty if no active sessions. This also proves
+			// supportsDataLockWaits selected a query that doesn't reference
+			// performance_schema.data_lock_waits on versions that lack it.
+			samples, err := c.getQuerySamples(10, dv.supportsProcesslist(), dv.supportsDataLockWaits())
 			require.NoError(t, err, "getQuerySamples should not fail (wrong template would cause 'unknown table' error)")
+
+			// On MySQL <8.0.14 and MariaDB, blockerDetails must always be the
+			// empty-string not-measured sentinel -- there is no privilege-safe
+			// way to populate it on these versions (see supportsDataLockWaits's
+			// doc comment), and it must stay distinguishable from "[]" (measured
+			// and not blocked).
+			if !tc.wantDataLockWaits {
+				for _, s := range samples {
+					assert.Empty(t, s.blockerDetails,
+						"blockerDetails must be the not-measured sentinel when supportsDataLockWaits is false (session_id: %d)", s.sessionID)
+				}
+			}
 
 			// --- getReplicaStatusStats: must succeed without error ---
 			// Proves the correct SHOW REPLICA STATUS vs SHOW SLAVE STATUS template was
@@ -927,12 +1059,15 @@ func TestIntegrationQuerySampleAttributes(t *testing.T) {
 				// Exact-value assertions where the value is known.
 				assertStrAttrEqual(t, attrs, "db.system.name", "mysql", idx)
 				assertStrAttrEqual(t, attrs, "mysql.threads.processlist_command", "Query", idx)
+				// GET_LOCK is a genuine blocked wait, so session.status must be "waiting"
+				// here — asserting the exact value (not just non-empty) is what makes the
+				// wait_event.type/.name reassembly check below meaningful instead of skippable.
+				assertStrAttrEqual(t, attrs, "mysql.session.status", "waiting", idx)
 
 				// Non-empty string attributes — value is version/session-dependent.
 				assertStrAttrNonEmpty(t, attrs, "user.name", idx)
 				assertStrAttrNonEmpty(t, attrs, "mysql.threads.processlist_state", idx)
 				assertStrAttrNonEmpty(t, attrs, "mysql.wait_type", idx)
-				assertStrAttrNonEmpty(t, attrs, "mysql.session.status", idx)
 				// digest is empty for in-flight statements that haven't completed
 				// digesting yet (MySQL 5.7, MariaDB) — presence is sufficient.
 				_, hasDigest := attrs.Get("mysql.events_statements_current.digest")
@@ -959,11 +1094,308 @@ func TestIntegrationQuerySampleAttributes(t *testing.T) {
 						"record %d (GET_LOCK): mysql.events_waits_current.timer_wait must be >= 0", idx)
 				}
 
+				// mysql.wait_event.type and mysql.wait_event.name are derived from
+				// mysql.wait_type by splitting it on its first two '/'-separated
+				// segments — reassembling the two must reproduce the raw value exactly.
+				waitType, hasWaitType := attrs.Get("mysql.wait_type")
+				waitEventType, hasWaitEventType := attrs.Get("mysql.wait_event.type")
+				waitEventName, hasWaitEventName := attrs.Get("mysql.wait_event.name")
+				assert.True(t, hasWaitType && hasWaitEventType && hasWaitEventName,
+					"record %d (GET_LOCK): mysql.wait_type/mysql.wait_event.type/mysql.wait_event.name missing on a waiting record", idx)
+				if hasWaitType && hasWaitEventType && hasWaitEventName {
+					assert.Equal(t, waitType.Str(), "wait/"+waitEventType.Str()+"/"+waitEventName.Str(),
+						"record %d (GET_LOCK): mysql.wait_event.type/.name must reassemble to mysql.wait_type", idx)
+				}
+
 				// Network attributes — non-negative integers (port may be 0 for Unix socket clients).
 				assertIntAttrNonNegative(t, attrs, "client.port", idx)
 				assertIntAttrNonNegative(t, attrs, "network.peer.port", idx)
 			}
 			assert.True(t, found, "expected to find a GET_LOCK query sample record for the blocked call")
+		})
+	}
+}
+
+// runRowLockBlock creates a real InnoDB row-lock block: one connection updates a
+// row and stays idle inside its transaction, a second waits on the same row. It
+// returns the blocker's session id and a cleanup function. The idle blocker is
+// the case the activity predicates alone cannot see.
+func runRowLockBlock(t *testing.T, cfg *Config) (blockerSessionID int64, cleanup func()) {
+	t.Helper()
+
+	setupC, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	require.NoError(t, setupC.Connect())
+	setupDB := setupC.(*mySQLClient).client
+	_, err = setupDB.Exec("CREATE TABLE IF NOT EXISTS otel.lock_target (id INT PRIMARY KEY, v INT) ENGINE=InnoDB")
+	require.NoError(t, err)
+	_, err = setupDB.Exec("REPLACE INTO otel.lock_target (id, v) VALUES (1, 0)")
+	require.NoError(t, err)
+	setupC.Close()
+
+	blockerCfg := *cfg
+	blockerCfg.Database = "otel"
+	blockerC, err := newMySQLClient(&blockerCfg)
+	require.NoError(t, err)
+	require.NoError(t, blockerC.Connect())
+	blockerDB := blockerC.(*mySQLClient).client
+
+	// One pinned connection, so the transaction and the session id match.
+	blockerConn, err := blockerDB.Conn(context.Background()) //nolint:usetesting // the connection must outlive any per-test context
+	require.NoError(t, err)
+	require.NoError(t, blockerConn.QueryRowContext(context.Background(), "SELECT CONNECTION_ID()").Scan(&blockerSessionID)) //nolint:usetesting // same reason
+
+	_, err = blockerConn.ExecContext(context.Background(), "START TRANSACTION") //nolint:usetesting // same reason
+	require.NoError(t, err)
+	// Arguments on purpose: with interpolateParams=false this prepares,
+	// executes and closes a server-side statement, the way an application
+	// driver takes a lock. A no-argument Exec goes over COM_QUERY and leaves
+	// ordinary text, the one shape needing no special handling.
+	_, err = blockerConn.ExecContext(context.Background(), "UPDATE lock_target SET v = v + ? WHERE id = ?", 1, 1) //nolint:usetesting // same reason
+	require.NoError(t, err)
+
+	// COM_PING leaves a protocol-command event behind, which Performance Schema
+	// records with no statement text, so the blocker reaches the scraper with
+	// nothing to report but its identity. That is the shape that used to be
+	// dropped. It does not touch the transaction, so the row lock is still held.
+	require.NoError(t, blockerConn.PingContext(context.Background())) //nolint:usetesting // same reason
+	// The blocker now holds the row lock and goes idle inside its transaction.
+	waiterCfg := *cfg
+	waiterCfg.Database = "otel"
+	waiterC, err := newMySQLClient(&waiterCfg)
+	require.NoError(t, err)
+	require.NoError(t, waiterC.Connect())
+	waiterDB := waiterC.(*mySQLClient).client
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = waiterDB.ExecContext(context.Background(), "UPDATE lock_target SET v = v + 1 WHERE id = 1") //nolint:usetesting // t.Context() would cancel the statement when the test ends, unblocking the waiter prematurely
+	}()
+
+	// Wait for InnoDB to register the lock wait, so the scrape sees both sides.
+	// On its own connection: polling over blockerConn would make this the
+	// blocker's most recent statement, which is how the blocker came to be
+	// sampled with the poll's own text rather than with the text-less
+	// protocol-command event it is supposed to have.
+	observerC, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	require.NoError(t, observerC.Connect())
+	defer observerC.Close()
+	observerDB := observerC.(*mySQLClient).client
+
+	require.Eventually(t, func() bool {
+		var count int
+		_ = observerDB.QueryRow("SELECT COUNT(*) FROM performance_schema.data_lock_waits").Scan(&count)
+		return count > 0
+	}, 10*time.Second, 200*time.Millisecond, "timed out waiting for the row lock wait to appear in performance_schema.data_lock_waits")
+
+	return blockerSessionID, func() {
+		_, _ = blockerConn.ExecContext(context.Background(), "ROLLBACK") //nolint:usetesting // same reason
+		<-done
+		blockerConn.Close()
+		blockerC.Close()
+		waiterC.Close()
+	}
+}
+
+// TestIntegrationBlockingSessionAttributes verifies the blocking attributes
+// against a real row-lock block: the waiter reports its blocker, lock and
+// object, the start time is stable across scrapes, and the idle blocker is
+// sampled as 'idle_blocker'.
+func TestIntegrationBlockingSessionAttributes(t *testing.T) {
+	testCases := []struct {
+		name  string
+		image string
+	}{
+		{name: "MySQL-8.0.33", image: "mysql:8.0.33"},
+		{name: "MySQL-8.4", image: "mysql:8.4"},
+		// The only version that records text for the event ending a prepared
+		// statement, and digests it as "DEALLOCATE ...".
+		{name: "MySQL-9", image: "mysql:9"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+
+			ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+				ContainerRequest: testcontainers.ContainerRequest{
+					Image:        tc.image,
+					ExposedPorts: []string{mysqlPort},
+					Cmd: []string{
+						"--performance_schema=ON",
+						"--max_digest_length=4096",
+						"--performance_schema_max_digest_length=4096",
+						"--performance_schema_max_sql_text_length=4096",
+					},
+					WaitingFor: wait.ForAll(
+						wait.ForListeningPort(mysqlPort).WithStartupTimeout(2*time.Minute),
+						wait.ForLog("ready for connections").WithStartupTimeout(2*time.Minute),
+					),
+					Env: map[string]string{
+						"MYSQL_ROOT_PASSWORD": "otel",
+						"MYSQL_DATABASE":      "otel",
+						"MYSQL_USER":          "otel",
+						"MYSQL_PASSWORD":      "otel",
+					},
+				},
+				Started: true,
+			})
+			testcontainers.CleanupContainer(t, ctr)
+			if err != nil && strings.Contains(err.Error(), "No such image") {
+				t.Skipf("image %s not available locally: %v", tc.image, err)
+			}
+			require.NoError(t, err)
+
+			host, err := ctr.Host(ctx)
+			require.NoError(t, err)
+			mappedPort, err := ctr.MappedPort(ctx, mysqlPort)
+			require.NoError(t, err)
+
+			cfg := containerConfig(host, mappedPort.Port())
+			runPerfSchemaSetup(t, cfg)
+
+			scraper, err := newMySQLScraper(
+				receivertest.NewNopSettings(metadata.Type),
+				cfg,
+				nil,
+				newCache[int64](int(cfg.TopQueryCollection.MaxQuerySampleCount*2*2)),
+				newTTLCache[string](cfg.TopQueryCollection.QueryPlanCacheSize, 0),
+			)
+			require.NoError(t, err)
+			require.NoError(t, scraper.start(ctx, nil))
+			defer func() { assert.NoError(t, scraper.shutdown(ctx)) }()
+
+			blockStart := time.Now().UTC()
+			blockerSessionID, cleanup := runRowLockBlock(t, cfg)
+			defer cleanup()
+
+			scrape := func() []pcommon.Map {
+				t.Helper()
+				logs, scrapeErr := scraper.scrapeQuerySampleFunc(ctx)
+				require.NoError(t, scrapeErr)
+				var attrs []pcommon.Map
+				for i := range logs.ResourceLogs().Len() {
+					rl := logs.ResourceLogs().At(i)
+					for j := range rl.ScopeLogs().Len() {
+						sl := rl.ScopeLogs().At(j)
+						for k := range sl.LogRecords().Len() {
+							attrs = append(attrs, sl.LogRecords().At(k).Attributes())
+						}
+					}
+				}
+				return attrs
+			}
+
+			records := scrape()
+			require.NotEmpty(t, records, "expected at least one query sample record")
+
+			// --- the waiter ---
+			var waiter pcommon.Map
+			var waiterFound bool
+			for _, attrs := range records {
+				if count, ok := attrs.Get("mysql.blocking.blocker.count"); ok && count.Int() > 0 {
+					waiter = attrs
+					waiterFound = true
+					break
+				}
+			}
+			require.True(t, waiterFound, "expected a sample reporting at least one blocker")
+
+			// This row has no wait event, since events_waits_current is off by
+			// default, so only its pending data_locks request classifies it.
+			// The GET_LOCK assertion elsewhere does not cover this case: a
+			// user-level lock does register a wait event.
+			waiterStatus, ok := waiter.Get("mysql.session.status")
+			require.True(t, ok, "mysql.session.status missing on the waiter")
+			assert.Equal(t, "waiting", waiterStatus.Str(),
+				"a session blocked on a row lock must report waiting, not running")
+
+			details, ok := waiter.Get("mysql.blocking.blocker.details")
+			require.True(t, ok, "mysql.blocking.blocker.details missing on the waiter")
+			assert.Contains(t, details.Str(), fmt.Sprintf(`"session_id":%d`, blockerSessionID),
+				"the waiter must name the session holding the row lock")
+
+			lockMode, ok := waiter.Get("mysql.blocking.lock.mode")
+			require.True(t, ok, "mysql.blocking.lock.mode missing on the waiter")
+			assert.NotEmpty(t, lockMode.Str(), "a waiting session must report the lock mode it is requesting")
+
+			lockType, ok := waiter.Get("mysql.blocking.lock.type")
+			require.True(t, ok, "mysql.blocking.lock.type missing on the waiter")
+			assert.Contains(t, []string{"RECORD", "TABLE"}, lockType.Str())
+
+			schema, ok := waiter.Get("mysql.blocking.object.schema")
+			require.True(t, ok, "mysql.blocking.object.schema missing on the waiter")
+			assert.Equal(t, "otel", schema.Str())
+
+			object, ok := waiter.Get("mysql.blocking.object.name")
+			require.True(t, ok, "mysql.blocking.object.name missing on the waiter")
+			assert.Equal(t, "lock_target", object.Str())
+
+			startTimeVal, ok := waiter.Get("mysql.blocking.start_time")
+			require.True(t, ok, "mysql.blocking.start_time missing on the waiter")
+			startTime, parseErr := time.Parse(time.RFC3339, startTimeVal.Str())
+			require.NoError(t, parseErr, "mysql.blocking.start_time must be RFC3339, got %q", startTimeVal.Str())
+			// Bounded on both sides: the waiting statement began after this test
+			// created the block, and cannot have begun after the scrape read it.
+			// An anchor or timer that disagree land outside this window.
+			assert.False(t, startTime.Before(blockStart.Add(-time.Minute)),
+				"start time predates the block this test created, got %s (block started %s)", startTime, blockStart)
+			assert.False(t, startTime.After(time.Now()),
+				"the waiting statement cannot have started in the future, got %s", startTime)
+
+			// --- the idle blocker ---
+			var blockerAttrs pcommon.Map
+			var blockerStatus string
+			var blockerFound bool
+			for _, attrs := range records {
+				sessionID, hasSession := attrs.Get("mysql.session.id")
+				if !hasSession || sessionID.Int() != blockerSessionID {
+					continue
+				}
+				blockerFound = true
+				blockerAttrs = attrs
+				if status, hasStatus := attrs.Get("mysql.session.status"); hasStatus {
+					blockerStatus = status.Str()
+				}
+			}
+			require.True(t, blockerFound,
+				"the idle blocker (session %d) must be sampled, otherwise consumers can only ever show it as an unknown session", blockerSessionID)
+			assert.Equal(t, "idle_blocker", blockerStatus,
+				"an idle blocker must be distinguishable from a session doing work")
+
+			// Whatever the blocker's last event turns out to be, it must never be
+			// reported as the protocol command that ended its prepared
+			// statement: "DEALLOCATE ..." names a statement it never ran.
+			blockerText, ok := blockerAttrs.Get("db.query.text")
+			require.True(t, ok, "db.query.text missing on the idle blocker")
+			assert.NotContains(t, strings.ToUpper(blockerText.Str()), "DEALLOCATE",
+				"the blocker must not be reported as running the statement that closed its prepared statement")
+
+			// Text and digest have to be suppressed together. A digest without
+			// text groups the sample under a signature nothing else shares, and
+			// sends the scraper off to EXPLAIN a statement it cannot see.
+			blockerDigest, ok := blockerAttrs.Get("mysql.events_statements_current.digest")
+			require.True(t, ok, "mysql.events_statements_current.digest missing on the idle blocker")
+			if blockerText.Str() == "" {
+				assert.Empty(t, blockerDigest.Str(),
+					"a blocker with no statement text must not carry a digest either")
+			}
+
+			// Consumers key a blocking event on the start time, so a value that
+			// moves between scrapes splits one wait into many events.
+			time.Sleep(1200 * time.Millisecond)
+			for _, attrs := range scrape() {
+				count, hasCount := attrs.Get("mysql.blocking.blocker.count")
+				if !hasCount || count.Int() == 0 {
+					continue
+				}
+				again, hasStart := attrs.Get("mysql.blocking.start_time")
+				require.True(t, hasStart)
+				assert.Equal(t, startTimeVal.Str(), again.Str(),
+					"mysql.blocking.start_time must not move while the same statement keeps waiting")
+			}
 		})
 	}
 }

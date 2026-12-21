@@ -34,10 +34,6 @@ func (m *mockHost) GetExtensions() map[component.ID]component.Component {
 
 func TestClientCreation(t *testing.T) {
 	idxEndpoint := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	idxEndpoint.MaxIdleConns = 0    //nolint:staticcheck // SA1019: see TODO above
-	idxEndpoint.IdleConnTimeout = 0 //nolint:staticcheck // SA1019: see TODO above
-	idxEndpoint.ForceAttemptHTTP2 = false
 	idxEndpoint.Endpoint = "https://localhost:8089"
 	idxEndpoint.Auth = configoptional.Some(configauth.Config{AuthenticatorID: component.MustNewIDWithName("basicauth", "client")})
 	cfg := &Config{
@@ -67,10 +63,6 @@ func TestClientCreation(t *testing.T) {
 // ad-hoc searches
 func TestClientCreateRequest(t *testing.T) {
 	idxEndpoint := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	idxEndpoint.MaxIdleConns = 0    //nolint:staticcheck // SA1019: see TODO above
-	idxEndpoint.IdleConnTimeout = 0 //nolint:staticcheck // SA1019: see TODO above
-	idxEndpoint.ForceAttemptHTTP2 = false
 	idxEndpoint.Endpoint = "https://localhost:8089"
 	idxEndpoint.Auth = configoptional.Some(configauth.Config{AuthenticatorID: component.MustNewIDWithName("basicauth", "client")})
 	cfg := &Config{
@@ -112,7 +104,7 @@ func TestClientCreateRequest(t *testing.T) {
 				method := http.MethodPost
 				path := "/services/search/v2/jobs/"
 				testEndpoint, _ := url.Parse("https://localhost:8089")
-				url, _ := url.JoinPath(testEndpoint.String(), path)
+				url, _ := url.JoinPath(testEndpoint.String(), path) // #nosec G125
 				data := strings.NewReader("example search")
 				req, _ := http.NewRequest(method, url, data)
 				return req
@@ -135,7 +127,7 @@ func TestClientCreateRequest(t *testing.T) {
 				data.Add("add_summary_to_metadata", "true")
 				data.Add("count", fmt.Sprintf("%v", 100))
 				data.Add("offset", fmt.Sprintf("%v", 0))
-				url, _ := url.JoinPath(testEndpoint.String(), path)
+				url, _ := url.JoinPath(testEndpoint.String(), path) // #nosec G125
 				req, _ := http.NewRequest(method, url, strings.NewReader(data.Encode()))
 				req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 				return req
@@ -159,10 +151,6 @@ func TestClientCreateRequest(t *testing.T) {
 // createAPIRequest creates a request for api calls i.e. to introspection endpoint
 func TestAPIRequestCreate(t *testing.T) {
 	idxEndpoint := confighttp.NewDefaultClientConfig()
-	// TODO: See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49316.
-	idxEndpoint.MaxIdleConns = 0    //nolint:staticcheck // SA1019: see TODO above
-	idxEndpoint.IdleConnTimeout = 0 //nolint:staticcheck // SA1019: see TODO above
-	idxEndpoint.ForceAttemptHTTP2 = false
 	idxEndpoint.Endpoint = "https://localhost:8089"
 	idxEndpoint.Auth = configoptional.Some(configauth.Config{AuthenticatorID: component.MustNewIDWithName("basicauth", "client")})
 	cfg := &Config{

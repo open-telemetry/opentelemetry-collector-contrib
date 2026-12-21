@@ -13,6 +13,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/otlpexporter"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/loadbalancingexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/batchpersignal"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/sampling"
 )
 
 const (
@@ -78,6 +80,8 @@ func newTracesExporter(params exporter.Settings, cfg component.Config) (*traceEx
 	case attrRoutingStr:
 		traceExporter.routingKey = attrRouting
 		traceExporter.routingAttrs = cfg.(*Config).RoutingAttributes
+	case randomnessRoutingStr:
+		traceExporter.routingKey = randomnessRouting
 	case traceIDRoutingStr, "":
 	default:
 		return nil, fmt.Errorf("unsupported routing_key: %s", cfg.(*Config).RoutingKey)
@@ -101,10 +105,16 @@ func (e *traceExporterImp) Shutdown(ctx context.Context) error {
 }
 
 func (e *traceExporterImp) ConsumeTraces(ctx context.Context, td ptrace.Traces) error {
-	// traceID routing (the default) can route spans directly into per-backend traces in a
-	// single pass, avoiding the SplitTraces + mergeTraces round-trip.
-	if e.routingKey == traceIDRouting {
-		return e.consumeTracesByID(ctx, td)
+	// traceID and randomness routing compute their key per span, so they can route spans
+	// directly into per-backend traces in a single pass, avoiding the SplitTraces +
+	// mergeTraces round-trip.
+	switch e.routingKey {
+	case traceIDRouting:
+		return e.consumeTracesPerSpan(ctx, td, spanTraceIDIdentifier)
+	case randomnessRouting:
+		return e.consumeTracesPerSpan(ctx, td, func(span ptrace.Span) []byte {
+			return e.randomnessIdentifier(ctx, span)
+		})
 	}
 
 	batches := batchpersignal.SplitTraces(td)
@@ -148,10 +158,71 @@ func (e *traceExporterImp) ConsumeTraces(ctx context.Context, td ptrace.Traces) 
 	return errs
 }
 
-// consumeTracesByID routes each span to the backend for its trace ID, accumulating spans
+// spanTraceIDIdentifier is the identifierFor function for traceID routing.
+func spanTraceIDIdentifier(span ptrace.Span) []byte {
+	tid := span.TraceID()
+	return tid[:]
+}
+
+// randomnessIdentifier is the identifierFor function for randomness routing: the explicit
+// randomness value (the 14-hex-digit tracestate ot=rv) when the span carries one, otherwise
+// randomness derived from the trace ID, mirroring the W3C/OTel sampling specification. Traces
+// sharing an rv route to the same backend; traces without one keep per-trace locality.
+func (e *traceExporterImp) randomnessIdentifier(ctx context.Context, span ptrace.Span) []byte {
+	if raw := span.TraceState().AsRaw(); raw != "" {
+		w3c, err := sampling.NewW3CTraceState(raw)
+		if rnd, ok := w3c.OTelValue().RValueRandomness(); ok {
+			// A value-level error inside a syntactically valid ot section (e.g.
+			// th:notathreshold beside a valid rv) keeps the members that did
+			// parse, so a recovered rv still routes the trace. A syntax error
+			// anywhere in the ot section (an invalid value char such as th:0!,
+			// or bad structure) or a W3C header-level error discards the rv and
+			// falls through to trace ID randomness below.
+			return []byte(rnd.RValue())
+		}
+		if err != nil && rawTraceStateHasRValue(raw) {
+			// The parse failed and discarded an rv the raw header carried, so the
+			// trace fell back to trace ID randomness. This covers W3C header-level
+			// errors (an uppercase vendor key, or a header over the 1024-byte size
+			// limit) and ot-section syntax errors (such as th:0!). A parse failure
+			// with no rv is not counted; the trace would have routed by trace ID
+			// regardless.
+			e.telemetry.LoadbalancerRandomnessTracestateUnparseable.Add(ctx, 1)
+		}
+	}
+	rnd := sampling.TraceIDToRandomness(span.TraceID())
+	return []byte(rnd.RValue())
+}
+
+// rawTraceStateHasRValue reports whether a tracestate header appears to carry an explicit
+// randomness value in its ot member. It is a best-effort scan for headers that failed W3C
+// validation and so can't be parsed properly.
+func rawTraceStateHasRValue(raw string) bool {
+	for member := range strings.SplitSeq(raw, ",") {
+		value, ok := strings.CutPrefix(strings.TrimSpace(member), "ot=")
+		if !ok {
+			continue
+		}
+		// The ot member is a ';'-separated list of "subkey:value" pairs. Match the
+		// rv subkey exactly; a substring test would also match unknown subkeys that
+		// merely end in "rv" (e.g. "srv"), counting traces that never carried an rv.
+		for pair := range strings.SplitSeq(value, ";") {
+			if subkey, _, found := strings.Cut(pair, ":"); found && subkey == "rv" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// consumeTracesPerSpan routes each span to the backend for its identifier, accumulating spans
 // directly into one ptrace.Traces per backend. It copies each span once and allocates a
 // single ptrace.Traces per backend, versus one per trace on the SplitTraces path.
-func (e *traceExporterImp) consumeTracesByID(ctx context.Context, td ptrace.Traces) error {
+// identifierFor must yield the same value for every span of a trace; the backend is resolved
+// once per trace ID and reused for the trace's remaining spans in the batch. That caching also
+// bounds the identifier cost: randomness routing pays a tracestate validation and parse once
+// per trace per batch, where traceID routing slices the trace ID bytes.
+func (e *traceExporterImp) consumeTracesPerSpan(ctx context.Context, td ptrace.Traces, identifierFor func(ptrace.Span) []byte) error {
 	// dest holds a backend's in-progress traces and the source resource/scope indices of the
 	// ScopeSpans being appended to, so a contiguous run of the same source scope reuses it.
 	type dest struct {
@@ -180,7 +251,7 @@ func (e *traceExporterImp) consumeTracesByID(ctx context.Context, td ptrace.Trac
 				exp, ok := expByTID[tid]
 				if !ok {
 					var err error
-					exp, _, err = e.loadBalancer.exporterAndEndpoint(tid[:])
+					exp, _, err = e.loadBalancer.exporterAndEndpoint(identifierFor(span))
 					if err != nil {
 						// Release the consumeWG counts already added for backends collected so
 						// far; otherwise Shutdown's consumeWG.Wait() would hang on the skipped
@@ -188,7 +259,7 @@ func (e *traceExporterImp) consumeTracesByID(ctx context.Context, td ptrace.Trac
 						for exp := range dests {
 							exp.consumeWG.Done()
 						}
-						return err
+						return consumererror.NewTraces(err, td)
 					}
 					expByTID[tid] = exp
 				}
@@ -216,11 +287,57 @@ func (e *traceExporterImp) consumeTracesByID(ctx context.Context, td ptrace.Trac
 		}
 	}
 
-	var errs error
+	var retryErrors, permanentErrors error
+	var failedDestinations map[*wrappedExporter]struct{}
 	for exp, d := range dests {
-		errs = multierr.Append(errs, e.exportToBackend(ctx, exp, d.traces))
+		spanCount := d.traces.SpanCount()
+		err := e.exportToBackend(ctx, exp, d.traces)
+		switch {
+		case err == nil:
+		case consumererror.IsPermanent(err):
+			e.telemetry.LoadbalancerPermanentlyRejectedSpans.Add(ctx, int64(spanCount))
+			permanentErrors = multierr.Append(permanentErrors, err)
+		default:
+			retryErrors = multierr.Append(retryErrors, err)
+			if failedDestinations == nil {
+				failedDestinations = make(map[*wrappedExporter]struct{})
+			}
+			failedDestinations[exp] = struct{}{}
+		}
 	}
-	return errs
+	if retryErrors == nil {
+		return permanentErrors
+	}
+	if permanentErrors != nil {
+		// Keep permanent failures in the diagnostic without marking the retryable spans permanent.
+		retryErrors = fmt.Errorf("%w (other gateways rejected data: %s)", retryErrors, permanentErrors.Error())
+	}
+
+	// Read from the original spans because child exporters may modify their batches.
+	failed := ptrace.NewTraces()
+	for _, rs := range td.ResourceSpans().All() {
+		var failedRS ptrace.ResourceSpans
+		for _, ss := range rs.ScopeSpans().All() {
+			var failedSS ptrace.ScopeSpans
+			for _, span := range ss.Spans().All() {
+				if _, retry := failedDestinations[expByTID[span.TraceID()]]; !retry {
+					continue
+				}
+				if failedSS == (ptrace.ScopeSpans{}) {
+					if failedRS == (ptrace.ResourceSpans{}) {
+						failedRS = failed.ResourceSpans().AppendEmpty()
+						rs.Resource().CopyTo(failedRS.Resource())
+						failedRS.SetSchemaUrl(rs.SchemaUrl())
+					}
+					failedSS = failedRS.ScopeSpans().AppendEmpty()
+					ss.Scope().CopyTo(failedSS.Scope())
+					failedSS.SetSchemaUrl(ss.SchemaUrl())
+				}
+				span.CopyTo(failedSS.Spans().AppendEmpty())
+			}
+		}
+	}
+	return consumererror.NewTraces(retryErrors, failed)
 }
 
 // exportToBackend sends td to one backend, records per-backend telemetry, and signals the

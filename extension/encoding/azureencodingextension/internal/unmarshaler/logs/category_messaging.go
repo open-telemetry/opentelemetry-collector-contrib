@@ -12,10 +12,9 @@ import (
 	jsoniter "github.com/json-iterator/go"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
-	conventionsv139 "go.opentelemetry.io/otel/semconv/v1.39.0"
-	conventions "go.opentelemetry.io/otel/semconv/v1.40.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension/internal/unmarshaler"
 )
 
@@ -117,9 +116,9 @@ func (r *azureMSCommon) PutCommonAttributes(attrs pcommon.Map, _ pcommon.Value) 
 		messagingSystem = strings.ToLower(r.EntityType)
 		switch messagingSystem {
 		case "eventhub":
-			messagingSystem = conventions.MessagingSystemEventHubs.Value.AsString()
+			messagingSystem = conventionsv144.MessagingSystemEventHubs.Value.AsString()
 		case "servicebus", "queue":
-			messagingSystem = conventions.MessagingSystemServiceBus.Value.AsString()
+			messagingSystem = conventionsv144.MessagingSystemServiceBus.Value.AsString()
 		}
 	}
 	// If EntityType is not set or empty - we'll use ResourceID to detect messaging system
@@ -127,13 +126,13 @@ func (r *azureMSCommon) PutCommonAttributes(attrs pcommon.Map, _ pcommon.Value) 
 		resourceIDLower := strings.ToLower(r.ResourceID)
 		switch {
 		case strings.Contains(resourceIDLower, "/microsoft.servicebus/"):
-			messagingSystem = conventions.MessagingSystemServiceBus.Value.AsString()
+			messagingSystem = conventionsv144.MessagingSystemServiceBus.Value.AsString()
 		case strings.Contains(resourceIDLower, "/microsoft.eventhub/"):
-			messagingSystem = conventions.MessagingSystemEventHubs.Value.AsString()
+			messagingSystem = conventionsv144.MessagingSystemEventHubs.Value.AsString()
 		}
 	}
 
-	unmarshaler.AttrPutStrIf(attrs, string(conventions.MessagingSystemKey), messagingSystem)
+	unmarshaler.AttrPutStrIf(attrs, string(conventionsv144.MessagingSystemKey), messagingSystem)
 }
 
 func (*azureMSCommon) PutProperties(_ pcommon.Map, _ pcommon.Value) error {
@@ -165,12 +164,7 @@ func (r *azureMSDiagnosticErrorLog) PutCommonAttributes(attrs pcommon.Map, body 
 
 	// Then put custom top-level attributes
 	unmarshaler.AttrPutStrIf(attrs, attributeAzureMSTaskName, r.TaskName)
-	if !metadata.ExtensionAzureencodingDontEmitV0LogConventionsFeatureGate.IsEnabled() {
-		unmarshaler.AttrPutStrIf(attrs, string(conventionsv139.ErrorMessageKey), r.ErrorMessage)
-	}
-	if metadata.ExtensionAzureencodingEmitV1LogConventionsFeatureGate.IsEnabled() {
-		unmarshaler.AttrPutStrIf(attrs, string(conventions.ExceptionMessageKey), r.ErrorMessage)
-	}
+	unmarshaler.AttrPutStrIf(attrs, string(conventions.ExceptionMessageKey), r.ErrorMessage)
 	unmarshaler.AttrPutIntNumberIf(attrs, attributeAzureMSErrorCount, r.ErrorCount)
 	unmarshaler.AttrPutStrIf(attrs, string(conventions.ErrorTypeKey), r.OperationResult)
 }
@@ -315,12 +309,7 @@ func (r *azureMSOperationalLog) PutProperties(attrs pcommon.Map, _ pcommon.Value
 	unmarshaler.AttrPutURLParsed(attrs, r.Properties.ViaURL)
 	unmarshaler.AttrPutStrIf(attrs, string(conventions.AzureServiceRequestIDKey), r.Properties.TrackingID)
 	unmarshaler.AttrPutStrIf(attrs, attributeErrorCode, r.Properties.ErrorCode)
-	if !metadata.ExtensionAzureencodingDontEmitV0LogConventionsFeatureGate.IsEnabled() {
-		unmarshaler.AttrPutStrIf(attrs, string(conventionsv139.ErrorMessageKey), r.Properties.ErrorMessage)
-	}
-	if metadata.ExtensionAzureencodingEmitV1LogConventionsFeatureGate.IsEnabled() {
-		unmarshaler.AttrPutStrIf(attrs, string(conventions.ExceptionMessageKey), r.Properties.ErrorMessage)
-	}
+	unmarshaler.AttrPutStrIf(attrs, string(conventions.ExceptionMessageKey), r.Properties.ErrorMessage)
 
 	return nil
 }

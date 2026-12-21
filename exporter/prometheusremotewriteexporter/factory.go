@@ -43,10 +43,6 @@ func createMetricsExporter(ctx context.Context, set exporter.Settings,
 		set.Logger.Warn("`remote_write_queue.num_consumers` will be used to configure processing parallelism, rather than request parallelism in a future release. This may cause out-of-order issues unless you take action. Please migrate to using `max_batch_request_parallelism` to keep the your existing behavior.")
 	}
 
-	if !prwCfg.AddMetricSuffixes {
-		set.Logger.Warn("`add_metric_suffixes` is deprecated. Please use `translation_strategy: UnderscoreEscapingWithoutSuffixes` instead.")
-	}
-
 	prwe, err := newPRWExporter(prwCfg, set)
 	if err != nil {
 		return nil, err
@@ -71,7 +67,10 @@ func createMetricsExporter(ctx context.Context, set exporter.Settings,
 		set,
 		cfg,
 		prwe.PushMetrics,
-		exporterhelper.WithTimeout(prwCfg.TimeoutSettings),
+		// The timeout is applied by the exporter to every attempt to send a request. It must not
+		// also be applied by the exporterhelper, which would bound the whole retry loop with it.
+		// The option is required: without it the exporterhelper applies its default timeout.
+		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
 		exporterhelper.WithQueue(qCfg),
 		exporterhelper.WithStart(prwe.Start),
 		exporterhelper.WithShutdown(prwe.Shutdown),
@@ -84,7 +83,25 @@ func createMetricsExporter(ctx context.Context, set exporter.Settings,
 		set.Logger.Warn("resource_to_telemetry_conversion is deprecated; use resource_constant_labels instead")
 		settings = prwCfg.ResourceToTelemetrySettings
 	}
-	return resourcetotelemetry.WrapMetricsExporter(settings, exporter), nil
+	return &retryStoppingExporter{
+		Metrics:       resourcetotelemetry.WrapMetricsExporter(settings, exporter),
+		startShutdown: prwe.startShutdown,
+	}, nil
+}
+
+// retryStoppingExporter stops the retries of the wrapped exporter at the start of the shutdown, and
+// passes it the context of the shutdown so that its deadline bounds the flush of the queue.
+// The exporterhelper shuts down the wrapped exporter last, after it drained its queue. As this
+// exporter does the retries itself, the queue would otherwise be drained with retries, which can
+// take retry_on_failure.max_elapsed_time for every queued request while the backend is unavailable.
+type retryStoppingExporter struct {
+	exporter.Metrics
+	startShutdown func(context.Context)
+}
+
+func (e *retryStoppingExporter) Shutdown(ctx context.Context) error {
+	e.startShutdown(ctx)
+	return e.Metrics.Shutdown(ctx)
 }
 
 func createDefaultConfig() component.Config {
@@ -101,10 +118,9 @@ func createDefaultConfig() component.Config {
 		MaxBatchSizeBytes: 3000000,
 		// To set this as default once `exporter.prometheusremotewritexporter.EnableMultipleWorkers` is removed
 		// MaxBatchRequestParallelism: 5,
-		TimeoutSettings:   exporterhelper.NewDefaultTimeoutConfig(),
-		BackOffConfig:     retrySettings,
-		AddMetricSuffixes: true,
-		// TODO: Set TranslationStrategy to UnderscoreEscapingWithSuffixes once AddMetricSuffixes is removed.
+		TimeoutSettings:     exporterhelper.NewDefaultTimeoutConfig(),
+		BackOffConfig:       retrySettings,
+		TranslationStrategy: underscoreEscapingWithSuffixes,
 		SendMetadata:        false,
 		RemoteWriteProtoMsg: remoteapi.WriteV1MessageType,
 		// TODO: Remove ClientConfig in favor of HTTP settings eventually.

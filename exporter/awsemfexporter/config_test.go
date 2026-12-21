@@ -76,7 +76,7 @@ func TestLoadConfig(t *testing.T) {
 				OutputDestination:     "cloudwatch",
 				Version:               "1",
 				//nolint:staticcheck // test deprecated field
-				ResourceToTelemetrySettings: resourcetotelemetry.Settings{Enabled: true},
+				ResourceToTelemetrySettings: resourcetotelemetry.Config{Enabled: true},
 				logger:                      zap.NewNop(),
 			},
 		},
@@ -146,6 +146,27 @@ func TestConfigValidate(t *testing.T) {
 		{Unit: "Count", MetricName: "apiserver_total", Overwrite: true},
 		{Unit: "Megabytes", MetricName: "memory_usage"},
 	}, cfg.MetricDescriptors)
+}
+
+func TestConfigValidateDropsDeclarationWithInvalidSelector(t *testing.T) {
+	cfg := &Config{
+		AWSSessionSettings: awsutil.AWSSessionSettings{
+			RequestTimeoutSeconds: 30,
+			MaxRetries:            1,
+		},
+		DimensionRollupOption: "ZeroAndSingleDimensionRollup",
+		MetricDeclarations: []*MetricDeclaration{
+			{MetricNameSelectors: []string{"[unclosed"}},
+			{MetricNameSelectors: []string{"^valid$"}},
+		},
+		logger: zap.NewNop(),
+	}
+
+	assert.NoError(t, confmap.Validate(cfg))
+
+	// The declaration with the invalid selector is dropped, the valid one is kept.
+	require.Len(t, cfg.MetricDeclarations, 1)
+	assert.Equal(t, []string{"^valid$"}, cfg.MetricDeclarations[0].MetricNameSelectors)
 }
 
 func TestRetentionValidateCorrect(t *testing.T) {
@@ -322,7 +343,7 @@ func TestIsApplicationSignalsEnabled(t *testing.T) {
 
 func TestDisableLegacyResourceToTelemetryConversionValidation(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
-	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Settings{
+	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{
 		Included: []string{"service*"},
 	}
 	assert.NoError(t, cfg.Validate())

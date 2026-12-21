@@ -5,6 +5,7 @@ package metrics
 
 import (
 	"context"
+	"math/rand/v2"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -312,6 +313,33 @@ func TestSumSingleTelemetryAttr(t *testing.T) {
 	}
 }
 
+func TestSumMapTelemetryAttr(t *testing.T) {
+	// arrange
+	qty := 2
+	cfg := configWithMapAttribute(MetricTypeSum, qty)
+	m := &mockExporter{}
+	expFunc := func() (sdkmetric.Exporter, error) {
+		return m, nil
+	}
+
+	// act
+	logger, _ := zap.NewDevelopment()
+	require.NoError(t, run(cfg, expFunc, logger))
+
+	time.Sleep(1 * time.Second)
+
+	// asserts
+	require.Len(t, m.rms, qty)
+
+	for i := range qty {
+		ms := m.rms[i].ScopeMetrics[0].Metrics[0]
+		attr := ms.Data.(metricdata.Sum[int64]).DataPoints[0].Attributes
+		actualValue, found := attr.Value("kubernetes")
+		require.True(t, found, "map attribute should be present")
+		assert.Equal(t, expectedMapAttributeValue(), actualValue)
+	}
+}
+
 func TestGaugeSingleTelemetryAttr(t *testing.T) {
 	// arrange
 	qty := 2
@@ -505,6 +533,32 @@ func configWithOneAttribute(metric MetricType, qty int) *Config {
 	}
 }
 
+func configWithMapAttribute(metric MetricType, qty int) *Config {
+	return &Config{
+		Config: config.Config{
+			WorkerCount: 1,
+			TelemetryAttributes: config.KeyValue{
+				"kubernetes": map[string]any{
+					"namespace_name": "test-ns",
+					"pod_name":       "test-pod",
+					"labels":         map[string]any{"some_label": "test"},
+				},
+			},
+		},
+		NumMetrics: qty,
+		MetricName: "test",
+		MetricType: metric,
+	}
+}
+
+func expectedMapAttributeValue() attribute.Value {
+	return attribute.MapValue(
+		attribute.String("namespace_name", "test-ns"),
+		attribute.String("pod_name", "test-pod"),
+		attribute.Map("labels", attribute.String("some_label", "test")),
+	)
+}
+
 func configWithMultipleAttributes(metric MetricType, qty int) *Config {
 	kvs := config.KeyValue{
 		telemetryAttrKeyOne:     telemetryAttrValueOne,
@@ -644,6 +698,86 @@ func TestUniqueSumTimeseries(t *testing.T) {
 		actualValue, exist = attr.Value(timeBoxAttributeName)
 		assert.True(t, exist, "it should have the timebox attribute")
 		assert.LessOrEqual(t, actualValue.AsInt64(), int64(4), "it should be between 0 and 4")
+	}
+}
+
+func TestUniqueTimeseriesAttributesAreIterationLocal(t *testing.T) {
+	metricTypes := []MetricType{
+		MetricTypeGauge,
+		MetricTypeSum,
+		MetricTypeHistogram,
+		MetricTypeExponentialHistogram,
+	}
+
+	for _, metricType := range metricTypes {
+		t.Run(string(metricType), func(t *testing.T) {
+			const qty = 4
+
+			// Leave spare capacity after the base attribute so the original
+			// implementation's repeated append mutates observable backing storage.
+			backingAttrs := make([]attribute.KeyValue, qty+1)
+			backingAttrs[0] = attribute.String(telemetryAttrKeyOne, telemetryAttrValueOne)
+			for i := 1; i < len(backingAttrs); i++ {
+				backingAttrs[i] = attribute.Int("sentinel", i)
+			}
+			expectedBackingAttrs := append([]attribute.KeyValue(nil), backingAttrs...)
+			signalAttrs := backingAttrs[:1]
+
+			m := &mockExporter{}
+			running := &atomic.Bool{}
+			running.Store(true)
+			wg := &sync.WaitGroup{}
+			wg.Add(1)
+			w := worker{
+				metricName:     "test_metric",
+				metricType:     metricType,
+				numMetrics:     qty,
+				enforceUnique:  true,
+				running:        running,
+				limitPerSecond: rate.Inf,
+				logger:         zap.NewNop(),
+				wg:             wg,
+				clock:          &realClock{},
+				rand:           rand.New(rand.NewPCG(1, 2)),
+			}
+			tb := &timeBox{
+				enforceUnique: true,
+				mutex:         &sync.Mutex{},
+			}
+
+			w.simulateMetrics(resource.Default(), m, signalAttrs, tb)
+			wg.Wait()
+
+			require.Len(t, m.rms, qty)
+			assert.Equal(t, expectedBackingAttrs, backingAttrs, "signalAttrs backing storage must not be mutated")
+
+			seenTimeboxes := make(map[int64]struct{}, qty)
+			for _, rm := range m.rms {
+				ms := rm.ScopeMetrics[0].Metrics[0]
+				var attrs attribute.Set
+				switch data := ms.Data.(type) {
+				case metricdata.Gauge[int64]:
+					attrs = data.DataPoints[0].Attributes
+				case metricdata.Sum[int64]:
+					attrs = data.DataPoints[0].Attributes
+				case metricdata.Histogram[int64]:
+					attrs = data.DataPoints[0].Attributes
+				case metricdata.ExponentialHistogram[int64]:
+					attrs = data.DataPoints[0].Attributes
+				default:
+					t.Fatalf("unsupported metric data type %T", ms.Data)
+				}
+
+				require.Equal(t, 2, attrs.Len())
+				baseValue, exists := attrs.Value(telemetryAttrKeyOne)
+				require.True(t, exists)
+				assert.Equal(t, telemetryAttrValueOne, baseValue.AsString())
+				timeboxValue, exists := attrs.Value(timeBoxAttributeName)
+				require.True(t, exists)
+				seenTimeboxes[timeboxValue.AsInt64()] = struct{}{}
+			}
+			assert.Len(t, seenTimeboxes, qty, "each data point should have a distinct timebox attribute")
+		})
 	}
 }
 
@@ -802,4 +936,143 @@ func TestExponentialHistogramMetricGeneration(t *testing.T) {
 	// Verify buckets exist
 	assert.NotNil(t, dp.PositiveBucket)
 	assert.NotNil(t, dp.NegativeBucket)
+}
+
+// syncExporter is a mockExporter that is safe to use from several goroutines
+// and counts how many metrics each export call carried.
+type syncExporter struct {
+	mockExporter
+	mu         sync.Mutex
+	batchSizes []int
+}
+
+func (m *syncExporter) Export(ctx context.Context, rm *metricdata.ResourceMetrics) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.batchSizes = append(m.batchSizes, len(rm.ScopeMetrics))
+	return m.mockExporter.Export(ctx, rm)
+}
+
+func (m *syncExporter) sizes() []int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]int(nil), m.batchSizes...)
+}
+
+// TestBatchTimeoutFlushesPartialBatch checks that a batch that never fills up
+// is still sent once the batch timeout passes, instead of only when the run ends.
+func TestBatchTimeoutFlushesPartialBatch(t *testing.T) {
+	cfg := &Config{
+		Config: config.Config{
+			WorkerCount:   1,
+			Rate:          20,
+			TotalDuration: types.DurationWithInf(2 * time.Second),
+			Batch:         true,
+			BatchSize:     1000,
+			BatchTimeout:  100 * time.Millisecond,
+		},
+		MetricType: MetricTypeSum,
+	}
+	m := &syncExporter{}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- run(cfg, func() (sdkmetric.Exporter, error) { return m, nil }, zap.NewNop())
+	}()
+
+	// The run lasts 2s and the batch can't fill up, so anything exported
+	// before the run ends was sent by the timeout.
+	assert.Eventually(t, func() bool { return len(m.sizes()) > 0 }, time.Second, 10*time.Millisecond,
+		"a partial batch should be exported after the batch timeout, before the run ends")
+	require.NoError(t, <-done)
+
+	sizes := m.sizes()
+	assert.Greater(t, len(sizes), 5, "expected several timeout flushes during a 2s run")
+	for _, s := range sizes {
+		assert.Less(t, s, cfg.BatchSize)
+	}
+}
+
+// TestBatchTimeoutNoLossOrDuplicates runs the timer flush against the size
+// flush and the final flush and checks every metric is exported exactly once.
+func TestBatchTimeoutNoLossOrDuplicates(t *testing.T) {
+	const qty = 20000
+	cfg := &Config{
+		Config: config.Config{
+			WorkerCount:  4,
+			Batch:        true,
+			BatchSize:    7,
+			BatchTimeout: time.Microsecond,
+		},
+		NumMetrics: qty,
+		MetricType: MetricTypeGauge,
+	}
+	exporters := make([]*syncExporter, 0, cfg.WorkerCount)
+	var mu sync.Mutex
+	expFunc := func() (sdkmetric.Exporter, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		e := &syncExporter{}
+		exporters = append(exporters, e)
+		return e, nil
+	}
+
+	require.NoError(t, run(cfg, expFunc, zap.NewNop()))
+
+	for _, e := range exporters {
+		e.mu.Lock()
+		values := make(map[int64]int, qty)
+		for _, rm := range e.rms {
+			for _, sm := range rm.ScopeMetrics {
+				for _, dp := range sm.Metrics[0].Data.(metricdata.Gauge[int64]).DataPoints {
+					values[dp.Value]++
+				}
+			}
+		}
+		e.mu.Unlock()
+		require.Len(t, values, qty, "every metric should be exported")
+		for v, n := range values {
+			require.Equal(t, 1, n, "metric %d exported more than once", v)
+		}
+	}
+}
+
+// TestBatchTimeoutTickAfterSizeSend replays this order of events: the flush
+// timer fires, a full batch is sent before the timer handler gets the lock,
+// one more metric is queued, and only then the handler runs. The handler must
+// not send that single metric right away, because a batch was just sent.
+func TestBatchTimeoutTickAfterSizeSend(t *testing.T) {
+	m := &syncExporter{}
+	w := &worker{
+		batch:        true,
+		batchSize:    2,
+		batchTimeout: time.Hour,
+		metricBuffer: make([]metricdata.ResourceMetrics, 0),
+		logger:       zap.NewNop(),
+	}
+	w.flushTimer = time.NewTimer(w.batchTimeout)
+	defer w.flushTimer.Stop()
+	w.flushDeadline = time.Now().Add(-time.Second) // the timer has fired
+
+	rm := func(name string) metricdata.ResourceMetrics {
+		return metricdata.ResourceMetrics{ScopeMetrics: []metricdata.ScopeMetrics{{Metrics: []metricdata.Metrics{{Name: name}}}}}
+	}
+	w.addToBuffer(rm("a"), m) // the producer wins the lock: full batch is sent
+	w.addToBuffer(rm("b"), m)
+	w.addToBuffer(rm("c"), m) // and one more metric is queued
+
+	w.bufferMutex.Lock()
+	w.flushOnTimeout(m) // the handler for the tick that already fired
+	w.bufferMutex.Unlock()
+
+	assert.Equal(t, []int{2}, m.sizes(), "the tick must not send the new metric right after a full batch")
+	assert.Len(t, w.metricBuffer, 1)
+
+	// Once the deadline passes, the timer sends the waiting metric.
+	w.flushDeadline = time.Now().Add(-time.Second)
+	w.bufferMutex.Lock()
+	w.flushOnTimeout(m)
+	w.bufferMutex.Unlock()
+	assert.Equal(t, []int{2, 1}, m.sizes())
+	assert.Empty(t, w.metricBuffer)
 }

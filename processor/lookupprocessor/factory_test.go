@@ -5,17 +5,23 @@ package lookupprocessor
 
 import (
 	"context"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/processor"
 	"go.opentelemetry.io/collector/processor/processortest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/lookupsource"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/csv"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/dns"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/lookupprocessor/source/noop"
 )
 
 func testLookupConfig(key string) LookupConfig {
@@ -36,6 +42,12 @@ func TestNewFactory(t *testing.T) {
 
 	// Default source type should be noop
 	assert.Equal(t, "noop", cfg.(*Config).Source.Type)
+}
+
+func TestDefaultSourcesIncludeJSON(t *testing.T) {
+	sources := defaultSources()
+	require.Contains(t, sources, "json")
+	assert.Equal(t, "json", sources["json"].Type())
 }
 
 func TestNewFactoryWithOptions(t *testing.T) {
@@ -123,6 +135,36 @@ func TestFactoryCreatesMetricsProcessor(t *testing.T) {
 	require.NoError(t, proc.Shutdown(t.Context()))
 }
 
+func TestFactoryParsesExperimentalConverters(t *testing.T) {
+	const lambdaGateID = "ottl.functions.enableLambda"
+	var wasEnabled bool
+	featuregate.GlobalRegistry().VisitAll(func(g *featuregate.Gate) {
+		if g.ID() == lambdaGateID {
+			wasEnabled = g.IsEnabled()
+		}
+	})
+	require.NoError(t, featuregate.GlobalRegistry().Set(lambdaGateID, true))
+	t.Cleanup(func() {
+		require.NoError(t, featuregate.GlobalRegistry().Set(lambdaGateID, wasEnabled))
+	})
+
+	factory := NewFactory()
+	settings := processortest.NewNopSettings(metadata.Type)
+	cfg := factory.CreateDefaultConfig().(*Config)
+
+	cfg.Lookups = []LookupConfig{testLookupConfig(`When(() => true, log.attributes["test.key"], "fallback")`)}
+	_, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
+	require.NoError(t, err)
+
+	cfg.Lookups = []LookupConfig{testLookupConfig(`When(() => true, span.attributes["test.key"], "fallback")`)}
+	_, err = factory.CreateTraces(t.Context(), settings, cfg, consumertest.NewNop())
+	require.NoError(t, err)
+
+	cfg.Lookups = []LookupConfig{testLookupConfig(`When(() => true, datapoint.attributes["test.key"], "fallback")`)}
+	_, err = factory.CreateMetrics(t.Context(), settings, cfg, consumertest.NewNop())
+	require.NoError(t, err)
+}
+
 func TestFactoryUnknownSourceType(t *testing.T) {
 	factory := NewFactory()
 
@@ -172,6 +214,27 @@ func TestWithSourcesReplacesDefaults(t *testing.T) {
 	proc, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
 	require.NoError(t, err)
 	require.NotNil(t, proc)
+}
+
+func TestWithSourcesSubsetOfBuiltInSources(t *testing.T) {
+	factory := NewFactoryWithOptions(WithSources(noop.NewFactory(), dns.NewFactory()))
+
+	cfg := factory.CreateDefaultConfig().(*Config)
+	cfg.Lookups = []LookupConfig{testLookupConfig(`log.attributes["test.key"]`)}
+	settings := processortest.NewNopSettings(metadata.Type)
+
+	for _, sourceType := range []string{"noop", "dns"} {
+		cfg.Source.Type = sourceType
+		proc, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
+		require.NoError(t, err, sourceType)
+		require.NotNil(t, proc)
+	}
+
+	for _, sourceType := range []string{"yaml", "csv"} {
+		cfg.Source.Type = sourceType
+		_, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
+		require.ErrorContains(t, err, "unknown source type", sourceType)
+	}
 }
 
 func TestConfigValidation(t *testing.T) {
@@ -371,7 +434,228 @@ func TestInvalidKeyExpression(t *testing.T) {
 	}}
 
 	settings := processortest.NewNopSettings(metadata.Type)
-	_, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to parse key expression")
+
+	tests := []struct {
+		name   string
+		create func() error
+	}{
+		{
+			name: "logs",
+			create: func() error {
+				_, err := factory.CreateLogs(t.Context(), settings, cfg, consumertest.NewNop())
+				return err
+			},
+		},
+		{
+			name: "traces",
+			create: func() error {
+				_, err := factory.CreateTraces(t.Context(), settings, cfg, consumertest.NewNop())
+				return err
+			},
+		},
+		{
+			name: "metrics",
+			create: func() error {
+				_, err := factory.CreateMetrics(t.Context(), settings, cfg, consumertest.NewNop())
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.create()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "failed to parse key expression")
+		})
+	}
+}
+
+func TestFactory_CreateSource_ErrorPaths(t *testing.T) {
+	ctx := t.Context()
+	set := processortest.NewNopSettings(metadata.Type)
+
+	f := &lookupProcessorFactory{
+		sources: defaultSources(),
+	}
+
+	t.Run("mapstructure decode error", func(t *testing.T) {
+		cfg := &Config{
+			Source: SourceConfig{
+				Type: "yaml",
+				Config: map[string]any{
+					"reload_interval": "not-a-duration",
+				},
+			},
+		}
+
+		_, err := f.createSource(ctx, set, cfg)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to decode config for source \"yaml\"")
+	})
+
+	t.Run("source validation error", func(t *testing.T) {
+		csvFactory := csv.NewFactory()
+
+		customFactory := &lookupProcessorFactory{
+			sources: map[string]lookupsource.SourceFactory{
+				"csv": csvFactory,
+			},
+		}
+
+		cfg := &Config{
+			Source: SourceConfig{
+				Type: "csv",
+				Config: map[string]any{
+					"has_header": true,
+					"delimiter":  ",",
+					"key_column": "id",
+				},
+			},
+		}
+
+		_, err := customFactory.createSource(ctx, set, cfg)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid config for source \"csv\"")
+	})
+
+	t.Run("empty source type falls back to noop", func(t *testing.T) {
+		cfg := &Config{
+			Source: SourceConfig{
+				Type: "",
+			},
+		}
+
+		source, err := f.createSource(ctx, set, cfg)
+		require.NoError(t, err)
+		assert.Equal(t, "noop", source.Type())
+		require.NoError(t, source.Shutdown(ctx))
+	})
+}
+
+// namedSourceFactory returns a source factory of the given type that records
+// whether CreateSource was called, so tests can tell which factory won.
+func namedSourceFactory(typ string, created *atomic.Bool) lookupsource.SourceFactory {
+	return lookupsource.NewSourceFactory(
+		typ,
+		func() lookupsource.SourceConfig { return &mockSourceConfig{} },
+		func(_ context.Context, _ lookupsource.CreateSettings, _ lookupsource.SourceConfig) (lookupsource.Source, error) {
+			created.Store(true)
+			return lookupsource.NewSource(
+				func(_ context.Context, _ string) (any, bool, error) { return nil, false, nil },
+				func() string { return typ },
+				nil,
+				nil,
+			), nil
+		},
+	)
+}
+
+// sourceAvailable reports whether the factory knows the given source type.
+func sourceAvailable(t *testing.T, factory processor.Factory, sourceType string) bool {
+	t.Helper()
+	cfg := factory.CreateDefaultConfig().(*Config)
+	cfg.Source.Type = sourceType
+	cfg.Lookups = []LookupConfig{testLookupConfig(`log.attributes["test.key"]`)}
+	_, err := factory.CreateLogs(t.Context(), processortest.NewNopSettings(metadata.Type), cfg, consumertest.NewNop())
+	return err == nil || !strings.Contains(err.Error(), "unknown source type")
+}
+
+func TestWithAdditionalSources(t *testing.T) {
+	builtins := []string{"noop", "yaml", "csv", "dns"}
+
+	tests := []struct {
+		name        string
+		options     func(a, b lookupsource.SourceFactory) []FactoryOption
+		wantBuiltin bool
+	}{
+		{
+			name: "additional only keeps built-ins",
+			options: func(a, b lookupsource.SourceFactory) []FactoryOption {
+				return []FactoryOption{WithAdditionalSources(a, b)}
+			},
+			wantBuiltin: true,
+		},
+		{
+			name: "repeated additional calls accumulate",
+			options: func(a, b lookupsource.SourceFactory) []FactoryOption {
+				return []FactoryOption{WithAdditionalSources(a), WithAdditionalSources(b)}
+			},
+			wantBuiltin: true,
+		},
+		{
+			name: "sources then additional",
+			options: func(a, b lookupsource.SourceFactory) []FactoryOption {
+				return []FactoryOption{WithSources(a), WithAdditionalSources(b)}
+			},
+			wantBuiltin: false,
+		},
+		{
+			name: "additional then sources",
+			options: func(a, b lookupsource.SourceFactory) []FactoryOption {
+				return []FactoryOption{WithAdditionalSources(a), WithSources(b)}
+			},
+			wantBuiltin: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var aCreated, bCreated atomic.Bool
+			a := namedSourceFactory("custom_a", &aCreated)
+			b := namedSourceFactory("custom_b", &bCreated)
+			factory := NewFactoryWithOptions(tt.options(a, b)...)
+
+			assert.True(t, sourceAvailable(t, factory, "custom_a"))
+			assert.True(t, sourceAvailable(t, factory, "custom_b"))
+			assert.True(t, aCreated.Load())
+			assert.True(t, bCreated.Load())
+			for _, builtin := range builtins {
+				assert.Equal(t, tt.wantBuiltin, sourceAvailable(t, factory, builtin), "built-in %q", builtin)
+			}
+		})
+	}
+}
+
+func TestWithAdditionalSourcesOverridesBuiltin(t *testing.T) {
+	var created atomic.Bool
+	factory := NewFactoryWithOptions(WithAdditionalSources(namedSourceFactory("noop", &created)))
+
+	require.True(t, sourceAvailable(t, factory, "noop"))
+	assert.True(t, created.Load(), "custom noop factory should replace the built-in")
+	assert.True(t, sourceAvailable(t, factory, "csv"), "other built-ins should remain")
+}
+
+func TestSourceOptionsLaterRegistrationWins(t *testing.T) {
+	tests := []struct {
+		name    string
+		options func(first, second lookupsource.SourceFactory) []FactoryOption
+	}{
+		{
+			name: "additional then sources",
+			options: func(first, second lookupsource.SourceFactory) []FactoryOption {
+				return []FactoryOption{WithAdditionalSources(first), WithSources(second)}
+			},
+		},
+		{
+			name: "sources then additional",
+			options: func(first, second lookupsource.SourceFactory) []FactoryOption {
+				return []FactoryOption{WithSources(first), WithAdditionalSources(second)}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var first, second atomic.Bool
+			factory := NewFactoryWithOptions(tt.options(
+				namedSourceFactory("custom", &first),
+				namedSourceFactory("custom", &second),
+			)...)
+
+			require.True(t, sourceAvailable(t, factory, "custom"))
+			assert.False(t, first.Load())
+			assert.True(t, second.Load())
+		})
+	}
 }

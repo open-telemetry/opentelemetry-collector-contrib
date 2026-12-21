@@ -9,6 +9,7 @@ SELECT
   temp_blks_written,
   query,
   queryid::TEXT,
+  userid::TEXT,
   COALESCE(rolname, '') AS rolname,
   rows::TEXT,
   total_exec_time,
@@ -23,6 +24,10 @@ WHERE
   AND query NOT LIKE '/* otel-collector-ignore */%'
   {{- if .excludedDatabases }}
   AND datname NOT IN ({{ .excludedDatabases }})
+  {{- end }}
+  {{- if .excludedUsers }}
+  {{/* COALESCE: rolname is NULL when the role was dropped, and a bare NOT IN would drop those rows */}}
+  AND COALESCE(rolname, '') NOT IN ({{ .excludedUsers }})
   {{- end }}
 ORDER BY calls DESC
 LIMIT {{ .limit }};

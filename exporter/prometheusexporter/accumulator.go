@@ -4,11 +4,13 @@
 package prometheusexporter // import "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusexporter"
 
 import (
-	"fmt"
+	"cmp"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/common/model"
@@ -16,6 +18,11 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.uber.org/zap"
 )
+
+// maxExponentialHistogramExemplars caps the number of exemplars retained across
+// aligned delta exponential histogram merges, matching Prometheus client_golang's
+// default NativeHistogramMaxExemplars limit.
+const maxExponentialHistogramExemplars = 10
 
 // stringBuilderPool is a pool of strings.Builder instances to reduce allocations
 var stringBuilderPool = sync.Pool{
@@ -65,6 +72,8 @@ type accumulator interface {
 	// cleanupExpired removes registered metrics whose last update exceeds the
 	// configured expiration, independently of Collect.
 	cleanupExpired()
+	// activeSeries returns the number of active time series currently retained.
+	activeSeries() int64
 }
 
 // LastValueAccumulator keeps last value for accumulated metrics
@@ -72,10 +81,35 @@ type lastValueAccumulator struct {
 	logger *zap.Logger
 
 	registeredMetrics sync.Map
+	seriesCount       atomic.Int64
 
 	// metricExpiration contains duration for which metric
 	// should be served after it was updated
 	metricExpiration time.Duration
+}
+
+func (a *lastValueAccumulator) storeSeries(key string, val *accumulatedValue) {
+	if _, loaded := a.registeredMetrics.Swap(key, val); !loaded {
+		a.seriesCount.Add(1)
+	}
+}
+
+func (a *lastValueAccumulator) deleteSeries(key any) {
+	if _, loaded := a.registeredMetrics.LoadAndDelete(key); loaded {
+		a.seriesCount.Add(-1)
+	}
+}
+
+func (a *lastValueAccumulator) deleteExpiredSeries(key, val any) bool {
+	if a.registeredMetrics.CompareAndDelete(key, val) {
+		a.seriesCount.Add(-1)
+		return true
+	}
+	return false
+}
+
+func (a *lastValueAccumulator) activeSeries() int64 {
+	return max(a.seriesCount.Load(), 0)
 }
 
 // NewAccumulator returns LastValueAccumulator
@@ -105,7 +139,9 @@ func (a *lastValueAccumulator) Accumulate(rm pmetric.ResourceMetrics) (n int) {
 }
 
 func (a *lastValueAccumulator) addMetric(metric pmetric.Metric, scopeName, scopeVersion, scopeSchemaURL string, scopeAttributes, resourceAttrs pcommon.Map, now time.Time) int {
-	a.logger.Debug(fmt.Sprintf("accumulating metric: %s", metric.Name()))
+	if ce := a.logger.Check(zap.DebugLevel, "accumulating metric"); ce != nil {
+		ce.Write(zap.String("metric_name", metric.Name()))
+	}
 
 	switch metric.Type() {
 	case pmetric.MetricTypeGauge:
@@ -119,10 +155,12 @@ func (a *lastValueAccumulator) addMetric(metric pmetric.Metric, scopeName, scope
 	case pmetric.MetricTypeExponentialHistogram:
 		return a.accumulateExponentialHistogram(metric, scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, resourceAttrs, now)
 	default:
-		a.logger.With(
-			zap.String("data_type", metric.Type().String()),
-			zap.String("metric_name", metric.Name()),
-		).Error("failed to translate metric")
+		if ce := a.logger.Check(zap.DebugLevel, "failed to translate metric"); ce != nil {
+			ce.Write(
+				zap.String("data_type", metric.Type().String()),
+				zap.String("metric_name", metric.Name()),
+			)
+		}
 	}
 
 	return 0
@@ -135,8 +173,8 @@ func (a *lastValueAccumulator) accumulateSummary(metric pmetric.Metric, scopeNam
 
 		signature := timeseriesSignature(scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, metric, ip.Attributes(), resourceAttrs)
 		if ip.Flags().NoRecordedValue() {
-			a.registeredMetrics.Delete(signature)
-			return 0
+			a.deleteSeries(signature)
+			continue
 		}
 
 		v, ok := a.registeredMetrics.Load(signature)
@@ -150,7 +188,7 @@ func (a *lastValueAccumulator) accumulateSummary(metric pmetric.Metric, scopeNam
 
 		m := copyMetricMetadata(metric)
 		ip.CopyTo(m.SetEmptySummary().DataPoints().AppendEmpty())
-		a.registeredMetrics.Store(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
 		n++
 	}
 
@@ -164,15 +202,15 @@ func (a *lastValueAccumulator) accumulateGauge(metric pmetric.Metric, scopeName,
 
 		signature := timeseriesSignature(scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, metric, ip.Attributes(), resourceAttrs)
 		if ip.Flags().NoRecordedValue() {
-			a.registeredMetrics.Delete(signature)
-			return 0
+			a.deleteSeries(signature)
+			continue
 		}
 
 		v, ok := a.registeredMetrics.Load(signature)
 		if !ok {
 			m := copyMetricMetadata(metric)
 			ip.CopyTo(m.SetEmptyGauge().DataPoints().AppendEmpty())
-			a.registeredMetrics.Store(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
 			n++
 			continue
 		}
@@ -185,7 +223,7 @@ func (a *lastValueAccumulator) accumulateGauge(metric pmetric.Metric, scopeName,
 
 		m := copyMetricMetadata(metric)
 		ip.CopyTo(m.SetEmptyGauge().DataPoints().AppendEmpty())
-		a.registeredMetrics.Store(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
 		n++
 	}
 	return n
@@ -196,6 +234,12 @@ func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, s
 
 	// Drop metrics with unspecified aggregations
 	if doubleSum.AggregationTemporality() == pmetric.AggregationTemporalityUnspecified {
+		if ce := a.logger.Check(zap.DebugLevel, "dropping sum metric with unspecified aggregation temporality"); ce != nil {
+			ce.Write(
+				zap.String("metric_name", metric.Name()),
+				zap.Int("data_points_dropped", doubleSum.DataPoints().Len()),
+			)
+		}
 		return n
 	}
 
@@ -214,8 +258,8 @@ func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, s
 
 		signature := timeseriesSignature(scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, metric, ip.Attributes(), resourceAttrs)
 		if ip.Flags().NoRecordedValue() {
-			a.registeredMetrics.Delete(signature)
-			return 0
+			a.deleteSeries(signature)
+			continue
 		}
 
 		v, ok := a.registeredMetrics.Load(signature)
@@ -224,7 +268,7 @@ func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, s
 			m.SetEmptySum().SetIsMonotonic(metric.Sum().IsMonotonic())
 			m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
 			ip.CopyTo(m.Sum().DataPoints().AppendEmpty())
-			a.registeredMetrics.Store(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
 			n++
 			continue
 		}
@@ -250,7 +294,7 @@ func (a *lastValueAccumulator) accumulateSum(metric pmetric.Metric, scopeName, s
 		m.SetEmptySum().SetIsMonotonic(metric.Sum().IsMonotonic())
 		m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
 		ip.CopyTo(m.Sum().DataPoints().AppendEmpty())
-		a.registeredMetrics.Store(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
 		n++
 	}
 	return n
@@ -266,8 +310,8 @@ func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeN
 
 		signature := timeseriesSignature(scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, metric, ip.Attributes(), resourceAttrs) // uniquely identify this time series you are accumulating for
 		if ip.Flags().NoRecordedValue() {
-			a.registeredMetrics.Delete(signature)
-			return 0
+			a.deleteSeries(signature)
+			continue
 		}
 
 		v, ok := a.registeredMetrics.Load(signature) // a accumulates metric values for all times series. Get value for particular time series
@@ -276,7 +320,7 @@ func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeN
 			m := copyMetricMetadata(metric)
 			ip.CopyTo(m.SetEmptyHistogram().DataPoints().AppendEmpty())
 			m.Histogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
-			a.registeredMetrics.Store(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
 			n++
 			continue
 		}
@@ -290,16 +334,19 @@ func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeN
 			pp := mv.value.Histogram().DataPoints().At(0) // previous aggregated value for time range
 			if ip.StartTimestamp().AsTime() != pp.Timestamp().AsTime() {
 				// treat misalignment as restart and reset, or violation of single-writer principle and drop
-				a.logger.With(
-					zap.String("ip_start_time", ip.StartTimestamp().String()),
-					zap.String("pp_start_time", pp.StartTimestamp().String()),
-					zap.String("pp_timestamp", pp.Timestamp().String()),
-					zap.String("ip_timestamp", ip.Timestamp().String()),
-				).Warn("Misaligned starting timestamps")
-				if !ip.StartTimestamp().AsTime().After(pp.Timestamp().AsTime()) {
-					a.logger.With(
+				if ce := a.logger.Check(zap.DebugLevel, "Misaligned starting timestamps"); ce != nil {
+					ce.Write(
 						zap.String("metric_name", metric.Name()),
-					).Warn("Dropped misaligned histogram datapoint")
+						zap.String("ip_start_time", ip.StartTimestamp().String()),
+						zap.String("pp_start_time", pp.StartTimestamp().String()),
+						zap.String("pp_timestamp", pp.Timestamp().String()),
+						zap.String("ip_timestamp", ip.Timestamp().String()),
+					)
+				}
+				if !ip.StartTimestamp().AsTime().After(pp.Timestamp().AsTime()) {
+					if ce := a.logger.Check(zap.DebugLevel, "Dropped misaligned histogram datapoint"); ce != nil {
+						ce.Write(zap.String("metric_name", metric.Name()))
+					}
 					continue
 				}
 				a.logger.Debug("treating it like reset")
@@ -317,9 +364,15 @@ func (a *lastValueAccumulator) accumulateHistogram(metric pmetric.Metric, scopeN
 			ip.CopyTo(m.Histogram().DataPoints().AppendEmpty())
 		default:
 			// unsupported temporality
+			if ce := a.logger.Check(zap.DebugLevel, "dropping histogram datapoint with unsupported aggregation temporality"); ce != nil {
+				ce.Write(
+					zap.String("metric_name", metric.Name()),
+					zap.String("aggregation_temporality", histogram.AggregationTemporality().String()),
+				)
+			}
 			continue
 		}
-		a.registeredMetrics.Store(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
 		n++
 	}
 	return n
@@ -334,8 +387,8 @@ func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Met
 		ip := dps.At(i)
 		signature := timeseriesSignature(scopeName, scopeVersion, scopeSchemaURL, scopeAttributes, metric, ip.Attributes(), resourceAttrs) // uniquely identify this time series you are accumulating for
 		if ip.Flags().NoRecordedValue() {
-			a.registeredMetrics.Delete(signature)
-			return 0
+			a.deleteSeries(signature)
+			continue
 		}
 
 		v, ok := a.registeredMetrics.Load(signature) // a accumulates metric values for all times series. Get value for particular time series
@@ -344,7 +397,7 @@ func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Met
 			m := copyMetricMetadata(metric)
 			ip.CopyTo(m.SetEmptyExponentialHistogram().DataPoints().AppendEmpty())
 			m.ExponentialHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
-			a.registeredMetrics.Store(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+			a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
 			n++
 			continue
 		}
@@ -358,16 +411,19 @@ func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Met
 			pp := mv.value.ExponentialHistogram().DataPoints().At(0) // previous aggregated value for time range
 			if ip.StartTimestamp().AsTime() != pp.Timestamp().AsTime() {
 				// treat misalignment as restart and reset, or violation of single-writer principle and drop
-				a.logger.With(
-					zap.String("ip_start_time", ip.StartTimestamp().String()),
-					zap.String("pp_start_time", pp.StartTimestamp().String()),
-					zap.String("pp_timestamp", pp.Timestamp().String()),
-					zap.String("ip_timestamp", ip.Timestamp().String()),
-				).Warn("Misaligned starting timestamps")
-				if !ip.StartTimestamp().AsTime().After(pp.Timestamp().AsTime()) {
-					a.logger.With(
+				if ce := a.logger.Check(zap.DebugLevel, "Misaligned starting timestamps"); ce != nil {
+					ce.Write(
 						zap.String("metric_name", metric.Name()),
-					).Warn("Dropped misaligned histogram datapoint")
+						zap.String("ip_start_time", ip.StartTimestamp().String()),
+						zap.String("pp_start_time", pp.StartTimestamp().String()),
+						zap.String("pp_timestamp", pp.Timestamp().String()),
+						zap.String("ip_timestamp", ip.Timestamp().String()),
+					)
+				}
+				if !ip.StartTimestamp().AsTime().After(pp.Timestamp().AsTime()) {
+					if ce := a.logger.Check(zap.DebugLevel, "Dropped misaligned histogram datapoint"); ce != nil {
+						ce.Write(zap.String("metric_name", metric.Name()))
+					}
 					continue
 				}
 				a.logger.Debug("Treating it like reset")
@@ -385,11 +441,17 @@ func (a *lastValueAccumulator) accumulateExponentialHistogram(metric pmetric.Met
 			ip.CopyTo(m.ExponentialHistogram().DataPoints().AppendEmpty())
 		default:
 			// unsupported temporality
+			if ce := a.logger.Check(zap.DebugLevel, "dropping exponential histogram datapoint with unsupported aggregation temporality"); ce != nil {
+				ce.Write(
+					zap.String("metric_name", metric.Name()),
+					zap.String("aggregation_temporality", expHistogram.AggregationTemporality().String()),
+				)
+			}
 			continue
 		}
 
 		// Store the updated metric and advance count
-		a.registeredMetrics.Store(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
+		a.storeSeries(signature, &accumulatedValue{value: m, resourceAttrs: resourceAttrs, scopeName: scopeName, scopeVersion: scopeVersion, scopeSchemaURL: scopeSchemaURL, scopeAttributes: scopeAttributes, updated: now})
 		n++
 	}
 
@@ -411,8 +473,11 @@ func (a *lastValueAccumulator) Collect() ([]pmetric.Metric, []pcommon.Map, []str
 	a.registeredMetrics.Range(func(key, value any) bool {
 		v := value.(*accumulatedValue)
 		if expirationTime.After(v.updated) {
-			a.logger.Debug(fmt.Sprintf("metric expired: %s", v.value.Name()))
-			a.registeredMetrics.Delete(key)
+			if a.deleteExpiredSeries(key, value) {
+				if ce := a.logger.Check(zap.DebugLevel, "metric expired"); ce != nil {
+					ce.Write(zap.String("metric_name", v.value.Name()))
+				}
+			}
 			return true
 		}
 
@@ -437,8 +502,11 @@ func (a *lastValueAccumulator) cleanupExpired() {
 	a.registeredMetrics.Range(func(key, value any) bool {
 		v := value.(*accumulatedValue)
 		if expirationTime.After(v.updated) {
-			a.logger.Debug(fmt.Sprintf("metric expired: %s", v.value.Name()))
-			a.registeredMetrics.Delete(key)
+			if a.deleteExpiredSeries(key, value) {
+				if ce := a.logger.Check(zap.DebugLevel, "metric expired"); ce != nil {
+					ce.Write(zap.String("metric_name", v.value.Name()))
+				}
+			}
 		}
 		return true
 	})
@@ -551,14 +619,77 @@ func accumulateHistogramValues(prev, current, dest pmetric.HistogramDataPoint) {
 			counts[i] = newer.BucketCounts().At(i) + older.BucketCounts().At(i)
 		}
 		dest.BucketCounts().FromRaw(counts)
+		mergeHistogramExemplars(newer.ExplicitBounds().AsRaw(), older.Exemplars(), newer.Exemplars(), dest.Exemplars())
 	} else {
 		// use new value if bucket bounds do not match
 		dest.SetCount(newer.Count())
 		dest.SetSum(newer.Sum())
 		dest.BucketCounts().FromRaw(newer.BucketCounts().AsRaw())
+		newer.Exemplars().CopyTo(dest.Exemplars())
 	}
 
 	dest.ExplicitBounds().FromRaw(newer.ExplicitBounds().AsRaw())
+}
+
+func exemplarValue(e pmetric.Exemplar) float64 {
+	switch e.ValueType() {
+	case pmetric.ExemplarValueTypeDouble:
+		return e.DoubleValue()
+	case pmetric.ExemplarValueTypeInt:
+		return float64(e.IntValue())
+	default:
+		return 0
+	}
+}
+
+func mergeHistogramExemplars(bounds []float64, older, newer, dest pmetric.ExemplarSlice) {
+	if dest.Len() > 0 {
+		dest.RemoveIf(func(pmetric.Exemplar) bool { return true })
+	}
+	if older.Len() == 0 && newer.Len() == 0 {
+		return
+	}
+
+	sortedBounds := bounds
+	if !slices.IsSorted(sortedBounds) {
+		sortedBounds = slices.Clone(bounds)
+		slices.Sort(sortedBounds)
+	}
+
+	type exemplarSlot struct {
+		ex  pmetric.Exemplar
+		set bool
+	}
+
+	slots := make([]exemplarSlot, len(sortedBounds)+1)
+	selected := 0
+	insert := func(exemplars pmetric.ExemplarSlice) {
+		for _, ex := range exemplars.All() {
+			val := exemplarValue(ex)
+			if math.IsNaN(val) {
+				continue
+			}
+			idx := sort.Search(len(sortedBounds), func(j int) bool {
+				return sortedBounds[j] >= val
+			})
+			if !slots[idx].set {
+				slots[idx] = exemplarSlot{ex: ex, set: true}
+				selected++
+			} else if ex.Timestamp() >= slots[idx].ex.Timestamp() {
+				slots[idx].ex = ex
+			}
+		}
+	}
+
+	insert(older)
+	insert(newer)
+
+	dest.EnsureCapacity(selected)
+	for _, slot := range slots {
+		if slot.set {
+			slot.ex.CopyTo(dest.AppendEmpty())
+		}
+	}
 }
 
 // calculateBucketUpperBound calculates the upper bound for an exponential histogram bucket
@@ -600,15 +731,15 @@ func filterBucketsForZeroThreshold(offset int32, counts []uint64, scale int32, z
 }
 
 func accumulateExponentialHistogramValues(prev, current, dest pmetric.ExponentialHistogramDataPoint) {
+	older := prev
+	newer := current
 	if current.Timestamp().AsTime().Before(prev.Timestamp().AsTime()) {
-		dest.SetStartTimestamp(current.StartTimestamp())
-		prev.Attributes().CopyTo(dest.Attributes())
-		dest.SetTimestamp(prev.Timestamp())
-	} else {
-		dest.SetStartTimestamp(prev.StartTimestamp())
-		current.Attributes().CopyTo(dest.Attributes())
-		dest.SetTimestamp(current.Timestamp())
+		older = current
+		newer = prev
 	}
+	dest.SetStartTimestamp(older.StartTimestamp())
+	newer.Attributes().CopyTo(dest.Attributes())
+	dest.SetTimestamp(newer.Timestamp())
 
 	targetScale := min(current.Scale(), prev.Scale())
 	dest.SetScale(targetScale)
@@ -674,6 +805,55 @@ func accumulateExponentialHistogramValues(prev, current, dest pmetric.Exponentia
 	case current.HasMax():
 		dest.SetMax(current.Max())
 	}
+
+	mergeExponentialHistogramExemplars(older.Exemplars(), newer.Exemplars(), dest.Exemplars())
+}
+
+func mergeExponentialHistogramExemplars(older, newer, dest pmetric.ExemplarSlice) {
+	if dest.Len() > 0 {
+		dest.RemoveIf(func(pmetric.Exemplar) bool { return true })
+	}
+
+	total := older.Len() + newer.Len()
+	if total == 0 {
+		return
+	}
+
+	if total <= maxExponentialHistogramExemplars {
+		if older.Len() == 0 {
+			newer.CopyTo(dest)
+			return
+		}
+		if newer.Len() == 0 {
+			older.CopyTo(dest)
+			return
+		}
+		dest.EnsureCapacity(total)
+		for _, ex := range older.All() {
+			ex.CopyTo(dest.AppendEmpty())
+		}
+		for _, ex := range newer.All() {
+			ex.CopyTo(dest.AppendEmpty())
+		}
+		return
+	}
+
+	combined := make([]pmetric.Exemplar, 0, total)
+	for _, ex := range older.All() {
+		combined = append(combined, ex)
+	}
+	for _, ex := range newer.All() {
+		combined = append(combined, ex)
+	}
+
+	slices.SortStableFunc(combined, func(a, b pmetric.Exemplar) int {
+		return cmp.Compare(a.Timestamp(), b.Timestamp())
+	})
+
+	dest.EnsureCapacity(maxExponentialHistogramExemplars)
+	for _, ex := range combined[total-maxExponentialHistogramExemplars:] {
+		ex.CopyTo(dest.AppendEmpty())
+	}
 }
 
 func downscaleBucketSide(offset int32, counts []uint64, fromScale, targetScale int32) (int32, []uint64) {
@@ -688,16 +868,13 @@ func downscaleBucketSide(offset int32, counts []uint64, fromScale, targetScale i
 	newOffset := floorDivInt32(first, factor)
 	newLast := floorDivInt32(last, factor)
 	newLen := int(newLast - newOffset + 1)
+	out := make([]uint64, newLen)
 	for i := range counts {
 		k := offset + int32(i)
 		nk := floorDivInt32(k, factor)
-		if k%factor == 0 {
-			counts[nk-newOffset] = counts[i]
-		} else {
-			counts[nk-newOffset] += counts[i]
-		}
+		out[nk-newOffset] += counts[i]
 	}
-	return newOffset, counts[:newLen]
+	return newOffset, out
 }
 
 func mergeBuckets(offsetA int32, countsA []uint64, offsetB int32, countsB []uint64) (int32, []uint64) {

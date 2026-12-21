@@ -4,13 +4,23 @@
 package prometheusreceiver
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"testing"
+	"time"
 
+	"github.com/prometheus/common/promslog"
+	promcfg "github.com/prometheus/prometheus/config"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/model/relabel"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/collector/receiver/receivertest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
@@ -627,8 +637,6 @@ func verifyHonorLabelsTrue(t *testing.T, td *testData, rms []pmetric.ResourceMet
 	td.attributes.CopyTo(expectedResourceAttributes)
 	expectedResourceAttributes.PutStr("service.name", "honor_labels_test")
 	expectedResourceAttributes.PutStr("service.instance.id", "hostname:8080")
-	expectedResourceAttributes.PutStr("server.port", "8080")
-	expectedResourceAttributes.PutStr("server.address", "hostname")
 
 	expectedScrapeConfigAttributes := td.attributes
 
@@ -746,8 +754,6 @@ func verifyRelabelJobInstance(t *testing.T, td *testData, rms []pmetric.Resource
 	wantAttributes := td.attributes
 	wantAttributes.PutStr("service.name", "not-target1")
 	wantAttributes.PutStr("service.instance.id", "relabeled-instance")
-	wantAttributes.PutStr("server.port", "")
-	wantAttributes.PutStr("server.address", "relabeled-instance")
 
 	metrics1 := rms[0].ScopeMetrics().At(0).Metrics()
 	ts1 := metrics1.At(0).Gauge().DataPoints().At(0).Timestamp()
@@ -828,16 +834,6 @@ func verifyTargetInfoResourceAttributes(t *testing.T, td *testData, rms []pmetri
 	})
 }
 
-const targetInstrumentationScopes = `
-# HELP jvm_memory_bytes_used Used bytes of a given JVM memory area.
-# TYPE jvm_memory_bytes_used gauge
-jvm_memory_bytes_used{area="heap", otel_scope_name="fake.scope.name", otel_scope_version="v0.1.0", otel_scope_schema_url="https://opentelemetry.io/schemas/1.21.0"} 100
-jvm_memory_bytes_used{area="heap", otel_scope_name="scope.with.attributes", otel_scope_version="v1.5.0"} 100
-jvm_memory_bytes_used{area="heap"} 100
-# TYPE otel_scope_info gauge
-otel_scope_info{animal="bear", otel_scope_name="scope.with.attributes", otel_scope_version="v1.5.0"} 1
-`
-
 const targetScopeAttributesFromMetricLabels = `
 # HELP jvm_memory_bytes_used Used bytes of a given JVM memory area.
 # TYPE jvm_memory_bytes_used gauge
@@ -855,56 +851,6 @@ jvm_memory_bytes_used{area="oldstyle", otel_scope_name="scope.with.info", otel_s
 otel_scope_info{animal="rabbit", otel_scope_name="scope.with.info", otel_scope_version="v2.0.0"} 1
 `
 
-func TestScopeInfoScopeAttributes(t *testing.T) {
-	defer testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusreceiverIgnoreScopeInfoMetricFeatureGate, false)()
-
-	targets := []*testData{
-		{
-			name: "target1",
-			pages: []mockPrometheusResponse{
-				{code: 200, data: targetInstrumentationScopes},
-			},
-			validateFunc: verifyMultipleScopes,
-		},
-	}
-
-	testComponent(t, targets, nil)
-}
-
-func verifyMultipleScopes(t *testing.T, td *testData, rms []pmetric.ResourceMetrics) {
-	verifyNumValidScrapeResults(t, td, rms)
-	require.NotEmpty(t, rms, "At least one resource metric should be present")
-
-	sms := rms[0].ScopeMetrics()
-	require.Equal(t, 3, sms.Len(), "Three scope metrics should be present")
-	sms.Sort(func(a, b pmetric.ScopeMetrics) bool {
-		return a.Scope().Name() < b.Scope().Name()
-	})
-
-	require.Equal(t, "fake.scope.name", sms.At(0).Scope().Name())
-	require.Equal(t, "v0.1.0", sms.At(0).Scope().Version())
-	require.Equal(t, "https://opentelemetry.io/schemas/1.21.0", sms.At(0).SchemaUrl())
-	require.Equal(t, 0, sms.At(0).Scope().Attributes().Len())
-	require.Equal(t, "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver", sms.At(1).Scope().Name())
-	require.Empty(t, sms.At(1).SchemaUrl())
-	require.Equal(t, 0, sms.At(1).Scope().Attributes().Len())
-	require.Equal(t, "scope.with.attributes", sms.At(2).Scope().Name())
-	require.Equal(t, "v1.5.0", sms.At(2).Scope().Version())
-	require.Empty(t, sms.At(2).SchemaUrl())
-	require.Equal(t, 1, sms.At(2).Scope().Attributes().Len())
-	scopeAttrVal, found := sms.At(2).Scope().Attributes().Get("animal")
-	require.True(t, found)
-	require.Equal(t, "bear", scopeAttrVal.Str())
-
-	// Check that otel_scope_name, otel_scope_version, and otel_scope_schema_url are dropped from metric data point attributes
-	require.Equal(t, 1, sms.At(0).Metrics().Len())
-	metric := sms.At(0).Metrics().At(0)
-	dp := metric.Gauge().DataPoints().At(0)
-	require.Equal(t, 1, dp.Attributes().Len(), "Should only have 'area' attribute")
-	_, found = dp.Attributes().Get("area")
-	require.True(t, found, "Should only have 'area' attribute")
-}
-
 func TestScopeAttributeLabels(t *testing.T) {
 	targets := []*testData{
 		{
@@ -919,41 +865,18 @@ func TestScopeAttributeLabels(t *testing.T) {
 	testComponent(t, targets, nil)
 }
 
-func TestIgnoreScopeInfoMetricFeatureGate(t *testing.T) {
-	testCases := []struct {
-		name         string
-		gateEnabled  bool
-		validateFunc func(*testing.T, *testData, []pmetric.ResourceMetrics)
-	}{
+func TestScopeInfoMetricIgnored(t *testing.T) {
+	targets := []*testData{
 		{
-			name:         "enabled",
-			gateEnabled:  true,
-			validateFunc: verifyIgnoreScopeInfoMetricEnabled,
-		},
-		{
-			name:         "disabled",
-			gateEnabled:  false,
-			validateFunc: verifyIgnoreScopeInfoMetricDisabled,
+			name: "target1",
+			pages: []mockPrometheusResponse{
+				{code: 200, data: targetScopeInfoAndMetricLabels},
+			},
+			validateFunc: verifyScopeInfoMetricIgnored,
 		},
 	}
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			defer testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusreceiverIgnoreScopeInfoMetricFeatureGate, tc.gateEnabled)()
-
-			targets := []*testData{
-				{
-					name: "target1",
-					pages: []mockPrometheusResponse{
-						{code: 200, data: targetScopeInfoAndMetricLabels},
-					},
-					validateFunc: tc.validateFunc,
-				},
-			}
-
-			testComponent(t, targets, nil)
-		})
-	}
+	testComponent(t, targets, nil)
 }
 
 func verifyScopeAttributeLabels(t *testing.T, td *testData, rms []pmetric.ResourceMetrics) {
@@ -993,7 +916,7 @@ func verifyScopeAttributeLabels(t *testing.T, td *testData, rms []pmetric.Resour
 	require.Contains(t, animals, "fox")
 }
 
-func verifyIgnoreScopeInfoMetricEnabled(t *testing.T, td *testData, rms []pmetric.ResourceMetrics) {
+func verifyScopeInfoMetricIgnored(t *testing.T, td *testData, rms []pmetric.ResourceMetrics) {
 	verifyNumValidScrapeResults(t, td, rms)
 	require.NotEmpty(t, rms, "At least one resource metric should be present")
 
@@ -1052,7 +975,7 @@ func verifyIgnoreScopeInfoMetricEnabled(t *testing.T, td *testData, rms []pmetri
 	_, found = dp.Attributes().Get("area")
 	require.True(t, found)
 
-	// otel_scope_info becomes a regular metric when the feature gate is enabled
+	// otel_scope_info is not used for scope attribute extraction and passes through as a regular metric
 	scopeInfoMetric, found := scopeMetricsByName["otel_scope_info"]
 	require.True(t, found)
 	dp = scopeInfoMetric.Gauge().DataPoints().At(0)
@@ -1062,56 +985,221 @@ func verifyIgnoreScopeInfoMetricEnabled(t *testing.T, td *testData, rms []pmetri
 	require.Equal(t, "rabbit", animal.Str())
 }
 
-func verifyIgnoreScopeInfoMetricDisabled(t *testing.T, td *testData, rms []pmetric.ResourceMetrics) {
-	verifyNumValidScrapeResults(t, td, rms)
-	require.NotEmpty(t, rms, "At least one resource metric should be present")
+func TestUseTargetURLForServerAddressWithRelabeling(t *testing.T) {
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(targetRelabelJobInstance))
+	}))
+	t.Cleanup(tlsSrv.Close)
 
-	sms := rms[0].ScopeMetrics()
-	metricLabelScopes := make([]pmetric.ScopeMetrics, 0, sms.Len())
-	var scopeInfoScope pmetric.ScopeMetrics
-	for i := 0; i < sms.Len(); i++ {
-		sm := sms.At(i)
-		switch sm.Scope().Name() {
-		case "scope.with.metric.labels":
-			metricLabelScopes = append(metricLabelScopes, sm)
-		case "scope.with.info":
-			scopeInfoScope = sm
-		}
+	tlsURL, err := url.Parse(tlsSrv.URL)
+	require.NoError(t, err)
+
+	yamlCfg := fmt.Sprintf(`
+scrape_configs:
+  - job_name: target1
+    scrape_interval: 100ms
+    scheme: http
+    tls_config:
+      insecure_skip_verify: true
+    static_configs:
+      - targets: [%q]
+    relabel_configs:
+      - action: replace
+        regex: (.*)
+        target_label: instance
+        replacement: logical-instance-1
+      - action: replace
+        regex: (.*)
+        target_label: __scheme__
+        replacement: https
+`, tlsURL.Host)
+
+	tests := []struct {
+		name           string
+		enabled        bool
+		wantAttributes map[string]any
+	}{
+		{
+			name:    "feature gate enabled (default)",
+			enabled: true,
+			wantAttributes: map[string]any{
+				"service.name":        "target1",
+				"service.instance.id": "logical-instance-1",
+				"server.port":         tlsURL.Port(),
+				"url.scheme":          "https",
+			},
+		},
+		{
+			name:    "feature gate disabled",
+			enabled: false,
+			wantAttributes: map[string]any{
+				"service.name":        "target1",
+				"service.instance.id": "logical-instance-1",
+				"server.address":      "logical-instance-1",
+				"server.port":         "",
+				"url.scheme":          "http",
+			},
+		},
 	}
 
-	require.Len(t, metricLabelScopes, 2, "Two scope metrics should be present for scope.with.metric.labels")
-	animals := map[string]pmetric.ScopeMetrics{}
-	for _, sm := range metricLabelScopes {
-		require.Equal(t, "scope.with.metric.labels", sm.Scope().Name())
-		require.Equal(t, "v1.5.0", sm.Scope().Version())
-		require.Equal(t, "https://opentelemetry.io/schemas/1.21.0", sm.SchemaUrl())
-		require.Equal(t, 1, sm.Scope().Attributes().Len())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prev := metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.IsEnabled()
+			require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), tt.enabled))
+			t.Cleanup(func() {
+				require.NoError(t, featuregate.GlobalRegistry().Set(metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate.ID(), prev))
+			})
 
-		animalValue, found := sm.Scope().Attributes().Get("animal")
-		require.True(t, found)
-		animals[animalValue.Str()] = sm
+			pCfg, err := promcfg.Load(yamlCfg, promslog.NewNopLogger())
+			require.NoError(t, err)
 
-		require.Equal(t, 1, sm.Metrics().Len())
-		dp := sm.Metrics().At(0).Gauge().DataPoints().At(0)
-		require.Equal(t, 1, dp.Attributes().Len())
-		_, found = dp.Attributes().Get("area")
-		require.True(t, found)
-		_, found = dp.Attributes().Get("otel_scope_animal")
-		require.False(t, found)
+			cms := newSignalingSink(1)
+			set := receivertest.NewNopSettings(metadata.Type)
+			_ = newTestReceiverSettingsConsumer(t, &Config{
+				PrometheusConfig: (*PromConfig)(pCfg),
+				skipOffsetting:   true,
+			}, set, cms)
+
+			cms.Wait(t, 10*time.Second)
+
+			var validRM pmetric.ResourceMetrics
+			require.Eventually(t, func() bool {
+				for _, md := range cms.AllMetrics() {
+					rms := md.ResourceMetrics()
+					for i := 0; i < rms.Len(); i++ {
+						if isValidScrape(rms.At(i)) {
+							validRM = rms.At(i)
+							return true
+						}
+					}
+				}
+				return false
+			}, 10*time.Second, 20*time.Millisecond)
+
+			attrs := validRM.Resource().Attributes()
+			require.Equal(t, tt.wantAttributes, attrs.AsRaw())
+		})
+	}
+}
+
+func TestEmitServerPortAsInt(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(targetRelabelJobInstance))
+	}))
+	t.Cleanup(srv.Close)
+
+	srvURL, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	wantPort, err := strconv.ParseInt(srvURL.Port(), 10, 64)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name           string
+		useTargetURL   bool
+		relabelConfigs string
+		wantAttrs      map[string]any
+		wantPortExists bool
+		wantPort       int64
+	}{
+		{
+			name:         "legacy instance path emits numeric server.port as int",
+			useTargetURL: false,
+			wantAttrs: map[string]any{
+				"service.name":        "target1",
+				"service.instance.id": srvURL.Host,
+				"server.port":         wantPort,
+				"url.scheme":          "http",
+			},
+			wantPortExists: true,
+			wantPort:       wantPort,
+		},
+		{
+			name:         "legacy instance path omits server.port when instance has no port",
+			useTargetURL: false,
+			relabelConfigs: `
+    relabel_configs:
+      - action: replace
+        regex: (.*)
+        target_label: instance
+        replacement: logical-instance-1`,
+			wantAttrs: map[string]any{
+				"service.name":        "target1",
+				"service.instance.id": "logical-instance-1",
+				"server.address":      "logical-instance-1",
+				"url.scheme":          "http",
+			},
+			wantPortExists: false,
+		},
+		{
+			name:         "target URL path emits scraped server.port as int even when instance is relabeled",
+			useTargetURL: true,
+			relabelConfigs: `
+    relabel_configs:
+      - action: replace
+        regex: (.*)
+        target_label: instance
+        replacement: logical-instance-1`,
+			wantAttrs: map[string]any{
+				"service.name":        "target1",
+				"service.instance.id": "logical-instance-1",
+				"server.port":         wantPort,
+				"url.scheme":          "http",
+			},
+			wantPortExists: true,
+			wantPort:       wantPort,
+		},
 	}
 
-	require.Contains(t, animals, "bear")
-	require.Contains(t, animals, "fox")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusEmitServerPortAsIntFeatureGate, true))
+			t.Cleanup(testutil.SetFeatureGateForTest(t, metadata.ReceiverPrometheusUseTargetURLForServerAddressFeatureGate, tt.useTargetURL))
 
-	require.Equal(t, "scope.with.info", scopeInfoScope.Scope().Name())
-	require.Equal(t, "v2.0.0", scopeInfoScope.Scope().Version())
-	require.Equal(t, 1, scopeInfoScope.Scope().Attributes().Len())
-	scopeAnimal, found := scopeInfoScope.Scope().Attributes().Get("animal")
-	require.True(t, found)
-	require.Equal(t, "rabbit", scopeAnimal.Str())
-	require.Equal(t, 1, scopeInfoScope.Metrics().Len())
-	dp := scopeInfoScope.Metrics().At(0).Gauge().DataPoints().At(0)
-	require.Equal(t, 1, dp.Attributes().Len())
-	_, found = dp.Attributes().Get("area")
-	require.True(t, found)
+			yamlCfg := fmt.Sprintf(`
+scrape_configs:
+  - job_name: target1
+    scrape_interval: 100ms
+    static_configs:
+      - targets: [%q]%s
+`, srvURL.Host, tt.relabelConfigs)
+
+			pCfg, err := promcfg.Load(yamlCfg, promslog.NewNopLogger())
+			require.NoError(t, err)
+
+			cms := newSignalingSink(1)
+			set := receivertest.NewNopSettings(metadata.Type)
+			_ = newTestReceiverSettingsConsumer(t, &Config{
+				PrometheusConfig: (*PromConfig)(pCfg),
+				skipOffsetting:   true,
+			}, set, cms)
+
+			cms.Wait(t, 10*time.Second)
+
+			var validRM pmetric.ResourceMetrics
+			require.Eventually(t, func() bool {
+				for _, md := range cms.AllMetrics() {
+					rms := md.ResourceMetrics()
+					for i := 0; i < rms.Len(); i++ {
+						if isValidScrape(rms.At(i)) {
+							validRM = rms.At(i)
+							return true
+						}
+					}
+				}
+				return false
+			}, 10*time.Second, 20*time.Millisecond)
+
+			attrs := validRM.Resource().Attributes()
+			require.Equal(t, tt.wantAttrs, attrs.AsRaw())
+
+			portVal, ok := attrs.Get("server.port")
+			require.Equal(t, tt.wantPortExists, ok)
+			if tt.wantPortExists {
+				require.Equal(t, pcommon.ValueTypeInt, portVal.Type())
+				require.Equal(t, tt.wantPort, portVal.Int())
+			}
+		})
+	}
 }

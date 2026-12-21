@@ -13,6 +13,24 @@ import (
 	"go.uber.org/zap/zaptest"
 )
 
+func TestObfuscationRejectsInvalidPoolEntry(t *testing.T) {
+	obfuscator := &Obfuscator{hasObfuscators: true, processAttributesEnabled: true}
+	obfuscator.obfuscatorsPool.New = func() any { return "unexpected entry" }
+
+	const query = "SELECT 1"
+	value, err := obfuscator.Obfuscate(query)
+	require.ErrorContains(t, err, "invalid database obfuscator pool entry")
+	require.Equal(t, query, value)
+
+	value, err = obfuscator.ObfuscateAttribute(query, "db.query.text", "postgresql")
+	require.ErrorContains(t, err, "invalid database obfuscator pool entry")
+	require.Equal(t, query, value)
+
+	value, err = obfuscator.ObfuscateWithSystem(query, "postgresql")
+	require.ErrorContains(t, err, "invalid database obfuscator pool entry")
+	require.Equal(t, query, value)
+}
+
 func TestSanitizeSpanNameRequiresDBSystem(t *testing.T) {
 	obfuscator := NewObfuscator(DBSanitizerConfig{
 		SQLConfig: SQLConfig{Enabled: true},
@@ -22,7 +40,7 @@ func TestSanitizeSpanNameRequiresDBSystem(t *testing.T) {
 	span.SetKind(ptrace.SpanKindClient)
 	span.SetName("SELECT 1")
 
-	_, ok, err := SanitizeSpanName(span, obfuscator)
+	_, ok, err := SanitizeSpanName(span, GetDBSystem(span.Attributes()), obfuscator)
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
@@ -38,7 +56,7 @@ func TestSanitizeSpanNameWithDBSystemName(t *testing.T) {
 	span.Attributes().PutStr("db.system.name", "mysql")
 	span.Attributes().PutStr("db.statement", "SELECT * FROM users WHERE id = 42")
 
-	result, ok, err := SanitizeSpanName(span, obfuscator)
+	result, ok, err := SanitizeSpanName(span, GetDBSystem(span.Attributes()), obfuscator)
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, "SELECT * FROM users WHERE id = ?", result)
@@ -49,7 +67,7 @@ func TestSanitizeSpanNameNilObfuscator(t *testing.T) {
 	span.SetKind(ptrace.SpanKindClient)
 	span.SetName("SELECT * FROM users")
 
-	result, ok, err := SanitizeSpanName(span, nil)
+	result, ok, err := SanitizeSpanName(span, GetDBSystem(span.Attributes()), nil)
 	require.NoError(t, err)
 	assert.False(t, ok)
 	assert.Empty(t, result)
@@ -76,7 +94,7 @@ func TestSanitizeSpanNameUnsupportedSpanKinds(t *testing.T) {
 			span.SetName("SELECT * FROM users WHERE id = 42")
 			span.Attributes().PutStr("db.system", "mysql")
 
-			result, ok, err := SanitizeSpanName(span, obfuscator)
+			result, ok, err := SanitizeSpanName(span, GetDBSystem(span.Attributes()), obfuscator)
 			require.NoError(t, err)
 			assert.False(t, ok)
 			assert.Empty(t, result)
@@ -95,7 +113,7 @@ func TestSanitizeSpanNameUnchanged(t *testing.T) {
 	span.SetName("SHOW TABLES")
 	span.Attributes().PutStr("db.system", "mysql")
 
-	result, ok, err := SanitizeSpanName(span, obfuscator)
+	result, ok, err := SanitizeSpanName(span, GetDBSystem(span.Attributes()), obfuscator)
 	require.NoError(t, err)
 	assert.False(t, ok)
 	assert.Empty(t, result)
@@ -109,7 +127,7 @@ func TestSanitizeSpanNameNoObfuscators(t *testing.T) {
 	span.SetName("SELECT * FROM users WHERE id = 42")
 	span.Attributes().PutStr("db.system", "mysql")
 
-	result, ok, err := SanitizeSpanName(span, obfuscator)
+	result, ok, err := SanitizeSpanName(span, GetDBSystem(span.Attributes()), obfuscator)
 	require.NoError(t, err)
 	assert.False(t, ok)
 	assert.Empty(t, result)
@@ -125,7 +143,7 @@ func TestSanitizeSpanNameServerKind(t *testing.T) {
 	span.SetName("SELECT * FROM users WHERE id = 42")
 	span.Attributes().PutStr("db.system", "mysql")
 
-	result, ok, err := SanitizeSpanName(span, obfuscator)
+	result, ok, err := SanitizeSpanName(span, GetDBSystem(span.Attributes()), obfuscator)
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, "SELECT * FROM users WHERE id = ?", result)
@@ -141,7 +159,7 @@ func TestSanitizeSpanNameInternalKind(t *testing.T) {
 	span.SetName("SELECT * FROM users WHERE id = 42")
 	span.Attributes().PutStr("db.system", "mysql")
 
-	result, ok, err := SanitizeSpanName(span, obfuscator)
+	result, ok, err := SanitizeSpanName(span, GetDBSystem(span.Attributes()), obfuscator)
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, "SELECT * FROM users WHERE id = ?", result)

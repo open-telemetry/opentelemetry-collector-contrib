@@ -30,14 +30,6 @@ var FilelogMtimeSortTypeFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	featuregate.WithRegisterFromVersion("v0.89.0"),
 )
 
-var FilelogProtobufCheckpointEncodingFeatureGate = featuregate.GlobalRegistry().MustRegister(
-	"filelog.protobufCheckpointEncoding",
-	featuregate.StageBeta,
-	featuregate.WithRegisterDescription("Use protobuf encoding for checkpoint storage instead of JSON."),
-	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/43266"),
-	featuregate.WithRegisterFromVersion("v0.148.0"),
-)
-
 var FilelogRequireExplicitTopNFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"filelog.requireExplicitTopN",
 	featuregate.StageAlpha,
@@ -52,4 +44,12 @@ var FilelogWindowsCaseInsensitiveFeatureGate = featuregate.GlobalRegistry().Must
 	featuregate.WithRegisterDescription("On Windows, make matching patterns in include/exclude case insensitive."),
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/43777"),
 	featuregate.WithRegisterFromVersion("v0.142.0"),
+)
+
+var FilelogWindowsKeepFilesOpenFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"filelog.windows.keepFilesOpen",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("On Windows, keep file handles open between poll cycles so that data written to a file that was rotated out of the matching pattern can still be read, matching the behavior on other platforms. When disabled (the default), files are closed immediately after each poll on Windows. Rotation that renames over or deletes a file that is still held open can fail when enabled."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49213"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
 )

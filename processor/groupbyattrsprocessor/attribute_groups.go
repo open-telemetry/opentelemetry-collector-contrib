@@ -8,8 +8,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
-
-	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatautil"
+	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
 )
 
 // resourceIndex resolves which grouped Resource a record belongs to.
@@ -46,7 +45,7 @@ func (ri *resourceIndex) lookup(requiredAttributes pcommon.Map) (requiredHash [1
 	if !ri.reuse {
 		return requiredHash, 0, false
 	}
-	requiredHash = pdatautil.MapHash(requiredAttributes)
+	requiredHash = xhash.MapHash(requiredAttributes)
 	idx, ok = ri.byRequired[requiredHash]
 	return requiredHash, idx, ok
 }
@@ -85,7 +84,7 @@ func (tg *tracesGroup) findOrCreateResourceSpans(requiredAttributes pcommon.Map)
 	}
 
 	referenceResource := buildReferenceResource(tg.index.origin, requiredAttributes)
-	referenceResourceHash := pdatautil.MapHash(referenceResource.Attributes())
+	referenceResourceHash := xhash.MapHash(referenceResource.Attributes())
 
 	idx = tg.index.resolve(requiredHash, referenceResourceHash, func() int {
 		rs := rss.AppendEmpty()
@@ -115,7 +114,7 @@ func (mg *metricsGroup) findOrCreateResourceMetrics(requiredAttributes pcommon.M
 	}
 
 	referenceResource := buildReferenceResource(mg.index.origin, requiredAttributes)
-	referenceResourceHash := pdatautil.MapHash(referenceResource.Attributes())
+	referenceResourceHash := xhash.MapHash(referenceResource.Attributes())
 
 	idx = mg.index.resolve(requiredHash, referenceResourceHash, func() int {
 		rm := rms.AppendEmpty()
@@ -146,7 +145,7 @@ func (lg *logsGroup) findOrCreateResourceLogs(requiredAttributes pcommon.Map) pl
 	}
 
 	referenceResource := buildReferenceResource(lg.index.origin, requiredAttributes)
-	referenceResourceHash := pdatautil.MapHash(referenceResource.Attributes())
+	referenceResourceHash := xhash.MapHash(referenceResource.Attributes())
 
 	idx = lg.index.resolve(requiredHash, referenceResourceHash, func() int {
 		rl := rls.AppendEmpty()

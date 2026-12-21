@@ -175,6 +175,79 @@ func Test_ParseSimplifiedXML(t *testing.T) {
 			}(),
 		},
 		{
+			name:     "flat",
+			document: `<a><b>1</b><c>2</c><d>3</d></a>`,
+			want: func() pcommon.Map {
+				m := pcommon.NewMap()
+				a := m.PutEmptyMap("a")
+				a.PutStr("b", "1")
+				a.PutStr("c", "2")
+				a.PutStr("d", "3")
+				return m
+			}(),
+		},
+		{
+			name:     "deeply nested maps",
+			document: `<a><b><c><d>1</d><e><f>2</f></e></c></b><g>3</g></a>`,
+			want: func() pcommon.Map {
+				m := pcommon.NewMap()
+				a := m.PutEmptyMap("a")
+				c := a.PutEmptyMap("b").PutEmptyMap("c")
+				c.PutStr("d", "1")
+				c.PutEmptyMap("e").PutStr("f", "2")
+				a.PutStr("g", "3")
+				return m
+			}(),
+		},
+		{
+			name:     "repeated tags with nested maps and slices",
+			document: `<a><b><c>1</c><d><e>2</e></d></b><b><c>3</c><c>4</c></b><b>5</b><b><c><e>6</e><e>7</e></c></b></a>`,
+			want: func() pcommon.Map {
+				m := pcommon.NewMap()
+				b := m.PutEmptyMap("a").PutEmptySlice("b")
+				b0 := b.AppendEmpty().SetEmptyMap()
+				b0.PutStr("c", "1")
+				b0.PutEmptyMap("d").PutStr("e", "2")
+				b1 := b.AppendEmpty().SetEmptyMap().PutEmptySlice("c")
+				b1.AppendEmpty().SetStr("3")
+				b1.AppendEmpty().SetStr("4")
+				b.AppendEmpty().SetStr("5")
+				e := b.AppendEmpty().SetEmptyMap().PutEmptyMap("c").PutEmptySlice("e")
+				e.AppendEmpty().SetStr("6")
+				e.AppendEmpty().SetStr("7")
+				return m
+			}(),
+		},
+		{
+			name:     "mixed content",
+			document: `<a>x<b>1</b>y<c>z<d>2</d><d><e>3</e></d></c><!--n--><f><g/></f></a>`,
+			want: func() pcommon.Map {
+				m := pcommon.NewMap()
+				a := m.PutEmptyMap("a")
+				a.PutStr("b", "1")
+				d := a.PutEmptyMap("c").PutEmptySlice("d")
+				d.AppendEmpty().SetStr("2")
+				d.AppendEmpty().SetEmptyMap().PutStr("e", "3")
+				return m
+			}(),
+		},
+		{
+			name:     "deep nesting",
+			document: strings.Repeat("<a><b>", 50) + "<c>1</c>" + strings.Repeat("</b><b><c>2</c></b></a>", 50),
+			want: func() pcommon.Map {
+				m := pcommon.NewMap()
+				level := m
+				for range 50 {
+					b := level.PutEmptyMap("a").PutEmptySlice("b")
+					next := b.AppendEmpty().SetEmptyMap()
+					b.AppendEmpty().SetEmptyMap().PutStr("c", "2")
+					level = next
+				}
+				level.PutStr("c", "1")
+				return m
+			}(),
+		},
+		{
 			// ParseSimplifiedXML(ConvertAttributesToElementsXML(ConvertTextToElementsXML("<Event>...</Event>")))
 			name: "Simplified WEL",
 			document: `<Event>
@@ -270,7 +343,7 @@ func TestCreateParseSimplifiedXMLFunc(t *testing.T) {
 
 	// Invalid XML should error on function execution
 	exprFunc, err = factory.CreateFunction(
-		fCtx, &ParseSimplifiedXMLArguments[any]{
+		fCtx, &parseSimplifiedXMLArguments[any]{
 			Target: invalidXMLGetter(),
 		},
 	)
@@ -304,14 +377,14 @@ func Test_ParseSimplifiedXMLFactory(t *testing.T) {
 		factory := NewParseSimplifiedXMLFactory[any]()
 		args := factory.CreateDefaultArguments()
 
-		assert.IsType(t, &ParseSimplifiedXMLArguments[any]{}, args)
+		assert.IsType(t, &parseSimplifiedXMLArguments[any]{}, args)
 		assertArgumentFieldNames(t, args, []string{"Target"})
 	})
 
 	t.Run("function creation", func(t *testing.T) {
 		factory := NewParseSimplifiedXMLFactory[any]()
 		args := factory.CreateDefaultArguments()
-		xmlArgs, ok := args.(*ParseSimplifiedXMLArguments[any])
+		xmlArgs, ok := args.(*parseSimplifiedXMLArguments[any])
 		require.True(t, ok)
 		xmlArgs.Target = ottl.StandardStringGetter[any]{
 			Getter: func(context.Context, any) (any, error) {
@@ -328,4 +401,20 @@ func Test_ParseSimplifiedXMLFactory(t *testing.T) {
 		_, err := createParseSimplifiedXMLFunction[any](ottl.FunctionContext{}, "invalid args")
 		assert.ErrorContains(t, err, "ParseSimplifiedXML args must be of type *ParseSimplifiedXMLAguments[K]")
 	})
+}
+
+func BenchmarkParseSimplifiedXML(b *testing.B) {
+	target := ottl.StandardStringGetter[any]{
+		Getter: func(context.Context, any) (any, error) {
+			return `<a><b>1</b><c>2</c><c>3</c></a>`, nil
+		},
+	}
+	exprFunc := parseSimplifiedXML(target)
+	ctx := b.Context()
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := exprFunc(ctx, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
