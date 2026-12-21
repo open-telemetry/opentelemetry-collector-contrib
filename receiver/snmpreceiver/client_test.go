@@ -137,10 +137,10 @@ func compareConfigToClient(t *testing.T, client *snmpClient, cfg *Config) {
 	switch cfg.Version {
 	case "v1":
 		require.Equal(t, gosnmp.Version1, client.client.GetVersion())
-		require.Equal(t, cfg.Community, client.client.GetCommunity())
+		require.Equal(t, string(cfg.Community), client.client.GetCommunity())
 	case "v2c":
 		require.Equal(t, gosnmp.Version2c, client.client.GetVersion())
-		require.Equal(t, cfg.Community, client.client.GetCommunity())
+		require.Equal(t, string(cfg.Community), client.client.GetCommunity())
 	case "v3":
 		require.Equal(t, gosnmp.Version3, client.client.GetVersion())
 		securityParams := client.client.GetSecurityParameters().(*gosnmp.UsmSecurityParameters)
@@ -415,7 +415,7 @@ func TestGetScalarData(t *testing.T) {
 			},
 		},
 		{
-			desc: "Large amount of OIDs handled in chunks",
+			desc: "Only OIDs from the current GET batch are accepted",
 			testFunc: func(t *testing.T) {
 				expectedSNMPData := []snmpData{
 					{
@@ -460,7 +460,7 @@ func TestGetScalarData(t *testing.T) {
 					Name:  "4",
 					Type:  gosnmp.Integer,
 				}
-				mockGoSNMP.On("Get", []string{"1", "2"}).Return(&gosnmp.SnmpPacket{Variables: []gosnmp.SnmpPDU{pdu1, pdu2}}, nil)
+				mockGoSNMP.On("Get", []string{"1", "2"}).Return(&gosnmp.SnmpPacket{Variables: []gosnmp.SnmpPDU{pdu1, pdu3, pdu2}}, nil)
 				mockGoSNMP.On("Get", []string{"3", "4"}).Return(&gosnmp.SnmpPacket{Variables: []gosnmp.SnmpPDU{pdu3, pdu4}}, nil)
 				mockGoSNMP.On("GetMaxOids", mock.Anything).Return(2)
 				client := &snmpClient{
@@ -470,7 +470,10 @@ func TestGetScalarData(t *testing.T) {
 				var scraperErrors scrapererror.ScrapeErrors
 				oidSlice := []string{"1", "2", "3", "4"}
 				returnedSNMPData := client.GetScalarData(oidSlice, &scraperErrors)
-				require.NoError(t, scraperErrors.Combine())
+				var partialErr scrapererror.PartialScrapeError
+				require.ErrorAs(t, scraperErrors.Combine(), &partialErr)
+				require.Equal(t, 1, partialErr.Failed)
+				require.ErrorContains(t, partialErr, `OID "3" was not requested in this GET`)
 				require.Equal(t, expectedSNMPData, returnedSNMPData)
 			},
 		},

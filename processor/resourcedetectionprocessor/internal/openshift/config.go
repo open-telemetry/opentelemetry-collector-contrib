@@ -9,14 +9,15 @@ import (
 	"os"
 	"strings"
 
+	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configtls"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor/internal/openshift/internal/metadata"
 )
 
 const (
-	defaultServiceTokenPath = "/var/run/secrets/kubernetes.io/serviceaccount/token"  //#nosec
-	defaultCAPath           = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt" //#nosec
+	defaultServiceTokenPath = "/var/run/secrets/kubernetes.io/serviceaccount/token" //#nosec
+	defaultCAPath           = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
 )
 
 func readK8STokenFromFile() (string, error) {
@@ -52,7 +53,7 @@ type Config struct {
 	Address string `mapstructure:"address"`
 
 	// Token is used to identify against the openshift api server
-	Token string `mapstructure:"token"`
+	Token configopaque.String `mapstructure:"token"`
 
 	// TLSs contains TLS configurations that are specific to client
 	// connection used to communicate with the OpenShift API.

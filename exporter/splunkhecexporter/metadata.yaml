@@ -5,10 +5,11 @@ status:
   class: exporter
   stability:
     beta: [traces, metrics, logs]
-    development: [profiles]
+    alpha: [profiles]
   distributions: [contrib]
   codeowners:
-    active: [atoulme, dmitryax]
+    active: [atoulme]
+    emeritus: [dmitryax]
 
 telemetry:
   metrics:
@@ -20,11 +21,19 @@ telemetry:
       sum:
         value_type: int
         monotonic: true
+    exporter_splunkhec_approaching_capacity:
+      enabled: true
+      stability: development
+      description: Number of accepted requests for which Splunk HEC reported its queue or ack channel is approaching capacity (response codes 24 and 25).
+      unit: "{request}"
+      sum:
+        value_type: int
+        monotonic: true
     exporter_splunkhec_heartbeats_failed:
       enabled: true
       stability: development
       description: Number of heartbeats failed by the Splunk HEC exporter.
-      unit: "1"
+      unit: "{heartbeat}"
       sum:
         value_type: int
         monotonic: true
@@ -32,7 +41,7 @@ telemetry:
       enabled: true
       stability: development
       description: Number of heartbeats sent by the Splunk HEC exporter.
-      unit: "1"
+      unit: "{heartbeat}"
       sum:
         value_type: int
         monotonic: true

@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // DnscheckDurationMetricConfig provides config for the dnscheck.duration metric.
@@ -64,7 +64,7 @@ func (ms *DnscheckErrorMetricConfig) Validate() error {
 		switch val {
 		case DnscheckErrorMetricAttributeKeyErrorMessage:
 		default:
-			return fmt.Errorf("metric dnscheck.error doesn't have an attribute %v, valid attributes: [error.message]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "dnscheck.error", val, "error.message")
 		}
 	}
 
@@ -114,7 +114,7 @@ func (ms *DnscheckStatusMetricConfig) Validate() error {
 		switch val {
 		case DnscheckStatusMetricAttributeKeyDNSRcode, DnscheckStatusMetricAttributeKeyDNSResolvedAllIps, DnscheckStatusMetricAttributeKeyDNSResolvedIP:
 		default:
-			return fmt.Errorf("metric dnscheck.status doesn't have an attribute %v, valid attributes: [dns.rcode, dns.resolved.all.ips, dns.resolved.ip]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "dnscheck.status", val, "dns.rcode, dns.resolved.all.ips, dns.resolved.ip")
 		}
 	}
 
@@ -157,11 +157,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }

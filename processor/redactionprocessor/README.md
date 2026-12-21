@@ -44,9 +44,38 @@ For example:
   things or storing them unencrypted. You can use the redaction processor to
   scrub them from your traces.
 
-The above is written by an engineer, not a lawyer. The redaction processor is
-intended as one line of defence rather than the only compliance measure in
-place.
+The above is written by an engineer, not a lawyer. Use the redaction processor
+as one layer of your data protection, alongside controls in your applications
+and backends.
+
+## Guarantees
+
+The redaction processor applies the rules in your configuration to the
+attributes of spans, span events, log records and metric datapoints, to their
+resource and scope attributes, and to log bodies and span names where you
+enable it. Every rule type has unit tests. With `summary: debug`, the
+[audit attributes](#audit-trail) list the keys the processor redacted or
+masked on each item, and the keys it kept because their value matched
+`allowed_values`. They don't name ignored keys, which only appear in
+`redaction.ignored.count`, and they don't record span name changes.
+
+Before sending data to a backend, run your configuration against
+representative telemetry with `summary: debug` and the `debug` exporter, and
+check that the output matches what you expect.
+
+### Bugs and vulnerabilities
+
+The processor works on telemetry that is already inside the Collector
+pipeline. The [Collector threat model](../../THREAT_MODEL.md) treats that data
+as trusted, and you choose the backend it is exported to. If the processor
+leaves data in place that your configuration says it should redact, mask, or
+sanitize, we treat that as a bug and not as a security vulnerability. Report
+it as a [GitHub issue](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/new/choose).
+We fix these bugs in regular releases and list each fix in the changelog.
+
+Flaws that the threat model covers, such as the processor exposing the
+configured `hmac_key`, are still security vulnerabilities. Report those
+through the [security policy](https://github.com/open-telemetry/opentelemetry-collector-contrib/security/policy).
 
 ## Processor Configuration
 
@@ -119,6 +148,26 @@ processors:
       # When enabled, span names containing "/" will be sanitized to reduce cardinality
       # Set to false to disable span name sanitization while keeping attribute sanitization active
       sanitize_span_name: true
+    # trace_skip_conditions, log_skip_conditions and metric_skip_conditions are lists
+    # of OTTL conditions. Telemetry that matches any condition in a list is skipped
+    # (the conditions in a list are ORed). A skipped item is passed through
+    # unmodified, including its children, and gets no redaction summary attributes.
+    # For example, a skipped resource skips all its scopes and spans.
+    # Conditions are evaluated before redaction, so they see the original values.
+    # A condition that uses a context the signal does not have is rejected at startup.
+    # If a condition fails at runtime, the error is logged and the telemetry is redacted.
+    # trace_skip_conditions accepts the resource, scope, span and spanevent contexts.
+    trace_skip_conditions:
+      - resource.attributes["service.name"] == "payments"
+      - spanevent.name == "grpc.timeout"
+    # log_skip_conditions accepts the resource, scope and log contexts.
+    log_skip_conditions:
+      - resource.attributes["service.name"] == "payments"
+      - log.attributes["skip_redaction"] == "true"
+    # metric_skip_conditions accepts the resource, scope, metric and datapoint contexts.
+    metric_skip_conditions:
+      - resource.attributes["service.name"] == "payments"
+      - metric.name == "payments.internal.count"
     # masking_string is the string that replaces the values being masked.
     # If not set, the masked values will be replaced with "****".
     # If hash_function is set, this value must not be set.
@@ -244,6 +293,11 @@ above, not into the body map:
 | `redaction.body.allowed.count` | ✓ | ✓ | Number of body map keys allowed through |
 | `redaction.body.ignored.count` | ✓ | ✓ | Number of body map keys ignored |
 
+A key nested in the body is listed by its path from the top of the body, such
+as `nested.credit_card` or `slice.[0]`. Paths are cut at 1024 bytes, so all
+values nested below that point are listed under the same, truncated path. The
+counts are not affected.
+
 ### Example
 
 Given this configuration:
@@ -365,3 +419,5 @@ By default, database query sanitization also applies to span names for client sp
 This provides an additional layer of protection when collecting telemetry that includes database operations.
 
 **Trace and metric behaviour:** Database sanitization for spans and metric attributes only runs when the telemetry includes a `db.system.name` or `db.system` attribute and the span kind is `CLIENT` or `SERVER`. This prevents non-database spans from being rewritten. Logs automatically enable a sequential fallback internally, so database attributes without `db.system` can still be sanitized when they appear in log records.
+
+**SQL dialect:** SQL is parsed with the dialect from `db.system.name` or `db.system`. MariaDB uses the MySQL dialect. Log bodies and log attributes without a `db.system` are parsed with no dialect, so MySQL double-quoted strings there are not redacted.

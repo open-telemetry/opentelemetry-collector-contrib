@@ -1,6 +1,7 @@
 $defs:
   attributes_config:
-    description: AttributesConfig is used to map the fields from the LibhoneyEvent to PData formats
+    description: AttributesConfig is used to map the fields from the LibhoneyEvent
+      to PData formats
     type: object
     properties:
       durationFields:
@@ -20,7 +21,8 @@ $defs:
       trace_id:
         type: string
   field_map_config:
-    description: FieldMapConfig is used to map the fields from the LibhoneyEvent to PData formats
+    description: FieldMapConfig is used to map the fields from the LibhoneyEvent to
+      PData formats
     type: object
     properties:
       attributes:
@@ -30,13 +32,15 @@ $defs:
       scopes:
         $ref: scopes_config
   resources_config:
-    description: ResourcesConfig is used to map the fields from the LibhoneyEvent to PData formats
+    description: ResourcesConfig is used to map the fields from the LibhoneyEvent
+      to PData formats
     type: object
     properties:
       service_name:
         type: string
   scopes_config:
-    description: ScopesConfig is used to map the fields from the LibhoneyEvent to PData formats
+    description: ScopesConfig is used to map the fields from the LibhoneyEvent to
+      PData formats
     type: object
     properties:
       library_name:

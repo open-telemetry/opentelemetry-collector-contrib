@@ -204,6 +204,7 @@ func (c Config) Build(set component.TelemetrySettings, emit emit.Callback, opts 
 		maxBatches:          c.MaxBatches,
 		telemetryBuilder:    telemetryBuilder,
 		noTracking:          o.noTracking,
+		keepFilesOpen:       keepFilesOpenBetweenPolls(),
 		pollsToArchive:      c.PollsToArchive,
 		onTruncate:          c.OnTruncate,
 		skipUnmodifiedFiles: c.SkipUnmodifiedFiles,
@@ -221,6 +222,10 @@ func (c Config) validate() error {
 
 	if c.MaxLogSize <= 0 {
 		return errors.New("'max_log_size' must be positive")
+	}
+
+	if c.PollInterval <= 0 {
+		return errors.New("'poll_interval' must be positive")
 	}
 
 	if c.MaxConcurrentFiles < 1 {

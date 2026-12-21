@@ -13,14 +13,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gorilla/mux"
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/gitlabreceiver/internal/metadata"
@@ -117,8 +116,8 @@ func (gtr *gitlabTracesReceiver) Start(ctx context.Context, host component.Host)
 		return err
 	}
 
-	// use gorilla mux to set up a router
-	router := mux.NewRouter()
+	// use the standard library mux to set up a router
+	router := http.NewServeMux()
 
 	// setup health route
 	router.HandleFunc(gtr.cfg.WebHook.HealthPath, gtr.handleHealthCheck)
@@ -156,16 +155,7 @@ func (gtr *gitlabTracesReceiver) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-func (gtr *gitlabTracesReceiver) handleHealthCheck(w http.ResponseWriter, r *http.Request) {
-	if r.Body != nil {
-		_, err := io.Copy(io.Discard, r.Body)
-		if err != nil {
-			gtr.failBadReq(r.Context(), w, http.StatusInternalServerError, err, 0)
-			return
-		}
-		_ = r.Body.Close()
-	}
-
+func (*gitlabTracesReceiver) handleHealthCheck(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Add("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 
@@ -257,14 +247,13 @@ func (gtr *gitlabTracesReceiver) validateReq(r *http.Request) (gitlab.EventType,
 	}
 
 	if gtr.cfg.WebHook.Secret != "" {
-		secret := r.Header.Get(defaultGitLabSecretTokenHeader)
-		if secret != gtr.cfg.WebHook.Secret {
+		if !gtr.cfg.WebHook.Secret.Equal(r.Header.Get(defaultGitLabSecretTokenHeader)) {
 			return "", fmt.Errorf("%w: %s", errInvalidHeader, defaultGitLabSecretTokenHeader)
 		}
 	}
 
 	for key, value := range gtr.cfg.WebHook.RequiredHeaders {
-		if r.Header.Get(key) != string(value) {
+		if !value.Equal(r.Header.Get(key)) {
 			return "", fmt.Errorf("%w: %s", errInvalidHeader, key)
 		}
 	}

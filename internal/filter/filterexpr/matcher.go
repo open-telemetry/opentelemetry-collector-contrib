@@ -13,7 +13,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 )
 
-var vmPool = sync.Pool{
+var vmPool = &sync.Pool{
 	New: func() any {
 		return &vm.VM{}
 	},
@@ -49,20 +49,23 @@ func NewMatcher(expression string) (*Matcher, error) {
 
 func (m *Matcher) MatchMetric(metric pmetric.Metric) (bool, error) {
 	metricName := metric.Name()
-	vm := vmPool.Get().(*vm.VM)
-	defer vmPool.Put(vm)
+	machine, ok := vmPool.Get().(*vm.VM)
+	if !ok || machine == nil {
+		machine = new(vm.VM)
+	}
+	defer vmPool.Put(machine)
 	//exhaustive:enforce
 	switch metric.Type() {
 	case pmetric.MetricTypeGauge:
-		return m.matchGauge(metricName, metric.Gauge(), vm)
+		return m.matchGauge(metricName, metric.Gauge(), machine)
 	case pmetric.MetricTypeSum:
-		return m.matchSum(metricName, metric.Sum(), vm)
+		return m.matchSum(metricName, metric.Sum(), machine)
 	case pmetric.MetricTypeHistogram:
-		return m.matchHistogram(metricName, metric.Histogram(), vm)
+		return m.matchHistogram(metricName, metric.Histogram(), machine)
 	case pmetric.MetricTypeExponentialHistogram:
-		return m.matchExponentialHistogram(metricName, metric.ExponentialHistogram(), vm)
+		return m.matchExponentialHistogram(metricName, metric.ExponentialHistogram(), machine)
 	case pmetric.MetricTypeSummary:
-		return m.matchSummary(metricName, metric.Summary(), vm)
+		return m.matchSummary(metricName, metric.Summary(), machine)
 	default:
 		return false, nil
 	}

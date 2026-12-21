@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // ApacheConnectionActiveMetricConfig provides config for the apache.connection.active metric.
@@ -64,7 +64,7 @@ func (ms *ApacheConnectionStatusMetricConfig) Validate() error {
 		switch val {
 		case ApacheConnectionStatusMetricAttributeKeyApacheConnectionState:
 		default:
-			return fmt.Errorf("metric apache.connection.status doesn't have an attribute %v, valid attributes: [apache.connection.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.connection.status", val, "apache.connection.state")
 		}
 	}
 
@@ -112,7 +112,7 @@ func (ms *ApacheConnectionsAsyncMetricConfig) Validate() error {
 		switch val {
 		case ApacheConnectionsAsyncMetricAttributeKeyConnectionState:
 		default:
-			return fmt.Errorf("metric apache.connections.async doesn't have an attribute %v, valid attributes: [connection_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.connections.async", val, "connection_state")
 		}
 	}
 
@@ -181,7 +181,7 @@ func (ms *ApacheCPUTimeMetricConfig) Validate() error {
 		switch val {
 		case ApacheCPUTimeMetricAttributeKeyCPULevel, ApacheCPUTimeMetricAttributeKeyCPUMode:
 		default:
-			return fmt.Errorf("metric apache.cpu.time doesn't have an attribute %v, valid attributes: [level, mode]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.cpu.time", val, "level, mode")
 		}
 	}
 
@@ -389,7 +389,7 @@ func (ms *ApacheScoreboardMetricConfig) Validate() error {
 		switch val {
 		case ApacheScoreboardMetricAttributeKeyScoreboardState:
 		default:
-			return fmt.Errorf("metric apache.scoreboard doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.scoreboard", val, "state")
 		}
 	}
 
@@ -557,7 +557,7 @@ func (ms *ApacheWorkerStatusMetricConfig) Validate() error {
 		switch val {
 		case ApacheWorkerStatusMetricAttributeKeyApacheWorkerState:
 		default:
-			return fmt.Errorf("metric apache.worker.status doesn't have an attribute %v, valid attributes: [apache.worker.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.worker.status", val, "apache.worker.state")
 		}
 	}
 
@@ -605,7 +605,7 @@ func (ms *ApacheWorkersMetricConfig) Validate() error {
 		switch val {
 		case ApacheWorkersMetricAttributeKeyWorkersState:
 		default:
-			return fmt.Errorf("metric apache.workers doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "apache.workers", val, "state")
 		}
 	}
 
@@ -732,11 +732,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }

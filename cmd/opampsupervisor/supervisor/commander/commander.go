@@ -30,6 +30,15 @@ import (
 // sites in sync.
 const AgentStartedLogMsg = "Agent process started"
 
+// passthroughOutputWaitDelay bounds how long Wait keeps copying passthrough
+// output after the agent exits, in case a child process still holds the pipes.
+const passthroughOutputWaitDelay = 5 * time.Second
+
+// exitAfterFailedKillTimeout bounds how long Stop waits for the agent to exit
+// after a failed kill. It is longer than passthroughOutputWaitDelay because the
+// exit is only announced once the output has been drained.
+const exitAfterFailedKillTimeout = 2 * passthroughOutputWaitDelay
+
 // Commander can start/stop/restart the Agent executable and also watch for a signal
 // for the Agent process to finish.
 type Commander struct {
@@ -50,6 +59,8 @@ type Commander struct {
 
 	minAgeForShutdownSignal time.Duration
 	startedAt               time.Time
+	// kill forcibly terminates the agent process. Tests replace it.
+	kill func(*os.Process) error
 }
 
 func NewCommander(logger *zap.Logger, logFilePath string, cfg config.Agent, args ...string) (*Commander, error) {
@@ -61,6 +72,7 @@ func NewCommander(logger *zap.Logger, logFilePath string, cfg config.Agent, args
 		outputDoneCh:            make(chan struct{}),
 		running:                 &atomic.Int64{},
 		minAgeForShutdownSignal: minAgentAgeForShutdownSignal,
+		kill:                    (*os.Process).Kill,
 		// Buffer channels so we can send messages without blocking on listeners.
 		doneCh: make(chan struct{}, 1),
 		exitCh: make(chan struct{}, 1),
@@ -178,15 +190,12 @@ func (c *Commander) startNormal() error {
 }
 
 func (c *Commander) startWithPassthroughLogging() error {
-	// grab cmd pipes
-	stdoutPipe, err := c.cmd.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("stdoutPipe: %w", err)
-	}
-	stderrPipe, err := c.cmd.StderrPipe()
-	if err != nil {
-		return fmt.Errorf("stderrPipe: %w", err)
-	}
+	// Wait closes StdoutPipe/StderrPipe on exit, which can drop unread output.
+	stdoutPipe, stdoutWriter := io.Pipe()
+	stderrPipe, stderrWriter := io.Pipe()
+	c.cmd.Stdout = stdoutWriter
+	c.cmd.Stderr = stderrWriter
+	c.cmd.WaitDelay = passthroughOutputWaitDelay
 
 	// start agent
 	if err := c.cmd.Start(); err != nil {
@@ -248,12 +257,17 @@ func (c *Commander) startWithPassthroughLogging() error {
 		outputWG.Wait()
 		close(c.outputDoneCh)
 	}()
-	go c.watch()
+	go c.watch(stdoutWriter, stderrWriter)
 	return nil
 }
 
-func (c *Commander) watch() {
+// watch waits for the agent process to exit. outputWriters are closed once Wait
+// returns so the passthrough log readers see EOF after the final line.
+func (c *Commander) watch(outputWriters ...io.Closer) {
 	err := c.cmd.Wait()
+	for _, w := range outputWriters {
+		_ = w.Close()
+	}
 
 	// cmd.Wait returns an exec.ExitError when the Collector exits unsuccessfully or stops
 	// after receiving a signal. The Commander caller will handle these cases, so we filter
@@ -518,7 +532,7 @@ func (c *Commander) Stop(ctx context.Context) error {
 			"Agent process is not responding to SIGTERM. Sending SIGKILL to kill forcibly.",
 			zap.Int("pid", pid),
 		)
-		if err := c.cmd.Process.Signal(os.Kill); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		if err := c.kill(c.cmd.Process); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			killFailed <- err
 		}
 	}()
@@ -527,7 +541,14 @@ func (c *Commander) Stop(ctx context.Context) error {
 	select {
 	case <-c.doneCh:
 	case err := <-killFailed:
-		return fmt.Errorf("could not stop the agent process: %w", err)
+		// The kill also fails if the process is already exiting, which on Windows
+		// is reported as "access is denied" or "invalid argument". Only report the
+		// error if the process does not exit.
+		select {
+		case <-c.doneCh:
+		case <-time.After(exitAfterFailedKillTimeout):
+			return fmt.Errorf("could not stop the agent process: %w", err)
+		}
 	}
 
 	c.running.Store(0)

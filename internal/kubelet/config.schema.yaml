@@ -4,7 +4,8 @@ $defs:
     type: object
     properties:
       insecure_skip_verify:
-        description: InsecureSkipVerify controls whether the client verifies the server's certificate chain and host name.
+        description: InsecureSkipVerify controls whether the client verifies the server's
+          certificate chain and host name.
         type: boolean
     allOf:
       - $ref: /internal/k8sconfig.api_config

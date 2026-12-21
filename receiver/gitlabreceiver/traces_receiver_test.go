@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/require"
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
@@ -258,6 +259,16 @@ func TestHealthCheck(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.StatusCode)
 }
 
+func TestHealthCheckDoesNotReadBody(t *testing.T) {
+	r := setupGitlabTracesReceiver(t)
+
+	body := iotest.ErrReader(errors.New("request body must not be read"))
+	w := httptest.NewRecorder()
+	r.handleHealthCheck(w, httptest.NewRequest(http.MethodPost, "http://localhost/health", body))
+
+	require.Equal(t, http.StatusOK, w.Result().StatusCode)
+}
+
 func TestValidateReq(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -351,7 +362,7 @@ func TestValidateReq(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := createDefaultConfig().(*Config)
-			cfg.WebHook.Secret = tt.secret
+			cfg.WebHook.Secret = configopaque.String(tt.secret)
 			if tt.requiredHeaders != nil {
 				cfg.WebHook.RequiredHeaders = tt.requiredHeaders
 			}

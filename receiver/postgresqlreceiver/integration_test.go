@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
-	"github.com/tj/assert"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configtls"
@@ -200,7 +200,6 @@ func TestGetDatabaseTableMetricsIgnoresAccessExclusiveLocks(t *testing.T) {
 	ci, err := testcontainers.GenericContainer(
 		t.Context(),
 		testcontainers.GenericContainerRequest{
-			ProviderType: testcontainers.ProviderPodman,
 			ContainerRequest: testcontainers.ContainerRequest{
 				Image: fmt.Sprintf("postgres:%s", pre17TestVersion),
 				Env: map[string]string{
@@ -277,7 +276,6 @@ func TestGetIndexStatsIgnoresAccessExclusiveLocks(t *testing.T) {
 	ci, err := testcontainers.GenericContainer(
 		t.Context(),
 		testcontainers.GenericContainerRequest{
-			ProviderType: testcontainers.ProviderPodman,
 			ContainerRequest: testcontainers.ContainerRequest{
 				Image: fmt.Sprintf("postgres:%s", pre17TestVersion),
 				Env: map[string]string{
@@ -356,7 +354,6 @@ func TestLockCollectionIncludesNonRelationTargets(t *testing.T) {
 	ci, err := testcontainers.GenericContainer(
 		t.Context(),
 		testcontainers.GenericContainerRequest{
-			ProviderType: testcontainers.ProviderPodman,
 			ContainerRequest: testcontainers.ContainerRequest{
 				Image: fmt.Sprintf("postgres:%s", pre17TestVersion),
 				// Needed for the prepared transaction below.
@@ -540,7 +537,6 @@ func explainQueryParamCountTest(pgVersion string) func(*testing.T) {
 		ci, err := testcontainers.GenericContainer(
 			t.Context(),
 			testcontainers.GenericContainerRequest{
-				ProviderType: testcontainers.ProviderPodman,
 				ContainerRequest: testcontainers.ContainerRequest{
 					Image: fmt.Sprintf("postgres:%s", pgVersion),
 					Env: map[string]string{
@@ -668,7 +664,6 @@ func TestScrapeLogsFromContainer(t *testing.T) {
 	ci, err := testcontainers.GenericContainer(
 		t.Context(),
 		testcontainers.GenericContainerRequest{
-			ProviderType: testcontainers.ProviderPodman,
 			ContainerRequest: testcontainers.ContainerRequest{
 				Image: fmt.Sprintf("postgres:%s", post17TestVersion),
 				Env: map[string]string{
@@ -762,7 +757,7 @@ func TestScrapeLogsFromContainer(t *testing.T) {
 		found = true
 	}
 	assert.True(t, found, "Expected to find a log record with the query text")
-	assert.True(t, ns.newestQueryTimestamp > 0)
+	assert.Positive(t, ns.newestQueryTimestamp)
 
 	firstTimeTopQueryPLogs, err := ns.scrapeTopQuery(t.Context(), 30, 30, 30, time.Minute)
 	assert.NoError(t, err)
@@ -921,7 +916,7 @@ func TestVectorSearchClassificationIntegration(t *testing.T) {
 	// No false negatives: every distance function is detected with a positive count.
 	for _, fn := range []string{"cosine", "l2", "inner_product", "l1", "hamming", "jaccard"} {
 		assert.Contains(t, got, fn, "expected distance function %q to be classified", fn)
-		assert.True(t, got[fn] > 0, "expected positive call count for distance function %q", fn)
+		assert.Positive(t, got[fn], "expected positive call count for distance function %q", fn)
 	}
 	// No false positives: only the six expected classifications are present. Any leaked
 	// trap statement would add an extra row (or an empty-string classification).
@@ -1003,7 +998,7 @@ func TestVectorInsertStatsIntegration(t *testing.T) {
 	// No false negatives and no false positives: exactly the six rows inserted into the
 	// vector table are counted.
 	assert.Equal(t, int64(6), stats[0].rows)
-	assert.True(t, stats[0].totalExecTime > 0, "expected positive cumulative insert duration")
+	assert.Positive(t, stats[0].totalExecTime, "expected positive cumulative insert duration")
 }
 
 // pre17TestVersion/post17TestVersion also straddle the PG14 boundary this test
@@ -1204,5 +1199,179 @@ WHERE c.relname IN ('big_index_table', 'toasted_table') AND n.nspname = 'public'
 			"postgresql.table.size must equal pg_total_relation_size, not pg_relation_size alone")
 		assert.Greater(t, toastStats.size, toastRef.relationSize+toastRef.indexesSize,
 			"reported size must include TOAST data, not just the main heap and indexes")
+	}
+}
+
+// TestGetBackendsBreakdown runs getBackends on a real server for every grouping, with and without
+// pg_monitor, and checks the totals, the rows and the "unknown" values of hidden backends.
+func TestGetBackendsBreakdown(t *testing.T) {
+	t.Run("pre17", getBackendsBreakdownTest(pre17TestVersion))
+	t.Run("post17", getBackendsBreakdownTest(post17TestVersion))
+}
+
+func getBackendsBreakdownTest(pgVersion string) func(*testing.T) {
+	return func(t *testing.T) {
+		ci, err := testcontainers.GenericContainer(
+			t.Context(),
+			testcontainers.GenericContainerRequest{
+				ContainerRequest: testcontainers.ContainerRequest{
+					Image: fmt.Sprintf("postgres:%s", pgVersion),
+					// Autovacuum workers would change the totals between queries.
+					Cmd: []string{"-c", "autovacuum=off"},
+					Env: map[string]string{
+						"POSTGRES_USER":     "root",
+						"POSTGRES_PASSWORD": "otel",
+						"POSTGRES_DB":       "otel",
+					},
+					Files: []testcontainers.ContainerFile{{
+						HostFilePath:      filepath.Join("testdata", "integration", "01-init.sql"),
+						ContainerFilePath: "/docker-entrypoint-initdb.d/01-init.sql",
+						FileMode:          700,
+					}},
+					ExposedPorts: []string{postgresqlPort},
+					// The first readiness log comes from the init server; wait for the second.
+					WaitingFor: wait.ForLog("database system is ready to accept connections").
+						WithOccurrence(2).
+						WithStartupTimeout(2 * time.Minute),
+				},
+			},
+		)
+		require.NoError(t, err)
+		defer testcontainers.CleanupContainer(t, ci)
+
+		err = ci.Start(t.Context())
+		require.NoError(t, err)
+
+		p, err := ci.MappedPort(t.Context(), postgresqlPort)
+		require.NoError(t, err)
+		rootDSN := fmt.Sprintf("postgres://root:otel@localhost:%s/otel?sslmode=disable", p.Port())
+
+		rootDB, err := sql.Open("postgres", rootDSN)
+		require.NoError(t, err)
+		defer rootDB.Close()
+		// A monitoring user without pg_monitor.
+		_, err = rootDB.Exec("CREATE ROLE unprivileged LOGIN PASSWORD 'unprivilegedp'")
+		require.NoError(t, err)
+
+		// One session holds a lock (idle in transaction); another waits on it.
+		holder, err := rootDB.Begin()
+		require.NoError(t, err)
+		defer func() {
+			_ = holder.Rollback()
+		}()
+		_, err = holder.Exec("LOCK TABLE table1 IN ACCESS EXCLUSIVE MODE")
+		require.NoError(t, err)
+
+		waiterDB, err := sql.Open("postgres", rootDSN)
+		require.NoError(t, err)
+		defer waiterDB.Close()
+		waiterCtx, cancelWaiter := context.WithCancel(t.Context())
+		waiterDone := make(chan struct{})
+		go func() {
+			defer close(waiterDone)
+			_, _ = waiterDB.ExecContext(waiterCtx, "SELECT * FROM table1")
+		}()
+		defer func() {
+			cancelWaiter()
+			<-waiterDone
+		}()
+		require.Eventually(t, func() bool {
+			var waiting int
+			err := rootDB.QueryRow("SELECT count(*) FROM pg_stat_activity WHERE datname = 'otel' AND wait_event_type = 'Lock'").Scan(&waiting)
+			return err == nil && waiting == 1
+		}, 30*time.Second, 100*time.Millisecond)
+
+		for _, monitor := range []struct {
+			username   string
+			password   string
+			privileged bool
+		}{
+			{username: "otelu", password: "otelp", privileged: true},
+			{username: "unprivileged", password: "unprivilegedp", privileged: false},
+		} {
+			t.Run(monitor.username, func(t *testing.T) {
+				clientDB, err := getDB(t.Context(), postgreSQLConfig{
+					username: monitor.username,
+					password: monitor.password,
+					address: confignet.AddrConfig{
+						Endpoint: net.JoinHostPort("localhost", p.Port()),
+					},
+					tls: configtls.ClientConfig{
+						Insecure: true,
+					},
+				}, "otel")
+				require.NoError(t, err)
+				// One connection, so the client adds no backends between queries.
+				clientDB.SetMaxOpenConns(1)
+				client := postgreSQLClient{client: clientDB, closeFn: clientDB.Close}
+				defer func() {
+					require.NoError(t, client.Close())
+				}()
+
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+
+				totals, err := client.getBackends(ctx, []string{"otel"}, backendGrouping{})
+				require.NoError(t, err)
+				require.Len(t, totals["otel"], 1)
+				total := totals["otel"][0].count
+				// At least the client, the lock holder and the waiter.
+				require.GreaterOrEqual(t, total, int64(3))
+
+				for i := range 8 {
+					grouping := backendGrouping{backendType: i&1 != 0, state: i&2 != 0, waitEventType: i&4 != 0}
+					backends, err := client.getBackends(ctx, []string{"otel"}, grouping)
+					require.NoError(t, err, "grouping %+v", grouping)
+
+					var sum int64
+					backendTypes := map[string]int64{}
+					states := map[string]int64{}
+					waitEventTypes := map[string]int64{}
+					seen := map[backendStateCount]bool{}
+					for _, b := range backends["otel"] {
+						sum += b.count
+						backendTypes[b.backendType] += b.count
+						states[b.state] += b.count
+						waitEventTypes[b.waitEventType] += b.count
+						key := b
+						key.count = 0
+						require.False(t, seen[key], "grouping %+v returned %+v twice", grouping, key)
+						seen[key] = true
+						require.Equal(t, grouping.backendType, b.backendType != "", "grouping %+v row %+v", grouping, b)
+						require.Equal(t, grouping.state, b.state != "", "grouping %+v row %+v", grouping, b)
+						require.Equal(t, grouping.waitEventType, b.waitEventType != "", "grouping %+v row %+v", grouping, b)
+					}
+					require.Equal(t, total, sum, "grouping %+v must split the total, not change it", grouping)
+
+					if monitor.privileged {
+						if grouping.backendType {
+							require.Equal(t, total, backendTypes["client backend"], "grouping %+v", grouping)
+						}
+						if grouping.state {
+							require.Equal(t, int64(1), states["idle in transaction"], "grouping %+v", grouping)
+							require.Zero(t, states["unknown"], "grouping %+v", grouping)
+						}
+						if grouping.waitEventType {
+							require.Equal(t, int64(1), waitEventTypes["Lock"], "grouping %+v", grouping)
+							require.Zero(t, waitEventTypes["unknown"], "grouping %+v", grouping)
+						}
+						continue
+					}
+					// Without pg_monitor, only the client's own session is visible.
+					if grouping.backendType {
+						require.Equal(t, total-1, backendTypes["unknown"], "grouping %+v", grouping)
+						require.Equal(t, int64(1), backendTypes["client backend"], "grouping %+v", grouping)
+					}
+					if grouping.state {
+						require.Equal(t, total-1, states["unknown"], "grouping %+v", grouping)
+						require.Equal(t, int64(1), states["active"], "grouping %+v", grouping)
+					}
+					if grouping.waitEventType {
+						require.Equal(t, total-1, waitEventTypes["unknown"], "grouping %+v", grouping)
+						require.Zero(t, waitEventTypes["Lock"], "grouping %+v", grouping)
+					}
+				}
+			})
+		}
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // SystemdServiceCPUTimeMetricAttributeKey specifies the key of an attribute for the systemd.service.cpu.time metric.
@@ -44,7 +44,7 @@ func (ms *SystemdServiceCPUTimeMetricConfig) Validate() error {
 		switch val {
 		case SystemdServiceCPUTimeMetricAttributeKeyCPUMode:
 		default:
-			return fmt.Errorf("metric systemd.service.cpu.time doesn't have an attribute %v, valid attributes: [cpu.mode]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "systemd.service.cpu.time", val, "cpu.mode")
 		}
 	}
 
@@ -152,7 +152,7 @@ func (ms *SystemdUnitStateMetricConfig) Validate() error {
 		switch val {
 		case SystemdUnitStateMetricAttributeKeySystemdUnitActiveState:
 		default:
-			return fmt.Errorf("metric systemd.unit.state doesn't have an attribute %v, valid attributes: [systemd.unit.active_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "systemd.unit.state", val, "systemd.unit.active_state")
 		}
 	}
 
@@ -203,11 +203,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }

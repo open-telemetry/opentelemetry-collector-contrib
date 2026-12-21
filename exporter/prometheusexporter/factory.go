@@ -33,13 +33,13 @@ func createDefaultConfig() component.Config {
 	queueCfg.Batch = configoptional.Default(batchCfg)
 
 	return &Config{
-		ServerConfig:      confighttp.NewDefaultServerConfig(),
-		ConstLabels:       map[string]string{},
-		SendTimestamps:    false,
-		MetricExpiration:  time.Minute * 5,
-		EnableOpenMetrics: false,
-		AddMetricSuffixes: true,
-		QueueBatchConfig:  configoptional.Default(queueCfg),
+		ServerConfig:        confighttp.NewDefaultServerConfig(),
+		ConstLabels:         map[string]string{},
+		SendTimestamps:      false,
+		MetricExpiration:    time.Minute * 5,
+		EnableOpenMetrics:   false,
+		TranslationStrategy: TranslationStrategyUnderscoreEscapingWithSuffixes,
+		QueueBatchConfig:    configoptional.Default(queueCfg),
 	}
 }
 
@@ -55,28 +55,32 @@ func createMetricsExporter(
 		return nil, err
 	}
 
+	opts := []exporterhelper.Option{
+		exporterhelper.WithStart(prometheus.Start),
+		exporterhelper.WithShutdown(prometheus.Shutdown),
+		exporterhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}),
+	}
+	if !metadata.ExporterPrometheusDisableSendingQueueFeatureGate.IsEnabled() {
+		if pcfg.QueueBatchConfig.HasValue() {
+			set.Logger.Warn("sending_queue is deprecated and will be removed in a future release; the Prometheus exporter is pull-based and does not support queuing")
+		}
+		opts = append(opts, exporterhelper.WithQueue(pcfg.QueueBatchConfig))
+	}
+
 	exporter, err := exporterhelper.NewMetrics(
 		ctx,
 		set,
 		cfg,
 		prometheus.ConsumeMetrics,
-		exporterhelper.WithStart(prometheus.Start),
-		exporterhelper.WithShutdown(prometheus.Shutdown),
-		exporterhelper.WithQueue(pcfg.QueueBatchConfig),
-		exporterhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}),
+		opts...,
 	)
 	if err != nil {
+		_ = prometheus.Shutdown(ctx)
 		return nil, err
 	}
 
-	settings := pcfg.ResourceConstantLabels
-	if settings.IsEmpty() && !metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate.IsEnabled() && !pcfg.ResourceToTelemetrySettings.IsEmpty() {
-		set.Logger.Warn("resource_to_telemetry_conversion is deprecated; use resource_constant_labels instead")
-		settings = pcfg.ResourceToTelemetrySettings
-	}
-
 	return &wrapMetricsExporter{
-		Metrics:  resourcetotelemetry.WrapMetricsExporter(settings, exporter),
+		Metrics:  resourcetotelemetry.WrapMetricsExporter(pcfg.ResourceConstantLabels, exporter),
 		exporter: prometheus,
 	}, nil
 }
@@ -84,4 +88,10 @@ func createMetricsExporter(
 type wrapMetricsExporter struct {
 	exporter.Metrics
 	exporter *prometheusExporter
+}
+
+// ExporterHelperBatchingEnabled reports whether the wrapped exporter batches requests.
+func (e *wrapMetricsExporter) ExporterHelperBatchingEnabled() bool {
+	b, ok := e.Metrics.(interface{ ExporterHelperBatchingEnabled() bool })
+	return ok && b.ExporterHelperBatchingEnabled()
 }
