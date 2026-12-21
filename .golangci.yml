@@ -907,9 +907,6 @@ linters:
         path: ^extension/encoding/awslogsencodingextension/
       - linters:
           - forcetypeassert
-        path: ^extension/healthcheckextension/
-      - linters:
-          - forcetypeassert
         path: ^extension/jaegerremotesampling/
       - linters:
           - forcetypeassert
