@@ -4,6 +4,7 @@
 package splunk
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -545,6 +546,26 @@ func Test_mergeValue(t *testing.T) {
 				return v
 			}(),
 			expected: map[string]any{"mapKey.1": int64(1), "mapKey.2": int64(2), "mapKey.nested.3": int64(3), "mapKey.nested.nested_array": "[4,[5]]"},
+		},
+		{
+			name: "nested_array_with_nan",
+			key:  "arrayKey",
+			val: func() pcommon.Value {
+				v := pcommon.NewValueSlice()
+				_ = v.FromRaw([]any{"keep", map[string]any{"v": math.NaN()}})
+				return v
+			}(),
+			expected: map[string]any{"arrayKey": "[keep map[v:NaN]]"},
+		},
+		{
+			name: "nested_array_with_inf_in_map",
+			key:  "mapKey",
+			val: func() pcommon.Value {
+				v := pcommon.NewValueMap()
+				_ = v.FromRaw(map[string]any{"nested_array": []any{1, []any{math.Inf(1)}}})
+				return v
+			}(),
+			expected: map[string]any{"mapKey.nested_array": "[1 [+Inf]]"},
 		},
 	}
 
