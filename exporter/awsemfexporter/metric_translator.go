@@ -281,7 +281,7 @@ func groupedMetricToCWMeasurementsWithFilters(groupedMetric *groupedMetric, conf
 
 	// If the whole batch of metrics don't match any metric declarations, drop them
 	if len(metricDeclarations) == 0 {
-		labelsStr, _ := json.Marshal(labels)
+		labelsStr, _ := json.Marshal(labels) //nolint:errcheck // a map of strings can't fail to marshal
 		var metricNames []string
 		for metricName := range groupedMetric.metrics {
 			metricNames = append(metricNames, metricName)

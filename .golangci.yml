@@ -196,9 +196,6 @@ linters:
         path: ^exporter/alibabacloudlogserviceexporter/
       - linters:
           - errcheck
-        path: ^exporter/awsemfexporter/
-      - linters:
-          - errcheck
         path: ^exporter/awsxrayexporter/
       - linters:
           - errcheck
