@@ -12,15 +12,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"github.com/lightstep/go-expohisto/structure"
 	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/otel/attribute"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/expohisto/structure"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/statsdreceiver/protocol"
 )
 
@@ -230,7 +231,7 @@ func (p *StatsDParser) Initialize(enableMetricType, enableSimpleTags, isMonotoni
 			if eachMap.Histogram.ExplicitBuckets != nil {
 				p.histogramEvents.explicitBucketConfigs = explicitBucketInitializeRegex(eachMap.Histogram)
 			}
-			p.timerEvents.histogramConfig = expoHistogramConfig(eachMap.Histogram)
+			p.histogramEvents.histogramConfig = expoHistogramConfig(eachMap.Histogram)
 			p.histogramEvents.summaryPercentiles = eachMap.Summary.Percentiles
 		case protocol.TimingTypeName, protocol.TimingAltTypeName:
 			p.timerEvents.method = eachMap.ObserverType
@@ -501,6 +502,10 @@ func (p *StatsDParser) aggregateMetric(parsedMetric statsDMetric, instrument *in
 }
 
 func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool) (statsDMetric, error) {
+	if !utf8.ValidString(line) {
+		return statsDMetric{}, fmt.Errorf("invalid UTF-8 in metric line: %q", line)
+	}
+
 	result := statsDMetric{}
 
 	nameValue, rest, foundName := strings.Cut(line, "|")
@@ -599,6 +604,10 @@ func parseMessageToMetric(line string, enableMetricType, enableSimpleTags bool) 
 			}
 
 			result.timestamp = timestampSeconds * 1e9 // Convert seconds to nanoseconds
+		case strings.HasPrefix(part, "e:"), strings.HasPrefix(part, "card:"):
+			// As per DogStatsD protocol v1.5 (external data) and v1.6 (cardinality):
+			// https://docs.datadoghq.com/developers/dogstatsd/datagram_shell/?tab=metrics#dogstatsd-protocol-v15
+			// https://docs.datadoghq.com/developers/dogstatsd/datagram_shell/?tab=metrics#dogstatsd-protocol-v16
 		default:
 			return result, fmt.Errorf("unrecognized message part: %s", part)
 		}

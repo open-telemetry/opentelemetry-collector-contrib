@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"testing"
 	"time"
 
@@ -836,6 +837,8 @@ func newMetrics(metricType pmetric.MetricType, ts pcommon.Timestamp) pmetric.Met
 		histogramPt.SetSum(23)  //
 		histogramPt.SetCount(7) // sum of distributionBounds
 		histogramPt.SetTimestamp(pcommon.NewTimestampFromTime(ts.AsTime()))
+	default:
+		// The tests only build sums and histograms.
 	}
 	return metrics
 }
@@ -1026,4 +1029,36 @@ func Test_mapToAdxMetric_exemplars(t *testing.T) {
 	}
 	assert.Equal(t, 1, countRows)
 	assert.Equal(t, 1, exemplarRows, "exemplars must appear exactly once per histogram point")
+}
+
+func Test_mapToAdxMetric_hostName(t *testing.T) {
+	defaultHost, err := os.Hostname()
+	require.NoError(t, err)
+	tests := []struct {
+		name     string
+		setHost  func(pcommon.Map)
+		expected string
+	}{
+		{name: "string", setHost: func(m pcommon.Map) { m.PutStr(hostkey, "myhost") }, expected: "myhost"},
+		{name: "int", setHost: func(m pcommon.Map) { m.PutInt(hostkey, 42) }, expected: "42"},
+		{name: "bool", setHost: func(m pcommon.Map) { m.PutBool(hostkey, true) }, expected: "true"},
+		{name: "double", setHost: func(m pcommon.Map) { m.PutDouble(hostkey, 1.5) }, expected: "1.5"},
+		{name: "empty value", setHost: func(m pcommon.Map) { m.PutEmpty(hostkey) }, expected: defaultHost},
+		{name: "absent", setHost: func(pcommon.Map) {}, expected: defaultHost},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := pcommon.NewResource()
+			tt.setHost(res.Attributes())
+			md := pmetric.NewMetric()
+			md.SetName("m")
+			md.SetEmptyGauge().DataPoints().AppendEmpty().SetDoubleValue(1)
+			var got []*adxMetric
+			require.NotPanics(t, func() {
+				got = mapToAdxMetric(res, md, map[string]any{}, zap.NewNop())
+			})
+			require.Len(t, got, 1)
+			assert.Equal(t, tt.expected, got[0].Host)
+		})
+	}
 }

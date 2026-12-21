@@ -882,7 +882,7 @@ resourceMetrics:
                   timeUnixNano: "2000000"
               isMonotonic: true
             unit: '{records}'
-          - description: The last watermark this operator has emitted.
+          - description: The last watermark this operator has emitted. Not reported until the operator has emitted a watermark.
             name: flink.operator.watermark.output
             sum:
               aggregationTemporality: 2

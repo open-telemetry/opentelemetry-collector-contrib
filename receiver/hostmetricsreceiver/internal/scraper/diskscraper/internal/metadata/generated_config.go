@@ -44,7 +44,7 @@ func (ms *SystemDiskIoMetricConfig) Validate() error {
 		switch val {
 		case SystemDiskIoMetricAttributeKeyDevice, SystemDiskIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric system.disk.io doesn't have an attribute %v, valid attributes: [device, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.disk.io", val, "device, direction")
 		}
 	}
 
@@ -92,7 +92,7 @@ func (ms *SystemDiskIoTimeMetricConfig) Validate() error {
 		switch val {
 		case SystemDiskIoTimeMetricAttributeKeyDevice:
 		default:
-			return fmt.Errorf("metric system.disk.io_time doesn't have an attribute %v, valid attributes: [device]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.disk.io_time", val, "device")
 		}
 	}
 
@@ -141,7 +141,7 @@ func (ms *SystemDiskMergedMetricConfig) Validate() error {
 		switch val {
 		case SystemDiskMergedMetricAttributeKeyDevice, SystemDiskMergedMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric system.disk.merged doesn't have an attribute %v, valid attributes: [device, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.disk.merged", val, "device, direction")
 		}
 	}
 
@@ -190,7 +190,7 @@ func (ms *SystemDiskOperationTimeMetricConfig) Validate() error {
 		switch val {
 		case SystemDiskOperationTimeMetricAttributeKeyDevice, SystemDiskOperationTimeMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric system.disk.operation_time doesn't have an attribute %v, valid attributes: [device, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.disk.operation_time", val, "device, direction")
 		}
 	}
 
@@ -239,7 +239,7 @@ func (ms *SystemDiskOperationsMetricConfig) Validate() error {
 		switch val {
 		case SystemDiskOperationsMetricAttributeKeyDevice, SystemDiskOperationsMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric system.disk.operations doesn't have an attribute %v, valid attributes: [device, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.disk.operations", val, "device, direction")
 		}
 	}
 
@@ -287,7 +287,7 @@ func (ms *SystemDiskPendingOperationsMetricConfig) Validate() error {
 		switch val {
 		case SystemDiskPendingOperationsMetricAttributeKeyDevice:
 		default:
-			return fmt.Errorf("metric system.disk.pending_operations doesn't have an attribute %v, valid attributes: [device]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.disk.pending_operations", val, "device")
 		}
 	}
 
@@ -335,7 +335,7 @@ func (ms *SystemDiskWeightedIoTimeMetricConfig) Validate() error {
 		switch val {
 		case SystemDiskWeightedIoTimeMetricAttributeKeyDevice:
 		default:
-			return fmt.Errorf("metric system.disk.weighted_io_time doesn't have an attribute %v, valid attributes: [device]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.disk.weighted_io_time", val, "device")
 		}
 	}
 
