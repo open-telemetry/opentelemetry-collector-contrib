@@ -15,8 +15,8 @@ import (
 // newLogsProcessor builds a logs processor that enriches each resource with ECS
 // metadata. processorhelper wraps the enrichment function with the standard
 // capabilities and Start/Shutdown lifecycle used across the collector.
-func newLogsProcessor(ctx context.Context, set processor.Settings, cfg *Config, next consumer.Logs, endpoints endpointsFn) (processor.Logs, error) {
-	core, err := newCore(set.Logger, cfg, endpoints)
+func newLogsProcessor(ctx context.Context, set processor.Settings, cfg *Config, next consumer.Logs, endpoints endpointsFn, opts ...coreOption) (processor.Logs, error) {
+	core, err := newCore(set.Logger, cfg, endpoints, opts...)
 	if err != nil {
 		return nil, err
 	}

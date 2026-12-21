@@ -75,6 +75,8 @@ func sortDataPoints(m pmetric.Metric) pmetric.Metric {
 		m.Gauge().DataPoints().Sort(lessNumberDatapoint)
 	case pmetric.MetricTypeHistogram:
 		m.Histogram().DataPoints().Sort(lessHistogramDatapoint)
+	default:
+		// The tests don't need other types sorted.
 	}
 	return m
 }

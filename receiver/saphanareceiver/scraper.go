@@ -89,8 +89,10 @@ func (s *sapHanaScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 				errs.Add(fmt.Errorf("Unsupported resource attribute: %s", attribute))
 			}
 		}
+		// Emit returns no resource metrics when no data points were recorded for this builder,
+		// e.g. when every value failed to parse or belongs to a disabled metric.
 		resourceMetrics := mb.Emit(metadata.WithResource(rb.Emit()))
-		resourceMetrics.ResourceMetrics().At(0).MoveTo(metrics.ResourceMetrics().AppendEmpty())
+		resourceMetrics.ResourceMetrics().MoveAndAppendTo(metrics.ResourceMetrics())
 	}
 
 	s.mbs = make(map[string]*metadata.MetricsBuilder)

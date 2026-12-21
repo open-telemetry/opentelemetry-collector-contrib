@@ -16,7 +16,25 @@ func TestEntityBuilders(t *testing.T) {
 	start := pcommon.Timestamp(1_000_000_000)
 	ts := pcommon.Timestamp(1_000_001_000)
 	settings := receivertest.NewNopSettings(receivertest.NopType)
-	mb := NewMetricsBuilder(NewDefaultMetricsBuilderConfig(), settings, WithStartTime(start))
+	defaultCfg := NewDefaultMetricsBuilderConfig()
+	defaultCfg.Entities.K8sNamespace.Enabled = true
+	defaultCfg.Entities.K8sNode.Enabled = true
+	defaultCfg.Entities.K8sDeployment.Enabled = true
+	defaultCfg.Entities.K8sReplicaset.Enabled = true
+	defaultCfg.Entities.K8sStatefulset.Enabled = true
+	defaultCfg.Entities.K8sDaemonset.Enabled = true
+	defaultCfg.Entities.K8sCronjob.Enabled = true
+	defaultCfg.Entities.K8sJob.Enabled = true
+	defaultCfg.Entities.K8sPod.Enabled = true
+	defaultCfg.Entities.K8sContainer.Enabled = true
+	defaultCfg.Entities.K8sReplicationcontroller.Enabled = true
+	defaultCfg.Entities.K8sResourcequota.Enabled = true
+	defaultCfg.Entities.K8sService.Enabled = true
+	defaultCfg.Entities.K8sPersistentvolume.Enabled = true
+	defaultCfg.Entities.K8sPersistentvolumeclaim.Enabled = true
+	defaultCfg.Entities.K8sHpa.Enabled = true
+	defaultCfg.Entities.OpenshiftClusterquota.Enabled = true
+	mb := NewMetricsBuilder(defaultCfg, settings, WithStartTime(start))
 
 	t.Run("k8s.namespace", func(t *testing.T) {
 		e := NewK8sNamespaceEntity("k8s.namespace.uid-val")
@@ -43,10 +61,45 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 1, ms.Len())
 	})
+	t.Run("k8s.namespace/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sNamespace.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sNamespaceEntity("k8s.namespace.uid-val")
+
+		eb := mb.ForK8sNamespace(e)
+		eb.RecordK8sNamespacePhaseDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.namespace")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.namespace/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sNamespace.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sNamespaceEntity("k8s.namespace.uid-val")
+
+		eb := mb.ForK8sNamespace(e)
+		eb.RecordK8sNamespacePhaseDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.namespace")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.namespace/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sNamespace.Enabled = true
 		cfg.ResourceAttributes.K8sNamespaceUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -71,6 +124,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sNamespace.Enabled = true
 		cfg.ResourceAttributes.K8sNamespaceName.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -145,10 +199,47 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 2, ms.Len())
 	})
+	t.Run("k8s.deployment/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sDeployment.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sDeploymentEntity("k8s.deployment.uid-val")
+
+		eb := mb.ForK8sDeployment(e)
+		eb.RecordK8sDeploymentAvailableDataPoint(ts, 1)
+		eb.RecordK8sDeploymentDesiredDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.deployment")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.deployment/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sDeployment.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sDeploymentEntity("k8s.deployment.uid-val")
+
+		eb := mb.ForK8sDeployment(e)
+		eb.RecordK8sDeploymentAvailableDataPoint(ts, 1)
+		eb.RecordK8sDeploymentDesiredDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.deployment")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.deployment/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sDeployment.Enabled = true
 		cfg.ResourceAttributes.K8sDeploymentUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -174,6 +265,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sDeployment.Enabled = true
 		cfg.ResourceAttributes.K8sDeploymentName.Enabled = false
 		cfg.ResourceAttributes.K8sNamespaceName.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
@@ -235,10 +327,47 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 2, ms.Len())
 	})
+	t.Run("k8s.replicaset/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sReplicaset.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sReplicasetEntity("k8s.replicaset.uid-val")
+
+		eb := mb.ForK8sReplicaset(e)
+		eb.RecordK8sReplicasetAvailableDataPoint(ts, 1)
+		eb.RecordK8sReplicasetDesiredDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.replicaset")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.replicaset/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sReplicaset.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sReplicasetEntity("k8s.replicaset.uid-val")
+
+		eb := mb.ForK8sReplicaset(e)
+		eb.RecordK8sReplicasetAvailableDataPoint(ts, 1)
+		eb.RecordK8sReplicasetDesiredDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.replicaset")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.replicaset/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sReplicaset.Enabled = true
 		cfg.ResourceAttributes.K8sReplicasetUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -264,6 +393,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sReplicaset.Enabled = true
 		cfg.ResourceAttributes.K8sReplicasetName.Enabled = false
 		cfg.ResourceAttributes.K8sNamespaceName.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
@@ -328,10 +458,53 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 4, ms.Len())
 	})
+	t.Run("k8s.statefulset/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sStatefulset.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sStatefulsetEntity("k8s.statefulset.uid-val")
+
+		eb := mb.ForK8sStatefulset(e)
+		eb.RecordK8sStatefulsetCurrentPodsDataPoint(ts, 1)
+		eb.RecordK8sStatefulsetDesiredPodsDataPoint(ts, 1)
+		eb.RecordK8sStatefulsetPodAvailableDataPoint(ts, 1)
+		eb.RecordK8sStatefulsetReadyPodsDataPoint(ts, 1)
+		eb.RecordK8sStatefulsetUpdatedPodsDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.statefulset")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.statefulset/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sStatefulset.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sStatefulsetEntity("k8s.statefulset.uid-val")
+
+		eb := mb.ForK8sStatefulset(e)
+		eb.RecordK8sStatefulsetCurrentPodsDataPoint(ts, 1)
+		eb.RecordK8sStatefulsetDesiredPodsDataPoint(ts, 1)
+		eb.RecordK8sStatefulsetPodAvailableDataPoint(ts, 1)
+		eb.RecordK8sStatefulsetReadyPodsDataPoint(ts, 1)
+		eb.RecordK8sStatefulsetUpdatedPodsDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.statefulset")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.statefulset/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sStatefulset.Enabled = true
 		cfg.ResourceAttributes.K8sStatefulsetUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -360,6 +533,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sStatefulset.Enabled = true
 		cfg.ResourceAttributes.K8sStatefulsetName.Enabled = false
 		cfg.ResourceAttributes.K8sNamespaceName.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
@@ -426,10 +600,51 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 4, ms.Len())
 	})
+	t.Run("k8s.daemonset/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sDaemonset.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sDaemonsetEntity("k8s.daemonset.uid-val")
+
+		eb := mb.ForK8sDaemonset(e)
+		eb.RecordK8sDaemonsetCurrentScheduledNodesDataPoint(ts, 1)
+		eb.RecordK8sDaemonsetDesiredScheduledNodesDataPoint(ts, 1)
+		eb.RecordK8sDaemonsetMisscheduledNodesDataPoint(ts, 1)
+		eb.RecordK8sDaemonsetReadyNodesDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.daemonset")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.daemonset/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sDaemonset.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sDaemonsetEntity("k8s.daemonset.uid-val")
+
+		eb := mb.ForK8sDaemonset(e)
+		eb.RecordK8sDaemonsetCurrentScheduledNodesDataPoint(ts, 1)
+		eb.RecordK8sDaemonsetDesiredScheduledNodesDataPoint(ts, 1)
+		eb.RecordK8sDaemonsetMisscheduledNodesDataPoint(ts, 1)
+		eb.RecordK8sDaemonsetReadyNodesDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.daemonset")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.daemonset/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sDaemonset.Enabled = true
 		cfg.ResourceAttributes.K8sDaemonsetUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -457,6 +672,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sDaemonset.Enabled = true
 		cfg.ResourceAttributes.K8sDaemonsetName.Enabled = false
 		cfg.ResourceAttributes.K8sNamespaceName.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
@@ -519,10 +735,45 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 1, ms.Len())
 	})
+	t.Run("k8s.cronjob/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sCronjob.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sCronjobEntity("k8s.cronjob.uid-val")
+
+		eb := mb.ForK8sCronjob(e)
+		eb.RecordK8sCronjobActiveJobsDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.cronjob")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.cronjob/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sCronjob.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sCronjobEntity("k8s.cronjob.uid-val")
+
+		eb := mb.ForK8sCronjob(e)
+		eb.RecordK8sCronjobActiveJobsDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.cronjob")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.cronjob/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sCronjob.Enabled = true
 		cfg.ResourceAttributes.K8sCronjobUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -547,6 +798,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sCronjob.Enabled = true
 		cfg.ResourceAttributes.K8sCronjobName.Enabled = false
 		cfg.ResourceAttributes.K8sNamespaceName.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
@@ -610,10 +862,53 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 5, ms.Len())
 	})
+	t.Run("k8s.job/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sJob.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sJobEntity("k8s.job.uid-val")
+
+		eb := mb.ForK8sJob(e)
+		eb.RecordK8sJobActivePodsDataPoint(ts, 1)
+		eb.RecordK8sJobDesiredSuccessfulPodsDataPoint(ts, 1)
+		eb.RecordK8sJobFailedPodsDataPoint(ts, 1)
+		eb.RecordK8sJobMaxParallelPodsDataPoint(ts, 1)
+		eb.RecordK8sJobSuccessfulPodsDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.job")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.job/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sJob.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sJobEntity("k8s.job.uid-val")
+
+		eb := mb.ForK8sJob(e)
+		eb.RecordK8sJobActivePodsDataPoint(ts, 1)
+		eb.RecordK8sJobDesiredSuccessfulPodsDataPoint(ts, 1)
+		eb.RecordK8sJobFailedPodsDataPoint(ts, 1)
+		eb.RecordK8sJobMaxParallelPodsDataPoint(ts, 1)
+		eb.RecordK8sJobSuccessfulPodsDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.job")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.job/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sJob.Enabled = true
 		cfg.ResourceAttributes.K8sJobUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -642,6 +937,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sJob.Enabled = true
 		cfg.ResourceAttributes.K8sJobName.Enabled = false
 		cfg.ResourceAttributes.K8sNamespaceName.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
@@ -715,10 +1011,47 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 1, ms.Len())
 	})
+	t.Run("k8s.pod/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sPod.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sPodEntity("k8s.pod.uid-val")
+
+		eb := mb.ForK8sPod(e)
+		eb.RecordK8sPodPhaseDataPoint(ts, 1)
+		eb.RecordK8sPodStatusReasonDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.pod")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.pod/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sPod.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sPodEntity("k8s.pod.uid-val")
+
+		eb := mb.ForK8sPod(e)
+		eb.RecordK8sPodPhaseDataPoint(ts, 1)
+		eb.RecordK8sPodStatusReasonDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.pod")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.pod/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sPod.Enabled = true
 		cfg.ResourceAttributes.K8sPodUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -745,6 +1078,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sPod.Enabled = true
 		cfg.ResourceAttributes.K8sPodName.Enabled = false
 		cfg.ResourceAttributes.K8sPodQosClass.Enabled = false
 		cfg.ResourceAttributes.K8sNamespaceName.Enabled = false
@@ -853,10 +1187,67 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 10, ms.Len())
 	})
+	t.Run("k8s.container/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sContainer.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sContainerEntity("container.id-val")
+
+		eb := mb.ForK8sContainer(e)
+		eb.RecordK8sContainerCPULimitDataPoint(ts, 1)
+		eb.RecordK8sContainerCPURequestDataPoint(ts, 1)
+		eb.RecordK8sContainerEphemeralstorageLimitDataPoint(ts, 1)
+		eb.RecordK8sContainerEphemeralstorageRequestDataPoint(ts, 1)
+		eb.RecordK8sContainerMemoryLimitDataPoint(ts, 1)
+		eb.RecordK8sContainerMemoryRequestDataPoint(ts, 1)
+		eb.RecordK8sContainerReadyDataPoint(ts, 1)
+		eb.RecordK8sContainerRestartsDataPoint(ts, 1)
+		eb.RecordK8sContainerStatusReasonDataPoint(ts, 1, AttributeK8sContainerStatusReasonContainerCreating)
+		eb.RecordK8sContainerStatusStateDataPoint(ts, 1, AttributeK8sContainerStatusStateTerminated)
+		eb.RecordK8sContainerStorageLimitDataPoint(ts, 1)
+		eb.RecordK8sContainerStorageRequestDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.container")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.container/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sContainer.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sContainerEntity("container.id-val")
+
+		eb := mb.ForK8sContainer(e)
+		eb.RecordK8sContainerCPULimitDataPoint(ts, 1)
+		eb.RecordK8sContainerCPURequestDataPoint(ts, 1)
+		eb.RecordK8sContainerEphemeralstorageLimitDataPoint(ts, 1)
+		eb.RecordK8sContainerEphemeralstorageRequestDataPoint(ts, 1)
+		eb.RecordK8sContainerMemoryLimitDataPoint(ts, 1)
+		eb.RecordK8sContainerMemoryRequestDataPoint(ts, 1)
+		eb.RecordK8sContainerReadyDataPoint(ts, 1)
+		eb.RecordK8sContainerRestartsDataPoint(ts, 1)
+		eb.RecordK8sContainerStatusReasonDataPoint(ts, 1, AttributeK8sContainerStatusReasonContainerCreating)
+		eb.RecordK8sContainerStatusStateDataPoint(ts, 1, AttributeK8sContainerStatusStateTerminated)
+		eb.RecordK8sContainerStorageLimitDataPoint(ts, 1)
+		eb.RecordK8sContainerStorageRequestDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.container")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.container/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sContainer.Enabled = true
 		cfg.ResourceAttributes.ContainerID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -899,6 +1290,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sContainer.Enabled = true
 		cfg.ResourceAttributes.K8sContainerName.Enabled = false
 		cfg.ResourceAttributes.ContainerImageName.Enabled = false
 		cfg.ResourceAttributes.ContainerImageTag.Enabled = false
@@ -994,10 +1386,47 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 2, ms.Len())
 	})
+	t.Run("k8s.replicationcontroller/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sReplicationcontroller.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sReplicationcontrollerEntity("k8s.replicationcontroller.uid-val")
+
+		eb := mb.ForK8sReplicationcontroller(e)
+		eb.RecordK8sReplicationControllerAvailableDataPoint(ts, 1)
+		eb.RecordK8sReplicationControllerDesiredDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.replicationcontroller")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.replicationcontroller/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sReplicationcontroller.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sReplicationcontrollerEntity("k8s.replicationcontroller.uid-val")
+
+		eb := mb.ForK8sReplicationcontroller(e)
+		eb.RecordK8sReplicationControllerAvailableDataPoint(ts, 1)
+		eb.RecordK8sReplicationControllerDesiredDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.replicationcontroller")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.replicationcontroller/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sReplicationcontroller.Enabled = true
 		cfg.ResourceAttributes.K8sReplicationcontrollerUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -1023,6 +1452,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sReplicationcontroller.Enabled = true
 		cfg.ResourceAttributes.K8sReplicationcontrollerName.Enabled = false
 		cfg.ResourceAttributes.K8sNamespaceName.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
@@ -1084,10 +1514,47 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 2, ms.Len())
 	})
+	t.Run("k8s.resourcequota/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sResourcequota.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sResourcequotaEntity("k8s.resourcequota.uid-val")
+
+		eb := mb.ForK8sResourcequota(e)
+		eb.RecordK8sResourceQuotaHardLimitDataPoint(ts, 1, "resource-val")
+		eb.RecordK8sResourceQuotaUsedDataPoint(ts, 1, "resource-val")
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.resourcequota")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.resourcequota/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sResourcequota.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sResourcequotaEntity("k8s.resourcequota.uid-val")
+
+		eb := mb.ForK8sResourcequota(e)
+		eb.RecordK8sResourceQuotaHardLimitDataPoint(ts, 1, "resource-val")
+		eb.RecordK8sResourceQuotaUsedDataPoint(ts, 1, "resource-val")
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.resourcequota")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.resourcequota/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sResourcequota.Enabled = true
 		cfg.ResourceAttributes.K8sResourcequotaUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -1113,6 +1580,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sResourcequota.Enabled = true
 		cfg.ResourceAttributes.K8sResourcequotaName.Enabled = false
 		cfg.ResourceAttributes.K8sNamespaceName.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
@@ -1236,10 +1704,51 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 4, ms.Len())
 	})
+	t.Run("k8s.hpa/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sHpa.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sHpaEntity("k8s.hpa.uid-val")
+
+		eb := mb.ForK8sHpa(e)
+		eb.RecordK8sHpaCurrentReplicasDataPoint(ts, 1)
+		eb.RecordK8sHpaDesiredReplicasDataPoint(ts, 1)
+		eb.RecordK8sHpaMaxReplicasDataPoint(ts, 1)
+		eb.RecordK8sHpaMinReplicasDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.hpa")
+		assert.False(t, ok)
+	})
+
+	t.Run("k8s.hpa/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sHpa.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewK8sHpaEntity("k8s.hpa.uid-val")
+
+		eb := mb.ForK8sHpa(e)
+		eb.RecordK8sHpaCurrentReplicasDataPoint(ts, 1)
+		eb.RecordK8sHpaDesiredReplicasDataPoint(ts, 1)
+		eb.RecordK8sHpaMaxReplicasDataPoint(ts, 1)
+		eb.RecordK8sHpaMinReplicasDataPoint(ts, 1)
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("k8s.hpa")
+		assert.True(t, ok)
+	})
+
 	t.Run("k8s.hpa/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sHpa.Enabled = true
 		cfg.ResourceAttributes.K8sHpaUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -1270,6 +1779,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.K8sHpa.Enabled = true
 		cfg.ResourceAttributes.K8sHpaName.Enabled = false
 		cfg.ResourceAttributes.K8sHpaScaletargetrefApiversion.Enabled = false
 		cfg.ResourceAttributes.K8sHpaScaletargetrefKind.Enabled = false
@@ -1341,10 +1851,51 @@ func TestEntityBuilders(t *testing.T) {
 		ms := rm.ScopeMetrics().At(0).Metrics()
 		assert.Equal(t, 4, ms.Len())
 	})
+	t.Run("openshift.clusterquota/disabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.OpenshiftClusterquota.Enabled = false
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewOpenshiftClusterquotaEntity("openshift.clusterquota.uid-val")
+
+		eb := mb.ForOpenshiftClusterquota(e)
+		eb.RecordOpenshiftAppliedclusterquotaLimitDataPoint(ts, 1, "k8s.namespace.name-val", "resource-val")
+		eb.RecordOpenshiftAppliedclusterquotaUsedDataPoint(ts, 1, "k8s.namespace.name-val", "resource-val")
+		eb.RecordOpenshiftClusterquotaLimitDataPoint(ts, 1, "resource-val")
+		eb.RecordOpenshiftClusterquotaUsedDataPoint(ts, 1, "resource-val")
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("openshift.clusterquota")
+		assert.False(t, ok)
+	})
+
+	t.Run("openshift.clusterquota/enabled_entity", func(t *testing.T) {
+		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.OpenshiftClusterquota.Enabled = true
+		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
+
+		e := NewOpenshiftClusterquotaEntity("openshift.clusterquota.uid-val")
+
+		eb := mb.ForOpenshiftClusterquota(e)
+		eb.RecordOpenshiftAppliedclusterquotaLimitDataPoint(ts, 1, "k8s.namespace.name-val", "resource-val")
+		eb.RecordOpenshiftAppliedclusterquotaUsedDataPoint(ts, 1, "k8s.namespace.name-val", "resource-val")
+		eb.RecordOpenshiftClusterquotaLimitDataPoint(ts, 1, "resource-val")
+		eb.RecordOpenshiftClusterquotaUsedDataPoint(ts, 1, "resource-val")
+		eb.Emit()
+		metrics := mb.Emit()
+
+		require.Equal(t, 1, metrics.ResourceMetrics().Len())
+		_, ok := entity.ResourceEntities(metrics.ResourceMetrics().At(0).Resource()).Get("openshift.clusterquota")
+		assert.True(t, ok)
+	})
+
 	t.Run("openshift.clusterquota/disabled_identity_attr", func(t *testing.T) {
 		// When an identity attribute is disabled, the entity is not produced but
 		// other enabled attributes are still added to the resource directly.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.OpenshiftClusterquota.Enabled = true
 		cfg.ResourceAttributes.OpenshiftClusterquotaUID.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
@@ -1372,6 +1923,7 @@ func TestEntityBuilders(t *testing.T) {
 		// When a descriptive attribute is disabled, the entity is still produced
 		// with its identity but the disabled attribute is not added.
 		cfg := NewDefaultMetricsBuilderConfig()
+		cfg.Entities.OpenshiftClusterquota.Enabled = true
 		cfg.ResourceAttributes.OpenshiftClusterquotaName.Enabled = false
 		mb := NewMetricsBuilder(cfg, settings, WithStartTime(start))
 
