@@ -7,9 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 // OracleCloud IMDS compute endpoint
@@ -43,6 +44,9 @@ func IsRunningOnOracleCloud(ctx context.Context) bool {
 
 // IsRunningOnOracleCloudFunc can be overridden in tests to simulate probe presence/absence.
 var IsRunningOnOracleCloudFunc = IsRunningOnOracleCloud
+
+// maxResponseSize is far above the size of an IMDS instance metadata reply.
+const maxResponseSize = 1 << 20
 
 type oraclecloudProviderImpl struct {
 	endpoint string
@@ -98,7 +102,7 @@ func (p *oraclecloudProviderImpl) Metadata(ctx context.Context) (*ComputeMetadat
 		return nil, fmt.Errorf("received non-OK response from OracleCloud IMDS: %s", resp.Status)
 	}
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := boundedio.ReadAll(resp.Body, maxResponseSize)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read OracleCloud IMDS reply: %w", err)
 	}

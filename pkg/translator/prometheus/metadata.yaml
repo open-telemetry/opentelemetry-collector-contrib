@@ -17,10 +17,3 @@ feature_gates:
     stage: alpha
     from_version: v0.165.0
     reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52480
-
-  - id: pkg.translator.prometheus.PermissiveLabelSanitization
-    description: Controls whether to change labels starting with '_' to 'key_'.
-    stage: stable
-    from_version: v0.55.0
-    to_version: v0.166.0
-    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/8950
