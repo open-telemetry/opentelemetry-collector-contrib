@@ -139,8 +139,64 @@ func TestUnmarshal(t *testing.T) {
 					return cfg
 				}(),
 			},
+			{
+				Name: "rfc5424_compliant_msg",
+				Expect: func() *Config {
+					cfg := NewConfig()
+					cfg.Protocol = RFC5424
+					cfg.CompliantMsg = true
+					return cfg
+				}(),
+			},
 		},
 	}.Run(t)
+}
+
+func TestRFC5424CompliantMsg(t *testing.T) {
+	trailer := LFTrailer
+	testCases := []struct {
+		desc        string
+		base        BaseConfig
+		errContents string
+	}{
+		{
+			desc: "RFC5424",
+			base: BaseConfig{Protocol: RFC5424, CompliantMsg: true},
+		},
+		{
+			desc: "RFC5424 with octet counting",
+			base: BaseConfig{Protocol: RFC5424, CompliantMsg: true, EnableOctetCounting: true},
+		},
+		{
+			desc: "RFC5424 with non-transparent framing",
+			base: BaseConfig{Protocol: RFC5424, CompliantMsg: true, NonTransparentFramingTrailer: &trailer},
+		},
+		{
+			desc:        "RFC3164",
+			base:        BaseConfig{Protocol: RFC3164, CompliantMsg: true},
+			errContents: "compliant_msg is only compatible with protocol rfc5424",
+		},
+		{
+			desc:        "none",
+			base:        BaseConfig{Protocol: None, CompliantMsg: true},
+			errContents: "compliant_msg is only compatible with protocol rfc5424",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			cfg := &Config{
+				ParserConfig: helper.NewParserConfig(operatorType, operatorType),
+				BaseConfig:   tc.base,
+			}
+			_, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+			if tc.errContents != "" {
+				require.ErrorContains(t, err, tc.errContents)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
 }
 
 func TestRFC3164TimestampOptions(t *testing.T) {
