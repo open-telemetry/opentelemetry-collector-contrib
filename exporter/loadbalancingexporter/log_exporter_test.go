@@ -1492,8 +1492,8 @@ func TestSplitLogsByTraceID(t *testing.T) {
 		batches := splitLogsByTraceID(ld)
 		require.Len(t, batches, 2, "two different traceIDs should produce two batches")
 
-		tid1 := traceIDKey(pcommon.TraceID([16]byte{1, 2, 3, 4}))
-		tid2 := traceIDKey(pcommon.TraceID([16]byte{5, 6, 7, 8}))
+		tid1 := string(traceIDKey(pcommon.TraceID([16]byte{1, 2, 3, 4})))
+		tid2 := string(traceIDKey(pcommon.TraceID([16]byte{5, 6, 7, 8})))
 
 		require.Contains(t, batches, tid1)
 		require.Contains(t, batches, tid2)
@@ -2175,8 +2175,8 @@ func TestSplitLogsByTraceIDEmptyAndNonEmptyMixed(t *testing.T) {
 
 	batches := splitLogsByTraceID(ld)
 
-	tid1 := traceIDKey(pcommon.TraceID([16]byte{1, 2, 3, 4}))
-	tid2 := traceIDKey(pcommon.TraceID([16]byte{5, 6, 7, 8}))
+	tid1 := string(traceIDKey(pcommon.TraceID([16]byte{1, 2, 3, 4})))
+	tid2 := string(traceIDKey(pcommon.TraceID([16]byte{5, 6, 7, 8})))
 
 	// 4 batches: each empty traceID record gets its own random key, plus
 	// one batch per non-empty traceID.
@@ -2231,7 +2231,7 @@ func TestSplitLogsByTraceIDPreservesSchemaURLAndScopeMetadata(t *testing.T) {
 	batches := splitLogsByTraceID(ld)
 	require.Len(t, batches, 1)
 
-	tid := traceIDKey(pcommon.TraceID([16]byte{1, 2, 3, 4}))
+	tid := string(traceIDKey(pcommon.TraceID([16]byte{1, 2, 3, 4})))
 	b := batches[tid]
 
 	resultRL := b.ResourceLogs().At(0)
@@ -2645,11 +2645,6 @@ func newMockLogsExporter(consumelogsfn func(ctx context.Context, ld plog.Logs) e
 
 func newNopMockLogsExporter() exporter.Logs {
 	return &mockLogsExporter{Component: mockComponent{}}
-}
-
-// traceIDKey is the routing key splitLogsByTraceID uses for a trace ID.
-func traceIDKey(tid pcommon.TraceID) string {
-	return string(tid[:])
 }
 
 // Trace ID routing: logs and spans co-location
