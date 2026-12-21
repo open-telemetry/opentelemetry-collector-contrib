@@ -4,6 +4,7 @@
 package kubeletstatsreceiver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -102,18 +103,27 @@ func TestScraper(t *testing.T) {
 
 func TestScraperWithV1K8sConventions(t *testing.T) {
 	wantMetricCounts := map[string]int{
-		"container.memory.available":   numContainers,
-		"container.memory.rss":         numContainers,
-		"container.memory.usage":       numContainers,
-		"container.memory.working_set": numContainers,
-		"k8s.node.memory.available":    numNodes,
-		"k8s.node.memory.rss":          numNodes,
-		"k8s.node.memory.usage":        numNodes,
-		"k8s.node.memory.working_set":  numNodes,
-		"k8s.pod.memory.available":     numPods,
-		"k8s.pod.memory.rss":           numPods,
-		"k8s.pod.memory.usage":         numPods,
-		"k8s.pod.memory.working_set":   numPods,
+		"container.filesystem.available": numContainers,
+		"container.filesystem.capacity":  numContainers,
+		"container.filesystem.usage":     numContainers,
+		"container.memory.available":     numContainers,
+		"container.memory.rss":           numContainers,
+		"container.memory.usage":         numContainers,
+		"container.memory.working_set":   numContainers,
+		"k8s.node.filesystem.available":  numNodes,
+		"k8s.node.filesystem.capacity":   numNodes,
+		"k8s.node.filesystem.usage":      numNodes,
+		"k8s.node.memory.available":      numNodes,
+		"k8s.node.memory.rss":            numNodes,
+		"k8s.node.memory.usage":          numNodes,
+		"k8s.node.memory.working_set":    numNodes,
+		"k8s.pod.filesystem.available":   numPods,
+		"k8s.pod.filesystem.capacity":    numPods,
+		"k8s.pod.filesystem.usage":       numPods,
+		"k8s.pod.memory.available":       numPods,
+		"k8s.pod.memory.rss":             numPods,
+		"k8s.pod.memory.usage":           numPods,
+		"k8s.pod.memory.working_set":     numPods,
 	}
 	tests := []struct {
 		name     string
@@ -1265,7 +1275,7 @@ func advancedSummary(n int) ([]byte, error) {
 	return json.Marshal(summary)
 }
 
-func (f *fakeRestClient) StatsSummary() ([]byte, error) {
+func (f *fakeRestClient) StatsSummary(context.Context) ([]byte, error) {
 	if f.statsSummaryFail {
 		return nil, errors.New("")
 	}
@@ -1285,7 +1295,7 @@ func (f *fakeRestClient) StatsSummary() ([]byte, error) {
 	return os.ReadFile(file)
 }
 
-func (f *fakeRestClient) Pods() ([]byte, error) {
+func (f *fakeRestClient) Pods(context.Context) ([]byte, error) {
 	if f.podsFail {
 		return nil, errors.New("")
 	}

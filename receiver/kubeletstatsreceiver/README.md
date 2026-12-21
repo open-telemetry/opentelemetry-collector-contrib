@@ -455,6 +455,9 @@ The following metrics change from Gauge to non-monotonic cumulative Sum (UpDownC
 - `container.memory.{available,rss,usage,working_set}`
 - `k8s.pod.memory.{available,rss,usage,working_set}`
 - `k8s.node.memory.{available,rss,usage,working_set}`
+- `container.filesystem.{available,capacity,usage}`
+- `k8s.node.filesystem.{available,capacity,usage}`
+- `k8s.pod.filesystem.{available,capacity,usage}`
 
 The list of migrated metrics will grow as more metrics reach release candidate status in the semantic conventions.
 
