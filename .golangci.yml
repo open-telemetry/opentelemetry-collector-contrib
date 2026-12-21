@@ -942,9 +942,6 @@ linters:
         path: ^processor/genainormalizerprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/groupbytraceprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/k8sattributesprocessor/
       - linters:
           - forcetypeassert
