@@ -329,9 +329,6 @@ linters:
         path: ^receiver/jaegerreceiver/
       - linters:
           - errcheck
-        path: ^receiver/k8sclusterreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/k8sobjectsreceiver/
       - linters:
           - errcheck
