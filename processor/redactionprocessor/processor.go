@@ -618,13 +618,8 @@ func (s *redaction) maskValue(val string, regex *regexp.Regexp) string {
 	return regex.ReplaceAllStringFunc(val, s.mask)
 }
 
-// maskBlockedValue applies one blocked_values pattern. Patterns without a
-// capture group named redactGroupName keep masking the whole match. Patterns
-// with one or more such groups mask every group named redact that took part
-// in the match, and keep the rest of the match. A nested redact group whose
-// span sits inside an already masked redact group is skipped so the outer
-// span is replaced once. If none of those groups took part, the whole match
-// is masked so a match is never masked less than it would be without the group.
+// maskBlockedValue masks groups named redact, or the whole match when none
+// of those groups took part. Nested redact spans already covered are skipped.
 func (s *redaction) maskBlockedValue(val string, bv blockedValue) string {
 	if len(bv.redactGroups) == 0 {
 		return bv.re.ReplaceAllStringFunc(val, s.mask)
@@ -956,9 +951,8 @@ func makeRegexList(_ context.Context, valuesList []string) ([]*regexp.Regexp, er
 	return regexList, nil
 }
 
-// makeBlockedValues compiles blocked_values patterns and records every capture
-// group named redactGroupName from the compiled regex. A redact group inside a
-// repetition is rejected, matching Config.Validate.
+// makeBlockedValues compiles blocked_values and records every redact group.
+// A redact group inside a repetition is rejected, matching Config.Validate.
 func makeBlockedValues(patterns []string) ([]blockedValue, error) {
 	blockRegexList := make([]blockedValue, 0, len(patterns))
 	for _, pattern := range patterns {
@@ -975,9 +969,7 @@ func makeBlockedValues(patterns []string) ([]blockedValue, error) {
 	return blockRegexList, nil
 }
 
-// redactGroupIndexes returns the indexes of every capture group named
-// redactGroupName. Unlike SubexpIndex, this keeps every group that shares the
-// name, not only the first.
+// redactGroupIndexes returns every capture index named redactGroupName.
 func redactGroupIndexes(re *regexp.Regexp) []int {
 	var groups []int
 	for i, name := range re.SubexpNames() {

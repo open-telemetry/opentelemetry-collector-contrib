@@ -199,13 +199,10 @@ func (cfg *Config) Validate() error {
 // are masked instead of the whole match.
 const redactGroupName = "redact"
 
-// blockedValue is one compiled blocked_values pattern. redactGroups holds the
-// indexes of every subexpression named redactGroupName, taken from the compiled
-// regex. Empty means the whole match is masked.
+// blockedValue is one compiled blocked_values pattern. Empty redactGroups
+// means the whole match is masked.
 type blockedValue struct {
-	re *regexp.Regexp
-	// redactGroups holds the indexes of every subexpression named
-	// redactGroupName. Empty means the whole match is masked.
+	re           *regexp.Regexp
 	redactGroups []int
 }
 
