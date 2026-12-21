@@ -208,9 +208,6 @@ linters:
         path: ^exporter/awsxrayexporter/
       - linters:
           - errcheck
-        path: ^exporter/azuremonitorexporter/
-      - linters:
-          - errcheck
         path: ^exporter/clickhouseexporter/
       - linters:
           - errcheck
@@ -752,9 +749,6 @@ linters:
         path: ^exporter/azuredataexplorerexporter/
       - linters:
           - exhaustive
-        path: ^exporter/azuremonitorexporter/
-      - linters:
-          - exhaustive
         path: ^exporter/datasetexporter/
       - linters:
           - exhaustive
@@ -851,9 +845,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/awsxrayexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/azuremonitorexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/elasticsearchexporter/

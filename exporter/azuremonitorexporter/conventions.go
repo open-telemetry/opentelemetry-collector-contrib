@@ -131,6 +131,8 @@ func setHeader(headers *map[string][]string, key string, v pcommon.Value) {
 		(*headers)[key] = vals
 	case pcommon.ValueTypeStr:
 		(*headers)[key] = []string{v.Str()}
+	default:
+		// Headers must be strings or slices.
 	}
 }
 
@@ -450,6 +452,8 @@ func getAttributeValueAsInt(attributeValue pcommon.Value) (int64, error) {
 		}
 	case pcommon.ValueTypeInt:
 		return attributeValue.Int(), nil
+	default:
+		return 0, errUnexpectedAttributeValueType
 	}
 
 	return int64(0), errUnexpectedAttributeValueType

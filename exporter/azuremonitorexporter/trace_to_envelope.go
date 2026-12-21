@@ -775,6 +775,8 @@ func setAttributeValueAsProperty(
 
 	case pcommon.ValueTypeDouble:
 		properties[key] = strconv.FormatFloat(attributeValue.Double(), 'f', -1, 64)
+	default:
+		// Only scalar attributes are copied to properties.
 	}
 }
 
