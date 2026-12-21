@@ -99,6 +99,25 @@ func TestFloat64DeltaCalculatorWithDecreasingValues(t *testing.T) {
 	require.NoError(t, c.Shutdown())
 }
 
+func TestCalculateDeltaInvalidValues(t *testing.T) {
+	tests := []struct {
+		name string
+		prev any
+		val  any
+	}{
+		{name: "invalid current value", prev: float64(1), val: int64(2)},
+		{name: "invalid previous value", prev: int64(1), val: float64(2)},
+		{name: "nil current value", prev: float64(1), val: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, ok := calculateDelta(&MetricValue{RawValue: tt.prev}, tt.val, time.Now())
+			assert.False(t, ok)
+			assert.Equal(t, float64(0), r)
+		})
+	}
+}
+
 func TestMapWithExpiryAdd(t *testing.T) {
 	store := NewMapWithExpiry(time.Second)
 	value1 := rand.Float64()
