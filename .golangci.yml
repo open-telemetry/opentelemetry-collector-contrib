@@ -1005,9 +1005,6 @@ linters:
         path: ^receiver/mongodbatlasreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/mysqlreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/natsreceiver/
       - linters:
           - forcetypeassert
