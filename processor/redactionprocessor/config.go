@@ -8,6 +8,8 @@ import (
 	"encoding"
 	"errors"
 	"fmt"
+	"regexp"
+	"regexp/syntax"
 	"strings"
 
 	"go.opentelemetry.io/collector/component"
@@ -183,6 +185,69 @@ func (cfg *Config) Validate() error {
 		return fmt.Errorf("invalid metric_skip_conditions: %w", err)
 	}
 
+	for i, pattern := range cfg.BlockedValues {
+		if _, err := parseRedactGroups(pattern); err != nil {
+			return fmt.Errorf("blocked_values[%d]: %w", i, err)
+		}
+	}
+
+	return nil
+}
+
+// redactGroupName names the capture groups of a blocked_values pattern that
+// are masked instead of the whole match.
+const redactGroupName = "redact"
+
+// blockedValue is one compiled blocked_values pattern. redactGroups holds the
+// indexes of the outermost subexpressions named redactGroupName. Empty means
+// the whole match is masked.
+type blockedValue struct {
+	re *regexp.Regexp
+	// redactGroups holds the indexes of the outermost subexpressions named
+	// redactGroupName. Empty means the whole match is masked.
+	redactGroups []int
+}
+
+// parseRedactGroups compiles pattern with the same syntax regexp.Compile uses
+// and returns the indexes of the outermost capture groups named
+// redactGroupName. A redact group nested in *, +, or {n,m} with more than one
+// allowed match is rejected because RE2 keeps only the last repetition.
+func parseRedactGroups(pattern string) ([]int, error) {
+	re, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return nil, fmt.Errorf("invalid regular expression: %w", err)
+	}
+	var groups []int
+	if err := collectRedactGroups(re, false, false, &groups); err != nil {
+		return nil, err
+	}
+	return groups, nil
+}
+
+func collectRedactGroups(re *syntax.Regexp, repeated, insideRedact bool, groups *[]int) error {
+	switch re.Op {
+	case syntax.OpStar, syntax.OpPlus:
+		repeated = true
+	case syntax.OpRepeat:
+		if re.Max < 0 || re.Max > 1 {
+			repeated = true
+		}
+	case syntax.OpCapture:
+		if re.Name == redactGroupName {
+			if repeated {
+				return fmt.Errorf("capture group %q must not be inside a repetition (*, +, {n,m}) because only its last repetition would be masked; put the repetition inside the group, e.g. (?P<redact>(?:...)+)", redactGroupName)
+			}
+			if !insideRedact {
+				*groups = append(*groups, re.Cap)
+			}
+			insideRedact = true
+		}
+	}
+	for _, sub := range re.Sub {
+		if err := collectRedactGroups(sub, repeated, insideRedact, groups); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

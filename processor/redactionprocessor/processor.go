@@ -51,7 +51,7 @@ type redaction struct {
 	// Attribute key patterns ignored in a span
 	ignoreKeyRegexList []*regexp.Regexp
 	// Attribute values blocked in a span
-	blockRegexList []*regexp.Regexp
+	blockedValues []blockedValue
 	// Attribute values allowed in a span
 	allowRegexList []*regexp.Regexp
 	// Attribute keys blocked in a span
@@ -83,7 +83,7 @@ func newRedaction(ctx context.Context, config *Config, settings component.Teleme
 		// TODO: Placeholder for an error metric in the next PR
 		return nil, fmt.Errorf("failed to process ignore keys list: %w", err)
 	}
-	blockRegexList, err := makeRegexList(ctx, config.BlockedValues)
+	blockedValues, err := makeBlockedValues(config.BlockedValues)
 	if err != nil {
 		// TODO: Placeholder for an error metric in the next PR
 		return nil, fmt.Errorf("failed to process block list: %w", err)
@@ -135,7 +135,7 @@ func newRedaction(ctx context.Context, config *Config, settings component.Teleme
 		allowList:          allowList,
 		ignoreList:         ignoreList,
 		ignoreKeyRegexList: ignoreKeysRegexList,
-		blockRegexList:     blockRegexList,
+		blockedValues:      blockedValues,
 		allowRegexList:     allowRegexList,
 		blockKeyRegexList:  blockKeysRegexList,
 		hashFunction:       config.HashFunction,
@@ -618,6 +618,47 @@ func (s *redaction) maskValue(val string, regex *regexp.Regexp) string {
 	return regex.ReplaceAllStringFunc(val, s.mask)
 }
 
+// maskBlockedValue applies one blocked_values pattern. Patterns without a
+// capture group named redactGroupName keep masking the whole match. Patterns
+// with one or more such groups mask only the outermost groups that took part
+// in the match, and keep the rest of the match. If none of those groups took
+// part, the whole match is masked so a match is never masked less than it
+// would be without the group.
+func (s *redaction) maskBlockedValue(val string, bv blockedValue) string {
+	if len(bv.redactGroups) == 0 {
+		return bv.re.ReplaceAllStringFunc(val, s.mask)
+	}
+	matches := bv.re.FindAllStringSubmatchIndex(val, -1)
+	if matches == nil {
+		return val
+	}
+	var b strings.Builder
+	b.Grow(len(val))
+	last := 0
+	for _, m := range matches {
+		matched := false
+		for _, g := range bv.redactGroups {
+			if m[2*g] < 0 {
+				continue
+			}
+			matched = true
+			b.WriteString(val[last:m[2*g]])
+			b.WriteString(s.mask(val[m[2*g]:m[2*g+1]]))
+			last = m[2*g+1]
+		}
+		if !matched {
+			// No redact group took part in this match, for example the other
+			// branch of an alternation: mask the whole match so that a match is
+			// never masked less than it would be without the group.
+			b.WriteString(val[last:m[0]])
+			b.WriteString(s.mask(val[m[0]:m[1]]))
+			last = m[1]
+		}
+	}
+	b.WriteString(val[last:])
+	return b.String()
+}
+
 func hashString(input string, hasher hash.Hash) string {
 	hasher.Write([]byte(input))
 	return hex.EncodeToString(hasher.Sum(nil))
@@ -634,11 +675,15 @@ func hashStringHMAC(input string, key configopaque.String, newHash func() hash.H
 //
 // accumulate distinguishes the two kinds of outcome the processor reports.
 // Redacting a key or masking a value is an event a later pass cannot observe
-// again -- the key is gone, and the masked value no longer matches the pattern
-// that matched it -- so those outcomes add to whatever an upstream processor
-// recorded. Allowing or ignoring a key describes the record as it now stands,
-// and every pass re-derives that in full from the same surviving attributes, so
-// those outcomes replace the upstream value rather than doubling it.
+// again -- the key is gone, and a whole-match masked value no longer matches
+// the pattern that matched it -- so those outcomes add to whatever an upstream
+// processor recorded. A blocked_values pattern with a redact group keeps the
+// surrounding context, so a later pass can match again: with masking_string
+// that second pass is a no-op and is not counted; with hash_function the hash
+// is hashed again and counted again. Allowing or ignoring a key describes the
+// record as it now stands, and every pass re-derives that in full from the
+// same surviving attributes, so those outcomes replace the upstream value
+// rather than doubling it.
 func (s *redaction) addMetaAttrs(keys []string, attributes pcommon.Map, valuesAttr, countAttr string, accumulate bool) {
 	count := int64(len(keys))
 	if count == 0 {
@@ -675,10 +720,9 @@ func (s *redaction) addMetaAttrs(keys []string, attributes pcommon.Map, valuesAt
 }
 
 func (s *redaction) processStringValueForAttribute(strVal, attributeKey, dbSystem string) string {
-	for _, compiledRE := range s.blockRegexList {
-		match := compiledRE.MatchString(strVal)
-		if match {
-			strVal = s.maskValue(strVal, compiledRE)
+	for _, bv := range s.blockedValues {
+		if bv.re.MatchString(strVal) {
+			strVal = s.maskBlockedValue(strVal, bv)
 		}
 	}
 
@@ -699,10 +743,9 @@ func (s *redaction) processStringValueForAttribute(strVal, attributeKey, dbSyste
 
 func (s *redaction) processStringValueForLogBody(strVal string) string {
 	// Mask any blocked values for the other attributes
-	for _, compiledRE := range s.blockRegexList {
-		match := compiledRE.MatchString(strVal)
-		if match {
-			strVal = s.maskValue(strVal, compiledRE)
+	for _, bv := range s.blockedValues {
+		if bv.re.MatchString(strVal) {
+			strVal = s.maskBlockedValue(strVal, bv)
 		}
 	}
 
@@ -903,4 +946,24 @@ func makeRegexList(_ context.Context, valuesList []string) ([]*regexp.Regexp, er
 		regexList = append(regexList, re)
 	}
 	return regexList, nil
+}
+
+// makeBlockedValues compiles blocked_values patterns and records the outermost
+// capture groups named redactGroupName. A redact group inside a repetition is
+// rejected, matching Config.Validate.
+func makeBlockedValues(patterns []string) ([]blockedValue, error) {
+	blockedValues := make([]blockedValue, 0, len(patterns))
+	for _, pattern := range patterns {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			// TODO: Placeholder for an error metric in the next PR
+			return nil, fmt.Errorf("error compiling regex in list: %w", err)
+		}
+		redactGroups, err := parseRedactGroups(pattern)
+		if err != nil {
+			return nil, err
+		}
+		blockedValues = append(blockedValues, blockedValue{re: re, redactGroups: redactGroups})
+	}
+	return blockedValues, nil
 }
