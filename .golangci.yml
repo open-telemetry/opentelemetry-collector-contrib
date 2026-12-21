@@ -781,9 +781,6 @@ linters:
         path: ^receiver/datadogreceiver/
       - linters:
           - exhaustive
-        path: ^receiver/postgresqlreceiver/
-      - linters:
-          - exhaustive
         path: ^receiver/prometheusreceiver/
       - linters:
           - exhaustive
