@@ -49,12 +49,13 @@ func eval[K any](expr *xottl.LambdaExpression[K], params []ottl.Getter[K]) (ottl
 		defer lb.Close()
 
 		for i, param := range params {
-			val, err := param.Get(ctx, tCtx)
+			var val any
+			val, err = param.Get(ctx, tCtx)
 			if err != nil {
 				return nil, err
 			}
-			if err = funcutil.SetLambdaArg[K](lb, i, val); err != nil {
-				return nil, err
+			if argErr := funcutil.SetLambdaArg[K](lb, i, val); argErr != nil {
+				return nil, argErr
 			}
 		}
 
