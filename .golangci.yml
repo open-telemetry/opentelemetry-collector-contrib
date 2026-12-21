@@ -1003,9 +1003,6 @@ linters:
         path: ^pkg/ottl/
       - linters:
           - forcetypeassert
-        path: ^pkg/stanza/
-      - linters:
-          - forcetypeassert
         path: ^pkg/status/
       - linters:
           - forcetypeassert
