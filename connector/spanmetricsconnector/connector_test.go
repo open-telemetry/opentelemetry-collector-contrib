@@ -582,6 +582,8 @@ func hasDataPointWithStringAttrValue(metrics pmetric.Metrics, value string) bool
 							return true
 						}
 					}
+				default:
+					// The connector doesn't produce gauges or summaries.
 				}
 			}
 		}
