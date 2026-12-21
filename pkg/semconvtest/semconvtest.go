@@ -376,31 +376,26 @@ func startWeaver(ctx context.Context, opts *weaverOptions) (*weaverSession, erro
 		return nil, err
 	}
 
-	cleanup := func() {
-		timeout := shutdownTimeout
-		_ = container.Stop(ctx, &timeout)
+	cleanup := func(startErr error) error {
+		return stopWeaverAfterStartupFailure(ctx, container.Stop, startErr)
 	}
 
 	host, err := container.Host(ctx)
 	if err != nil {
-		cleanup()
-		return nil, err
+		return nil, cleanup(err)
 	}
 	mappedOTLPPort, err := container.MappedPort(ctx, weaverOTLPListenerPort)
 	if err != nil {
-		cleanup()
-		return nil, err
+		return nil, cleanup(err)
 	}
 	mappedStopPort, err := container.MappedPort(ctx, weaverStopPort)
 	if err != nil {
-		cleanup()
-		return nil, err
+		return nil, cleanup(err)
 	}
 
 	clients, err := newPdataClients(fmt.Sprintf("%s:%s", host, mappedOTLPPort.Port()))
 	if err != nil {
-		cleanup()
-		return nil, err
+		return nil, cleanup(err)
 	}
 
 	useReportEndpoint := weaverUsesReportEndpoint(opts.version)
@@ -413,6 +408,14 @@ func startWeaver(ctx context.Context, opts *weaverOptions) (*weaverSession, erro
 		shutdownEndpoint:  fmt.Sprintf("http://%s:%s/shutdown", host, mappedStopPort.Port()),
 		useReportEndpoint: useReportEndpoint,
 	}, nil
+}
+
+func stopWeaverAfterStartupFailure(ctx context.Context, stop func(context.Context, *time.Duration) error, startErr error) error {
+	timeout := shutdownTimeout
+	if stopErr := stop(ctx, &timeout); stopErr != nil {
+		return errors.Join(startErr, fmt.Errorf("stop Weaver container: %w", stopErr))
+	}
+	return startErr
 }
 
 // doRequest performs an HTTP request with no body against one of Weaver's
