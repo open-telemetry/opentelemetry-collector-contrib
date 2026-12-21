@@ -136,12 +136,14 @@ In **polling mode**, the receiver periodically lists all blobs in the configured
 
 Use a streaming encoding such as `text_encoding` to read large log blobs in batches and reduce
 memory use. Streaming also supports gzip-compressed blobs. Built-in OTLP encodings, encodings
-without streaming support, and traces still load the full decompressed blob into memory. The
+without streaming support, and traces still load the full decompressed blob into memory.
+Trace blobs larger than 32 MiB after decompression are rejected before decoding. The
 receiver deletes a blob only after decoding succeeds and the pipeline accepts all batches.
 Retrying a blob starts from the beginning and can duplicate records.
 
-In polling mode, the receiver marks blobs with decoding or gzip errors as `otel_decode_failed=true`
-in their Azure Blob metadata. Later polls skip marked blobs, including after Collector restarts.
+In polling mode, the receiver marks blobs with decoding or gzip errors, including oversized
+trace blobs, as `otel_decode_failed=true` in their Azure Blob metadata. Later polls skip marked
+blobs, including after Collector restarts.
 This requires permission to write blob metadata. To reprocess a marked blob, fix its contents or
 the encoding configuration, then remove the marker or set it to `false`. Download and downstream
 errors remain retryable. Event Hub mode does not use this marker; retaining a failed blob does not

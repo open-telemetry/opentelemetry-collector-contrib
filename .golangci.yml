@@ -609,10 +609,6 @@ linters:
         text: (NewReader)
       - linters:
           - forbidigo
-        path: ^receiver/azureblobreceiver/
-        text: (ReadAll|ReadFrom)
-      - linters:
-          - forbidigo
         path: ^receiver/azurefunctionsreceiver/
         text: (ReadAll)
       - linters:
