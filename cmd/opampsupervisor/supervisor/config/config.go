@@ -102,6 +102,17 @@ type Capabilities struct {
 	AcceptsPackages                bool `mapstructure:"accepts_packages"`
 }
 
+// AdvertisedCapabilities returns the capabilities the Supervisor reports to the
+// OpAMP server: the configured ones, plus RequiresPayloadTrustVerification when
+// message attestation is configured.
+func (s Supervisor) AdvertisedCapabilities() protobufs.AgentCapabilities {
+	capabilities := s.Capabilities.SupportedCapabilities()
+	if s.Server.MessageAttestation.HasValue() {
+		capabilities |= protobufs.AgentCapabilities_AgentCapabilities_RequiresPayloadTrustVerification
+	}
+	return capabilities
+}
+
 func (c Capabilities) SupportedCapabilities() protobufs.AgentCapabilities {
 	supportedCapabilities := protobufs.AgentCapabilities_AgentCapabilities_ReportsStatus
 
@@ -168,6 +179,54 @@ type OpAMPServer struct {
 	// extension's RoundTripper to populate auth headers on the OpAMP
 	// connection. The extensions feature gate must be enabled.
 	Auth component.ID `mapstructure:"auth,omitempty"`
+	// MessageAttestation, when set, makes the Supervisor accept only messages
+	// from the OpAMP server that are signed by a trusted key.
+	MessageAttestation configoptional.Optional[MessageAttestation] `mapstructure:"message_attestation,omitempty"`
+	// prevent unkeyed literal initialization
+	_ struct{}
+}
+
+var _ confmap.Unmarshaler = (*OpAMPServer)(nil)
+
+// Unmarshal rejects an empty message_attestation block. configoptional reads
+// it as unset, which would leave server messages unverified without an error.
+func (o *OpAMPServer) Unmarshal(conf *confmap.Conf) error {
+	if conf.IsSet("message_attestation") && conf.Get("message_attestation") == nil {
+		return errors.New("server::message_attestation is empty: set trust_anchor_file or tofu")
+	}
+	return conf.Unmarshal(o)
+}
+
+// MessageAttestation configures how the Supervisor verifies that messages from
+// the OpAMP server are signed. Exactly one of TrustAnchorFile and TOFU is set.
+type MessageAttestation struct {
+	// TrustAnchorFile is a PEM file with the root CA that signing certificates
+	// must chain to.
+	TrustAnchorFile string `mapstructure:"trust_anchor_file"`
+	// TOFU trusts the root CA offered by the server on the first connection and
+	// stores it for later connections.
+	TOFU configoptional.Optional[TOFU] `mapstructure:"tofu"`
+	// prevent unkeyed literal initialization
+	_ struct{}
+}
+
+func (m MessageAttestation) Validate() error {
+	hasTrustAnchorFile := m.TrustAnchorFile != ""
+	hasTOFU := m.TOFU.HasValue()
+	if hasTrustAnchorFile && hasTOFU {
+		return errors.New("trust_anchor_file and tofu are mutually exclusive")
+	}
+	if !hasTrustAnchorFile && !hasTOFU {
+		return errors.New("one of trust_anchor_file or tofu must be set")
+	}
+	return nil
+}
+
+// TOFU configures trust on first use of the root CA that verifies server messages.
+type TOFU struct {
+	// AnchorFile is where the enrolled root CA is stored. When empty, a file
+	// under storage::directory is used.
+	AnchorFile string `mapstructure:"anchor_file"`
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
