@@ -69,10 +69,12 @@ type postgreSQLScraper struct {
 	lb            *metadata.LogsBuilder
 	// excludedDatabases and excludes are the canonical exclusion config, built
 	// together at construction: the slice feeds the collection-query templates,
-	// the map answers membership checks. Read these, not config.ExcludeDatabases.
+	// the filter answers membership checks. Read these, not config.ExcludeDatabases.
 	excludedDatabases []string
-	excludes          map[string]struct{}
+	excludes          databaseFilter
 	cache             *lru.Cache[string, float64]
+	// includes matches config.Databases entries; see metricDatabases and isIncluded.
+	includes databaseFilter
 	// if enabled, uses a separated attribute for the schema
 	separateSchemaAttr     bool
 	useOTelSemconv         bool
@@ -117,10 +119,6 @@ func newPostgreSQLScraper(
 	queryPlanCache *expirable.LRU[string, string],
 ) (*postgreSQLScraper, error) {
 	excludedDatabases := config.ExcludeDatabases
-	excludes := make(map[string]struct{}, len(excludedDatabases))
-	for _, db := range excludedDatabases {
-		excludes[db] = struct{}{}
-	}
 	separateSchemaAttr := metadata.ReceiverPostgresqlSeparateSchemaAttrFeatureGate.IsEnabled()
 	useOTelSemconv := metadata.ReceiverPostgresqlUseOTelSemconvFeatureGate.IsEnabled()
 
@@ -150,7 +148,8 @@ func newPostgreSQLScraper(
 		mb:                 metadata.NewMetricsBuilder(mbConfig, settings),
 		lb:                 metadata.NewLogsBuilder(config.LogsBuilderConfig, settings),
 		excludedDatabases:  excludedDatabases,
-		excludes:           excludes,
+		excludes:           newDatabaseFilter(excludedDatabases),
+		includes:           newDatabaseFilter(config.Databases),
 		cache:              cache,
 		queryPlanCache:     queryPlanCache,
 		separateSchemaAttr: separateSchemaAttr,
@@ -167,10 +166,47 @@ var semconvModeMetricAttributeNames = [...]string{
 	string(metadata.PostgresqlIndexScansMetricAttributeKeyPostgresqlIndexName),
 }
 
-// isExcluded reports whether the database is listed in exclude_databases.
+// isExcluded reports whether the database matches an exclude_databases entry.
 func (p *postgreSQLScraper) isExcluded(database string) bool {
-	_, excluded := p.excludes[database]
-	return excluded
+	return p.excludes.matches(database)
+}
+
+// isIncluded reports whether the database matches a databases entry, or
+// databases is empty.
+func (p *postgreSQLScraper) isIncluded(database string) bool {
+	return len(p.config.Databases) == 0 || p.includes.matches(database)
+}
+
+// metricDatabases resolves the databases to collect metrics for. Without
+// wildcards in databases the configured names are used as given; patterns are
+// matched against the listed databases, and literal names are kept as given
+// alongside them.
+func (p *postgreSQLScraper) metricDatabases(ctx context.Context, listClient client) ([]string, error) {
+	databases := p.config.Databases
+	if len(databases) == 0 || p.includes.hasPatterns() {
+		dbList, err := listClient.listDatabases(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(databases) == 0 {
+			databases = dbList
+		} else {
+			literals, _ := splitDatabasePatterns(databases)
+			databases = literals
+			for _, db := range dbList {
+				if p.includes.matchesPattern(db) && !slices.Contains(literals, db) {
+					databases = append(databases, db)
+				}
+			}
+		}
+	}
+	var filteredDatabases []string
+	for _, db := range databases {
+		if !p.isExcluded(db) {
+			filteredDatabases = append(filteredDatabases, db)
+		}
+	}
+	return filteredDatabases, nil
 }
 
 func metricsBuilderConfigForFeatureGate(config metadata.MetricsBuilderConfig, useOTelSemconv bool) metadata.MetricsBuilderConfig {
@@ -240,7 +276,6 @@ type dbRetrieval struct {
 
 // scrape scrapes the metric stats, transforms them and attributes them into a metric slices.
 func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
-	databases := p.config.Databases
 	listClient, err := p.clientFactory.getClient(ctx, p.config.ConnectDatabase)
 	if err != nil {
 		p.logger.Error("Failed to initialize connection to configured connect_database", zap.String("connect_database", p.config.ConnectDatabase), zap.Error(err))
@@ -250,21 +285,11 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 
 	p.ensureDBVersion(ctx, listClient)
 
-	if len(databases) == 0 {
-		dbList, dbErr := listClient.listDatabases(ctx)
-		if dbErr != nil {
-			p.logger.Error("Failed to request list of databases from configured connect_database", zap.String("connect_database", p.config.ConnectDatabase), zap.Error(dbErr))
-			return pmetric.NewMetrics(), dbErr
-		}
-		databases = dbList
+	databases, dbErr := p.metricDatabases(ctx, listClient)
+	if dbErr != nil {
+		p.logger.Error("Failed to request list of databases from configured connect_database", zap.String("connect_database", p.config.ConnectDatabase), zap.Error(dbErr))
+		return pmetric.NewMetrics(), dbErr
 	}
-	var filteredDatabases []string
-	for _, db := range databases {
-		if !p.isExcluded(db) {
-			filteredDatabases = append(filteredDatabases, db)
-		}
-	}
-	databases = filteredDatabases
 
 	now := pcommon.NewTimestampFromTime(time.Now())
 
@@ -276,7 +301,11 @@ func (p *postgreSQLScraper) scrape(ctx context.Context) (pmetric.Metrics, error)
 		dbConflictStats:  make(map[databaseName]databaseConflictStats),
 		executionTimeMap: make(map[databaseName]float64),
 	}
-	p.retrieveDBMetrics(ctx, listClient, databases, r, &errs)
+	// Without database names the queries would read every database, so a
+	// pattern that matches none, or excludes that leave none, runs no query.
+	if len(databases) > 0 {
+		p.retrieveDBMetrics(ctx, listClient, databases, r, &errs)
+	}
 
 	for _, database := range databases {
 		dbClient, dbErr := p.clientFactory.getClient(ctx, database)
@@ -415,7 +444,7 @@ func attrFloat64(atts map[string]any, key string) float64 {
 func (p *postgreSQLScraper) collectQuerySamples(ctx context.Context, dbClient client, limit int64, mux *errsMux, logger *zap.Logger) {
 	timestamp := pcommon.NewTimestampFromTime(time.Now())
 
-	attributes, newestQueryTimestamp, err := dbClient.getQuerySamples(ctx, limit, p.newestQueryTimestamp, p.excludedDatabases, p.config.ExcludeUsers, logger)
+	attributes, newestQueryTimestamp, err := dbClient.getQuerySamples(ctx, limit, p.newestQueryTimestamp, p.config.Databases, p.excludedDatabases, p.config.ExcludeUsers, logger)
 	p.newestQueryTimestamp = newestQueryTimestamp
 	if err != nil {
 		mux.addPartial(err)
@@ -474,7 +503,7 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 
 	p.ensureDBVersion(ctx, defaultDbClient)
 
-	rows, err := defaultDbClient.getTopQuery(ctx, limit, p.excludedDatabases, p.config.ExcludeUsers, logger)
+	rows, err := defaultDbClient.getTopQuery(ctx, limit, p.config.Databases, p.excludedDatabases, p.config.ExcludeUsers, logger)
 	if err != nil {
 		logger.Error("failed to get top query", zap.Error(err))
 		mux.addPartial(err)
@@ -505,9 +534,9 @@ func (p *postgreSQLScraper) collectTopQuery(ctx context.Context, clientFactory p
 	pq := make(priorityqueue.PriorityQueue[map[string]any, float64], 0)
 
 	for i, row := range rows {
-		// The template filters excluded databases server side; this guards the EXPLAIN
+		// The template filters the databases server side; this guards the EXPLAIN
 		// connection below in case a row slips through, before the row touches the cache.
-		if database, _ := row[string(conventions.DBNamespaceKey)].(string); p.isExcluded(database) {
+		if database, _ := row[string(conventions.DBNamespaceKey)].(string); !p.isIncluded(database) || p.isExcluded(database) {
 			continue
 		}
 
