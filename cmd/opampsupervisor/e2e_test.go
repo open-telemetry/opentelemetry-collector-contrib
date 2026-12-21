@@ -9,8 +9,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -37,6 +40,7 @@ import (
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server"
 	"github.com/open-telemetry/opamp-go/server/types"
+	"github.com/open-telemetry/opamp-go/signing"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/featuregate"
@@ -157,13 +161,16 @@ type testingOpAMPServer struct {
 	shutdown            func()
 }
 
-func newOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, callbacks types.ConnectionCallbacks) *testingOpAMPServer {
-	s := newUnstartedOpAMPServer(t, connectingCallback, callbacks)
+// opAMPServerOption changes the settings of a test OpAMP server.
+type opAMPServerOption func(*server.Settings)
+
+func newOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, callbacks types.ConnectionCallbacks, opts ...opAMPServerOption) *testingOpAMPServer {
+	s := newUnstartedOpAMPServer(t, connectingCallback, callbacks, opts...)
 	s.start()
 	return s
 }
 
-func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, callbacks types.ConnectionCallbacks) *testingOpAMPServer {
+func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, callbacks types.ConnectionCallbacks, opts ...opAMPServerOption) *testingOpAMPServer {
 	var agentConn atomic.Value
 	var isAgentConnected atomic.Bool
 	var didShutdown atomic.Bool
@@ -201,11 +208,15 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 			onConnectionCloseFunc(conn)
 		}
 	}
-	handler, connContext, err := s.Attach(server.Settings{
+	settings := server.Settings{
 		Callbacks: types.Callbacks{
 			OnConnecting: connectingCallback(callbacks),
 		},
-	})
+	}
+	for _, opt := range opts {
+		opt(&settings)
+	}
+	handler, connContext, err := s.Attach(settings)
 	require.NoError(t, err)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/opamp", handler)
@@ -4362,4 +4373,351 @@ func TestSupervisorBinarySize(t *testing.T) {
 		"supervisor binary size %d bytes (%.2f MiB) exceeds limit %d bytes (%d MiB)",
 		info.Size(), float64(info.Size())/(1024*1024),
 		supervisorBinarySizeLimitBytes, supervisorBinarySizeLimitBytes/(1024*1024))
+}
+
+// withPayloadSigner makes the test server sign its messages for Agents that
+// require OpAMP Message Attestation.
+func withPayloadSigner(signer signing.Signer) opAMPServerOption {
+	return func(settings *server.Settings) {
+		settings.PayloadSigner = signer
+	}
+}
+
+// attestationTransports runs each Message Attestation scenario over both OpAMP
+// transports: the Supervisor template decides the endpoint scheme.
+var attestationTransports = []struct {
+	name     string
+	template string
+	scheme   string
+}{
+	{name: "websocket", template: "basic", scheme: "ws"},
+	{name: "http", template: "http", scheme: "http"},
+}
+
+const verificationFailedLog = "Payload trust verification failed"
+
+// attestationPKI is a root CA and the PEM file that holds it.
+type attestationPKI struct {
+	ca     *x509.Certificate
+	caKey  crypto.Signer
+	caFile string
+}
+
+func newAttestationPKI(t *testing.T) *attestationPKI {
+	t.Helper()
+	ca, caKey, err := signing.GenerateCA(signing.AlgorithmECDSAP256SHA256, signing.CertOptions{})
+	require.NoError(t, err)
+	caFile := filepath.Join(t.TempDir(), "opamp-payload-ca.pem")
+	require.NoError(t, os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw}), 0o600))
+	return &attestationPKI{ca: ca, caKey: caKey, caFile: caFile}
+}
+
+// newSigner issues a signing leaf for 127.0.0.1, the test server's host. The
+// signer also offers the root, so it can serve TOFU Agents.
+func (p *attestationPKI) newSigner(t *testing.T) *signing.LocalSigner {
+	t.Helper()
+	leaf, key, err := signing.GenerateLeaf(signing.AlgorithmECDSAP256SHA256, p.ca, p.caKey,
+		signing.CertOptions{IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}})
+	require.NoError(t, err)
+	signer, err := signing.NewLocalSigner(key, []*x509.Certificate{leaf})
+	require.NoError(t, err)
+	return signer.WithRootCA(p.ca)
+}
+
+// switchableSigner delegates to the signer stored last, so a test can change
+// the signing key while the Supervisor runs.
+type switchableSigner struct {
+	current atomic.Value // signing.Signer
+}
+
+func (s *switchableSigner) Sign(ctx context.Context, payload []byte) (signing.SignResult, error) {
+	return s.current.Load().(signing.Signer).Sign(ctx, payload)
+}
+
+// attestedServer is a test OpAMP server that answers every Agent message, so it
+// delivers configs over HTTP as well as over WebSocket. It records what the
+// Supervisor reports.
+type attestedServer struct {
+	*testingOpAMPServer
+	// offer is delivered once per config hash.
+	offer         atomic.Pointer[protobufs.AgentRemoteConfig]
+	deliveredHash atomic.Value // string
+	// connectionSettings, when set, is sent in the next reply only.
+	connectionSettings atomic.Pointer[protobufs.ConnectionSettingsOffers]
+
+	messages                atomic.Int32
+	messagesWithoutRequires atomic.Int32
+	messagesAcceptingTOFU   atomic.Int32
+	appliedHash             atomic.Value // string
+	effectiveConfig         atomic.Value // string
+}
+
+// newAttestedServer starts the server. A nil signer gives a server that cannot
+// sign. With fastHeartbeat, each reply sets a one-second heartbeat, so the
+// Supervisor keeps sending messages that the server can answer.
+func newAttestedServer(t *testing.T, signer signing.Signer, fastHeartbeat bool) *attestedServer {
+	t.Helper()
+	as := &attestedServer{}
+	as.deliveredHash.Store("")
+	as.appliedHash.Store("")
+	as.effectiveConfig.Store("")
+	var opts []opAMPServerOption
+	if signer != nil {
+		opts = append(opts, withPayloadSigner(signer))
+	}
+	as.testingOpAMPServer = newOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
+		OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+			as.messages.Add(1)
+			if message.Capabilities&uint64(protobufs.AgentCapabilities_AgentCapabilities_RequiresPayloadTrustVerification) == 0 {
+				as.messagesWithoutRequires.Add(1)
+			}
+			if message.Capabilities&uint64(protobufs.AgentCapabilities_AgentCapabilities_AcceptsPayloadTrustAnchorTOFU) != 0 {
+				as.messagesAcceptingTOFU.Add(1)
+			}
+			if body := message.GetEffectiveConfig().GetConfigMap().GetConfigMap()[""]; body != nil {
+				as.effectiveConfig.Store(string(body.Body))
+			}
+			if status := message.GetRemoteConfigStatus(); status.GetStatus() == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED {
+				as.appliedHash.Store(string(status.LastRemoteConfigHash))
+			}
+
+			reply := &protobufs.ServerToAgent{}
+			if fastHeartbeat {
+				reply.ConnectionSettings = &protobufs.ConnectionSettingsOffers{
+					Opamp: &protobufs.OpAMPConnectionSettings{HeartbeatIntervalSeconds: 1},
+				}
+			}
+			if settings := as.connectionSettings.Swap(nil); settings != nil {
+				reply.ConnectionSettings = settings
+			}
+			if offer := as.offer.Load(); offer != nil && as.deliveredHash.Load().(string) != string(offer.ConfigHash) {
+				reply.RemoteConfig = offer
+				as.deliveredHash.Store(string(offer.ConfigHash))
+			}
+			return reply
+		},
+	}, opts...)
+	// The test server reports every connect and disconnect on an unbuffered
+	// channel and blocks until it is read. Over HTTP each request is a
+	// connection, so keep reading until the test ends.
+	go func() {
+		for {
+			select {
+			case <-as.supervisorConnected:
+			case <-t.Context().Done():
+				return
+			}
+		}
+	}()
+	return as
+}
+
+func (as *attestedServer) setOffer(body, hash []byte) {
+	as.offer.Store(&protobufs.AgentRemoteConfig{
+		Config:     &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{"": {Body: body}}},
+		ConfigHash: hash,
+	})
+}
+
+func (as *attestedServer) effectiveConfigContains(marker string) bool {
+	return strings.Contains(as.effectiveConfig.Load().(string), marker)
+}
+
+func startAttestedSupervisor(t *testing.T, template string, extraConfigData map[string]string) (*supervisor.Supervisor, *observer.ObservedLogs) {
+	t.Helper()
+	cfgFile := getSupervisorConfig(t, template, extraConfigData)
+	s, _, logs := newSupervisorFromConfigFileWithObservedLogs(t, cfgFile.Name())
+	require.NoError(t, s.Start(t.Context()))
+	return s, logs
+}
+
+func verificationFailures(logs *observer.ObservedLogs) int {
+	return logs.FilterMessageSnippet(verificationFailedLog).Len()
+}
+
+// TestSupervisorMessageAttestationTrustAnchorFile checks that a config signed
+// under the configured root CA is applied, and that the Supervisor requires
+// signed messages in every message it sends.
+func TestSupervisorMessageAttestationTrustAnchorFile(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			pki := newAttestationPKI(t)
+			server := newAttestedServer(t, pki.newSigner(t), true)
+			cfg, hash, _, _ := createSimplePipelineCollectorConf(t)
+			server.setOffer(cfg.Bytes(), hash)
+
+			s, logs := startAttestedSupervisor(t, transport.template, map[string]string{
+				"url":               server.addr,
+				"trust_anchor_file": escapePathStringForWin(pki.caFile),
+			})
+			defer s.Shutdown()
+
+			require.Eventually(t, func() bool {
+				return server.effectiveConfigContains("file_log") && server.appliedHash.Load().(string) == string(hash)
+			}, 30*time.Second, 250*time.Millisecond, "signed remote config was not applied")
+			require.Positive(t, server.messages.Load())
+			require.Zero(t, server.messagesWithoutRequires.Load(), "a message did not require payload trust verification")
+			require.Zero(t, verificationFailures(logs))
+		})
+	}
+}
+
+// TestSupervisorMessageAttestationRejectsUntrustedSignature checks that a
+// config signed under another root CA is never applied.
+func TestSupervisorMessageAttestationRejectsUntrustedSignature(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			server := newAttestedServer(t, newAttestationPKI(t).newSigner(t), true)
+			cfg, hash, _, _ := createSimplePipelineCollectorConf(t)
+			server.setOffer(cfg.Bytes(), hash)
+
+			s, logs := startAttestedSupervisor(t, transport.template, map[string]string{
+				"url":               server.addr,
+				"trust_anchor_file": escapePathStringForWin(newAttestationPKI(t).caFile),
+			})
+			defer s.Shutdown()
+
+			require.Eventually(t, func() bool { return verificationFailures(logs) > 0 },
+				30*time.Second, 250*time.Millisecond, "no verification failure was logged")
+			require.Never(t, func() bool { return server.effectiveConfigContains("file_log") },
+				5*time.Second, 250*time.Millisecond, "config signed under an untrusted root CA was applied")
+		})
+	}
+}
+
+// TestSupervisorMessageAttestationRejectsUnsignedServer checks that a config
+// from a server that cannot sign is never applied.
+func TestSupervisorMessageAttestationRejectsUnsignedServer(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			server := newAttestedServer(t, nil, true)
+			cfg, hash, _, _ := createSimplePipelineCollectorConf(t)
+			server.setOffer(cfg.Bytes(), hash)
+
+			s, logs := startAttestedSupervisor(t, transport.template, map[string]string{
+				"url":               server.addr,
+				"trust_anchor_file": escapePathStringForWin(newAttestationPKI(t).caFile),
+			})
+			defer s.Shutdown()
+
+			require.Eventually(t, func() bool { return verificationFailures(logs) > 0 },
+				30*time.Second, 250*time.Millisecond, "no verification failure was logged")
+			require.Never(t, func() bool { return server.effectiveConfigContains("file_log") },
+				5*time.Second, 250*time.Millisecond, "unsigned config was applied")
+		})
+	}
+}
+
+// TestSupervisorMessageAttestationTOFU checks that the first connection stores
+// the server's root CA under storage::directory, and that a restarted
+// Supervisor uses the stored anchor without asking for a new one.
+func TestSupervisorMessageAttestationTOFU(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			storageDir := t.TempDir()
+			server := newAttestedServer(t, newAttestationPKI(t).newSigner(t), true)
+			firstCfg, firstHash, _, _ := createSimplePipelineCollectorConf(t)
+			server.setOffer(firstCfg.Bytes(), firstHash)
+			configData := map[string]string{"url": server.addr, "storage_dir": escapePathStringForWin(storageDir), "tofu": "true"}
+
+			s, logs := startAttestedSupervisor(t, transport.template, configData)
+			require.Eventually(t, func() bool { return server.appliedHash.Load().(string) == string(firstHash) },
+				30*time.Second, 250*time.Millisecond, "config was not applied on the first connection")
+			require.Positive(t, server.messagesAcceptingTOFU.Load(), "the first connection did not offer TOFU enrollment")
+			require.FileExists(t, filepath.Join(storageDir, "payload_trust_anchor.pem"))
+			require.Equal(t, 1, logs.FilterMessageSnippet("Stored the OpAMP payload trust anchor").Len())
+			s.Shutdown()
+
+			acceptingTOFUBeforeRestart := server.messagesAcceptingTOFU.Load()
+			secondCfg, secondHash, _ := createHealthCheckCollectorConf(t, false)
+			server.setOffer(secondCfg.Bytes(), secondHash)
+
+			s, logs = startAttestedSupervisor(t, transport.template, configData)
+			defer s.Shutdown()
+			require.Eventually(t, func() bool { return server.appliedHash.Load().(string) == string(secondHash) },
+				30*time.Second, 250*time.Millisecond, "config was not applied after restart")
+			require.Equal(t, acceptingTOFUBeforeRestart, server.messagesAcceptingTOFU.Load(), "a restarted Supervisor offered TOFU enrollment again")
+			require.Zero(t, logs.FilterMessageSnippet("Stored the OpAMP payload trust anchor").Len())
+			require.Zero(t, verificationFailures(logs))
+		})
+	}
+}
+
+// TestSupervisorMessageAttestationRuntimeUpdate checks configs that arrive
+// while the Supervisor runs: a signed update is applied, and a later update
+// signed under an untrusted root CA is rejected while the Collector keeps the
+// previous config.
+func TestSupervisorMessageAttestationRuntimeUpdate(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			pki := newAttestationPKI(t)
+			signer := &switchableSigner{}
+			signer.current.Store(signing.Signer(pki.newSigner(t)))
+			server := newAttestedServer(t, signer, true)
+			firstCfg, firstHash, _, _ := createSimplePipelineCollectorConf(t)
+			server.setOffer(firstCfg.Bytes(), firstHash)
+
+			s, logs := startAttestedSupervisor(t, transport.template, map[string]string{
+				"url":               server.addr,
+				"trust_anchor_file": escapePathStringForWin(pki.caFile),
+			})
+			defer s.Shutdown()
+			require.Eventually(t, func() bool { return server.appliedHash.Load().(string) == string(firstHash) },
+				30*time.Second, 250*time.Millisecond, "first config was not applied")
+
+			// Let the Supervisor run on the first config for a few heartbeats.
+			messagesBeforeUpdate := server.messages.Load()
+			require.Eventually(t, func() bool { return server.messages.Load() >= messagesBeforeUpdate+3 },
+				30*time.Second, 250*time.Millisecond, "Supervisor stopped sending messages")
+
+			secondCfg, secondHash, _ := createHealthCheckCollectorConf(t, false)
+			server.setOffer(secondCfg.Bytes(), secondHash)
+			require.Eventually(t, func() bool {
+				return server.appliedHash.Load().(string) == string(secondHash) && server.effectiveConfigContains("health_check")
+			}, 30*time.Second, 250*time.Millisecond, "signed runtime update was not applied")
+			require.Zero(t, verificationFailures(logs))
+
+			signer.current.Store(signing.Signer(newAttestationPKI(t).newSigner(t)))
+			thirdCfg, thirdHash := createEmptyPipelineCollectorConf(t)
+			server.setOffer(thirdCfg.Bytes(), thirdHash)
+			require.Eventually(t, func() bool { return verificationFailures(logs) > 0 },
+				30*time.Second, 250*time.Millisecond, "no verification failure was logged for the untrusted update")
+			require.Never(t, func() bool { return server.appliedHash.Load().(string) == string(thirdHash) },
+				5*time.Second, 250*time.Millisecond, "update signed under an untrusted root CA was applied")
+			require.True(t, server.effectiveConfigContains("health_check"), "the Collector left the last trusted config")
+		})
+	}
+}
+
+// TestSupervisorMessageAttestationKeptAcrossConnectionSettings checks that a
+// server-pushed endpoint change keeps message attestation on.
+func TestSupervisorMessageAttestationKeptAcrossConnectionSettings(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			pki := newAttestationPKI(t)
+			newServer := newAttestedServer(t, pki.newSigner(t), false)
+			cfg, hash, _, _ := createSimplePipelineCollectorConf(t)
+			newServer.setOffer(cfg.Bytes(), hash)
+
+			initialServer := newAttestedServer(t, pki.newSigner(t), false)
+			initialServer.connectionSettings.Store(&protobufs.ConnectionSettingsOffers{
+				Opamp: &protobufs.OpAMPConnectionSettings{
+					DestinationEndpoint:      transport.scheme + "://" + newServer.addr + "/v1/opamp",
+					HeartbeatIntervalSeconds: 1,
+				},
+			})
+
+			s, logs := startAttestedSupervisor(t, "accepts_conn", map[string]string{
+				"url":               initialServer.addr,
+				"server_scheme":     transport.scheme,
+				"trust_anchor_file": escapePathStringForWin(pki.caFile),
+			})
+			defer s.Shutdown()
+
+			require.Eventually(t, func() bool { return newServer.appliedHash.Load().(string) == string(hash) },
+				30*time.Second, 250*time.Millisecond, "config from the new server was not applied")
+			require.Zero(t, newServer.messagesWithoutRequires.Load(), "after the endpoint change a message did not require payload trust verification")
+			require.Zero(t, verificationFailures(logs))
+		})
+	}
 }
