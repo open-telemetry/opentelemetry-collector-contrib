@@ -17,8 +17,8 @@ import (
 
 func collectStats(now pcommon.Timestamp, fileinfo os.FileInfo, metricsBuilder *metadata.MetricsBuilder, logger *zap.Logger) {
 	stat, ok := fileinfo.Sys().(*syscall.Stat_t)
-	if !ok || stat == nil {
-		logger.Debug("File access and creation times unavailable", zap.String("file", fileinfo.Name()))
+	if !ok {
+		logger.Debug("File access and change times unavailable", zap.String("file", fileinfo.Name()))
 		return
 	}
 	atime := stat.Atim.Sec
