@@ -343,9 +343,6 @@ linters:
         path: ^receiver/awsxrayreceiver/
       - linters:
           - errcheck
-        path: ^receiver/azurefunctionsreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/datadogreceiver/
       - linters:
           - errcheck
@@ -1018,9 +1015,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/azureeventhubreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/azurefunctionsreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/azuremonitorreceiver/
