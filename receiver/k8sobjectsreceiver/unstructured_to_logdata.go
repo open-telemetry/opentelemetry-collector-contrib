@@ -88,7 +88,7 @@ func getNamespace(e unstructured.Unstructured) string {
 		return namespace
 	}
 	// try to look up namespace in object.metadata.namespace (for objects reported via watch mode)
-	if namespace, ok, _ := unstructured.NestedString(e.Object, "object", "metadata", "namespace"); ok {
+	if namespace, ok, _ := unstructured.NestedString(e.Object, "object", "metadata", "namespace"); ok { //nolint:errcheck // ok is false on error
 		return namespace
 	}
 	return ""
