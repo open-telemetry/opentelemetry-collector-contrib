@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -405,5 +406,48 @@ func TestStopReturnsWhenAgentExitsBeforeShutdownSignal(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("Stop kept waiting to signal an agent that had already exited")
 	}
+	require.False(t, cmdr.IsRunning())
+}
+
+// On Windows, killing a process that is already exiting fails with "access is
+// denied" or "invalid argument". The agent still terminates, so Stop must not
+// report an error.
+func TestStopSucceedsWhenKillFailsForExitingProcess(t *testing.T) {
+	cmdr, err := NewCommander(
+		zap.NewNop(),
+		filepath.Join(t.TempDir(), "agent.log"),
+		config.Agent{
+			Executable:      os.Args[0],
+			PassthroughLogs: true,
+			Env: map[string]string{
+				passthroughTestModeEnv: "ignore-signals-forever",
+			},
+			StopGracePeriod: 100 * time.Millisecond,
+		},
+	)
+	require.NoError(t, err)
+	cmdr.kill = func(process *os.Process) error {
+		// The process exits only after the failed kill has been reported.
+		time.AfterFunc(200*time.Millisecond, func() { _ = process.Kill() })
+		return syscall.EINVAL
+	}
+
+	ready := make(chan struct{})
+	var once sync.Once
+	cmdr.SetPassthroughLogHook(func(line string) {
+		if strings.Contains(line, childReadyLine) {
+			once.Do(func() { close(ready) })
+		}
+	})
+
+	require.NoError(t, cmdr.Start(t.Context()))
+
+	select {
+	case <-ready:
+	case <-time.After(30 * time.Second):
+		t.Fatal("timed out waiting for the agent to start ignoring shutdown signals")
+	}
+
+	require.NoError(t, cmdr.Stop(t.Context()))
 	require.False(t, cmdr.IsRunning())
 }

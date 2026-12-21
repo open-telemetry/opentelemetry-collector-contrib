@@ -10,7 +10,6 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/otlpexporter"
@@ -49,7 +48,7 @@ func createDefaultConfig() component.Config {
 		Protocol: Protocol{
 			OTLP: *otlpDefaultCfg,
 		},
-		QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings: metadata.NewDefaultSendingQueueConfig(),
 	}
 }
 
@@ -94,6 +93,9 @@ func createTracesExporter(ctx context.Context, params exporter.Settings, cfg com
 	exp, err := newTracesExporter(params, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("cannot configure loadbalancing traces exporter: %w", err)
+	}
+	if c.BackOffConfig.Enabled && (exp.routingKey == traceIDRouting || exp.routingKey == randomnessRouting) {
+		return newTraceRetryExporter(ctx, params, c, exp)
 	}
 
 	options := []exporterhelper.Option{

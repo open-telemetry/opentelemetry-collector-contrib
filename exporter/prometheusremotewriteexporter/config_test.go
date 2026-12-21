@@ -26,9 +26,8 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/resourcetotelemetry"
 )
 
+// TestLoadConfig subtests mutate global feature gates and must run serially.
 func TestLoadConfig(t *testing.T) {
-	t.Parallel()
-
 	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
 	require.NoError(t, err)
 
@@ -50,10 +49,11 @@ func TestLoadConfig(t *testing.T) {
 		{Name: "X-Scope-OrgID", Value: "234"},
 	}
 	tests := []struct {
-		id               component.ID
-		expected         component.Config
-		errorMessage     string
-		enableSendingRW2 bool
+		id                             component.ID
+		expected                       component.Config
+		errorMessage                   string
+		enableSendingRW2               bool
+		disableResourceToTelemetryGate bool
 	}{
 		{
 			id: component.NewIDWithName(metadata.Type, ""),
@@ -64,7 +64,8 @@ func TestLoadConfig(t *testing.T) {
 			}(),
 		},
 		{
-			id: component.NewIDWithName(metadata.Type, "2"),
+			id:                             component.NewIDWithName(metadata.Type, "2"),
+			disableResourceToTelemetryGate: true,
 			expected: &Config{
 				MaxBatchSizeBytes:          3000000,
 				MaxBatchRequestParallelism: new(10),
@@ -82,11 +83,11 @@ func TestLoadConfig(t *testing.T) {
 					QueueSize:    2000,
 					NumConsumers: 10,
 				},
-				AddMetricSuffixes: false,
-				Namespace:         "test-space",
-				ExternalLabels:    map[string]string{"key1": "value1", "key2": "value2"},
-				ClientConfig:      confighttp.ClientConfig{},
-				HTTP:              clientConfigWithHeaders,
+				TranslationStrategy: underscoreEscapingWithSuffixes,
+				Namespace:           "test-space",
+				ExternalLabels:      map[string]string{"key1": "value1", "key2": "value2"},
+				ClientConfig:        confighttp.ClientConfig{},
+				HTTP:                clientConfigWithHeaders,
 				//nolint:staticcheck // test deprecated field
 				ResourceToTelemetrySettings: resourcetotelemetry.Config{Enabled: true},
 				TargetInfo: TargetInfo{
@@ -115,7 +116,6 @@ func TestLoadConfig(t *testing.T) {
 					NumConsumers: 5,
 				},
 				ExternalLabels:      map[string]string{},
-				AddMetricSuffixes:   true,
 				TranslationStrategy: "NoTranslation",
 				ClientConfig:        confighttp.ClientConfig{},
 				HTTP: func() confighttp.ClientConfig {
@@ -198,7 +198,7 @@ func TestLoadConfig(t *testing.T) {
 				},
 				IncludeMetadataKeys: []string{"target-id", "x-org-id"},
 				ExternalLabels:      map[string]string{},
-				AddMetricSuffixes:   true,
+				TranslationStrategy: underscoreEscapingWithSuffixes,
 				ClientConfig:        confighttp.ClientConfig{},
 				HTTP: func() confighttp.ClientConfig {
 					cc := confighttp.NewDefaultClientConfig()
@@ -232,6 +232,9 @@ func TestLoadConfig(t *testing.T) {
 		t.Run(tt.id.String(), func(t *testing.T) {
 			if tt.enableSendingRW2 {
 				defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterEnableSendingRW2FeatureGate, true)()
+			}
+			if tt.disableResourceToTelemetryGate {
+				defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewriteDisableResourceToTelemetryConversionFeatureGate, false)()
 			}
 
 			factory := NewFactory()
@@ -470,18 +473,38 @@ func TestResourceConstantLabelsValidation(t *testing.T) {
 	cfg.ResourceConstantLabels = resourcetotelemetry.Config{
 		Included: []string{"service*"},
 	}
-	assert.NoError(t, cfg.Validate())
+	require.NoError(t, cfg.Validate())
 
 	invalidCfg := createDefaultConfig().(*Config)
 	invalidCfg.ResourceConstantLabels.Enabled = true //nolint:staticcheck // testing deprecated field rejection
-	assert.Error(t, invalidCfg.Validate())
+	require.ErrorContains(t, invalidCfg.Validate(), "enabled and exclude_service_attributes are not supported under resource_constant_labels")
 
+	cfg = createDefaultConfig().(*Config)
 	cfg.ResourceToTelemetrySettings.Enabled = true //nolint:staticcheck // ignore deprecated field
-	assert.Error(t, cfg.Validate())
+	require.ErrorContains(t, cfg.Validate(), "resource_to_telemetry_conversion is disabled by the exporter.prometheusremotewrite.DisableResourceToTelemetryConversion feature gate")
 
-	defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewriteDisableResourceToTelemetryConversionFeatureGate, true)()
-	assert.Error(t, cfg.Validate())
+	defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewriteDisableResourceToTelemetryConversionFeatureGate, false)()
+	require.NoError(t, cfg.Validate())
+
+	cfg.ResourceConstantLabels = resourcetotelemetry.Config{
+		Included: []string{"service*"},
+	}
+	require.ErrorContains(t, cfg.Validate(), "cannot configure both resource_to_telemetry_conversion and resource_constant_labels")
 
 	cfg.ResourceToTelemetrySettings = resourcetotelemetry.Config{}
-	assert.NoError(t, cfg.Validate())
+	require.NoError(t, cfg.Validate())
+}
+
+func TestUnmarshal_AddMetricSuffixesRejected(t *testing.T) {
+	t.Parallel()
+
+	cfg := createDefaultConfig().(*Config)
+	cm := confmap.NewFromStringMap(map[string]any{
+		"http": map[string]any{
+			"endpoint": "http://localhost:8888",
+		},
+		"add_metric_suffixes": false,
+	})
+	err := cm.Unmarshal(cfg)
+	require.ErrorContains(t, err, "add_metric_suffixes")
 }
