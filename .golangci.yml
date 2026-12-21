@@ -268,9 +268,6 @@ linters:
         path: ^internal/aws/containerinsight/
       - linters:
           - errcheck
-        path: ^internal/aws/xray/testdata/sampleserver/
-      - linters:
-          - errcheck
         path: ^internal/coreinternal/
       - linters:
           - errcheck

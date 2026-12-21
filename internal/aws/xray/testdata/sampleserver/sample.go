@@ -16,7 +16,7 @@ func main() {
 	mux.Handle("/", xray.Handler(
 		xray.NewFixedSegmentNamer("SampleServer"), http.HandlerFunc(
 			func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = w.Write([]byte("Hello!"))
+				_, _ = w.Write([]byte("Hello!")) //nolint:errcheck // nothing to do if the sample client is gone
 			},
 		),
 	))
