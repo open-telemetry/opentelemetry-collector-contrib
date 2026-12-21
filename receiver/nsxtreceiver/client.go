@@ -165,7 +165,7 @@ func (c *nsxClient) doRequest(ctx context.Context, path string) ([]byte, error) 
 		return io.ReadAll(resp.Body)
 	}
 
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(resp.Body) //nolint:errcheck // the body only adds detail to the error
 	switch resp.StatusCode {
 	case http.StatusForbidden:
 		return nil, errUnauthorized

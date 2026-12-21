@@ -367,9 +367,6 @@ linters:
         path: ^receiver/mysqlreceiver/
       - linters:
           - errcheck
-        path: ^receiver/nsxtreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/oracledbreceiver/
       - linters:
           - errcheck
