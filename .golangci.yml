@@ -322,9 +322,6 @@ linters:
         path: ^processor/probabilisticsamplerprocessor/
       - linters:
           - errcheck
-        path: ^processor/tailsamplingprocessor/
-      - linters:
-          - errcheck
         path: ^receiver/awscontainerinsightreceiver/
       - linters:
           - errcheck
