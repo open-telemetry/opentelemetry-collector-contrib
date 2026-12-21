@@ -118,6 +118,57 @@ func TestAzureResourceMetricsUnmarshaler_UnmarshalAppMetricsWithAttributes(t *te
 	}
 }
 
+func TestAzureResourceMetricsUnmarshaler_AppMetricsPropertiesDoNotSetResourceID(t *testing.T) {
+	const resourceID = "/SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG/PROVIDERS/MICROSOFT.INSIGHTS/COMPONENTS/SERVICE"
+	const otherResourceID = "/SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG/PROVIDERS/MICROSOFT.INSIGHTS/COMPONENTS/OTHER"
+
+	tests := []struct {
+		name       string
+		resourceID string
+	}{
+		{name: "resourceId set", resourceID: resourceID},
+		{name: "resourceId missing"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := `{"records":[{
+  "time":"2025-07-14T12:35:36.3259399Z",
+  "resourceId":"` + tt.resourceID + `",
+  "Type":"AppMetrics",
+  "Properties": {
+    "azure.resource.id": "` + otherResourceID + `",
+    "an_attribute": "a_value"
+  },
+  "Name":"metric.name",
+  "Sum":8,
+  "Min":8,
+  "Max":8,
+  "ItemCount":1
+}]}`
+			event := azureEvent{AzEventData: &azeventhubs.ReceivedEventData{EventData: azeventhubs.EventData{Body: []byte(body)}}}
+			unmarshaler := newAzureResourceMetricsUnmarshaler(component.BuildInfo{}, zap.NewNop(), &Config{})
+			metrics, err := unmarshaler.UnmarshalMetrics(&event)
+			require.NoError(t, err)
+			require.Equal(t, 1, metrics.ResourceMetrics().Len())
+
+			attributes := metrics.ResourceMetrics().At(0).Resource().Attributes()
+
+			actual, ok := attributes.Get(azureResourceID)
+			if tt.resourceID == "" {
+				assert.False(t, ok)
+			} else {
+				require.True(t, ok)
+				assert.Equal(t, tt.resourceID, actual.AsString())
+			}
+
+			actual, ok = attributes.Get("an_attribute")
+			require.True(t, ok)
+			assert.Equal(t, "a_value", actual.AsString())
+		})
+	}
+}
+
 func TestAzureResourceMetricsUnmarshaler_UnmarshalAggregatedAppMetrics(t *testing.T) {
 	event := azureEvent{AzEventData: &azeventhubs.ReceivedEventData{EventData: azeventhubs.EventData{Body: []byte(encodedMetrics)}}}
 	logger := zap.NewNop()
