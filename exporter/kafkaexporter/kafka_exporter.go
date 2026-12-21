@@ -228,6 +228,12 @@ func recordRetriesOpts() []kgo.Opt {
 }
 
 func logExportFailure(logger *zap.Logger, records int, err error) {
+	logger.Error("kafka records export failed", append(exportFailureCounts(records, err), zap.Error(err))...)
+}
+
+// exportFailureCounts returns the number of records in an export attempt and,
+// if err reports them, how many failed with retriable and permanent errors.
+func exportFailureCounts(records int, err error) []zap.Field {
 	fields := []zap.Field{zap.Int("records", records)}
 	if failed, ok := errors.AsType[*kafkaclient.FailedRecordsError](err); ok {
 		fields = append(fields,
@@ -235,7 +241,7 @@ func logExportFailure(logger *zap.Logger, records int, err error) {
 			zap.Int("permanent_failed_records", failed.Dropped),
 		)
 	}
-	logger.Error("kafka records export failed", append(fields, zap.Error(err))...)
+	return fields
 }
 
 func (e *kafkaExporter[T]) convertData(ctx context.Context, data T, yield func(kgo.Record)) error {
