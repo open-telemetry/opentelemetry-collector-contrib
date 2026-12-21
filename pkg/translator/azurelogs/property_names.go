@@ -6,7 +6,8 @@ package azurelogs // import "github.com/open-telemetry/opentelemetry-collector-c
 import (
 	"strings"
 
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/azurelogs/internal/metadata"
 )
@@ -143,7 +144,7 @@ func handleAppServiceAuditLogs(field string, value any, attrs, attrsProps map[st
 	case "Protocol":
 		attrs[string(conventions.NetworkProtocolNameKey)] = toLower(value)
 	case "User":
-		attrs[string(conventions.EnduserIDKey)] = value
+		attrs[string(conventionsv144.EnduserIDKey)] = value
 	case "UserAddress":
 		attrs[string(conventions.ClientAddressKey)] = value
 	default:
