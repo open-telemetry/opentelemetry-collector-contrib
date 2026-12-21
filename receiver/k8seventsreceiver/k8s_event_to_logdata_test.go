@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
+	eventsv1 "k8s.io/api/events/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8seventsreceiver/internal/metadata"
@@ -189,4 +190,67 @@ func TestK8sEventToLogDataLegacyRecorderFallback(t *testing.T) {
 	k8sEvent.DeprecatedLastTimestamp = metav1.Time{}
 	lr = k8sEventToLogData(zap.NewNop(), k8sEvent, "latest").ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
 	assert.Equal(t, pcommon.NewTimestampFromTime(first), lr.Timestamp())
+}
+
+func TestGetEventTimestamp(t *testing.T) {
+	first := time.Date(2024, 1, 1, 0, 0, 1, 0, time.UTC)
+	last := time.Date(2024, 1, 1, 0, 0, 2, 0, time.UTC)
+	eventTime := time.Date(2024, 1, 1, 0, 0, 3, 0, time.UTC)
+	seriesTime := time.Date(2024, 1, 1, 0, 0, 4, 0, time.UTC)
+
+	tests := []struct {
+		name     string
+		event    *eventsv1.Event
+		expected time.Time
+	}{
+		{
+			name: "series.lastObservedTime takes precedence",
+			event: &eventsv1.Event{
+				Series:                   &eventsv1.EventSeries{LastObservedTime: metav1.NewMicroTime(seriesTime)},
+				EventTime:                metav1.NewMicroTime(eventTime),
+				DeprecatedLastTimestamp:  metav1.NewTime(last),
+				DeprecatedFirstTimestamp: metav1.NewTime(first),
+			},
+			expected: seriesTime,
+		},
+		{
+			name: "series with zero lastObservedTime falls back to eventTime",
+			event: &eventsv1.Event{
+				Series:                   &eventsv1.EventSeries{},
+				EventTime:                metav1.NewMicroTime(eventTime),
+				DeprecatedLastTimestamp:  metav1.NewTime(last),
+				DeprecatedFirstTimestamp: metav1.NewTime(first),
+			},
+			expected: eventTime,
+		},
+		{
+			name: "eventTime takes precedence over deprecatedLastTimestamp",
+			event: &eventsv1.Event{
+				EventTime:                metav1.NewMicroTime(eventTime),
+				DeprecatedLastTimestamp:  metav1.NewTime(last),
+				DeprecatedFirstTimestamp: metav1.NewTime(first),
+			},
+			expected: eventTime,
+		},
+		{
+			name: "deprecatedLastTimestamp takes precedence over deprecatedFirstTimestamp",
+			event: &eventsv1.Event{
+				DeprecatedLastTimestamp:  metav1.NewTime(last),
+				DeprecatedFirstTimestamp: metav1.NewTime(first),
+			},
+			expected: last,
+		},
+		{
+			name: "deprecatedFirstTimestamp as last resort",
+			event: &eventsv1.Event{
+				DeprecatedFirstTimestamp: metav1.NewTime(first),
+			},
+			expected: first,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.True(t, tt.expected.Equal(getEventTimestamp(tt.event)))
+		})
+	}
 }
