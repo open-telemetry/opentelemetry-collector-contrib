@@ -214,6 +214,7 @@ service:
 Note that using `auth_type` `kubeConfig`, the endpoint should only be the node name as the communication to the kubelet is proxied by the API server configured in the `kubeConfig`.
 `insecure_skip_verify` still applies by overriding the `kubeConfig` settings.
 If no `context` is specified, the current context or the default context is used.
+Set `kubeconfig_path` to override the path to the kubeconfig file. If omitted, the default path (`~/.kube/config`) is used.
 
 ### Extra metadata labels
 

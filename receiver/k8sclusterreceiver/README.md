@@ -45,6 +45,9 @@ the K8s API server. This can be one of `none` (for no auth), `serviceAccount`
 
 The following settings are optional:
 
+- `kubeconfig_path` (default = `""`): When `auth_type` is `kubeConfig`, overrides
+the path to the kubeconfig file. If omitted, the default path (`~/.kube/config`) is used.
+
 - `collection_interval` (default = `60s`): This receiver continuously watches
 for events using K8s API. However, the metrics collected are emitted only
 once every collection interval. `collection_interval` will determine the

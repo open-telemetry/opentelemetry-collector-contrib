@@ -50,6 +50,8 @@ Brief description of configuration properties:
 the K8s API server. This can be one of `none` (for no auth), `serviceAccount`
 (to use the standard service account token provided to the agent pod), or
 `kubeConfig` to use credentials from `~/.kube/config`.
+- `kubeconfig_path` (default = `""`): When `auth_type` is `kubeConfig`, overrides
+the path to the kubeconfig file. If omitted, the default path (`~/.kube/config`) is used.
 - `error_mode` (default = `propagate`): Determines how to handle errors when the receiver is unable to pull or watch objects due to missing resources, or when the informer observer is enabled and an object's cache does not sync within `cache_sync_timeout` (for example a slow list or missing RBAC). Other startup errors are always returned from `Start`. This can be one of `propagate`, `ignore`, or `silent`.
   - `propagate` will return the error from `Start` and the collector stops. When a leader elector is used, or when a `pull` object fails after its `initial_delay`, `Start` has already returned, so the error is logged and the object stays inactive.
   - `ignore` will log the error and continue starting other objects. A missing resource is skipped. An object whose cache has not synced does not block `Start`: its informer keeps retrying in the background, the error is logged each time `cache_sync_timeout` elapses, and collection starts once the cache syncs.

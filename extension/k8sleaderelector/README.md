@@ -44,6 +44,7 @@ service:
 | configuration       | description                                                                   | default value   |
 |---------------------|-------------------------------------------------------------------------------|-----------------|
 | **auth_type**       | Authorization type to be used (serviceAccount, kubeConfig).                   | none (required) |
+| **kubeconfig_path** | When `auth_type` is `kubeConfig`, overrides the path to the kubeconfig file. If omitted, the default path (`~/.kube/config`) is used. | `""`            |
 | **lease_name**      | The name of the lease object.                                                 | none (required) |
 | **lease_namespace** | The namespace of the lease object.                                            | none (required) |
 | **lease_duration**  | The duration of the lease.                                                    | 15s             |

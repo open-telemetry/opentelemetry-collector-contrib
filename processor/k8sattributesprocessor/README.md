@@ -759,6 +759,11 @@ k8s_attributes:
   # Default: ""
   context: ""
   
+  # Path to the kubeconfig file (only used when auth_type is "kubeConfig")
+  # Overrides the default path (~/.kube/config). If omitted, the default path is used.
+  # Default: ""
+  kubeconfig_path: ""
+  
   # Maximum number of queries per second to the Kubernetes API
   # Uses client-go's default if unset. Increase if you see client-side throttling warnings.
   # Default: 5
@@ -963,6 +968,7 @@ k8s_attributes:
 |--------|------|---------|-------------|
 | `auth_type` | string | `serviceAccount` | Authentication method for K8s API: `none`, `serviceAccount`, or `kubeConfig` |
 | `context` | string | `""` | K8s context to use (only when `auth_type: kubeConfig`) |
+| `kubeconfig_path` | string | `""` | Path to the kubeconfig file (only when `auth_type: kubeConfig`). Overrides the default path (`~/.kube/config`) |
 | `kube_api_qps` | float32 | `5` | Max queries per second to K8s API. Increase if you see client-side throttling warnings |
 | `kube_api_burst` | int | `10` | Max burst of requests to K8s API. Increase if you see client-side throttling warnings |
 | `passthrough` | bool | `false` | Only add pod IP without extracting metadata (no K8s API calls) |
