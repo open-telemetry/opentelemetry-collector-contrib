@@ -566,10 +566,6 @@ linters:
         text: (NewReader)
       - linters:
           - forbidigo
-        path: ^pkg/xk8stest/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^pkg/xstreamencoding/
         text: (ReadAll|ReadBytes)
       - linters:
@@ -966,9 +962,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^pkg/xcompression/
-      - linters:
-          - forcetypeassert
-        path: ^pkg/xk8stest/
       - linters:
           - forcetypeassert
         path: ^processor/cumulativetodeltaprocessor/
