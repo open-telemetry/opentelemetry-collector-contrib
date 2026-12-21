@@ -84,7 +84,7 @@ func (ms *VcenterClusterHostCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterClusterHostCountMetricAttributeKeyHostEffective:
 		default:
-			return fmt.Errorf("metric vcenter.cluster.host.count doesn't have an attribute %v, valid attributes: [effective]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.cluster.host.count", val, "effective")
 		}
 	}
 
@@ -172,7 +172,7 @@ func (ms *VcenterClusterVMCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterClusterVMCountMetricAttributeKeyVMCountPowerState:
 		default:
-			return fmt.Errorf("metric vcenter.cluster.vm.count doesn't have an attribute %v, valid attributes: [power_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.cluster.vm.count", val, "power_state")
 		}
 	}
 
@@ -260,7 +260,7 @@ func (ms *VcenterClusterVsanLatencyAvgMetricConfig) Validate() error {
 		switch val {
 		case VcenterClusterVsanLatencyAvgMetricAttributeKeyVsanLatencyType:
 		default:
-			return fmt.Errorf("metric vcenter.cluster.vsan.latency.avg doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.cluster.vsan.latency.avg", val, "type")
 		}
 	}
 
@@ -308,7 +308,7 @@ func (ms *VcenterClusterVsanOperationsMetricConfig) Validate() error {
 		switch val {
 		case VcenterClusterVsanOperationsMetricAttributeKeyVsanOperationType:
 		default:
-			return fmt.Errorf("metric vcenter.cluster.vsan.operations doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.cluster.vsan.operations", val, "type")
 		}
 	}
 
@@ -356,7 +356,7 @@ func (ms *VcenterClusterVsanThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterClusterVsanThroughputMetricAttributeKeyVsanThroughputDirection:
 		default:
-			return fmt.Errorf("metric vcenter.cluster.vsan.throughput doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.cluster.vsan.throughput", val, "direction")
 		}
 	}
 
@@ -404,7 +404,7 @@ func (ms *VcenterDatacenterClusterCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatacenterClusterCountMetricAttributeKeyEntityStatus:
 		default:
-			return fmt.Errorf("metric vcenter.datacenter.cluster.count doesn't have an attribute %v, valid attributes: [status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datacenter.cluster.count", val, "status")
 		}
 	}
 
@@ -492,7 +492,7 @@ func (ms *VcenterDatacenterDiskSpaceMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatacenterDiskSpaceMetricAttributeKeyDiskState:
 		default:
-			return fmt.Errorf("metric vcenter.datacenter.disk.space doesn't have an attribute %v, valid attributes: [disk_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datacenter.disk.space", val, "disk_state")
 		}
 	}
 
@@ -541,7 +541,7 @@ func (ms *VcenterDatacenterHostCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatacenterHostCountMetricAttributeKeyEntityStatus, VcenterDatacenterHostCountMetricAttributeKeyHostPowerState:
 		default:
-			return fmt.Errorf("metric vcenter.datacenter.host.count doesn't have an attribute %v, valid attributes: [status, power_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datacenter.host.count", val, "status, power_state")
 		}
 	}
 
@@ -610,7 +610,7 @@ func (ms *VcenterDatacenterVMCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatacenterVMCountMetricAttributeKeyEntityStatus, VcenterDatacenterVMCountMetricAttributeKeyVMCountPowerState:
 		default:
-			return fmt.Errorf("metric vcenter.datacenter.vm.count doesn't have an attribute %v, valid attributes: [status, power_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datacenter.vm.count", val, "status, power_state")
 		}
 	}
 
@@ -658,7 +658,7 @@ func (ms *VcenterDatastoreAlarmCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatastoreAlarmCountMetricAttributeKeyVcenterAlarmState:
 		default:
-			return fmt.Errorf("metric vcenter.datastore.alarm.count doesn't have an attribute %v, valid attributes: [vcenter.alarm.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datastore.alarm.count", val, "vcenter.alarm.state")
 		}
 	}
 
@@ -706,7 +706,7 @@ func (ms *VcenterDatastoreDiskUsageMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatastoreDiskUsageMetricAttributeKeyDiskState:
 		default:
-			return fmt.Errorf("metric vcenter.datastore.disk.usage doesn't have an attribute %v, valid attributes: [disk_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datastore.disk.usage", val, "disk_state")
 		}
 	}
 
@@ -774,7 +774,7 @@ func (ms *VcenterDatastoreMaintenanceStatusMetricConfig) Validate() error {
 		switch val {
 		case VcenterDatastoreMaintenanceStatusMetricAttributeKeyVcenterDatastoreMaintenanceState:
 		default:
-			return fmt.Errorf("metric vcenter.datastore.maintenance.status doesn't have an attribute %v, valid attributes: [vcenter.datastore.maintenance.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.datastore.maintenance.status", val, "vcenter.datastore.maintenance.state")
 		}
 	}
 
@@ -822,7 +822,7 @@ func (ms *VcenterHostAlarmCountMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostAlarmCountMetricAttributeKeyVcenterAlarmState:
 		default:
-			return fmt.Errorf("metric vcenter.host.alarm.count doesn't have an attribute %v, valid attributes: [vcenter.alarm.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.alarm.count", val, "vcenter.alarm.state")
 		}
 	}
 
@@ -870,7 +870,7 @@ func (ms *VcenterHostConnectionStatusMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostConnectionStatusMetricAttributeKeyVcenterHostConnectionState:
 		default:
-			return fmt.Errorf("metric vcenter.host.connection.status doesn't have an attribute %v, valid attributes: [vcenter.host.connection.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.connection.status", val, "vcenter.host.connection.state")
 		}
 	}
 
@@ -938,7 +938,7 @@ func (ms *VcenterHostCPUReservedMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostCPUReservedMetricAttributeKeyCPUReservationType:
 		default:
-			return fmt.Errorf("metric vcenter.host.cpu.reserved doesn't have an attribute %v, valid attributes: [cpu_reservation_type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.cpu.reserved", val, "cpu_reservation_type")
 		}
 	}
 
@@ -1027,7 +1027,7 @@ func (ms *VcenterHostDiskLatencyAvgMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostDiskLatencyAvgMetricAttributeKeyDiskDirection, VcenterHostDiskLatencyAvgMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.disk.latency.avg doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.disk.latency.avg", val, "direction, object")
 		}
 	}
 
@@ -1075,7 +1075,7 @@ func (ms *VcenterHostDiskLatencyMaxMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostDiskLatencyMaxMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.disk.latency.max doesn't have an attribute %v, valid attributes: [object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.disk.latency.max", val, "object")
 		}
 	}
 
@@ -1124,7 +1124,7 @@ func (ms *VcenterHostDiskThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostDiskThroughputMetricAttributeKeyDiskDirection, VcenterHostDiskThroughputMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.disk.throughput doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.disk.throughput", val, "direction, object")
 		}
 	}
 
@@ -1293,7 +1293,7 @@ func (ms *VcenterHostNetworkPacketDropRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostNetworkPacketDropRateMetricAttributeKeyThroughputDirection, VcenterHostNetworkPacketDropRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.network.packet.drop.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.network.packet.drop.rate", val, "direction, object")
 		}
 	}
 
@@ -1342,7 +1342,7 @@ func (ms *VcenterHostNetworkPacketErrorRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostNetworkPacketErrorRateMetricAttributeKeyThroughputDirection, VcenterHostNetworkPacketErrorRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.network.packet.error.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.network.packet.error.rate", val, "direction, object")
 		}
 	}
 
@@ -1391,7 +1391,7 @@ func (ms *VcenterHostNetworkPacketRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostNetworkPacketRateMetricAttributeKeyThroughputDirection, VcenterHostNetworkPacketRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.network.packet.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.network.packet.rate", val, "direction, object")
 		}
 	}
 
@@ -1440,7 +1440,7 @@ func (ms *VcenterHostNetworkThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostNetworkThroughputMetricAttributeKeyThroughputDirection, VcenterHostNetworkThroughputMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.network.throughput doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.network.throughput", val, "direction, object")
 		}
 	}
 
@@ -1488,7 +1488,7 @@ func (ms *VcenterHostNetworkUsageMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostNetworkUsageMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.host.network.usage doesn't have an attribute %v, valid attributes: [object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.network.usage", val, "object")
 		}
 	}
 
@@ -1536,7 +1536,7 @@ func (ms *VcenterHostPowerStatusMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostPowerStatusMetricAttributeKeyHostPowerState:
 		default:
-			return fmt.Errorf("metric vcenter.host.power.status doesn't have an attribute %v, valid attributes: [power_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.power.status", val, "power_state")
 		}
 	}
 
@@ -1644,7 +1644,7 @@ func (ms *VcenterHostVsanLatencyAvgMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostVsanLatencyAvgMetricAttributeKeyVsanLatencyType:
 		default:
-			return fmt.Errorf("metric vcenter.host.vsan.latency.avg doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.vsan.latency.avg", val, "type")
 		}
 	}
 
@@ -1692,7 +1692,7 @@ func (ms *VcenterHostVsanOperationsMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostVsanOperationsMetricAttributeKeyVsanOperationType:
 		default:
-			return fmt.Errorf("metric vcenter.host.vsan.operations doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.vsan.operations", val, "type")
 		}
 	}
 
@@ -1740,7 +1740,7 @@ func (ms *VcenterHostVsanThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterHostVsanThroughputMetricAttributeKeyVsanThroughputDirection:
 		default:
-			return fmt.Errorf("metric vcenter.host.vsan.throughput doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.host.vsan.throughput", val, "direction")
 		}
 	}
 
@@ -1848,7 +1848,7 @@ func (ms *VcenterResourcePoolMemoryGrantedMetricConfig) Validate() error {
 		switch val {
 		case VcenterResourcePoolMemoryGrantedMetricAttributeKeyMemoryGrantedType:
 		default:
-			return fmt.Errorf("metric vcenter.resource_pool.memory.granted doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.resource_pool.memory.granted", val, "type")
 		}
 	}
 
@@ -1936,7 +1936,7 @@ func (ms *VcenterResourcePoolMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case VcenterResourcePoolMemoryUsageMetricAttributeKeyMemoryUsageType:
 		default:
-			return fmt.Errorf("metric vcenter.resource_pool.memory.usage doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.resource_pool.memory.usage", val, "type")
 		}
 	}
 
@@ -2005,7 +2005,7 @@ func (ms *VcenterVMCPUTimeMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMCPUTimeMetricAttributeKeyCPUState, VcenterVMCPUTimeMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.cpu.time doesn't have an attribute %v, valid attributes: [cpu_state, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.cpu.time", val, "cpu_state, object")
 		}
 	}
 
@@ -2095,7 +2095,7 @@ func (ms *VcenterVMDiskLatencyAvgMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMDiskLatencyAvgMetricAttributeKeyDiskDirection, VcenterVMDiskLatencyAvgMetricAttributeKeyDiskType, VcenterVMDiskLatencyAvgMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.disk.latency.avg doesn't have an attribute %v, valid attributes: [direction, disk_type, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.disk.latency.avg", val, "direction, disk_type, object")
 		}
 	}
 
@@ -2143,7 +2143,7 @@ func (ms *VcenterVMDiskLatencyMaxMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMDiskLatencyMaxMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.disk.latency.max doesn't have an attribute %v, valid attributes: [object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.disk.latency.max", val, "object")
 		}
 	}
 
@@ -2192,7 +2192,7 @@ func (ms *VcenterVMDiskThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMDiskThroughputMetricAttributeKeyDiskDirection, VcenterVMDiskThroughputMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.disk.throughput doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.disk.throughput", val, "direction, object")
 		}
 	}
 
@@ -2240,7 +2240,7 @@ func (ms *VcenterVMDiskUsageMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMDiskUsageMetricAttributeKeyDiskState:
 		default:
-			return fmt.Errorf("metric vcenter.vm.disk.usage doesn't have an attribute %v, valid attributes: [disk_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.disk.usage", val, "disk_state")
 		}
 	}
 
@@ -2429,7 +2429,7 @@ func (ms *VcenterVMNetworkBroadcastPacketRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkBroadcastPacketRateMetricAttributeKeyThroughputDirection, VcenterVMNetworkBroadcastPacketRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.broadcast.packet.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.broadcast.packet.rate", val, "direction, object")
 		}
 	}
 
@@ -2478,7 +2478,7 @@ func (ms *VcenterVMNetworkMulticastPacketRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkMulticastPacketRateMetricAttributeKeyThroughputDirection, VcenterVMNetworkMulticastPacketRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.multicast.packet.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.multicast.packet.rate", val, "direction, object")
 		}
 	}
 
@@ -2527,7 +2527,7 @@ func (ms *VcenterVMNetworkPacketDropRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkPacketDropRateMetricAttributeKeyThroughputDirection, VcenterVMNetworkPacketDropRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.packet.drop.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.packet.drop.rate", val, "direction, object")
 		}
 	}
 
@@ -2576,7 +2576,7 @@ func (ms *VcenterVMNetworkPacketRateMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkPacketRateMetricAttributeKeyThroughputDirection, VcenterVMNetworkPacketRateMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.packet.rate doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.packet.rate", val, "direction, object")
 		}
 	}
 
@@ -2625,7 +2625,7 @@ func (ms *VcenterVMNetworkThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkThroughputMetricAttributeKeyThroughputDirection, VcenterVMNetworkThroughputMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.throughput doesn't have an attribute %v, valid attributes: [direction, object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.throughput", val, "direction, object")
 		}
 	}
 
@@ -2673,7 +2673,7 @@ func (ms *VcenterVMNetworkUsageMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMNetworkUsageMetricAttributeKeyObjectName:
 		default:
-			return fmt.Errorf("metric vcenter.vm.network.usage doesn't have an attribute %v, valid attributes: [object]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.network.usage", val, "object")
 		}
 	}
 
@@ -2721,7 +2721,7 @@ func (ms *VcenterVMPowerStatusMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMPowerStatusMetricAttributeKeyVMCountPowerState:
 		default:
-			return fmt.Errorf("metric vcenter.vm.power.status doesn't have an attribute %v, valid attributes: [power_state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.power.status", val, "power_state")
 		}
 	}
 
@@ -2769,7 +2769,7 @@ func (ms *VcenterVMVsanLatencyAvgMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMVsanLatencyAvgMetricAttributeKeyVsanLatencyType:
 		default:
-			return fmt.Errorf("metric vcenter.vm.vsan.latency.avg doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.vsan.latency.avg", val, "type")
 		}
 	}
 
@@ -2817,7 +2817,7 @@ func (ms *VcenterVMVsanOperationsMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMVsanOperationsMetricAttributeKeyVsanOperationType:
 		default:
-			return fmt.Errorf("metric vcenter.vm.vsan.operations doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.vsan.operations", val, "type")
 		}
 	}
 
@@ -2865,7 +2865,7 @@ func (ms *VcenterVMVsanThroughputMetricConfig) Validate() error {
 		switch val {
 		case VcenterVMVsanThroughputMetricAttributeKeyVsanThroughputDirection:
 		default:
-			return fmt.Errorf("metric vcenter.vm.vsan.throughput doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcenter.vm.vsan.throughput", val, "direction")
 		}
 	}
 
