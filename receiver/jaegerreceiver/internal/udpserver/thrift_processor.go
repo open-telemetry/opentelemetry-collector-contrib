@@ -82,17 +82,27 @@ func (s *ThriftProcessor) IsServing() bool {
 
 // Stop stops the serving of traffic and waits until the queue is
 // emptied by the readers
-func (s *ThriftProcessor) Stop() {
-	s.server.Stop()
+func (s *ThriftProcessor) Stop() error {
+	err := s.server.Stop()
 	s.processing.Wait()
+	return err
 }
 
 // processBuffer reads data off the channel and puts it into a custom transport for
 // the processor to process
 func (s *ThriftProcessor) processBuffer() {
 	for buf := range s.server.DataChan() {
-		protocol := s.protocolPool.Get().(thrift.TProtocol)
-		_, _ = buf.WriteTo(protocol.Transport()) // writes to memory transport don't fail
+		protocol, ok := s.protocolPool.Get().(thrift.TProtocol)
+		if !ok || protocol == nil {
+			s.logger.Error("Unexpected Thrift protocol pool entry")
+			s.server.DataRecd(buf)
+			continue
+		}
+		if _, err := buf.WriteTo(protocol.Transport()); err != nil {
+			s.logger.Error("Failed to write packet to Thrift transport", zap.Error(err))
+			s.server.DataRecd(buf)
+			continue
+		}
 		s.logger.Debug("Span(s) received by the agent", zap.Int("bytes-received", buf.Len()))
 
 		// NB: oddly, thrift-gen/agent/agent.go:L156 does this: `return true, thrift.WrapTException(err2)`

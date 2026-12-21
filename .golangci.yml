@@ -370,9 +370,6 @@ linters:
         path: ^receiver/hostmetricsreceiver/
       - linters:
           - errcheck
-        path: ^receiver/jaegerreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/k8sclusterreceiver/
       - linters:
           - errcheck
@@ -1042,9 +1039,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/googlecloudspannerreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/jaegerreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/k8sclusterreceiver/
