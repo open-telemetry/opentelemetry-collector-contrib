@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/connector/connectortest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
@@ -17,6 +18,41 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetrictest"
 )
+
+func TestFactoryRejectsInvalidCondition(t *testing.T) {
+	metrics := map[string]MetricInfo{
+		"custom.sum": {SourceAttribute: "duration", Conditions: []string{"invalid condition"}},
+	}
+	factory := NewFactory()
+	settings := connectortest.NewNopSettings(metadata.Type)
+	createTraces := func(t *testing.T, cfg *Config) (component.Component, error) {
+		return factory.CreateTracesToMetrics(t.Context(), settings, cfg, &consumertest.MetricsSink{})
+	}
+	createMetrics := func(t *testing.T, cfg *Config) (component.Component, error) {
+		return factory.CreateMetricsToMetrics(t.Context(), settings, cfg, &consumertest.MetricsSink{})
+	}
+	createLogs := func(t *testing.T, cfg *Config) (component.Component, error) {
+		return factory.CreateLogsToMetrics(t.Context(), settings, cfg, &consumertest.MetricsSink{})
+	}
+
+	for _, tc := range []struct {
+		context string
+		cfg     *Config
+		create  func(*testing.T, *Config) (component.Component, error)
+	}{
+		{context: "spans", cfg: &Config{Spans: metrics}, create: createTraces},
+		{context: "spanevents", cfg: &Config{SpanEvents: metrics}, create: createTraces},
+		{context: "metrics", cfg: &Config{Metrics: metrics}, create: createMetrics},
+		{context: "datapoints", cfg: &Config{DataPoints: metrics}, create: createMetrics},
+		{context: "logs", cfg: &Config{Logs: metrics}, create: createLogs},
+	} {
+		t.Run(tc.context, func(t *testing.T) {
+			conn, err := tc.create(t, tc.cfg)
+			require.ErrorContains(t, err, tc.context+` condition: metric "custom.sum"`)
+			require.Nil(t, conn)
+		})
+	}
+}
 
 // The test input file has a repetitive structure:
 // - There are four resources, each with four spans, each with four span events.

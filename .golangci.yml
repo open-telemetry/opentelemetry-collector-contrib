@@ -193,16 +193,10 @@ linters:
         path: ^cmd/opampsupervisor/
       - linters:
           - errcheck
-        path: ^cmd/telemetrygen/
-      - linters:
-          - errcheck
         path: ^connector/signaltometricsconnector/
       - linters:
           - errcheck
         path: ^connector/spanmetricsconnector/
-      - linters:
-          - errcheck
-        path: ^connector/sumconnector/
       - linters:
           - errcheck
         path: ^exporter/alibabacloudlogserviceexporter/
@@ -256,9 +250,6 @@ linters:
         path: ^exporter/splunkhecexporter/
       - linters:
           - errcheck
-        path: ^exporter/tinybirdexporter/
-      - linters:
-          - errcheck
         path: ^extension/ackextension/
       - linters:
           - errcheck
@@ -277,9 +268,6 @@ linters:
         path: ^extension/healthcheckextension/
       - linters:
           - errcheck
-        path: ^extension/mcp/
-      - linters:
-          - errcheck
         path: ^extension/solarwindsapmsettingsextension/
       - linters:
           - errcheck
@@ -290,9 +278,6 @@ linters:
       - linters:
           - errcheck
         path: ^internal/coreinternal/
-      - linters:
-          - errcheck
-        path: ^internal/healthcheck/
       - linters:
           - errcheck
         path: ^internal/k8sinventory/
@@ -325,9 +310,6 @@ linters:
         path: ^pkg/translator/prometheusremotewrite/
       - linters:
           - errcheck
-        path: ^pkg/translator/splunk/
-      - linters:
-          - errcheck
         path: ^pkg/translator/zipkin/
       - linters:
           - errcheck
@@ -341,9 +323,6 @@ linters:
       - linters:
           - errcheck
         path: ^processor/probabilisticsamplerprocessor/
-      - linters:
-          - errcheck
-        path: ^processor/resourcedetectionprocessor/
       - linters:
           - errcheck
         path: ^processor/tailsamplingprocessor/
@@ -526,10 +505,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/tinybirdexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^extension/bearertokenauthextension/
         text: (NewScanner)
       - linters:
@@ -540,10 +515,6 @@ linters:
           - forbidigo
         path: ^extension/encoding/awslogsencodingextension/
         text: (ReadAll|ReadString)
-      - linters:
-          - forbidigo
-        path: ^extension/encoding/azureencodingextension/
-        text: (NewScanner)
       - linters:
           - forbidigo
         path: ^extension/encoding/textencodingextension/
@@ -579,10 +550,6 @@ linters:
       - linters:
           - forbidigo
         path: ^internal/kubelet/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^internal/metadataproviders/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -811,16 +778,10 @@ linters:
         path: ^exporter/sumologicexporter/
       - linters:
           - exhaustive
-        path: ^exporter/tinybirdexporter/
-      - linters:
-          - exhaustive
         path: ^internal/coreinternal/
       - linters:
           - exhaustive
         path: ^internal/exp/metrics/
-      - linters:
-          - exhaustive
-        path: ^internal/filter/
       - linters:
           - exhaustive
         path: ^pkg/ottl/
@@ -829,13 +790,7 @@ linters:
         path: ^pkg/pdatatest/
       - linters:
           - exhaustive
-        path: ^pkg/translator/jaeger/
-      - linters:
-          - exhaustive
         path: ^pkg/translator/loki/
-      - linters:
-          - exhaustive
-        path: ^pkg/translator/splunk/
       - linters:
           - exhaustive
         path: ^pkg/translator/zipkin/
@@ -853,16 +808,7 @@ linters:
         path: ^processor/isolationforestprocessor/
       - linters:
           - exhaustive
-        path: ^processor/metricsgenerationprocessor/
-      - linters:
-          - exhaustive
-        path: ^processor/metricstarttimeprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/metricstransformprocessor/
-      - linters:
-          - exhaustive
-        path: ^processor/probabilisticsamplerprocessor/
       - linters:
           - exhaustive
         path: ^processor/transformprocessor/
@@ -925,9 +871,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/influxdbexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/kafkaexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/loadbalancingexporter/
@@ -1005,25 +948,16 @@ linters:
         path: ^internal/aws/xray/
       - linters:
           - forcetypeassert
-        path: ^internal/common/
-      - linters:
-          - forcetypeassert
         path: ^internal/docker/
       - linters:
           - forcetypeassert
         path: ^internal/exp/metrics/
       - linters:
           - forcetypeassert
-        path: ^internal/filter/
-      - linters:
-          - forcetypeassert
         path: ^internal/healthcheck/
       - linters:
           - forcetypeassert
         path: ^internal/kubelet/
-      - linters:
-          - forcetypeassert
-        path: ^internal/metadataproviders/
       - linters:
           - forcetypeassert
         path: ^internal/otelarrow/
@@ -1036,9 +970,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^pkg/status/
-      - linters:
-          - forcetypeassert
-        path: ^pkg/translator/splunk/
       - linters:
           - forcetypeassert
         path: ^pkg/xcompression/
@@ -1081,9 +1012,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/awscontainerinsightreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/azureblobreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/azureeventhubreceiver/
@@ -1249,13 +1177,16 @@ linters:
             - go.opentelemetry.io/otel/semconv/v1.38.0
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52328
             - go.opentelemetry.io/otel/semconv/v1.40.0
-            - go.opentelemetry.io/otel/semconv/v1.43.0
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54647
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54648
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54651
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54652
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54663
             # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54664
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54744
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54745
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54746
+            # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/54747
             - go.opentelemetry.io/otel/semconv/v1.44.0
             - go.opentelemetry.io/otel/semconv/v1.45.0
 
