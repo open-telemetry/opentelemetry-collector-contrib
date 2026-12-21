@@ -63,7 +63,7 @@ func (ms *NginxConnectionsCurrentMetricConfig) Validate() error {
 		switch val {
 		case NginxConnectionsCurrentMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric nginx.connections_current doesn't have an attribute %v, valid attributes: [state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nginx.connections_current", val, "state")
 		}
 	}
 

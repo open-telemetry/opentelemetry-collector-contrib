@@ -43,6 +43,8 @@ properties:
     type: string
   db_auth:
     $ref: /config/configdbauth.id
+  explain_procedure:
+    type: string
   password:
     $ref: go.opentelemetry.io/collector/config/configopaque.string
   query_sample_collection:

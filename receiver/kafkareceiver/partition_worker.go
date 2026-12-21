@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 
 	"github.com/twmb/franz-go/pkg/kgo"
-	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
 )
@@ -259,7 +258,7 @@ func (c *franzConsumer) processPartitionBatch(pc *pc, p kgo.FetchTopicPartition)
 			if err := c.handleMessage(pc, msg); err != nil {
 				pc.logProcessError(msg, err)
 				fatalRecord = msg
-				fatalIsPermanent = consumererror.IsPermanent(err)
+				fatalIsPermanent = isEntirelyPermanent(err)
 				break
 			}
 			lastProcessed = msg
@@ -431,7 +430,7 @@ func (c *franzConsumer) processRecordsConcurrent(pc *pc, p kgo.FetchTopicPartiti
 		// After wg.Wait every call is done and its writes are visible here. The
 		// first entry is the record the mark can't pass.
 		hole := w.entries[0]
-		fatalRecord, fatalIsPermanent = hole.rec, consumererror.IsPermanent(hole.err)
+		fatalRecord, fatalIsPermanent = hole.rec, isEntirelyPermanent(hole.err)
 		pc.logProcessError(fatalRecord, hole.err)
 		// Only a rewind on this pc retries the hole. A pause or a cancelled
 		// partition hands the offsets to a new owner, which must Consume them.
