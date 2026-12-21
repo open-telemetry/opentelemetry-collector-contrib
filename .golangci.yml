@@ -232,9 +232,6 @@ linters:
         path: ^exporter/prometheusexporter/
       - linters:
           - errcheck
-        path: ^exporter/prometheusremotewriteexporter/
-      - linters:
-          - errcheck
         path: ^exporter/sentryexporter/
       - linters:
           - errcheck

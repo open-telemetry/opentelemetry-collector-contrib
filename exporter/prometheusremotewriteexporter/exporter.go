@@ -694,7 +694,7 @@ func (prwe *prwExporter) execute(ctx context.Context, buf []byte) error {
 			return http.StatusBadRequest, err
 		}
 		defer func() {
-			_, _ = io.Copy(io.Discard, resp.Body)
+			_, _ = io.Copy(io.Discard, resp.Body) //nolint:errcheck // a failed drain only prevents reuse
 			resp.Body.Close()
 		}()
 
@@ -720,7 +720,7 @@ func (prwe *prwExporter) execute(ctx context.Context, buf []byte) error {
 			return resp.StatusCode, nil
 		}
 
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024)) //nolint:errcheck // the body only adds detail to the log
 		prwe.settings.Logger.Error("failed to send WriteRequest to remote endpoint",
 			zap.Int("status_code", resp.StatusCode),
 			zap.String("status", resp.Status),
