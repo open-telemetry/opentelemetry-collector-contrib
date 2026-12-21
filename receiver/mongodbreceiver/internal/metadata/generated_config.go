@@ -85,7 +85,7 @@ func (ms *MongodbAssertCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbAssertCountMetricAttributeKeyMongodbAssertType:
 		default:
-			return fmt.Errorf("metric mongodb.assert.count doesn't have an attribute %v, valid attributes: [mongodb.assert.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.assert.count", val, "mongodb.assert.type")
 		}
 	}
 
@@ -133,7 +133,7 @@ func (ms *MongodbCacheOperationsMetricConfig) Validate() error {
 		switch val {
 		case MongodbCacheOperationsMetricAttributeKeyType:
 		default:
-			return fmt.Errorf("metric mongodb.cache.operations doesn't have an attribute %v, valid attributes: [type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.cache.operations", val, "type")
 		}
 	}
 
@@ -181,7 +181,7 @@ func (ms *MongodbCollectionCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbCollectionCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.collection.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.collection.count", val, "db.namespace")
 		}
 	}
 
@@ -250,7 +250,7 @@ func (ms *MongodbConnectionCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbConnectionCountMetricAttributeKeyConnectionType, MongodbConnectionCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.connection.count doesn't have an attribute %v, valid attributes: [type, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.connection.count", val, "type, db.namespace")
 		}
 	}
 
@@ -338,7 +338,7 @@ func (ms *MongodbDataSizeMetricConfig) Validate() error {
 		switch val {
 		case MongodbDataSizeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.data.size doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.data.size", val, "db.namespace")
 		}
 	}
 
@@ -427,7 +427,7 @@ func (ms *MongodbDocumentOperationCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbDocumentOperationCountMetricAttributeKeyOperation, MongodbDocumentOperationCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.document.operation.count doesn't have an attribute %v, valid attributes: [operation, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.document.operation.count", val, "operation, db.namespace")
 		}
 	}
 
@@ -475,7 +475,7 @@ func (ms *MongodbExtentCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbExtentCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.extent.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.extent.count", val, "db.namespace")
 		}
 	}
 
@@ -563,7 +563,7 @@ func (ms *MongodbGlobalLockQueueCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbGlobalLockQueueCountMetricAttributeKeyMongodbGlobalLockQueueType:
 		default:
-			return fmt.Errorf("metric mongodb.global_lock.queue.count doesn't have an attribute %v, valid attributes: [mongodb.global_lock.queue.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.global_lock.queue.count", val, "mongodb.global_lock.queue.type")
 		}
 	}
 
@@ -652,7 +652,7 @@ func (ms *MongodbIndexAccessCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbIndexAccessCountMetricAttributeKeyCollection, MongodbIndexAccessCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.index.access.count doesn't have an attribute %v, valid attributes: [collection, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.index.access.count", val, "collection, db.namespace")
 		}
 	}
 
@@ -700,7 +700,7 @@ func (ms *MongodbIndexCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbIndexCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.index.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.index.count", val, "db.namespace")
 		}
 	}
 
@@ -748,7 +748,7 @@ func (ms *MongodbIndexSizeMetricConfig) Validate() error {
 		switch val {
 		case MongodbIndexSizeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.index.size doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.index.size", val, "db.namespace")
 		}
 	}
 
@@ -818,7 +818,7 @@ func (ms *MongodbLockAcquireCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbLockAcquireCountMetricAttributeKeyLockType, MongodbLockAcquireCountMetricAttributeKeyLockMode, MongodbLockAcquireCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.lock.acquire.count doesn't have an attribute %v, valid attributes: [lock_type, lock_mode, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.lock.acquire.count", val, "lock_type, lock_mode, db.namespace")
 		}
 	}
 
@@ -868,7 +868,7 @@ func (ms *MongodbLockAcquireTimeMetricConfig) Validate() error {
 		switch val {
 		case MongodbLockAcquireTimeMetricAttributeKeyLockType, MongodbLockAcquireTimeMetricAttributeKeyLockMode, MongodbLockAcquireTimeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.lock.acquire.time doesn't have an attribute %v, valid attributes: [lock_type, lock_mode, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.lock.acquire.time", val, "lock_type, lock_mode, db.namespace")
 		}
 	}
 
@@ -918,7 +918,7 @@ func (ms *MongodbLockAcquireWaitCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbLockAcquireWaitCountMetricAttributeKeyLockType, MongodbLockAcquireWaitCountMetricAttributeKeyLockMode, MongodbLockAcquireWaitCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.lock.acquire.wait_count doesn't have an attribute %v, valid attributes: [lock_type, lock_mode, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.lock.acquire.wait_count", val, "lock_type, lock_mode, db.namespace")
 		}
 	}
 
@@ -968,7 +968,7 @@ func (ms *MongodbLockDeadlockCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbLockDeadlockCountMetricAttributeKeyLockType, MongodbLockDeadlockCountMetricAttributeKeyLockMode, MongodbLockDeadlockCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.lock.deadlock.count doesn't have an attribute %v, valid attributes: [lock_type, lock_mode, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.lock.deadlock.count", val, "lock_type, lock_mode, db.namespace")
 		}
 	}
 
@@ -1017,7 +1017,7 @@ func (ms *MongodbMemoryUsageMetricConfig) Validate() error {
 		switch val {
 		case MongodbMemoryUsageMetricAttributeKeyMemoryType, MongodbMemoryUsageMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.memory.usage doesn't have an attribute %v, valid attributes: [type, db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.memory.usage", val, "type, db.namespace")
 		}
 	}
 
@@ -1125,7 +1125,7 @@ func (ms *MongodbObjectCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbObjectCountMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.object.count doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.object.count", val, "db.namespace")
 		}
 	}
 
@@ -1173,7 +1173,7 @@ func (ms *MongodbOperationCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbOperationCountMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric mongodb.operation.count doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.operation.count", val, "operation")
 		}
 	}
 
@@ -1221,7 +1221,7 @@ func (ms *MongodbOperationLatencyCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbOperationLatencyCountMetricAttributeKeyOperationLatency:
 		default:
-			return fmt.Errorf("metric mongodb.operation.latency.count doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.operation.latency.count", val, "operation")
 		}
 	}
 
@@ -1269,7 +1269,7 @@ func (ms *MongodbOperationLatencyTimeMetricConfig) Validate() error {
 		switch val {
 		case MongodbOperationLatencyTimeMetricAttributeKeyOperationLatency:
 		default:
-			return fmt.Errorf("metric mongodb.operation.latency.time doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.operation.latency.time", val, "operation")
 		}
 	}
 
@@ -1317,7 +1317,7 @@ func (ms *MongodbOperationReplCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbOperationReplCountMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric mongodb.operation.repl.count doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.operation.repl.count", val, "operation")
 		}
 	}
 
@@ -1365,7 +1365,7 @@ func (ms *MongodbOperationTimeMetricConfig) Validate() error {
 		switch val {
 		case MongodbOperationTimeMetricAttributeKeyOperation:
 		default:
-			return fmt.Errorf("metric mongodb.operation.time doesn't have an attribute %v, valid attributes: [operation]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.operation.time", val, "operation")
 		}
 	}
 
@@ -1713,7 +1713,7 @@ func (ms *MongodbReplicaStatusMetricConfig) Validate() error {
 		switch val {
 		case MongodbReplicaStatusMetricAttributeKeyMongodbReplicaState:
 		default:
-			return fmt.Errorf("metric mongodb.replica.status doesn't have an attribute %v, valid attributes: [mongodb.replica.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.replica.status", val, "mongodb.replica.state")
 		}
 	}
 
@@ -1761,7 +1761,7 @@ func (ms *MongodbReplicaSetHeadroomMetricConfig) Validate() error {
 		switch val {
 		case MongodbReplicaSetHeadroomMetricAttributeKeyMongodbReplicaName:
 		default:
-			return fmt.Errorf("metric mongodb.replica_set.headroom doesn't have an attribute %v, valid attributes: [mongodb.replica.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.replica_set.headroom", val, "mongodb.replica.name")
 		}
 	}
 
@@ -1810,7 +1810,7 @@ func (ms *MongodbReplicaSetLagMetricConfig) Validate() error {
 		switch val {
 		case MongodbReplicaSetLagMetricAttributeKeyMongodbReplicaName, MongodbReplicaSetLagMetricAttributeKeyMongodbReplicaSetLagType:
 		default:
-			return fmt.Errorf("metric mongodb.replica_set.lag doesn't have an attribute %v, valid attributes: [mongodb.replica.name, mongodb.replica_set.lag.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.replica_set.lag", val, "mongodb.replica.name, mongodb.replica_set.lag.type")
 		}
 	}
 
@@ -1858,7 +1858,7 @@ func (ms *MongodbReplicaSetMemberCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbReplicaSetMemberCountMetricAttributeKeyMongodbReplicaState:
 		default:
-			return fmt.Errorf("metric mongodb.replica_set.member.count doesn't have an attribute %v, valid attributes: [mongodb.replica.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.replica_set.member.count", val, "mongodb.replica.state")
 		}
 	}
 
@@ -1926,7 +1926,7 @@ func (ms *MongodbStorageSizeMetricConfig) Validate() error {
 		switch val {
 		case MongodbStorageSizeMetricAttributeKeyDbNamespace:
 		default:
-			return fmt.Errorf("metric mongodb.storage.size doesn't have an attribute %v, valid attributes: [db.namespace]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.storage.size", val, "db.namespace")
 		}
 	}
 
@@ -2034,7 +2034,7 @@ func (ms *MongodbWtConcurrentTransactionTicketInUseMetricConfig) Validate() erro
 		switch val {
 		case MongodbWtConcurrentTransactionTicketInUseMetricAttributeKeyMongodbWtConcurrentTransactionTicketType:
 		default:
-			return fmt.Errorf("metric mongodb.wt.concurrent_transaction.ticket.in_use doesn't have an attribute %v, valid attributes: [mongodb.wt.concurrent_transaction.ticket.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.wt.concurrent_transaction.ticket.in_use", val, "mongodb.wt.concurrent_transaction.ticket.type")
 		}
 	}
 
@@ -2102,7 +2102,7 @@ func (ms *MongodbWtLogOperationCountMetricConfig) Validate() error {
 		switch val {
 		case MongodbWtLogOperationCountMetricAttributeKeyMongodbWtLogOperationType:
 		default:
-			return fmt.Errorf("metric mongodb.wt.log.operation.count doesn't have an attribute %v, valid attributes: [mongodb.wt.log.operation.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "mongodb.wt.log.operation.count", val, "mongodb.wt.log.operation.type")
 		}
 	}
 
