@@ -278,7 +278,7 @@ type KeyValueAndUnit struct {
 func (a *KeyValueAndUnit) Transform(dic pprofile.ProfilesDictionary) int32 {
 	value := pcommon.NewValueEmpty()
 	if err := value.FromRaw(a.Value); err != nil {
-		panic(fmt.Errorf("unsupported attribute value for %q: %w", a.Key, err))
+		panic(fmt.Sprintf("unsupported attribute value for %q: %v", a.Key, err))
 	}
 	pa := dic.AttributeTable().AppendEmpty()
 	pa.SetKeyStrindex(addString(dic, a.Key))
