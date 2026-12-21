@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: receiver/snmp
+note: Keep scalar SNMP GET values that match the requested OIDs and report unexpected entries as partial scrape errors.
+issues: [54608]
