@@ -54,7 +54,7 @@ func (aecmr *awsEcsContainerMetricsReceiver) Start(ctx context.Context, _ compon
 		for {
 			select {
 			case <-ticker.C:
-				_ = aecmr.collectDataFromEndpoint(ctx)
+				_ = aecmr.collectDataFromEndpoint(ctx) //nolint:errcheck // collectDataFromEndpoint logs its errors
 			case <-ctx.Done():
 				return
 			}
@@ -85,6 +85,7 @@ func (aecmr *awsEcsContainerMetricsReceiver) collectDataFromEndpoint(ctx context
 	for _, md := range mds {
 		err = aecmr.nextConsumer.ConsumeMetrics(ctx, md)
 		if err != nil {
+			aecmr.logger.Error("Failed to send metrics", zap.Error(err))
 			return err
 		}
 	}
