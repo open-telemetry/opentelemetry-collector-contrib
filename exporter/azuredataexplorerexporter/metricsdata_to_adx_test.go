@@ -1138,16 +1138,15 @@ func Test_mapToAdxMetric_exponentialHistogram(t *testing.T) {
 		dp.Attributes().PutStr("k1", "v1")
 		dp.SetCount(2)
 		dp.SetScale(-1)
-		dp.Positive().SetOffset(1)
-		dp.Positive().BucketCounts().FromRaw([]uint64{2})
+		dp.SetZeroCount(2)
 
 		actual := mapToAdxMetric(res, m, map[string]any{}, zap.NewNop())
 		assert.Equal(t, []string{"latency_count 2"}, rows(t, actual))
 		assert.JSONEq(t, `{
 			"scale": -1,
-			"zero_count": 0,
+			"zero_count": 2,
 			"zero_threshold": 0,
-			"positive": {"offset": 1, "bucket_counts": [2]},
+			"positive": {"offset": 0, "bucket_counts": []},
 			"negative": {"offset": 0, "bucket_counts": []},
 			"aggregation_temporality": "Cumulative",
 			"start_time_unix_nano": 0
