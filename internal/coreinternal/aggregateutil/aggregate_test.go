@@ -539,7 +539,7 @@ func Test_MergeDataPoints(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := tt.in()
-			MergeDataPoints(m, tt.typ, tt.aggGroup)
+			require.NoError(t, MergeDataPoints(m, tt.typ, tt.aggGroup))
 			require.Equal(t, tt.want(), m)
 		})
 	}
@@ -593,7 +593,7 @@ func Test_MergeDataPoints_SumPresence(t *testing.T) {
 	t.Run("histogram both have sum -> sum added", func(t *testing.T) {
 		m := pmetric.NewMetric()
 		m.SetEmptyHistogram()
-		MergeDataPoints(m, Sum, AggGroups{histogram: map[string]pmetric.HistogramDataPointSlice{hashHistogram: histogramPair(true, true)}})
+		require.NoError(t, MergeDataPoints(m, Sum, AggGroups{histogram: map[string]pmetric.HistogramDataPointSlice{hashHistogram: histogramPair(true, true)}}))
 		d := m.Histogram().DataPoints().At(0)
 		require.True(t, d.HasSum())
 		require.Equal(t, 4.0, d.Sum())
@@ -601,14 +601,14 @@ func Test_MergeDataPoints_SumPresence(t *testing.T) {
 	t.Run("histogram one missing sum -> sum absent", func(t *testing.T) {
 		m := pmetric.NewMetric()
 		m.SetEmptyHistogram()
-		MergeDataPoints(m, Sum, AggGroups{histogram: map[string]pmetric.HistogramDataPointSlice{hashHistogram: histogramPair(true, false)}})
+		require.NoError(t, MergeDataPoints(m, Sum, AggGroups{histogram: map[string]pmetric.HistogramDataPointSlice{hashHistogram: histogramPair(true, false)}}))
 		d := m.Histogram().DataPoints().At(0)
 		require.False(t, d.HasSum())
 	})
 	t.Run("exp histogram both have sum -> sum added", func(t *testing.T) {
 		m := pmetric.NewMetric()
 		m.SetEmptyExponentialHistogram()
-		MergeDataPoints(m, Sum, AggGroups{expHistogram: map[string]pmetric.ExponentialHistogramDataPointSlice{hashExpHistogram: expHistogramPair(true, true)}})
+		require.NoError(t, MergeDataPoints(m, Sum, AggGroups{expHistogram: map[string]pmetric.ExponentialHistogramDataPointSlice{hashExpHistogram: expHistogramPair(true, true)}}))
 		d := m.ExponentialHistogram().DataPoints().At(0)
 		require.True(t, d.HasSum())
 		require.Equal(t, 4.0, d.Sum())
@@ -616,7 +616,7 @@ func Test_MergeDataPoints_SumPresence(t *testing.T) {
 	t.Run("exp histogram one missing sum -> sum absent", func(t *testing.T) {
 		m := pmetric.NewMetric()
 		m.SetEmptyExponentialHistogram()
-		MergeDataPoints(m, Sum, AggGroups{expHistogram: map[string]pmetric.ExponentialHistogramDataPointSlice{hashExpHistogram: expHistogramPair(false, true)}})
+		require.NoError(t, MergeDataPoints(m, Sum, AggGroups{expHistogram: map[string]pmetric.ExponentialHistogramDataPointSlice{hashExpHistogram: expHistogramPair(false, true)}}))
 		d := m.ExponentialHistogram().DataPoints().At(0)
 		require.False(t, d.HasSum())
 	})
@@ -738,7 +738,7 @@ func TestAggregateExponentialHistogramBucketOffsets(t *testing.T) {
 				GroupDataPoints(in, &groups)
 				out := pmetric.NewMetric()
 				merged := out.SetEmptyExponentialHistogram().DataPoints()
-				MergeDataPoints(out, Sum, groups)
+				require.NoError(t, MergeDataPoints(out, Sum, groups))
 				require.Equal(t, 1, merged.Len())
 				dp := merged.At(0)
 				for _, side := range []pmetric.ExponentialHistogramDataPointBuckets{dp.Positive(), dp.Negative()} {
@@ -775,7 +775,7 @@ func TestAggregateExponentialHistogramOverlappingBucketsWithLeadingZero(t *testi
 			GroupDataPoints(in, &groups)
 			out := pmetric.NewMetric()
 			merged := out.SetEmptyExponentialHistogram().DataPoints()
-			MergeDataPoints(out, Sum, groups)
+			require.NoError(t, MergeDataPoints(out, Sum, groups))
 
 			require.Equal(t, 1, merged.Len())
 			dp := merged.At(0)
@@ -868,7 +868,7 @@ func Test_MergeDataPoints_MixedNumberTypes(t *testing.T) {
 			dps.AppendEmpty().SetDoubleValue(tt.second)
 			m := pmetric.NewMetric()
 			m.SetEmptyGauge()
-			MergeDataPoints(m, tt.typ, AggGroups{gauge: map[string]pmetric.NumberDataPointSlice{"k": dps}})
+			require.NoError(t, MergeDataPoints(m, tt.typ, AggGroups{gauge: map[string]pmetric.NumberDataPointSlice{"k": dps}}))
 
 			require.Equal(t, 1, m.Gauge().DataPoints().Len())
 			require.Equal(t, tt.want, m.Gauge().DataPoints().At(0).IntValue())

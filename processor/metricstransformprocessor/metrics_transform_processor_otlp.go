@@ -254,8 +254,25 @@ func (mtp *metricsTransformProcessor) processMetrics(_ context.Context, md pmetr
 					}
 
 					extractedMetrics := pmetric.NewMetricSlice()
-					extractAndRemoveMatchedMetrics(extractedMetrics, transform.MetricIncludeFilter, metrics)
-					combinedMetric := combine(transform, extractedMetrics)
+					transactional := matchedMetrics[0].Type() == pmetric.MetricTypeExponentialHistogram
+					if transactional {
+						// Preserve the original metrics on a rejected aggregation.
+						input := pmetric.NewMetricSlice()
+						for _, metric := range matchedMetrics {
+							metric.CopyTo(input.AppendEmpty())
+						}
+						extractAndRemoveMatchedMetrics(extractedMetrics, transform.MetricIncludeFilter, input)
+					} else {
+						extractAndRemoveMatchedMetrics(extractedMetrics, transform.MetricIncludeFilter, metrics)
+					}
+					combinedMetric, err := combine(transform, extractedMetrics)
+					if err != nil {
+						mtp.logger.Warn(err.Error())
+						continue
+					}
+					if transactional {
+						extractAndRemoveMatchedMetrics(pmetric.NewMetricSlice(), transform.MetricIncludeFilter, metrics)
+					}
 					valid, err := transformMetric(combinedMetric, transform)
 					if err != nil {
 						mtp.logger.Warn(err.Error())
@@ -413,7 +430,7 @@ func metricAttributeKeys(metric pmetric.Metric) map[string]struct{} {
 
 // combine combines the metrics based on the supplied filter.
 // canBeCombined must be called before.
-func combine(transform internalTransform, metrics pmetric.MetricSlice) pmetric.Metric {
+func combine(transform internalTransform, metrics pmetric.MetricSlice) (pmetric.Metric, error) {
 	firstMetric := metrics.At(0)
 
 	// create combined metric with relevant name & descriptor
@@ -452,20 +469,21 @@ func combine(transform internalTransform, metrics pmetric.MetricSlice) pmetric.M
 		}
 	}
 
-	groupMetrics(metrics, transform.AggregationType, combinedMetric)
-
-	return combinedMetric
+	if err := groupMetrics(metrics, transform.AggregationType, combinedMetric); err != nil {
+		return pmetric.Metric{}, err
+	}
+	return combinedMetric, nil
 }
 
 // groupMetrics groups all the provided timeseries that will be aggregated together based on all the label values.
 // Returns a map of grouped timeseries and the corresponding selected labels
 // canBeCombined must be called before.
-func groupMetrics(metrics pmetric.MetricSlice, aggType aggregateutil.AggregationType, to pmetric.Metric) {
+func groupMetrics(metrics pmetric.MetricSlice, aggType aggregateutil.AggregationType, to pmetric.Metric) error {
 	ag := aggregateutil.AggGroups{}
 	for i := 0; i < metrics.Len(); i++ {
 		aggregateutil.GroupDataPoints(metrics.At(i), &ag)
 	}
-	aggregateutil.MergeDataPoints(to, aggType, ag)
+	return aggregateutil.MergeDataPoints(to, aggType, ag)
 }
 
 func copyMetricDetails(from, to pmetric.Metric) {

@@ -16,12 +16,7 @@ func aggregateLabelsOp(metric pmetric.Metric, attributes []string, aggrType aggr
 	if metric.Type() == pmetric.MetricTypeSummary {
 		return fmt.Errorf("aggregate_labels is not supported for Summary metrics: %v", metric.Name())
 	}
-	ag := aggregateutil.AggGroups{}
-	aggregateutil.FilterAttrs(metric, attributes)
-	newMetric := pmetric.NewMetric()
-	copyMetricDetails(metric, newMetric)
-	aggregateutil.GroupDataPoints(metric, &ag)
-	aggregateutil.MergeDataPoints(newMetric, aggrType, ag)
-	newMetric.MoveTo(metric)
-	return nil
+	return aggregateutil.AggregateMetric(metric, aggrType, func(input pmetric.Metric) {
+		aggregateutil.FilterAttrs(input, attributes)
+	})
 }

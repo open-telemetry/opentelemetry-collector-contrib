@@ -47,14 +47,8 @@ func AggregateOnAttributes(aggregationFunction aggregateutil.AggregationType, at
 			return nil, errors.New("aggregate_on_attributes does not support aggregating Summary metrics")
 		}
 
-		ag := aggregateutil.AggGroups{}
-		aggregateutil.FilterAttrs(metric, attributes.Get())
-		newMetric := pmetric.NewMetric()
-		aggregateutil.CopyMetricDetails(metric, newMetric)
-		aggregateutil.GroupDataPoints(metric, &ag)
-		aggregateutil.MergeDataPoints(newMetric, aggregationFunction, ag)
-		newMetric.MoveTo(metric)
-
-		return nil, nil
+		return nil, aggregateutil.AggregateMetric(metric, aggregationFunction, func(input pmetric.Metric) {
+			aggregateutil.FilterAttrs(input, attributes.Get())
+		})
 	}, nil
 }
