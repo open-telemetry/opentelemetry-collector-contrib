@@ -39,7 +39,7 @@ func newCache(size int) *lru.Cache[string, int64] {
 		size = 1
 	}
 	// lru will only returns error when the size is less than 0
-	cache, _ := lru.New[string, int64](size)
+	cache, _ := lru.New[string, int64](size) //nolint:errcheck // size is at least 1
 	return cache
 }
 

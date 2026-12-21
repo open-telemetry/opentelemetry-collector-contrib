@@ -412,9 +412,6 @@ linters:
         path: ^receiver/splunkhecreceiver/
       - linters:
           - errcheck
-        path: ^receiver/sqlserverreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/vcenterreceiver/
       - linters:
           - errcheck
