@@ -15,6 +15,14 @@ properties:
     description: 'Format specifies the output format from the log command Options:
       "default" (system default), "ndjson", "json", "syslog", "compact" Default: "default"'
     type: string
+  include_debug:
+    description: IncludeDebug controls whether Debug-level log messages are included
+      by passing --debug to log show.
+    type: boolean
+  include_info:
+    description: IncludeInfo controls whether Info-level log messages are included
+      by passing --info to log show.
+    type: boolean
   max_log_age:
     description: 'MaxLogAge specifies the maximum age of logs to read on startup Only
       applies to live mode. Format: "24h", "1h30m", etc.'

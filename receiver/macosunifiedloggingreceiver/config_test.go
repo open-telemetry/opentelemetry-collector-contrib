@@ -330,14 +330,16 @@ func TestLoadConfigFromYAML(t *testing.T) {
 	}()
 
 	testCases := []struct {
-		name            string
-		configKey       string
-		expectedArchive string
-		expectedPred    string
-		expectedStart   string
-		expectedEnd     string
-		expectedPoll    time.Duration
-		expectedMaxAge  time.Duration
+		name                 string
+		configKey            string
+		expectedArchive      string
+		expectedPred         string
+		expectedStart        string
+		expectedEnd          string
+		expectedPoll         time.Duration
+		expectedMaxAge       time.Duration
+		expectedIncludeInfo  bool
+		expectedIncludeDebug bool
 	}{
 		{
 			name:           "live mode defaults",
@@ -376,6 +378,13 @@ func TestLoadConfigFromYAML(t *testing.T) {
 			expectedStart:   "2024-06-01 00:00:00",
 			expectedEnd:     "2024-06-01 23:59:59",
 		},
+		{
+			name:                 "live mode with info and debug",
+			configKey:            "live_mode_info_debug",
+			expectedPred:         "subsystem == 'com.apple.TCC'",
+			expectedIncludeInfo:  true,
+			expectedIncludeDebug: true,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -398,6 +407,8 @@ func TestLoadConfigFromYAML(t *testing.T) {
 			require.Equal(t, tc.expectedPred, cfg.Predicate, "predicate mismatch")
 			require.Equal(t, tc.expectedStart, cfg.StartTime, "start_time mismatch")
 			require.Equal(t, tc.expectedEnd, cfg.EndTime, "end_time mismatch")
+			require.Equal(t, tc.expectedIncludeInfo, cfg.IncludeInfo, "include_info mismatch")
+			require.Equal(t, tc.expectedIncludeDebug, cfg.IncludeDebug, "include_debug mismatch")
 
 			if tc.expectedPoll > 0 {
 				require.Equal(t, tc.expectedPoll, cfg.MaxPollInterval, "max_poll_interval mismatch")

@@ -35,3 +35,10 @@ archive_mode_glob:
   archive_path: "./testdata/*.logarchive"
   format: "ndjson"
 
+# Live mode with info and debug enabled
+live_mode_info_debug:
+  predicate: "subsystem == 'com.apple.TCC'"
+  format: "ndjson"
+  include_info: true
+  include_debug: true
+
