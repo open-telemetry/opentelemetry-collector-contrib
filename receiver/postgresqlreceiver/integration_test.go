@@ -736,7 +736,7 @@ func TestScrapeLogsFromContainer(t *testing.T) {
 		TelemetrySettings: component.TelemetrySettings{
 			Logger: zap.Must(zap.NewProduction()),
 		},
-	}, &cfg, clientFactory, newCache(1), newTTLCache[string](1000, time.Second))
+	}, &cfg, clientFactory, newCache(30*10*2), newTTLCache[string](1000, time.Second))
 	assert.NoError(t, err)
 	plogs, err := ns.scrapeQuerySamples(t.Context(), 30)
 	assert.NoError(t, err)
@@ -761,27 +761,7 @@ func TestScrapeLogsFromContainer(t *testing.T) {
 
 	firstTimeTopQueryPLogs, err := ns.scrapeTopQuery(t.Context(), 30, 30, 30, time.Minute)
 	assert.NoError(t, err)
-	logRecords = firstTimeTopQueryPLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
-	found = false
-	for _, record := range logRecords.All() {
-		attributes := record.Attributes().AsRaw()
-		queryAttribute, ok := attributes["db.query.text"]
-		query := strings.ToLower(queryAttribute.(string))
-		assert.True(t, ok)
-		if !strings.HasPrefix(query, "select * from test2 where") {
-			continue
-		}
-		assert.Equal(t, "select * from test2 where id = ?", query)
-		databaseAttribute, ok := attributes["db.namespace"]
-		assert.True(t, ok)
-		assert.Equal(t, "otel2", databaseAttribute.(string))
-		calls, ok := attributes["postgresql.calls"]
-		assert.True(t, ok)
-		assert.Equal(t, int64(1), calls.(int64))
-		assert.NotEmpty(t, attributes["postgresql.query_plan"])
-		found = true
-	}
-	assert.True(t, found, "Expected to find a log record with the query text from the first time top query")
+	assert.Zero(t, firstTimeTopQueryPLogs.LogRecordCount(), "the first top query scrape only sets the baseline")
 
 	_, err = db.Exec("Select * from test2 where id = 67")
 	assert.NoError(t, err)
@@ -806,10 +786,11 @@ func TestScrapeLogsFromContainer(t *testing.T) {
 		assert.Equal(t, "otel2", databaseAttribute.(string))
 		calls, ok := attributes["postgresql.calls"]
 		assert.True(t, ok)
-		assert.Equal(t, int64(2), calls.(int64))
+		assert.Equal(t, int64(1), calls.(int64))
+		assert.NotEmpty(t, attributes["postgresql.query_plan"])
 		found = true
 	}
-	assert.True(t, found, "Expected to find a log record with the query text from the first time top query")
+	assert.True(t, found, "Expected to find a log record with the query text from the second time top query")
 }
 
 // pgvector image published on Docker Hub (same registry as the postgres image used
