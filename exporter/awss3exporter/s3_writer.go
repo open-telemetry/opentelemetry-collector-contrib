@@ -89,6 +89,14 @@ func newUploadManager(
 			upload.WithACL(s3types.ObjectCannedACL(conf.S3Uploader.ACL)))
 	}
 
+	if conf.S3Uploader.SSE != "" {
+		managerOpts = append(managerOpts,
+			upload.WithSSE(s3types.ServerSideEncryption(conf.S3Uploader.SSE)))
+	}
+	if conf.S3Uploader.SSEKMSKeyID != "" {
+		managerOpts = append(managerOpts, upload.WithSSEKMSKeyID(conf.S3Uploader.SSEKMSKeyID))
+	}
+
 	var uniqueKeyFunc func() string
 	switch conf.S3Uploader.UniqueKeyFuncName {
 	case "uuidv7":
