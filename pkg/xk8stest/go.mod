@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/moby/moby/client v0.6.4
+	github.com/open-telemetry/opentelemetry-collector-contrib/internal/common v0.167.0
 	github.com/stretchr/testify v1.12.1
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
@@ -75,3 +76,5 @@ require (
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/common => ../../internal/common
