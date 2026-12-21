@@ -859,9 +859,6 @@ linters:
         path: ^exporter/influxdbexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/loadbalancingexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/logzioexporter/
       - linters:
           - forcetypeassert
