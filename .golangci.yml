@@ -401,9 +401,6 @@ linters:
         path: ^receiver/windowseventlogreceiver/
       - linters:
           - errcheck
-        path: ^receiver/zipkinreceiver/
-      - linters:
-          - errcheck
         path: ^testbed/
       - linters:
           - forbidigo
