@@ -74,7 +74,8 @@ type Config struct {
 	RedactAllTypes bool `mapstructure:"redact_all_types"`
 
 	// BlockedValues is a list of regular expressions for blocking values of
-	// allowed span attributes. Values that match are masked.
+	// allowed span attributes. Values that match are masked. If a pattern has
+	// capture groups named redact, only those groups are masked.
 	BlockedValues []string `mapstructure:"blocked_values"`
 
 	// AllowedValues is a list of regular expressions for allowing values of

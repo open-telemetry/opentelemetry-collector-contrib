@@ -29,7 +29,8 @@ properties:
       type: string
   blocked_values:
     description: BlockedValues is a list of regular expressions for blocking values
-      of allowed span attributes. Values that match are masked.
+      of allowed span attributes. Values that match are masked. If a pattern has capture
+      groups named redact, only those groups are masked.
     type: array
     items:
       type: string

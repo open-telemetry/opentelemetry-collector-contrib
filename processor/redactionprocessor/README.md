@@ -117,7 +117,8 @@ processors:
       - ".*api_key.*"
     # blocked_values is a list of regular expressions for blocking values of
     # allowed span attributes. Values that match are masked. The patterns are
-    # applied in the order they are listed.
+    # applied in the order they are listed. If a pattern has capture groups
+    # named `redact`, only those groups are masked.
     blocked_values:
       - "4[0-9]{12}(?:[0-9]{3})?" ## Visa credit card number
       - "(5[1-5][0-9]{14})"       ## MasterCard number
@@ -196,7 +197,39 @@ part of the value is masked with a fixed length of asterisks.
 The `blocked_values` patterns are applied in the order they are listed in the
 configuration. When two patterns can match overlapping parts of the same value,
 the pattern listed first is applied first, which determines what the later
-pattern can still match.
+pattern can still match. With a `redact` group, the unmasked context stays in
+the value and later patterns can still match it.
+
+### Masking part of a match
+
+A pattern needs surrounding context to be precise, but RE2 has no lookbehind,
+so that context ends up in the match and is masked with the secret. To keep
+the context and mask only the value, put the value in a capture group named
+`redact`:
+
+```yaml
+processors:
+  redaction:
+    blocked_values:
+      - '[?&](?i:password)=(?P<redact>[^&#\s]*)'
+      - '//api\.vendor\.example\.com/[^#\s]*[?&]account_id=(?P<redact>[^&#\s]*)'
+```
+
+| Input | Output |
+|---|---|
+| `https://a.example.com/feed?password=s3cr3t&x=1` | `https://a.example.com/feed?password=****&x=1` |
+| `https://api.vendor.example.com/v1/data?account_id=123&q=1` | `https://api.vendor.example.com/v1/data?account_id=****&q=1` |
+
+Only groups named exactly `redact` have this effect. Unnamed groups and groups
+with other names are ignored, and the whole match is masked as before. A
+pattern can contain several `redact` groups. If none of them takes part in a
+match, for example in another branch of an alternation, the whole match is
+masked. `hash_function` hashes the group's text. A `redact` group must not be
+inside a repetition (`*`, `+`, `{n,m}`), because only the last repetition
+would be captured. The processor rejects such patterns at startup. Put the
+repetition inside the group instead, for example `(?P<redact>(?:...)+)`.
+A group named `redact` has no effect in `blocked_key_patterns` or
+`allowed_values`.
 
 ### Precedence between `allowed_values` and `blocked_values`
 
@@ -262,6 +295,11 @@ see the data reports them rather than adding to its predecessor. Because `silent
 suppresses the audit trail, a processor configured with it claims no ownership
 of one it finds: the ordinary `allowed_keys` rules apply, so an egress processor
 can strip an upstream audit trail before the data leaves the collector.
+
+A `blocked_values` pattern with a `redact` group keeps its surrounding context,
+so a downstream processor with the same pattern matches again. With
+`masking_string` that second pass is a no-op and is not counted again. With
+`hash_function` the hash is hashed again and counted again.
 
 ### Attribute-level audit (spans, logs, metric datapoints)
 
