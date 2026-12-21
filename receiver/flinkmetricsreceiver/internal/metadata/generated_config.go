@@ -586,11 +586,11 @@ func (ms *FlinkOperatorRecordCountMetricConfig) Validate() error {
 		switch val {
 		case FlinkOperatorRecordCountMetricAttributeKeyOperatorName, FlinkOperatorRecordCountMetricAttributeKeyRecord:
 		default:
-			return fmt.Errorf("metric flink.operator.record.count doesn't have an attribute %v, valid attributes: [name, record]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "flink.operator.record.count", val, "name, record")
 		}
 	}
 	if !slices.Contains(ms.EnabledAttributes, FlinkOperatorRecordCountMetricAttributeKeyRecord) {
-		return fmt.Errorf("record is a required attribute for flink.operator.record.count metric and must be included")
+		return fmt.Errorf("%s is a required attribute for %s metric and must be included", "record", "flink.operator.record.count")
 	}
 
 	switch ms.AggregationStrategy {
@@ -637,7 +637,7 @@ func (ms *FlinkOperatorWatermarkOutputMetricConfig) Validate() error {
 		switch val {
 		case FlinkOperatorWatermarkOutputMetricAttributeKeyOperatorName:
 		default:
-			return fmt.Errorf("metric flink.operator.watermark.output doesn't have an attribute %v, valid attributes: [name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "flink.operator.watermark.output", val, "name")
 		}
 	}
 
