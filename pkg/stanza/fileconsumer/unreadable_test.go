@@ -124,7 +124,7 @@ func TestNonPermissionErrorsAlwaysLogged(t *testing.T) {
 	nonExistentPath := tempDir + "/non_existent_file.log"
 
 	// First call should log an error
-	fp, file := operator.makeFingerprint(nonExistentPath)
+	fp, file := operator.makeFingerprint(nonExistentPath, nil)
 	require.Nil(t, fp)
 	require.Nil(t, file)
 
@@ -145,7 +145,7 @@ func TestNonPermissionErrorsAlwaysLogged(t *testing.T) {
 	}
 
 	// Second call should also log an error (not suppressed like permission errors)
-	fp, file = operator.makeFingerprint(nonExistentPath)
+	fp, file = operator.makeFingerprint(nonExistentPath, nil)
 	require.Nil(t, fp)
 	require.Nil(t, file)
 
