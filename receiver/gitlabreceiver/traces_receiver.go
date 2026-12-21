@@ -19,7 +19,7 @@ import (
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/gitlabreceiver/internal/metadata"
@@ -155,16 +155,7 @@ func (gtr *gitlabTracesReceiver) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-func (gtr *gitlabTracesReceiver) handleHealthCheck(w http.ResponseWriter, r *http.Request) {
-	if r.Body != nil {
-		_, err := io.Copy(io.Discard, r.Body)
-		if err != nil {
-			gtr.failBadReq(r.Context(), w, http.StatusInternalServerError, err, 0)
-			return
-		}
-		_ = r.Body.Close()
-	}
-
+func (*gitlabTracesReceiver) handleHealthCheck(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Add("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 

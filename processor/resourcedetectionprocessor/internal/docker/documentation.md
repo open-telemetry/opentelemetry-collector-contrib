@@ -8,12 +8,12 @@
 
 | Name | Description | Values | Enabled | Semantic Convention | Stability |
 | ---- | ----------- | ------ | ------- | ------------------- | --------- |
-| container.image.id | The container image ID | Any Str | false | [container.image.id](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/container.md#container-image-id) | - |
-| container.image.name | The container image name | Any Str | false | [container.image.name](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/container.md#container-image-name) | - |
-| container.image.tags | The container image tags | Any Slice | false | [container.image.tags](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/container.md#container-image-tags) | - |
-| container.name | The container name | Any Str | false | [container.name](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/container.md#container-name) | - |
-| host.name | The host.name | Any Str | true | [host.name](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/host.md#host-name) | - |
-| os.type | The os.type | Any Str | true | [os.type](https://github.com/open-telemetry/semantic-conventions/blob/v1.43.0/docs/registry/attributes/os.md#os-type) | - |
+| container.image.id | The container image ID | Any Str | false | [container.image.id](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/container.md#container-image-id) | - |
+| container.image.name | The container image name | Any Str | false | [container.image.name](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/container.md#container-image-name) | - |
+| container.image.tags | The container image tags | Any Slice | false | [container.image.tags](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/container.md#container-image-tags) | - |
+| container.name | The container name | Any Str | false | [container.name](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/container.md#container-name) | - |
+| host.name | The host.name | Any Str | true | [host.name](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/host.md#host-name) | - |
+| os.type | The os.type | Any Str | true | [os.type](https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/os.md#os-type) | - |
 
 ## Feature Gates
 
