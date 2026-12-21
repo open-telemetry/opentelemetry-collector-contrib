@@ -107,8 +107,10 @@ func (*hclog2ZapLogger) StandardLogger(*hclog.StandardLoggerOptions) *log.Logger
 
 func argsToFields(args ...any) []zapcore.Field {
 	var fields []zapcore.Field
-	for i := 0; i < len(args); i += 2 {
-		fields = append(fields, zap.String(args[i].(string), fmt.Sprintf("%v", args[i+1])))
+	for i := 0; i+1 < len(args); i += 2 {
+		if key, ok := args[i].(string); ok {
+			fields = append(fields, zap.String(key, fmt.Sprintf("%v", args[i+1])))
+		}
 	}
 
 	return fields

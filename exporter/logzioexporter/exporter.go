@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"reflect"
 	"strconv"
 	"time"
 
@@ -130,14 +129,10 @@ func mergeMapEntries(maps ...pcommon.Map) pcommon.Map {
 		for key, val := range m.AsRaw() {
 			// Check if the key was already added
 			if resMapValue, keyExists := res[key]; keyExists {
-				rt := reflect.TypeOf(resMapValue)
-				switch rt.Kind() {
-				case reflect.Slice:
-					res[key] = append(resMapValue.([]any), val)
-				default:
-					// Create a new slice and append values if the key exists:
-					valslice := []any{}
-					res[key] = append(valslice, resMapValue, val)
+				if values, ok := resMapValue.([]any); ok {
+					res[key] = append(values, val)
+				} else {
+					res[key] = []any{resMapValue, val}
 				}
 			} else {
 				res[key] = val
@@ -179,8 +174,11 @@ func (exporter *logzioExporter) export(ctx context.Context, url string, request 
 
 	defer func() {
 		// Discard any remaining response body when we are done reading.
+		//nolint:errcheck // A failed drain can prevent connection reuse but does not change the export result.
 		_, _ = io.CopyN(io.Discard, resp.Body, maxHTTPResponseReadBytes)
-		resp.Body.Close()
+		if err := resp.Body.Close(); err != nil {
+			exporter.logger.Debug("Failed to close HTTP response body", "error", err)
+		}
 	}()
 	exporter.logger.Debug(fmt.Sprintf("Response status code: %d", resp.StatusCode))
 	if resp.StatusCode >= 200 && resp.StatusCode <= 299 {
