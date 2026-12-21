@@ -1171,7 +1171,7 @@ func TestGetTableDefinitionsInvalidJSON(t *testing.T) {
 	require.NoError(t, err)
 	defer db.Close()
 
-	mock.ExpectQuery(`FROM pg_class c`).
+	expectTableDefinitionsQuery(mock, `FROM pg_class c`).
 		WillReturnRows(sqlmock.NewRows(tableDefinitionColumns).
 			AddRow("2200", "public", "o", "16385", "accounts", "o", "r", int64(1), "", int64(0), int64(1), []byte(`{`), []byte(`[]`), []byte(`[]`)))
 
@@ -1191,7 +1191,7 @@ func TestGetTableDefinitionsDecodesAndObfuscates(t *testing.T) {
 	defer db.Close()
 
 	// json_build_object output, spacing included, as PostgreSQL returns it.
-	mock.ExpectQuery(`FROM pg_class c`).
+	expectTableDefinitionsQuery(mock, `FROM pg_class c`).
 		WillReturnRows(sqlmock.NewRows(tableDefinitionColumns).
 			AddRow("2200", "public", "o", "16385", "orders", "o", "p", int64(42), "LIST (region)", int64(2), int64(5),
 				[]byte(`[{"name" : "status", "data_type" : "text", "nullable" : false, "default" : "'pending'::text"}, {"name" : "note", "data_type" : "text", "nullable" : true, "default" : null}]`),
@@ -1233,11 +1233,19 @@ func TestGetTableDefinitionsEmptyDatabase(t *testing.T) {
 	require.NoError(t, err)
 	defer db.Close()
 
-	mock.ExpectQuery(`FROM pg_class c`).WillReturnRows(sqlmock.NewRows(tableDefinitionColumns))
+	expectTableDefinitionsQuery(mock, `FROM pg_class c`).WillReturnRows(sqlmock.NewRows(tableDefinitionColumns))
 
 	c := &postgreSQLClient{client: db}
 	definitions, err := c.getTableDefinitions(t.Context(), 10, 10)
 	require.NoError(t, err)
 	assert.Empty(t, definitions.tables)
 	assert.Equal(t, int64(0), definitions.tableCount)
+}
+
+func expectTableDefinitionsQuery(mock sqlmock.Sqlmock, query string) *sqlmock.ExpectedQuery {
+	mock.ExpectBegin()
+	mock.ExpectExec(`SET LOCAL lock_timeout = '1s'`).WillReturnResult(sqlmock.NewResult(0, 0))
+	expected := mock.ExpectQuery(query)
+	mock.ExpectRollback()
+	return expected
 }

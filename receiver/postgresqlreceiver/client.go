@@ -1904,7 +1904,16 @@ func (c *postgreSQLClient) getTableDefinitions(ctx context.Context, maxTables, m
 		return tableDefinitions{}, fmt.Errorf("failed executing template: %w", err)
 	}
 
-	rows, err := c.client.QueryContext(ctx, buf.String())
+	tx, err := c.client.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return tableDefinitions{}, fmt.Errorf("failed to begin table definitions transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err = tx.ExecContext(ctx, "SET LOCAL lock_timeout = '1s'"); err != nil {
+		return tableDefinitions{}, fmt.Errorf("failed to set lock_timeout: %w", err)
+	}
+
+	rows, err := tx.QueryContext(ctx, buf.String())
 	if err != nil {
 		return tableDefinitions{}, fmt.Errorf("failed to query table definitions: %w", err)
 	}

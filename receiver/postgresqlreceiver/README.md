@@ -414,11 +414,10 @@ receivers:
     timeout: 5m
 ```
 
-The query also waits for any table it reads that another session holds an `ACCESS EXCLUSIVE` lock
-on (for example during `ALTER TABLE`), since `pg_get_indexdef` and `pg_get_expr` need a lock on the
-table. While it waits, it keeps the locks it already took on the tables read before it, which can
-hold up DDL on those tables. Keep this in mind before raising `timeout` well beyond what the
-collection needs.
+Reading a table's definition needs a lock on the table. When another session holds an
+`ACCESS EXCLUSIVE` lock on one (for example during `ALTER TABLE`), the receiver waits at most one
+second for it, so that it never holds up DDL or the queries queued behind it. The database is then
+reported with `postgresql.schema_collection.status: failed` and read again on the next collection.
 
 ### Vector Metrics
 

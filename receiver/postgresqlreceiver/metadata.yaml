@@ -307,7 +307,7 @@ attributes:
     type: string
   postgresql.table.indexes:
     description: >-
-      The indexes of the table, each a map with `name`, `definition` and the `pg_index` flags
+      The indexes of the table, each a map with `name`, `definition` and the index flags
       `is_unique`, `is_exclusion`, `is_immediate`, `is_clustered`, `is_valid`, `is_checkxmin`,
       `is_ready`, `is_live`, `is_replident` and `is_partial`.
     type: slice

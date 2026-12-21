@@ -4001,7 +4001,7 @@ func TestScrapeTableDefinitions(t *testing.T) {
 			AddRow("16388", "empty", "UTF8", "app_owner").
 			AddRow("16390", "broken", "UTF8", "app_owner"))
 	// app has 9 tables, cut to 2 here; accounts has 4 columns, cut to 2.
-	mock.ExpectQuery(`LIMIT 3\s+\) a.*LIMIT 7;`).
+	expectTableDefinitionsQuery(mock, `LIMIT 3\s+\) a.*LIMIT 7;`).
 		WillReturnRows(sqlmock.NewRows(tableDefinitionColumns).
 			AddRow("2200", "public", "app_owner", "16385", "accounts", "app_owner", "r", int64(9),
 				"", int64(0), int64(4),
@@ -4013,12 +4013,12 @@ func TestScrapeTableDefinitions(t *testing.T) {
 				[]byte(`[{"name":"account_id","data_type":"integer","nullable":false,"default":null}]`),
 				[]byte(`[]`),
 				[]byte(`[{"name":"orders_account_id_fkey","definition":"FOREIGN KEY (account_id) REFERENCES public.accounts(id)"}]`)))
-	mock.ExpectQuery(`LIMIT 7;`).
+	expectTableDefinitionsQuery(mock, `LIMIT 7;`).
 		WillReturnRows(sqlmock.NewRows(tableDefinitionColumns).
 			AddRow("2200", "public", "billing_owner", "16387", "invoices", "billing_owner", "r", int64(1),
 				"", int64(0), int64(1), []byte(`[{"name":"id","data_type":"bigint","nullable":false,"default":null}]`), []byte(`[]`), []byte(`[]`)))
-	mock.ExpectQuery(`LIMIT 7;`).WillReturnRows(sqlmock.NewRows(tableDefinitionColumns))
-	mock.ExpectQuery(`LIMIT 7;`).WillReturnError(errors.New("permission denied for database broken"))
+	expectTableDefinitionsQuery(mock, `LIMIT 7;`).WillReturnRows(sqlmock.NewRows(tableDefinitionColumns))
+	expectTableDefinitionsQuery(mock, `LIMIT 7;`).WillReturnError(errors.New("permission denied for database broken"))
 
 	actualLogs, err := scraper.scrapeTableDefinitions(t.Context())
 	// The broken database is a partial failure; the others are still reported.
@@ -4127,7 +4127,7 @@ func TestScrapeTableDefinitionsHonorsCollectionInterval(t *testing.T) {
 
 	mock.ExpectQuery(`FROM pg_database`).
 		WillReturnRows(sqlmock.NewRows(databaseDefinitionColumns).AddRow("16384", "app", "UTF8", "app_owner"))
-	mock.ExpectQuery(`FROM pg_class c`).
+	expectTableDefinitionsQuery(mock, `FROM pg_class c`).
 		WillReturnRows(sqlmock.NewRows(tableDefinitionColumns).
 			AddRow("2200", "public", "app_owner", "16385", "accounts", "app_owner", "r", int64(1), "", int64(0), int64(0), []byte(`[]`), []byte(`[]`), []byte(`[]`)))
 
