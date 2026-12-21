@@ -1,0 +1,11 @@
+change_type: breaking
+
+component: all
+
+note: Remove the deprecated `asapclient` extension.
+
+issues: [51868]
+
+subtext:
+
+change_logs: [user, api]
