@@ -40,6 +40,16 @@ var errQueryPlanWithoutTopQuery = errors.New("`db.server.query_plan` requires `d
 
 var explainFunctionNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
 
+// db.server.database_definition counts the db.server.table_definition events of its database, so it
+// is only meaningful when they are reported.
+var errDatabaseDefinitionWithoutTableDefinition = errors.New("`db.server.database_definition` requires `db.server.table_definition` to be enabled")
+
+var (
+	errSchemaCollectionInterval   = errors.New("invalid config: 'schema_collection.collection_interval' must be positive")
+	errSchemaCollectionMaxTables  = errors.New("invalid config: 'schema_collection.max_tables' must be positive")
+	errSchemaCollectionMaxColumns = errors.New("invalid config: 'schema_collection.max_columns' must be positive")
+)
+
 type TopQueryCollection struct {
 	MaxRowsPerQuery        int64         `mapstructure:"max_rows_per_query"`
 	TopNQuery              int64         `mapstructure:"top_n_query"`
@@ -51,6 +61,18 @@ type TopQueryCollection struct {
 	ExplainFunctionName string `mapstructure:"explain_function_name"`
 	// ExplainFunctionCacheTTL controls how often the function is probed per database.
 	ExplainFunctionCacheTTL time.Duration `mapstructure:"explain_function_cache_ttl"`
+	// prevent unkeyed literal initialization
+	_ struct{}
+}
+
+// SchemaCollection configures the db.server.table_definition event.
+type SchemaCollection struct {
+	// CollectionInterval is how often the table definitions are reported.
+	CollectionInterval time.Duration `mapstructure:"collection_interval"`
+	// MaxTables is the maximum number of tables reported per database.
+	MaxTables int64 `mapstructure:"max_tables"`
+	// MaxColumns is the maximum number of columns reported per table.
+	MaxColumns int64 `mapstructure:"max_columns"`
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
@@ -79,6 +101,7 @@ type Config struct {
 	LogsBuilderConfig     metadata.LogsBuilderConfig    `mapstructure:",squash"`
 	QuerySampleCollection QuerySampleCollection         `mapstructure:"query_sample_collection,omitempty"`
 	TopQueryCollection    TopQueryCollection            `mapstructure:"top_query_collection,omitempty"`
+	SchemaCollection      SchemaCollection              `mapstructure:"schema_collection,omitempty"`
 	// DBAuth optionally sources the connection credential from a db_auth provider
 	// extension (e.g. AWS IAM) instead of a static password. When set, the provider
 	// supplies the password at connection-open time. Mutually exclusive with the
@@ -150,6 +173,22 @@ func (cfg *Config) Validate() error {
 		}
 		if cfg.TopQueryCollection.ExplainFunctionCacheTTL <= 0 {
 			err = multierr.Append(err, errors.New("'top_query_collection.explain_function_cache_ttl' must be positive"))
+		}
+	}
+
+	if cfg.LogsBuilderConfig.Events.DbServerDatabaseDefinition.Enabled && !cfg.LogsBuilderConfig.Events.DbServerTableDefinition.Enabled {
+		err = multierr.Append(err, errDatabaseDefinitionWithoutTableDefinition)
+	}
+
+	if cfg.LogsBuilderConfig.Events.DbServerTableDefinition.Enabled {
+		if cfg.SchemaCollection.CollectionInterval <= 0 {
+			err = multierr.Append(err, errSchemaCollectionInterval)
+		}
+		if cfg.SchemaCollection.MaxTables <= 0 {
+			err = multierr.Append(err, errSchemaCollectionMaxTables)
+		}
+		if cfg.SchemaCollection.MaxColumns <= 0 {
+			err = multierr.Append(err, errSchemaCollectionMaxColumns)
 		}
 	}
 

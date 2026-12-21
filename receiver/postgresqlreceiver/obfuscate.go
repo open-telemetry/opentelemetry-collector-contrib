@@ -209,3 +209,38 @@ func obfuscateSQLExecPlan(rawPlan string) (string, error) {
 }
 
 // Ending source(Apache 2.0): https://github.com/DataDog/datadog-agent/blob/main/pkg/collector/python/datadog_agent.go
+
+var (
+	schemaObfuscator       *obfuscate.Obfuscator
+	schemaObfuscatorLoader sync.Once
+)
+
+// lazyInitSchemaObfuscator initializes the obfuscator for schema definitions (column defaults,
+// index and constraint definitions, partition keys).
+func lazyInitSchemaObfuscator() *obfuscate.Obfuscator {
+	schemaObfuscatorLoader.Do(func() {
+		schemaObfuscator = obfuscate.NewObfuscator(obfuscate.Config{
+			SQL: obfuscate.SQLConfig{
+				DBMS:            "postgresql",
+				ObfuscationMode: obfuscate.ObfuscateOnly,
+				KeepNull:        true,
+				KeepBoolean:     true,
+				KeepJSONPath:    true,
+			},
+		})
+	})
+	return schemaObfuscator
+}
+
+// obfuscateDefinition replaces the string and number literals of a schema definition with ?.
+// A definition that can't be obfuscated is dropped rather than reported as written.
+func obfuscateDefinition(definition string) string {
+	if definition == "" {
+		return ""
+	}
+	obfuscated, err := lazyInitSchemaObfuscator().ObfuscateSQLString(definition)
+	if err != nil {
+		return ""
+	}
+	return obfuscated.Query
+}

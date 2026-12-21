@@ -13,6 +13,51 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+type eventDbServerDatabaseDefinition struct {
+	data   plog.LogRecordSlice // data buffer for generated log records.
+	config EventConfig         // event config provided by user.
+}
+
+func (e *eventDbServerDatabaseDefinition) recordEvent(ctx context.Context, timestamp pcommon.Timestamp, dbSystemNameAttributeValue string, dbNamespaceAttributeValue string, postgresqlDatabaseNameAttributeValue string, postgresqlDatabaseIDAttributeValue string, postgresqlDatabaseOwnerNameAttributeValue string, postgresqlDatabaseEncodingAttributeValue string, postgresqlDatabaseTableCountAttributeValue int64, postgresqlDatabaseReportedTableCountAttributeValue int64, postgresqlSchemaCollectionIntervalAttributeValue int64, postgresqlSchemaCollectionStatusAttributeValue string) {
+	if !e.config.Enabled {
+		return
+	}
+	dp := e.data.AppendEmpty()
+	dp.SetEventName("db.server.database_definition")
+	dp.SetTimestamp(timestamp)
+
+	if span := trace.SpanContextFromContext(ctx); span.IsValid() {
+		dp.SetTraceID(pcommon.TraceID(span.TraceID()))
+		dp.SetSpanID(pcommon.SpanID(span.SpanID()))
+	}
+	dp.Attributes().PutStr("db.system.name", dbSystemNameAttributeValue)
+	dp.Attributes().PutStr("db.namespace", dbNamespaceAttributeValue)
+	dp.Attributes().PutStr("postgresql.database.name", postgresqlDatabaseNameAttributeValue)
+	dp.Attributes().PutStr("postgresql.database.id", postgresqlDatabaseIDAttributeValue)
+	dp.Attributes().PutStr("postgresql.database.owner.name", postgresqlDatabaseOwnerNameAttributeValue)
+	dp.Attributes().PutStr("postgresql.database.encoding", postgresqlDatabaseEncodingAttributeValue)
+	dp.Attributes().PutInt("postgresql.database.table_count", postgresqlDatabaseTableCountAttributeValue)
+	dp.Attributes().PutInt("postgresql.database.reported_table_count", postgresqlDatabaseReportedTableCountAttributeValue)
+	dp.Attributes().PutInt("postgresql.schema_collection.interval", postgresqlSchemaCollectionIntervalAttributeValue)
+	dp.Attributes().PutStr("postgresql.schema_collection.status", postgresqlSchemaCollectionStatusAttributeValue)
+
+}
+
+// emit appends recorded event data to a events slice and prepares it for recording another set of log records.
+func (e *eventDbServerDatabaseDefinition) emit(lrs plog.LogRecordSlice) {
+	if e.config.Enabled && e.data.Len() > 0 {
+		e.data.MoveAndAppendTo(lrs)
+	}
+}
+
+func newEventDbServerDatabaseDefinition(cfg EventConfig) eventDbServerDatabaseDefinition {
+	e := eventDbServerDatabaseDefinition{config: cfg}
+	if cfg.Enabled {
+		e.data = plog.NewLogRecordSlice()
+	}
+	return e
+}
+
 type eventDbServerQueryPlan struct {
 	data   plog.LogRecordSlice // data buffer for generated log records.
 	config EventConfig         // event config provided by user.
@@ -113,6 +158,63 @@ func newEventDbServerQuerySample(cfg EventConfig) eventDbServerQuerySample {
 	return e
 }
 
+type eventDbServerTableDefinition struct {
+	data   plog.LogRecordSlice // data buffer for generated log records.
+	config EventConfig         // event config provided by user.
+}
+
+func (e *eventDbServerTableDefinition) recordEvent(ctx context.Context, timestamp pcommon.Timestamp, dbSystemNameAttributeValue string, dbNamespaceAttributeValue string, dbCollectionNameAttributeValue string, postgresqlDatabaseNameAttributeValue string, postgresqlDatabaseIDAttributeValue string, postgresqlDatabaseOwnerNameAttributeValue string, postgresqlDatabaseEncodingAttributeValue string, postgresqlDatabaseTableCountAttributeValue int64, postgresqlDatabaseReportedTableCountAttributeValue int64, postgresqlTableIDAttributeValue string, postgresqlTableOwnerNameAttributeValue string, postgresqlTableKindAttributeValue string, postgresqlTablePartitionKeyAttributeValue string, postgresqlTablePartitionCountAttributeValue int64, postgresqlTableColumnsAttributeValue []any, postgresqlTableIndexesAttributeValue []any, postgresqlTableForeignKeysAttributeValue []any, postgresqlTableColumnCountAttributeValue int64, postgresqlSchemaNameAttributeValue string, postgresqlSchemaIDAttributeValue string, postgresqlSchemaOwnerNameAttributeValue string, postgresqlSchemaCollectionIntervalAttributeValue int64) {
+	if !e.config.Enabled {
+		return
+	}
+	dp := e.data.AppendEmpty()
+	dp.SetEventName("db.server.table_definition")
+	dp.SetTimestamp(timestamp)
+
+	if span := trace.SpanContextFromContext(ctx); span.IsValid() {
+		dp.SetTraceID(pcommon.TraceID(span.TraceID()))
+		dp.SetSpanID(pcommon.SpanID(span.SpanID()))
+	}
+	dp.Attributes().PutStr("db.system.name", dbSystemNameAttributeValue)
+	dp.Attributes().PutStr("db.namespace", dbNamespaceAttributeValue)
+	dp.Attributes().PutStr("db.collection.name", dbCollectionNameAttributeValue)
+	dp.Attributes().PutStr("postgresql.database.name", postgresqlDatabaseNameAttributeValue)
+	dp.Attributes().PutStr("postgresql.database.id", postgresqlDatabaseIDAttributeValue)
+	dp.Attributes().PutStr("postgresql.database.owner.name", postgresqlDatabaseOwnerNameAttributeValue)
+	dp.Attributes().PutStr("postgresql.database.encoding", postgresqlDatabaseEncodingAttributeValue)
+	dp.Attributes().PutInt("postgresql.database.table_count", postgresqlDatabaseTableCountAttributeValue)
+	dp.Attributes().PutInt("postgresql.database.reported_table_count", postgresqlDatabaseReportedTableCountAttributeValue)
+	dp.Attributes().PutStr("postgresql.table.id", postgresqlTableIDAttributeValue)
+	dp.Attributes().PutStr("postgresql.table.owner.name", postgresqlTableOwnerNameAttributeValue)
+	dp.Attributes().PutStr("postgresql.table.kind", postgresqlTableKindAttributeValue)
+	dp.Attributes().PutStr("postgresql.table.partition_key", postgresqlTablePartitionKeyAttributeValue)
+	dp.Attributes().PutInt("postgresql.table.partition_count", postgresqlTablePartitionCountAttributeValue)
+	dp.Attributes().PutEmptySlice("postgresql.table.columns").FromRaw(postgresqlTableColumnsAttributeValue)
+	dp.Attributes().PutEmptySlice("postgresql.table.indexes").FromRaw(postgresqlTableIndexesAttributeValue)
+	dp.Attributes().PutEmptySlice("postgresql.table.foreign_keys").FromRaw(postgresqlTableForeignKeysAttributeValue)
+	dp.Attributes().PutInt("postgresql.table.column_count", postgresqlTableColumnCountAttributeValue)
+	dp.Attributes().PutStr("postgresql.schema.name", postgresqlSchemaNameAttributeValue)
+	dp.Attributes().PutStr("postgresql.schema.id", postgresqlSchemaIDAttributeValue)
+	dp.Attributes().PutStr("postgresql.schema.owner.name", postgresqlSchemaOwnerNameAttributeValue)
+	dp.Attributes().PutInt("postgresql.schema_collection.interval", postgresqlSchemaCollectionIntervalAttributeValue)
+
+}
+
+// emit appends recorded event data to a events slice and prepares it for recording another set of log records.
+func (e *eventDbServerTableDefinition) emit(lrs plog.LogRecordSlice) {
+	if e.config.Enabled && e.data.Len() > 0 {
+		e.data.MoveAndAppendTo(lrs)
+	}
+}
+
+func newEventDbServerTableDefinition(cfg EventConfig) eventDbServerTableDefinition {
+	e := eventDbServerTableDefinition{config: cfg}
+	if cfg.Enabled {
+		e.data = plog.NewLogRecordSlice()
+	}
+	return e
+}
+
 type eventDbServerTopQuery struct {
 	data   plog.LogRecordSlice // data buffer for generated log records.
 	config EventConfig         // event config provided by user.
@@ -168,15 +270,17 @@ func newEventDbServerTopQuery(cfg EventConfig) eventDbServerTopQuery {
 // LogsBuilder provides an interface for scrapers to report logs while taking care of all the transformations
 // required to produce log representation defined in metadata and user config.
 type LogsBuilder struct {
-	config                         LogsBuilderConfig // config of the logs builder.
-	logsBuffer                     plog.Logs
-	logRecordsBuffer               plog.LogRecordSlice
-	buildInfo                      component.BuildInfo // contains version information.
-	resourceAttributeIncludeFilter map[string]strmatch.Matcher
-	resourceAttributeExcludeFilter map[string]strmatch.Matcher
-	eventDbServerQueryPlan         eventDbServerQueryPlan
-	eventDbServerQuerySample       eventDbServerQuerySample
-	eventDbServerTopQuery          eventDbServerTopQuery
+	config                          LogsBuilderConfig // config of the logs builder.
+	logsBuffer                      plog.Logs
+	logRecordsBuffer                plog.LogRecordSlice
+	buildInfo                       component.BuildInfo // contains version information.
+	resourceAttributeIncludeFilter  map[string]strmatch.Matcher
+	resourceAttributeExcludeFilter  map[string]strmatch.Matcher
+	eventDbServerDatabaseDefinition eventDbServerDatabaseDefinition
+	eventDbServerQueryPlan          eventDbServerQueryPlan
+	eventDbServerQuerySample        eventDbServerQuerySample
+	eventDbServerTableDefinition    eventDbServerTableDefinition
+	eventDbServerTopQuery           eventDbServerTopQuery
 }
 
 // LogBuilderOption applies changes to default logs builder.
@@ -186,15 +290,17 @@ type LogBuilderOption interface {
 
 func NewLogsBuilder(lbc LogsBuilderConfig, settings receiver.Settings) *LogsBuilder {
 	lb := &LogsBuilder{
-		config:                         lbc,
-		logsBuffer:                     plog.NewLogs(),
-		logRecordsBuffer:               plog.NewLogRecordSlice(),
-		buildInfo:                      settings.BuildInfo,
-		eventDbServerQueryPlan:         newEventDbServerQueryPlan(lbc.Events.DbServerQueryPlan),
-		eventDbServerQuerySample:       newEventDbServerQuerySample(lbc.Events.DbServerQuerySample),
-		eventDbServerTopQuery:          newEventDbServerTopQuery(lbc.Events.DbServerTopQuery),
-		resourceAttributeIncludeFilter: make(map[string]strmatch.Matcher),
-		resourceAttributeExcludeFilter: make(map[string]strmatch.Matcher),
+		config:                          lbc,
+		logsBuffer:                      plog.NewLogs(),
+		logRecordsBuffer:                plog.NewLogRecordSlice(),
+		buildInfo:                       settings.BuildInfo,
+		eventDbServerDatabaseDefinition: newEventDbServerDatabaseDefinition(lbc.Events.DbServerDatabaseDefinition),
+		eventDbServerQueryPlan:          newEventDbServerQueryPlan(lbc.Events.DbServerQueryPlan),
+		eventDbServerQuerySample:        newEventDbServerQuerySample(lbc.Events.DbServerQuerySample),
+		eventDbServerTableDefinition:    newEventDbServerTableDefinition(lbc.Events.DbServerTableDefinition),
+		eventDbServerTopQuery:           newEventDbServerTopQuery(lbc.Events.DbServerTopQuery),
+		resourceAttributeIncludeFilter:  make(map[string]strmatch.Matcher),
+		resourceAttributeExcludeFilter:  make(map[string]strmatch.Matcher),
 	}
 	if lbc.ResourceAttributes.DbSystemVersion.EventsInclude != nil {
 		lb.resourceAttributeIncludeFilter["db.system.version"] = strmatch.New(lbc.ResourceAttributes.DbSystemVersion.EventsInclude)
@@ -299,8 +405,10 @@ func (lb *LogsBuilder) EmitForResource(options ...ResourceLogsOption) {
 	ils := rl.ScopeLogs().AppendEmpty()
 	ils.Scope().SetName(ScopeName)
 	ils.Scope().SetVersion(lb.buildInfo.Version)
+	lb.eventDbServerDatabaseDefinition.emit(ils.LogRecords())
 	lb.eventDbServerQueryPlan.emit(ils.LogRecords())
 	lb.eventDbServerQuerySample.emit(ils.LogRecords())
+	lb.eventDbServerTableDefinition.emit(ils.LogRecords())
 	lb.eventDbServerTopQuery.emit(ils.LogRecords())
 
 	for _, op := range options {
@@ -338,6 +446,11 @@ func (lb *LogsBuilder) Emit(options ...ResourceLogsOption) plog.Logs {
 	return logs
 }
 
+// RecordDbServerDatabaseDefinitionEvent adds a log record of db.server.database_definition event.
+func (lb *LogsBuilder) RecordDbServerDatabaseDefinitionEvent(ctx context.Context, timestamp pcommon.Timestamp, dbSystemNameAttributeValue AttributeDbSystemName, dbNamespaceAttributeValue string, postgresqlDatabaseNameAttributeValue string, postgresqlDatabaseIDAttributeValue string, postgresqlDatabaseOwnerNameAttributeValue string, postgresqlDatabaseEncodingAttributeValue string, postgresqlDatabaseTableCountAttributeValue int64, postgresqlDatabaseReportedTableCountAttributeValue int64, postgresqlSchemaCollectionIntervalAttributeValue int64, postgresqlSchemaCollectionStatusAttributeValue AttributePostgresqlSchemaCollectionStatus) {
+	lb.eventDbServerDatabaseDefinition.recordEvent(ctx, timestamp, dbSystemNameAttributeValue.String(), dbNamespaceAttributeValue, postgresqlDatabaseNameAttributeValue, postgresqlDatabaseIDAttributeValue, postgresqlDatabaseOwnerNameAttributeValue, postgresqlDatabaseEncodingAttributeValue, postgresqlDatabaseTableCountAttributeValue, postgresqlDatabaseReportedTableCountAttributeValue, postgresqlSchemaCollectionIntervalAttributeValue, postgresqlSchemaCollectionStatusAttributeValue.String())
+}
+
 // RecordDbServerQueryPlanEvent adds a log record of db.server.query_plan event.
 func (lb *LogsBuilder) RecordDbServerQueryPlanEvent(ctx context.Context, timestamp pcommon.Timestamp, dbSystemNameAttributeValue AttributeDbSystemName, postgresqlQueryidAttributeValue string, dbNamespaceAttributeValue string, postgresqlUseridAttributeValue string, postgresqlRolnameAttributeValue string, postgresqlQueryPlanAttributeValue string) {
 	lb.eventDbServerQueryPlan.recordEvent(ctx, timestamp, dbSystemNameAttributeValue.String(), postgresqlQueryidAttributeValue, dbNamespaceAttributeValue, postgresqlUseridAttributeValue, postgresqlRolnameAttributeValue, postgresqlQueryPlanAttributeValue)
@@ -346,6 +459,11 @@ func (lb *LogsBuilder) RecordDbServerQueryPlanEvent(ctx context.Context, timesta
 // RecordDbServerQuerySampleEvent adds a log record of db.server.query_sample event.
 func (lb *LogsBuilder) RecordDbServerQuerySampleEvent(ctx context.Context, timestamp pcommon.Timestamp, dbSystemNameAttributeValue AttributeDbSystemName, dbNamespaceAttributeValue string, dbQueryTextAttributeValue string, userNameAttributeValue string, postgresqlStateAttributeValue string, postgresqlPidAttributeValue int64, postgresqlBackendConnectionStartAttributeValue string, postgresqlApplicationNameAttributeValue string, postgresqlBackendTypeAttributeValue string, networkPeerAddressAttributeValue string, networkPeerPortAttributeValue int64, postgresqlClientHostnameAttributeValue string, postgresqlQueryStartAttributeValue string, postgresqlWaitEventAttributeValue string, postgresqlWaitEventTypeAttributeValue string, postgresqlQueryIDAttributeValue string, postgresqlTotalExecTimeAttributeValue float64, postgresqlBlockingPidsAttributeValue string, postgresqlBlockingStartTimeAttributeValue string, postgresqlBlockingWaitDurationAttributeValue int64, postgresqlBlockingLockModeAttributeValue string, postgresqlBlockingLockTypeAttributeValue string, postgresqlBlockingLockRelationAttributeValue string, postgresqlBlockingTransactionStartTimeAttributeValue string) {
 	lb.eventDbServerQuerySample.recordEvent(ctx, timestamp, dbSystemNameAttributeValue.String(), dbNamespaceAttributeValue, dbQueryTextAttributeValue, userNameAttributeValue, postgresqlStateAttributeValue, postgresqlPidAttributeValue, postgresqlBackendConnectionStartAttributeValue, postgresqlApplicationNameAttributeValue, postgresqlBackendTypeAttributeValue, networkPeerAddressAttributeValue, networkPeerPortAttributeValue, postgresqlClientHostnameAttributeValue, postgresqlQueryStartAttributeValue, postgresqlWaitEventAttributeValue, postgresqlWaitEventTypeAttributeValue, postgresqlQueryIDAttributeValue, postgresqlTotalExecTimeAttributeValue, postgresqlBlockingPidsAttributeValue, postgresqlBlockingStartTimeAttributeValue, postgresqlBlockingWaitDurationAttributeValue, postgresqlBlockingLockModeAttributeValue, postgresqlBlockingLockTypeAttributeValue, postgresqlBlockingLockRelationAttributeValue, postgresqlBlockingTransactionStartTimeAttributeValue)
+}
+
+// RecordDbServerTableDefinitionEvent adds a log record of db.server.table_definition event.
+func (lb *LogsBuilder) RecordDbServerTableDefinitionEvent(ctx context.Context, timestamp pcommon.Timestamp, dbSystemNameAttributeValue AttributeDbSystemName, dbNamespaceAttributeValue string, dbCollectionNameAttributeValue string, postgresqlDatabaseNameAttributeValue string, postgresqlDatabaseIDAttributeValue string, postgresqlDatabaseOwnerNameAttributeValue string, postgresqlDatabaseEncodingAttributeValue string, postgresqlDatabaseTableCountAttributeValue int64, postgresqlDatabaseReportedTableCountAttributeValue int64, postgresqlTableIDAttributeValue string, postgresqlTableOwnerNameAttributeValue string, postgresqlTableKindAttributeValue AttributePostgresqlTableKind, postgresqlTablePartitionKeyAttributeValue string, postgresqlTablePartitionCountAttributeValue int64, postgresqlTableColumnsAttributeValue []any, postgresqlTableIndexesAttributeValue []any, postgresqlTableForeignKeysAttributeValue []any, postgresqlTableColumnCountAttributeValue int64, postgresqlSchemaNameAttributeValue string, postgresqlSchemaIDAttributeValue string, postgresqlSchemaOwnerNameAttributeValue string, postgresqlSchemaCollectionIntervalAttributeValue int64) {
+	lb.eventDbServerTableDefinition.recordEvent(ctx, timestamp, dbSystemNameAttributeValue.String(), dbNamespaceAttributeValue, dbCollectionNameAttributeValue, postgresqlDatabaseNameAttributeValue, postgresqlDatabaseIDAttributeValue, postgresqlDatabaseOwnerNameAttributeValue, postgresqlDatabaseEncodingAttributeValue, postgresqlDatabaseTableCountAttributeValue, postgresqlDatabaseReportedTableCountAttributeValue, postgresqlTableIDAttributeValue, postgresqlTableOwnerNameAttributeValue, postgresqlTableKindAttributeValue.String(), postgresqlTablePartitionKeyAttributeValue, postgresqlTablePartitionCountAttributeValue, postgresqlTableColumnsAttributeValue, postgresqlTableIndexesAttributeValue, postgresqlTableForeignKeysAttributeValue, postgresqlTableColumnCountAttributeValue, postgresqlSchemaNameAttributeValue, postgresqlSchemaIDAttributeValue, postgresqlSchemaOwnerNameAttributeValue, postgresqlSchemaCollectionIntervalAttributeValue)
 }
 
 // RecordDbServerTopQueryEvent adds a log record of db.server.top_query event.

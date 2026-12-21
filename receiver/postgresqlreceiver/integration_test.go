@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configtls"
+	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
 	"go.uber.org/zap"
@@ -1374,4 +1375,216 @@ func getBackendsBreakdownTest(pgVersion string) func(*testing.T) {
 			})
 		}
 	}
+}
+
+func TestTableDefinitionsFromContainer(t *testing.T) {
+	t.Run("pre17", tableDefinitionsFromContainerTest(pre17TestVersion))
+	t.Run("post17", tableDefinitionsFromContainerTest(post17TestVersion))
+}
+
+func tableDefinitionsFromContainerTest(pgVersion string) func(*testing.T) {
+	return func(t *testing.T) {
+		ci, err := testcontainers.GenericContainer(
+			t.Context(),
+			testcontainers.GenericContainerRequest{
+				ContainerRequest: testcontainers.ContainerRequest{
+					Image: fmt.Sprintf("postgres:%s", pgVersion),
+					Env: map[string]string{
+						"POSTGRES_USER":     "root",
+						"POSTGRES_PASSWORD": "otel",
+						"POSTGRES_DB":       "otel",
+					},
+					Files: []testcontainers.ContainerFile{{
+						HostFilePath:      filepath.Join("testdata", "integration", "03-table-definition-init.sql"),
+						ContainerFilePath: "/docker-entrypoint-initdb.d/01-init.sql",
+						FileMode:          700,
+					}},
+					ExposedPorts: []string{postgresqlPort},
+					// See tableSizeIncludesIndexesAndToastTest: the second readiness line is the real server.
+					WaitingFor: wait.ForLog("database system is ready to accept connections").
+						WithOccurrence(2).
+						WithStartupTimeout(2 * time.Minute),
+				},
+			},
+		)
+		require.NoError(t, err)
+		defer testcontainers.CleanupContainer(t, ci)
+		require.NoError(t, ci.Start(t.Context()))
+
+		p, err := ci.MappedPort(t.Context(), postgresqlPort)
+		require.NoError(t, err)
+
+		cfg := createDefaultConfig().(*Config)
+		cfg.Username = "otelu"
+		cfg.Password = "otelp"
+		cfg.AddrConfig.Endpoint = net.JoinHostPort("localhost", p.Port())
+		cfg.ClientConfig = configtls.ClientConfig{Insecure: true}
+		cfg.LogsBuilderConfig.Events.DbServerTableDefinition.Enabled = true
+
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+
+		clientFactory := newDefaultClientFactory(cfg)
+		connectClient, err := clientFactory.getClient(ctx, "postgres")
+		require.NoError(t, err)
+		defer connectClient.Close()
+
+		t.Run("databases", func(t *testing.T) {
+			databases, listErr := connectClient.getDatabaseDefinitions(ctx, nil, nil)
+			require.NoError(t, listErr)
+			byName := map[string]databaseDefinition{}
+			for _, d := range databases {
+				byName[d.name] = d
+			}
+			require.Contains(t, byName, "otel")
+			require.Contains(t, byName, "postgres")
+			require.NotContains(t, byName, "template0")
+			require.NotContains(t, byName, "template1")
+			otel := byName["otel"]
+			assert.NotEmpty(t, otel.id)
+			assert.Equal(t, "root", otel.owner)
+			assert.Equal(t, "UTF8", otel.encoding)
+
+			databases, listErr = connectClient.getDatabaseDefinitions(ctx, nil, []string{"postgres", "empty_db"})
+			require.NoError(t, listErr)
+			require.Len(t, databases, 1)
+			assert.Equal(t, "otel", databases[0].name)
+
+			databases, listErr = connectClient.getDatabaseDefinitions(ctx, []string{"postgres"}, nil)
+			require.NoError(t, listErr)
+			require.Len(t, databases, 1)
+			assert.Equal(t, "postgres", databases[0].name)
+		})
+
+		otelClient, err := clientFactory.getClient(ctx, "otel")
+		require.NoError(t, err)
+		defer otelClient.Close()
+
+		t.Run("tables", func(t *testing.T) {
+			definitions, tablesErr := otelClient.getTableDefinitions(ctx, 100, 2)
+			require.NoError(t, tablesErr)
+			// Partitions are reported through their parent; views are not tables.
+			assert.Equal(t, int64(2), definitions.tableCount)
+			require.Len(t, definitions.tables, 2)
+
+			accounts := definitions.tables[0]
+			assert.Equal(t, "public", accounts.schemaName)
+			assert.Equal(t, "accounts", accounts.name)
+			assert.Equal(t, "root", accounts.owner)
+			assert.Equal(t, metadata.AttributePostgresqlTableKindOrdinary, accounts.kind)
+			assert.NotEmpty(t, accounts.id)
+			assert.NotEmpty(t, accounts.schemaID)
+			assert.Empty(t, accounts.partitionKey)
+			assert.Equal(t, int64(0), accounts.partitionCount)
+			// max_columns keeps the first columns in definition order; column_count has all 3.
+			// The sequence name is a string literal, so it is obfuscated.
+			assert.Equal(t, int64(3), accounts.columnCount)
+			assert.Equal(t, []any{
+				map[string]any{"name": "id", "data_type": "integer", "nullable": false, "default": "nextval(?::regclass)"},
+				map[string]any{"name": "email", "data_type": "text", "nullable": true, "default": nil},
+			}, accounts.columns)
+			indexes := objects(accounts.indexes)
+			require.Len(t, indexes, 2)
+			emailIdx := indexes[0]
+			assert.Equal(t, "accounts_email_idx", emailIdx["name"])
+			assert.Equal(t, true, emailIdx["is_partial"])
+			assert.Equal(t, true, emailIdx["is_valid"])
+			// NULL isn't a literal worth hiding: the predicate keeps its meaning.
+			assert.Contains(t, emailIdx["definition"], "WHERE (email IS NOT NULL)")
+			pkey := indexes[1]
+			assert.Equal(t, "accounts_pkey", pkey["name"])
+			assert.Equal(t, true, pkey["is_unique"])
+			assert.Contains(t, pkey["definition"], "CREATE UNIQUE INDEX accounts_pkey ON public.accounts")
+			assert.Empty(t, accounts.foreignKeys)
+
+			orders := definitions.tables[1]
+			assert.Equal(t, "sales", orders.schemaName)
+			assert.Equal(t, "AppOwner", orders.schemaOwner)
+			assert.Equal(t, "orders", orders.name)
+			assert.Equal(t, "AppOwner", orders.owner)
+			assert.Equal(t, metadata.AttributePostgresqlTableKindPartitioned, orders.kind)
+			assert.Equal(t, "RANGE (created_at)", orders.partitionKey)
+			assert.Equal(t, int64(2), orders.partitionCount)
+			foreignKeys := objects(orders.foreignKeys)
+			require.Len(t, foreignKeys, 1)
+			fk := foreignKeys[0]
+			assert.Equal(t, "orders_account_id_fkey", fk["name"])
+			assert.Contains(t, fk["definition"], "FOREIGN KEY (account_id) REFERENCES")
+
+			// max_tables cuts the listing, but table_count still counts every table.
+			definitions, tablesErr = otelClient.getTableDefinitions(ctx, 1, 50)
+			require.NoError(t, tablesErr)
+			assert.Equal(t, int64(2), definitions.tableCount)
+			require.Len(t, definitions.tables, 1)
+			assert.Equal(t, "accounts", definitions.tables[0].name)
+			assert.Len(t, definitions.tables[0].columns, 3)
+		})
+
+		t.Run("events", func(t *testing.T) {
+			cfg.Databases = []string{"otel", "empty_db"}
+			cfg.LogsBuilderConfig.Events.DbServerDatabaseDefinition.Enabled = true
+			ns, scrapeErr := newPostgreSQLScraper(receiver.Settings{
+				TelemetrySettings: component.TelemetrySettings{Logger: zap.NewNop()},
+			}, cfg, clientFactory, newCache(1), newTTLCache[string](1, time.Second))
+			require.NoError(t, scrapeErr)
+
+			logs, scrapeErr := ns.scrapeTableDefinitions(ctx)
+			require.NoError(t, scrapeErr)
+			// otel's 2 tables, plus a database event for otel and for the table-less empty_db.
+			require.Equal(t, 4, logs.LogRecordCount())
+
+			var orders map[string]any
+			databaseEvents := map[string]map[string]any{}
+			timestamps := map[string]map[pcommon.Timestamp]bool{}
+			for _, record := range logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().All() {
+				attributes := record.Attributes().AsRaw()
+				database := attributes["postgresql.database.name"].(string)
+				if timestamps[database] == nil {
+					timestamps[database] = map[pcommon.Timestamp]bool{}
+				}
+				timestamps[database][record.Timestamp()] = true
+				switch record.EventName() {
+				case "db.server.table_definition":
+					if attributes["db.collection.name"] == "orders" {
+						orders = attributes
+					}
+				case "db.server.database_definition":
+					databaseEvents[database] = attributes
+				}
+			}
+			// Each database is its own collection, with its own timestamp.
+			require.Len(t, timestamps["otel"], 1)
+			require.Len(t, timestamps["empty_db"], 1)
+			for ts := range timestamps["otel"] {
+				assert.False(t, timestamps["empty_db"][ts])
+			}
+
+			require.NotNil(t, orders, "no db.server.table_definition record for sales.orders")
+			assert.Equal(t, "otel|sales", orders["db.namespace"])
+			assert.Equal(t, "sales", orders["postgresql.schema.name"])
+			assert.Equal(t, "partitioned", orders["postgresql.table.kind"])
+			assert.Equal(t, int64(2), orders["postgresql.table.partition_count"])
+			assert.Equal(t, int64(3), orders["postgresql.table.column_count"])
+			assert.Len(t, orders["postgresql.table.columns"], 3)
+			assert.Equal(t, int64(2), orders["postgresql.database.table_count"])
+			assert.Equal(t, int64(2), orders["postgresql.database.reported_table_count"])
+			assert.Equal(t, int64(600), orders["postgresql.schema_collection.interval"])
+
+			require.Contains(t, databaseEvents, "otel")
+			assert.Equal(t, "ok", databaseEvents["otel"]["postgresql.schema_collection.status"])
+			assert.Equal(t, int64(2), databaseEvents["otel"]["postgresql.database.reported_table_count"])
+			require.Contains(t, databaseEvents, "empty_db")
+			assert.Equal(t, "ok", databaseEvents["empty_db"]["postgresql.schema_collection.status"])
+			assert.Equal(t, int64(0), databaseEvents["empty_db"]["postgresql.database.reported_table_count"])
+		})
+	}
+}
+
+// objects returns the maps of one of the list attributes of db.server.table_definition.
+func objects(list []any) []map[string]any {
+	out := make([]map[string]any, len(list))
+	for i, item := range list {
+		out[i] = item.(map[string]any)
+	}
+	return out
 }
