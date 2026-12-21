@@ -373,9 +373,6 @@ linters:
         path: ^receiver/mongodbreceiver/
       - linters:
           - errcheck
-        path: ^receiver/mysqlreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/nsxtreceiver/
       - linters:
           - errcheck

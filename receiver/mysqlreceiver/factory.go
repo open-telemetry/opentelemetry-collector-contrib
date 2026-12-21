@@ -174,7 +174,7 @@ func newCache[v any](size int) *lru.Cache[string, v] {
 		size = 1
 	}
 	// Ignore returned error as lru will only return an error when the size is less than 0
-	cache, _ := lru.New[string, v](size)
+	cache, _ := lru.New[string, v](size) //nolint:errcheck // size is at least 1
 	return cache
 }
 
