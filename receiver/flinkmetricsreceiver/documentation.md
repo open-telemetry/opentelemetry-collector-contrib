@@ -255,7 +255,7 @@ The number of records an operator has.
 
 ### flink.operator.watermark.output
 
-The last watermark this operator has emitted.
+The last watermark this operator has emitted. Not reported until the operator has emitted a watermark.
 
 | Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
@@ -280,6 +280,24 @@ The number of records a task has.
 | Name | Description | Values | Requirement Level | Semantic Convention |
 | ---- | ----------- | ------ | ----------------- | ------------------- |
 | record | The number of records received in, sent out or dropped due to arriving late. | Str: ``in``, ``out``, ``dropped`` | Required | - |
+
+## Optional Metrics
+
+The following metrics are not emitted by default. Each of them can be enabled by applying the following configuration:
+
+```yaml
+metrics:
+  <metric_name>:
+    enabled: true
+```
+
+### flink.job.restarting.time
+
+The total time the job has spent in the RESTARTING state.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| ms | Sum | Int | Cumulative | true | Development |
 
 ## Resource Attributes
 

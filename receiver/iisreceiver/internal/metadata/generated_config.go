@@ -164,7 +164,7 @@ func (ms *IisNetworkFileCountMetricConfig) Validate() error {
 		switch val {
 		case IisNetworkFileCountMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric iis.network.file.count doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "iis.network.file.count", val, "direction")
 		}
 	}
 
@@ -212,7 +212,7 @@ func (ms *IisNetworkIoMetricConfig) Validate() error {
 		switch val {
 		case IisNetworkIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric iis.network.io doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "iis.network.io", val, "direction")
 		}
 	}
 
@@ -260,7 +260,7 @@ func (ms *IisRequestCountMetricConfig) Validate() error {
 		switch val {
 		case IisRequestCountMetricAttributeKeyRequest:
 		default:
-			return fmt.Errorf("metric iis.request.count doesn't have an attribute %v, valid attributes: [request]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "iis.request.count", val, "request")
 		}
 	}
 

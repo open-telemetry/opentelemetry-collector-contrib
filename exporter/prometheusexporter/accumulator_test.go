@@ -5,6 +5,7 @@ package prometheusexporter
 
 import (
 	"log"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -768,6 +769,31 @@ func TestAccumulateDeltaToCumulativeExponentialHistogram(t *testing.T) {
 		})
 	}
 
+	t.Run("DownscaleScalesFarApart", func(t *testing.T) {
+		startTs := time.Now().Add(-3 * time.Second)
+		ts1 := startTs.Add(time.Second)
+		ts2 := ts1.Add(time.Second)
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		appendDeltaNative(startTs, ts1, 2000000000, 0, []uint64{5}, -3, []uint64{1, 2, 3, 4}, 0, 15, 0, false, 0, false, 0, ilm.Metrics())
+		m2 := appendDeltaNative(ts1, ts2, -2000000000, 0, []uint64{5}, -1, []uint64{1, 1}, 0, 7, 0, false, 0, false, 0, ilm.Metrics())
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), m2, m2.ExponentialHistogram().DataPoints().At(0).Attributes(), pcommon.NewMap())
+		got, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		dp := got.(*accumulatedValue).value.ExponentialHistogram().DataPoints().At(0)
+
+		require.Equal(t, int32(-2000000000), dp.Scale())
+		require.Equal(t, int32(0), dp.Positive().Offset())
+		require.Equal(t, []uint64{10}, dp.Positive().BucketCounts().AsRaw())
+		// The higher-scale buckets downscale to offset -1 with counts [6, 4].
+		require.Equal(t, int32(-1), dp.Negative().Offset())
+		require.Equal(t, []uint64{7, 5}, dp.Negative().BucketCounts().AsRaw())
+		require.Equal(t, uint64(22), dp.Count())
+	})
+
 	t.Run("CumulativeKeepLatest", func(t *testing.T) {
 		rm := pmetric.NewResourceMetrics()
 		ilm := rm.ScopeMetrics().AppendEmpty()
@@ -858,50 +884,200 @@ func TestDownscaleBucketSide(t *testing.T) {
 		name        string
 		offset      int32
 		counts      []uint64
+		fromScale   int32
 		targetScale int32
 		wantOffset  int32
 		wantCounts  []uint64
 	}{
 		{
-			name: "negative unaligned offset", offset: -1, counts: []uint64{100, 7, 3, 2000}, targetScale: 18,
+			name: "negative unaligned offset", offset: -1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 18,
 			wantOffset: -1, wantCounts: []uint64{100, 2010},
 		},
 		{
-			name: "positive unaligned offset", offset: 1, counts: []uint64{100, 7, 3, 2000}, targetScale: 18,
+			name: "positive unaligned offset", offset: 1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 18,
 			wantOffset: 0, wantCounts: []uint64{110, 2000},
 		},
 		{
-			name: "negative aligned offset", offset: -4, counts: []uint64{100, 7, 3, 2000, 5}, targetScale: 18,
+			name: "negative aligned offset", offset: -4, counts: []uint64{100, 7, 3, 2000, 5}, fromScale: 20, targetScale: 18,
 			wantOffset: -1, wantCounts: []uint64{2110, 5},
 		},
 		{
-			name: "positive aligned offset", offset: 4, counts: []uint64{100, 7, 3, 2000, 5}, targetScale: 18,
+			name: "positive aligned offset", offset: 4, counts: []uint64{100, 7, 3, 2000, 5}, fromScale: 20, targetScale: 18,
 			wantOffset: 1, wantCounts: []uint64{2110, 5},
 		},
 		{
-			name: "single unaligned bucket", offset: -1, counts: []uint64{100}, targetScale: 18,
+			name: "single unaligned bucket", offset: -1, counts: []uint64{100}, fromScale: 20, targetScale: 18,
 			wantOffset: -1, wantCounts: []uint64{100},
 		},
 		{
-			name: "empty buckets", offset: -1, targetScale: 18,
+			name: "empty buckets", offset: -1, fromScale: 20, targetScale: 18,
 			wantOffset: -1,
 		},
 		{
-			name: "same scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, targetScale: 20,
+			name: "same scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 20,
 			wantOffset: -1, wantCounts: []uint64{100, 7, 3, 2000},
 		},
 		{
-			name: "higher target scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, targetScale: 21,
+			name: "higher target scale", offset: -1, counts: []uint64{100, 7, 3, 2000}, fromScale: 20, targetScale: 21,
 			wantOffset: -1, wantCounts: []uint64{100, 7, 3, 2000},
+		},
+		{
+			name: "scale difference of 31", offset: -2, counts: []uint64{1, 2, 3, 4}, fromScale: 20, targetScale: -11,
+			wantOffset: -1, wantCounts: []uint64{3, 7},
+		},
+		{
+			name: "scale difference larger than int32", offset: -2, counts: []uint64{1, 2, 3, 4}, fromScale: math.MaxInt32, targetScale: math.MinInt32,
+			wantOffset: -1, wantCounts: []uint64{3, 7},
+		},
+		{
+			name: "last index larger than int32", offset: math.MaxInt32, counts: []uint64{1, 2, 3, 4}, fromScale: 1, targetScale: 0,
+			wantOffset: math.MaxInt32 / 2, wantCounts: []uint64{1, 5, 4},
+		},
+		{
+			name: "lowest offset", offset: math.MinInt32, counts: []uint64{1, 2, 3}, fromScale: 1, targetScale: 0,
+			wantOffset: math.MinInt32 / 2, wantCounts: []uint64{3, 3},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			original := slices.Clone(tt.counts)
-			offset, counts := downscaleBucketSide(tt.offset, tt.counts, 20, tt.targetScale)
+			offset, counts := downscaleBucketSide(tt.offset, tt.counts, tt.fromScale, tt.targetScale)
 			require.Equal(t, tt.wantOffset, offset)
 			require.Equal(t, tt.wantCounts, counts)
 			require.Equal(t, original, tt.counts, "downscaling must not mutate input buckets")
+		})
+	}
+}
+
+func TestMergeBuckets(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name       string
+		offsetA    int32
+		countsA    []uint64
+		offsetB    int32
+		countsB    []uint64
+		wantOffset int32
+		wantCounts []uint64
+	}{
+		{
+			name: "overlapping", offsetA: -1, countsA: []uint64{1, 2, 3}, offsetB: 1, countsB: []uint64{4, 5},
+			wantOffset: -1, wantCounts: []uint64{1, 2, 7, 5},
+		},
+		{
+			name: "one side empty", offsetA: 3, offsetB: 1, countsB: []uint64{4, 5},
+			wantOffset: 1, wantCounts: []uint64{4, 5},
+		},
+		{
+			name: "last index larger than int32", offsetA: math.MaxInt32, countsA: []uint64{1, 2}, offsetB: math.MaxInt32 - 2, countsB: []uint64{3},
+			wantOffset: math.MaxInt32 - 2, wantCounts: []uint64{3, 0, 1, 2},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			offset, counts := mergeBuckets(tt.offsetA, tt.countsA, tt.offsetB, tt.countsB)
+			require.Equal(t, tt.wantOffset, offset)
+			require.Equal(t, tt.wantCounts, counts)
+		})
+	}
+}
+
+func TestAccumulateExponentialHistogramValuesBucketLimit(t *testing.T) {
+	t.Parallel()
+	start := time.Unix(1, 0)
+	point := func(ts time.Time, scale, posOffset int32, pos []uint64, negOffset int32, neg []uint64) pmetric.ExponentialHistogramDataPoint {
+		dp := pmetric.NewExponentialHistogramDataPoint()
+		dp.SetStartTimestamp(pcommon.NewTimestampFromTime(ts.Add(-time.Second)))
+		dp.SetTimestamp(pcommon.NewTimestampFromTime(ts))
+		dp.SetScale(scale)
+		dp.Positive().SetOffset(posOffset)
+		dp.Positive().BucketCounts().FromRaw(pos)
+		dp.Negative().SetOffset(negOffset)
+		dp.Negative().BucketCounts().FromRaw(neg)
+		for _, counts := range [][]uint64{pos, neg} {
+			for _, c := range counts {
+				dp.SetCount(dp.Count() + c)
+			}
+		}
+		return dp
+	}
+	ones := func(n int) []uint64 {
+		counts := make([]uint64, n)
+		for i := range counts {
+			counts[i] = 1
+		}
+		return counts
+	}
+	total := func(buckets pmetric.ExponentialHistogramDataPointBuckets) (n uint64) {
+		for _, c := range buckets.BucketCounts().All() {
+			n += c
+		}
+		return n
+	}
+
+	for _, tt := range []struct {
+		name          string
+		prev, current pmetric.ExponentialHistogramDataPoint
+		wantScale     int32
+		wantPosOffset int32
+		wantPosLen    int
+		wantNegOffset int32
+		wantNegLen    int
+	}{
+		{
+			name:      "range fits at the lower input scale",
+			prev:      point(start, 3, -5, []uint64{1, 2}, 0, nil),
+			current:   point(start.Add(time.Second), 3, 150, []uint64{3}, 0, nil),
+			wantScale: 3, wantPosOffset: -5, wantPosLen: 156,
+		},
+		{
+			name:      "positive buckets far apart",
+			prev:      point(start, 20, 0, []uint64{1}, 0, nil),
+			current:   point(start.Add(time.Second), 20, 10449882, []uint64{2}, 0, nil),
+			wantScale: 4, wantPosOffset: 0, wantPosLen: 160,
+		},
+		{
+			name:      "negative buckets far apart at different scales",
+			prev:      point(start, 20, 0, nil, -10449883, []uint64{1}),
+			current:   point(start.Add(time.Second), 12, 0, nil, 40000, []uint64{2}),
+			wantScale: 3, wantNegOffset: -80, wantNegLen: 159,
+		},
+		{
+			name:      "input wider than the default limit keeps its resolution",
+			prev:      point(start, 3, 0, ones(1000), 0, nil),
+			current:   point(start.Add(time.Second), 3, 999, []uint64{1}, 0, nil),
+			wantScale: 3, wantPosOffset: 0, wantPosLen: 1000,
+		},
+		{
+			name:      "input wider than the default limit is downscaled when the range grows",
+			prev:      point(start, 3, 0, ones(1000), 0, nil),
+			current:   point(start.Add(time.Second), 3, 1000, []uint64{1}, 0, nil),
+			wantScale: 2, wantPosOffset: 0, wantPosLen: 501,
+		},
+		{
+			name:      "no scale is low enough, the newer point is kept",
+			prev:      point(start, math.MinInt32, math.MinInt32, []uint64{1}, 0, nil),
+			current:   point(start.Add(time.Second), math.MinInt32, math.MaxInt32, []uint64{2}, 0, nil),
+			wantScale: math.MinInt32, wantPosOffset: math.MaxInt32, wantPosLen: 1,
+		},
+		{
+			name:      "side past the largest index would be downscaled, the newer point is kept",
+			prev:      point(start, 0, math.MaxInt32, ones(100), 0, []uint64{1}),
+			current:   point(start.Add(time.Second), 0, 0, nil, 10000, []uint64{1}),
+			wantScale: 0, wantNegOffset: 10000, wantNegLen: 1,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dest := pmetric.NewExponentialHistogramDataPoint()
+			accumulateExponentialHistogramValues(tt.prev, tt.current, dest)
+
+			require.Equal(t, tt.wantScale, dest.Scale())
+			require.Equal(t, tt.wantPosOffset, dest.Positive().Offset())
+			require.Equal(t, tt.wantPosLen, dest.Positive().BucketCounts().Len())
+			require.Equal(t, tt.wantNegOffset, dest.Negative().Offset())
+			require.Equal(t, tt.wantNegLen, dest.Negative().BucketCounts().Len())
+			require.Equal(t, dest.Count(), dest.ZeroCount()+total(dest.Positive())+total(dest.Negative()))
 		})
 	}
 }
@@ -1126,6 +1302,190 @@ func TestTimeseriesSignatureNotMutating(t *testing.T) {
 	attrs.CopyTo(origAttrs)
 	timeseriesSignature("test_il", "1.0.0", "http://test.com", attrs, pmetric.NewMetric(), attrs, pcommon.NewMap())
 	require.Equal(t, origAttrs, attrs) // make sure attrs are not mutated
+}
+
+func TestTimeseriesSignatureUnambiguous(t *testing.T) {
+	type series struct {
+		name                             string
+		metricType                       pmetric.MetricType
+		scopeName, scopeVersion          string
+		scopeAttrs, attrs, resourceAttrs map[string]any
+	}
+	signature := func(t *testing.T, s series) string {
+		metric := pmetric.NewMetric()
+		metric.SetName(s.name)
+		switch s.metricType {
+		case pmetric.MetricTypeSum:
+			metric.SetEmptySum()
+		default:
+			metric.SetEmptyGauge()
+		}
+		scopeAttrs, attrs, resourceAttrs := pcommon.NewMap(), pcommon.NewMap(), pcommon.NewMap()
+		require.NoError(t, scopeAttrs.FromRaw(s.scopeAttrs))
+		require.NoError(t, attrs.FromRaw(s.attrs))
+		require.NoError(t, resourceAttrs.FromRaw(s.resourceAttrs))
+		return timeseriesSignature(s.scopeName, s.scopeVersion, "", scopeAttrs, metric, attrs, resourceAttrs)
+	}
+
+	tests := []struct {
+		name string
+		a, b series
+	}{
+		{
+			name: "metric name and attribute value spanning the type",
+			a:    series{name: "a", metricType: pmetric.MetricTypeGauge, scopeName: "s", scopeVersion: "v", attrs: map[string]any{"k": "v*Sum*s*v*"}},
+			b:    series{name: "a*Gauge*s*v**k*v", metricType: pmetric.MetricTypeSum, scopeName: "s", scopeVersion: "v"},
+		},
+		{
+			name: "scope name and scope version",
+			a:    series{name: "a", scopeName: "s*v"},
+			b:    series{name: "a", scopeName: "s", scopeVersion: "v*"},
+		},
+		{
+			name: "attribute key and value containing the separator",
+			a:    series{name: "a", attrs: map[string]any{"k*1": "2"}},
+			b:    series{name: "a", attrs: map[string]any{"k": "1*2"}},
+		},
+		{
+			name: "attribute key and value boundary",
+			a:    series{name: "a", attrs: map[string]any{"ab": "c"}},
+			b:    series{name: "a", attrs: map[string]any{"a": "bc"}},
+		},
+		{
+			name: "one attribute and two attributes",
+			a:    series{name: "a", attrs: map[string]any{"k1": "1*k2*2"}},
+			b:    series{name: "a", attrs: map[string]any{"k1": "1", "k2": "2"}},
+		},
+		{
+			name: "scope attribute and metric attribute",
+			a:    series{name: "a", scopeAttrs: map[string]any{"k": "1"}},
+			b:    series{name: "a", attrs: map[string]any{"k": "1"}},
+		},
+		{
+			name: "job label and instance label",
+			a:    series{name: "a", resourceAttrs: map[string]any{"service.name": "j*instance*i"}},
+			b:    series{name: "a", resourceAttrs: map[string]any{"service.name": "j", "service.instance.id": "i"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NotEqual(t, signature(t, tt.a), signature(t, tt.b))
+		})
+	}
+
+	t.Run("attribute order does not matter", func(t *testing.T) {
+		metric := pmetric.NewMetric()
+		metric.SetName("a")
+		metric.SetEmptyGauge()
+		forward, reverse := pcommon.NewMap(), pcommon.NewMap()
+		forward.PutStr("k1", "1")
+		forward.PutStr("k2", "2")
+		reverse.PutStr("k2", "2")
+		reverse.PutStr("k1", "1")
+		require.Equal(t,
+			timeseriesSignature("s", "v", "", pcommon.NewMap(), metric, forward, pcommon.NewMap()),
+			timeseriesSignature("s", "v", "", pcommon.NewMap(), metric, reverse, pcommon.NewMap()))
+	})
+}
+
+func TestAccumulateSeparatorInMetricName(t *testing.T) {
+	tests := []struct {
+		metricType pmetric.MetricType
+		fill       func(pmetric.Metric, pcommon.Timestamp)
+	}{
+		{
+			metricType: pmetric.MetricTypeSum,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				sum := m.SetEmptySum()
+				sum.SetIsMonotonic(true)
+				sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				dp := sum.DataPoints().AppendEmpty()
+				dp.SetIntValue(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+		{
+			metricType: pmetric.MetricTypeHistogram,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				h := m.SetEmptyHistogram()
+				h.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				dp := h.DataPoints().AppendEmpty()
+				dp.SetCount(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+		{
+			metricType: pmetric.MetricTypeExponentialHistogram,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				h := m.SetEmptyExponentialHistogram()
+				h.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				dp := h.DataPoints().AppendEmpty()
+				dp.SetCount(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+		{
+			metricType: pmetric.MetricTypeSummary,
+			fill: func(m pmetric.Metric, ts pcommon.Timestamp) {
+				dp := m.SetEmptySummary().DataPoints().AppendEmpty()
+				dp.SetCount(1)
+				dp.SetTimestamp(ts)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.metricType.String(), func(t *testing.T) {
+			ts := pcommon.NewTimestampFromTime(time.Now())
+			rm := pmetric.NewResourceMetrics()
+			sm := rm.ScopeMetrics().AppendEmpty()
+			sm.Scope().SetName("s")
+			sm.Scope().SetVersion("v")
+
+			// A gauge and a metric of another type whose name and attribute
+			// values contain "*" are still two different time series.
+			gauge := sm.Metrics().AppendEmpty()
+			gauge.SetName("a")
+			gaugeDP := gauge.SetEmptyGauge().DataPoints().AppendEmpty()
+			gaugeDP.SetIntValue(1)
+			gaugeDP.SetTimestamp(ts)
+			gaugeDP.Attributes().PutStr("k", "v*"+tt.metricType.String()+"*s*v*")
+
+			other := sm.Metrics().AppendEmpty()
+			other.SetName("a*Gauge*s*v**k*v")
+			tt.fill(other, ts)
+
+			a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+			require.Equal(t, 2, a.Accumulate(rm))
+
+			metrics, _, _, _, _, _ := a.Collect()
+			require.Len(t, metrics, 2)
+		})
+	}
+}
+
+func TestAccumulateSeparatorInAttributeValue(t *testing.T) {
+	ts := pcommon.NewTimestampFromTime(time.Now())
+	rm := pmetric.NewResourceMetrics()
+	gauge := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	gauge.SetName("a")
+	dps := gauge.SetEmptyGauge().DataPoints()
+
+	one := dps.AppendEmpty()
+	one.SetIntValue(1)
+	one.SetTimestamp(ts)
+	one.Attributes().PutStr("k1", "1*k2*2")
+
+	two := dps.AppendEmpty()
+	two.SetIntValue(2)
+	two.SetTimestamp(ts)
+	two.Attributes().PutStr("k1", "1")
+	two.Attributes().PutStr("k2", "2")
+
+	a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+	require.Equal(t, 2, a.Accumulate(rm))
+
+	metrics, _, _, _, _, _ := a.Collect()
+	require.Len(t, metrics, 2)
 }
 
 func getMetricProperties(metric pmetric.Metric) (
@@ -1402,4 +1762,534 @@ func firstPoint(m pmetric.Metric) (pcommon.Map, time.Time) {
 		return dp.Attributes(), dp.Timestamp().AsTime()
 	}
 	panic("unexpected metric type " + m.Type().String())
+}
+
+func testTraceID(b byte) pcommon.TraceID {
+	var id pcommon.TraceID
+	id[15] = b
+	return id
+}
+
+func testSpanID(b byte) pcommon.SpanID {
+	var id pcommon.SpanID
+	id[7] = b
+	return id
+}
+
+func appendDoubleExemplar(slice pmetric.ExemplarSlice, ts time.Time, val float64, id byte, attrVal string) {
+	ex := slice.AppendEmpty()
+	ex.SetTimestamp(pcommon.NewTimestampFromTime(ts))
+	ex.SetDoubleValue(val)
+	ex.SetTraceID(testTraceID(id))
+	ex.SetSpanID(testSpanID(id))
+	if attrVal != "" {
+		ex.FilteredAttributes().PutStr("k", attrVal)
+	}
+}
+
+func appendIntExemplar(slice pmetric.ExemplarSlice, ts time.Time, val int64, id byte, attrVal string) {
+	ex := slice.AppendEmpty()
+	ex.SetTimestamp(pcommon.NewTimestampFromTime(ts))
+	ex.SetIntValue(val)
+	ex.SetTraceID(testTraceID(id))
+	ex.SetSpanID(testSpanID(id))
+	if attrVal != "" {
+		ex.FilteredAttributes().PutStr("k", attrVal)
+	}
+}
+
+func TestAccumulateDeltaToCumulativeHistogramExemplars(t *testing.T) {
+	newDeltaHistogram := func(startTs, ts time.Time, bounds []float64, counts []uint64, metrics pmetric.MetricSlice) pmetric.HistogramDataPoint {
+		metric := metrics.AppendEmpty()
+		metric.SetName("test_hist_exemplars")
+		metric.SetEmptyHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := metric.Histogram().DataPoints().AppendEmpty()
+		dp.ExplicitBounds().FromRaw(bounds)
+		dp.BucketCounts().FromRaw(counts)
+		var total uint64
+		for _, c := range counts {
+			total += c
+		}
+		dp.SetCount(total)
+		dp.SetSum(10.0)
+		dp.Attributes().PutStr("label_1", "1")
+		dp.SetStartTimestamp(pcommon.NewTimestampFromTime(startTs))
+		dp.SetTimestamp(pcommon.NewTimestampFromTime(ts))
+		return dp
+	}
+
+	t.Run("AlignedMergeRetainsLatestPerBucket", func(t *testing.T) {
+		base := time.Now().Add(-10 * time.Second).Truncate(time.Millisecond)
+		t0 := base
+		t1 := base.Add(time.Second)
+		t2 := base.Add(2 * time.Second)
+		bounds := []float64{0.1, 0.5, 1.0, 10.0}
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		dp1 := newDeltaHistogram(t0, t1, bounds, []uint64{1, 1, 1, 0, 0}, ilm.Metrics())
+		// Bucket 0 (<=0.1): will be replaced by newer exemplar in dp2
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(100*time.Millisecond), 0.05, 1, "b0-old")
+		// Bucket 1 ((0.1, 0.5]): inclusive upper bound 0.5, preserved because dp2 has none in bucket 1
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(200*time.Millisecond), 0.5, 2, "b1-kept")
+		// Bucket 2 ((0.5, 1.0]): int exemplar, preserved because dp2 has none in bucket 2
+		appendIntExemplar(dp1.Exemplars(), t0.Add(300*time.Millisecond), 1, 3, "b2-int")
+
+		dp2 := newDeltaHistogram(t1, t2, bounds, []uint64{1, 0, 0, 0, 1}, ilm.Metrics())
+		// Bucket 0 (<=0.1): later timestamp replaces dp1's bucket 0 exemplar
+		appendDoubleExemplar(dp2.Exemplars(), t1.Add(100*time.Millisecond), 0.08, 4, "b0-new")
+		// +Inf bucket (>10.0): added from dp2
+		appendDoubleExemplar(dp2.Exemplars(), t1.Add(200*time.Millisecond), 15.0, 5, "inf-new")
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), dp2.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.Histogram().DataPoints().At(0)
+
+		require.Equal(t, 4, got.Exemplars().Len())
+
+		// Bucket 0: dp2's exemplar replaced dp1's
+		ex0 := got.Exemplars().At(0)
+		require.Equal(t, pmetric.ExemplarValueTypeDouble, ex0.ValueType())
+		require.Equal(t, 0.08, ex0.DoubleValue())
+		require.Equal(t, testTraceID(4), ex0.TraceID())
+		require.Equal(t, testSpanID(4), ex0.SpanID())
+		require.Equal(t, pcommon.NewTimestampFromTime(t1.Add(100*time.Millisecond)), ex0.Timestamp())
+		attr0, ok := ex0.FilteredAttributes().Get("k")
+		require.True(t, ok)
+		require.Equal(t, "b0-new", attr0.Str())
+
+		// Bucket 1: dp1's exemplar preserved on inclusive upper bound
+		ex1 := got.Exemplars().At(1)
+		require.Equal(t, 0.5, ex1.DoubleValue())
+		require.Equal(t, testTraceID(2), ex1.TraceID())
+		attr1, ok := ex1.FilteredAttributes().Get("k")
+		require.True(t, ok)
+		require.Equal(t, "b1-kept", attr1.Str())
+
+		// Bucket 2: dp1's int exemplar preserved with IntValue type
+		ex2 := got.Exemplars().At(2)
+		require.Equal(t, pmetric.ExemplarValueTypeInt, ex2.ValueType())
+		require.Equal(t, int64(1), ex2.IntValue())
+		require.Equal(t, testTraceID(3), ex2.TraceID())
+
+		// +Inf bucket: dp2's exemplar
+		ex3 := got.Exemplars().At(3)
+		require.Equal(t, 15.0, ex3.DoubleValue())
+		require.Equal(t, testTraceID(5), ex3.TraceID())
+
+		// Input datapoints must remain untouched
+		require.Equal(t, 3, dp1.Exemplars().Len())
+		require.Equal(t, 2, dp2.Exemplars().Len())
+	})
+
+	t.Run("AlignedMergeRespectsExemplarTimestampOrderAndTies", func(t *testing.T) {
+		base := time.Now().Add(-10 * time.Second).Truncate(time.Millisecond)
+		t0, t1, t2 := base, base.Add(time.Second), base.Add(2*time.Second)
+		bounds := []float64{1.0, 5.0}
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		dp1 := newDeltaHistogram(t0, t1, bounds, []uint64{1, 1, 0}, ilm.Metrics())
+		// Bucket 0: dp1 has a LATER exemplar timestamp than dp2
+		appendDoubleExemplar(dp1.Exemplars(), t1.Add(500*time.Millisecond), 0.2, 1, "later-from-dp1")
+		// Bucket 1: equal timestamp with dp2 -> dp2 (newer) should win
+		tieTs := t1.Add(200 * time.Millisecond)
+		appendDoubleExemplar(dp1.Exemplars(), tieTs, 2.0, 2, "tie-from-dp1")
+
+		dp2 := newDeltaHistogram(t1, t2, bounds, []uint64{1, 1, 0}, ilm.Metrics())
+		appendDoubleExemplar(dp2.Exemplars(), t1.Add(100*time.Millisecond), 0.3, 3, "earlier-from-dp2")
+		appendDoubleExemplar(dp2.Exemplars(), tieTs, 3.0, 4, "tie-from-dp2")
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), dp2.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.Histogram().DataPoints().At(0)
+
+		require.Equal(t, 2, got.Exemplars().Len())
+		require.Equal(t, testTraceID(1), got.Exemplars().At(0).TraceID())
+		require.Equal(t, testTraceID(4), got.Exemplars().At(1).TraceID())
+	})
+
+	t.Run("AlignedMergePreservesOlderWhenNewerHasNoExemplars", func(t *testing.T) {
+		base := time.Now().Add(-10 * time.Second).Truncate(time.Millisecond)
+		t0, t1, t2 := base, base.Add(time.Second), base.Add(2*time.Second)
+		bounds := []float64{1.0, 5.0}
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		dp1 := newDeltaHistogram(t0, t1, bounds, []uint64{1, 0, 1}, ilm.Metrics())
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(100*time.Millisecond), 0.5, 1, "")
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(200*time.Millisecond), 9.0, 2, "")
+
+		dp2 := newDeltaHistogram(t1, t2, bounds, []uint64{1, 0, 0}, ilm.Metrics())
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), dp2.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.Histogram().DataPoints().At(0)
+
+		require.Equal(t, 2, got.Exemplars().Len())
+		require.Equal(t, testTraceID(1), got.Exemplars().At(0).TraceID())
+		require.Equal(t, testTraceID(2), got.Exemplars().At(1).TraceID())
+	})
+
+	t.Run("AlignedMergeBoundedAcrossManyMerges", func(t *testing.T) {
+		base := time.Now().Add(-time.Minute).Truncate(time.Millisecond)
+		bounds := []float64{0.1, 0.5, 1.0, 10.0}
+		vals := []float64{0.05, 0.3, 0.8, 5.0, 20.0}
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		const merges = 25
+		var lastDP pmetric.HistogramDataPoint
+		for i := range merges {
+			start := base.Add(time.Duration(i) * time.Second)
+			end := start.Add(time.Second)
+			dp := newDeltaHistogram(start, end, bounds, []uint64{1, 1, 1, 1, 1}, ilm.Metrics())
+			for j, v := range vals {
+				appendDoubleExemplar(dp.Exemplars(), start.Add(time.Duration(j+1)*time.Millisecond), v, byte(i+1), "")
+			}
+			lastDP = dp
+		}
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, merges, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), lastDP.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.Histogram().DataPoints().At(0)
+
+		require.Equal(t, len(bounds)+1, got.Exemplars().Len())
+		for i := range len(bounds) + 1 {
+			require.Equal(t, testTraceID(merges), got.Exemplars().At(i).TraceID())
+		}
+	})
+
+	t.Run("AlignedMergeEmptyExplicitBounds", func(t *testing.T) {
+		base := time.Now().Add(-10 * time.Second).Truncate(time.Millisecond)
+		t0, t1, t2 := base, base.Add(time.Second), base.Add(2*time.Second)
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		dp1 := newDeltaHistogram(t0, t1, nil, []uint64{1}, ilm.Metrics())
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(100*time.Millisecond), 3.0, 1, "")
+		dp2 := newDeltaHistogram(t1, t2, nil, []uint64{1}, ilm.Metrics())
+		appendDoubleExemplar(dp2.Exemplars(), t1.Add(100*time.Millisecond), 7.0, 2, "")
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), dp2.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.Histogram().DataPoints().At(0)
+
+		require.Equal(t, 1, got.Exemplars().Len())
+		require.Equal(t, 7.0, got.Exemplars().At(0).DoubleValue())
+		require.Equal(t, testTraceID(2), got.Exemplars().At(0).TraceID())
+	})
+
+	t.Run("AlignedMergeUnsortedExplicitBoundsDoesNotMutateInput", func(t *testing.T) {
+		base := time.Now().Add(-10 * time.Second).Truncate(time.Millisecond)
+		t0, t1, t2 := base, base.Add(time.Second), base.Add(2*time.Second)
+		unsorted := []float64{10.0, 0.5, 1.0}
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		dp1 := newDeltaHistogram(t0, t1, slices.Clone(unsorted), []uint64{1, 1, 1, 0}, ilm.Metrics())
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(100*time.Millisecond), 0.2, 1, "")
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(200*time.Millisecond), 0.8, 2, "")
+
+		dp2 := newDeltaHistogram(t1, t2, slices.Clone(unsorted), []uint64{1, 0, 0, 0}, ilm.Metrics())
+		appendDoubleExemplar(dp2.Exemplars(), t1.Add(100*time.Millisecond), 0.4, 3, "")
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+
+		// Must not mutate input explicit bounds order
+		require.Equal(t, unsorted, dp2.ExplicitBounds().AsRaw())
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), dp2.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.Histogram().DataPoints().At(0)
+
+		require.Equal(t, 2, got.Exemplars().Len())
+		require.Equal(t, testTraceID(3), got.Exemplars().At(0).TraceID())
+		require.Equal(t, testTraceID(2), got.Exemplars().At(1).TraceID())
+	})
+
+	t.Run("AlignedMergeBoundsChangedCopiesOnlyNewer", func(t *testing.T) {
+		base := time.Now().Add(-10 * time.Second).Truncate(time.Millisecond)
+		t0, t1, t2 := base, base.Add(time.Second), base.Add(2*time.Second)
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		dp1 := newDeltaHistogram(t0, t1, []float64{0.1, 0.5, 1.0}, []uint64{1, 1, 0, 0}, ilm.Metrics())
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(100*time.Millisecond), 0.05, 1, "")
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(200*time.Millisecond), 0.4, 2, "")
+
+		dp2 := newDeltaHistogram(t1, t2, []float64{0.1, 0.2, 1.0}, []uint64{1, 0, 0, 0}, ilm.Metrics())
+		appendDoubleExemplar(dp2.Exemplars(), t1.Add(100*time.Millisecond), 0.15, 3, "new-bounds")
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), dp2.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.Histogram().DataPoints().At(0)
+
+		require.Equal(t, 1, got.Exemplars().Len())
+		require.Equal(t, 0.15, got.Exemplars().At(0).DoubleValue())
+		require.Equal(t, testTraceID(3), got.Exemplars().At(0).TraceID())
+	})
+
+	t.Run("AlignedMergeBoundsChangedDiscardsOlderWhenNewerEmpty", func(t *testing.T) {
+		base := time.Now().Add(-10 * time.Second).Truncate(time.Millisecond)
+		t0, t1, t2 := base, base.Add(time.Second), base.Add(2*time.Second)
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		dp1 := newDeltaHistogram(t0, t1, []float64{0.1, 0.5}, []uint64{1, 0, 0}, ilm.Metrics())
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(100*time.Millisecond), 0.05, 1, "")
+
+		dp2 := newDeltaHistogram(t1, t2, []float64{0.1, 0.2}, []uint64{1, 0, 0}, ilm.Metrics())
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), dp2.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.Histogram().DataPoints().At(0)
+
+		require.Equal(t, 0, got.Exemplars().Len())
+	})
+
+	t.Run("AlignedMergeSkipsNaNExemplars", func(t *testing.T) {
+		base := time.Now().Add(-10 * time.Second).Truncate(time.Millisecond)
+		t0, t1, t2 := base, base.Add(time.Second), base.Add(2*time.Second)
+		bounds := []float64{1.0, 5.0}
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		dp1 := newDeltaHistogram(t0, t1, bounds, []uint64{0, 0, 1}, ilm.Metrics())
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(100*time.Millisecond), 10.0, 1, "valid-inf")
+
+		dp2 := newDeltaHistogram(t1, t2, bounds, []uint64{1, 0, 0}, ilm.Metrics())
+		appendDoubleExemplar(dp2.Exemplars(), t1.Add(100*time.Millisecond), math.NaN(), 2, "nan-exemplar")
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), dp2.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.Histogram().DataPoints().At(0)
+
+		require.Equal(t, 1, got.Exemplars().Len())
+		require.Equal(t, 10.0, got.Exemplars().At(0).DoubleValue())
+		require.Equal(t, testTraceID(1), got.Exemplars().At(0).TraceID())
+	})
+}
+
+func TestAccumulateDeltaToCumulativeExponentialHistogramExemplars(t *testing.T) {
+	newDeltaExpHistogram := func(startTs, ts time.Time, scale int32, metrics pmetric.MetricSlice) pmetric.ExponentialHistogramDataPoint {
+		metric := metrics.AppendEmpty()
+		metric.SetName("test_exp_hist_exemplars")
+		metric.SetEmptyExponentialHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := metric.ExponentialHistogram().DataPoints().AppendEmpty()
+		dp.SetScale(scale)
+		dp.Positive().SetOffset(0)
+		dp.Positive().BucketCounts().FromRaw([]uint64{1})
+		dp.SetCount(1)
+		dp.SetSum(1.5)
+		dp.Attributes().PutStr("label_1", "1")
+		dp.SetStartTimestamp(pcommon.NewTimestampFromTime(startTs))
+		dp.SetTimestamp(pcommon.NewTimestampFromTime(ts))
+		return dp
+	}
+
+	t.Run("AlignedMergePreservesBothUnderCap", func(t *testing.T) {
+		base := time.Now().Add(-10 * time.Second).Truncate(time.Millisecond)
+		t0, t1, t2 := base, base.Add(time.Second), base.Add(2*time.Second)
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		dp1 := newDeltaExpHistogram(t0, t1, 2, ilm.Metrics())
+		appendDoubleExemplar(dp1.Exemplars(), t0.Add(100*time.Millisecond), 1.5, 1, "e1")
+		appendIntExemplar(dp1.Exemplars(), t0.Add(200*time.Millisecond), 2, 2, "e2")
+
+		dp2 := newDeltaExpHistogram(t1, t2, 1, ilm.Metrics())
+		appendDoubleExemplar(dp2.Exemplars(), t1.Add(100*time.Millisecond), 3.5, 3, "e3")
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), dp2.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.ExponentialHistogram().DataPoints().At(0)
+
+		require.Equal(t, 3, got.Exemplars().Len())
+		require.Equal(t, testTraceID(1), got.Exemplars().At(0).TraceID())
+		require.Equal(t, pmetric.ExemplarValueTypeInt, got.Exemplars().At(1).ValueType())
+		require.Equal(t, int64(2), got.Exemplars().At(1).IntValue())
+		require.Equal(t, testTraceID(3), got.Exemplars().At(2).TraceID())
+		attr2, ok := got.Exemplars().At(2).FilteredAttributes().Get("k")
+		require.True(t, ok)
+		require.Equal(t, "e3", attr2.Str())
+	})
+
+	t.Run("AlignedMergePreservesOneSidedExemplars", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			onFirst     bool
+			onSecond    bool
+			wantTraceID byte
+		}{
+			{name: "OlderOnly", onFirst: true, onSecond: false, wantTraceID: 1},
+			{name: "NewerOnly", onFirst: false, onSecond: true, wantTraceID: 2},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				base := time.Now().Add(-10 * time.Second).Truncate(time.Millisecond)
+				t0, t1, t2 := base, base.Add(time.Second), base.Add(2*time.Second)
+
+				rm := pmetric.NewResourceMetrics()
+				ilm := rm.ScopeMetrics().AppendEmpty()
+				ilm.Scope().SetName("test")
+
+				dp1 := newDeltaExpHistogram(t0, t1, 1, ilm.Metrics())
+				if tc.onFirst {
+					appendDoubleExemplar(dp1.Exemplars(), t0.Add(100*time.Millisecond), 1.2, 1, "")
+				}
+				dp2 := newDeltaExpHistogram(t1, t2, 1, ilm.Metrics())
+				if tc.onSecond {
+					appendDoubleExemplar(dp2.Exemplars(), t1.Add(100*time.Millisecond), 2.4, 2, "")
+				}
+
+				a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+				require.Equal(t, 2, a.Accumulate(rm))
+
+				sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), dp2.Attributes(), pcommon.NewMap())
+				raw, ok := a.registeredMetrics.Load(sig)
+				require.True(t, ok)
+				got := raw.(*accumulatedValue).value.ExponentialHistogram().DataPoints().At(0)
+
+				require.Equal(t, 1, got.Exemplars().Len())
+				require.Equal(t, testTraceID(tc.wantTraceID), got.Exemplars().At(0).TraceID())
+			})
+		}
+	})
+
+	t.Run("AlignedMergeCapsAtMaxKeepingLatest", func(t *testing.T) {
+		base := time.Now().Add(-time.Minute).Truncate(time.Millisecond)
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		const (
+			merges    = 6
+			perMerge  = 4
+			totalSent = merges * perMerge
+		)
+		var lastDP pmetric.ExponentialHistogramDataPoint
+		seq := byte(0)
+		for i := range merges {
+			start := base.Add(time.Duration(i) * time.Second)
+			end := start.Add(time.Second)
+			dp := newDeltaExpHistogram(start, end, 1, ilm.Metrics())
+			for j := range perMerge {
+				seq++
+				appendDoubleExemplar(dp.Exemplars(), start.Add(time.Duration(j+1)*100*time.Millisecond), float64(seq), seq, "")
+			}
+			lastDP = dp
+		}
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, merges, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), lastDP.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.ExponentialHistogram().DataPoints().At(0)
+
+		require.Equal(t, maxExponentialHistogramExemplars, got.Exemplars().Len())
+		firstKept := byte(totalSent - maxExponentialHistogramExemplars + 1)
+		for i := range maxExponentialHistogramExemplars {
+			require.Equal(t, testTraceID(firstKept+byte(i)), got.Exemplars().At(i).TraceID())
+		}
+	})
+
+	t.Run("AlignedMergeCapPrefersNewerOnTiedAndOutOfOrderTimestamps", func(t *testing.T) {
+		base := time.Now().Add(-10 * time.Second).Truncate(time.Millisecond)
+		t0, t1, t2 := base, base.Add(time.Second), base.Add(2*time.Second)
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		tieTs := t1.Add(50 * time.Millisecond)
+		dp1 := newDeltaExpHistogram(t0, t1, 1, ilm.Metrics())
+		// 1 very late exemplar from dp1 (must survive) + 7 at tieTs
+		appendDoubleExemplar(dp1.Exemplars(), t2.Add(500*time.Millisecond), 99.0, 100, "")
+		for i := range 7 {
+			appendDoubleExemplar(dp1.Exemplars(), tieTs, float64(i+1), byte(i+1), "")
+		}
+
+		dp2 := newDeltaExpHistogram(t1, t2, 1, ilm.Metrics())
+		// 5 exemplars at tieTs from dp2 (newer -> must beat earlier dp1 ties)
+		for i := range 5 {
+			appendDoubleExemplar(dp2.Exemplars(), tieTs, float64(50+i), byte(50+i), "")
+		}
+
+		a := newAccumulator(zap.NewNop(), time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), dp2.Attributes(), pcommon.NewMap())
+		raw, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		got := raw.(*accumulatedValue).value.ExponentialHistogram().DataPoints().At(0)
+
+		require.Equal(t, maxExponentialHistogramExemplars, got.Exemplars().Len())
+		// 13 total: 12 at tieTs (dp1: 1..7, dp2: 50..54), 1 at t2+500ms (id 100).
+		// Drop 3 oldest ties (dp1: 1, 2, 3), keep dp1: 4..7, dp2: 50..54, then id 100.
+		wantIDs := []byte{4, 5, 6, 7, 50, 51, 52, 53, 54, 100}
+		for i, wantID := range wantIDs {
+			require.Equal(t, testTraceID(wantID), got.Exemplars().At(i).TraceID())
+		}
+	})
 }

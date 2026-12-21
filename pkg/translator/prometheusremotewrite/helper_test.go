@@ -775,6 +775,12 @@ func TestAddResourceTargetInfo(t *testing.T) {
 			resource: pcommon.NewResource(),
 		},
 		{
+			desc:      "empty resource with external job label",
+			resource:  pcommon.NewResource(),
+			timestamp: testdata.TestMetricStartTimestamp,
+			settings:  Settings{ExternalLabels: map[string]string{"job": "ext-job"}},
+		},
+		{
 			desc:     "disable target info metric",
 			resource: resourceWithOnlyServiceName,
 			settings: Settings{DisableTargetInfo: true},
@@ -792,6 +798,7 @@ func TestAddResourceTargetInfo(t *testing.T) {
 				{Name: model.MetricNameLabel, Value: "target_info"},
 				{Name: model.InstanceLabel, Value: "service-instance-id"},
 				{Name: "resource_attr", Value: "resource-attr-val-1"},
+				{Name: "service_instance_id", Value: "service-instance-id"},
 			},
 		},
 		{
@@ -802,6 +809,7 @@ func TestAddResourceTargetInfo(t *testing.T) {
 				{Name: model.MetricNameLabel, Value: "target_info"},
 				{Name: model.JobLabel, Value: "service-name"},
 				{Name: "resource_attr", Value: "resource-attr-val-1"},
+				{Name: "service_name", Value: "service-name"},
 			},
 		},
 		{
@@ -813,6 +821,7 @@ func TestAddResourceTargetInfo(t *testing.T) {
 				{Name: model.MetricNameLabel, Value: "foo_target_info"},
 				{Name: model.JobLabel, Value: "service-name"},
 				{Name: "resource_attr", Value: "resource-attr-val-1"},
+				{Name: "service_name", Value: "service-name"},
 			},
 		},
 		{
@@ -824,12 +833,23 @@ func TestAddResourceTargetInfo(t *testing.T) {
 				{Name: model.InstanceLabel, Value: "service-instance-id"},
 				{Name: model.JobLabel, Value: "service-namespace/service-name"},
 				{Name: "resource_attr", Value: "resource-attr-val-1"},
+				{Name: "service_instance_id", Value: "service-instance-id"},
+				{Name: "service_name", Value: "service-name"},
+				{Name: "service_namespace", Value: "service-namespace"},
 			},
 		},
 		{
 			desc:      "with resource, with only service attributes",
 			resource:  resourceWithOnlyServiceAttrs,
 			timestamp: testdata.TestMetricStartTimestamp,
+			wantLabels: []prompb.Label{
+				{Name: model.MetricNameLabel, Value: "target_info"},
+				{Name: model.InstanceLabel, Value: "service-instance-id"},
+				{Name: model.JobLabel, Value: "service-namespace/service-name"},
+				{Name: "service_instance_id", Value: "service-instance-id"},
+				{Name: "service_name", Value: "service-name"},
+				{Name: "service_namespace", Value: "service-namespace"},
+			},
 		},
 		{
 			// If there's no timestamp, target_info shouldn't be generated, since we don't know when the write is from.
@@ -852,6 +872,7 @@ func TestAddResourceTargetInfo(t *testing.T) {
 				{Name: "_foo", Value: "leading"},
 				{Name: "app__component", Value: "backend"},
 				{Name: model.JobLabel, Value: "my_service"},
+				{Name: "service_name", Value: "my_service"},
 			},
 		},
 		{
@@ -872,6 +893,8 @@ func TestAddResourceTargetInfo(t *testing.T) {
 				{Name: model.JobLabel, Value: "my_service"},
 				{Name: "server.address", Value: "oteljob"},
 				{Name: "server.port", Value: "9464"},
+				{Name: "service.instance.id", Value: "my_id"},
+				{Name: "service.name", Value: "my_service"},
 			},
 		},
 	} {
@@ -904,6 +927,7 @@ func TestAddResourceTargetInfo(t *testing.T) {
 }
 
 func TestTargetInfoIdentifyingResourceAttributes(t *testing.T) {
+	require.True(t, prometheustranslator.KeepIdentifyingResourceAttributesGate.IsEnabled())
 	for _, enabled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
 			gate := prometheustranslator.KeepIdentifyingResourceAttributesGate
@@ -1113,6 +1137,8 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 				"job":                         "api",
 				"instance":                    "replica-1",
 				"deployment_environment_name": tt.wantEnv,
+				"service_instance_id":         "replica-1",
+				"service_name":                "api",
 			}, v1Labels)
 
 			v2, table, err := FromMetricsV2(md, Settings{})
@@ -1139,6 +1165,8 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 				"job":                         "api",
 				"instance":                    "replica-1",
 				"deployment_environment_name": tt.wantEnv,
+				"service_instance_id":         "replica-1",
+				"service_name":                "api",
 			}, v2Labels)
 		})
 	}
@@ -1194,6 +1222,9 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 			"job":                         "shop/api",
 			"instance":                    "replica-1",
 			"deployment_environment_name": "new",
+			"service_instance_id":         "replica-1",
+			"service_name":                "api",
+			"service_namespace":           "shop",
 		}}
 		v1, v2 := collectTargets(t, md, Settings{}, false)
 		require.Equal(t, want, v1)
@@ -1259,12 +1290,15 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 				"__name__":                    "target_info",
 				"job":                         "api",
 				"deployment_environment_name": "new",
+				"service_name":                "api",
 			},
 			{
 				"__name__":                    "target_info",
 				"job":                         "worker",
 				"instance":                    "replica-2",
 				"deployment_environment_name": "prod",
+				"service_instance_id":         "replica-2",
+				"service_name":                "worker",
 			},
 		}
 		v1, v2 := collectTargets(t, md, Settings{}, false)
@@ -1295,6 +1329,8 @@ func TestTargetInfoConflictResolution(t *testing.T) {
 			"job":                         "api",
 			"instance":                    "replica-1",
 			"deployment_environment_name": "valid-env",
+			"service_instance_id":         "replica-1",
+			"service_name":                "api",
 		}}
 		v1, v2 := collectTargets(t, md, Settings{}, true)
 		require.Equal(t, want, v1)
@@ -1834,18 +1870,10 @@ func TestScopeAttributesExported(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, tsMap)
 
-	// Verify labels
-	// We expect one time series
-	require.Len(t, tsMap, 1)
+	// Verify labels: expect test_metric and target_info
+	require.Len(t, tsMap, 2)
 
-	// Get the first time series (key is "0")
-	ts, ok := tsMap["0"]
-	require.True(t, ok)
-
-	labels := make(map[string]string)
-	for _, l := range ts.Labels {
-		labels[l.Name] = l.Value
-	}
+	labels := findTimeSeriesLabelsByName(t, tsMap, "test_metric")
 
 	// Check for scope attributes
 	assert.Equal(t, "test-scope", labels["otel_scope_name"], "otel_scope_name should be present")
@@ -1880,18 +1908,10 @@ func TestDisableScopeInfo(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, tsMap)
 
-	// Verify labels
-	// We expect one time series
-	require.Len(t, tsMap, 1)
+	// Verify labels: expect test_metric and target_info
+	require.Len(t, tsMap, 2)
 
-	// Get the first time series (key is "0")
-	ts, ok := tsMap["0"]
-	require.True(t, ok)
-
-	labels := make(map[string]string)
-	for _, l := range ts.Labels {
-		labels[l.Name] = l.Value
-	}
+	labels := findTimeSeriesLabelsByName(t, tsMap, "test_metric")
 
 	// Check that scope attributes are NOT present
 	assert.NotContains(t, labels, "otel_scope_name")
@@ -1928,15 +1948,9 @@ func TestConflictingScopeAttributesDropped(t *testing.T) {
 	tsMap, err := FromMetrics(md, Settings{})
 	require.NoError(t, err)
 	require.NotEmpty(t, tsMap)
-	require.Len(t, tsMap, 1)
+	require.Len(t, tsMap, 2)
 
-	ts, ok := tsMap["0"]
-	require.True(t, ok)
-
-	labels := make(map[string]string)
-	for _, l := range ts.Labels {
-		labels[l.Name] = l.Value
-	}
+	labels := findTimeSeriesLabelsByName(t, tsMap, "test_metric")
 
 	assert.Equal(t, "test-scope", labels["otel_scope_name"], "otel_scope_name should come from scope.Name(), not attribute")
 	assert.Equal(t, "1.0.0", labels["otel_scope_version"], "otel_scope_version should come from scope.Version(), not attribute")
@@ -1944,4 +1958,19 @@ func TestConflictingScopeAttributesDropped(t *testing.T) {
 	assert.Equal(t, "val1;val2", labels["otel_scope_a_b"], "colliding scope attributes should be concatenated in lexicographical order of original keys")
 	assert.NotContains(t, labels, "otel_scope_empty_attr", "empty scope attribute value should be omitted")
 	assert.Equal(t, "valid-value", labels["otel_scope_valid_attr"], "valid scope attribute should be present")
+}
+
+func findTimeSeriesLabelsByName(t *testing.T, tsMap map[string]*prompb.TimeSeries, metricName string) map[string]string {
+	t.Helper()
+	for _, ts := range tsMap {
+		labels := make(map[string]string, len(ts.Labels))
+		for _, l := range ts.Labels {
+			labels[l.Name] = l.Value
+		}
+		if labels[model.MetricNameLabel] == metricName {
+			return labels
+		}
+	}
+	require.Failf(t, "metric not found", "expected time series with __name__=%q", metricName)
+	return nil
 }

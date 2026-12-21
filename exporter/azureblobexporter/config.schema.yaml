@@ -106,10 +106,13 @@ properties:
       blob name, e.g. "2006/01/02/metrics_15_04_05.json"
     $ref: blob_name_format
   compression:
-    description: 'Compression sets the algorithm used to process the payload before
-      uploading to Azure Blob Storage. Valid values are: `gzip`, `zstd`, or no value
-      set.'
+    description: Compression sets the algorithm used to process the payload before
+      uploading to Azure Blob Storage. Supported values are gzip, zstd, zlib, deflate,
+      snappy, x-snappy-framed, lz4, and none.
     $ref: go.opentelemetry.io/collector/config/configcompression.type
+  compression_settings:
+    description: CompressionSettings configures the selected compression algorithm.
+    $ref: go.opentelemetry.io/collector/config/configcompression.compression_params
   container:
     description: A container organizes a set of blobs, similar to a directory in a
       file system.

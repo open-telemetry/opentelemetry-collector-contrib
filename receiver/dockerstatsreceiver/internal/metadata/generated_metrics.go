@@ -12,7 +12,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/xpdata/xhash"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/strmatch"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 const (
@@ -1331,7 +1331,7 @@ type metricContainerCPUShares struct {
 func (m *metricContainerCPUShares) init() {
 	m.data.SetName("container.cpu.shares")
 	m.data.SetDescription("CPU shares set for the container.")
-	m.data.SetUnit("1")
+	m.data.SetUnit("{share}")
 	m.data.SetEmptyGauge()
 }
 
