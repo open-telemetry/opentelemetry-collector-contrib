@@ -808,9 +808,6 @@ linters:
         path: ^processor/isolationforestprocessor/
       - linters:
           - exhaustive
-        path: ^processor/metricstransformprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/transformprocessor/
       - linters:
           - exhaustive
