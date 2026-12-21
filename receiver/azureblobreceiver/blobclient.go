@@ -148,7 +148,7 @@ func (e *blobRequestError) Unwrap() error { return e.cause }
 
 func sanitizeBlobError(err error) error {
 	if err == nil {
-		return err
+		return nil
 	}
 	var requestErr *url.Error
 	if !errors.As(err, &requestErr) {
