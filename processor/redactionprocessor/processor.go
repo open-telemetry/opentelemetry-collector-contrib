@@ -51,7 +51,7 @@ type redaction struct {
 	// Attribute key patterns ignored in a span
 	ignoreKeyRegexList []*regexp.Regexp
 	// Attribute values blocked in a span
-	blockedValues []blockedValue
+	blockRegexList []blockedValue
 	// Attribute values allowed in a span
 	allowRegexList []*regexp.Regexp
 	// Attribute keys blocked in a span
@@ -83,7 +83,7 @@ func newRedaction(ctx context.Context, config *Config, settings component.Teleme
 		// TODO: Placeholder for an error metric in the next PR
 		return nil, fmt.Errorf("failed to process ignore keys list: %w", err)
 	}
-	blockedValues, err := makeBlockedValues(config.BlockedValues)
+	blockRegexList, err := makeBlockedValues(config.BlockedValues)
 	if err != nil {
 		// TODO: Placeholder for an error metric in the next PR
 		return nil, fmt.Errorf("failed to process block list: %w", err)
@@ -135,7 +135,7 @@ func newRedaction(ctx context.Context, config *Config, settings component.Teleme
 		allowList:          allowList,
 		ignoreList:         ignoreList,
 		ignoreKeyRegexList: ignoreKeysRegexList,
-		blockedValues:      blockedValues,
+		blockRegexList:     blockRegexList,
 		allowRegexList:     allowRegexList,
 		blockKeyRegexList:  blockKeysRegexList,
 		hashFunction:       config.HashFunction,
@@ -620,10 +620,11 @@ func (s *redaction) maskValue(val string, regex *regexp.Regexp) string {
 
 // maskBlockedValue applies one blocked_values pattern. Patterns without a
 // capture group named redactGroupName keep masking the whole match. Patterns
-// with one or more such groups mask only the outermost groups that took part
-// in the match, and keep the rest of the match. If none of those groups took
-// part, the whole match is masked so a match is never masked less than it
-// would be without the group.
+// with one or more such groups mask every group named redact that took part
+// in the match, and keep the rest of the match. A nested redact group whose
+// span sits inside an already masked redact group is skipped so the outer
+// span is replaced once. If none of those groups took part, the whole match
+// is masked so a match is never masked less than it would be without the group.
 func (s *redaction) maskBlockedValue(val string, bv blockedValue) string {
 	if len(bv.redactGroups) == 0 {
 		return bv.re.ReplaceAllStringFunc(val, s.mask)
@@ -637,14 +638,21 @@ func (s *redaction) maskBlockedValue(val string, bv blockedValue) string {
 	last := 0
 	for _, m := range matches {
 		matched := false
+		maskedStart, maskedEnd := -1, -1
 		for _, g := range bv.redactGroups {
-			if m[2*g] < 0 {
+			start, end := m[2*g], m[2*g+1]
+			if start < 0 {
 				continue
 			}
 			matched = true
-			b.WriteString(val[last:m[2*g]])
-			b.WriteString(s.mask(val[m[2*g]:m[2*g+1]]))
-			last = m[2*g+1]
+			if maskedStart >= 0 && start >= maskedStart && end <= maskedEnd {
+				// Nested inside a redact group already written for this match.
+				continue
+			}
+			b.WriteString(val[last:start])
+			b.WriteString(s.mask(val[start:end]))
+			last = end
+			maskedStart, maskedEnd = start, end
 		}
 		if !matched {
 			// No redact group took part in this match, for example the other
@@ -720,7 +728,7 @@ func (s *redaction) addMetaAttrs(keys []string, attributes pcommon.Map, valuesAt
 }
 
 func (s *redaction) processStringValueForAttribute(strVal, attributeKey, dbSystem string) string {
-	for _, bv := range s.blockedValues {
+	for _, bv := range s.blockRegexList {
 		if bv.re.MatchString(strVal) {
 			strVal = s.maskBlockedValue(strVal, bv)
 		}
@@ -743,7 +751,7 @@ func (s *redaction) processStringValueForAttribute(strVal, attributeKey, dbSyste
 
 func (s *redaction) processStringValueForLogBody(strVal string) string {
 	// Mask any blocked values for the other attributes
-	for _, bv := range s.blockedValues {
+	for _, bv := range s.blockRegexList {
 		if bv.re.MatchString(strVal) {
 			strVal = s.maskBlockedValue(strVal, bv)
 		}
@@ -948,22 +956,34 @@ func makeRegexList(_ context.Context, valuesList []string) ([]*regexp.Regexp, er
 	return regexList, nil
 }
 
-// makeBlockedValues compiles blocked_values patterns and records the outermost
-// capture groups named redactGroupName. A redact group inside a repetition is
-// rejected, matching Config.Validate.
+// makeBlockedValues compiles blocked_values patterns and records every capture
+// group named redactGroupName from the compiled regex. A redact group inside a
+// repetition is rejected, matching Config.Validate.
 func makeBlockedValues(patterns []string) ([]blockedValue, error) {
-	blockedValues := make([]blockedValue, 0, len(patterns))
+	blockRegexList := make([]blockedValue, 0, len(patterns))
 	for _, pattern := range patterns {
 		re, err := regexp.Compile(pattern)
 		if err != nil {
 			// TODO: Placeholder for an error metric in the next PR
 			return nil, fmt.Errorf("error compiling regex in list: %w", err)
 		}
-		redactGroups, err := parseRedactGroups(pattern)
-		if err != nil {
+		if err := parseRedactGroups(pattern); err != nil {
 			return nil, err
 		}
-		blockedValues = append(blockedValues, blockedValue{re: re, redactGroups: redactGroups})
+		blockRegexList = append(blockRegexList, blockedValue{re: re, redactGroups: redactGroupIndexes(re)})
 	}
-	return blockedValues, nil
+	return blockRegexList, nil
+}
+
+// redactGroupIndexes returns the indexes of every capture group named
+// redactGroupName. Unlike SubexpIndex, this keeps every group that shares the
+// name, not only the first.
+func redactGroupIndexes(re *regexp.Regexp) []int {
+	var groups []int
+	for i, name := range re.SubexpNames() {
+		if name == redactGroupName {
+			groups = append(groups, i)
+		}
+	}
+	return groups
 }

@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -3765,8 +3766,8 @@ func newRedactGroupProcessor(t *testing.T, cfg *Config) *redaction {
 func maskWithBlockedValue(t *testing.T, cfg *Config, input string) string {
 	t.Helper()
 	processor := newRedactGroupProcessor(t, cfg)
-	require.Len(t, processor.blockedValues, 1)
-	return processor.maskBlockedValue(input, processor.blockedValues[0])
+	require.Len(t, processor.blockRegexList, 1)
+	return processor.maskBlockedValue(input, processor.blockRegexList[0])
 }
 
 func sha3Hex(input string) string {
@@ -3778,6 +3779,14 @@ func hmacSHA256Hex(key, input string) string {
 	mac := hmac.New(sha256.New, []byte(key))
 	mac.Write([]byte(input))
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func TestRedactGroupIndexesKeepsEveryNamedGroup(t *testing.T) {
+	t.Parallel()
+
+	re := regexp.MustCompile(`user=(?P<redact>\w+)&pass=(?P<redact>\w+)`)
+	require.Equal(t, 1, re.SubexpIndex(redactGroupName))
+	require.Equal(t, []int{1, 2}, redactGroupIndexes(re))
 }
 
 func TestMaskBlockedValueRedactGroup(t *testing.T) {
@@ -4284,8 +4293,8 @@ func BenchmarkMaskBlockedValue(b *testing.B) {
 	}, newTestTelemetrySettings(b))
 	require.NoError(b, err)
 
-	plainBV := plainProc.blockedValues[0]
-	redactBV := redactProc.blockedValues[0]
+	plainBV := plainProc.blockRegexList[0]
+	redactBV := redactProc.blockRegexList[0]
 	matching := "https://a.example.com/feed?password=s3cr3t&x=1"
 	nonMatching := "https://a.example.com/feed?user=alice&x=1"
 	multi := "https://a.example.com/feed?password=a&PassWord=b"
