@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/open-telemetry/opamp-go/client/types"
 	"github.com/open-telemetry/opamp-go/signing"
 	"go.uber.org/zap"
 
@@ -154,4 +155,21 @@ func (s *Supervisor) logMessageAttestation() {
 		logger.Info("OpAMP message attestation enabled", zap.String("mode", "trust_anchor_file"),
 			zap.String("trust_anchor_file", s.config.Server.MessageAttestation.Get().TrustAnchorFile))
 	}
+}
+
+// isEmptyMessageData reports whether msg sets no field, as for a heartbeat.
+// PackageSyncer is not checked: it is set only with PackagesAvailable. A field
+// missing here only delays leaving the startup fallback config.
+func isEmptyMessageData(msg *types.MessageData) bool {
+	return msg.Flags == 0 &&
+		msg.RemoteConfig == nil &&
+		msg.OfferedConnectionsSettingsHash == nil &&
+		msg.OwnMetricsConnSettings == nil &&
+		msg.OwnTracesConnSettings == nil &&
+		msg.OwnLogsConnSettings == nil &&
+		msg.OtherConnSettings == nil &&
+		msg.PackagesAvailable == nil &&
+		msg.AgentIdentification == nil &&
+		msg.CustomCapabilities == nil &&
+		msg.CustomMessage == nil
 }

@@ -164,8 +164,8 @@ type testingOpAMPServer struct {
 // opAMPServerOption changes the settings of a test OpAMP server.
 type opAMPServerOption func(*server.Settings)
 
-func newOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, callbacks types.ConnectionCallbacks, opts ...opAMPServerOption) *testingOpAMPServer {
-	s := newUnstartedOpAMPServer(t, connectingCallback, callbacks, opts...)
+func newOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, callbacks types.ConnectionCallbacks) *testingOpAMPServer {
+	s := newUnstartedOpAMPServer(t, connectingCallback, callbacks)
 	s.start()
 	return s
 }
@@ -4457,6 +4457,15 @@ type attestedServer struct {
 // Supervisor keeps sending messages that the server can answer.
 func newAttestedServer(t *testing.T, signer signing.Signer, fastHeartbeat bool) *attestedServer {
 	t.Helper()
+	as := newUnstartedAttestedServer(t, signer, fastHeartbeat)
+	as.start()
+	return as
+}
+
+// newUnstartedAttestedServer returns the server of newAttestedServer without
+// starting it, so the Supervisor can start while the server is unreachable.
+func newUnstartedAttestedServer(t *testing.T, signer signing.Signer, fastHeartbeat bool) *attestedServer {
+	t.Helper()
 	as := &attestedServer{}
 	as.deliveredHash.Store("")
 	as.appliedHash.Store("")
@@ -4465,7 +4474,7 @@ func newAttestedServer(t *testing.T, signer signing.Signer, fastHeartbeat bool) 
 	if signer != nil {
 		opts = append(opts, withPayloadSigner(signer))
 	}
-	as.testingOpAMPServer = newOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
+	as.testingOpAMPServer = newUnstartedOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
 		OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
 			as.messages.Add(1)
 			if message.Capabilities&uint64(protobufs.AgentCapabilities_AgentCapabilities_RequiresPayloadTrustVerification) == 0 {
@@ -4717,6 +4726,76 @@ func TestSupervisorMessageAttestationKeptAcrossConnectionSettings(t *testing.T) 
 			require.Eventually(t, func() bool { return newServer.appliedHash.Load().(string) == string(hash) },
 				30*time.Second, 250*time.Millisecond, "config from the new server was not applied")
 			require.Zero(t, newServer.messagesWithoutRequires.Load(), "after the endpoint change a message did not require payload trust verification")
+			require.Zero(t, verificationFailures(logs))
+		})
+	}
+}
+
+// startSupervisorWithStartupFallback starts a Supervisor that requires messages
+// signed under trustAnchorFile and has a startup fallback config. It returns
+// the health check ports of the fallback config and of the local config that
+// replaces it when the Supervisor leaves the fallback. Shut the Supervisor down
+// with defer, not t.Cleanup: the server's connection reports are read only
+// until t.Context ends, so a later HTTP request blocks the server's shutdown.
+func startSupervisorWithStartupFallback(t *testing.T, scheme string, server *attestedServer, trustAnchorFile string) (*supervisor.Supervisor, *observer.ObservedLogs, int, int) {
+	t.Helper()
+	fallbackPort, err := findRandomPort()
+	require.NoError(t, err)
+	localPort, err := findRandomPort()
+	require.NoError(t, err)
+	for localPort == fallbackPort {
+		localPort, err = findRandomPort()
+		require.NoError(t, err)
+	}
+	fallbackConfigPath, _, _ := createFallbackCollectorConf(t, strconv.Itoa(fallbackPort))
+
+	s, logs := startAttestedSupervisor(t, "fallback", map[string]string{
+		"url":                     server.addr,
+		"server_scheme":           scheme,
+		"local_config":            createHealthCheckCollectorConfFile(t, strconv.Itoa(localPort)),
+		"startup_fallback_config": escapePathStringForWin(fallbackConfigPath),
+		"trust_anchor_file":       escapePathStringForWin(trustAnchorFile),
+	})
+	return s, logs, fallbackPort, localPort
+}
+
+// TestSupervisorMessageAttestationKeepsStartupFallbackForUntrustedServer checks
+// that a Supervisor started on the startup fallback config keeps it when the
+// server it then reaches signs under another root CA.
+func TestSupervisorMessageAttestationKeepsStartupFallbackForUntrustedServer(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			server := newUnstartedAttestedServer(t, newAttestationPKI(t).newSigner(t), false)
+			s, logs, fallbackPort, localPort := startSupervisorWithStartupFallback(t, transport.scheme, server, newAttestationPKI(t).caFile)
+			defer s.Shutdown()
+			require.Eventually(t, func() bool { return healthCheckOK(fallbackPort) },
+				10*time.Second, 250*time.Millisecond, "Collector did not start with the startup fallback config")
+
+			server.start()
+			require.Eventually(t, func() bool { return verificationFailures(logs) > 0 },
+				30*time.Second, 250*time.Millisecond, "no verification failure was logged")
+			require.Never(t, func() bool { return !healthCheckOK(fallbackPort) || healthCheckOK(localPort) },
+				5*time.Second, 250*time.Millisecond, "the Supervisor left the startup fallback config for a server that signs under an untrusted root CA")
+		})
+	}
+}
+
+// TestSupervisorMessageAttestationLeavesStartupFallbackForTrustedServer checks
+// that a Supervisor started on the startup fallback config replaces it with the
+// local config once a verified message arrives.
+func TestSupervisorMessageAttestationLeavesStartupFallbackForTrustedServer(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			pki := newAttestationPKI(t)
+			server := newUnstartedAttestedServer(t, pki.newSigner(t), false)
+			s, logs, fallbackPort, localPort := startSupervisorWithStartupFallback(t, transport.scheme, server, pki.caFile)
+			defer s.Shutdown()
+			require.Eventually(t, func() bool { return healthCheckOK(fallbackPort) },
+				10*time.Second, 250*time.Millisecond, "Collector did not start with the startup fallback config")
+
+			server.start()
+			require.Eventually(t, func() bool { return healthCheckOK(localPort) && !healthCheckOK(fallbackPort) },
+				30*time.Second, 250*time.Millisecond, "the Supervisor did not leave the startup fallback config after a verified message")
 			require.Zero(t, verificationFailures(logs))
 		})
 	}

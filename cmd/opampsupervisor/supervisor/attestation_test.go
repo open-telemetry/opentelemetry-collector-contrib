@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/open-telemetry/opamp-go/client/types"
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/signing"
 	"github.com/stretchr/testify/require"
@@ -286,4 +287,77 @@ func TestStartOpAMPClient_MessageAttestationConsistency(t *testing.T) {
 		require.NoError(t, s.startOpAMPClient())
 		require.NoError(t, s.stopOpAMPClient())
 	})
+}
+
+// newAttestedFallbackTestSupervisor returns a Supervisor that requires signed
+// server messages and runs the startup fallback config, as after a start while
+// the OpAMP server was unreachable. The reader reads its metrics.
+func newAttestedFallbackTestSupervisor(t *testing.T) (*Supervisor, *metric.ManualReader) {
+	t.Helper()
+	reader := metric.NewManualReader()
+	meterProvider := metric.NewMeterProvider(metric.WithReader(reader))
+	t.Cleanup(func() { _ = meterProvider.Shutdown(context.WithoutCancel(t.Context())) })
+	metrics, err := telemetry.NewMetrics(meterProvider)
+	require.NoError(t, err)
+
+	s := newTestSupervisorWithStartupFallbackConfig(t, metrics)
+	caFile := writeTestFile(t, filepath.Join(t.TempDir(), "ca.pem"), newTestCAPEM(t))
+	s.payloadTrustProvider, err = newPayloadTrustProvider(trustAnchorFileConfig(t, caFile))
+	require.NoError(t, err)
+	require.NoError(t, s.loadAndWriteInitialMergedConfig())
+	requireFallbackMetricValue(t, reader, 1)
+	return s, reader
+}
+
+func TestOnConnect_MessageAttestationKeepsStartupFallback(t *testing.T) {
+	s, reader := newAttestedFallbackTestSupervisor(t)
+
+	s.onConnect(t.Context())
+
+	requireFallbackMetricValue(t, reader, 1)
+	require.False(t, s.initialOpampConnSuccess.Load())
+	require.Empty(t, s.hasNewConfig, "the agent was signaled to leave the startup fallback config")
+}
+
+func TestOnMessage_MessageAttestationStartupFallback(t *testing.T) {
+	t.Run("heartbeat keeps it", func(t *testing.T) {
+		s, reader := newAttestedFallbackTestSupervisor(t)
+
+		s.onMessage(t.Context(), &types.MessageData{})
+
+		requireFallbackMetricValue(t, reader, 1)
+		require.False(t, s.initialOpampConnSuccess.Load())
+		require.Empty(t, s.hasNewConfig, "the agent was signaled to leave the startup fallback config")
+	})
+
+	t.Run("verified message leaves it", func(t *testing.T) {
+		s, reader := newAttestedFallbackTestSupervisor(t)
+
+		s.onMessage(t.Context(), &types.MessageData{Flags: protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState})
+
+		requireFallbackMetricValue(t, reader, 0)
+		require.True(t, s.initialOpampConnSuccess.Load())
+		require.Len(t, s.hasNewConfig, 1, "the agent was not signaled to leave the startup fallback config")
+	})
+}
+
+func TestIsEmptyMessageData(t *testing.T) {
+	require.True(t, isEmptyMessageData(&types.MessageData{}))
+
+	messagesWithOneField := map[string]*types.MessageData{
+		"Flags":                          {Flags: protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState},
+		"RemoteConfig":                   {RemoteConfig: &protobufs.AgentRemoteConfig{}},
+		"OfferedConnectionsSettingsHash": {OfferedConnectionsSettingsHash: []byte{1}},
+		"OwnMetricsConnSettings":         {OwnMetricsConnSettings: &protobufs.TelemetryConnectionSettings{}},
+		"OwnTracesConnSettings":          {OwnTracesConnSettings: &protobufs.TelemetryConnectionSettings{}},
+		"OwnLogsConnSettings":            {OwnLogsConnSettings: &protobufs.TelemetryConnectionSettings{}},
+		"OtherConnSettings":              {OtherConnSettings: map[string]*protobufs.OtherConnectionSettings{}},
+		"PackagesAvailable":              {PackagesAvailable: &protobufs.PackagesAvailable{}},
+		"AgentIdentification":            {AgentIdentification: &protobufs.AgentIdentification{}},
+		"CustomCapabilities":             {CustomCapabilities: &protobufs.CustomCapabilities{}},
+		"CustomMessage":                  {CustomMessage: &protobufs.CustomMessage{}},
+	}
+	for field, msg := range messagesWithOneField {
+		require.False(t, isEmptyMessageData(msg), "a message that sets only %s was reported empty", field)
+	}
 }

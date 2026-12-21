@@ -228,7 +228,8 @@ type Supervisor struct {
 
 	// initialOpampConnSuccess indicates whether the Supervisor's
 	// OpAMP client achieved a successful connection to the OpAMP server
-	// at least once.
+	// at least once. With message attestation, a connection succeeds once
+	// a verified message arrives.
 	initialOpampConnSuccess atomic.Bool
 
 	// extensions hosts configured supervisor extensions. nil when none are configured.
@@ -1102,12 +1103,23 @@ func (*Supervisor) getHeadersFromSettings(protoHeaders *protobufs.Headers) http.
 
 func (s *Supervisor) onConnect(ctx context.Context) {
 	s.telemetrySettings.Logger.Info("Connected to the OpAMP server.")
-	s.metrics.SetCollectorFallbackStatus(ctx, false)
-
-	if s.initialOpampConnSuccess.Load() {
+	// opamp-go calls OnConnect before it verifies any server message, so with
+	// message attestation onMessage leaves the startup fallback config instead.
+	if s.payloadTrustProvider != nil {
 		return
 	}
-	s.initialOpampConnSuccess.Store(true)
+	s.leaveStartupFallback(ctx)
+}
+
+// leaveStartupFallback is called once the OpAMP server is reached. On the first
+// call it replaces the startup fallback config, if fallback is enabled, with
+// the merged config.
+func (s *Supervisor) leaveStartupFallback(ctx context.Context) {
+	s.metrics.SetCollectorFallbackStatus(ctx, false)
+
+	if !s.initialOpampConnSuccess.CompareAndSwap(false, true) {
+		return
+	}
 
 	fallbackEnabled := s.config.Agent.FallbackEnabled()
 	if !fallbackEnabled {
@@ -2696,6 +2708,14 @@ func (s *Supervisor) setHealthLocked(componentHealth *protobufs.ComponentHealth)
 func (s *Supervisor) onMessage(ctx context.Context, msg *types.MessageData) {
 	ctx, span := s.getTracer().Start(ctx, "onMessage")
 	defer span.End()
+
+	// With message attestation, opamp-go passes an unsigned message here only
+	// if it is a heartbeat, which sets no field. A message that sets one was
+	// verified.
+	if s.payloadTrustProvider != nil && !isEmptyMessageData(msg) {
+		s.leaveStartupFallback(ctx)
+	}
+
 	configChanged := false
 
 	if msg.AgentIdentification != nil {
