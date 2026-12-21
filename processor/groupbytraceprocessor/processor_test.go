@@ -153,7 +153,8 @@ func TestEvictionDoesNotBlockOnFullEventQueue(t *testing.T) {
 		NumTraces:    1,
 		NumWorkers:   1,
 	}
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	require.NoError(t, err)
 	st := newMemoryStorage(p.telemetryBuilder)
 	p.st = st
 
@@ -174,7 +175,7 @@ func TestEvictionDoesNotBlockOnFullEventQueue(t *testing.T) {
 
 	// verify
 	select {
-	case err := <-done:
+	case err = <-done:
 		require.NoError(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("onTraceReceived is blocked sending the eviction to its own worker's full event queue")
