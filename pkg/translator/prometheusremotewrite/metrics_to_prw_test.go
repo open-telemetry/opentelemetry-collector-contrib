@@ -232,7 +232,7 @@ func TestFromMetrics_NonMonotonicSum(t *testing.T) {
 	metricNonMonotonic.CopyTo(metrics.AppendEmpty())
 	metricMonotonic.CopyTo(metrics.AppendEmpty())
 
-	tsMap, err := FromMetrics(md, Settings{AddMetricSuffixes: true})
+	tsMap, err := FromMetrics(md, Settings{TranslationStrategy: "UnderscoreEscapingWithSuffixes"})
 	require.NoError(t, err)
 	require.Len(t, tsMap, 2)
 
@@ -267,6 +267,20 @@ func TestFromMetrics_TranslationStrategies(t *testing.T) {
 		metricFunc   func() pmetric.Metric
 		expectedName string
 	}{
+		{
+			name:     "empty strategy defaults to UnderscoreEscapingWithSuffixes",
+			strategy: "",
+			metricFunc: func() pmetric.Metric {
+				m := pmetric.NewMetric()
+				m.SetName("test.counter")
+				m.SetUnit("By")
+				m.SetEmptySum().SetIsMonotonic(true)
+				m.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+				m.Sum().DataPoints().AppendEmpty().SetDoubleValue(1.23)
+				return m
+			},
+			expectedName: "test_counter_bytes_total",
+		},
 		{
 			name:     "NoTranslation",
 			strategy: "NoTranslation",

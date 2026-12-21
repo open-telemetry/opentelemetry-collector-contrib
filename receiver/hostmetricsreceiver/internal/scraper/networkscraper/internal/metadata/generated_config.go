@@ -44,7 +44,7 @@ func (ms *SystemNetworkConnectionsMetricConfig) Validate() error {
 		switch val {
 		case SystemNetworkConnectionsMetricAttributeKeyProtocol, SystemNetworkConnectionsMetricAttributeKeyState:
 		default:
-			return fmt.Errorf("metric system.network.connections doesn't have an attribute %v, valid attributes: [protocol, state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.network.connections", val, "protocol, state")
 		}
 	}
 
@@ -133,7 +133,7 @@ func (ms *SystemNetworkDroppedMetricConfig) Validate() error {
 		switch val {
 		case SystemNetworkDroppedMetricAttributeKeyDevice, SystemNetworkDroppedMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric system.network.dropped doesn't have an attribute %v, valid attributes: [device, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.network.dropped", val, "device, direction")
 		}
 	}
 
@@ -182,7 +182,7 @@ func (ms *SystemNetworkErrorsMetricConfig) Validate() error {
 		switch val {
 		case SystemNetworkErrorsMetricAttributeKeyDevice, SystemNetworkErrorsMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric system.network.errors doesn't have an attribute %v, valid attributes: [device, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.network.errors", val, "device, direction")
 		}
 	}
 
@@ -231,7 +231,7 @@ func (ms *SystemNetworkIoMetricConfig) Validate() error {
 		switch val {
 		case SystemNetworkIoMetricAttributeKeyDevice, SystemNetworkIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric system.network.io doesn't have an attribute %v, valid attributes: [device, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.network.io", val, "device, direction")
 		}
 	}
 
@@ -280,7 +280,7 @@ func (ms *SystemNetworkPacketsMetricConfig) Validate() error {
 		switch val {
 		case SystemNetworkPacketsMetricAttributeKeyDevice, SystemNetworkPacketsMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric system.network.packets doesn't have an attribute %v, valid attributes: [device, direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "system.network.packets", val, "device, direction")
 		}
 	}
 

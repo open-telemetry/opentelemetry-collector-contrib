@@ -4,7 +4,6 @@
 package metrics // import "github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension/internal/unmarshaler/metrics"
 
 import (
-	"bufio"
 	"bytes"
 	"fmt"
 	"strings"
@@ -15,7 +14,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/azureencodingextension/internal/constants"
@@ -73,12 +72,11 @@ func (r ResourceMetricsUnmarshaler) UnmarshalMetrics(buf []byte) (pmetric.Metric
 
 	switch batchFormat {
 	// ND JSON is a specific case...
-	// We will use bufio.Scanner trick to read it line by line
+	// We read it line by line; lines can be as long as the input
 	// as unmarshal each line as a Metric Record
 	case unmarshaler.FormatNDJSON:
-		scanner := bufio.NewScanner(bytes.NewReader(buf))
-		for scanner.Scan() {
-			r.unmarshalRecord(allResourceScopeMetrics, scanner.Bytes())
+		for line := range bytes.Lines(buf) {
+			r.unmarshalRecord(allResourceScopeMetrics, unmarshaler.TrimLineEnding(line))
 		}
 	// Both formats are valid JSON and can be parsed directly
 	// `gojson.Path.Extract` is a bit faster and use ~25% less bytes per operation
