@@ -907,9 +907,6 @@ linters:
         path: ^extension/healthcheckextension/
       - linters:
           - forcetypeassert
-        path: ^extension/jaegerremotesampling/
-      - linters:
-          - forcetypeassert
         path: ^extension/oauth2clientauthextension/
       - linters:
           - forcetypeassert
