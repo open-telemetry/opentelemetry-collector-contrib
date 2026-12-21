@@ -9,7 +9,7 @@ import (
 	"sync"
 
 	"github.com/DataDog/datadog-agent/pkg/obfuscate"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/zap"
 )
 
@@ -88,6 +88,13 @@ func newDatabaseObfuscators(cfg DBSanitizerConfig, logger *zap.Logger, o *obfusc
 			conventions.DBSystemNamePostgreSQL.Value.AsString(),
 			conventions.DBSystemNameMariaDB.Value.AsString(),
 			conventions.DBSystemNameSQLite.Value.AsString(),
+			conventions.DBSystemNameMicrosoftSQLServer.Value.AsString(),
+			conventions.DBSystemNameOracleDB.Value.AsString(),
+			conventions.DBSystemNameIBMDB2.Value.AsString(),
+			// Legacy db.system values
+			"mssql",
+			"oracle",
+			"db2",
 		})
 		obfuscators = append(obfuscators, &sqlObfuscator{
 			dbAttributes: dbAttrs,

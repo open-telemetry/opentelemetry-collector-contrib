@@ -46,7 +46,7 @@ func (ms *VcsChangeCountMetricConfig) Validate() error {
 		switch val {
 		case VcsChangeCountMetricAttributeKeyVcsRepositoryURLFull, VcsChangeCountMetricAttributeKeyVcsChangeState, VcsChangeCountMetricAttributeKeyVcsRepositoryName:
 		default:
-			return fmt.Errorf("metric vcs.change.count doesn't have an attribute %v, valid attributes: [vcs.repository.url.full, vcs.change.state, vcs.repository.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcs.change.count", val, "vcs.repository.url.full, vcs.change.state, vcs.repository.name")
 		}
 	}
 
@@ -97,7 +97,7 @@ func (ms *VcsChangeDurationMetricConfig) Validate() error {
 		switch val {
 		case VcsChangeDurationMetricAttributeKeyVcsRepositoryURLFull, VcsChangeDurationMetricAttributeKeyVcsRepositoryName, VcsChangeDurationMetricAttributeKeyVcsRefHeadName, VcsChangeDurationMetricAttributeKeyVcsChangeState:
 		default:
-			return fmt.Errorf("metric vcs.change.duration doesn't have an attribute %v, valid attributes: [vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name, vcs.change.state]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcs.change.duration", val, "vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name, vcs.change.state")
 		}
 	}
 
@@ -147,7 +147,7 @@ func (ms *VcsChangeTimeToApprovalMetricConfig) Validate() error {
 		switch val {
 		case VcsChangeTimeToApprovalMetricAttributeKeyVcsRepositoryURLFull, VcsChangeTimeToApprovalMetricAttributeKeyVcsRepositoryName, VcsChangeTimeToApprovalMetricAttributeKeyVcsRefHeadName:
 		default:
-			return fmt.Errorf("metric vcs.change.time_to_approval doesn't have an attribute %v, valid attributes: [vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcs.change.time_to_approval", val, "vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name")
 		}
 	}
 
@@ -197,7 +197,7 @@ func (ms *VcsChangeTimeToMergeMetricConfig) Validate() error {
 		switch val {
 		case VcsChangeTimeToMergeMetricAttributeKeyVcsRepositoryURLFull, VcsChangeTimeToMergeMetricAttributeKeyVcsRepositoryName, VcsChangeTimeToMergeMetricAttributeKeyVcsRefHeadName:
 		default:
-			return fmt.Errorf("metric vcs.change.time_to_merge doesn't have an attribute %v, valid attributes: [vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcs.change.time_to_merge", val, "vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name")
 		}
 	}
 
@@ -246,7 +246,7 @@ func (ms *VcsContributorCountMetricConfig) Validate() error {
 		switch val {
 		case VcsContributorCountMetricAttributeKeyVcsRepositoryURLFull, VcsContributorCountMetricAttributeKeyVcsRepositoryName:
 		default:
-			return fmt.Errorf("metric vcs.contributor.count doesn't have an attribute %v, valid attributes: [vcs.repository.url.full, vcs.repository.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcs.contributor.count", val, "vcs.repository.url.full, vcs.repository.name")
 		}
 	}
 
@@ -296,7 +296,7 @@ func (ms *VcsRefCountMetricConfig) Validate() error {
 		switch val {
 		case VcsRefCountMetricAttributeKeyVcsRepositoryURLFull, VcsRefCountMetricAttributeKeyVcsRepositoryName, VcsRefCountMetricAttributeKeyVcsRefType:
 		default:
-			return fmt.Errorf("metric vcs.ref.count doesn't have an attribute %v, valid attributes: [vcs.repository.url.full, vcs.repository.name, vcs.ref.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcs.ref.count", val, "vcs.repository.url.full, vcs.repository.name, vcs.ref.type")
 		}
 	}
 
@@ -350,7 +350,7 @@ func (ms *VcsRefLinesDeltaMetricConfig) Validate() error {
 		switch val {
 		case VcsRefLinesDeltaMetricAttributeKeyVcsRepositoryURLFull, VcsRefLinesDeltaMetricAttributeKeyVcsRepositoryName, VcsRefLinesDeltaMetricAttributeKeyVcsRefHeadName, VcsRefLinesDeltaMetricAttributeKeyVcsRefHeadType, VcsRefLinesDeltaMetricAttributeKeyVcsRefBaseName, VcsRefLinesDeltaMetricAttributeKeyVcsRefBaseType, VcsRefLinesDeltaMetricAttributeKeyVcsLineChangeType:
 		default:
-			return fmt.Errorf("metric vcs.ref.lines_delta doesn't have an attribute %v, valid attributes: [vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name, vcs.ref.head.type, vcs.ref.base.name, vcs.ref.base.type, vcs.line_change.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcs.ref.lines_delta", val, "vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name, vcs.ref.head.type, vcs.ref.base.name, vcs.ref.base.type, vcs.line_change.type")
 		}
 	}
 
@@ -404,7 +404,7 @@ func (ms *VcsRefRevisionsDeltaMetricConfig) Validate() error {
 		switch val {
 		case VcsRefRevisionsDeltaMetricAttributeKeyVcsRepositoryURLFull, VcsRefRevisionsDeltaMetricAttributeKeyVcsRepositoryName, VcsRefRevisionsDeltaMetricAttributeKeyVcsRefHeadName, VcsRefRevisionsDeltaMetricAttributeKeyVcsRefHeadType, VcsRefRevisionsDeltaMetricAttributeKeyVcsRefBaseName, VcsRefRevisionsDeltaMetricAttributeKeyVcsRefBaseType, VcsRefRevisionsDeltaMetricAttributeKeyVcsRevisionDeltaDirection:
 		default:
-			return fmt.Errorf("metric vcs.ref.revisions_delta doesn't have an attribute %v, valid attributes: [vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name, vcs.ref.head.type, vcs.ref.base.name, vcs.ref.base.type, vcs.revision_delta.direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcs.ref.revisions_delta", val, "vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name, vcs.ref.head.type, vcs.ref.base.name, vcs.ref.base.type, vcs.revision_delta.direction")
 		}
 	}
 
@@ -455,7 +455,7 @@ func (ms *VcsRefTimeMetricConfig) Validate() error {
 		switch val {
 		case VcsRefTimeMetricAttributeKeyVcsRepositoryURLFull, VcsRefTimeMetricAttributeKeyVcsRepositoryName, VcsRefTimeMetricAttributeKeyVcsRefHeadName, VcsRefTimeMetricAttributeKeyVcsRefHeadType:
 		default:
-			return fmt.Errorf("metric vcs.ref.time doesn't have an attribute %v, valid attributes: [vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name, vcs.ref.head.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "vcs.ref.time", val, "vcs.repository.url.full, vcs.repository.name, vcs.ref.head.name, vcs.ref.head.type")
 		}
 	}
 

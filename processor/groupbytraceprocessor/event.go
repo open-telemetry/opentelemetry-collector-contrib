@@ -294,7 +294,7 @@ func workerIndexForTraceID(traceID pcommon.TraceID, numWorkers int) uint64 {
 		hashPool.Put(hash)
 	}()
 
-	_, _ = hash.Write(traceID[:])
+	hash.Write(traceID[:])
 	return hash.Sum64() % uint64(numWorkers)
 }
 
@@ -306,7 +306,7 @@ func (em *eventMachine) shutdown() {
 
 	done := make(chan struct{})
 
-	// we never return an error here
+	//nolint:errcheck // The shutdown wait callback always returns nil.
 	ok, _ := doWithTimeout(em.shutdownTimeout, func() error {
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
