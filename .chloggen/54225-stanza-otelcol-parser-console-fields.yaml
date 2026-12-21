@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: pkg/stanza
+note: Fix quadratic CPU usage in the `otelcol` parser on console-encoded entries with repeated tab-separated `{`.
+issues: [54225]
+subtext:
+change_logs: [user]

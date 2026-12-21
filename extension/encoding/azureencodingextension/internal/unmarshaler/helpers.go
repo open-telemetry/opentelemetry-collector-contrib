@@ -83,6 +83,11 @@ const (
 	unknownField = "-"
 )
 
+// TrimLineEnding removes a trailing "\n" and then a trailing "\r", as bufio.ScanLines does.
+func TrimLineEnding(line []byte) []byte {
+	return bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
+}
+
 // DetectWrapperFormat tries to detect format based on provided bytes input
 // At the moment we support only JSON Array, "records" and ND JSON formats,
 // anything else is detected as unsupported format

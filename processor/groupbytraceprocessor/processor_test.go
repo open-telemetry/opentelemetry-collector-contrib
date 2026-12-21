@@ -1174,6 +1174,34 @@ func TestSubtrace_ShutdownWaitsForInFlightRelease(t *testing.T) {
 	assert.Equal(t, map[pcommon.SpanID]int{spanIDAt(1): 1}, counts)
 }
 
+type failingSubtraceDrainStorage struct {
+	subtraceStorage
+	err error
+}
+
+func (*failingSubtraceDrainStorage) subtraceIDs() []subtraceID {
+	return []subtraceID{{}}
+}
+
+func (s *failingSubtraceDrainStorage) deleteSubtrace(subtraceID) ([][]*bufferedSpan, error) {
+	return nil, s.err
+}
+
+func TestSubtrace_ShutdownReturnsDrainError(t *testing.T) {
+	p := newUnstartedSubtraceProcessor(t, Config{
+		NumTraces:    100,
+		NumWorkers:   1,
+		WaitDuration: 10 * time.Second,
+		EmitStrategy: EmitStrategyService,
+	}, new(consumertest.TracesSink))
+	worker := p.eventMachine.workers[0]
+	drainErr := errors.New("could not drain subtrace")
+	worker.subSt = &failingSubtraceDrainStorage{subtraceStorage: worker.subSt, err: drainErr}
+	require.NoError(t, p.Start(t.Context(), nil))
+
+	require.ErrorIs(t, p.Shutdown(t.Context()), drainErr)
+}
+
 func TestSubtrace_ShutdownFlushesBufferedSpans(t *testing.T) {
 	traceID := makeTraceID(6)
 	rootID := makeSpanID(1)

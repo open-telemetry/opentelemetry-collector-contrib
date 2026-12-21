@@ -6,11 +6,12 @@ package ec2 // import "github.com/open-telemetry/opentelemetry-collector-contrib
 import (
 	"context"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/ec2/imds"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 type Provider interface {
@@ -20,6 +21,10 @@ type Provider interface {
 	Tags(ctx context.Context) ([]string, error)
 	Tag(ctx context.Context, key string) (string, error)
 }
+
+// maxMetadataSize is far above the size of any IMDS value this package reads.
+// The IMDS SDK has already buffered the response, so this only rejects oversized values.
+const maxMetadataSize = 1 << 20
 
 type metadataClient struct {
 	client *imds.Client
@@ -40,7 +45,7 @@ func (c *metadataClient) getMetadata(ctx context.Context, path string) (string, 
 	}
 	defer output.Content.Close()
 
-	data, err := io.ReadAll(output.Content)
+	data, err := boundedio.ReadAll(output.Content, maxMetadataSize)
 	if err != nil {
 		return "", fmt.Errorf("failed to read %s response: %w", path, err)
 	}
