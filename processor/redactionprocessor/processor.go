@@ -594,25 +594,28 @@ func (s *redaction) processAttrs(_ context.Context, attributes pcommon.Map) {
 	s.addMetaAttrs(ignoredKeys, attributes, "", redactionIgnoredCount, false)
 }
 
+// mask returns what replaces one masked text: masking_string, or the text's hash.
+//
 //nolint:gosec
-func (s *redaction) maskValue(val string, regex *regexp.Regexp) string {
-	hashFunc := func(match string) string {
-		switch s.hashFunction {
-		case SHA1:
-			return hashString(match, sha1.New())
-		case SHA3:
-			return hashString(match, hash.Hash(sha3.New256()))
-		case MD5:
-			return hashString(match, md5.New())
-		case HMACSHA256:
-			return hashStringHMAC(match, s.config.HMACKey, sha256.New)
-		case HMACSHA512:
-			return hashStringHMAC(match, s.config.HMACKey, sha512.New)
-		default:
-			return s.maskingString
-		}
+func (s *redaction) mask(text string) string {
+	switch s.hashFunction {
+	case SHA1:
+		return hashString(text, sha1.New())
+	case SHA3:
+		return hashString(text, hash.Hash(sha3.New256()))
+	case MD5:
+		return hashString(text, md5.New())
+	case HMACSHA256:
+		return hashStringHMAC(text, s.config.HMACKey, sha256.New)
+	case HMACSHA512:
+		return hashStringHMAC(text, s.config.HMACKey, sha512.New)
+	default:
+		return s.maskingString
 	}
-	return regex.ReplaceAllStringFunc(val, hashFunc)
+}
+
+func (s *redaction) maskValue(val string, regex *regexp.Regexp) string {
+	return regex.ReplaceAllStringFunc(val, s.mask)
 }
 
 func hashString(input string, hasher hash.Hash) string {
