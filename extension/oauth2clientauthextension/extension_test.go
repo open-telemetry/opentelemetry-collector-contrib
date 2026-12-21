@@ -220,6 +220,26 @@ func (*testRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, nil
 }
 
+func TestNewClientAuthenticatorRejectsUnsupportedDefaultTransport(t *testing.T) {
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+
+	for _, tc := range []struct {
+		name      string
+		transport http.RoundTripper
+	}{
+		{name: "custom transport", transport: &testRoundTripper{}},
+		{name: "nil HTTP transport", transport: (*http.Transport)(nil)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			http.DefaultTransport = tc.transport
+			authenticator, err := newClientAuthenticator(&Config{}, zap.NewNop())
+			require.ErrorContains(t, err, "http.DefaultTransport to be a non-nil *http.Transport")
+			require.Nil(t, authenticator)
+		})
+	}
+}
+
 func TestRoundTripper(t *testing.T) {
 	tests := []struct {
 		name        string

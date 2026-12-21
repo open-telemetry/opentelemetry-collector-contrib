@@ -57,7 +57,12 @@ type clientAuthenticator struct {
 }
 
 func newClientAuthenticator(cfg *Config, logger *zap.Logger) (*clientAuthenticator, error) {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	defaultTransport := http.DefaultTransport
+	baseTransport, ok := defaultTransport.(*http.Transport)
+	if !ok || baseTransport == nil {
+		return nil, fmt.Errorf("OAuth2 client requires http.DefaultTransport to be a non-nil *http.Transport, got %T", defaultTransport)
+	}
+	transport := baseTransport.Clone()
 
 	tlsCfg, err := cfg.TLS.LoadTLSConfig(context.Background())
 	if err != nil {
