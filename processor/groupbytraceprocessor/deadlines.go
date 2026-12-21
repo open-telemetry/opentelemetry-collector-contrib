@@ -5,6 +5,7 @@ package groupbytraceprocessor // import "github.com/open-telemetry/opentelemetry
 
 import (
 	"container/heap"
+	"fmt"
 	"time"
 )
 
@@ -69,7 +70,8 @@ func (d *subtraceDeadlines) next() (time.Time, bool) {
 func (d *subtraceDeadlines) popDue(now time.Time) []subtraceID {
 	var due []subtraceID
 	for len(d.pq) > 0 && !d.pq[0].due.After(now) {
-		e := heap.Pop(&d.pq).(*deadlineEntry)
+		e := d.pq[0]
+		heap.Pop(&d.pq)
 		delete(d.index, e.id)
 		due = append(due, e.id)
 	}
@@ -95,7 +97,10 @@ func (pq deadlinePQ) Swap(i, j int) {
 }
 
 func (pq *deadlinePQ) Push(x any) {
-	e := x.(*deadlineEntry)
+	e, ok := x.(*deadlineEntry)
+	if !ok {
+		panic(fmt.Sprintf("deadlinePQ: expected *deadlineEntry, got %T", x))
+	}
 	e.at = len(*pq)
 	*pq = append(*pq, e)
 }

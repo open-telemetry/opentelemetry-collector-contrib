@@ -18,12 +18,13 @@ func (eb *K8sNamespaceMetricsBuilder) RecordK8sNamespacePhaseDataPoint(ts pcommo
 	eb.mb.metricK8sNamespacePhase.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sNamespaceMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -40,12 +41,13 @@ func (eb *K8sNodeMetricsBuilder) RecordK8sNodeConditionDataPoint(ts pcommon.Time
 	eb.mb.metricK8sNodeCondition.recordDataPoint(eb.mb.startTime, ts, val, conditionAttributeValue)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sNodeMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -67,12 +69,13 @@ func (eb *K8sDeploymentMetricsBuilder) RecordK8sDeploymentDesiredDataPoint(ts pc
 	eb.mb.metricK8sDeploymentDesired.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sDeploymentMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -94,12 +97,13 @@ func (eb *K8sReplicasetMetricsBuilder) RecordK8sReplicasetDesiredDataPoint(ts pc
 	eb.mb.metricK8sReplicasetDesired.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sReplicasetMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -136,12 +140,13 @@ func (eb *K8sStatefulsetMetricsBuilder) RecordK8sStatefulsetUpdatedPodsDataPoint
 	eb.mb.metricK8sStatefulsetUpdatedPods.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sStatefulsetMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -173,12 +178,13 @@ func (eb *K8sDaemonsetMetricsBuilder) RecordK8sDaemonsetReadyNodesDataPoint(ts p
 	eb.mb.metricK8sDaemonsetReadyNodes.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sDaemonsetMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -195,12 +201,13 @@ func (eb *K8sCronjobMetricsBuilder) RecordK8sCronjobActiveJobsDataPoint(ts pcomm
 	eb.mb.metricK8sCronjobActiveJobs.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sCronjobMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -237,12 +244,13 @@ func (eb *K8sJobMetricsBuilder) RecordK8sJobSuccessfulPodsDataPoint(ts pcommon.T
 	eb.mb.metricK8sJobSuccessfulPods.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sJobMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -264,12 +272,13 @@ func (eb *K8sPodMetricsBuilder) RecordK8sPodStatusReasonDataPoint(ts pcommon.Tim
 	eb.mb.metricK8sPodStatusReason.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sPodMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -341,12 +350,13 @@ func (eb *K8sContainerMetricsBuilder) RecordK8sContainerStorageRequestDataPoint(
 	eb.mb.metricK8sContainerStorageRequest.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sContainerMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -368,12 +378,13 @@ func (eb *K8sReplicationcontrollerMetricsBuilder) RecordK8sReplicationController
 	eb.mb.metricK8sReplicationControllerDesired.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sReplicationcontrollerMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -395,12 +406,13 @@ func (eb *K8sResourcequotaMetricsBuilder) RecordK8sResourceQuotaUsedDataPoint(ts
 	eb.mb.metricK8sResourceQuotaUsed.recordDataPoint(eb.mb.startTime, ts, val, resourceAttributeValue)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sResourcequotaMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -422,12 +434,13 @@ func (eb *K8sServiceMetricsBuilder) RecordK8sServiceLoadBalancerIngressCountData
 	eb.mb.metricK8sServiceLoadBalancerIngressCount.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sServiceMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -449,12 +462,13 @@ func (eb *K8sPersistentvolumeMetricsBuilder) RecordK8sPersistentvolumeStorageCap
 	eb.mb.metricK8sPersistentvolumeStorageCapacity.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sPersistentvolumeMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -481,12 +495,13 @@ func (eb *K8sPersistentvolumeclaimMetricsBuilder) RecordK8sPersistentvolumeclaim
 	eb.mb.metricK8sPersistentvolumeclaimStorageRequest.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sPersistentvolumeclaimMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -518,12 +533,13 @@ func (eb *K8sHpaMetricsBuilder) RecordK8sHpaMinReplicasDataPoint(ts pcommon.Time
 	eb.mb.metricK8sHpaMinReplicas.recordDataPoint(eb.mb.startTime, ts, val)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *K8sHpaMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }
@@ -555,12 +571,13 @@ func (eb *OpenshiftClusterquotaMetricsBuilder) RecordOpenshiftClusterquotaUsedDa
 	eb.mb.metricOpenshiftClusterquotaUsed.recordDataPoint(eb.mb.startTime, ts, val, resourceAttributeValue)
 }
 
-// Emit emits all pending metrics for the entity. Resource attributes are filtered by config:
+// Emit emits all pending metrics for the entity. If the entity is disabled in config, the metric
+// is emitted without it and without its related entities. Resource attributes are filtered by config:
 // disabled identity attributes suppress the entity (other enabled attributes are added directly
 // to the resource); disabled descriptive/extra attributes are omitted entirely.
 func (eb *OpenshiftClusterquotaMetricsBuilder) Emit() {
 	res := pcommon.NewResource()
-	cfg := eb.mb.config.ResourceAttributes
+	cfg := eb.mb.config
 	eb.entity.copyToResource(cfg, res)
 	eb.mb.EmitForResource(withResourceMoved(res))
 }

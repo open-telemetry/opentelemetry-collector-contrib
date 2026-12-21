@@ -15,7 +15,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	conventionsv125 "go.opentelemetry.io/otel/semconv/v1.25.0"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/occonventions"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/tracetranslator"
@@ -458,7 +459,7 @@ func jReferencesToSpanLinks(refs []model.SpanRef, excludeParentID model.SpanID, 
 		link := dest.AppendEmpty()
 		link.SetTraceID(idutils.UInt64ToTraceID(ref.TraceID.High, ref.TraceID.Low))
 		link.SetSpanID(idutils.UInt64ToSpanID(uint64(ref.SpanID)))
-		link.Attributes().PutStr(string(conventions.OpenTracingRefTypeKey), jRefTypeToAttribute(ref.RefType))
+		link.Attributes().PutStr(string(conventionsv144.OpenTracingRefTypeKey), jRefTypeToAttribute(ref.RefType))
 	}
 }
 
@@ -496,7 +497,7 @@ func getAndDeleteTag(span *model.Span, key string) (string, bool) {
 
 func jRefTypeToAttribute(ref model.SpanRefType) string {
 	if ref == model.ChildOf {
-		return conventions.OpenTracingRefTypeChildOf.Value.AsString()
+		return conventionsv144.OpenTracingRefTypeChildOf.Value.AsString()
 	}
-	return conventions.OpenTracingRefTypeFollowsFrom.Value.AsString()
+	return conventionsv144.OpenTracingRefTypeFollowsFrom.Value.AsString()
 }
