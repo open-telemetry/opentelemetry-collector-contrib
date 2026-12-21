@@ -5,6 +5,7 @@ package xk8stest // import "github.com/open-telemetry/opentelemetry-collector-co
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"testing"
 	"time"
@@ -55,7 +56,11 @@ func HostEndpoint(t *testing.T) string {
 func SelectorFromMap(labelMap map[string]any) labels.Selector {
 	labelStringMap := make(map[string]string)
 	for key, value := range labelMap {
-		labelStringMap[key] = value.(string)
+		s, ok := value.(string)
+		if !ok {
+			panic(fmt.Sprintf("label %q must be a string, got %T", key, value))
+		}
+		labelStringMap[key] = s
 	}
 	labelSet := labels.Set(labelStringMap)
 	return labelSet.AsSelector()

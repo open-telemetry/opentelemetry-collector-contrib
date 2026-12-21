@@ -16,6 +16,13 @@ import (
 	"go.uber.org/multierr"
 )
 
+func TestKeyValueAndUnitRejectsUnsupportedValue(t *testing.T) {
+	dict := pprofile.NewProfilesDictionary()
+	attr := &KeyValueAndUnit{Key: "invalid", Value: struct{}{}}
+	require.Panics(t, func() { attr.Transform(dict) })
+	require.Zero(t, dict.AttributeTable().Len())
+}
+
 func basicProfiles() Profiles {
 	res := pcommon.NewResource()
 	res.Attributes().PutEmpty("key1").SetStr("value1")
