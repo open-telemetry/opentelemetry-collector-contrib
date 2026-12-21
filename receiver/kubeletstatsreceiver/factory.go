@@ -12,7 +12,6 @@ import (
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/xreceiver"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
-	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig"
 	kube "github.com/open-telemetry/opentelemetry-collector-contrib/internal/kubelet"
@@ -66,7 +65,7 @@ func createMetricsReceiver(
 	if err != nil {
 		return nil, err
 	}
-	rest, err := restClient(set.Logger, cfg)
+	rest, err := restClient(set.TelemetrySettings, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -79,8 +78,8 @@ func createMetricsReceiver(
 	return scraperhelper.NewMetricsController(&cfg.ControllerConfig, set, consumer, scraperhelper.AddMetricsScraper(metadata.Type, scrp))
 }
 
-func restClient(logger *zap.Logger, cfg *Config) (kubelet.RestClient, error) {
-	clientProvider, err := kube.NewClientProvider(cfg.TCPAddrConfig.Endpoint, &cfg.ClientConfig, logger)
+func restClient(set component.TelemetrySettings, cfg *Config) (kubelet.RestClient, error) {
+	clientProvider, err := kube.NewClientProvider(cfg.TCPAddrConfig.Endpoint, &cfg.ClientConfig, set.Logger, kube.WithTelemetrySettings(set))
 	if err != nil {
 		return nil, err
 	}
