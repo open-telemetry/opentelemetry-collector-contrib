@@ -162,3 +162,43 @@ func TestStartDockerMetadataSyncStops(t *testing.T) {
 		t.Fatal("sync goroutine did not stop")
 	}
 }
+
+func TestEcsMetadataEndpointsFromTaskSizeLimit(t *testing.T) {
+	prefix, suffix := `{"Containers":[{"DockerId":"abcd","Name":"app"}],"Pad":"`, `"}`
+	for _, tt := range []struct {
+		name    string
+		size    int
+		wantErr string
+	}{
+		{name: "at limit", size: maxTaskMetadataResponseBytes},
+		{name: "over limit", size: maxTaskMetadataResponseBytes + 1, wantErr: "ecs task metadata response exceeds maximum allowed size"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := prefix + strings.Repeat("a", tt.size-len(prefix)-len(suffix)) + suffix
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(body))
+			}))
+			t.Cleanup(srv.Close)
+			t.Setenv(ecsContainerMetadataURIv4, srv.URL+"/v4/self")
+
+			_, _, err := ecsMetadataEndpointsFromTask(t.Context(), zap.NewNop())
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestEcsMetadataEndpointsFromTaskNon200(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(strings.Repeat("x", maxMetadataErrorBodyBytes+100)))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv(ecsContainerMetadataURIv4, srv.URL+"/v4/self")
+
+	_, _, err := ecsMetadataEndpointsFromTask(t.Context(), zap.NewNop())
+	require.EqualError(t, err, "ecs task metadata: status 500: "+strings.Repeat("x", maxMetadataErrorBodyBytes))
+}
