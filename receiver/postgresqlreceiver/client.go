@@ -391,7 +391,9 @@ func (c *postgreSQLClient) explainQueryInline(ctx context.Context, query, queryI
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), detachedCleanupTimeout)
 		defer cancel()
-		_, _ = conn.ExecContext(cleanupCtx, fmt.Sprintf("/* otel-collector-ignore */ DEALLOCATE PREPARE otel_%s", normalizedQueryID))
+		if _, cleanupErr := conn.ExecContext(cleanupCtx, fmt.Sprintf("/* otel-collector-ignore */ DEALLOCATE PREPARE otel_%s", normalizedQueryID)); cleanupErr != nil {
+			logger.Debug("failed to deallocate the prepared statement", zap.Error(cleanupErr), zap.String("queryID", queryID))
+		}
 	}()
 
 	setPlanCacheMode := "/* otel-collector-ignore */ SET plan_cache_mode = force_generic_plan;"

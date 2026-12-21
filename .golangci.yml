@@ -385,9 +385,6 @@ linters:
         path: ^receiver/otlpjsonfilereceiver/
       - linters:
           - errcheck
-        path: ^receiver/postgresqlreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/pprofreceiver/
       - linters:
           - errcheck

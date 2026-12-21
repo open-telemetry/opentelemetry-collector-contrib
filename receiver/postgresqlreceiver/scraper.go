@@ -144,7 +144,7 @@ func newPostgreSQLScraper(
 	}
 	endpoint := newServerEndpoint(config, settings.Logger)
 	mbConfig := metricsBuilderConfigForFeatureGate(config.MetricsBuilderConfig, useOTelSemconv)
-	explainFunctionCache, _ := lru.New[string, explainSetupState](max(1, config.TopQueryCollection.QueryPlanCacheSize))
+	explainFunctionCache, _ := lru.New[string, explainSetupState](max(1, config.TopQueryCollection.QueryPlanCacheSize)) //nolint:errcheck // size is at least 1
 	return &postgreSQLScraper{
 		logger:               settings.Logger,
 		config:               config,
