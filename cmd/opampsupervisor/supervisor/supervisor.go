@@ -31,6 +31,7 @@ import (
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server"
 	serverTypes "github.com/open-telemetry/opamp-go/server/types"
+	"github.com/open-telemetry/opamp-go/signing"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configtelemetry"
@@ -122,6 +123,11 @@ type Supervisor struct {
 
 	// Supervisor's own config.
 	config config.Supervisor
+
+	// payloadTrustProvider verifies the signatures of OpAMP server messages. It
+	// is built once in NewSupervisor from server::message_attestation and is nil
+	// when attestation is not configured.
+	payloadTrustProvider signing.PayloadTrustProvider
 
 	// configWriteMu is used to synchronize writes to the agent config file.
 	// This ensures that configuration write through the OnConnect callback
@@ -279,10 +285,16 @@ func NewSupervisor(ctx context.Context, logger *zap.Logger, cfg config.Superviso
 
 	var err error
 
+	s.payloadTrustProvider, err = newPayloadTrustProvider(s.config)
+	if err != nil {
+		return nil, err
+	}
+
 	s.telemetrySettings, err = initTelemetrySettings(ctx, logger, s.config.Telemetry)
 	if err != nil {
 		return nil, err
 	}
+	s.logMessageAttestation()
 
 	s.metrics, err = supervisorTelemetry.NewMetrics(s.telemetrySettings.MeterProvider)
 	if err != nil {
@@ -722,6 +734,9 @@ func (s *Supervisor) startOpAMPClient() error {
 		TLSConfig:          tlsConfig,
 		InstanceUid:        types.InstanceUid(s.persistentState.InstanceID),
 		RemoteConfigStatus: s.persistentState.GetLastRemoteConfigStatus(),
+		// opamp-go refuses to start unless the provider is set exactly when
+		// AdvertisedCapabilities includes RequiresPayloadTrustVerification.
+		PayloadTrustProvider: s.payloadTrustProvider,
 		Callbacks: types.Callbacks{
 			OnConnect: s.onConnect,
 			OnConnectFailed: func(_ context.Context, err error) {
@@ -791,8 +806,8 @@ func (s *Supervisor) startOpAMPClient() error {
 		}
 	}
 
-	supportedCapabilities := s.config.Capabilities.SupportedCapabilities()
-	if err := s.opampClient.SetCapabilities(&supportedCapabilities); err != nil {
+	advertisedCapabilities := s.config.AdvertisedCapabilities()
+	if err := s.opampClient.SetCapabilities(&advertisedCapabilities); err != nil {
 		return err
 	}
 
@@ -1117,10 +1132,12 @@ func (s *Supervisor) onOpampConnectionSettings(_ context.Context, settings *prot
 		return nil
 	}
 
-	// Preserve the configured auth extension reference across server-pushed
-	// connection settings; the server only updates endpoint/headers/TLS.
+	// Preserve the configured auth extension reference and message attestation
+	// across server-pushed connection settings; the server only updates
+	// endpoint/headers/TLS.
 	newServerConfig := config.OpAMPServer{
-		Auth: s.config.Server.Auth,
+		Auth:               s.config.Server.Auth,
+		MessageAttestation: s.config.Server.MessageAttestation,
 	}
 
 	if settings.DestinationEndpoint != "" {

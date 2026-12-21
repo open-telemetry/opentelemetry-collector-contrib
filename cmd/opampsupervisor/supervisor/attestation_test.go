@@ -1,0 +1,289 @@
+// Copyright The OpenTelemetry Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package supervisor
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/pem"
+	"math/big"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/open-telemetry/opamp-go/protobufs"
+	"github.com/open-telemetry/opamp-go/signing"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/config/configoptional"
+	"go.opentelemetry.io/otel/sdk/metric"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/supervisor/config"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/supervisor/telemetry"
+)
+
+func newTestCAPEM(t *testing.T) []byte {
+	t.Helper()
+	ca, _, err := signing.GenerateCA(signing.AlgorithmECDSAP256SHA256, signing.CertOptions{})
+	require.NoError(t, err)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw})
+}
+
+// newServerAuthCAPEM returns a self-signed CA that also lists id-kp-serverAuth,
+// which opamp-go rejects as a payload trust anchor.
+func newServerAuthCAPEM(t *testing.T) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "tls ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+func writeTestFile(t *testing.T, path string, content []byte) string {
+	t.Helper()
+	require.NoError(t, os.WriteFile(path, content, 0o600))
+	return path
+}
+
+func trustAnchorFileConfig(t *testing.T, path string) config.Supervisor {
+	t.Helper()
+	cfg := config.DefaultSupervisor()
+	cfg.Storage = config.Storage{Directory: t.TempDir()}
+	cfg.Server.MessageAttestation = configoptional.Some(config.MessageAttestation{TrustAnchorFile: path})
+	return cfg
+}
+
+func tofuConfig(t *testing.T, anchorFile string) config.Supervisor {
+	t.Helper()
+	cfg := config.DefaultSupervisor()
+	cfg.Storage = config.Storage{Directory: t.TempDir()}
+	cfg.Server.MessageAttestation = configoptional.Some(config.MessageAttestation{
+		TOFU: configoptional.Some(config.TOFU{AnchorFile: anchorFile}),
+	})
+	return cfg
+}
+
+func TestNewPayloadTrustProvider_Unset(t *testing.T) {
+	provider, err := newPayloadTrustProvider(config.DefaultSupervisor())
+	require.NoError(t, err)
+	require.Nil(t, provider)
+}
+
+func TestNewPayloadTrustProvider_TrustAnchorFile(t *testing.T) {
+	dir := t.TempDir()
+
+	provider, err := newPayloadTrustProvider(trustAnchorFileConfig(t, writeTestFile(t, filepath.Join(dir, "ca.pem"), newTestCAPEM(t))))
+	require.NoError(t, err)
+	verifier, err := provider.Verifier()
+	require.NoError(t, err)
+	require.NotNil(t, verifier)
+
+	cases := []struct {
+		name        string
+		path        string
+		expectedErr error
+	}{
+		{name: "missing file", path: filepath.Join(dir, "missing.pem"), expectedErr: signing.ErrLoadCAFile},
+		{name: "not PEM", path: writeTestFile(t, filepath.Join(dir, "garbage.pem"), []byte("not a certificate")), expectedErr: signing.ErrLoadCAFile},
+		{name: "directory", path: dir, expectedErr: signing.ErrLoadCAFile},
+		{name: "serverAuth CA", path: writeTestFile(t, filepath.Join(dir, "tls-ca.pem"), newServerAuthCAPEM(t)), expectedErr: signing.ErrTrustAnchorServerAuth},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider, err := newPayloadTrustProvider(trustAnchorFileConfig(t, tc.path))
+			require.ErrorIs(t, err, tc.expectedErr)
+			require.ErrorContains(t, err, "server::message_attestation::trust_anchor_file")
+			require.Nil(t, provider)
+		})
+	}
+}
+
+func TestNewPayloadTrustProvider_TOFU(t *testing.T) {
+	t.Run("default anchor file, nothing stored", func(t *testing.T) {
+		cfg := tofuConfig(t, "")
+		provider, err := newPayloadTrustProvider(cfg)
+		require.NoError(t, err)
+		tofu, ok := provider.(*tofuTrustProvider)
+		require.True(t, ok)
+		require.Equal(t, filepath.Join(cfg.Storage.Directory, tofuAnchorFileName), tofu.anchorFile)
+		require.False(t, tofu.hasStoredAnchor())
+	})
+
+	t.Run("stored anchor is kept in memory", func(t *testing.T) {
+		anchorFile := writeTestFile(t, filepath.Join(t.TempDir(), "anchor.pem"), newTestCAPEM(t))
+		provider, err := newPayloadTrustProvider(tofuConfig(t, anchorFile))
+		require.NoError(t, err)
+		require.True(t, provider.(*tofuTrustProvider).hasStoredAnchor())
+
+		require.NoError(t, os.Remove(anchorFile))
+		verifier, err := provider.Verifier()
+		require.NoError(t, err)
+		require.NotNil(t, verifier, "a removed anchor file must not reopen enrollment")
+	})
+
+	dir := t.TempDir()
+	notADir := writeTestFile(t, filepath.Join(dir, "file"), []byte("x"))
+	cases := []struct {
+		name        string
+		anchorFile  string
+		expectedErr error
+		expectedMsg string
+	}{
+		{name: "missing directory", anchorFile: filepath.Join(dir, "missing", "anchor.pem"), expectedErr: os.ErrNotExist},
+		{name: "parent is a file", anchorFile: filepath.Join(notADir, "anchor.pem"), expectedMsg: "is not a directory"},
+		{name: "empty anchor file", anchorFile: writeTestFile(t, filepath.Join(dir, "empty.pem"), nil), expectedErr: signing.ErrTOFUAnchorFileEmpty},
+		{name: "damaged anchor file", anchorFile: writeTestFile(t, filepath.Join(dir, "damaged.pem"), []byte("not a certificate")), expectedErr: signing.ErrInvalidTOFUAnchor},
+		{name: "anchor file is a directory", anchorFile: dir, expectedMsg: "load TOFU trust anchor"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider, err := newPayloadTrustProvider(tofuConfig(t, tc.anchorFile))
+			require.Error(t, err)
+			require.ErrorContains(t, err, "server::message_attestation::tofu::anchor_file")
+			if tc.expectedErr != nil {
+				require.ErrorIs(t, err, tc.expectedErr)
+			}
+			if tc.expectedMsg != "" {
+				require.ErrorContains(t, err, tc.expectedMsg)
+			}
+			require.Nil(t, provider)
+		})
+	}
+}
+
+func TestTOFUTrustProvider_Enroll(t *testing.T) {
+	anchorFile := filepath.Join(t.TempDir(), "anchor.pem")
+	provider, err := newPayloadTrustProvider(tofuConfig(t, anchorFile))
+	require.NoError(t, err)
+	tofu := provider.(*tofuTrustProvider)
+	core, logs := observer.New(zap.InfoLevel)
+	tofu.logger = zap.New(core)
+
+	anchorPEM := newTestCAPEM(t)
+	verifier, err := tofu.Enroll(anchorPEM)
+	require.NoError(t, err)
+	require.NotNil(t, verifier)
+	require.True(t, tofu.hasStoredAnchor())
+	require.FileExists(t, anchorFile)
+
+	block, _ := pem.Decode(anchorPEM)
+	sum := sha256.Sum256(block.Bytes)
+	entries := logs.FilterMessageSnippet("Stored the OpAMP payload trust anchor").All()
+	require.Len(t, entries, 1)
+	require.Equal(t, hex.EncodeToString(sum[:]), entries[0].ContextMap()["anchor_sha256"])
+	require.Equal(t, anchorFile, entries[0].ContextMap()["anchor_file"])
+}
+
+func TestNewSupervisor_MessageAttestation(t *testing.T) {
+	t.Run("bad trust anchor file fails startup", func(t *testing.T) {
+		cfg := newTestSupervisorConfig(t)
+		cfg.Server.MessageAttestation = configoptional.Some(config.MessageAttestation{TrustAnchorFile: filepath.Join(t.TempDir(), "missing.pem")})
+		s, err := NewSupervisor(t.Context(), zap.NewNop(), cfg)
+		require.ErrorIs(t, err, signing.ErrLoadCAFile)
+		require.Nil(t, s)
+	})
+
+	t.Run("tofu without a stored anchor warns", func(t *testing.T) {
+		cfg := newTestSupervisorConfig(t)
+		cfg.Server.MessageAttestation = configoptional.Some(config.MessageAttestation{TOFU: configoptional.Some(config.TOFU{})})
+		core, logs := observer.New(zap.InfoLevel)
+		s, err := NewSupervisor(t.Context(), zap.New(core), cfg)
+		require.NoError(t, err)
+		require.NotNil(t, s.payloadTrustProvider)
+		require.Len(t, logs.FilterMessageSnippet("the first server to answer will be trusted").All(), 1)
+	})
+
+	t.Run("trust anchor file is logged", func(t *testing.T) {
+		cfg := newTestSupervisorConfig(t)
+		caFile := writeTestFile(t, filepath.Join(t.TempDir(), "ca.pem"), newTestCAPEM(t))
+		cfg.Server.MessageAttestation = configoptional.Some(config.MessageAttestation{TrustAnchorFile: caFile})
+		core, logs := observer.New(zap.InfoLevel)
+		s, err := NewSupervisor(t.Context(), zap.New(core), cfg)
+		require.NoError(t, err)
+		require.NotNil(t, s.payloadTrustProvider)
+		entries := logs.FilterMessage("OpAMP message attestation enabled").All()
+		require.Len(t, entries, 1)
+		require.Equal(t, caFile, entries[0].ContextMap()["trust_anchor_file"])
+	})
+}
+
+// newOpAMPClientTestSupervisor returns a Supervisor that startOpAMPClient can
+// run on, built without NewSupervisor as many existing tests do.
+func newOpAMPClientTestSupervisor(t *testing.T, cfg config.Supervisor, provider signing.PayloadTrustProvider) *Supervisor {
+	t.Helper()
+	agentDescription := &atomic.Value{}
+	agentDescription.Store(&protobufs.AgentDescription{
+		IdentifyingAttributes: []*protobufs.KeyValue{{
+			Key:   "service.name",
+			Value: &protobufs.AnyValue{Value: &protobufs.AnyValue_StringValue{StringValue: "test-collector"}},
+		}},
+	})
+	meterProvider := metric.NewMeterProvider()
+	t.Cleanup(func() { _ = meterProvider.Shutdown(context.WithoutCancel(t.Context())) })
+	metrics, err := telemetry.NewMetrics(meterProvider)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	return &Supervisor{
+		metrics:              metrics,
+		runCtx:               ctx,
+		runCtxCancel:         cancel,
+		config:               cfg,
+		payloadTrustProvider: provider,
+		telemetrySettings:    newNopTelemetrySettings(),
+		persistentState:      &persistentState{InstanceID: uuid.MustParse("018fee23-4a51-7303-a441-73faed7d9deb")},
+		agentDescription:     agentDescription,
+		availableComponents:  &atomic.Value{},
+	}
+}
+
+func TestStartOpAMPClient_MessageAttestationConsistency(t *testing.T) {
+	caFile := writeTestFile(t, filepath.Join(t.TempDir(), "ca.pem"), newTestCAPEM(t))
+	attested := config.DefaultSupervisor()
+	attested.Server = config.OpAMPServer{
+		Endpoint:           "ws://127.0.0.1:1/v1/opamp",
+		MessageAttestation: configoptional.Some(config.MessageAttestation{TrustAnchorFile: caFile}),
+	}
+	plain := config.DefaultSupervisor()
+	plain.Server = config.OpAMPServer{Endpoint: "ws://127.0.0.1:1/v1/opamp"}
+	provider, err := newPayloadTrustProvider(attested)
+	require.NoError(t, err)
+
+	t.Run("attestation configured without a provider", func(t *testing.T) {
+		s := newOpAMPClientTestSupervisor(t, attested, nil)
+		require.ErrorContains(t, s.startOpAMPClient(), "PayloadTrustProvider must be set")
+	})
+
+	t.Run("provider without attestation configured", func(t *testing.T) {
+		s := newOpAMPClientTestSupervisor(t, plain, provider)
+		require.ErrorContains(t, s.startOpAMPClient(), "RequiresPayloadTrustVerification capability is not enabled")
+	})
+
+	t.Run("attestation configured with a provider", func(t *testing.T) {
+		s := newOpAMPClientTestSupervisor(t, attested, provider)
+		require.NoError(t, s.startOpAMPClient())
+		require.NoError(t, s.stopOpAMPClient())
+	})
+}
