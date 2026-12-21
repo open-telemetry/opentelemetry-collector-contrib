@@ -77,14 +77,16 @@ SELECT
                                          + N'.' + QUOTENAME(OBJECT_NAME(s.object_id, st.dbid))
                     END, '') AS procedure_name,
 	ISNULL(pst.procedure_execution_count, 0) AS procedure_execution_count
-FROM statements AS s
+FROM proc_stats AS pst
+	-- A hash join reads sys.dm_exec_procedure_stats once. Dynamic management views have no index, so
+	-- a nested loop join would read it again for every row. proc_stats, one small row per procedure, is
+	-- the input the hash join keeps: kept statement rows would copy the text of their whole batch or
+	-- procedure, and their plan, into tempdb.
+	RIGHT HASH JOIN (statements AS s
 		CROSS APPLY sys.dm_exec_sql_text(s.query_plan_handle) AS st
 		-- The plan of this statement only. sys.dm_exec_query_plan returns the plan of the whole batch or
 		-- procedure, which would be fetched again for every statement row of that batch.
-		OUTER APPLY sys.dm_exec_text_query_plan(s.query_plan_handle, s.statement_start_offset, s.statement_end_offset) AS qp
-		-- A hash join reads sys.dm_exec_procedure_stats once. Dynamic management views have no index, so
-		-- a nested loop join would read it again for every row.
-		LEFT HASH JOIN proc_stats AS pst
-			ON s.object_id = pst.object_id
-			AND st.dbid = pst.database_id
-		WHERE st.text IS NOT NULL;
+		OUTER APPLY sys.dm_exec_text_query_plan(s.query_plan_handle, s.statement_start_offset, s.statement_end_offset) AS qp)
+		ON s.object_id = pst.object_id
+		AND st.dbid = pst.database_id
+	WHERE st.text IS NOT NULL;

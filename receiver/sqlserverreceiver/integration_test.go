@@ -335,6 +335,65 @@ func TestEventsScraper(t *testing.T) {
 				finished.Store(true)
 			},
 		},
+		{
+			// dbo.test_proc runs the same statement as the ad hoc batch. The two are separate top query
+			// records: only the one from the procedure carries the procedure and its execution count.
+			name:        "TopQueryProcedure",
+			clientQuery: "EXEC dbo.test_proc; SELECT COUNT(*) FROM dbo.test_table;",
+			configModifyFunc: func(cfg *Config) *Config {
+				cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
+				return cfg
+			},
+			validateFunc: func(t *testing.T, scraper *sqlServerScraperHelper, queryCount *atomic.Int32, finished *atomic.Bool) {
+				assert.Eventually(t, func() bool {
+					return queryCount.Load() > 1
+				}, 10*time.Second, 100*time.Millisecond, "Query did not start in time")
+				_, err := scraper.ScrapeLogs(t.Context())
+				assert.NoError(t, err)
+				currentQueriesCount := queryCount.Load()
+				assert.Eventually(t, func() bool {
+					return queryCount.Load() > currentQueriesCount+1
+				}, 10*time.Second, 2*time.Second, "Query did not execute enough times")
+
+				assert.EventuallyWithT(t, func(tt *assert.CollectT) {
+					actualLog, err := scraper.ScrapeLogs(t.Context())
+					assert.NoError(tt, err)
+					if actualLog.ResourceLogs().Len() == 0 {
+						assert.Fail(tt, "No resource logs found")
+						return
+					}
+
+					var fromProcedure, adHoc []map[string]any
+					logRecords := actualLog.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+					for i := 0; i < logRecords.Len(); i++ {
+						attributes := logRecords.At(i).Attributes().AsRaw()
+						query := attributes["db.query.text"].(string)
+						if !strings.Contains(query, "COUNT") || !strings.Contains(query, "dbo.test_table") {
+							continue
+						}
+						if attributes["sqlserver.procedure_name"] == "[dbo].[test_proc]" {
+							fromProcedure = append(fromProcedure, attributes)
+						} else {
+							adHoc = append(adHoc, attributes)
+						}
+					}
+
+					if assert.Len(tt, fromProcedure, 1, "Expected one record for the statement of dbo.test_proc") {
+						assert.NotEqual(tt, "0", fromProcedure[0]["sqlserver.procedure_id"])
+						assert.Positive(tt, fromProcedure[0]["sqlserver.procedure_execution_count"])
+					}
+					if assert.NotEmpty(tt, adHoc, "Expected a record for the ad hoc statement") {
+						for _, attributes := range adHoc {
+							assert.Equal(tt, "0", attributes["sqlserver.procedure_id"])
+							assert.Empty(tt, attributes["sqlserver.procedure_name"])
+							assert.EqualValues(tt, 0, attributes["sqlserver.procedure_execution_count"])
+						}
+					}
+				}, 10*time.Second, 100*time.Millisecond)
+
+				finished.Store(true)
+			},
+		},
 	}
 
 	for _, tc := range cases {
