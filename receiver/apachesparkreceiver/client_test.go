@@ -4,6 +4,7 @@
 package apachesparkreceiver
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/apachesparkreceiver/internal/models"
 )
 
@@ -501,4 +503,20 @@ func loadAPIResponseData(t *testing.T, fileName string) []byte {
 	require.NoError(t, err)
 
 	return data
+}
+
+func TestGetResponseSizeLimit(t *testing.T) {
+	for _, size := range []int{maxResponseSize, maxResponseSize + 1} {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(bytes.Repeat([]byte("a"), size))
+		}))
+		body, err := createTestClient(t, ts.URL).(*apacheSparkClient).Get("/stats")
+		ts.Close()
+		if size > maxResponseSize {
+			require.ErrorIs(t, err, boundedio.ErrTooLarge)
+			continue
+		}
+		require.NoError(t, err)
+		require.Len(t, body, size)
+	}
 }
