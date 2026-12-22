@@ -682,10 +682,6 @@ linters:
         text: (NewScanner|ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/tlscheckreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/webhookeventreceiver/
         text: (NewScanner|ReadAll)
       - linters:

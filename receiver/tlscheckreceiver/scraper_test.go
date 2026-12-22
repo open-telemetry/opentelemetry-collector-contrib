@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 	"software.sslmate.com/src/go-pkcs12"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/tlscheckreceiver/internal/metadata"
 )
 
@@ -1221,4 +1223,17 @@ func TestScrape_JKSAliasFailsBothLookups(t *testing.T) {
 	fields := debugLogs.All()[0].ContextMap()
 	require.Equal(t, jksFile, fields["file_path"])
 	require.Equal(t, "test-pke-alias", fields["alias"])
+}
+
+func TestScrape_PEMFileTooLarge(t *testing.T) {
+	certFile := filepath.Join(t.TempDir(), "certs.pem")
+	require.NoError(t, os.WriteFile(certFile, make([]byte, maxPEMFileSize+1), 0o600))
+	cfg := &Config{
+		Targets:              []*CertificateTarget{{FilePath: certFile}},
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+	}
+	s := newScraper(cfg, receivertest.NewNopSettings(receivertest.NewNopFactory().Type()), mockGetConnectionStateValid)
+
+	_, err := s.scrape(t.Context())
+	require.ErrorContains(t, err, boundedio.ErrTooLarge.Error())
 }
