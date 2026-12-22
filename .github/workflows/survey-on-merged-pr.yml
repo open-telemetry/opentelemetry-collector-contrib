@@ -10,7 +10,7 @@ permissions: {}
 jobs:
   survey:
     cache-mode: none
-    uses: open-telemetry/shared-workflows/.github/workflows/survey-on-merged-pr.yml@e08215a06572ffdd2d30a22f3a8117f863698371 # v0.28.0
+    uses: open-telemetry/shared-workflows/.github/workflows/survey-on-merged-pr.yml@14acabd41ff2ba88238274d864dfbfa77cc01db2 # v0.30.0
     with:
       client_id: ${{ vars.OTELBOT_CLIENT_ID }}
     secrets:
