@@ -86,6 +86,8 @@ const maxBufferedCustomMessages = 10
 
 const configApplyInterruptedMessage = "Remote configuration application was interrupted by a Supervisor restart"
 
+const collectorStoppedStatus = "StatusStopped"
+
 type configState struct {
 	// Supervisor-assembled config to be given to the Collector.
 	mergedConfig string
@@ -970,13 +972,24 @@ func (s *Supervisor) handleAgentOpAMPMessage(conn serverTypes.Connection, messag
 	}
 
 	if message.Health != nil {
+		s.healthMu.Lock()
+		defer s.healthMu.Unlock()
+
+		// Only the Supervisor reports an intentional stop as healthy.
+		// Ignore late Collector health reports while that stop is still in effect.
+		stoppedByRemoteConfig := s.lastReportedHealth.GetHealthy() &&
+			s.lastReportedHealth.GetStatus() == collectorStoppedStatus
+		if stoppedByRemoteConfig && !s.commander.IsRunning() {
+			return &protobufs.ServerToAgent{}
+		}
+
 		span.AddEvent("Received health", trace.WithAttributes(attribute.KeyValue{
 			Key:   "health",
 			Value: attribute.BoolValue(message.Health.Healthy),
 		}))
 		s.telemetrySettings.Logger.Debug("Received health status from agent", zap.Bool("healthy", message.Health.Healthy))
 		s.lastHealthFromClient.Store(message.Health)
-		err := s.SetHealth(message.Health)
+		err := s.setHealthLocked(message.Health)
 		if err != nil {
 			s.telemetrySettings.Logger.Error("Could not report health to OpAMP server", zap.Error(err))
 		}
@@ -2175,8 +2188,13 @@ func (s *Supervisor) runAgentProcess() {
 				s.telemetrySettings.Logger.Debug("No config present, nothing to apply")
 				configApplyTimeoutTimer.Stop()
 				s.saveAndReportConfigStatus(protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED, "")
-				if err := s.SetHealth(&protobufs.ComponentHealth{Healthy: true, LastError: ""}); err != nil {
-					s.telemetrySettings.Logger.Error("Could not report healthy status to OpAMP server", zap.Error(err))
+				health := &protobufs.ComponentHealth{Healthy: true}
+				if !s.commander.IsRunning() {
+					health.Status = collectorStoppedStatus
+					health.StatusTimeUnixNano = uint64(time.Now().UnixNano())
+				}
+				if err := s.SetHealth(health); err != nil {
+					s.telemetrySettings.Logger.Error("Could not report health to OpAMP server", zap.Error(err))
 				}
 				// need to clear exit channel to avoid triggering `s.commander.Exited()` case
 				// because we stopped the agent and aren't restarting it this case will trigger

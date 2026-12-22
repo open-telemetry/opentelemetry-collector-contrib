@@ -2246,6 +2246,26 @@ service:
 }
 
 func Test_handleAgentOpAMPMessage(t *testing.T) {
+	t.Run("A late Collector health report does not replace the stopped status", func(t *testing.T) {
+		cmd, err := commander.NewCommander(zap.NewNop(), "", config.Agent{})
+		require.NoError(t, err)
+		stopped := &protobufs.ComponentHealth{Healthy: true, Status: collectorStoppedStatus}
+		s := Supervisor{
+			telemetrySettings:  newNopTelemetrySettings(),
+			commander:          cmd,
+			agentConn:          &atomic.Value{},
+			lastReportedHealth: stopped,
+			runCtx:             t.Context(),
+		}
+
+		s.handleAgentOpAMPMessage(&mockConn{}, &protobufs.AgentToServer{
+			Health: &protobufs.ComponentHealth{Status: "StatusStopping"},
+		})
+
+		require.Same(t, stopped, s.lastReportedHealth)
+		require.Nil(t, s.lastHealthFromClient.Load())
+	})
+
 	t.Run("CustomMessage - Custom message from agent is forwarded to server", func(t *testing.T) {
 		customMessage := &protobufs.CustomMessage{
 			Capability: "teapot",
