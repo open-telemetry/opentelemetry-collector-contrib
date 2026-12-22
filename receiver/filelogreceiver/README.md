@@ -21,14 +21,15 @@ This receiver tails and parses logs from files.
 
 ## Warnings
 
+- **Deprecated receiver name**. The `filelog` alias may be removed in a future release. Use `file_log` in receiver definitions and pipeline references.
 - [Statefulness](https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/standard-warnings.md#statefulness): The receiver tracks per-file state — the file fingerprint and the byte offset from which to resume reading — so it can pick up where it left off after a restart. See [Offset tracking](#offset-tracking) for details.
 - **Offsets are persisted only when a storage extension is configured:** Set the `storage` setting to a storage extension to persist file offsets across Collector restarts. Without it, offsets are kept in memory only, and after a restart the receiver resumes according to `start_at` (default `end`), which can skip logs written while the Collector was down or, with `start_at: beginning`, re-read files from the start.
 - **Tracked-file records are purged after 3 generations without storage:** Readers that have existed for 3 poll generations are discarded unless `polls_to_archive` is used together with a `storage` extension, in which case offsets are kept on disk longer. See [Archiving](#archiving).
 
 ## Configuration
 
-Use `file_log` as the receiver type. `filelog` is a deprecated alias. The examples below use paths for a Unix host;
-adapt paths and permissions for your deployment. Patterns in `include` and `exclude` support glob matching, including
+The examples below use Unix paths. Adapt paths and permissions for your deployment.
+Patterns in `include` and `exclude` support glob matching, including
 `**` for recursive matching. Use absolute paths to avoid depending on the Collector's working directory.
 
 | Field                                 | Default                              | Description                                                                                                                                                                                                                                                     |
