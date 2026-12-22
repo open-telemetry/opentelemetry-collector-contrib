@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
+	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/entry"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator"
@@ -71,9 +72,18 @@ func (o flushIntervalOption) apply(e *BatchingLogEmitter) {
 	e.flushInterval = o.flushInterval
 }
 
+func newEmitterOutput(set component.TelemetrySettings, operatorType string) OutputOperator {
+	if set.Logger == nil {
+		set.Logger = zap.NewNop()
+	}
+	// The callers supply a nonempty operator type, and Build requires a logger.
+	output, _ := NewOutputConfig(operatorType, operatorType).Build(set) //nolint:errcheck // Build's preconditions are satisfied.
+	return output
+}
+
 // NewBatchingLogEmitter creates a new receiver output
 func NewBatchingLogEmitter(set component.TelemetrySettings, consumerFunc func(context.Context, []*entry.Entry), opts ...EmitterOption) *BatchingLogEmitter {
-	op, _ := NewOutputConfig("batching_log_emitter", "batching_log_emitter").Build(set)
+	op := newEmitterOutput(set, "batching_log_emitter")
 	e := &BatchingLogEmitter{
 		OutputOperator: op,
 		maxBatchSize:   defaultMaxBatchSize,
@@ -232,7 +242,7 @@ type SynchronousLogEmitter struct {
 }
 
 func NewSynchronousLogEmitter(set component.TelemetrySettings, consumerFunc func(context.Context, []*entry.Entry)) *SynchronousLogEmitter {
-	op, _ := NewOutputConfig("synchronous_log_emitter", "synchronous_log_emitter").Build(set)
+	op := newEmitterOutput(set, "synchronous_log_emitter")
 	return &SynchronousLogEmitter{
 		OutputOperator: op,
 		consumerFunc:   consumerFunc,

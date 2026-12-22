@@ -132,7 +132,10 @@ func (i *Input) SetHost(host component.Host) {
 // newInput creates a new Input operator.
 func newInput(settings component.TelemetrySettings) *Input {
 	basicConfig := helper.NewBasicConfig("windowseventlog", "input")
-	basicOperator, _ := basicConfig.Build(settings)
+	if settings.Logger == nil {
+		settings.Logger = zap.NewNop()
+	}
+	basicOperator, _ := basicConfig.Build(settings) //nolint:errcheck // The operator type and logger are set.
 
 	input := &Input{
 		InputOperator: helper.InputOperator{
@@ -288,7 +291,9 @@ func (i *Input) Start(persister operator.Persister) error {
 	i.bookmark = NewBookmark()
 	offsetXML, err := i.getBookmarkOffset(ctx)
 	if err != nil {
-		_ = i.persister.Delete(ctx, i.getPersistKey())
+		if deleteErr := i.persister.Delete(ctx, i.getPersistKey()); deleteErr != nil {
+			i.Logger().Warn("Failed to delete invalid bookmark", zap.Error(deleteErr))
+		}
 	}
 
 	if offsetXML != "" {

@@ -86,7 +86,7 @@ func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error
 			continue
 		}
 		if skip {
-			_ = write(ctx, ent)
+			processedEntries = append(processedEntries, ent)
 			continue
 		}
 
@@ -112,7 +112,7 @@ func (p *Parser) ProcessBatch(ctx context.Context, entries []*entry.Entry) error
 				errs = append(errs, p.HandleEntryErrorWithWrite(ctx, ent, err, write))
 				continue
 			}
-			_ = write(ctx, ent)
+			processedEntries = append(processedEntries, ent)
 
 		case containerdFormat, crioFormat:
 			p.recombineStartOnce.Do(func() {
@@ -554,11 +554,14 @@ func moveField(e *entry.Entry, originalKey, mappedKey string) error {
 }
 
 func moveFieldToBody(e *entry.Entry, originalKey, mappedKey string) error {
+	body, err := entry.NewField(mappedKey)
+	if err != nil {
+		return fmt.Errorf("parse destination field %q: %w", mappedKey, err)
+	}
 	val, exist := entry.NewAttributeField(originalKey).Delete(e)
 	if !exist {
 		return fmt.Errorf("move: field %v does not exist", originalKey)
 	}
-	body, _ := entry.NewField(mappedKey)
 	if err := body.Set(e, val); err != nil {
 		return fmt.Errorf("failed to move %v to %v", originalKey, mappedKey)
 	}

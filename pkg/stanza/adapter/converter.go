@@ -243,6 +243,14 @@ func newHashWriter() *hashWriter {
 	}
 }
 
+func (hw *hashWriter) write(b []byte) {
+	hw.h.Write(b) //nolint:errcheck // xxhash.Digest.Write always returns nil.
+}
+
+func (hw *hashWriter) writeString(s string) {
+	hw.h.WriteString(s) //nolint:errcheck // xxhash.Digest.WriteString always returns nil.
+}
+
 var hashWriterPool = &sync.Pool{
 	New: func() any { return newHashWriter() },
 }
@@ -272,22 +280,24 @@ func HashResource(resource map[string]any) uint64 {
 	}
 
 	for _, k := range hw.keySlice {
-		_, _ = hw.h.WriteString(k)
-		_, _ = hw.h.Write(pairSep)
+		hw.writeString(k)
+		hw.write(pairSep)
 
 		switch t := resource[k].(type) {
 		case string:
-			_, _ = hw.h.WriteString(t)
+			hw.writeString(t)
 		case []byte:
-			_, _ = hw.h.Write(t)
+			hw.write(t)
 		case bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
 			binary.Write(hw.h, binary.BigEndian, t) //nolint:errcheck // nothing to do about it
 		default:
-			b, _ := json.Marshal(t)
-			_, _ = hw.h.Write(b)
+			b, err := json.Marshal(t)
+			if err == nil {
+				hw.write(b)
+			}
 		}
 
-		_, _ = hw.h.Write(pairSep)
+		hw.write(pairSep)
 	}
 
 	return hw.h.Sum64()

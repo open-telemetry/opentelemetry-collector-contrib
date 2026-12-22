@@ -22,17 +22,22 @@ type pipelineOutput struct {
 }
 
 // newPipelineOutput creates a new receiver output
-func newPipelineOutput(set component.TelemetrySettings) *pipelineOutput {
-	op, _ := helper.NewOutputConfig(pipelineOutputType, pipelineOutputType).Build(set)
+func newPipelineOutput(set component.TelemetrySettings) (*pipelineOutput, error) {
+	op, err := helper.NewOutputConfig(pipelineOutputType, pipelineOutputType).Build(set)
+	if err != nil {
+		return nil, fmt.Errorf("build header log emitter: %w", err)
+	}
 	return &pipelineOutput{
 		OutputOperator: op,
 		logChan:        make(chan *entry.Entry, 1),
-	}
+	}, nil
 }
 
 func (e *pipelineOutput) ProcessBatch(ctx context.Context, entries []*entry.Entry) error {
 	for i := range entries {
-		_ = e.Process(ctx, entries[i])
+		if err := e.Process(ctx, entries[i]); err != nil {
+			return err
+		}
 	}
 	return nil
 }

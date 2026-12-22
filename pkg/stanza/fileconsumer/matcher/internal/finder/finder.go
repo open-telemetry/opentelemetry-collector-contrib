@@ -37,10 +37,13 @@ func FindFiles(includes, excludes []string) ([]string, error) {
 			errs = multierr.Append(errs, fmt.Errorf("find files with '%s' pattern: %w", include, err))
 			// the same pattern could cause an IO error due to one file or directory,
 			// but also could still find files without `doublestar.WithFailOnIOErrors()`.
-			matches, _ = doublestar.FilepathGlob(
+			matches, err = doublestar.FilepathGlob(
 				include,
 				append(defaultDoublestarOpts, doublestar.WithFilesOnly())...,
 			)
+			if err != nil {
+				continue // The first attempt already reported the error for this pattern.
+			}
 		}
 		for _, match := range matches {
 			if pathExcluded(excludes, match) {

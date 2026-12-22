@@ -101,7 +101,7 @@ func (t *TransformerOperator) ProcessBatchWithTransform(ctx context.Context, ent
 		}
 		if skip {
 			// Write the entry without transforming
-			_ = write(ctx, ent)
+			transformedEntries = append(transformedEntries, ent)
 			continue
 		}
 
@@ -111,7 +111,7 @@ func (t *TransformerOperator) ProcessBatchWithTransform(ctx context.Context, ent
 		}
 
 		// Write the transformed entry
-		_ = write(ctx, ent)
+		transformedEntries = append(transformedEntries, ent)
 	}
 
 	errs = append(errs, t.WriteBatch(ctx, transformedEntries))

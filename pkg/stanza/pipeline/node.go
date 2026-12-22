@@ -55,6 +55,6 @@ func createOperatorNode(operator operator.Operator) OperatorNode {
 // createNodeID generates a node id from an operator id.
 func createNodeID(operatorID string) int64 {
 	hash := fnv.New64a()
-	_, _ = hash.Write([]byte(operatorID))
+	hash.Write([]byte(operatorID))
 	return int64(hash.Sum64())
 }
