@@ -5,7 +5,9 @@ package fileconsumer
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -561,5 +563,111 @@ func BenchmarkRealisticPolling(b *testing.B) {
 				op.poll(b.Context())
 			}
 		})
+	}
+}
+
+// evictStaleUnreadableLegacy is the pre-optimization implementation of
+// evictStaleUnreadable, kept here only so benchmarks can compare the old
+// allocation behavior against the current one in the same binary.
+func evictStaleUnreadableLegacy(m *Manager, matched []string, matchesComplete bool) {
+	if len(m.unreadable) == 0 {
+		return
+	}
+	matchedSet := make(map[string]struct{}, len(matched))
+	for _, path := range matched {
+		matchedSet[path] = struct{}{}
+	}
+	for path := range m.unreadable {
+		if _, ok := matchedSet[path]; ok {
+			continue
+		}
+		if !matchesComplete {
+			if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+		}
+		delete(m.unreadable, path)
+	}
+}
+
+// BenchmarkEvictStaleUnreadable measures the per-poll eviction cost for
+// varying numbers of matched paths and tracked unreadable entries. All
+// unreadable entries are kept matched so the map reaches a steady state and
+// no entries are deleted inside the timed loop. The "partial" variants leave
+// a subset of unreadable entries unmatched but pointing at real files, so
+// the Lstat existence check runs without mutating the map.
+func BenchmarkEvictStaleUnreadable(b *testing.B) {
+	tempDir := b.TempDir()
+
+	type scenario struct {
+		name       string
+		matched    int
+		unreadable int
+		partial    bool
+	}
+	scenarios := []scenario{
+		{name: "100_matches_1_unreadable", matched: 100, unreadable: 1},
+		{name: "1000_matches_1_unreadable", matched: 1000, unreadable: 1},
+		{name: "10000_matches_1_unreadable", matched: 10000, unreadable: 1},
+		{name: "10000_matches_10_unreadable", matched: 10000, unreadable: 10},
+		{name: "10000_matches_100_unreadable", matched: 10000, unreadable: 100},
+		{name: "10000_matches_1000_unreadable", matched: 10000, unreadable: 1000},
+		{name: "10000_matches_0_unreadable", matched: 10000, unreadable: 0},
+		{name: "10000_matches_10_unreadable_partial", matched: 10000, unreadable: 10, partial: true},
+		{name: "1000_matches_100_unreadable_partial", matched: 1000, unreadable: 100, partial: true},
+	}
+
+	for _, sc := range scenarios {
+		// matchedPaths: first sc.unreadable entries are the tracked
+		// unreadable paths (kept matched); the rest are regular matches.
+		matchedPaths := make([]string, sc.matched)
+		for i := range matchedPaths {
+			matchedPaths[i] = fmt.Sprintf("%s/match-%d.log", tempDir, i)
+		}
+
+		unreadable := make(map[string]struct{}, sc.unreadable)
+		for i := 0; i < sc.unreadable; i++ {
+			if sc.partial && i%2 == 0 {
+				// Unmatched but existing on disk: exercises the Lstat
+				// existence check without evicting the entry.
+				p := filepath.Join(tempDir, fmt.Sprintf("existing-%d.log", i))
+				require.NoError(b, os.WriteFile(p, []byte("x"), 0o600))
+				unreadable[p] = struct{}{}
+			} else {
+				p := fmt.Sprintf("%s/unreadable-%d.log", tempDir, i)
+				unreadable[p] = struct{}{}
+				matchedPaths[i] = p
+			}
+		}
+		// In partial mode the odd unreadable entries stay matched (already
+		// placed above); even ones are unmatched-but-existing.
+
+		newManager := func() *Manager {
+			m := &Manager{unreadable: make(map[string]struct{}, len(unreadable))}
+			for p := range unreadable {
+				m.unreadable[p] = struct{}{}
+			}
+			return m
+		}
+
+		for _, impl := range []struct {
+			name string
+			fn   func(*Manager, []string, bool)
+		}{
+			{"legacy", evictStaleUnreadableLegacy},
+			{"current", func(m *Manager, matched []string, complete bool) {
+				m.evictStaleUnreadable(matched, complete)
+			}},
+		} {
+			b.Run(impl.name+"/"+sc.name, func(b *testing.B) {
+				b.ReportAllocs()
+				m := newManager()
+				matchesComplete := !sc.partial
+				b.ResetTimer()
+				for b.Loop() {
+					impl.fn(m, matchedPaths, matchesComplete)
+				}
+			})
+		}
 	}
 }

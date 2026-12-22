@@ -219,9 +219,11 @@ func (m *Manager) evictStaleUnreadable(matched []string, matchesComplete bool) {
 	if len(m.unreadable) == 0 {
 		return
 	}
-	matchedSet := make(map[string]struct{}, len(matched))
+	matchedSet := make(map[string]struct{}, len(m.unreadable))
 	for _, path := range matched {
-		matchedSet[path] = struct{}{}
+		if _, ok := m.unreadable[path]; ok {
+			matchedSet[path] = struct{}{}
+		}
 	}
 	for path := range m.unreadable {
 		if _, ok := matchedSet[path]; ok {

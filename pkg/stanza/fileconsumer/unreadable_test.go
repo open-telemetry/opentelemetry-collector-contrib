@@ -394,6 +394,42 @@ func TestEvictStaleUnreadable(t *testing.T) {
 	require.Contains(t, m.unreadable, existingPath)
 }
 
+// TestEvictStaleUnreadableLargeMatchSet verifies eviction stays correct when
+// the matched set is much larger than the tracked unreadable set: matched
+// unreadable entries are retained, unmatched ones evicted, and an empty
+// unreadable map is a no-op.
+func TestEvictStaleUnreadableLargeMatchSet(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	matched := make([]string, 10000)
+	for i := range matched {
+		matched[i] = filepath.Join(dir, strconv.Itoa(i)+".log")
+	}
+
+	for _, unreadableCount := range []int{1, 10} {
+		m := &Manager{unreadable: make(map[string]struct{}, unreadableCount)}
+		keptPath := matched[0]
+		for i := range unreadableCount {
+			m.unreadable[matched[i]] = struct{}{}
+		}
+		// One tracked entry that no longer matches must be evicted.
+		stalePath := filepath.Join(t.TempDir(), "stale.log")
+		m.unreadable[stalePath] = struct{}{}
+
+		m.evictStaleUnreadable(matched, true)
+
+		require.Len(t, m.unreadable, unreadableCount)
+		require.Contains(t, m.unreadable, keptPath)
+		require.NotContains(t, m.unreadable, stalePath)
+	}
+
+	// Empty unreadable map: nothing to evict, no panic.
+	m := &Manager{}
+	m.evictStaleUnreadable(matched, true)
+	require.Empty(t, m.unreadable)
+}
+
 // TestPollEvictsUnreadableOnGlobError verifies that unreadable entries are
 // still evicted when glob matching reports an error such as ELOOP from a
 // symlink loop: entries for paths that vanished are dropped after verifying
