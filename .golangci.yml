@@ -298,9 +298,6 @@ linters:
         path: ^pkg/translator/jaeger/
       - linters:
           - errcheck
-        path: ^pkg/translator/pprof/
-      - linters:
-          - errcheck
         path: ^pkg/translator/prometheusremotewrite/
       - linters:
           - errcheck
@@ -927,9 +924,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^processor/k8sattributesprocessor/
-      - linters:
-          - forcetypeassert
-        path: ^processor/lookupprocessor/
       - linters:
           - forcetypeassert
         path: ^processor/remotetapprocessor/
