@@ -449,6 +449,9 @@ func newExtension(
 			if err != nil {
 				return nil, err
 			}
+			if ignored := cfg.rcIgnoredClientSettings(); len(ignored) > 0 {
+				set.Logger.Warn("Remote Configuration does not apply these HTTP client settings to its backend connection; it uses only the proxy settings", zap.Strings("settings", ignored))
+			}
 			routes = append(routes, rc.Route())
 		}
 		routes = append(routes, productproxy.Routes(cfg.Products, productproxy.Settings{

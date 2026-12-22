@@ -16,6 +16,8 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/extension/extensiontest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestRCIsOptionalAndUsesExtensionCredentials(t *testing.T) {
@@ -73,6 +75,45 @@ func TestRCHTTPClientValidation(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 	cfg.ClientConfig.TLS.InsecureSkipVerify = true
 	require.ErrorContains(t, cfg.Validate(), "remote_config requires verified backend TLS")
+}
+
+func TestRCWarnsAboutIgnoredClientSettings(t *testing.T) {
+	for name, tc := range map[string]struct {
+		client map[string]any
+		want   []any
+	}{
+		"defaults":   {client: map[string]any{}},
+		"proxy only": {client: map[string]any{"proxy_url": "http://proxy.example:3128"}},
+		"tls and headers": {
+			client: map[string]any{"tls": map[string]any{"ca_file": "/etc/ca.pem", "min_version": "1.3"}, "headers": map[string]any{"X-Test": "value"}},
+			want:   []any{"tls.ca_file", "tls.min_version", "headers"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := NewFactory()
+			cfg := f.CreateDefaultConfig().(*Config)
+			cfg.API.Key = "0123456789abcdef0123456789abcdef"
+			cfg.API.FailOnInvalidKey = false
+			cfg.Hostname = "collector-test"
+			cfg.RemoteConfig.Enabled = true
+			cfg.RemoteConfig.CacheDirectory = t.TempDir()
+			require.NoError(t, confmap.NewFromStringMap(tc.client).Unmarshal(&cfg.ClientConfig))
+			require.NoError(t, cfg.Validate())
+			core, logs := observer.New(zapcore.WarnLevel)
+			set := extensiontest.NewNopSettings(component.MustNewType("datadog"))
+			set.Logger = zap.New(core)
+			ext, err := f.Create(t.Context(), set, cfg)
+			require.NoError(t, err)
+			warnings := logs.FilterMessageSnippet("Remote Configuration does not apply").All()
+			if tc.want == nil {
+				require.Empty(t, warnings)
+			} else {
+				require.Len(t, warnings, 1)
+				require.Equal(t, tc.want, warnings[0].ContextMap()["settings"])
+			}
+			require.NoError(t, ext.Shutdown(t.Context()))
+		})
+	}
 }
 
 type lifecycleRC struct {

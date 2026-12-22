@@ -10,6 +10,6 @@ RC uses the extension's resolved hostname. Service, environment and version targ
 
 ## Transport limitations
 
-The published engine owns its backend HTTP client. Basic proxy settings are inherited from the extension, but custom CA/mTLS settings, headers and HTTP instrumentation are not. TLS verification is required.
+The published engine owns its backend HTTP client. Basic proxy settings are inherited from the extension, but custom CA/mTLS settings, headers and HTTP instrumentation are not; the extension logs a warning that lists any such settings it ignores. TLS verification is required.
 
 `request_timeout` limits SDK-facing requests. The outer listener timeout leaves one additional second for a deadline response. These limits do not cancel the engine's background requests or guarantee bounded shutdown; backend deadlines and connection cleanup need further work.

@@ -139,6 +139,38 @@ func (c *Config) sdkEnabled() bool {
 	return (c.RemoteConfig != nil && c.RemoteConfig.Enabled) || c.Products.Enabled()
 }
 
+// rcIgnoredClientSettings lists configured HTTP client settings that the Agent
+// RC engine does not apply to its backend connection. The engine builds its own
+// client and inherits only the proxy settings.
+func (c *Config) rcIgnoredClientSettings() []string {
+	client := c.ClientConfig
+	settings := []struct {
+		name string
+		set  bool
+	}{
+		{"tls.ca_file", client.TLS.CAFile != ""},
+		{"tls.ca_pem", client.TLS.CAPem != ""},
+		{"tls.cert_file", client.TLS.CertFile != ""},
+		{"tls.cert_pem", client.TLS.CertPem != ""},
+		{"tls.key_file", client.TLS.KeyFile != ""},
+		{"tls.key_pem", client.TLS.KeyPem != ""},
+		{"tls.min_version", client.TLS.MinVersion != ""},
+		{"tls.max_version", client.TLS.MaxVersion != ""},
+		{"tls.cipher_suites", len(client.TLS.CipherSuites) > 0},
+		{"tls.server_name_override", client.TLS.ServerName != ""},
+		{"headers", len(client.Headers) > 0},
+		{"auth", client.Auth.HasValue()},
+		{"timeout", client.Timeout != 0},
+	}
+	var ignored []string
+	for _, setting := range settings {
+		if setting.set {
+			ignored = append(ignored, setting.name)
+		}
+	}
+	return ignored
+}
+
 func (c *Config) rcConfig() *remoteconfig.Config {
 	config := *c.RemoteConfig
 	config.API = remoteconfig.APIConfig{Key: c.API.Key, Site: c.API.Site}
