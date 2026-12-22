@@ -22,4 +22,4 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses:  open-telemetry/shared-workflows/.github/workflows/chloggen.yml@e08215a06572ffdd2d30a22f3a8117f863698371 # v0.28.0
+    uses:  open-telemetry/shared-workflows/.github/workflows/chloggen.yml@14acabd41ff2ba88238274d864dfbfa77cc01db2 # v0.30.0
