@@ -7,7 +7,7 @@ require (
 	github.com/google/pprof v0.0.0-20260604005048-7023385849c0
 	github.com/open-telemetry/sig-profiling/profcheck v0.0.0-20261120131622-f16d8cb17149
 	github.com/stretchr/testify v1.12.1
-	github.com/zeebo/xxh3 v1.2.0
+	github.com/zeebo/xxh3 v1.2.1
 	go.opentelemetry.io/collector/pdata v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/pdata/pprofile v0.167.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/otel v1.48.0
