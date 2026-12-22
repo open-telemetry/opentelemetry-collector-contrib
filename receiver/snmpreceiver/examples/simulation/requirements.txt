@@ -1,4 +1,4 @@
 # Dependencies for the local SNMP simulator, not the Collector.
 snmpsim==1.3.0
-pysnmp==7.1.36
+pysnmp==7.1.38
 pyasn1==0.6.5
