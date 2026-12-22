@@ -4439,17 +4439,20 @@ func (s *switchableSigner) Sign(ctx context.Context, payload []byte) (signing.Si
 // Supervisor reports.
 type attestedServer struct {
 	*testingOpAMPServer
-	// offer is delivered once per config hash.
-	offer         atomic.Pointer[protobufs.AgentRemoteConfig]
-	deliveredHash atomic.Value // string
+	// offer is sent in every reply until the Supervisor reports its hash: a
+	// reply can be lost after OnMessage returns, for example when signing fails.
+	offer atomic.Pointer[protobufs.AgentRemoteConfig]
 	// connectionSettings, when set, is sent in the next reply only.
 	connectionSettings atomic.Pointer[protobufs.ConnectionSettingsOffers]
 
 	messages                atomic.Int32
 	messagesWithoutRequires atomic.Int32
 	messagesAcceptingTOFU   atomic.Int32
-	appliedHash             atomic.Value // string
-	effectiveConfig         atomic.Value // string
+	// reportedHash is the hash in the last remote config status, whatever the
+	// status; appliedHash is the last one reported as applied.
+	reportedHash    atomic.Value // string
+	appliedHash     atomic.Value // string
+	effectiveConfig atomic.Value // string
 }
 
 // newAttestedServer starts the server. A nil signer gives a server that cannot
@@ -4467,7 +4470,7 @@ func newAttestedServer(t *testing.T, signer signing.Signer, fastHeartbeat bool) 
 func newUnstartedAttestedServer(t *testing.T, signer signing.Signer, fastHeartbeat bool) *attestedServer {
 	t.Helper()
 	as := &attestedServer{}
-	as.deliveredHash.Store("")
+	as.reportedHash.Store("")
 	as.appliedHash.Store("")
 	as.effectiveConfig.Store("")
 	var opts []opAMPServerOption
@@ -4486,8 +4489,11 @@ func newUnstartedAttestedServer(t *testing.T, signer signing.Signer, fastHeartbe
 			if body := message.GetEffectiveConfig().GetConfigMap().GetConfigMap()[""]; body != nil {
 				as.effectiveConfig.Store(string(body.Body))
 			}
-			if status := message.GetRemoteConfigStatus(); status.GetStatus() == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED {
-				as.appliedHash.Store(string(status.LastRemoteConfigHash))
+			if status := message.GetRemoteConfigStatus(); status != nil {
+				as.reportedHash.Store(string(status.LastRemoteConfigHash))
+				if status.Status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED {
+					as.appliedHash.Store(string(status.LastRemoteConfigHash))
+				}
 			}
 
 			reply := &protobufs.ServerToAgent{}
@@ -4499,9 +4505,8 @@ func newUnstartedAttestedServer(t *testing.T, signer signing.Signer, fastHeartbe
 			if settings := as.connectionSettings.Swap(nil); settings != nil {
 				reply.ConnectionSettings = settings
 			}
-			if offer := as.offer.Load(); offer != nil && as.deliveredHash.Load().(string) != string(offer.ConfigHash) {
+			if offer := as.offer.Load(); offer != nil && as.reportedHash.Load().(string) != string(offer.ConfigHash) {
 				reply.RemoteConfig = offer
-				as.deliveredHash.Store(string(offer.ConfigHash))
 			}
 			return reply
 		},
@@ -4679,10 +4684,14 @@ func TestSupervisorMessageAttestationRuntimeUpdate(t *testing.T) {
 			require.Eventually(t, func() bool { return server.messages.Load() >= messagesBeforeUpdate+3 },
 				30*time.Second, 250*time.Millisecond, "Supervisor stopped sending messages")
 
-			secondCfg, secondHash, _ := createHealthCheckCollectorConf(t, false)
+			// Only the second config has a health check on this port, so the port
+			// answers only while the Collector runs it.
+			secondHealthCheckPort, err := findRandomPort()
+			require.NoError(t, err)
+			secondCfg, secondHash := createHealthCheckCollectorConfWithPort(t, strconv.Itoa(secondHealthCheckPort))
 			server.setOffer(secondCfg.Bytes(), secondHash)
 			require.Eventually(t, func() bool {
-				return server.appliedHash.Load().(string) == string(secondHash) && server.effectiveConfigContains("health_check")
+				return server.appliedHash.Load().(string) == string(secondHash) && healthCheckOK(secondHealthCheckPort)
 			}, 30*time.Second, 250*time.Millisecond, "signed runtime update was not applied")
 			require.Zero(t, verificationFailures(logs))
 
@@ -4691,9 +4700,9 @@ func TestSupervisorMessageAttestationRuntimeUpdate(t *testing.T) {
 			server.setOffer(thirdCfg.Bytes(), thirdHash)
 			require.Eventually(t, func() bool { return verificationFailures(logs) > 0 },
 				30*time.Second, 250*time.Millisecond, "no verification failure was logged for the untrusted update")
-			require.Never(t, func() bool { return server.appliedHash.Load().(string) == string(thirdHash) },
-				5*time.Second, 250*time.Millisecond, "update signed under an untrusted root CA was applied")
-			require.True(t, server.effectiveConfigContains("health_check"), "the Collector left the last trusted config")
+			require.Never(t, func() bool {
+				return server.appliedHash.Load().(string) == string(thirdHash) || !healthCheckOK(secondHealthCheckPort)
+			}, 5*time.Second, 250*time.Millisecond, "the Collector left the last trusted config after an update signed under an untrusted root CA")
 		})
 	}
 }
