@@ -382,3 +382,33 @@ func TestEnhancingConsumerConsumeProfiles(t *testing.T) {
 		require.EqualError(t, ec.ConsumeProfiles(t.Context(), pprofile.NewProfiles()), "no profile consumer available")
 	})
 }
+
+func TestNewEnhancingConsumerTransportExpressions(t *testing.T) {
+	portEnv, err := portEndpoint.Env()
+	require.NoError(t, err)
+
+	ec, err := newEnhancingConsumer(
+		resourceAttributes{},
+		map[string]string{
+			"network.transport":        "`transport == \"TCP\" ? \"tcp\" : \"udp\"`",
+			"network.transport.raw":    "`transport`",
+			"network.transport.string": "`string(transport)`",
+			"network.transport.in":     "`transport in [\"TCP\"] ? \"yes\" : \"no\"`",
+			"network.transport.match":  "`transport matches \"^TCP$\" ? \"yes\" : \"no\"`",
+		},
+		portEnv,
+		portEndpoint,
+		nil,
+		&consumertest.MetricsSink{},
+		nil,
+		nil,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"network.transport":        "tcp",
+		"network.transport.raw":    "TCP",
+		"network.transport.string": "TCP",
+		"network.transport.in":     "yes",
+		"network.transport.match":  "yes",
+	}, ec.attrs)
+}
