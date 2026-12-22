@@ -196,9 +196,6 @@ linters:
         path: ^connector/signaltometricsconnector/
       - linters:
           - errcheck
-        path: ^connector/spanmetricsconnector/
-      - linters:
-          - errcheck
         path: ^exporter/alibabacloudlogserviceexporter/
       - linters:
           - errcheck
@@ -289,9 +286,6 @@ linters:
         path: ^pkg/ottl/
       - linters:
           - errcheck
-        path: ^pkg/pdatatest/
-      - linters:
-          - errcheck
         path: ^pkg/semconvtest/
       - linters:
           - errcheck
@@ -302,9 +296,6 @@ linters:
       - linters:
           - errcheck
         path: ^pkg/translator/jaeger/
-      - linters:
-          - errcheck
-        path: ^pkg/translator/pprof/
       - linters:
           - errcheck
         path: ^pkg/translator/prometheusremotewrite/
@@ -452,10 +443,6 @@ linters:
       - linters:
           - forbidigo
         path: ^exporter/alertmanagerexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^exporter/coralogixexporter/
         text: (ReadAll)
       - linters:
           - forbidigo
@@ -740,22 +727,13 @@ linters:
         path: ^connector/signaltometricsconnector/
       - linters:
           - exhaustive
-        path: ^connector/spanmetricsconnector/
-      - linters:
-          - exhaustive
         path: ^exporter/awsxrayexporter/
-      - linters:
-          - exhaustive
-        path: ^exporter/azuredataexplorerexporter/
       - linters:
           - exhaustive
         path: ^exporter/azuremonitorexporter/
       - linters:
           - exhaustive
         path: ^exporter/datasetexporter/
-      - linters:
-          - exhaustive
-        path: ^exporter/elasticsearchexporter/
       - linters:
           - exhaustive
         path: ^exporter/prometheusexporter/
@@ -771,9 +749,6 @@ linters:
       - linters:
           - exhaustive
         path: ^pkg/ottl/
-      - linters:
-          - exhaustive
-        path: ^pkg/pdatatest/
       - linters:
           - exhaustive
         path: ^pkg/translator/loki/
@@ -794,16 +769,10 @@ linters:
         path: ^processor/isolationforestprocessor/
       - linters:
           - exhaustive
-        path: ^processor/metricstransformprocessor/
-      - linters:
-          - exhaustive
         path: ^processor/transformprocessor/
       - linters:
           - exhaustive
         path: ^receiver/datadogreceiver/
-      - linters:
-          - exhaustive
-        path: ^receiver/postgresqlreceiver/
       - linters:
           - exhaustive
         path: ^receiver/prometheusreceiver/
@@ -841,9 +810,6 @@ linters:
         path: ^connector/signaltometricsconnector/
       - linters:
           - forcetypeassert
-        path: ^connector/spanmetricsconnector/
-      - linters:
-          - forcetypeassert
         path: ^exporter/awsemfexporter/
       - linters:
           - forcetypeassert
@@ -853,13 +819,7 @@ linters:
         path: ^exporter/azuremonitorexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/elasticsearchexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/influxdbexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/loadbalancingexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/logzioexporter/
@@ -907,9 +867,6 @@ linters:
         path: ^extension/healthcheckextension/
       - linters:
           - forcetypeassert
-        path: ^extension/jaegerremotesampling/
-      - linters:
-          - forcetypeassert
         path: ^extension/oauth2clientauthextension/
       - linters:
           - forcetypeassert
@@ -952,9 +909,6 @@ linters:
         path: ^pkg/ottl/
       - linters:
           - forcetypeassert
-        path: ^pkg/stanza/
-      - linters:
-          - forcetypeassert
         path: ^pkg/status/
       - linters:
           - forcetypeassert
@@ -970,25 +924,13 @@ linters:
         path: ^processor/genainormalizerprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/groupbytraceprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/k8sattributesprocessor/
-      - linters:
-          - forcetypeassert
-        path: ^processor/lookupprocessor/
       - linters:
           - forcetypeassert
         path: ^processor/remotetapprocessor/
       - linters:
           - forcetypeassert
         path: ^processor/schemaprocessor/
-      - linters:
-          - forcetypeassert
-        path: ^processor/spanpruningprocessor/
-      - linters:
-          - forcetypeassert
-        path: ^processor/tailsamplingprocessor/
       - linters:
           - forcetypeassert
         path: ^processor/transformprocessor/
@@ -1013,9 +955,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/faroreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/filestatsreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/fluentforwardreceiver/
@@ -1043,9 +982,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^receiver/mongodbatlasreceiver/
-      - linters:
-          - forcetypeassert
-        path: ^receiver/mysqlreceiver/
       - linters:
           - forcetypeassert
         path: ^receiver/natsreceiver/
