@@ -517,9 +517,6 @@ func (prweWAL *prweWAL) addExpired(samples int) {
 }
 
 func (prweWAL *prweWAL) exportThenFrontTruncateWAL(ctx context.Context, reqL []*prompb.WriteRequest) error {
-	if len(reqL) == 0 && prweWAL.expiredBatches.Load() == 0 {
-		return nil
-	}
 	if cErr := ctx.Err(); cErr != nil {
 		return nil
 	}
