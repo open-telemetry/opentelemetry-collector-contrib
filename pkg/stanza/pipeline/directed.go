@@ -77,15 +77,11 @@ func (p *DirectedPipeline) start(persister operator.Persister) error {
 }
 
 func (p *DirectedPipeline) stop() error {
-	sortedNodes, sortErr := topo.Sort(p.Graph)
-	var err error
-	if sortErr != nil {
-		err = fmt.Errorf("sort pipeline before stop: %w", sortErr)
+	sortedNodes, err := topo.Sort(p.Graph)
+	if err != nil {
+		return fmt.Errorf("sort pipeline before stop: %w", err)
 	}
 	for _, node := range sortedNodes {
-		if node == nil {
-			continue // Topological sort leaves nil placeholders for cycles.
-		}
 		operatorNode, ok := node.(OperatorNode)
 		if !ok {
 			err = multierr.Append(err, fmt.Errorf("stop pipeline: expected OperatorNode, got %T", node))

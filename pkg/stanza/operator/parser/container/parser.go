@@ -471,7 +471,7 @@ func (p *Parser) handleTimeAndAttributeMappings(e *entry.Entry) error {
 func (*Parser) handleMoveAttributes(e *entry.Entry) error {
 	// move `log` to `body` explicitly first to avoid
 	// moving after more attributes have been added under the `log.*` key
-	err := moveFieldToBody(e, "log", "body")
+	err := moveFieldToBody(e, "log")
 	if err != nil {
 		return err
 	}
@@ -553,17 +553,13 @@ func moveField(e *entry.Entry, originalKey, mappedKey string) error {
 	return nil
 }
 
-func moveFieldToBody(e *entry.Entry, originalKey, mappedKey string) error {
-	body, err := entry.NewField(mappedKey)
-	if err != nil {
-		return fmt.Errorf("parse destination field %q: %w", mappedKey, err)
-	}
+func moveFieldToBody(e *entry.Entry, originalKey string) error {
 	val, exist := entry.NewAttributeField(originalKey).Delete(e)
 	if !exist {
 		return fmt.Errorf("move: field %v does not exist", originalKey)
 	}
-	if err := body.Set(e, val); err != nil {
-		return fmt.Errorf("failed to move %v to %v", originalKey, mappedKey)
+	if err := entry.NewBodyField().Set(e, val); err != nil {
+		return fmt.Errorf("failed to move %v to body", originalKey)
 	}
 	return nil
 }

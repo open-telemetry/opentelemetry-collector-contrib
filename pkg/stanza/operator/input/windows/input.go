@@ -288,8 +288,9 @@ func (i *Input) Start(persister operator.Persister) error {
 	i.bookmark = NewBookmark()
 	offsetXML, err := i.getBookmarkOffset(ctx)
 	if err != nil {
+		i.Logger().Warn("Failed to read bookmark from storage", zap.Error(err))
 		if deleteErr := i.persister.Delete(ctx, i.getPersistKey()); deleteErr != nil {
-			i.Logger().Warn("Failed to delete invalid bookmark", zap.Error(deleteErr))
+			i.Logger().Warn("Failed to delete bookmark", zap.Error(deleteErr))
 		}
 	}
 
