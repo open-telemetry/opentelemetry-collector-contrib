@@ -338,10 +338,7 @@ func (m *Manager) makeReaders(ctx context.Context, paths []string) {
 
 // makeFingerprint opens `path` and computes a fingerprint for the file
 // and contains logic to only log file permission errors once per file per startup.
-// info may carry os.FileInfo the caller already obtained (for example the
-// skip_unmodified_files mtime stat) to avoid a duplicate stat for the
-// special-file check; a nil info stats the normalized path. A successful
-// stat does not guarantee the file cannot be replaced by a FIFO before open.
+// info is the caller's os.Stat result for path, or nil to stat it here.
 func (m *Manager) makeFingerprint(path string, info os.FileInfo) (*fingerprint.Fingerprint, *os.File) {
 	// Normalize the path to handle Windows UNC paths correctly
 	normalizedPath, wasCorrupted := normalizePath(path)

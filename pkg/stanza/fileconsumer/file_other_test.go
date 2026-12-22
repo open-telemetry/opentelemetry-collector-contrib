@@ -6,6 +6,7 @@
 package fileconsumer
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -65,29 +66,38 @@ func TestNormalizePath(t *testing.T) {
 // TestFIFOPollAndStopDoNotHang verifies that the background poller completes
 // a poll matching both a FIFO and a regular file (the FIFO is skipped, the
 // regular file is still read), and that Stop returns promptly afterwards
-// instead of hanging on a poller blocked in open(2).
+// instead of hanging on a poller blocked in open(2). It runs with
+// skip_unmodified_files both off (makeFingerprint stats the path itself) and
+// on (makeFingerprint reuses the mtime stat's os.FileInfo).
 func TestFIFOPollAndStopDoNotHang(t *testing.T) {
 	t.Parallel()
 
-	tempDir := t.TempDir()
-	cfg := NewConfig().includeDir(tempDir)
-	cfg.StartAt = "beginning"
-	cfg.PollInterval = 10 * time.Millisecond
-	operator, sink := testManager(t, cfg)
+	for _, skipUnmodified := range []bool{false, true} {
+		t.Run(fmt.Sprintf("skip_unmodified_files=%t", skipUnmodified), func(t *testing.T) {
+			t.Parallel()
 
-	logPath := filepath.Join(tempDir, "app.log")
-	require.NoError(t, os.WriteFile(logPath, []byte("hello-fifo\n"), 0o600))
-	fifoPath := filepath.Join(tempDir, "pipe.log")
-	require.NoError(t, syscall.Mkfifo(fifoPath, 0o600))
+			tempDir := t.TempDir()
+			cfg := NewConfig().includeDir(tempDir)
+			cfg.StartAt = "beginning"
+			cfg.PollInterval = 10 * time.Millisecond
+			cfg.SkipUnmodifiedFiles = skipUnmodified
+			operator, sink := testManager(t, cfg)
 
-	require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
+			logPath := filepath.Join(tempDir, "app.log")
+			require.NoError(t, os.WriteFile(logPath, []byte("hello-fifo\n"), 0o600))
+			fifoPath := filepath.Join(tempDir, "pipe.log")
+			require.NoError(t, syscall.Mkfifo(fifoPath, 0o600))
 
-	// Receiving the token proves a full poll completed with the FIFO
-	// present in the matched set; Stop must then return promptly instead
-	// of hanging on a poller blocked in open(2).
-	sink.ExpectToken(t, []byte("hello-fifo"))
+			require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
 
-	require.NoError(t, operator.Stop())
+			// Receiving the token proves a full poll completed with the FIFO
+			// present in the matched set; Stop must then return promptly
+			// instead of hanging on a poller blocked in open(2).
+			sink.ExpectToken(t, []byte("hello-fifo"))
+
+			require.NoError(t, operator.Stop())
+		})
+	}
 }
 
 // TestSpecialFilesSkipped verifies that sockets and device files matched by
