@@ -60,7 +60,7 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 	builder.ReceiverReceivedStatsdMetrics, err = builder.meter.Int64Counter(
 		"otelcol_receiver_received_statsd_metrics",
 		metric.WithDescription("Number of statsd metrics received. [Development]"),
-		metric.WithUnit("1"),
+		metric.WithUnit("{metric}"),
 	)
 	errs = errors.Join(errs, err)
 	return &builder, errs

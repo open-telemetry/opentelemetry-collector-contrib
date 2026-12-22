@@ -15,8 +15,8 @@ import (
 // newMetricsProcessor builds a metrics processor that enriches each resource with
 // ECS metadata. processorhelper wraps the enrichment function with the standard
 // capabilities and Start/Shutdown lifecycle used across the collector.
-func newMetricsProcessor(ctx context.Context, set processor.Settings, cfg *Config, next consumer.Metrics, endpoints endpointsFn) (processor.Metrics, error) {
-	core, err := newCore(set.Logger, cfg, endpoints)
+func newMetricsProcessor(ctx context.Context, set processor.Settings, cfg *Config, next consumer.Metrics, endpoints endpointsFn, opts ...coreOption) (processor.Metrics, error) {
+	core, err := newCore(set.Logger, cfg, endpoints, opts...)
 	if err != nil {
 		return nil, err
 	}

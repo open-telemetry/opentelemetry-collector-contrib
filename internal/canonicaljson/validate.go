@@ -17,3 +17,15 @@ func checkUTF8(s, what string) error {
 	}
 	return nil
 }
+
+// checkDuplicateKey refuses a key that seen already holds. pdata keeps every
+// entry of a repeated key from the wire. pcommon.Map.Get returns the first
+// entry, but a JSON object keeps only the last one. Then an entry added in
+// front of a signed one changes what readers of the record see and leaves
+// the serialized payload unchanged.
+func checkDuplicateKey(seen map[string]any, k, what string) error {
+	if _, ok := seen[k]; ok {
+		return fmt.Errorf("duplicate %s %q", what, k)
+	}
+	return nil
+}
