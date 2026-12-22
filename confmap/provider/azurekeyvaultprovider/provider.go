@@ -8,10 +8,13 @@ package azurekeyvaultprovider // import "github.com/open-telemetry/opentelemetry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 	"go.opentelemetry.io/collector/confmap"
@@ -19,8 +22,8 @@ import (
 )
 
 const (
-	schemeName      = "azurekeyvault"
-	vaultURIEnvVar  = "AZURE_KEYVAULT_URI"
+	schemeName     = "azurekeyvault"
+	vaultURIEnvVar = "AZURE_KEYVAULT_URI"
 )
 
 type keyVaultClient interface {
@@ -94,6 +97,11 @@ func (p *provider) Retrieve(ctx context.Context, uri string, _ confmap.WatcherFu
 
 	response, err := p.client.GetSecret(ctx, secretName, "", nil)
 	if err != nil {
+		var respErr *azcore.ResponseError
+		if hasDefaultValue && errors.As(err, &respErr) && respErr.StatusCode == http.StatusNotFound {
+			p.logger.Warn("secret not found in Azure Key Vault, falling back to default value", zap.String("secret", secretName))
+			return confmap.NewRetrieved(defaultValue)
+		}
 		return nil, fmt.Errorf("error getting secret %q from Azure Key Vault: %w", secretName, err)
 	}
 
