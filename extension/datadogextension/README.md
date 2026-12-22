@@ -131,6 +131,10 @@ service:
 
 `remote_config.enabled` defaults to `false`. When enabled, `cache_directory` must be absolute, writable and unique to the Collector instance. Credential changes require a restart.
 
+The cache keeps the signed RC metadata, the config files and the organization UUID across restarts. Connected SDK clients, their products and subscriptions are held in memory and rebuilt as SDKs poll again. The cache is cleared when the API key, the site or the Collector build changes.
+
+In containers, mount a writable volume at `cache_directory`: the official Collector images have no writable directories. Give each instance its own directory, for example one `emptyDir` per pod. A second instance that uses the same directory fails to start with an error naming `remote_config.cache_directory`.
+
 Configure the listener through `sdk_http`; `sdk_endpoint` overrides its address. The default is `127.0.0.1:8234` with a 1 MiB request limit. Use reachable networking and workload access controls when serving remote SDKs.
 
 `refresh_interval` defaults to `0`, allowing backend recommendations; explicit overrides must be at least `5s`. `request_timeout` defaults to `5s` and limits SDK-facing requests.
