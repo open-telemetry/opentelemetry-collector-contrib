@@ -751,7 +751,9 @@ func TestCollectMetricsLabelSanitize(t *testing.T) {
 		close(ch)
 	}()
 
+	metricCount := 0
 	for m := range ch {
+		metricCount++
 		require.Contains(t, m.Desc().String(), "fqName: \"test_space_test_metric\"")
 		require.Contains(t, m.Desc().String(), "label_1")
 		require.Contains(t, m.Desc().String(), "label_2")
@@ -765,6 +767,7 @@ func TestCollectMetricsLabelSanitize(t *testing.T) {
 		}
 	}
 
+	require.Equal(t, 1, metricCount)
 	require.Empty(t, loggerCore.errorMessages, "labels were not sanitized properly")
 }
 
@@ -815,7 +818,9 @@ func TestWithoutScopeInfoFlag(t *testing.T) {
 		close(withScopeCh)
 	}()
 
+	withoutScopeCount := 0
 	for m := range withoutScopeCh {
+		withoutScopeCount++
 		pbMetric := io_prometheus_client.Metric{}
 		require.NoError(t, m.Write(&pbMetric))
 		actualLabels := []string{}
@@ -824,7 +829,11 @@ func TestWithoutScopeInfoFlag(t *testing.T) {
 		}
 		require.ElementsMatch(t, actualLabels, []string{"somelabel"})
 	}
+	require.Equal(t, 1, withoutScopeCount)
+
+	withScopeCount := 0
 	for m := range withScopeCh {
+		withScopeCount++
 		pbMetric := io_prometheus_client.Metric{}
 		require.NoError(t, m.Write(&pbMetric))
 		actualLabels := []string{}
@@ -833,6 +842,7 @@ func TestWithoutScopeInfoFlag(t *testing.T) {
 		}
 		require.ElementsMatch(t, actualLabels, []string{"somelabel", "otel_scope_name", "otel_scope_version", "otel_scope_schema_url" /* scope attributes*/, "otel_scope_lib", "otel_scope_repo"})
 	}
+	require.Equal(t, 1, withScopeCount)
 
 	require.Empty(t, loggerCore.errorMessages, "collector unexpectedly returned an error")
 }

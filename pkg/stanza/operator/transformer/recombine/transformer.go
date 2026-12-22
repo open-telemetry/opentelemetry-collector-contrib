@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -131,7 +132,12 @@ func (t *Transformer) ProcessBatch(ctx context.Context, entries []*entry.Entry) 
 			continue
 		}
 
-		matches := m.(bool)
+		matches, ok := m.(bool)
+		if !ok {
+			err = fmt.Errorf("recombine expression returned %T, expected bool", m)
+			errs = append(errs, t.HandleEntryErrorWithWrite(ctx, e, err, collectWrite))
+			continue
+		}
 		var s string
 		err = e.Read(t.sourceIdentifier, &s)
 		if err != nil {
@@ -196,8 +202,10 @@ func (t *Transformer) Process(ctx context.Context, e *entry.Entry) error {
 		return t.HandleEntryError(ctx, e, err)
 	}
 
-	// this is guaranteed to be a boolean because of expr.AsBool
-	matches := m.(bool)
+	matches, ok := m.(bool)
+	if !ok {
+		return t.HandleEntryError(ctx, e, fmt.Errorf("recombine expression returned %T, expected bool", m))
+	}
 	var s string
 	err = e.Read(t.sourceIdentifier, &s)
 	if err != nil {
@@ -313,7 +321,10 @@ func (t *Transformer) flushSource(ctx context.Context, source string, write help
 
 // addNewBatch creates a new batch for the given source and adds the entry to it.
 func (t *Transformer) addNewBatch(source string, e *entry.Entry) *sourceBatch {
-	batch := t.batchPool.Get().(*sourceBatch)
+	batch, _ := t.batchPool.Get().(*sourceBatch)
+	if batch == nil {
+		batch = &sourceBatch{recombined: &bytes.Buffer{}}
+	}
 	batch.baseEntry = e
 	batch.numEntries = 1
 	batch.recombined.Reset()

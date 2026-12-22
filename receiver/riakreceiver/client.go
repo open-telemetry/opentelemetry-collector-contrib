@@ -6,6 +6,7 @@ package riakreceiver // import "github.com/open-telemetry/opentelemetry-collecto
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -61,6 +62,9 @@ func (c *riakClient) GetStats(ctx context.Context) (*model.Stats, error) {
 	if err := c.get(ctx, statsPath, &stats); err != nil {
 		c.logger.Debug("Failed to retrieve stats", zap.Error(err))
 		return nil, err
+	}
+	if stats == nil {
+		return nil, errors.New("empty stats response")
 	}
 
 	return stats, nil

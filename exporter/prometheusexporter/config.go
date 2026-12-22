@@ -35,12 +35,12 @@ type Config struct {
 	// SendTimestamps will send the underlying scrape timestamp with the export
 	SendTimestamps bool `mapstructure:"send_timestamps"`
 
-	// MetricExpiration defines how long metrics are kept without updates
+	// MetricExpiration defines how long metrics are kept without updates. Must be greater than 0.
 	MetricExpiration time.Duration `mapstructure:"metric_expiration"`
 
 	// ResourceToTelemetrySettings defines configuration for converting resource attributes to metric labels.
 	//
-	// Deprecated: Use ResourceConstantLabels instead.
+	// Deprecated: [v0.160.0] Use ResourceConstantLabels instead. This option is disabled and rejected during validation.
 	ResourceToTelemetrySettings resourcetotelemetry.Config `mapstructure:"resource_to_telemetry_conversion"`
 
 	// ResourceConstantLabels controls which resource attributes are added as constant labels on Prometheus metrics.
@@ -60,6 +60,9 @@ var _ component.Config = (*Config)(nil)
 
 // Validate checks if the exporter configuration is valid
 func (cfg *Config) Validate() error {
+	if cfg.MetricExpiration <= 0 {
+		return errors.New("metric_expiration must be greater than 0")
+	}
 	//nolint:staticcheck // check deprecated fields
 	if cfg.ResourceConstantLabels.Enabled || cfg.ResourceConstantLabels.ExcludeServiceAttributes {
 		return errors.New("enabled and exclude_service_attributes are not supported under resource_constant_labels; use included and excluded instead")
@@ -69,15 +72,8 @@ func (cfg *Config) Validate() error {
 			return errors.New("sending_queue is disabled by the exporter.prometheus.DisableSendingQueue feature gate; the Prometheus exporter is pull-based and does not support queuing")
 		}
 	}
-	if metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate.IsEnabled() {
-		if !cfg.ResourceToTelemetrySettings.IsEmpty() {
-			return errors.New("resource_to_telemetry_conversion is disabled by the exporter.prometheus.DisableResourceToTelemetryConversion feature gate; use resource_constant_labels instead")
-		}
-	} else if !cfg.ResourceToTelemetrySettings.IsEmpty() && !cfg.ResourceConstantLabels.IsEmpty() {
-		return errors.New("cannot configure both resource_to_telemetry_conversion and resource_constant_labels; resource_to_telemetry_conversion is deprecated")
-	}
-	if err := cfg.ResourceToTelemetrySettings.Validate(); err != nil {
-		return err
+	if !cfg.ResourceToTelemetrySettings.IsEmpty() {
+		return errors.New("resource_to_telemetry_conversion is disabled by the exporter.prometheus.DisableResourceToTelemetryConversion feature gate; use resource_constant_labels instead")
 	}
 	if err := cfg.ResourceConstantLabels.Validate(); err != nil {
 		return err

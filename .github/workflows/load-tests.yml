@@ -152,7 +152,7 @@ jobs:
       - loadtest
       - update-benchmarks
     if: always() && github.event_name != 'pull_request'
-    uses: open-telemetry/shared-workflows/.github/workflows/workflow-failure-issue.yml@38321f3f264e820a68c4d8dc4bb207638626bc54 # v0.27.0
+    uses: open-telemetry/shared-workflows/.github/workflows/workflow-failure-issue.yml@14acabd41ff2ba88238274d864dfbfa77cc01db2 # v0.30.0
     with:
       success: >-
         ${{

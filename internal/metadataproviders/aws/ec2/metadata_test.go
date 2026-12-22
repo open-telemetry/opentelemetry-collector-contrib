@@ -13,10 +13,13 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/feature/ec2/imds"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 type ImdsGetMetadataAPI interface {
@@ -356,6 +359,40 @@ func TestTag(t *testing.T) {
 			}
 			if !tt.wantErr && val != tt.expect {
 				t.Errorf("expected value: %q, got: %q", tt.expect, val)
+			}
+		})
+	}
+}
+
+func TestGetMetadataSizeLimit(t *testing.T) {
+	cases := []struct {
+		name    string
+		size    int
+		wantErr bool
+	}{
+		{name: "at limit", size: maxMetadataSize},
+		{name: "over limit", size: maxMetadataSize + 1, wantErr: true},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			value := strings.Repeat("a", tt.size)
+			server := newTestIMDSServer(t, map[string]string{"big": value})
+			defer server.Close()
+			provider := &metadataClient{client: imds.New(imds.Options{Endpoint: server.URL})}
+
+			got, err := provider.Tag(t.Context(), "big")
+			if tt.wantErr {
+				if !errors.Is(err, boundedio.ErrTooLarge) {
+					t.Fatalf("expected ErrTooLarge, got: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != value {
+				t.Errorf("expected a %d byte value, got %d bytes", len(value), len(got))
 			}
 		})
 	}
