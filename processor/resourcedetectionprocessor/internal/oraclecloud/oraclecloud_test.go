@@ -166,9 +166,6 @@ func TestDetect_CloudResourceID(t *testing.T) {
 	wantWithoutHostID := fullWant()
 	delete(wantWithoutHostID, "host.id")
 
-	wantExistingResourceID := fullWant()
-	wantExistingResourceID["cloud.resource_id"] = "upstream-resource-id"
-
 	tests := []struct {
 		name              string
 		resourceIDEnabled bool
@@ -195,16 +192,6 @@ func TestDetect_CloudResourceID(t *testing.T) {
 			hostIDEnabled:     true,
 			attrs:             attrsWithoutHostID,
 			want:              wantWithoutHostID,
-		},
-		{
-			name:              "existing resource_id preserved",
-			resourceIDEnabled: true,
-			hostIDEnabled:     true,
-			attrs: append(
-				fullAttributes(),
-				attribute.String("cloud.resource_id", "upstream-resource-id"),
-			),
-			want: wantExistingResourceID,
 		},
 	}
 

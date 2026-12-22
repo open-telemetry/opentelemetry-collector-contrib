@@ -4,4 +4,5 @@ note: Use the upstream `go.opentelemetry.io/contrib/detectors/oraclecloud` SDK d
 issues: [48159]
 subtext: |
   Non-OKE compute instances now report `cloud.platform: oracle_cloud_compute`, `oracle_cloud.realm` reads `regionInfo.realmKey`, IMDS requests bypass HTTP proxies, and `fail_on_missing_metadata: true` returns an error outside OCI.
+  Attributes missing from the IMDS response, such as `k8s.cluster.name` outside OKE, are omitted instead of empty. Detection outside OCI can now take up to 2 seconds instead of 200ms.
 change_logs: [user]

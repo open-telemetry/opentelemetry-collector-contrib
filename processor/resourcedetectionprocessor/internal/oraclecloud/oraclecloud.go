@@ -52,10 +52,11 @@ func NewDetector(p processor.Settings, dcfg internal.DetectorConfig, failOnMissi
 
 // Detect detects Oracle Cloud metadata and returns a resource with the available attributes.
 func (d *Detector) Detect(ctx context.Context) (pcommon.Resource, string, error) {
-	// Detection runs unfiltered so that an empty result answers "is this process on Oracle
-	// Cloud?" and host.id remains available for cloud.resource_id fan-out before disabled
-	// attributes are removed. A partial result still came from a reachable metadata service,
-	// so the bridge keeps what it did return; fail_on_missing_metadata covers an unusable
+	// Detection runs unfiltered so that an empty result distinguishes an unavailable
+	// metadata service or non-OCI environment from having all attributes disabled, and
+	// host.id remains available for cloud.resource_id fan-out before disabled attributes
+	// are removed. A partial result still came from a reachable metadata service, so the
+	// bridge keeps what it did return; fail_on_missing_metadata covers an unusable
 	// metadata service, not individual fields absent from its response.
 	res, schemaURL, err := sdkbridge.Detect(ctx, d.detector)
 	if err != nil {
@@ -66,9 +67,10 @@ func (d *Detector) Detect(ctx context.Context) (pcommon.Resource, string, error)
 		return pcommon.NewResource(), "", nil
 	}
 
-	// The SDK detector reports an empty resource and no error when not running on Oracle Cloud.
+	// The SDK detector reports an empty resource and no error both when the metadata
+	// service is unreachable and when not running on Oracle Cloud.
 	if res.Attributes().Len() == 0 {
-		d.logger.Debug("Oracle Cloud detector: not running on Oracle Cloud")
+		d.logger.Debug("Oracle Cloud detector: metadata unavailable or not running on Oracle Cloud")
 		if d.failOnMissingMetadata {
 			return pcommon.NewResource(), "", errors.New("oraclecloud metadata unavailable")
 		}
@@ -78,12 +80,8 @@ func (d *Detector) Detect(ctx context.Context) (pcommon.Resource, string, error)
 	// Preserve the legacy cloud.resource_id fan-out from host.id before filtering may drop host.id.
 	if d.resourceAttributes.CloudResourceID.Enabled {
 		attrs := res.Attributes()
-		if _, exists := attrs.Get(string(conventions.CloudResourceIDKey)); !exists {
-			if hostID, ok := attrs.Get(string(conventions.HostIDKey)); ok {
-				if id := hostID.Str(); id != "" {
-					attrs.PutStr(string(conventions.CloudResourceIDKey), id)
-				}
-			}
+		if hostID, ok := attrs.Get(string(conventions.HostIDKey)); ok {
+			attrs.PutStr(string(conventions.CloudResourceIDKey), hostID.Str())
 		}
 	}
 
