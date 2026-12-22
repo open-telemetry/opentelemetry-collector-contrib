@@ -4,8 +4,8 @@ go 1.26.0
 
 require (
 	github.com/alecthomas/participle/v2 v2.1.4
-	github.com/antchfx/xmlquery v1.5.2
-	github.com/antchfx/xpath v1.3.9
+	github.com/antchfx/xmlquery v1.6.0
+	github.com/antchfx/xpath v1.4.1
 	github.com/elastic/go-grok v0.3.1
 	github.com/gobwas/glob v1.1.0
 	github.com/goccy/go-json v0.12.0
@@ -17,7 +17,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/twmb/murmur3 v1.2.2
 	github.com/ua-parser/uap-go v0.0.0-20251207011819-db9adb27a0b8
-	github.com/zeebo/xxh3 v1.2.0
+	github.com/zeebo/xxh3 v1.2.1
 	go.opentelemetry.io/collector/client v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/component v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261218190251-85ffb9cdea48
