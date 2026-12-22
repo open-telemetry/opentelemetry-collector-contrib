@@ -30,26 +30,29 @@ func (c *testKeyVaultClient) GetSecret(_ context.Context, _ string, _ string, _ 
 	}, nil
 }
 
+const mockVaultURI = "https://mock-vault.vault.azure.net"
+
 func newTestProvider(secretValue string) confmap.Provider {
 	return &provider{
-		client: &testKeyVaultClient{secretValue: secretValue},
-		logger: zap.NewNop(),
+		client:   &testKeyVaultClient{secretValue: secretValue},
+		vaultURI: mockVaultURI,
+		logger:   zap.NewNop(),
 	}
 }
 
 func newTestProviderWithError(err error) confmap.Provider {
 	return &provider{
-		client: &testKeyVaultClient{err: err},
-		logger: zap.NewNop(),
+		client:   &testKeyVaultClient{err: err},
+		vaultURI: mockVaultURI,
+		logger:   zap.NewNop(),
 	}
 }
 
 func TestFetchSecret(t *testing.T) {
-	secretName := "my-secret"
 	secretValue := "my-value"
 
 	p := newTestProvider(secretValue)
-	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+secretName, nil)
+	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/my-secret", nil)
 
 	require.NoError(t, err)
 	assert.NoError(t, p.Shutdown(t.Context()))
@@ -59,12 +62,48 @@ func TestFetchSecret(t *testing.T) {
 	assert.Equal(t, secretValue, value)
 }
 
+func TestFetchSecretInlineVaultURL(t *testing.T) {
+	secretValue := "my-value"
+
+	p := newTestProvider(secretValue)
+	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/my-secret", nil)
+
+	require.NoError(t, err)
+	assert.NoError(t, p.Shutdown(t.Context()))
+
+	value, err := result.AsRaw()
+	require.NoError(t, err)
+	assert.Equal(t, secretValue, value)
+}
+
+func TestFetchSecretInlineVaultURLWithJSONKey(t *testing.T) {
+	secretValue := "my-value"
+	secretJSON := fmt.Sprintf(`{"password": "%s"}`, secretValue)
+
+	p := newTestProvider(secretJSON)
+	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/my-secret#password", nil)
+
+	require.NoError(t, err)
+	assert.NoError(t, p.Shutdown(t.Context()))
+
+	value, err := result.AsRaw()
+	require.NoError(t, err)
+	assert.Equal(t, secretValue, value)
+}
+
+func TestInlineVaultURLMissingSecretName(t *testing.T) {
+	p := newTestProvider("value")
+	_, err := p.Retrieve(t.Context(), "azurekeyvault:https://myvault.vault.azure.net", nil)
+
+	assert.Error(t, err)
+}
+
 func TestFetchSecretIgnoresDefault(t *testing.T) {
 	secretName := "my-secret"
 	secretValue := "my-value"
 
 	p := newTestProvider(secretValue)
-	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+secretName+":-defaultValue", nil)
+	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/"+secretName+":-defaultValue", nil)
 
 	require.NoError(t, err)
 	assert.NoError(t, p.Shutdown(t.Context()))
@@ -80,7 +119,7 @@ func TestFetchSecretJSONKey(t *testing.T) {
 	secretJSON := fmt.Sprintf(`{"field1": "%s"}`, secretValue)
 
 	p := newTestProvider(secretJSON)
-	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+secretName+"#field1", nil)
+	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/"+secretName+"#field1", nil)
 
 	require.NoError(t, err)
 	assert.NoError(t, p.Shutdown(t.Context()))
@@ -116,7 +155,7 @@ func TestFetchSecretJSONKeyMissingWithDefault(t *testing.T) {
 	defaultValue := "fallback"
 
 	p := newTestProvider(secretJSON)
-	result, err := p.Retrieve(t.Context(), "azurekeyvault:my-secret#field1:-"+defaultValue, nil)
+	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/my-secret#field1:-"+defaultValue, nil)
 
 	require.NoError(t, err)
 	assert.NoError(t, p.Shutdown(t.Context()))
@@ -130,7 +169,7 @@ func TestDefaultValueEmptySelector(t *testing.T) {
 	defaultValue := "fallback"
 
 	p := newTestProvider("anything")
-	result, err := p.Retrieve(t.Context(), "azurekeyvault::-"+defaultValue, nil)
+	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/:-"+defaultValue, nil)
 
 	require.NoError(t, err)
 	assert.NoError(t, p.Shutdown(t.Context()))
@@ -149,7 +188,7 @@ func TestUnsupportedScheme(t *testing.T) {
 
 func TestClientError(t *testing.T) {
 	p := newTestProviderWithError(fmt.Errorf("vault unreachable"))
-	_, err := p.Retrieve(t.Context(), "azurekeyvault:my-secret", nil)
+	_, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/my-secret", nil)
 
 	assert.Error(t, err)
 }

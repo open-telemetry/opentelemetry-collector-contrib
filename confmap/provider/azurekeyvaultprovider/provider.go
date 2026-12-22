@@ -67,11 +67,34 @@ func (p *provider) Retrieve(ctx context.Context, uri string, _ confmap.WatcherFu
 		return nil, fmt.Errorf("%q uri is not supported by %q provider", uri, schemeName)
 	}
 
-	if p.client == nil {
-		vaultURI := os.Getenv(vaultURIEnvVar)
-		if vaultURI == "" {
-			return nil, fmt.Errorf("%q environment variable is not set", vaultURIEnvVar)
+	spec := strings.TrimPrefix(uri, schemeName+":")
+	// split by :- to get the default value
+	selector, defaultValue, hasDefaultValue := strings.Cut(spec, ":-")
+	// split by # to get the json key
+	selector, secretJSONKey, jsonKeyFound := strings.Cut(selector, "#")
+
+	// Resolve vault URI — inline URL takes priority over env var.
+	// Inline syntax: azurekeyvault:https://myvault.vault.azure.net/secret-name
+	var vaultURI, secretName string
+	if strings.HasPrefix(selector, "https://") {
+		// Extract vault base URL (up to the 3rd slash) and secret name after it.
+		// e.g. https://myvault.vault.azure.net/my-secret
+		withoutScheme := strings.TrimPrefix(selector, "https://")
+		slashIdx := strings.Index(withoutScheme, "/")
+		if slashIdx == -1 {
+			return nil, fmt.Errorf("inline vault URI %q must include a secret name after the host", selector)
 		}
+		vaultURI = "https://" + withoutScheme[:slashIdx]
+		secretName = withoutScheme[slashIdx+1:]
+	} else {
+		vaultURI = os.Getenv(vaultURIEnvVar)
+		if vaultURI == "" {
+			return nil, fmt.Errorf("vault URI must be set via %q env var or inline in the URI (azurekeyvault:https://myvault.vault.azure.net/secret-name)", vaultURIEnvVar)
+		}
+		secretName = selector
+	}
+
+	if p.client == nil || p.vaultURI != vaultURI {
 		cred, err := azidentity.NewDefaultAzureCredential(nil)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create Azure credential: %w", err)
@@ -83,12 +106,6 @@ func (p *provider) Retrieve(ctx context.Context, uri string, _ confmap.WatcherFu
 		p.client = client
 		p.vaultURI = vaultURI
 	}
-
-	spec := strings.TrimPrefix(uri, schemeName+":")
-	// split by :- to get the default value
-	selector, defaultValue, hasDefaultValue := strings.Cut(spec, ":-")
-	// split by # to get the json key
-	secretName, secretJSONKey, jsonKeyFound := strings.Cut(selector, "#")
 
 	if secretName == "" && hasDefaultValue {
 		p.logger.Warn("azure key vault selector empty, falling back to default value")

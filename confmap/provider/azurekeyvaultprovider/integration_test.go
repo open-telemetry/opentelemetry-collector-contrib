@@ -48,16 +48,20 @@ func setupSecrets(t *testing.T) {
 
 func newIntegrationProvider(t *testing.T) confmap.Provider {
 	t.Helper()
-	t.Setenv(vaultURIEnvVar, testVaultURI)
 	logger, _ := zap.NewDevelopment()
 	return NewFactory().Create(confmap.ProviderSettings{Logger: logger})
+}
+
+// inlineURI builds a URI with the vault URL embedded inline — no env var needed.
+func inlineURI(secret string) string {
+	return fmt.Sprintf("azurekeyvault:%s/%s", testVaultURI, secret)
 }
 
 func TestIntegration_PlainSecret(t *testing.T) {
 	setupSecrets(t)
 	p := newIntegrationProvider(t)
 
-	result, err := p.Retrieve(context.Background(), fmt.Sprintf("azurekeyvault:%s", testPlainSecret), nil)
+	result, err := p.Retrieve(context.Background(), inlineURI(testPlainSecret), nil)
 	require.NoError(t, err)
 
 	value, err := result.AsRaw()
@@ -70,7 +74,7 @@ func TestIntegration_JSONKeyExtraction_Username(t *testing.T) {
 	setupSecrets(t)
 	p := newIntegrationProvider(t)
 
-	result, err := p.Retrieve(context.Background(), fmt.Sprintf("azurekeyvault:%s#username", testJSONSecret), nil)
+	result, err := p.Retrieve(context.Background(), inlineURI(testJSONSecret)+"#username", nil)
 	require.NoError(t, err)
 
 	value, err := result.AsRaw()
@@ -83,7 +87,7 @@ func TestIntegration_JSONKeyExtraction_Password(t *testing.T) {
 	setupSecrets(t)
 	p := newIntegrationProvider(t)
 
-	result, err := p.Retrieve(context.Background(), fmt.Sprintf("azurekeyvault:%s#password", testJSONSecret), nil)
+	result, err := p.Retrieve(context.Background(), inlineURI(testJSONSecret)+"#password", nil)
 	require.NoError(t, err)
 
 	value, err := result.AsRaw()
@@ -95,7 +99,7 @@ func TestIntegration_JSONKeyExtraction_Password(t *testing.T) {
 func TestIntegration_DefaultValue_SecretNotFound(t *testing.T) {
 	p := newIntegrationProvider(t)
 
-	result, err := p.Retrieve(context.Background(), "azurekeyvault:nonexistent-secret:-fallback-value", nil)
+	result, err := p.Retrieve(context.Background(), inlineURI("nonexistent-secret")+":-fallback-value", nil)
 	require.NoError(t, err)
 
 	value, err := result.AsRaw()
