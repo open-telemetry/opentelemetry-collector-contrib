@@ -173,7 +173,7 @@ func consumeBody(body io.ReadCloser) ([]byte, string, error) {
 	}
 
 	// Consume body
-	buf, err := io.ReadAll(body)
+	buf, err := io.ReadAll(body) //nolint:forbidigo // bounded by confighttp max_request_body_size
 	if err != nil {
 		return nil, "", err
 	}
