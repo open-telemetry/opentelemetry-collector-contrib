@@ -9,8 +9,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 
 	"github.com/DataDog/datadog-agent/pkg/config/model"
@@ -48,9 +51,13 @@ func New(set extension.Settings, c *Config, cfg model.Reader, hostname string) (
 		if err := os.MkdirAll(cache, 0o700); err != nil {
 			return nil, err
 		}
+		if err := clearStaleCache(cache, cacheVersion(set.BuildInfo.Version)); err != nil {
+			return nil, fmt.Errorf("remote_config.cache_directory %q: %w", c.CacheDirectory, err)
+		}
 		options := []rcservice.Option{
 			rcservice.WithAPIKey(string(c.API.Key)),
 			rcservice.WithDatabasePath(cache),
+			rcservice.WithDatabaseFileName(cacheFileName),
 			rcservice.WithConfigRootOverride(c.API.Site, ""),
 			rcservice.WithDirectorRootOverride(c.API.Site, ""),
 		}
@@ -58,13 +65,60 @@ func New(set extension.Settings, c *Config, cfg model.Reader, hostname string) (
 			options = append(options, rcservice.WithRefreshInterval(c.RefreshInterval, "datadog.remote_config.refresh_interval"))
 		}
 		endpoint := "https://config." + c.API.Site
-		return rcservice.NewService(
+		service, err := rcservice.NewService(
 			staticConfig{cfg}, "OpenTelemetry Collector Remote Config", endpoint,
 			hostname, func() []string { return nil }, reporter, c.AgentVersion,
 			options...,
 		)
+		// The engine reports a held cache lock with an untyped error that names
+		// the Agent's run_path setting.
+		if err != nil && strings.Contains(err.Error(), "rc db is locked") {
+			return nil, fmt.Errorf("remote_config.cache_directory %q is in use by another Collector instance; give each instance its own directory: %w", c.CacheDirectory, err)
+		}
+		return service, err
 	}
 	return e, nil
+}
+
+const (
+	cacheFileName        = "remote-config.db"
+	cacheVersionFileName = "collector-version"
+	rcEngineModule       = "github.com/DataDog/datadog-agent/pkg/config/remote"
+)
+
+// cacheVersion identifies the build that writes the cache. The engine clears
+// its database only when the Agent version it reports changes, and the
+// Collector always reports agentCompatibilityVersion.
+func cacheVersion(collectorVersion string) string {
+	engine := "unknown"
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, dep := range info.Deps {
+			if dep.Path == rcEngineModule {
+				engine = dep.Version
+				if dep.Replace != nil {
+					engine = dep.Replace.Path + "@" + dep.Replace.Version
+				}
+			}
+		}
+	}
+	return "collector=" + collectorVersion + " engine=" + engine
+}
+
+// clearStaleCache removes a database written by a different build, so an
+// upgraded Collector starts from an empty cache as an upgraded Agent does.
+func clearStaleCache(dir, version string) error {
+	marker := filepath.Join(dir, cacheVersionFileName)
+	previous, err := os.ReadFile(marker)
+	switch {
+	case err == nil && string(previous) == version:
+		return nil
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	if err := os.Remove(filepath.Join(dir, cacheFileName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.WriteFile(marker, []byte(version), 0o600)
 }
 
 // Extension credentials are reloaded through Collector component restart, not

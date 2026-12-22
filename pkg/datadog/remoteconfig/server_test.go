@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -194,6 +196,38 @@ func TestPublishedEngineCacheLifecycle(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, service.Stop(), "the published engine must release the cache for reuse")
 	}
+}
+
+func TestCacheClearedWhenBuildChanges(t *testing.T) {
+	dir := t.TempDir()
+	database := filepath.Join(dir, cacheFileName)
+	require.NoError(t, clearStaleCache(dir, "collector=1 engine=a"))
+	require.NoError(t, os.WriteFile(database, []byte("cache"), 0o600))
+	require.NoError(t, clearStaleCache(dir, "collector=1 engine=a"))
+	require.FileExists(t, database, "the same build keeps its cache")
+	require.NoError(t, clearStaleCache(dir, "collector=2 engine=a"))
+	require.NoFileExists(t, database, "a Collector upgrade starts from an empty cache")
+	require.NoError(t, os.WriteFile(database, []byte("cache"), 0o600))
+	require.NoError(t, clearStaleCache(dir, "collector=2 engine=b"))
+	require.NoFileExists(t, database, "an RC engine upgrade starts from an empty cache")
+	require.Contains(t, cacheVersion("0.150.0"), "collector=0.150.0 engine=")
+}
+
+func TestSharedCacheDirectoryNamesSetting(t *testing.T) {
+	set := extension.Settings{ID: component.NewID(Type), TelemetrySettings: componenttest.NewNopTelemetrySettings()}
+	config := DefaultConfig()
+	config.API.Key = "collector-secret"
+	config.CacheDirectory = t.TempDir()
+	first, err := New(set, config, configmock.New(t), "collector-one")
+	require.NoError(t, err)
+	service, err := first.newService(t.Context(), componenttest.NewNopHost())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.Stop()) })
+	second, err := New(set, config, configmock.New(t), "collector-two")
+	require.NoError(t, err)
+	_, err = second.newService(t.Context(), componenttest.NewNopHost())
+	require.ErrorContains(t, err, "remote_config.cache_directory")
+	require.ErrorContains(t, err, "in use by another Collector instance")
 }
 
 func TestRefreshIntervalValidation(t *testing.T) {
