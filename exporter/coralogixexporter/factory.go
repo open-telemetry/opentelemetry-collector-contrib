@@ -12,7 +12,6 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configgrpc"
-	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/exporter"
@@ -37,7 +36,7 @@ func NewFactory() exporter.Factory {
 
 func createDefaultConfig() component.Config {
 	cfg := &Config{
-		QueueSettings:   configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings:   metadata.NewDefaultSendingQueueConfig(),
 		BackOffConfig:   configretry.NewDefaultBackOffConfig(),
 		TimeoutSettings: exporterhelper.NewDefaultTimeoutConfig(),
 		DomainSettings:  TransportConfig{},

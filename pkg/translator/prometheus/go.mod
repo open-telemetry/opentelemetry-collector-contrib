@@ -4,8 +4,8 @@ go 1.26.0
 
 require (
 	github.com/stretchr/testify v1.12.1
-	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261210221126-e13c5f55ef80
-	go.opentelemetry.io/collector/pdata v1.73.1-0.20261210221126-e13c5f55ef80
+	go.opentelemetry.io/collector/featuregate v1.73.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/pdata v1.73.1-0.20261218190251-85ffb9cdea48
 	go.uber.org/goleak v1.3.0
 )
 

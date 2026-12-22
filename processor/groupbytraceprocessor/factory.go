@@ -69,7 +69,10 @@ func createTracesProcessor(
 		return nil, errDiscardOrphansNotSupported
 	}
 
-	processor := newGroupByTraceProcessor(params, nextConsumer, *oCfg)
+	processor, err := newGroupByTraceProcessor(params, nextConsumer, *oCfg)
+	if err != nil {
+		return nil, err
+	}
 	// the only supported storage for now
 	st = newMemoryStorage(processor.telemetryBuilder)
 	processor.st = st

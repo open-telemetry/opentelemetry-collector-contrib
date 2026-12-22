@@ -8,7 +8,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	conventionsv125 "go.opentelemetry.io/otel/semconv/v1.25.0"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventionsv144 "go.opentelemetry.io/otel/semconv/v1.44.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/tracetranslator"
 	idutils "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/core/xidutils"
@@ -357,6 +358,8 @@ func getTagFromStatusCode(statusCode ptrace.StatusCode) (model.KeyValue, bool) {
 			VType: model.ValueType_STRING,
 			VStr:  statusOk,
 		}, true
+	case ptrace.StatusCodeUnset:
+		// Unset status does not produce a tag.
 	}
 	return model.KeyValue{}, false
 }
@@ -421,7 +424,7 @@ func getTagsFromInstrumentationLibrary(il pcommon.InstrumentationScope) ([]model
 }
 
 func refTypeFromLink(link ptrace.SpanLink) model.SpanRefType {
-	refTypeAttr, ok := link.Attributes().Get(string(conventions.OpenTracingRefTypeKey))
+	refTypeAttr, ok := link.Attributes().Get(string(conventionsv144.OpenTracingRefTypeKey))
 	if !ok {
 		return model.SpanRefType_FOLLOWS_FROM
 	}
@@ -429,7 +432,7 @@ func refTypeFromLink(link ptrace.SpanLink) model.SpanRefType {
 }
 
 func strToJRefType(attr string) model.SpanRefType {
-	if attr == conventions.OpenTracingRefTypeChildOf.Value.AsString() {
+	if attr == conventionsv144.OpenTracingRefTypeChildOf.Value.AsString() {
 		return model.ChildOf
 	}
 	// There are only 2 types of SpanRefType we assume that everything
