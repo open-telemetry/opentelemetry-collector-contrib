@@ -113,14 +113,14 @@ func TestTrapConfigMarshalRedaction(t *testing.T) {
 
 func trapTestOptions(version string) map[string]any {
 	options := map[string]any{
-		"listen_address":                "127.0.0.1:0",
-		"versions":                      []string{"v1", "v2c"},
-		"communities":                   []string{"private-trap-community", "second-trap-community"},
-		"include_community":             true,
-		"queue_size":                    32,
-		"queue_size_bytes":              int64(4 * 1024 * 1024),
-		"max_varbinds_per_notification": 128,
-		"attributes":                    map[string]any{"site": "lab"},
+		"listen_address":    "127.0.0.1:0",
+		"versions":          []string{"v1", "v2c"},
+		"communities":       []string{"private-trap-community", "second-trap-community"},
+		"include_community": true,
+		"queue_size":        32,
+		"queue_size_bytes":  int64(4 * 1024 * 1024),
+		"max_varbinds":      128,
+		"attributes":        map[string]any{"site": "lab"},
 	}
 	if version == "v3" {
 		options["versions"] = []string{"v3"}
@@ -182,14 +182,14 @@ func TestTrapConfigLimitSettings(t *testing.T) {
 		wantError    string
 	}{
 		{name: "defaults", options: map[string]any{}, wantBytes: 8 * 1024 * 1024, wantVarbinds: 512},
-		{name: "explicit limits", options: map[string]any{"queue_size_bytes": 4096, "max_varbinds_per_notification": 16}, wantBytes: 4096, wantVarbinds: 16},
-		{name: "minimum limits", options: map[string]any{"queue_size_bytes": 1, "max_varbinds_per_notification": 1}, wantBytes: 1, wantVarbinds: 1},
+		{name: "explicit limits", options: map[string]any{"queue_size_bytes": 4096, "max_varbinds": 16}, wantBytes: 4096, wantVarbinds: 16},
+		{name: "minimum limits", options: map[string]any{"queue_size_bytes": 1, "max_varbinds": 1}, wantBytes: 1, wantVarbinds: 1},
 		{name: "byte limit only", options: map[string]any{"queue_size_bytes": 4096}, wantBytes: 4096, wantVarbinds: 512},
-		{name: "varbind limit only", options: map[string]any{"max_varbinds_per_notification": 16}, wantBytes: 8 * 1024 * 1024, wantVarbinds: 16},
+		{name: "varbind limit only", options: map[string]any{"max_varbinds": 16}, wantBytes: 8 * 1024 * 1024, wantVarbinds: 16},
 		{name: "zero byte limit", options: map[string]any{"queue_size_bytes": 0}, wantBytes: 0, wantVarbinds: 512, wantError: "traps.queue_size_bytes must be positive"},
 		{name: "negative byte limit", options: map[string]any{"queue_size_bytes": -1}, wantBytes: -1, wantVarbinds: 512, wantError: "traps.queue_size_bytes must be positive"},
-		{name: "zero varbind limit", options: map[string]any{"max_varbinds_per_notification": 0}, wantBytes: 8 * 1024 * 1024, wantVarbinds: 0, wantError: "traps.max_varbinds_per_notification must be positive"},
-		{name: "negative varbind limit", options: map[string]any{"max_varbinds_per_notification": -1}, wantBytes: 8 * 1024 * 1024, wantVarbinds: -1, wantError: "traps.max_varbinds_per_notification must be positive"},
+		{name: "zero varbind limit", options: map[string]any{"max_varbinds": 0}, wantBytes: 8 * 1024 * 1024, wantVarbinds: 0, wantError: "traps.max_varbinds must be positive"},
+		{name: "negative varbind limit", options: map[string]any{"max_varbinds": -1}, wantBytes: 8 * 1024 * 1024, wantVarbinds: -1, wantError: "traps.max_varbinds must be positive"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := NewFactory().CreateDefaultConfig().(*Config)

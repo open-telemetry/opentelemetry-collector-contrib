@@ -222,7 +222,7 @@ $defs:
         type: boolean
       listen_address:
         type: string
-      max_varbinds_per_notification:
+      max_varbinds:
         description: MaxVarbindsPerNotification limits variable bindings, including
           protocol fields, before constructing a notification log.
         type: integer

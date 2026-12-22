@@ -27,7 +27,7 @@ type TrapsConfig struct {
 	QueueSizeBytes int64 `mapstructure:"queue_size_bytes"`
 	// MaxVarbindsPerNotification limits variable bindings, including protocol
 	// fields, before constructing a notification log.
-	MaxVarbindsPerNotification int               `mapstructure:"max_varbinds_per_notification"`
+	MaxVarbindsPerNotification int               `mapstructure:"max_varbinds"`
 	V3                         *TrapV3Config     `mapstructure:"v3,omitempty"`
 	Attributes                 map[string]string `mapstructure:"attributes"`
 }
@@ -106,7 +106,7 @@ func (cfg *TrapsConfig) validate() error {
 		errs = errors.Join(errs, errors.New("traps.queue_size_bytes must be positive"))
 	}
 	if cfg.MaxVarbindsPerNotification < 1 {
-		errs = errors.Join(errs, errors.New("traps.max_varbinds_per_notification must be positive"))
+		errs = errors.Join(errs, errors.New("traps.max_varbinds must be positive"))
 	}
 	if len(cfg.Versions) == 0 {
 		errs = errors.Join(errs, errors.New("traps.versions must contain at least one of v1, v2c, v3"))
