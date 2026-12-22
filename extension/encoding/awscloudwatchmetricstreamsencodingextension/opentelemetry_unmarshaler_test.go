@@ -64,6 +64,10 @@ func TestUnmarshalOpenTelemetryMetrics(t *testing.T) {
 			record:            binary.AppendUvarint(nil, 1<<62),
 			expectedErrRegexp: "unable to read OTLP metric message",
 		},
+		"length_prefix_over_limit": {
+			record:            append(binary.AppendUvarint(nil, maxMessageSize+1), make([]byte, maxMessageSize+1)...),
+			expectedErrRegexp: "exceeds the 16777216 byte limit",
+		},
 		"length_prefix_overflows_int64": {
 			record:            binary.AppendUvarint(nil, 1<<63),
 			expectedErrRegexp: "unable to read OTLP metric message",

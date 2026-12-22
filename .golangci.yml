@@ -481,10 +481,6 @@ linters:
         text: (NewScanner)
       - linters:
           - forbidigo
-        path: ^extension/encoding/awscloudwatchmetricstreamsencodingextension/
-        text: (ReadFrom)
-      - linters:
-          - forbidigo
         path: ^extension/encoding/awslogsencodingextension/
         text: (ReadAll|ReadString)
       - linters:
