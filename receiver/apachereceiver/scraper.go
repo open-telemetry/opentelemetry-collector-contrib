@@ -6,7 +6,6 @@ package apachereceiver // import "github.com/open-telemetry/opentelemetry-collec
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"go.opentelemetry.io/collector/scraper/scrapererror"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/apachereceiver/internal/metadata"
 )
 
@@ -282,6 +282,9 @@ func addPartialIfError(errs *scrapererror.ScrapeErrors, err error) {
 }
 
 // GetStats collects metric stats by making a get request at an endpoint.
+// maxResponseSize bounds the server-status reply, whose scoreboard has one character per worker.
+const maxResponseSize = 16 << 20
+
 func (r *apacheScraper) GetStats() (string, error) {
 	resp, err := r.httpClient.Get(r.cfg.ClientConfig.Endpoint)
 	if err != nil {
@@ -290,7 +293,7 @@ func (r *apacheScraper) GetStats() (string, error) {
 
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.ReadAll(resp.Body, maxResponseSize)
 	if err != nil {
 		return "", err
 	}

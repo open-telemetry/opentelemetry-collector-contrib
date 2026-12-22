@@ -545,10 +545,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/apachereceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/apachesparkreceiver/
         text: (ReadAll)
       - linters:
