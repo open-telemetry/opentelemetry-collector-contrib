@@ -1434,6 +1434,9 @@ func runMetadataLockBlock(t *testing.T, cfg *Config) (metadataLockBlock, func())
 		require.NoError(t, c.Connect())
 		conn, connErr := c.(*mySQLClient).client.Conn(bg)
 		require.NoError(t, connErr)
+		// Application sessions run with the server default, not the receiver's cap.
+		_, connErr = conn.ExecContext(bg, "SET SESSION lock_wait_timeout = DEFAULT")
+		require.NoError(t, connErr)
 		var sessionID int64
 		require.NoError(t, conn.QueryRowContext(bg, "SELECT CONNECTION_ID()").Scan(&sessionID))
 		closers = append(closers, func() { conn.Close(); c.Close() })
@@ -1568,7 +1571,9 @@ func TestIntegrationMetadataLockBlocking(t *testing.T) {
 			block, cleanup := runMetadataLockBlock(t, cfg)
 			defer cleanup()
 
+			scrapeStart := time.Now()
 			logs, err := scraper.scrapeQuerySampleFunc(ctx)
+			t.Logf("query-sample scrape with the block in place took %s", time.Since(scrapeStart))
 			require.NoError(t, err)
 			bySession := map[int64]pcommon.Map{}
 			for i := range logs.ResourceLogs().Len() {
@@ -1642,6 +1647,23 @@ func TestIntegrationMetadataLockBlocking(t *testing.T) {
 			assert.Equal(t, "idle_blocker", str(holder, "mysql.session.status"))
 			holderCount, _ := blockers(holder)
 			assert.Zero(t, holderCount, "the holder is not waiting on anything")
+
+			// --- a blocked EXPLAIN gives up at the cap instead of hanging ---
+			explainC, err := newMySQLClient(cfg)
+			require.NoError(t, err)
+			require.NoError(t, explainC.Connect())
+			defer explainC.Close()
+			core, explainLogs := observer.New(zap.DebugLevel)
+			const queued = "SELECT COUNT(*) FROM mdl_target"
+			explainStart := time.Now()
+			plan := explainC.(*mySQLClient).explainQuery(queued, queued, "otel", "probe", zap.New(core))
+			explainElapsed := time.Since(explainStart)
+			t.Logf("blocked EXPLAIN returned after %s", explainElapsed)
+			assert.Empty(t, plan)
+			assert.GreaterOrEqual(t, explainElapsed, 4*time.Second, "the EXPLAIN should wait out the 5 s cap")
+			assert.Less(t, explainElapsed, 10*time.Second, "the EXPLAIN must give up at the cap")
+			assert.Equal(t, 1, explainLogs.FilterMessageSnippet("timed out waiting for a metadata lock").Len(),
+				"the EXPLAIN must fail with ER_LOCK_WAIT_TIMEOUT")
 		})
 	}
 }
