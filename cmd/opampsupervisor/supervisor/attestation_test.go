@@ -6,6 +6,7 @@ package supervisor
 import (
 	"archive/zip"
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -29,6 +30,7 @@ import (
 	"github.com/open-telemetry/opamp-go/signing"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/config/configoptional"
+	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -37,11 +39,31 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor/supervisor/telemetry"
 )
 
+// newTestCA returns a root CA for payload signing, its key and its PEM.
+func newTestCA(t *testing.T) (*x509.Certificate, crypto.Signer, []byte) {
+	t.Helper()
+	ca, caKey, err := signing.GenerateCA(signing.AlgorithmECDSAP256SHA256, signing.CertOptions{})
+	require.NoError(t, err)
+	return ca, caKey, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw})
+}
+
 func newTestCAPEM(t *testing.T) []byte {
 	t.Helper()
-	ca, _, err := signing.GenerateCA(signing.AlgorithmECDSAP256SHA256, signing.CertOptions{})
+	_, _, caPEM := newTestCA(t)
+	return caPEM
+}
+
+// testServerHost is the OpAMP server host that newTestSigningChain issues the
+// signing leaf for.
+const testServerHost = "opamp.example.com"
+
+// newTestSigningChain returns the chain that a server signs with under ca: the
+// signing leaf for testServerHost, without the root.
+func newTestSigningChain(t *testing.T, ca *x509.Certificate, caKey crypto.Signer) [][]byte {
+	t.Helper()
+	leaf, _, err := signing.GenerateLeaf(signing.AlgorithmECDSAP256SHA256, ca, caKey, signing.CertOptions{DNSNames: []string{testServerHost}})
 	require.NoError(t, err)
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw})
+	return [][]byte{leaf.Raw}
 }
 
 // newServerAuthCAPEM returns a self-signed CA that also lists id-kp-serverAuth,
@@ -200,10 +222,11 @@ func TestTOFUTrustProvider_Enroll(t *testing.T) {
 	require.Equal(t, anchorFile, entries[0].ContextMap()["anchor_file"])
 }
 
-// TestTOFUTrustProvider_EnrollLogsAnchorStoredByAnotherWriter checks the log
+// TestTOFUTrustProvider_EnrollKeepsAnchorStoredByAnotherWriter checks Enroll
 // when another process stores an anchor after startup: opamp-go keeps that
-// anchor, so the log must name it and not the one the server offered.
-func TestTOFUTrustProvider_EnrollLogsAnchorStoredByAnotherWriter(t *testing.T) {
+// anchor, so the verifier must trust it and not the one the server offered,
+// and the log must name it.
+func TestTOFUTrustProvider_EnrollKeepsAnchorStoredByAnotherWriter(t *testing.T) {
 	anchorFile := filepath.Join(t.TempDir(), "anchor.pem")
 	provider, err := newPayloadTrustProvider(tofuConfig(t, anchorFile))
 	require.NoError(t, err)
@@ -211,11 +234,19 @@ func TestTOFUTrustProvider_EnrollLogsAnchorStoredByAnotherWriter(t *testing.T) {
 	core, logs := observer.New(zap.InfoLevel)
 	tofu.logger = zap.New(core)
 
-	storedPEM := newTestCAPEM(t)
+	storedCA, storedCAKey, storedPEM := newTestCA(t)
 	writeTestFile(t, anchorFile, storedPEM)
-	offeredPEM := newTestCAPEM(t)
-	_, err = tofu.Enroll(offeredPEM)
+	offeredCA, offeredCAKey, offeredPEM := newTestCA(t)
+	verifier, err := tofu.Enroll(offeredPEM)
 	require.NoError(t, err)
+
+	anchorFileContent, err := os.ReadFile(anchorFile)
+	require.NoError(t, err)
+	require.Equal(t, storedPEM, anchorFileContent, "the offered anchor replaced the stored one")
+	_, err = verifier.ValidateChain(t.Context(), newTestSigningChain(t, storedCA, storedCAKey), time.Now(), testServerHost)
+	require.NoError(t, err, "the verifier does not trust the stored anchor")
+	_, err = verifier.ValidateChain(t.Context(), newTestSigningChain(t, offeredCA, offeredCAKey), time.Now(), testServerHost)
+	require.ErrorIs(t, err, signing.ErrChainValidation, "the verifier trusts the anchor that the server offered")
 
 	require.Zero(t, logs.FilterMessageSnippet("Stored the OpAMP payload trust anchor").Len(), "the offered anchor was logged as stored")
 	entries := logs.FilterMessageSnippet("Kept the OpAMP payload trust anchor").All()
@@ -242,7 +273,7 @@ func TestNewSupervisor_MessageAttestation(t *testing.T) {
 		s, err := NewSupervisor(t.Context(), zap.New(core), cfg)
 		require.NoError(t, err)
 		require.NotNil(t, s.payloadTrustProvider)
-		require.Len(t, logs.FilterMessageSnippet("the first server to answer will be trusted").All(), 1)
+		require.Len(t, logs.FilterMessageSnippet("OpAMP message attestation uses TOFU and no trust anchor is stored yet").All(), 1)
 	})
 
 	t.Run("trust anchor file is logged", func(t *testing.T) {
@@ -257,6 +288,69 @@ func TestNewSupervisor_MessageAttestation(t *testing.T) {
 		require.Len(t, entries, 1)
 		require.Equal(t, caFile, entries[0].ContextMap()["trust_anchor_file"])
 	})
+}
+
+// TestNewSupervisor_TOFUWarningNamesUnauthenticatedConnection checks that the
+// startup warning for TOFU without a stored anchor says when the connection to
+// server::endpoint does not authenticate the server, so that anyone on the
+// network path can answer first.
+func TestNewSupervisor_TOFUWarningNamesUnauthenticatedConnection(t *testing.T) {
+	caFile := writeTestFile(t, filepath.Join(t.TempDir(), "ca.pem"), newTestCAPEM(t))
+	const skipVerifyReason = "server::tls::insecure_skip_verify is set, so the server certificate is not verified"
+	cases := []struct {
+		name     string
+		endpoint string
+		tls      configtls.ClientConfig
+		// expectedReason is empty when the connection authenticates the server.
+		expectedReason string
+	}{
+		{name: "ws", endpoint: "ws://localhost:1234", expectedReason: "server::endpoint uses ws, which has no TLS"},
+		{name: "http", endpoint: "http://localhost:1234", expectedReason: "server::endpoint uses http, which has no TLS"},
+		{name: "wss", endpoint: "wss://localhost:1234"},
+		{name: "https", endpoint: "https://localhost:1234"},
+		{name: "wss with insecure_skip_verify", endpoint: "wss://localhost:1234", tls: configtls.ClientConfig{InsecureSkipVerify: true}, expectedReason: skipVerifyReason},
+		{name: "https with insecure_skip_verify", endpoint: "https://localhost:1234", tls: configtls.ClientConfig{InsecureSkipVerify: true}, expectedReason: skipVerifyReason},
+		// configtls ignores the other TLS settings when insecure is set without
+		// a CA, and opamp-go then verifies the server with the system roots.
+		{name: "wss with insecure and insecure_skip_verify", endpoint: "wss://localhost:1234", tls: configtls.ClientConfig{Insecure: true, InsecureSkipVerify: true}},
+		{
+			name:           "wss with insecure, insecure_skip_verify and a CA",
+			endpoint:       "wss://localhost:1234",
+			tls:            configtls.ClientConfig{Config: configtls.Config{CAFile: caFile}, Insecure: true, InsecureSkipVerify: true},
+			expectedReason: skipVerifyReason,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if strings.HasPrefix(tc.endpoint, "wss://") || strings.HasPrefix(tc.endpoint, "https://") {
+				// startOpAMPClient loads this TLS config for wss and https.
+				tlsConfig, err := tc.tls.LoadTLSConfig(t.Context())
+				require.NoError(t, err)
+				serverVerified := tlsConfig == nil || !tlsConfig.InsecureSkipVerify
+				require.Equal(t, serverVerified, tc.expectedReason == "", "the case disagrees with the TLS config that the OpAMP client loads")
+			}
+
+			cfg := newTestSupervisorConfig(t)
+			cfg.Server.Endpoint = tc.endpoint
+			cfg.Server.TLS = tc.tls
+			cfg.Server.MessageAttestation = configoptional.Some(config.MessageAttestation{TOFU: configoptional.Some(config.TOFU{})})
+			core, logs := observer.New(zap.InfoLevel)
+			_, err := NewSupervisor(t.Context(), zap.New(core), cfg)
+			require.NoError(t, err)
+
+			entries := logs.FilterMessageSnippet("OpAMP message attestation uses TOFU and no trust anchor is stored yet").All()
+			require.Len(t, entries, 1)
+			require.Equal(t, zap.WarnLevel, entries[0].Level)
+			reason, hasReason := entries[0].ContextMap()["reason"]
+			if tc.expectedReason == "" {
+				require.False(t, hasReason, "the warning names a reason for a connection that authenticates the server")
+				require.NotContains(t, entries[0].Message, "does not authenticate the server")
+				return
+			}
+			require.Equal(t, tc.expectedReason, reason)
+			require.Contains(t, entries[0].Message, "does not authenticate the server")
+		})
+	}
 }
 
 // newOpAMPClientTestSupervisor returns a Supervisor that startOpAMPClient can

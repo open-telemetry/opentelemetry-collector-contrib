@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -203,6 +204,12 @@ func (s *Supervisor) logMessageAttestation() {
 	case *tofuTrustProvider:
 		provider.logger = logger
 		if !provider.hasStoredAnchor() {
+			if reason := s.unauthenticatedServerReason(); reason != "" {
+				logger.Warn("OpAMP message attestation uses TOFU and no trust anchor is stored yet, over a connection that does not authenticate the server: anyone on the network path can answer first and be trusted",
+					zap.String("anchor_file", provider.anchorFile),
+					zap.String("reason", reason))
+				return
+			}
 			logger.Warn("OpAMP message attestation uses TOFU and no trust anchor is stored yet: the first server to answer will be trusted",
 				zap.String("anchor_file", provider.anchorFile))
 			return
@@ -212,6 +219,27 @@ func (s *Supervisor) logMessageAttestation() {
 		logger.Info("OpAMP message attestation enabled", zap.String("mode", "trust_anchor_file"),
 			zap.String("trust_anchor_file", s.config.Server.MessageAttestation.Get().TrustAnchorFile))
 	}
+}
+
+// unauthenticatedServerReason returns why the OpAMP client connection to
+// server::endpoint does not authenticate the server, or "" when it does.
+func (s *Supervisor) unauthenticatedServerReason() string {
+	endpoint, err := url.Parse(s.config.Server.Endpoint)
+	if err != nil {
+		return ""
+	}
+	if endpoint.Scheme == "ws" || endpoint.Scheme == "http" {
+		return "server::endpoint uses " + endpoint.Scheme + ", which has no TLS"
+	}
+	// startOpAMPClient loads server::tls for wss and https. LoadTLSConfig
+	// returns no config when insecure is set without a CA, and opamp-go then
+	// verifies the server with the system roots.
+	tlsSettings := s.config.Server.TLS
+	hasCA := tlsSettings.CAFile != "" || len(tlsSettings.CAPem) != 0
+	if tlsSettings.InsecureSkipVerify && (!tlsSettings.Insecure || hasCA) {
+		return "server::tls::insecure_skip_verify is set, so the server certificate is not verified"
+	}
+	return ""
 }
 
 // serverStateFileNames are the files under storage::directory that hold what
