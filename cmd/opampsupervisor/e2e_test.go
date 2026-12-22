@@ -4444,6 +4444,10 @@ type attestedServer struct {
 	offer atomic.Pointer[protobufs.AgentRemoteConfig]
 	// connectionSettings, when set, is sent in the next reply only.
 	connectionSettings atomic.Pointer[protobufs.ConnectionSettingsOffers]
+	// unsignedHeartbeatsOnly makes OnMessage return no reply. Over HTTP, a
+	// server with a signer then answers an Agent that requires attestation with
+	// an unsigned heartbeat that carries only instance_uid.
+	unsignedHeartbeatsOnly atomic.Bool
 
 	messages                atomic.Int32
 	messagesWithoutRequires atomic.Int32
@@ -4477,6 +4481,9 @@ func newUnstartedAttestedServer(t *testing.T, signer signing.Signer, fastHeartbe
 	if signer != nil {
 		opts = append(opts, withPayloadSigner(signer))
 	}
+	// Registered before the server, so it runs after the server's shutdown.
+	serverShutDown := make(chan struct{})
+	t.Cleanup(func() { close(serverShutDown) })
 	as.testingOpAMPServer = newUnstartedOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
 		OnMessage: func(_ context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
 			as.messages.Add(1)
@@ -4494,6 +4501,9 @@ func newUnstartedAttestedServer(t *testing.T, signer signing.Signer, fastHeartbe
 				if status.Status == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED {
 					as.appliedHash.Store(string(status.LastRemoteConfigHash))
 				}
+			}
+			if as.unsignedHeartbeatsOnly.Load() {
+				return nil
 			}
 
 			reply := &protobufs.ServerToAgent{}
@@ -4513,12 +4523,18 @@ func newUnstartedAttestedServer(t *testing.T, signer signing.Signer, fastHeartbe
 	}, opts...)
 	// The test server reports every connect and disconnect on an unbuffered
 	// channel and blocks until it is read. Over HTTP each request is a
-	// connection, so keep reading until the test ends.
+	// connection, so keep reading until the test ends. Then send the disconnect
+	// report that the server's shutdown waits for: the Supervisor is shut down
+	// by then, so without it the shutdown waits out its 5-second timeout.
 	go func() {
 		for {
 			select {
 			case <-as.supervisorConnected:
 			case <-t.Context().Done():
+				select {
+				case as.supervisorConnected <- false:
+				case <-serverShutDown:
+				}
 				return
 			}
 		}
@@ -4635,12 +4651,14 @@ func TestSupervisorMessageAttestationTOFU(t *testing.T) {
 			configData := map[string]string{"url": server.addr, "storage_dir": escapePathStringForWin(storageDir), "tofu": "true"}
 
 			s, logs := startAttestedSupervisor(t, transport.template, configData)
+			shutDownSupervisorBeforeRestart := sync.OnceFunc(s.Shutdown)
+			defer shutDownSupervisorBeforeRestart()
 			require.Eventually(t, func() bool { return server.appliedHash.Load().(string) == string(firstHash) },
 				30*time.Second, 250*time.Millisecond, "config was not applied on the first connection")
 			require.Positive(t, server.messagesAcceptingTOFU.Load(), "the first connection did not offer TOFU enrollment")
 			require.FileExists(t, filepath.Join(storageDir, "payload_trust_anchor.pem"))
 			require.Equal(t, 1, logs.FilterMessageSnippet("Stored the OpAMP payload trust anchor").Len())
-			s.Shutdown()
+			shutDownSupervisorBeforeRestart()
 
 			acceptingTOFUBeforeRestart := server.messagesAcceptingTOFU.Load()
 			secondCfg, secondHash, _ := createHealthCheckCollectorConf(t, false)
@@ -4865,4 +4883,66 @@ func TestSupervisorMessageAttestationDiscardsConfigSavedWithoutAttestation(t *te
 			require.Zero(t, verificationFailures(logs))
 		})
 	}
+}
+
+// TestSupervisorMessageAttestationTOFURejectsAnotherRoot checks that a
+// Supervisor with a stored TOFU anchor neither applies a config signed under
+// another root CA nor replaces the stored anchor with that server's root.
+func TestSupervisorMessageAttestationTOFURejectsAnotherRoot(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			storageDir := t.TempDir()
+			anchorFile := filepath.Join(storageDir, "payload_trust_anchor.pem")
+			storedAnchorPEM, err := os.ReadFile(newAttestationPKI(t).caFile)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(anchorFile, storedAnchorPEM, 0o600))
+
+			// Only this config has a health check on this port, so the port
+			// answers only while the Collector runs it.
+			healthCheckPort, err := findRandomPort()
+			require.NoError(t, err)
+			cfg, hash := createHealthCheckCollectorConfWithPort(t, strconv.Itoa(healthCheckPort))
+			server := newAttestedServer(t, newAttestationPKI(t).newSigner(t), true)
+			server.setOffer(cfg.Bytes(), hash)
+
+			s, logs := startAttestedSupervisor(t, transport.template, map[string]string{
+				"url":         server.addr,
+				"storage_dir": escapePathStringForWin(storageDir),
+				"tofu":        "true",
+			})
+			defer s.Shutdown()
+
+			require.Eventually(t, func() bool { return verificationFailures(logs) > 0 },
+				30*time.Second, 250*time.Millisecond, "no verification failure was logged")
+			require.Never(t, func() bool {
+				return server.appliedHash.Load().(string) == string(hash) || healthCheckOK(healthCheckPort)
+			}, 5*time.Second, 250*time.Millisecond, "config signed under another root CA was applied")
+			require.Zero(t, server.messagesAcceptingTOFU.Load(), "a Supervisor with a stored anchor offered TOFU enrollment")
+			anchorFileContent, err := os.ReadFile(anchorFile)
+			require.NoError(t, err)
+			require.Equal(t, storedAnchorPEM, anchorFileContent, "the stored anchor was replaced")
+			require.Zero(t, logs.FilterMessageSnippet("Stored the OpAMP payload trust anchor").Len())
+		})
+	}
+}
+
+// TestSupervisorMessageAttestationKeepsStartupFallbackForUnsignedHeartbeats
+// checks that a Supervisor started on the startup fallback config keeps it
+// when the server answers only with unsigned heartbeats, which opamp-go passes
+// on without verification. Only HTTP is checked: over WebSocket the server
+// sends nothing instead.
+func TestSupervisorMessageAttestationKeepsStartupFallbackForUnsignedHeartbeats(t *testing.T) {
+	server := newUnstartedAttestedServer(t, newAttestationPKI(t).newSigner(t), false)
+	server.unsignedHeartbeatsOnly.Store(true)
+	s, logs, fallbackPort, localPort := startSupervisorWithStartupFallback(t, "http", server, newAttestationPKI(t).caFile)
+	defer s.Shutdown()
+	require.Eventually(t, func() bool { return healthCheckOK(fallbackPort) },
+		10*time.Second, 250*time.Millisecond, "Collector did not start with the startup fallback config")
+
+	server.start()
+	require.Eventually(t, func() bool { return server.messages.Load() > 0 },
+		30*time.Second, 250*time.Millisecond, "Supervisor did not reach the server")
+	require.Never(t, func() bool { return !healthCheckOK(fallbackPort) || healthCheckOK(localPort) },
+		5*time.Second, 250*time.Millisecond, "the Supervisor left the startup fallback config after an unsigned heartbeat")
+	require.Zero(t, verificationFailures(logs), "an unsigned heartbeat failed verification, so it did not reach the Supervisor")
 }
