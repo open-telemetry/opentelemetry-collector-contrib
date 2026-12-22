@@ -47,6 +47,7 @@ func (c *summer[K]) update(ctx context.Context, attrs pcommon.Map, tCtx K) error
 		if sourceAttrVal, ok := attrs.Get(sourceAttribute); ok {
 			switch {
 			case sourceAttrVal.Str() != "":
+				//nolint:errcheck // Preserve zero for invalid numbers and signed infinity for overflow.
 				sumVal, _ = strconv.ParseFloat(sourceAttrVal.Str(), 64)
 			case sourceAttrVal.Double() != 0:
 				sumVal = sourceAttrVal.Double()

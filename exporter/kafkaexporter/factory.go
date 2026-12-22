@@ -7,7 +7,6 @@ import (
 	"context"
 
 	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/exporter"
@@ -53,7 +52,7 @@ func createDefaultConfig() component.Config {
 	return &Config{
 		TimeoutSettings:  exporterhelper.NewDefaultTimeoutConfig(),
 		BackOffConfig:    configretry.NewDefaultBackOffConfig(),
-		QueueBatchConfig: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueBatchConfig: metadata.NewDefaultSendingQueueConfig(),
 		ClientConfig:     configkafka.NewDefaultClientConfig(),
 		Producer:         configkafka.NewDefaultProducerConfig(),
 		Logs: SignalConfig{

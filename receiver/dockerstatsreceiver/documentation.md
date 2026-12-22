@@ -320,7 +320,7 @@ CPU shares set for the container.
 
 | Unit | Metric Type | Value Type | Stability |
 | ---- | ----------- | ---------- | --------- |
-| 1 | Gauge | Int | Development |
+| {share} | Gauge | Int | Development |
 
 ### container.cpu.throttling_data.periods
 
