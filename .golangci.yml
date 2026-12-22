@@ -343,9 +343,6 @@ linters:
         path: ^receiver/elasticsearchreceiver/
       - linters:
           - errcheck
-        path: ^receiver/flinkmetricsreceiver/
-      - linters:
-          - errcheck
         path: ^receiver/fluentforwardreceiver/
       - linters:
           - errcheck

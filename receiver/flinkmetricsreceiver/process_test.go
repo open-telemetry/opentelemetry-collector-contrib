@@ -12,10 +12,35 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/flinkmetricsreceiver/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/flinkmetricsreceiver/internal/models"
 )
+
+func TestProcessJobsMetricsSkipsInvalidValue(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+	scraper := newflinkScraper(createDefaultConfig().(*Config), settings)
+
+	scraper.processJobsMetrics(pcommon.NewTimestampFromTime(time.Now()), []*models.JobMetrics{{
+		Metrics: models.MetricsResponse{
+			{ID: "numRestarts", Value: "invalid"},
+			{ID: "numRestarts", Value: "2"},
+		},
+	}})
+
+	recordErrors := logs.FilterMessage("Failed to record Flink metric").All()
+	require.Len(t, recordErrors, 1)
+	require.Equal(t, "numRestarts", recordErrors[0].ContextMap()["metric"])
+	result := scraper.mb.Emit()
+	require.Equal(t, 1, result.MetricCount())
+	points := result.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints()
+	require.Equal(t, 1, points.Len())
+	require.EqualValues(t, 2, points.At(0).IntValue())
+}
 
 func TestJobRestartingTime(t *testing.T) {
 	for _, tt := range []struct {
