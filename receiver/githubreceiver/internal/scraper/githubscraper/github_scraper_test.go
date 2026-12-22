@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -346,30 +347,28 @@ func firstDatapointTimestamp(t *testing.T, m pmetric.Metrics, name string) time.
 }
 
 func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
-	disableAllMetrics := func() metadata.MetricsBuilderConfig {
+	disableAllMetrics := func(t *testing.T) metadata.MetricsBuilderConfig {
+		t.Helper()
 		mbc := metadata.NewDefaultMetricsBuilderConfig()
-		mbc.Metrics.VcsChangeCount.Enabled = false
-		mbc.Metrics.VcsChangeDuration.Enabled = false
-		mbc.Metrics.VcsChangeTimeToApproval.Enabled = false
-		mbc.Metrics.VcsChangeTimeToMerge.Enabled = false
-		mbc.Metrics.VcsContributorCount.Enabled = false
-		mbc.Metrics.VcsRefCount.Enabled = false
-		mbc.Metrics.VcsRefLinesDelta.Enabled = false
-		mbc.Metrics.VcsRefRevisionsDelta.Enabled = false
-		mbc.Metrics.VcsRefTime.Enabled = false
-		mbc.Metrics.VcsRepositoryCount.Enabled = false
+		v := reflect.ValueOf(&mbc.Metrics).Elem()
+		for i := range v.NumField() {
+			enabled := v.Field(i).FieldByName("Enabled")
+			require.True(t, enabled.IsValid() && enabled.Kind() == reflect.Bool && enabled.CanSet(),
+				"metadata.MetricsConfig.%s must have a settable Enabled bool field", v.Type().Field(i).Name)
+			enabled.SetBool(false)
+		}
 		return mbc
 	}
 
 	testCases := []struct {
 		name        string
-		configure   func() metadata.MetricsBuilderConfig
+		configure   func(*testing.T) metadata.MetricsBuilderConfig
 		wantOps     map[string]int
 		wantMetrics []string
 	}{
 		{
 			name:      "default_config_skips_contributors",
-			configure: metadata.NewDefaultMetricsBuilderConfig,
+			configure: func(*testing.T) metadata.MetricsBuilderConfig { return metadata.NewDefaultMetricsBuilderConfig() },
 			wantOps: map[string]int{
 				"checkLogin":               1,
 				"getRepoDataBySearch":      1,
@@ -392,8 +391,8 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 		},
 		{
 			name: "only_vcs_change_count_enabled",
-			configure: func() metadata.MetricsBuilderConfig {
-				mbc := disableAllMetrics()
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
 				mbc.Metrics.VcsChangeCount.Enabled = true
 				return mbc
 			},
@@ -407,8 +406,8 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 		},
 		{
 			name: "only_vcs_change_duration_enabled",
-			configure: func() metadata.MetricsBuilderConfig {
-				mbc := disableAllMetrics()
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
 				mbc.Metrics.VcsChangeDuration.Enabled = true
 				return mbc
 			},
@@ -421,8 +420,8 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 		},
 		{
 			name: "only_vcs_change_time_to_approval_enabled",
-			configure: func() metadata.MetricsBuilderConfig {
-				mbc := disableAllMetrics()
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
 				mbc.Metrics.VcsChangeTimeToApproval.Enabled = true
 				return mbc
 			},
@@ -435,8 +434,8 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 		},
 		{
 			name: "only_vcs_change_time_to_merge_enabled",
-			configure: func() metadata.MetricsBuilderConfig {
-				mbc := disableAllMetrics()
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
 				mbc.Metrics.VcsChangeTimeToMerge.Enabled = true
 				return mbc
 			},
@@ -449,8 +448,8 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 		},
 		{
 			name: "only_vcs_contributor_count_enabled",
-			configure: func() metadata.MetricsBuilderConfig {
-				mbc := disableAllMetrics()
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
 				mbc.Metrics.VcsContributorCount.Enabled = true
 				return mbc
 			},
@@ -463,8 +462,8 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 		},
 		{
 			name: "only_vcs_ref_count_enabled",
-			configure: func() metadata.MetricsBuilderConfig {
-				mbc := disableAllMetrics()
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
 				mbc.Metrics.VcsRefCount.Enabled = true
 				return mbc
 			},
@@ -477,8 +476,8 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 		},
 		{
 			name: "only_vcs_ref_lines_delta_enabled",
-			configure: func() metadata.MetricsBuilderConfig {
-				mbc := disableAllMetrics()
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
 				mbc.Metrics.VcsRefLinesDelta.Enabled = true
 				return mbc
 			},
@@ -492,8 +491,8 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 		},
 		{
 			name: "only_vcs_ref_revisions_delta_enabled",
-			configure: func() metadata.MetricsBuilderConfig {
-				mbc := disableAllMetrics()
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
 				mbc.Metrics.VcsRefRevisionsDelta.Enabled = true
 				return mbc
 			},
@@ -506,8 +505,8 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 		},
 		{
 			name: "only_vcs_ref_time_enabled",
-			configure: func() metadata.MetricsBuilderConfig {
-				mbc := disableAllMetrics()
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
 				mbc.Metrics.VcsRefTime.Enabled = true
 				return mbc
 			},
@@ -521,8 +520,8 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 		},
 		{
 			name: "only_vcs_repository_count_enabled",
-			configure: func() metadata.MetricsBuilderConfig {
-				mbc := disableAllMetrics()
+			configure: func(t *testing.T) metadata.MetricsBuilderConfig {
+				mbc := disableAllMetrics(t)
 				mbc.Metrics.VcsRepositoryCount.Enabled = true
 				return mbc
 			},
@@ -539,6 +538,29 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 			wantMetrics: nil,
 		},
 	}
+
+	// Ensure every metric defined in metadata.MetricsConfig has a dedicated
+	// single-metric test case so newly added metrics cannot silently bypass
+	// the needs* gating methods in github_scraper.go.
+	t.Run("all_metadata_metrics_covered", func(t *testing.T) {
+		covered := make(map[string]struct{})
+		for _, tc := range testCases {
+			if len(tc.wantMetrics) == 1 {
+				covered[tc.wantMetrics[0]] = struct{}{}
+			}
+		}
+
+		metricsType := reflect.TypeFor[metadata.MetricsConfig]()
+		for i := range metricsType.NumField() {
+			field := metricsType.Field(i)
+			metricName := field.Tag.Get("mapstructure")
+			require.NotEmpty(t, metricName, "metadata.MetricsConfig.%s is missing a mapstructure tag", field.Name)
+			assert.Contains(t, covered, metricName,
+				"metric %q (metadata.MetricsConfig.%s) is missing a single-metric test case in TestScrapeSkipsAPICallsForDisabledMetrics; "+
+					"update the relevant needs* method(s) in github_scraper.go and add a single-metric case verifying its API calls and emitted output",
+				metricName, field.Name)
+		}
+	})
 
 	now := time.Now().UTC()
 
@@ -670,7 +692,7 @@ func TestScrapeSkipsAPICallsForDisabledMetrics(t *testing.T) {
 			defer server.Close()
 
 			cfg := &Config{
-				MetricsBuilderConfig: tc.configure(),
+				MetricsBuilderConfig: tc.configure(t),
 				MergedPRLookbackDays: 30,
 			}
 			ghs := newGitHubScraper(receivertest.NewNopSettings(metadata.Type), cfg)
