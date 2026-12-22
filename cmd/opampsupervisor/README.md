@@ -182,6 +182,73 @@ By default, the supervisor will use `/var/lib/otelcol/supervisor` on posix syste
 
 This directory will be created on supervisor startup if it does not exist.
 
+## Message attestation
+
+When `server::message_attestation` is set, the Supervisor verifies the X.509 signatures of OpAMP server messages against a trust anchor, as described in the [Message Attestation](https://github.com/open-telemetry/opamp-spec/blob/main/specification.md#message-attestation) section of the OpAMP specification. The OpAMP server must support Message Attestation and sign its messages with a certificate that meets the [certificate requirements](#certificate-requirements).
+
+### Configuration
+
+Set exactly one of `trust_anchor_file` and `tofu`. With a trust anchor file:
+
+```yaml
+server:
+  endpoint: wss://opamp.example.com/v1/opamp
+  message_attestation:
+    trust_anchor_file: /etc/otelcol/opamp-signing-ca.pem
+```
+
+With trust on first use (TOFU):
+
+```yaml
+server:
+  endpoint: wss://opamp.example.com/v1/opamp
+  message_attestation:
+    tofu: {}
+```
+
+| Option | Description |
+|--------|-------------|
+| `trust_anchor_file` | PEM file with the CA certificates that the server's signing certificates must chain to. The Supervisor reads it at startup and does not start if the file cannot be read, holds no certificate, or holds a certificate with the `serverAuth` extended key usage. |
+| `tofu` | Trust the root CA that the server offers on the first connection, store it, and verify all later messages with it. Write `tofu: {}` to use the default `anchor_file`. See [Trust on first use](#trust-on-first-use). |
+| `tofu::anchor_file` | Where the TOFU root CA is stored. Defaults to `payload_trust_anchor.pem` in the storage directory. Its directory must exist at startup. |
+
+At startup the Supervisor logs `OpAMP message attestation enabled` with the mode and the anchor file, or a warning when TOFU has no stored anchor yet. It does not process a server message that fails verification, such as an unsigned message other than a heartbeat response, a wrong signature, or a certificate chain that fails validation. It logs `Payload trust verification failed`, closes the WebSocket connection or discards the HTTP response, and tries again.
+
+### Certificate requirements
+
+When the connection starts, the server sends its signing certificate and the intermediate CAs. The Supervisor accepts the signing certificate only if it:
+
+- chains to the trust anchor;
+- lists the `codeSigning` extended key usage (`1.3.6.1.5.5.7.3.3`), so a TLS server certificate cannot be used;
+- permits `digitalSignature`, if it has a key usage extension;
+- has a `dNSName` or `iPAddress` subject alternative name that matches the host in `server::endpoint` (over HTTP, the host that sent the response after redirects);
+- is within its validity period, which is checked for every message;
+- has an ECDSA P-256, ECDSA P-384, RSA (at least 2048 bits) or Ed25519 key.
+
+The trust anchor must not carry the `serverAuth` extended key usage. Revocation is not checked: the specification relies on short-lived signing certificates instead.
+
+### Trust on first use
+
+TOFU gives no protection on the first connection: the Supervisor trusts the root CA of the first server that answers. Prefer `trust_anchor_file` when you can provision the CA. Use TOFU only over `wss://` or `https://` with server certificate verification, and only with an anchor file that survives restarts.
+
+While no anchor is stored, the Supervisor logs a warning at startup. When it stores the anchor, it logs `Stored the OpAMP payload trust anchor offered by the server (TOFU)` with `anchor_sha256`, the SHA-256 fingerprint of the CA certificate. Compare it with the output of `openssl x509 -in ca.pem -noout -fingerprint -sha256` for the CA you expect; the log shows the same value in lowercase hex without colons.
+
+The Supervisor never replaces a stored anchor with one from the server. To replace it, for example before the CA expires, stop the Supervisor, delete the anchor file and start the Supervisor again. An expired anchor makes every verification fail until you replace it.
+
+### Startup fallback and saved server state
+
+With message attestation, the Supervisor leaves the [startup fallback configuration](#startup-fallback-configuration) after the first verified server message that carries data, not when it connects. If the server sends only empty responses, the Collector stays on the fallback configuration.
+
+The Supervisor also records in `persistent_state.yaml` which message attestation setting verified the OpAMP server state in the storage directory: the last received and last working remote configs, the last received own telemetry settings and the last remote config status. At startup, it archives and deletes saved state that the current setting did not verify: state saved without message attestation, in the other mode, with different `trust_anchor_file` contents, or with a TOFU anchor that is no longer stored. The archive is a `deleted_server_state_<UTC time>.zip` file in the storage directory, and its `reason.txt` says why the state was deleted. The Supervisor then neither applies nor reports that state, so the OpAMP server can send a signed config again.
+
+If a Supervisor version that does not support `server::message_attestation` ran with the same storage directory, remove the `server_state_verified_with` line from `persistent_state.yaml` before you start the Supervisor with message attestation again. Such a version saves own telemetry settings without verifying them and without changing that line. Without the line, the Supervisor archives and deletes all saved server state at startup.
+
+### Limitations
+
+- Only server messages are verified. The Supervisor does not sign its own messages.
+- The specification defines no replay protection: a signed message can be replayed while its signing certificate is valid.
+- Message attestation protects integrity, not confidentiality. Keep using TLS.
+
 ## Healthcheck
 
 The Supervisor can be configured to expose a healthcheck endpoint that can be used to determine whether the Supervisor is running and healthy. This can be configured in the Supervisor configuration file:
