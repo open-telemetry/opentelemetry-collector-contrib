@@ -624,10 +624,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/flinkmetricsreceiver/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^receiver/fluentforwardreceiver/
         text: (NewReader|NewReaderSize)
       - linters:
