@@ -4,14 +4,18 @@
 package supervisor
 
 import (
+	"archive/zip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/open-telemetry/opamp-go/client/types"
 	"github.com/open-telemetry/opamp-go/signing"
@@ -34,11 +38,21 @@ func newPayloadTrustProvider(cfg config.Supervisor) (signing.PayloadTrustProvide
 	}
 
 	if attestation.TrustAnchorFile != "" {
-		verifier, err := signing.VerifierFromFile(attestation.TrustAnchorFile)
+		// Build the verifier from the bytes that are hashed, so the hash names
+		// the anchors in use.
+		anchorPEM, err := os.ReadFile(attestation.TrustAnchorFile)
+		if err != nil {
+			return nil, fmt.Errorf("server::message_attestation::trust_anchor_file %q: %w: %w", attestation.TrustAnchorFile, signing.ErrLoadCAFile, err)
+		}
+		verifier, err := signing.VerifierFromPEM(anchorPEM)
 		if err != nil {
 			return nil, fmt.Errorf("server::message_attestation::trust_anchor_file %q: %w", attestation.TrustAnchorFile, err)
 		}
-		return signing.FixedAnchor(verifier), nil
+		fileSHA256 := sha256.Sum256(anchorPEM)
+		return &trustAnchorFileProvider{
+			PayloadTrustProvider: signing.FixedAnchor(verifier),
+			fileSHA256:           hex.EncodeToString(fileSHA256[:]),
+		}, nil
 	}
 
 	anchorFile := attestation.TOFU.Get().AnchorFile
@@ -65,6 +79,14 @@ func newPayloadTrustProvider(cfg config.Supervisor) (signing.PayloadTrustProvide
 		return nil, fmt.Errorf("server::message_attestation::tofu::anchor_file %q: %w", anchorFile, err)
 	}
 	return provider, nil
+}
+
+// trustAnchorFileProvider wraps the opamp-go fixed anchor provider for
+// server::message_attestation::trust_anchor_file.
+type trustAnchorFileProvider struct {
+	signing.PayloadTrustProvider
+	// fileSHA256 is the hex SHA-256 of the whole file the verifier was built from.
+	fileSHA256 string
 }
 
 // tofuAnchor is the opamp-go TOFU provider: it reads the stored anchor and
@@ -190,6 +212,200 @@ func (s *Supervisor) logMessageAttestation() {
 		logger.Info("OpAMP message attestation enabled", zap.String("mode", "trust_anchor_file"),
 			zap.String("trust_anchor_file", s.config.Server.MessageAttestation.Get().TrustAnchorFile))
 	}
+}
+
+// serverStateFileNames are the files under storage::directory that hold what
+// the OpAMP server sent. The Supervisor applies them at startup without
+// waiting for the server.
+var serverStateFileNames = []string{lastRecvRemoteConfigFile, lastWorkingRemoteConfigFile, lastRecvOwnTelemetryConfigFile}
+
+// deletedServerStateArchivePath returns where archiveAndDeleteServerState
+// writes the archive of the server state it deletes at deletedAt.
+func deletedServerStateArchivePath(storageDir string, deletedAt time.Time) string {
+	return filepath.Join(storageDir, "deleted_server_state_"+deletedAt.UTC().Format("20060102T150405.000000000Z")+".zip")
+}
+
+// configuredVerifiedWith returns server::message_attestation as
+// persistentState.ServerStateVerifiedWith stores it, or "" when it is not set.
+func (s *Supervisor) configuredVerifiedWith() (string, error) {
+	switch provider := s.payloadTrustProvider.(type) {
+	case nil:
+		return "", nil
+	case *tofuTrustProvider:
+		return "tofu", nil
+	case *trustAnchorFileProvider:
+		return "trust_anchor_file:" + provider.fileSHA256, nil
+	default:
+		return "", fmt.Errorf("server::message_attestation: unsupported payload trust provider %T", provider)
+	}
+}
+
+// discardServerStateNotVerifiedAsConfigured archives and deletes the saved
+// server state that server::message_attestation did not verify, so the
+// Supervisor neither applies nor reports a remote config it cannot trust. It
+// then records the configured attestation as the one that verifies the state
+// saved from now on. It must run before the OpAMP client starts.
+func (s *Supervisor) discardServerStateNotVerifiedAsConfigured(deletedAt time.Time) error {
+	configuredVerifiedWith, err := s.configuredVerifiedWith()
+	if err != nil {
+		return err
+	}
+	savedVerifiedWith := s.persistentState.ServerStateVerifiedWith
+	tofuProvider, isTOFU := s.payloadTrustProvider.(*tofuTrustProvider)
+	var reason string
+	switch {
+	case configuredVerifiedWith == "":
+		// Without message attestation the saved state is used as before.
+	case savedVerifiedWith == "":
+		reason = "saved without message attestation"
+	case savedVerifiedWith != configuredVerifiedWith:
+		reason = fmt.Sprintf("verified with %s, not with %s", savedVerifiedWith, configuredVerifiedWith)
+	case isTOFU && !tofuProvider.hasStoredAnchor():
+		reason = "verified with a TOFU trust anchor that is no longer stored"
+	}
+	if reason != "" {
+		if err := s.archiveAndDeleteServerState(reason, deletedAt); err != nil {
+			return err
+		}
+	}
+	if savedVerifiedWith == configuredVerifiedWith {
+		return nil
+	}
+	if err := s.persistentState.SetServerStateVerifiedWith(configuredVerifiedWith); err != nil {
+		return fmt.Errorf("could not save which message attestation verifies the OpAMP server state: %w", err)
+	}
+	return nil
+}
+
+// archiveAndDeleteServerState writes the server state files and a copy of the
+// persistent state to an archive in storage::directory, then deletes the files
+// and the saved remote config status. Nothing is deleted unless the archive was
+// written.
+func (s *Supervisor) archiveAndDeleteServerState(reason string, deletedAt time.Time) error {
+	storageDir := s.config.Storage.Directory
+	var savedFileNames []string
+	for _, name := range serverStateFileNames {
+		_, err := os.Stat(filepath.Join(storageDir, name))
+		switch {
+		case err == nil:
+			savedFileNames = append(savedFileNames, name)
+		case !errors.Is(err, os.ErrNotExist):
+			return fmt.Errorf("could not check the OpAMP server state file %q: %w", name, err)
+		}
+	}
+	if len(savedFileNames) == 0 && s.persistentState.LastRemoteConfigStatus == nil {
+		return nil
+	}
+
+	archivePath := deletedServerStateArchivePath(storageDir, deletedAt)
+	if err := s.writeServerStateArchive(archivePath, savedFileNames, reason, deletedAt); err != nil {
+		return fmt.Errorf("could not archive the OpAMP server state before deleting it: %w", err)
+	}
+	for _, name := range savedFileNames {
+		if err := os.Remove(filepath.Join(storageDir, name)); err != nil {
+			return fmt.Errorf("could not delete the OpAMP server state archived to %q: %w", archivePath, err)
+		}
+	}
+	if err := s.persistentState.DiscardLastRemoteConfigStatus(); err != nil {
+		return fmt.Errorf("could not delete the remote config status archived to %q: %w", archivePath, err)
+	}
+	s.telemetrySettings.Logger.Warn("Archived and deleted the OpAMP server state that the configured message attestation did not verify",
+		zap.String("reason", reason),
+		zap.String("archive", archivePath),
+		zap.Strings("deleted_files", savedFileNames))
+	return nil
+}
+
+// writeServerStateArchive writes the archive of writeServerStateZip to
+// archivePath. It writes a temporary file and renames it, so archivePath holds
+// a complete archive or nothing.
+func (s *Supervisor) writeServerStateArchive(archivePath string, fileNames []string, reason string, deletedAt time.Time) error {
+	tempFile, err := os.CreateTemp(s.config.Storage.Directory, ".deleted_server_state_*.tmp")
+	if err != nil {
+		return err
+	}
+	writeErr := s.writeServerStateZip(tempFile, fileNames, reason, deletedAt)
+	if writeErr == nil {
+		writeErr = tempFile.Sync()
+	}
+	err = errors.Join(writeErr, tempFile.Close())
+	if err == nil {
+		err = os.Rename(tempFile.Name(), archivePath)
+	}
+	if err != nil {
+		_ = os.Remove(tempFile.Name())
+	}
+	return err
+}
+
+// writeServerStateZip writes to w a zip archive of the named files in
+// storage::directory, the persistent state file and reason.txt.
+func (s *Supervisor) writeServerStateZip(w io.Writer, fileNames []string, reason string, deletedAt time.Time) error {
+	zipWriter := zip.NewWriter(w)
+	for _, name := range fileNames {
+		if err := addFileToZip(zipWriter, filepath.Join(s.config.Storage.Directory, name), name); err != nil {
+			return err
+		}
+	}
+	if err := addFileToZip(zipWriter, s.persistentStateFilePath(), persistentStateFileName); err != nil {
+		return err
+	}
+	deletedFileList := strings.Join(fileNames, ", ")
+	if deletedFileList == "" {
+		deletedFileList = "none"
+	}
+	anchorFile, anchorFileSetting := s.configuredAnchorFile()
+	reasonLines := []string{
+		"Deleted at: " + deletedAt.UTC().Format(time.RFC3339),
+		"Deleted files: " + deletedFileList,
+		"Reason: server::message_attestation is set, and the OpAMP server state was " + reason + ".",
+		"Trust anchor file: " + anchorFile + " (" + anchorFileSetting + ")",
+	}
+	if s.persistentState.LastRemoteConfigStatus != nil {
+		reasonLines = append(reasonLines, persistentStateFileName+" is a copy taken before last_remote_config_status was cleared.")
+	}
+	reasonLines = append(reasonLines, "The Supervisor no longer uses the archived state. It reports no remote config on its next connection, so the OpAMP server can send a verified one again.")
+	reasonWriter, err := zipWriter.Create("reason.txt")
+	if err != nil {
+		return err
+	}
+	if _, err = io.WriteString(reasonWriter, strings.Join(reasonLines, "\n")+"\n"); err != nil {
+		return err
+	}
+	return zipWriter.Close()
+}
+
+// configuredAnchorFile returns the trust anchor file that
+// server::message_attestation verifies with and the setting it belongs to.
+func (s *Supervisor) configuredAnchorFile() (path, setting string) {
+	switch provider := s.payloadTrustProvider.(type) {
+	case *tofuTrustProvider:
+		return provider.anchorFile, "server::message_attestation::tofu"
+	case *trustAnchorFileProvider:
+		return s.config.Server.MessageAttestation.Get().TrustAnchorFile, "server::message_attestation::trust_anchor_file"
+	default:
+		return "", ""
+	}
+}
+
+// addFileToZip adds the file at path to zipWriter as name, with its
+// modification time.
+func addFileToZip(zipWriter *zip.Writer, path, name string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	entryWriter, err := zipWriter.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: info.ModTime()})
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(entryWriter, file)
+	return err
 }
 
 // isEmptyMessageData reports whether msg sets no field, as for a heartbeat.

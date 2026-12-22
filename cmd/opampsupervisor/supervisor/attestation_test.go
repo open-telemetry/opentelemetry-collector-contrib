@@ -4,6 +4,7 @@
 package supervisor
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -13,9 +14,11 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -385,5 +388,274 @@ func TestIsEmptyMessageData(t *testing.T) {
 	}
 	for field, msg := range messagesWithOneField {
 		require.False(t, isEmptyMessageData(msg), "a message that sets only %s was reported empty", field)
+	}
+}
+
+func noAttestationConfig(t *testing.T) config.Supervisor {
+	t.Helper()
+	cfg := config.DefaultSupervisor()
+	cfg.Storage = config.Storage{Directory: t.TempDir()}
+	return cfg
+}
+
+// writeSavedServerState fills storageDir as an earlier run of the Supervisor
+// would have: the server state files, a remote config status and
+// savedVerifiedWith.
+func writeSavedServerState(t *testing.T, storageDir, savedVerifiedWith string) *persistentState {
+	t.Helper()
+	for _, name := range serverStateFileNames {
+		writeTestFile(t, filepath.Join(storageDir, name), []byte("saved "+name))
+	}
+	state, err := loadOrCreatePersistentState(filepath.Join(storageDir, persistentStateFileName), "", zap.NewNop())
+	require.NoError(t, err)
+	require.NoError(t, state.SetLastRemoteConfigStatus(&protobufs.RemoteConfigStatus{
+		Status:               protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED,
+		LastRemoteConfigHash: []byte("saved config"),
+	}))
+	require.NoError(t, state.SetServerStateVerifiedWith(savedVerifiedWith))
+	return state
+}
+
+// newServerStateTestSupervisor returns a Supervisor for cfg with state as its
+// persistent state, built without NewSupervisor, and the logs it writes.
+func newServerStateTestSupervisor(t *testing.T, cfg config.Supervisor, state *persistentState) (*Supervisor, *observer.ObservedLogs) {
+	t.Helper()
+	provider, err := newPayloadTrustProvider(cfg)
+	require.NoError(t, err)
+	core, logs := observer.New(zap.InfoLevel)
+	settings := newNopTelemetrySettings()
+	settings.Logger = zap.New(core)
+	return &Supervisor{config: cfg, payloadTrustProvider: provider, persistentState: state, telemetrySettings: settings}, logs
+}
+
+// zipFileContents returns the content of each file in the zip archive at path.
+func zipFileContents(t *testing.T, path string) map[string]string {
+	t.Helper()
+	archive, err := zip.OpenReader(path)
+	require.NoError(t, err)
+	defer archive.Close()
+	contents := make(map[string]string, len(archive.File))
+	for _, file := range archive.File {
+		reader, err := file.Open()
+		require.NoError(t, err)
+		content, err := io.ReadAll(reader)
+		require.NoError(t, reader.Close())
+		require.NoError(t, err)
+		contents[file.Name] = string(content)
+	}
+	return contents
+}
+
+func TestDiscardServerStateNotVerifiedAsConfigured(t *testing.T) {
+	caPEM := newTestCAPEM(t)
+	caFile := writeTestFile(t, filepath.Join(t.TempDir(), "ca.pem"), caPEM)
+	caFileSHA256 := sha256.Sum256(caPEM)
+	verifiedWithCAFile := "trust_anchor_file:" + hex.EncodeToString(caFileSHA256[:])
+	storedTOFUAnchorFile := writeTestFile(t, filepath.Join(t.TempDir(), "anchor.pem"), newTestCAPEM(t))
+	deletedAt := time.Date(2026, time.December, 22, 10, 15, 30, 0, time.UTC)
+
+	cases := []struct {
+		name              string
+		cfg               config.Supervisor
+		savedVerifiedWith string
+		// expectedReasonSubstring is empty when the saved state must be kept.
+		expectedReasonSubstring string
+		expectedVerifiedWith    string
+	}{
+		{
+			name:                    "trust anchor file over state saved without attestation",
+			cfg:                     trustAnchorFileConfig(t, caFile),
+			expectedReasonSubstring: "saved without message attestation",
+			expectedVerifiedWith:    verifiedWithCAFile,
+		},
+		{
+			name:                 "trust anchor file over state verified with it",
+			cfg:                  trustAnchorFileConfig(t, caFile),
+			savedVerifiedWith:    verifiedWithCAFile,
+			expectedVerifiedWith: verifiedWithCAFile,
+		},
+		{
+			name:                    "trust anchor file over state verified with another one",
+			cfg:                     trustAnchorFileConfig(t, caFile),
+			savedVerifiedWith:       "trust_anchor_file:" + strings.Repeat("0", 64),
+			expectedReasonSubstring: "verified with trust_anchor_file:0000",
+			expectedVerifiedWith:    verifiedWithCAFile,
+		},
+		{
+			name:                    "trust anchor file over state verified with tofu",
+			cfg:                     trustAnchorFileConfig(t, caFile),
+			savedVerifiedWith:       "tofu",
+			expectedReasonSubstring: "verified with tofu, not with trust_anchor_file:",
+			expectedVerifiedWith:    verifiedWithCAFile,
+		},
+		{
+			name:                    "tofu over state saved without attestation",
+			cfg:                     tofuConfig(t, storedTOFUAnchorFile),
+			expectedReasonSubstring: "saved without message attestation",
+			expectedVerifiedWith:    "tofu",
+		},
+		{
+			name:                 "tofu with the anchor still stored",
+			cfg:                  tofuConfig(t, storedTOFUAnchorFile),
+			savedVerifiedWith:    "tofu",
+			expectedVerifiedWith: "tofu",
+		},
+		{
+			name:                    "tofu after the anchor was removed",
+			cfg:                     tofuConfig(t, filepath.Join(t.TempDir(), "anchor.pem")),
+			savedVerifiedWith:       "tofu",
+			expectedReasonSubstring: "no longer stored",
+			expectedVerifiedWith:    "tofu",
+		},
+		{
+			name: "unset over state saved without attestation",
+			cfg:  noAttestationConfig(t),
+		},
+		{
+			name:              "unset over state verified with a trust anchor file",
+			cfg:               noAttestationConfig(t),
+			savedVerifiedWith: verifiedWithCAFile,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			storageDir := tc.cfg.Storage.Directory
+			statePath := filepath.Join(storageDir, persistentStateFileName)
+			s, logs := newServerStateTestSupervisor(t, tc.cfg, writeSavedServerState(t, storageDir, tc.savedVerifiedWith))
+
+			require.NoError(t, s.discardServerStateNotVerifiedAsConfigured(deletedAt))
+
+			savedState, err := loadPersistentState(statePath, zap.NewNop())
+			require.NoError(t, err)
+			require.Equal(t, tc.expectedVerifiedWith, savedState.ServerStateVerifiedWith)
+			archivePath := deletedServerStateArchivePath(storageDir, deletedAt)
+			discardLogs := logs.FilterMessageSnippet("Archived and deleted the OpAMP server state").All()
+			if tc.expectedReasonSubstring == "" {
+				for _, name := range serverStateFileNames {
+					require.FileExists(t, filepath.Join(storageDir, name))
+				}
+				require.NotNil(t, savedState.GetLastRemoteConfigStatus())
+				require.NoFileExists(t, archivePath)
+				require.Empty(t, discardLogs)
+				return
+			}
+
+			for _, name := range serverStateFileNames {
+				require.NoFileExists(t, filepath.Join(storageDir, name))
+			}
+			require.Nil(t, savedState.GetLastRemoteConfigStatus())
+			require.Nil(t, s.persistentState.GetLastRemoteConfigStatus(), "the next connection would report the deleted config")
+			archivedContents := zipFileContents(t, archivePath)
+			for _, name := range serverStateFileNames {
+				require.Equal(t, "saved "+name, archivedContents[name])
+			}
+			require.Contains(t, archivedContents[persistentStateFileName], hex.EncodeToString([]byte("saved config")))
+			require.Contains(t, archivedContents["reason.txt"], tc.expectedReasonSubstring)
+			require.Contains(t, archivedContents["reason.txt"], "2026-12-22T10:15:30Z")
+			require.Len(t, discardLogs, 1)
+			require.Equal(t, zap.WarnLevel, discardLogs[0].Level)
+			require.Equal(t, archivePath, discardLogs[0].ContextMap()["archive"])
+			require.Contains(t, discardLogs[0].ContextMap()["reason"], tc.expectedReasonSubstring)
+		})
+	}
+}
+
+func TestDiscardServerStateNotVerifiedAsConfigured_NothingSaved(t *testing.T) {
+	cfg := trustAnchorFileConfig(t, writeTestFile(t, filepath.Join(t.TempDir(), "ca.pem"), newTestCAPEM(t)))
+	state, err := loadOrCreatePersistentState(filepath.Join(cfg.Storage.Directory, persistentStateFileName), "", zap.NewNop())
+	require.NoError(t, err)
+	s, logs := newServerStateTestSupervisor(t, cfg, state)
+	now := time.Now()
+
+	require.NoError(t, s.discardServerStateNotVerifiedAsConfigured(now))
+
+	require.NoFileExists(t, deletedServerStateArchivePath(cfg.Storage.Directory, now))
+	require.Zero(t, logs.Len())
+	require.True(t, strings.HasPrefix(s.persistentState.ServerStateVerifiedWith, "trust_anchor_file:"))
+}
+
+// TestDiscardServerStateNotVerifiedAsConfigured_StatusWithoutFiles checks a
+// remote config status saved without the server state files, as a failure
+// between deleting the files and clearing the status leaves it.
+func TestDiscardServerStateNotVerifiedAsConfigured_StatusWithoutFiles(t *testing.T) {
+	caFile := writeTestFile(t, filepath.Join(t.TempDir(), "ca.pem"), newTestCAPEM(t))
+	cfg := trustAnchorFileConfig(t, caFile)
+	storageDir := cfg.Storage.Directory
+	state := writeSavedServerState(t, storageDir, "")
+	for _, name := range serverStateFileNames {
+		require.NoError(t, os.Remove(filepath.Join(storageDir, name)))
+	}
+	s, logs := newServerStateTestSupervisor(t, cfg, state)
+	deletedAt := time.Now()
+
+	require.NoError(t, s.discardServerStateNotVerifiedAsConfigured(deletedAt))
+
+	savedState, err := loadPersistentState(filepath.Join(storageDir, persistentStateFileName), zap.NewNop())
+	require.NoError(t, err)
+	require.Nil(t, savedState.GetLastRemoteConfigStatus())
+	require.Nil(t, s.persistentState.GetLastRemoteConfigStatus(), "the next connection would report the deleted config")
+	archivedContents := zipFileContents(t, deletedServerStateArchivePath(storageDir, deletedAt))
+	require.Contains(t, archivedContents[persistentStateFileName], hex.EncodeToString([]byte("saved config")))
+	require.Contains(t, archivedContents["reason.txt"], "Deleted files: none")
+	require.Contains(t, archivedContents["reason.txt"], persistentStateFileName+" is a copy taken before last_remote_config_status was cleared")
+	require.Contains(t, archivedContents["reason.txt"], "Trust anchor file: "+caFile+" (server::message_attestation::trust_anchor_file)")
+	require.Len(t, logs.FilterMessageSnippet("Archived and deleted the OpAMP server state").All(), 1)
+}
+
+// TestDiscardServerStateNotVerifiedAsConfigured_FilesWithoutStatus checks
+// reason.txt for server state files saved without a remote config status: it
+// does not mention a status and names the TOFU anchor file.
+func TestDiscardServerStateNotVerifiedAsConfigured_FilesWithoutStatus(t *testing.T) {
+	tofuAnchorFile := writeTestFile(t, filepath.Join(t.TempDir(), "anchor.pem"), newTestCAPEM(t))
+	cfg := tofuConfig(t, tofuAnchorFile)
+	storageDir := cfg.Storage.Directory
+	state := writeSavedServerState(t, storageDir, "")
+	require.NoError(t, state.DiscardLastRemoteConfigStatus())
+	s, _ := newServerStateTestSupervisor(t, cfg, state)
+	deletedAt := time.Now()
+
+	require.NoError(t, s.discardServerStateNotVerifiedAsConfigured(deletedAt))
+
+	reasonText := zipFileContents(t, deletedServerStateArchivePath(storageDir, deletedAt))["reason.txt"]
+	require.Contains(t, reasonText, "Deleted files: "+strings.Join(serverStateFileNames, ", "))
+	require.NotContains(t, reasonText, "last_remote_config_status")
+	require.Contains(t, reasonText, "Trust anchor file: "+tofuAnchorFile+" (server::message_attestation::tofu)")
+}
+
+// TestDiscardServerStateNotVerifiedAsConfigured_KeepsStateWhenArchiveFails
+// checks that no server state is deleted unless its archive was written.
+func TestDiscardServerStateNotVerifiedAsConfigured_KeepsStateWhenArchiveFails(t *testing.T) {
+	cfg := trustAnchorFileConfig(t, writeTestFile(t, filepath.Join(t.TempDir(), "ca.pem"), newTestCAPEM(t)))
+	storageDir := cfg.Storage.Directory
+	s, _ := newServerStateTestSupervisor(t, cfg, writeSavedServerState(t, storageDir, ""))
+	now := time.Now()
+	// A directory where the archive goes makes writing the archive fail.
+	require.NoError(t, os.MkdirAll(filepath.Join(deletedServerStateArchivePath(storageDir, now), "blocker"), 0o700))
+
+	err := s.discardServerStateNotVerifiedAsConfigured(now)
+
+	require.ErrorContains(t, err, "archive")
+	for _, name := range serverStateFileNames {
+		require.FileExists(t, filepath.Join(storageDir, name))
+	}
+	savedState, err := loadPersistentState(filepath.Join(storageDir, persistentStateFileName), zap.NewNop())
+	require.NoError(t, err)
+	require.NotNil(t, savedState.GetLastRemoteConfigStatus())
+	require.Empty(t, savedState.ServerStateVerifiedWith)
+	leftoverTempFiles, err := filepath.Glob(filepath.Join(storageDir, ".deleted_server_state_*"))
+	require.NoError(t, err)
+	require.Empty(t, leftoverTempFiles)
+}
+
+func TestDiscardServerStateNotVerifiedAsConfigured_UnsupportedProvider(t *testing.T) {
+	cfg := trustAnchorFileConfig(t, writeTestFile(t, filepath.Join(t.TempDir(), "ca.pem"), newTestCAPEM(t)))
+	s, _ := newServerStateTestSupervisor(t, cfg, writeSavedServerState(t, cfg.Storage.Directory, ""))
+	verifier, err := signing.VerifierFromPEM(newTestCAPEM(t))
+	require.NoError(t, err)
+	s.payloadTrustProvider = signing.FixedAnchor(verifier)
+
+	require.ErrorContains(t, s.discardServerStateNotVerifiedAsConfigured(time.Now()), "unsupported payload trust provider")
+	for _, name := range serverStateFileNames {
+		require.FileExists(t, filepath.Join(cfg.Storage.Directory, name))
 	}
 }

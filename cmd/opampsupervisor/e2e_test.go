@@ -4809,3 +4809,60 @@ func TestSupervisorMessageAttestationLeavesStartupFallbackForTrustedServer(t *te
 		})
 	}
 }
+
+// TestSupervisorMessageAttestationDiscardsConfigSavedWithoutAttestation checks
+// that a Supervisor restarted with message_attestation over a storage directory
+// filled without it neither runs nor reports the remote config saved there,
+// archives the saved state, and applies the next signed config.
+func TestSupervisorMessageAttestationDiscardsConfigSavedWithoutAttestation(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			storageDir := t.TempDir()
+			// Only the unsigned config has a health check on this port, so the port
+			// answers only while the Collector runs it.
+			unsignedHealthCheckPort, err := findRandomPort()
+			require.NoError(t, err)
+			unsignedCfg, unsignedHash := createHealthCheckCollectorConfWithPort(t, strconv.Itoa(unsignedHealthCheckPort))
+			unsignedServer := newAttestedServer(t, nil, true)
+			unsignedServer.setOffer(unsignedCfg.Bytes(), unsignedHash)
+
+			s, _ := startAttestedSupervisor(t, transport.template, map[string]string{
+				"url":         unsignedServer.addr,
+				"storage_dir": escapePathStringForWin(storageDir),
+			})
+			shutDownUnattestedSupervisor := sync.OnceFunc(s.Shutdown)
+			defer shutDownUnattestedSupervisor()
+			require.Eventually(t, func() bool {
+				return unsignedServer.appliedHash.Load().(string) == string(unsignedHash) && healthCheckOK(unsignedHealthCheckPort)
+			}, 30*time.Second, 250*time.Millisecond, "unsigned config was not applied without message attestation")
+			shutDownUnattestedSupervisor()
+
+			pki := newAttestationPKI(t)
+			signingServer := newAttestedServer(t, pki.newSigner(t), true)
+			s, logs := startAttestedSupervisor(t, transport.template, map[string]string{
+				"url":               signingServer.addr,
+				"storage_dir":       escapePathStringForWin(storageDir),
+				"trust_anchor_file": escapePathStringForWin(pki.caFile),
+			})
+			defer s.Shutdown()
+			require.Eventually(t, func() bool { return signingServer.messages.Load() >= 3 },
+				30*time.Second, 250*time.Millisecond, "Supervisor did not reach the signing server")
+			require.Never(t, func() bool {
+				return healthCheckOK(unsignedHealthCheckPort) || signingServer.reportedHash.Load().(string) != ""
+			}, 5*time.Second, 250*time.Millisecond, "the Supervisor used the remote config saved without message attestation")
+			require.Equal(t, 1, logs.FilterMessageSnippet("Archived and deleted the OpAMP server state").Len())
+			archivePaths, err := filepath.Glob(filepath.Join(storageDir, "deleted_server_state_*.zip"))
+			require.NoError(t, err)
+			require.Len(t, archivePaths, 1)
+
+			signedHealthCheckPort, err := findRandomPort()
+			require.NoError(t, err)
+			signedCfg, signedHash := createHealthCheckCollectorConfWithPort(t, strconv.Itoa(signedHealthCheckPort))
+			signingServer.setOffer(signedCfg.Bytes(), signedHash)
+			require.Eventually(t, func() bool {
+				return signingServer.appliedHash.Load().(string) == string(signedHash) && healthCheckOK(signedHealthCheckPort)
+			}, 30*time.Second, 250*time.Millisecond, "signed config was not applied after the saved state was discarded")
+			require.Zero(t, verificationFailures(logs))
+		})
+	}
+}

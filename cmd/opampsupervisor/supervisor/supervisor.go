@@ -402,6 +402,10 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	err = s.discardServerStateNotVerifiedAsConfigured(time.Now())
+	if err != nil {
+		return err
+	}
 	// Complete the interrupted request before callbacks can replace it with a new config.
 	// The persisted failure is sent on connect and participates in normal startup rollback.
 	lastRemoteConfigStatus := s.persistentState.GetLastRemoteConfigStatus()
