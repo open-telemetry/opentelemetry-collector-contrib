@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/DeRuina/timberjack v1.4.11
 	github.com/hashicorp/golang-lru/v2 v2.0.7
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/encoding/otlpencodingextension v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.167.0
