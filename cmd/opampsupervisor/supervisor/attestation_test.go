@@ -197,6 +197,32 @@ func TestTOFUTrustProvider_Enroll(t *testing.T) {
 	require.Equal(t, anchorFile, entries[0].ContextMap()["anchor_file"])
 }
 
+// TestTOFUTrustProvider_EnrollLogsAnchorStoredByAnotherWriter checks the log
+// when another process stores an anchor after startup: opamp-go keeps that
+// anchor, so the log must name it and not the one the server offered.
+func TestTOFUTrustProvider_EnrollLogsAnchorStoredByAnotherWriter(t *testing.T) {
+	anchorFile := filepath.Join(t.TempDir(), "anchor.pem")
+	provider, err := newPayloadTrustProvider(tofuConfig(t, anchorFile))
+	require.NoError(t, err)
+	tofu := provider.(*tofuTrustProvider)
+	core, logs := observer.New(zap.InfoLevel)
+	tofu.logger = zap.New(core)
+
+	storedPEM := newTestCAPEM(t)
+	writeTestFile(t, anchorFile, storedPEM)
+	offeredPEM := newTestCAPEM(t)
+	_, err = tofu.Enroll(offeredPEM)
+	require.NoError(t, err)
+
+	require.Zero(t, logs.FilterMessageSnippet("Stored the OpAMP payload trust anchor").Len(), "the offered anchor was logged as stored")
+	entries := logs.FilterMessageSnippet("Kept the OpAMP payload trust anchor").All()
+	require.Len(t, entries, 1)
+	require.Equal(t, zap.WarnLevel, entries[0].Level)
+	require.Equal(t, anchorFingerprint(storedPEM), entries[0].ContextMap()["anchor_sha256"])
+	require.Equal(t, anchorFingerprint(offeredPEM), entries[0].ContextMap()["offered_anchor_sha256"])
+	require.Equal(t, anchorFile, entries[0].ContextMap()["anchor_file"])
+}
+
 func TestNewSupervisor_MessageAttestation(t *testing.T) {
 	t.Run("bad trust anchor file fails startup", func(t *testing.T) {
 		cfg := newTestSupervisorConfig(t)
