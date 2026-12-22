@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -194,26 +195,80 @@ func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Recor
 		}
 	}
 	result := p.client.ProduceSync(ctx, records...)
-	var errs []error
+	return summarizeProduceErrors(result, p.maxMessageBytes)
+}
+
+type produceErrorGroup struct {
+	err   error
+	count int
+}
+
+type produceErrors struct {
+	groups []produceErrorGroup
+	causes []error
+}
+
+func (e *produceErrors) Error() string {
+	messages := make([]string, 0, len(e.groups))
+	for _, group := range e.groups {
+		message := group.err.Error()
+		if group.count > 1 {
+			message = fmt.Sprintf("%s (%d records)", message, group.count)
+		}
+		messages = append(messages, message)
+	}
+	return strings.Join(messages, "\n")
+}
+
+func (e *produceErrors) Unwrap() []error { return e.causes }
+
+// summarizeProduceErrors reports repeated failures once per topic and reason.
+// It retains the underlying errors for callers using errors.Is or errors.As.
+func summarizeProduceErrors(result []kgo.ProduceResult, maxMessageBytes int) error {
+	type key struct {
+		topic       string
+		reason      string
+		recordBytes int
+		permanent   bool
+		tooLarge    bool
+	}
+	indices := make(map[key]int)
+	var groups []produceErrorGroup
+	var causes []error
 	for _, r := range result {
 		if r.Err == nil {
 			continue
 		}
+		var kafkaErr *kerr.Error
+		permanent := errors.As(r.Err, &kafkaErr) && !kafkaErr.Retriable
+		tooLarge := errors.Is(r.Err, kerr.MessageTooLarge)
+		k := key{topic: r.Record.Topic, reason: r.Err.Error(), permanent: permanent, tooLarge: tooLarge}
+		if tooLarge {
+			k.recordBytes = recordUserSize(r.Record)
+		}
+		if i, ok := indices[k]; ok {
+			groups[i].count++
+			causes = append(causes, r.Err)
+			continue
+		}
 		var err error
-		if errors.Is(r.Err, kerr.MessageTooLarge) {
+		if tooLarge {
 			err = fmt.Errorf("error exporting to topic %q: %w", r.Record.Topic,
-				&MessageTooLargeError{RecordBytes: recordUserSize(r.Record), MaxMessageBytes: p.maxMessageBytes, Err: r.Err})
+				&MessageTooLargeError{RecordBytes: k.recordBytes, MaxMessageBytes: maxMessageBytes, Err: r.Err})
 		} else {
 			err = fmt.Errorf("error exporting to topic %q: %w", r.Record.Topic, r.Err)
 		}
-		// check if its defined as a non-retriable error by franzgo
-		kgoErr := &kerr.Error{}
-		if errors.As(r.Err, &kgoErr) && !kgoErr.Retriable {
+		if permanent {
 			err = consumererror.NewPermanent(err)
 		}
-		errs = append(errs, err)
+		indices[k] = len(groups)
+		groups = append(groups, produceErrorGroup{err: err, count: 1})
+		causes = append(causes, err)
 	}
-	return errors.Join(errs...)
+	if len(groups) == 0 {
+		return nil
+	}
+	return &produceErrors{groups: groups, causes: causes}
 }
 
 // Close shuts down the producer, unblocking any in-flight ExportData call.

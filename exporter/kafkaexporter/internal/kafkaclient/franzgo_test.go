@@ -155,6 +155,31 @@ func TestStatusReporter_ComponentStatus(t *testing.T) {
 	}
 }
 
+func TestSummarizeProduceErrors(t *testing.T) {
+	first := errors.New("unavailable")
+	second := errors.New("unavailable")
+	results := []kgo.ProduceResult{
+		{Record: &kgo.Record{Topic: "logs"}, Err: first},
+		{Record: &kgo.Record{Topic: "logs"}, Err: second},
+		{Record: &kgo.Record{Topic: "metrics"}, Err: first},
+		{Record: &kgo.Record{Topic: "logs"}, Err: kerr.MessageTooLarge},
+		{Record: &kgo.Record{Topic: "logs"}},
+	}
+	err := summarizeProduceErrors(results, 512)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `error exporting to topic "logs": unavailable (2 records)`)
+	assert.Contains(t, err.Error(), `error exporting to topic "metrics": unavailable`)
+	assert.Len(t, strings.Split(err.Error(), "\n"), 3)
+	assert.ErrorIs(t, err, first)
+	assert.ErrorIs(t, err, second)
+	assert.ErrorIs(t, err, kerr.MessageTooLarge)
+	assert.True(t, consumererror.IsPermanent(err))
+	var tooLarge *MessageTooLargeError
+	assert.ErrorAs(t, err, &tooLarge)
+	assert.Equal(t, 512, tooLarge.MaxMessageBytes)
+	assert.NoError(t, summarizeProduceErrors(nil, 512))
+}
+
 func TestExportData_MessageTooLarge(t *testing.T) {
 	const (
 		topic           = "test-topic"
