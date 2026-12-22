@@ -96,6 +96,9 @@ func (p *proxy) Start(ctx context.Context, host component.Host) error {
 	if err != nil {
 		return err
 	}
+	// A followed redirect would resend the Collector's API key, and a 307 or 308
+	// the payload, to a destination that was never checked against the intakes.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	p.client = client
 	return nil
 }

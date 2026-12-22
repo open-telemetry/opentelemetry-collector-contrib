@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -180,6 +181,23 @@ func TestUpstreamFailures(t *testing.T) {
 	require.Equal(t, http.StatusBadGateway, serve(t, routes, "/v0.1/pipeline_stats", nil, "x").Code)
 	p.client = nil
 	require.Equal(t, http.StatusServiceUnavailable, serve(t, routes, "/v0.1/pipeline_stats", nil, "x").Code)
+}
+
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	var followed atomic.Bool
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed.Store(true) }))
+	t.Cleanup(elsewhere.Close)
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirect.Close)
+	p, routes, _ := newTestProxy(t, allProducts())
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	p.baseURL = func(string) string { return redirect.URL }
+	response := serve(t, routes, "/v0.1/pipeline_stats", nil, "payload")
+	require.Equal(t, http.StatusTemporaryRedirect, response.Code, "the redirect is relayed, not followed")
+	require.False(t, followed.Load(), "the Collector API key and payload must not follow a redirect")
+	require.NoError(t, p.Shutdown(t.Context()))
 }
 
 func TestRoutesAndValidation(t *testing.T) {
