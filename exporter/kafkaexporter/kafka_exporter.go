@@ -200,18 +200,23 @@ func (e *kafkaExporter[T]) exportData(ctx context.Context, data T) error {
 	}
 	err := e.producer.ExportData(ctx, buf.pointers)
 	if err != nil {
-		// This path retries the whole batch, so a record that can never be
-		// produced makes the batch permanent.
+		// This path retries the whole batch. If a record can never be be produced, the whole batch is marked permanent.
 		if failed, ok := errors.AsType[*kafkaclient.FailedRecordsError](err); ok && failed.Dropped > 0 {
 			err = consumererror.NewPermanent(err)
 		}
-		logExportFailure(e.logger, len(buf.pointers), err)
+		e.logger.Error("kafka records export failed",
+			append(exportFailureCounts(len(buf.pointers), err), zap.Error(err))...)
 		if msgTooLarge, ok := errors.AsType[*kafkaclient.MessageTooLargeError](err); ok {
 			e.logger.Error("kafka record exceeds max message size",
 				zap.Int("actual_message_bytes", msgTooLarge.RecordBytes),
 				zap.Int("max_message_bytes", msgTooLarge.MaxMessageBytes),
 			)
 		}
+		if failed, ok := errors.AsType[*kafkaclient.FailedRecordsError](err); ok {
+			// Records point into buf, which is reused once this returns.
+			failed.Records = nil
+		}
+
 		return err
 	}
 	// TODO move this logging to a kgo hook, so we capture topic and partition details.
@@ -228,10 +233,6 @@ func recordRetriesOpts() []kgo.Opt {
 		return nil
 	}
 	return []kgo.Opt{kgo.RecordRetries(recordRetries)}
-}
-
-func logExportFailure(logger *zap.Logger, records int, err error) {
-	logger.Error("kafka records export failed", append(exportFailureCounts(records, err), zap.Error(err))...)
 }
 
 // exportFailureCounts returns the number of records in an export attempt and,
