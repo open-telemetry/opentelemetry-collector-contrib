@@ -261,7 +261,7 @@ func (e *datadogExtension) Shutdown(ctx context.Context) error {
 
 	var sdkErr error
 	if e.sdkStarted {
-		sdkErr = e.sdkListener.Shutdown(ctx)
+		sdkErr = e.sdkListener.Shutdown(ctxWithTimeout)
 		e.sdkStarted = false
 	}
 	// Stop periodic payload sending
