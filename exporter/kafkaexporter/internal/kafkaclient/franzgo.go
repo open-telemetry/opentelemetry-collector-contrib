@@ -183,9 +183,8 @@ func NewFranzSyncProducer(client *kgo.Client,
 // to each record before producing. When injecting trace context, it replaces
 // configured and metadata-derived headers for all propagator fields.
 //
-// If any record failed, the returned error wraps a *FailedRecordsError. It is
-// not permanent if any record failed with a retriable error, even if other
-// records failed permanently. If all failures are permanent, it is permanent.
+// If any record failed, the returned error wraps a *FailedRecordsError.
+// When `exporter.kafka.useRequestType` feature gate is enabled, only records with recoverable errors are retried.
 func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Record) error {
 	metadataHeaders := metadataToHeaders(ctx, p.metadataKeys)
 	var traceHeaders kafka.HeaderCarrier
