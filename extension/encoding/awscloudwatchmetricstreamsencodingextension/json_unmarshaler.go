@@ -161,7 +161,10 @@ func (*formatJSONUnmarshaler) addMetricToResource(
 	maxQ.SetValue(cwMetric.Value.Max)
 
 	for key, value := range cwMetric.Value.Percentiles {
-		percentileFloat, _ := strconv.ParseFloat(key[1:], 64)
+		percentileFloat, err := strconv.ParseFloat(key[1:], 64)
+		if err != nil {
+			continue
+		}
 		q := dp.QuantileValues().AppendEmpty()
 		q.SetQuantile(percentileFloat / 100) // Convert percentile to quantile
 		q.SetValue(value)
