@@ -17,7 +17,10 @@ func (r *Resolver) addPermissionInfo(file *os.File, attributes map[string]any) e
 	if errStat != nil {
 		return fmt.Errorf("resolve file stat: %w", errStat)
 	}
-	fileStat := fileInfo.Sys().(*syscall.Stat_t)
+	fileStat, ok := fileInfo.Sys().(*syscall.Stat_t)
+	if !ok || fileStat == nil {
+		return fmt.Errorf("resolve file stat: expected *syscall.Stat_t, got %T", fileInfo.Sys())
+	}
 
 	if r.IncludeFilePermissions {
 		// Format the file mode as a 3-digit octal string (e.g., "755")
