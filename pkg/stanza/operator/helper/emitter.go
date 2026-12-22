@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
-	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/entry"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator"
@@ -73,11 +72,7 @@ func (o flushIntervalOption) apply(e *BatchingLogEmitter) {
 }
 
 func newEmitterOutput(set component.TelemetrySettings, operatorType string) OutputOperator {
-	if set.Logger == nil {
-		set.Logger = zap.NewNop()
-	}
-	// The callers supply a nonempty operator type, and Build requires a logger.
-	output, _ := NewOutputConfig(operatorType, operatorType).Build(set) //nolint:errcheck // Build's preconditions are satisfied.
+	output, _ := NewOutputConfig(operatorType, operatorType).Build(set) //nolint:errcheck // Both constructors supply a fixed type and callers supply a logger.
 	return output
 }
 

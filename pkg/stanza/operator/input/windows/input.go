@@ -132,10 +132,7 @@ func (i *Input) SetHost(host component.Host) {
 // newInput creates a new Input operator.
 func newInput(settings component.TelemetrySettings) *Input {
 	basicConfig := helper.NewBasicConfig("windowseventlog", "input")
-	if settings.Logger == nil {
-		settings.Logger = zap.NewNop()
-	}
-	basicOperator, _ := basicConfig.Build(settings) //nolint:errcheck // The operator type and logger are set.
+	basicOperator, _ := basicConfig.Build(settings) //nolint:errcheck // The type is fixed and every caller supplies a logger.
 
 	input := &Input{
 		InputOperator: helper.InputOperator{
