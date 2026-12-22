@@ -177,14 +177,20 @@ func TestOpAMPServerCleanupWithConnectedAgent(t *testing.T) {
 		defer cancel()
 		assert.NoError(t, agent.Stop(ctx))
 	})
-	server := newOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{})
+	connected := make(chan struct{})
+	signalConnected := sync.OnceFunc(func() { close(connected) })
+	server := newOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
+		OnConnected: func(context.Context, types.Connection) {
+			signalConnected()
+		},
+	})
 	require.NoError(t, agent.Start(t.Context(), clientTypes.StartSettings{
 		OpAMPServerURL: "ws://" + server.addr + "/v1/opamp",
 		InstanceUid:    clientTypes.InstanceUid(uuid.New()),
 	}))
 	select {
-	case connected := <-server.supervisorConnected:
-		require.True(t, connected)
+	case <-connected:
+		// Leave supervisorConnected unread so shutdown must release the callback.
 	case <-time.After(5 * time.Second):
 		t.Fatal("agent did not connect")
 	}
