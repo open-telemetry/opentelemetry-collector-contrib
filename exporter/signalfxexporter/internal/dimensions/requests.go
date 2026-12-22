@@ -6,9 +6,10 @@ package dimensions // import "github.com/open-telemetry/opentelemetry-collector-
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"sync/atomic"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 // ReqSender is a direct port of
@@ -123,6 +124,9 @@ func onRequestFailed(req *http.Request, statusCode int, err error) {
 	cb(statusCode, err)
 }
 
+// maxResponseBodySize bounds the reply, which is only used in error messages.
+const maxResponseBodySize = 64 * 1024
+
 func sendRequest(client *http.Client, req *http.Request) ([]byte, int, error) {
 	resp, err := client.Do(req)
 	if err != nil {
@@ -130,6 +134,6 @@ func sendRequest(client *http.Client, req *http.Request) ([]byte, int, error) {
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.ReadAll(resp.Body, maxResponseBodySize)
 	return body, resp.StatusCode, err
 }
