@@ -79,14 +79,8 @@ func createMetricsExporter(
 		return nil, err
 	}
 
-	settings := pcfg.ResourceConstantLabels
-	if settings.IsEmpty() && !metadata.ExporterPrometheusDisableResourceToTelemetryConversionFeatureGate.IsEnabled() && !pcfg.ResourceToTelemetrySettings.IsEmpty() {
-		set.Logger.Warn("resource_to_telemetry_conversion is deprecated; use resource_constant_labels instead")
-		settings = pcfg.ResourceToTelemetrySettings
-	}
-
 	return &wrapMetricsExporter{
-		Metrics:  resourcetotelemetry.WrapMetricsExporter(settings, exporter),
+		Metrics:  resourcetotelemetry.WrapMetricsExporter(pcfg.ResourceConstantLabels, exporter),
 		exporter: prometheus,
 	}, nil
 }

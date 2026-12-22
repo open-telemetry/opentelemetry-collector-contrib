@@ -55,17 +55,17 @@ func (cfg *Config) Unmarshal(componentParser *confmap.Conf) error {
 		return nil
 	}
 
-	// load the non-dynamic config normally
-	if err := componentParser.Unmarshal(cfg, confmap.WithIgnoreUnused()); err != nil {
-		return err
-	}
-
 	// dynamically load the individual collector configs based on the key name
-
 	cfg.Scrapers = map[component.Type]component.Config{}
 
 	scrapersSection, err := componentParser.Sub("scrapers")
 	if err != nil {
+		return err
+	}
+
+	// Here we remove scrapers from the original config to test the top level config is correct
+	componentParser.Delete("scrapers")
+	if err := componentParser.Unmarshal(cfg); err != nil {
 		return err
 	}
 

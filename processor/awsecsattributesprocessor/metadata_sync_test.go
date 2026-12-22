@@ -46,15 +46,48 @@ func TestContainerMetadataCacheKey(t *testing.T) {
 func TestParseMetadataEndpoints(t *testing.T) {
 	env := []string{
 		"PATH=/usr/bin",
-		"ECS_CONTAINER_METADATA_URI_V4=http://169.254.170.2/v4/abc",
 		"ECS_CONTAINER_METADATA_URI=http://169.254.170.2/v3/abc",
+		"ECS_CONTAINER_METADATA_URI_V4=http://169.254.170.2/v4/abc",
 	}
 	endpoints := parseMetadataEndpoints(env)
-	require.Len(t, endpoints, 2)
-	require.Contains(t, endpoints, "http://169.254.170.2/v4/abc")
-	require.Contains(t, endpoints, "http://169.254.170.2/v3/abc")
+	// V4 is preferred over V3 regardless of environment variable ordering.
+	require.Equal(t, []string{
+		"http://169.254.170.2/v4/abc",
+		"http://169.254.170.2/v3/abc",
+	}, endpoints)
 
 	require.Empty(t, parseMetadataEndpoints([]string{"PATH=/usr/bin"}))
+
+	// Only the exact variable names are endpoints: a name that ends in one of
+	// them, a value that contains one, empty values, or values containing
+	// newlines must not be picked up.
+	env = []string{
+		"NOTE_ECS_CONTAINER_METADATA_URI=http://example.com/suffix",
+		"NOTE_ECS_CONTAINER_METADATA_URI_V4=http://example.com/suffix-v4",
+		"NOTE=ECS_CONTAINER_METADATA_URI=http://example.com/value",
+		"ECS_CONTAINER_METADATA_URI=",
+		"ECS_CONTAINER_METADATA_URI=http://169.254.170.2/v3/bad\nline",
+		"ECS_CONTAINER_METADATA_URI_V4=http://169.254.170.2/v4/abc",
+	}
+	require.Equal(t, []string{"http://169.254.170.2/v4/abc"}, parseMetadataEndpoints(env))
+}
+
+func TestValidateMetadataURL(t *testing.T) {
+	require.NoError(t, validateMetadataURL("http://169.254.170.2/v4/abc"))
+	require.NoError(t, validateMetadataURL("http://169.254.170.2/v3/abc"))
+
+	rejected := []string{
+		"http://127.0.0.1:8080/forged",
+		"http://169.254.169.254/latest/meta-data/",
+		"http://example.com/forged",
+		"https://169.254.170.2/v4/abc",
+		"http://user:pass@169.254.170.2/v4/abc",
+		"file:///etc/passwd",
+		"://bad-url",
+	}
+	for _, raw := range rejected {
+		require.Error(t, validateMetadataURL(raw), "expected %q to be rejected", raw)
+	}
 }
 
 func TestMergeIntoMetadataCache(t *testing.T) {
@@ -128,4 +161,44 @@ func TestStartDockerMetadataSyncStops(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("sync goroutine did not stop")
 	}
+}
+
+func TestEcsMetadataEndpointsFromTaskSizeLimit(t *testing.T) {
+	prefix, suffix := `{"Containers":[{"DockerId":"abcd","Name":"app"}],"Pad":"`, `"}`
+	for _, tt := range []struct {
+		name    string
+		size    int
+		wantErr string
+	}{
+		{name: "at limit", size: maxTaskMetadataResponseBytes},
+		{name: "over limit", size: maxTaskMetadataResponseBytes + 1, wantErr: "ecs task metadata response exceeds maximum allowed size"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := prefix + strings.Repeat("a", tt.size-len(prefix)-len(suffix)) + suffix
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(body))
+			}))
+			t.Cleanup(srv.Close)
+			t.Setenv(ecsContainerMetadataURIv4, srv.URL+"/v4/self")
+
+			_, _, err := ecsMetadataEndpointsFromTask(t.Context(), zap.NewNop())
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestEcsMetadataEndpointsFromTaskNon200(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(strings.Repeat("x", maxMetadataErrorBodyBytes+100)))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv(ecsContainerMetadataURIv4, srv.URL+"/v4/self")
+
+	_, _, err := ecsMetadataEndpointsFromTask(t.Context(), zap.NewNop())
+	require.EqualError(t, err, "ecs task metadata: status 500: "+strings.Repeat("x", maxMetadataErrorBodyBytes))
 }
