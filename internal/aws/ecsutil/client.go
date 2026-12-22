@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 
@@ -15,6 +14,7 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/sanitize"
 )
 
@@ -78,6 +78,9 @@ func defaultClient(
 
 var _ Client = (*clientImpl)(nil)
 
+// maxResponseSize bounds a task metadata endpoint response.
+const maxResponseSize = 10 << 20
+
 type clientImpl struct {
 	baseURL    url.URL
 	httpClient http.Client
@@ -99,7 +102,7 @@ func (c *clientImpl) Get(path string) ([]byte, error) {
 			c.settings.Logger.Warn("Failed to close response body", zap.Error(closeErr))
 		}
 	}()
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.ReadAll(resp.Body, maxResponseSize)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body %w", err)
 	}
