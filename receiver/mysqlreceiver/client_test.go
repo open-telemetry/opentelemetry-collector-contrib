@@ -1244,7 +1244,7 @@ func TestGetQuerySamplesBadRowIsolation(t *testing.T) {
 	defer db.Close()
 
 	c := &mySQLClient{client: db}
-	samples, err := c.getQuerySamples(10, false, false)
+	samples, _, err := c.getQuerySamples(10, false, false)
 	require.Error(t, err, "bad row must surface a scan error")
 	require.Len(t, samples, 1, "good row must still be returned when first row is bad")
 	assert.Equal(t, int64(7), samples[0].sessionID)

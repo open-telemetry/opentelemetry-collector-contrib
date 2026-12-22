@@ -1667,6 +1667,8 @@ type mockClient struct {
 	replicaStatusFile            string
 	replicaStatusStats           []replicaStatusStats
 	querySamplesFile             string
+	querySamplesErr              error
+	querySamplesSkipped          int
 	topQueriesFile               string
 	topQueriesErr                error
 	topQueriesSkipped            int
@@ -1714,8 +1716,8 @@ type queryPlanSpyClient struct {
 	explainPlan  string
 }
 
-func (c *queryPlanSpyClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) {
-	return c.querySamples, nil
+func (c *queryPlanSpyClient) getQuerySamples(uint64, bool, bool) ([]querySample, int, error) {
+	return c.querySamples, 0, nil
 }
 
 func (c *queryPlanSpyClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error) {
@@ -2077,11 +2079,11 @@ func (c *mockClient) getServerBootTime() (time.Time, error) {
 }
 
 // Generate a function for getQuerySamples to read data from a static file
-func (c *mockClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) {
+func (c *mockClient) getQuerySamples(uint64, bool, bool) ([]querySample, int, error) {
 	var samples []querySample
 	file, err := os.Open(filepath.Join("testdata", "scraper", c.querySamplesFile+".txt"))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer file.Close()
 
@@ -2132,7 +2134,7 @@ func (c *mockClient) getQuerySamples(uint64, bool, bool) ([]querySample, error) 
 		samples = append(samples, s)
 	}
 
-	return samples, nil
+	return samples, c.querySamplesSkipped, c.querySamplesErr
 }
 
 func (c *mockClient) getTopQueries(uint64, uint64, bool) ([]topQuery, int, error) {
@@ -3090,6 +3092,39 @@ func TestLogDetectedVersion(t *testing.T) {
 // TestScrapeQuerySampleFuncResourceAttributes verifies that scrapeQuerySampleFunc
 // stamps db.system.version and db.system.name resource attributes — exercising emitLogs
 // via the query-sample path (as opposed to the top-query path).
+// TestScrapeQuerySamplesPartialScanError verifies that when getQuerySamples returns
+// both rows and a scan error, the scraper logs a warning and continues processing
+// the good rows instead of aborting.
+func TestScrapeQuerySamplesPartialScanError(t *testing.T) {
+	v8 := mustDBVersion(t, "8.0.27")
+	mc := &mockClient{
+		querySamplesFile:    "query_samples",
+		querySamplesErr:     errors.New("scan error on row 2: value out of range"),
+		querySamplesSkipped: 1,
+		dbVersionOverride:   &v8,
+	}
+	cfg := createDefaultConfig().(*Config)
+	cfg.Username = "otel"
+	cfg.Password = "otel"
+	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
+	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](100, 0))
+	require.NoError(t, err)
+	s.sqlclient = mc
+	s.detectedVersion = mc.getDBVersion()
+	core, observed := observer.New(zapcore.WarnLevel)
+	s.logger = zap.New(core)
+
+	logs, err := s.scrapeQuerySampleFunc(t.Context())
+	require.Error(t, err, "partial scan error should be reported")
+	assert.Positive(t, logs.LogRecordCount(), "good rows must still be emitted despite the error")
+
+	warnLogs := observed.FilterMessage("some query sample rows were skipped").All()
+	require.Len(t, warnLogs, 1, "expected one warning log for the skipped row")
+	assert.Equal(t, zapcore.WarnLevel, warnLogs[0].Level)
+	assert.Equal(t, int64(1), warnLogs[0].ContextMap()["skipped_rows"])
+}
+
 func TestScrapeQuerySampleFuncResourceAttributes(t *testing.T) {
 	v8 := mustDBVersion(t, "8.0.27")
 	mc := &mockClient{querySamplesFile: "query_samples", dbVersionOverride: &v8}

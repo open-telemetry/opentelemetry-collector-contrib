@@ -1273,13 +1273,17 @@ func (m *mySQLScraper) scrapeTopQueries(now pcommon.Timestamp, errs *scrapererro
 }
 
 func (m *mySQLScraper) scrapeQuerySamples(_ context.Context, now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
-	samples, err := m.sqlclient.getQuerySamples(m.config.QuerySampleCollection.MaxRowsPerQuery, m.detectedVersion.supportsProcesslist(), m.detectedVersion.supportsDataLockWaits())
+	samples, skipped, err := m.sqlclient.getQuerySamples(m.config.QuerySampleCollection.MaxRowsPerQuery, m.detectedVersion.supportsProcesslist(), m.detectedVersion.supportsDataLockWaits())
 	if err != nil {
-		m.logger.Error("Failed to fetch query samples", zap.Error(err))
-		errs.AddPartial(1, err)
 		if len(samples) == 0 {
+			m.logger.Error("Failed to fetch query samples", zap.Error(err))
+			errs.AddPartial(1, err)
 			return
 		}
+		m.logger.Warn("some query sample rows were skipped",
+			zap.Int("skipped_rows", skipped),
+			zap.Error(err))
+		errs.AddPartial(max(1, skipped), err)
 	}
 
 	droppedSamples := 0
