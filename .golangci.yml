@@ -630,10 +630,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^receiver/jaegerreceiver/
-        text: (ReadAll|ReadFrom)
-      - linters:
-          - forbidigo
         path: ^receiver/libhoneyreceiver/
         text: (NewReader|ReadAll)
       - linters:

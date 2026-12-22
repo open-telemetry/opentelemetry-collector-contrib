@@ -93,7 +93,7 @@ func (r *packetReader) readPacket(buf *bytes.Buffer) (int, error) {
 	buf.Grow(r.maxPacketSize)
 	buf.Reset()
 	// use Buffer's ReadFrom() as otherwise it's hard to get it into the right state
-	n, err := buf.ReadFrom(r)
+	n, err := buf.ReadFrom(r) //nolint:forbidigo // r is limited to maxPacketSize
 	return int(n), err
 }
 
