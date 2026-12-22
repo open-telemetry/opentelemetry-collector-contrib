@@ -58,7 +58,7 @@ func createDefaultConfig() component.Config {
 
 	return &Config{
 		BackOffConfig: configretry.NewDefaultBackOffConfig(),
-		QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings: metadata.NewDefaultSendingQueueConfig(),
 		ClientConfig:  clientConfig,
 		AccessTokenPassthroughConfig: splunk.AccessTokenPassthroughConfig{
 			AccessTokenPassthrough: true,

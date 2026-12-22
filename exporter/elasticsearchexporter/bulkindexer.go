@@ -126,6 +126,7 @@ func getQueryParamsFromEndpoint(config *Config, logger *zap.Logger) (queryParams
 		parsedURL, err := url.Parse(endpoints[0])
 		if err != nil {
 			logger.Warn("Failed to parse URL from endpoint", zap.Error(err))
+			return nil
 		}
 
 		rawQuery := parsedURL.RawQuery

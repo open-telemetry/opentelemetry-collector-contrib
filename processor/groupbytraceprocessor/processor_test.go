@@ -52,7 +52,8 @@ func TestTraceIsDispatchedAfterDuration(t *testing.T) {
 
 	wgDeleted := &sync.WaitGroup{} // we wait for the next (mock) processor to receive the trace
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), mockProcessor, config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), mockProcessor, config)
+	require.NoError(t, err)
 	backing := newMemoryStorage(p.telemetryBuilder)
 	st := &mockStorage{
 		onCreateOrAppend: backing.createOrAppend,
@@ -105,7 +106,8 @@ func TestInternalCacheLimit(t *testing.T) {
 		return nil
 	}
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), mockProcessor, config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), mockProcessor, config)
+	require.NoError(t, err)
 	st := newMemoryStorage(p.telemetryBuilder)
 	p.st = st
 	ctx := t.Context()
@@ -151,7 +153,8 @@ func TestEvictionDoesNotBlockOnFullEventQueue(t *testing.T) {
 		NumTraces:    1,
 		NumWorkers:   1,
 	}
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	require.NoError(t, err)
 	st := newMemoryStorage(p.telemetryBuilder)
 	p.st = st
 
@@ -172,7 +175,7 @@ func TestEvictionDoesNotBlockOnFullEventQueue(t *testing.T) {
 
 	// verify
 	select {
-	case err := <-done:
+	case err = <-done:
 		require.NoError(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("onTraceReceived is blocked sending the eviction to its own worker's full event queue")
@@ -195,7 +198,8 @@ func TestProcessorCapabilities(t *testing.T) {
 		NumWorkers:   1,
 	}
 	// test
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	require.NoError(t, err)
 	st := newMemoryStorage(p.telemetryBuilder)
 	p.st = st
 	caps := p.Capabilities()
@@ -222,7 +226,8 @@ func TestProcessBatchDoesntFail(t *testing.T) {
 	span.SetTraceID(traceID)
 	span.SetSpanID([8]byte{1, 2, 3, 4})
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	require.NoError(t, err)
 	assert.NotNil(t, p)
 	st := newMemoryStorage(p.telemetryBuilder)
 	p.st = st
@@ -243,7 +248,8 @@ func TestTraceDisappearedFromStorageBeforeReleasing(t *testing.T) {
 		},
 	}
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	require.NoError(t, err)
 	require.NotNil(t, p)
 
 	p.st = st
@@ -257,7 +263,7 @@ func TestTraceDisappearedFromStorageBeforeReleasing(t *testing.T) {
 		assert.NoError(t, p.Shutdown(ctx))
 	}()
 
-	err := p.ConsumeTraces(t.Context(), batch)
+	err = p.ConsumeTraces(t.Context(), batch)
 	require.NoError(t, err)
 
 	// test
@@ -282,7 +288,8 @@ func TestTraceErrorFromStorageWhileReleasing(t *testing.T) {
 		},
 	}
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	require.NoError(t, err)
 	require.NotNil(t, p)
 	p.st = st
 
@@ -295,7 +302,7 @@ func TestTraceErrorFromStorageWhileReleasing(t *testing.T) {
 		assert.NoError(t, p.Shutdown(ctx))
 	}()
 
-	err := p.ConsumeTraces(t.Context(), batch)
+	err = p.ConsumeTraces(t.Context(), batch)
 	require.NoError(t, err)
 
 	// test
@@ -320,7 +327,8 @@ func TestTraceErrorFromStorageWhileProcessingTrace(t *testing.T) {
 		},
 	}
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), consumertest.NewNop(), config)
+	require.NoError(t, err)
 	require.NotNil(t, p)
 	p.st = st
 
@@ -335,9 +343,10 @@ func TestTraceErrorFromStorageWhileProcessingTrace(t *testing.T) {
 	span.SetSpanID([8]byte{1, 2, 3, 4})
 
 	batch := batchpersignal.SplitTraces(trace)
+	require.NotEmpty(t, batch)
 
 	// test
-	err := p.onTraceReceived(tracesWithID{id: traceID, td: batch[0]}, p.eventMachine.workers[0])
+	err = p.onTraceReceived(tracesWithID{id: traceID, td: batch[0]}, p.eventMachine.workers[0])
 
 	// verify
 	assert.ErrorIs(t, err, expectedError)
@@ -362,7 +371,8 @@ func TestAddSpansToExistingTrace(t *testing.T) {
 		},
 	}
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	require.NoError(t, err)
 	require.NotNil(t, p)
 	st := newMemoryStorage(p.telemetryBuilder)
 	p.st = st
@@ -403,7 +413,8 @@ func TestTraceErrorFromStorageWhileProcessingSecondTrace(t *testing.T) {
 	st := &mockStorage{}
 	next := &mockProcessor{}
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	require.NoError(t, err)
 	require.NotNil(t, p)
 	p.st = st
 
@@ -418,9 +429,10 @@ func TestTraceErrorFromStorageWhileProcessingSecondTrace(t *testing.T) {
 	span.SetSpanID([8]byte{1, 2, 3, 4})
 
 	batch := batchpersignal.SplitTraces(trace)
+	require.NotEmpty(t, batch)
 
 	// test
-	err := p.eventMachine.consume(batch[0])
+	err = p.eventMachine.consume(batch[0])
 	assert.NoError(t, err)
 
 	expectedError := errors.New("some unexpected error")
@@ -452,13 +464,14 @@ func TestErrorFromStorageWhileRemovingTrace(t *testing.T) {
 	}
 	next := &mockProcessor{}
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	require.NoError(t, err)
 	require.NotNil(t, p)
 	p.st = st
 	traceID := pcommon.TraceID([16]byte{1, 2, 3, 4})
 
 	// test
-	err := p.onTraceRemoved(traceID)
+	err = p.onTraceRemoved(traceID)
 
 	// verify
 	assert.ErrorIs(t, err, expectedError)
@@ -478,13 +491,14 @@ func TestTraceNotFoundWhileRemovingTrace(t *testing.T) {
 	}
 	next := &mockProcessor{}
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	require.NoError(t, err)
 	require.NotNil(t, p)
 	p.st = st
 	traceID := pcommon.TraceID([16]byte{1, 2, 3, 4})
 
 	// test
-	err := p.onTraceRemoved(traceID)
+	err = p.onTraceRemoved(traceID)
 
 	// verify
 	assert.Error(t, err)
@@ -509,7 +523,8 @@ func TestTracesAreDispatchedInIndividualBatches(t *testing.T) {
 		},
 	}
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	require.NoError(t, err)
 	require.NotNil(t, p)
 	st := newMemoryStorage(p.telemetryBuilder)
 	p.st = st
@@ -558,7 +573,8 @@ func TestErrorOnProcessResourceSpansContinuesProcessing(t *testing.T) {
 	st := &mockStorage{}
 	next := &mockProcessor{}
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	require.NoError(t, err)
 	require.NotNil(t, p)
 	p.st = st
 	traceID := pcommon.TraceID([16]byte{1, 2, 3, 4})
@@ -616,7 +632,8 @@ func BenchmarkConsumeTracesCompleteOnFirstBatch(b *testing.B) {
 		return nil
 	}}
 
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	require.NoError(b, err)
 	require.NotNil(b, p)
 	st := newMemoryStorage(p.telemetryBuilder)
 	p.st = st
@@ -1238,7 +1255,8 @@ func TestSubtrace_Regression_TraceStrategy(t *testing.T) {
 		WaitDuration: 20 * time.Millisecond,
 		EmitStrategy: EmitStrategyTrace,
 	}
-	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), sink, cfg)
+	p, err := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), sink, cfg)
+	require.NoError(t, err)
 	require.NotNil(t, p)
 	st := newMemoryStorage(p.telemetryBuilder)
 	p.st = st
@@ -1422,7 +1440,8 @@ func newUnstartedSubtraceProcessor(t *testing.T, cfg Config, next consumer.Trace
 func newUnstartedSubtraceProcessorWithSettings(t *testing.T, cfg Config, next consumer.Traces, set processor.Settings) *groupByTraceProcessor {
 	t.Helper()
 	cfg.EmitStrategy = EmitStrategyService
-	p := newGroupByTraceProcessor(set, next, cfg)
+	p, err := newGroupByTraceProcessor(set, next, cfg)
+	require.NoError(t, err)
 	require.NotNil(t, p)
 
 	p.eventMachine.onSubtraceTick = p.onSubtraceTick
@@ -2224,7 +2243,9 @@ func TestSubtrace_BatchSharesOneArrival(t *testing.T) {
 
 	st := worker.subSt.(*subtraceMemoryStorage)
 	arrivals := map[time.Time]int{}
-	for _, spans := range st.traces[traceID].services {
+	tr := st.traces[traceID]
+	require.NotNil(t, tr)
+	for _, spans := range tr.services {
 		for _, bsList := range spans {
 			for _, bs := range bsList {
 				arrivals[bs.arrivedAt]++

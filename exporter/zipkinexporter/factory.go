@@ -45,7 +45,7 @@ func createDefaultConfig() component.Config {
 	defaultClientHTTPSettings.WriteBufferSize = 512 * 1024
 	return &Config{
 		BackOffConfig:      configretry.NewDefaultBackOffConfig(),
-		QueueSettings:      configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+		QueueSettings:      metadata.NewDefaultSendingQueueConfig(),
 		ClientConfig:       defaultClientHTTPSettings,
 		Format:             defaultFormat,
 		DefaultServiceName: defaultServiceName,

@@ -16,8 +16,12 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filestatsreceiver/internal/metadata"
 )
 
-func collectStats(now pcommon.Timestamp, fileinfo os.FileInfo, metricsBuilder *metadata.MetricsBuilder, _ *zap.Logger) {
-	stat := fileinfo.Sys().(*syscall.Win32FileAttributeData)
+func collectStats(now pcommon.Timestamp, fileinfo os.FileInfo, metricsBuilder *metadata.MetricsBuilder, logger *zap.Logger) {
+	stat, ok := fileinfo.Sys().(*syscall.Win32FileAttributeData)
+	if !ok {
+		logger.Debug("File access and change times unavailable", zap.String("file", fileinfo.Name()))
+		return
+	}
 	atime := stat.LastAccessTime.Nanoseconds() / int64(time.Second)
 	ctime := stat.LastWriteTime.Nanoseconds() / int64(time.Second)
 	metricsBuilder.RecordFileAtimeDataPoint(now, atime)

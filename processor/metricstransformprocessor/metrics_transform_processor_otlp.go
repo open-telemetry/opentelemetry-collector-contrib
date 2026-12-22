@@ -394,6 +394,8 @@ func canBeCombined(metrics []pmetric.Metric) error {
 					metric.ExponentialHistogram().AggregationTemporality(),
 				)
 			}
+		default:
+			// Gauges have nothing more to compare, and summaries are rejected above.
 		}
 	}
 

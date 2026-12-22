@@ -160,7 +160,11 @@ func (e *traceExporterImp) ConsumeTraces(ctx context.Context, td ptrace.Traces) 
 
 // spanTraceIDIdentifier is the identifierFor function for traceID routing.
 func spanTraceIDIdentifier(span ptrace.Span) []byte {
-	tid := span.TraceID()
+	return traceIDKey(span.TraceID())
+}
+
+// traceIDKey is the traceID routing key shared by traces and logs.
+func traceIDKey(tid pcommon.TraceID) []byte {
 	return tid[:]
 }
 
