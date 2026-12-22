@@ -274,28 +274,16 @@ func (r *trapReceiver) expireEngineCache(ctx context.Context, now time.Time) {
 
 func (r *trapReceiver) consume(ctx context.Context) {
 	defer close(r.consumeDone)
-	for {
-		select {
-		case <-ctx.Done():
-			// Shutdown can expire while reception is finishing. Continue
-			// accounting for pending entries until the producer closes queue.
-			for item := range r.queue {
-				r.consumeTrap(ctx, item)
-			}
-			return
-		case item, ok := <-r.queue:
-			if !ok {
-				return
-			}
-			r.consumeTrap(ctx, item)
-		}
+	// The receive loop closes the queue. Keep releasing reservations for
+	// pending entries even when shutdown cancels delivery.
+	for item := range r.queue {
+		r.consumeTrap(ctx, item)
 	}
 }
 
 func (r *trapReceiver) consumeTrap(ctx context.Context, item queuedTrap) {
 	defer r.pendingBytes.Add(-item.sizeBytes)
 	count := item.logs.LogRecordCount()
-	// Cancellation and a queued entry can both be ready in select.
 	if err := ctx.Err(); err != nil {
 		r.obs.EndLogsOp(item.obsCtx, trapDataFormat, count, err)
 		return

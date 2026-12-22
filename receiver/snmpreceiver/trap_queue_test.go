@@ -62,7 +62,7 @@ func TestTrapReceiverNotificationVarbindLimit(t *testing.T) {
 	}
 }
 
-func TestTrapReceiverByteBudgetIncludesActiveDeliveryAndRecovers(t *testing.T) {
+func TestTrapReceiverByteBudgetIncludesQueuedAndActiveNotifications(t *testing.T) {
 	tt := componenttest.NewTelemetry()
 	t.Cleanup(func() { require.NoError(t, tt.Shutdown(context.WithoutCancel(t.Context()))) })
 	settings := receivertest.NewNopSettings(metadata.Type)
@@ -80,7 +80,7 @@ func TestTrapReceiverByteBudgetIncludesActiveDeliveryAndRecovers(t *testing.T) {
 	size := int64((&plog.ProtoMarshaler{}).LogsSize(logs))
 	require.Positive(t, size)
 
-	entered := make(chan struct{}, 2)
+	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	releaseConsumer := sync.OnceFunc(func() { close(release) })
 	var delivered atomic.Int32
@@ -88,8 +88,9 @@ func TestTrapReceiverByteBudgetIncludesActiveDeliveryAndRecovers(t *testing.T) {
 		// Ownership transfers downstream; reservation cleanup must not inspect
 		// the logs after this call has moved their contents.
 		data.MoveTo(plog.NewLogs())
-		delivered.Add(1)
-		entered <- struct{}{}
+		if delivered.Add(1) == 1 {
+			entered <- struct{}{}
+		}
 		select {
 		case <-release:
 			return nil
@@ -101,7 +102,7 @@ func TestTrapReceiverByteBudgetIncludesActiveDeliveryAndRecovers(t *testing.T) {
 	cfg := defaultTrapsConfig()
 	cfg.ListenAddress = "127.0.0.1:0"
 	cfg.QueueSize = 2
-	cfg.QueueSizeBytes = size
+	cfg.QueueSizeBytes = 2 * size
 	cfg.Attributes = map[string]string{"site": "lab"}
 	r := newLifecycleTrapReceiver(t, cfg, settings, next)
 	t.Cleanup(releaseConsumer)
@@ -121,11 +122,16 @@ func TestTrapReceiverByteBudgetIncludesActiveDeliveryAndRecovers(t *testing.T) {
 	require.Equal(t, size, r.pendingBytes.Load(), "an active delivery must keep its byte reservation")
 
 	send()
+	readTrapQueueAcknowledgment(t, sender, true)
+	require.Len(t, r.queue, 1)
+	require.Equal(t, 2*size, r.pendingBytes.Load(), "queued and active notifications share the byte budget")
+
+	send()
 	require.Eventually(t, func() bool { return len(tt.SpanRecorder.Ended()) == 1 }, 3*time.Second, time.Millisecond)
 	readTrapQueueAcknowledgment(t, sender, false)
-	require.Empty(t, r.queue, "the byte budget must reject while notification slots remain available")
+	require.Len(t, r.queue, 1, "the byte budget must reject while a queue slot is still available")
 	require.Equal(t, int32(1), delivered.Load())
-	require.Equal(t, size, r.pendingBytes.Load(), "rejection must not change the active reservation")
+	require.Equal(t, 2*size, r.pendingBytes.Load(), "rejection must preserve the admitted reservations")
 	require.Equal(t, int64(1), lifecycleTrapMetric(t, tt, "otelcol_receiver_refused_log_records"))
 
 	releaseConsumer()
@@ -133,9 +139,9 @@ func TestTrapReceiverByteBudgetIncludesActiveDeliveryAndRecovers(t *testing.T) {
 	send()
 	readTrapQueueAcknowledgment(t, sender, true)
 	shutdownLifecycleTrap(t, r)
-	require.Equal(t, int32(2), delivered.Load(), "released capacity must admit the next notification")
+	require.Equal(t, int32(3), delivered.Load(), "released capacity must admit the next notification")
 	require.Zero(t, r.pendingBytes.Load())
-	require.Equal(t, int64(2), lifecycleTrapMetric(t, tt, "otelcol_receiver_accepted_log_records"))
+	require.Equal(t, int64(3), lifecycleTrapMetric(t, tt, "otelcol_receiver_accepted_log_records"))
 }
 
 func readTrapQueueAcknowledgment(t *testing.T, sender *net.UDPConn, allowed bool) {
