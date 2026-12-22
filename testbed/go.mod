@@ -92,12 +92,12 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/v8 v8.0.0 // indirect
 	github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1 // indirect
 	github.com/Code-Hex/go-generics-cache v1.5.1 // indirect
-	github.com/DataDog/agent-payload/v5 v5.0.217 // indirect
+	github.com/DataDog/agent-payload/v5 v5.0.219 // indirect
 	github.com/DataDog/datadog-agent/comp/core/tagger/origindetection v0.85.0 // indirect
-	github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.1 // indirect
+	github.com/DataDog/datadog-agent/pkg/obfuscate v0.86.3 // indirect
 	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
 	github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/metrics v0.84.0-devel.0.20261201123825-949f1ac28c4c // indirect
-	github.com/DataDog/datadog-agent/pkg/proto v0.86.1 // indirect
+	github.com/DataDog/datadog-agent/pkg/proto v0.86.3 // indirect
 	github.com/DataDog/datadog-agent/pkg/remoteconfig/state v0.85.0 // indirect
 	github.com/DataDog/datadog-agent/pkg/template v0.85.0 // indirect
 	github.com/DataDog/datadog-agent/pkg/trace v0.84.0-devel.0.20261030015547-4fcf7d423463 // indirect
@@ -110,7 +110,7 @@ require (
 	github.com/DataDog/datadog-agent/pkg/util/quantile v0.85.0 // indirect
 	github.com/DataDog/datadog-agent/pkg/util/scrubber v0.85.0 // indirect
 	github.com/DataDog/datadog-agent/pkg/version v0.85.0 // indirect
-	github.com/DataDog/datadog-api-client-go/v2 v2.68.0 // indirect
+	github.com/DataDog/datadog-api-client-go/v2 v2.69.0 // indirect
 	github.com/DataDog/datadog-go/v5 v5.9.1 // indirect
 	github.com/DataDog/go-sqllexer v0.2.6 // indirect
 	github.com/DataDog/go-tuf v1.1.1-0.5.2 // indirect
