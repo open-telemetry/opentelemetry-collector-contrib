@@ -116,6 +116,8 @@ pipeline, supply a `traps` block, which may be empty to use its defaults.
 | `communities` | Allowed nonempty v1/v2c community strings. An empty list accepts all communities. Does not apply to v3. | `[]` |
 | `include_community` | Include the v1/v2c community string in each log record. | `false` |
 | `queue_size` | Maximum number of notifications waiting for downstream consumption. Must be positive. | `1024` |
+| `queue_size_bytes` | Maximum total serialized OTLP bytes of queued notifications and the notification currently being delivered. Must be positive. | `8388608` (8 MiB) |
+| `max_varbinds_per_notification` | Maximum variable bindings in one notification, including protocol fields such as `sysUpTime.0` and `snmpTrapOID.0` when present. Checked before log construction; must be positive. | `512` |
 | `attributes` | Additional string attributes attached to each log record. Empty keys and keys beginning with `snmp.` or `network.peer.` are rejected. | `{}` |
 | `v3` | Credentials for one USM user. Required when `versions` contains `v3`. | unset |
 
@@ -221,8 +223,13 @@ When `include_community` is enabled, the body also contains `community`.
 `ObservedTimestamp` records local receipt time. `Timestamp` is left unset because
 device uptime does not specify a wall-clock event time.
 
-The receiver places notifications in a bounded local queue. A full queue drops
-new notifications. A v2c inform is acknowledged after admission to that queue;
+The receiver bounds its local queue by notification count and serialized OTLP
+bytes. The byte limit includes the notification currently being delivered, and
+the reservation is released when downstream consumption finishes. Serialized
+size accounting excludes Go object overhead and temporary decoding allocations.
+Notifications exceeding `max_varbinds_per_notification` are rejected before log
+construction. A full queue or exhausted byte budget drops new notifications.
+A v2c inform is acknowledged after admission to that queue;
 the acknowledgment confirms local admission, not delivery to a backend.
 Downstream failures are reported without automatic retries. During shutdown the
 receiver stops accepting packets and drains admitted notifications until the

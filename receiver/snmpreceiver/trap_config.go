@@ -22,8 +22,14 @@ type TrapsConfig struct {
 	Communities      []configopaque.String `mapstructure:"communities"`
 	IncludeCommunity bool                  `mapstructure:"include_community"`
 	QueueSize        int                   `mapstructure:"queue_size"`
-	V3               *TrapV3Config         `mapstructure:"v3,omitempty"`
-	Attributes       map[string]string     `mapstructure:"attributes"`
+	// QueueSizeBytes limits the serialized OTLP bytes of queued notifications
+	// and the notification currently being delivered.
+	QueueSizeBytes int64 `mapstructure:"queue_size_bytes"`
+	// MaxVarbindsPerNotification limits variable bindings, including protocol
+	// fields, before constructing a notification log.
+	MaxVarbindsPerNotification int               `mapstructure:"max_varbinds_per_notification"`
+	V3                         *TrapV3Config     `mapstructure:"v3,omitempty"`
+	Attributes                 map[string]string `mapstructure:"attributes"`
 }
 
 // TrapV3Config configures a USM user for incoming SNMPv3 traps.
@@ -71,9 +77,11 @@ func (cfg *TrapV3Config) engineCacheConfig() TrapEngineCacheConfig {
 
 func defaultTrapsConfig() *TrapsConfig {
 	return &TrapsConfig{
-		ListenAddress: "localhost:1620",
-		Versions:      []string{"v1", "v2c"},
-		QueueSize:     1024,
+		ListenAddress:              "localhost:1620",
+		Versions:                   []string{"v1", "v2c"},
+		QueueSize:                  1024,
+		QueueSizeBytes:             8 * 1024 * 1024,
+		MaxVarbindsPerNotification: 512,
 	}
 }
 
@@ -93,6 +101,12 @@ func (cfg *TrapsConfig) validate() error {
 	}
 	if cfg.QueueSize < 1 {
 		errs = errors.Join(errs, errors.New("traps.queue_size must be positive"))
+	}
+	if cfg.QueueSizeBytes < 1 {
+		errs = errors.Join(errs, errors.New("traps.queue_size_bytes must be positive"))
+	}
+	if cfg.MaxVarbindsPerNotification < 1 {
+		errs = errors.Join(errs, errors.New("traps.max_varbinds_per_notification must be positive"))
 	}
 	if len(cfg.Versions) == 0 {
 		errs = errors.Join(errs, errors.New("traps.versions must contain at least one of v1, v2c, v3"))

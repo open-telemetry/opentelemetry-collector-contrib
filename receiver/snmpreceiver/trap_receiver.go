@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -23,11 +24,16 @@ import (
 
 const trapDataFormat = "snmp"
 
-var errTrapQueueFull = errors.New("SNMP notification queue is full")
+var (
+	errTrapQueueFull    = errors.New("SNMP notification queue is full")
+	errTrapQueueBytes   = errors.New("SNMP notification queue byte budget exceeded")
+	errTrapVarbindLimit = errors.New("SNMP notification exceeds the varbind limit")
+)
 
 type queuedTrap struct {
-	logs   plog.Logs
-	obsCtx context.Context
+	logs      plog.Logs
+	obsCtx    context.Context
+	sizeBytes int64
 }
 
 type trapReceiver struct {
@@ -44,9 +50,10 @@ type trapReceiver struct {
 	stopping bool
 	cancel   context.CancelFunc
 
-	queue       chan queuedTrap
-	receiveDone chan struct{}
-	consumeDone chan struct{}
+	queue        chan queuedTrap
+	pendingBytes atomic.Int64
+	receiveDone  chan struct{}
+	consumeDone  chan struct{}
 
 	// Owned by the receive goroutine and shared across all rejection reasons.
 	nextRejectionLog time.Time
@@ -206,6 +213,11 @@ func (r *trapReceiver) receive(ctx context.Context, host component.Host, conn ne
 			r.rejectTrap(obsCtx, remote, 1, "notification_not_allowed", admissionErr)
 			continue
 		}
+		if len(packet.Variables) > r.cfg.MaxVarbindsPerNotification {
+			r.parser.discardEngine(packet)
+			r.rejectTrap(obsCtx, remote, 1, "notification_varbind_limit", errTrapVarbindLimit)
+			continue
+		}
 		sender, ok := remote.(*net.UDPAddr)
 		if !ok {
 			r.parser.discardEngine(packet)
@@ -231,14 +243,23 @@ func (r *trapReceiver) receive(ctx context.Context, host component.Host, conn ne
 				}
 			}
 		}
+		sizeBytes := int64((&plog.ProtoMarshaler{}).LogsSize(logs))
+		// The receive loop is the only producer. The consumer can only
+		// reduce pendingBytes between checking and reserving capacity.
+		if sizeBytes > r.cfg.QueueSizeBytes-r.pendingBytes.Load() {
+			r.rejectTrap(obsCtx, remote, logs.LogRecordCount(), "queue_byte_limit", errTrapQueueBytes)
+			continue
+		}
+		r.pendingBytes.Add(sizeBytes)
 		select {
-		case r.queue <- queuedTrap{logs: logs, obsCtx: obsCtx}:
+		case r.queue <- queuedTrap{logs: logs, obsCtx: obsCtx, sizeBytes: sizeBytes}:
 			if packet.PDUType == gosnmp.InformRequest {
 				if err := acknowledgeTrapInform(conn, buffer[:n], sender); err != nil {
 					r.logger.Warn("Failed to acknowledge SNMP inform", zap.Error(err))
 				}
 			}
 		default:
+			r.pendingBytes.Add(-sizeBytes)
 			r.rejectTrap(obsCtx, remote, logs.LogRecordCount(), "queue_full", errTrapQueueFull)
 		}
 	}
@@ -259,27 +280,31 @@ func (r *trapReceiver) consume(ctx context.Context) {
 			// Shutdown can expire while reception is finishing. Continue
 			// accounting for pending entries until the producer closes queue.
 			for item := range r.queue {
-				r.obs.EndLogsOp(item.obsCtx, trapDataFormat, item.logs.LogRecordCount(), ctx.Err())
+				r.consumeTrap(ctx, item)
 			}
 			return
 		case item, ok := <-r.queue:
 			if !ok {
 				return
 			}
-			// Cancellation and a queued entry can both be ready in select.
-			// Do not start another delivery once cancellation is observed.
-			if err := ctx.Err(); err != nil {
-				r.obs.EndLogsOp(item.obsCtx, trapDataFormat, item.logs.LogRecordCount(), err)
-				continue
-			}
-			// Consumption transfers ownership to downstream components, which
-			// may mutate or release the logs before returning.
-			count := item.logs.LogRecordCount()
-			err := r.next.ConsumeLogs(item.obsCtx, item.logs)
-			r.obs.EndLogsOp(item.obsCtx, trapDataFormat, count, err)
-			if err != nil {
-				r.logger.Error("Failed to deliver SNMP notification logs", zap.Error(err))
-			}
+			r.consumeTrap(ctx, item)
 		}
+	}
+}
+
+func (r *trapReceiver) consumeTrap(ctx context.Context, item queuedTrap) {
+	defer r.pendingBytes.Add(-item.sizeBytes)
+	count := item.logs.LogRecordCount()
+	// Cancellation and a queued entry can both be ready in select.
+	if err := ctx.Err(); err != nil {
+		r.obs.EndLogsOp(item.obsCtx, trapDataFormat, count, err)
+		return
+	}
+
+	// Downstream components may mutate or release the logs before returning.
+	err := r.next.ConsumeLogs(item.obsCtx, item.logs)
+	r.obs.EndLogsOp(item.obsCtx, trapDataFormat, count, err)
+	if err != nil {
+		r.logger.Error("Failed to deliver SNMP notification logs", zap.Error(err))
 	}
 }
