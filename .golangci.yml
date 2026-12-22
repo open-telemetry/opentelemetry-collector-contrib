@@ -187,9 +187,6 @@ linters:
       # Existing violations; remove entries as fixed.
       - linters:
           - errcheck
-        path: ^cmd/golden/
-      - linters:
-          - errcheck
         path: ^cmd/opampsupervisor/
       - linters:
           - errcheck
@@ -298,9 +295,6 @@ linters:
         path: ^pkg/translator/jaeger/
       - linters:
           - errcheck
-        path: ^pkg/translator/pprof/
-      - linters:
-          - errcheck
         path: ^pkg/translator/prometheusremotewrite/
       - linters:
           - errcheck
@@ -314,9 +308,6 @@ linters:
       - linters:
           - errcheck
         path: ^processor/probabilisticsamplerprocessor/
-      - linters:
-          - errcheck
-        path: ^processor/tailsamplingprocessor/
       - linters:
           - errcheck
         path: ^receiver/awscontainerinsightreceiver/
@@ -931,9 +922,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^processor/k8sattributesprocessor/
-      - linters:
-          - forcetypeassert
-        path: ^processor/lookupprocessor/
       - linters:
           - forcetypeassert
         path: ^processor/remotetapprocessor/
