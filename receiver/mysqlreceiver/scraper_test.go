@@ -1369,9 +1369,7 @@ func TestScrapeQuerySamplesLockWaitDetail(t *testing.T) {
 		}
 	})
 
-	// query_samples_metadata_lock_wait.txt is the issue #54889 shape: an ALTER in
-	// 'Waiting for table metadata lock' behind an open transaction. Before
-	// metadata locks were read it was reported running/CPU with no blockers.
+	// query_samples_metadata_lock_wait.txt: an ALTER waiting on a metadata lock (issue #54889).
 	t.Run("a metadata-lock waiter reports waiting, the lock, its object and its blocker", func(t *testing.T) {
 		scraper := newScraper(t, &mockClient{querySamplesFile: "query_samples_metadata_lock_wait", serverBootTime: bootTime})
 

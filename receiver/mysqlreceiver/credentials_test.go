@@ -58,9 +58,7 @@ func TestConnectionString_NoProviderOmitsCleartextPasswords(t *testing.T) {
 	assert.NotContains(t, cs, "allowCleartextPasswords=true")
 }
 
-// The server's default lock_wait_timeout is one year. Without a cap on every
-// connection, an EXPLAIN of a statement on a table under a metadata-lock
-// pile-up queues behind the pending DDL and hangs the scrape.
+// Every connection must cap lock_wait_timeout, or an EXPLAIN behind a metadata lock hangs the scrape.
 func TestDriverConfig_CapsLockWaitTimeout(t *testing.T) {
 	for name, cfg := range map[string]mySQLConfig{
 		"static password":     {username: "u", password: "pw", address: confignet.AddrConfig{Endpoint: "localhost:3306", Transport: confignet.TransportTypeTCP}},

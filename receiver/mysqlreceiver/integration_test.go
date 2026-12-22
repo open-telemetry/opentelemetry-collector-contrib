@@ -1407,13 +1407,9 @@ type metadataLockBlock struct {
 	readerSessionID int64 // SELECT queued behind the pending ALTER: SHARED_READ pending
 }
 
-// runMetadataLockBlock reproduces the metadata-lock block from issue #54889 and
-// the convoy that usually follows it. A transaction reads a table and goes
-// idle, keeping its transaction-scoped SHARED_READ metadata lock; an ALTER on
-// that table then waits for EXCLUSIVE ("Waiting for table metadata lock"); and
-// a plain SELECT queues behind the pending ALTER even though it is compatible
-// with the holder, because the server gives the pending EXCLUSIVE priority.
-// None of this appears in performance_schema.data_lock_waits.
+// runMetadataLockBlock reproduces issue #54889: an idle transaction holding SHARED_READ,
+// an ALTER waiting for EXCLUSIVE, and a SELECT queued behind the ALTER (a pending
+// EXCLUSIVE takes priority over new SHARED_READ requests).
 func runMetadataLockBlock(t *testing.T, cfg *Config) (metadataLockBlock, func()) {
 	t.Helper()
 	bg := context.Background() //nolint:usetesting // the block must outlive any per-test context until cleanup releases it
@@ -1499,13 +1495,8 @@ func runMetadataLockBlock(t *testing.T, cfg *Config) (metadataLockBlock, func())
 	}
 }
 
-// TestIntegrationMetadataLockBlocking verifies issue #54889 against real
-// servers: a session waiting on a metadata lock reports waiting on the mdl
-// instrument rather than running on CPU, names the session it is blocked by,
-// and reports the lock and object, and the idle holder is sampled as
-// 'idle_blocker'. Performance Schema is left at its defaults, so
-// events_waits_current is off exactly as in the reported environment; that is
-// the configuration where the old query had nothing to go on.
+// TestIntegrationMetadataLockBlocking verifies issue #54889 with default Performance Schema settings
+// (events_waits_current off), as in the reported environment.
 func TestIntegrationMetadataLockBlocking(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -1564,9 +1555,7 @@ func TestIntegrationMetadataLockBlocking(t *testing.T) {
 			require.NoError(t, scraper.start(ctx, nil))
 			defer func() { assert.NoError(t, scraper.shutdown(ctx)) }()
 
-			// Every receiver connection carries the capped lock_wait_timeout;
-			// without it the scrape below hangs, because explaining the holder's
-			// last statement queues behind the pending ALTER.
+			// Without the capped lock_wait_timeout the scrape below hangs on EXPLAIN.
 			probeC, err := newMySQLClient(cfg)
 			require.NoError(t, err)
 			require.NoError(t, probeC.Connect())
@@ -1609,7 +1598,7 @@ func TestIntegrationMetadataLockBlocking(t *testing.T) {
 			}
 			sessionRef := func(sessionID int64) string { return fmt.Sprintf(`"session_id":%d`, sessionID) }
 
-			// --- the ALTER, the waiter from the report ---
+			// --- the ALTER ---
 			alter, ok := bySession[block.alterSessionID]
 			require.True(t, ok, "the ALTER waiting on the metadata lock (session %d) must be sampled", block.alterSessionID)
 			assert.Equal(t, "Waiting for table metadata lock", str(alter, "mysql.threads.processlist_state"))

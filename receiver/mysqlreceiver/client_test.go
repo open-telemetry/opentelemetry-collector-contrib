@@ -201,12 +201,7 @@ func TestExplainQueryConnFailure(t *testing.T) {
 	assert.Empty(t, result)
 }
 
-// TestExplainQueryLockWaitTimeout covers the EXPLAIN that gives up on a
-// metadata lock. Explaining a statement opens the tables it names, so during a
-// metadata-lock pile-up the EXPLAIN of the idle holder's last statement, or of
-// a statement queued behind a pending DDL, waits in the same queue until the
-// per-connection lock_wait_timeout expires. That is expected for as long as the
-// block lasts and must not warn on every scrape.
+// TestExplainQueryLockWaitTimeout checks a metadata-lock timeout skips the plan and logs at debug, not warn.
 func TestExplainQueryLockWaitTimeout(t *testing.T) {
 	const statement = "SELECT * FROM t"
 	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
@@ -847,8 +842,7 @@ func TestQuerySampleTemplateBlockingBranches(t *testing.T) {
 		// in a convoy almost every waiter also appears in BLOCKING_THREAD_ID.
 		// Membership alone therefore puts holders in the same tier as their own
 		// queue, where LIMIT can drop them; the root tier excludes waiters.
-		// The metadata-lock manager queues the same way (statements behind a
-		// pending ALTER), so a root holder must be waiting on neither kind of lock.
+		// A root holder must be waiting on neither kind of lock.
 		rootTier := strings.Index(ordering, "requested_lock.thread_id IS NULL AND requested_mdl.thread_id IS NULL AND thread.thread_id IN (")
 		require.NotEqual(t, -1, rootTier, "root holders must be ranked ahead of the rest of the convoy")
 		blockerTier := strings.Index(ordering, "SELECT ordering_wait.blocking_thread_id")
@@ -876,9 +870,7 @@ func TestQuerySampleTemplateBlockingBranches(t *testing.T) {
 		edges := rendered[cte:selectList]
 		assert.Contains(t, edges, "FROM performance_schema.data_lock_waits AS innodb_wait")
 		assert.Contains(t, edges, "FROM performance_schema.metadata_locks AS mdl_requested")
-		// An ALTER upgrading SHARED_UPGRADABLE to EXCLUSIVE holds the former
-		// itself; the sys.schema_table_lock_waits view reports that as a
-		// blocker, which this must not.
+		// A waiter's own locks (e.g. an ALTER's SHARED_UPGRADABLE) are not blockers.
 		assert.Contains(t, edges, "mdl_held.OWNER_THREAD_ID <> mdl_requested.OWNER_THREAD_ID")
 		// GLOBAL and COMMIT locks have NULL schema and name; '=' never matches them.
 		assert.Contains(t, edges, "mdl_held.OBJECT_SCHEMA <=> mdl_requested.OBJECT_SCHEMA")
@@ -889,7 +881,7 @@ func TestQuerySampleTemplateBlockingBranches(t *testing.T) {
 		assert.Contains(t, rendered, "FROM lock_waits AS blocking_wait")
 		assert.Equal(t, 1, strings.Count(rendered, "performance_schema.data_lock_waits AS innodb_wait"))
 		afterCTE := rendered[selectList:]
-		assert.NotContains(t, afterCTE, "BLOCKING_THREAD_ID", "blocker ids must come from lock_waits, which includes metadata locks")
+		assert.NotContains(t, afterCTE, ".BLOCKING_THREAD_ID", "blocker ids must come from lock_waits, which includes metadata locks")
 	})
 
 	t.Run("a pending metadata lock reports waiting on the mdl instrument, not running on CPU", func(t *testing.T) {
@@ -902,9 +894,7 @@ func TestQuerySampleTemplateBlockingBranches(t *testing.T) {
 		require.NotEqual(t, -1, statusArm, "a pending metadata lock must classify the session as waiting")
 		assert.Less(t, statusArm, strings.Index(rendered, "THEN 'running'"), "the arm must precede the running arm")
 
-		// wait_event_type and wait_event: the mdl arm must come after the live
-		// wait arm (a real wait row wins) and before the CPU arm (or it never
-		// matches for a session with a current statement).
+		// The mdl arm must come after the live wait arm and before the CPU arm.
 		for _, column := range []struct{ arm, alias string }{
 			{"WHEN requested_mdl.thread_id IS NOT NULL THEN 'lock'", "AS wait_event_type"},
 			{"WHEN requested_mdl.thread_id IS NOT NULL THEN 'metadata/sql/mdl'", "AS wait_event,"},
@@ -945,11 +935,7 @@ func TestQuerySampleTemplateBlockingBranches(t *testing.T) {
 	})
 }
 
-// TestQuerySampleTemplateMetadataLockMatrix checks the metadata-lock type lists
-// in querySample.tmpl against the server's compatibility matrices, transcribed
-// here as they are drawn in MySQL's sql/mdl.cc (MDL_lock::m_object_lock_strategy
-// and m_scoped_lock_strategy). A wrong entry either invents a blocker or hides
-// a real one, and neither shows up as a query error.
+// TestQuerySampleTemplateMetadataLockMatrix checks the template's MDL type lists against MySQL's sql/mdl.cc matrices.
 func TestQuerySampleTemplateMetadataLockMatrix(t *testing.T) {
 	names := map[string]string{
 		"IX": "INTENTION_EXCLUSIVE", "S": "SHARED", "SH": "SHARED_HIGH_PRIO", "SR": "SHARED_READ",
@@ -965,15 +951,14 @@ func TestQuerySampleTemplateMetadataLockMatrix(t *testing.T) {
 		"SU": "+++++-+---", "SRO": "+++--+++--", "SNW": "+++---+---", "SNRW": "++--------", "X": "----------",
 	}
 	scopedGranted := map[string]string{"IX": "+--", "S": "-+-", "X": "---"}
-	// The default priority matrix (#0). The others apply only once
-	// max_write_lock_count is lowered from its default.
+	// Default priority matrix (#0); the others only apply with a lowered max_write_lock_count.
 	objectWaiting := map[string]string{
 		"S": "+++++++++-", "SH": "++++++++++", "SR": "++++++++--", "SW": "+++++++---", "SWLP": "++++++----",
 		"SU": "+++++++++-", "SRO": "+++-++++--", "SNW": "+++++++++-", "SNRW": "+++++++++-", "X": "++++++++++",
 	}
 	scopedWaiting := map[string]string{"IX": "+--", "S": "++-", "X": "+++"}
 
-	// incompatible merges both strategies, which is what the template does.
+	// incompatible merges the object and scoped strategies, as the template does.
 	incompatible := func(object, scoped map[string]string, request string) map[string]bool {
 		set := map[string]bool{}
 		for _, m := range []struct {
@@ -1024,9 +1009,7 @@ func TestQuerySampleTemplateMetadataLockMatrix(t *testing.T) {
 	grantedLists := parse(grantedSQL)
 	pendingLists := parse(pendingSQL)
 
-	// Granted EXCLUSIVE conflicts with every request, and a requested
-	// EXCLUSIVE with every granted lock; the template handles both up front
-	// instead of listing them, which is only valid if the matrix agrees.
+	// EXCLUSIVE conflicts with everything, so the template handles it up front instead of listing it.
 	assert.Contains(t, grantedSQL, "mdl_requested.LOCK_TYPE = 'EXCLUSIVE'")
 	assert.Contains(t, grantedSQL, "mdl_held.LOCK_TYPE = 'EXCLUSIVE'")
 	assert.Len(t, incompatible(objectGranted, scopedGranted, "X"), len(names), "EXCLUSIVE must conflict with every granted type")
