@@ -51,6 +51,7 @@ func TestLoadConfig(t *testing.T) {
 					InitialDelay:       time.Second,
 					Timeout:            5 * time.Second,
 				},
+				FailOnStartupError: true,
 				Config: docker.Config{
 					Endpoint: "https://example.com/",
 					Timeout:  5 * time.Second,
@@ -69,6 +70,7 @@ func TestLoadConfig(t *testing.T) {
 					InitialDelay:       time.Second,
 					Timeout:            20 * time.Second,
 				},
+				FailOnStartupError: true,
 				Config: docker.Config{
 					Endpoint:         "http://example.com/",
 					DockerAPIVersion: "1.40",

@@ -34,6 +34,7 @@ func createDefaultConfig() component.Config {
 	return &Config{
 		ControllerConfig:     scs,
 		Config:               config,
+		FailOnStartupError:   true,
 		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
 	}
 }

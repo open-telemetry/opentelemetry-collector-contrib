@@ -410,7 +410,13 @@ EVENT_LOOP:
 					// collector teardown or background context is closed.
 					select {
 					case <-time.After(3 * time.Second):
-						continue EVENT_LOOP
+						// Reload the complete container list because events may have
+    					// been missed while the Docker daemon was unavailable.
+						if loadErr := dc.LoadContainerList(ctx); loadErr != nil {
+							dc.logger.Warn(	"Unable to reload Docker containers after event stream interruption",
+								zap.Error(loadErr), )
+							}
+							continue EVENT_LOOP
 					case <-ctx.Done():
 						return
 					}
