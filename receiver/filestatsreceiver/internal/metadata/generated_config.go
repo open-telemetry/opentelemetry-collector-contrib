@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // FileAtimeMetricConfig provides config for the file.atime metric.
@@ -64,7 +64,7 @@ func (ms *FileCountMetricConfig) Validate() error {
 		switch val {
 		case FileCountMetricAttributeKeyFileInclude:
 		default:
-			return fmt.Errorf("metric file.count doesn't have an attribute %v, valid attributes: [file.include]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "file.count", val, "file.include")
 		}
 	}
 
@@ -112,7 +112,7 @@ func (ms *FileCtimeMetricConfig) Validate() error {
 		switch val {
 		case FileCtimeMetricAttributeKeyFilePermissions:
 		default:
-			return fmt.Errorf("metric file.ctime doesn't have an attribute %v, valid attributes: [file.permissions]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "file.ctime", val, "file.permissions")
 		}
 	}
 
@@ -203,11 +203,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }

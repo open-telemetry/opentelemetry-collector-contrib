@@ -5,7 +5,6 @@ package sentryexporter // import "github.com/open-telemetry/opentelemetry-collec
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/exporter"
@@ -30,6 +30,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	internalrl "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/sentryexporter/internal/ratelimit"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression"
 )
 
 var (
@@ -66,6 +67,7 @@ type endpointState struct {
 
 	client       *http.Client
 	sentryClient sentryAPIClient
+	writer       xcompression.Writer
 
 	projectToEndpoint map[string]*otlpEndpoints
 	projectMapMu      sync.RWMutex
@@ -111,10 +113,16 @@ func newEndpointState(config *Config, set exporter.Settings) (*endpointState, er
 		config.ClientConfig.Timeout = 30 * time.Second
 	}
 
+	writer, err := xcompression.NewWriterFactory().NewWriter(configcompression.TypeGzip, configcompression.CompressionParams{Level: configcompression.DefaultCompressionLevel})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gzip writer: %w", err)
+	}
+
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 
 	state := &endpointState{
 		config:               config,
+		writer:               writer,
 		telemetrySettings:    set.TelemetrySettings,
 		projectToEndpoint:    make(map[string]*otlpEndpoints),
 		projectCreationQueue: make(chan projectCreationRequest, projectCreationQueueSize),
@@ -666,12 +674,8 @@ func (s *endpointState) sendOTLPData(ctx context.Context, logger *zap.Logger, ds
 	}
 
 	var compressed bytes.Buffer
-	gz := gzip.NewWriter(&compressed)
-	if _, err := gz.Write(data); err != nil {
+	if _, err := s.writer.CompressBytes(&compressed, data); err != nil {
 		return fmt.Errorf("failed to gzip request: %w", err)
-	}
-	if err := gz.Close(); err != nil {
-		return fmt.Errorf("failed to finalize gzip request: %w", err)
 	}
 
 	compressedData := compressed.Bytes()

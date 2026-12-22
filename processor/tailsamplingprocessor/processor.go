@@ -393,6 +393,9 @@ func getSharedPolicyEvaluator(settings component.TelemetrySettings, cfg *sharedP
 		if nafCfg.MaxValue != 0 {
 			maxValuePtr = &nafCfg.MaxValue
 		}
+		if minValuePtr == nil && maxValuePtr == nil {
+			return nil, errors.New("numeric_attribute requires a non-zero min_value or max_value")
+		}
 		return sampling.NewNumericAttributeFilter(settings, nafCfg.Key, minValuePtr, maxValuePtr, nafCfg.InvertMatch), nil
 	case Probabilistic:
 		pCfg := cfg.ProbabilisticCfg
@@ -644,7 +647,7 @@ func (tsp *tailSamplingSpanProcessor) waitForSpace(tickChan <-chan time.Time) {
 		tsp.logger.Error("deleteTraceQueue is empty, but we're waiting for space. This is a bug!")
 		return
 	}
-	if !tsp.dropTrace(front.Value.(pcommon.TraceID), time.Now()) {
+	if traceID, ok := front.Value.(pcommon.TraceID); !ok || !tsp.dropTrace(traceID, time.Now()) {
 		// Somehow the trace was already removed from idToTrace, but not the
 		// queue. Drop the element to avoid an infinite loop.
 		tsp.deleteTraceQueue.Remove(front)

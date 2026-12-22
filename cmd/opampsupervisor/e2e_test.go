@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/open-telemetry/opamp-go/client"
 	clientTypes "github.com/open-telemetry/opamp-go/client/types"
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server"
@@ -90,9 +91,6 @@ var _ clientTypes.Logger = testLogger{}
 // It ensures that logs are not written after the test has completed by using a mutex and a closed flag.
 // This also protects against races of the test runner trying to close to test while lingering Go routines
 // could still be trying to log.
-// The code that makes this necessary is https://github.com/open-telemetry/opamp-go/blob/e10249844dcd7a56f3ff4a536a73cffca9c90af5/server/serverimpl.go#L185-L186.
-// When the opamp-go starts closing existing connections when stopping the server, we shouldn't need the
-// mutex and closed flag anymore.
 type testLogger struct {
 	t      *testing.T
 	mu     *sync.Mutex
@@ -163,11 +161,55 @@ func newOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, ca
 	return s
 }
 
+func TestOpAMPServerCleanupWithConnectedAgent(t *testing.T) {
+	agent := client.NewWebSocket(newTestLogger(t))
+	capabilities := protobufs.AgentCapabilities_AgentCapabilities_ReportsStatus
+	require.NoError(t, agent.SetCapabilities(&capabilities))
+	require.NoError(t, agent.SetAgentDescription(&protobufs.AgentDescription{
+		IdentifyingAttributes: []*protobufs.KeyValue{{
+			Key:   "service.name",
+			Value: &protobufs.AnyValue{Value: &protobufs.AnyValue_StringValue{StringValue: "test-agent"}},
+		}},
+	}))
+	// Register first so the server shuts down while the agent is still running.
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, agent.Stop(ctx))
+	})
+	connected := make(chan struct{})
+	signalConnected := sync.OnceFunc(func() { close(connected) })
+	server := newOpAMPServer(t, defaultConnectingHandler, types.ConnectionCallbacks{
+		OnConnected: func(context.Context, types.Connection) {
+			signalConnected()
+		},
+	})
+	require.NoError(t, agent.Start(t.Context(), clientTypes.StartSettings{
+		OpAMPServerURL: "ws://" + server.addr + "/v1/opamp",
+		InstanceUid:    clientTypes.InstanceUid(uuid.New()),
+	}))
+	select {
+	case <-connected:
+		// Leave supervisorConnected unread so shutdown must release the callback.
+	case <-time.After(5 * time.Second):
+		t.Fatal("agent did not connect")
+	}
+}
+
 func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFactory, callbacks types.ConnectionCallbacks) *testingOpAMPServer {
 	var agentConn atomic.Value
 	var isAgentConnected atomic.Bool
 	var didShutdown atomic.Bool
 	connectedChan := make(chan bool)
+	// done is closed on shutdown. connectedChan is never closed, because a connection
+	// callback can still be sending on it while the server shuts down.
+	done := make(chan struct{})
+	notifyConnected := func(connected bool) {
+		select {
+		case connectedChan <- connected:
+		case <-done:
+		}
+	}
 	s := server.New(newTestLogger(t))
 	onConnectedFunc := callbacks.OnConnected
 	callbacks.OnConnected = func(ctx context.Context, conn types.Connection) {
@@ -179,7 +221,7 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 		}
 		agentConn.Store(conn)
 		isAgentConnected.Store(true)
-		connectedChan <- true
+		notifyConnected(true)
 	}
 	onConnectionCloseFunc := callbacks.OnConnectionClose
 	callbacks.OnConnectionClose = func(conn types.Connection) {
@@ -187,7 +229,7 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 			return
 		}
 		isAgentConnected.Store(false)
-		connectedChan <- false
+		notifyConnected(false)
 		if onConnectionCloseFunc != nil {
 			onConnectionCloseFunc(conn)
 		}
@@ -204,20 +246,19 @@ func newUnstartedOpAMPServer(t *testing.T, connectingCallback onConnectingFuncFa
 	httpSrv.Config.ConnContext = connContext
 
 	shutdown := func() {
-		if !didShutdown.Load() {
-			waitForSupervisorConnection(connectedChan, false)
-			t.Log("Shutting down")
-			err := s.Stop(t.Context())
-			assert.NoError(t, err)
-			httpSrv.Close()
-			// Ensure that the connectedChan is drained and closed.
-			select {
-			case <-connectedChan:
-			default:
-			}
-			close(connectedChan)
+		if !didShutdown.CompareAndSwap(false, true) {
+			return
 		}
-		didShutdown.Store(true)
+
+		// Stop waits for WebSocket handlers, including callbacks that may be
+		// waiting to report a connection event.
+		close(done)
+		t.Log("Shutting down")
+		// Test cleanup runs after t.Context() has been canceled.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, s.Stop(ctx))
+		httpSrv.Close()
 	}
 
 	send := func(msg *protobufs.ServerToAgent) {
@@ -3808,7 +3849,6 @@ func TestSupervisorFallbackDisablesAfterFirstConnect(t *testing.T) {
 
 	// Simulate the backend going down. Fallback should not be reapplied.
 	server.shutdown()
-	waitForSupervisorConnection(server.supervisorConnected, false)
 
 	require.Eventually(t, func() bool {
 		return healthCheckOK(localPort)

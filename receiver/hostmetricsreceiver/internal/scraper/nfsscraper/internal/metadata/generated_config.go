@@ -43,7 +43,7 @@ func (ms *NfsClientNetCountMetricConfig) Validate() error {
 		switch val {
 		case NfsClientNetCountMetricAttributeKeyNetworkTransport:
 		default:
-			return fmt.Errorf("metric nfs.client.net.count doesn't have an attribute %v, valid attributes: [network.transport]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nfs.client.net.count", val, "network.transport")
 		}
 	}
 
@@ -112,7 +112,7 @@ func (ms *NfsClientOperationCountMetricConfig) Validate() error {
 		switch val {
 		case NfsClientOperationCountMetricAttributeKeyOncRPCVersion, NfsClientOperationCountMetricAttributeKeyNfsOperationName:
 		default:
-			return fmt.Errorf("metric nfs.client.operation.count doesn't have an attribute %v, valid attributes: [onc_rpc.version, nfs.operation.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nfs.client.operation.count", val, "onc_rpc.version, nfs.operation.name")
 		}
 	}
 
@@ -161,7 +161,7 @@ func (ms *NfsClientProcedureCountMetricConfig) Validate() error {
 		switch val {
 		case NfsClientProcedureCountMetricAttributeKeyOncRPCVersion, NfsClientProcedureCountMetricAttributeKeyOncRPCProcedureName:
 		default:
-			return fmt.Errorf("metric nfs.client.procedure.count doesn't have an attribute %v, valid attributes: [onc_rpc.version, onc_rpc.procedure.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nfs.client.procedure.count", val, "onc_rpc.version, onc_rpc.procedure.name")
 		}
 	}
 
@@ -289,7 +289,7 @@ func (ms *NfsServerIoMetricConfig) Validate() error {
 		switch val {
 		case NfsServerIoMetricAttributeKeyNetworkIoDirection:
 		default:
-			return fmt.Errorf("metric nfs.server.io doesn't have an attribute %v, valid attributes: [network.io.direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nfs.server.io", val, "network.io.direction")
 		}
 	}
 
@@ -337,7 +337,7 @@ func (ms *NfsServerNetCountMetricConfig) Validate() error {
 		switch val {
 		case NfsServerNetCountMetricAttributeKeyNetworkTransport:
 		default:
-			return fmt.Errorf("metric nfs.server.net.count doesn't have an attribute %v, valid attributes: [network.transport]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nfs.server.net.count", val, "network.transport")
 		}
 	}
 
@@ -406,7 +406,7 @@ func (ms *NfsServerOperationCountMetricConfig) Validate() error {
 		switch val {
 		case NfsServerOperationCountMetricAttributeKeyOncRPCVersion, NfsServerOperationCountMetricAttributeKeyNfsOperationName:
 		default:
-			return fmt.Errorf("metric nfs.server.operation.count doesn't have an attribute %v, valid attributes: [onc_rpc.version, nfs.operation.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nfs.server.operation.count", val, "onc_rpc.version, nfs.operation.name")
 		}
 	}
 
@@ -455,7 +455,7 @@ func (ms *NfsServerProcedureCountMetricConfig) Validate() error {
 		switch val {
 		case NfsServerProcedureCountMetricAttributeKeyOncRPCVersion, NfsServerProcedureCountMetricAttributeKeyOncRPCProcedureName:
 		default:
-			return fmt.Errorf("metric nfs.server.procedure.count doesn't have an attribute %v, valid attributes: [onc_rpc.version, onc_rpc.procedure.name]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nfs.server.procedure.count", val, "onc_rpc.version, onc_rpc.procedure.name")
 		}
 	}
 
@@ -503,7 +503,7 @@ func (ms *NfsServerRepcacheRequestsMetricConfig) Validate() error {
 		switch val {
 		case NfsServerRepcacheRequestsMetricAttributeKeyNfsServerRepcacheStatus:
 		default:
-			return fmt.Errorf("metric nfs.server.repcache.requests doesn't have an attribute %v, valid attributes: [nfs.server.repcache.status]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nfs.server.repcache.requests", val, "nfs.server.repcache.status")
 		}
 	}
 
@@ -551,7 +551,7 @@ func (ms *NfsServerRPCCountMetricConfig) Validate() error {
 		switch val {
 		case NfsServerRPCCountMetricAttributeKeyErrorType:
 		default:
-			return fmt.Errorf("metric nfs.server.rpc.count doesn't have an attribute %v, valid attributes: [error.type]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "nfs.server.rpc.count", val, "error.type")
 		}
 	}
 

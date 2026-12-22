@@ -16,7 +16,7 @@ sending_queue:
     storage: null              # default
     num_consumers: 10          # default
     batch:
-        enabled: true          # FEATURE(pkg.exporterhelper.queueBatchEnabled)
+        enabled: false         # true if enabling the pkg.exporterhelper.queueBatchEnabled feature gate
         flush_timeout: 200ms   # default
         sizer: items           # default
         min_size: 8192         # default
@@ -37,7 +37,7 @@ Only produced when franz-go is enabled.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {connection} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -54,7 +54,7 @@ Only produced when franz-go is enabled.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {connection} | Sum | Int | true | Development |
 
 #### Attributes
 
@@ -164,7 +164,7 @@ Deprecated in favor of kafka_exporter_records.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Deprecated |
+| {message} | Sum | Int | true | Deprecated |
 
 #### Attributes
 
@@ -182,7 +182,7 @@ The number of exported records.
 
 | Unit | Metric Type | Value Type | Monotonic | Stability |
 | ---- | ----------- | ---------- | --------- | --------- |
-| 1 | Sum | Int | true | Development |
+| {record} | Sum | Int | true | Development |
 
 #### Attributes
 

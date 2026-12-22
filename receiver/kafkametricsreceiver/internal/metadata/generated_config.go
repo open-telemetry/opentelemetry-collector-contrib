@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // KafkaBrokerLogRetentionPeriodMetricAttributeKey specifies the key of an attribute for the kafka.broker.log_retention_period metric.
@@ -44,7 +44,7 @@ func (ms *KafkaBrokerLogRetentionPeriodMetricConfig) Validate() error {
 		switch val {
 		case KafkaBrokerLogRetentionPeriodMetricAttributeKeyBroker:
 		default:
-			return fmt.Errorf("metric kafka.broker.log_retention_period doesn't have an attribute %v, valid attributes: [broker]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.broker.log_retention_period", val, "broker")
 		}
 	}
 
@@ -114,7 +114,7 @@ func (ms *KafkaConsumerGroupLagMetricConfig) Validate() error {
 		switch val {
 		case KafkaConsumerGroupLagMetricAttributeKeyGroup, KafkaConsumerGroupLagMetricAttributeKeyTopic, KafkaConsumerGroupLagMetricAttributeKeyPartition:
 		default:
-			return fmt.Errorf("metric kafka.consumer_group.lag doesn't have an attribute %v, valid attributes: [group, topic, partition]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.consumer_group.lag", val, "group, topic, partition")
 		}
 	}
 
@@ -163,7 +163,7 @@ func (ms *KafkaConsumerGroupLagSumMetricConfig) Validate() error {
 		switch val {
 		case KafkaConsumerGroupLagSumMetricAttributeKeyGroup, KafkaConsumerGroupLagSumMetricAttributeKeyTopic:
 		default:
-			return fmt.Errorf("metric kafka.consumer_group.lag_sum doesn't have an attribute %v, valid attributes: [group, topic]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.consumer_group.lag_sum", val, "group, topic")
 		}
 	}
 
@@ -211,7 +211,7 @@ func (ms *KafkaConsumerGroupMembersMetricConfig) Validate() error {
 		switch val {
 		case KafkaConsumerGroupMembersMetricAttributeKeyGroup:
 		default:
-			return fmt.Errorf("metric kafka.consumer_group.members doesn't have an attribute %v, valid attributes: [group]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.consumer_group.members", val, "group")
 		}
 	}
 
@@ -261,7 +261,7 @@ func (ms *KafkaConsumerGroupOffsetMetricConfig) Validate() error {
 		switch val {
 		case KafkaConsumerGroupOffsetMetricAttributeKeyGroup, KafkaConsumerGroupOffsetMetricAttributeKeyTopic, KafkaConsumerGroupOffsetMetricAttributeKeyPartition:
 		default:
-			return fmt.Errorf("metric kafka.consumer_group.offset doesn't have an attribute %v, valid attributes: [group, topic, partition]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.consumer_group.offset", val, "group, topic, partition")
 		}
 	}
 
@@ -310,7 +310,7 @@ func (ms *KafkaConsumerGroupOffsetSumMetricConfig) Validate() error {
 		switch val {
 		case KafkaConsumerGroupOffsetSumMetricAttributeKeyGroup, KafkaConsumerGroupOffsetSumMetricAttributeKeyTopic:
 		default:
-			return fmt.Errorf("metric kafka.consumer_group.offset_sum doesn't have an attribute %v, valid attributes: [group, topic]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.consumer_group.offset_sum", val, "group, topic")
 		}
 	}
 
@@ -359,7 +359,7 @@ func (ms *KafkaPartitionCurrentOffsetMetricConfig) Validate() error {
 		switch val {
 		case KafkaPartitionCurrentOffsetMetricAttributeKeyTopic, KafkaPartitionCurrentOffsetMetricAttributeKeyPartition:
 		default:
-			return fmt.Errorf("metric kafka.partition.current_offset doesn't have an attribute %v, valid attributes: [topic, partition]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.partition.current_offset", val, "topic, partition")
 		}
 	}
 
@@ -408,7 +408,7 @@ func (ms *KafkaPartitionOldestOffsetMetricConfig) Validate() error {
 		switch val {
 		case KafkaPartitionOldestOffsetMetricAttributeKeyTopic, KafkaPartitionOldestOffsetMetricAttributeKeyPartition:
 		default:
-			return fmt.Errorf("metric kafka.partition.oldest_offset doesn't have an attribute %v, valid attributes: [topic, partition]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.partition.oldest_offset", val, "topic, partition")
 		}
 	}
 
@@ -457,7 +457,7 @@ func (ms *KafkaPartitionReplicasMetricConfig) Validate() error {
 		switch val {
 		case KafkaPartitionReplicasMetricAttributeKeyTopic, KafkaPartitionReplicasMetricAttributeKeyPartition:
 		default:
-			return fmt.Errorf("metric kafka.partition.replicas doesn't have an attribute %v, valid attributes: [topic, partition]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.partition.replicas", val, "topic, partition")
 		}
 	}
 
@@ -506,7 +506,7 @@ func (ms *KafkaPartitionReplicasInSyncMetricConfig) Validate() error {
 		switch val {
 		case KafkaPartitionReplicasInSyncMetricAttributeKeyTopic, KafkaPartitionReplicasInSyncMetricAttributeKeyPartition:
 		default:
-			return fmt.Errorf("metric kafka.partition.replicas_in_sync doesn't have an attribute %v, valid attributes: [topic, partition]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.partition.replicas_in_sync", val, "topic, partition")
 		}
 	}
 
@@ -554,7 +554,7 @@ func (ms *KafkaTopicLogRetentionPeriodMetricConfig) Validate() error {
 		switch val {
 		case KafkaTopicLogRetentionPeriodMetricAttributeKeyTopic:
 		default:
-			return fmt.Errorf("metric kafka.topic.log_retention_period doesn't have an attribute %v, valid attributes: [topic]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.topic.log_retention_period", val, "topic")
 		}
 	}
 
@@ -602,7 +602,7 @@ func (ms *KafkaTopicLogRetentionSizeMetricConfig) Validate() error {
 		switch val {
 		case KafkaTopicLogRetentionSizeMetricAttributeKeyTopic:
 		default:
-			return fmt.Errorf("metric kafka.topic.log_retention_size doesn't have an attribute %v, valid attributes: [topic]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.topic.log_retention_size", val, "topic")
 		}
 	}
 
@@ -650,7 +650,7 @@ func (ms *KafkaTopicMinInsyncReplicasMetricConfig) Validate() error {
 		switch val {
 		case KafkaTopicMinInsyncReplicasMetricAttributeKeyTopic:
 		default:
-			return fmt.Errorf("metric kafka.topic.min_insync_replicas doesn't have an attribute %v, valid attributes: [topic]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.topic.min_insync_replicas", val, "topic")
 		}
 	}
 
@@ -698,7 +698,7 @@ func (ms *KafkaTopicPartitionsMetricConfig) Validate() error {
 		switch val {
 		case KafkaTopicPartitionsMetricAttributeKeyTopic:
 		default:
-			return fmt.Errorf("metric kafka.topic.partitions doesn't have an attribute %v, valid attributes: [topic]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.topic.partitions", val, "topic")
 		}
 	}
 
@@ -746,7 +746,7 @@ func (ms *KafkaTopicReplicationFactorMetricConfig) Validate() error {
 		switch val {
 		case KafkaTopicReplicationFactorMetricAttributeKeyTopic:
 		default:
-			return fmt.Errorf("metric kafka.topic.replication_factor doesn't have an attribute %v, valid attributes: [topic]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "kafka.topic.replication_factor", val, "topic")
 		}
 	}
 
@@ -867,11 +867,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }

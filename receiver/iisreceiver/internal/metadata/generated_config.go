@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/confmap"
-	"go.opentelemetry.io/collector/filter"
+	"go.opentelemetry.io/collector/strmatch"
 )
 
 // IisApplicationPoolStateMetricConfig provides config for the iis.application_pool.state metric.
@@ -164,7 +164,7 @@ func (ms *IisNetworkFileCountMetricConfig) Validate() error {
 		switch val {
 		case IisNetworkFileCountMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric iis.network.file.count doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "iis.network.file.count", val, "direction")
 		}
 	}
 
@@ -212,7 +212,7 @@ func (ms *IisNetworkIoMetricConfig) Validate() error {
 		switch val {
 		case IisNetworkIoMetricAttributeKeyDirection:
 		default:
-			return fmt.Errorf("metric iis.network.io doesn't have an attribute %v, valid attributes: [direction]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "iis.network.io", val, "direction")
 		}
 	}
 
@@ -260,7 +260,7 @@ func (ms *IisRequestCountMetricConfig) Validate() error {
 		switch val {
 		case IisRequestCountMetricAttributeKeyRequest:
 		default:
-			return fmt.Errorf("metric iis.request.count doesn't have an attribute %v, valid attributes: [request]", val)
+			return fmt.Errorf("metric %s doesn't have an attribute %v, valid attributes: [%s]", "iis.request.count", val, "request")
 		}
 	}
 
@@ -449,11 +449,11 @@ type ResourceAttributeConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// Experimental: MetricsInclude defines a list of filters for attribute values.
 	// If the list is not empty, only metrics with matching resource attribute values will be emitted.
-	MetricsInclude []filter.Config `mapstructure:"metrics_include"`
+	MetricsInclude []strmatch.Config `mapstructure:"metrics_include"`
 	// Experimental: MetricsExclude defines a list of filters for attribute values.
 	// If the list is not empty, metrics with matching resource attribute values will not be emitted.
 	// MetricsInclude has higher priority than MetricsExclude.
-	MetricsExclude []filter.Config `mapstructure:"metrics_exclude"`
+	MetricsExclude []strmatch.Config `mapstructure:"metrics_exclude"`
 
 	enabledSetByUser bool
 }
