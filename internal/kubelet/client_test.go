@@ -34,6 +34,7 @@ import (
 	"go.uber.org/zap"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sconfig"
 )
 
@@ -598,6 +599,7 @@ type fakeRoundTripper struct {
 	errOnClose bool
 	errOnRead  bool
 	errCode    bool
+	body       io.Reader
 }
 
 func (f *fakeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -608,9 +610,12 @@ func (f *fakeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 	f.method = req.Method
 	f.url = req.URL.String()
 	var reader io.Reader
-	if f.errOnRead {
+	switch {
+	case f.errOnRead:
 		reader = &failingReader{}
-	} else {
+	case f.body != nil:
+		reader = f.body
+	default:
 		reader = strings.NewReader("hello")
 	}
 	statusCode := 200
@@ -786,5 +791,22 @@ func TestClientWithoutTelemetrySettings(t *testing.T) {
 			require.NoError(t, err)
 			assert.IsType(t, &http.Transport{}, client.(*clientImpl).httpClient.Transport)
 		})
+	}
+}
+
+func TestGetResponseSizeLimit(t *testing.T) {
+	for _, size := range []int{maxResponseSize, maxResponseSize + 1} {
+		client := &clientImpl{
+			baseURL:    "http://localhost:9876",
+			httpClient: http.Client{Transport: &fakeRoundTripper{body: strings.NewReader(strings.Repeat("a", size))}},
+			logger:     zap.NewNop(),
+		}
+		resp, err := client.Get("/stats/summary")
+		if size > maxResponseSize {
+			require.ErrorIs(t, err, boundedio.ErrTooLarge)
+			continue
+		}
+		require.NoError(t, err)
+		require.Len(t, resp, size)
 	}
 }
