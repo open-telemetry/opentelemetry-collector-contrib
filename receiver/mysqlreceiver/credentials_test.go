@@ -58,6 +58,26 @@ func TestConnectionString_NoProviderOmitsCleartextPasswords(t *testing.T) {
 	assert.NotContains(t, cs, "allowCleartextPasswords=true")
 }
 
+// The server's default lock_wait_timeout is one year. Without a cap on every
+// connection, an EXPLAIN of a statement on a table under a metadata-lock
+// pile-up queues behind the pending DDL and hangs the scrape.
+func TestDriverConfig_CapsLockWaitTimeout(t *testing.T) {
+	for name, cfg := range map[string]mySQLConfig{
+		"static password":     {username: "u", password: "pw", address: confignet.AddrConfig{Endpoint: "localhost:3306", Transport: confignet.TransportTypeTCP}},
+		"credential provider": baseConfigWithProvider(&staticProvider{secret: "minted-token"}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			driverConf, err := cfg.driverConfig(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, sessionLockWaitTimeoutSeconds, driverConf.Params["lock_wait_timeout"])
+
+			cs, err := cfg.ConnectionString(t.Context())
+			require.NoError(t, err)
+			assert.Contains(t, cs, "lock_wait_timeout="+sessionLockWaitTimeoutSeconds)
+		})
+	}
+}
+
 func TestConnectionString_ProviderOverridesUsername(t *testing.T) {
 	dynUser := "vault-generated"
 	cfg := baseConfigWithProvider(&staticProvider{username: &dynUser, secret: "pw"})

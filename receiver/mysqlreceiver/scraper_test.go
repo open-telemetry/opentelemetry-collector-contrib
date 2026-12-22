@@ -1369,6 +1369,39 @@ func TestScrapeQuerySamplesLockWaitDetail(t *testing.T) {
 		}
 	})
 
+	// query_samples_metadata_lock_wait.txt is the issue #54889 shape: an ALTER in
+	// 'Waiting for table metadata lock' behind an open transaction. Before
+	// metadata locks were read it was reported running/CPU with no blockers.
+	t.Run("a metadata-lock waiter reports waiting, the lock, its object and its blocker", func(t *testing.T) {
+		scraper := newScraper(t, &mockClient{querySamplesFile: "query_samples_metadata_lock_wait", serverBootTime: bootTime})
+
+		result, err := scraper.scrapeQuerySampleFunc(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, result.LogRecordCount())
+		attrs := result.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Attributes()
+
+		for key, want := range map[string]string{
+			"mysql.session.status":           "waiting",
+			"mysql.wait_type":                "wait/lock/metadata/sql/mdl",
+			"mysql.wait_event.type":          "lock",
+			"mysql.wait_event.name":          "metadata/sql/mdl",
+			"mysql.blocking.lock.mode":       "EXCLUSIVE",
+			"mysql.blocking.lock.type":       "METADATA",
+			"mysql.blocking.object.schema":   "testdb",
+			"mysql.blocking.object.name":     "tracedb_mysql_metadata",
+			"mysql.blocking.blocker.details": `[{"thread_id":10031627,"session_id":5204291}]`,
+			"mysql.blocking.start_time":      "2026-01-02T01:01:01Z",
+		} {
+			val, ok := attrs.Get(key)
+			require.True(t, ok, "%s must be present", key)
+			assert.Equal(t, want, val.Str(), key)
+		}
+
+		count, ok := attrs.Get("mysql.blocking.blocker.count")
+		require.True(t, ok, "mysql.blocking.blocker.count must be present")
+		assert.Equal(t, int64(1), count.Int())
+	})
+
 	t.Run("start time is the statement timer resolved against the server boot time", func(t *testing.T) {
 		mc := &mockClient{querySamplesFile: "query_samples_lock_wait", serverBootTime: bootTime}
 		scraper := newScraper(t, mc)

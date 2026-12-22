@@ -103,6 +103,18 @@ func registerMySQLTLSConfig(name string, tlsCfg *tls.Config) error {
 	return mysql.RegisterTLSConfig(name, tlsCfg)
 }
 
+// sessionLockWaitTimeoutSeconds caps how long any statement this receiver runs
+// waits for a metadata lock (and a row lock, which it never takes). The server
+// default is one year, and the receiver's own statements can conflict with an
+// application's: EXPLAIN opens the tables it names, so during a metadata-lock
+// pile-up -- an ALTER waiting on an open transaction, with statements queued
+// behind it -- explaining the idle holder's last statement or a queued
+// statement joins that queue and would hang the scrape for as long as the
+// block lasts. Applied to every connection through the driver, so it covers
+// EXPLAIN, a custom explain_procedure and every other query, the same way the
+// Datadog MySQL integration sets LOCK_WAIT_TIMEOUT=5 on each connection.
+const sessionLockWaitTimeoutSeconds = "5"
+
 type mySQLConfig struct {
 	username             string
 	password             string
@@ -141,6 +153,9 @@ func (c mySQLConfig) driverConfig(ctx context.Context) (*mysql.Config, error) {
 		AllowNativePasswords:    c.allowNativePasswords,
 		AllowCleartextPasswords: c.credentialProvider != nil,
 		TLSConfig:               c.tlsConfigName,
+		// Params the driver does not recognize are sent as SET <name>=<value>
+		// on every new connection, so pooled connections all carry the cap.
+		Params: map[string]string{"lock_wait_timeout": sessionLockWaitTimeoutSeconds},
 	}, nil
 }
 

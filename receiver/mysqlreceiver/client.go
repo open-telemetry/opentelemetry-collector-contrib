@@ -19,7 +19,7 @@ import (
 	"time"
 
 	// registers the mysql driver
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/go-sql-driver/mysql"
 	"github.com/hashicorp/go-version"
 	"go.opentelemetry.io/collector/component"
 	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
@@ -52,7 +52,9 @@ var minMySQLGlobalStatusRedoLogVersion = version.Must(version.NewVersion("8.0.30
 // outer thread row, and MySQL only supports outer references inside derived
 // tables from 8.0.14. On 8.0.11-8.0.13 the whole query sample statement fails
 // at prepare time with "Unknown column 'thread.thread_id'". Absent on all
-// MariaDB versions.
+// MariaDB versions. The same gate covers the metadata-lock half of the blocker
+// query (performance_schema.metadata_locks, combined with data_lock_waits in a
+// CTE, which needs 8.0.1+).
 var minMySQLDataLockWaitsVersion = version.Must(version.NewVersion("8.0.14"))
 
 type innodbRedoLogStatsSource int
@@ -149,6 +151,9 @@ func (v dbVersion) supportsProcesslist() bool {
 // avoids for data_lock_waits itself. Rather than reintroduce that failure
 // mode for unprivileged monitoring users, blocker.details reports an empty
 // string ("not measured") and blocker.count reports 0 on those versions.
+// When true, the query also reports metadata-lock waits (DDL waiting on an
+// open transaction, FLUSH TABLES WITH READ LOCK, LOCK TABLES, GET_LOCK) from
+// performance_schema.metadata_locks, which needs no PROCESS privilege either.
 func (v dbVersion) supportsDataLockWaits() bool {
 	if !v.isValid() {
 		return false
@@ -204,8 +209,8 @@ type client interface {
 	// supportsProcesslist controls whether the performance_schema.processlist JOIN
 	// is included to populate client.port and network.peer.port (MySQL 8.0.22+).
 	// supportsDataLockWaits controls whether mysql.blocking.blocker.details/
-	// blocker.count are populated from performance_schema.data_lock_waits
-	// (MySQL 8.0.14+ only).
+	// blocker.count are populated from performance_schema.data_lock_waits and
+	// performance_schema.metadata_locks (MySQL 8.0.14+ only).
 	getQuerySamples(limit uint64, supportsProcesslist, supportsDataLockWaits bool) ([]querySample, error)
 	// getServerBootTime anchors the picosecond timers on query samples to wall clock.
 	getServerBootTime() (time.Time, error)
@@ -432,13 +437,15 @@ type querySample struct {
 	clientName string
 	// blockerDetails is the raw "[{\"thread_id\":..,\"session_id\":..}, ...]"
 	// JSON array produced by querySample.tmpl -- one entry per concurrent
-	// InnoDB row-lock blocker for this thread, unordered. "[]" when measured
+	// InnoDB row/table-lock or metadata-lock blocker for this thread,
+	// unordered. "[]" when measured
 	// and not blocked, empty string when blocking isn't measurable on this
 	// engine/version (MariaDB, MySQL <8.0.14).
 	blockerDetails string
 	// The lock this thread is waiting to acquire, from its own pending request
-	// row in performance_schema.data_locks. Empty when not blocked or not
-	// measurable on this engine/version.
+	// row in performance_schema.data_locks or performance_schema.metadata_locks
+	// (lock type "METADATA"). Empty when not blocked or not measurable on this
+	// engine/version.
 	blockingLockMode     string
 	blockingLockType     string
 	blockingObjectSchema string
@@ -1390,6 +1397,11 @@ func (c *mySQLClient) getQuerySamples(limit uint64, supportsProcesslist, support
 	return samples, nil
 }
 
+// errLockWaitTimeout is ER_LOCK_WAIT_TIMEOUT. EXPLAIN opens the tables it
+// names, so it returns this when one of them is held under a conflicting
+// metadata lock for longer than sessionLockWaitTimeoutSeconds.
+const errLockWaitTimeout = 1205
+
 func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest string, logger *zap.Logger) string {
 	if strings.HasSuffix(sampleStatement, "...") {
 		logger.Debug("statement is truncated, skipping explain", zap.String("digest_text", digestText))
@@ -1432,6 +1444,13 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 	// Only a custom procedure can return no rows, e.g. for statements it does not allow.
 	if errors.Is(err, sql.ErrNoRows) {
 		logger.Debug("explain procedure returned no plan", zap.String("digest", digest))
+		return ""
+	}
+	var mysqlErr *mysql.MySQLError
+	if errors.As(err, &mysqlErr) && mysqlErr.Number == errLockWaitTimeout {
+		// Expected for as long as a metadata-lock block on one of the
+		// statement's tables lasts; the plan is retried on a later scrape.
+		logger.Debug("explain timed out waiting for a metadata lock, skipping explain", zap.String("digest", digest), zap.Error(err))
 		return ""
 	}
 	if err != nil {

@@ -1399,3 +1399,260 @@ func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 		})
 	}
 }
+
+// metadataLockBlock is the session ids of a real metadata-lock convoy.
+type metadataLockBlock struct {
+	holderSessionID int64 // idle in a transaction that read the table: SHARED_READ granted
+	alterSessionID  int64 // ALTER TABLE waiting for EXCLUSIVE behind the holder
+	readerSessionID int64 // SELECT queued behind the pending ALTER: SHARED_READ pending
+}
+
+// runMetadataLockBlock reproduces the metadata-lock block from issue #54889 and
+// the convoy that usually follows it. A transaction reads a table and goes
+// idle, keeping its transaction-scoped SHARED_READ metadata lock; an ALTER on
+// that table then waits for EXCLUSIVE ("Waiting for table metadata lock"); and
+// a plain SELECT queues behind the pending ALTER even though it is compatible
+// with the holder, because the server gives the pending EXCLUSIVE priority.
+// None of this appears in performance_schema.data_lock_waits.
+func runMetadataLockBlock(t *testing.T, cfg *Config) (metadataLockBlock, func()) {
+	t.Helper()
+	bg := context.Background() //nolint:usetesting // the block must outlive any per-test context until cleanup releases it
+
+	setupC, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	require.NoError(t, setupC.Connect())
+	setupDB := setupC.(*mySQLClient).client
+	_, err = setupDB.Exec("CREATE TABLE IF NOT EXISTS otel.mdl_target (id INT PRIMARY KEY, v INT) ENGINE=InnoDB")
+	require.NoError(t, err)
+	_, err = setupDB.Exec("REPLACE INTO otel.mdl_target (id, v) VALUES (1, 0)")
+	require.NoError(t, err)
+	setupC.Close()
+
+	// pinned opens a dedicated connection, so statements and session id match.
+	var closers []func()
+	pinned := func() (*sql.Conn, int64) {
+		sessionCfg := *cfg
+		sessionCfg.Database = "otel"
+		c, connErr := newMySQLClient(&sessionCfg)
+		require.NoError(t, connErr)
+		require.NoError(t, c.Connect())
+		conn, connErr := c.(*mySQLClient).client.Conn(bg)
+		require.NoError(t, connErr)
+		var sessionID int64
+		require.NoError(t, conn.QueryRowContext(bg, "SELECT CONNECTION_ID()").Scan(&sessionID))
+		closers = append(closers, func() { conn.Close(); c.Close() })
+		return conn, sessionID
+	}
+
+	observerC, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	require.NoError(t, observerC.Connect())
+	defer observerC.Close()
+	observerDB := observerC.(*mySQLClient).client
+	waitForPending := func(lockType string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			const pendingQuery = "SELECT COUNT(*) FROM performance_schema.metadata_locks " +
+				"WHERE OBJECT_SCHEMA = 'otel' AND OBJECT_NAME = 'mdl_target' " +
+				"AND LOCK_STATUS = 'PENDING' AND LOCK_TYPE = ?"
+			var count int
+			_ = observerDB.QueryRow(pendingQuery, lockType).Scan(&count)
+			return count > 0
+		}, 15*time.Second, 200*time.Millisecond, "timed out waiting for a PENDING %s metadata lock on otel.mdl_target", lockType)
+	}
+
+	var block metadataLockBlock
+	holderConn, holderID := pinned()
+	block.holderSessionID = holderID
+	_, err = holderConn.ExecContext(bg, "START TRANSACTION")
+	require.NoError(t, err)
+	var id, v int
+	require.NoError(t, holderConn.QueryRowContext(bg, "SELECT id, v FROM mdl_target WHERE id = 1").Scan(&id, &v))
+	// The holder is now idle inside its transaction, still holding SHARED_READ.
+
+	alterConn, alterID := pinned()
+	block.alterSessionID = alterID
+	alterDone := make(chan struct{})
+	go func() {
+		defer close(alterDone)
+		_, _ = alterConn.ExecContext(bg, "ALTER TABLE mdl_target COMMENT = 'otel metadata lock probe'")
+	}()
+	waitForPending("EXCLUSIVE")
+
+	readerConn, readerID := pinned()
+	block.readerSessionID = readerID
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		var count int
+		_ = readerConn.QueryRowContext(bg, "SELECT COUNT(*) FROM mdl_target").Scan(&count)
+	}()
+	waitForPending("SHARED_READ")
+
+	return block, func() {
+		_, _ = holderConn.ExecContext(bg, "ROLLBACK")
+		<-alterDone
+		<-readerDone
+		for _, c := range closers {
+			c()
+		}
+	}
+}
+
+// TestIntegrationMetadataLockBlocking verifies issue #54889 against real
+// servers: a session waiting on a metadata lock reports waiting on the mdl
+// instrument rather than running on CPU, names the session it is blocked by,
+// and reports the lock and object, and the idle holder is sampled as
+// 'idle_blocker'. Performance Schema is left at its defaults, so
+// events_waits_current is off exactly as in the reported environment; that is
+// the configuration where the old query had nothing to go on.
+func TestIntegrationMetadataLockBlocking(t *testing.T) {
+	testCases := []struct {
+		name  string
+		image string
+	}{
+		// The lowest version on which the blocking query runs at all.
+		{name: "MySQL-8.0.14", image: "mysql:8.0.14"},
+		{name: "MySQL-8.0.33", image: "mysql:8.0.33"},
+		// The reported environment ran 8.4.7.
+		{name: "MySQL-8.4", image: "mysql:8.4"},
+		{name: "MySQL-9", image: "mysql:9"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+
+			ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+				ContainerRequest: testcontainers.ContainerRequest{
+					Image:        tc.image,
+					ExposedPorts: []string{mysqlPort},
+					Cmd:          []string{"--performance_schema=ON"},
+					WaitingFor: wait.ForAll(
+						wait.ForListeningPort(mysqlPort).WithStartupTimeout(2*time.Minute),
+						wait.ForLog("ready for connections").WithStartupTimeout(2*time.Minute),
+					),
+					Env: map[string]string{
+						"MYSQL_ROOT_PASSWORD": "otel",
+						"MYSQL_DATABASE":      "otel",
+						"MYSQL_USER":          "otel",
+						"MYSQL_PASSWORD":      "otel",
+					},
+				},
+				Started: true,
+			})
+			testcontainers.CleanupContainer(t, ctr)
+			if err != nil && strings.Contains(err.Error(), "No such image") {
+				t.Skipf("image %s not available locally: %v", tc.image, err)
+			}
+			require.NoError(t, err)
+
+			host, err := ctr.Host(ctx)
+			require.NoError(t, err)
+			mappedPort, err := ctr.MappedPort(ctx, mysqlPort)
+			require.NoError(t, err)
+			cfg := containerConfig(host, mappedPort.Port())
+
+			scraper, err := newMySQLScraper(
+				receivertest.NewNopSettings(metadata.Type),
+				cfg,
+				nil,
+				newCache[int64](int(cfg.TopQueryCollection.MaxQuerySampleCount*2*2)),
+				newTTLCache[string](cfg.TopQueryCollection.QueryPlanCacheSize, 0),
+			)
+			require.NoError(t, err)
+			require.NoError(t, scraper.start(ctx, nil))
+			defer func() { assert.NoError(t, scraper.shutdown(ctx)) }()
+
+			// Every receiver connection carries the capped lock_wait_timeout;
+			// without it the scrape below hangs, because explaining the holder's
+			// last statement queues behind the pending ALTER.
+			probeC, err := newMySQLClient(cfg)
+			require.NoError(t, err)
+			require.NoError(t, probeC.Connect())
+			var lockWaitTimeout string
+			require.NoError(t, probeC.(*mySQLClient).client.QueryRow("SELECT @@SESSION.lock_wait_timeout").Scan(&lockWaitTimeout))
+			probeC.Close()
+			assert.Equal(t, sessionLockWaitTimeoutSeconds, lockWaitTimeout)
+
+			blockStart := time.Now().UTC()
+			block, cleanup := runMetadataLockBlock(t, cfg)
+			defer cleanup()
+
+			logs, err := scraper.scrapeQuerySampleFunc(ctx)
+			require.NoError(t, err)
+			bySession := map[int64]pcommon.Map{}
+			for i := range logs.ResourceLogs().Len() {
+				rl := logs.ResourceLogs().At(i)
+				for j := range rl.ScopeLogs().Len() {
+					sl := rl.ScopeLogs().At(j)
+					for k := range sl.LogRecords().Len() {
+						attrs := sl.LogRecords().At(k).Attributes()
+						if sessionID, ok := attrs.Get("mysql.session.id"); ok {
+							bySession[sessionID.Int()] = attrs
+						}
+					}
+				}
+			}
+
+			str := func(attrs pcommon.Map, key string) string {
+				t.Helper()
+				v, ok := attrs.Get(key)
+				require.True(t, ok, "%s missing", key)
+				return v.Str()
+			}
+			blockers := func(attrs pcommon.Map) (int64, string) {
+				t.Helper()
+				count, ok := attrs.Get("mysql.blocking.blocker.count")
+				require.True(t, ok, "mysql.blocking.blocker.count missing")
+				return count.Int(), str(attrs, "mysql.blocking.blocker.details")
+			}
+			sessionRef := func(sessionID int64) string { return fmt.Sprintf(`"session_id":%d`, sessionID) }
+
+			// --- the ALTER, the waiter from the report ---
+			alter, ok := bySession[block.alterSessionID]
+			require.True(t, ok, "the ALTER waiting on the metadata lock (session %d) must be sampled", block.alterSessionID)
+			assert.Equal(t, "Waiting for table metadata lock", str(alter, "mysql.threads.processlist_state"))
+			assert.Equal(t, "waiting", str(alter, "mysql.session.status"),
+				"a session in 'Waiting for table metadata lock' must not be reported as running")
+			assert.Equal(t, "lock", str(alter, "mysql.wait_event.type"), "a metadata-lock wait must not be reported as CPU")
+			assert.Equal(t, "metadata/sql/mdl", str(alter, "mysql.wait_event.name"))
+			assert.Equal(t, "wait/lock/metadata/sql/mdl", str(alter, "mysql.wait_type"))
+
+			count, details := blockers(alter)
+			assert.Equal(t, int64(1), count,
+				"the ALTER is blocked by the holder only: its own SHARED_UPGRADABLE and the reader queued after it are not blockers (details %s)", details)
+			assert.Contains(t, details, sessionRef(block.holderSessionID), "the ALTER must name the transaction holding SHARED_READ")
+
+			assert.Equal(t, "EXCLUSIVE", str(alter, "mysql.blocking.lock.mode"))
+			assert.Equal(t, "METADATA", str(alter, "mysql.blocking.lock.type"))
+			assert.Equal(t, "otel", str(alter, "mysql.blocking.object.schema"))
+			assert.Equal(t, "mdl_target", str(alter, "mysql.blocking.object.name"))
+
+			startTime, parseErr := time.Parse(time.RFC3339, str(alter, "mysql.blocking.start_time"))
+			require.NoError(t, parseErr, "mysql.blocking.start_time must be RFC3339")
+			assert.False(t, startTime.Before(blockStart.Add(-time.Minute)), "start time %s predates the block (%s)", startTime, blockStart)
+			assert.False(t, startTime.After(time.Now()), "start time %s is in the future", startTime)
+
+			// --- the SELECT queued behind the pending ALTER ---
+			reader, ok := bySession[block.readerSessionID]
+			require.True(t, ok, "the SELECT queued behind the ALTER (session %d) must be sampled", block.readerSessionID)
+			assert.Equal(t, "waiting", str(reader, "mysql.session.status"))
+			assert.Equal(t, "lock", str(reader, "mysql.wait_event.type"))
+			assert.Equal(t, "SHARED_READ", str(reader, "mysql.blocking.lock.mode"))
+			count, details = blockers(reader)
+			assert.Equal(t, int64(1), count,
+				"SHARED_READ is compatible with the holder's SHARED_READ; only the pending EXCLUSIVE holds it back (details %s)", details)
+			assert.Contains(t, details, sessionRef(block.alterSessionID), "the reader must name the ALTER it is queued behind")
+			assert.NotContains(t, details, sessionRef(block.holderSessionID))
+
+			// --- the idle holder ---
+			holder, ok := bySession[block.holderSessionID]
+			require.True(t, ok,
+				"the idle metadata-lock holder (session %d) must be sampled, or the ALTER's blocker resolves to an unknown session", block.holderSessionID)
+			assert.Equal(t, "idle_blocker", str(holder, "mysql.session.status"))
+			holderCount, _ := blockers(holder)
+			assert.Zero(t, holderCount, "the holder is not waiting on anything")
+		})
+	}
+}

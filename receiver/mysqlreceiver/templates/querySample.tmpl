@@ -1,4 +1,86 @@
-/* otel-collector-ignore */ SELECT
+/* otel-collector-ignore */
+{{- if .supportsDataLockWaits}}
+-- lock_waits is one row per (waiting thread, blocking thread) edge, from both
+-- lock managers a session can wait on: InnoDB row and table locks
+-- (data_lock_waits) and server metadata locks (metadata_locks). Metadata locks
+-- cover DDL waiting on an open transaction ("Waiting for table metadata lock"),
+-- statements queued behind that DDL, FLUSH TABLES WITH READ LOCK, LOCK TABLES
+-- and GET_LOCK(); none of them ever appear in data_lock_waits. Every consumer
+-- of blocking below -- blocker_details, the blocker branch of the WHERE clause
+-- and the ORDER BY tiers -- reads this one set, so both kinds of wait are
+-- treated alike. CTEs need MySQL 8.0.1+, well inside this branch's 8.0.14+
+-- gate, and a CTE referenced several times is materialized once.
+--
+-- metadata_locks exposes tickets, not wait edges, so the edges are derived the
+-- way the server decides them (MDL_lock::can_grant_lock in sql/mdl.cc). A
+-- PENDING request is blocked by another thread's GRANTED lock of an
+-- incompatible type, and also by another thread's PENDING request that has
+-- priority over it, whichever was queued first -- the server checks waiters
+-- against the whole wait queue. The type lists below are the server's
+-- granted-incompatibility matrix and its default waiting-priority matrix, with
+-- the per-object (S..X) and scoped (IX, S, X) strategies merged: they agree on
+-- the S and X types both use, and IX only exists on scoped locks. A granted
+-- EXCLUSIVE conflicts with every request and a requested EXCLUSIVE with every
+-- granted lock, so those are handled up front rather than listed. Non-default
+-- priority matrices only apply once max_write_lock_count is lowered from its
+-- default; then a few pending-pending edges may be reported that the server
+-- would not enforce at that moment. The waiter's own tickets are excluded: an
+-- ALTER waiting to upgrade SHARED_UPGRADABLE to EXCLUSIVE holds the former
+-- itself, which is not a blocker. OBJECT_SCHEMA and OBJECT_NAME are NULL for
+-- GLOBAL, COMMIT and similar scoped locks, hence the NULL-safe comparisons.
+WITH lock_waits AS (
+    SELECT
+        innodb_wait.REQUESTING_THREAD_ID AS waiting_thread_id,
+        innodb_wait.BLOCKING_THREAD_ID AS blocking_thread_id
+    FROM performance_schema.data_lock_waits AS innodb_wait
+    UNION
+    SELECT
+        mdl_requested.OWNER_THREAD_ID,
+        mdl_held.OWNER_THREAD_ID
+    FROM performance_schema.metadata_locks AS mdl_requested
+    JOIN performance_schema.metadata_locks AS mdl_held
+        ON mdl_held.OBJECT_TYPE = mdl_requested.OBJECT_TYPE
+        AND mdl_held.OBJECT_SCHEMA <=> mdl_requested.OBJECT_SCHEMA
+        AND mdl_held.OBJECT_NAME <=> mdl_requested.OBJECT_NAME
+        AND mdl_held.OWNER_THREAD_ID <> mdl_requested.OWNER_THREAD_ID
+    WHERE mdl_requested.LOCK_STATUS = 'PENDING'
+        AND (
+            (
+                mdl_held.LOCK_STATUS = 'GRANTED'
+                AND (
+                    mdl_requested.LOCK_TYPE = 'EXCLUSIVE'
+                    OR mdl_held.LOCK_TYPE = 'EXCLUSIVE'
+                    OR FIND_IN_SET(mdl_held.LOCK_TYPE, CASE mdl_requested.LOCK_TYPE
+                        WHEN 'INTENTION_EXCLUSIVE' THEN 'SHARED'
+                        WHEN 'SHARED' THEN 'INTENTION_EXCLUSIVE'
+                        WHEN 'SHARED_READ' THEN 'SHARED_NO_READ_WRITE'
+                        WHEN 'SHARED_WRITE' THEN 'SHARED_READ_ONLY,SHARED_NO_WRITE,SHARED_NO_READ_WRITE'
+                        WHEN 'SHARED_WRITE_LOW_PRIO' THEN 'SHARED_READ_ONLY,SHARED_NO_WRITE,SHARED_NO_READ_WRITE'
+                        WHEN 'SHARED_UPGRADABLE' THEN 'SHARED_UPGRADABLE,SHARED_NO_WRITE,SHARED_NO_READ_WRITE'
+                        WHEN 'SHARED_READ_ONLY' THEN 'SHARED_WRITE,SHARED_WRITE_LOW_PRIO,SHARED_NO_READ_WRITE'
+                        WHEN 'SHARED_NO_WRITE' THEN 'SHARED_WRITE,SHARED_WRITE_LOW_PRIO,SHARED_UPGRADABLE,SHARED_NO_WRITE,SHARED_NO_READ_WRITE'
+                        WHEN 'SHARED_NO_READ_WRITE' THEN 'SHARED_READ,SHARED_WRITE,SHARED_WRITE_LOW_PRIO,SHARED_UPGRADABLE,SHARED_READ_ONLY,SHARED_NO_WRITE,SHARED_NO_READ_WRITE'
+                    END) > 0
+                )
+            )
+            OR (
+                mdl_held.LOCK_STATUS = 'PENDING'
+                AND FIND_IN_SET(mdl_held.LOCK_TYPE, CASE mdl_requested.LOCK_TYPE
+                    WHEN 'INTENTION_EXCLUSIVE' THEN 'SHARED,EXCLUSIVE'
+                    WHEN 'SHARED' THEN 'EXCLUSIVE'
+                    WHEN 'SHARED_READ' THEN 'SHARED_NO_READ_WRITE,EXCLUSIVE'
+                    WHEN 'SHARED_WRITE' THEN 'SHARED_NO_WRITE,SHARED_NO_READ_WRITE,EXCLUSIVE'
+                    WHEN 'SHARED_WRITE_LOW_PRIO' THEN 'SHARED_READ_ONLY,SHARED_NO_WRITE,SHARED_NO_READ_WRITE,EXCLUSIVE'
+                    WHEN 'SHARED_UPGRADABLE' THEN 'EXCLUSIVE'
+                    WHEN 'SHARED_READ_ONLY' THEN 'SHARED_WRITE,SHARED_NO_READ_WRITE,EXCLUSIVE'
+                    WHEN 'SHARED_NO_WRITE' THEN 'EXCLUSIVE'
+                    WHEN 'SHARED_NO_READ_WRITE' THEN 'EXCLUSIVE'
+                END) > 0
+            )
+        )
+)
+{{- end}}
+SELECT
     thread.processlist_id AS session_id,
     thread.thread_id AS internal_thread_id,
     COALESCE(thread.processlist_user, '') AS session_user,
@@ -64,8 +146,12 @@
         -- as running. Ordered after the idle_blocker arm so a session that both
         -- holds and wants a lock mid-chain is still classified by what it is
         -- doing now -- such a session is executing, so its command is not
-        -- 'Sleep' and it reaches this arm anyway.
+        -- 'Sleep' and it reaches this arm anyway. A PENDING metadata lock
+        -- (requested_mdl) is the same signal from the server's lock manager:
+        -- without it a DDL statement in 'Waiting for table metadata lock' has a
+        -- current statement with text and is reported as running.
         WHEN requested_lock.thread_id IS NOT NULL THEN 'waiting'
+        WHEN requested_mdl.thread_id IS NOT NULL THEN 'waiting'
         {{- end}}
         WHEN wait.thread_id IS NOT NULL
             AND wait.end_event_id IS NULL THEN 'waiting'
@@ -75,24 +161,38 @@
         -- fallback
         ELSE 'other'
     END AS session_status,
-    IF(wait.thread_id IS NULL,
-        'other',
-        COALESCE(
+    CASE
+        {{- if .supportsDataLockWaits}}
+        -- A session with a PENDING metadata lock is waiting on the
+        -- wait/lock/metadata/sql/mdl instrument by definition, but that wait is
+        -- only visible here when events_waits_current is enabled, which it is
+        -- not by default. When no live wait row reports it, name the instrument
+        -- directly rather than falling back to 'other' or 'CPU'. A live wait row,
+        -- when there is one, still wins, so enabling the consumer changes
+        -- nothing. wait_event_type and wait_event below follow the same rule
+        -- and split this value, so the three still reassemble.
+        WHEN requested_mdl.thread_id IS NOT NULL
+             AND NOT (wait.thread_id IS NOT NULL AND wait.end_event_id IS NULL)
+        THEN 'wait/lock/metadata/sql/mdl'
+        {{- end}}
+        WHEN wait.thread_id IS NULL THEN 'other'
+        ELSE COALESCE(
             IF(thread.processlist_state = 'User sleep', 'User sleep',
             IF(wait.event_id = wait.end_event_id, 'CPU', wait.event_name)), 'CPU'
         )
-    ) AS wait_type,
+    END AS wait_type,
     -- wait_event_type is the top-level classification from EVENT_NAME's second
     -- path segment ('io' | 'lock' | 'synch'). Gated on the same
     -- events_waits_current conditions as session_status' wait arm, so it
     -- reports 'CPU' in lockstep with 'running' and 'other' in lockstep with
-    -- 'other'. On versions that report row-lock blocking, session_status has
-    -- two further arms driven by pending lock requests rather than by wait
-    -- instrumentation, and those are deliberately not mirrored here: a pending
-    -- lock request says nothing about which wait consumers are enabled, so
-    -- under the default configuration a row-lock waiter is reported as waiting
-    -- by session_status while this column stays 'other'. Consumers wanting the
-    -- elapsed lock wait should read
+    -- 'other'. On versions that report blocking, session_status also has arms
+    -- driven by pending lock requests rather than by wait instrumentation.
+    -- A pending metadata lock is mirrored here (see wait_type above): its
+    -- instrument is known, so it reports 'lock' rather than 'CPU'. A pending
+    -- InnoDB row-lock request is not: Performance Schema has no dedicated
+    -- instrument for it, so with events_waits_current off (the default) such a
+    -- waiter still reaches the 'CPU' arm here while session_status reports
+    -- waiting. Consumers wanting the elapsed lock wait should read
     -- mysql.events_statements_current.timer_wait, which is populated for those
     -- rows and matches blocking.start_time. A NULL wait.event_name on a
     -- genuinely waiting row is guarded by the outer COALESCE so this column is
@@ -104,14 +204,17 @@
                    SUBSTRING_INDEX(SUBSTRING_INDEX(wait.event_name, '/', 2), '/', -1)),
                 'other'
             )
+        {{- if .supportsDataLockWaits}}
+        WHEN requested_mdl.thread_id IS NOT NULL THEN 'lock'
+        {{- end}}
         WHEN statement.thread_id IS NOT NULL
              AND COALESCE(statement.sql_text, thread.processlist_info) <> '' THEN 'CPU'
         ELSE 'other'
     END AS wait_event_type,
     -- wait_event is everything after the category segment of EVENT_NAME
     -- (subsystem/component/instrument), e.g. 'table/sql/handler',
-    -- 'mutex/innodb/checkpoint_state'. Same gating, same non-mirroring of the
-    -- lock-request-driven session_status arms, and same NULL-safety as
+    -- 'mutex/innodb/checkpoint_state'. Same gating, same handling of pending
+    -- metadata-lock and row-lock requests, and same NULL-safety as
     -- wait_event_type above.
     CASE
         WHEN wait.thread_id IS NOT NULL AND wait.end_event_id IS NULL THEN
@@ -120,6 +223,9 @@
                    SUBSTRING(wait.event_name, LENGTH(SUBSTRING_INDEX(wait.event_name, '/', 2)) + 2)),
                 'other'
             )
+        {{- if .supportsDataLockWaits}}
+        WHEN requested_mdl.thread_id IS NOT NULL THEN 'metadata/sql/mdl'
+        {{- end}}
         WHEN statement.thread_id IS NOT NULL
              AND COALESCE(statement.sql_text, thread.processlist_info) <> '' THEN 'CPU'
         ELSE 'other'
@@ -173,7 +279,9 @@
     COALESCE(attrs.ATTR_VALUE, '') AS client_name,
     {{- if .supportsDataLockWaits}}
     -- blocker_details is a JSON array of {thread_id, session_id} tuples, one
-    -- entry per concurrent InnoDB row-lock blocker for this thread. LEFT JOIN
+    -- entry per concurrent blocker for this thread, read from the lock_waits
+    -- CTE above, so it covers InnoDB row/table locks and metadata locks alike.
+    -- LEFT JOIN
     -- means a blocker that has already disconnected still appears (thread_id
     -- populated, session_id null) instead of vanishing. Unordered -- do not
     -- join information_schema.INNODB_TRX to sort oldest-transaction-first:
@@ -181,18 +289,18 @@
     -- privileges on every referenced table at prepare time regardless of
     -- whether a row is actually needed, so the entire query would fail
     -- outright for any monitoring user without PROCESS the moment a real
-    -- block existed. DISTINCT collapses duplicate rows data_lock_waits can
-    -- produce when the same blocker holds multiple conflicting lock
-    -- structures against this thread's single wait, so blocker.count
-    -- reflects distinct blocking sessions, not lock rows.
+    -- block existed. DISTINCT collapses duplicate rows lock_waits can produce
+    -- when the same blocker holds multiple conflicting lock structures or
+    -- metadata-lock tickets against this thread's single wait, so
+    -- blocker.count reflects distinct blocking sessions, not lock rows.
     COALESCE(
         (
             SELECT JSON_ARRAYAGG(JSON_OBJECT('thread_id', ordered.thread_id, 'session_id', ordered.session_id))
             FROM (
-                SELECT DISTINCT lw.BLOCKING_THREAD_ID AS thread_id, bt.PROCESSLIST_ID AS session_id
-                FROM performance_schema.data_lock_waits AS lw
-                LEFT JOIN performance_schema.threads AS bt ON bt.THREAD_ID = lw.BLOCKING_THREAD_ID
-                WHERE lw.REQUESTING_THREAD_ID = thread.thread_id
+                SELECT DISTINCT lw.blocking_thread_id AS thread_id, bt.PROCESSLIST_ID AS session_id
+                FROM lock_waits AS lw
+                LEFT JOIN performance_schema.threads AS bt ON bt.THREAD_ID = lw.blocking_thread_id
+                WHERE lw.waiting_thread_id = thread.thread_id
             ) AS ordered
         ), '[]'
     )
@@ -212,11 +320,17 @@
     -- The lock this session is waiting to acquire, from its own pending request
     -- row in data_locks (see the requested_lock join below). LOCK_DATA is
     -- deliberately not selected: it holds the primary-key values of the locked
-    -- record, which is customer data and would need obfuscating.
-    COALESCE(requested_lock.lock_mode, '') AS blocking_lock_mode,
-    COALESCE(requested_lock.lock_type, '') AS blocking_lock_type,
-    COALESCE(requested_lock.object_schema, '') AS blocking_object_schema,
-    COALESCE(requested_lock.object_name, '') AS blocking_object_name,
+    -- record, which is customer data and would need obfuscating. A session
+    -- waits on one lock at a time, so at most one of requested_lock and
+    -- requested_mdl is present; a metadata-lock wait reports its MDL type as
+    -- the mode (e.g. EXCLUSIVE, SHARED_READ) and 'METADATA' as the type. For
+    -- scoped metadata locks (GLOBAL, COMMIT, ...) the schema and name are
+    -- NULL and report as empty strings; for a user-level lock (GET_LOCK) the
+    -- name is the lock name.
+    COALESCE(requested_lock.lock_mode, requested_mdl.lock_mode, '') AS blocking_lock_mode,
+    COALESCE(requested_lock.lock_type, IF(requested_mdl.thread_id IS NOT NULL, 'METADATA', NULL), '') AS blocking_lock_type,
+    COALESCE(requested_lock.object_schema, requested_mdl.object_schema, '') AS blocking_object_schema,
+    COALESCE(requested_lock.object_name, requested_mdl.object_name, '') AS blocking_object_name,
     -- blocking_statement_timer_start is picoseconds since server start at which
     -- the waiting statement began; Go converts it to a wall-clock timestamp
     -- against a server boot time cached across scrapes. InnoDB's only exact lock
@@ -229,7 +343,7 @@
     -- Elapsed wait time is not repeated here: for a lock waiter it is already
     -- carried by statement_timer_wait_seconds above.
     CASE
-        WHEN requested_lock.thread_id IS NOT NULL
+        WHEN requested_lock.thread_id IS NOT NULL OR requested_mdl.thread_id IS NOT NULL
         THEN COALESCE(statement.timer_start, 0)
         ELSE 0
     END AS blocking_statement_timer_start,
@@ -288,6 +402,26 @@ FROM
             requested.OBJECT_SCHEMA,
             requested.OBJECT_NAME
     ) AS requested_lock ON requested_lock.thread_id = thread.thread_id
+    -- requested_mdl is the pending metadata-lock request of each waiting
+    -- thread. LOCK_STATUS is PENDING only while the request is queued behind
+    -- a conflict, never during an uncontended acquisition, so its presence
+    -- means the session is waiting. A thread waits on one metadata lock at a
+    -- time -- multi-lock acquisition takes them one by one -- and the GROUP BY
+    -- keeps the join 1:0..1 per thread like requested_lock above.
+    LEFT JOIN (
+        SELECT
+            pending_mdl.OWNER_THREAD_ID AS thread_id,
+            pending_mdl.LOCK_TYPE AS lock_mode,
+            pending_mdl.OBJECT_SCHEMA AS object_schema,
+            pending_mdl.OBJECT_NAME AS object_name
+        FROM performance_schema.metadata_locks AS pending_mdl
+        WHERE pending_mdl.LOCK_STATUS = 'PENDING'
+        GROUP BY
+            pending_mdl.OWNER_THREAD_ID,
+            pending_mdl.LOCK_TYPE,
+            pending_mdl.OBJECT_SCHEMA,
+            pending_mdl.OBJECT_NAME
+    ) AS requested_mdl ON requested_mdl.thread_id = thread.thread_id
     {{- end}}
     {{- if .supportsProcesslist}}
     -- performance_schema.processlist.HOST returns "host:port" for TCP/IP connections,
@@ -316,10 +450,14 @@ WHERE
         -- code. The blocker's statement text comes from the row
         -- events_statements_current keeps after a statement completes, i.e. the
         -- last thing the blocker ran, matching what SQL Server reports from
-        -- most_recent_sql_handle and Oracle from PREV_SQL_ID.
+        -- most_recent_sql_handle and Oracle from PREV_SQL_ID. The same holds
+        -- for a metadata-lock holder: a transaction that read a table and went
+        -- idle keeps its SHARED_READ until it ends, blocking any DDL on that
+        -- table, which is why the set comes from lock_waits rather than from
+        -- data_lock_waits alone.
         OR thread.thread_id IN (
-            SELECT blocking_wait.BLOCKING_THREAD_ID
-            FROM performance_schema.data_lock_waits AS blocking_wait
+            SELECT blocking_wait.blocking_thread_id
+            FROM lock_waits AS blocking_wait
         )
         {{- end}}
     )
@@ -343,27 +481,30 @@ WHERE
 -- unresolvable blocker id -- the exact failure the blocker branch above exists
 -- to remove. Both sides of a block therefore sort ahead of ordinary activity.
 --
--- Root holders come first, and "appears in BLOCKING_THREAD_ID" is not enough to
+-- Root holders come first, and "appears as a blocking thread" is not enough to
 -- find them: InnoDB conflicts a pending request against the requests queued
--- ahead of it as well as against the granted lock, so in a convoy nearly every
--- waiter also appears as a blocker. Ranking on that alone puts the whole queue
--- in one tier, where the real holders tie with their own waiters and LIMIT can
--- drop them. A root holder is the thread others wait on that is not itself
--- waiting, so requested_lock being absent is what separates it from the queue.
+-- ahead of it as well as against the granted lock, and the metadata-lock
+-- manager does the same through its waiting-priority matrix (statements
+-- queued behind a pending ALTER), so in a convoy nearly every waiter also
+-- appears as a blocker. Ranking on that alone puts the whole queue in one
+-- tier, where the real holders tie with their own waiters and LIMIT can drop
+-- them. A root holder is the thread others wait on that is not itself
+-- waiting, so requested_lock and requested_mdl both being absent is what
+-- separates it from the queue.
 -- Mid-chain threads -- blocking someone while blocked themselves -- rank next,
 -- then plain waiters. Losing waiters to LIMIT is recoverable, because each
 -- surviving waiter still names its blocker and the blocker is present; losing
 -- the root is not. The IN lists are uncorrelated, so they are materialized once
 -- rather than per row.
 ORDER BY
-    (requested_lock.thread_id IS NULL AND thread.thread_id IN (
-        SELECT root_wait.BLOCKING_THREAD_ID
-        FROM performance_schema.data_lock_waits AS root_wait
+    (requested_lock.thread_id IS NULL AND requested_mdl.thread_id IS NULL AND thread.thread_id IN (
+        SELECT root_wait.blocking_thread_id
+        FROM lock_waits AS root_wait
     )) DESC,
     (thread.thread_id IN (
-        SELECT ordering_wait.BLOCKING_THREAD_ID
-        FROM performance_schema.data_lock_waits AS ordering_wait
+        SELECT ordering_wait.blocking_thread_id
+        FROM lock_waits AS ordering_wait
     )) DESC,
-    (requested_lock.thread_id IS NOT NULL) DESC
+    (requested_lock.thread_id IS NOT NULL OR requested_mdl.thread_id IS NOT NULL) DESC
 {{- end}}
 LIMIT {{ .limit }}
