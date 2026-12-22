@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,6 +21,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 func TestHttpError_Error(t *testing.T) {
@@ -234,6 +237,49 @@ func TestHTTPExporter_DoRequest(t *testing.T) {
 				require.NoError(t, err)
 				assert.NotNil(t, result)
 			}
+		})
+	}
+}
+
+func TestHTTPExporter_DoRequestSizeLimit(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		status     int
+		size       int
+		wantBody   int
+		wantErr    bool
+		wantStatus int
+	}{
+		{name: "success at limit", status: http.StatusOK, size: maxResponseBodySize, wantBody: maxResponseBodySize},
+		{name: "success over limit", status: http.StatusOK, size: maxResponseBodySize + 1, wantErr: true},
+		{name: "error at limit", status: http.StatusTooManyRequests, size: maxResponseBodySize, wantErr: true, wantStatus: http.StatusTooManyRequests, wantBody: maxResponseBodySize},
+		{name: "error over limit keeps status", status: http.StatusTooManyRequests, size: 2 * maxResponseBodySize, wantErr: true, wantStatus: http.StatusTooManyRequests, wantBody: maxResponseBodySize},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "7")
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(strings.Repeat("a", tt.size)))
+			}))
+			defer server.Close()
+
+			exporter := &httpExporter{Client: server.Client(), Endpoint: server.URL}
+			result, err := exporter.doRequest(t.Context(), []byte("test body"), "/v1/logs")
+			if !tt.wantErr {
+				require.NoError(t, err)
+				assert.Len(t, result, tt.wantBody)
+				return
+			}
+			require.Error(t, err)
+			if tt.wantStatus == 0 {
+				require.ErrorIs(t, err, boundedio.ErrTooLarge)
+				return
+			}
+			var httpErr *httpError
+			require.ErrorAs(t, err, &httpErr)
+			assert.Equal(t, tt.wantStatus, httpErr.StatusCode)
+			assert.Equal(t, "7", httpErr.Header.Get("Retry-After"))
+			assert.Len(t, httpErr.Body, tt.wantBody)
 		})
 	}
 }

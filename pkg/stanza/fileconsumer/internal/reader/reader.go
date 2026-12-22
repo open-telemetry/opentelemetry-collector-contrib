@@ -423,12 +423,12 @@ func (r *Reader) updateFingerprint() {
 }
 
 func (r *Reader) getBufPtrFromPool() *[]byte {
-	bufP := r.bufPool.Get()
-	if bufP == nil {
+	bufP, ok := r.bufPool.Get().(*[]byte)
+	if !ok || bufP == nil {
 		buf := make([]byte, 0, r.initialBufferSize)
 		return &buf
 	}
-	return bufP.(*[]byte)
+	return bufP
 }
 
 func (r *Reader) getDecoder() *encoding.Decoder {
