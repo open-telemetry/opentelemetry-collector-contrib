@@ -1,0 +1,4 @@
+change_type: enhancement
+component: receiver/snmp
+note: Add configurable byte and varbind limits for SNMP notifications.
+issues: [54869]
