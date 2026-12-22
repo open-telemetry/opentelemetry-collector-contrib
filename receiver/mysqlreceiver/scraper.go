@@ -81,6 +81,19 @@ type mySQLScraper struct {
 	// db.system.version resource attributes on emitted data.
 	detectedVersion dbVersion
 
+	// warnedHiddenDefinitions limits the missing SHOW_ROUTINE warning to once per scraper.
+	warnedHiddenDefinitions bool
+	// procedureStatementEnd is the highest timer_end seen in events_statements_history on any routine,
+	// so history rows from an earlier scrape are not counted twice. It advances over every row each
+	// scrape, reported or not, so a routine's statements are emitted only for the interval in which the
+	// routine itself was reported. It is keyed on timer_end because a statement appears in the history
+	// only when it finishes, which can be after a later-starting statement finished.
+	procedureStatementEnd uint64
+	// procedureUptime and procedureUptimeAt are the last server uptime read and when it was read, used
+	// to detect a restart.
+	procedureUptime   time.Duration
+	procedureUptimeAt time.Time
+
 	// Feature gates regarding resource attributes
 	renameCommands bool
 }
@@ -285,6 +298,280 @@ func removeInlineQueryPlan(logs plog.Logs, eventName string) {
 				}
 			}
 		}
+	}
+}
+
+func (m *mySQLScraper) scrapeTopProcedureFunc(_ context.Context) (plog.Logs, error) {
+	if m.sqlclient == nil {
+		return plog.NewLogs(), errors.New("failed to connect to MySQL client")
+	}
+
+	errs := &scrapererror.ScrapeErrors{}
+
+	now := pcommon.NewTimestampFromTime(time.Now())
+
+	switch {
+	case !m.detectedVersion.supportsProcedureStats():
+		m.logger.Debug("Skipping top procedures scrape, performance_schema.events_statements_summary_by_program is not supported by this server")
+	case int(math.Ceil(time.Since(m.lastExecutionTimestamp).Seconds())) < int(m.config.TopProcedureCollection.CollectionInterval.Seconds()):
+		m.logger.Debug("Skipping top procedures scrape, not enough time has passed since last execution")
+	default:
+		m.scrapeTopProcedures(now, errs)
+	}
+
+	return m.emitLogs(errs)
+}
+
+func (m *mySQLScraper) scrapeTopProcedures(now pcommon.Timestamp, errs *scrapererror.ScrapeErrors) {
+	procedures, err := m.sqlclient.getTopProcedures(m.config.TopProcedureCollection.MaxProcedureSampleCount)
+	if err != nil {
+		m.logger.Error("Failed to fetch top procedures", zap.Error(err))
+		errs.AddPartial(1, err)
+		return
+	}
+
+	type candidate struct {
+		p                                                                           topProcedure
+		count, elapsed, cpu, errCount, affected, examined, sent, tmpDisk, sortMerge int64
+	}
+	candidates := make([]candidate, 0, len(procedures))
+	for i := range procedures {
+		p := procedures[i]
+		// A routine is keyed by its type as well: a procedure and a function may share a name.
+		key := p.objectType + "." + p.name
+		diff := func(column string, val int64) int64 {
+			if cached, d := m.cacheAndDiff(p.schemaName, key, column, val); cached {
+				return d
+			}
+			return 0
+		}
+		candidates = append(candidates, candidate{
+			p:         p,
+			count:     diff("count_star", p.countStar),
+			elapsed:   diff("sum_timer_wait", p.sumTimerWaitNs),
+			cpu:       diff("sum_cpu_time", p.sumCPUTimeNs),
+			errCount:  diff("sum_errors", p.sumErrors),
+			affected:  diff("sum_rows_affected", p.sumRowsAffected),
+			examined:  diff("sum_rows_examined", p.sumRowsExamined),
+			sent:      diff("sum_rows_sent", p.sumRowsSent),
+			tmpDisk:   diff("sum_created_tmp_disk_tables", p.sumTmpDiskTables),
+			sortMerge: diff("sum_sort_merge_passes", p.sumSortMergePasses),
+		})
+	}
+
+	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].elapsed > candidates[j].elapsed })
+	if uint64(len(candidates)) > m.config.TopProcedureCollection.TopProcedureCount {
+		candidates = candidates[:m.config.TopProcedureCollection.TopProcedureCount]
+	}
+
+	m.lastExecutionTimestamp = now.AsTime()
+
+	const nanosPerSecond = 1_000_000_000.0
+	var reported []topProcedure
+	for i := range candidates {
+		c := &candidates[i]
+		// Idle routines, and the seeding scrape that only primes the delta cache, report nothing.
+		if c.count == 0 && c.elapsed == 0 && c.errCount == 0 {
+			continue
+		}
+		procType, ok := metadata.MapAttributeMysqlProcedureType[c.p.objectType]
+		if !ok {
+			continue
+		}
+		m.lb.RecordDbServerTopProcedureEvent(
+			context.Background(),
+			now,
+			metadata.AttributeDbSystemNameMysql,
+			c.p.schemaName,
+			c.p.name,
+			procType,
+			c.count,
+			float64(c.elapsed)/nanosPerSecond,
+			float64(c.cpu)/nanosPerSecond,
+			c.errCount,
+			float64(c.p.maxTimerWaitNs)/nanosPerSecond,
+			c.affected,
+			c.examined,
+			c.sent,
+			c.sortMerge,
+			c.tmpDisk,
+		)
+		reported = append(reported, c.p)
+	}
+
+	if len(reported) > 0 && m.config.LogsBuilderConfig.Events.DbServerProcedureDefinition.Enabled {
+		m.scrapeProcedureDefinitions(now, reported, errs)
+	}
+	// Runs even when nothing was reported, so the first (seeding) scrape and idle intervals still move
+	// the watermark past rows that belong to intervals the routines were not reported in.
+	if m.config.LogsBuilderConfig.Events.DbServerProcedureStatement.Enabled {
+		m.scrapeProcedureStatements(now, reported, errs)
+	}
+}
+
+// routineKey identifies a stored routine. MySQL has no numeric routine ID, and a procedure and a
+// function may share a name, so the type is part of the key.
+type routineKey struct{ schema, typ, name string }
+
+// maxProcedureStatementRows caps how many history rows one scrape reads. The history table holds
+// events_statements_history_size rows per thread, so this is only reached on very busy servers.
+const maxProcedureStatementRows = 10000
+
+// scrapeProcedureStatements emits db.server.procedure_statement for statements run inside the routines
+// just reported on db.server.top_procedure. Rows come from events_statements_history, which is a
+// sample (last N statements per thread), so counts are not exact. Statements have no digest inside a
+// routine, so they are grouped by obfuscated text. A statement that cannot be obfuscated is dropped.
+func (m *mySQLScraper) scrapeProcedureStatements(now pcommon.Timestamp, reported []topProcedure, errs *scrapererror.ScrapeErrors) {
+	stmts, err := m.sqlclient.getProcedureStatements(maxProcedureStatementRows)
+	if err != nil {
+		m.logger.Error("Failed to fetch procedure statements", zap.Error(err))
+		errs.AddPartial(1, err)
+		return
+	}
+
+	wanted := make(map[routineKey]struct{}, len(reported))
+	for i := range reported {
+		r := &reported[i]
+		wanted[routineKey{r.schemaName, r.objectType, r.name}] = struct{}{}
+	}
+
+	if m.serverRestarted() {
+		m.procedureStatementEnd = 0
+	}
+	var newest uint64
+	for _, st := range stmts {
+		newest = max(newest, st.timerEnd)
+	}
+
+	type groupKey struct {
+		routineKey
+		text string
+	}
+	type group struct {
+		count                                  int64
+		elapsed, cpu, examined, sent, affected int64
+	}
+	groups := map[groupKey]*group{}
+	var order []groupKey
+	for _, st := range stmts {
+		rk := routineKey{st.schemaName, st.objectType, st.name}
+		if _, ok := wanted[rk]; !ok || st.timerEnd <= m.procedureStatementEnd {
+			continue
+		}
+		text, obfErr := m.obfuscator.obfuscateSQLString(st.sqlText)
+		if obfErr != nil {
+			m.logger.Error("Failed to obfuscate procedure statement", zap.String("procedure", st.name), zap.Error(obfErr))
+			continue
+		}
+		if maxLen := int(m.config.TopProcedureCollection.DefinitionMaxLength); len([]rune(text)) > maxLen {
+			text = string([]rune(text)[:maxLen])
+		}
+		gk := groupKey{rk, text}
+		g, ok := groups[gk]
+		if !ok {
+			g = &group{}
+			groups[gk] = g
+			order = append(order, gk)
+		}
+		g.count++
+		g.elapsed += st.timerWait
+		g.cpu += st.cpuTime
+		g.examined += st.rowsExamined
+		g.sent += st.rowsSent
+		g.affected += st.rowsAffected
+	}
+	// Advance only after every row is judged against the old value.
+	m.procedureStatementEnd = max(m.procedureStatementEnd, newest)
+
+	const picosPerSecond = 1_000_000_000_000.0
+	for _, gk := range order {
+		procType, ok := metadata.MapAttributeMysqlProcedureType[gk.typ]
+		if !ok {
+			continue
+		}
+		g := groups[gk]
+		m.lb.RecordDbServerProcedureStatementEvent(
+			context.Background(),
+			now,
+			metadata.AttributeDbSystemNameMysql,
+			gk.schema,
+			gk.name,
+			procType,
+			gk.text,
+			g.count,
+			float64(g.elapsed)/picosPerSecond,
+			float64(g.cpu)/picosPerSecond,
+			g.examined,
+			g.sent,
+			g.affected,
+		)
+	}
+}
+
+// uptimeRestartTolerance absorbs the whole-second resolution of Uptime and scheduling jitter.
+const uptimeRestartTolerance = 5 * time.Second
+
+// serverRestarted reports whether the server restarted since the previous call, in which case its
+// timers start again from 0 and the timer_end watermark no longer applies. It compares how far Uptime
+// moved with how much time passed on this host's monotonic clock, so it does not depend on which
+// threads are connected (a disconnecting thread takes its history rows with it) or on wall-clock jumps.
+// When Uptime cannot be read the watermark is kept.
+func (m *mySQLScraper) serverRestarted() bool {
+	uptime, err := m.sqlclient.getServerUptime()
+	if err != nil {
+		m.logger.Warn("Failed to read server uptime, cannot detect a server restart", zap.Error(err))
+		return false
+	}
+	at := time.Now()
+	restarted := !m.procedureUptimeAt.IsZero() &&
+		uptime+uptimeRestartTolerance < m.procedureUptime+at.Sub(m.procedureUptimeAt)
+	m.procedureUptime, m.procedureUptimeAt = uptime, at
+	return restarted
+}
+
+// scrapeProcedureDefinitions emits db.server.procedure_definition for the routines just reported on
+// db.server.top_procedure. Bodies can embed literals, so they are obfuscated, and an obfuscation
+// failure drops the body rather than reporting it raw.
+func (m *mySQLScraper) scrapeProcedureDefinitions(now pcommon.Timestamp, reported []topProcedure, errs *scrapererror.ScrapeErrors) {
+	defs, err := m.sqlclient.getProcedureDefinitions(reported)
+	if err != nil {
+		m.logger.Error("Failed to fetch procedure definitions", zap.Error(err))
+		errs.AddPartial(1, err)
+		return
+	}
+
+	hidden := len(reported) - len(defs)
+	for _, d := range defs {
+		procType, ok := metadata.MapAttributeMysqlProcedureType[d.objectType]
+		if !ok {
+			continue
+		}
+		if d.definition == "" {
+			hidden++
+			continue
+		}
+		body, obfErr := m.obfuscator.obfuscateSQLString(d.definition)
+		if obfErr != nil {
+			m.logger.Error("Failed to obfuscate procedure definition", zap.String("procedure", d.name), zap.Error(obfErr))
+			continue
+		}
+		if maxLen := int(m.config.TopProcedureCollection.DefinitionMaxLength); len([]rune(body)) > maxLen {
+			body = string([]rune(body)[:maxLen])
+		}
+		m.lb.RecordDbServerProcedureDefinitionEvent(
+			context.Background(),
+			now,
+			metadata.AttributeDbSystemNameMysql,
+			d.schemaName,
+			d.name,
+			procType,
+			body,
+		)
+	}
+	if hidden > 0 && !m.warnedHiddenDefinitions {
+		m.warnedHiddenDefinitions = true
+		m.logger.Warn("procedure definitions are not visible for some routines; grant SHOW_ROUTINE (MySQL 8.0.20+) to the monitoring user",
+			zap.Int("routines_without_definition", hidden))
 	}
 }
 
