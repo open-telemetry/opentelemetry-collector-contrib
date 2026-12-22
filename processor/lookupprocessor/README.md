@@ -28,8 +28,7 @@ processors:
       - key: log.attributes["user.id"]
 ```
 
-With no `attributes`, every field of the map the source returns for the key is written to the
-lookup's context under its own name. Use `attributes` to pick, rename, or default individual fields.
+If `attributes` is omitted, all fields returned by the source for the given key are added to the lookup's context using their original names. Use `attributes` to pick, rename, or default individual fields.
 
 ### Full Configuration
 
@@ -48,6 +47,9 @@ Each entry in `lookups` defines a lookup rule:
 | `context` | Default context for destination attributes: `record`, `resource` | `record` |
 | `attributes` | List of attribute mappings for writing results. When empty, every field of a map result is written under its own name | - |
 | `exclude_fields` | Map result fields to skip when `attributes` is empty, such as the key column of a CSV row | - |
+
+> [!WARNING]
+> `attributes` and `exclude_fields` are mutually exclusive within each lookup. The processor returns a configuration error if a lookup sets both.
 
 The `key` field supports any [OTTL value expression], including paths across contexts and converters. The path prefix depends on the signal type:
 
@@ -102,7 +104,7 @@ processors:
 ```
 
 A key that is not found writes nothing. A scalar result has no field names, so it writes nothing
-in this mode. Use an attribute mapping with a `destination` for scalar sources.
+in this mode and is logged at debug level. Use an attribute mapping with a `destination` for scalar sources.
 
 ### Scalar Lookup (1:1)
 
