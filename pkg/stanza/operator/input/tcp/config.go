@@ -126,8 +126,11 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 	}
 	splitFunc = trim.WithFunc(splitFunc, c.TrimConfig.Func())
 
+	useStableNetworkAttributes := stanzametadata.StanzaTCPUseStableNetworkAttributesFeatureGate.IsEnabled()
+
+	// The stable attributes carry no host names, so nothing needs resolving.
 	var resolver *helper.IPResolver
-	if c.AddAttributes {
+	if c.AddAttributes && !useStableNetworkAttributes {
 		resolver = helper.NewIPResolver()
 	}
 
@@ -145,7 +148,7 @@ func (c Config) Build(set component.TelemetrySettings) (operator.Operator, error
 		address:                    c.ListenAddress,
 		MaxLogSize:                 int(c.MaxLogSize),
 		addAttributes:              c.AddAttributes,
-		useStableNetworkAttributes: stanzametadata.PkgStanzaTCPUseStableNetworkAttributesFeatureGate.IsEnabled(),
+		useStableNetworkAttributes: useStableNetworkAttributes,
 		OneLogPerPacket:            c.OneLogPerPacket,
 		encoding:                   enc,
 		splitFunc:                  splitFunc,

@@ -301,17 +301,13 @@ func (i *Input) handleMessage(ctx context.Context, conn net.Conn, dec *encoding.
 		if i.useStableNetworkAttributes {
 			entry.AddAttribute(string(conventions.NetworkTransportKey), conventions.NetworkTransportTCP.Value.AsString())
 			if addr, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-				ip := addr.IP.String()
-				entry.AddAttribute(string(conventions.NetworkPeerAddressKey), ip)
-				entry.Attributes[string(conventions.ClientPortKey)] = addr.Port
-				entry.AddAttribute(string(conventions.ClientAddressKey), i.resolver.GetHostFromIP(ip))
+				entry.AddAttribute(string(conventions.NetworkPeerAddressKey), addr.IP.String())
+				entry.Attributes[string(conventions.NetworkPeerPortKey)] = addr.Port
 			}
 
 			if addr, ok := conn.LocalAddr().(*net.TCPAddr); ok {
-				ip := addr.IP.String()
-				entry.AddAttribute(string(conventions.NetworkLocalAddressKey), ip)
-				entry.Attributes[string(conventions.ServerPortKey)] = addr.Port
-				entry.AddAttribute(string(conventions.ServerAddressKey), i.resolver.GetHostFromIP(ip))
+				entry.AddAttribute(string(conventions.NetworkLocalAddressKey), addr.IP.String())
+				entry.Attributes[string(conventions.NetworkLocalPortKey)] = addr.Port
 			}
 		} else {
 			entry.AddAttribute("net.transport", "IP.TCP")

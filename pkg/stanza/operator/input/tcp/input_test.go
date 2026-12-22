@@ -151,9 +151,9 @@ func tcpInputTest(input []byte, expected []string) func(t *testing.T) {
 func tcpInputAttributesTest(input []byte, expected []string, useStableNetworkAttributes bool) func(t *testing.T) {
 	return func(t *testing.T) {
 		if useStableNetworkAttributes {
-			require.NoError(t, featuregate.GlobalRegistry().Set(stanzametadata.PkgStanzaTCPUseStableNetworkAttributesFeatureGate.ID(), true))
+			require.NoError(t, featuregate.GlobalRegistry().Set(stanzametadata.StanzaTCPUseStableNetworkAttributesFeatureGate.ID(), true))
 			t.Cleanup(func() {
-				require.NoError(t, featuregate.GlobalRegistry().Set(stanzametadata.PkgStanzaTCPUseStableNetworkAttributesFeatureGate.ID(), false))
+				require.NoError(t, featuregate.GlobalRegistry().Set(stanzametadata.StanzaTCPUseStableNetworkAttributesFeatureGate.ID(), false))
 			})
 		}
 
@@ -185,20 +185,17 @@ func tcpInputAttributesTest(input []byte, expected []string, useStableNetworkAtt
 			case entry := <-entryChan:
 				expectedAttributes := map[string]any{}
 				if useStableNetworkAttributes {
+					require.Nil(t, tcpInput.resolver)
 					expectedAttributes["network.transport"] = "tcp"
-					// RemoteAddr for conn is the server address
+					// RemoteAddr for conn is the listener's local address
 					if addr, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-						ip := addr.IP.String()
-						expectedAttributes["network.local.address"] = ip
-						expectedAttributes["server.port"] = addr.Port
-						expectedAttributes["server.address"] = tcpInput.resolver.GetHostFromIP(ip)
+						expectedAttributes["network.local.address"] = addr.IP.String()
+						expectedAttributes["network.local.port"] = addr.Port
 					}
-					// LocalAddr for conn is the client (peer) address
+					// LocalAddr for conn is the listener's peer address
 					if addr, ok := conn.LocalAddr().(*net.TCPAddr); ok {
-						ip := addr.IP.String()
-						expectedAttributes["network.peer.address"] = ip
-						expectedAttributes["client.port"] = addr.Port
-						expectedAttributes["client.address"] = tcpInput.resolver.GetHostFromIP(ip)
+						expectedAttributes["network.peer.address"] = addr.IP.String()
+						expectedAttributes["network.peer.port"] = addr.Port
 					}
 				} else {
 					expectedAttributes["net.transport"] = "IP.TCP"

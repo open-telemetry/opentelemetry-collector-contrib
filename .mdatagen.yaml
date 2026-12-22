@@ -370,6 +370,9 @@ exclusions:
       - name: stanza.synchronousLogEmitter
         validation:
           enabled: false
+      - name: stanza.tcp.useStableNetworkAttributes
+        validation:
+          enabled: false
       - name: stanza.udp.useStableNetworkAttributes
         validation:
           enabled: false

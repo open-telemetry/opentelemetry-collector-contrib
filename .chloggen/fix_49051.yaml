@@ -7,7 +7,7 @@ change_type: enhancement
 component: receiver/tcp_log
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: Add the `pkg.stanza.tcp.useStableNetworkAttributes` feature gate to emit stable network semantic convention attributes when `add_attributes` is enabled.
+note: Add the `stanza.tcp.useStableNetworkAttributes` feature gate to emit stable network semantic convention attributes when `add_attributes` is enabled.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [49051]
@@ -15,7 +15,7 @@ issues: [49051]
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
-subtext:
+subtext: With the gate enabled, `net.host.name` and `net.peer.name` have no stable replacement and are not emitted.
 
 # If your change doesn't affect end users or the exported elements of any package,
 # you should instead start your pull request title with [chore] or use the "Skip Changelog" label.
