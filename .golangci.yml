@@ -298,9 +298,6 @@ linters:
         path: ^pkg/translator/jaeger/
       - linters:
           - errcheck
-        path: ^pkg/translator/pprof/
-      - linters:
-          - errcheck
         path: ^pkg/translator/prometheusremotewrite/
       - linters:
           - errcheck
