@@ -76,16 +76,15 @@ func (p *provider) Retrieve(ctx context.Context, uri string, _ confmap.WatcherFu
 	// Resolve vault URI — inline URL takes priority over env var.
 	// Inline syntax: azurekeyvault:https://myvault.vault.azure.net/secret-name
 	var vaultURI, secretName string
-	if strings.HasPrefix(selector, "https://") {
-		// Extract vault base URL (up to the 3rd slash) and secret name after it.
+	if withoutScheme, ok := strings.CutPrefix(selector, "https://"); ok {
+		// Extract vault base URL (up to the first slash) and secret name after it.
 		// e.g. https://myvault.vault.azure.net/my-secret
-		withoutScheme := strings.TrimPrefix(selector, "https://")
-		slashIdx := strings.Index(withoutScheme, "/")
-		if slashIdx == -1 {
+		host, rest, found := strings.Cut(withoutScheme, "/")
+		if !found {
 			return nil, fmt.Errorf("inline vault URI %q must include a secret name after the host", selector)
 		}
-		vaultURI = "https://" + withoutScheme[:slashIdx]
-		secretName = withoutScheme[slashIdx+1:]
+		vaultURI = "https://" + host
+		secretName = rest
 	} else {
 		vaultURI = os.Getenv(vaultURIEnvVar)
 		if vaultURI == "" {

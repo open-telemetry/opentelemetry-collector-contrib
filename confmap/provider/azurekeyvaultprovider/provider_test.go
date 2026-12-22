@@ -20,7 +20,7 @@ type testKeyVaultClient struct {
 	err         error
 }
 
-func (c *testKeyVaultClient) GetSecret(_ context.Context, _ string, _ string, _ *azsecrets.GetSecretOptions) (azsecrets.GetSecretResponse, error) {
+func (c *testKeyVaultClient) GetSecret(_ context.Context, _, _ string, _ *azsecrets.GetSecretOptions) (azsecrets.GetSecretResponse, error) {
 	if c.err != nil {
 		return azsecrets.GetSecretResponse{}, c.err
 	}
@@ -78,7 +78,7 @@ func TestFetchSecretInlineVaultURL(t *testing.T) {
 
 func TestFetchSecretInlineVaultURLWithJSONKey(t *testing.T) {
 	secretValue := "my-value"
-	secretJSON := fmt.Sprintf(`{"password": "%s"}`, secretValue)
+	secretJSON := fmt.Sprintf(`{"password": %q}`, secretValue) //nolint:gocritic //sprintfQuotedString for JSON
 
 	p := newTestProvider(secretJSON)
 	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/my-secret#password", nil)
@@ -116,7 +116,7 @@ func TestFetchSecretIgnoresDefault(t *testing.T) {
 func TestFetchSecretJSONKey(t *testing.T) {
 	secretName := "my-secret"
 	secretValue := "my-value"
-	secretJSON := fmt.Sprintf(`{"field1": "%s"}`, secretValue)
+	secretJSON := fmt.Sprintf(`{"field1": %q}`, secretValue) //nolint:gocritic //sprintfQuotedString for JSON
 
 	p := newTestProvider(secretJSON)
 	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/"+secretName+"#field1", nil)
