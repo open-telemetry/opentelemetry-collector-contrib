@@ -14,7 +14,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
-	conventions "go.opentelemetry.io/otel/semconv/v1.43.0"
+	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.uber.org/multierr"
 	"go.uber.org/zap"
 	"golang.org/x/sys/windows"
@@ -465,6 +465,11 @@ func (i *Input) readWithRetry(maxReads int) ([]Event, error) {
 	events, err := i.subscription.Read(maxReads)
 	if !errors.Is(err, windows.RPC_S_INVALID_BOUND) {
 		return events, err
+	}
+
+	if maxReads <= 1 {
+		// Error is RPC_S_INVALID_BOUND, but we cannot reduce the batch size any further. Return an error to avoid infinite recursion.
+		return nil, fmt.Errorf("failed to read events from subscription with batch size 1: %w", err)
 	}
 
 	// Error is RPC_S_INVALID_BOUND. Close the subscription and reopen it with a halved batch size.

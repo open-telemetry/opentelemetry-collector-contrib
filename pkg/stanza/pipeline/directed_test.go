@@ -19,6 +19,11 @@ import (
 )
 
 func TestUnorderableToCycles(t *testing.T) {
+	t.Run("NonOperatorNode", func(t *testing.T) {
+		err := topo.Unorderable{{simple.Node(1), simple.Node(2)}}
+		require.Equal(t, "(1 -> 2 -> 1)", unorderableToCycles(err))
+	})
+
 	t.Run("SingleCycle", func(t *testing.T) {
 		mockOperator1 := testutil.NewMockOperator("operator1")
 		mockOperator2 := testutil.NewMockOperator("operator2")
