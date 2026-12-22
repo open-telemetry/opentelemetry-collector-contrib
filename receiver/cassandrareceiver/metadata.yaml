@@ -1,0 +1,10 @@
+display_name: Cassandra Receiver
+type: cassandra
+description: Collects metrics from Apache Cassandra using CQL.
+status:
+  class: receiver
+  stability:
+    development: [metrics]
+  distributions: [contrib]
+  codeowners:
+    active: []
