@@ -4,6 +4,7 @@
 package nsxtreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/nsxtreceiver"
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,8 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 )
 
 const (
@@ -366,4 +369,44 @@ func mockServer(t *testing.T) *httptest.Server {
 	}))
 
 	return nsxMock
+}
+
+func TestDoRequestResponseSizeLimits(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		size   int
+	}{
+		{name: "reply at limit", status: http.StatusOK, size: maxResponseSize},
+		{name: "reply over limit", status: http.StatusOK, size: maxResponseSize + 1},
+		{name: "error reply over limit", status: http.StatusInternalServerError, size: 2 * maxErrorBodySize},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write(bytes.Repeat([]byte("a"), tt.size))
+			}))
+			defer ts.Close()
+
+			clientConfig := confighttp.NewDefaultClientConfig()
+			clientConfig.Endpoint = ts.URL
+			client, err := newClient(t.Context(), &Config{
+				ClientConfig: clientConfig,
+			}, componenttest.NewNopTelemetrySettings(), componenttest.NewNopHost(), zap.NewNop())
+			require.NoError(t, err)
+
+			body, err := client.doRequest(t.Context(), "/api/v1/transport-nodes")
+			switch {
+			case tt.status != http.StatusOK:
+				require.Error(t, err)
+				assert.Less(t, len(err.Error()), maxErrorBodySize+100)
+			case tt.size > maxResponseSize:
+				require.ErrorIs(t, err, boundedio.ErrTooLarge)
+			default:
+				require.NoError(t, err)
+				assert.Len(t, body, tt.size)
+			}
+		})
+	}
 }

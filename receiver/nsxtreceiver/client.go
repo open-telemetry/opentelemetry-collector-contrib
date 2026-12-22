@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 
 	"go.opentelemetry.io/collector/component"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/boundedio"
 	dm "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/nsxtreceiver/internal/model"
 )
 
@@ -139,6 +139,13 @@ func (c *nsxClient) InterfaceStatus(
 	return &interfaceStats, err
 }
 
+const (
+	// maxResponseSize bounds an NSX API reply, such as the list of transport nodes.
+	maxResponseSize = 64 << 20
+	// maxErrorBodySize bounds the error reply kept in the error message.
+	maxErrorBodySize = 64 * 1024
+)
+
 func (c *nsxClient) doRequest(ctx context.Context, path string) ([]byte, error) {
 	endpoint, err := c.endpoint.Parse(path)
 	if err != nil {
@@ -162,10 +169,10 @@ func (c *nsxClient) doRequest(ctx context.Context, path string) ([]byte, error) 
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusOK {
-		return io.ReadAll(resp.Body)
+		return boundedio.ReadAll(resp.Body, maxResponseSize)
 	}
 
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := boundedio.ReadAll(resp.Body, maxErrorBodySize)
 	switch resp.StatusCode {
 	case http.StatusForbidden:
 		return nil, errUnauthorized
