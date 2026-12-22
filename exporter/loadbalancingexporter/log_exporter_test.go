@@ -2231,8 +2231,7 @@ func TestSplitLogsByTraceIDPreservesSchemaURLAndScopeMetadata(t *testing.T) {
 	batches := splitLogsByTraceID(ld)
 	require.Len(t, batches, 1)
 
-	tid := string(traceIDKey(pcommon.TraceID([16]byte{1, 2, 3, 4})))
-	b := batches[tid]
+	b := batches[string(traceIDKey(pcommon.TraceID([16]byte{1, 2, 3, 4})))]
 
 	resultRL := b.ResourceLogs().At(0)
 	assert.Equal(t, "https://opentelemetry.io/schemas/1.6.1", resultRL.SchemaUrl())
