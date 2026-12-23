@@ -8,6 +8,7 @@ package pagingscraper
 import (
 	"context"
 	"errors"
+	"runtime"
 	"testing"
 
 	"github.com/shirou/gopsutil/v4/mem"
@@ -75,5 +76,19 @@ func TestScrape_Errors(t *testing.T) {
 				assert.Equal(t, test.expectedErrCount, scraperErr.Failed)
 			}
 		})
+	}
+}
+
+func TestGetPageFileStats(t *testing.T) {
+	stats, err := getPageFileStats()
+	require.NoError(t, err)
+
+	// A host without swap has no entries.
+	for _, stat := range stats {
+		assert.Positive(t, stat.totalBytes)
+		assert.Equal(t, stat.totalBytes, stat.usedBytes+stat.freeBytes)
+		if runtime.GOOS != "aix" && runtime.GOOS != "darwin" {
+			assert.NotEmpty(t, stat.deviceName)
+		}
 	}
 }
