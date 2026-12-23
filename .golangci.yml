@@ -994,9 +994,6 @@ linters:
         path: ^receiver/sqlserverreceiver/
       - linters:
           - forcetypeassert
-        path: ^receiver/stefreceiver/
-      - linters:
-          - forcetypeassert
         path: ^receiver/webhookeventreceiver/
       - linters:
           - forcetypeassert
