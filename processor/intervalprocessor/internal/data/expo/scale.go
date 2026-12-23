@@ -16,8 +16,18 @@ type Scale int32
 func (scale Scale) Idx(v float64) int {
 	// from: https://opentelemetry.io/docs/specs/otel/metrics/data-model/#all-scales-use-the-logarithm-function
 
+	frac, exp := math.Frexp(v)
+	if scale <= 0 {
+		// For scale <= 0, all bucket boundaries are powers of two.
+		// Exact powers of two fall on the upper boundary of the previous bucket.
+		if frac == 0.5 {
+			exp--
+		}
+		return (exp - 1) >> uint(-int64(scale))
+	}
+
 	// Special case for power-of-two values.
-	if frac, exp := math.Frexp(v); frac == 0.5 {
+	if frac == 0.5 {
 		return ((exp - 1) << scale) - 1
 	}
 

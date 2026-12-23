@@ -5,6 +5,7 @@ package expo_test
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,6 +16,64 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/deltatocumulativeprocessor/internal/data/expo"
 )
+
+func TestScaleIdx(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		scale expo.Scale
+		v     float64
+		want  int
+	}{
+		// scale == 0: base = 2, bucket i is (2^i, 2^(i+1)]
+		{scale: 0, v: 0.25, want: -3},
+		{scale: 0, v: 0.5, want: -2},
+		{scale: 0, v: 1.0, want: -1},
+		{scale: 0, v: 1.5, want: 0},
+		{scale: 0, v: 2.0, want: 0},
+		{scale: 0, v: 4.0, want: 1},
+		{scale: 0, v: math.Nextafter(2.0, 0), want: 0},
+
+		// scale == 1: base = sqrt(2), bucket i is (2^(i/2), 2^((i+1)/2)]
+		{scale: 1, v: 0.5, want: -3},
+		{scale: 1, v: 1.0, want: -1},
+		{scale: 1, v: 2.0, want: 1},
+		{scale: 1, v: 4.0, want: 3},
+
+		// scale == -1: base = 4, bucket i is (4^i, 4^(i+1)] = (2^(2i), 2^(2i+2)]
+		{scale: -1, v: 0.25, want: -2},
+		{scale: -1, v: 0.5, want: -1},
+		{scale: -1, v: 1.0, want: -1},
+		{scale: -1, v: 2.0, want: 0},
+		{scale: -1, v: 3.0, want: 0},
+		{scale: -1, v: math.Nextafter(4.0, 0), want: 0},
+		{scale: -1, v: 4.0, want: 0},
+		{scale: -1, v: 8.0, want: 1},
+		{scale: -1, v: 16.0, want: 1},
+
+		// scale == -2: base = 16, bucket i is (16^i, 16^(i+1)] = (2^(4i), 2^(4i+4)]
+		{scale: -2, v: 1.0 / 16.0, want: -2},
+		{scale: -2, v: 1.0 / 8.0, want: -1},
+		{scale: -2, v: 0.5, want: -1},
+		{scale: -2, v: 1.0, want: -1},
+		{scale: -2, v: 2.0, want: 0},
+		{scale: -2, v: 16.0, want: 0},
+		{scale: -2, v: 32.0, want: 1},
+
+		// scale == -3: base = 256, bucket i is (2^(8i), 2^(8i+8)]
+		{scale: -3, v: 1.0, want: -1},
+		{scale: -3, v: 2.0, want: 0},
+		{scale: -3, v: 256.0, want: 0},
+		{scale: -3, v: 512.0, want: 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("scale=%d/v=%g", tc.scale, tc.v), func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, tc.scale.Idx(tc.v))
+		})
+	}
+}
 
 func TestLimit(t *testing.T) {
 	t.Parallel()
