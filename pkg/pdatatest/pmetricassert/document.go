@@ -395,9 +395,7 @@ type scopeAssertion struct {
 	MetricsMatch collectionMatch
 }
 
-// scopeAssertionYAML is the on-disk shape of scopeAssertion: the operator keys
-// must be distinct YAML fields because yaml.v3 cannot decode a `version/regex`
-// suffix into the scalarMatcher struct directly.
+// scopeAssertionYAML is the on-disk shape of scopeAssertion, with one field per version operator.
 type scopeAssertionYAML struct {
 	Name          string  `yaml:"name,omitempty"`
 	Version       *string `yaml:"version,omitempty"`
