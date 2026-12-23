@@ -158,85 +158,11 @@ func exponentialToNativeHistogramV2(p pmetric.ExponentialHistogramDataPoint) (wr
 //
 // scaleDown is the factor by which the buckets are scaled down. In other words 2^scaleDown buckets will be merged into one.
 func convertBucketsLayoutV2(buckets pmetric.ExponentialHistogramDataPointBuckets, scaleDown int32) ([]writev2.BucketSpan, []int64) {
-	bucketCounts := buckets.BucketCounts()
-	if bucketCounts.Len() == 0 {
-		return nil, nil
-	}
-
-	var (
-		spans     []writev2.BucketSpan
-		deltas    []int64
-		count     int64
-		prevCount int64
-	)
-
-	appendDelta := func(count int64) {
+	var spans []writev2.BucketSpan
+	deltas := convertBuckets(buckets, scaleDown, func(offset int32) {
+		spans = append(spans, writev2.BucketSpan{Offset: offset})
+	}, func() {
 		spans[len(spans)-1].Length++
-		deltas = append(deltas, count-prevCount)
-		prevCount = count
-	}
-
-	// Let the compiler figure out that this is const during this function by
-	// moving it into a local variable.
-	numBuckets := bucketCounts.Len()
-
-	// The offset is scaled and adjusted by 1 as described above.
-	bucketIdx := buckets.Offset()>>scaleDown + 1
-	spans = append(spans, writev2.BucketSpan{
-		Offset: bucketIdx,
-		Length: 0,
 	})
-
-	for i := range numBuckets {
-		// The offset is scaled and adjusted by 1 as described above.
-		nextBucketIdx := (int32(i)+buckets.Offset())>>scaleDown + 1
-		if bucketIdx == nextBucketIdx { // We have not collected enough buckets to merge yet.
-			count += int64(bucketCounts.At(i))
-			continue
-		}
-		if count == 0 {
-			count = int64(bucketCounts.At(i))
-			continue
-		}
-
-		gap := nextBucketIdx - bucketIdx - 1
-		if gap > 2 {
-			// We have to create a new span, because we have found a gap
-			// of more than two buckets. The constant 2 is copied from the logic in
-			// https://github.com/prometheus/client_golang/blob/27f0506d6ebbb117b6b697d0552ee5be2502c5f2/prometheus/histogram.go#L1296
-			spans = append(spans, writev2.BucketSpan{
-				Offset: gap,
-				Length: 0,
-			})
-		} else {
-			// We have found a small gap (or no gap at all).
-			// Insert empty buckets as needed.
-			for range gap {
-				appendDelta(0)
-			}
-		}
-		appendDelta(count)
-		count = int64(bucketCounts.At(i))
-		bucketIdx = nextBucketIdx
-	}
-	// Need to use the last item's index. The offset is scaled and adjusted by 1 as described above.
-	gap := (int32(numBuckets)+buckets.Offset()-1)>>scaleDown + 1 - bucketIdx
-	if gap > 2 {
-		// We have to create a new span, because we have found a gap
-		// of more than two buckets. The constant 2 is copied from the logic in
-		// https://github.com/prometheus/client_golang/blob/27f0506d6ebbb117b6b697d0552ee5be2502c5f2/prometheus/histogram.go#L1296
-		spans = append(spans, writev2.BucketSpan{
-			Offset: gap,
-			Length: 0,
-		})
-	} else {
-		// We have found a small gap (or no gap at all).
-		// Insert empty buckets as needed.
-		for range gap {
-			appendDelta(0)
-		}
-	}
-	appendDelta(count)
-
 	return spans, deltas
 }
