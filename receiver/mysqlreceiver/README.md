@@ -293,7 +293,11 @@ plans only.
 
 `db.server.query_sample` reports which sessions a blocked session is waiting on, through
 `mysql.blocking.blocker.details`, `mysql.blocking.blocker.count` and the `mysql.blocking.lock.*` /
-`mysql.blocking.object.*` attributes. Only InnoDB row locks are covered.
+`mysql.blocking.object.*` attributes. It covers InnoDB row and table locks and server metadata
+locks, for example DDL waiting on an open transaction, statements queued behind that DDL,
+`FLUSH TABLES WITH READ LOCK`, `LOCK TABLES` and `GET_LOCK()`. A metadata-lock wait reports
+`mysql.blocking.lock.type: METADATA`, its MDL type (e.g. `EXCLUSIVE`) as `mysql.blocking.lock.mode`,
+and `mysql.wait_event.type` / `mysql.wait_event.name` as `lock` / `metadata/sql/mdl`.
 
 This requires **MySQL 8.0.14 or later**. It is never available on MariaDB, or on MySQL before
 8.0.14. On those versions the receiver reports blocking as *not measured* rather than as *not
@@ -325,7 +329,15 @@ lock wait began is only available from `information_schema.INNODB_TRX`, which re
 instead — at or before the lock wait itself began. For elapsed wait time use
 `mysql.events_statements_current.timer_wait` on the same event, which is populated for blocked
 sessions without any extra consumer; `mysql.events_waits_current.timer_wait` is `0` for row-lock
-waits unless the consumer below is enabled.
+and metadata-lock waits unless the consumer below is enabled.
+
+### Lock wait timeout
+
+Every receiver connection sets `lock_wait_timeout=5`; the server default is one year. `EXPLAIN`
+takes metadata locks on the tables it reads, so during a metadata-lock pile-up it would otherwise
+wait behind the DDL and hang the scrape. A receiver statement that waits more than 5 seconds for a
+lock fails with `ER_LOCK_WAIT_TIMEOUT`. For `EXPLAIN` this is logged at debug level, plans are
+skipped for the rest of that scrape without being cached, and they are retried on a later scrape.
 
 ### MySQL Requirements to enable log collection
 

@@ -217,7 +217,7 @@ func TestIntegrationExplainProcedure(t *testing.T) {
 
 	logger := zap.NewNop()
 	const digest = "UPDATE plan_target SET value = ? WHERE id = ?"
-	require.Empty(t, direct.explainQuery(digest, statement, "otel", "digest", logger))
+	require.Empty(t, planOnly(direct.explainQuery(digest, statement, "otel", "digest", logger)))
 	_, err = direct.(*mySQLClient).client.ExecContext(ctx, "UPDATE otel.plan_target SET value = 'updated' WHERE id = 1")
 	require.ErrorContains(t, err, "UPDATE command denied")
 
@@ -230,14 +230,14 @@ func TestIntegrationExplainProcedure(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, withProcedure.Close()) })
 
 	for _, schema := range []string{"otel", ""} {
-		plan := withProcedure.explainQuery(digest, statement, schema, "digest", logger)
+		plan, _ := withProcedure.explainQuery(digest, statement, schema, "digest", logger)
 		require.Contains(t, plan, `"query_block"`)
 		require.Contains(t, plan, `"table_name": "plan_target"`)
 	}
 
 	// The procedure returns no rows for statements it does not approve.
 	core, logs := observer.New(zapcore.WarnLevel)
-	require.Empty(t, withProcedure.explainQuery(digest, "UPDATE plan_target SET value = 'other' WHERE id = 1", "otel", "digest", zap.New(core)))
+	require.Empty(t, planOnly(withProcedure.explainQuery(digest, "UPDATE plan_target SET value = 'other' WHERE id = 1", "otel", "digest", zap.New(core))))
 	require.Empty(t, logs.All())
 
 	var value string
@@ -1613,7 +1613,8 @@ func checkMetadataLockBlocking(t *testing.T, cfg *Config, scraper *mySQLScraper,
 	assert.Zero(t, holderCount, "the holder is not waiting on anything")
 
 	// --- the scrape's EXPLAINs gave up at the cap instead of hanging ---
-	assert.Less(t, scrapeElapsed, 30*time.Second, "the scrape must not wait out the block")
+	// Two blocked statements are sampled; after the first EXPLAIN times out the second is skipped.
+	assert.Less(t, scrapeElapsed, 9*time.Second, "only one EXPLAIN may wait out the lock_wait_timeout per scrape")
 	assert.NotZero(t, scraperLogs.FilterMessageSnippet("timed out waiting for a metadata lock").Len(),
 		"the scrape's EXPLAIN of a blocked statement must fail with ER_LOCK_WAIT_TIMEOUT")
 }

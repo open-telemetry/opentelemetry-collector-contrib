@@ -310,9 +310,6 @@ linters:
         path: ^processor/probabilisticsamplerprocessor/
       - linters:
           - errcheck
-        path: ^processor/tailsamplingprocessor/
-      - linters:
-          - errcheck
         path: ^receiver/awscontainerinsightreceiver/
       - linters:
           - errcheck
@@ -523,10 +520,6 @@ linters:
       - linters:
           - forbidigo
         path: ^internal/aws/proxy/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
-        path: ^internal/coreinternal/
         text: (ReadAll)
       - linters:
           - forbidigo
