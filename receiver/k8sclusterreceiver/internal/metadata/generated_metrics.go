@@ -2315,7 +2315,7 @@ type metricK8sPodStatusReason struct {
 // init fills k8s.pod.status_reason metric with initial data.
 func (m *metricK8sPodStatusReason) init() {
 	m.data.SetName("k8s.pod.status_reason")
-	m.data.SetDescription("Current status reason of the pod (1 - Evicted, 2 - NodeAffinity, 3 - NodeLost, 4 - Shutdown, 5 - UnexpectedAdmissionError, 6 - Unknown)")
+	m.data.SetDescription("Current status reason of the pod (1 - Evicted, 2 - NodeAffinity, 3 - NodeLost, 4 - Shutdown, 5 - UnexpectedAdmissionError, 6 - Unknown, 7 - OutOfcpu, 8 - OutOfmemory)")
 	m.data.SetUnit("")
 	m.data.SetEmptyGauge()
 }
