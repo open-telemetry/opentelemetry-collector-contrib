@@ -55,6 +55,3 @@ receivers:
     username: ${azurekeyvault:https://my-vault.vault.azure.net/db-creds#username}
     password: ${azurekeyvault:https://my-vault.vault.azure.net/db-creds#password}
 ```
-
-[alpha]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/docs/component-stability.md#alpha
-[contrib]: https://github.com/open-telemetry/opentelemetry-collector-releases/tree/main/distributions/otelcol-contrib

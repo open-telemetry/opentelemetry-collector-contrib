@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
@@ -31,6 +32,7 @@ type keyVaultClient interface {
 }
 
 type provider struct {
+	mu       sync.Mutex
 	client   keyVaultClient
 	vaultURI string
 	logger   *zap.Logger
@@ -39,21 +41,26 @@ type provider struct {
 // NewFactory returns a new confmap.ProviderFactory that creates a confmap.Provider
 // which reads configuration from Azure Key Vault.
 //
-// This Provider supports the "azurekeyvault" scheme and can be called with a selector:
+// This Provider supports the "azurekeyvault" scheme. The vault URL can be
+// embedded directly in the URI (preferred):
 //
-//	`azurekeyvault:SECRET_NAME`
+//	`azurekeyvault:https://<vault>.vault.azure.net/<secret-name>`
 //
-// The vault URI is read from the AZURE_KEYVAULT_URI environment variable.
+// Or set the AZURE_KEYVAULT_URI environment variable and reference the secret
+// by name only:
+//
+//	`azurekeyvault:<secret-name>`
+//
 // Authentication uses DefaultAzureCredential, which supports managed identity,
 // environment variables, and Azure CLI credentials automatically.
 //
 // A specific JSON field can be extracted using the # suffix:
 //
-//	`azurekeyvault:SECRET_NAME#json_key`
+//	`azurekeyvault:https://<vault>.vault.azure.net/<secret-name>#<json_key>`
 //
 // A default value can be provided using the :- suffix:
 //
-//	`azurekeyvault:SECRET_NAME:-default_value`
+//	`azurekeyvault:https://<vault>.vault.azure.net/<secret-name>:-<default_value>`
 func NewFactory() confmap.ProviderFactory {
 	return confmap.NewProviderFactory(newWithSettings)
 }
@@ -93,25 +100,17 @@ func (p *provider) Retrieve(ctx context.Context, uri string, _ confmap.WatcherFu
 		secretName = selector
 	}
 
-	if p.client == nil || p.vaultURI != vaultURI {
-		cred, err := azidentity.NewDefaultAzureCredential(nil)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Azure credential: %w", err)
-		}
-		client, err := azsecrets.NewClient(vaultURI, cred, nil)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Azure Key Vault client: %w", err)
-		}
-		p.client = client
-		p.vaultURI = vaultURI
-	}
-
 	if secretName == "" && hasDefaultValue {
 		p.logger.Warn("azure key vault selector empty, falling back to default value")
 		return confmap.NewRetrieved(defaultValue)
 	}
 
-	response, err := p.client.GetSecret(ctx, secretName, "", nil)
+	client, err := p.getOrCreateClient(vaultURI)
+	if err != nil {
+		return nil, err
+	}
+
+	response, err := client.GetSecret(ctx, secretName, "", nil)
 	if err != nil {
 		var respErr *azcore.ResponseError
 		if hasDefaultValue && errors.As(err, &respErr) && respErr.StatusCode == http.StatusNotFound {
@@ -144,6 +143,29 @@ func (p *provider) Retrieve(ctx context.Context, uri string, _ confmap.WatcherFu
 	}
 
 	return confmap.NewRetrieved(secretValue)
+}
+
+// getOrCreateClient returns the cached Key Vault client if the vault URI matches,
+// otherwise it creates a new one. Safe for concurrent use.
+func (p *provider) getOrCreateClient(vaultURI string) (keyVaultClient, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.client != nil && p.vaultURI == vaultURI {
+		return p.client, nil
+	}
+
+	cred, err := azidentity.NewDefaultAzureCredential(nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Azure credential: %w", err)
+	}
+	client, err := azsecrets.NewClient(vaultURI, cred, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Azure Key Vault client: %w", err)
+	}
+	p.client = client
+	p.vaultURI = vaultURI
+	return client, nil
 }
 
 func (*provider) Scheme() string {

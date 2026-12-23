@@ -6,8 +6,10 @@ package azurekeyvaultprovider
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,7 +50,7 @@ func newTestProviderWithError(err error) confmap.Provider {
 	}
 }
 
-func TestFetchSecret(t *testing.T) {
+func TestFetchSecretInlineVaultURL(t *testing.T) {
 	secretValue := "my-value"
 
 	p := newTestProvider(secretValue)
@@ -62,11 +64,12 @@ func TestFetchSecret(t *testing.T) {
 	assert.Equal(t, secretValue, value)
 }
 
-func TestFetchSecretInlineVaultURL(t *testing.T) {
+func TestFetchSecretEnvVarVaultURI(t *testing.T) {
+	t.Setenv(vaultURIEnvVar, mockVaultURI)
 	secretValue := "my-value"
 
 	p := newTestProvider(secretValue)
-	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/my-secret", nil)
+	result, err := p.Retrieve(t.Context(), "azurekeyvault:my-secret", nil)
 
 	require.NoError(t, err)
 	assert.NoError(t, p.Shutdown(t.Context()))
@@ -74,6 +77,13 @@ func TestFetchSecretInlineVaultURL(t *testing.T) {
 	value, err := result.AsRaw()
 	require.NoError(t, err)
 	assert.Equal(t, secretValue, value)
+}
+
+func TestMissingVaultURI(t *testing.T) {
+	p := newTestProvider("value")
+	_, err := p.Retrieve(t.Context(), "azurekeyvault:my-secret", nil)
+
+	assert.ErrorContains(t, err, vaultURIEnvVar)
 }
 
 func TestFetchSecretInlineVaultURLWithJSONKey(t *testing.T) {
@@ -130,23 +140,20 @@ func TestFetchSecretJSONKey(t *testing.T) {
 }
 
 func TestFetchSecretJSONKeyInvalidJSON(t *testing.T) {
-	secretName := "my-secret#field1"
-
 	p := newTestProvider("not-json")
-	_, err := p.Retrieve(t.Context(), "azurekeyvault:"+secretName, nil)
+	_, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/my-secret#field1", nil)
 
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "unmarshalling")
 	assert.NoError(t, p.Shutdown(t.Context()))
 }
 
 func TestFetchSecretJSONKeyMissing(t *testing.T) {
-	secretName := "my-secret#field1"
 	secretJSON := `{"other-field": "value"}`
 
 	p := newTestProvider(secretJSON)
-	_, err := p.Retrieve(t.Context(), "azurekeyvault:"+secretName, nil)
+	_, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/my-secret#field1", nil)
 
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "field \"field1\" not found")
 	assert.NoError(t, p.Shutdown(t.Context()))
 }
 
@@ -191,6 +198,27 @@ func TestClientError(t *testing.T) {
 	_, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/my-secret", nil)
 
 	assert.Error(t, err)
+}
+
+func TestSecretNotFoundFallbackToDefault(t *testing.T) {
+	notFoundErr := &azcore.ResponseError{StatusCode: http.StatusNotFound}
+	p := newTestProviderWithError(notFoundErr)
+
+	result, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/missing-secret:-fallback", nil)
+
+	require.NoError(t, err)
+	value, err := result.AsRaw()
+	require.NoError(t, err)
+	assert.Equal(t, "fallback", value)
+}
+
+func TestSecretNotFoundNoDefaultReturnsError(t *testing.T) {
+	notFoundErr := &azcore.ResponseError{StatusCode: http.StatusNotFound}
+	p := newTestProviderWithError(notFoundErr)
+
+	_, err := p.Retrieve(t.Context(), "azurekeyvault:"+mockVaultURI+"/missing-secret", nil)
+
+	assert.ErrorContains(t, err, "missing-secret")
 }
 
 func TestScheme(t *testing.T) {
