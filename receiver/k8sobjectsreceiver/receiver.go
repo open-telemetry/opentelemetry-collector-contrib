@@ -284,9 +284,9 @@ func (kr *k8sobjectsreceiver) Start(ctx context.Context, host component.Host) er
 				kr.cancel = cancel
 				kr.registry = registry
 				kr.mu.Unlock()
-				for _, object := range validConfigs {
-					if err = kr.start(cctx, registry, object); err != nil {
-						kr.setting.Logger.Error("Could not start receiver for object type", zap.String("object", object.Name), zap.Error(err))
+				for i, err := range kr.startObjects(cctx, registry, validConfigs, false) {
+					if err != nil {
+						kr.setting.Logger.Error("Could not start receiver for object type", zap.String("object", validConfigs[i].Name), zap.Error(err))
 					}
 				}
 				kr.setting.Logger.Info("Object Receiver started as leader")
@@ -308,10 +308,8 @@ func (kr *k8sobjectsreceiver) Start(ctx context.Context, host component.Host) er
 		kr.cancel = cancel
 		kr.registry = registry
 		kr.mu.Unlock()
-		for _, object := range validConfigs {
-			if err := kr.start(cctx, registry, object); err != nil {
-				return err
-			}
+		if err := errors.Join(kr.startObjects(cctx, registry, validConfigs, true)...); err != nil {
+			return err
 		}
 	}
 
@@ -412,6 +410,41 @@ func (kr *k8sobjectsreceiver) start(ctx context.Context, reg *informer.FactoryRe
 	kr.mu.Unlock()
 
 	return nil
+}
+
+// startObjects starts an observer for each object and returns their errors in object order.
+// Up to cache_sync_parallelism objects start and wait for cache sync at the same time.
+// When starting one at a time, stopOnError stops at the first error.
+//
+// Running start concurrently is safe: each goroutine owns its *K8sObjectsConfig,
+// stopperChanList is guarded by kr.mu, the registry serializes informer creation,
+// SetTransform and factory start under its own lock, each observer has its own
+// checkpointer, and the dynamic client, consumer, obsreport, storage client and
+// kr.wg are safe for concurrent use.
+func (kr *k8sobjectsreceiver) startObjects(ctx context.Context, reg *informer.FactoryRegistry, objects []*K8sObjectsConfig, stopOnError bool) []error {
+	errs := make([]error, len(objects))
+	parallelism := kr.config.CacheSyncParallelism
+	if parallelism <= 1 {
+		for i, object := range objects {
+			errs[i] = kr.start(ctx, reg, object)
+			if errs[i] != nil && stopOnError {
+				break
+			}
+		}
+		return errs
+	}
+
+	sem := make(chan struct{}, parallelism)
+	var wg sync.WaitGroup
+	for i, object := range objects {
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			errs[i] = kr.start(ctx, reg, object)
+		})
+	}
+	wg.Wait()
+	return errs
 }
 
 func (kr *k8sobjectsreceiver) startObserver(ctx context.Context, obs k8sinventory.Observer, object *K8sObjectsConfig) (chan struct{}, error) {

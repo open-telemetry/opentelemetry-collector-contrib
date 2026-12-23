@@ -180,6 +180,23 @@ func TestLoadConfigWatchSyncPeriod(t *testing.T) {
 	assert.Equal(t, 6*time.Hour, cfg.WatchSyncPeriod)
 }
 
+func TestLoadConfigCacheSyncParallelism(t *testing.T) {
+	enableInformerObserver(t)
+
+	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
+	require.NoError(t, err)
+
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	assert.Equal(t, 1, cfg.CacheSyncParallelism)
+
+	sub, err := cm.Sub(component.NewIDWithName(metadata.Type, "cache_sync_parallelism").String())
+	require.NoError(t, err)
+	require.NoError(t, sub.Unmarshal(cfg))
+	require.NoError(t, cfg.Validate())
+
+	assert.Equal(t, 4, cfg.CacheSyncParallelism)
+}
+
 func TestValidate(t *testing.T) {
 	tests := []struct {
 		desc               string
@@ -200,6 +217,7 @@ func TestValidate(t *testing.T) {
 						Mode: "invalid_mode",
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "invalid mode: invalid_mode",
 		},
@@ -217,6 +235,7 @@ func TestValidate(t *testing.T) {
 						},
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "the Exclude config can only be used with watch mode",
 		},
@@ -230,6 +249,7 @@ func TestValidate(t *testing.T) {
 						Name: "pods",
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 		},
 		{
@@ -243,6 +263,7 @@ func TestValidate(t *testing.T) {
 						Mode: k8sinventory.PullMode,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 		},
 		{
@@ -257,6 +278,7 @@ func TestValidate(t *testing.T) {
 						Mode: k8sinventory.PullMode,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedInterval: 30 * time.Minute,
 		},
@@ -273,6 +295,7 @@ func TestValidate(t *testing.T) {
 						Interval: 5 * time.Minute,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedInterval: 5 * time.Minute,
 		},
@@ -288,6 +311,7 @@ func TestValidate(t *testing.T) {
 						Mode: k8sinventory.WatchMode,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectZeroInterval: true,
 		},
@@ -303,6 +327,7 @@ func TestValidate(t *testing.T) {
 						Mode: k8sinventory.PullMode,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "interval must not be negative",
 		},
@@ -318,6 +343,7 @@ func TestValidate(t *testing.T) {
 						Interval: -1 * time.Minute,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "objects[*].interval must not be negative",
 		},
@@ -333,6 +359,7 @@ func TestValidate(t *testing.T) {
 						InitialDelay: time.Minute,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "initial_delay can only be used with pull mode",
 		},
@@ -348,6 +375,7 @@ func TestValidate(t *testing.T) {
 						InitialDelay: -time.Second,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 		},
 		{
@@ -363,6 +391,7 @@ func TestValidate(t *testing.T) {
 						InitialDelay: 10 * time.Minute,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "initial_delay must be less than interval",
 		},
@@ -379,6 +408,7 @@ func TestValidate(t *testing.T) {
 						InitialDelay: 11 * time.Minute,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "initial_delay must be less than interval",
 		},
@@ -391,6 +421,7 @@ func TestValidate(t *testing.T) {
 				Objects: []*K8sObjectsConfig{
 					{Name: "pods", Mode: k8sinventory.PullMode},
 				},
+				CacheSyncParallelism: 1,
 			},
 			useInformer: true,
 			expectedErr: "cache_sync_timeout must be positive",
@@ -404,6 +435,7 @@ func TestValidate(t *testing.T) {
 				Objects: []*K8sObjectsConfig{
 					{Name: "pods", Mode: k8sinventory.WatchMode},
 				},
+				CacheSyncParallelism: 1,
 			},
 			useInformer: true,
 		},
@@ -416,6 +448,7 @@ func TestValidate(t *testing.T) {
 				Objects: []*K8sObjectsConfig{
 					{Name: "pods", Mode: k8sinventory.WatchMode},
 				},
+				CacheSyncParallelism: 1,
 			},
 		},
 		{
@@ -427,6 +460,7 @@ func TestValidate(t *testing.T) {
 				Objects: []*K8sObjectsConfig{
 					{Name: "pods", Mode: k8sinventory.WatchMode},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "watch_sync_period requires the receiver.k8sobjects.useInformerObserver feature gate",
 		},
@@ -439,9 +473,69 @@ func TestValidate(t *testing.T) {
 				Objects: []*K8sObjectsConfig{
 					{Name: "pods", Mode: k8sinventory.WatchMode},
 				},
+				CacheSyncParallelism: 1,
 			},
 			useInformer: true,
 			expectedErr: "watch_sync_period must not be negative",
+		},
+		{
+			desc: "negative cache_sync_parallelism is invalid",
+			cfg: &Config{
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:            PropagateError,
+				CacheSyncParallelism: -1,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+			expectedErr: "cache_sync_parallelism must be at least 1",
+		},
+		{
+			desc: "zero cache_sync_parallelism is invalid",
+			cfg: &Config{
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:            PropagateError,
+				CacheSyncParallelism: 0,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+			expectedErr: "cache_sync_parallelism must be at least 1",
+		},
+		{
+			desc: "cache_sync_parallelism above one requires informer observer",
+			cfg: &Config{
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:            PropagateError,
+				CacheSyncParallelism: 4,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+			expectedErr: "cache_sync_parallelism requires the receiver.k8sobjects.useInformerObserver feature gate",
+		},
+		{
+			desc: "cache_sync_parallelism above one is valid when informer observer is enabled",
+			cfg: &Config{
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:            PropagateError,
+				CacheSyncParallelism: 4,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
+			useInformer: true,
+		},
+		{
+			desc: "cache_sync_parallelism of one is valid without informer observer",
+			cfg: &Config{
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount},
+				ErrorMode:            PropagateError,
+				CacheSyncParallelism: 1,
+				Objects: []*K8sObjectsConfig{
+					{Name: "pods", Mode: k8sinventory.WatchMode},
+				},
+			},
 		},
 		{
 			desc: "watch_sync_period below one second is invalid",
@@ -452,6 +546,7 @@ func TestValidate(t *testing.T) {
 				Objects: []*K8sObjectsConfig{
 					{Name: "pods", Mode: k8sinventory.WatchMode},
 				},
+				CacheSyncParallelism: 1,
 			},
 			useInformer: true,
 			expectedErr: "watch_sync_period must be at least 1s",
@@ -562,6 +657,7 @@ func TestConfigValidationIncludeInitialState(t *testing.T) {
 						Mode: k8sinventory.WatchMode,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 		},
 		{
@@ -576,6 +672,7 @@ func TestConfigValidationIncludeInitialState(t *testing.T) {
 						Mode: k8sinventory.WatchMode,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 		},
 		{
@@ -590,6 +687,7 @@ func TestConfigValidationIncludeInitialState(t *testing.T) {
 						Mode: k8sinventory.PullMode,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "include_initial_state can only be used with watch mode",
 		},
@@ -604,6 +702,7 @@ func TestConfigValidationIncludeInitialState(t *testing.T) {
 						Mode: k8sinventory.WatchMode,
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 		},
 		{
@@ -621,6 +720,7 @@ func TestConfigValidationIncludeInitialState(t *testing.T) {
 						}},
 					},
 				},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "namespaces and exclude_namespaces cannot both be set at the same time",
 		},
@@ -651,27 +751,30 @@ func TestConfigValidationAPIRateLimit(t *testing.T) {
 		{
 			desc: "negative api_qps is invalid",
 			cfg: &Config{
-				APIConfig: k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount, KubeAPIQPS: -1, KubeAPIBurst: 10},
-				ErrorMode: PropagateError,
-				Objects:   []*K8sObjectsConfig{{Name: "pods", Mode: k8sinventory.WatchMode}},
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount, KubeAPIQPS: -1, KubeAPIBurst: 10},
+				ErrorMode:            PropagateError,
+				Objects:              []*K8sObjectsConfig{{Name: "pods", Mode: k8sinventory.WatchMode}},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "kube_api_qps must be greater than 0",
 		},
 		{
 			desc: "negative api_burst is invalid",
 			cfg: &Config{
-				APIConfig: k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount, KubeAPIQPS: 5, KubeAPIBurst: -1},
-				ErrorMode: PropagateError,
-				Objects:   []*K8sObjectsConfig{{Name: "pods", Mode: k8sinventory.WatchMode}},
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount, KubeAPIQPS: 5, KubeAPIBurst: -1},
+				ErrorMode:            PropagateError,
+				Objects:              []*K8sObjectsConfig{{Name: "pods", Mode: k8sinventory.WatchMode}},
+				CacheSyncParallelism: 1,
 			},
 			expectedErr: "kube_api_burst must be greater than 0",
 		},
 		{
 			desc: "custom api_qps and api_burst are valid",
 			cfg: &Config{
-				APIConfig: k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount, KubeAPIQPS: 500, KubeAPIBurst: 1000},
-				ErrorMode: PropagateError,
-				Objects:   []*K8sObjectsConfig{{Name: "pods", Mode: k8sinventory.WatchMode}},
+				APIConfig:            k8sconfig.APIConfig{AuthType: k8sconfig.AuthTypeServiceAccount, KubeAPIQPS: 500, KubeAPIBurst: 1000},
+				ErrorMode:            PropagateError,
+				Objects:              []*K8sObjectsConfig{{Name: "pods", Mode: k8sinventory.WatchMode}},
+				CacheSyncParallelism: 1,
 			},
 			expectedQPS:   500,
 			expectedBurst: 1000,
