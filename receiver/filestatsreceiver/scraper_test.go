@@ -15,6 +15,23 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filestatsreceiver/internal/metadata"
 )
 
+type fileInfoWithoutSystemData struct{ os.FileInfo }
+
+func (fileInfoWithoutSystemData) Sys() any { return nil }
+
+func TestCollectStatsWithoutSystemData(t *testing.T) {
+	info, err := os.Stat(t.TempDir())
+	require.NoError(t, err)
+	cfg := newDefaultConfig().(*Config)
+	cfg.MetricsBuilderConfig.Metrics.FileAtime.Enabled = true
+	cfg.MetricsBuilderConfig.Metrics.FileCtime.Enabled = true
+	s := newScraper(cfg, receivertest.NewNopSettings(metadata.Type))
+
+	collectStats(0, fileInfoWithoutSystemData{info}, s.mb, s.logger)
+
+	require.Zero(t, s.mb.Emit().MetricCount())
+}
+
 func Test_Scrape(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfg := newDefaultConfig().(*Config)

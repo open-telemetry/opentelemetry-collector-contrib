@@ -5,10 +5,16 @@ package tinybirdexporter // import "github.com/open-telemetry/opentelemetry-coll
 
 import (
 	"bytes"
+	"context"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,6 +26,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/tinybirdexporter/internal/metadata"
 )
@@ -542,6 +550,56 @@ func TestExportMetrics(t *testing.T) {
 	}
 }
 
+func TestExportMetricsSkipsUnencodableDataPoints(t *testing.T) {
+	var gotBodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "name=metrics_gauge", r.URL.RawQuery)
+		gotBody, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		gotBodies = append(gotBodies, string(gotBody))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	config := Config{
+		ClientConfig: confighttp.NewDefaultClientConfig(),
+		Token:        "test-token",
+		Metrics: metricSignalConfigs{
+			MetricsGauge: SignalConfig{Datasource: "metrics_gauge"},
+		},
+	}
+	config.ClientConfig.Endpoint = server.URL
+
+	// JSON cannot represent NaN and ±Inf. Such a data point must not prevent the
+	// export of the data points that are in the same request.
+	metrics := pmetric.NewMetrics()
+	sm := metrics.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty()
+	for name, value := range map[string]float64{
+		"nan.gauge":          math.NaN(),
+		"positive_inf.gauge": math.Inf(1),
+		"negative_inf.gauge": math.Inf(-1),
+		"valid.gauge":        1024.5,
+	} {
+		metric := sm.Metrics().AppendEmpty()
+		metric.SetName(name)
+		metric.SetEmptyGauge().DataPoints().AppendEmpty().SetDoubleValue(value)
+	}
+
+	core, logs := observer.New(zap.WarnLevel)
+	set := exportertest.NewNopSettings(metadata.Type)
+	set.Logger = zap.New(core)
+	exp := newExporter(&config, set)
+	require.NoError(t, exp.start(t.Context(), componenttest.NewNopHost()))
+
+	require.NoError(t, exp.pushMetrics(t.Context(), metrics))
+	require.Equal(t, 1, logs.Len())
+	assert.Contains(t, logs.All()[0].ContextMap()["error"], "skipped 3 data points")
+	require.Len(t, gotBodies, 1)
+	assert.Equal(t, 1, strings.Count(gotBodies[0], "\n"))
+	assert.Contains(t, gotBodies[0], `"metric_name":"valid.gauge"`)
+	assert.Contains(t, gotBodies[0], `"value":1024.5`)
+}
+
 func TestExportLogs(t *testing.T) {
 	type args struct {
 		config Config
@@ -824,6 +882,97 @@ func TestExportErrorHandling(t *testing.T) {
 			}
 		})
 	}
+}
+
+func newTestLogsExporter(t *testing.T, endpoint string) *tinybirdExporter {
+	t.Helper()
+	clientConfig := confighttp.NewDefaultClientConfig()
+	clientConfig.Endpoint = endpoint
+	exp := newExporter(&Config{ClientConfig: clientConfig, Token: "test-token", Logs: SignalConfig{Datasource: "logs_test"}}, exportertest.NewNopSettings(metadata.Type))
+	require.NoError(t, exp.start(t.Context(), componenttest.NewNopHost()))
+	return exp
+}
+
+func testLogs() plog.Logs {
+	logs := plog.NewLogs()
+	logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr("test-log")
+	return logs
+}
+
+func TestExportErrorBodySizeLimit(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		size     int
+		wantSize int
+	}{
+		{name: "at limit", size: maxErrorBodySize, wantSize: maxErrorBodySize},
+		{name: "over limit", size: maxErrorBodySize + 100, wantSize: maxErrorBodySize},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(strings.Repeat("a", tt.size)))
+			}))
+			defer server.Close()
+
+			err := newTestLogsExporter(t, server.URL).pushLogs(t.Context(), testLogs())
+			require.Error(t, err)
+			assert.True(t, consumererror.IsPermanent(err))
+			assert.Contains(t, err.Error(), "HTTP Status Code 400")
+			assert.True(t, strings.HasSuffix(err.Error(), "Message="+strings.Repeat("a", tt.wantSize)))
+		})
+	}
+}
+
+func TestExportConnectionReuse(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		size      int
+		wantConns int32
+	}{
+		{name: "reply over the error limit", size: maxErrorBodySize + 1024, wantConns: 1},
+		{name: "reply under the drain limit", size: maxDrainSize - 4096, wantConns: 1},
+		{name: "reply well over the drain limit", size: 2 * maxDrainSize, wantConns: 3},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var conns atomic.Int32
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(strings.Repeat("a", tt.size)))
+			}))
+			server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+				if state == http.StateNew {
+					conns.Add(1)
+				}
+			}
+			server.Start()
+			defer server.Close()
+
+			exp := newTestLogsExporter(t, server.URL)
+			for range 3 {
+				require.NoError(t, exp.pushLogs(t.Context(), testLogs()))
+			}
+			assert.Equal(t, tt.wantConns, conns.Load())
+		})
+	}
+}
+
+func TestExportDoesNotDrainEndlessResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		chunk := []byte(strings.Repeat("a", 32<<10))
+		for r.Context().Err() == nil {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	start := time.Now()
+	require.NoError(t, newTestLogsExporter(t, server.URL).pushLogs(ctx, testLogs()))
+	assert.Less(t, time.Since(start), 5*time.Second)
 }
 
 func TestExportBuffers(t *testing.T) {
