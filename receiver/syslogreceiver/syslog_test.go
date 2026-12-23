@@ -79,6 +79,41 @@ func testSyslog(t *testing.T, cfg *SysLogConfig) {
 	}
 }
 
+func TestSyslogCompliantMsg(t *testing.T) {
+	const header = "<34>1 2003-10-11T22:14:15.003Z host app - - - "
+	const invalidMsg = "\xEF\xBB\xBFinvalid \xff"
+
+	for _, compliantMsg := range []bool{false, true} {
+		t.Run(fmt.Sprintf("compliant_msg=%t", compliantMsg), func(t *testing.T) {
+			cfg := testdataConfigYaml()
+			// The default utf-8 encoding replaces invalid bytes before the message is parsed.
+			cfg.InputConfig.TCP.Encoding = "utf-8-raw"
+			cfg.InputConfig.CompliantMsg = compliantMsg
+
+			sink := new(consumertest.LogsSink)
+			rcvr, err := NewFactory().CreateLogs(t.Context(), receivertest.NewNopSettings(metadata.Type), cfg, sink)
+			require.NoError(t, err)
+			require.NoError(t, rcvr.Start(t.Context(), componenttest.NewNopHost()))
+			defer func() { require.NoError(t, rcvr.Shutdown(t.Context())) }()
+
+			conn, err := net.Dial("tcp", cfg.InputConfig.TCP.ListenAddress)
+			require.NoError(t, err)
+			_, err = conn.Write([]byte(header + invalidMsg + "\n"))
+			require.NoError(t, err)
+			require.NoError(t, conn.Close())
+
+			require.Eventually(t, expectNLogs(sink, 1), 2*time.Second, time.Millisecond)
+			log := sink.AllLogs()[0].ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+			assert.Equal(t, header+invalidMsg, log.Body().Str())
+			msg, parsed := log.Attributes().Get("message")
+			require.Equal(t, !compliantMsg, parsed)
+			if parsed {
+				assert.Equal(t, invalidMsg, msg.Str())
+			}
+		})
+	}
+}
+
 func TestLoadConfig(t *testing.T) {
 	cm, err := confmaptest.LoadConf(filepath.Join("testdata", "config.yaml"))
 	require.NoError(t, err)

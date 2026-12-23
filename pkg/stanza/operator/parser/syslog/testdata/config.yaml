@@ -52,3 +52,7 @@ rfc3164_timestamp_options:
   protocol: rfc3164
   allow_rfc3339_timestamp: true
   allow_second_fractions: true
+rfc5424_compliant_msg:
+  type: syslog_parser
+  protocol: rfc5424
+  compliant_msg: true
