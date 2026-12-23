@@ -41,7 +41,7 @@ func TestLoadConfig(t *testing.T) {
 		{
 			id: component.NewIDWithName(metadata.Type, ""),
 			expected: &Config{
-				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings: metadata.NewDefaultSendingQueueConfig(),
 				BackOffConfig: configretry.NewDefaultBackOffConfig(),
 				Protocol:      "grpc",
 				PrivateKey:    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -97,7 +97,7 @@ func TestLoadConfig(t *testing.T) {
 		{
 			id: component.NewIDWithName(metadata.Type, "all"),
 			expected: &Config{
-				QueueSettings: configoptional.Some(exporterhelper.NewDefaultQueueConfig()),
+				QueueSettings: metadata.NewDefaultSendingQueueConfig(),
 				BackOffConfig: configretry.NewDefaultBackOffConfig(),
 				Protocol:      "grpc",
 				PrivateKey:    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",

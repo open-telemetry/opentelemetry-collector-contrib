@@ -16,8 +16,8 @@ import (
 // newProfilesProcessor builds a profiles processor that enriches each resource
 // with ECS metadata. xprocessorhelper wraps the enrichment function with the
 // standard capabilities and Start/Shutdown lifecycle used across the collector.
-func newProfilesProcessor(ctx context.Context, set processor.Settings, cfg *Config, next xconsumer.Profiles, endpoints endpointsFn) (xprocessor.Profiles, error) {
-	core, err := newCore(set.Logger, cfg, endpoints)
+func newProfilesProcessor(ctx context.Context, set processor.Settings, cfg *Config, next xconsumer.Profiles, endpoints endpointsFn, opts ...coreOption) (xprocessor.Profiles, error) {
+	core, err := newCore(set.Logger, cfg, endpoints, opts...)
 	if err != nil {
 		return nil, err
 	}
