@@ -1,0 +1,36 @@
+{
+  "records": [
+    {
+      "TenantId": "00000000-0000-0000-0000-000000000001",
+      "TimeGenerated": "2026-12-09T23:31:07.1234567Z",
+      "Message": "Processed request 42",
+      "SeverityLevel": 1,
+      "Properties": {
+        "Category": "Worker",
+        "RequestId": "42"
+      },
+      "OperationName": "POST /process",
+      "OperationId": "2ad25f23760aebd3dcc3791d6ecf140e",
+      "ParentId": "d5096a85972c6cb3",
+      "AppVersion": "1.0.0",
+      "AppRoleName": "worker",
+      "AppRoleInstance": "worker-0",
+      "SDKVersion": "dotnetiso:1.0.0",
+      "ItemCount": 1,
+      "_BilledSize": 512,
+      "Type": "AppTraces",
+      "_ResourceId": "/subscriptions/aaaa0a0a-bb1b-cc2c-dd3d-eeeeee4e4e4e/resourcegroups/rg-001/providers/microsoft.insights/components/appi1"
+    },
+    {
+      "TenantId": "00000000-0000-0000-0000-000000000001",
+      "TimeGenerated": "2026-12-09T23:31:08.0000000Z",
+      "Name": "OrderPlaced",
+      "Properties": {
+        "OrderId": "7"
+      },
+      "AppRoleName": "worker",
+      "Type": "AppEvents",
+      "_ResourceId": "/subscriptions/aaaa0a0a-bb1b-cc2c-dd3d-eeeeee4e4e4e/resourcegroups/rg-001/providers/microsoft.insights/components/appi1"
+    }
+  ]
+}
