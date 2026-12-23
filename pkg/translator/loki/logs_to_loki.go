@@ -222,6 +222,8 @@ func addHint(log plog.LogRecord) {
 			value.Slice().AppendEmpty().SetStr(levelAttributeName)
 		case pcommon.ValueTypeStr:
 			log.Attributes().PutStr(hintAttributes, fmt.Sprintf("%s,%s", value.AsString(), levelAttributeName))
+		default:
+			// Other types aren't valid hints, so leave them unchanged.
 		}
 	} else {
 		log.Attributes().PutStr(hintAttributes, levelAttributeName)
