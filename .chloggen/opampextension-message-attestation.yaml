@@ -1,6 +1,6 @@
 change_type: enhancement
 component: extension/opamp
 note: Add `server::message_attestation` to verify signed OpAMP server messages with a trust anchor file or trust on first use (TOFU).
-issues: []
+issues: [54923]
 subtext:
 change_logs: [user]
