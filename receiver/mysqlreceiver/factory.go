@@ -5,6 +5,7 @@ package mysqlreceiver // import "github.com/open-telemetry/opentelemetry-collect
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	lru "github.com/hashicorp/golang-lru/v2"
@@ -73,7 +74,11 @@ func createMetricsReceiver(
 		return nil, err
 	}
 
-	ns, err := newMySQLScraper(params, cfg, clientFactory, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	cache, err := newCache[int64](1)
+	if err != nil {
+		return nil, err
+	}
+	ns, err := newMySQLScraper(params, cfg, clientFactory, cache, newTTLCache[string](0, time.Hour*24*365*10))
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +122,11 @@ func createLogsReceiver(
 		// we have 4 updated only attributes (sum_timer_wait, count_star, sum_rows_examined,
 		// sum_rows_sent), so we size the cache for 4 columns with 2x headroom.
 		// TODO: parameterize this cache size.
-		ns, err := newMySQLScraper(params, cfg, clientFactory, newCache[int64](int(cfg.TopQueryCollection.MaxQuerySampleCount*4*2)), sharedPlanCache)
+		cache, err := newCache[int64](int(cfg.TopQueryCollection.MaxQuerySampleCount * 4 * 2))
+		if err != nil {
+			return nil, err
+		}
+		ns, err := newMySQLScraper(params, cfg, clientFactory, cache, sharedPlanCache)
 		if err != nil {
 			return nil, err
 		}
@@ -139,7 +148,11 @@ func createLogsReceiver(
 	}
 
 	if cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled {
-		ns, err := newMySQLScraper(params, cfg, clientFactory, newCache[int64](1), sharedPlanCache)
+		cache, err := newCache[int64](1)
+		if err != nil {
+			return nil, err
+		}
+		ns, err := newMySQLScraper(params, cfg, clientFactory, cache, sharedPlanCache)
 		if err != nil {
 			return nil, err
 		}
@@ -168,14 +181,15 @@ func createLogsReceiver(
 
 // newCache creates a new cache with the given size.
 // If the size is less or equal to 0, it will be set to 1.
-// It will never return an error.
-func newCache[v any](size int) *lru.Cache[string, v] {
+func newCache[v any](size int) (*lru.Cache[string, v], error) {
 	if size <= 0 {
 		size = 1
 	}
-	// Ignore returned error as lru will only return an error when the size is less than 0
-	cache, _ := lru.New[string, v](size) //nolint:errcheck // size is at least 1
-	return cache
+	cache, err := lru.New[string, v](size)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create cache: %w", err)
+	}
+	return cache, nil
 }
 
 func newTTLCache[v any](size int, ttl time.Duration) *expirable.LRU[string, v] {

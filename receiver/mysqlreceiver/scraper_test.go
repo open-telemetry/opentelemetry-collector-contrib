@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-version"
+	"github.com/hashicorp/golang-lru/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/config/confignet"
@@ -89,7 +90,7 @@ func TestScrape(t *testing.T) {
 		cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
 		cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
 
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{
 			globalStatsFile: "global_stats",
@@ -169,7 +170,7 @@ func TestScrape(t *testing.T) {
 		cfg.MetricsBuilderConfig.Metrics.MysqlTableLockWaitWriteCount.Enabled = true
 		cfg.MetricsBuilderConfig.Metrics.MysqlTableLockWaitWriteTime.Enabled = true
 
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{
 			globalStatsFile:             "global_stats_partial",
@@ -204,7 +205,7 @@ func TestScrape(t *testing.T) {
 
 func TestScrapeInnodbTransactionStatsDisabledDoesNotQuery(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](100, 0))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](100, 0))
 	require.NoError(t, err)
 	client := &mockClient{
 		innodbTransactionStats: innodbTransactionStats{
@@ -226,7 +227,7 @@ func TestScrapeInnodbTransactionStatsDisabledDoesNotQuery(t *testing.T) {
 func TestScrapeInnodbTransactionStatsRecordsOnlyEnabledMetric(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbTransactionActiveCount.Enabled = true
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](100, 0))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](100, 0))
 	require.NoError(t, err)
 	client := &mockClient{
 		innodbTransactionStats: innodbTransactionStats{
@@ -252,7 +253,7 @@ func TestScrapeInnodbTransactionStatsRecordsAllEnabledMetrics(t *testing.T) {
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbHistoryListLength.Enabled = true
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbTransactionActiveCount.Enabled = true
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbTransactionActiveDurationMax.Enabled = true
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](100, 0))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](100, 0))
 	require.NoError(t, err)
 	client := &mockClient{
 		innodbTransactionStats: innodbTransactionStats{
@@ -282,7 +283,7 @@ func TestScrapeInnodbTransactionStatsRecordsAllEnabledMetrics(t *testing.T) {
 func TestScrapeInnodbTransactionStatsQueryError(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbHistoryListLength.Enabled = true
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](100, 0))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](100, 0))
 	require.NoError(t, err)
 	client := &mockClient{
 		innodbTransactionStatsErr: errors.New("query failed"),
@@ -354,7 +355,7 @@ func TestScrapeReplicaThreadRunningRecordsRowsByChannel(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.Metrics.MysqlReplicaThreadRunning.Enabled = true
 
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	scraper.sqlclient = &mockClient{
 		replicaStatusStats: []replicaStatusStats{
@@ -378,7 +379,7 @@ func TestScrapeGlobalStatsRecordsReplicaOpenTempTablesFromGlobalStatus(t *testin
 	cfg := createDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.Metrics.MysqlReplicaTempTableOpen.Enabled = true
 
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	scraper.sqlclient = &mockClient{
 		globalStats: map[string]string{"Replica_open_temp_tables": "9"},
@@ -393,7 +394,7 @@ func TestScrapeGlobalStatsRecordsReplicaOpenTempTablesFromLegacyGlobalStatusName
 	cfg := createDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.Metrics.MysqlReplicaTempTableOpen.Enabled = true
 
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	scraper.sqlclient = &mockClient{
 		globalStats: map[string]string{"Slave_open_temp_tables": "7"},
@@ -427,7 +428,7 @@ func TestScrapeHealthRecordsConnectionStatus(t *testing.T) {
 			cfg.MetricsBuilderConfig.Metrics.MysqlServerHealthy.Enabled = true
 			mock := &mockClient{checkDBAvailabilityErr: tt.checkDBAvailabilityErr}
 
-			scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+			scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 			require.NoError(t, err)
 			scraper.sqlclient = mock
 
@@ -478,7 +479,7 @@ func TestScrapeQueryExecutionTime(t *testing.T) {
 				queryExecutionTimeErr: tt.executionTimeErr,
 			}
 
-			scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+			scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 			require.NoError(t, err)
 			scraper.sqlclient = mock
 			errs := &scrapererror.ScrapeErrors{}
@@ -535,7 +536,7 @@ func TestScrapeActiveSessionCount(t *testing.T) {
 				activeSessionErr:   tt.activeSessionErr,
 			}
 
-			scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+			scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 			require.NoError(t, err)
 			scraper.sqlclient = mock
 			errs := &scrapererror.ScrapeErrors{}
@@ -560,7 +561,7 @@ func TestScrapeGlobalStatsRecordsMyisamKeyCacheMetricsWhenEnabled(t *testing.T) 
 	cfg.MetricsBuilderConfig.Metrics.MysqlMyisamKeyCacheDiskOperation.Enabled = true
 	cfg.MetricsBuilderConfig.Metrics.MysqlMyisamKeyCacheRequest.Enabled = true
 
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	scraper.sqlclient = &mockClient{
 		globalStatsFile: "global_stats",
@@ -587,7 +588,7 @@ func TestScrapeReplicaStatusDoesNotRecordReplicaOpenTempTables(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.Metrics.MysqlReplicaTempTableOpen.Enabled = true
 
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	scraper.sqlclient = &mockClient{
 		replicaStatusStats: []replicaStatusStats{{replicaIORunning: "Yes", replicaSQLRunning: "Yes"}},
@@ -600,7 +601,7 @@ func TestScrapeReplicaStatusDoesNotRecordReplicaOpenTempTables(t *testing.T) {
 
 func TestScrapeInnodbRedoLogStatsDisabledDoesNotQuery(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	client := &mockClient{
 		innodbRedoLogStats: innodbRedoLogStats{
@@ -643,7 +644,7 @@ func TestScrapeInnodbRedoLogStatsUnsupportedVersionDoesNotQuery(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := createDefaultConfig().(*Config)
 			cfg.MetricsBuilderConfig.Metrics.MysqlInnodbRedoLogLsnCurrent.Enabled = true
-			scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+			scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 			require.NoError(t, err)
 			client := &mockClient{
 				innodbRedoLogStats: innodbRedoLogStats{
@@ -668,7 +669,7 @@ func TestScrapeInnodbRedoLogStatsUnsupportedVersionDoesNotQuery(t *testing.T) {
 func TestScrapeInnodbRedoLogStatsRecordsOnlyEnabledMetricFromLogStatus(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbRedoLogCheckpointAge.Enabled = true
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	client := &mockClient{
 		innodbRedoLogStats: innodbRedoLogStats{
@@ -695,7 +696,7 @@ func TestScrapeInnodbRedoLogStatsRecordsAllEnabledMetricsFromGlobalStatus(t *tes
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbRedoLogLsnCurrent.Enabled = true
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbRedoLogLsnCheckpoint.Enabled = true
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbRedoLogCheckpointAge.Enabled = true
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	client := &mockClient{
 		innodbRedoLogStats: innodbRedoLogStats{
@@ -729,7 +730,7 @@ func TestScrapeInnodbRedoLogStatsRecordsAllEnabledMetricsFromGlobalStatus(t *tes
 func TestScrapeInnodbRedoLogStatsSkipsWhenGlobalStatusUnavailable(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbRedoLogLsnCurrent.Enabled = true
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	client := &mockClient{
 		innodbRedoLogStats: innodbRedoLogStats{
@@ -752,7 +753,7 @@ func TestScrapeInnodbRedoLogStatsSkipsWhenGlobalStatusUnavailable(t *testing.T) 
 func TestScrapeInnodbRedoLogStatsGlobalStatusErrorDoesNotFallback(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbRedoLogLsnCurrent.Enabled = true
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	client := &mockClient{
 		innodbRedoLogStats: innodbRedoLogStats{
@@ -775,7 +776,7 @@ func TestScrapeInnodbRedoLogStatsGlobalStatusErrorDoesNotFallback(t *testing.T) 
 func TestScrapeInnodbRedoLogStatsLogStatusQueryError(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.Metrics.MysqlInnodbRedoLogLsnCurrent.Enabled = true
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	client := &mockClient{
 		innodbRedoLogStatsErr: errors.New("query failed"),
@@ -975,7 +976,7 @@ func TestScrapeBufferPoolPagesMiscOutOfBounds(t *testing.T) {
 	cfg.Password = "otel"
 	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
 
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	scraper.sqlclient = &mockClient{
 		globalStatsFile:             "global_stats_oob",
@@ -1063,7 +1064,7 @@ func TestScrapeQuerySamplesTraceparent(t *testing.T) {
 	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
 
 	t.Run("empty traceparent produces zero TraceID and SpanID", func(t *testing.T) {
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_no_traceparent"}
 
@@ -1077,7 +1078,7 @@ func TestScrapeQuerySamplesTraceparent(t *testing.T) {
 
 	t.Run("invalid traceparent logs warning and produces zero TraceID and SpanID", func(t *testing.T) {
 		core, logs := observer.New(zapcore.WarnLevel)
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.logger = zap.New(core)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_invalid_traceparent"}
@@ -1093,7 +1094,7 @@ func TestScrapeQuerySamplesTraceparent(t *testing.T) {
 
 	t.Run("bare IP processlistHost uses IP as address without logging an error", func(t *testing.T) {
 		core, observed := observer.New(zapcore.ErrorLevel)
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.logger = zap.New(core)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_bare_host"}
@@ -1122,7 +1123,7 @@ func TestScrapeQuerySamplesTraceparent(t *testing.T) {
 	})
 
 	t.Run("empty processlistHost produces empty address and zero port", func(t *testing.T) {
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_empty_host"}
 
@@ -1157,7 +1158,7 @@ func TestScrapeQuerySamplesClientName(t *testing.T) {
 	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
 
 	t.Run("reports the client's reported driver identity", func(t *testing.T) {
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_client_name"}
 
@@ -1172,7 +1173,7 @@ func TestScrapeQuerySamplesClientName(t *testing.T) {
 	})
 
 	t.Run("defaults to empty string when the client reported no connect attrs", func(t *testing.T) {
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_no_traceparent"}
 
@@ -1195,7 +1196,7 @@ func TestScrapeQuerySamplesBlockers(t *testing.T) {
 	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
 
 	t.Run("unblocked session reports an empty blockers array and zero count", func(t *testing.T) {
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_unblocked"}
 
@@ -1213,7 +1214,7 @@ func TestScrapeQuerySamplesBlockers(t *testing.T) {
 	})
 
 	t.Run("engine without data_lock_waits reports not-measured, distinct from measured-and-empty", func(t *testing.T) {
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_no_traceparent"}
 
@@ -1231,7 +1232,7 @@ func TestScrapeQuerySamplesBlockers(t *testing.T) {
 	})
 
 	t.Run("single blocker reports a one-element array and count 1", func(t *testing.T) {
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_blocked"}
 
@@ -1255,7 +1256,7 @@ func TestScrapeQuerySamplesBlockers(t *testing.T) {
 		// PROCESS privilege). The only guarantee is that all blockers are
 		// present with the correct thread_id/session_id -- not any particular
 		// order.
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_multi_blocker"}
 
@@ -1274,7 +1275,7 @@ func TestScrapeQuerySamplesBlockers(t *testing.T) {
 	})
 
 	t.Run("a blocker whose session could not be resolved is preserved, not dropped", func(t *testing.T) {
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_blocker_unresolved"}
 
@@ -1300,7 +1301,7 @@ func TestScrapeQuerySamplesStatementEventID(t *testing.T) {
 	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
 
 	t.Run("reports the statement's EVENT_ID value", func(t *testing.T) {
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_event_id"}
 
@@ -1315,7 +1316,7 @@ func TestScrapeQuerySamplesStatementEventID(t *testing.T) {
 	})
 
 	t.Run("defaults to zero when the fixture omits the column", func(t *testing.T) {
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_no_traceparent"}
 
@@ -1344,7 +1345,7 @@ func TestScrapeQuerySamplesLockWaitDetail(t *testing.T) {
 
 	newScraper := func(t *testing.T, mc *mockClient) *mySQLScraper {
 		t.Helper()
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = mc
 		return scraper
@@ -1432,7 +1433,7 @@ func TestScrapeQuerySamplesIdleBlockerWithoutText(t *testing.T) {
 
 	// The fixture holds three rows: an idle blocker with no text, an ordinary
 	// session with no text, and a waiter that names the blocker.
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	scraper.sqlclient = &mockClient{querySamplesFile: "query_samples_idle_blocker_no_text"}
 
@@ -1539,7 +1540,7 @@ func TestScrapeTopQueryInterval(t *testing.T) {
 	mc := &mockClient{topQueriesFile: "top_queries"}
 
 	newScraper := func() *mySQLScraper {
-		s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		s.sqlclient = mc
 		return s
@@ -1592,7 +1593,7 @@ func TestScrapeTopQueryInterval(t *testing.T) {
 func TestCacheAndDiff(t *testing.T) {
 	newScraper := func() *mySQLScraper {
 		cfg := createDefaultConfig().(*Config)
-		s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		return s
 	}
@@ -2197,7 +2198,7 @@ func TestQueryPlanCacheReuse(t *testing.T) {
 
 	makeScraper := func(t *testing.T, cfg *Config, spy *queryPlanSpyClient) *mySQLScraper {
 		t.Helper()
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		scraper.sqlclient = spy
 		return scraper
@@ -2379,7 +2380,7 @@ func newQueryPlanEventScraper(t *testing.T, c client, enabledEvents ...string) *
 		}
 	}
 	// A finite plan cache TTL starts a non-terminating goroutine, which goleak reports.
-	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](100, 0))
+	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](100, 0))
 	require.NoError(t, err)
 	s.sqlclient = c
 	s.detectedVersion = c.getDBVersion()
@@ -2691,7 +2692,7 @@ func newTopQueryScraper(t *testing.T, mc *mockClient) *mySQLScraper {
 	cfg.LogsBuilderConfig.ResourceAttributes.DbSystemVersion.Enabled = true
 	cfg.MetricsBuilderConfig.ResourceAttributes.DbSystemName.Enabled = true
 	cfg.MetricsBuilderConfig.ResourceAttributes.DbSystemVersion.Enabled = true
-	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](100, 0))
+	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](100, 0))
 	require.NoError(t, err)
 	s.sqlclient = mc
 	s.detectedVersion = mc.getDBVersion()
@@ -2894,7 +2895,7 @@ func TestScrapeQuerySamplesExplainPlan(t *testing.T) {
 	cfg.Password = "otel"
 	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
 	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
-	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](100, 0))
+	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](100, 0))
 	require.NoError(t, err)
 	s.sqlclient = mc
 	s.detectedVersion = mc.getDBVersion()
@@ -2932,7 +2933,7 @@ func TestScrapeQuerySamplesCallsExplain(t *testing.T) {
 
 	v8 := mustDBVersion(t, "8.0.27")
 	mc := &mockClient{querySamplesFile: "query_samples", dbVersionOverride: &v8}
-	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), sharedCache)
+	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), sharedCache)
 	require.NoError(t, err)
 	s.sqlclient = mc
 	s.detectedVersion = mc.getDBVersion()
@@ -2956,7 +2957,7 @@ func TestScrapeQuerySamplesExplainMySQL57(t *testing.T) {
 	cfg.Password = "otel"
 	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
 	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
-	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](100, 0))
+	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](100, 0))
 	require.NoError(t, err)
 	s.sqlclient = mc
 	s.detectedVersion = mc.getDBVersion()
@@ -2982,7 +2983,7 @@ func TestScrapeQuerySamplesExplainMariaDB(t *testing.T) {
 	cfg.Password = "otel"
 	cfg.AddrConfig = confignet.AddrConfig{Endpoint: "localhost:3306"}
 	cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
-	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](100, 0))
+	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](100, 0))
 	require.NoError(t, err)
 	s.sqlclient = mc
 	s.detectedVersion = mc.getDBVersion()
@@ -3053,7 +3054,7 @@ func TestLogDetectedVersion(t *testing.T) {
 			logger := zap.New(core)
 
 			cfg := createDefaultConfig().(*Config)
-			s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](100, 0))
+			s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](100, 0))
 			require.NoError(t, err)
 			s.logger = logger
 
@@ -3102,7 +3103,7 @@ func TestScrapeQuerySampleFuncResourceAttributes(t *testing.T) {
 	cfg.MetricsBuilderConfig.ResourceAttributes.DbSystemVersion.Enabled = true
 	cfg.LogsBuilderConfig.ResourceAttributes.DbSystemName.Enabled = true
 	cfg.LogsBuilderConfig.ResourceAttributes.DbSystemVersion.Enabled = true
-	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](100, 0))
+	s, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](100, 0))
 	require.NoError(t, err)
 	s.sqlclient = mc
 	s.detectedVersion = mc.getDBVersion()
@@ -3309,7 +3310,7 @@ func newQueryGuardMockClient() *mockClient {
 // given config, returning both so the test can inspect call counts after
 // scraping.
 func newQueryGuardScraper(t *testing.T, cfg *Config) (*mySQLScraper, *mockClient) {
-	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](100), newTTLCache[string](0, time.Hour*24*365*10))
+	scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 100), newTTLCache[string](0, time.Hour*24*365*10))
 	require.NoError(t, err)
 	mc := newQueryGuardMockClient()
 	scraper.sqlclient = mc
@@ -3467,7 +3468,7 @@ func TestQueryGuardsCoverEveryMetric(t *testing.T) {
 		}
 		setMetricEnabled(t, cfg, fieldName, true)
 
-		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, newCache[int64](1), newTTLCache[string](0, time.Hour*24*365*10))
+		scraper, err := newMySQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, nil, mustNewCache[int64](t, 1), newTTLCache[string](0, time.Hour*24*365*10))
 		require.NoError(t, err)
 		assert.True(t, guard(scraper), "guard for field %q did not report enabled when only that field was turned on", fieldName)
 	}
@@ -3510,4 +3511,11 @@ func TestSanitizeWaitTime(t *testing.T) {
 	t.Run("zero passes through unchanged", func(t *testing.T) {
 		assert.Equal(t, 0.0, scraper.sanitizeWaitTime(0))
 	})
+}
+
+func mustNewCache[v any](t *testing.T, size int) *lru.Cache[string, v] {
+	t.Helper()
+	cache, err := newCache[v](size)
+	require.NoError(t, err)
+	return cache
 }
