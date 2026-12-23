@@ -4,6 +4,7 @@
 package internal // import "github.com/open-telemetry/opentelemetry-collector-contrib/exporter/tinybirdexporter/internal"
 
 import (
+	"fmt"
 	"time"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -144,7 +145,22 @@ func covertValue(dp pmetric.NumberDataPoint) float64 {
 	return 0.0
 }
 
+// ConvertMetrics encodes every data point of md with the encoder of its metric type.
+//
+// A data point that cannot be encoded, such as one with a NaN or ±Inf value that JSON
+// cannot represent, is skipped so that it does not take the rest of md down with it.
+// The returned error only reports the skipped data points: all the others have been
+// encoded and can be exported.
 func ConvertMetrics(md pmetric.Metrics, sumEncoder, gaugeEncoder, histogramEncoder, exponentialHistogramEncoder Encoder) error {
+	var skipped int
+	var firstErr error
+	recordSkipped := func(metricName string, err error) {
+		skipped++
+		if firstErr == nil {
+			firstErr = fmt.Errorf("metric %q: %w", metricName, err)
+		}
+	}
+
 	for i := 0; i < md.ResourceMetrics().Len(); i++ {
 		rm := md.ResourceMetrics().At(i)
 		resource := rm.Resource()
@@ -191,7 +207,7 @@ func ConvertMetrics(md pmetric.Metrics, sumEncoder, gaugeEncoder, histogramEncod
 						}
 
 						if err := sumEncoder.Encode(sumSignal); err != nil {
-							return err
+							recordSkipped(metric.Name(), err)
 						}
 					}
 				case pmetric.MetricTypeGauge:
@@ -206,7 +222,7 @@ func ConvertMetrics(md pmetric.Metrics, sumEncoder, gaugeEncoder, histogramEncod
 						}
 
 						if err := gaugeEncoder.Encode(gaugeSignal); err != nil {
-							return err
+							recordSkipped(metric.Name(), err)
 						}
 					}
 				case pmetric.MetricTypeHistogram:
@@ -237,7 +253,7 @@ func ConvertMetrics(md pmetric.Metrics, sumEncoder, gaugeEncoder, histogramEncod
 							AggregationTemporality: int32(hist.AggregationTemporality()),
 						}
 						if err := histogramEncoder.Encode(histogramSignal); err != nil {
-							return err
+							recordSkipped(metric.Name(), err)
 						}
 					}
 				case pmetric.MetricTypeExponentialHistogram:
@@ -272,7 +288,7 @@ func ConvertMetrics(md pmetric.Metrics, sumEncoder, gaugeEncoder, histogramEncod
 							AggregationTemporality: int32(ehist.AggregationTemporality()),
 						}
 						if err := exponentialHistogramEncoder.Encode(exponentialHistogramSignal); err != nil {
-							return err
+							recordSkipped(metric.Name(), err)
 						}
 					}
 				default:
@@ -280,6 +296,9 @@ func ConvertMetrics(md pmetric.Metrics, sumEncoder, gaugeEncoder, histogramEncod
 				}
 			}
 		}
+	}
+	if skipped > 0 {
+		return fmt.Errorf("skipped %d data points that cannot be encoded, first error: %w", skipped, firstErr)
 	}
 	return nil
 }

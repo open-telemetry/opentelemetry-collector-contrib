@@ -58,7 +58,9 @@ func NewStringAttributeFilter(settings component.TelemetrySettings, key string, 
 			// matcher returns true if the given string matches the regex rules defined in string attribute filters
 			matcher: func(toMatch string) bool {
 				if v, ok := regexStrSetting.matchedAttrs.Get(toMatch); ok {
-					return v.(bool)
+					if matched, ok := v.(bool); ok {
+						return matched
+					}
 				}
 
 				for _, r := range regexStrSetting.filterList {

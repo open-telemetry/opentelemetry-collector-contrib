@@ -102,8 +102,8 @@ github.com/DataDog/datadog-agent/pkg/status/health v0.85.0 h1:JPtQhdklcSZeZhkVtK
 github.com/DataDog/datadog-agent/pkg/status/health v0.85.0/go.mod h1:Dxqgy9tiZdNKJqh3xNBjGso0veSFZCv29HUOcTirMGw=
 github.com/DataDog/datadog-agent/pkg/tagger/types v0.85.0 h1:xGr+MXo501j+XRZNJvZRUdJvZmbb+PTGo6EuzmY3kBw=
 github.com/DataDog/datadog-agent/pkg/tagger/types v0.85.0/go.mod h1:1VdiFtVYEtrhn/TEnTg91YfNhL8Pk1jRgA8z11CRUrQ=
-github.com/DataDog/datadog-agent/pkg/tagset v0.86.1 h1:eY3WDYu7346oF3mw+jz/33LjDpO4vtZ1wi60eAYEGpU=
-github.com/DataDog/datadog-agent/pkg/tagset v0.86.1/go.mod h1:6x312uHVyG58I4crcE5P5DhKcij8iwcHuSUQGfu1CQs=
+github.com/DataDog/datadog-agent/pkg/tagset v0.86.3 h1:LHhOMBfNzKe1isliNGuoiYiS+6lIRrwk3Am/cVdxlnY=
+github.com/DataDog/datadog-agent/pkg/tagset v0.86.3/go.mod h1:GHlFaIjp8aevptjR0pwBu4Pg0xfVtb/lhtZJZ4Xk7Zo=
 github.com/DataDog/datadog-agent/pkg/template v0.85.0 h1:OPgsKtpA5alVIIHNI9oyvtZN93+dzE7rXOiEptbTvkM=
 github.com/DataDog/datadog-agent/pkg/template v0.85.0/go.mod h1:eT5QvQgzFJzS42jodlI9DM8tZRqIriO51blrxUwS08A=
 github.com/DataDog/datadog-agent/pkg/trace/log v0.85.0 h1:N5MqZgwy5xuoVgwygio9mLnlLtGvojuxeMqwb337V7M=
@@ -144,8 +144,8 @@ github.com/DataDog/datadog-agent/pkg/util/quantile/sketchtest v0.85.0 h1:EyawNIM
 github.com/DataDog/datadog-agent/pkg/util/quantile/sketchtest v0.85.0/go.mod h1:Ic+6LGMwLWL48/28NlFx9eQTdK29pStkWVaDywlkdcM=
 github.com/DataDog/datadog-agent/pkg/util/scrubber v0.85.0 h1:qCBC/9XAzk1gRD+toK7VjReZh11hPDJLGX5v0v3/2kQ=
 github.com/DataDog/datadog-agent/pkg/util/scrubber v0.85.0/go.mod h1:Fkko0L+w1WupN0yWiXt3h55AiXgibwwolBFlPZ2gdMM=
-github.com/DataDog/datadog-agent/pkg/util/sort v0.86.1 h1:x3naKQUAkUSdTN2MVgKDFb7rNP/rjcRccR2qeMXRH8U=
-github.com/DataDog/datadog-agent/pkg/util/sort v0.86.1/go.mod h1:548P+VaMZ/zI8bGcv4bwl9fRy0qhWn4pzmCYuVsLgv0=
+github.com/DataDog/datadog-agent/pkg/util/sort v0.86.3 h1:EfjNW0x8ASfEW413wbFwweNVpGSRDtyPoHQPLKpMzL0=
+github.com/DataDog/datadog-agent/pkg/util/sort v0.86.3/go.mod h1:548P+VaMZ/zI8bGcv4bwl9fRy0qhWn4pzmCYuVsLgv0=
 github.com/DataDog/datadog-agent/pkg/util/system v0.84.0-devel.0.20261030015547-4fcf7d423463 h1:huG3t13/ycPOh/Bwki1+l3aLjWqs4oGF+89WI7QmI00=
 github.com/DataDog/datadog-agent/pkg/util/system v0.84.0-devel.0.20261030015547-4fcf7d423463/go.mod h1:VZnd9kaL0knuAhKdmf9GQV8HbzhOK6/fYjLBkje6Vhs=
 github.com/DataDog/datadog-agent/pkg/util/testutil v0.84.0-devel.0.20261028224924-1c255663adbd h1:thsNQ1VSol3+7VQFdPoGc3YQbzXjFY2+dv1wQNR0am4=
@@ -156,8 +156,8 @@ github.com/DataDog/datadog-agent/pkg/version v0.85.0 h1:U4h48fJHaZkuZiXk7/58NYsH
 github.com/DataDog/datadog-agent/pkg/version v0.85.0/go.mod h1:bdY1K5gZA0j5xIkSxdS2/led4O77BmlKXO/7hTa1pN0=
 github.com/DataDog/datadog-agent/pkg/zstd v0.0.0-20261030015547-4fcf7d423463 h1:Yq+WuhkvrpoijATA5ve7tahRE0gTF4aSYxM1pa8BK+I=
 github.com/DataDog/datadog-agent/pkg/zstd v0.0.0-20261030015547-4fcf7d423463/go.mod h1:igZU5/dp46WCQn7QcrwkZRHuxTbVhJ1i1ReVt0EJO4c=
-github.com/DataDog/datadog-api-client-go/v2 v2.68.0 h1:YehO/rP7SyrHn4SMKk3JbV9ao+EGH+VWdJzfnqgMiq0=
-github.com/DataDog/datadog-api-client-go/v2 v2.68.0/go.mod h1:khSnYzLqZQ9Wpukd6OHbIbmNBV/Iwkw3tQiRxt0vvxA=
+github.com/DataDog/datadog-api-client-go/v2 v2.69.0 h1:SK3PzSae63Bc6npKGoB5mHmfwnwV1xZp8H8y8NJmwT0=
+github.com/DataDog/datadog-api-client-go/v2 v2.69.0/go.mod h1:khSnYzLqZQ9Wpukd6OHbIbmNBV/Iwkw3tQiRxt0vvxA=
 github.com/DataDog/go-acl v1.0.1 h1:uRbp98YmlVZYqNNyTBFNI3Y6bnziBLyCIR4nRu0bIpU=
 github.com/DataDog/go-acl v1.0.1/go.mod h1:YJx333qSb3GUqCLIbqKeGaZS2pUYh2IYGI7+FsX18CU=
 github.com/DataDog/gohai v0.0.0-20230524154621-4316413895ee h1:tXibLZk3G6HncIFJKaNItsdzcrk4YqILNDZlXPTNt4k=
