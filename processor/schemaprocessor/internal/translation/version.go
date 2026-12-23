@@ -95,11 +95,11 @@ func NewVersion(s string) (*Version, error) {
 	ver := &Version{}
 
 	for i, val := range []*int{&ver.Major, &ver.Minor, &ver.Patch} {
-		var err error
-		(*val), err = strconv.Atoi(parts[i])
+		n, err := strconv.ParseUint(parts[i], 10, strconv.IntSize-1)
 		if err != nil {
 			return nil, err
 		}
+		*val = int(n)
 	}
 
 	return ver, nil
