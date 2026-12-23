@@ -232,3 +232,33 @@ func Test_expandConfig_errorOfDeeplyNestedValue(t *testing.T) {
 	assert.Contains(t, err.Error(), `at ["x"][0][0]`)
 	assert.Less(t, len(err.Error()), 10*depth)
 }
+
+func TestExpandConfigTransport(t *testing.T) {
+	env, err := portEndpoint.Env()
+	require.NoError(t, err)
+
+	got, err := expandConfig(userConfigMap{
+		"transport":     "`transport`",
+		"is_tcp":        "`transport == \"TCP\"`",
+		"is_tcp_string": "`string(transport) == \"TCP\"`",
+		"not_udp":       "`transport != \"UDP\"`",
+		"in_list":       "`transport in [\"TCP\"]`",
+		"matches_tcp":   "`transport matches \"^TCP$\"`",
+		"scheme":        "`transport == \"TCP\" ? \"tcp\" : \"udp\"`",
+		"interpolated":  "proto-`transport`",
+	}, env)
+	require.NoError(t, err)
+
+	assert.Equal(t, userConfigMap{
+		"transport":     "TCP",
+		"is_tcp":        true,
+		"is_tcp_string": true,
+		"not_udp":       true,
+		"in_list":       true,
+		"matches_tcp":   true,
+		"scheme":        "tcp",
+		"interpolated":  "proto-TCP",
+	}, got)
+	// Ensure caller env is not mutated.
+	assert.Equal(t, observer.ProtocolTCP, env["transport"])
+}

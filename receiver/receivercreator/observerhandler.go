@@ -83,6 +83,7 @@ func (obs *observerHandler) OnAdd(added []observer.Endpoint) {
 			obs.params.Logger.Error("unable to convert endpoint to environment map", zap.String("endpoint", string(e.ID)), zap.Error(err))
 			continue
 		}
+		env = normalizeExprEnv(env)
 
 		if obs.config.Discovery.Enabled {
 			builder := createK8sHintsBuilder(obs.config.Discovery, obs.params.Logger)
