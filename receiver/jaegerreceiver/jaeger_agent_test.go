@@ -4,6 +4,8 @@
 package jaegerreceiver
 
 import (
+	"bytes"
+	"encoding/binary"
 	"net"
 	"testing"
 	"time"
@@ -20,6 +22,8 @@ import (
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/jaeger"
@@ -188,5 +192,130 @@ func processModelToThrift(process *model.Process) *jaegerthrift.Process {
 	}
 	return &jaegerthrift.Process{
 		ServiceName: process.ServiceName,
+	}
+}
+
+func TestJaegerAgentUDP_MaxMessageSizeBounded(t *testing.T) {
+	buildBinaryOversizedStringPayload := func(declaredStringLen uint32) []byte {
+		var buf bytes.Buffer
+		// Message begin: VERSION_1 | CALL, "emitBatch", seqId 0
+		buf.Write(binary.BigEndian.AppendUint32(nil, uint32(thrift.VERSION_1)|uint32(thrift.CALL)))
+		buf.Write(binary.BigEndian.AppendUint32(nil, uint32(len("emitBatch"))))
+		buf.WriteString("emitBatch")
+		buf.Write(binary.BigEndian.AppendUint32(nil, 0))
+		// Arg 1: STRUCT Batch
+		buf.Write([]byte{byte(thrift.STRUCT), 0x00, 0x01})
+		// Field 1: STRUCT Process
+		buf.Write([]byte{byte(thrift.STRUCT), 0x00, 0x01})
+		// Field 1: STRING serviceName declaring declaredStringLen bytes with no body
+		buf.Write([]byte{byte(thrift.STRING), 0x00, 0x01})
+		buf.Write(binary.BigEndian.AppendUint32(nil, declaredStringLen))
+		return buf.Bytes()
+	}
+
+	buildCompactOversizedStringPayload := func(declaredStringLen uint64) []byte {
+		var buf bytes.Buffer
+		// Message begin: protocol ID 0x82, (CALL<<5)|version(1), seqId 0, "emitBatch"
+		buf.Write([]byte{0x82, 0x21, 0x00, byte(len("emitBatch"))})
+		buf.WriteString("emitBatch")
+		// Arg 1: delta 1, STRUCT (12)
+		buf.WriteByte((1 << 4) | 12)
+		// Field 1: delta 1, STRUCT (12)
+		buf.WriteByte((1 << 4) | 12)
+		// Field 1: delta 1, BINARY/STRING (8), varint(declaredStringLen) with no body
+		buf.WriteByte((1 << 4) | 8)
+		var lenBuf [binary.MaxVarintLen32]byte
+		n := binary.PutUvarint(lenBuf[:], declaredStringLen)
+		buf.Write(lenBuf[:n])
+		return buf.Bytes()
+	}
+
+	tests := []struct {
+		name          string
+		binary        bool
+		maxPacketSize int
+		wantErr       string
+		payload       []byte
+	}{
+		{
+			name:          "binary_default_max_packet_size",
+			binary:        true,
+			maxPacketSize: defaultMaxPacketSize,
+			wantErr:       "size exceeded max allowed: 100000",
+			payload:       buildBinaryOversizedStringPayload(100_000),
+		},
+		{
+			name:          "compact_default_max_packet_size",
+			binary:        false,
+			maxPacketSize: defaultMaxPacketSize,
+			wantErr:       "size exceeded max allowed: 100000",
+			payload:       buildCompactOversizedStringPayload(100_000),
+		},
+		{
+			name:          "binary_custom_max_packet_size",
+			binary:        true,
+			maxPacketSize: 1024,
+			wantErr:       "size exceeded max allowed: 2048",
+			payload:       buildBinaryOversizedStringPayload(2048),
+		},
+		{
+			name:          "compact_custom_max_packet_size",
+			binary:        false,
+			maxPacketSize: 1024,
+			wantErr:       "size exceeded max allowed: 2048",
+			payload:       buildCompactOversizedStringPayload(2048),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			addr := testutil.GetAvailableLocalNetworkAddress(t, "udp")
+			serverCfg := defaultServerConfigUDP()
+			serverCfg.MaxPacketSize = tc.maxPacketSize
+			udpCfg := configoptional.Some(ProtocolUDP{
+				Endpoint:        addr,
+				ServerConfigUDP: serverCfg,
+			})
+			var cfg Protocols
+			if tc.binary {
+				cfg.ThriftBinaryUDP = udpCfg
+			} else {
+				cfg.ThriftCompactUDP = udpCfg
+			}
+
+			core, logs := observer.New(zap.ErrorLevel)
+			set := receivertest.NewNopSettings(metadata.Type)
+			set.Logger = zap.New(core)
+			sink := new(consumertest.TracesSink)
+			jr, err := newJaegerReceiver(jaegerAgent, cfg, sink, set)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, jr.Shutdown(t.Context())) })
+
+			require.NoError(t, jr.Start(t.Context(), componenttest.NewNopHost()))
+
+			conn, err := net.Dial("udp", addr)
+			require.NoError(t, err)
+			defer conn.Close()
+
+			_, err = conn.Write(tc.payload)
+			require.NoError(t, err)
+
+			require.Eventually(t, func() bool {
+				return logs.Len() > 0
+			}, 5*time.Second, 5*time.Millisecond)
+			assert.Contains(t, logs.All()[0].ContextMap()["error"], tc.wantErr)
+
+			// Verify the receiver still processes valid batches afterward.
+			jexp, err := newClientUDP(addr, tc.binary)
+			require.NoError(t, err)
+			td := generateTraceData()
+			for _, batch := range jaeger.ProtoFromTraces(td) {
+				require.NoError(t, jexp.EmitBatch(t.Context(), modelToThrift(batch)))
+			}
+			require.Eventually(t, func() bool {
+				return sink.SpanCount() > 0
+			}, 5*time.Second, 5*time.Millisecond)
+			assert.Equal(t, td, sink.AllTraces()[0])
+		})
 	}
 }
