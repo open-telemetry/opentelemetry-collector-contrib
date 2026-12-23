@@ -883,9 +883,6 @@ linters:
         path: ^internal/healthcheck/
       - linters:
           - forcetypeassert
-        path: ^internal/kubelet/
-      - linters:
-          - forcetypeassert
         path: ^internal/otelarrow/
       - linters:
           - forcetypeassert

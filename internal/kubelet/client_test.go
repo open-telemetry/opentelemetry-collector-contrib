@@ -726,3 +726,31 @@ func TestClientWithoutTelemetrySettings(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultTransport(t *testing.T) {
+	tests := []struct {
+		name      string
+		transport http.RoundTripper
+		wantClone bool
+	}{
+		{name: "standard transport", transport: http.DefaultTransport, wantClone: true},
+		{name: "custom round tripper", transport: &fakeRoundTripper{}},
+		{name: "nil", transport: nil},
+		{name: "typed nil", transport: (*http.Transport)(nil)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			orig := http.DefaultTransport
+			t.Cleanup(func() { http.DefaultTransport = orig })
+			http.DefaultTransport = tt.transport
+
+			tr := defaultTransport()
+			require.NotNil(t, tr)
+			assert.NotNil(t, tr.Proxy)
+			if tt.wantClone {
+				assert.NotSame(t, orig, tr)
+				assert.Equal(t, orig.(*http.Transport).TLSHandshakeTimeout, tr.TLSHandshakeTimeout)
+			}
+		})
+	}
+}
