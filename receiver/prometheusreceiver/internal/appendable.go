@@ -11,6 +11,8 @@ import (
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
 )
 
 // appendable translates Prometheus scraping diffs into OpenTelemetry format.
@@ -21,8 +23,9 @@ type appendable struct {
 	trimSuffixes   bool
 	externalLabels labels.Labels
 
-	settings receiver.Settings
-	obsrecv  *receiverhelper.ObsReport
+	settings  receiver.Settings
+	obsrecv   *receiverhelper.ObsReport
+	telemetry *metadata.TelemetryBuilder
 }
 
 // NewAppendable returns an appendable instance that emits metrics to the sink.
@@ -37,6 +40,10 @@ func NewAppendable(
 	if err != nil {
 		return nil, err
 	}
+	telemetry, err := metadata.NewTelemetryBuilder(set.TelemetrySettings)
+	if err != nil {
+		return nil, err
+	}
 
 	return &appendable{
 		sink:           sink,
@@ -44,10 +51,11 @@ func NewAppendable(
 		useMetadata:    useMetadata,
 		externalLabels: externalLabels,
 		obsrecv:        obsrecv,
+		telemetry:      telemetry,
 		trimSuffixes:   trimSuffixes,
 	}, nil
 }
 
 func (o *appendable) AppenderV2(ctx context.Context) storage.AppenderV2 {
-	return newTransaction(ctx, o.sink, o.externalLabels, o.settings, o.obsrecv, o.trimSuffixes, o.useMetadata)
+	return newTransaction(ctx, o.sink, o.externalLabels, o.settings, o.obsrecv, o.telemetry, o.trimSuffixes, o.useMetadata)
 }

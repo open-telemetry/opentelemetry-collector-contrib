@@ -21,18 +21,22 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/featuregate"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/prometheus"
 	mdata "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadatatest"
 )
 
 const (
@@ -68,7 +72,7 @@ func TestTransactionCommitWithoutAdding(t *testing.T) {
 }
 
 func testTransactionCommitWithoutAdding(t *testing.T) {
-	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 	assert.NoError(t, tr.Commit())
 }
 
@@ -77,7 +81,7 @@ func TestTransactionRollbackDoesNothing(t *testing.T) {
 }
 
 func testTransactionRollbackDoesNothing(t *testing.T) {
-	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 	assert.NoError(t, tr.Rollback())
 }
 
@@ -86,7 +90,7 @@ func TestTransactionUpdateMetadataDoesNothing(t *testing.T) {
 }
 
 func testTransactionUpdateMetadataDoesNothing(t *testing.T) {
-	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 	_, err := tr.updateMetadata(0, labels.New(), metadata.Metadata{})
 	assert.NoError(t, err)
 }
@@ -97,7 +101,7 @@ func TestTransactionAppendNoTarget(t *testing.T) {
 
 func testTransactionAppendNoTarget(t *testing.T) {
 	badLabels := labels.FromStrings(model.MetricNameLabel, "counter_test")
-	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 	_, err := tr.Append(0, badLabels, 0, time.Now().Unix()*1000, 1.0, nil, nil, storage.AOptions{})
 	assert.Error(t, err)
 }
@@ -111,7 +115,7 @@ func testTransactionAppendNoMetricName(t *testing.T) {
 		model.InstanceLabel: "localhost:8080",
 		model.JobLabel:      "test2",
 	})
-	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 	_, err := tr.Append(0, jobNotFoundLb, 0, time.Now().Unix()*1000, 1.0, nil, nil, storage.AOptions{})
 	assert.ErrorIs(t, err, errMetricNameNotFound)
 	assert.ErrorIs(t, tr.Commit(), errNoDataToBuild)
@@ -122,7 +126,7 @@ func TestTransactionAppendEmptyMetricName(t *testing.T) {
 }
 
 func testTransactionAppendEmptyMetricName(t *testing.T) {
-	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, consumertest.NewNop(), labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 	_, err := tr.Append(0, labels.FromMap(map[string]string{
 		model.InstanceLabel:   "localhost:8080",
 		model.JobLabel:        "test2",
@@ -137,7 +141,7 @@ func TestTransactionAppendResource(t *testing.T) {
 
 func testTransactionAppendResource(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 	_, err := tr.Append(0, labels.FromMap(map[string]string{
 		model.InstanceLabel:   "localhost:8080",
 		model.JobLabel:        "test",
@@ -164,7 +168,7 @@ func TestTransactionAppendMultipleResources(t *testing.T) {
 
 func testTransactionAppendMultipleResources(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 	_, err := tr.Append(0, labels.FromMap(map[string]string{
 		model.InstanceLabel:   "localhost:8080",
 		model.JobLabel:        "test-1",
@@ -211,7 +215,7 @@ func TestReceiverVersionAndNameAreAttached(t *testing.T) {
 
 func testReceiverVersionAndNameAreAttached(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 	_, err := tr.Append(0, labels.FromMap(map[string]string{
 		model.InstanceLabel:   "localhost:8080",
 		model.JobLabel:        "test",
@@ -238,7 +242,7 @@ func TestTransactionAppendDuplicateLabels(t *testing.T) {
 
 func testTransactionAppendDuplicateLabels(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	dupLabels := labels.FromStrings(
 		model.InstanceLabel, "0.0.0.0:8855",
@@ -268,6 +272,7 @@ func testTransactionAppendHistogramNoLe(t *testing.T) {
 		labels.EmptyLabels(),
 		receiverSettings,
 		nopObsRecv(t),
+		nopTelemetry(t),
 		false,
 		true,
 	)
@@ -287,6 +292,129 @@ func testTransactionAppendHistogramNoLe(t *testing.T) {
 	assert.Empty(t, sink.AllMetrics())
 }
 
+func TestTransactionAppendNativeHistogramBucketLimit(t *testing.T) {
+	// Two populated buckets with gap empty buckets between them.
+	spans := func(gap int32) []histogram.Span {
+		return []histogram.Span{{Offset: 0, Length: 1}, {Offset: gap, Length: 1}}
+	}
+	const fits = maxExponentialHistogramBuckets - 2
+	// Far over the limit, but still cheap to convert if the limit is not applied.
+	const tooSparse = 1 << 20
+
+	tests := []struct {
+		name        string
+		h           *histogram.Histogram
+		fh          *histogram.FloatHistogram
+		wantBuckets int
+		wantDropped bool
+	}{
+		{
+			name:        "integer positive spans at the limit",
+			h:           &histogram.Histogram{Count: 2, Sum: 1, PositiveSpans: spans(fits), PositiveBuckets: []int64{1, 0}},
+			wantBuckets: maxExponentialHistogramBuckets,
+		},
+		{
+			name:        "float negative spans at the limit",
+			fh:          &histogram.FloatHistogram{Count: 2, Sum: 1, NegativeSpans: spans(fits), NegativeBuckets: []float64{1, 1}},
+			wantBuckets: maxExponentialHistogramBuckets,
+		},
+		{
+			name:        "negative offset after the first span adds no buckets",
+			h:           &histogram.Histogram{Count: 2, Sum: 1, PositiveSpans: spans(-tooSparse), PositiveBuckets: []int64{1, 0}},
+			wantBuckets: 2,
+		},
+		{
+			name:        "integer positive spans over the limit",
+			h:           &histogram.Histogram{Count: 2, Sum: 1, PositiveSpans: spans(fits + 1), PositiveBuckets: []int64{1, 0}},
+			wantDropped: true,
+		},
+		{
+			name:        "integer negative spans over the limit",
+			h:           &histogram.Histogram{Count: 2, Sum: 1, NegativeSpans: spans(tooSparse), NegativeBuckets: []int64{1, 0}},
+			wantDropped: true,
+		},
+		{
+			name:        "float positive spans over the limit",
+			fh:          &histogram.FloatHistogram{Count: 2, Sum: 1, PositiveSpans: spans(tooSparse), PositiveBuckets: []float64{1, 1}},
+			wantDropped: true,
+		},
+		{
+			name:        "float negative spans over the limit",
+			fh:          &histogram.FloatHistogram{Count: 2, Sum: 1, NegativeSpans: spans(fits + 1), NegativeBuckets: []float64{1, 1}},
+			wantDropped: true,
+		},
+		{
+			name: "both ranges together over the limit",
+			h: &histogram.Histogram{
+				Count:           3,
+				Sum:             1,
+				PositiveSpans:   spans(fits),
+				PositiveBuckets: []int64{1, 0},
+				NegativeSpans:   []histogram.Span{{Offset: 0, Length: 1}},
+				NegativeBuckets: []int64{1},
+			},
+			wantDropped: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sink := new(consumertest.MetricsSink)
+			receiverSettings := receivertest.NewNopSettings(receivertest.NopType)
+			core, observedLogs := observer.New(zap.DebugLevel)
+			receiverSettings.Logger = zap.New(core)
+			tel := componenttest.NewTelemetry()
+			defer func() { require.NoError(t, tel.Shutdown(t.Context())) }()
+			telemetry, err := mdata.NewTelemetryBuilder(tel.NewTelemetrySettings())
+			require.NoError(t, err)
+			tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receiverSettings, nopObsRecv(t), telemetry, false, true)
+
+			histogramLabels := labels.FromStrings(
+				model.InstanceLabel, "0.0.0.0:8855",
+				model.JobLabel, "test",
+				model.MetricNameLabel, "hist_test",
+				// A dropped histogram must not leave behind an empty scope.
+				"otel_scope_name", "custom",
+			)
+			ref, err := tr.Append(0, histogramLabels, 0, 1917, 0, tt.h, tt.fh, storage.AOptions{})
+			require.NoError(t, err)
+			_, err = tr.Append(0, labels.FromStrings(
+				model.InstanceLabel, "0.0.0.0:8855",
+				model.JobLabel, "test",
+				model.MetricNameLabel, "counter_test",
+			), 0, 1917, 1, nil, nil, storage.AOptions{})
+			require.NoError(t, err)
+			require.NoError(t, tr.Commit())
+
+			mds := sink.AllMetrics()
+			require.Len(t, mds, 1)
+			scopes := mds[0].ResourceMetrics().At(0).ScopeMetrics()
+			if tt.wantDropped {
+				assert.Zero(t, ref)
+				assert.Equal(t, 1, observedLogs.FilterMessage("dropping native histogram with too many buckets").Len())
+				metadatatest.AssertEqualPrometheusReceiverNativeHistogramsDropped(t, tel,
+					[]metricdata.DataPoint[int64]{{Value: 1}}, metricdatatest.IgnoreTimestamp())
+				require.Equal(t, 1, scopes.Len())
+				require.Equal(t, 1, scopes.At(0).Metrics().Len())
+				assert.Equal(t, "counter_test", scopes.At(0).Metrics().At(0).Name())
+				return
+			}
+			assert.NotZero(t, ref)
+			assert.Zero(t, observedLogs.FilterMessage("dropping native histogram with too many buckets").Len())
+			_, err = tel.GetMetric("otelcol_prometheus_receiver_native_histograms_dropped")
+			assert.Error(t, err)
+			require.Equal(t, 2, scopes.Len())
+			var point pmetric.ExponentialHistogramDataPoint
+			for i := 0; i < scopes.Len(); i++ {
+				if m := scopes.At(i).Metrics().At(0); m.Name() == "hist_test" {
+					point = m.ExponentialHistogram().DataPoints().At(0)
+				}
+			}
+			assert.Equal(t, tt.wantBuckets, point.Positive().BucketCounts().Len()+point.Negative().BucketCounts().Len())
+		})
+	}
+}
+
 func TestTransactionAppendSummaryNoQuantile(t *testing.T) {
 	testTransactionAppendSummaryNoQuantile(t)
 }
@@ -302,6 +430,7 @@ func testTransactionAppendSummaryNoQuantile(t *testing.T) {
 		labels.EmptyLabels(),
 		receiverSettings,
 		nopObsRecv(t),
+		nopTelemetry(t),
 		false,
 		true,
 	)
@@ -336,6 +465,7 @@ func testTransactionAppendValidAndInvalid(t *testing.T) {
 		labels.EmptyLabels(),
 		receiverSettings,
 		nopObsRecv(t),
+		nopTelemetry(t),
 		false,
 		true,
 	)
@@ -395,7 +525,7 @@ func testTransactionAppendWithEmptyLabelArrayFallbackToTargetLabels(t *testing.T
 		testMetadataStore(testMetadata),
 	)
 
-	tr := newTransaction(ctx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(ctx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	_, err := tr.Append(0, labels.FromMap(map[string]string{
 		model.MetricNameLabel: "counter_test",
@@ -409,7 +539,7 @@ func TestAppendExemplarWithNoMetricName(t *testing.T) {
 
 func testAppendExemplarWithNoMetricName(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	labels := labels.FromStrings(
 		model.InstanceLabel, "0.0.0.0:8855",
@@ -426,7 +556,7 @@ func TestAppendExemplarWithEmptyMetricName(t *testing.T) {
 
 func testAppendExemplarWithEmptyMetricName(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	labels := labels.FromStrings(
 		model.InstanceLabel, "0.0.0.0:8855",
@@ -443,7 +573,7 @@ func TestAppendExemplarWithDuplicateLabels(t *testing.T) {
 
 func testAppendExemplarWithDuplicateLabels(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	labels := labels.FromStrings(
 		model.InstanceLabel, "0.0.0.0:8855",
@@ -462,7 +592,7 @@ func TestAppendExemplarWithoutAddingMetric(t *testing.T) {
 
 func testAppendExemplarWithoutAddingMetric(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	labels := labels.FromStrings(
 		model.InstanceLabel, "0.0.0.0:8855",
@@ -480,7 +610,7 @@ func TestAppendExemplarWithNoLabels(t *testing.T) {
 
 func testAppendExemplarWithNoLabels(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	err := tr.appendExemplar(labels.EmptyLabels(), exemplar.Exemplar{Value: 0})
 	assert.Equal(t, errNoJobInstance, err)
@@ -492,7 +622,7 @@ func TestAppendExemplarWithEmptyLabelArray(t *testing.T) {
 
 func testAppendExemplarWithEmptyLabelArray(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	err := tr.appendExemplar(labels.FromStrings(), exemplar.Exemplar{Value: 0})
 	assert.Equal(t, errNoJobInstance, err)
@@ -500,7 +630,7 @@ func testAppendExemplarWithEmptyLabelArray(t *testing.T) {
 
 func TestAppendSTZeroSampleNoLabels(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	_, err := tr.appendSTZeroSample(labels.FromStrings(), 0, 50)
 	assert.ErrorContains(t, err, "job or instance cannot be found from labels")
@@ -508,7 +638,7 @@ func TestAppendSTZeroSampleNoLabels(t *testing.T) {
 
 func TestAppendHistogramCTZeroSampleNoLabels(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	_, err := tr.appendHistogramSTZeroSample(labels.FromStrings(), 0, 50, tsdbutil.GenerateTestHistogram(1), nil)
 	assert.ErrorContains(t, err, "job or instance cannot be found from labels")
@@ -516,7 +646,7 @@ func TestAppendHistogramCTZeroSampleNoLabels(t *testing.T) {
 
 func TestAppendSTZeroSampleDuplicateLabels(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	_, err := tr.appendSTZeroSample(labels.FromStrings(
 		model.InstanceLabel, "0.0.0.0:8855",
@@ -530,7 +660,7 @@ func TestAppendSTZeroSampleDuplicateLabels(t *testing.T) {
 
 func TestAppendHistogramCTZeroSampleDuplicateLabels(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	_, err := tr.appendHistogramSTZeroSample(labels.FromStrings(
 		model.InstanceLabel, "0.0.0.0:8855",
@@ -544,7 +674,7 @@ func TestAppendHistogramCTZeroSampleDuplicateLabels(t *testing.T) {
 
 func TestAppendSTZeroSampleEmptyMetricName(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	_, err := tr.appendSTZeroSample(labels.FromStrings(
 		model.InstanceLabel, "0.0.0.0:8855",
@@ -556,7 +686,7 @@ func TestAppendSTZeroSampleEmptyMetricName(t *testing.T) {
 
 func TestAppendHistogramCTZeroSampleEmptyMetricName(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	_, err := tr.appendHistogramSTZeroSample(labels.FromStrings(
 		model.InstanceLabel, "0.0.0.0:8855",
@@ -568,7 +698,7 @@ func TestAppendHistogramCTZeroSampleEmptyMetricName(t *testing.T) {
 
 func TestAppendSTZeroSample(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	var atMs, ctMs int64
 	atMs, ctMs = 200, 100
@@ -602,7 +732,7 @@ func TestAppendSTZeroSample(t *testing.T) {
 
 func TestAppendHistogramCTZeroSample(t *testing.T) {
 	sink := new(consumertest.MetricsSink)
-	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+	tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 
 	var atMs, ctMs int64
 	atMs, ctMs = 200, 100
@@ -708,6 +838,12 @@ func nopObsRecv(t *testing.T) *receiverhelper.ObsReport {
 	})
 	require.NoError(t, err)
 	return obsrecv
+}
+
+func nopTelemetry(tb testing.TB) *mdata.TelemetryBuilder {
+	telemetry, err := mdata.NewTelemetryBuilder(componenttest.NewNopTelemetrySettings())
+	require.NoError(tb, err)
+	return telemetry
 }
 
 func TestMetricBuilderCounters(t *testing.T) {
@@ -1911,7 +2047,7 @@ func (tt buildTestData) run(t *testing.T) {
 	st := ts
 	for i, page := range tt.inputs {
 		sink := new(consumertest.MetricsSink)
-		tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+		tr := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 		for _, pt := range page.pts {
 			// set ts for testing
 			pt.t = st
@@ -2134,7 +2270,7 @@ func newTxn(t *testing.T, useMetadata bool) *transaction {
 	settings := receivertest.NewNopSettings(receivertest.NopType)
 	// quiet logger
 	settings.Logger = zap.NewNop()
-	return newTransaction(ctx, sink, labels.EmptyLabels(), settings, newObs(t), false, useMetadata)
+	return newTransaction(ctx, sink, labels.EmptyLabels(), settings, newObs(t), nopTelemetry(t), false, useMetadata)
 }
 
 // ---- Append tests ----
@@ -2253,7 +2389,7 @@ func TestTransactionAppend(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sink := new(consumertest.MetricsSink)
-			txn := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+			txn := newTransaction(scrapeCtx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 			ref, err := txn.Append(0, tt.labels, tt.stMs, tt.atMs, tt.val, tt.h, tt.fh, tt.opts)
 			require.NoError(t, err)
 			assert.NotZero(t, ref)
@@ -2330,6 +2466,7 @@ func TestTransactionAppendFailedScrapeWithReason(t *testing.T) {
 		labels.EmptyLabels(),
 		receiverSettings,
 		nopObsRecv(t),
+		nopTelemetry(t),
 		false,
 		true,
 	)
@@ -2411,7 +2548,7 @@ func TestTransactionInitWithUseTargetURLFeatureGate(t *testing.T) {
 			)
 
 			sink := new(consumertest.MetricsSink)
-			tr := newTransaction(ctx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+			tr := newTransaction(ctx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 			_, err := tr.Append(0, labels.FromMap(map[string]string{
 				model.JobLabel:        "my-job",
 				model.InstanceLabel:   "logical-instance-1",
@@ -2505,7 +2642,7 @@ func TestTransactionInitWithEmitServerPortAsIntFeatureGate(t *testing.T) {
 			)
 
 			sink := new(consumertest.MetricsSink)
-			tr := newTransaction(ctx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), false, true)
+			tr := newTransaction(ctx, sink, labels.EmptyLabels(), receivertest.NewNopSettings(receivertest.NopType), nopObsRecv(t), nopTelemetry(t), false, true)
 			_, err := tr.Append(0, labels.FromMap(map[string]string{
 				model.JobLabel:        "my-job",
 				model.InstanceLabel:   tt.instanceLabel,

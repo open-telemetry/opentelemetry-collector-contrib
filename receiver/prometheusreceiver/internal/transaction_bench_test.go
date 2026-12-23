@@ -284,6 +284,7 @@ func newBenchmarkTransaction(b *testing.B) *transaction {
 		labels.EmptyLabels(), // no external labels
 		settings,
 		obsrecv,
+		nopTelemetry(b),
 		false, // trimSuffixes
 		false, // useMetadata
 	)
@@ -438,6 +439,7 @@ func runScrapePayloadBenchmark(b *testing.B, payload benchPayload) {
 	if err != nil {
 		b.Fatalf("Failed to create ObsReport: %v", err)
 	}
+	telemetry := nopTelemetry(b)
 	fallbackExemplarLabels := labels.FromStrings("trace_id", "0102030405060708090a0b0c0d0e0f10", "span_id", "0102030405060708")
 	symbolTable := labels.NewSymbolTable()
 
@@ -453,6 +455,7 @@ func runScrapePayloadBenchmark(b *testing.B, payload benchPayload) {
 			labels.EmptyLabels(),
 			settings,
 			obsrecv,
+			telemetry,
 			false,
 			true,
 		)

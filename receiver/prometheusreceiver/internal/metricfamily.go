@@ -300,6 +300,38 @@ func (mg *metricGroup) toExponentialHistogramDataPoints(dest pmetric.Exponential
 	}
 }
 
+// maxExponentialHistogramBuckets bounds the dense OTLP buckets one data point may expand into,
+// across both ranges. Native histogram spans are sparse, so a few bytes of span offsets can
+// describe billions of empty buckets that OTLP has to spell out. This is the same limit the
+// prometheusremotewrite receiver applies to the same conversion.
+const maxExponentialHistogramBuckets = 16 * 1024
+
+// exponentialHistogramBucketCount returns how many dense OTLP buckets convertDeltaBuckets or
+// convertAbsoluteBuckets would append for the native histogram h or fh, across both ranges.
+func exponentialHistogramBucketCount(h *histogram.Histogram, fh *histogram.FloatHistogram) int64 {
+	switch {
+	case fh != nil:
+		return denseBucketCount(fh.PositiveSpans) + denseBucketCount(fh.NegativeSpans)
+	case h != nil:
+		return denseBucketCount(h.PositiveSpans) + denseBucketCount(h.NegativeSpans)
+	default:
+		return 0
+	}
+}
+
+// denseBucketCount returns how many buckets the spans expand into: every bucket of a span, and
+// every empty bucket between two spans. The offset of the first span is not expanded.
+func denseBucketCount(spans []histogram.Span) int64 {
+	var numBuckets int64
+	for spanIdx, span := range spans {
+		if spanIdx > 0 && span.Offset > 0 {
+			numBuckets += int64(span.Offset)
+		}
+		numBuckets += int64(span.Length)
+	}
+	return numBuckets
+}
+
 func convertDeltaBuckets(spans []histogram.Span, deltas []int64, buckets pcommon.UInt64Slice) {
 	buckets.EnsureCapacity(len(deltas))
 	bucketIdx := 0
