@@ -31,9 +31,9 @@ import (
 	"go.opentelemetry.io/collector/extension/extensionauth"
 	"go.uber.org/zap"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension/internal/api"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension/internal/credentials"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension/internal/procx"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension/internal/sumoapi"
 )
 
 type SumologicExtension struct {
@@ -55,7 +55,7 @@ type SumologicExtension struct {
 	credentialsStore credentials.Store
 	hashKey          string
 	httpClient       *http.Client
-	registrationInfo api.OpenRegisterResponsePayload
+	registrationInfo sumoapi.OpenRegisterResponsePayload
 	updateMetadata   bool
 
 	stickySessionCookieLock sync.RWMutex
@@ -313,7 +313,7 @@ func (se *SumologicExtension) injectCredentials(ctx context.Context, colCreds cr
 func (se *SumologicExtension) getHTTPClient(
 	ctx context.Context,
 	httpClientSettings confighttp.ClientConfig,
-	_ api.OpenRegisterResponsePayload,
+	_ sumoapi.OpenRegisterResponsePayload,
 ) (*http.Client, error) {
 	httpClient, err := httpClientSettings.ToClient(
 		ctx,
@@ -442,7 +442,7 @@ func (se *SumologicExtension) registerCollector(ctx context.Context, collectorNa
 	}
 
 	var buff bytes.Buffer
-	err = json.NewEncoder(&buff).Encode(api.OpenRegisterRequestPayload{
+	err = json.NewEncoder(&buff).Encode(sumoapi.OpenRegisterRequestPayload{
 		CollectorName: collectorName,
 		Description:   se.conf.CollectorDescription,
 		Category:      se.conf.CollectorCategory,
@@ -505,7 +505,7 @@ func (se *SumologicExtension) registerCollector(ctx context.Context, collectorNa
 		return se.registerCollector(ctx, collectorName)
 	}
 
-	var resp api.OpenRegisterResponsePayload
+	var resp sumoapi.OpenRegisterResponsePayload
 	if err := json.NewDecoder(res.Body).Decode(&resp); err != nil {
 		return credentials.CollectorCredentials{}, err
 	}
@@ -524,7 +524,7 @@ func (se *SumologicExtension) registerCollector(ctx context.Context, collectorNa
 // handleRegistrationError handles the collector registration errors and returns
 // appropriate error for backoff handling and logging purposes.
 func (se *SumologicExtension) handleRegistrationError(res *http.Response) error {
-	var errResponse api.ErrorResponsePayload
+	var errResponse sumoapi.ErrorResponsePayload
 	if err := json.NewDecoder(res.Body).Decode(&errResponse); err != nil {
 		var buff bytes.Buffer
 		if _, errCopy := io.Copy(&buff, res.Body); errCopy != nil {
@@ -559,7 +559,7 @@ func (se *SumologicExtension) handleRegistrationError(res *http.Response) error 
 }
 
 func isFleetIDError(body []byte) bool {
-	var errResponse api.ErrorResponsePayload
+	var errResponse sumoapi.ErrorResponsePayload
 	if err := json.Unmarshal(body, &errResponse); err != nil {
 		return false
 	}
@@ -794,17 +794,17 @@ func (se *SumologicExtension) updateMetadataWithHTTPClient(ctx context.Context, 
 	maps.Copy(td, se.conf.CollectorFields)
 
 	var buff bytes.Buffer
-	err = json.NewEncoder(&buff).Encode(api.OpenMetadataRequestPayload{
-		HostDetails: api.OpenMetadataHostDetails{
+	err = json.NewEncoder(&buff).Encode(sumoapi.OpenMetadataRequestPayload{
+		HostDetails: sumoapi.OpenMetadataHostDetails{
 			Name:        hostname,
 			OsName:      info.OS,
 			OsVersion:   info.PlatformVersion,
 			Environment: se.conf.CollectorEnvironment,
 		},
-		CollectorDetails: api.OpenMetadataCollectorDetails{
+		CollectorDetails: sumoapi.OpenMetadataCollectorDetails{
 			RunningVersion: cleanupBuildVersion(se.buildVersion),
 		},
-		NetworkDetails: api.OpenMetadataNetworkDetails{
+		NetworkDetails: sumoapi.OpenMetadataNetworkDetails{
 			HostIPAddress: ip,
 		},
 		TagDetails: td,

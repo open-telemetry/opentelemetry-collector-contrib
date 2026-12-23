@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension/internal/api"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension/internal/sumoapi"
 )
 
 func TestCredentialsStoreLocalFs(t *testing.T) {
@@ -24,7 +24,7 @@ func TestCredentialsStoreLocalFs(t *testing.T) {
 
 	creds := CollectorCredentials{
 		CollectorName: "name",
-		Credentials: api.OpenRegisterResponsePayload{
+		Credentials: sumoapi.OpenRegisterResponsePayload{
 			CollectorCredentialID:  "credentialId",
 			CollectorCredentialKey: "credentialKey",
 			CollectorID:            "id",
