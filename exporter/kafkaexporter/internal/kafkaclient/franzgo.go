@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strings"
 	"sync"
 	"time"
 
@@ -195,36 +194,10 @@ func (p *FranzSyncProducer) ExportData(ctx context.Context, records []*kgo.Recor
 		}
 	}
 	result := p.client.ProduceSync(ctx, records...)
-	return summarizeProduceErrors(result, p.maxMessageBytes)
-}
-
-type produceErrorGroup struct {
-	err   error
-	count int
-}
-
-type produceErrors struct {
-	groups []produceErrorGroup
-	causes []error
-}
-
-func (e *produceErrors) Error() string {
-	messages := make([]string, 0, len(e.groups))
-	for _, group := range e.groups {
-		message := group.err.Error()
-		if group.count > 1 {
-			message = fmt.Sprintf("%s (%d records)", message, group.count)
-		}
-		messages = append(messages, message)
+	if result.FirstErr() == nil {
+		return nil
 	}
-	return strings.Join(messages, "\n")
-}
 
-func (e *produceErrors) Unwrap() []error { return e.causes }
-
-// summarizeProduceErrors reports repeated failures once per topic and reason.
-// It retains the underlying errors for callers using errors.Is or errors.As.
-func summarizeProduceErrors(result []kgo.ProduceResult, maxMessageBytes int) error {
 	type key struct {
 		topic       string
 		reason      string
@@ -232,9 +205,12 @@ func summarizeProduceErrors(result []kgo.ProduceResult, maxMessageBytes int) err
 		permanent   bool
 		tooLarge    bool
 	}
+	type group struct {
+		err   error
+		count int
+	}
 	indices := make(map[key]int)
-	var groups []produceErrorGroup
-	var causes []error
+	var groups []group
 	for _, r := range result {
 		if r.Err == nil {
 			continue
@@ -248,13 +224,12 @@ func summarizeProduceErrors(result []kgo.ProduceResult, maxMessageBytes int) err
 		}
 		if i, ok := indices[k]; ok {
 			groups[i].count++
-			causes = append(causes, r.Err)
 			continue
 		}
 		var err error
 		if tooLarge {
 			err = fmt.Errorf("error exporting to topic %q: %w", r.Record.Topic,
-				&MessageTooLargeError{RecordBytes: k.recordBytes, MaxMessageBytes: maxMessageBytes, Err: r.Err})
+				&MessageTooLargeError{RecordBytes: k.recordBytes, MaxMessageBytes: p.maxMessageBytes, Err: r.Err})
 		} else {
 			err = fmt.Errorf("error exporting to topic %q: %w", r.Record.Topic, r.Err)
 		}
@@ -262,13 +237,16 @@ func summarizeProduceErrors(result []kgo.ProduceResult, maxMessageBytes int) err
 			err = consumererror.NewPermanent(err)
 		}
 		indices[k] = len(groups)
-		groups = append(groups, produceErrorGroup{err: err, count: 1})
-		causes = append(causes, err)
+		groups = append(groups, group{err: err, count: 1})
 	}
-	if len(groups) == 0 {
-		return nil
+	var errs []error
+	for _, group := range groups {
+		if group.count > 1 {
+			group.err = fmt.Errorf("%w (%d records)", group.err, group.count)
+		}
+		errs = append(errs, group.err)
 	}
-	return &produceErrors{groups: groups, causes: causes}
+	return errors.Join(errs...)
 }
 
 // Close shuts down the producer, unblocking any in-flight ExportData call.
