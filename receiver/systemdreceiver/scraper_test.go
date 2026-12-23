@@ -116,6 +116,14 @@ func (s *testDbusConnection) Object(dest string, path dbus.ObjectPath) dbus.BusO
 					"org.freedesktop.systemd1.Service.NRestarts":    dbus.MakeVariant(3),
 				},
 			}
+		case "/org/freedesktop/systemd1/unit/rootless_2eservice":
+			return &testDbusObject{
+				destination: dest,
+				path:        path,
+				properties: map[string]dbus.Variant{
+					"org.freedesktop.systemd1.Service.ControlGroup": dbus.MakeVariant("/user.slice/user-1000.slice/user@1000.service/app.slice/rootless.service"),
+				},
+			}
 		}
 	}
 
@@ -200,6 +208,28 @@ func TestScraperScrape(t *testing.T) {
 				},
 			},
 			goldenName:  "cgroups",
+			expectedErr: nil,
+		},
+		{
+			desc: "With rootless cgroups and unbounded pids.max",
+			config: func() *Config {
+				cfg := createDefaultDisabledConfig()
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksCurrent.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled = true
+				return cfg
+			},
+			units: []unitTuple{
+				{
+					Name:        "rootless.service",
+					Description: "Rootless user service",
+					LoadState:   "loaded",
+					ActiveState: "active",
+					SubState:    "running",
+					Path:        "/org/freedesktop/systemd1/unit/rootless_2eservice",
+					JobPath:     "/",
+				},
+			},
+			goldenName:  "cgroups-rootless",
 			expectedErr: nil,
 		},
 		{
