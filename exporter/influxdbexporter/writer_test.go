@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confighttp"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.uber.org/zap/zaptest"
 )
 
@@ -333,4 +334,57 @@ func Test_composeWriteURL_doesNotPanic(t *testing.T) {
 		_, err := composeWriteURL(cfg)
 		assert.NoError(t, err)
 	})
+}
+
+func newTestBatch(t *testing.T, server *httptest.Server) (*influxHTTPWriter, *influxHTTPWriterBatch) {
+	t.Helper()
+	clientConfig := confighttp.NewDefaultClientConfig()
+	clientConfig.Endpoint = server.URL
+	influxWriter, err := newInfluxHTTPWriter(new(common.NoopLogger), &Config{ClientConfig: clientConfig}, componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+	influxWriter.httpClient = server.Client()
+	influxWriter.payloadMaxLines, influxWriter.payloadMaxBytes = 1000, 1<<20
+	return influxWriter, influxWriter.NewBatch().(*influxHTTPWriterBatch)
+}
+
+func Test_influxHTTPWriterBatch_EnqueuePoint_unexpectedPoolEntry(t *testing.T) {
+	var recordedRequestBody []byte
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		recordedRequestBody, _ = io.ReadAll(r.Body)
+	}))
+	t.Cleanup(server.Close)
+	influxWriter, batch := newTestBatch(t, server)
+	influxWriter.encoderPool.New = func() any { return "not an encoder" }
+
+	require.NoError(t, batch.EnqueuePoint(t.Context(), "m", map[string]string{"k": "v"}, map[string]any{"f": int64(1)}, time.Unix(1000, 2000), common.InfluxMetricValueTypeUntyped))
+	require.NoError(t, batch.WriteBatch(t.Context()))
+	assert.Equal(t, "m,k=v f=1i 1000000002000", strings.TrimSpace(string(recordedRequestBody)))
+}
+
+func Test_influxHTTPWriterBatch_WriteBatch_responseBodyLimit(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		status    int
+		size      int
+		permanent bool
+	}{
+		{name: "retryable at limit", status: http.StatusInternalServerError, size: maxResponseBodySize},
+		{name: "retryable over limit", status: http.StatusInternalServerError, size: 2 * maxResponseBodySize},
+		{name: "permanent over limit", status: http.StatusBadRequest, size: 2 * maxResponseBodySize, permanent: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(strings.Repeat("z", tt.size)))
+			}))
+			t.Cleanup(server.Close)
+			_, batch := newTestBatch(t, server)
+
+			require.NoError(t, batch.EnqueuePoint(t.Context(), "m", nil, map[string]any{"f": int64(1)}, time.Unix(1000, 0), common.InfluxMetricValueTypeUntyped))
+			err := batch.WriteBatch(t.Context())
+			require.Error(t, err)
+			assert.Equal(t, tt.permanent, consumererror.IsPermanent(err))
+			assert.Equal(t, min(tt.size, maxResponseBodySize), strings.Count(err.Error(), "z"))
+		})
+	}
 }

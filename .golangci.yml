@@ -453,10 +453,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^exporter/influxdbexporter/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^exporter/prometheusremotewriteexporter/
         text: (ReadAll)
       - linters:
@@ -800,9 +796,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/azuremonitorexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/influxdbexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/logzioexporter/
