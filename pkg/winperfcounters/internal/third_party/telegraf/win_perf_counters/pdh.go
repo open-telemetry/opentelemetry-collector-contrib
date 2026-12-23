@@ -145,18 +145,17 @@ const (
 
 // Formatting options for GetFormattedCounterValue().
 const (
-	PDH_FMT_RAW          = 0x00000010
-	PDH_FMT_ANSI         = 0x00000020
-	PDH_FMT_UNICODE      = 0x00000040
-	PDH_FMT_LONG         = 0x00000100 // Return data as a long int.
-	PDH_FMT_DOUBLE       = 0x00000200 // Return data as a double precision floating point real.
-	PDH_FMT_LARGE        = 0x00000400 // Return data as a 64 bit integer.
-	PDH_FMT_NOSCALE      = 0x00001000 // can be OR-ed: Do not apply the counter's default scaling factor.
-	PDH_FMT_1000         = 0x00002000 // can be OR-ed: multiply the actual value by 1,000.
-	PDH_FMT_NODATA       = 0x00004000 // can be OR-ed: unknown what this is for, MSDN says nothing.
-	PDH_FMT_NOCAP100     = 0x00008000 // can be OR-ed: do not cap values > 100.
-	PERF_DETAIL_COSTLY   = 0x00010000
-	PERF_DETAIL_STANDARD = 0x0000FFFF
+	PDH_FMT_RAW        = 0x00000010
+	PDH_FMT_ANSI       = 0x00000020
+	PDH_FMT_UNICODE    = 0x00000040
+	PDH_FMT_LONG       = 0x00000100 // Return data as a long int.
+	PDH_FMT_DOUBLE     = 0x00000200 // Return data as a double precision floating point real.
+	PDH_FMT_LARGE      = 0x00000400 // Return data as a 64 bit integer.
+	PDH_FMT_NOSCALE    = 0x00001000 // can be OR-ed: Do not apply the counter's default scaling factor.
+	PDH_FMT_1000       = 0x00002000 // can be OR-ed: multiply the actual value by 1,000.
+	PDH_FMT_NODATA     = 0x00004000 // can be OR-ed: unknown what this is for, MSDN says nothing.
+	PDH_FMT_NOCAP100   = 0x00008000 // can be OR-ed: do not cap values > 100.
+	PERF_DETAIL_WIZARD = 400
 )
 
 type (
@@ -182,6 +181,7 @@ var (
 	pdh_GetCounterInfoW           *syscall.Proc
 	pdh_GetRawCounterValue        *syscall.Proc
 	pdh_GetRawCounterArrayW       *syscall.Proc
+	pdh_EnumObjectsW              *syscall.Proc
 )
 
 func init() {
@@ -202,6 +202,7 @@ func init() {
 	pdh_GetCounterInfoW = libpdhDll.MustFindProc("PdhGetCounterInfoW")
 	pdh_GetRawCounterValue = libpdhDll.MustFindProc("PdhGetRawCounterValue")
 	pdh_GetRawCounterArrayW = libpdhDll.MustFindProc("PdhGetRawCounterArrayW")
+	pdh_EnumObjectsW = libpdhDll.MustFindProc("PdhEnumObjectsW")
 }
 
 // PdhAddCounter adds the specified counter to the query. This is the internationalized version. Preferably, use the
@@ -474,6 +475,30 @@ func PdhExpandWildCardPath(szWildCardPath string, mszExpandedPathList *uint16, p
 func PdhValidatePath(path string) uint32 {
 	ptxt, _ := syscall.UTF16PtrFromString(path)
 	ret, _, _ := pdh_ValidatePathW.Call(uintptr(unsafe.Pointer(ptxt)))
+
+	return uint32(ret)
+}
+
+// PdhEnumObjects enumerates the performance counter objects known to the PDH
+// service on the local computer. Passing a nil buffer with a zero size causes
+// PDH to refresh its per-process cache of registered counter objects and
+// return PDH_MORE_DATA, which allows counter objects installed after process
+// startup (for example by enabling a Windows feature such as IIS) to become
+// visible to subsequent PdhAddCounter calls in the same process.
+//
+// dwDetailLevel should be one of the PERF_DETAIL_* constants. The return
+// value is typically PDH_MORE_DATA when the buffer is too small, and callers
+// should not treat it as fatal.
+func PdhEnumObjects(dwDetailLevel uint32) uint32 {
+	var size uint32
+	ret, _, _ := pdh_EnumObjectsW.Call(
+		0, // szDataSource: local data source
+		0, // szMachineName: local computer
+		0, // mszObjectList: nil output buffer
+		uintptr(unsafe.Pointer(&size)),
+		uintptr(dwDetailLevel),
+		1, // bRefresh: TRUE
+	)
 
 	return uint32(ret)
 }
