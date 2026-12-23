@@ -231,3 +231,40 @@ func findMetric(t *testing.T, metrics pmetric.Metrics, name string) pmetric.Metr
 	t.Fatalf("metric %q not found", name)
 	return pmetric.Metric{}
 }
+
+func TestResolvedAddressesRespectQueryAndRcode(t *testing.T) {
+	for _, tc := range []struct {
+		recordType string
+		rcode      int
+		want       string
+	}{
+		{"a", dns.RcodeSuccess, "192.0.2.1"},
+		{"AAAA", dns.RcodeSuccess, "2001:db8::1"},
+		{"ANY", dns.RcodeSuccess, ""},
+		{"A", dns.RcodeServerFailure, ""},
+	} {
+		t.Run(tc.recordType+"/"+dns.RcodeToString[tc.rcode], func(t *testing.T) {
+			s := newScraper(&Config{MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig()}, receivertest.NewNopSettings(metadata.Type))
+			s.recordResult(&checkResult{
+				recordType: tc.recordType,
+				resp: &dns.Msg{
+					MsgHdr: dns.MsgHdr{Rcode: tc.rcode},
+					Answer: []dns.RR{
+						&dns.AAAA{AAAA: net.ParseIP("2001:db8::1")},
+						&dns.A{A: net.ParseIP("192.0.2.1")},
+					},
+				},
+			})
+			metrics := s.mb.Emit()
+			removeAbsentDNSAttributes(metrics)
+			dp := findMetric(t, metrics, "dnscheck.status").Sum().DataPoints().At(0)
+			for _, key := range []string{"dns.resolved.ip", "dns.resolved.all.ips"} {
+				got, found := dp.Attributes().Get(key)
+				require.Equal(t, tc.want != "", found)
+				if found {
+					require.Equal(t, tc.want, got.Str())
+				}
+			}
+		})
+	}
+}
