@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 )
@@ -171,6 +172,71 @@ func TestDynamicTemplate(t *testing.T) {
 			actual := n.DynamicTemplate(m, DynamicTemplateModeOTel)
 
 			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
+func TestNumberDynamicTemplateParams(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		dp       pmetric.NumberDataPoint
+		hm       HistogramMapping
+		mode     DynamicTemplateMode
+		expected DynamicTemplateParam
+		unit     string
+	}{
+		{
+			name: "ESC mode returns nil",
+			dp: func() pmetric.NumberDataPoint {
+				dp := pmetric.NewNumberDataPoint()
+				dp.SetDoubleValue(10)
+				return dp
+			}(),
+			hm:       HistogramMappingExponential,
+			mode:     DynamicTemplateModeECS,
+			expected: nil,
+		},
+		{
+			name: "OTel mode with unit returns dynamic template with unit",
+			dp: func() pmetric.NumberDataPoint {
+				dp := pmetric.NewNumberDataPoint()
+				dp.SetDoubleValue(10)
+				return dp
+			}(),
+			hm:       HistogramMappingExponential,
+			mode:     DynamicTemplateModeOTel,
+			unit:     "1",
+			expected: map[string]string{"unit": "1"},
+		},
+		{
+			name: "OTel mode without unit returns nil",
+			dp: func() pmetric.NumberDataPoint {
+				dp := pmetric.NewNumberDataPoint()
+				dp.SetDoubleValue(10)
+				return dp
+			}(),
+			hm:       HistogramMappingExponential,
+			mode:     DynamicTemplateModeOTel,
+			expected: nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := pmetric.NewMetric()
+			m.SetName("test")
+			m.SetUnit(tc.unit)
+			tc.dp.MoveTo(m.SetEmptySum().DataPoints().AppendEmpty())
+
+			esNumber := NewNumber(m, m.Sum().DataPoints().At(0))
+
+			_, err := esNumber.Value()
+			require.NoError(t, err)
+
+			actual := esNumber.DynamicTemplateParams(m, tc.mode)
+			if tc.expected != nil {
+				assert.Equal(t, tc.expected, actual)
+				return
+			}
+			assert.Nil(t, actual)
 		})
 	}
 }

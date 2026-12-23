@@ -45,7 +45,7 @@ type bulkIndexer interface {
 
 type bulkIndexerSession interface {
 	// Add adds a document to the bulk indexing session.
-	Add(ctx context.Context, index, docID, pipeline string, document io.WriterTo, dynamicTemplates map[string]string, action string) error
+	Add(ctx context.Context, index, docID, pipeline string, document io.WriterTo, dynamicTemplates map[string]string, dynamicTemplateParams map[string]map[string]string, action string) error
 
 	// End must be called on the session object once it is no longer
 	// needed, in order to release any associated resources.
@@ -223,15 +223,16 @@ type syncBulkIndexerSession struct {
 }
 
 // Add adds an item to the sync bulk indexer session.
-func (s *syncBulkIndexerSession) Add(ctx context.Context, index, docID, pipeline string, document io.WriterTo, dynamicTemplates map[string]string, action string) error {
+func (s *syncBulkIndexerSession) Add(ctx context.Context, index, docID, pipeline string, document io.WriterTo, dynamicTemplates map[string]string, dynamicTemplateParams map[string]map[string]string, action string) error {
 	doc := docappender.BulkIndexerItem{
-		Index:             index,
-		Body:              document,
-		DocumentID:        docID,
-		DynamicTemplates:  dynamicTemplates,
-		Action:            action,
-		Pipeline:          pipeline,
-		RequireDataStream: s.s.requireDataStream,
+		Index:                 index,
+		Body:                  document,
+		DocumentID:            docID,
+		DynamicTemplates:      dynamicTemplates,
+		DynamicTemplateParams: dynamicTemplateParams,
+		Action:                action,
+		Pipeline:              pipeline,
+		RequireDataStream:     s.s.requireDataStream,
 	}
 	err := s.bi.Add(doc)
 	if err != nil {
@@ -667,7 +668,7 @@ type errBulkIndexerSession struct {
 	err error
 }
 
-func (s errBulkIndexerSession) Add(context.Context, string, string, string, io.WriterTo, map[string]string, string) error {
+func (s errBulkIndexerSession) Add(context.Context, string, string, string, io.WriterTo, map[string]string, map[string]map[string]string, string) error {
 	return fmt.Errorf("creating bulk indexer session failed, cannot add item: %w", s.err)
 }
 

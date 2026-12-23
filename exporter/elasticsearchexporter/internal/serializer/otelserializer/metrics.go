@@ -16,9 +16,9 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter/internal/elasticsearch"
 )
 
-func (*Serializer) SerializeMetrics(resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, dataPoints []datapoints.DataPoint, validationErrors *[]error, idx elasticsearch.Index, buf *bytes.Buffer) (map[string]string, error) {
+func (*Serializer) SerializeMetrics(resource pcommon.Resource, resourceSchemaURL string, scope pcommon.InstrumentationScope, scopeSchemaURL string, dataPoints []datapoints.DataPoint, validationErrors *[]error, idx elasticsearch.Index, buf *bytes.Buffer) (map[string]string, map[string]map[string]string, error) {
 	if len(dataPoints) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	dp0 := dataPoints[0]
 
@@ -35,16 +35,17 @@ func (*Serializer) SerializeMetrics(resource pcommon.Resource, resourceSchemaURL
 	first = w.writeAttributes(dp0.Attributes(), true, first)
 	first = w.writeResource(resource, resourceSchemaURL, true, first)
 	first = w.writeScope(scope, scopeSchemaURL, true, first)
-	dynamicTemplates := serializeDataPoints(&w, dataPoints, validationErrors, first)
+	dynamicTemplates, dynamicTemplateParams := serializeDataPoints(&w, dataPoints, validationErrors, first)
 	w.EndObject()
-	return dynamicTemplates, nil
+	return dynamicTemplates, dynamicTemplateParams, nil
 }
 
-func serializeDataPoints(w *jsonWriter, dataPoints []datapoints.DataPoint, validationErrors *[]error, first bool) map[string]string {
+func serializeDataPoints(w *jsonWriter, dataPoints []datapoints.DataPoint, validationErrors *[]error, first bool) (map[string]string, map[string]map[string]string) {
 	first = w.Key("metrics", first)
 	w.StartObject()
 
 	dynamicTemplates := make(map[string]string, len(dataPoints))
+	dynamicTemplateParams := make(map[string]map[string]string, len(dynamicTemplates))
 	var docCount uint64
 	metricNamesSet := make(map[string]bool, len(dataPoints))
 	metricNames := make([]string, 0, len(dataPoints))
@@ -83,6 +84,10 @@ func serializeDataPoints(w *jsonWriter, dataPoints []datapoints.DataPoint, valid
 		// dynamic template that is defined in ES mapping, e.g.
 		// https://github.com/elastic/elasticsearch/blob/8.15/x-pack/plugin/core/template-resources/src/main/resources/metrics%40mappings.json
 		dynamicTemplates["metrics."+metric.Name()] = dp.DynamicTemplate(metric, datapoints.DynamicTemplateModeOTel)
+
+		if params := dp.DynamicTemplateParams(metric, datapoints.DynamicTemplateModeOTel); params != nil {
+			dynamicTemplateParams["metrics."+metric.Name()] = params
+		}
 	}
 	w.EndObject()
 	if docCount != 0 {
@@ -97,5 +102,5 @@ func serializeDataPoints(w *jsonWriter, dataPoints []datapoints.DataPoint, valid
 	// should use a string field to benefit from run-length encoding
 	_ = w.writeStringFieldSkipDefault("_metric_names_hash", strconv.FormatUint(hasher.Sum64(), 16), first)
 
-	return dynamicTemplates
+	return dynamicTemplates, dynamicTemplateParams
 }
