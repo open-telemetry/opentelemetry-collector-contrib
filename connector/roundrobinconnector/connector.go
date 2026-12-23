@@ -5,6 +5,7 @@ package roundrobinconnector // import "github.com/open-telemetry/opentelemetry-c
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 
 	"go.opentelemetry.io/collector/component"
@@ -35,7 +36,11 @@ type router[T any] interface {
 }
 
 func newLogs(nextConsumer consumer.Logs) (connector.Logs, error) {
-	nextConsumers, err := allConsumers[consumer.Logs](nextConsumer.(connector.LogsRouterAndConsumer))
+	nextRouter, ok := nextConsumer.(connector.LogsRouterAndConsumer)
+	if !ok {
+		return nil, fmt.Errorf("roundrobin requires a logs router, got %T", nextConsumer)
+	}
+	nextConsumers, err := allConsumers[consumer.Logs](nextRouter)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +48,11 @@ func newLogs(nextConsumer consumer.Logs) (connector.Logs, error) {
 }
 
 func newMetrics(nextConsumer consumer.Metrics) (connector.Metrics, error) {
-	nextConsumers, err := allConsumers[consumer.Metrics](nextConsumer.(connector.MetricsRouterAndConsumer))
+	nextRouter, ok := nextConsumer.(connector.MetricsRouterAndConsumer)
+	if !ok {
+		return nil, fmt.Errorf("roundrobin requires a metrics router, got %T", nextConsumer)
+	}
+	nextConsumers, err := allConsumers[consumer.Metrics](nextRouter)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +60,11 @@ func newMetrics(nextConsumer consumer.Metrics) (connector.Metrics, error) {
 }
 
 func newTraces(nextConsumer consumer.Traces) (connector.Traces, error) {
-	nextConsumers, err := allConsumers[consumer.Traces](nextConsumer.(connector.TracesRouterAndConsumer))
+	nextRouter, ok := nextConsumer.(connector.TracesRouterAndConsumer)
+	if !ok {
+		return nil, fmt.Errorf("roundrobin requires a traces router, got %T", nextConsumer)
+	}
+	nextConsumers, err := allConsumers[consumer.Traces](nextRouter)
 	if err != nil {
 		return nil, err
 	}
