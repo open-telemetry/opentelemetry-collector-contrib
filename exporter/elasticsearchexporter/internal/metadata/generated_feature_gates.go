@@ -6,6 +6,14 @@ import (
 	"go.opentelemetry.io/collector/featuregate"
 )
 
+var ExporterElasticsearchExactBatchSizingFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"exporter.elasticsearch.ExactBatchSizing",
+	featuregate.StageAlpha,
+	featuregate.WithRegisterDescription("When enabled, logs and traces are encoded into Elasticsearch bulk request format before they enter the sending queue, so that queue and batch sizes in bytes are the exact uncompressed size of the bulk requests"),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45834"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
+)
+
 var ExporterElasticsearchExemplarsFeatureGate = featuregate.GlobalRegistry().MustRegister(
 	"exporter.elasticsearch.Exemplars",
 	featuregate.StageAlpha,

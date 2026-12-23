@@ -73,6 +73,16 @@ Number of dropped datapoints.
 | ---- | ----------- | ------ | ------------------- |
 | error.type | The type of error that occurred when processing the documents. | Any Str | - |
 
+### otelcol.elasticsearch.docs.dropped
+
+Count of log records, spans and span events that were dropped because they could not be encoded into Elasticsearch documents.
+
+Only recorded when the `exporter.elasticsearch.ExactBatchSizing` feature gate is enabled. Without it, such items fail the batch that they are in. Log records that the `bodymap` mapping mode drops because their body is not a map are not counted.
+
+| Unit | Metric Type | Value Type | Monotonic | Stability |
+| ---- | ----------- | ---------- | --------- | --------- |
+| {document} | Sum | Int | true | Alpha |
+
 ### otelcol.elasticsearch.docs.processed
 
 Count of documents flushed to Elasticsearch.
@@ -155,6 +165,7 @@ This component has the following feature gates:
 
 | Feature Gate | Stage | Description | From Version | To Version | Reference |
 | ------------ | ----- | ----------- | ------------ | ---------- | --------- |
+| `exporter.elasticsearch.ExactBatchSizing` | alpha | When enabled, logs and traces are encoded into Elasticsearch bulk request format before they enter the sending queue, so that queue and batch sizes in bytes are the exact uncompressed size of the bulk requests | v0.168.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45834) |
 | `exporter.elasticsearch.Exemplars` | alpha | When enabled, exemplars are sent to ES | v0.167.0 | N/A | [Link](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52803) |
 
 For more information about feature gates, see the [Feature Gates](https://github.com/open-telemetry/opentelemetry-collector/blob/main/featuregate/README.md) documentation.

@@ -28,6 +28,7 @@ type TelemetryBuilder struct {
 	ElasticsearchBulkRequestsCount        metric.Int64Counter
 	ElasticsearchBulkRequestsLatency      metric.Float64Histogram
 	ElasticsearchDatapointsDropped        metric.Int64Counter
+	ElasticsearchDocsDropped              metric.Int64Counter
 	ElasticsearchDocsProcessed            metric.Int64Counter
 	ElasticsearchDocsReceived             metric.Int64Counter
 	ElasticsearchDocsRetried              metric.Int64Counter
@@ -82,6 +83,12 @@ func NewTelemetryBuilder(settings component.TelemetrySettings, options ...Teleme
 		"otelcol.elasticsearch.datapoints.dropped",
 		metric.WithDescription("Number of dropped datapoints. [Alpha]"),
 		metric.WithUnit("1"),
+	)
+	errs = errors.Join(errs, err)
+	builder.ElasticsearchDocsDropped, err = builder.meter.Int64Counter(
+		"otelcol.elasticsearch.docs.dropped",
+		metric.WithDescription("Count of log records, spans and span events that were dropped because they could not be encoded into Elasticsearch documents. [Alpha]"),
+		metric.WithUnit("{document}"),
 	)
 	errs = errors.Join(errs, err)
 	builder.ElasticsearchDocsProcessed, err = builder.meter.Int64Counter(

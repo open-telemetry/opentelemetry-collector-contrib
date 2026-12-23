@@ -11,6 +11,11 @@ status:
     active: [JaredTan95, blakerouse, carsonip, lahsivjar, osullivandonal]
 
 feature_gates:
+  - id: exporter.elasticsearch.ExactBatchSizing
+    description: When enabled, logs and traces are encoded into Elasticsearch bulk request format before they enter the sending queue, so that queue and batch sizes in bytes are the exact uncompressed size of the bulk requests
+    stage: alpha
+    from_version: "v0.168.0"
+    reference_url: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/45834
   - id: exporter.elasticsearch.Exemplars
     description: When enabled, exemplars are sent to ES
     stage: alpha
@@ -68,6 +73,16 @@ telemetry:
         value_type: int
         monotonic: true
       attributes: [error.type]
+    elasticsearch.docs.dropped:
+      prefix: otelcol.
+      stability: alpha
+      enabled: true
+      description: Count of log records, spans and span events that were dropped because they could not be encoded into Elasticsearch documents.
+      extended_documentation: Only recorded when the `exporter.elasticsearch.ExactBatchSizing` feature gate is enabled. Without it, such items fail the batch that they are in. Log records that the `bodymap` mapping mode drops because their body is not a map are not counted.
+      unit: "{document}"
+      sum:
+        value_type: int
+        monotonic: true
     elasticsearch.docs.processed:
       prefix: otelcol.
       stability: alpha
