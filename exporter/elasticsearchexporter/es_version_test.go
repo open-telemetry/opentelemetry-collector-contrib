@@ -5,6 +5,7 @@ package elasticsearchexporter // import "github.com/open-telemetry/opentelemetry
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -221,6 +222,56 @@ func TestGetElasticsearchVersions(t *testing.T) {
 			assert.Equal(t, srv.URL, fields["endpoint"])
 
 			assert.Equal(t, tc.expectedVersion, actualVersion.String())
+		})
+	}
+}
+
+func TestGetElasticsearchVersionsRedactsEndpointCredentials(t *testing.T) {
+	const password = "s3cr3t-pass"
+	for _, tc := range []struct {
+		name       string
+		httpStatus int
+		message    string
+	}{
+		{
+			name:       "on success",
+			httpStatus: http.StatusOK,
+			message:    "Connected to Elasticsearch",
+		},
+		{
+			name:       "on failure",
+			httpStatus: http.StatusInternalServerError,
+			message:    "failed to fetch Elasticsearch info",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if _, pass, _ := r.BasicAuth(); pass != password {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				w.WriteHeader(tc.httpStatus)
+				_, _ = w.Write([]byte(`{"version":{"number":"9.6.0","build_flavor":"default"}}`))
+			}))
+			t.Cleanup(srv.Close)
+
+			core, observed := observer.New(zapcore.DebugLevel)
+			set := exportertest.NewNopSettings(metadata.Type)
+			set.Logger = zap.New(core)
+
+			host := strings.TrimPrefix(srv.URL, "http://")
+			cfg := createDefaultConfig().(*Config)
+			cfg.Endpoints = []string{"http://elastic:" + password + "@" + host}
+			cfg.Retry.Enabled = false
+
+			getElasticsearchVersions(t.Context(), cfg, set, componenttest.NewNopHost())
+
+			logs := observed.FilterMessage(tc.message).All()
+			require.Len(t, logs, 1)
+			assert.Equal(t, "http://xxxxx@"+host, logs[0].ContextMap()["endpoint"])
+			for _, entry := range observed.All() {
+				assert.NotContains(t, fmt.Sprint(entry.Message, entry.ContextMap()), password)
+			}
 		})
 	}
 }
