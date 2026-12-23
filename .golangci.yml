@@ -292,9 +292,6 @@ linters:
         path: ^pkg/translator/azurelogs/
       - linters:
           - errcheck
-        path: ^pkg/translator/jaeger/
-      - linters:
-          - errcheck
         path: ^pkg/translator/prometheusremotewrite/
       - linters:
           - errcheck
@@ -341,9 +338,6 @@ linters:
       - linters:
           - errcheck
         path: ^receiver/githubreceiver/
-      - linters:
-          - errcheck
-        path: ^receiver/gitlabreceiver/
       - linters:
           - errcheck
         path: ^receiver/googlecloudpubsubreceiver/
