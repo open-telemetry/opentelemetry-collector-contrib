@@ -38,6 +38,7 @@ func TestLoadConfig(t *testing.T) {
 	defaultMaxConnsPerHost := http.DefaultTransport.(*http.Transport).MaxConnsPerHost
 
 	defaultClientConfig := confighttp.NewDefaultClientConfig()
+	defaultClientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{MaxSize: defaultMaxResponseBodySize, MaxSizeHandler: "truncate"})
 	defaultClientConfig.Keepalive = configoptional.Some(confighttp.NewDefaultKeepaliveClientConfig())
 	defaultClientConfig.Keepalive.Get().IdleConnTimeout = 30 * time.Second
 	defaultClientConfig.Keepalive.Get().MaxIdleConnsPerHost = 100
@@ -47,6 +48,7 @@ func TestLoadConfig(t *testing.T) {
 	defaultClientConfig.HTTP2PingTimeout = 10 * time.Second
 
 	allSettingsClientConfig := confighttp.NewDefaultClientConfig()
+	allSettingsClientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{MaxSize: defaultMaxResponseBodySize, MaxSizeHandler: "truncate"})
 	allSettingsClientConfig.Keepalive.Get().IdleConnTimeout = 30 * time.Second
 	allSettingsClientConfig.Keepalive.Get().MaxIdleConnsPerHost = 100
 	allSettingsClientConfig.Timeout = 2 * time.Second
