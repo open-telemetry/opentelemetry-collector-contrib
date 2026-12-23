@@ -520,10 +520,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^internal/coreinternal/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^internal/kubelet/
         text: (ReadAll)
       - linters:

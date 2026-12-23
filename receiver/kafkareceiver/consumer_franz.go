@@ -57,7 +57,8 @@ type franzConsumer struct {
 	consumeMessage   consumeMessageFunc
 
 	mu             sync.RWMutex
-	started        chan struct{}
+	startAttempted bool          // set on first Start() call; prevents retry after failure
+	started        chan struct{} // closed when Start() succeeds; signals triggerShutdown
 	consumerClosed chan struct{}
 	closing        chan struct{}
 
@@ -227,11 +228,12 @@ func (c *franzConsumer) Start(ctx context.Context, host component.Host) error {
 	select {
 	case <-c.closing:
 		return errors.New("franz kafka consumer already shut down")
-	case <-c.started:
-		return errors.New("franz kafka consumer already started")
 	default:
-		close(c.started)
 	}
+	if c.startAttempted {
+		return errors.New("franz kafka consumer already started")
+	}
+	c.startAttempted = true
 
 	// Report "Starting" as soon as Start() is called.
 	c.host = host
@@ -299,6 +301,9 @@ func (c *franzConsumer) Start(ctx context.Context, host component.Host) error {
 		return err
 	}
 	c.consumeMessage = cm
+
+	// Signal that Start was successful only after all setup is complete.
+	close(c.started)
 
 	go c.consumeLoop(context.Background())
 	return nil
@@ -592,8 +597,15 @@ func (c *franzConsumer) triggerShutdown() bool {
 	c.mu.Lock()
 	select {
 	case <-c.started:
-	default: // Return immediately if the receiver hasn't started.
+	default:
+		// Start() never completed: close any client it may have created.
+		// This covers every early-return path after c.client is set,
+		// without requiring each caller to track the client separately.
+		client := c.client
 		c.mu.Unlock()
+		if client != nil {
+			client.Close()
+		}
 		return false
 	}
 	select {
