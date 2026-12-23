@@ -5,6 +5,8 @@ package aggregateutil // import "github.com/open-telemetry/opentelemetry-collect
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -85,7 +87,10 @@ func GroupDataPoints(metric pmetric.Metric, ag *AggGroups) {
 	}
 }
 
-func MergeDataPoints(to pmetric.Metric, aggType AggregationType, ag AggGroups) {
+// MergeDataPoints merges the groups into to. If exponential histogram
+// aggregation cannot be represented within its bucket budget, neither to nor
+// the groups are modified.
+func MergeDataPoints(to pmetric.Metric, aggType AggregationType, ag AggGroups) error {
 	switch to.Type() {
 	case pmetric.MetricTypeGauge:
 		mergeNumberDataPoints(ag.gauge, aggType, to.Gauge().DataPoints())
@@ -94,8 +99,35 @@ func MergeDataPoints(to pmetric.Metric, aggType AggregationType, ag AggGroups) {
 	case pmetric.MetricTypeHistogram:
 		mergeHistogramDataPoints(ag.histogram, to.Histogram().DataPoints())
 	case pmetric.MetricTypeExponentialHistogram:
+		for _, dps := range ag.expHistogram {
+			if err := preflightExponentialHistogram(dps); err != nil {
+				return err
+			}
+		}
 		mergeExponentialHistogramDataPoints(ag.expHistogram, to.ExponentialHistogram().DataPoints())
 	}
+	return nil
+}
+
+// AggregateMetric applies prepare to the input before grouping and merging its
+// points. Exponential histogram inputs are copied so a rejected aggregation
+// preserves the original metric, including its attributes.
+func AggregateMetric(metric pmetric.Metric, aggType AggregationType, prepare func(pmetric.Metric)) error {
+	input := metric
+	if metric.Type() == pmetric.MetricTypeExponentialHistogram {
+		input = pmetric.NewMetric()
+		metric.CopyTo(input)
+	}
+	prepare(input)
+	var ag AggGroups
+	GroupDataPoints(input, &ag)
+	out := pmetric.NewMetric()
+	CopyMetricDetails(input, out)
+	if err := MergeDataPoints(out, aggType, ag); err != nil {
+		return err
+	}
+	out.MoveTo(metric)
+	return nil
 }
 
 // RangeDataPointAttributes calls f sequentially on attributes of every metric data point.
@@ -285,8 +317,7 @@ func mergeExponentialHistogramDataPoints(dpsMap map[string]pmetric.ExponentialHi
 	for _, dps := range dpsMap {
 		dp := to.AppendEmpty()
 		dps.At(0).MoveTo(dp)
-		negatives := dp.Negative().BucketCounts()
-		positives := dp.Positive().BucketCounts()
+
 		for i := 1; i < dps.Len(); i++ {
 			if dps.At(i).Count() == 0 {
 				continue
@@ -308,22 +339,8 @@ func mergeExponentialHistogramDataPoints(dpsMap map[string]pmetric.ExponentialHi
 				dp.SetMax(dps.At(i).Max())
 			}
 
-			// Check if offsets are different, indicating we need to adjust dp offsets and bucket counts after merging
-			negOffsetDiff := dp.Negative().Offset() != dps.At(i).Negative().Offset()
-			posOffsetDiff := dp.Positive().Offset() != dps.At(i).Positive().Offset()
-
-			mergeExponentialHistogramBuckets(negatives, dps.At(i).Negative().BucketCounts(), dp.Negative().Offset(), dps.At(i).Negative().Offset())
-			mergeExponentialHistogramBuckets(positives, dps.At(i).Positive().BucketCounts(), dp.Positive().Offset(), dps.At(i).Positive().Offset())
-
-			// Only adjust offsets and remove leading zero buckets if we had different offsets and the buckets are not empty
-			if negOffsetDiff && dps.At(i).Negative().BucketCounts().Len() != 0 {
-				dp.Negative().SetOffset(min(dp.Negative().Offset(), dps.At(i).Negative().Offset()))
-				trimBuckets(negatives)
-			}
-			if posOffsetDiff && dps.At(i).Positive().BucketCounts().Len() != 0 {
-				dp.Positive().SetOffset(min(dp.Positive().Offset(), dps.At(i).Positive().Offset()))
-				trimBuckets(positives)
-			}
+			mergeExponentialHistogramSide(dp.Negative(), dps.At(i).Negative())
+			mergeExponentialHistogramSide(dp.Positive(), dps.At(i).Positive())
 
 			dps.At(i).Exemplars().MoveAndAppendTo(dp.Exemplars())
 			if dps.At(i).StartTimestamp() < dp.StartTimestamp() {
@@ -333,6 +350,104 @@ func mergeExponentialHistogramDataPoints(dpsMap map[string]pmetric.ExponentialHi
 	}
 }
 
+// A dense output may grow to this many buckets per side, or the largest
+// already-allocated input on that side if larger. This bounds newly introduced
+// allocation without rejecting an existing large histogram solely for its size.
+const exponentialHistogramBucketBudget = 16384
+
+type exponentialHistogramRange struct {
+	low, high   int64
+	maxInputLen int64
+	present     bool
+}
+
+func (r *exponentialHistogramRange) add(side pmetric.ExponentialHistogramDataPointBuckets) error {
+	n := int64(side.BucketCounts().Len())
+	if n == 0 {
+		return nil
+	}
+	low := int64(side.Offset())
+	if n-1 > math.MaxInt32-low {
+		return errors.New("exponential histogram bucket index exceeds int32")
+	}
+	high := low + n - 1
+	if !r.present {
+		r.low, r.high, r.present = low, high, true
+	} else {
+		r.low, r.high = min(r.low, low), max(r.high, high)
+	}
+	r.maxInputLen = max(r.maxInputLen, n)
+	return nil
+}
+
+func (r exponentialHistogramRange) check() error {
+	budget := max(int64(exponentialHistogramBucketBudget), r.maxInputLen)
+	if r.present && r.high-r.low+1 > budget {
+		return fmt.Errorf("exponential histogram bucket span %d exceeds budget %d", r.high-r.low+1, budget)
+	}
+	return nil
+}
+
+// Check every group before mutating any group or allocating a dense output.
+// Count and total represented observations are checked independently; the
+// latter also prevents bucket addition overflow on inconsistent inputs.
+func preflightExponentialHistogram(dps pmetric.ExponentialHistogramDataPointSlice) error {
+	var positive, negative exponentialHistogramRange
+	var count, observations uint64
+	for i := 0; i < dps.Len(); i++ {
+		dp := dps.At(i)
+		if i > 0 && dp.Count() == 0 {
+			continue
+		}
+		if dp.Count() > math.MaxUint64-count {
+			return errors.New("exponential histogram count overflow")
+		}
+		count += dp.Count()
+		if dp.ZeroCount() > math.MaxUint64-observations {
+			return errors.New("exponential histogram observation count overflow")
+		}
+		observations += dp.ZeroCount()
+		for _, pair := range []struct {
+			side pmetric.ExponentialHistogramDataPointBuckets
+			span *exponentialHistogramRange
+		}{{dp.Positive(), &positive}, {dp.Negative(), &negative}} {
+			if err := pair.span.add(pair.side); err != nil {
+				return err
+			}
+			buckets := pair.side.BucketCounts()
+			for j := 0; j < buckets.Len(); j++ {
+				n := buckets.At(j)
+				if n > math.MaxUint64-observations {
+					return errors.New("exponential histogram observation count overflow")
+				}
+				observations += n
+			}
+		}
+	}
+	if err := positive.check(); err != nil {
+		return err
+	}
+	return negative.check()
+}
+
+func mergeExponentialHistogramSide(tgt, src pmetric.ExponentialHistogramDataPointBuckets) {
+	if src.BucketCounts().Len() == 0 {
+		return
+	}
+	differentOffsets := tgt.Offset() != src.Offset()
+	if tgt.BucketCounts().Len() == 0 {
+		src.BucketCounts().CopyTo(tgt.BucketCounts())
+		tgt.SetOffset(src.Offset())
+	} else {
+		mergeExponentialHistogramBuckets(tgt.BucketCounts(), src.BucketCounts(), tgt.Offset(), src.Offset())
+		tgt.SetOffset(min(tgt.Offset(), src.Offset()))
+	}
+	if differentOffsets {
+		trimBuckets(tgt)
+	}
+}
+
+// The complete group must pass preflightExponentialHistogram before merging.
 func mergeExponentialHistogramBuckets(tgt, src pcommon.UInt64Slice, tgtOff, srcOff int32) {
 	// Both data points have the same offset - simple element-wise addition
 	if tgtOff == srcOff {
@@ -346,19 +461,16 @@ func mergeExponentialHistogramBuckets(tgt, src pcommon.UInt64Slice, tgtOff, srcO
 		return
 	}
 
-	// Source offset is less than target offset - source data point covers lower values
+	// Start with the lower-offset buckets so the same index calculation works in either order.
 	if srcOff < tgtOff {
-		for b := src.Len() - 1; b >= 0; b-- {
-			count := src.At(b)
-			if count > 0 {
-				tgt.Append(0)
-				for i := tgt.Len() - 1; i > 0; i-- {
-					tgt.SetAt(i, tgt.At(i-1))
-				}
-				tgt.SetAt(0, count)
-			}
+		if src.Len() == 0 {
+			return
 		}
-		return
+		higher := pcommon.NewUInt64Slice()
+		tgt.MoveTo(higher)
+		src.CopyTo(tgt)
+		src = higher
+		tgtOff, srcOff = srcOff, tgtOff
 	}
 
 	// Source offset is greater than target offset - source data point covers higher values
@@ -368,7 +480,7 @@ func mergeExponentialHistogramBuckets(tgt, src pcommon.UInt64Slice, tgtOff, srcO
 			continue
 		}
 
-		idx := b + int(srcOff-tgtOff)
+		idx := int(int64(b) + int64(srcOff) - int64(tgtOff))
 		if idx >= 0 {
 			if idx < tgt.Len() {
 				tgt.SetAt(idx, tgt.At(idx)+count)
@@ -382,7 +494,8 @@ func mergeExponentialHistogramBuckets(tgt, src pcommon.UInt64Slice, tgtOff, srcO
 	}
 }
 
-func trimBuckets(buckets pcommon.UInt64Slice) {
+func trimBuckets(side pmetric.ExponentialHistogramDataPointBuckets) {
+	buckets := side.BucketCounts()
 	zeroCount := 0
 	for i := 0; i < buckets.Len() && buckets.At(i) == 0; i++ {
 		zeroCount++
@@ -391,12 +504,23 @@ func trimBuckets(buckets pcommon.UInt64Slice) {
 	if zeroCount == 0 {
 		return
 	}
+	offset := int64(side.Offset()) + int64(zeroCount)
+	if offset > math.MaxInt32 {
+		if zeroCount != buckets.Len() {
+			// The original encoded range retains the populated index; an
+			// int32 offset cannot represent it after trimming.
+			return
+		}
+		// Empty buckets have no meaningful offset.
+		offset = math.MaxInt32
+	}
 
 	newBuckets := make([]uint64, buckets.Len()-zeroCount)
 	for i := zeroCount; i < buckets.Len(); i++ {
 		newBuckets[i-zeroCount] = buckets.At(i)
 	}
 	buckets.FromRaw(newBuckets)
+	side.SetOffset(int32(offset))
 }
 
 func groupNumberDataPoints(dps pmetric.NumberDataPointSlice, useStartTime bool,
