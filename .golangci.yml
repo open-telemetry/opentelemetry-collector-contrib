@@ -901,9 +901,6 @@ linters:
         path: ^processor/cumulativetodeltaprocessor/
       - linters:
           - forcetypeassert
-        path: ^processor/deltatocumulativeprocessor/
-      - linters:
-          - forcetypeassert
         path: ^processor/genainormalizerprocessor/
       - linters:
           - forcetypeassert
