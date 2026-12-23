@@ -117,7 +117,7 @@ func (jr *jReceiver) Shutdown(ctx context.Context) error {
 	var errs error
 
 	for _, processor := range jr.agentProcessors {
-		processor.Stop()
+		errs = multierr.Append(errs, processor.Stop())
 	}
 
 	if jr.collectorServer != nil {
