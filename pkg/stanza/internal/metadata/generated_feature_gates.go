@@ -61,3 +61,11 @@ var StanzaWindowsEventDrivenScrapingFeatureGate = featuregate.GlobalRegistry().M
 	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47091"),
 	featuregate.WithRegisterFromVersion("v0.148.0"),
 )
+
+var StanzaWindowsUserDataAsMapFeatureGate = featuregate.GlobalRegistry().MustRegister(
+	"stanza.windows.userDataAsMap",
+	featuregate.StageBeta,
+	featuregate.WithRegisterDescription("When enabled, the Stanza windows input stores `user_data.data` as a map instead of a Go-formatted string."),
+	featuregate.WithRegisterReferenceURL("https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52023"),
+	featuregate.WithRegisterFromVersion("v0.168.0"),
+)
