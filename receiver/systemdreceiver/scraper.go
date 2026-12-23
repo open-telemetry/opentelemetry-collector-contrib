@@ -123,13 +123,23 @@ func (s *systemdScraper) scrapeServiceCgroup(now pcommon.Timestamp, unit *unitTu
 		s.mb.RecordSystemdServiceMemoryUsageMaxDataPoint(now, int64(stats.Memory.MaxUsage))
 	}
 
+	if stats.Pids != nil {
+		s.mb.RecordSystemdServiceTasksCurrentDataPoint(now, int64(stats.Pids.Current))
+		if stats.Pids.Limit > 0 {
+			s.mb.RecordSystemdServiceTasksMaxDataPoint(now, int64(stats.Pids.Limit))
+		}
+	}
+
 	return nil
 }
 
 // Are any of our cgroup requiring metrics available
 func (s *systemdScraper) hasCgroupMetrics() bool {
 	return (s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceCPUTime.Enabled ||
-		s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsage.Enabled || s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageMax.Enabled)
+		s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsage.Enabled ||
+		s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageMax.Enabled ||
+		s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksCurrent.Enabled ||
+		s.cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled)
 }
 
 func (s *systemdScraper) scrapeRestartCount(now pcommon.Timestamp, unit *unitTuple) error {

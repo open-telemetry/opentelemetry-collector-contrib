@@ -86,6 +86,22 @@ metrics:
       monotonic: true
     unit: "{restart}"
 
+  systemd.service.tasks.current:
+    enabled: true
+    stability: development
+    description: Current number of tasks (processes and threads) in the systemd unit's cgroup, sourced from pids.current.
+    unit: "{task}"
+    gauge:
+      value_type: int
+
+  systemd.service.tasks.max:
+    enabled: true
+    stability: development
+    description: Maximum number of tasks (processes and threads) allowed in the systemd unit's cgroup, sourced from pids.max.
+    unit: "{task}"
+    gauge:
+      value_type: int
+
   systemd.unit.state:
     description: 1 if the check resulted in active_state matching the current state, otherwise 0.
     enabled: true

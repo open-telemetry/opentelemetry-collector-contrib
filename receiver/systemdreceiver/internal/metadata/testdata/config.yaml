@@ -10,6 +10,10 @@ all_set:
       enabled: true
     systemd.service.restarts:
       enabled: true
+    systemd.service.tasks.current:
+      enabled: true
+    systemd.service.tasks.max:
+      enabled: true
     systemd.unit.state:
       enabled: true
       attributes: ["systemd.unit.active_state"]
@@ -27,6 +31,10 @@ reaggregate_set:
       enabled: true
     systemd.service.restarts:
       enabled: true
+    systemd.service.tasks.current:
+      enabled: true
+    systemd.service.tasks.max:
+      enabled: true
     systemd.unit.state:
       enabled: true
       attributes: []
@@ -43,6 +51,10 @@ none_set:
     systemd.service.memory.usage.max:
       enabled: false
     systemd.service.restarts:
+      enabled: false
+    systemd.service.tasks.current:
+      enabled: false
+    systemd.service.tasks.max:
       enabled: false
     systemd.unit.state:
       enabled: false

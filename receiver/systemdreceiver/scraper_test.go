@@ -180,6 +180,8 @@ func TestScraperScrape(t *testing.T) {
 				cfg.MetricsBuilderConfig.Metrics.SystemdServiceCPUTime.Enabled = true
 				cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsage.Enabled = true
 				cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageMax.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksCurrent.Enabled = true
+				cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled = true
 				return cfg
 			},
 			units: []unitTuple{
@@ -247,5 +249,7 @@ func createDefaultDisabledConfig() *Config {
 	cfg.MetricsBuilderConfig.Metrics.SystemdServiceCPUTime.Enabled = false
 	cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsage.Enabled = false
 	cfg.MetricsBuilderConfig.Metrics.SystemdServiceMemoryUsageMax.Enabled = false
+	cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksCurrent.Enabled = false
+	cfg.MetricsBuilderConfig.Metrics.SystemdServiceTasksMax.Enabled = false
 	return cfg
 }
