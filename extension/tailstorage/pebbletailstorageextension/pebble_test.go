@@ -21,6 +21,7 @@ func TestNewPebbleDBOptions(t *testing.T) {
 	}{
 		{name: "explicit sizes", cfg: &Config{CacheSizeMiB: 2, MemTableSizeMiB: 1}},
 		{name: "default sizes", cfg: &Config{}},
+		{name: "wal disabled", cfg: &Config{DisableWAL: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

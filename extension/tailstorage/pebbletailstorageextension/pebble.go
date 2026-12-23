@@ -16,7 +16,7 @@ import (
 
 const (
 	defaultCacheSizeMiB    = 4
-	defaultMemTableSizeMiB = 8
+	defaultMemTableSizeMiB = 16
 )
 
 func newPebbleDB(storageDir string, cfg *Config, logger *zap.Logger) (db *pebble.DB, created bool, err error) {
@@ -35,12 +35,9 @@ func newPebbleDB(storageDir string, cfg *Config, logger *zap.Logger) (db *pebble
 		FormatMajorVersion: pebble.FormatValueSeparation,
 		Logger:             logger.Sugar(),
 		MemTableSize:       uint64(memTableSizeMiB) << 20,
-		// The extension drops all stored data on startup, so the WAL only
-		// costs write amplification and fsyncs without adding durability
-		// the extension can use.
-		DisableWAL: true,
-		Comparer:   traceKeyComparer(),
-		Cache:      cache,
+		DisableWAL:         cfg.DisableWAL,
+		Comparer:           traceKeyComparer(),
+		Cache:              cache,
 		CompactionConcurrencyRange: func() (lower, upper int) {
 			return 2, 4
 		},

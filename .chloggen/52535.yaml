@@ -5,7 +5,7 @@ change_type: enhancement
 component: extension/pebble_tail_storage
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "Add `cache_size_mib` and `memtable_size_mib` and disable the Pebble write-ahead log to cut memory and disk use."
+note: "Add `cache_size_mib`, `memtable_size_mib` and `disable_wal` options and lower the cache and memtable defaults to cut memory and disk use."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: [52535]
@@ -14,7 +14,8 @@ issues: [52535]
 # These lines will be padded with 2 spaces and then inserted directly into the document.
 # Use pipe (|) for multiline entries.
 subtext: |
-  The defaults are a 4 MiB block cache and 8 MiB memtables, down from 16 MiB and 32 MiB. The extension drops all data on startup, so the write-ahead log added disk writes without durability the extension could use.
+  The defaults are a 4 MiB block cache and 16 MiB memtables, down from 16 MiB and 32 MiB.
+  `disable_wal` is off by default. Set it to `true` to turn off the Pebble write-ahead log.
 
 # Optional: The change log or logs in which this entry should be included.
 # e.g. '[user]' or '[user, api]'

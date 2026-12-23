@@ -33,8 +33,12 @@ type Config struct {
 	// the default of 4 MiB.
 	CacheSizeMiB int `mapstructure:"cache_size_mib"`
 	// MemTableSizeMiB is the size of a Pebble memtable in MiB. Zero uses the
-	// default of 8 MiB.
+	// default of 16 MiB.
 	MemTableSizeMiB int `mapstructure:"memtable_size_mib"`
+	// DisableWAL turns off the Pebble write-ahead log. The extension drops
+	// all stored data on startup, so the WAL adds no durability it uses
+	// today. Turning it off saves disk writes and raises throughput.
+	DisableWAL bool `mapstructure:"disable_wal"`
 	// OnReadError selects what Take does when a stored batch of the trace
 	// cannot be read or decoded. Defaults to drop_trace.
 	OnReadError ReadErrorPolicy `mapstructure:"on_read_error"`
