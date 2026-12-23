@@ -124,10 +124,15 @@ func (cl *clientLogger) LogRoundTrip(requ *http.Request, resp *http.Response, cl
 
 	switch {
 	case clientErr == nil && resp != nil:
+		if requ != nil {
+			fields = append(
+				fields,
+				zap.String("path", sanitize.String(requ.URL.Path)),
+				zap.String("method", requ.Method),
+			)
+		}
 		fields = append(
 			fields,
-			zap.String("path", sanitize.String(requ.URL.Path)),
-			zap.String("method", requ.Method),
 			zap.Duration("duration", dur),
 			zap.String("status", resp.Status),
 		)
@@ -271,7 +276,10 @@ func newElasticsearchClient(
 	}
 
 	if len(urls) == 0 {
-		u, _ := url.Parse(defaultURL)
+		u, parseErr := url.Parse(defaultURL)
+		if parseErr != nil {
+			return nil, fmt.Errorf("cannot parse default URL: %w", parseErr)
+		}
 		urls = append(urls, u)
 	}
 

@@ -6,6 +6,7 @@ package fileexporter // import "github.com/open-telemetry/opentelemetry-collecto
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"time"
@@ -82,7 +83,10 @@ func createTracesExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Traces, error) {
-	fe := getOrCreateFileExporter(cfg, set.Logger)
+	fe, err := getOrCreateFileExporter(cfg, set.Logger)
+	if err != nil {
+		return nil, err
+	}
 	return exporterhelper.NewTraces(
 		ctx,
 		set,
@@ -99,7 +103,10 @@ func createMetricsExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Metrics, error) {
-	fe := getOrCreateFileExporter(cfg, set.Logger)
+	fe, err := getOrCreateFileExporter(cfg, set.Logger)
+	if err != nil {
+		return nil, err
+	}
 	return exporterhelper.NewMetrics(
 		ctx,
 		set,
@@ -116,7 +123,10 @@ func createLogsExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (exporter.Logs, error) {
-	fe := getOrCreateFileExporter(cfg, set.Logger)
+	fe, err := getOrCreateFileExporter(cfg, set.Logger)
+	if err != nil {
+		return nil, err
+	}
 	return exporterhelper.NewLogs(
 		ctx,
 		set,
@@ -133,7 +143,10 @@ func createProfilesExporter(
 	set exporter.Settings,
 	cfg component.Config,
 ) (xexporter.Profiles, error) {
-	fe := getOrCreateFileExporter(cfg, set.Logger)
+	fe, err := getOrCreateFileExporter(cfg, set.Logger)
+	if err != nil {
+		return nil, err
+	}
 	return xexporterhelper.NewProfiles(
 		ctx,
 		set,
@@ -149,14 +162,17 @@ func createProfilesExporter(
 // or returns the already cached one. Caching is required because the factory is asked trace and
 // metric receivers separately when it gets CreateTraces() and CreateMetrics()
 // but they must not create separate objects, they must use one Exporter object per configuration.
-func getOrCreateFileExporter(cfg component.Config, logger *zap.Logger) FileExporter {
+func getOrCreateFileExporter(cfg component.Config, logger *zap.Logger) (FileExporter, error) {
 	conf := cfg.(*Config)
 	fe := exporters.GetOrAdd(cfg, func() component.Component {
 		return newFileExporter(conf, logger)
 	})
 
-	c := fe.Unwrap()
-	return c.(FileExporter)
+	c, ok := fe.Unwrap().(FileExporter)
+	if !ok {
+		return nil, fmt.Errorf("unexpected shared component type %T", fe.Unwrap())
+	}
+	return c, nil
 }
 
 func newFileExporter(conf *Config, logger *zap.Logger) FileExporter {
