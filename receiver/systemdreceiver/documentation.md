@@ -42,6 +42,22 @@ Maximum memory used by this service, in bytes.
 | ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
 | By | Sum | Int | Cumulative | false | Development |
 
+### systemd.service.tasks.current
+
+Current number of tasks (processes and threads) in the systemd unit's cgroup, sourced from pids.current.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {task} | Gauge | Int | Development |
+
+### systemd.service.tasks.max
+
+Maximum number of tasks (processes and threads) allowed in the systemd unit's cgroup, sourced from pids.max.
+
+| Unit | Metric Type | Value Type | Stability |
+| ---- | ----------- | ---------- | --------- |
+| {task} | Gauge | Int | Development |
+
 ### systemd.unit.state
 
 1 if the check resulted in active_state matching the current state, otherwise 0.
