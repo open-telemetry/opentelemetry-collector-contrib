@@ -113,6 +113,8 @@ extensions:
 
 ## SDK Remote Configuration (experimental)
 
+`remote_config` is an experimental bridge. SDK Remote Configuration is expected to move to an OpAMP-based mechanism, so `remote_config` may be replaced or removed in future versions, along with its configuration and the on-disk format of `cache_directory`. The Collector logs a warning at startup when it is enabled.
+
 Enable the published Agent RC engine to serve existing Datadog SDK RC clients on a dedicated SDK listener. SDK instrumentation telemetry is forwarded automatically using the configured Datadog site and credentials. The Collector telemetry pipelines stay unchanged.
 
 ```yaml
@@ -142,6 +144,8 @@ Configure the listener through `sdk_http`; `sdk_endpoint` overrides its address.
 Verified backend TLS is required, so the insecure proxy example above cannot be combined with RC. See the [adapter limitations](../../pkg/datadog/remoteconfig/README.md) for targeting and transport details.
 
 ## SDK product forwarding (experimental)
+
+`products` is experimental and may be replaced or removed in future versions, along with its configuration. The Collector logs a warning at startup when any product is enabled.
 
 Datadog SDKs send some product payloads to the Agent URL rather than through OTLP. `products` forwards them from the same SDK listener to the Datadog intakes for `api.site`, authenticated with the extension's API key. Each enabled product adds its routes to `/info`, so SDKs discover them exactly as they would with an Agent. Instrumentation telemetry is not a product setting: the listener always forwards it.
 

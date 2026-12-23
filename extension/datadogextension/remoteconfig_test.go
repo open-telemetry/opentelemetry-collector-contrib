@@ -77,6 +77,43 @@ func TestRCHTTPClientValidation(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "remote_config requires verified backend TLS")
 }
 
+func TestExperimentalWarnings(t *testing.T) {
+	for name, tc := range map[string]struct {
+		config map[string]any
+		want   []string
+	}{
+		"rc":       {config: map[string]any{"remote_config": map[string]any{"enabled": true}}, want: []string{rcExperimentalWarning}},
+		"products": {config: map[string]any{"products": map[string]any{"live_debugging": map[string]any{"enabled": true}}}, want: []string{productsExperimentalWarning}},
+		"both": {
+			config: map[string]any{"remote_config": map[string]any{"enabled": true}, "products": map[string]any{"live_debugging": map[string]any{"enabled": true}}},
+			want:   []string{rcExperimentalWarning, productsExperimentalWarning},
+		},
+		"neither": {config: map[string]any{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := NewFactory()
+			cfg := f.CreateDefaultConfig().(*Config)
+			cfg.API.Key = "0123456789abcdef0123456789abcdef"
+			cfg.API.FailOnInvalidKey = false
+			cfg.Hostname = "collector-test"
+			cfg.RemoteConfig.CacheDirectory = t.TempDir()
+			require.NoError(t, confmap.NewFromStringMap(tc.config).Unmarshal(cfg))
+			require.NoError(t, cfg.Validate())
+			core, logs := observer.New(zapcore.WarnLevel)
+			set := extensiontest.NewNopSettings(component.MustNewType("datadog"))
+			set.Logger = zap.New(core)
+			ext, err := f.Create(t.Context(), set, cfg)
+			require.NoError(t, err)
+			var got []string
+			for _, entry := range logs.FilterMessageSnippet("experimental").All() {
+				got = append(got, entry.Message)
+			}
+			require.Equal(t, tc.want, got)
+			require.NoError(t, ext.Shutdown(t.Context()))
+		})
+	}
+}
+
 func TestRCWarnsAboutIgnoredClientSettings(t *testing.T) {
 	for name, tc := range map[string]struct {
 		client map[string]any

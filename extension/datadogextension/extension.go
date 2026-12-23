@@ -410,6 +410,11 @@ func buildAgentConfig(cfg *Config, extraOptions ...agentcomponents.ConfigOption)
 	return agentcomponents.NewConfigComponent(append(options, extraOptions...)...)
 }
 
+const (
+	rcExperimentalWarning       = "SDK Remote Configuration is experimental and may be replaced by an OpAMP-based mechanism; configuration and on-disk cache format may change or be removed without notice"
+	productsExperimentalWarning = "SDK product forwarding is experimental and may be replaced or removed; configuration may change or be removed without notice"
+)
+
 func newExtension(
 	ctx context.Context,
 	cfg *Config,
@@ -449,10 +454,14 @@ func newExtension(
 			if err != nil {
 				return nil, err
 			}
+			set.Logger.Warn(rcExperimentalWarning)
 			if ignored := cfg.rcIgnoredClientSettings(); len(ignored) > 0 {
 				set.Logger.Warn("Remote Configuration does not apply these HTTP client settings to its backend connection; it uses only the proxy settings", zap.Strings("settings", ignored))
 			}
 			routes = append(routes, rc.Route())
+		}
+		if cfg.Products.Enabled() {
+			set.Logger.Warn(productsExperimentalWarning)
 		}
 		routes = append(routes, productproxy.Routes(cfg.Products, productproxy.Settings{
 			APIKey: cfg.API.Key, Site: cfg.API.Site, Hostname: host.SourceIdentifier.Primary,
