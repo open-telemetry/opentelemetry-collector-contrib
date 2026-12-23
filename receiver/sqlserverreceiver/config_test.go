@@ -4,6 +4,7 @@
 package sqlserverreceiver
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -142,6 +143,16 @@ func TestValidate(t *testing.T) {
 				ControllerConfig:     scraperhelper.NewDefaultControllerConfig(),
 				Databases:            []string{"sales", "hr"},
 				ExcludeDatabases:     []string{"hr"},
+			},
+			expectedSuccess: true,
+		},
+		{
+			desc: "valid config with database patterns",
+			cfg: &Config{
+				MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+				ControllerConfig:     scraperhelper.NewDefaultControllerConfig(),
+				Databases:            []string{"sales*", "*", "hr_??"},
+				ExcludeDatabases:     []string{"*_test", "[x]%\\"},
 			},
 			expectedSuccess: true,
 		},
@@ -412,4 +423,42 @@ func topProcedureEnabledLogsConfig() metadata.LogsBuilderConfig {
 	cfg := metadata.DefaultLogsBuilderConfig()
 	cfg.Events.DbServerTopProcedure.Enabled = true
 	return cfg
+}
+
+func TestValidateDatabaseFilterNameLimit(t *testing.T) {
+	names := func(prefix string, n int) []string {
+		list := make([]string, n)
+		for i := range list {
+			list[i] = fmt.Sprintf("%s%d", prefix, i)
+		}
+		return list
+	}
+	tests := []struct {
+		desc    string
+		include []string
+		exclude []string
+		wantErr bool
+	}{
+		{desc: "databases at the limit", include: names("db", maxDatabaseFilterNames)},
+		{desc: "exclude_databases at the limit", exclude: names("db", maxDatabaseFilterNames)},
+		{desc: "both lists at the limit together", include: names("in", maxDatabaseFilterNames/2), exclude: names("ex", maxDatabaseFilterNames/2)},
+		{desc: "databases over the limit", include: names("db", maxDatabaseFilterNames+1), wantErr: true},
+		{desc: "both lists over the limit together", include: names("in", maxDatabaseFilterNames/2), exclude: names("ex", maxDatabaseFilterNames/2+1), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.desc, func(t *testing.T) {
+			cfg := &Config{
+				MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+				ControllerConfig:     scraperhelper.NewDefaultControllerConfig(),
+				Databases:            tt.include,
+				ExcludeDatabases:     tt.exclude,
+			}
+			err := cfg.Validate()
+			if tt.wantErr {
+				assert.EqualError(t, err, "`databases` and `exclude_databases` must not list more than 2000 names together")
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
 }

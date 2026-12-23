@@ -419,6 +419,169 @@ func TestSharedConnectionPool(t *testing.T) {
 		"open connections must be bounded by the single shared pool")
 }
 
+// openSession opens a single connection to database as myuser and returns it with its session id.
+func openSession(t *testing.T, port, database string) (*sql.Conn, int64) {
+	connStr := fmt.Sprintf("Server=localhost,%s;Database=%s;User Id=myuser;Password=UserStrongPass1;", port, database)
+	db, err := sql.Open("sqlserver", connStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+
+	conn, err := db.Conn(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	var sessionID int64
+	require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT @@SPID").Scan(&sessionID))
+	return conn, sessionID
+}
+
+// TestQuerySampleBlockingChain checks that query samples report every session of a blocking chain,
+// whatever its database: an idle session in mydb holds a lock, a session running in otherdb waits
+// on it while holding a lock of its own, and a session in mydb waits on that one.
+func TestQuerySampleBlockingChain(t *testing.T) {
+	ci, err := setupContainer()
+	require.NoError(t, err)
+	require.NoError(t, ci.Start(t.Context()))
+	defer testcontainers.CleanupContainer(t, ci)
+
+	p, err := ci.MappedPort(t.Context(), "1433")
+	require.NoError(t, err)
+	portNumber, err := strconv.Atoi(p.Port())
+	require.NoError(t, err)
+
+	// SQL Server lists requests by session id, so opening the waiting session first puts it in the
+	// row limit of the main query.
+	waiting, waitingID := openSession(t, p.Port(), "mydb")
+	running, runningID := openSession(t, p.Port(), "otherdb")
+	root, rootID := openSession(t, p.Port(), "mydb")
+
+	rootTx, err := root.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	_, err = rootTx.ExecContext(t.Context(), "UPDATE mydb.dbo.test_table SET name = N'root' WHERE id = 1")
+	require.NoError(t, err)
+
+	runningTx, err := running.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	_, err = runningTx.ExecContext(t.Context(), "UPDATE otherdb.dbo.test_table SET name = N'running' WHERE id = 1")
+	require.NoError(t, err)
+
+	// Both statements wait until the root transaction ends.
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{}, 2)
+	go func() {
+		_, _ = runningTx.ExecContext(ctx, "UPDATE mydb.dbo.test_table SET name = N'running' WHERE id = 1")
+		done <- struct{}{}
+	}()
+	go func() {
+		_, _ = waiting.ExecContext(ctx, "SELECT name FROM otherdb.dbo.test_table WHERE id = 1")
+		done <- struct{}{}
+	}()
+	defer func() {
+		cancel()
+		assert.NoError(t, rootTx.Rollback())
+		<-done
+		<-done
+		_ = runningTx.Rollback()
+	}()
+
+	type sample struct {
+		database          string
+		command           string
+		requestStatus     string
+		blockingSessionID int64
+	}
+	expected := map[int64]sample{
+		waitingID: {database: "mydb", command: "SELECT", requestStatus: "suspended", blockingSessionID: runningID},
+		runningID: {database: "otherdb", command: "UPDATE", requestStatus: "suspended", blockingSessionID: rootID},
+		rootID:    {database: "mydb", command: "IDLE_BLOCKER", requestStatus: "", blockingSessionID: 0},
+	}
+
+	filters := []struct {
+		name      string
+		configure func(*Config)
+		// always lists the sessions every scrape must report.
+		always []int64
+	}{
+		{
+			name:      "no filter",
+			configure: func(*Config) {},
+			always:    []int64{waitingID, runningID, rootID},
+		},
+		{
+			name:      "databases",
+			configure: func(cfg *Config) { cfg.Databases = []string{"mydb"} },
+			always:    []int64{waitingID, runningID, rootID},
+		},
+		{
+			name:      "exclude_databases",
+			configure: func(cfg *Config) { cfg.ExcludeDatabases = []string{"otherdb"} },
+			always:    []int64{waitingID, runningID, rootID},
+		},
+		{
+			// The main query returns one of the two waiting sessions; the blockers of that one
+			// are fetched whatever the row limit.
+			name:      "max_rows_per_query 1",
+			configure: func(cfg *Config) { cfg.QuerySample.MaxRowsPerQuery = 1 },
+			always:    []int64{runningID, rootID},
+		},
+	}
+
+	settings := receiver.Settings{
+		TelemetrySettings: component.TelemetrySettings{
+			Logger: zap.Must(zap.NewProduction()),
+		},
+	}
+
+	for _, filter := range filters {
+		t.Run(filter.name, func(t *testing.T) {
+			cfg := basicConfig(uint(portNumber))
+			cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled = true
+			filter.configure(cfg)
+
+			scrapers, provider := setupSQLServerLogsScrapers(settings, cfg)
+			require.Len(t, scrapers, 1)
+			scraper := scrapers[0]
+			require.NoError(t, scraper.Start(t.Context(), componenttest.NewNopHost()))
+			defer func() {
+				assert.NoError(t, scraper.Shutdown(t.Context()))
+				assert.NoError(t, provider.close())
+			}()
+
+			assert.EventuallyWithT(t, func(tt *assert.CollectT) {
+				logs, scrapeErr := scraper.ScrapeLogs(t.Context())
+				require.NoError(tt, scrapeErr)
+
+				reported := make(map[int64][]sample)
+				for i := 0; i < logs.ResourceLogs().Len(); i++ {
+					scopeLogs := logs.ResourceLogs().At(i).ScopeLogs()
+					for j := 0; j < scopeLogs.Len(); j++ {
+						records := scopeLogs.At(j).LogRecords()
+						for k := 0; k < records.Len(); k++ {
+							attrs := records.At(k).Attributes().AsRaw()
+							sessionID := attrs["sqlserver.session_id"].(int64)
+							if _, ok := expected[sessionID]; !ok {
+								continue
+							}
+							reported[sessionID] = append(reported[sessionID], sample{
+								database:          attrs["db.namespace"].(string),
+								command:           attrs["sqlserver.command"].(string),
+								requestStatus:     attrs["sqlserver.request_status"].(string),
+								blockingSessionID: attrs["sqlserver.blocking_session_id"].(int64),
+							})
+						}
+					}
+				}
+				for _, sessionID := range filter.always {
+					assert.Contains(tt, reported, sessionID)
+				}
+				for sessionID, samples := range reported {
+					assert.Equal(tt, []sample{expected[sessionID]}, samples, "session %d", sessionID)
+				}
+			}, time.Minute, time.Second)
+		})
+	}
+}
+
 // startWorkload runs query against database in a loop until the test ends,
 // simulating a client of that database.
 func startWorkload(t *testing.T, port, database, query string) {
@@ -495,6 +658,17 @@ func TestDatabaseFilter(t *testing.T) {
 			check: func(tt *assert.CollectT, databases []string) {
 				assert.Contains(tt, databases, "otherdb")
 				assert.NotContains(tt, databases, "mydb")
+			},
+		},
+		{
+			// Both patterns match otherdb, which exclude_databases drops.
+			name: "patterns",
+			configure: func(cfg *Config) {
+				cfg.Databases = []string{"MY*", "o?her*"}
+				cfg.ExcludeDatabases = []string{"*rdb"}
+			},
+			check: func(tt *assert.CollectT, databases []string) {
+				assert.Equal(tt, []string{"mydb"}, databases)
 			},
 		},
 	}
@@ -602,6 +776,80 @@ func TestDatabaseFilter(t *testing.T) {
 				}, time.Minute, time.Second)
 				t.Logf("reported databases: %v", databases)
 			})
+		}
+	}
+}
+
+// TestDatabaseFilterMatchesServer runs the filter conditions the receiver sends
+// against SQL Server for pairs of pattern and name, and for pairs of pattern and
+// database ID, and checks that the server and the metric-row filter agree on each.
+func TestDatabaseFilterMatchesServer(t *testing.T) {
+	ci, err := setupContainer()
+	require.NoError(t, err)
+	require.NoError(t, ci.Start(t.Context()))
+	defer testcontainers.CleanupContainer(t, ci)
+
+	p, err := ci.MappedPort(t.Context(), "1433")
+	require.NoError(t, err)
+	db, err := sql.Open("sqlserver", fmt.Sprintf("Server=localhost,%s;User Id=otelcollectoruser;Password=otel-password123;", p.Port()))
+	require.NoError(t, err)
+	defer db.Close()
+
+	// Entries without wildcards are compared with IN, entries with wildcards with
+	// LIKE. Both forms are checked, including names with LIKE metacharacters and
+	// names that end in a space.
+	patterns := []string{
+		"sales", "Sales*", "*sales", "*sales*", "sales_??", "?", "*",
+		"a_b", "a_*", "100%", "100%*", "[ab]db", "[ab]*", `a\b`, `a\*`, "a]b", "a^b", "a-b", "*_*", "x?y", "café", "café*",
+		"sales ", "sales *", "sales?",
+	}
+	names := []string{
+		"", "sales", "SALES", "presales", "sales_eu", "salesxeu", "s", "sales ", "sales  ", "sales x",
+		"a_b", "axb", "100%", "1000", "100%x", "[ab]db", "adb", "bdb", `a\b`, `a\\b`, "ab", "a]b", "a^b", "a-b",
+		"x_y", "xy", "café", "CAFÉ", "cafe", "café ",
+	}
+	for _, pattern := range patterns {
+		for _, filter := range []databaseFilter{
+			newDatabaseFilter(&Config{Databases: []string{pattern}}),
+			newDatabaseFilter(&Config{ExcludeDatabases: []string{pattern}}),
+			// Exact names and patterns together, to check the combined condition.
+			newDatabaseFilter(&Config{Databases: []string{pattern, "zz-literal", "zz*"}}),
+			newDatabaseFilter(&Config{Databases: []string{"*"}, ExcludeDatabases: []string{pattern, "zz-literal", "zz*"}}),
+		} {
+			query := filter.apply("SELECT CASE WHEN 1 = 1{database_filter AND @name} THEN 1 ELSE 0 END")
+			for _, name := range names {
+				var matched int
+				args := append(filter.args(), sql.Named("name", name))
+				require.NoError(t, db.QueryRowContext(t.Context(), query, args...).Scan(&matched), query)
+				assert.Equal(t, filter.allows(name), matched == 1, "pattern %q, database %q, query %s", pattern, name, query)
+			}
+			// The condition on database IDs, for the databases of the server, a NULL ID and
+			// an ID that names no database.
+			idQuery := filter.apply("SELECT v.id, ISNULL(DB_NAME(v.id), N'') FROM (SELECT database_id FROM sys.databases UNION ALL SELECT NULL UNION ALL SELECT 32000) AS v(id) " +
+				"WHERE 1 = 1{database_id_filter AND v.id}")
+			allIDs, err := db.QueryContext(t.Context(), filter.apply("SELECT v.id, ISNULL(DB_NAME(v.id), N'') FROM (SELECT database_id FROM sys.databases UNION ALL SELECT NULL UNION ALL SELECT 32000) AS v(id)"))
+			require.NoError(t, err)
+			expected := map[string]bool{}
+			for allIDs.Next() {
+				var id sql.NullInt64
+				var name string
+				require.NoError(t, allIDs.Scan(&id, &name))
+				expected[fmt.Sprint(id)] = filter.allows(name)
+			}
+			require.NoError(t, allIDs.Close())
+			matchedIDs, err := db.QueryContext(t.Context(), idQuery, filter.args()...)
+			require.NoError(t, err, idQuery)
+			for matchedIDs.Next() {
+				var id sql.NullInt64
+				var name string
+				require.NoError(t, matchedIDs.Scan(&id, &name))
+				assert.True(t, expected[fmt.Sprint(id)], "pattern %q, database %q kept by %s", pattern, name, idQuery)
+				delete(expected, fmt.Sprint(id))
+			}
+			require.NoError(t, matchedIDs.Close())
+			for id, allowed := range expected {
+				assert.False(t, allowed, "pattern %q, database ID %s dropped by %s", pattern, id, idQuery)
+			}
 		}
 	}
 }

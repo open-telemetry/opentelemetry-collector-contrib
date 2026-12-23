@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -2077,7 +2078,245 @@ func TestRecordDatabaseSampleQueryIdleBlockerQueryFailureDoesNotFailScrape(t *te
 	assert.NoError(t, err)
 	assert.Equal(t, 1, actualLogs.LogRecordCount())
 	assert.Equal(t, 1, idleQueryCalls)
-	assert.Equal(t, 1, observedLogs.FilterMessageSnippet("problems encountered getting idle blocker log rows").Len())
+	assert.Equal(t, 1, observedLogs.FilterMessageSnippet("problems encountered getting blocking session log rows").Len())
+}
+
+func buildRunningBlockerRow(sessionID, blockingSessionID, database string) sqlquery.StringMap {
+	row := buildQuerySampleRow(sessionID, blockingSessionID, "UPDATE", "UPDATE dbo.test_table SET name = name")
+	row["db_name"] = database
+	row["request_status"] = "suspended"
+	row["wait_type"] = "LCK_M_X"
+	row["wait_time"] = "1500"
+	return row
+}
+
+// fakeBlockerSessions answers the blocking session query from sessions, keyed by session id, and
+// records the session ids of each query.
+func fakeBlockerSessions(t *testing.T, scraper *sqlServerScraperHelper, sessions map[string][]sqlquery.StringMap) *[]string {
+	t.Helper()
+	var queries []string
+	prefix, suffix, found := strings.Cut(getSQLServerIdleBlockingSessionsQuery(), "%s")
+	require.True(t, found)
+	scraper.clientProviderFunc = func(_ sqlquery.Db, query string, _ *zap.Logger, _ sqlquery.TelemetryConfig) sqlquery.DbClient {
+		require.True(t, strings.HasPrefix(query, prefix) && strings.HasSuffix(query, suffix), "unexpected query: %s", query)
+		ids := strings.TrimSuffix(strings.TrimPrefix(query, prefix), suffix)
+		queries = append(queries, ids)
+		return queryRowsFuncClient{queryRowsFunc: func(_ context.Context, args ...any) ([]sqlquery.StringMap, error) {
+			assert.Equal(t, []any{sql.Named("top", scraper.config.QuerySample.MaxRowsPerQuery)}, args)
+			var rows []sqlquery.StringMap
+			for id := range strings.SplitSeq(ids, ",") {
+				rows = append(rows, sessions[id]...)
+			}
+			return rows, nil
+		}}
+	}
+	return &queries
+}
+
+type reportedSample struct {
+	command           string
+	requestStatus     string
+	blockingSessionID int64
+}
+
+func reportedSamples(t *testing.T, logs plog.Logs) map[int64][]reportedSample {
+	t.Helper()
+	samples := make(map[int64][]reportedSample)
+	records := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+	for i := 0; i < records.Len(); i++ {
+		attrs := records.At(i).Attributes()
+		sessionID, ok := attrs.Get("sqlserver.session_id")
+		require.True(t, ok)
+		command, _ := attrs.Get("sqlserver.command")
+		requestStatus, _ := attrs.Get("sqlserver.request_status")
+		blockingSessionID, _ := attrs.Get("sqlserver.blocking_session_id")
+		samples[sessionID.Int()] = append(samples[sessionID.Int()], reportedSample{
+			command:           command.Str(),
+			requestStatus:     requestStatus.Str(),
+			blockingSessionID: blockingSessionID.Int(),
+		})
+	}
+	return samples
+}
+
+func TestRecordDatabaseSampleQueryFollowsBlockingChain(t *testing.T) {
+	tests := map[string]struct {
+		mainRows        []sqlquery.StringMap
+		sessions        map[string][]sqlquery.StringMap
+		expectedQueries []string
+		expected        map[int64][]reportedSample
+	}{
+		// 60 (allowed database) waits on 58, which runs in a filtered-out database and waits on the
+		// idle 70.
+		"running blocker in a filtered-out database": {
+			mainRows: []sqlquery.StringMap{buildQuerySampleRow("60", "58", "SELECT", "SELECT 2")},
+			sessions: map[string][]sqlquery.StringMap{
+				"58": {buildRunningBlockerRow("58", "70", "otherdb")},
+				"70": {buildIdleBlockerRow("70")},
+			},
+			expectedQueries: []string{"58", "70"},
+			expected: map[int64][]reportedSample{
+				60: {{command: "SELECT", requestStatus: "running", blockingSessionID: 58}},
+				58: {{command: "UPDATE", requestStatus: "suspended", blockingSessionID: 70}},
+				70: {{command: "IDLE_BLOCKER", requestStatus: "", blockingSessionID: 0}},
+			},
+		},
+		// Without a filter, the running 61 falls outside the row limit of the main query.
+		"running blocker outside the row limit": {
+			mainRows: []sqlquery.StringMap{buildQuerySampleRow("60", "61", "SELECT", "SELECT 2")},
+			sessions: map[string][]sqlquery.StringMap{
+				"61": {buildRunningBlockerRow("61", "62", "mydb")},
+				"62": {buildIdleBlockerRow("62")},
+			},
+			expectedQueries: []string{"61", "62"},
+			expected: map[int64][]reportedSample{
+				60: {{command: "SELECT", requestStatus: "running", blockingSessionID: 61}},
+				61: {{command: "UPDATE", requestStatus: "suspended", blockingSessionID: 62}},
+				62: {{command: "IDLE_BLOCKER", requestStatus: "", blockingSessionID: 0}},
+			},
+		},
+		// 58 and 59 deadlock: each session is fetched once and the chain ends.
+		"cycle": {
+			mainRows: []sqlquery.StringMap{buildQuerySampleRow("60", "58", "SELECT", "SELECT 2")},
+			sessions: map[string][]sqlquery.StringMap{
+				"58": {buildRunningBlockerRow("58", "59", "otherdb")},
+				"59": {buildRunningBlockerRow("59", "58", "otherdb")},
+			},
+			expectedQueries: []string{"58", "59"},
+			expected: map[int64][]reportedSample{
+				60: {{command: "SELECT", requestStatus: "running", blockingSessionID: 58}},
+				58: {{command: "UPDATE", requestStatus: "suspended", blockingSessionID: 59}},
+				59: {{command: "UPDATE", requestStatus: "suspended", blockingSessionID: 58}},
+			},
+		},
+		// 58 is a MARS session with two requests, both waiting on 70: 70 is fetched once and
+		// reported once.
+		"MARS blocker": {
+			mainRows: []sqlquery.StringMap{
+				buildQuerySampleRow("60", "58", "SELECT", "SELECT 2"),
+				buildQuerySampleRow("61", "58", "SELECT", "SELECT 3"),
+			},
+			sessions: map[string][]sqlquery.StringMap{
+				"58": {buildRunningBlockerRow("58", "70", "otherdb"), buildRunningBlockerRow("58", "70", "otherdb")},
+				"70": {buildIdleBlockerRow("70")},
+			},
+			expectedQueries: []string{"58", "70"},
+			expected: map[int64][]reportedSample{
+				60: {{command: "SELECT", requestStatus: "running", blockingSessionID: 58}},
+				61: {{command: "SELECT", requestStatus: "running", blockingSessionID: 58}},
+				58: {
+					{command: "UPDATE", requestStatus: "suspended", blockingSessionID: 70},
+					{command: "UPDATE", requestStatus: "suspended", blockingSessionID: 70},
+				},
+				70: {{command: "IDLE_BLOCKER", requestStatus: "", blockingSessionID: 0}},
+			},
+		},
+		// 58 commits or disconnects before the follow-up query, which returns no row for it.
+		"blocker gone before the follow-up query": {
+			mainRows: []sqlquery.StringMap{buildQuerySampleRow("60", "58", "SELECT", "SELECT 2")},
+			sessions: map[string][]sqlquery.StringMap{
+				"70": {buildIdleBlockerRow("70")},
+			},
+			expectedQueries: []string{"58"},
+			expected: map[int64][]reportedSample{
+				60: {{command: "SELECT", requestStatus: "running", blockingSessionID: 58}},
+			},
+		},
+		// A parallel query waits on its own session, and negative ids (-2 orphaned distributed
+		// transaction, -3 deferred recovery, -4 latch) are not sessions: none is fetched.
+		"self and negative blocking ids": {
+			mainRows: []sqlquery.StringMap{
+				buildQuerySampleRow("60", "60", "SELECT", "SELECT 2"),
+				buildQuerySampleRow("61", "-2", "SELECT", "SELECT 3"),
+				buildQuerySampleRow("62", "-4", "SELECT", "SELECT 4"),
+				buildQuerySampleRow("63", "58", "SELECT", "SELECT 5"),
+			},
+			sessions: map[string][]sqlquery.StringMap{
+				"58": {buildRunningBlockerRow("58", "58", "otherdb"), buildRunningBlockerRow("58", "-3", "otherdb")},
+			},
+			expectedQueries: []string{"58"},
+			expected: map[int64][]reportedSample{
+				60: {{command: "SELECT", requestStatus: "running", blockingSessionID: 60}},
+				61: {{command: "SELECT", requestStatus: "running", blockingSessionID: -2}},
+				62: {{command: "SELECT", requestStatus: "running", blockingSessionID: -4}},
+				63: {{command: "SELECT", requestStatus: "running", blockingSessionID: 58}},
+				58: {
+					{command: "UPDATE", requestStatus: "suspended", blockingSessionID: 58},
+					{command: "UPDATE", requestStatus: "suspended", blockingSessionID: -3},
+				},
+			},
+		},
+		// The blocker of 58 is already reported, so no second query runs.
+		"blocker blocked by a reported session": {
+			mainRows: []sqlquery.StringMap{
+				buildQuerySampleRow("60", "58", "SELECT", "SELECT 2"),
+				buildQuerySampleRow("61", "0", "SELECT", "SELECT 3"),
+			},
+			sessions: map[string][]sqlquery.StringMap{
+				"58": {buildRunningBlockerRow("58", "61", "otherdb")},
+			},
+			expectedQueries: []string{"58"},
+			expected: map[int64][]reportedSample{
+				60: {{command: "SELECT", requestStatus: "running", blockingSessionID: 58}},
+				61: {{command: "SELECT", requestStatus: "running", blockingSessionID: 0}},
+				58: {{command: "UPDATE", requestStatus: "suspended", blockingSessionID: 61}},
+			},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			scraper := setupQuerySampleScraper(t, nil)
+			scraper.db = &sql.DB{}
+			scraper.client = queryRowsFuncClient{queryRowsFunc: func(context.Context, ...any) ([]sqlquery.StringMap, error) {
+				return tc.mainRows, nil
+			}}
+			queries := fakeBlockerSessions(t, scraper, tc.sessions)
+
+			actualLogs, err := scraper.ScrapeLogs(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.expectedQueries, *queries)
+			assert.Equal(t, tc.expected, reportedSamples(t, actualLogs))
+		})
+	}
+}
+
+func TestRecordDatabaseSampleQueryBlockingChainIsBounded(t *testing.T) {
+	scraper := setupQuerySampleScraper(t, nil)
+	scraper.db = &sql.DB{}
+	scraper.client = queryRowsFuncClient{queryRowsFunc: func(context.Context, ...any) ([]sqlquery.StringMap, error) {
+		return []sqlquery.StringMap{buildQuerySampleRow("100", "101", "SELECT", "SELECT 2")}, nil
+	}}
+	// Each session n waits on n+1, past the follow-up limit.
+	sessions := make(map[string][]sqlquery.StringMap)
+	for id := 101; id <= 101+2*maxBlockerChainRounds; id++ {
+		sessions[strconv.Itoa(id)] = []sqlquery.StringMap{buildRunningBlockerRow(strconv.Itoa(id), strconv.Itoa(id+1), "otherdb")}
+	}
+	queries := fakeBlockerSessions(t, scraper, sessions)
+
+	actualLogs, err := scraper.ScrapeLogs(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, *queries, maxBlockerChainRounds)
+	assert.Equal(t, 1+maxBlockerChainRounds, actualLogs.LogRecordCount())
+}
+
+func TestRecordDatabaseSampleQueryReportsBlockerWithoutStatementText(t *testing.T) {
+	scraper := setupQuerySampleScraper(t, nil)
+	scraper.db = &sql.DB{}
+	scraper.client = queryRowsFuncClient{queryRowsFunc: func(context.Context, ...any) ([]sqlquery.StringMap, error) {
+		return []sqlquery.StringMap{buildQuerySampleRow("60", "58", "SELECT", "SELECT 2")}, nil
+	}}
+	blocker := buildRunningBlockerRow("58", "0", "otherdb")
+	blocker["statement_text"] = ""
+	queries := fakeBlockerSessions(t, scraper, map[string][]sqlquery.StringMap{"58": {blocker}})
+
+	actualLogs, err := scraper.ScrapeLogs(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"58"}, *queries)
+	assert.Equal(t, map[int64][]reportedSample{
+		60: {{command: "SELECT", requestStatus: "running", blockingSessionID: 58}},
+		58: {{command: "UPDATE", requestStatus: "suspended", blockingSessionID: 0}},
+	}, reportedSamples(t, actualLogs))
 }
 
 // TestMultiStatementProcNoDuplicateRows validates that a stored procedure
