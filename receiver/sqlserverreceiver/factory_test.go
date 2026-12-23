@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
 	"go.uber.org/zap"
@@ -170,7 +171,7 @@ func TestFactory(t *testing.T) {
 					consumertest.NewNop(),
 				)
 				require.NoError(t, err)
-				scrapers, _ := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg.(*Config))
+				scrapers, _ := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg.(*Config))
 				require.Empty(t, scrapers)
 				require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
 				require.NoError(t, r.Shutdown(t.Context()))
@@ -196,7 +197,7 @@ func TestFactory(t *testing.T) {
 				require.NoError(t, err)
 				require.NotEmpty(t, scrapers)
 
-				sqlScrapers, _ := setupSQLServerScrapers(params, cfg)
+				sqlScrapers, _ := mustSetupSQLServerScrapers(t, params, cfg)
 				require.NotEmpty(t, sqlScrapers)
 
 				databaseIOScraperFound := false
@@ -209,7 +210,7 @@ func TestFactory(t *testing.T) {
 
 				require.True(t, databaseIOScraperFound)
 				cfg.InstanceName = "instanceName"
-				sqlScrapers, _ = setupSQLServerScrapers(params, cfg)
+				sqlScrapers, _ = mustSetupSQLServerScrapers(t, params, cfg)
 				require.NotEmpty(t, sqlScrapers)
 
 				databaseIOScraperFound = false
@@ -259,7 +260,7 @@ func TestFactory(t *testing.T) {
 					consumertest.NewNop(),
 				)
 				require.NoError(t, err)
-				scrapers, _ := setupSQLServerLogsScrapers(receivertest.NewNopSettings(metadata.Type), cfg.(*Config))
+				scrapers, _ := mustSetupSQLServerLogsScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg.(*Config))
 				require.Empty(t, scrapers)
 				require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
 				require.NoError(t, r.Shutdown(t.Context()))
@@ -285,7 +286,7 @@ func TestFactory(t *testing.T) {
 				require.NoError(t, err)
 				require.Empty(t, scrapers)
 
-				sqlScrapers, _ := setupSQLServerLogsScrapers(params, cfg)
+				sqlScrapers, _ := mustSetupSQLServerLogsScrapers(t, params, cfg)
 				require.Empty(t, sqlScrapers)
 
 				cfg.InstanceName = "instanceName"
@@ -294,7 +295,7 @@ func TestFactory(t *testing.T) {
 				require.NoError(t, err)
 				require.NotEmpty(t, scrapers)
 
-				sqlScrapers, _ = setupSQLServerLogsScrapers(params, cfg)
+				sqlScrapers, _ = mustSetupSQLServerLogsScrapers(t, params, cfg)
 				require.NotEmpty(t, sqlScrapers)
 
 				q := getSQLServerQueryTextAndPlanQuery()
@@ -337,12 +338,12 @@ func TestFactory(t *testing.T) {
 				cfg.LogsBuilderConfig.Events.DbServerQueryPlan.Enabled = true
 
 				params := receivertest.NewNopSettings(metadata.Type)
-				sqlScrapers, _ := setupSQLServerLogsScrapers(params, cfg)
+				sqlScrapers, _ := mustSetupSQLServerLogsScrapers(t, params, cfg)
 				require.Empty(t, sqlScrapers)
 
 				// Enabling db.server.top_query as well wires the shared scraper up.
 				cfg.LogsBuilderConfig.Events.DbServerTopQuery.Enabled = true
-				sqlScrapers, _ = setupSQLServerLogsScrapers(params, cfg)
+				sqlScrapers, _ = mustSetupSQLServerLogsScrapers(t, params, cfg)
 
 				q := getSQLServerQueryTextAndPlanQuery()
 
@@ -370,12 +371,33 @@ func TestNewCache(t *testing.T) {
 	// Also noticed that the cache returned would never be nil, only
 	// cache.lru could be nil, which is invisible to us. So we can
 	// test the cache.Values() method to check if the cache is created.
-	cache = newCache(10)
-	require.NotNil(t, cache.Values())
-	cache = newCache(-1)
-	require.NotNil(t, cache.Values())
-	cache = newCache(0)
-	require.NotNil(t, cache.Values())
+	for _, size := range []int{10, -1, 0} {
+		var err error
+		cache, err = newCache(size)
+		require.NoError(t, err)
+		require.NotNil(t, cache.Values())
+	}
+}
+
+func mustNewCache(t *testing.T, size int) *lru.Cache[string, int64] {
+	t.Helper()
+	cache, err := newCache(size)
+	require.NoError(t, err)
+	return cache
+}
+
+func mustSetupSQLServerScrapers(t *testing.T, params receiver.Settings, cfg *Config) ([]*sqlServerScraperHelper, *dbProvider) {
+	t.Helper()
+	scrapers, provider, err := setupSQLServerScrapers(params, cfg)
+	require.NoError(t, err)
+	return scrapers, provider
+}
+
+func mustSetupSQLServerLogsScrapers(t *testing.T, params receiver.Settings, cfg *Config) ([]*sqlServerScraperHelper, *dbProvider) {
+	t.Helper()
+	scrapers, provider, err := setupSQLServerLogsScrapers(params, cfg)
+	require.NoError(t, err)
+	return scrapers, provider
 }
 
 // TestScrapersShareSingleConnectionPool verifies that all scrapers created for
@@ -396,7 +418,7 @@ func TestScrapersShareSingleConnectionPool(t *testing.T) {
 	require.True(t, cfg.isDirectDBConnectionEnabled)
 
 	params := receivertest.NewNopSettings(metadata.Type)
-	scrapers, provider := setupSQLServerScrapers(params, cfg)
+	scrapers, provider := mustSetupSQLServerScrapers(t, params, cfg)
 	require.Greater(t, len(scrapers), 1, "expected more than one scraper to prove pool sharing")
 	require.NotNil(t, provider)
 	// The pool is owned by the receiver; close it once when the test finishes.
@@ -582,7 +604,7 @@ func TestSetupSQLServerScrapersInstanceInfoWiring(t *testing.T) {
 		cfg.MetricsBuilderConfig = metadata.NewDefaultMetricsBuilderConfig()
 		cfg.MetricsBuilderConfig.ResourceAttributes.SqlserverDbEdition.Enabled = false
 		cfg.MetricsBuilderConfig.ResourceAttributes.DbSystemVersion.Enabled = false
-		scrapers, _ := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+		scrapers, _ := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 		for _, s := range scrapers {
 			require.Nil(t, s.instanceInfoFunc)
 		}
@@ -592,7 +614,7 @@ func TestSetupSQLServerScrapersInstanceInfoWiring(t *testing.T) {
 		cfg.MetricsBuilderConfig = metadata.NewDefaultMetricsBuilderConfig()
 		cfg.MetricsBuilderConfig.ResourceAttributes.SqlserverDbEdition.Enabled = true
 		cfg.MetricsBuilderConfig.Metrics.SqlserverDatabaseLatency.Enabled = true
-		scrapers, _ := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+		scrapers, _ := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 		require.NotEmpty(t, scrapers)
 		for _, s := range scrapers {
 			require.NotNil(t, s.instanceInfoFunc)
@@ -603,7 +625,7 @@ func TestSetupSQLServerScrapersInstanceInfoWiring(t *testing.T) {
 		cfg.MetricsBuilderConfig = metadata.NewDefaultMetricsBuilderConfig()
 		cfg.MetricsBuilderConfig.ResourceAttributes.DbSystemVersion.Enabled = true
 		cfg.MetricsBuilderConfig.Metrics.SqlserverDatabaseLatency.Enabled = true
-		scrapers, _ := setupSQLServerScrapers(receivertest.NewNopSettings(metadata.Type), cfg)
+		scrapers, _ := mustSetupSQLServerScrapers(t, receivertest.NewNopSettings(metadata.Type), cfg)
 		require.NotEmpty(t, scrapers)
 		for _, s := range scrapers {
 			require.NotNil(t, s.instanceInfoFunc)
@@ -640,7 +662,7 @@ func TestProcedureDefinitionWithoutTopProcedureLogsWarning(t *testing.T) {
 	cfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled = false
 	require.NoError(t, cfg.Validate())
 
-	setupSQLServerLogsScrapers(params, cfg)
+	mustSetupSQLServerLogsScrapers(t, params, cfg)
 
 	require.Equal(t, 1, observedLogs.Len(), "expected exactly one warning log")
 	assert.Contains(t, observedLogs.All()[0].Message, "db.server.procedure_definition is enabled but db.server.top_procedure is not")
@@ -660,7 +682,7 @@ func TestProcedureDefinitionWithTopProcedureLogsNoWarning(t *testing.T) {
 	cfg.LogsBuilderConfig.Events.DbServerTopProcedure.Enabled = true
 	require.NoError(t, cfg.Validate())
 
-	setupSQLServerLogsScrapers(params, cfg)
+	mustSetupSQLServerLogsScrapers(t, params, cfg)
 
 	assert.Equal(t, 0, observedLogs.Len(), "no warning expected when top_procedure is also enabled")
 }

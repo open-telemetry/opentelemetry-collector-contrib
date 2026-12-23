@@ -33,14 +33,15 @@ var errConfigNotSQLServer = errors.New("config was not a sqlserver receiver conf
 
 // newCache creates a new cache with the given size.
 // If the size is less or equal to 0, it will be set to 1.
-// It will never return an error.
-func newCache(size int) *lru.Cache[string, int64] {
+func newCache(size int) (*lru.Cache[string, int64], error) {
 	if size <= 0 {
 		size = 1
 	}
-	// lru will only returns error when the size is less than 0
-	cache, _ := lru.New[string, int64](size)
-	return cache
+	cache, err := lru.New[string, int64](size)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create cache: %w", err)
+	}
+	return cache, nil
 }
 
 // NewFactory creates a factory for SQL Server receiver.
@@ -437,19 +438,19 @@ func setConnectionPoolSettings(db *sql.DB, pool ConnectionPool, numScrapers int)
 // It returns the scrapers along with the shared connection pool provider, whose
 // lifecycle is owned by the receiver. The provider is nil when no direct
 // connection is made.
-func setupSQLServerScrapers(params receiver.Settings, cfg *Config) ([]*sqlServerScraperHelper, *dbProvider) {
+func setupSQLServerScrapers(params receiver.Settings, cfg *Config) ([]*sqlServerScraperHelper, *dbProvider, error) {
 	if !cfg.isDirectDBConnectionEnabled {
 		params.Logger.Info("No direct connection will be made to the SQL Server: Configuration doesn't include some options.")
 		if isDbEditionEnabled(&cfg.MetricsBuilderConfig.ResourceAttributes) {
 			params.Logger.Warn("sqlserver.db.edition is enabled but requires a direct database connection; it will not be set in Windows Performance Counter mode")
 		}
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	queries := setupQueries(cfg)
 	if len(queries) == 0 {
 		params.Logger.Info("No direct connection will be made to the SQL Server: No metrics are enabled requiring it.")
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// All scrapers of this receiver share a single connection pool so that the
@@ -460,8 +461,10 @@ func setupSQLServerScrapers(params receiver.Settings, cfg *Config) ([]*sqlServer
 	for i, query := range queries {
 		id := component.NewIDWithName(metadata.Type, fmt.Sprintf("query-%d: %s", i, query))
 
-		// lru only returns error when the size is less than 0
-		cache := newCache(1)
+		cache, err := newCache(1)
+		if err != nil {
+			return nil, nil, errors.Join(err, provider.close())
+		}
 
 		sqlServerScraper := newSQLServerScraper(id, query,
 			sqlquery.TelemetryConfig{},
@@ -482,20 +485,20 @@ func setupSQLServerScrapers(params receiver.Settings, cfg *Config) ([]*sqlServer
 		scrapers = append(scrapers, sqlServerScraper)
 	}
 
-	return scrapers, provider
+	return scrapers, provider, nil
 }
 
 // SQL Server scraper creation is split out into a separate method for the sake of testing.
 // It returns the scrapers along with the shared connection pool provider, whose
 // lifecycle is owned by the receiver. The provider is nil when no direct
 // connection is made.
-func setupSQLServerLogsScrapers(params receiver.Settings, cfg *Config) ([]*sqlServerScraperHelper, *dbProvider) {
+func setupSQLServerLogsScrapers(params receiver.Settings, cfg *Config) ([]*sqlServerScraperHelper, *dbProvider, error) {
 	if !cfg.isDirectDBConnectionEnabled {
 		params.Logger.Info("No direct connection will be made to the SQL Server: Configuration doesn't include some options.")
 		if isDbEditionEnabled(&cfg.LogsBuilderConfig.ResourceAttributes) {
 			params.Logger.Warn("sqlserver.db.edition is enabled but requires a direct database connection; it will not be set in Windows Performance Counter mode")
 		}
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	queries := setupLogQueries(cfg)
@@ -507,7 +510,7 @@ func setupSQLServerLogsScrapers(params receiver.Settings, cfg *Config) ([]*sqlSe
 
 	if len(queries) == 0 {
 		params.Logger.Info("No direct connection will be made to the SQL Server: No logs are enabled requiring it.")
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// All scrapers of this receiver share a single connection pool so that the
@@ -518,21 +521,22 @@ func setupSQLServerLogsScrapers(params receiver.Settings, cfg *Config) ([]*sqlSe
 	for i, query := range queries {
 		id := component.NewIDWithName(metadata.Type, fmt.Sprintf("logs-query-%d: %s", i, query))
 
-		cache := newCache(1)
+		cacheSize := 1
 
 		if query == getSQLServerQueryTextAndPlanQuery() {
 			// we have 8 metrics in this query and multiple 2 to allow to cache more queries.
-			cache = newCache(int(cfg.TopQueryCollection.MaxQuerySampleCount * 8 * 2))
-		}
-
-		if query == getSQLServerQuerySamplesQuery() {
-			cache = newCache(1)
+			cacheSize = int(cfg.TopQueryCollection.MaxQuerySampleCount * 8 * 2)
 		}
 
 		if query == getSQLServerTopProcedureQuery() {
 			// every candidate row caches 7 counters, and multiply by 2 so that a procedure
 			// dropping out of one scrape's sample still has its previous values on the next.
-			cache = newCache(int(cfg.TopProcedureCollection.MaxProcedureSampleCount * 7 * 2))
+			cacheSize = int(cfg.TopProcedureCollection.MaxProcedureSampleCount * 7 * 2)
+		}
+
+		cache, err := newCache(cacheSize)
+		if err != nil {
+			return nil, nil, errors.Join(err, provider.close())
 		}
 
 		sqlServerScraper := newSQLServerScraper(id, query,
@@ -554,14 +558,17 @@ func setupSQLServerLogsScrapers(params receiver.Settings, cfg *Config) ([]*sqlSe
 		scrapers = append(scrapers, sqlServerScraper)
 	}
 
-	return scrapers, provider
+	return scrapers, provider, nil
 }
 
 // Note: This method will fail silently if there is no work to do. This is an acceptable use case
 // as this receiver can still get information on Windows from performance counters without a direct
 // connection. Messages will be logged at the INFO level in such cases.
 func setupScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.ControllerOption, *dbProvider, error) {
-	sqlServerScrapers, provider := setupSQLServerScrapers(params, cfg)
+	sqlServerScrapers, provider, err := setupSQLServerScrapers(params, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	var opts []scraperhelper.ControllerOption
 	for _, sqlScraper := range sqlServerScrapers {
@@ -585,7 +592,10 @@ func setupScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.Contr
 // as this receiver can still get information on Windows from performance counters without a direct
 // connection. Messages will be logged at the INFO level in such cases.
 func setupLogsScrapers(params receiver.Settings, cfg *Config) ([]scraperhelper.ControllerOption, *dbProvider, error) {
-	sqlServerScrapers, provider := setupSQLServerLogsScrapers(params, cfg)
+	sqlServerScrapers, provider, err := setupSQLServerLogsScrapers(params, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	var opts []scraperhelper.ControllerOption
 	for _, sqlScraper := range sqlServerScrapers {
