@@ -11,6 +11,14 @@ status:
     active: [atoulme]
     emeritus: [dmitryax]
 
+feature_gates:
+  - id: exporter.splunkhec.useRequestType
+    stage: alpha
+    description: >-
+      When enabled, the Splunk HEC exporter converts telemetry to HEC events at request creation time.
+      Persistent sending queues are not supported.
+    from_version: v0.167.0
+
 telemetry:
   metrics:
     exporter_dropped_unsupported_profile_records:
