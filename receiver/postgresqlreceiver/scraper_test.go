@@ -23,6 +23,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -51,7 +52,7 @@ func TestUnsuccessfulScrape(t *testing.T) {
 	cfg := factory.CreateDefaultConfig().(*Config)
 	cfg.AddrConfig.Endpoint = "fake:11111"
 
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	actualMetrics, err := scraper.scrape(t.Context())
@@ -288,7 +289,7 @@ func TestScraperRequestsBackendGroupingForEnabledAttributes(t *testing.T) {
 				cfg.MetricsBuilderConfig.Metrics.PostgresqlBackends.EnabledAttributes = tc.attributes
 			}
 
-			scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+			scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 			require.NoError(t, err)
 			_, err = scraper.scrape(t.Context())
 			require.NoError(t, err)
@@ -542,7 +543,7 @@ func TestScraper(t *testing.T) {
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlDatabaseLocks.Enabled = true
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlQueryConflicts.Enabled = true
 
-		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 		require.NoError(t, err)
 
 		actualMetrics, err := scraper.scrape(t.Context())
@@ -571,7 +572,7 @@ func TestScraperWithExecutionTime(t *testing.T) {
 		cfg.Databases = []string{"otel"}
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlQueryExecutionTime.Enabled = true
 
-		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 		require.NoError(t, err)
 
 		actualMetrics, err := scraper.scrape(t.Context())
@@ -610,7 +611,7 @@ func TestScraperVectorMetrics(t *testing.T) {
 	require.False(t, cfg.MetricsBuilderConfig.Metrics.PostgresqlVectorInsertDuration.Enabled)
 	cfg.MetricsBuilderConfig.Metrics.PostgresqlVectorInsertDuration.Enabled = true
 
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	actualMetrics, err := scraper.scrape(t.Context())
@@ -717,7 +718,7 @@ func TestScraperNoDatabaseSingle(t *testing.T) {
 		require.False(t, cfg.MetricsBuilderConfig.Metrics.PostgresqlQueryConflicts.Enabled)
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlQueryConflicts.Enabled = true
 
-		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 		require.NoError(t, err)
 		actualMetrics, err := scraper.scrape(t.Context())
 		require.NoError(t, err)
@@ -744,7 +745,7 @@ func TestScraperNoDatabaseSingle(t *testing.T) {
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlDatabaseLocks.Enabled = false
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlQueryConflicts.Enabled = false
 
-		scraper, err = newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+		scraper, err = newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 		require.NoError(t, err)
 		actualMetrics, err = scraper.scrape(t.Context())
 		require.NoError(t, err)
@@ -797,7 +798,7 @@ func TestScraperNoDatabaseMultipleWithoutPreciseLag(t *testing.T) {
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlSequentialScans.Enabled = true
 		require.False(t, cfg.MetricsBuilderConfig.Metrics.PostgresqlDatabaseLocks.Enabled)
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlDatabaseLocks.Enabled = true
-		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, &factory, newCache(1), newTTLCache[string](1, time.Second))
+		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, &factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 		require.NoError(t, err)
 
 		actualMetrics, err := scraper.scrape(t.Context())
@@ -852,7 +853,7 @@ func TestScraperNoDatabaseMultiple(t *testing.T) {
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlSequentialScans.Enabled = true
 		require.False(t, cfg.MetricsBuilderConfig.Metrics.PostgresqlDatabaseLocks.Enabled)
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlDatabaseLocks.Enabled = true
-		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, &factory, newCache(1), newTTLCache[string](1, time.Second))
+		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, &factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 		require.NoError(t, err)
 
 		actualMetrics, err := scraper.scrape(t.Context())
@@ -914,7 +915,7 @@ func TestScraperWithResourceAttributeFeatureGate(t *testing.T) {
 		require.False(t, cfg.MetricsBuilderConfig.Metrics.PostgresqlDatabaseLocks.Enabled)
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlDatabaseLocks.Enabled = true
 
-		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, &factory, newCache(1), newTTLCache[string](1, time.Second))
+		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, &factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 		require.NoError(t, err)
 
 		actualMetrics, err := scraper.scrape(t.Context())
@@ -970,7 +971,7 @@ func TestScraperWithResourceAttributeFeatureGateSingle(t *testing.T) {
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlDatabaseLocks.Enabled = true
 		require.False(t, cfg.MetricsBuilderConfig.Metrics.PostgresqlQueryConflicts.Enabled)
 		cfg.MetricsBuilderConfig.Metrics.PostgresqlQueryConflicts.Enabled = true
-		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, &factory, newCache(1), newTTLCache[string](1, time.Second))
+		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, &factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 		require.NoError(t, err)
 
 		actualMetrics, err := scraper.scrape(t.Context())
@@ -998,7 +999,7 @@ func TestScraperExcludeDatabase(t *testing.T) {
 		cfg := createDefaultConfig().(*Config)
 		cfg.ExcludeDatabases = []string{"open"}
 
-		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, &factory, newCache(1), newTTLCache[string](1, time.Second))
+		scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, &factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 		require.NoError(t, err)
 
 		actualMetrics, err := scraper.scrape(t.Context())
@@ -1025,7 +1026,7 @@ func TestMutualExclusionOfFeatureGates(t *testing.T) {
 	factory := new(mockClientFactory)
 	factory.initMocks([]string{"otel"})
 
-	_, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	_, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "mutually exclusive")
 }
@@ -1112,7 +1113,7 @@ func TestScrapeQuerySample(t *testing.T) {
 	settings.TelemetrySettings = component.TelemetrySettings{
 		Logger: logger,
 	}
-	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, scraperErr)
 	scraper.newestQueryTimestamp = 123440.111
 	mock.ExpectQuery(expectedScrapeSampleQuery).WillReturnRows(newSQLMockRows(querySampleColumns, map[string]any{
@@ -1160,7 +1161,7 @@ func TestScrapeQuerySampleSemconv(t *testing.T) {
 	require.NoError(t, err)
 	settings.TelemetrySettings = component.TelemetrySettings{Logger: logger}
 
-	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, scraperErr)
 	scraper.newestQueryTimestamp = 123440.111
 	mock.ExpectQuery(expectedScrapeSampleQuery).WillReturnRows(newSQLMockRows(querySampleColumns, map[string]any{
@@ -1216,7 +1217,7 @@ func TestScrapeQuerySampleWithTraceparent(t *testing.T) {
 		Logger: logger,
 	}
 
-	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, scraperErr)
 	scraper.newestQueryTimestamp = 123440.111
 
@@ -1400,7 +1401,7 @@ func TestScrapeQuerySampleNoResults(t *testing.T) {
 	require.NoError(t, err)
 	settings.TelemetrySettings = component.TelemetrySettings{Logger: logger}
 
-	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, scraperErr)
 	scraper.newestQueryTimestamp = 123440.111
 
@@ -1435,7 +1436,7 @@ func TestScrapeQuerySampleMultipleRows(t *testing.T) {
 	require.NoError(t, err)
 	settings.TelemetrySettings = component.TelemetrySettings{Logger: logger}
 
-	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, scraperErr)
 	scraper.newestQueryTimestamp = 123440.111
 
@@ -1510,7 +1511,7 @@ func TestScrapeQuerySampleBlockedSession(t *testing.T) {
 	require.NoError(t, err)
 	settings.TelemetrySettings = component.TelemetrySettings{Logger: logger}
 
-	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, scraperErr)
 	scraper.newestQueryTimestamp = 123440.111
 
@@ -1566,7 +1567,7 @@ func TestScrapeQuerySampleMultiBlocker(t *testing.T) {
 	require.NoError(t, err)
 	settings.TelemetrySettings = component.TelemetrySettings{Logger: logger}
 
-	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, scraperErr)
 	scraper.newestQueryTimestamp = 123440.111
 
@@ -1629,7 +1630,7 @@ func TestScrapeTopQueriesHonorsExcludeDatabases(t *testing.T) {
 			settings.TelemetrySettings = component.TelemetrySettings{Logger: logger}
 
 			factory := &recordingClientFactory{mockSimpleClientFactory: mockSimpleClientFactory{db: db}}
-			scraper, err := newPostgreSQLScraper(settings, cfg, factory, newCache(30), newTTLCache[string](1, time.Second))
+			scraper, err := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 30), newTTLCache[string](1, time.Second))
 			require.NoError(t, err)
 
 			// The server filters this row out; return it anyway to exercise the EXPLAIN guard.
@@ -1679,7 +1680,7 @@ func TestScrapeQuerySamplesHonorsConnectDatabase(t *testing.T) {
 	settings.TelemetrySettings = component.TelemetrySettings{Logger: logger}
 
 	factory := &recordingClientFactory{mockSimpleClientFactory: mockSimpleClientFactory{db: db}}
-	scraper, err := newPostgreSQLScraper(settings, cfg, factory, newCache(30), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 30), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows(querySampleColumns))
@@ -1710,7 +1711,7 @@ func TestScrapeTopQueryHonorsConnectDatabase(t *testing.T) {
 	settings.TelemetrySettings = component.TelemetrySettings{Logger: logger}
 
 	factory := &recordingClientFactory{mockSimpleClientFactory: mockSimpleClientFactory{db: db}}
-	scraper, err := newPostgreSQLScraper(settings, cfg, factory, newCache(30), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 30), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	mock.ExpectQuery(regexp.QuoteMeta(statStatementsCapabilitiesQuery)).WillReturnRows(sqlmock.NewRows([]string{"reset", "toplevel"}).AddRow(false, false))
@@ -1732,7 +1733,7 @@ func TestScrapeHonorsConnectDatabase(t *testing.T) {
 	cfg.Databases = []string{"mydb"}
 	cfg.ConnectDatabase = "monitoring"
 
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	_, err = scraper.scrape(t.Context())
@@ -1753,7 +1754,7 @@ func TestScrapeConnectsToConnectDatabaseEvenWhenExcluded(t *testing.T) {
 	cfg.ConnectDatabase = "monitoring"
 	cfg.ExcludeDatabases = []string{"monitoring"}
 
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	_, err = scraper.scrape(t.Context())
@@ -1780,7 +1781,7 @@ func TestScrapeQuerySamplesHonorsExcludeDatabases(t *testing.T) {
 	require.NoError(t, err)
 	settings.TelemetrySettings = component.TelemetrySettings{Logger: logger}
 
-	scraper, err := newPostgreSQLScraper(settings, cfg, mockSimpleClientFactory{db: db}, newCache(30), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(settings, cfg, mockSimpleClientFactory{db: db}, mustNewCache(t, 30), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	// Exclusion happens server side only, so the clause is the assertion.
@@ -1820,7 +1821,7 @@ func TestScrapeTopQueries(t *testing.T) {
 	}
 
 	queryid := "114514"
-	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, newCache(30), newTTLCache[string](1, time.Second))
+	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 30), newTTLCache[string](1, time.Second))
 	require.NoError(t, scraperErr)
 	cacheKey := "postgres\x0016415\x00" + queryid
 	scraper.cache.Add(cacheKey, statementSnapshot{counters: statementCounters{
@@ -1890,7 +1891,7 @@ func TestScrapeTopQueriesDbServerQueryPlanEvent(t *testing.T) {
 		require.NoError(t, err)
 		settings.TelemetrySettings = component.TelemetrySettings{Logger: logger}
 
-		scraper, scraperErr := newPostgreSQLScraper(settings, cfg, mockSimpleClientFactory{db: db}, newCache(30), newTTLCache[string](1, time.Second))
+		scraper, scraperErr := newPostgreSQLScraper(settings, cfg, mockSimpleClientFactory{db: db}, mustNewCache(t, 30), newTTLCache[string](1, time.Second))
 		require.NoError(t, scraperErr)
 		// These tests exercise plan events for statements with an existing baseline.
 		for _, userid := range []string{"16415", "16416"} {
@@ -2184,7 +2185,7 @@ func TestScrapeTopQueriesSkipsNilDatabase(t *testing.T) {
 	require.NoError(t, err)
 	settings.TelemetrySettings = component.TelemetrySettings{Logger: logger}
 
-	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, newCache(30), newTTLCache[string](1, time.Second))
+	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 30), newTTLCache[string](1, time.Second))
 	require.NoError(t, scraperErr)
 
 	cols := []string{
@@ -2295,7 +2296,7 @@ func TestScrapeTopQueriesCollectsOnlyWhenIntervalHasElapsed(t *testing.T) {
 		Logger: logger,
 	}
 
-	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, newCache(30), newTTLCache[string](1, time.Second))
+	scraper, scraperErr := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 30), newTTLCache[string](1, time.Second))
 	require.NoError(t, scraperErr)
 
 	assert.True(t, scraper.lastExecutionTimestamp.IsZero(), "lastExecutionTimestamp should be zero before first collection")
@@ -2627,7 +2628,7 @@ func TestStart_VersionDetectionSuccess(t *testing.T) {
 
 	cfg := createDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.ResourceAttributes.DbSystemVersion.Enabled = true
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
@@ -2646,7 +2647,7 @@ func TestStart_VersionDetectionConnectFailure(t *testing.T) {
 	core, logs := observer.New(zapcore.WarnLevel)
 	settings := receivertest.NewNopSettings(metadata.Type)
 	settings.Logger = zap.New(core)
-	scraper, err := newPostgreSQLScraper(settings, cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
@@ -2666,7 +2667,7 @@ func TestStart_VersionDetectionQueryFailure(t *testing.T) {
 	core, logs := observer.New(zapcore.WarnLevel)
 	settings := receivertest.NewNopSettings(metadata.Type)
 	settings.Logger = zap.New(core)
-	scraper, err := newPostgreSQLScraper(settings, cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(settings, cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	require.NoError(t, scraper.start(t.Context(), componenttest.NewNopHost()))
@@ -3184,7 +3185,7 @@ func TestScraperSkipsQueriesForDisabledMetrics(t *testing.T) {
 	// table.count stays enabled, now satisfied by the cheap getTableCount query.
 	require.True(t, cfg.MetricsBuilderConfig.Metrics.PostgresqlTableCount.Enabled)
 
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	_, err = scraper.scrape(t.Context())
@@ -3218,7 +3219,7 @@ func TestScraperRunsQueriesWhenAnyFedMetricIsEnabled(t *testing.T) {
 	cfg.MetricsBuilderConfig.Metrics.PostgresqlIndexScans.Enabled = false
 	require.True(t, cfg.MetricsBuilderConfig.Metrics.PostgresqlIndexSize.Enabled)
 
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	_, err = scraper.scrape(t.Context())
@@ -3307,7 +3308,7 @@ func TestScraperSkipsServerWideQueriesForDisabledMetrics(t *testing.T) {
 			cfg.Databases = []string{"otel"}
 			tc.disableMetrics(cfg)
 
-			scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, newCache(1), newTTLCache[string](1, time.Second))
+			scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, factory, mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 			require.NoError(t, err)
 
 			_, err = scraper.scrape(t.Context())
@@ -3330,7 +3331,7 @@ func TestCollectDatabaseLocksError(t *testing.T) {
 	cfg := factory.CreateDefaultConfig().(*Config)
 	// Disabled by default; enable it so the query actually runs.
 	cfg.MetricsBuilderConfig.Metrics.PostgresqlDatabaseLocks.Enabled = true
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 	var errs errsMux
 	scraper.collectDatabaseLocks(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, "otel", &errs)
@@ -3347,7 +3348,7 @@ func TestCollectTablesSkipsUnavailableSize(t *testing.T) {
 
 	cfg := NewFactory().CreateDefaultConfig().(*Config)
 	cfg.MetricsBuilderConfig.Metrics.PostgresqlSequentialScans.Enabled = true
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	var errs errsMux
@@ -3371,7 +3372,7 @@ func TestCollectIndexesSkipsUnavailableSize(t *testing.T) {
 	}, nil)
 
 	cfg := NewFactory().CreateDefaultConfig().(*Config)
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	var errs errsMux
@@ -3391,7 +3392,7 @@ func TestCollectIndexesKeepsRowsReadBeforeError(t *testing.T) {
 	}, errors.New("connection reset by peer"))
 
 	cfg := NewFactory().CreateDefaultConfig().(*Config)
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	var errs errsMux
@@ -3430,7 +3431,7 @@ func TestCollectServerScopedLocksError(t *testing.T) {
 	cfg := factory.CreateDefaultConfig().(*Config)
 	// Disabled by default; enable it so the query actually runs.
 	cfg.MetricsBuilderConfig.Metrics.PostgresqlDatabaseLocks.Enabled = true
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 	var errs errsMux
 	scraper.collectServerScopedLocks(t.Context(), pcommon.NewTimestampFromTime(time.Now()), c, &errs)
@@ -3683,7 +3684,7 @@ func TestNewPostgreSQLScraperSemconvServiceInstanceID(t *testing.T) {
 		receivertest.NewNopSettings(metadata.Type),
 		cfg,
 		newDefaultClientFactory(cfg),
-		newCache(1),
+		mustNewCache(t, 1),
 		newTTLCache[string](1, time.Second),
 	)
 	require.NoError(t, err)
@@ -3705,7 +3706,7 @@ func TestNewPostgreSQLScraperSemconvUnixServiceInstanceID(t *testing.T) {
 		receivertest.NewNopSettings(metadata.Type),
 		cfg,
 		newDefaultClientFactory(cfg),
-		newCache(1),
+		mustNewCache(t, 1),
 		newTTLCache[string](1, time.Second),
 	)
 	require.NoError(t, err)
@@ -3933,7 +3934,7 @@ func TestSetupLegacyResourceBuilder(t *testing.T) {
 func TestServerEndpointResolvedAtConstruction(t *testing.T) {
 	cfg := createDefaultConfig().(*Config)
 	cfg.AddrConfig.Endpoint = "db.example.com:5432"
-	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), newCache(1), newTTLCache[string](1, time.Second))
+	scraper, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg, newDefaultClientFactory(cfg), mustNewCache(t, 1), newTTLCache[string](1, time.Second))
 	require.NoError(t, err)
 
 	cfg.AddrConfig.Endpoint = "other.example.com:5433"
@@ -3973,4 +3974,11 @@ func TestServerEndpointUnresolvedOmitsAttributes(t *testing.T) {
 
 	_, ok = res.Attributes().Get("server.port")
 	assert.False(t, ok)
+}
+
+func mustNewCache(t *testing.T, size int) *lru.Cache[string, statementSnapshot] {
+	t.Helper()
+	cache, err := newCache(size)
+	require.NoError(t, err)
+	return cache
 }

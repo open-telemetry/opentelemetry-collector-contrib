@@ -87,7 +87,7 @@ func TestExplainFunctionProbeCache(t *testing.T) {
 		cfg := createDefaultConfig().(*Config)
 		cfg.TopQueryCollection.ExplainFunctionName = "otel.explain_statement"
 		p, err := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), cfg,
-			mockSimpleClientFactory{db: db}, newCache(1), newTTLCache[string](1, 0))
+			mockSimpleClientFactory{db: db}, mustNewCache(t, 1), newTTLCache[string](1, 0))
 		require.NoError(t, err)
 		client := &postgreSQLClient{client: db}
 		quoted := `"otel"."explain_statement"`

@@ -5,6 +5,7 @@ package postgresqlreceiver // import "github.com/open-telemetry/opentelemetry-co
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	lru "github.com/hashicorp/golang-lru/v2"
@@ -23,14 +24,15 @@ import (
 
 // newCache creates a cache with one entry per statement.
 // If the size is less or equal to 0, it will be set to 1.
-// It will never return an error.
-func newCache(size int) *lru.Cache[string, statementSnapshot] {
+func newCache(size int) (*lru.Cache[string, statementSnapshot], error) {
 	if size <= 0 {
 		size = 1
 	}
-	// lru will only return error when the size is less than 0
-	cache, _ := lru.New[string, statementSnapshot](size)
-	return cache
+	cache, err := lru.New[string, statementSnapshot](size)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create cache: %w", err)
+	}
+	return cache, nil
 }
 
 func newTTLCache[v any](size int, ttl time.Duration) *expirable.LRU[string, v] {
@@ -93,7 +95,11 @@ func createMetricsReceiver(
 
 	clientFactory := newClientFactory(cfg)
 
-	ns, err := newPostgreSQLScraper(params, cfg, clientFactory, newCache(1), newTTLCache[string](1, time.Second))
+	cache, err := newCache(1)
+	if err != nil {
+		return nil, err
+	}
+	ns, err := newPostgreSQLScraper(params, cfg, clientFactory, cache, newTTLCache[string](1, time.Second))
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +130,11 @@ func createLogsReceiver(
 	if cfg.LogsBuilderConfig.Events.DbServerQuerySample.Enabled {
 		// query sample collection does not need cache, but we do not want to make it
 		// nil, so create one size 1 cache as a placeholder.
-		ns, err := newPostgreSQLScraper(params, cfg, clientFactory, newCache(1), newTTLCache[string](1, time.Second))
+		cache, err := newCache(1)
+		if err != nil {
+			return nil, err
+		}
+		ns, err := newPostgreSQLScraper(params, cfg, clientFactory, cache, newTTLCache[string](1, time.Second))
 		if err != nil {
 			return nil, err
 		}
@@ -170,7 +180,10 @@ func createLogsReceiver(
 
 func newTopQueryScraper(params receiver.Settings, cfg *Config, clientFactory postgreSQLClientFactory) (*postgreSQLScraper, error) {
 	// Deltas are calculated for every fetched statement before selecting the top queries.
-	return newPostgreSQLScraper(params, cfg, clientFactory,
-		newCache(int(cfg.TopQueryCollection.MaxRowsPerQuery*2)),
+	cache, err := newCache(int(cfg.TopQueryCollection.MaxRowsPerQuery * 2))
+	if err != nil {
+		return nil, err
+	}
+	return newPostgreSQLScraper(params, cfg, clientFactory, cache,
 		newTTLCache[string](cfg.TopQueryCollection.QueryPlanCacheSize, cfg.TopQueryCollection.QueryPlanCacheTTL))
 }

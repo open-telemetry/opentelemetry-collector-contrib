@@ -144,7 +144,10 @@ func newPostgreSQLScraper(
 	}
 	endpoint := newServerEndpoint(config, settings.Logger)
 	mbConfig := metricsBuilderConfigForFeatureGate(config.MetricsBuilderConfig, useOTelSemconv)
-	explainFunctionCache, _ := lru.New[string, explainSetupState](max(1, config.TopQueryCollection.QueryPlanCacheSize))
+	explainFunctionCache, err := lru.New[string, explainSetupState](max(1, config.TopQueryCollection.QueryPlanCacheSize))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create explain function cache: %w", err)
+	}
 	return &postgreSQLScraper{
 		logger:               settings.Logger,
 		config:               config,
