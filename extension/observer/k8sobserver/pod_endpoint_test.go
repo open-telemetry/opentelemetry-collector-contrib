@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	v1 "k8s.io/api/core/v1"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
 )
@@ -30,6 +31,7 @@ func TestPodObjectToPortEndpoint(t *testing.T) {
 				Name:        "container-2",
 				Image:       "container-image-2",
 				ContainerID: "a808232bb4a57d421bb16f20dc9ab2a441343cb0aae8c369dc375838c7a49fd7",
+				Kind:        "app",
 				Pod: observer.Pod{
 					Name:      "pod-2",
 					Namespace: "default",
@@ -57,7 +59,7 @@ func TestPodObjectToPortEndpoint(t *testing.T) {
 		},
 	}
 
-	endpoints := convertPodToEndpoints("namespace", podWithNamedPorts)
+	endpoints := convertPodToEndpoints("namespace", podWithNamedPorts, podEndpointOptions{})
 	require.Equal(t, expectedEndpoints, endpoints)
 }
 
@@ -65,7 +67,7 @@ func TestPodObjectToPortEndpointIPv6(t *testing.T) {
 	pod := podWithNamedPorts.DeepCopy()
 	pod.Status.PodIP = "2001:db8::10"
 
-	endpoints := convertPodToEndpoints("namespace", pod)
+	endpoints := convertPodToEndpoints("namespace", pod, podEndpointOptions{})
 	require.Len(t, endpoints, 3)
 
 	endpoint := endpoints[2]
@@ -77,4 +79,217 @@ func TestPodObjectToPortEndpointIPv6(t *testing.T) {
 	require.Equal(t, "2001:db8::10", env["host"])
 	require.Equal(t, string(observer.PortType), env["type"])
 	require.Equal(t, uint16(443), env["port"])
+}
+
+func TestPodEndpointsEphemeralContainers(t *testing.T) {
+	pod := podWithNamedPorts.DeepCopy()
+	pod.Spec.EphemeralContainers = []v1.EphemeralContainer{
+		{EphemeralContainerCommon: v1.EphemeralContainerCommon{Name: "debugger", Image: "debug-image", Ports: []v1.ContainerPort{{Name: "debug", ContainerPort: 9000}}}},
+		{EphemeralContainerCommon: v1.EphemeralContainerCommon{Name: "old-debugger", Image: "debug-image"}},
+	}
+	pod.Status.EphemeralContainerStatuses = []v1.ContainerStatus{
+		{Name: "debugger", ContainerID: "containerd://debugger-id", State: v1.ContainerState{Running: &v1.ContainerStateRunning{}}},
+		{Name: "old-debugger", ContainerID: "containerd://old-debugger-id", State: v1.ContainerState{Terminated: &v1.ContainerStateTerminated{}}},
+	}
+
+	// Without the option the ephemeral containers get no endpoint.
+	require.Len(t, convertPodToEndpoints("namespace", pod, podEndpointOptions{}), 3)
+
+	// With it the one that runs gets a container endpoint, and no port endpoint as ephemeral
+	// containers cannot have ports.
+	endpoints := convertPodToEndpoints("namespace", pod, podEndpointOptions{ephemeralContainers: true})
+	require.Len(t, endpoints, 4)
+	require.Equal(t, observer.Endpoint{
+		ID:     "namespace/pod-2-UID/debugger",
+		Target: "1.2.3.4",
+		Details: &observer.PodContainer{
+			Name:        "debugger",
+			Image:       "debug-image",
+			ContainerID: "debugger-id",
+			Kind:        "ephemeral",
+			Pod: observer.Pod{
+				Name:      "pod-2",
+				Namespace: "default",
+				UID:       "pod-2-UID",
+				Labels:    map[string]string{"env": "prod"},
+			},
+		},
+	}, endpoints[3])
+	require.Equal(t, "app", endpoints[1].Details.(*observer.PodContainer).Kind)
+
+	env, err := endpoints[3].Env()
+	require.NoError(t, err)
+	require.Equal(t, "ephemeral", env["container_kind"])
+
+	// The spec of the pod is not changed.
+	require.Len(t, pod.Spec.Containers, len(podWithNamedPorts.Spec.Containers))
+}
+
+func endpointIDs(endpoints []observer.Endpoint) []string {
+	ids := make([]string, 0, len(endpoints))
+	for _, e := range endpoints {
+		ids = append(ids, string(e.ID))
+	}
+	return ids
+}
+
+func containerStatus(name, containerID string, state v1.ContainerState) v1.ContainerStatus {
+	return v1.ContainerStatus{Name: name, ContainerID: containerID, State: state}
+}
+
+var (
+	stateRunning    = v1.ContainerState{Running: &v1.ContainerStateRunning{}}
+	stateTerminated = v1.ContainerState{Terminated: &v1.ContainerStateTerminated{ExitCode: 1}}
+	stateWaiting    = v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: "PodInitializing"}}
+)
+
+// podWithInitContainers has an init container that finished, a native sidecar that runs and an
+// app container that runs.
+func podWithInitContainers() *v1.Pod {
+	pod := newPod("pod-3", "localhost")
+	pod.Spec.InitContainers = []v1.Container{
+		{Name: "init", Image: "init-image"},
+		{Name: "sidecar", Image: "sidecar-image", Ports: []v1.ContainerPort{{Name: "metrics", ContainerPort: 9090, Protocol: v1.ProtocolTCP}}},
+	}
+	pod.Spec.Containers = []v1.Container{{Name: "app", Image: "app-image"}}
+	pod.Status.InitContainerStatuses = []v1.ContainerStatus{
+		containerStatus("init", "containerd://init-id", stateTerminated),
+		containerStatus("sidecar", "containerd://sidecar-id", stateRunning),
+	}
+	pod.Status.ContainerStatuses = []v1.ContainerStatus{
+		containerStatus("app", "containerd://app-id", stateRunning),
+	}
+	return pod
+}
+
+func TestPodEndpointsWithoutOptionsSkipInitContainers(t *testing.T) {
+	endpoints := convertPodToEndpoints("namespace", podWithInitContainers(), podEndpointOptions{})
+	require.Equal(t, []string{
+		"namespace/pod-3-UID",
+		"namespace/pod-3-UID/app",
+	}, endpointIDs(endpoints))
+}
+
+func TestPodEndpointsInitContainers(t *testing.T) {
+	opts := podEndpointOptions{initContainers: true}
+
+	// The init container that finished is not reported, as with the other containers.
+	endpoints := convertPodToEndpoints("namespace", podWithInitContainers(), opts)
+	require.Equal(t, []string{
+		"namespace/pod-3-UID",
+		"namespace/pod-3-UID/sidecar",
+		"namespace/pod-3-UID/metrics(9090)",
+		"namespace/pod-3-UID/app",
+	}, endpointIDs(endpoints))
+	require.Equal(t, &observer.PodContainer{
+		Name:        "sidecar",
+		Image:       "sidecar-image",
+		ContainerID: "sidecar-id",
+		Kind:        "init",
+		Pod: observer.Pod{
+			Name:      "pod-3",
+			Namespace: "default",
+			UID:       "pod-3-UID",
+			Labels:    map[string]string{"env": "prod"},
+		},
+	}, endpoints[1].Details)
+	require.Equal(t, "app", endpoints[3].Details.(*observer.PodContainer).Kind)
+
+	env, err := endpoints[1].Env()
+	require.NoError(t, err)
+	require.Equal(t, "init", env["container_kind"])
+}
+
+func TestPodEndpointsInitContainersOfPendingPod(t *testing.T) {
+	// While the init containers run the pod is still pending.
+	pending := podWithInitContainers()
+	pending.Status.Phase = v1.PodPending
+	pending.Status.InitContainerStatuses[0].State = stateRunning
+	pending.Status.InitContainerStatuses[1] = containerStatus("sidecar", "", stateWaiting)
+	pending.Status.ContainerStatuses[0] = containerStatus("app", "", stateWaiting)
+
+	require.Empty(t, convertPodToEndpoints("namespace", pending, podEndpointOptions{}))
+	require.Equal(t, []string{"namespace/pod-3-UID/init"},
+		endpointIDs(convertPodToEndpoints("namespace", pending, podEndpointOptions{initContainers: true})))
+}
+
+func TestPodEndpointsInitContainersOfFinishedPod(t *testing.T) {
+	// The status of a native sidecar can still say running for a moment after the pod finished.
+	for _, phase := range []v1.PodPhase{v1.PodSucceeded, v1.PodFailed} {
+		finished := podWithInitContainers()
+		finished.Status.Phase = phase
+		require.Empty(t, convertPodToEndpoints("namespace", finished, podEndpointOptions{initContainers: true}), phase)
+	}
+}
+
+func TestPodEndpointsPortsNeedPodIP(t *testing.T) {
+	// A native sidecar runs while the pod is pending. Its port gets an endpoint only once the
+	// pod has an address.
+	pod := podWithInitContainers()
+	pod.Status.Phase = v1.PodPending
+	pod.Status.ContainerStatuses[0] = containerStatus("app", "", stateWaiting)
+	opts := podEndpointOptions{initContainers: true}
+
+	require.Equal(t, []string{
+		"namespace/pod-3-UID/sidecar",
+		"namespace/pod-3-UID/metrics(9090)",
+	}, endpointIDs(convertPodToEndpoints("namespace", pod, opts)))
+
+	pod.Status.PodIP = ""
+	endpoints := convertPodToEndpoints("namespace", pod, opts)
+	require.Equal(t, []string{"namespace/pod-3-UID/sidecar"}, endpointIDs(endpoints))
+	require.Empty(t, endpoints[0].Target)
+}
+
+func TestPodEndpointsContainerKind(t *testing.T) {
+	pod := podWithInitContainers()
+	pod.Spec.EphemeralContainers = []v1.EphemeralContainer{
+		{EphemeralContainerCommon: v1.EphemeralContainerCommon{Name: "debugger", Image: "debug-image"}},
+		{EphemeralContainerCommon: v1.EphemeralContainerCommon{Name: "old-debugger", Image: "debug-image"}},
+	}
+	pod.Status.EphemeralContainerStatuses = []v1.ContainerStatus{
+		containerStatus("debugger", "containerd://debugger-id", stateRunning),
+		containerStatus("old-debugger", "containerd://old-debugger-id", stateTerminated),
+	}
+
+	type container struct {
+		name string
+		kind string
+	}
+	containers := func(opts podEndpointOptions) []container {
+		var found []container
+		for _, e := range convertPodToEndpoints("namespace", pod, opts) {
+			if details, ok := e.Details.(*observer.PodContainer); ok {
+				found = append(found, container{details.Name, details.Kind})
+			}
+		}
+		return found
+	}
+
+	require.Equal(t, []container{{"app", "app"}}, containers(podEndpointOptions{}))
+	require.Equal(t, []container{
+		{"app", "app"},
+		{"debugger", "ephemeral"},
+	}, containers(podEndpointOptions{ephemeralContainers: true}))
+	require.Equal(t, []container{
+		{"sidecar", "init"},
+		{"app", "app"},
+		{"debugger", "ephemeral"},
+	}, containers(podEndpointOptions{initContainers: true, ephemeralContainers: true}))
+
+	env, err := convertPodToEndpoints("namespace", pod, podEndpointOptions{initContainers: true})[1].Env()
+	require.NoError(t, err)
+	require.Equal(t, "init", env["container_kind"])
+}
+
+func TestPodEndpointsPortsOfRunningPodWithoutAddress(t *testing.T) {
+	// The port of a container in a running pod is reported whether the pod has an address or not.
+	pod := podWithInitContainers()
+	pod.Spec.Containers[0].Ports = []v1.ContainerPort{{Name: "http", ContainerPort: 80, Protocol: v1.ProtocolTCP}}
+	pod.Status.PodIP = ""
+	require.Equal(t, []string{
+		"namespace/pod-3-UID",
+		"namespace/pod-3-UID/app",
+		"namespace/pod-3-UID/http(80)",
+	}, endpointIDs(convertPodToEndpoints("namespace", pod, podEndpointOptions{})))
 }

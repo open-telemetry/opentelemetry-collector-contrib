@@ -48,6 +48,7 @@ func TestPodEndpointsAdded(t *testing.T) {
 				Name:        "container-2",
 				Image:       "container-image-2",
 				ContainerID: "a808232bb4a57d421bb16f20dc9ab2a441343cb0aae8c369dc375838c7a49fd7",
+				Kind:        "app",
 				Pod: observer.Pod{
 					Name:      "pod-2",
 					Namespace: "default",
@@ -178,6 +179,7 @@ func TestPodEndpointsChanged(t *testing.T) {
 				Name:        "container-2",
 				Image:       "container-image-2",
 				ContainerID: "a808232bb4a57d421bb16f20dc9ab2a441343cb0aae8c369dc375838c7a49fd7",
+				Kind:        "app",
 				Pod: observer.Pod{
 					Name:      "pod-2",
 					Namespace: "default",
@@ -421,4 +423,74 @@ func TestNodeEndpointsChanged(t *testing.T) {
 			},
 		},
 	}, th.ListEndpoints())
+}
+
+func TestPodEndpointsEphemeralContainerAdded(t *testing.T) {
+	th := newTestHandler()
+	th.podOptions = podEndpointOptions{ephemeralContainers: true}
+	th.OnAdd(podWithNamedPorts, true)
+	require.Len(t, th.ListEndpoints(), 3)
+
+	// An ephemeral container is added to the running pod and starts.
+	debugged := podWithNamedPorts.DeepCopy()
+	debugged.Spec.EphemeralContainers = []v1.EphemeralContainer{
+		{EphemeralContainerCommon: v1.EphemeralContainerCommon{Name: "debugger", Image: "debug-image"}},
+	}
+	debugged.Status.EphemeralContainerStatuses = []v1.ContainerStatus{
+		{Name: "debugger", ContainerID: "containerd://debugger-id", State: v1.ContainerState{Running: &v1.ContainerStateRunning{}}},
+	}
+	th.OnUpdate(podWithNamedPorts, debugged)
+	_, ok := th.endpoints.Load(observer.EndpointID("test-1/pod-2-UID/debugger"))
+	require.True(t, ok)
+	require.Len(t, th.ListEndpoints(), 4)
+
+	// It exits: its endpoint goes, the others stay.
+	exited := debugged.DeepCopy()
+	exited.Status.EphemeralContainerStatuses[0].State = v1.ContainerState{Terminated: &v1.ContainerStateTerminated{}}
+	th.OnUpdate(debugged, exited)
+	require.Len(t, th.ListEndpoints(), 3)
+
+	th.OnDelete(exited)
+	require.Empty(t, th.ListEndpoints())
+}
+
+func TestPodEndpointsInitContainerOfStartingPod(t *testing.T) {
+	th := newTestHandler()
+	th.podOptions = podEndpointOptions{initContainers: true}
+
+	// The init container runs while the pod is pending.
+	pending := podWithInitContainers()
+	pending.Status.Phase = v1.PodPending
+	pending.Status.InitContainerStatuses[0].State = stateRunning
+	pending.Status.InitContainerStatuses[1] = containerStatus("sidecar", "", stateWaiting)
+	pending.Status.ContainerStatuses[0] = containerStatus("app", "", stateWaiting)
+	th.OnAdd(pending, true)
+	require.Equal(t, []string{"test-1/pod-3-UID/init"}, endpointIDs(th.ListEndpoints()))
+
+	// It finishes and the pod starts: its endpoint goes, the ones of the pod come.
+	started := podWithInitContainers()
+	th.OnUpdate(pending, started)
+	require.ElementsMatch(t, []string{
+		"test-1/pod-3-UID",
+		"test-1/pod-3-UID/sidecar",
+		"test-1/pod-3-UID/metrics(9090)",
+		"test-1/pod-3-UID/app",
+	}, endpointIDs(th.ListEndpoints()))
+
+	th.OnDelete(started)
+	require.Empty(t, th.ListEndpoints())
+}
+
+func TestPodEndpointsAppPortKeptOverInitContainerPort(t *testing.T) {
+	th := newTestHandler()
+	th.podOptions = podEndpointOptions{initContainers: true}
+
+	// A native sidecar and the app container declare the same port.
+	pod := podWithInitContainers()
+	pod.Spec.Containers[0].Ports = pod.Spec.InitContainers[1].Ports
+	th.OnAdd(pod, true)
+
+	port, ok := th.endpoints.Load(observer.EndpointID("test-1/pod-3-UID/metrics(9090)"))
+	require.True(t, ok)
+	require.Equal(t, "app", port.(observer.Endpoint).Details.(*observer.Port).ContainerName)
 }
