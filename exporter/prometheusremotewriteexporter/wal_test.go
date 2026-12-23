@@ -38,6 +38,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusremotewriteexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusremotewriteexporter/internal/metadatatest"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
 )
 
 func doNothingExportSink(_ context.Context, reqL []*prompb.WriteRequest) error {
@@ -691,26 +692,30 @@ func testWALUnblocksAfterPayloadRejection(t *testing.T, retry configretry.BackOf
 // TestWALRetainsBatchUnlessPayloadRejected covers the other direction end to end: a
 // 5xx outage that outlasts the retry budget must not drop the record. It has to
 // survive in the WAL and be delivered once the endpoint recovers. A 429 must be
-// retained the same way, including with the RetryOn429 feature gate off, and so
+// retained the same way, both with the RetryOn429 feature gate on and off, and so
 // must a 4xx that rejects every request, such as a bad credential or endpoint.
 func TestWALRetainsBatchUnlessPayloadRejected(t *testing.T) {
 	for _, tt := range []struct {
-		name   string
-		status int
+		name              string
+		status            int
+		disableRetryOn429 bool
 	}{
 		{name: "service_unavailable", status: http.StatusServiceUnavailable},
-		{name: "too_many_requests_with_gate_off", status: http.StatusTooManyRequests},
+		{name: "too_many_requests", status: http.StatusTooManyRequests},
+		{name: "too_many_requests_with_gate_off", status: http.StatusTooManyRequests, disableRetryOn429: true},
 		{name: "unauthorized", status: http.StatusUnauthorized},
 		{name: "not_found", status: http.StatusNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.disableRetryOn429 {
+				defer testutil.SetFeatureGateForTest(t, metadata.ExporterPrometheusremotewritexporterRetryOn429FeatureGate, false)()
+			}
 			testWALRetainsBatchOnStatus(t, tt.status)
 		})
 	}
 }
 
 func testWALRetainsBatchOnStatus(t *testing.T, status int) {
-	require.False(t, metadata.ExporterPrometheusremotewritexporterRetryOn429FeatureGate.IsEnabled())
 	const timestamp = int64(100)
 
 	down := &atomic.Bool{}
