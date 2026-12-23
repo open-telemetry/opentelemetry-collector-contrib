@@ -459,11 +459,45 @@ The following metrics change from Gauge to non-monotonic cumulative Sum (UpDownC
 - `k8s.node.filesystem.{available,capacity,usage}`
 - `k8s.pod.filesystem.{available,capacity,usage}`
 
+The following CPU and memory limit and request utilization metrics are migrated to new names:
+
+| Legacy metric | Semantic conventions metric |
+| ------------- | --------------------------- |
+| `k8s.pod.cpu_limit_utilization` | `k8s.pod.cpu.limit.utilization` |
+| `k8s.pod.cpu_request_utilization` | `k8s.pod.cpu.request.utilization` |
+| `k8s.pod.memory_limit_utilization` | `k8s.pod.memory.limit.utilization` |
+| `k8s.pod.memory_request_utilization` | `k8s.pod.memory.request.utilization` |
+| `k8s.container.cpu_limit_utilization` | `k8s.container.cpu.limit.utilization` |
+| `k8s.container.cpu_request_utilization` | `k8s.container.cpu.request.utilization` |
+| `k8s.container.memory_limit_utilization` | `k8s.container.memory.limit.utilization` |
+| `k8s.container.memory_request_utilization` | `k8s.container.memory.request.utilization` |
+
+The memory metrics also change how they are calculated: the legacy metrics
+use the memory usage as the numerator, while the semantic conventions metrics
+use the memory working set, which is what the kubelet uses for eviction
+decisions. The memory usage includes reclaimable page cache, so the legacy
+metrics can report a much higher utilization than the memory pressure the
+workload is actually under. The CPU metrics are only renamed.
+
+The denominators of both the legacy and the semantic conventions metrics are
+still read from `pod.Spec.Containers[].Resources`: pod-level values are the sum
+across containers and are omitted if any container lacks the limit or request.
+They are not yet read from `ContainerStatus.Resources` or `PodStatus.Resources`
+as the semantic conventions define. Switching the denominators is tracked
+separately, starting with #42485.
+
+Unlike the earlier memory and filesystem migrations, these metrics are disabled
+by default, so the feature gates only affect them when the legacy or the
+semantic conventions metric is explicitly enabled in the configuration.
+
+Because these metrics have new names, the legacy and new versions can be emitted side by side
+while dashboards and alerts are migrated, by enabling only `receiver.kubelet_stats.EmitV1K8sConventions`.
+
 The list of migrated metrics will grow as more metrics reach release candidate status in the semantic conventions.
 
 When `receiver.kubelet_stats.EmitV1K8sConventions` is enabled, the new version of each migrated metric is enabled
-whenever its legacy version is enabled. Because the legacy and new versions of the metrics above share the same name
-but have a different type, they cannot be emitted side by side: enabling `receiver.kubelet_stats.EmitV1K8sConventions`
+whenever its legacy version is enabled. The memory and filesystem metrics listed above keep their names
+but change type, so their legacy and new versions cannot be emitted side by side: enabling `receiver.kubelet_stats.EmitV1K8sConventions`
 alone already replaces the legacy version with the new one, and a warning is logged at startup.
 Dashboards and alerts that rely on these metrics being Gauges should be reviewed before enabling the feature gate.
 
