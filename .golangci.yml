@@ -811,9 +811,6 @@ linters:
         path: ^exporter/natsexporter/
       - linters:
           - forcetypeassert
-        path: ^exporter/opensearchexporter/
-      - linters:
-          - forcetypeassert
         path: ^exporter/otelarrowexporter/
       - linters:
           - forcetypeassert
