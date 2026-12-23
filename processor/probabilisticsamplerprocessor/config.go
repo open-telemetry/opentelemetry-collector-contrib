@@ -4,7 +4,6 @@
 package probabilisticsamplerprocessor // import "github.com/open-telemetry/opentelemetry-collector-contrib/processor/probabilisticsamplerprocessor"
 
 import (
-	"errors"
 	"fmt"
 	"math"
 
@@ -122,8 +121,8 @@ func (cfg *Config) Validate() error {
 		return fmt.Errorf("invalid attribute source: %v. Expected: %v or %v", cfg.AttributeSource, traceIDAttributeSource, recordAttributeSource)
 	}
 
-	if cfg.SamplingPrecision == 0 {
-		return errors.New("invalid sampling precision: 0")
+	if cfg.SamplingPrecision <= 0 {
+		return fmt.Errorf("invalid sampling precision: %d", cfg.SamplingPrecision)
 	} else if cfg.SamplingPrecision > sampling.NumHexDigits {
 		return fmt.Errorf("sampling precision is too great, should be <= 14: %d", cfg.SamplingPrecision)
 	}
