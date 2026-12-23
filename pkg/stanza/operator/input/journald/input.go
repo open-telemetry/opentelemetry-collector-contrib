@@ -244,8 +244,8 @@ func (operator *Input) parseJournalEntry(line []byte) (*entry.Entry, string, err
 
 	if operator.convertMessageBytes {
 		// Convert the message bytes to a valid UTF-8 string if given as a byte array
-		if msgArr, ok := body["MESSAGE"].([]any); ok {
-			if decoded, ok := decodeByteArray(msgArr); ok {
+		if msgArr, msgArrOk := body["MESSAGE"].([]any); msgArrOk {
+			if decoded, decodedOk := decodeByteArray(msgArr); decodedOk {
 				body["MESSAGE"] = decoded
 			}
 		}
