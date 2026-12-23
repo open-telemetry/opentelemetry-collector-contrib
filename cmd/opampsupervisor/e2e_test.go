@@ -4963,6 +4963,76 @@ func TestSupervisorMessageAttestationTOFURejectsAnotherRoot(t *testing.T) {
 	}
 }
 
+// TestSupervisorMessageAttestationTOFUDiscardsStateOfReplacedAnchor checks that
+// a Supervisor restarted after its TOFU anchor file was replaced with another
+// root CA neither runs nor reports the remote config verified with the old
+// anchor, archives that state, and applies a config signed under the new one.
+func TestSupervisorMessageAttestationTOFUDiscardsStateOfReplacedAnchor(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			storageDir := t.TempDir()
+			anchorFile := filepath.Join(storageDir, "payload_trust_anchor.pem")
+			configData := map[string]string{"storage_dir": escapePathStringForWin(storageDir), "tofu": "true"}
+
+			// Only the first config has a health check on this port, so the port
+			// answers only while the Collector runs it.
+			firstHealthCheckPort, err := findRandomPort()
+			require.NoError(t, err)
+			firstCfg, firstHash := createHealthCheckCollectorConfWithPort(t, strconv.Itoa(firstHealthCheckPort))
+			firstPKI := newAttestationPKI(t)
+			firstServer := newAttestedServer(t, firstPKI.newSigner(t), true)
+			firstServer.setOffer(firstCfg.Bytes(), firstHash)
+			configData["url"] = firstServer.addr
+			s, _ := startAttestedSupervisor(t, transport.template, configData)
+			shutDownFirstSupervisor := sync.OnceFunc(s.Shutdown)
+			defer shutDownFirstSupervisor()
+			require.Eventually(t, func() bool {
+				return firstServer.appliedHash.Load().(string) == string(firstHash) && healthCheckOK(firstHealthCheckPort)
+			}, 30*time.Second, 250*time.Millisecond, "config was not applied on the first connection")
+			shutDownFirstSupervisor()
+
+			secondPKI := newAttestationPKI(t)
+			secondAnchorPEM, err := os.ReadFile(secondPKI.caFile)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(anchorFile, secondAnchorPEM, 0o600))
+			secondServer := newAttestedServer(t, secondPKI.newSigner(t), true)
+			configData["url"] = secondServer.addr
+			s, logs := startAttestedSupervisor(t, transport.template, configData)
+			defer s.Shutdown()
+			require.Eventually(t, func() bool { return secondServer.messages.Load() >= 3 },
+				30*time.Second, 250*time.Millisecond, "Supervisor did not reach the server signing under the new anchor")
+			require.Never(t, func() bool {
+				return healthCheckOK(firstHealthCheckPort) || secondServer.reportedHash.Load().(string) != ""
+			}, 5*time.Second, 250*time.Millisecond, "the Supervisor used the remote config verified with the replaced anchor")
+			discardLogs := logs.FilterMessageSnippet("Archived and deleted the OpAMP server state").All()
+			require.Len(t, discardLogs, 1)
+			firstAnchorPEM, err := os.ReadFile(firstPKI.caFile)
+			require.NoError(t, err)
+			require.Equal(t,
+				"verified with "+tofuAnchorVerifiedWith(t, firstAnchorPEM)+", not with "+tofuAnchorVerifiedWith(t, secondAnchorPEM),
+				discardLogs[0].ContextMap()["reason"])
+
+			secondHealthCheckPort, err := findRandomPort()
+			require.NoError(t, err)
+			secondCfg, secondHash := createHealthCheckCollectorConfWithPort(t, strconv.Itoa(secondHealthCheckPort))
+			secondServer.setOffer(secondCfg.Bytes(), secondHash)
+			require.Eventually(t, func() bool {
+				return secondServer.appliedHash.Load().(string) == string(secondHash) && healthCheckOK(secondHealthCheckPort)
+			}, 30*time.Second, 250*time.Millisecond, "config signed under the new anchor was not applied")
+			require.Zero(t, verificationFailures(logs))
+		})
+	}
+}
+
+// tofuAnchorVerifiedWith returns how the Supervisor names state verified with
+// the TOFU anchor anchorPEM: "tofu:" and the hex SHA-256 of the certificate.
+func tofuAnchorVerifiedWith(t *testing.T, anchorPEM []byte) string {
+	t.Helper()
+	block, _ := pem.Decode(anchorPEM)
+	require.NotNil(t, block)
+	return fmt.Sprintf("tofu:%x", sha256.Sum256(block.Bytes))
+}
+
 // TestSupervisorMessageAttestationKeepsStartupFallbackForUnsignedHeartbeats
 // checks that a Supervisor started on the startup fallback config keeps it
 // when the server answers only with unsigned heartbeats, which opamp-go passes

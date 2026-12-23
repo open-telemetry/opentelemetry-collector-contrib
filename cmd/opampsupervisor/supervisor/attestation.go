@@ -29,6 +29,15 @@ import (
 // trust anchor when server::message_attestation::tofu::anchor_file is empty.
 const tofuAnchorFileName = "payload_trust_anchor.pem"
 
+const (
+	// tofuVerifiedWithPrefix starts persistentState.ServerStateVerifiedWith of
+	// state verified with a TOFU anchor; the anchor fingerprint follows it.
+	tofuVerifiedWithPrefix = "tofu:"
+	// tofuVerifiedWithoutAnchor is persistentState.ServerStateVerifiedWith
+	// while TOFU has no anchor stored yet.
+	tofuVerifiedWithoutAnchor = "tofu"
+)
+
 // newPayloadTrustProvider builds the verifier for OpAMP server messages from
 // server::message_attestation, or returns nil when attestation is not
 // configured. An unusable anchor file fails here, before the Collector runs.
@@ -115,8 +124,8 @@ func (s *anchorFileStore) Load() ([]byte, error) {
 
 // tofuTrustProvider wraps the opamp-go TOFU provider. Once an anchor is stored
 // it keeps the verifier in memory, so a later OpAMP client start neither
-// re-reads the file nor enrolls again if the file was removed, and it logs the
-// enrollment.
+// re-reads the file nor enrolls again if the file was removed. It logs the
+// enrollment and records which anchor verifies the server state saved after it.
 type tofuTrustProvider struct {
 	anchor     tofuAnchor
 	store      *anchorFileStore
@@ -125,9 +134,15 @@ type tofuTrustProvider struct {
 	logger *zap.Logger
 
 	// mu serializes the calls into anchor, so store.lastLoadedAnchor belongs
-	// to the current call, and guards verifier.
+	// to the current call, and guards the fields below.
 	mu       sync.Mutex
 	verifier signing.Verifier
+	// anchorInUse is the anchor that verifier trusts.
+	anchorInUse []byte
+	// saveVerifiedWith saves the marker of an enrolled anchor as the one that
+	// verifies the server state saved from now on. It is set at Supervisor
+	// start, before any OpAMP client starts.
+	saveVerifiedWith func(verifiedWith string) error
 }
 
 var _ tofuAnchor = (*tofuTrustProvider)(nil)
@@ -142,10 +157,16 @@ func (p *tofuTrustProvider) Verifier() (signing.Verifier, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.verifier = verifier
+	if verifier != nil {
+		p.verifier = verifier
+		p.anchorInUse = p.store.lastLoadedAnchor
+	}
 	return verifier, nil
 }
 
+// Enroll stores the anchor the server offered, unless one is already stored.
+// opamp-go calls it before it passes the message to the Supervisor, so the
+// marker is saved before any server state from that message.
 func (p *tofuTrustProvider) Enroll(anchorPEM []byte) (signing.Verifier, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -154,8 +175,42 @@ func (p *tofuTrustProvider) Enroll(anchorPEM []byte) (signing.Verifier, error) {
 		return nil, err
 	}
 	p.verifier = verifier
-	p.logEnrollment(anchorPEM, p.store.lastLoadedAnchor)
+	p.anchorInUse = p.store.lastLoadedAnchor
+	p.logEnrollment(anchorPEM, p.anchorInUse)
+	if p.saveVerifiedWith == nil {
+		return verifier, nil
+	}
+	// The anchor is already stored, so failing here would not undo it. Unless a
+	// later write of the persistent state saves the marker, the next start
+	// discards the server state saved under the previous one.
+	if err := p.saveVerifiedWith(p.verifiedWithLocked()); err != nil && p.logger != nil {
+		p.logger.Error("Could not save which message attestation verifies the OpAMP server state; unless it is saved later, the next start discards the server state saved until then",
+			zap.String("anchor_file", p.anchorFile), zap.Error(err))
+	}
 	return verifier, nil
+}
+
+// verifiedWith returns the marker of the anchor in use as
+// persistentState.ServerStateVerifiedWith stores it.
+func (p *tofuTrustProvider) verifiedWith() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.verifiedWithLocked()
+}
+
+func (p *tofuTrustProvider) verifiedWithLocked() string {
+	if p.anchorInUse == nil {
+		return tofuVerifiedWithoutAnchor
+	}
+	return tofuVerifiedWithPrefix + anchorFingerprint(p.anchorInUse)
+}
+
+// setSaveVerifiedWith sets the function that saves the marker of an anchor
+// enrolled from now on.
+func (p *tofuTrustProvider) setSaveVerifiedWith(saveVerifiedWith func(verifiedWith string) error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.saveVerifiedWith = saveVerifiedWith
 }
 
 // logEnrollment logs the anchor that the enrolled verifier trusts: the one the
@@ -260,7 +315,7 @@ func (s *Supervisor) configuredVerifiedWith() (string, error) {
 	case nil:
 		return "", nil
 	case *tofuTrustProvider:
-		return "tofu", nil
+		return provider.verifiedWith(), nil
 	case *trustAnchorFileProvider:
 		return "trust_anchor_file:" + provider.fileSHA256, nil
 	default:
@@ -272,7 +327,8 @@ func (s *Supervisor) configuredVerifiedWith() (string, error) {
 // server state that server::message_attestation did not verify, so the
 // Supervisor neither applies nor reports a remote config it cannot trust. It
 // then records the configured attestation as the one that verifies the state
-// saved from now on. It must run before the OpAMP client starts.
+// saved from now on, and with TOFU, has a later enrollment record its anchor.
+// It must run before the OpAMP client starts.
 func (s *Supervisor) discardServerStateNotVerifiedAsConfigured(deletedAt time.Time) error {
 	configuredVerifiedWith, err := s.configuredVerifiedWith()
 	if err != nil {
@@ -280,27 +336,30 @@ func (s *Supervisor) discardServerStateNotVerifiedAsConfigured(deletedAt time.Ti
 	}
 	savedVerifiedWith := s.persistentState.ServerStateVerifiedWith
 	tofuProvider, isTOFU := s.payloadTrustProvider.(*tofuTrustProvider)
+	savedVerifiedWithTOFU := savedVerifiedWith == tofuVerifiedWithoutAnchor || strings.HasPrefix(savedVerifiedWith, tofuVerifiedWithPrefix)
 	var reason string
 	switch {
 	case configuredVerifiedWith == "":
 		// Without message attestation the saved state is used as before.
 	case savedVerifiedWith == "":
 		reason = "saved without message attestation"
+	case isTOFU && !tofuProvider.hasStoredAnchor() && savedVerifiedWithTOFU:
+		reason = "verified with a TOFU trust anchor that is no longer stored"
 	case savedVerifiedWith != configuredVerifiedWith:
 		reason = fmt.Sprintf("verified with %s, not with %s", savedVerifiedWith, configuredVerifiedWith)
-	case isTOFU && !tofuProvider.hasStoredAnchor():
-		reason = "verified with a TOFU trust anchor that is no longer stored"
 	}
 	if reason != "" {
 		if err := s.archiveAndDeleteServerState(reason, deletedAt); err != nil {
 			return err
 		}
 	}
-	if savedVerifiedWith == configuredVerifiedWith {
-		return nil
+	if savedVerifiedWith != configuredVerifiedWith {
+		if err := s.persistentState.SetServerStateVerifiedWith(configuredVerifiedWith); err != nil {
+			return fmt.Errorf("could not save which message attestation verifies the OpAMP server state: %w", err)
+		}
 	}
-	if err := s.persistentState.SetServerStateVerifiedWith(configuredVerifiedWith); err != nil {
-		return fmt.Errorf("could not save which message attestation verifies the OpAMP server state: %w", err)
+	if isTOFU {
+		tofuProvider.setSaveVerifiedWith(s.persistentState.SetServerStateVerifiedWith)
 	}
 	return nil
 }

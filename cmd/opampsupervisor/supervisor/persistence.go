@@ -20,7 +20,8 @@ type persistentState struct {
 	InstanceID             uuid.UUID           `yaml:"instance_id"`
 	LastRemoteConfigStatus *RemoteConfigStatus `yaml:"last_remote_config_status"`
 	// ServerStateVerifiedWith names the message attestation that verified the
-	// OpAMP server state in the storage directory: "tofu", or
+	// OpAMP server state in the storage directory: "tofu:" and the hex SHA-256
+	// of the TOFU anchor certificate, "tofu" while no TOFU anchor is stored, or
 	// "trust_anchor_file:" and the hex SHA-256 of that file. It is empty when
 	// the state was saved without message attestation.
 	ServerStateVerifiedWith string `yaml:"server_state_verified_with,omitempty"`

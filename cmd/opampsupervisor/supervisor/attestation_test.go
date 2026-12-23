@@ -510,6 +510,17 @@ func writeSavedServerState(t *testing.T, storageDir, savedVerifiedWith string) *
 	return state
 }
 
+// tofuVerifiedWith returns the persistentState.ServerStateVerifiedWith of
+// state verified with the TOFU anchor anchorPEM: "tofu:" and the hex SHA-256 of
+// the anchor certificate.
+func tofuVerifiedWith(t *testing.T, anchorPEM []byte) string {
+	t.Helper()
+	block, _ := pem.Decode(anchorPEM)
+	require.NotNil(t, block)
+	sum := sha256.Sum256(block.Bytes)
+	return "tofu:" + hex.EncodeToString(sum[:])
+}
+
 // newServerStateTestSupervisor returns a Supervisor for cfg with state as its
 // persistent state, built without NewSupervisor, and the logs it writes.
 func newServerStateTestSupervisor(t *testing.T, cfg config.Supervisor, state *persistentState) (*Supervisor, *observer.ObservedLogs) {
@@ -545,7 +556,10 @@ func TestDiscardServerStateNotVerifiedAsConfigured(t *testing.T) {
 	caFile := writeTestFile(t, filepath.Join(t.TempDir(), "ca.pem"), caPEM)
 	caFileSHA256 := sha256.Sum256(caPEM)
 	verifiedWithCAFile := "trust_anchor_file:" + hex.EncodeToString(caFileSHA256[:])
-	storedTOFUAnchorFile := writeTestFile(t, filepath.Join(t.TempDir(), "anchor.pem"), newTestCAPEM(t))
+	storedTOFUAnchorPEM := newTestCAPEM(t)
+	storedTOFUAnchorFile := writeTestFile(t, filepath.Join(t.TempDir(), "anchor.pem"), storedTOFUAnchorPEM)
+	verifiedWithStoredTOFUAnchor := tofuVerifiedWith(t, storedTOFUAnchorPEM)
+	verifiedWithAnotherTOFUAnchor := tofuVerifiedWith(t, newTestCAPEM(t))
 	deletedAt := time.Date(2026, time.December, 22, 10, 15, 30, 0, time.UTC)
 
 	cases := []struct {
@@ -578,27 +592,59 @@ func TestDiscardServerStateNotVerifiedAsConfigured(t *testing.T) {
 		{
 			name:                    "trust anchor file over state verified with tofu",
 			cfg:                     trustAnchorFileConfig(t, caFile),
-			savedVerifiedWith:       "tofu",
-			expectedReasonSubstring: "verified with tofu, not with trust_anchor_file:",
+			savedVerifiedWith:       verifiedWithStoredTOFUAnchor,
+			expectedReasonSubstring: "verified with " + verifiedWithStoredTOFUAnchor + ", not with trust_anchor_file:",
 			expectedVerifiedWith:    verifiedWithCAFile,
 		},
 		{
 			name:                    "tofu over state saved without attestation",
 			cfg:                     tofuConfig(t, storedTOFUAnchorFile),
 			expectedReasonSubstring: "saved without message attestation",
-			expectedVerifiedWith:    "tofu",
+			expectedVerifiedWith:    verifiedWithStoredTOFUAnchor,
 		},
 		{
 			name:                 "tofu with the anchor still stored",
 			cfg:                  tofuConfig(t, storedTOFUAnchorFile),
-			savedVerifiedWith:    "tofu",
-			expectedVerifiedWith: "tofu",
+			savedVerifiedWith:    verifiedWithStoredTOFUAnchor,
+			expectedVerifiedWith: verifiedWithStoredTOFUAnchor,
+		},
+		{
+			// The anchor file was replaced, or tofu::anchor_file now names
+			// another one.
+			name:                    "tofu with another anchor stored",
+			cfg:                     tofuConfig(t, storedTOFUAnchorFile),
+			savedVerifiedWith:       verifiedWithAnotherTOFUAnchor,
+			expectedReasonSubstring: "verified with " + verifiedWithAnotherTOFUAnchor + ", not with " + verifiedWithStoredTOFUAnchor,
+			expectedVerifiedWith:    verifiedWithStoredTOFUAnchor,
+		},
+		{
+			// Recording the enrolled anchor failed, so the state was saved
+			// under the marker written before enrollment.
+			name:                    "tofu with an anchor over state saved before it was recorded",
+			cfg:                     tofuConfig(t, storedTOFUAnchorFile),
+			savedVerifiedWith:       "tofu",
+			expectedReasonSubstring: "verified with tofu, not with " + verifiedWithStoredTOFUAnchor,
+			expectedVerifiedWith:    verifiedWithStoredTOFUAnchor,
 		},
 		{
 			name:                    "tofu after the anchor was removed",
 			cfg:                     tofuConfig(t, filepath.Join(t.TempDir(), "anchor.pem")),
+			savedVerifiedWith:       verifiedWithStoredTOFUAnchor,
+			expectedReasonSubstring: "verified with a TOFU trust anchor that is no longer stored",
+			expectedVerifiedWith:    "tofu",
+		},
+		{
+			name:                    "tofu without an anchor over state saved before enrollment was recorded",
+			cfg:                     tofuConfig(t, filepath.Join(t.TempDir(), "anchor.pem")),
 			savedVerifiedWith:       "tofu",
-			expectedReasonSubstring: "no longer stored",
+			expectedReasonSubstring: "verified with a TOFU trust anchor that is no longer stored",
+			expectedVerifiedWith:    "tofu",
+		},
+		{
+			name:                    "tofu without an anchor over state verified with a trust anchor file",
+			cfg:                     tofuConfig(t, filepath.Join(t.TempDir(), "anchor.pem")),
+			savedVerifiedWith:       verifiedWithCAFile,
+			expectedReasonSubstring: "verified with " + verifiedWithCAFile + ", not with tofu",
 			expectedVerifiedWith:    "tofu",
 		},
 		{
@@ -752,4 +798,72 @@ func TestDiscardServerStateNotVerifiedAsConfigured_UnsupportedProvider(t *testin
 	for _, name := range serverStateFileNames {
 		require.FileExists(t, filepath.Join(cfg.Storage.Directory, name))
 	}
+}
+
+// TestTOFUTrustProvider_EnrollRecordsAnchorThatVerifiesServerState checks that
+// after discardServerStateNotVerifiedAsConfigured, enrolling a TOFU anchor
+// saves the marker of the anchor in use, so state saved from then on is kept
+// only while that anchor is stored.
+func TestTOFUTrustProvider_EnrollRecordsAnchorThatVerifiesServerState(t *testing.T) {
+	// startWithoutAnchor returns a Supervisor whose saved state was discarded at
+	// startup with no TOFU anchor stored, and its TOFU provider.
+	startWithoutAnchor := func(t *testing.T) (*Supervisor, *tofuTrustProvider, string) {
+		t.Helper()
+		anchorFile := filepath.Join(t.TempDir(), "anchor.pem")
+		cfg := tofuConfig(t, anchorFile)
+		state, err := loadOrCreatePersistentState(filepath.Join(cfg.Storage.Directory, persistentStateFileName), "", zap.NewNop())
+		require.NoError(t, err)
+		s, _ := newServerStateTestSupervisor(t, cfg, state)
+		require.NoError(t, s.discardServerStateNotVerifiedAsConfigured(time.Now()))
+		require.Equal(t, "tofu", s.persistentState.ServerStateVerifiedWith)
+		return s, s.payloadTrustProvider.(*tofuTrustProvider), anchorFile
+	}
+	savedVerifiedWith := func(t *testing.T, s *Supervisor) string {
+		t.Helper()
+		savedState, err := loadPersistentState(s.persistentStateFilePath(), zap.NewNop())
+		require.NoError(t, err)
+		return savedState.ServerStateVerifiedWith
+	}
+
+	t.Run("offered anchor", func(t *testing.T) {
+		s, tofu, _ := startWithoutAnchor(t)
+		offeredPEM := newTestCAPEM(t)
+
+		_, err := tofu.Enroll(offeredPEM)
+		require.NoError(t, err)
+
+		require.Equal(t, tofuVerifiedWith(t, offeredPEM), savedVerifiedWith(t, s))
+		verifiedWith, err := s.configuredVerifiedWith()
+		require.NoError(t, err)
+		require.Equal(t, tofuVerifiedWith(t, offeredPEM), verifiedWith)
+	})
+
+	t.Run("anchor stored by another writer", func(t *testing.T) {
+		s, tofu, anchorFile := startWithoutAnchor(t)
+		storedPEM := newTestCAPEM(t)
+		writeTestFile(t, anchorFile, storedPEM)
+
+		_, err := tofu.Enroll(newTestCAPEM(t))
+		require.NoError(t, err)
+
+		require.Equal(t, tofuVerifiedWith(t, storedPEM), savedVerifiedWith(t, s))
+	})
+
+	t.Run("saving the marker fails", func(t *testing.T) {
+		s, tofu, _ := startWithoutAnchor(t)
+		core, logs := observer.New(zap.InfoLevel)
+		tofu.logger = zap.New(core)
+		statePath := s.persistentStateFilePath()
+		// A directory in place of the state file makes writing it fail.
+		require.NoError(t, os.Remove(statePath))
+		require.NoError(t, os.Mkdir(statePath, 0o700))
+
+		verifier, err := tofu.Enroll(newTestCAPEM(t))
+
+		require.NoError(t, err, "the enrolled anchor was not used")
+		require.NotNil(t, verifier)
+		entries := logs.FilterMessageSnippet("Could not save which message attestation verifies the OpAMP server state").All()
+		require.Len(t, entries, 1)
+		require.Equal(t, zap.ErrorLevel, entries[0].Level)
+	})
 }
