@@ -781,9 +781,6 @@ linters:
         path: ^cmd/opampsupervisor/
       - linters:
           - forcetypeassert
-        path: ^connector/failoverconnector/
-      - linters:
-          - forcetypeassert
         path: ^connector/roundrobinconnector/
       - linters:
           - forcetypeassert
