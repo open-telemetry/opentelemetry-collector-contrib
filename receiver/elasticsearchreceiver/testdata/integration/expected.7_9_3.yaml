@@ -849,7 +849,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{trip}"
           - description: Number of differences between published cluster states.
             name: elasticsearch.cluster.published_states.differences
             sum:
@@ -869,7 +869,7 @@ resourceMetrics:
                         stringValue: incompatible
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{difference}"
           - description: Number of published cluster states.
             name: elasticsearch.cluster.published_states.full
             sum:
@@ -878,7 +878,7 @@ resourceMetrics:
                 - asInt: "2"
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{state}"
           - description: Number of cluster states in queue.
             name: elasticsearch.cluster.state_queue
             sum:
@@ -898,7 +898,7 @@ resourceMetrics:
                         stringValue: pending
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
-            unit: "1"
+            unit: "{state}"
           - description: Cumulative number of indexing requests rejected in the primary stage.
             name: elasticsearch.indexing_pressure.memory.total.primary_rejections
             sum:
@@ -908,7 +908,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{request}"
           - description: Number of indexing requests rejected in the replica stage.
             name: elasticsearch.indexing_pressure.memory.total.replica_rejections
             sum:
@@ -918,7 +918,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{request}"
           - description: Memory consumed, in bytes, by indexing requests in the specified stage.
             name: elasticsearch.memory.indexing_pressure
             sum:
@@ -1387,7 +1387,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{eviction}"
           - description: Total number of times the script compilation circuit breaker has limited inline script compilations.
             name: elasticsearch.node.script.compilation_limit_triggered
             sum:
@@ -1397,7 +1397,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{event}"
           - description: Total number of inline script compilations performed by the node.
             name: elasticsearch.node.script.compilations
             sum:
@@ -2658,7 +2658,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: jvm.classes.loaded
-            unit: "1"
+            unit: "{class}"
           - description: The total number of garbage collections that have occurred
             name: jvm.gc.collections.count
             sum:
@@ -2679,7 +2679,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
               isMonotonic: true
-            unit: "1"
+            unit: "{collection}"
           - description: The approximate accumulated collection elapsed time
             name: jvm.gc.collections.elapsed
             sum:
@@ -2800,7 +2800,7 @@ resourceMetrics:
                   startTimeUnixNano: "1000000"
                   timeUnixNano: "2000000"
             name: jvm.threads.count
-            unit: "1"
+            unit: "{thread}"
         scope:
           name: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/elasticsearchreceiver
           version: latest
