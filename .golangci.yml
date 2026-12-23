@@ -731,9 +731,6 @@ linters:
         path: ^internal/exp/metrics/
       - linters:
           - exhaustive
-        path: ^pkg/ottl/
-      - linters:
-          - exhaustive
         path: ^pkg/translator/loki/
       - linters:
           - exhaustive

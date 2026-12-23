@@ -31,6 +31,8 @@ func GetSliceOrMapValue[K any](ctx context.Context, tCtx K, getter ottl.Getter[K
 			return typedVal.Map(), nil
 		case pcommon.ValueTypeSlice:
 			return typedVal.Slice(), nil
+		default:
+			// Let the standard getters handle other value types.
 		}
 	}
 

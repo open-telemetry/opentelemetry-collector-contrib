@@ -70,6 +70,8 @@ func containsValue[K any](target ottl.PSliceGetter[K], itemGetter ottl.Getter[K]
 					if v.Double() == float64(typed) {
 						return true, nil
 					}
+				default:
+					// Only numeric values can match this item.
 				}
 			}
 		case float64:
@@ -84,6 +86,8 @@ func containsValue[K any](target ottl.PSliceGetter[K], itemGetter ottl.Getter[K]
 					if float64(v.Int()) == typed {
 						return true, nil
 					}
+				default:
+					// Only numeric values can match this item.
 				}
 			}
 		case bool:

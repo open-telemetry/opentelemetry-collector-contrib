@@ -115,6 +115,8 @@ func accessAggTemporality[K Context]() ottl.StandardGetSetter[K] {
 				return int64(metric.Histogram().AggregationTemporality()), nil
 			case pmetric.MetricTypeExponentialHistogram:
 				return int64(metric.ExponentialHistogram().AggregationTemporality()), nil
+			case pmetric.MetricTypeEmpty, pmetric.MetricTypeGauge, pmetric.MetricTypeSummary:
+				// These metric types have no aggregation temporality.
 			}
 			return nil, nil
 		},
@@ -131,6 +133,8 @@ func accessAggTemporality[K Context]() ottl.StandardGetSetter[K] {
 				metric.Histogram().SetAggregationTemporality(pmetric.AggregationTemporality(newAggTemporality))
 			case pmetric.MetricTypeExponentialHistogram:
 				metric.ExponentialHistogram().SetAggregationTemporality(pmetric.AggregationTemporality(newAggTemporality))
+			case pmetric.MetricTypeEmpty, pmetric.MetricTypeGauge, pmetric.MetricTypeSummary:
+				// These metric types have no aggregation temporality.
 			}
 			return nil
 		},
