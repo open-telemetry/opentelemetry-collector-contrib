@@ -542,7 +542,7 @@ receiver/azuremonitorreceiver/                                       @open-telem
 receiver/azuremonitorreceiver/go.*                                   @open-telemetry/collector-contrib-approvers
 receiver/carbonreceiver/                                             @open-telemetry/collector-contrib-approvers @atoulme
 receiver/carbonreceiver/go.*                                         @open-telemetry/collector-contrib-approvers
-receiver/cassandrareceiver/                                          @open-telemetry/collector-contrib-approvers @Sprakhar97 @ebrdarSplunk
+receiver/cassandrareceiver/                                          @open-telemetry/collector-contrib-approvers @ebrdarSplunk @splunk-shanu @shrenikjain38
 receiver/cassandrareceiver/go.*                                      @open-telemetry/collector-contrib-approvers
 receiver/chronyreceiver/                                             @open-telemetry/collector-contrib-approvers @MovieStoreGuy @jamesmoessis
 receiver/chronyreceiver/go.*                                         @open-telemetry/collector-contrib-approvers

@@ -7,7 +7,7 @@ status:
     development: [metrics]
   distributions: [contrib]
   codeowners:
-    active: [Sprakhar97, ebrdarSplunk]
+    active: [ebrdarSplunk, splunk-shanu, shrenikjain38]
 
 resource_attributes:
   server.address:
