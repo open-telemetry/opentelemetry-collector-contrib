@@ -236,6 +236,9 @@ type mySQLClient struct {
 	dbVersion                      dbVersion
 	// serverBootTime is zero until first resolved; see getServerBootTime.
 	serverBootTime time.Time
+	// databaseFilter limits the statement events, top queries and query samples
+	// to the allowed databases in the query, before it limits the rows.
+	databaseFilter databaseFilter
 }
 
 // serverBootTimeDriftTolerance is how far a new boot time reading may sit from
@@ -482,12 +485,13 @@ type topQuery struct {
 
 var _ client = (*mySQLClient)(nil)
 
-func newMySQLClientFromDB(db *sql.DB, stmtEvents StatementEventsConfig) *mySQLClient {
+func newMySQLClientFromDB(db *sql.DB, stmtEvents StatementEventsConfig, filter databaseFilter) *mySQLClient {
 	return &mySQLClient{
 		client:                         db,
 		statementEventsDigestTextLimit: stmtEvents.DigestTextLimit,
 		statementEventsLimit:           stmtEvents.Limit,
 		statementEventsTimeLimit:       stmtEvents.TimeLimit,
+		databaseFilter:                 filter,
 	}
 }
 
@@ -838,21 +842,7 @@ func (c *mySQLClient) getIndexIoWaitsStats() ([]indexIoWaitsStats, error) {
 }
 
 func (c *mySQLClient) getStatementEventsStats() ([]statementEventStats, error) {
-	query := fmt.Sprintf("SELECT ifnull(SCHEMA_NAME, 'NONE') as SCHEMA_NAME, DIGEST,"+
-		"LEFT(DIGEST_TEXT, %d) as DIGEST_TEXT, FLOOR(SUM_TIMER_WAIT/1000), SUM_ERRORS,"+
-		"SUM_WARNINGS, SUM_ROWS_AFFECTED, SUM_ROWS_SENT, SUM_ROWS_EXAMINED,"+
-		"SUM_CREATED_TMP_DISK_TABLES, SUM_CREATED_TMP_TABLES, SUM_SORT_MERGE_PASSES,"+
-		"SUM_SORT_ROWS, SUM_NO_INDEX_USED "+
-		"FROM performance_schema.events_statements_summary_by_digest "+
-		"WHERE SCHEMA_NAME NOT IN ('mysql', 'performance_schema', 'information_schema') "+
-		"AND last_seen > DATE_SUB(NOW(), INTERVAL %d SECOND) "+
-		"ORDER BY SUM_TIMER_WAIT DESC "+
-		"LIMIT %d",
-		c.statementEventsDigestTextLimit,
-		int64(c.statementEventsTimeLimit.Seconds()),
-		c.statementEventsLimit)
-
-	rows, err := c.client.Query(query)
+	rows, err := c.client.Query(c.statementEventsQuery(), c.databaseFilter.args()...)
 	if err != nil {
 		return nil, err
 	}
@@ -876,6 +866,30 @@ func (c *mySQLClient) getStatementEventsStats() ([]statementEventStats, error) {
 	}
 
 	return stats, nil
+}
+
+// statementEventsQuery filters the databases in the query, so that the LIMIT
+// only counts the digests of allowed databases.
+func (c *mySQLClient) statementEventsQuery() string {
+	databaseFilter := ""
+	if condition := c.databaseFilter.condition("SCHEMA_NAME"); condition != "" {
+		databaseFilter = "AND " + condition + " "
+	}
+	return fmt.Sprintf("SELECT ifnull(SCHEMA_NAME, 'NONE') as SCHEMA_NAME, DIGEST,"+
+		"LEFT(DIGEST_TEXT, %d) as DIGEST_TEXT, FLOOR(SUM_TIMER_WAIT/1000), SUM_ERRORS,"+
+		"SUM_WARNINGS, SUM_ROWS_AFFECTED, SUM_ROWS_SENT, SUM_ROWS_EXAMINED,"+
+		"SUM_CREATED_TMP_DISK_TABLES, SUM_CREATED_TMP_TABLES, SUM_SORT_MERGE_PASSES,"+
+		"SUM_SORT_ROWS, SUM_NO_INDEX_USED "+
+		"FROM performance_schema.events_statements_summary_by_digest "+
+		"WHERE SCHEMA_NAME NOT IN ('mysql', 'performance_schema', 'information_schema') "+
+		"AND last_seen > DATE_SUB(NOW(), INTERVAL %d SECOND) "+
+		"%s"+
+		"ORDER BY SUM_TIMER_WAIT DESC "+
+		"LIMIT %d",
+		c.statementEventsDigestTextLimit,
+		int64(c.statementEventsTimeLimit.Seconds()),
+		databaseFilter,
+		c.statementEventsLimit)
 }
 
 func (c *mySQLClient) getTableLockWaitEventStats() ([]tableLockWaitEventStats, error) {
@@ -1169,6 +1183,32 @@ func (c *mySQLClient) getReplicaStatusStats(supportsReplicaStatus bool) ([]repli
 	return stats, nil
 }
 
+// templateFuncs lets a query template write the database filter condition with
+// {{ databaseFilter "<database expression>" }}, before its LIMIT. Each condition
+// has its own parameters, so the number returned counts the conditions the
+// template wrote and filterArgs binds the parameters of that many.
+func (c *mySQLClient) templateFuncs() (template.FuncMap, *int) {
+	conditions := new(int)
+	return template.FuncMap{"databaseFilter": func(expression string) string {
+		condition := c.databaseFilter.condition(expression)
+		if condition != "" {
+			*conditions++
+		}
+		return condition
+	}}, conditions
+}
+
+// filterArgs binds the database filter parameters of a query whose template
+// wrote conditions database filter conditions, in the order they appear.
+func (c *mySQLClient) filterArgs(conditions int) []any {
+	args := c.databaseFilter.args()
+	var bound []any
+	for range conditions {
+		bound = append(bound, args...)
+	}
+	return bound
+}
+
 //go:embed templates/topQuery.tmpl
 var topQueryTemplate string
 
@@ -1185,7 +1225,8 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 		tmplSrc = topQueryNoSampleTextTemplate
 	}
 
-	tmpl, tmplErr := template.New("topQuery").Option("missingkey=error").Parse(tmplSrc)
+	funcs, conditions := c.templateFuncs()
+	tmpl, tmplErr := template.New("topQuery").Option("missingkey=error").Funcs(funcs).Parse(tmplSrc)
 	if tmplErr != nil {
 		return nil, 0, fmt.Errorf("failed to parse top query template: %w", tmplErr)
 	}
@@ -1198,7 +1239,7 @@ func (c *mySQLClient) getTopQueries(topNValue, lookbackTime uint64, supportsSamp
 		return nil, 0, fmt.Errorf("failed to execute template: %w", tmplErr)
 	}
 
-	rows, err := c.client.Query(buf.String())
+	rows, err := c.client.Query(buf.String(), c.filterArgs(*conditions)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1289,19 +1330,26 @@ func (c *mySQLClient) getServerBootTime() (time.Time, error) {
 //go:embed templates/querySample.tmpl
 var querySampleTemplate string
 
+// maxBlockerChainDepth is how many blockers deep the query samples query
+// follows a chain of lock waits from a waiter of an allowed database, to sample
+// its blockers whatever their database. It bounds the work around a lock cycle.
+const maxBlockerChainDepth = 10
+
 func (c *mySQLClient) getQuerySamples(limit uint64, supportsProcesslist, supportsDataLockWaits bool) ([]querySample, error) {
-	tmpl := template.Must(template.New("querySample").Option("missingkey=error").Parse(querySampleTemplate))
+	funcs, conditions := c.templateFuncs()
+	tmpl := template.Must(template.New("querySample").Option("missingkey=error").Funcs(funcs).Parse(querySampleTemplate))
 	buf := bytes.Buffer{}
 
 	if err := tmpl.Execute(&buf, map[string]any{
 		"limit":                 limit,
 		"supportsProcesslist":   supportsProcesslist,
 		"supportsDataLockWaits": supportsDataLockWaits,
+		"maxBlockerChainDepth":  maxBlockerChainDepth,
 	}); err != nil {
 		return nil, fmt.Errorf("failed to execute template: %w", err)
 	}
 
-	rows, err := c.client.Query(buf.String())
+	rows, err := c.client.Query(buf.String(), c.filterArgs(*conditions)...)
 	if err != nil {
 		return nil, err
 	}
@@ -1410,6 +1458,12 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 	}
 	if !isQueryExplainable(digestText) {
 		logger.Debug("statement is not explainable, skipping explain query", zap.String("digest", digest))
+		return ""
+	}
+	// A statement without a database is explained in the configured database:
+	// the procedure is called there, and it is the connection's default database.
+	if schema == "" && c.database != "" && !c.databaseFilter.allows(c.database) {
+		logger.Debug("statement has no database and the configured database is filtered out, skipping explain", zap.String("digest", digest))
 		return ""
 	}
 
