@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -64,41 +63,47 @@ func checkKnownKeys(raw map[string]yaml.Node, known []string, delegatedPrefixes 
 	return fmt.Errorf("unknown keys %q, want %q", unknown, known)
 }
 
-// attributeKeyForm is one way an attribute key was written, such as foo or foo/regex.
-type attributeKeyForm struct {
-	rawKey  string
-	numeric bool
+// attributeMatcher asserts the value of one attribute key.
+type attributeMatcher struct {
+	key string
+	scalarMatcher
 }
 
-// validateAttributes rejects invalid operator arguments and conflicting forms of one attribute key.
-func validateAttributes(attrs map[string]any) error {
-	seen := make(map[string]attributeKeyForm, len(attrs))
+// parseAttributes builds the matchers of an attribute map, sorted by key, and rejects conflicting forms of one key.
+func parseAttributes(attrs map[string]any) ([]attributeMatcher, error) {
+	var out []attributeMatcher
+	seen := make(map[string]string, len(attrs))
 	for _, rawKey := range slices.Sorted(maps.Keys(attrs)) {
-		value := attrs[rawKey]
-		key, numeric := rawKey, false
-		if k, ok := strings.CutSuffix(rawKey, "/exists"); ok {
-			key = k
-			if value != true {
-				return fmt.Errorf("attribute %q/exists must be true (the only supported value)", key)
-			}
-		} else if k, ok := strings.CutSuffix(rawKey, "/regex"); ok {
-			key = k
-			if _, err := newAttributeRegexMatcher(key, value); err != nil {
-				return err
-			}
-		} else if k, op, ok := cutNumericAttributeKey(rawKey); ok {
-			key, numeric = k, true
-			if _, isNum := toFloat64(value); !isNum {
-				return fmt.Errorf("attribute %q/%s must be a numeric value", key, op)
-			}
+		key, op := cutAttributeOp(rawKey)
+		operand := attrs[rawKey]
+		if op == opExact {
+			operand = canonValue{raw: operand, canon: canonKey(operand)}
+		}
+		m, err := newScalarMatcher(fmt.Sprintf("attribute %q", key), op, operand)
+		if err != nil {
+			return nil, err
 		}
 		// Numeric operators may be combined on one key to assert a range.
-		if other, dup := seen[key]; dup && (!numeric || !other.numeric) {
-			return fmt.Errorf("attribute %q: cannot specify both %q and %q", key, other.rawKey, rawKey)
+		if other, dup := seen[key]; dup {
+			if _, otherOp := cutAttributeOp(other); !op.numeric() || !otherOp.numeric() {
+				return nil, fmt.Errorf("attribute %q: cannot specify both %q and %q", key, other, rawKey)
+			}
 		}
-		seen[key] = attributeKeyForm{rawKey: rawKey, numeric: numeric}
+		seen[key] = rawKey
+		out = append(out, attributeMatcher{key: key, scalarMatcher: m})
 	}
-	return nil
+	slices.SortStableFunc(out, func(a, b attributeMatcher) int { return strings.Compare(a.key, b.key) })
+	return out, nil
+}
+
+// cutAttributeOp splits key/op; a suffix that is not an operator stays part of the key, which may contain '/'.
+func cutAttributeOp(rawKey string) (string, scalarOp) {
+	if i := strings.LastIndexByte(rawKey, '/'); i >= 0 {
+		if op, ok := lookupScalarOp(rawKey[i+1:]); ok {
+			return rawKey[:i], op
+		}
+	}
+	return rawKey, opExact
 }
 
 // attributeMode controls how an attribute map assertion is evaluated.
@@ -329,10 +334,12 @@ type document struct {
 }
 
 type resourceAssertion struct {
-	Attributes    map[string]any   `yaml:"attributes,omitempty"`
-	AttributeMode attributeMode    `yaml:"-"`
-	Scopes        []scopeAssertion `yaml:"scopes"`
-	ScopesMatch   collectionMatch  `yaml:"-"`
+	// Attributes is the map as written, shown in messages; AttributeMatchers is what gets compared.
+	Attributes        map[string]any     `yaml:"attributes,omitempty"`
+	AttributeMode     attributeMode      `yaml:"-"`
+	AttributeMatchers []attributeMatcher `yaml:"-"`
+	Scopes            []scopeAssertion   `yaml:"scopes"`
+	ScopesMatch       collectionMatch    `yaml:"-"`
 }
 
 // UnmarshalYAML implements custom unmarshaling to support `attributes/include`
@@ -365,9 +372,11 @@ func (r *resourceAssertion) UnmarshalYAML(node *yaml.Node) error {
 		r.Attributes = attrs
 		r.AttributeMode = attributeModeExact
 	}
-	if err := validateAttributes(r.Attributes); err != nil {
+	matchers, err := parseAttributes(r.Attributes)
+	if err != nil {
 		return fmt.Errorf("resource assertion: %w", err)
 	}
+	r.AttributeMatchers = matchers
 
 	scopes, match, err := decodeCollection[scopeAssertion](raw, "scopes", nil)
 	if err != nil {
@@ -381,29 +390,12 @@ type scopeAssertion struct {
 	// Name is always matched exactly: it is the stable instrumentation library
 	// identity, so it has no /exists or /regex operator (unlike Version).
 	Name         string
-	Version      versionMatcher
+	Version      scalarMatcher
 	Metrics      []metricAssertion
 	MetricsMatch collectionMatch
 }
 
-type matcherOp int
-
-const (
-	matchExact  matcherOp = iota // `version:` — the only form WriteAssertionFile emits
-	matchExists                  // `version/exists: true` — present, any value
-	matchRegex                   // `version/regex: <pattern>` — full-string match
-)
-
-// versionMatcher matches a scope version. Its zero value is an exact match
-// against "", so an omitted `version:` key still pins the empty scope version.
-type versionMatcher struct {
-	op    matcherOp
-	value string
-}
-
-// scopeAssertionYAML is the on-disk shape of scopeAssertion: the operator keys
-// must be distinct YAML fields because yaml.v3 cannot decode a `version/regex`
-// suffix into the versionMatcher struct directly.
+// scopeAssertionYAML is the on-disk shape of scopeAssertion, with one field per version operator.
 type scopeAssertionYAML struct {
 	Name          string  `yaml:"name,omitempty"`
 	Version       *string `yaml:"version,omitempty"`
@@ -412,7 +404,7 @@ type scopeAssertionYAML struct {
 }
 
 // UnmarshalYAML decodes a scope, resolving the version operator keys into a
-// versionMatcher and the `metrics` collection via decodeCollection.
+// scalarMatcher and the `metrics` collection via decodeCollection.
 func (s *scopeAssertion) UnmarshalYAML(value *yaml.Node) error {
 	var raw scopeAssertionYAML
 	if err := value.Decode(&raw); err != nil {
@@ -442,7 +434,9 @@ func (s *scopeAssertion) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-func buildVersionMatcher(exact *string, exists *bool, regex *string) (versionMatcher, error) {
+// buildVersionMatcher pins the empty version when no version key is given.
+func buildVersionMatcher(exact *string, exists *bool, regex *string) (scalarMatcher, error) {
+	const subject = "scope version"
 	set := 0
 	if exact != nil {
 		set++
@@ -454,24 +448,18 @@ func buildVersionMatcher(exact *string, exists *bool, regex *string) (versionMat
 		set++
 	}
 	if set > 1 {
-		return versionMatcher{}, errors.New(`scope must use at most one of "version", "version/exists", "version/regex"`)
+		return scalarMatcher{}, errors.New(`scope must use at most one of "version", "version/exists", "version/regex"`)
 	}
 
 	switch {
 	case exists != nil:
-		if !*exists {
-			return versionMatcher{}, errors.New("scope version/exists must be true (the only supported value)")
-		}
-		return versionMatcher{op: matchExists}, nil
+		return newScalarMatcher(subject, opExists, *exists)
 	case regex != nil:
-		if _, err := regexp.Compile("^(?:" + *regex + ")$"); err != nil {
-			return versionMatcher{}, fmt.Errorf("scope version/regex has invalid pattern %q: %w", *regex, err)
-		}
-		return versionMatcher{op: matchRegex, value: *regex}, nil
+		return newScalarMatcher(subject, opRegex, *regex)
 	case exact != nil:
-		return versionMatcher{op: matchExact, value: *exact}, nil
+		return scalarMatcher{subject: subject, value: *exact}, nil
 	default:
-		return versionMatcher{op: matchExact}, nil
+		return scalarMatcher{subject: subject, value: ""}, nil
 	}
 }
 
@@ -500,37 +488,20 @@ func resolveMetricDatapoints(m *metricAssertion, raw map[string]yaml.Node) error
 	return nil
 }
 
-// numericValueConstraint is a `/gt`, `/gte`, `/lt`, or `/lte` assertion parsed
-// from an `int_value/<op>` or `double_value/<op>` datapoint key. It applies to
-// a numeric datapoint value that is meaningful but not exact.
-type numericValueConstraint struct {
-	// field is the value field the constraint applies to: "int_value" or
-	// "double_value".
-	field string
-	// op is the comparison operator: "gt", "gte", "lt", or "lte".
-	op string
-	// operand is the expected bound, decoded as int64 for int_value and
-	// float64 for double_value.
-	operand any
-}
-
 type datapointAssertion struct {
-	Attributes    map[string]any `yaml:"attributes,omitempty"`
-	AttributeMode attributeMode  `yaml:"-"`
-	IntValue      *int64         `yaml:"int_value,omitempty"`
-	DoubleValue   *float64       `yaml:"double_value,omitempty"`
-	// DoublePrecision is set by `double_value/precision<n>`; nil compares exactly.
-	DoublePrecision *int       `yaml:"-"`
-	Count           *uint64    `yaml:"count,omitempty"`
-	Sum             *float64   `yaml:"sum,omitempty"`
-	ExplicitBounds  *[]float64 `yaml:"explicit_bounds,omitempty"`
-	BucketCounts    []uint64   `yaml:"bucket_counts,omitempty"`
-	Min             *float64   `yaml:"min,omitempty"`
-	Max             *float64   `yaml:"max,omitempty"`
-	// valueConstraints holds numeric comparison assertions parsed from
-	// int_value/<op> and double_value/<op> keys. It is read-only state; it is
-	// never emitted by WriteAssertionFile.
-	valueConstraints []numericValueConstraint
+	// Attributes is the map as written, shown in messages; AttributeMatchers is what gets compared.
+	Attributes        map[string]any     `yaml:"attributes,omitempty"`
+	AttributeMode     attributeMode      `yaml:"-"`
+	AttributeMatchers []attributeMatcher `yaml:"-"`
+	// IntValue and DoubleValue hold every assertion on the value: the exact or /precision<n> one first, then /gt, /gte, /lt, /lte.
+	IntValue       []scalarMatcher `yaml:"-"`
+	DoubleValue    []scalarMatcher `yaml:"-"`
+	Count          *uint64         `yaml:"count,omitempty"`
+	Sum            *float64        `yaml:"sum,omitempty"`
+	ExplicitBounds *[]float64      `yaml:"explicit_bounds,omitempty"`
+	BucketCounts   []uint64        `yaml:"bucket_counts,omitempty"`
+	Min            *float64        `yaml:"min,omitempty"`
+	Max            *float64        `yaml:"max,omitempty"`
 }
 
 // UnmarshalYAML implements custom unmarshaling to support `attributes/include`
@@ -562,23 +533,25 @@ func (d *datapointAssertion) UnmarshalYAML(node *yaml.Node) error {
 		d.Attributes = attrs
 		d.AttributeMode = attributeModeExact
 	}
-	if err := validateAttributes(d.Attributes); err != nil {
+	matchers, err := parseAttributes(d.Attributes)
+	if err != nil {
 		return fmt.Errorf("datapoint assertion: %w", err)
 	}
+	d.AttributeMatchers = matchers
 	// Decode optional value fields.
 	if v, ok := raw["int_value"]; ok {
 		var iv int64
 		if err := v.Decode(&iv); err != nil {
 			return fmt.Errorf("datapoint assertion: decode int_value: %w", err)
 		}
-		d.IntValue = &iv
+		d.IntValue = append(d.IntValue, scalarMatcher{subject: "int_value", value: iv})
 	}
 	if v, ok := raw["double_value"]; ok {
 		var dv float64
 		if err := v.Decode(&dv); err != nil {
 			return fmt.Errorf("datapoint assertion: decode double_value: %w", err)
 		}
-		d.DoubleValue = &dv
+		d.DoubleValue = append(d.DoubleValue, scalarMatcher{subject: "double_value", value: dv})
 	}
 	if err := d.decodeDoublePrecision(raw); err != nil {
 		return err
@@ -650,16 +623,17 @@ func (d *datapointAssertion) decodeValueConstraints(raw map[string]yaml.Node) er
 		if strings.HasPrefix(rawKey, doubleValuePrecisionPrefix) {
 			continue
 		}
-		field, op, ok := cutNumericValueKey(rawKey)
+		field, suffix, ok := cutNumericValueKey(rawKey)
 		if !ok {
 			continue
 		}
-		if !isNumericOperator(op) {
+		op, _ := lookupScalarOp(suffix)
+		if !op.numeric() {
 			errs = append(errs, fmt.Errorf("unsupported datapoint assertion key %q (supported operators: /gt, /gte, /lt, /lte)", rawKey))
 			continue
 		}
 		node := raw[rawKey]
-		c := numericValueConstraint{field: field, op: op}
+		m := scalarMatcher{subject: field, op: op}
 		switch field {
 		case "int_value":
 			var iv int64
@@ -667,16 +641,17 @@ func (d *datapointAssertion) decodeValueConstraints(raw map[string]yaml.Node) er
 				errs = append(errs, fmt.Errorf("datapoint assertion: decode %s: %w", rawKey, err))
 				continue
 			}
-			c.operand = iv
+			m.value = iv
+			d.IntValue = append(d.IntValue, m)
 		case "double_value":
 			var dv float64
 			if err := node.Decode(&dv); err != nil {
 				errs = append(errs, fmt.Errorf("datapoint assertion: decode %s: %w", rawKey, err))
 				continue
 			}
-			c.operand = dv
+			m.value = dv
+			d.DoubleValue = append(d.DoubleValue, m)
 		}
-		d.valueConstraints = append(d.valueConstraints, c)
 	}
 	return errors.Join(errs...)
 }
@@ -694,8 +669,7 @@ func cutNumericValueKey(rawKey string) (field, op string, ok bool) {
 	return "", "", false
 }
 
-// decodeDoublePrecision resolves `double_value/precision<n>` into DoubleValue
-// plus DoublePrecision.
+// decodeDoublePrecision resolves `double_value/precision<n>` into a DoubleValue matcher.
 func (d *datapointAssertion) decodeDoublePrecision(raw map[string]yaml.Node) error {
 	var keys []string
 	for key := range raw {
@@ -711,7 +685,7 @@ func (d *datapointAssertion) decodeDoublePrecision(raw map[string]yaml.Node) err
 		return fmt.Errorf("datapoint assertion: cannot specify more than one precision operator, got %v", keys)
 	}
 	key := keys[0]
-	if d.DoubleValue != nil {
+	if len(d.DoubleValue) > 0 {
 		return fmt.Errorf("datapoint assertion: cannot specify both %q and %q", "double_value", key)
 	}
 
@@ -728,8 +702,7 @@ func (d *datapointAssertion) decodeDoublePrecision(raw map[string]yaml.Node) err
 	if err := node.Decode(&dv); err != nil {
 		return fmt.Errorf("datapoint assertion: decode %s: %w", key, err)
 	}
-	d.DoubleValue = &dv
-	d.DoublePrecision = &digits
+	d.DoubleValue = append(d.DoubleValue, scalarMatcher{subject: "double_value", op: opPrecision, value: dv, precision: digits})
 	return nil
 }
 
