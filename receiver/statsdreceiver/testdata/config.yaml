@@ -22,3 +22,11 @@ statsd/receiver_settings:
       observer_type: "summary"
       summary:
         percentiles: [0, 10, 50, 90, 95, 100]
+statsd/rate_limit:
+  rate_limit:
+    max_lines_per_second: 5000
+    burst: 10000
+    key_tag: "k8s.pod.ip"
+    enforce: true
+    max_clients: 2048
+    client_ttl: 3m
