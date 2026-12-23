@@ -60,6 +60,13 @@ The receiver makes requests to the `sts.GetCallerIdentity` API endpoint, which i
     - Only one of `prefix` or `pattern` can be specified. If both are omitted, all log streams up to the limit are collected.
   - `account_identifiers`: (optional) A list of AWS account IDs to filter log groups by. Only log groups from the specified accounts will be discovered.
   - `include_linked_accounts`: (optional; default = false) When using a monitoring account, set this to `true` to have autodiscovery return log groups in the accounts listed in `account_identifiers`. If this is `true` and `account_identifiers` contains a `null` value, all log groups in the monitoring account and in all linked source accounts are returned (behavior is handled by the AWS CloudWatch Logs API).
+  - `tags`: (optional) A map of tag key to a list of tag values, used to discover only log groups carrying the given tags.
+    - Log groups must match all keys (AND across keys); within a key, a group matches if its tag has any of the listed values (OR across values).
+    - An empty list (or a null value, e.g. `team:`) means the key must be present with any value.
+    - Values support the `*` wildcard and `!` negation (evaluated by AWS), e.g. `env: ["prod-*"]` or `env: ["!dev"]`.
+    - At most 5 keys are allowed, each with at most 5 values. Keys and values must not be empty strings.
+    - Mutually exclusive with `prefix` and `pattern`. Can be combined with `limit`, `account_identifiers`, `include_linked_accounts` and `streams`.
+    - Tag-based discovery uses the [ListLogGroups](https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_ListLogGroups.html) API and requires the `logs:ListLogGroups` IAM permission. Without `tags`, autodiscovery uses `DescribeLogGroups` (`logs:DescribeLogGroups`).
   - `streams`: (optional) If `streams` is omitted, then all streams will be attempted to retrieve events from.
     - `names`: A list of full log stream names to filter the discovered log groups to collect from.
     - `prefixes`: A list of prefixes to filter the discovered log groups to collect from.
@@ -196,6 +203,23 @@ awscloudwatch:
           prefixes: [kube-api-controller]
 ```
 
+#### Logs Autodiscovery with Tag Filtering Example
+
+Discover log groups tagged `env` as `prod` or `staging`, that also have a `team` tag (any value). Requires `logs:ListLogGroups`.
+
+```yaml
+awscloudwatch:
+  region: us-west-1
+  logs:
+    poll_interval: 1m
+    groups:
+      autodiscover:
+        limit: 100
+        tags:
+          env: [prod, staging]
+          team: []
+```
+
 #### Logs Autodiscovery with Account ID Filtering Example
 
 ```yaml
@@ -293,12 +317,17 @@ This receiver has a number of sample configs for reference.
    - Performs autodiscovery for all Log Groups
    - Filters log streams
 
-4. [Named Groups](./testdata/sample-configs/named-prefix.yaml)
+4. [Autodiscover Filtering Log Groups by Tags](./testdata/sample-configs/autodiscover-filter-tags.yaml)
+
+   - Performs autodiscovery
+   - Only collects log groups matching the configured tags (uses `ListLogGroups`)
+
+5. [Named Groups](./testdata/sample-configs/named-prefix.yaml)
 
    - Specifies and only collects from the desired Log Groups
    - Does not attempt autodiscovery
 
-5. [Named Groups Filter Log Streams](./testdata/sample-configs/named-prefix-streams.yaml)
+6. [Named Groups Filter Log Streams](./testdata/sample-configs/named-prefix-streams.yaml)
 
    - Specifies the names of the log groups to collect
    - Does not attempt autodiscovery
