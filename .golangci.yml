@@ -707,9 +707,6 @@ linters:
       # Existing violations; remove entries as fixed.
       - linters:
           - exhaustive
-        path: ^connector/signaltometricsconnector/
-      - linters:
-          - exhaustive
         path: ^exporter/awsxrayexporter/
       - linters:
           - exhaustive
@@ -788,9 +785,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^connector/servicegraphconnector/
-      - linters:
-          - forcetypeassert
-        path: ^connector/signaltometricsconnector/
       - linters:
           - forcetypeassert
         path: ^exporter/awsemfexporter/
