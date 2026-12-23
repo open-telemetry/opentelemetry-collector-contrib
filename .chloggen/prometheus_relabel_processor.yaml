@@ -1,0 +1,4 @@
+change_type: new_component
+component: processor/prometheus_relabel
+note: Add a development processor that applies Prometheus relabel rules to OTLP metrics.
+issues: [53926]
