@@ -56,7 +56,7 @@ func (h handler) OnAdd(obj any, _ bool) {
 		}
 	}
 	if changed {
-		_, _ = h.callback(context.Background())
+		h.resolveEndpoints()
 	}
 }
 
@@ -103,7 +103,7 @@ func (h handler) OnUpdate(oldObj, newObj any) {
 		}
 
 		if changed {
-			_, _ = h.callback(context.Background())
+			h.resolveEndpoints()
 		} else {
 			h.logger.Debug("No changes detected in the endpoints for the service", zap.Any("old", oldEps), zap.Any("new", newEps))
 		}
@@ -142,7 +142,13 @@ func (h handler) OnDelete(obj any) {
 		for endpoint := range endpoints {
 			h.endpoints.Delete(endpoint)
 		}
-		_, _ = h.callback(context.Background())
+		h.resolveEndpoints()
+	}
+}
+
+func (h handler) resolveEndpoints() {
+	if _, err := h.callback(context.Background()); err != nil {
+		h.logger.Warn("Failed to resolve Kubernetes endpoints", zap.Error(err))
 	}
 }
 
