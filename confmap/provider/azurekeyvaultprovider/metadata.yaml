@@ -3,7 +3,7 @@ type: azurekeyvault
 status:
   class: provider
   stability:
-    alpha: [provider]
-  distributions: [contrib]
+    development: [provider]
+  distributions: []
   codeowners:
-    active: []
+    active: [gdivya-nr]

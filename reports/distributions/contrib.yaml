@@ -137,7 +137,6 @@ components:
         - unroll
     provider:
         - aes
-        - azurekeyvault
         - googlesecretmanager
         - s3
         - secretsmanager
