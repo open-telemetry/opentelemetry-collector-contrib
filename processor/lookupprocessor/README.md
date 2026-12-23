@@ -23,13 +23,12 @@ processors:
   lookup:
     source:
       type: yaml
-      path: /etc/otel/mappings.yaml
+      path: /etc/otel/user-details.yaml
     lookups:
       - key: log.attributes["user.id"]
-        attributes:
-          - destination: user.name
-            default: "Unknown User"
 ```
+
+If `attributes` is omitted, all fields returned by the source for the given key are added to the lookup's context using their original names. Use `attributes` to pick, rename, or default individual fields.
 
 ### Full Configuration
 
@@ -46,7 +45,11 @@ Each entry in `lookups` defines a lookup rule:
 | ----- | ----------- | ------- |
 | `key` | OTTL value expression for extracting the lookup key (required) | - |
 | `context` | Default context for destination attributes: `record`, `resource` | `record` |
-| `attributes` | List of attribute mappings for writing results (required, at least one) | - |
+| `attributes` | List of attribute mappings for writing results. When empty, every field of a map result is written under its own name | - |
+| `exclude_fields` | Map result fields to skip when `attributes` is empty, such as the key column of a CSV row | - |
+
+> [!WARNING]
+> `attributes` and `exclude_fields` are mutually exclusive within each lookup. The processor returns a configuration error if a lookup sets both.
 
 The `key` field supports any [OTTL value expression], including paths across contexts and converters. The path prefix depends on the signal type:
 
@@ -82,6 +85,27 @@ Each entry in `attributes` defines where to write a lookup result:
 
 ## Examples
 
+### All Fields of a Map Lookup
+
+When `attributes` is omitted, every field of a map result is written to the lookup's context. This
+writes every column of the matched CSV row except the key column:
+
+```yaml
+processors:
+  lookup:
+    source:
+      type: csv
+      path: /etc/otel/stores.csv
+      key_column: store_id
+    lookups:
+      - key: resource.attributes["store_id"]
+        context: resource
+        exclude_fields: [store_id]
+```
+
+A key that is not found writes nothing. A scalar result has no field names, so it writes nothing
+in this mode and is logged at debug level. Use an attribute mapping with a `destination` for scalar sources.
+
 ### Scalar Lookup (1:1)
 
 When the source returns a single value per key, leave the `source` field empty:
@@ -101,7 +125,7 @@ processors:
 
 ### Map Lookup (1:N)
 
-When the source returns a map of fields per key, use the `source` field to extract individual values:
+When the source returns a map of fields per key, use the `source` field to extract, rename, or default individual values:
 
 ```yaml
 processors:
