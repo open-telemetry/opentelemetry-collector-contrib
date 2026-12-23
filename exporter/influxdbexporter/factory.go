@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/configopaque"
+	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
@@ -35,6 +36,11 @@ func NewFactory() exporter.Factory {
 
 func createDefaultConfig() component.Config {
 	clientConfig := confighttp.NewDefaultClientConfig()
+	// Response bodies are only drained or quoted in error messages, so cap how much is read.
+	clientConfig.ResponseBody = configoptional.Some(confighttp.ResponseBody{
+		MaxSize:        defaultMaxResponseBodySize,
+		MaxSizeHandler: "truncate",
+	})
 	clientConfig.Timeout = 5 * time.Second
 	clientConfig.Headers = configopaque.MapList{
 		{Name: "User-Agent", Value: "OpenTelemetry -> Influx"},
@@ -153,3 +159,6 @@ func createLogsExporter(ctx context.Context, set exporter.Settings, config compo
 		exporterhelper.WithStart(writer.Start),
 	)
 }
+
+// defaultMaxResponseBodySize is the default limit, in bytes, on how much of a response body is read.
+const defaultMaxResponseBodySize = 1 << 20 // 1 MiB
