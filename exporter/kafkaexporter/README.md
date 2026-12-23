@@ -107,6 +107,10 @@ The following settings can be optionally configured:
   it also fails the records buffered after it for the same partition.
   `retry_on_failure` then retries only the records that failed with a retriable
   error.
+  The records failed along with a batch get that batch's error. If the broker
+  rejects a batch with a non-retriable error such as `INVALID_RECORD`, the other
+  records buffered for that partition, including records from other in-flight
+  attempts, are dropped instead of retried.
   As a result, a routine event such as a leader election can fail all records
   buffered for a partition, so resends and reordering are more frequent.
   Ordering is not preserved across retries.

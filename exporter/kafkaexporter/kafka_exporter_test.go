@@ -660,8 +660,8 @@ func TestLogsDataPusher_ctx_Kgo(t *testing.T) {
 		assert.False(t, consumererror.IsPermanent(err), "expected retriable error")
 	})
 
-	// The whole batch is retried on this path, so a mix of permanent and
-	// retriable failures must be permanent.
+	// On this path a retry resends the whole batch, so a mix of permanent and
+	// retriable failures is treated as permanent and not retried.
 	t.Run("WithMixedRetriableAndNonRetriableErrors", func(t *testing.T) {
 		exp, fakeCluster := newMixedFailureLogsExporter(t)
 		defer fakeCluster.Close()
@@ -685,16 +685,21 @@ func newMixedFailureLogsExporter(t *testing.T) (*kafkaExporter[plog.Logs], *kfak
 	return newKgoMockLogsExporter(t, *config, componenttest.NewNopHost(), mixedFailureExistingTopic)
 }
 
-// mixedFailureLogs returns logs that produce one record that is too large
-// (permanent) and one record for a missing topic (retriable).
+// mixedFailureLogs returns logs that produce, in order, a record that is too
+// large (permanent), a record for a missing topic (retriable), a record that
+// is produced, and a second record for the missing topic.
 func mixedFailureLogs() plog.Logs {
 	logs := plog.NewLogs()
-	tooLarge := logs.ResourceLogs().AppendEmpty()
-	tooLarge.Resource().Attributes().PutStr("kafka_topic", mixedFailureExistingTopic)
-	tooLarge.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr(strings.Repeat("x", 1024))
-	missingTopic := logs.ResourceLogs().AppendEmpty()
-	missingTopic.Resource().Attributes().PutStr("kafka_topic", "non_existing_topic")
-	missingTopic.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr("small")
+	for _, r := range []struct{ topic, body string }{
+		{mixedFailureExistingTopic, strings.Repeat("x", 1024)},
+		{"non_existing_topic", "missing-1"},
+		{mixedFailureExistingTopic, "ok"},
+		{"non_existing_topic", "missing-2"},
+	} {
+		rl := logs.ResourceLogs().AppendEmpty()
+		rl.Resource().Attributes().PutStr("kafka_topic", r.topic)
+		rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr(r.body)
+	}
 	return logs
 }
 
