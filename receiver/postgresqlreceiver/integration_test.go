@@ -751,7 +751,7 @@ func testScrapeLogsFromContainer(t *testing.T, version string) {
 		TelemetrySettings: component.TelemetrySettings{
 			Logger: zap.Must(zap.NewProduction()),
 		},
-	}, &cfg, clientFactory, newCache(60), newTTLCache[string](1000, time.Second))
+	}, &cfg, clientFactory, mustNewCache(t, 60), newTTLCache[string](1000, time.Second))
 	assert.NoError(t, err)
 	if version == post17TestVersion {
 		t.Run("query samples", func(t *testing.T) {
@@ -808,7 +808,7 @@ func testScrapeLogsFromContainer(t *testing.T, version string) {
 			}
 			if step.restart {
 				ns, err = newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), &cfg, clientFactory,
-					newCache(60), newTTLCache[string](1000, time.Second))
+					mustNewCache(t, 60), newTTLCache[string](1000, time.Second))
 				require.NoError(t, err)
 			}
 			for range step.calls {
@@ -851,7 +851,7 @@ func testScrapeLogsFromContainer(t *testing.T, version string) {
 		// Exclude collector queries so LIMIT 1 selects between only our two statements.
 		cfg.ExcludeDatabases = []string{"postgres"}
 		scraper, scrapeErr := newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), &cfg, clientFactory,
-			newCache(60), newTTLCache[string](1, time.Second))
+			mustNewCache(t, 60), newTTLCache[string](1, time.Second))
 		require.NoError(t, scrapeErr)
 		reset := func() {
 			_, resetErr := db.ExecContext(t.Context(), "/* otel-collector-ignore */ SELECT pg_stat_statements_reset()")
@@ -960,7 +960,7 @@ $$`)
 					require.NoError(t, resetErr)
 					var scraperErr error
 					scraper, scraperErr = newPostgreSQLScraper(receivertest.NewNopSettings(metadata.Type), &nestedCfg, factory,
-						newCache(20), newTTLCache[string](1, time.Second))
+						mustNewCache(t, 20), newTTLCache[string](1, time.Second))
 					require.NoError(t, scraperErr)
 					run(t, 100, 20)
 				}
