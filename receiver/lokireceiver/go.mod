@@ -3,7 +3,7 @@ module github.com/open-telemetry/opentelemetry-collector-contrib/receiver/lokire
 go 1.26.7
 
 require (
-	github.com/buger/jsonparser v1.6.1
+	github.com/buger/jsonparser v1.7.0
 	github.com/gogo/protobuf v1.3.2
 	github.com/golang/snappy v1.0.0
 	github.com/grafana/loki/pkg/push v0.0.0-20240514112848-a1b1eeb09583
@@ -11,6 +11,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/translator/loki v0.167.0
+	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression v0.167.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/component/componentstatus v0.167.1-0.20261218190251-85ffb9cdea48
@@ -23,6 +24,7 @@ require (
 
 require (
 	go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261218190251-85ffb9cdea48
+	go.opentelemetry.io/collector/config/configcompression v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/config/configgrpc v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/config/confighttp v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/config/confignet v1.73.1-0.20261218190251-85ffb9cdea48
@@ -62,6 +64,7 @@ require (
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/pandatix/go-abnf v0.5.5 // indirect
+	github.com/pierrec/lz4 v2.6.1+incompatible // indirect
 	github.com/pierrec/lz4/v4 v4.1.35 // indirect
 	github.com/prometheus/client_golang v1.25.0 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
@@ -73,7 +76,6 @@ require (
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/collector/client v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/config/configauth v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
-	go.opentelemetry.io/collector/config/configcompression v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/config/configmiddleware v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/config/configopaque v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
 	go.opentelemetry.io/collector/config/configoptional v1.73.1-0.20261218190251-85ffb9cdea48 // indirect
@@ -122,3 +124,5 @@ retract (
 )
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden => ../../pkg/golden
+
+replace github.com/open-telemetry/opentelemetry-collector-contrib/pkg/xcompression => ../../pkg/xcompression

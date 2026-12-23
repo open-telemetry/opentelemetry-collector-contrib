@@ -93,7 +93,9 @@ func run(args []string) error {
 		return err
 	}
 	defer func() {
-		_ = otlpReceiver.Shutdown(context.Background())
+		if err := otlpReceiver.Shutdown(context.Background()); err != nil {
+			logger.Warn("Failed to shut down OTLP receiver", zap.Error(err))
+		}
 	}()
 
 	ticker := time.NewTicker(cfg.Timeout)

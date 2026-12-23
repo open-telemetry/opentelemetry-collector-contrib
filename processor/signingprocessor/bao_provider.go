@@ -8,6 +8,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 
 	openbao "github.com/openbao/openbao/api/v2"
 )
@@ -30,6 +33,7 @@ func newBaoKeyMaterialProvider(ctx context.Context, cfg *BaoKeyConfig) (KeyMater
 // an explicit server address override (used in tests).
 func newBaoKeyMaterialProviderWithAddress(ctx context.Context, cfg *BaoKeyConfig, addressOverride string) (KeyMaterialProvider, error) {
 	clientCfg := openbao.DefaultConfig()
+	clientCfg.MaxRetries = 0
 	switch {
 	case addressOverride != "":
 		clientCfg.Address = addressOverride
@@ -52,7 +56,11 @@ func newBaoKeyMaterialProviderWithAddress(ctx context.Context, cfg *BaoKeyConfig
 
 	kvSecret, err := client.KVv2(mountPath).Get(ctx, cfg.SecretPath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read KV v2 secret at %q (mount: %q): %w", cfg.SecretPath, mountPath, err)
+		err = fmt.Errorf("failed to read KV v2 secret at %q (mount: %q): %w", cfg.SecretPath, mountPath, err)
+		if isTransientBaoError(err) {
+			err = markTransient(err)
+		}
+		return nil, err
 	}
 	if kvSecret == nil || kvSecret.Data == nil {
 		return nil, fmt.Errorf("KV v2 secret at %q (mount: %q) is empty or does not exist", cfg.SecretPath, mountPath)
@@ -92,6 +100,30 @@ func newBaoKeyMaterialProviderWithAddress(ctx context.Context, cfg *BaoKeyConfig
 		return nil, err
 	}
 	return &baoKeyMaterialProvider{baseKeyMaterialProvider{reader: reader}}, nil
+}
+
+// isTransientBaoError reports whether a failed read may succeed on a later
+// attempt: network failures, and server responses that signal an overloaded,
+// unavailable (e.g. sealed or standby) or lagging server. Authorization
+// failures, missing secrets and other client errors are permanent.
+func isTransientBaoError(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	if respErr, ok := errors.AsType[*openbao.ResponseError](err); ok {
+		switch respErr.StatusCode {
+		case http.StatusPreconditionFailed,
+			http.StatusTooManyRequests,
+			http.StatusInternalServerError,
+			http.StatusBadGateway,
+			http.StatusServiceUnavailable,
+			http.StatusGatewayTimeout:
+			return true
+		}
+		return false
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func secretField(data map[string]any, field string) (string, error) {
