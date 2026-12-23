@@ -125,7 +125,8 @@ func parseELFMessage(input string, maxFields int) (pcommon.Map, error) {
 				// A malformed #Fields directive would silently poison subsequent data
 				// lines, so treat it as a hard error.
 				trimmed := strings.TrimSpace(line[1:])
-				if len(trimmed) >= 6 && strings.EqualFold(trimmed[:6], "fields") {
+				if len(trimmed) >= 6 && strings.EqualFold(trimmed[:6], "fields") &&
+					(len(trimmed) == 6 || !isELFDirectiveNameByte(trimmed[6])) {
 					return pcommon.Map{}, fmt.Errorf("invalid ELF: malformed #Fields directive %q: %w", line, err)
 				}
 				// Other unrecognized directives (e.g. bare #Remark) are skipped.
@@ -133,10 +134,16 @@ func parseELFMessage(input string, maxFields int) (pcommon.Map, error) {
 			}
 			switch {
 			case strings.EqualFold(key, "version"):
+				if value == "" {
+					return pcommon.Map{}, errors.New("invalid ELF: empty #Version directive")
+				}
 				hasVersion = true
 				result.PutStr("elf.version", value)
 			case strings.EqualFold(key, "fields"):
 				currentFields = strings.Fields(value)
+				if len(currentFields) == 0 {
+					return pcommon.Map{}, errors.New("invalid ELF: #Fields directive declares no fields")
+				}
 				if len(currentFields) > maxFields {
 					return pcommon.Map{}, fmt.Errorf("invalid ELF: #Fields directive declares %d fields, exceeding the maximum of %d", len(currentFields), maxFields)
 				}
@@ -202,6 +209,10 @@ func parseELFDirective(line string) (string, string, error) {
 	return strings.TrimSpace(key), strings.TrimSpace(value), nil
 }
 
+func isELFDirectiveNameByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
+}
+
 // parseELFDataLine splits a single ELF data line into tokens, appending them to
 // values (which may be reused across calls) and honoring double-quoted strings
 // as used by real-world ELF producers (e.g. Microsoft IIS).
@@ -237,6 +248,9 @@ func parseELFDataLine(line string, values []string) ([]string, error) {
 			return nil, fmt.Errorf("unterminated quoted value in data line: %q", line)
 		}
 		if i+1 >= n || line[i+1] != '"' {
+			if i+1 < n && line[i+1] != ' ' && line[i+1] != '\t' {
+				return nil, fmt.Errorf("unexpected character after closing quote in data line: %q", line)
+			}
 			values = append(values, line[start:i])
 			i++ // skip closing '"'
 			continue
@@ -254,6 +268,9 @@ func parseELFDataLine(line string, values []string) ([]string, error) {
 				continue
 			}
 			if i+1 >= n || line[i+1] != '"' {
+				if i+1 < n && line[i+1] != ' ' && line[i+1] != '\t' {
+					return nil, fmt.Errorf("unexpected character after closing quote in data line: %q", line)
+				}
 				i++ // skip closing '"'
 				closed = true
 				break
