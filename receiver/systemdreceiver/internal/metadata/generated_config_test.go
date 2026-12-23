@@ -40,6 +40,12 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					SystemdServiceRestarts: SystemdServiceRestartsMetricConfig{
 						Enabled: true,
 					},
+					SystemdServiceTasksCurrent: SystemdServiceTasksCurrentMetricConfig{
+						Enabled: true,
+					},
+					SystemdServiceTasksMax: SystemdServiceTasksMaxMetricConfig{
+						Enabled: true,
+					},
 					SystemdUnitState: SystemdUnitStateMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
@@ -69,6 +75,12 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					SystemdServiceRestarts: SystemdServiceRestartsMetricConfig{
 						Enabled: false,
 					},
+					SystemdServiceTasksCurrent: SystemdServiceTasksCurrentMetricConfig{
+						Enabled: false,
+					},
+					SystemdServiceTasksMax: SystemdServiceTasksMaxMetricConfig{
+						Enabled: false,
+					},
 					SystemdUnitState: SystemdUnitStateMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategySum,
@@ -84,7 +96,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadMetricsBuilderConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(SystemdServiceCPUTimeMetricConfig{}, SystemdServiceMemoryUsageMetricConfig{}, SystemdServiceMemoryUsageMaxMetricConfig{}, SystemdServiceRestartsMetricConfig{}, SystemdUnitStateMetricConfig{}, ResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(SystemdServiceCPUTimeMetricConfig{}, SystemdServiceMemoryUsageMetricConfig{}, SystemdServiceMemoryUsageMaxMetricConfig{}, SystemdServiceRestartsMetricConfig{}, SystemdServiceTasksCurrentMetricConfig{}, SystemdServiceTasksMaxMetricConfig{}, SystemdUnitStateMetricConfig{}, ResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}
