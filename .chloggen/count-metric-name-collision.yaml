@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: connector/count
+note: Reject overlapping metric names in metrics and datapoints configurations.
+issues: [54934]
+subtext:
+change_logs: [user]

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/connector/countconnector/internal/metadata"
@@ -506,6 +507,18 @@ func TestConfigErrors(t *testing.T) {
 			expect: "datapoints: metric name missing",
 		},
 		{
+			name: "duplicate_metric_name",
+			input: &Config{
+				Metrics: map[string]MetricInfo{
+					"custom.count": {},
+				},
+				DataPoints: map[string]MetricInfo{
+					"custom.count": {},
+				},
+			},
+			expect: `metric name "custom.count" is defined in both metrics and datapoints`,
+		},
+		{
 			name: "missing_metric_name_log",
 			input: &Config{
 				Logs: map[string]MetricInfo{
@@ -607,6 +620,20 @@ func TestConfigErrors(t *testing.T) {
 			assert.ErrorContains(t, err, tc.expect)
 		})
 	}
+}
+
+func TestConfigRejectsDefaultMetricNameCollision(t *testing.T) {
+	cfg := createDefaultConfig().(*Config)
+	require.NoError(t, cfg.Validate())
+
+	require.NoError(t, cfg.Unmarshal(confmap.NewFromStringMap(map[string]any{
+		"datapoints": map[string]any{
+			defaultMetricNameMetrics: map[string]any{},
+		},
+	})))
+
+	require.ErrorContains(t, cfg.Validate(),
+		`metric name "metric.count" is defined in both metrics and datapoints`)
 }
 
 func TestValidatePathContextSyntax(t *testing.T) {
