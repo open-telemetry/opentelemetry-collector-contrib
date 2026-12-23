@@ -181,7 +181,7 @@ metadata:
   labels:
     app: otelcontribcol
 rules:
-- apiGroups: [""]
+- apiGroups: ["events.k8s.io"]
   resources: ["events"]
   verbs: ["get", "list", "watch"]
 EOF
@@ -264,15 +264,26 @@ EOF
 
 ## Conversion Example
 
-The following K8s Event
+The following K8s Event (`events.k8s.io/v1`, here emitted by the kubelet's legacy recorder,
+so `series` and `eventTime` are unset and the `deprecated*` fields are used)
 
 ```json
 {
-    "apiVersion": "v1",
-    "count": 4,
+    "apiVersion": "events.k8s.io/v1",
+    "kind": "Event",
+    "metadata": {
+        "creationTimestamp": "2025-09-08T06:20:41Z",
+        "name": "bad-pod.18633a5aeb89ba21",
+        "namespace": "default",
+        "resourceVersion": "11520",
+        "uid": "86bc5e70-a921-4fbc-8b64-fa1316289423"
+    },
     "eventTime": null,
-    "firstTimestamp": "2025-09-08T06:20:41Z",
-    "involvedObject": {
+    "reportingController": "kubelet",
+    "reportingInstance": "kind-control-plane",
+    "action": "",
+    "reason": "Pulling",
+    "regarding": {
         "apiVersion": "v1",
         "fieldPath": "spec.containers{bad}",
         "kind": "Pod",
@@ -281,26 +292,16 @@ The following K8s Event
         "resourceVersion": "11326",
         "uid": "2c2a4312-12b4-4ef0-bba4-5295add58417"
     },
-    "kind": "Event",
-    "lastTimestamp": "2025-09-08T06:22:13Z",
-    "message": "Pulling image \"nonexistentrepo/nonexistimage\"",
-    "metadata": {
-        "creationTimestamp": "2025-09-08T06:20:41Z",
-        "name": "bad-pod.18633a5aeb89ba21",
-        "namespace": "default",
-        "resourceVersion": "11520",
-        "uid": "86bc5e70-a921-4fbc-8b64-fa1316289423"
-    },
-    "reason": "Pulling",
-    "reportingComponent": "kubelet",
-    "reportingInstance": "kind-control-plane",
-    "source": {
+    "note": "Pulling image \"nonexistentrepo/nonexistimage\"",
+    "type": "Normal",
+    "deprecatedSource": {
         "component": "kubelet",
         "host": "kind-control-plane"
     },
-    "type": "Normal"
+    "deprecatedFirstTimestamp": "2025-09-08T06:20:41Z",
+    "deprecatedLastTimestamp": "2025-09-08T06:22:13Z",
+    "deprecatedCount": 4
 }
-
 ```
 
 will be converted to the following log
@@ -309,7 +310,7 @@ will be converted to the following log
 {
   "SchemaURL": "",
   "ResourceAttributes": {
-    "k8s.node.name": "kind-control-plane",
+    "k8s.namespace.name": "default",
     "k8s.object.kind": "Pod",
     "k8s.object.name": "bad-pod",
     "k8s.object.uid": "2c2a4312-12b4-4ef0-bba4-5295add58417",
@@ -334,7 +335,6 @@ will be converted to the following log
             "k8s.event.start_time": "2025-09-08T06:20:41Z",
             "k8s.event.name": "bad-pod.18633a5aeb89ba21",
             "k8s.event.uid": "86bc5e70-a921-4fbc-8b64-fa1316289423",
-            "k8s.namespace.name": "default",
             "k8s.event.reporting_controller": "kubelet",
             "k8s.event.reporting_instance": "kind-control-plane",
             "k8s.event.count": 4

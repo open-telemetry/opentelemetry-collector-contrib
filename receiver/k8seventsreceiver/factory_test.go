@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	corev1 "k8s.io/api/core/v1"
+	eventsv1 "k8s.io/api/events/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -58,6 +59,7 @@ func TestCreateReceiver(t *testing.T) {
 	}
 	scheme := runtime.NewScheme()
 	_ = corev1.AddToScheme(scheme)
+	_ = eventsv1.AddToScheme(scheme)
 	rCfg.makeDynamicClient = func(k8sconfig.APIConfig) (dynamic.Interface, error) {
 		return dynamicfake.NewSimpleDynamicClient(scheme), nil
 	}
