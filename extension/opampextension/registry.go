@@ -26,16 +26,19 @@ type customCapabilityClient interface {
 type customCapabilityRegistry struct {
 	mux                     *sync.Mutex
 	capabilityToMsgChannels map[string]*list.List
+	handlers                *list.List // all registered customMessageHandler instances
 	client                  customCapabilityClient
 	logger                  *zap.Logger
 }
 
 var _ opampcustommessages.CustomCapabilityRegistry = (*customCapabilityRegistry)(nil)
+var _ opampcustommessages.ServerFlagsNotifier = (*customCapabilityRegistry)(nil)
 
 func newCustomCapabilityRegistry(logger *zap.Logger, client customCapabilityClient) *customCapabilityRegistry {
 	return &customCapabilityRegistry{
 		mux:                     &sync.Mutex{},
 		capabilityToMsgChannels: make(map[string]*list.List),
+		handlers:                list.New(),
 		client:                  client,
 		logger:                  logger,
 	}
@@ -72,8 +75,11 @@ func (cr *customCapabilityRegistry) Register(capability string, opts ...opampcus
 	msgChan := make(chan *protobufs.CustomMessage, optsStruct.MaxQueuedMessages)
 	callbackElem := capabilityList.PushBack(msgChan)
 
-	unregisterFunc := cr.removeCapabilityFunc(capability, callbackElem)
-	sender := newCustomMessageHandler(cr, cr.client, capability, msgChan, unregisterFunc)
+	// Chicken-and-egg: removeCapabilityFunc needs handlerElem, handlerElem needs
+	// sender, so we create sender first (nil unregister func) and wire it after.
+	sender := newCustomMessageHandler(cr, cr.client, capability, msgChan, nil)
+	handlerElem := cr.handlers.PushBack(sender)
+	sender.unregisterCapabilityFunc = cr.removeCapabilityFunc(capability, callbackElem, handlerElem)
 
 	return sender, nil
 }
@@ -107,7 +113,7 @@ func (cr customCapabilityRegistry) ProcessMessage(cm *protobufs.CustomMessage) {
 
 // removeCapabilityFunc returns a func that removes the custom capability with the given msg channel list element and sender,
 // then recalculates and sets the list of custom capabilities on the OpAMP client.
-func (cr *customCapabilityRegistry) removeCapabilityFunc(capability string, callbackElement *list.Element) func() {
+func (cr *customCapabilityRegistry) removeCapabilityFunc(capability string, callbackElement *list.Element, handlerElement *list.Element) func() {
 	return func() {
 		cr.mux.Lock()
 		defer cr.mux.Unlock()
@@ -130,6 +136,36 @@ func (cr *customCapabilityRegistry) removeCapabilityFunc(capability string, call
 			// notify the server properly, and the server may send us messages that we have no associated callbacks for.
 			cr.logger.Error("Failed to set new capabilities", zap.Error(err))
 		}
+
+		cr.handlers.Remove(handlerElement)
+	}
+}
+
+// NotifyServerFlags delivers non-zero ServerToAgentFlags to all registered handlers
+// that have opted into server-flag notifications via opampcustommessages.WithServerFlags.
+func (cr *customCapabilityRegistry) NotifyServerFlags(flags protobufs.ServerToAgentFlags) {
+	if flags == protobufs.ServerToAgentFlags_ServerToAgentFlags_Unspecified {
+		return
+	}
+
+	// Snapshot the handler list under the registry lock, then notify outside it.
+	// This prevents a lock-order deadlock: Unregister holds unregisteredMux then
+	// acquires cr.mux (via removeCapabilityFunc), so we must never hold cr.mux
+	// while calling OnServerFlags (which acquires unregisteredMux).
+	type onServerFlagsNotifier interface {
+		OnServerFlags(protobufs.ServerToAgentFlags)
+	}
+	cr.mux.Lock()
+	var handlers []onServerFlagsNotifier
+	for node := cr.handlers.Front(); node != nil; node = node.Next() {
+		if h, ok := node.Value.(onServerFlagsNotifier); ok {
+			handlers = append(handlers, h)
+		}
+	}
+	cr.mux.Unlock()
+
+	for _, h := range handlers {
+		h.OnServerFlags(flags)
 	}
 }
 
@@ -151,6 +187,13 @@ type customMessageHandler struct {
 	unregisterCapabilityFunc func()
 
 	unregistered bool
+
+	// serverFlagsChan is set by EnableServerFlagsChannel and nilled on Unregister so
+	// that OnServerFlags never sends to a closed channel.
+	serverFlagsChan chan protobufs.ServerToAgentFlags
+	// serverFlagsClosedCh holds the same channel but is never nilled, so that
+	// ServerFlags() can return a closed (not nil) channel after Unregister.
+	serverFlagsClosedCh chan protobufs.ServerToAgentFlags
 }
 
 var _ opampcustommessages.CustomCapabilityHandler = (*customMessageHandler)(nil)
@@ -201,7 +244,98 @@ func (c *customMessageHandler) Unregister() {
 	c.unregisteredMux.Lock()
 	defer c.unregisteredMux.Unlock()
 
+	if c.unregistered {
+		return
+	}
 	c.unregistered = true
 
+	if c.serverFlagsChan != nil {
+		close(c.serverFlagsChan)
+		// nil serverFlagsChan so OnServerFlags never sends to the closed channel,
+		// but keep serverFlagsClosedCh pointing at it so ServerFlags() returns a
+		// closed (non-nil) channel that callers can drain with ok==false.
+		c.serverFlagsChan = nil
+	}
+
 	c.unregisterCapabilityFunc()
+}
+
+// EnableServerFlagsChannel implements opampcustommessages.serverFlagsSubscriber.
+// It activates server-flags delivery for this handler and returns a wrapper that
+// exposes the flags channel via ServerFlags().
+// Calling it multiple times is idempotent: the same underlying channel is reused.
+// If called after Unregister, a pre-closed channel is returned so callers never
+// block forever on a dead handler.
+func (c *customMessageHandler) EnableServerFlagsChannel() opampcustommessages.CustomCapabilityHandlerWithServerFlags {
+	c.unregisteredMux.Lock()
+	defer c.unregisteredMux.Unlock()
+
+	if c.serverFlagsClosedCh == nil {
+		// First call: create the channel (or a pre-closed one if already unregistered).
+		if c.unregistered {
+			// Handler is gone — give callers a closed channel so ServerFlags()
+			// never blocks.
+			ch := make(chan protobufs.ServerToAgentFlags)
+			close(ch)
+			c.serverFlagsClosedCh = ch
+			// serverFlagsChan stays nil so OnServerFlags remains a no-op.
+		} else {
+			// Size-1 buffer + OR-coalescing in OnServerFlags: no flag bit is ever
+			// dropped, and consumers only need to wake up once per batch.
+			ch := make(chan protobufs.ServerToAgentFlags, 1)
+			c.serverFlagsChan = ch
+			c.serverFlagsClosedCh = ch
+		}
+	}
+
+	return &customMessageHandlerWithServerFlags{customMessageHandler: c}
+}
+
+// OnServerFlags implements opampcustommessages.serverFlagsSubscriber.
+// It delivers a non-zero ServerToAgentFlags bitmask to the handler's flags channel,
+// coalescing with any unread value already in the buffer via bitwise OR.
+// It is a no-op if EnableServerFlagsChannel has not been called or the handler has
+// been unregistered.
+//
+// The lock is held for the entire drain-then-send sequence so that:
+//   - Unregister cannot close the channel between the nil-check and the send.
+//   - Concurrent callers serialize, keeping the OR-coalescing atomic.
+func (c *customMessageHandler) OnServerFlags(flags protobufs.ServerToAgentFlags) {
+	c.unregisteredMux.Lock()
+	defer c.unregisteredMux.Unlock()
+
+	ch := c.serverFlagsChan
+	if ch == nil {
+		return
+	}
+
+	// Drain any pending unread bitmask and fold it into the new flags so no
+	// bit is ever discarded (size-1 channel means at most one value pending).
+	select {
+	case prev := <-ch:
+		flags |= prev
+	default:
+	}
+
+	// The channel is now empty; this send is guaranteed to succeed without
+	// blocking because the buffer size is 1.
+	ch <- flags
+}
+
+// customMessageHandlerWithServerFlags wraps customMessageHandler to additionally
+// implement opampcustommessages.CustomCapabilityHandlerWithServerFlags.
+type customMessageHandlerWithServerFlags struct {
+	*customMessageHandler
+}
+
+var _ opampcustommessages.CustomCapabilityHandlerWithServerFlags = (*customMessageHandlerWithServerFlags)(nil)
+
+// ServerFlags implements CustomCapabilityHandlerWithServerFlags.ServerFlags.
+// Returns the flags channel; after Unregister the channel is closed but non-nil,
+// so callers can range over it or check the ok value without blocking forever.
+func (c *customMessageHandlerWithServerFlags) ServerFlags() <-chan protobufs.ServerToAgentFlags {
+	c.unregisteredMux.Lock()
+	defer c.unregisteredMux.Unlock()
+
+	return c.serverFlagsClosedCh
 }

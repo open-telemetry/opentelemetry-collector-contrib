@@ -40,6 +40,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/opampcustommessages"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status/testhelpers"
 )
@@ -1342,6 +1343,57 @@ func TestOpAMPAgent_onCommand(t *testing.T) {
 			// Success
 		case <-time.After(250 * time.Millisecond):
 			t.Error("should have received SIGHUP")
+		}
+	})
+}
+
+func TestOpAMPAgent_onMessage_propagatesServerFlags(t *testing.T) {
+	t.Run("flags are forwarded to opted-in custom capability handlers", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		set := extensiontest.NewNopSettings(extensiontest.NopType)
+		mockOpampClient := &mockOpAMPClient{}
+		sa := &mockStatusAggregator{statusChan: make(chan *status.AggregateStatus, 1), mtx: &sync.RWMutex{}}
+
+		agent := newTestOpampAgent(cfg, set, mockOpampClient, sa)
+
+		// Register a custom capability and opt it into server-flag notifications.
+		handler, err := agent.customCapabilityRegistry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+		withFlags, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+
+		// Simulate the OpAMP server sending ReportFullState.
+		agent.onMessage(context.Background(), &types.MessageData{
+			Flags: protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState,
+		})
+
+		select {
+		case got := <-withFlags.ServerFlags():
+			require.Equal(t, protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState, got)
+		default:
+			t.Fatal("expected server flags on the channel but got none")
+		}
+	})
+
+	t.Run("zero flags are not forwarded", func(t *testing.T) {
+		cfg := createDefaultConfig().(*Config)
+		set := extensiontest.NewNopSettings(extensiontest.NopType)
+		mockOpampClient := &mockOpAMPClient{}
+		sa := &mockStatusAggregator{statusChan: make(chan *status.AggregateStatus, 1), mtx: &sync.RWMutex{}}
+
+		agent := newTestOpampAgent(cfg, set, mockOpampClient, sa)
+
+		handler, err := agent.customCapabilityRegistry.Register("io.opentelemetry.teapot")
+		require.NoError(t, err)
+		withFlags, err := opampcustommessages.WithServerFlags(handler)
+		require.NoError(t, err)
+
+		agent.onMessage(context.Background(), &types.MessageData{Flags: 0})
+
+		select {
+		case <-withFlags.ServerFlags():
+			t.Fatal("zero flags should not be forwarded")
+		default: // OK
 		}
 	})
 }

@@ -1,0 +1,6 @@
+change_type: enhancement
+component: extension/opamp
+note: Propagate `ServerToAgentFlags` from the OpAMP server to registered custom capability handlers via a new opt-in `WithServerFlags` API
+issues: [52776]
+subtext:
+change_logs: [user, api]
