@@ -9,7 +9,8 @@ SELECT
     `query_sample_text`
 FROM performance_schema.events_statements_summary_by_digest
 WHERE `last_seen` >= NOW() - INTERVAL {{ .lookbackTime }} second
-    AND ((`digest_text` NOT LIKE 'EXPLAIN %' AND `digest_text` NOT LIKE '/* otel-collector-ignore */%')
-        OR `digest_text` IS NULL)
+    AND (`digest_text` NOT LIKE 'EXPLAIN %' OR `digest_text` IS NULL)
+    -- digest_text never keeps comments, so own statements are found by the marker in query_sample_text.
+    AND COALESCE(`query_sample_text`, '') NOT LIKE '/* otel-collector-ignore */%'
 ORDER BY `count_star` DESC
 LIMIT {{ .topNValue }}
