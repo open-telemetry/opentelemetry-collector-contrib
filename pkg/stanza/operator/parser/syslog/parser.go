@@ -22,7 +22,17 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/helper"
 )
 
-var priRegex = regexp.MustCompile(`<\d{1,3}>`)
+// priRegex matches a PRI header (e.g. "<34>") at the start of a message.
+// A "<N>" anywhere else is part of the message content, not a PRI header.
+var priRegex = regexp.MustCompile(`^<\d{1,3}>`)
+
+// hasPriHeader reports whether the message starts with a PRI header. It is the
+// single check used both to decide whether "<0>" must be prepended before
+// parsing and whether the priority values must be skipped afterwards, so the
+// two decisions cannot disagree.
+func hasPriHeader(msg []byte) bool {
+	return priRegex.Match(msg)
+}
 
 // octetCountingPrefixRegex matches the RFC 6587 octet counting frame prefix
 // (a non-zero message length followed by a space). It mirrors the framing regex
@@ -189,7 +199,7 @@ func (p *Parser) buildParseFunc() (parseFunc, error) {
 			return newOctetCountingRFC3164ParseFunc(p.rfc3164MachineOptions(), p.maxOctets), nil
 		}
 		return func(input []byte) (sl.Message, error) {
-			if p.allowSkipPriHeader && !priRegex.Match(input) {
+			if p.allowSkipPriHeader && !hasPriHeader(input) {
 				input = append([]byte("<0>"), input...)
 			}
 			return rfc3164.NewMachine(p.rfc3164MachineOptions()...).Parse(input)
@@ -207,7 +217,7 @@ func (p *Parser) buildParseFunc() (parseFunc, error) {
 		// Raw RFC5424 parsing
 		default:
 			return func(input []byte) (sl.Message, error) {
-				if p.allowSkipPriHeader && !priRegex.Match(input) {
+				if p.allowSkipPriHeader && !hasPriHeader(input) {
 					input = append([]byte("<0>"), input...)
 				}
 				return rfc5424.NewMachine().Parse(input)
@@ -246,9 +256,8 @@ func (p *Parser) rfc3164MachineOptions() []sl.MachineOption {
 
 func (p *Parser) shouldSkipPriorityValues(value []byte) bool {
 	if !p.enableOctetCounting && p.allowSkipPriHeader {
-		// check if entry starts with '<'.
-		// if not it means that the pre header was missing from the body and hence we should skip it.
-		if len(value) > 1 && value[0] != '<' {
+		// if the entry doesn't start with a PRI header, it was missing from the body and hence we should skip it.
+		if len(value) > 1 && !hasPriHeader(value) {
 			return true
 		}
 	}
@@ -307,7 +316,7 @@ func (p *Parser) parseRFC5424(syslogMessage *rfc5424.SyslogMessage, skipPriHeade
 func (p *Parser) parseRaw(syslogMessage *rawSyslogMessage) (map[string]any, error) {
 	msg := syslogMessage.GetMessage()
 
-	if loc := priRegex.FindStringIndex(msg); len(loc) > 0 && loc[0] == 0 {
+	if loc := priRegex.FindStringIndex(msg); len(loc) > 0 {
 		pri, convErr := strconv.Atoi(msg[1 : loc[1]-1])
 		if convErr == nil && pri <= 191 {
 			var base sl.Base
