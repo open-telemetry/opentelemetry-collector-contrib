@@ -922,7 +922,7 @@ type metricIisThreadActive struct {
 // init fills iis.thread.active metric with initial data.
 func (m *metricIisThreadActive) init() {
 	m.data.SetName("iis.thread.active")
-	m.data.SetDescription("Current number of active threads.")
+	m.data.SetDescription("Current number of active threads of IIS worker processes.")
 	m.data.SetUnit("{threads}")
 	m.data.SetEmptySum()
 	m.data.Sum().SetIsMonotonic(false)
