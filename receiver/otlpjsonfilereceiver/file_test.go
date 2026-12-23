@@ -5,6 +5,7 @@ package otlpjsonfilereceiver // import "github.com/open-telemetry/opentelemetry-
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/consumer/xconsumer"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
@@ -623,4 +625,56 @@ func TestFileMetricsReceiverCountsMetricsBeforeConsuming(t *testing.T) {
 		assert.Equal(tt, int(want), sink.metricCount())
 	}, 5*time.Second, 10*time.Millisecond)
 	assertReceiverCount(t, tel, "otelcol_receiver_accepted_metric_points", want)
+}
+
+func TestFileProfilesReceiverReportsSamples(t *testing.T) {
+	tests := []struct {
+		name       string
+		consumeErr error
+		metric     string
+	}{
+		{
+			name:   "accepted",
+			metric: "otelcol_receiver_accepted_profile_samples",
+		},
+		{
+			name:       "refused",
+			consumeErr: errors.New("consume failed"),
+			metric:     "otelcol_receiver_refused_profile_samples",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tempFolder := t.TempDir()
+			cfg := createDefaultConfig().(*Config)
+			cfg.Config.Include = []string{filepath.Join(tempFolder, "*")}
+			cfg.Config.StartAt = "beginning"
+
+			tel := componenttest.NewTelemetry()
+			set := receivertest.NewNopSettings(metadata.Type)
+			set.TelemetrySettings = tel.NewTelemetrySettings()
+
+			// Empty the data while consuming, so the samples must be counted before.
+			next, err := xconsumer.NewProfiles(func(_ context.Context, pd pprofile.Profiles) error {
+				pd.ResourceProfiles().MoveAndAppendTo(pprofile.NewProfiles().ResourceProfiles())
+				return tt.consumeErr
+			}, consumer.WithCapabilities(consumer.Capabilities{MutatesData: true}))
+			require.NoError(t, err)
+
+			rcvr, err := NewFactory().(xreceiver.Factory).CreateProfiles(t.Context(), set, cfg, next)
+			require.NoError(t, err)
+			require.NoError(t, rcvr.Start(t.Context(), componenttest.NewNopHost()))
+			t.Cleanup(func() { require.NoError(t, rcvr.Shutdown(t.Context())) })
+
+			pd := testdata.GenerateProfiles(3)
+			want := int64(pd.SampleCount())
+			require.NotZero(t, want)
+			b, err := (&pprofile.JSONMarshaler{}).MarshalProfiles(pd)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(tempFolder, "profiles.json"), append(b, '\n'), 0o600))
+
+			assertReceiverCount(t, tel, tt.metric, want)
+		})
+	}
 }
