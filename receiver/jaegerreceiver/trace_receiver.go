@@ -203,7 +203,12 @@ func (jr *jReceiver) startAgent() error {
 			obsrecv:      obsrecv,
 		}
 		binaryUDPConfig := jr.config.ThriftBinaryUDP.Get()
-		processor, err := jr.buildProcessor(binaryUDPConfig.Endpoint, binaryUDPConfig.ServerConfigUDP, apacheThrift.NewTBinaryProtocolFactoryConf(nil), h)
+		// Bound MaxMessageSize to MaxPacketSize because UDPServer never delivers
+		// a datagram larger than MaxPacketSize bytes.
+		binaryCfg := &apacheThrift.TConfiguration{
+			MaxMessageSize: boundedThriftMessageSize(binaryUDPConfig.ServerConfigUDP.MaxPacketSize),
+		}
+		processor, err := jr.buildProcessor(binaryUDPConfig.Endpoint, binaryUDPConfig.ServerConfigUDP, apacheThrift.NewTBinaryProtocolFactoryConf(binaryCfg), h)
 		if err != nil {
 			return err
 		}
@@ -226,7 +231,10 @@ func (jr *jReceiver) startAgent() error {
 			obsrecv:      obsrecv,
 		}
 		compactUDPConfig := jr.config.ThriftCompactUDP.Get()
-		processor, err := jr.buildProcessor(compactUDPConfig.Endpoint, compactUDPConfig.ServerConfigUDP, apacheThrift.NewTCompactProtocolFactoryConf(nil), h)
+		compactCfg := &apacheThrift.TConfiguration{
+			MaxMessageSize: boundedThriftMessageSize(compactUDPConfig.ServerConfigUDP.MaxPacketSize),
+		}
+		processor, err := jr.buildProcessor(compactUDPConfig.Endpoint, compactUDPConfig.ServerConfigUDP, apacheThrift.NewTCompactProtocolFactoryConf(compactCfg), h)
 		if err != nil {
 			return err
 		}
