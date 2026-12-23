@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -48,6 +49,9 @@ type cloudWatchMetricsScraper struct {
 	metrics            []MetricQuery
 	discovery          *MetricsDiscoveryConfig
 	client             metricsClient
+
+	// emptyFilters tracks discovery filters already warned about, so a zero-match filter logs once, not every scrape.
+	emptyFilters sync.Map
 }
 
 type metricsClient interface {
@@ -61,6 +65,12 @@ func newCloudWatchMetricsScraper(cfg *Config, settings receiver.Settings) *cloud
 		discoveryCfg := *d
 		if discoveryCfg.Limit <= 0 {
 			discoveryCfg.Limit = defaultMetricsDiscoverLimit
+		}
+		if discoveryCfg.legacyFiltersForm {
+			settings.Logger.Warn("metrics.discovery.filters as a single object is deprecated; use the list form with metric_names")
+		}
+		if len(discoveryCfg.Stats) > 0 {
+			settings.Logger.Warn("metrics.discovery.stats is deprecated; set stats per filter entry")
 		}
 		discovery = &discoveryCfg
 	}
@@ -153,44 +163,175 @@ func alignTimeToPeriod(t time.Time, periodSec int64) time.Time {
 	return time.Unix(aligned, 0).UTC()
 }
 
-// listMetrics discovers metrics via ListMetrics API, respecting discovery config (namespace, metric name, limit).
-func (s *cloudWatchMetricsScraper) listMetrics(ctx context.Context) ([]MetricQuery, error) {
-	input := &cloudwatch.ListMetricsInput{}
-	if f := s.discovery.Filters.Get(); f != nil {
-		if f.Namespace != "" {
-			input.Namespace = aws.String(f.Namespace)
-		}
-		if f.MetricName != "" {
-			input.MetricName = aws.String(f.MetricName)
+// listSpec is one paginated ListMetrics call plus the statistics to assign to the metrics it discovers.
+type listSpec struct {
+	input *cloudwatch.ListMetricsInput
+	stats []string
+	// dimensions is the exact set of dimension names a discovered metric must have; nil matches any set.
+	dimensions map[string]struct{}
+}
+
+// dimensionFilters converts dimension names to ListMetrics name-only filters (server-side narrowing).
+func dimensionFilters(names []string) []types.DimensionFilter {
+	if len(names) == 0 {
+		return nil
+	}
+	out := make([]types.DimensionFilter, 0, len(names))
+	for _, n := range names {
+		out = append(out, types.DimensionFilter{Name: aws.String(n)})
+	}
+	return out
+}
+
+// dimensionNameSet returns the set of names, or nil when there are none.
+func dimensionNameSet(names []string) map[string]struct{} {
+	if len(names) == 0 {
+		return nil
+	}
+	out := make(map[string]struct{}, len(names))
+	for _, n := range names {
+		out[n] = struct{}{}
+	}
+	return out
+}
+
+// hasExactDimensionNames reports whether dims has exactly the wanted names. ListMetrics name filters
+// return every metric that has at least those dimensions, so supersets are dropped here.
+func hasExactDimensionNames(dims []types.Dimension, want map[string]struct{}) bool {
+	if want == nil {
+		return true
+	}
+	if len(dims) != len(want) {
+		return false
+	}
+	for _, d := range dims {
+		if _, ok := want[aws.ToString(d.Name)]; !ok {
+			return false
 		}
 	}
+	return true
+}
 
+// listSpecs expands the configured discovery filters into the ListMetrics calls to perform.
+func (s *cloudWatchMetricsScraper) listSpecs() []listSpec {
+	if len(s.discovery.Filters) == 0 {
+		return []listSpec{{input: &cloudwatch.ListMetricsInput{}, stats: s.discovery.Stats}}
+	}
+	var specs []listSpec
+	for _, f := range s.discovery.Filters {
+		stats := f.Stats
+		if len(stats) == 0 {
+			stats = s.discovery.Stats // deprecated top-level fallback; nil means Summary default
+		}
+		var namespace *string
+		if f.Namespace != "" {
+			namespace = aws.String(f.Namespace)
+		}
+		dimFilters := dimensionFilters(f.Dimensions)
+		dimSet := dimensionNameSet(f.Dimensions)
+		if len(f.MetricNames) == 0 {
+			specs = append(specs, listSpec{
+				input:      &cloudwatch.ListMetricsInput{Namespace: namespace, Dimensions: dimFilters},
+				stats:      stats,
+				dimensions: dimSet,
+			})
+			continue
+		}
+		for _, name := range f.MetricNames {
+			specs = append(specs, listSpec{
+				input:      &cloudwatch.ListMetricsInput{Namespace: namespace, MetricName: aws.String(name), Dimensions: dimFilters},
+				stats:      stats,
+				dimensions: dimSet,
+			})
+		}
+	}
+	return specs
+}
+
+// metricIdentity builds a stable dedup key from a metric's namespace, name and full dimension set.
+func metricIdentity(namespace, metricName string, dimensions map[string]string) string {
+	keys := make([]string, 0, len(dimensions))
+	for k := range dimensions {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var sb strings.Builder
+	sb.WriteString(namespace)
+	sb.WriteByte('\x00')
+	sb.WriteString(metricName)
+	for _, k := range keys {
+		sb.WriteByte('\x00')
+		sb.WriteString(k)
+		sb.WriteByte('\x00')
+		sb.WriteString(dimensions[k])
+	}
+	return sb.String()
+}
+
+// listMetrics discovers metrics per filter entry in config order, first entry wins on overlap, capped by limit.
+func (s *cloudWatchMetricsScraper) listMetrics(ctx context.Context) ([]MetricQuery, error) {
 	var out []MetricQuery
-	var nextToken *string
-	for {
-		input.NextToken = nextToken
-		resp, err := s.client.ListMetrics(ctx, input)
-		if err != nil {
-			return nil, err
+	seen := make(map[string]struct{})
+	for _, spec := range s.listSpecs() {
+		if len(out) >= s.discovery.Limit {
+			return out, nil
 		}
-		for _, met := range resp.Metrics {
-			if len(out) >= s.discovery.Limit {
-				return out, nil
+		input := spec.input
+		var nextToken *string
+		matched := 0
+		for {
+			input.NextToken = nextToken
+			resp, err := s.client.ListMetrics(ctx, input)
+			if err != nil {
+				return nil, err
 			}
-			q := MetricQuery{
-				Namespace:  aws.ToString(met.Namespace),
-				MetricName: aws.ToString(met.MetricName),
-				Dimensions: dimensionsToMap(met.Dimensions),
-				Stats:      s.discovery.Stats,
+			for _, met := range resp.Metrics {
+				if !hasExactDimensionNames(met.Dimensions, spec.dimensions) {
+					continue
+				}
+				matched++
+				if len(out) >= s.discovery.Limit {
+					return out, nil
+				}
+				namespace := aws.ToString(met.Namespace)
+				metricName := aws.ToString(met.MetricName)
+				dimensions := dimensionsToMap(met.Dimensions)
+				key := metricIdentity(namespace, metricName, dimensions)
+				if _, ok := seen[key]; ok {
+					continue
+				}
+				seen[key] = struct{}{}
+				out = append(out, MetricQuery{
+					Namespace:  namespace,
+					MetricName: metricName,
+					Dimensions: dimensions,
+					Stats:      spec.stats,
+				})
 			}
-			out = append(out, q)
+			nextToken = resp.NextToken
+			if nextToken == nil {
+				break
+			}
 		}
-		nextToken = resp.NextToken
-		if nextToken == nil {
-			break
+		warnKey := fmt.Sprintf("%s\x00%s\x00%s", aws.ToString(input.Namespace), aws.ToString(input.MetricName), strings.Join(dimensionNames(input.Dimensions), "\x00"))
+		if matched > 0 {
+			s.emptyFilters.Delete(warnKey)
+		} else if _, warned := s.emptyFilters.LoadOrStore(warnKey, struct{}{}); !warned {
+			s.settings.Logger.Warn("discovery filter matched no metrics",
+				zap.String("namespace", aws.ToString(input.Namespace)),
+				zap.String("metric_name", aws.ToString(input.MetricName)),
+				zap.Strings("dimensions", dimensionNames(input.Dimensions)))
 		}
 	}
 	return out, nil
+}
+
+func dimensionNames(filters []types.DimensionFilter) []string {
+	names := make([]string, 0, len(filters))
+	for _, f := range filters {
+		names = append(names, aws.ToString(f.Name))
+	}
+	return names
 }
 
 func dimensionsToMap(dims []types.Dimension) map[string]string {

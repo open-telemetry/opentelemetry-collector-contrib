@@ -17,7 +17,6 @@ require (
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/component/componenttest v0.167.1-0.20261218190251-85ffb9cdea48
-	go.opentelemetry.io/collector/config/configoptional v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/confmap v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/consumer v1.73.1-0.20261218190251-85ffb9cdea48
 	go.opentelemetry.io/collector/consumer/consumertest v0.167.1-0.20261218190251-85ffb9cdea48
