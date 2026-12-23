@@ -172,6 +172,20 @@ func TestIndexPhysicalStatsScraper(t *testing.T) {
 	assert.True(t, foundMyDB, "expected metrics for 'mydb' database")
 }
 
+// Attributes and values of the top query events that the tests below read. Test files spell
+// semantic conventions as strings (depguard semconv-in-test).
+const (
+	attrQueryText               = "db.query.text"
+	attrQueryPlan               = "sqlserver.query_plan"
+	attrProcedureID             = "sqlserver.procedure_id"
+	attrProcedureName           = "sqlserver.procedure_name"
+	attrProcedureExecutionCount = "sqlserver.procedure_execution_count"
+	// testProcedureName is dbo.test_proc of testdata/integration/01-init.sh, as procedure_name reports it.
+	testProcedureName = "[dbo].[test_proc]"
+	// noProcedureID is the procedure_id of a statement outside a stored procedure.
+	noProcedureID = "0"
+)
+
 func TestEventsScraper(t *testing.T) {
 	ci, initErr := setupContainer()
 
@@ -320,9 +334,9 @@ func TestEventsScraper(t *testing.T) {
 					logRecords := actualLog.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
 					for i := 0; i < logRecords.Len(); i++ {
 						attributes := logRecords.At(i).Attributes().AsRaw()
-						query := attributes["db.query.text"].(string)
+						query := attributes[attrQueryText].(string)
 						if strings.Contains(query, "dbo.test_table") {
-							plans[query], _ = attributes["sqlserver.query_plan"].(string)
+							plans[query], _ = attributes[attrQueryPlan].(string)
 						}
 					}
 
@@ -367,11 +381,11 @@ func TestEventsScraper(t *testing.T) {
 					logRecords := actualLog.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
 					for i := 0; i < logRecords.Len(); i++ {
 						attributes := logRecords.At(i).Attributes().AsRaw()
-						query := attributes["db.query.text"].(string)
+						query := attributes[attrQueryText].(string)
 						if !strings.Contains(query, "COUNT") || !strings.Contains(query, "dbo.test_table") {
 							continue
 						}
-						if attributes["sqlserver.procedure_name"] == "[dbo].[test_proc]" {
+						if attributes[attrProcedureName] == testProcedureName {
 							fromProcedure = append(fromProcedure, attributes)
 						} else {
 							adHoc = append(adHoc, attributes)
@@ -379,14 +393,14 @@ func TestEventsScraper(t *testing.T) {
 					}
 
 					if assert.Len(tt, fromProcedure, 1, "Expected one record for the statement of dbo.test_proc") {
-						assert.NotEqual(tt, "0", fromProcedure[0]["sqlserver.procedure_id"])
-						assert.Positive(tt, fromProcedure[0]["sqlserver.procedure_execution_count"])
+						assert.NotEqual(tt, noProcedureID, fromProcedure[0][attrProcedureID])
+						assert.Positive(tt, fromProcedure[0][attrProcedureExecutionCount])
 					}
 					if assert.NotEmpty(tt, adHoc, "Expected a record for the ad hoc statement") {
 						for _, attributes := range adHoc {
-							assert.Equal(tt, "0", attributes["sqlserver.procedure_id"])
-							assert.Empty(tt, attributes["sqlserver.procedure_name"])
-							assert.EqualValues(tt, 0, attributes["sqlserver.procedure_execution_count"])
+							assert.Equal(tt, noProcedureID, attributes[attrProcedureID])
+							assert.Empty(tt, attributes[attrProcedureName])
+							assert.EqualValues(tt, 0, attributes[attrProcedureExecutionCount])
 						}
 					}
 				}, 10*time.Second, 100*time.Millisecond)
