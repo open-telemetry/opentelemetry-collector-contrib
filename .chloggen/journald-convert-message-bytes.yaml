@@ -1,0 +1,4 @@
+change_type: bug_fix
+component: receiver/journald
+note: Fix `convert_message_bytes` to preserve repeated/non-byte `MESSAGE` arrays and replace invalid UTF-8 bytes with U+FFFD
+issues: [54509]

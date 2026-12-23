@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -242,17 +243,11 @@ func (operator *Input) parseJournalEntry(line []byte) (*entry.Entry, string, err
 	}
 
 	if operator.convertMessageBytes {
-		// Convert the message bytes to string if given as a byte array
-		msgArr, msgArrayOk := body["MESSAGE"].([]any)
-		if msgArrayOk {
-			var bytes []byte
-			for _, val := range msgArr {
-				floatVal, floatCheckOk := val.(float64)
-				if floatCheckOk {
-					bytes = append(bytes, byte(int(floatVal)))
-				}
+		// Convert the message bytes to a valid UTF-8 string if given as a byte array
+		if msgArr, ok := body["MESSAGE"].([]any); ok {
+			if decoded, ok := decodeByteArray(msgArr); ok {
+				body["MESSAGE"] = decoded
 			}
-			body["MESSAGE"] = string(bytes)
 		}
 	}
 
@@ -294,4 +289,23 @@ func (operator *Input) Stop() error {
 	}
 	operator.wg.Wait()
 	return nil
+}
+
+// decodeByteArray converts a non-empty slice of integer float64 values in [0, 255]
+// into a valid UTF-8 string, replacing invalid UTF-8 sequences with U+FFFD while
+// preserving valid ASCII/UTF-8 control characters. If the slice is empty or contains
+// any non-byte element, it returns ("", false).
+func decodeByteArray(arr []any) (string, bool) {
+	if len(arr) == 0 {
+		return "", false
+	}
+	b := make([]byte, len(arr))
+	for i, val := range arr {
+		f, ok := val.(float64)
+		if !ok || f < 0 || f > 255 || math.Trunc(f) != f {
+			return "", false
+		}
+		b[i] = byte(f)
+	}
+	return strings.ToValidUTF8(string(b), "\ufffd"), true
 }

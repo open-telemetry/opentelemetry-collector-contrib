@@ -851,3 +851,94 @@ func TestInputJournaldStopLogsAtInfo(t *testing.T) {
 	assert.Equal(t, 1, logs.FilterMessage("journalctl command stopped").FilterLevelExact(zapcore.InfoLevel).Len())
 	assert.Zero(t, logs.FilterLevelExact(zapcore.ErrorLevel).Len(), "a normal Stop must not log errors")
 }
+
+func TestInputJournald_ConvertMessageBytes(t *testing.T) {
+	tests := []struct {
+		name         string
+		line         string
+		expected     any
+		convertBytes bool
+	}{
+		{
+			name:         "invalid utf8 replaced with U+FFFD",
+			convertBytes: true,
+			line:         `{"MESSAGE":[104,105,32,255,32,115,101,99,114,101,116],"__REALTIME_TIMESTAMP":"1700000000000001","__CURSOR":"c1"}` + "\n",
+			expected:     "hi \ufffd secret",
+		},
+		{
+			name:         "ansi control characters preserved",
+			convertBytes: true,
+			line:         `{"MESSAGE":[104,105,32,27,91,51,49,109,114,101,100],"__REALTIME_TIMESTAMP":"1700000000000002","__CURSOR":"c2"}` + "\n",
+			expected:     "hi \x1b[31mred",
+		},
+		{
+			name:         "repeated string array untouched",
+			convertBytes: true,
+			line:         `{"MESSAGE":["first","second"],"__REALTIME_TIMESTAMP":"1700000000000003","__CURSOR":"c3"}` + "\n",
+			expected:     []any{"first", "second"},
+		},
+		{
+			name:         "repeated mixed array untouched",
+			convertBytes: true,
+			line:         `{"MESSAGE":["plain",[65,255]],"__REALTIME_TIMESTAMP":"1700000000000004","__CURSOR":"c4"}` + "\n",
+			expected:     []any{"plain", []any{float64(65), float64(255)}},
+		},
+		{
+			name:         "empty array untouched",
+			convertBytes: true,
+			line:         `{"MESSAGE":[],"__REALTIME_TIMESTAMP":"1700000000000005","__CURSOR":"c5"}` + "\n",
+			expected:     []any{},
+		},
+		{
+			name:         "out of range (>255) untouched",
+			convertBytes: true,
+			line:         `{"MESSAGE":[65,256],"__REALTIME_TIMESTAMP":"1700000000000006","__CURSOR":"c6"}` + "\n",
+			expected:     []any{float64(65), float64(256)},
+		},
+		{
+			name:         "negative value untouched",
+			convertBytes: true,
+			line:         `{"MESSAGE":[65,-1],"__REALTIME_TIMESTAMP":"1700000000000007","__CURSOR":"c7"}` + "\n",
+			expected:     []any{float64(65), float64(-1)},
+		},
+		{
+			name:         "boundary values 0 and 255 decoded",
+			convertBytes: true,
+			line:         `{"MESSAGE":[0,255],"__REALTIME_TIMESTAMP":"1700000000000010","__CURSOR":"c10"}` + "\n",
+			expected:     "\x00\ufffd",
+		},
+		{
+			name:         "non-integer float untouched",
+			convertBytes: true,
+			line:         `{"MESSAGE":[65,66.5],"__REALTIME_TIMESTAMP":"1700000000000008","__CURSOR":"c8"}` + "\n",
+			expected:     []any{float64(65), float64(66.5)},
+		},
+		{
+			name:         "convert_message_bytes false leaves byte array untouched",
+			convertBytes: false,
+			line:         `{"MESSAGE":[104,105,32,255],"__REALTIME_TIMESTAMP":"1700000000000009","__CURSOR":"c9"}` + "\n",
+			expected:     []any{float64(104), float64(105), float64(32), float64(255)},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := NewConfigWithID("my_journald_input")
+			cfg.ConvertMessageBytes = tt.convertBytes
+
+			received, stop := newTestOperator(t, cfg, func(_ context.Context, _ []byte) cmd {
+				return &fakeJournaldCmdCustom{response: tt.line}
+			})
+			defer stop()
+
+			select {
+			case e := <-received:
+				bodyMap, ok := e.Body.(map[string]any)
+				require.True(t, ok, "expected body to be map[string]any")
+				assert.Equal(t, tt.expected, bodyMap["MESSAGE"])
+			case <-time.After(time.Second):
+				require.FailNow(t, "timed out waiting for entry")
+			}
+		})
+	}
+}
