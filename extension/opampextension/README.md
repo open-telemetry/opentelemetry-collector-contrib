@@ -53,6 +53,9 @@ The following settings are optional for the HTTP client:
 
 The following settings are optional for both transports:
 
+- `server`: The OpAMP server connection settings.
+  - `message_attestation`: Accept only OpAMP server messages that are signed
+    by a trusted key. See [Message attestation](#message-attestation).
 - `instance_uid`: A UUIDv7 formatted as a 36 character string in canonical
   representation. Auto-generated on start if missing. Setting this ensures the
   instance UID remains constant across process restarts.
@@ -87,6 +90,73 @@ extensions:
 Other components may use a configured OpAMP extension to send and receive custom messages to and from an OpAMP server.
 
 See the [opampcustommessages](../opampcustommessages/README.md) module for more information on the custom message API.
+
+## Message attestation
+
+When `server::message_attestation` configuration option is set, the extension verifies the X.509 signatures of OpAMP server messages against a trust anchor, as described in the [Message Attestation](https://github.com/open-telemetry/opamp-spec/blob/main/specification.md#message-attestation) section of the OpAMP specification. The OpAMP server must support Message Attestation and sign its messages with a certificate that meets the [certificate requirements](#certificate-requirements). Without this setting, the extension does not verify server messages.
+
+The signature protects the server messages that the extension acts on: custom messages for other components, the restart command, a new instance UID, and the heartbeat interval that the server offers.
+
+### Configuration
+
+`message_attestation` works with both the `ws` and the `http` transport. Set exactly one of `trust_anchor_file` and `tofu`. With a trust anchor file:
+
+```yaml
+extensions:
+  opamp:
+    server:
+      ws:
+        endpoint: wss://opamp.example.com/v1/opamp
+      message_attestation:
+        trust_anchor_file: /etc/otelcol/opamp-signing-ca.pem
+```
+
+With trust on first use (TOFU):
+
+```yaml
+extensions:
+  opamp:
+    server:
+      ws:
+        endpoint: wss://opamp.example.com/v1/opamp
+      message_attestation:
+        tofu:
+          anchor_file: /var/lib/otelcol/opamp-payload-anchor.pem
+```
+
+| Option | Description |
+|--------|-------------|
+| `trust_anchor_file` | PEM file with the CA certificates that the server's signing certificates must chain to. The extension reads it when it starts, and the Collector does not start if the file cannot be read, holds no certificate, or holds a certificate with the `serverAuth` extended key usage. |
+| `tofu` | Trust the root CA that the server offers on the first connection, store it, and verify all later messages with it. See [Trust on first use](#trust-on-first-use). |
+| `tofu::anchor_file` | Required. Where the TOFU root CA is stored. Its directory must exist when the extension starts. If the file exists but is empty or does not hold a usable root CA, the Collector does not start. |
+
+An empty `message_attestation:` block is a configuration error. `enabled: false` inside `message_attestation` turns verification off.
+
+When it starts, the extension logs `OpAMP message attestation enabled` with the mode and the anchor file, or a warning when TOFU has no stored anchor yet. It does not process a server message that fails verification, such as an unsigned message other than a heartbeat response, a wrong signature, or a certificate chain that fails validation. It logs `Payload trust verification failed`, closes the WebSocket connection or discards the HTTP response, and tries again.
+
+### Certificate requirements
+
+When the connection starts, the server sends its signing certificate and the intermediate CAs. The extension accepts the signing certificate only if it:
+
+- chains to the trust anchor;
+- lists the `codeSigning` extended key usage (`1.3.6.1.5.5.7.3.3`), so a TLS server certificate cannot be used;
+- permits `digitalSignature`, if it has a key usage extension;
+- has a `dNSName` or `iPAddress` subject alternative name that matches the host in `endpoint` (over HTTP, the host that sent the response after redirects). With `socket`, it is still the host in `endpoint`;
+- is within its validity period, which is checked for every message;
+- has an ECDSA P-256, ECDSA P-384, RSA (at least 2048 bits) or Ed25519 key.
+
+The trust anchor must not carry the `serverAuth` extended key usage. Revocation is not checked: the specification relies on short-lived signing certificates instead.
+
+### Trust on first use
+
+TOFU gives no protection on the first connection: the extension trusts the root CA of the first server that answers. Prefer `trust_anchor_file` when you can provision the CA. Use TOFU only over `wss://` or `https://` with server certificate verification, and only with an anchor file on storage that survives restarts. For example, a Kubernetes `emptyDir` volume is lost when the pod is replaced, and the extension then trusts the first server again.
+
+### Limitations
+
+- Only server messages are verified. The extension does not sign its own messages.
+- Message attestation protects integrity, not confidentiality. Keep using TLS.
+- A `trust_anchor_file` that holds a certificate that is not a CA, or an expired CA, is not rejected at startup.
+- Under the [Supervisor][supervisor], the extension connects to the Supervisor's local OpAMP server, which does not sign its messages. Do not set `server::message_attestation` in the extension there.
 
 ## Using the AcceptsRestartCommand capability to orchestrate collector config updates
 
