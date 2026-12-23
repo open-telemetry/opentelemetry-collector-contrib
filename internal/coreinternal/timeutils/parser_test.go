@@ -4,6 +4,7 @@
 package timeutils
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -315,4 +316,59 @@ func TestValidateLocale(t *testing.T) {
 func TestValidateLocaleUnsupported(t *testing.T) {
 	err := ValidateLocale("foo-bar")
 	require.ErrorContains(t, err, "unsupported locale 'foo-bar'")
+}
+
+func TestLoadLocationCache(t *testing.T) {
+	loc1, err := loadLocation("America/New_York")
+	require.NoError(t, err)
+	loc2, err := loadLocation("America/New_York")
+	require.NoError(t, err)
+	assert.Same(t, loc1, loc2)
+
+	// Built-in names bypass the cache so time.Local is never pinned.
+	for _, builtin := range []string{"", "UTC", "Local"} {
+		_, err = loadLocation(builtin)
+		require.NoError(t, err)
+		_, cached := locationCache.Load(builtin)
+		assert.False(t, cached, "built-in location %q should not be cached", builtin)
+	}
+
+	// Invalid names must never be cached to prevent unbounded memory growth.
+	invalidName := "Invalid/Does_Not_Exist"
+	_, err = loadLocation(invalidName)
+	require.Error(t, err)
+	_, cached := locationCache.Load(invalidName)
+	assert.False(t, cached)
+}
+
+func TestParseGotimeConcurrentZoneLookup(t *testing.T) {
+	const goroutines = 16
+	const iterations = 100
+
+	var wg sync.WaitGroup
+	for range goroutines {
+		wg.Go(func() {
+			for range iterations {
+				got, err := ParseGotime("2006-01-02T15:04:05 MST", "1986-10-01T00:17:33 MST", time.UTC)
+				assert.NoError(t, err)
+				zone, offset := got.Zone()
+				assert.Equal(t, "MST", zone)
+				assert.Equal(t, -7*60*60, offset)
+
+				_, err = ParseGotime(time.RFC822, "02 Jan 06 15:04 BST", time.UTC)
+				assert.Error(t, err)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func BenchmarkParseGotimeZoneAbbreviation(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		_, err := ParseGotime("2006-01-02T15:04:05 MST", "1986-10-01T00:17:33 MST", time.UTC)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
 }
