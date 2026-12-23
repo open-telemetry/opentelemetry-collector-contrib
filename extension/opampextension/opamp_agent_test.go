@@ -5,6 +5,9 @@ package opampextension
 
 import (
 	"context"
+	"crypto"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"net"
 	"net/http"
@@ -24,12 +27,14 @@ import (
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server"
 	servertypes "github.com/open-telemetry/opamp-go/server/types"
+	"github.com/open-telemetry/opamp-go/signing"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confignet"
+	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/extension/extensioncapabilities"
@@ -39,7 +44,9 @@ import (
 	"go.opentelemetry.io/collector/service"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
+	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/opampcustommessages"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status/testhelpers"
 )
@@ -1499,4 +1506,331 @@ func newTestOpampAgent(cfg *Config, set extension.Settings, mockOpampClient *moc
 
 	o.lifetimeCtx, o.lifetimeCtxCancel = context.WithCancel(context.Background())
 	return o
+}
+
+// attestationTestCapability is the custom capability that testOpAMPServer
+// sends a custom message for in every reply.
+const attestationTestCapability = "io.opentelemetry.test.attestation"
+
+// verificationFailedLog starts the Error that opamp-go logs through the
+// extension logger when a server message fails verification.
+const verificationFailedLog = "Payload trust verification failed"
+
+// attestationTransports runs each Message Attestation scenario over both OpAMP
+// transports.
+var attestationTransports = []struct {
+	name   string
+	scheme string
+	server func(endpoint string) *OpAMPServer
+}{
+	{
+		name:   "websocket",
+		scheme: "ws",
+		server: func(endpoint string) *OpAMPServer {
+			return &OpAMPServer{WS: &commonFields{Endpoint: endpoint}}
+		},
+	},
+	{
+		name:   "http",
+		scheme: "http",
+		server: func(endpoint string) *OpAMPServer {
+			return &OpAMPServer{HTTP: &httpFields{
+				commonFields:    commonFields{Endpoint: endpoint},
+				PollingInterval: 100 * time.Millisecond,
+			}}
+		},
+	},
+}
+
+// attestationPKI is a root CA and the PEM file that holds it.
+type attestationPKI struct {
+	ca     *x509.Certificate
+	caKey  crypto.Signer
+	caFile string
+}
+
+func newAttestationPKI(t *testing.T) *attestationPKI {
+	t.Helper()
+	ca, caKey, err := signing.GenerateCA(signing.AlgorithmECDSAP256SHA256, signing.CertOptions{})
+	require.NoError(t, err)
+	caFile := filepath.Join(t.TempDir(), "opamp-payload-ca.pem")
+	require.NoError(t, os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw}), 0o600))
+	return &attestationPKI{ca: ca, caKey: caKey, caFile: caFile}
+}
+
+// newSigner issues a signing leaf for 127.0.0.1, the test server's host. The
+// signer also offers the root, so it can serve TOFU Agents.
+func (p *attestationPKI) newSigner(t *testing.T) signing.Signer {
+	t.Helper()
+	leaf, key, err := signing.GenerateLeaf(signing.AlgorithmECDSAP256SHA256, p.ca, p.caKey,
+		signing.CertOptions{IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}})
+	require.NoError(t, err)
+	signer, err := signing.NewLocalSigner(key, []*x509.Certificate{leaf})
+	require.NoError(t, err)
+	return signer.WithRootCA(p.ca)
+}
+
+// testOpAMPServer is an in-process OpAMP server that answers every Agent
+// message with a custom message for attestationTestCapability. It counts the
+// Agent messages by the attestation capabilities they carry.
+type testOpAMPServer struct {
+	srv server.OpAMPServer
+	// stop stops the server once; tests defer it right after the start and may
+	// call it earlier.
+	stop func()
+
+	messagesRequiringAttestation atomic.Int32
+	messagesAcceptingTOFU        atomic.Int32
+}
+
+// startTestOpAMPServer starts the server. A nil signer gives a server that
+// cannot sign.
+func startTestOpAMPServer(t *testing.T, signer signing.Signer) *testOpAMPServer {
+	t.Helper()
+	ts := &testOpAMPServer{srv: server.New(nil)}
+	require.NoError(t, ts.srv.Start(server.StartSettings{
+		Settings: server.Settings{
+			PayloadSigner: signer,
+			Callbacks: servertypes.Callbacks{
+				OnConnecting: func(_ *http.Request) servertypes.ConnectionResponse {
+					return servertypes.ConnectionResponse{
+						Accept:              true,
+						ConnectionCallbacks: servertypes.ConnectionCallbacks{OnMessage: ts.onMessage},
+					}
+				},
+			},
+		},
+		ListenEndpoint: "127.0.0.1:0",
+		ListenPath:     "/v1/opamp",
+	}))
+	ts.stop = sync.OnceFunc(func() {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, ts.srv.Stop(ctx))
+	})
+	return ts
+}
+
+func (ts *testOpAMPServer) endpoint(scheme string) string {
+	return scheme + "://" + ts.srv.Addr().String() + "/v1/opamp"
+}
+
+func (ts *testOpAMPServer) onMessage(_ context.Context, _ servertypes.Connection, msg *protobufs.AgentToServer) *protobufs.ServerToAgent {
+	capabilities := protobufs.AgentCapabilities(msg.GetCapabilities())
+	if capabilities&protobufs.AgentCapabilities_AgentCapabilities_RequiresPayloadTrustVerification != 0 {
+		ts.messagesRequiringAttestation.Add(1)
+	}
+	if capabilities&protobufs.AgentCapabilities_AgentCapabilities_AcceptsPayloadTrustAnchorTOFU != 0 {
+		ts.messagesAcceptingTOFU.Add(1)
+	}
+	return &protobufs.ServerToAgent{
+		InstanceUid: msg.GetInstanceUid(),
+		CustomMessage: &protobufs.CustomMessage{
+			Capability: attestationTestCapability,
+			Type:       "test",
+			Data:       []byte("from the server"),
+		},
+	}
+}
+
+// attestingAgent is a started extension with attestationTestCapability
+// registered, as a component registers it in its own Start.
+type attestingAgent struct {
+	// customMessages receives the custom messages the extension accepted.
+	customMessages opampcustommessages.CustomCapabilityHandler
+	logs           *observer.ObservedLogs
+	// shutdown stops the extension once; tests defer it right after the start
+	// and may call it earlier.
+	shutdown func()
+}
+
+func startAttestingAgent(t *testing.T, opampServer *OpAMPServer) *attestingAgent {
+	t.Helper()
+	cfg := createDefaultConfig().(*Config)
+	cfg.Server = opampServer
+	core, logs := observer.New(zap.InfoLevel)
+	set := extensiontest.NewNopSettings(extensiontest.NopType)
+	set.Logger = zap.New(core)
+
+	o, err := newOpampAgent(cfg, set)
+	require.NoError(t, err)
+	agent := &attestingAgent{logs: logs}
+	agent.shutdown = sync.OnceFunc(func() {
+		if agent.customMessages != nil {
+			agent.customMessages.Unregister()
+		}
+		assert.NoError(t, o.Shutdown(t.Context()))
+	})
+	// newOpampAgent already started goroutines; stop them if Start or Register
+	// fails, so goleak reports the real failure.
+	started := false
+	defer func() {
+		if !started {
+			agent.shutdown()
+		}
+	}()
+	require.NoError(t, o.Start(t.Context(), componenttest.NewNopHost()))
+	agent.customMessages, err = o.Register(attestationTestCapability)
+	require.NoError(t, err)
+	started = true
+	return agent
+}
+
+// requireAccepted waits for the server's custom message to reach the component.
+func (a *attestingAgent) requireAccepted(t *testing.T) {
+	t.Helper()
+	select {
+	case msg := <-a.customMessages.Message():
+		assert.Equal(t, []byte("from the server"), msg.GetData())
+	case <-time.After(10 * time.Second):
+		t.Fatal("the extension did not pass on the server's custom message")
+	}
+	assert.Zero(t, a.logs.FilterMessageSnippet(verificationFailedLog).Len())
+}
+
+// Reasons that opamp-go v0.26.0 puts in the verification failure log
+// (client/internal/attestation.go).
+const (
+	untrustedChainLogText  = "client: validate trust chain"
+	unsignedMessageLogText = "is not a heartbeat"
+)
+
+// requireRejected waits until opamp-go logs a verification failure with
+// reason, then checks that no server message reached the component.
+func (a *attestingAgent) requireRejected(t *testing.T, reason string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		return a.logs.FilterMessageSnippet(verificationFailedLog).Len() > 0
+	}, 10*time.Second, 50*time.Millisecond, "opamp-go did not log a verification failure")
+	assert.Positive(t, a.logs.FilterMessageSnippet(verificationFailedLog).FilterMessageSnippet(reason).Len(),
+		"verification failed for another reason: %v", a.logs.FilterMessageSnippet(verificationFailedLog).All())
+	select {
+	case <-a.customMessages.Message():
+		t.Fatal("the extension passed on a message that failed verification")
+	default:
+	}
+}
+
+func withAttestation(opampServer *OpAMPServer, attestation MessageAttestation) *OpAMPServer {
+	opampServer.MessageAttestation = configoptional.Some(attestation)
+	return opampServer
+}
+
+// TestOpampAgentMessageAttestationTrustAnchorFile checks over both transports
+// that with trust_anchor_file the extension passes on only messages signed
+// under that root.
+func TestOpampAgentMessageAttestationTrustAnchorFile(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			pki := newAttestationPKI(t)
+			attestation := MessageAttestation{TrustAnchorFile: pki.caFile}
+
+			t.Run("accepts messages signed under the anchor", func(t *testing.T) {
+				ts := startTestOpAMPServer(t, pki.newSigner(t))
+				defer ts.stop()
+				agent := startAttestingAgent(t, withAttestation(transport.server(ts.endpoint(transport.scheme)), attestation))
+				defer agent.shutdown()
+
+				agent.requireAccepted(t)
+				assert.Positive(t, ts.messagesRequiringAttestation.Load())
+				assert.Zero(t, ts.messagesAcceptingTOFU.Load())
+			})
+			t.Run("rejects messages signed under another root", func(t *testing.T) {
+				ts := startTestOpAMPServer(t, newAttestationPKI(t).newSigner(t))
+				defer ts.stop()
+				agent := startAttestingAgent(t, withAttestation(transport.server(ts.endpoint(transport.scheme)), attestation))
+				defer agent.shutdown()
+
+				agent.requireRejected(t, untrustedChainLogText)
+			})
+			t.Run("rejects a server that does not sign", func(t *testing.T) {
+				ts := startTestOpAMPServer(t, nil)
+				defer ts.stop()
+				agent := startAttestingAgent(t, withAttestation(transport.server(ts.endpoint(transport.scheme)), attestation))
+				defer agent.shutdown()
+
+				agent.requireRejected(t, unsignedMessageLogText)
+			})
+		})
+	}
+}
+
+// TestOpampAgentMessageAttestationTOFU checks over both transports that TOFU
+// stores the root offered first, keeps it after a restart, and then rejects
+// another root.
+func TestOpampAgentMessageAttestationTOFU(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			t.Run("enrolls, then keeps the anchor after a restart", func(t *testing.T) {
+				pki := newAttestationPKI(t)
+				anchorFile := filepath.Join(t.TempDir(), "opamp-payload-anchor.pem")
+				attestation := MessageAttestation{TOFU: configoptional.Some(TOFU{AnchorFile: anchorFile})}
+
+				first := startTestOpAMPServer(t, pki.newSigner(t))
+				defer first.stop()
+				agent := startAttestingAgent(t, withAttestation(transport.server(first.endpoint(transport.scheme)), attestation))
+				defer agent.shutdown()
+				agent.requireAccepted(t)
+				agent.shutdown()
+				first.stop()
+				assert.Positive(t, first.messagesAcceptingTOFU.Load(), "an Agent without an anchor accepts TOFU")
+
+				storedPEM, err := os.ReadFile(anchorFile)
+				require.NoError(t, err)
+				block, _ := pem.Decode(storedPEM)
+				require.NotNil(t, block)
+				assert.Equal(t, pki.ca.Raw, block.Bytes, "the stored anchor is the root the server offered")
+
+				// After a restart, a server under another root is rejected and the
+				// stored anchor stays.
+				other := startTestOpAMPServer(t, newAttestationPKI(t).newSigner(t))
+				defer other.stop()
+				agent = startAttestingAgent(t, withAttestation(transport.server(other.endpoint(transport.scheme)), attestation))
+				defer agent.shutdown()
+				agent.requireRejected(t, untrustedChainLogText)
+				agent.shutdown()
+				other.stop()
+				assert.Zero(t, other.messagesAcceptingTOFU.Load(), "an Agent with a stored anchor does not accept TOFU")
+				afterPEM, err := os.ReadFile(anchorFile)
+				require.NoError(t, err)
+				assert.Equal(t, storedPEM, afterPEM)
+
+				// The first root is still accepted, without enrolling again.
+				again := startTestOpAMPServer(t, pki.newSigner(t))
+				defer again.stop()
+				agent = startAttestingAgent(t, withAttestation(transport.server(again.endpoint(transport.scheme)), attestation))
+				defer agent.shutdown()
+				agent.requireAccepted(t)
+				assert.Zero(t, again.messagesAcceptingTOFU.Load())
+			})
+			t.Run("rejects a server that does not sign and stores nothing", func(t *testing.T) {
+				anchorFile := filepath.Join(t.TempDir(), "opamp-payload-anchor.pem")
+				ts := startTestOpAMPServer(t, nil)
+				defer ts.stop()
+				agent := startAttestingAgent(t, withAttestation(transport.server(ts.endpoint(transport.scheme)),
+					MessageAttestation{TOFU: configoptional.Some(TOFU{AnchorFile: anchorFile})}))
+				defer agent.shutdown()
+
+				agent.requireRejected(t, unsignedMessageLogText)
+				assert.NoFileExists(t, anchorFile)
+			})
+		})
+	}
+}
+
+// TestOpampAgentWithoutMessageAttestation checks that without
+// server::message_attestation the extension neither requires signed messages
+// nor rejects unsigned ones, as before.
+func TestOpampAgentWithoutMessageAttestation(t *testing.T) {
+	for _, transport := range attestationTransports {
+		t.Run(transport.name, func(t *testing.T) {
+			ts := startTestOpAMPServer(t, nil)
+			defer ts.stop()
+			agent := startAttestingAgent(t, transport.server(ts.endpoint(transport.scheme)))
+			defer agent.shutdown()
+
+			agent.requireAccepted(t)
+			assert.Zero(t, ts.messagesRequiringAttestation.Load())
+		})
+	}
 }
