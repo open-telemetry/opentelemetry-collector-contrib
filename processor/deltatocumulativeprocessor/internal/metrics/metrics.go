@@ -42,6 +42,8 @@ func (m Metric) AggregationTemporality() pmetric.AggregationTemporality {
 		return m.Histogram().AggregationTemporality()
 	case pmetric.MetricTypeExponentialHistogram:
 		return m.ExponentialHistogram().AggregationTemporality()
+	case pmetric.MetricTypeEmpty, pmetric.MetricTypeGauge, pmetric.MetricTypeSummary:
+		// These metric types do not carry aggregation temporality.
 	}
 
 	return pmetric.AggregationTemporalityUnspecified
