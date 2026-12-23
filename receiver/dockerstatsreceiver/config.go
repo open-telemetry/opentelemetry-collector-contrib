@@ -20,6 +20,11 @@ type Config struct {
 
 	ControllerConfig scraperhelper.ControllerConfig `mapstructure:",squash"`
 
+	// FailOnStartupError controls whether the receiver fails to start
+	// when the Docker daemon is unreachable.
+	// When false, the receiver retries loading containers during scrapes.
+	FailOnStartupError bool `mapstructure:"fail_on_startup_error"`
+
 	// A mapping of container label names to MetricDescriptor label keys.
 	// The corresponding container label value will become the DataPoint label value
 	// for the mapped name.  E.g. `io.kubernetes.container.name: container_spec_name`
