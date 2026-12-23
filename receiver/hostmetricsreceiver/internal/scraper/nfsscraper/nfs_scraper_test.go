@@ -4,6 +4,7 @@
 package nfsscraper
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,7 +17,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/hostmetricsreceiver/internal/scraper/nfsscraper/internal/metadata"
 )
 
-func mockGetNfsStats() (*nfsStats, error) {
+func mockGetNfsStats(context.Context) (*nfsStats, error) {
 	nfsNetStats := &nfsNetStats{
 		netCount:           1000,
 		udpCount:           600,
@@ -58,7 +59,7 @@ func mockGetNfsStats() (*nfsStats, error) {
 }
 
 // for testing purposes. It initializes all nested structs and slices with sample values.
-func mockGetNfsdStats() (*nfsdStats, error) {
+func mockGetNfsdStats(context.Context) (*nfsdStats, error) {
 	// Populate nfsdRepcacheStats with sample data
 	repcacheStats := &nfsdRepcacheStats{
 		hits:    15000,
