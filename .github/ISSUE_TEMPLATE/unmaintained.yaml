@@ -91,7 +91,6 @@ body:
       - exporter/tinybird
       - exporter/zipkin
       - extension/ack
-      - extension/asapauth
       - extension/awsproxy
       - extension/azureauth
       - extension/basicauth
