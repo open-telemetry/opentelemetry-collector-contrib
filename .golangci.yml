@@ -845,9 +845,6 @@ linters:
         path: ^extension/bearertokenauthextension/
       - linters:
           - forcetypeassert
-        path: ^extension/encoding/avrologencodingextension/
-      - linters:
-          - forcetypeassert
         path: ^extension/encoding/awslogsencodingextension/
       - linters:
           - forcetypeassert
