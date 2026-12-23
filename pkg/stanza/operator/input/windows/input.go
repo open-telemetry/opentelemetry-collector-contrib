@@ -199,7 +199,7 @@ func (i *Input) resubscribe() error {
 		}
 	}
 
-	if err := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark); err != nil {
+	if err := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark, i.ignoreChannelErrors); err != nil {
 		return fmt.Errorf("failed to reopen subscription: %w", err)
 	}
 	return nil
@@ -308,7 +308,7 @@ func (i *Input) Start(persister operator.Persister) error {
 		// returns without blocking collector startup or reload.
 	} else {
 		subscription := NewLocalSubscription(i.Logger())
-		if err := subscription.Open(i.startAt, 0, i.channel, i.query, i.path, i.bookmark); err != nil {
+		if err := subscription.Open(i.startAt, 0, i.channel, i.query, i.path, i.bookmark, i.ignoreChannelErrors); err != nil {
 			if isNonTransientError(err) {
 				errorString := "failed to open local subscription"
 				if closeErr := i.bookmark.Close(); closeErr != nil {
@@ -399,7 +399,7 @@ func (i *Input) Stop() error {
 // and the reader loop should exit. After any other error the reader retries with backoff, a
 // non-transient error only for the grace period.
 func (i *Input) openRemoteSubscription() bool {
-	err := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark)
+	err := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark, i.ignoreChannelErrors)
 	if err == nil {
 		return true
 	}
@@ -476,7 +476,7 @@ func (i *Input) readWithRetry(maxReads int) ([]Event, error) {
 	if closeErr := i.subscription.Close(); closeErr != nil {
 		return nil, fmt.Errorf("failed to close subscription during RPC_S_INVALID_BOUND recovery: %w", closeErr)
 	}
-	if openErr := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark); openErr != nil {
+	if openErr := i.subscription.Open(i.startAt, uintptr(i.remoteSessionHandle), i.channel, i.query, i.path, i.bookmark, i.ignoreChannelErrors); openErr != nil {
 		return nil, fmt.Errorf("failed to reopen subscription during RPC_S_INVALID_BOUND recovery: %w", openErr)
 	}
 	newMaxReads := max(maxReads/2, 1)
