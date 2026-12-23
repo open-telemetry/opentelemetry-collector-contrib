@@ -703,9 +703,6 @@ linters:
         path: ^connector/signaltometricsconnector/
       - linters:
           - exhaustive
-        path: ^exporter/awsxrayexporter/
-      - linters:
-          - exhaustive
         path: ^exporter/azuremonitorexporter/
       - linters:
           - exhaustive
@@ -781,9 +778,6 @@ linters:
       - linters:
           - forcetypeassert
         path: ^exporter/awsemfexporter/
-      - linters:
-          - forcetypeassert
-        path: ^exporter/awsxrayexporter/
       - linters:
           - forcetypeassert
         path: ^exporter/azuremonitorexporter/

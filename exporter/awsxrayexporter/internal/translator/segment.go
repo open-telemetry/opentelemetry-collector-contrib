@@ -802,8 +802,9 @@ func annotationValue(value pcommon.Value) any {
 		return value.Double()
 	case pcommon.ValueTypeBool:
 		return value.Bool()
+	default:
+		return nil
 	}
-	return nil
 }
 
 // fixSegmentName removes any invalid characters from the span name.  AWS X-Ray defines
