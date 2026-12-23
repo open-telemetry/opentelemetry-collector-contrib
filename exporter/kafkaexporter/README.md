@@ -111,7 +111,8 @@ The following settings can be optionally configured:
   buffered for a partition, so resends and reordering are more frequent.
   Ordering is not preserved across retries.
   With `required_acks: all`, idempotent produce stays enabled, and the Kafka
-  client skips this retry limit while it is unsure whether a batch was produced.
+  client skips both this retry limit and `timeout` while it is unsure whether a
+  batch was produced, so `retry_on_failure` does not run until that is resolved.
   - `enabled` (default = true)
   - `initial_interval` (default = 5s): Time to wait after the first failure before retrying; ignored if `enabled` is `false`
   - `randomization_factor` (default = 0.5): Is the random factor used to calculate the next backoffs.
