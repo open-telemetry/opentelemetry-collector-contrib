@@ -166,7 +166,10 @@ func ConvertToOTLPMetrics(fields map[string]any, tags map[string]string, logger 
 	resource := rm.Resource()
 	for tagKey, tagValue := range tags {
 		if tagKey == Timestamp {
-			timeNs, _ := strconv.ParseUint(tagValue, 10, 64)
+			timeNs, err := strconv.ParseUint(tagValue, 10, 64)
+			if err != nil {
+				logger.Warn("Detected invalid timestamp", zap.String("value", tagValue), zap.Error(err))
+			}
 			timestamp = pcommon.Timestamp(timeNs)
 
 			// Do not add Timestamp as a resource attribute to avoid high-cardinality.
