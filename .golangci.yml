@@ -510,10 +510,6 @@ linters:
         text: (ReadAll)
       - linters:
           - forbidigo
-        path: ^internal/aws/proxy/
-        text: (ReadAll)
-      - linters:
-          - forbidigo
         path: ^internal/kubelet/
         text: (ReadAll)
       - linters:
