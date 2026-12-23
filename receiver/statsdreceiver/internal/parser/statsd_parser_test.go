@@ -2572,6 +2572,113 @@ func TestStatsDParser_DiscardInvalidUTF8(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestMultiValueMetrics(t *testing.T) {
+	addr := &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 8125}
+
+	t.Run("counter with tags and sample rate", func(t *testing.T) {
+		p := &StatsDParser{}
+		require.NoError(t, p.Initialize(true, false, true, false, false, nil, protocol.CounterTypeInt))
+
+		// (2 + 4 + 6) / 0.5 = 24, then + (1 + 3) / 0.5 = 8 => 32
+		require.NoError(t, p.Aggregate("req.count:2:4:6|c|@0.5|#env:prod,service:api", addr))
+		require.NoError(t, p.Aggregate("req.count:1:3|c|@0.5|#env:prod,service:api", addr))
+
+		batches := p.GetMetrics()
+		require.Len(t, batches, 1)
+		sm := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+		require.Equal(t, 1, sm.Len())
+		dp := sm.At(0).Metrics().At(0).Sum().DataPoints().At(0)
+		assert.Equal(t, int64(32), dp.IntValue())
+		envVal, ok := dp.Attributes().Get("env")
+		require.True(t, ok)
+		assert.Equal(t, "prod", envVal.Str())
+	})
+
+	t.Run("fractional counter values aggregate individually", func(t *testing.T) {
+		p := &StatsDParser{}
+		require.NoError(t, p.Initialize(true, false, true, false, false, nil, protocol.CounterTypeInt))
+
+		// Each 1.6 truncates to 1 individually: 1 + 1 = 2 (not int64(1.6 + 1.6) = 3).
+		require.NoError(t, p.Aggregate("req.frac:1.6:1.6|c|#env:prod", addr))
+
+		batches := p.GetMetrics()
+		require.Len(t, batches, 1)
+		sm := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+		require.Equal(t, 1, sm.Len())
+		dp := sm.At(0).Metrics().At(0).Sum().DataPoints().At(0)
+		assert.Equal(t, int64(2), dp.IntValue())
+	})
+
+	t.Run("gauge mixing absolute and relative values", func(t *testing.T) {
+		p := &StatsDParser{}
+		require.NoError(t, p.Initialize(true, false, true, false, false, nil, protocol.CounterTypeInt))
+
+		// 10 overwritten by 20, then +5 -3 => 22
+		require.NoError(t, p.Aggregate("cpu.usage:10:20:+5:-3|g|#host:web1", addr))
+		// Pure relative deltas on a fresh gauge: +5 +10 -2 => 13
+		require.NoError(t, p.Aggregate("mem.delta:+5:+10:-2|g|#host:web1", addr))
+		// Multi-value relative deltas applied to an already-existing gauge: 13 + 10 - 5 => 18
+		require.NoError(t, p.Aggregate("mem.delta:+10:-5|g|#host:web1", addr))
+
+		batches := p.GetMetrics()
+		require.Len(t, batches, 1)
+		sm := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+		require.Equal(t, 2, sm.Len())
+
+		vals := map[string]float64{}
+		for i := 0; i < sm.Len(); i++ {
+			m := sm.At(i).Metrics().At(0)
+			vals[m.Name()] = m.Gauge().DataPoints().At(0).DoubleValue()
+		}
+		assert.Equal(t, 22.0, vals["cpu.usage"])
+		assert.Equal(t, 18.0, vals["mem.delta"])
+	})
+
+	t.Run("histogram and summary multi-value with tags", func(t *testing.T) {
+		p := &StatsDParser{}
+		mappings := []protocol.TimerHistogramMapping{
+			{StatsdType: protocol.HistogramTypeName, ObserverType: protocol.HistogramObserver},
+			{StatsdType: protocol.TimingTypeName, ObserverType: protocol.SummaryObserver},
+		}
+		require.NoError(t, p.Initialize(true, false, true, false, false, mappings, protocol.CounterTypeInt))
+
+		// Sample rate 0.5 scales each observation weight by 2:
+		// count = 3 * 2 = 6, sum = (10 + 20 + 30) * 2 = 120.
+		require.NoError(t, p.Aggregate("latency.hist:10:20:30|h|@0.5|#route:/items", addr))
+		// count = 3 * 2 = 6, sum = (5 + 15 + 25) * 2 = 90.
+		require.NoError(t, p.Aggregate("latency.timer:5:15:25|ms|@0.5|#route:/items", addr))
+
+		batches := p.GetMetrics()
+		require.Len(t, batches, 1)
+		sm := batches[0].Metrics.ResourceMetrics().At(0).ScopeMetrics()
+		require.Equal(t, 2, sm.Len())
+
+		for i := 0; i < sm.Len(); i++ {
+			m := sm.At(i).Metrics().At(0)
+			switch m.Name() {
+			case "latency.hist":
+				require.Equal(t, pmetric.MetricTypeExponentialHistogram, m.Type())
+				dp := m.ExponentialHistogram().DataPoints().At(0)
+				assert.Equal(t, uint64(6), dp.Count())
+				assert.Equal(t, 120.0, dp.Sum())
+			case "latency.timer":
+				require.Equal(t, pmetric.MetricTypeSummary, m.Type())
+				dp := m.Summary().DataPoints().At(0)
+				assert.Equal(t, uint64(6), dp.Count())
+				assert.Equal(t, 90.0, dp.Sum())
+			}
+		}
+	})
+
+	t.Run("invalid value aborts entire multi-value line atomically", func(t *testing.T) {
+		p := &StatsDParser{}
+		require.NoError(t, p.Initialize(true, false, true, false, false, nil, protocol.CounterTypeInt))
+
+		require.Error(t, p.Aggregate("bad.counter:1:NaN:3|c|#env:prod", addr))
+		assert.Empty(t, p.GetMetrics())
+	})
+}
+
 func TestStatsDParser_HistogramMaxSizePerType(t *testing.T) {
 	// Values spanning 1.5..512.5 fit in 10 buckets only at scale 0,
 	// and in 160 buckets at scale 4.
