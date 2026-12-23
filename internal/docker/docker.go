@@ -275,7 +275,10 @@ func (dc *Client) LatestContainerStats(containerID string, maxAge time.Duration)
 	if !ok {
 		return nil, false
 	}
-	cs := val.(*cachedStats)
+	cs, ok := val.(*cachedStats)
+	if !ok {
+		return nil, false
+	}
 	if maxAge > 0 && time.Since(cs.recorded) > maxAge {
 		return nil, false
 	}
