@@ -7,6 +7,7 @@ package journaldreceiver
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -88,6 +89,7 @@ cat <<'JSON'
 JSON
 exec sleep 5
 `
+	//nolint:gosec // G306: test script must be executable
 	require.NoError(t, os.WriteFile(scriptPath, []byte(script), 0o700))
 
 	sink := new(consumertest.LogsSink)
@@ -150,18 +152,14 @@ exec sleep 5
 
 		jsonDecoded, err := jsonUnmarshaler.UnmarshalLogs(jsonBytes)
 		require.NoError(t, err)
-		for k, v := range extractMessages(jsonDecoded) {
-			jsonMessages[k] = v
-		}
+		maps.Copy(jsonMessages, extractMessages(jsonDecoded))
 
 		protoBytes, err := protoMarshaler.MarshalLogs(batch)
 		require.NoError(t, err)
 
 		protoDecoded, err := protoUnmarshaler.UnmarshalLogs(protoBytes)
 		require.NoError(t, err)
-		for k, v := range extractMessages(protoDecoded) {
-			protoMessages[k] = v
-		}
+		maps.Copy(protoMessages, extractMessages(protoDecoded))
 	}
 
 	expected := map[string]any{
