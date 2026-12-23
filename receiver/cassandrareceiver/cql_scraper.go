@@ -7,18 +7,18 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"net"
 	"sync"
 	"time"
 
 	"github.com/gocql/gocql"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/cassandrareceiver/internal/metadata"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper"
 	"go.uber.org/zap"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/cassandrareceiver/internal/metadata"
 )
 
 type cqlMetricsScraper struct {
@@ -37,8 +37,7 @@ func newCQLMetricsScraper(cfg *Config, settings receiver.Settings) (scraper.Metr
 	if err != nil {
 		return nil, fmt.Errorf("invalid Cassandra endpoint %q: %w", cfg.Endpoint, err)
 	}
-	host, _, _ := net.SplitHostPort(cfg.Endpoint)
-	cluster := gocql.NewCluster(host)
+	cluster := gocql.NewCluster(endpoint.host)
 	cluster.Port = int(endpoint.port)
 	cluster.ProtoVersion = 4
 	cluster.Timeout = 5 * time.Second

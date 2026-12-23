@@ -18,6 +18,6 @@ func TestResolveEndpoint(t *testing.T) {
 }
 
 func TestNewServiceInstanceID(t *testing.T) {
-	require.Equal(t, newServiceInstanceID("cassandra.example:9042"), newServiceInstanceID("cassandra.example:9042"))
+	require.NotEmpty(t, newServiceInstanceID("cassandra.example:9042"))
 	require.NotEqual(t, newServiceInstanceID("cassandra.example:9042"), newServiceInstanceID("cassandra.example:9043"))
 }

@@ -8,11 +8,12 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/cassandrareceiver/internal/metadata"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/cassandrareceiver/internal/metadata"
 )
 
 // Config defines the Cassandra CQL connection and collection settings.
