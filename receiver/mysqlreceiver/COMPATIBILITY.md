@@ -32,11 +32,12 @@ not require that privilege for these metrics.
 ## Blocking sessions
 
 The blocking attributes on `db.server.query_sample` are reported from
-`performance_schema.data_lock_waits`, which covers InnoDB row locks only:
+`performance_schema.data_lock_waits` (InnoDB row and table locks) and
+`performance_schema.metadata_locks` (server metadata locks):
 
 | Product / Version | Support | Notes |
 |---|---|---|
-| MySQL 8.0.14+ | Reported | |
+| MySQL 8.0.14+ | Reported | InnoDB locks and metadata locks |
 | MySQL 8.0.11-8.0.13 | Not measured | `data_lock_waits` exists, but the query correlates a derived table with the outer thread row, which MySQL supports only from 8.0.14 |
 | MySQL <8.0.11 | Not measured | `data_lock_waits` does not exist |
 | MariaDB (all versions) | Not measured | `data_lock_waits` does not exist |

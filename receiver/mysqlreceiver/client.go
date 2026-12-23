@@ -53,7 +53,7 @@ var minMySQLGlobalStatusRedoLogVersion = version.Must(version.NewVersion("8.0.30
 // outer thread row, and MySQL only supports outer references inside derived
 // tables from 8.0.14. On 8.0.11-8.0.13 the whole query sample statement fails
 // at prepare time with "Unknown column 'thread.thread_id'". Absent on all
-// MariaDB versions.
+// MariaDB versions. Also gates the metadata_locks half of the blocker query.
 var minMySQLDataLockWaitsVersion = version.Must(version.NewVersion("8.0.14"))
 
 type innodbRedoLogStatsSource int
@@ -162,6 +162,7 @@ func (v dbVersion) supportsProcesslist() bool {
 // avoids for data_lock_waits itself. Rather than reintroduce that failure
 // mode for unprivileged monitoring users, blocker.details reports an empty
 // string ("not measured") and blocker.count reports 0 on those versions.
+// Also enables metadata-lock waits from performance_schema.metadata_locks.
 func (v dbVersion) supportsDataLockWaits() bool {
 	if !v.isValid() {
 		return false
@@ -217,12 +218,13 @@ type client interface {
 	// supportsProcesslist controls whether the performance_schema.processlist JOIN
 	// is included to populate client.port and network.peer.port (MySQL 8.0.22+).
 	// supportsDataLockWaits controls whether mysql.blocking.blocker.details/
-	// blocker.count are populated from performance_schema.data_lock_waits
+	// blocker.count are populated from data_lock_waits and metadata_locks
 	// (MySQL 8.0.14+ only).
 	getQuerySamples(limit uint64, supportsProcesslist, supportsDataLockWaits bool) ([]querySample, error)
 	// getServerBootTime anchors the picosecond timers on query samples to wall clock.
 	getServerBootTime() (time.Time, error)
-	explainQuery(digestText, sampleStatement, schema, digest string, logger *zap.Logger) string
+	// explainQuery returns the plan, or "" and lockWaitTimedOut when EXPLAIN gave up waiting for a lock.
+	explainQuery(digestText, sampleStatement, schema, digest string, logger *zap.Logger) (plan string, lockWaitTimedOut bool)
 	Close() error
 }
 
@@ -445,12 +447,12 @@ type querySample struct {
 	clientName string
 	// blockerDetails is the raw "[{\"thread_id\":..,\"session_id\":..}, ...]"
 	// JSON array produced by querySample.tmpl -- one entry per concurrent
-	// InnoDB row-lock blocker for this thread, unordered. "[]" when measured
+	// row-lock or metadata-lock blocker for this thread, unordered. "[]" when measured
 	// and not blocked, empty string when blocking isn't measurable on this
 	// engine/version (MariaDB, MySQL <8.0.14).
 	blockerDetails string
 	// The lock this thread is waiting to acquire, from its own pending request
-	// row in performance_schema.data_locks. Empty when not blocked or not
+	// row in data_locks or metadata_locks. Empty when not blocked or not
 	// measurable on this engine/version.
 	blockingLockMode     string
 	blockingLockType     string
@@ -1403,21 +1405,21 @@ func (c *mySQLClient) getQuerySamples(limit uint64, supportsProcesslist, support
 	return samples, nil
 }
 
-func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest string, logger *zap.Logger) string {
+func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest string, logger *zap.Logger) (string, bool) {
 	if strings.HasSuffix(sampleStatement, "...") {
 		logger.Debug("statement is truncated, skipping explain", zap.String("digest_text", digestText))
-		return ""
+		return "", false
 	}
 	if !isQueryExplainable(digestText) {
 		logger.Debug("statement is not explainable, skipping explain query", zap.String("digest", digest))
-		return ""
+		return "", false
 	}
 
 	ctx := context.Background()
 	conn, err := c.client.Conn(ctx)
 	if err != nil {
 		logger.Warn("unable to acquire connection for explain", zap.String("digest", digest), zap.Error(err))
-		return ""
+		return "", false
 	}
 	defer conn.Close()
 
@@ -1430,7 +1432,7 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 	if !useProcedure && schema != "" {
 		if _, err = conn.ExecContext(ctx, "/* otel-collector-ignore */ USE "+quoteIdentifier(schema)+";"); err != nil {
 			logger.Warn(fmt.Sprintf("unable to use schema: %s", schema), zap.String("digest", digest), zap.Error(err))
-			return ""
+			return "", false
 		}
 	}
 
@@ -1459,28 +1461,34 @@ func (c *mySQLClient) explainQuery(digestText, sampleStatement, schema, digest s
 	// Only a custom procedure can return no rows, e.g. for statements it does not allow.
 	if errors.Is(err, sql.ErrNoRows) {
 		logger.Debug("explain procedure returned no plan", zap.String("digest", digest))
-		return ""
+		return "", false
 	}
 	if errors.Is(err, errDigestMismatch) {
 		logger.Debug("statement doesn't match its digest with or without ANSI_QUOTES, skipping explain", zap.String("digest", digest))
-		return ""
+		return "", false
 	}
 	if errors.Is(err, errDigestAmbiguous) {
 		logger.Debug("statement's digest may be cut and matches with and without ANSI_QUOTES, skipping explain", zap.String("digest", digest))
-		return ""
+		return "", false
+	}
+	if isMySQLError(err, erLockWaitTimeout) {
+		// Expected while a metadata-lock block lasts; the caller doesn't cache this and retries later.
+		logger.Debug("explain timed out waiting for a metadata lock, skipping explain", zap.String("digest", digest), zap.Error(err))
+		return "", true
 	}
 	if err != nil {
 		logger.Warn("unable to execute explain statement", zap.String("digest", digest), zap.Error(err))
-		return ""
+		return "", false
 	}
 	if plan == "" {
 		logger.Warn("explain query returned empty plan", zap.String("digest", digest))
 	}
-	return plan
+	return plan, false
 }
 
 const (
 	erParseError                      = 1064 // ER_PARSE_ERROR
+	erLockWaitTimeout                 = 1205 // ER_LOCK_WAIT_TIMEOUT, e.g. EXPLAIN blocked on a metadata lock
 	erParseErrorInDigestFn            = 3676 // ER_PARSE_ERROR_IN_DIGEST_FN
 	erUndisclosedParseErrorInDigestFn = 3677 // ER_UNDISCLOSED_PARSE_ERROR_IN_DIGEST_FN
 )

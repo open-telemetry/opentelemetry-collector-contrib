@@ -12,6 +12,7 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -216,7 +217,7 @@ func TestIntegrationExplainProcedure(t *testing.T) {
 
 	logger := zap.NewNop()
 	const digest = "UPDATE plan_target SET value = ? WHERE id = ?"
-	require.Empty(t, direct.explainQuery(digest, statement, "otel", "digest", logger))
+	require.Empty(t, planOnly(direct.explainQuery(digest, statement, "otel", "digest", logger)))
 	_, err = direct.(*mySQLClient).client.ExecContext(ctx, "UPDATE otel.plan_target SET value = 'updated' WHERE id = 1")
 	require.ErrorContains(t, err, "UPDATE command denied")
 
@@ -229,14 +230,14 @@ func TestIntegrationExplainProcedure(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, withProcedure.Close()) })
 
 	for _, schema := range []string{"otel", ""} {
-		plan := withProcedure.explainQuery(digest, statement, schema, "digest", logger)
+		plan, _ := withProcedure.explainQuery(digest, statement, schema, "digest", logger)
 		require.Contains(t, plan, `"query_block"`)
 		require.Contains(t, plan, `"table_name": "plan_target"`)
 	}
 
 	// The procedure returns no rows for statements it does not approve.
 	core, logs := observer.New(zapcore.WarnLevel)
-	require.Empty(t, withProcedure.explainQuery(digest, "UPDATE plan_target SET value = 'other' WHERE id = 1", "otel", "digest", zap.New(core)))
+	require.Empty(t, planOnly(withProcedure.explainQuery(digest, "UPDATE plan_target SET value = 'other' WHERE id = 1", "otel", "digest", zap.New(core))))
 	require.Empty(t, logs.All())
 
 	var value string
@@ -1203,6 +1204,7 @@ func runRowLockBlock(t *testing.T, cfg *Config) (blockerSessionID int64, cleanup
 // against a real row-lock block: the waiter reports its blocker, lock and
 // object, the start time is stable across scrapes, and the idle blocker is
 // sampled as 'idle_blocker'.
+// It then runs the metadata-lock scenario (issue #54889) in the same container.
 func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -1256,8 +1258,11 @@ func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 			cfg := containerConfig(host, mappedPort.Port())
 			runPerfSchemaSetup(t, cfg)
 
+			settings := receivertest.NewNopSettings(metadata.Type)
+			logCore, scraperLogs := observer.New(zap.DebugLevel)
+			settings.Logger = zap.New(logCore)
 			scraper, err := newMySQLScraper(
-				receivertest.NewNopSettings(metadata.Type),
+				settings,
 				cfg,
 				nil,
 				newCache[int64](int(cfg.TopQueryCollection.MaxQuerySampleCount*2*2)),
@@ -1269,7 +1274,8 @@ func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 
 			blockStart := time.Now().UTC()
 			blockerSessionID, cleanup := runRowLockBlock(t, cfg)
-			defer cleanup()
+			releaseRowLock := sync.OnceFunc(cleanup)
+			defer releaseRowLock()
 
 			scrape := func() []pcommon.Map {
 				t.Helper()
@@ -1396,6 +1402,219 @@ func TestIntegrationBlockingSessionAttributes(t *testing.T) {
 				assert.Equal(t, startTimeVal.Str(), again.Str(),
 					"mysql.blocking.start_time must not move while the same statement keeps waiting")
 			}
+
+			// Same container, so the metadata-lock scenario adds no container start to the CI budget.
+			releaseRowLock()
+			checkMetadataLockBlocking(t, cfg, scraper, scraperLogs)
 		})
 	}
+}
+
+// metadataLockBlock is the session ids of a real metadata-lock convoy.
+type metadataLockBlock struct {
+	holderSessionID int64 // idle in a transaction that read the table: SHARED_READ granted
+	alterSessionID  int64 // ALTER TABLE waiting for EXCLUSIVE behind the holder
+	readerSessionID int64 // SELECT queued behind the pending ALTER: SHARED_READ pending
+}
+
+// runMetadataLockBlock reproduces issue #54889: an idle transaction holding SHARED_READ,
+// an ALTER waiting for EXCLUSIVE, and a SELECT queued behind the ALTER (a pending
+// EXCLUSIVE takes priority over new SHARED_READ requests).
+func runMetadataLockBlock(t *testing.T, cfg *Config) (metadataLockBlock, func()) {
+	t.Helper()
+	bg := context.Background() //nolint:usetesting // the block must outlive any per-test context until cleanup releases it
+
+	setupC, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	require.NoError(t, setupC.Connect())
+	setupDB := setupC.(*mySQLClient).client
+	_, err = setupDB.Exec("CREATE TABLE IF NOT EXISTS otel.mdl_target (id INT PRIMARY KEY, v INT) ENGINE=InnoDB")
+	require.NoError(t, err)
+	_, err = setupDB.Exec("REPLACE INTO otel.mdl_target (id, v) VALUES (1, 0)")
+	require.NoError(t, err)
+	setupC.Close()
+
+	// pinned opens a dedicated connection, so statements and session id match.
+	var closers []func()
+	pinned := func() (*sql.Conn, int64) {
+		sessionCfg := *cfg
+		sessionCfg.Database = "otel"
+		c, connErr := newMySQLClient(&sessionCfg)
+		require.NoError(t, connErr)
+		require.NoError(t, c.Connect())
+		conn, connErr := c.(*mySQLClient).client.Conn(bg)
+		require.NoError(t, connErr)
+		// Application sessions run with the server default, not the receiver's cap.
+		_, connErr = conn.ExecContext(bg, "SET SESSION lock_wait_timeout = DEFAULT")
+		require.NoError(t, connErr)
+		var sessionID int64
+		require.NoError(t, conn.QueryRowContext(bg, "SELECT CONNECTION_ID()").Scan(&sessionID))
+		closers = append(closers, func() { conn.Close(); c.Close() })
+		return conn, sessionID
+	}
+
+	observerC, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	require.NoError(t, observerC.Connect())
+	defer observerC.Close()
+	observerDB := observerC.(*mySQLClient).client
+	waitForPending := func(lockType string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			const pendingQuery = "SELECT COUNT(*) FROM performance_schema.metadata_locks " +
+				"WHERE OBJECT_SCHEMA = 'otel' AND OBJECT_NAME = 'mdl_target' " +
+				"AND LOCK_STATUS = 'PENDING' AND LOCK_TYPE = ?"
+			var count int
+			_ = observerDB.QueryRow(pendingQuery, lockType).Scan(&count)
+			return count > 0
+		}, 15*time.Second, 200*time.Millisecond, "timed out waiting for a PENDING %s metadata lock on otel.mdl_target", lockType)
+	}
+
+	var block metadataLockBlock
+	holderConn, holderID := pinned()
+	block.holderSessionID = holderID
+	_, err = holderConn.ExecContext(bg, "START TRANSACTION")
+	require.NoError(t, err)
+	var id, v int
+	require.NoError(t, holderConn.QueryRowContext(bg, "SELECT id, v FROM mdl_target WHERE id = 1").Scan(&id, &v))
+	// The holder is now idle inside its transaction, still holding SHARED_READ.
+
+	alterConn, alterID := pinned()
+	block.alterSessionID = alterID
+	alterDone := make(chan struct{})
+	go func() {
+		defer close(alterDone)
+		_, _ = alterConn.ExecContext(bg, "ALTER TABLE mdl_target COMMENT = 'otel metadata lock probe'")
+	}()
+	waitForPending("EXCLUSIVE")
+
+	readerConn, readerID := pinned()
+	block.readerSessionID = readerID
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		var count int
+		_ = readerConn.QueryRowContext(bg, "SELECT COUNT(*) FROM mdl_target").Scan(&count)
+	}()
+	waitForPending("SHARED_READ")
+
+	return block, func() {
+		_, _ = holderConn.ExecContext(bg, "ROLLBACK")
+		<-alterDone
+		<-readerDone
+		for _, c := range closers {
+			c()
+		}
+	}
+}
+
+// checkMetadataLockBlocking verifies issue #54889 with events_waits_current off, as in the
+// reported environment, and that a blocked EXPLAIN times out instead of hanging the scrape.
+func checkMetadataLockBlocking(t *testing.T, cfg *Config, scraper *mySQLScraper, scraperLogs *observer.ObservedLogs) {
+	t.Helper()
+	ctx := t.Context()
+
+	setupC, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	require.NoError(t, setupC.Connect())
+	_, err = setupC.(*mySQLClient).client.Exec("UPDATE performance_schema.setup_consumers SET ENABLED = 'NO' WHERE NAME = 'events_waits_current'")
+	require.NoError(t, err)
+	setupC.Close()
+
+	// Without the capped lock_wait_timeout the scrape below hangs on EXPLAIN.
+	probeC, err := newMySQLClient(cfg)
+	require.NoError(t, err)
+	require.NoError(t, probeC.Connect())
+	var lockWaitTimeout string
+	require.NoError(t, probeC.(*mySQLClient).client.QueryRow("SELECT @@SESSION.lock_wait_timeout").Scan(&lockWaitTimeout))
+	probeC.Close()
+	assert.Equal(t, sessionLockWaitTimeoutSeconds, lockWaitTimeout)
+
+	blockStart := time.Now().UTC()
+	block, cleanup := runMetadataLockBlock(t, cfg)
+	defer cleanup()
+
+	scrapeStart := time.Now()
+	logs, err := scraper.scrapeQuerySampleFunc(ctx)
+	scrapeElapsed := time.Since(scrapeStart)
+	t.Logf("query-sample scrape with the block in place took %s", scrapeElapsed)
+	require.NoError(t, err)
+	bySession := map[int64]pcommon.Map{}
+	for i := range logs.ResourceLogs().Len() {
+		rl := logs.ResourceLogs().At(i)
+		for j := range rl.ScopeLogs().Len() {
+			sl := rl.ScopeLogs().At(j)
+			for k := range sl.LogRecords().Len() {
+				attrs := sl.LogRecords().At(k).Attributes()
+				if sessionID, ok := attrs.Get("mysql.session.id"); ok {
+					bySession[sessionID.Int()] = attrs
+				}
+			}
+		}
+	}
+
+	str := func(attrs pcommon.Map, key string) string {
+		t.Helper()
+		v, ok := attrs.Get(key)
+		require.True(t, ok, "%s missing", key)
+		return v.Str()
+	}
+	blockers := func(attrs pcommon.Map) (int64, string) {
+		t.Helper()
+		count, ok := attrs.Get("mysql.blocking.blocker.count")
+		require.True(t, ok, "mysql.blocking.blocker.count missing")
+		return count.Int(), str(attrs, "mysql.blocking.blocker.details")
+	}
+	sessionRef := func(sessionID int64) string { return fmt.Sprintf(`"session_id":%d`, sessionID) }
+
+	// --- the ALTER ---
+	alter, ok := bySession[block.alterSessionID]
+	require.True(t, ok, "the ALTER waiting on the metadata lock (session %d) must be sampled", block.alterSessionID)
+	assert.Equal(t, "Waiting for table metadata lock", str(alter, "mysql.threads.processlist_state"))
+	assert.Equal(t, "waiting", str(alter, "mysql.session.status"),
+		"a session in 'Waiting for table metadata lock' must not be reported as running")
+	assert.Equal(t, "lock", str(alter, "mysql.wait_event.type"), "a metadata-lock wait must not be reported as CPU")
+	assert.Equal(t, "metadata/sql/mdl", str(alter, "mysql.wait_event.name"))
+	assert.Equal(t, "wait/lock/metadata/sql/mdl", str(alter, "mysql.wait_type"))
+
+	count, details := blockers(alter)
+	assert.Equal(t, int64(1), count,
+		"the ALTER is blocked by the holder only: its own SHARED_UPGRADABLE and the reader queued after it are not blockers (details %s)", details)
+	assert.Contains(t, details, sessionRef(block.holderSessionID), "the ALTER must name the transaction holding SHARED_READ")
+
+	assert.Equal(t, "EXCLUSIVE", str(alter, "mysql.blocking.lock.mode"))
+	assert.Equal(t, "METADATA", str(alter, "mysql.blocking.lock.type"))
+	assert.Equal(t, "otel", str(alter, "mysql.blocking.object.schema"))
+	assert.Equal(t, "mdl_target", str(alter, "mysql.blocking.object.name"))
+
+	startTime, parseErr := time.Parse(time.RFC3339, str(alter, "mysql.blocking.start_time"))
+	require.NoError(t, parseErr, "mysql.blocking.start_time must be RFC3339")
+	assert.False(t, startTime.Before(blockStart.Add(-time.Minute)), "start time %s predates the block (%s)", startTime, blockStart)
+	assert.False(t, startTime.After(time.Now()), "start time %s is in the future", startTime)
+
+	// --- the SELECT queued behind the pending ALTER ---
+	reader, ok := bySession[block.readerSessionID]
+	require.True(t, ok, "the SELECT queued behind the ALTER (session %d) must be sampled", block.readerSessionID)
+	assert.Equal(t, "waiting", str(reader, "mysql.session.status"))
+	assert.Equal(t, "lock", str(reader, "mysql.wait_event.type"))
+	assert.Equal(t, "SHARED_READ", str(reader, "mysql.blocking.lock.mode"))
+	count, details = blockers(reader)
+	assert.Equal(t, int64(1), count,
+		"SHARED_READ is compatible with the holder's SHARED_READ; only the pending EXCLUSIVE holds it back (details %s)", details)
+	assert.Contains(t, details, sessionRef(block.alterSessionID), "the reader must name the ALTER it is queued behind")
+	assert.NotContains(t, details, sessionRef(block.holderSessionID))
+
+	// --- the idle holder ---
+	holder, ok := bySession[block.holderSessionID]
+	require.True(t, ok,
+		"the idle metadata-lock holder (session %d) must be sampled, or the ALTER's blocker resolves to an unknown session", block.holderSessionID)
+	assert.Equal(t, "idle_blocker", str(holder, "mysql.session.status"))
+	holderCount, _ := blockers(holder)
+	assert.Zero(t, holderCount, "the holder is not waiting on anything")
+
+	// --- the scrape's EXPLAINs gave up at the cap instead of hanging ---
+	// Two blocked statements are sampled; after the first EXPLAIN times out the second is skipped.
+	assert.Less(t, scrapeElapsed, 9*time.Second, "only one EXPLAIN may wait out the lock_wait_timeout per scrape")
+	assert.NotZero(t, scraperLogs.FilterMessageSnippet("timed out waiting for a metadata lock").Len(),
+		"the scrape's EXPLAIN of a blocked statement must fail with ER_LOCK_WAIT_TIMEOUT")
 }
