@@ -12,12 +12,15 @@ import (
 
 const sourceType = "noop"
 
+// Config is the configuration for the noop source, which has no settings.
 type Config struct{}
 
+// Validate implements lookupsource.SourceConfig.
 func (*Config) Validate() error {
 	return nil
 }
 
+// NewFactory creates a factory for the noop source.
 func NewFactory() lookupsource.SourceFactory {
 	return lookupsource.NewSourceFactory(
 		sourceType,
