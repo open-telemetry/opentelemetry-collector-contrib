@@ -4,6 +4,9 @@
 package k8seventsreceiver
 
 import (
+	"context"
+	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +15,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/extension/xextension/storage"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
@@ -186,7 +190,7 @@ func TestReceiverWithLeaderElectionAndStorage(t *testing.T) {
 	leaderID := component.MustNewID("k8s_leader_elector")
 	storageID := storagetest.NewStorageID("file_storage")
 	host := storagetest.NewStorageHost().
-		WithInMemoryStorageExtension("file_storage").
+		WithFileBackedStorageExtension("file_storage", t.TempDir()).
 		WithExtension(leaderID, le)
 
 	cfg := createDefaultConfig().(*Config)
@@ -211,7 +215,7 @@ func TestReceiverWithLeaderElectionAndStorage(t *testing.T) {
 	recv := r.(*k8seventsReceiver)
 
 	require.NoError(t, r.Start(t.Context(), host))
-	require.NotNil(t, recv.storageClient)
+	require.Nil(t, recv.storageClient, "storage must not be opened before becoming leader")
 
 	// Step 1: Become leader
 	le.InvokeOnLeading()
@@ -220,17 +224,17 @@ func TestReceiverWithLeaderElectionAndStorage(t *testing.T) {
 		return sink.LogRecordCount() == 1
 	}, 5*time.Second, 100*time.Millisecond, "logs not collected while leader")
 
-	// Ensure storage client is usable
-	err = recv.storageClient.Set(t.Context(), "key1", []byte("val1"))
-	require.NoError(t, err)
+	firstClient := recv.storageClient
+	require.NotNil(t, firstClient, "storage must be opened when becoming leader")
+	require.NoError(t, firstClient.Set(t.Context(), "key1", []byte("val1")))
 
 	// Step 2: Lose leadership (calls stopWatches, NOT Shutdown)
 	le.InvokeOnStopping()
 
-	// Storage client must NOT be closed upon losing leadership
-	val, err := recv.storageClient.Get(t.Context(), "key1")
-	require.NoError(t, err)
-	require.Equal(t, []byte("val1"), val)
+	// Storage must be closed upon losing leadership so another replica can open it
+	assert.Nil(t, recv.storageClient)
+	_, err = firstClient.Get(t.Context(), "key1")
+	require.ErrorContains(t, err, "closed")
 
 	// Step 3: Regain leadership
 	le.InvokeOnLeading()
@@ -239,23 +243,103 @@ func TestReceiverWithLeaderElectionAndStorage(t *testing.T) {
 		return sink.LogRecordCount() == 2
 	}, 5*time.Second, 100*time.Millisecond, "logs not collected after regaining leadership")
 
-	// Storage client must still be fully usable
-	err = recv.storageClient.Set(t.Context(), "key2", []byte("val2"))
+	// Storage is reopened and keeps the data written in the previous term
+	secondClient := recv.storageClient
+	require.NotNil(t, secondClient)
+	val, err := secondClient.Get(t.Context(), "key1")
 	require.NoError(t, err)
+	require.Equal(t, []byte("val1"), val)
 
 	// Step 4: Final Shutdown of receiver component
 	require.NoError(t, r.Shutdown(t.Context()))
 
 	// Storage client must now be closed
-	_, err = recv.storageClient.Get(t.Context(), "key1")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "closed")
+	assert.Nil(t, recv.storageClient)
+	_, err = secondClient.Get(t.Context(), "key1")
+	require.ErrorContains(t, err, "closed")
 
 	// Subsequent leadership callback after shutdown must be a no-op
 	le.InvokeOnLeading()
 	recv.mu.Lock()
 	assert.Empty(t, recv.stopperChanList, "watchers should not restart after shutdown")
+	assert.Nil(t, recv.storageClient, "storage should not be reopened after shutdown")
 	recv.mu.Unlock()
+}
+
+// exclusiveStorage hands out one client at a time, as file_storage does when
+// replicas share a volume.
+type exclusiveStorage struct {
+	component.StartFunc
+	component.ShutdownFunc
+	mu   sync.Mutex
+	open bool
+}
+
+func (s *exclusiveStorage) GetClient(context.Context, component.Kind, component.ID, string) (storage.Client, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.open {
+		return nil, errors.New("timeout")
+	}
+	s.open = true
+	return &exclusiveClient{Client: storage.NewNopClient(), storage: s}, nil
+}
+
+type exclusiveClient struct {
+	storage.Client
+	storage *exclusiveStorage
+}
+
+func (c *exclusiveClient) Close(ctx context.Context) error {
+	c.storage.mu.Lock()
+	c.storage.open = false
+	c.storage.mu.Unlock()
+	return c.Client.Close(ctx)
+}
+
+func TestLeaderElectedReplicasShareStorage(t *testing.T) {
+	leaderID := component.MustNewID("k8s_leader_elector")
+	storageID := storagetest.NewStorageID("file_storage")
+	shared := &exclusiveStorage{}
+
+	newReplica := func() (*k8seventsReceiver, *k8sleaderelectortest.FakeLeaderElection, component.Host) {
+		le := &k8sleaderelectortest.FakeLeaderElection{}
+		host := storagetest.NewStorageHost().
+			WithExtension(storageID, shared).
+			WithExtension(leaderID, le)
+
+		cfg := createDefaultConfig().(*Config)
+		cfg.K8sLeaderElector = &leaderID
+		cfg.Storage = &storageID
+		scheme := runtime.NewScheme()
+		_ = corev1.AddToScheme(scheme)
+		cfg.makeDynamicClient = func(k8sconfig.APIConfig) (dynamic.Interface, error) {
+			return dynamicfake.NewSimpleDynamicClient(scheme), nil
+		}
+
+		r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), cfg, consumertest.NewNop())
+		require.NoError(t, err)
+		return r.(*k8seventsReceiver), le, host
+	}
+
+	leader, leaderLE, leaderHost := newReplica()
+	standby, standbyLE, standbyHost := newReplica()
+
+	require.NoError(t, leader.Start(t.Context(), leaderHost))
+	leaderLE.InvokeOnLeading()
+	require.NotNil(t, leader.storageClient)
+
+	// The standby starts while the leader holds the storage.
+	require.NoError(t, standby.Start(t.Context(), standbyHost))
+	assert.Nil(t, standby.storageClient)
+
+	// Leadership moves to the standby, which can now open the storage.
+	leaderLE.InvokeOnStopping()
+	standbyLE.InvokeOnLeading()
+	assert.NotNil(t, standby.storageClient)
+
+	require.NoError(t, leader.Shutdown(t.Context()))
+	require.NoError(t, standby.Shutdown(t.Context()))
 }
 
 func getEvent(eventType string) *corev1.Event {
