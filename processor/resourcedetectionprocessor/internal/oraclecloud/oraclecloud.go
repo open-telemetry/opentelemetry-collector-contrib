@@ -78,11 +78,9 @@ func (d *Detector) Detect(ctx context.Context) (pcommon.Resource, string, error)
 	}
 
 	// Preserve the legacy cloud.resource_id fan-out from host.id before filtering may drop host.id.
-	if d.resourceAttributes.CloudResourceID.Enabled {
-		attrs := res.Attributes()
-		if hostID, ok := attrs.Get(string(conventions.HostIDKey)); ok {
-			attrs.PutStr(string(conventions.CloudResourceIDKey), hostID.Str())
-		}
+	attrs := res.Attributes()
+	if hostID, ok := attrs.Get(string(conventions.HostIDKey)); ok {
+		attrs.PutStr(string(conventions.CloudResourceIDKey), hostID.Str())
 	}
 
 	sdkbridge.RemoveDisabledAttributes(res, d.resourceAttributes)

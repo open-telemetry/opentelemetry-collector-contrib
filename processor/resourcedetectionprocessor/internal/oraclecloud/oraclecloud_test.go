@@ -167,31 +167,27 @@ func TestDetect_CloudResourceID(t *testing.T) {
 	delete(wantWithoutHostID, "host.id")
 
 	tests := []struct {
-		name              string
-		resourceIDEnabled bool
-		hostIDEnabled     bool
-		attrs             []attribute.KeyValue
-		want              map[string]any
+		name          string
+		hostIDEnabled bool
+		attrs         []attribute.KeyValue
+		want          map[string]any
 	}{
 		{
-			name:              "resource_id enabled and host.id disabled",
-			resourceIDEnabled: true,
-			attrs:             fullAttributes(),
-			want:              wantResourceIDOnly,
+			name:  "resource_id enabled and host.id disabled",
+			attrs: fullAttributes(),
+			want:  wantResourceIDOnly,
 		},
 		{
-			name:              "resource_id and host.id both enabled",
-			resourceIDEnabled: true,
-			hostIDEnabled:     true,
-			attrs:             fullAttributes(),
-			want:              wantBoth,
+			name:          "resource_id and host.id both enabled",
+			hostIDEnabled: true,
+			attrs:         fullAttributes(),
+			want:          wantBoth,
 		},
 		{
-			name:              "resource_id enabled without host.id",
-			resourceIDEnabled: true,
-			hostIDEnabled:     true,
-			attrs:             attrsWithoutHostID,
-			want:              wantWithoutHostID,
+			name:          "resource_id enabled without host.id",
+			hostIDEnabled: true,
+			attrs:         attrsWithoutHostID,
+			want:          wantWithoutHostID,
 		},
 	}
 
@@ -200,7 +196,7 @@ func TestDetect_CloudResourceID(t *testing.T) {
 			withFakeDetector(t, fakeDetector{attrs: tt.attrs})
 
 			cfg := CreateDefaultConfig()
-			cfg.ResourceAttributes.CloudResourceID.Enabled = tt.resourceIDEnabled
+			cfg.ResourceAttributes.CloudResourceID.Enabled = true
 			cfg.ResourceAttributes.HostID.Enabled = tt.hostIDEnabled
 			d, err := NewDetector(processortest.NewNopSettings(processortest.NopType), cfg, false)
 			require.NoError(t, err)
