@@ -16,6 +16,27 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/azurefunctionsreceiver/internal/metadata"
 )
 
+func TestFactoryRejectsUnexpectedSharedComponent(t *testing.T) {
+	f := NewFactory()
+	cfg := f.CreateDefaultConfig()
+	shared := receivers.GetOrAdd(cfg, func() component.Component {
+		return struct {
+			component.StartFunc
+			component.ShutdownFunc
+		}{}
+	})
+	t.Cleanup(func() { require.NoError(t, shared.Shutdown(t.Context())) })
+	settings := receivertest.NewNopSettings(metadata.Type)
+	next := consumertest.NewNop()
+
+	logs, err := f.CreateLogs(t.Context(), settings, cfg, next)
+	require.ErrorContains(t, err, "expected a non-nil Azure Functions receiver")
+	require.Nil(t, logs)
+	metrics, err := f.CreateMetrics(t.Context(), settings, cfg, next)
+	require.ErrorContains(t, err, "expected a non-nil Azure Functions receiver")
+	require.Nil(t, metrics)
+}
+
 func TestCreateLogsReceiver(t *testing.T) {
 	f := NewFactory()
 	assert.NotNil(t, f)
