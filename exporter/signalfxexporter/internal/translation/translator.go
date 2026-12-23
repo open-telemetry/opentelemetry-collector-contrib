@@ -647,10 +647,7 @@ func stringifyDimensions(dimensions []*sfxpb.Dimension, exclusions []string) str
 
 // filterDimensions returns list of dimension excluding withoutDimensions
 func filterDimensions(dimensions []*sfxpb.Dimension, withoutDimensions []string) []*sfxpb.Dimension {
-	if len(dimensions) == 0 || len(dimensions)-len(withoutDimensions) <= 0 {
-		return nil
-	}
-	result := make([]*sfxpb.Dimension, 0, len(dimensions)-len(withoutDimensions))
+	var result []*sfxpb.Dimension
 	for _, d := range dimensions {
 		if !slices.Contains(withoutDimensions, d.Key) {
 			result = append(result, d)
