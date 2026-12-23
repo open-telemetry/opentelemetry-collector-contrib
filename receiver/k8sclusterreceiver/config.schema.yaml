@@ -14,6 +14,10 @@ properties:
   distribution:
     description: Whether OpenShift support should be enabled or not.
     type: string
+  emit_stale_markers:
+    description: EmitStaleMarkers marks the series that were sent in the previous
+      collection and are not any more as stale.
+    type: boolean
   k8s_leader_elector:
     description: K8sLeaderElector defines the reference to the k8s leader elector
       extension use this when k8s cluster receiver needs to be deployed in HA mode

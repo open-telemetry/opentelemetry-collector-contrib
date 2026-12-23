@@ -8,7 +8,11 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetrictest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sclusterreceiver/internal/gvk"
@@ -224,4 +228,80 @@ func TestCollectLoadBalancerServiceMetrics(t *testing.T) {
 	}
 
 	assert.True(t, foundLBIngressCount, "Expected k8s.service.load_balancer.ingress.count metric for LoadBalancer service")
+}
+
+func TestEmitStaleMarkers(t *testing.T) {
+	// stale returns the resource attributes of the stale data points, and how many data points are live.
+	count := func(md pmetric.Metrics) (stale []map[string]any, live int) {
+		for _, rm := range md.ResourceMetrics().All() {
+			for _, sm := range rm.ScopeMetrics().All() {
+				for _, m := range sm.Metrics().All() {
+					for _, dp := range m.Gauge().DataPoints().All() {
+						if dp.Flags().NoRecordedValue() {
+							assert.Equal(t, pmetric.NumberDataPointValueTypeEmpty, dp.ValueType())
+							stale = append(stale, rm.Resource().Attributes().AsRaw())
+						} else {
+							live++
+						}
+					}
+				}
+			}
+		}
+		return stale, live
+	}
+	newPod := func(node string) *corev1.Pod {
+		p := testutils.NewPodWithContainer("1", testutils.NewPodSpecWithContainer("c"), testutils.NewPodStatusWithContainer("c", "id"))
+		p.Spec.NodeName = node
+		return p
+	}
+
+	cache := map[string]any{"pod": newPod("")}
+	ms := metadata.NewStore()
+	ms.Setup(gvk.Pod, metadata.ClusterWideInformerKey, &testutils.MockStore{Cache: cache})
+	dc := NewDataCollector(receivertest.NewNopSettings(metadata.Type), ms, metadata.NewDefaultMetricsBuilderConfig(), nil, nil, pod.ContainerMetricsConfig{})
+	dc.EmitStaleMarkers()
+	now := time.Now()
+
+	// Nothing is stale in the first collection, nor while nothing changes, even if the consumer changes what it got.
+	first := dc.CollectMetricData(now)
+	stale, liveBefore := count(first)
+	require.Empty(t, stale)
+	require.Positive(t, liveBefore)
+	first.ResourceMetrics().RemoveIf(func(pmetric.ResourceMetrics) bool { return true })
+	stale, live := count(dc.CollectMetricData(now.Add(time.Second)))
+	assert.Empty(t, stale)
+	assert.Equal(t, liveBefore, live)
+
+	// The pod is scheduled: what it sent without a node is marked stale, and what it sends now is not.
+	cache["pod"] = newPod("node-1")
+	got := dc.CollectMetricData(now.Add(2 * time.Second))
+	stale, live = count(got)
+	assert.Len(t, stale, liveBefore)
+	assert.Equal(t, liveBefore, live)
+	for _, attrs := range stale {
+		assert.Empty(t, attrs["k8s.node.name"], "only the series without a node should be marked stale")
+		assert.Equal(t, "test-pod-1", attrs["k8s.pod.name"])
+	}
+	for _, rm := range got.ResourceMetrics().All() {
+		for _, sm := range rm.ScopeMetrics().All() {
+			for _, m := range sm.Metrics().All() {
+				for _, dp := range m.Gauge().DataPoints().All() {
+					if dp.Flags().NoRecordedValue() {
+						assert.Equal(t, pcommon.NewTimestampFromTime(now.Add(2*time.Second)), dp.Timestamp())
+					}
+				}
+			}
+		}
+	}
+
+	// They are marked once.
+	stale, live = count(dc.CollectMetricData(now.Add(3 * time.Second)))
+	assert.Empty(t, stale)
+	assert.Equal(t, liveBefore, live)
+
+	// The pod is deleted.
+	delete(cache, "pod")
+	stale, live = count(dc.CollectMetricData(now.Add(4 * time.Second)))
+	assert.Len(t, stale, liveBefore)
+	assert.Zero(t, live)
 }

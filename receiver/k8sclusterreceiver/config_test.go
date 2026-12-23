@@ -52,6 +52,7 @@ func TestLoadConfig(t *testing.T) {
 					CollectAllInitContainerMetrics:   true,
 					CollectEphemeralContainerMetrics: true,
 				},
+				EmitStaleMarkers: true,
 			},
 		},
 		{

@@ -58,6 +58,9 @@ type Config struct {
 	// ContainerMetricsConfig controls collection of k8s.container metrics for sidecar, init and
 	// ephemeral containers.
 	pod.ContainerMetricsConfig `mapstructure:",squash"`
+
+	// EmitStaleMarkers marks the series that were sent in the previous collection and are not any more as stale.
+	EmitStaleMarkers bool `mapstructure:"emit_stale_markers"`
 }
 
 func (cfg *Config) Validate() error {
