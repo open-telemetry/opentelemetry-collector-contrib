@@ -1,5 +1,13 @@
 server:
   endpoint: http://{{.url}}/v1/opamp
+  {{- if .trust_anchor_file }}
+  message_attestation:
+    trust_anchor_file: '{{ .trust_anchor_file }}'
+  {{- end }}
+  {{- if .tofu }}
+  message_attestation:
+    tofu: {}
+  {{- end }}
 
 capabilities:
   reports_effective_config: true

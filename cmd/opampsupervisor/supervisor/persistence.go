@@ -19,6 +19,12 @@ type persistentState struct {
 	// InstanceID must be a valid UUID string. If it is not, a new UUIDv7 will be generated automatically.
 	InstanceID             uuid.UUID           `yaml:"instance_id"`
 	LastRemoteConfigStatus *RemoteConfigStatus `yaml:"last_remote_config_status"`
+	// ServerStateVerifiedWith names the message attestation that verified the
+	// OpAMP server state in the storage directory: "tofu:" and the hex SHA-256
+	// of the TOFU anchor certificate, "tofu" while no TOFU anchor is stored, or
+	// "trust_anchor_file:" and the hex SHA-256 of that file. It is empty when
+	// the state was saved without message attestation.
+	ServerStateVerifiedWith string `yaml:"server_state_verified_with,omitempty"`
 
 	// Path to the config file that the state should be saved to.
 	// This is not marshaled.
@@ -65,6 +71,18 @@ func (p *persistentState) GetLastRemoteConfigStatus() *protobufs.RemoteConfigSta
 		LastRemoteConfigHash: lastRemoteConfigHash,
 		ErrorMessage:         p.LastRemoteConfigStatus.ErrorMessage,
 	}
+}
+
+func (p *persistentState) SetServerStateVerifiedWith(verifiedWith string) error {
+	p.ServerStateVerifiedWith = verifiedWith
+	return p.writeState()
+}
+
+// DiscardLastRemoteConfigStatus removes the saved status, so the next
+// connection reports no remote config and the server can send it again.
+func (p *persistentState) DiscardLastRemoteConfigStatus() error {
+	p.LastRemoteConfigStatus = nil
+	return p.writeState()
 }
 
 func (p *persistentState) writeState() error {

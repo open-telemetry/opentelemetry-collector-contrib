@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/config/configopaque"
+	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configtelemetry"
 	"go.opentelemetry.io/collector/config/configtls"
 	"go.opentelemetry.io/collector/confmap"
@@ -1462,4 +1463,124 @@ telemetry:
 	require.NotNil(t, traces.Processors[0].Simple)
 	require.NotNil(t, traces.Processors[0].Simple.Exporter.OTLP)
 	require.Equal(t, "http://localhost:4318", *traces.Processors[0].Simple.Exporter.OTLP.Endpoint)
+}
+
+func TestLoad_MessageAttestation(t *testing.T) {
+	tmpDir := t.TempDir()
+	executablePath := filepath.Join(tmpDir, "binary")
+	require.NoError(t, os.WriteFile(executablePath, []byte{}, 0o600))
+
+	cases := []struct {
+		name string
+		// attestation is the YAML placed under server::, indented by two spaces.
+		attestation         string
+		expectedLoadErr     string
+		expectedValidErr    string
+		expectedAttestation configoptional.Optional[MessageAttestation]
+	}{
+		{
+			name:                "unset",
+			expectedAttestation: configoptional.None[MessageAttestation](),
+		},
+		{
+			name: "trust anchor file",
+			attestation: `
+  message_attestation:
+    trust_anchor_file: /etc/otelcol/opamp-ca.pem`,
+			expectedAttestation: configoptional.Some(MessageAttestation{TrustAnchorFile: "/etc/otelcol/opamp-ca.pem"}),
+		},
+		{
+			name: "tofu with default anchor file",
+			attestation: `
+  message_attestation:
+    tofu: {}`,
+			expectedAttestation: configoptional.Some(MessageAttestation{TOFU: configoptional.Some(TOFU{})}),
+		},
+		{
+			name: "tofu with anchor file",
+			attestation: `
+  message_attestation:
+    tofu:
+      anchor_file: /var/lib/otelcol/anchor.pem`,
+			expectedAttestation: configoptional.Some(MessageAttestation{TOFU: configoptional.Some(TOFU{AnchorFile: "/var/lib/otelcol/anchor.pem"})}),
+		},
+		{
+			name: "disabled block",
+			attestation: `
+  message_attestation:
+    enabled: false
+    trust_anchor_file: /etc/otelcol/opamp-ca.pem`,
+			expectedAttestation: configoptional.None[MessageAttestation](),
+		},
+		{
+			name: "empty block",
+			attestation: `
+  message_attestation:`,
+			expectedLoadErr: "server::message_attestation is empty",
+		},
+		{
+			name: "empty map",
+			attestation: `
+  message_attestation: {}`,
+			expectedValidErr: "one of trust_anchor_file or tofu must be set",
+		},
+		{
+			name: "tofu without value",
+			attestation: `
+  message_attestation:
+    tofu:`,
+			expectedValidErr: "one of trust_anchor_file or tofu must be set",
+		},
+		{
+			name: "empty trust anchor file",
+			attestation: `
+  message_attestation:
+    trust_anchor_file: ""`,
+			expectedValidErr: "one of trust_anchor_file or tofu must be set",
+		},
+		{
+			name: "both modes",
+			attestation: `
+  message_attestation:
+    trust_anchor_file: /etc/otelcol/opamp-ca.pem
+    tofu: {}`,
+			expectedValidErr: "trust_anchor_file and tofu are mutually exclusive",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			yaml := fmt.Sprintf(`
+server:
+  endpoint: ws://localhost/v1/opamp%s
+agent:
+  executable: %s
+`, tc.attestation, executablePath)
+			cfg, err := Load(setupSupervisorConfigFile(t, tmpDir, yaml))
+			if tc.expectedLoadErr != "" {
+				require.ErrorContains(t, err, tc.expectedLoadErr)
+				return
+			}
+			require.NoError(t, err)
+
+			err = confmap.Validate(cfg.Server)
+			if tc.expectedValidErr != "" {
+				require.ErrorContains(t, err, tc.expectedValidErr)
+				require.ErrorContains(t, err, "message_attestation")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.expectedAttestation, cfg.Server.MessageAttestation)
+		})
+	}
+}
+
+func TestSupervisor_AdvertisedCapabilities(t *testing.T) {
+	cfg := DefaultSupervisor()
+	require.Equal(t, cfg.Capabilities.SupportedCapabilities(), cfg.AdvertisedCapabilities())
+
+	cfg.Server.MessageAttestation = configoptional.Some(MessageAttestation{TOFU: configoptional.Some(TOFU{})})
+	require.Equal(t,
+		cfg.Capabilities.SupportedCapabilities()|protobufs.AgentCapabilities_AgentCapabilities_RequiresPayloadTrustVerification,
+		cfg.AdvertisedCapabilities())
 }

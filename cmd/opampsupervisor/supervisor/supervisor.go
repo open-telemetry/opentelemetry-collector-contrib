@@ -31,6 +31,7 @@ import (
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server"
 	serverTypes "github.com/open-telemetry/opamp-go/server/types"
+	"github.com/open-telemetry/opamp-go/signing"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configtelemetry"
@@ -122,6 +123,11 @@ type Supervisor struct {
 
 	// Supervisor's own config.
 	config config.Supervisor
+
+	// payloadTrustProvider verifies the signatures of OpAMP server messages. It
+	// is built once in NewSupervisor from server::message_attestation and is nil
+	// when attestation is not configured.
+	payloadTrustProvider signing.PayloadTrustProvider
 
 	// configWriteMu is used to synchronize writes to the agent config file.
 	// This ensures that configuration write through the OnConnect callback
@@ -222,7 +228,8 @@ type Supervisor struct {
 
 	// initialOpampConnSuccess indicates whether the Supervisor's
 	// OpAMP client achieved a successful connection to the OpAMP server
-	// at least once.
+	// at least once. With message attestation, a connection succeeds once
+	// a verified message arrives.
 	initialOpampConnSuccess atomic.Bool
 
 	// extensions hosts configured supervisor extensions. nil when none are configured.
@@ -279,10 +286,16 @@ func NewSupervisor(ctx context.Context, logger *zap.Logger, cfg config.Superviso
 
 	var err error
 
+	s.payloadTrustProvider, err = newPayloadTrustProvider(s.config)
+	if err != nil {
+		return nil, err
+	}
+
 	s.telemetrySettings, err = initTelemetrySettings(ctx, logger, s.config.Telemetry)
 	if err != nil {
 		return nil, err
 	}
+	s.logMessageAttestation()
 
 	s.metrics, err = supervisorTelemetry.NewMetrics(s.telemetrySettings.MeterProvider)
 	if err != nil {
@@ -386,6 +399,10 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	}
 
 	s.persistentState, err = loadOrCreatePersistentState(s.persistentStateFilePath(), s.config.Agent.InstanceID, s.telemetrySettings.Logger)
+	if err != nil {
+		return err
+	}
+	err = s.discardServerStateNotVerifiedAsConfigured(time.Now())
 	if err != nil {
 		return err
 	}
@@ -722,6 +739,9 @@ func (s *Supervisor) startOpAMPClient() error {
 		TLSConfig:          tlsConfig,
 		InstanceUid:        types.InstanceUid(s.persistentState.InstanceID),
 		RemoteConfigStatus: s.persistentState.GetLastRemoteConfigStatus(),
+		// opamp-go refuses to start unless the provider is set exactly when
+		// AdvertisedCapabilities includes RequiresPayloadTrustVerification.
+		PayloadTrustProvider: s.payloadTrustProvider,
 		Callbacks: types.Callbacks{
 			OnConnect: s.onConnect,
 			OnConnectFailed: func(_ context.Context, err error) {
@@ -791,8 +811,8 @@ func (s *Supervisor) startOpAMPClient() error {
 		}
 	}
 
-	supportedCapabilities := s.config.Capabilities.SupportedCapabilities()
-	if err := s.opampClient.SetCapabilities(&supportedCapabilities); err != nil {
+	advertisedCapabilities := s.config.AdvertisedCapabilities()
+	if err := s.opampClient.SetCapabilities(&advertisedCapabilities); err != nil {
 		return err
 	}
 
@@ -1087,12 +1107,23 @@ func (*Supervisor) getHeadersFromSettings(protoHeaders *protobufs.Headers) http.
 
 func (s *Supervisor) onConnect(ctx context.Context) {
 	s.telemetrySettings.Logger.Info("Connected to the OpAMP server.")
-	s.metrics.SetCollectorFallbackStatus(ctx, false)
-
-	if s.initialOpampConnSuccess.Load() {
+	// opamp-go calls OnConnect before it verifies any server message, so with
+	// message attestation onMessage leaves the startup fallback config instead.
+	if s.payloadTrustProvider != nil {
 		return
 	}
-	s.initialOpampConnSuccess.Store(true)
+	s.leaveStartupFallback(ctx)
+}
+
+// leaveStartupFallback is called once the OpAMP server is reached. On the first
+// call it replaces the startup fallback config, if fallback is enabled, with
+// the merged config.
+func (s *Supervisor) leaveStartupFallback(ctx context.Context) {
+	s.metrics.SetCollectorFallbackStatus(ctx, false)
+
+	if !s.initialOpampConnSuccess.CompareAndSwap(false, true) {
+		return
+	}
 
 	fallbackEnabled := s.config.Agent.FallbackEnabled()
 	if !fallbackEnabled {
@@ -1117,10 +1148,12 @@ func (s *Supervisor) onOpampConnectionSettings(_ context.Context, settings *prot
 		return nil
 	}
 
-	// Preserve the configured auth extension reference across server-pushed
-	// connection settings; the server only updates endpoint/headers/TLS.
+	// Preserve the configured auth extension reference and message attestation
+	// across server-pushed connection settings; the server only updates
+	// endpoint/headers/TLS.
 	newServerConfig := config.OpAMPServer{
-		Auth: s.config.Server.Auth,
+		Auth:               s.config.Server.Auth,
+		MessageAttestation: s.config.Server.MessageAttestation,
 	}
 
 	if settings.DestinationEndpoint != "" {
@@ -2679,6 +2712,14 @@ func (s *Supervisor) setHealthLocked(componentHealth *protobufs.ComponentHealth)
 func (s *Supervisor) onMessage(ctx context.Context, msg *types.MessageData) {
 	ctx, span := s.getTracer().Start(ctx, "onMessage")
 	defer span.End()
+
+	// With message attestation, opamp-go passes an unsigned message here only
+	// if it is a heartbeat, which sets no field. A message that sets one was
+	// verified.
+	if s.payloadTrustProvider != nil && !isEmptyMessageData(msg) {
+		s.leaveStartupFallback(ctx)
+	}
+
 	configChanged := false
 
 	if msg.AgentIdentification != nil {
