@@ -1986,3 +1986,55 @@ func TestSkipUnmodifiedFiles(t *testing.T) {
 	assert.Equal(t, firstMtime, postReuseMd.LastObservedMtime, "mtime should be unchanged since the file was not modified")
 	assert.Equal(t, firstOffset, postReuseMd.Offset, "offset should be unchanged since no read happened")
 }
+
+// TestGzipFingerprintCollisionAcrossPolls checks that two different gzip files with the same
+// fingerprint are each emitted once, however many times they are polled.
+func TestGzipFingerprintCollisionAcrossPolls(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir).withGzip()
+	cfg.StartAt = "beginning"
+	cfg.FingerprintSize = 512
+	cfg.MaxConcurrentFiles = 2
+	sink := emittest.NewSink(emittest.WithCallBuffer(1000))
+	operator := testManagerWithSink(t, cfg, sink)
+
+	// The shared lines are longer than the fingerprint size, so both files have the same fingerprint.
+	shared := make([]string, 0, 20)
+	for i := range 20 {
+		shared = append(shared, fmt.Sprintf("shared line %02d xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", i))
+	}
+	aLines := append(append([]string{}, shared...), "a only line")
+	bLines := append([]string{}, shared...)
+	for i := range 30 {
+		bLines = append(bLines, fmt.Sprintf("b only line %02d %d", i, i*7919))
+	}
+
+	writeGzip := func(name string, lines []string) {
+		var content bytes.Buffer
+		for _, line := range lines {
+			content.WriteString(line + "\n")
+		}
+		file, err := os.Create(filepath.Join(tempDir, name))
+		require.NoError(t, err)
+		writer := gzip.NewWriter(file)
+		_, err = writer.Write(content.Bytes())
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+		require.NoError(t, file.Close())
+	}
+	writeGzip("a.log.gz", aLines)
+	writeGzip("b.log.gz", bLines)
+
+	for range 3 {
+		operator.poll(t.Context())
+	}
+
+	want := make([][]byte, 0, len(aLines)+len(bLines))
+	for _, line := range append(append([]string{}, aLines...), bLines...) {
+		want = append(want, []byte(line))
+	}
+	assert.ElementsMatch(t, want, sink.NextTokens(t, len(want)))
+	sink.ExpectNoCalls(t)
+}

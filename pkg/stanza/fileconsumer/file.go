@@ -412,7 +412,7 @@ func stampLastObserved(md *reader.Metadata, path string, mtime time.Time, haveMt
 
 func (m *Manager) newReader(ctx context.Context, file *os.File, fp *fingerprint.Fingerprint) (*reader.Reader, error) {
 	// Check previous poll cycle for match
-	if oldReader := m.tracker.GetOpenFile(fp); oldReader != nil {
+	if oldReader := m.matchOpenFile(file, fp); oldReader != nil {
 		if oldReader.GetFileName() != file.Name() {
 			if !oldReader.Validate() {
 				m.set.Logger.Debug(
@@ -461,7 +461,7 @@ func (m *Manager) newReader(ctx context.Context, file *os.File, fp *fingerprint.
 	}
 
 	// Check for closed files for match
-	if oldMetadata := m.tracker.GetClosedFile(fp); oldMetadata != nil {
+	if oldMetadata := m.matchClosedFile(file, fp); oldMetadata != nil {
 		// Check if stored offset exceeds current file size
 		if info, statErr := file.Stat(); statErr == nil && oldMetadata.Offset > info.Size() {
 			// Stored offset exceeds current file size
@@ -500,6 +500,34 @@ func (m *Manager) newReader(ctx context.Context, file *os.File, fp *fingerprint.
 
 	// If no previously known files are matched, readers will be created after matching against the archive.
 	return nil, nil
+}
+
+// matchOpenFile is like tracker.GetOpenFile, but skips readers whose saved offset does not fit file.
+// They belong to a different file with the same fingerprint, so their metadata is kept for that file.
+func (m *Manager) matchOpenFile(file *os.File, fp *fingerprint.Fingerprint) *reader.Reader {
+	var skipped []*reader.Metadata
+	defer func() { m.tracker.LoadMetadata(skipped) }()
+	for {
+		r := m.tracker.GetOpenFile(fp)
+		if r == nil || m.readerFactory.OffsetFits(file, r.Metadata) {
+			return r
+		}
+		skipped = append(skipped, r.Close())
+	}
+}
+
+// matchClosedFile is like tracker.GetClosedFile, but skips metadata whose saved offset does not fit file.
+// It belongs to a different file with the same fingerprint, so it is kept for that file.
+func (m *Manager) matchClosedFile(file *os.File, fp *fingerprint.Fingerprint) *reader.Metadata {
+	var skipped []*reader.Metadata
+	defer func() { m.tracker.LoadMetadata(skipped) }()
+	for {
+		md := m.tracker.GetClosedFile(fp)
+		if md == nil || m.readerFactory.OffsetFits(file, md) {
+			return md
+		}
+		skipped = append(skipped, md)
+	}
 }
 
 func (m *Manager) handleUnmatchedFiles(ctx context.Context) {
