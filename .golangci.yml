@@ -853,9 +853,6 @@ linters:
         path: ^extension/oauth2clientauthextension/
       - linters:
           - forcetypeassert
-        path: ^extension/observer/
-      - linters:
-          - forcetypeassert
         path: ^extension/sumologicextension/
       - linters:
           - forcetypeassert
