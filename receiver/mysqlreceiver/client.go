@@ -1596,7 +1596,7 @@ func withANSIQuotes[T any](ctx context.Context, conn *sql.Conn, fn func() (T, er
 	}
 	defer func() {
 		if _, err := conn.ExecContext(ctx, "/* otel-collector-ignore */ SET SESSION sql_mode = ?", sqlMode); err != nil {
-			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn }) //nolint:errcheck // ErrBadConn is returned on purpose so conn is discarded
 		}
 	}()
 
