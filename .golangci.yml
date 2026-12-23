@@ -719,9 +719,6 @@ linters:
         path: ^exporter/prometheusexporter/
       - linters:
           - exhaustive
-        path: ^exporter/sumologicexporter/
-      - linters:
-          - exhaustive
         path: ^internal/coreinternal/
       - linters:
           - exhaustive
