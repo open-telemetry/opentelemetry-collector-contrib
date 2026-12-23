@@ -262,9 +262,6 @@ linters:
         path: ^extension/healthcheckextension/
       - linters:
           - errcheck
-        path: ^extension/solarwindsapmsettingsextension/
-      - linters:
-          - errcheck
         path: ^internal/aws/containerinsight/
       - linters:
           - errcheck
